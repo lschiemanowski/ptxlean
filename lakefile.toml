@@ -1,0 +1,34 @@
+name = "ptxlean"
+# `lake build` builds the Mathlib-free libraries and runs the checked examples in Tests/.
+# Build the reals library explicitly:
+#   lake exe cache get && lake build PTXLeanReals
+defaultTargets = ["PTXLeanCore", "PTXLeanInstructions", "PTXLeanTests"]
+
+[leanOptions]
+autoImplicit = false
+
+# Only PTXLean.Reals may import Mathlib; scripts/check-imports.py enforces this.
+[[require]]
+name = "mathlib"
+scope = "leanprover-community"
+rev = "v4.35.0"
+
+# The core semantics. Imports nothing outside itself and Lean's own libraries.
+[[lean_lib]]
+name = "PTXLeanCore"
+roots = ["PTXLean.Core"]
+
+# Instruction definitions, written against the core's effect interface.
+[[lean_lib]]
+name = "PTXLeanInstructions"
+roots = ["PTXLean.Instructions"]
+
+# Real-number view of the semantics. The only library that imports Mathlib.
+[[lean_lib]]
+name = "PTXLeanReals"
+roots = ["PTXLean.Reals"]
+
+# Checked examples. Outside PTXLean/ so they can grow after the core is locked.
+[[lean_lib]]
+name = "PTXLeanTests"
+roots = ["Tests"]

@@ -1,0 +1,28 @@
+.version 9.2
+.target sm_120
+.address_size 64
+// Packed lanes.
+.visible .entry k(.param .u64 pbuf) {
+ .reg .u64 %buf;
+ .reg .b32 %a, %b, %d;
+ .reg .f32 %f1, %f2;
+ .reg .b16 %h;
+ ld.param.u64 %buf, [pbuf];
+ // 1. add.u16x2: 0x00FFFFFF + 0x00010001. Lanes at [15:0] and [31:16], no carry across.
+ mov.b32 %a, 0x00FFFFFF; mov.b32 %b, 0x00010001;
+ add.u16x2 %d, %a, %b; st.global.u32 [%buf+0], %d;
+ // 2. add.f16x2: {hi 3.0, lo 1.0} + {hi 4.0, lo 2.0}
+ mov.b32 %a, 0x42003C00; mov.b32 %b, 0x44004000;
+ add.f16x2 %d, %a, %b; st.global.u32 [%buf+4], %d;
+ // 3. cvt.rn.f16x2.f32 d, a, b with a = 1.0, b = 2.0: the spec puts a in the upper half
+ mov.f32 %f1, 0f3F800000; mov.f32 %f2, 0f40000000;
+ cvt.rn.f16x2.f32 %d, %f1, %f2; st.global.u32 [%buf+8], %d;
+ // 4. cvt.rn.satfinite.e4m3x2.f32 d, a, b: a in the upper byte
+ cvt.rn.satfinite.e4m3x2.f32 %h, %f1, %f2; st.global.u16 [%buf+12], %h;
+ // 5. f16x2 in memory: the host wrote 1.0 (00 3c) at buf+16 and 2.0 (00 40) at buf+18.
+ //    Add {lo 1.0, hi 1.0} to what is loaded: expect lo 2.0, hi 3.0 if the low lane is at the low address.
+ ld.global.b32 %a, [%buf+16];
+ mov.b32 %b, 0x3C003C00;
+ add.f16x2 %d, %a, %b; st.global.u32 [%buf+20], %d;
+ ret;
+}

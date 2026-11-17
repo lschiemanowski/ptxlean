@@ -1,0 +1,22 @@
+.version 9.2
+.target sm_120
+.address_size 64
+// Byte order: the host wrote bytes 01 02 03 04 05 06 07 08 at buf+0..7.
+.visible .entry k(.param .u64 pbuf) {
+ .reg .u64 %buf, %q, %t;
+ .reg .u32 %r, %s;
+ .reg .u16 %h;
+ ld.param.u64 %buf, [pbuf];
+ ld.global.u32 %r, [%buf];
+ shr.u32 %s, %r, 24;          st.global.u8 [%buf+16], %s;   // top byte of the u32
+ and.b32 %s, %r, 255;         st.global.u8 [%buf+17], %s;   // low byte of the u32
+ ld.global.u64 %q, [%buf];
+ shr.u64 %t, %q, 56;          st.global.u8 [%buf+18], %t;   // top byte of the u64
+ and.b64 %t, %q, 255;         st.global.u8 [%buf+19], %t;   // low byte of the u64
+ ld.global.u16 %h, [%buf+2];
+ cvt.u32.u16 %s, %h; shr.u32 %s, %s, 8; st.global.u8 [%buf+20], %s;  // top byte of u16 at +2
+ // store direction: write a known register value
+ mov.u32 %r, 0xAABBCCDD;      st.global.u32 [%buf+32], %r;
+ mov.u64 %q, 0x1122334455667788; st.global.u64 [%buf+40], %q;
+ ret;
+}

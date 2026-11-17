@@ -1,0 +1,39 @@
+.version 9.2
+.target sm_120
+.address_size 64
+// Vectors and b128. The host wrote bytes 01..10 (hex) at buf+0..15.
+.visible .entry k(.param .u64 pbuf) {
+ .reg .u64 %buf, %lo, %hi, %p, %q, %t;
+ .reg .u32 %a, %b, %c, %d, %s;
+ .reg .v4 .u32 %V;
+ .reg .v2 .u64 %W;
+ .reg .b128 %x;
+ ld.param.u64 %buf, [pbuf];
+ // 1. vector load into four scalar registers: low byte of each element -> buf+16..19
+ ld.global.v4.u32 {%a, %b, %c, %d}, [%buf];
+ st.global.u8 [%buf+16], %a; st.global.u8 [%buf+17], %b; st.global.u8 [%buf+18], %c; st.global.u8 [%buf+19], %d;
+ // 2. vector register: components x, y, z, w -> buf+20..23
+ ld.global.v4.u32 %V, [%buf];
+ mov.u32 %s, %V.x; st.global.u8 [%buf+20], %s;
+ mov.u32 %s, %V.y; st.global.u8 [%buf+21], %s;
+ mov.u32 %s, %V.z; st.global.u8 [%buf+22], %s;
+ mov.u32 %s, %V.w; st.global.u8 [%buf+23], %s;
+ // 3. b128: low byte of the low half, top byte of the high half -> buf+24, 25
+ ld.global.b128 %x, [%buf];
+ mov.b128 {%lo, %hi}, %x;
+ st.global.u8 [%buf+24], %lo;
+ shr.u64 %t, %hi, 56; st.global.u8 [%buf+25], %t;
+ // 4. v2.u64: low byte of each element -> buf+26, 27; and of a v2 register's x, y -> 28, 29
+ ld.global.v2.u64 {%p, %q}, [%buf];
+ st.global.u8 [%buf+26], %p; st.global.u8 [%buf+27], %q;
+ ld.global.v2.u64 %W, [%buf];
+ mov.u64 %t, %W.x; st.global.u8 [%buf+28], %t;
+ mov.u64 %t, %W.y; st.global.u8 [%buf+29], %t;
+ // 5. vector store of {1,2,3,4} -> buf+32..47 ; b128 built from {lo=0x11.., hi=0x22..} -> buf+48..63
+ mov.u32 %a, 1; mov.u32 %b, 2; mov.u32 %c, 3; mov.u32 %d, 4;
+ st.global.v4.u32 [%buf+32], {%a, %b, %c, %d};
+ mov.u64 %lo, 0x1111111111111101; mov.u64 %hi, 0x2222222222222202;
+ mov.b128 %x, {%lo, %hi};
+ st.global.b128 [%buf+48], %x;
+ ret;
+}

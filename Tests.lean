@@ -1,0 +1,14 @@
+module
+
+import Tests.Core.Config
+import Tests.Core.Bits
+import Tests.Core.Types
+import Tests.Core.Float
+import Tests.Core.FloatGpu
+
+/-!
+# Tests
+
+Checked examples for the libraries. They live outside `PTXLean/` so that they can keep growing
+after the core is locked. Building this library runs them.
+-/

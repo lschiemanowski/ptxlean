@@ -1,0 +1,747 @@
+# Core design note
+
+Consolidated on 2026-11-16. Of the core, only `Config` (section 5.1) is written so far.
+Section numbers in parentheses such as (8.2.4) refer to the PTX ISA 9.5 spec. What the spec
+requires of the core, and the scoping decisions this note builds on, are in `docs/scoping.md`.
+
+## 1. How to read this note
+
+Every part carries one of three statuses:
+
+- **Decided**: agreed with the project owner. Section 13 lists the decisions with dates.
+- **Provisional**: a proposal that has not been reviewed in detail. Low-level choices are
+  made this way on purpose: they are to be confirmed or overturned by the pilot instructions
+  (section 11), not by review.
+- **Open**: not settled. Section 10 collects these.
+
+Lean fragments are sketches. Those marked "compiled" were type-checked on Lean v4.35.0 in a
+scratch file outside the repository.
+
+## 2. Project shape
+
+Status: decided.
+
+### 2.1 One package, three libraries
+
+```
+lakefile.toml
+PTXLean/Core.lean          PTXLean/Core/...
+PTXLean/Instructions.lean  PTXLean/Instructions/...
+PTXLean/Reals.lean         PTXLean/Reals/...
+```
+
+| Library | Depends on | Contents | Locked |
+|---|---|---|---|
+| `PTXLean.Core` | Lean core and `Std` | values, program representation, machine, kernel, reasoning interface | yes, after the conditions in section 11 |
+| `PTXLean.Instructions` | `PTXLean.Core` | instruction definitions and the feature availability table | no (agent phase) |
+| `PTXLean.Reals` | both, and Mathlib | real-number view of floats, error-bound lemmas, concrete admissibility predicates | no |
+
+The parser and the test harness live outside all three. So do the checked examples: they
+are a fourth library, `PTXLeanTests` in `Tests/`, built by a plain `lake build`, so that they
+can keep growing after the core is locked (provisional). Mathlib is a dependency of the
+package, so every checkout fetches it, but only `PTXLean.Reals` imports it; building the
+other two libraries compiles no Mathlib. Toolchain: Lean v4.35.0 with Mathlib `v4.35.0`.
+
+### 2.2 Import boundaries
+
+A single package does not stop one library from importing another, so
+`scripts/check-imports.py` enforces the direction, locally and in CI:
+
+- files under `PTXLean/Core` may import only `PTXLean.Core.*` and Lean's own `Init`, `Std`, `Lean`;
+- files under `PTXLean/Instructions` may additionally import `PTXLean.Instructions.*`;
+- only files under `PTXLean/Reals` may import Mathlib.
+
+Checking direct imports is enough: if every core file imports only core and Lean modules,
+nothing else can enter transitively. The same CI run will later carry the lock check
+(rejecting changes under `PTXLean/Core`) and the layer order of section 4.
+
+### 2.3 Lean's module system
+
+All three libraries use Lean's module system. Lean's own library and Mathlib are written
+this way, a module cannot import a non-module, and converting later would mean editing every
+locked core file. The house rule for every file:
+
+```lean
+module
+
+public import PTXLean.Core.Something     -- imports are public
+
+@[expose] public section                 -- declarations are public, bodies are exported
+
+def ...
+```
+
+- With `@[expose] public section`, other libraries can unfold and compute with a definition
+  (`rfl`, `decide`, `simp`), and derived instances such as `DecidableEq` work downstream.
+  This is the default because the semantics is meant to be reasoned about and executed.
+- Leaving a declaration out of the section (private), or public without `@[expose]` (only
+  its stated theorems are usable elsewhere), is a deliberate exception for helpers.
+- `#eval` and `native_decide` on imported definitions need an additional `meta import`.
+  Test files and the harness may do that, or stay non-module files; a non-module file can
+  import modules.
+- `import all`, which reveals another module's private declarations, is allowed only within
+  one library. Lake would permit it across the whole package, so the import check forbids it.
+- The import check also requires every file under `PTXLean/` to be a module.
+
+Observed on v4.35.0: a comment-only change in a core file does not rebuild dependents, but a
+proof-only change still did, although the Lean reference lists proofs as not exported.
+
+## 3. Architecture
+
+Status: decided.
+
+A small kernel with plug-ins. Each instruction's meaning is a **program over a fixed set of
+effects**; separate **interpreters** give the effects meaning. This is the approach of Sail
+(used for the formal ARM and RISC-V models) and of interaction trees in Coq.
+
+```
+Reals         theorems about values and executions (Mathlib)
+Instructions  plug-ins: one definition per instruction, written as effect programs
+------------------------------- lock boundary -------------------------------
+Core          kernel     effect programs, the effect list, interpreters, steps
+              machine    state, memory, trace
+              program    syntax, linked form, checking
+              values     bits, floats, config and gating: no effects at all
+```
+
+- **The core never enumerates instructions or features.** It defines the form of an
+  instruction definition and how definitions are run. The definitions and the feature
+  availability table are parameters supplied by `PTXLean.Instructions`.
+- **The lock boundary is a data type.** The effects are the constructors of one inductive
+  type. An instruction definition is a value built from them, so it cannot do anything the
+  kernel did not list.
+- **The core is closed.** All machine state and all effects are defined in the core. There
+  is no state the kernel does not interpret and no handler outside the lock. A feature whose
+  state the core lacks is reported as `unsupported` until a later, versioned core release
+  adds it.
+- **One definition, several readings.** The same program is run (testing against the GPU),
+  read as a relation (proofs, with "choose" meaning "there exists"), or run under an
+  instrumented interpreter that records what it does (the memory trace, checks on agent work).
+
+Rejected alternatives: one large inductive step relation (does not execute, and every new
+instruction edits the central definition); instructions as direct functions on machine state
+(no enforced boundary); a typeclass of operations with instructions polymorphic in the monad
+(several readings, but the definitions are not data).
+
+## 4. Structure of `PTXLean.Core`
+
+Status: decided in outline; the interfaces of the individual modules are provisional.
+
+Principles:
+
+- **One concept per module, layered imports.** A module imports only lower layers; the
+  import check will enforce the layer order.
+- **Generic mechanism apart from PTX content.** `Bits`, `Float` and `Prog` know nothing
+  about PTX and are usable and testable on their own.
+- **Static apart from dynamic.** What a program is (syntax, checking) is separate from what
+  happens when it runs (state, steps).
+- **Encapsulation through laws.** A module exports a type, its operations and the lemmas
+  that characterize them; clients reason with those lemmas and do not unfold the representation.
+- **Definitions apart from derived material.** The definitions that give PTX its meaning are
+  few and easy to find; lemmas and conveniences live in separate files.
+
+```
+4  Reasoning   Trust, Logic
+3  Kernel      Prog, Effect, InstrDef, Interp, Step, Run
+2  Machine     Memory, Thread, Machine, Trace
+1  Program     Syntax, Linked, Check
+0  Values      Config, Bits, Float, Types
+```
+
+| Module | Responsibility | Main representation |
+|---|---|---|
+| `Config` | versions, targets, availability | records; availability as a list of clauses |
+| `Bits` | views of raw bits beyond what `BitVec` has: resizing, lanes, padding | functions on `BitVec` |
+| `Float` | formats, exact operations, rounding, encoding | a format record; a value type over `Rat` |
+| `Types` | data type vocabulary, variable types, operand rules | a record: element type, count, stride |
+| `Syntax` | the module as written | tree: module, functions, statements, operands |
+| `Linked` | the module as executed: names resolved, instructions decoded once | arrays indexed by position |
+| `Check` | is a module valid for its config? | a decidable predicate with error reports |
+| `Memory` | byte storage, regions, address resolution | abstract type with read/write laws |
+| `Thread` | registers, call frames, pc, phase | record |
+| `Machine` | the grid of blocks and threads; launch setup | record of the above, plus memory |
+| `Trace` | events and the ordering between them | list of event records |
+| `Prog` | effect programs and their generic readings | free monad |
+| `Effect` | the closed list of effects, control results, oracle codes | one inductive type |
+| `InstrDef` | the form of an instruction definition, and the lookup table type | record of decoder, features, program |
+| `Interp` | what each effect does to a machine | one handler per reading |
+| `Step` | one transition: thread, group or environment | function from machine and oracle to machine |
+| `Run` | whole executions and the behaviours of a module | iteration of `Step` |
+| `Trust` | the named assumptions | predicates on traces and modules |
+| `Logic` | proof rules for programs and steps | lemmas only |
+
+Information flow:
+
+- **Static, once:** text, `Syntax`, `Linked`, with `Check` using `Config` and the
+  instruction table along the way. Errors stop here.
+- **Dynamic, repeatedly:** `Step` picks a transition and looks up the instruction's program
+  in `Linked`; `Interp` runs it against `Machine`, consulting the oracle and appending to `Trace`.
+- **Proofs** attach at layer 4 and talk about `Run`, using laws from the layers below.
+
+## 5. Layer 0: values
+
+Pure definitions with no effects. They do not depend on any open question.
+
+### 5.1 `Config`: versions, targets and gating
+
+Status: implemented in `PTXLean/Core/Config/` (provisional until the pilot), with lemmas in
+`Config/Lemmas.lean` and checked examples in `Tests/Core/Config.lean`. The target floor is decided.
+
+```lean
+structure Version where major : Nat; minor : Nat          -- ordered lexicographically
+inductive Suffix | base | f | a
+structure Arch where num : Nat; suffix : Suffix            -- sm_120a is ⟨120, .a⟩
+
+structure Config where
+  version     : Version
+  arch        : Arch
+  addressSize : AddrSize                                   -- 32 or 64 (11.1.3)
+  options     : TargetOptions                              -- texturing mode, map_f64_to_f32, debug
+
+inductive TargetRule
+  | all                    -- every target
+  | atLeast (n : Nat)      -- sm_n or higher
+  | exact   (n : Nat)      -- sm_na only
+  | family  (n : Nat)      -- sm_nf or higher in the same family
+
+structure Clause where
+  since : Version
+  rule  : TargetRule
+  until : Option Version := none                           -- for renamed or removed names
+
+abbrev Availability := List Clause                         -- available if any clause matches
+abbrev FeatureTable := Feature → Option Availability       -- supplied by PTXLean.Instructions
+```
+
+- A *feature* is an opaque key (`Feature`). `PTXLean.Instructions` supplies the feature
+  table and, per instruction form, the list of features it uses. This is how availability
+  attaches to a type, qualifier or shape instead of a whole instruction. The core defines
+  the types and `Availability.holds`, and contains no features.
+- **Target names are gated by a table in the core** (`knownTargets`, from spec 11.1.2):
+  each name with the version that introduced it, and an end version for `sm_101*`.
+- **`sm_101` and `sm_110` are one architecture.** Every comparison of architecture numbers
+  goes through `Arch.canon`, which maps 101 to 110.
+- **Families** follow Table 70: the family of an architecture is its canonical number
+  divided by ten.
+- **A family rule is satisfied by `f` and by `a` targets**, never by baseline ones.
+- **Proved:** the version order is a total order; a clause without an end version keeps
+  holding in every later version (`Availability.holds_mono`), the basic fact behind "PTX
+  versions are additive".
+- **Target floor (decided):** `Config.hasSemantics := 70 ≤ arch.canonNum`. Below that a
+  module can be checked but not executed.
+- Not yet handled: a module that switches `.target` mid-file (11.1.2). Each statement is to
+  be gated against the target in force at that point, with the dynamic semantics using the
+  highest one; this belongs to `Check`.
+
+Checked against `ptxas` 9.2 by assembling one-instruction kernels, and reproduced as examples:
+the first version of nine target names; a family-only feature (`add.u8x4`) across nine
+targets; a feature with six clauses (`setmaxnreg`) across twenty configurations; an
+architecture-exact feature (`wgmma.fence`). All verdicts agree with the definitions. The
+local `ptxas` knows only targets 75 to 121 and not `sm_101` or `sm_107`, so rows for other
+targets rest on the spec alone.
+
+### 5.2 `Bits` and `Types`: values and type vocabulary
+
+Status: implemented in `PTXLean/Core/Bits/` and `PTXLean/Core/Types/` (provisional until the
+pilot), each with a `Lemmas.lean`, and checked examples in `Tests/Core/Bits.lean` and
+`Tests/Core/Types.lean`.
+
+- **Storage is untyped bits.** A register holds a `BitVec w` with `w ∈ {1, 8, 16, 32, 64, 128}`
+  (1 only for predicates; 5.1.1); a vector register (`.v2`, `.v4`) holds the concatenation of
+  its elements. There are no tagged values and no "poison" value.
+- **`Bits` is generic and small.** Lean's `BitVec` already gives the unsigned and signed
+  views and the arithmetic. `Bits` adds `resize` (chop, zero- or sign-extend) and the lanes of
+  a value that packs several elements: `lane`, `pack`, `setLane`, and `Padded` for "the bits
+  between elements are zero". Lane 0 is the least significant.
+- **One description of data types, by structure.** A `DataType` is an element type, a count,
+  and the bits each element occupies (`stride`). Fundamental types, alternate formats,
+  sub-byte integers and packed types are all instances; the 55 names the spec uses are listed
+  in `DataType.named`. Semantics is written against the structure, so one definition serves
+  every width and packing. Example: `.e2m1p4x4` is four 4-bit `e2m1` elements at stride 8.
+- **Sub-byte elements are lanes, never registers.** PTX has 1-, 2-, 4-, 6- and 7-bit element
+  types, but only inside a wider register or in memory. Padding is expressed by a stride
+  larger than the element.
+- **Fundamental types are a subset**, `DataType.fundamental` (Table 8). A `VarType` is a
+  fundamental type or a vector of two or four of one, at most 128 bits (5.4.2).
+- **Operand rules.** `DataType.accepts` is the ordinary rule (compatibility, 5.2.1; a type
+  that is not fundamental needs a bit-typed register of exactly its width). `acceptsWide` is
+  the relaxed rule of `ld`, `st` and `cvt` (9.4.1), with `narrow` and `widen` for the values.
+  Reading an operand is always `t.narrow`, writing a result always `t.widen`, so instruction
+  definitions need no width casts.
+- **Layout confirmed on the GPU** (section 12): little-endian memory, element 0 of a vector
+  at the lowest address, packed elements as adjacent fields with padding above the element.
+- **Proved:** a lane read back from a packed value is the element put there; a padded value
+  is determined by its lanes; a result widened into a larger register and narrowed again is
+  unchanged, and widening preserves the signed or unsigned value; compatibility is symmetric.
+- Not here: the float formats behind `FloatKind` (5.3); which types an instruction accepts
+  (its decoder and the feature table).
+
+Checked against the spec and `ptxas` 9.2: Tables 27 and 28 are reproduced in all 256 cells
+each; for `ld` and `st`, `ptxas` agrees with their accept/reject pattern in all 240 cells
+that can be tested. Further probes cover compatibility with `add` and `xor`, 25 variable
+declarations, and the operand types of alternate and packed formats in `cvt`.
+
+Where the spec and `ptxas` differ, the spec is followed and the difference is recorded in
+the tests (marked DIFFERS):
+
+- `ptxas` accepts an `.f16x2` register with integer instruction types of up to 32 bits
+  (`add.s32`, `ld.global.u8`, ...). The spec makes a floating-point type compatible only with
+  itself and with bit types. The core rejects these programs.
+- Read literally, 5.2.1 makes `.f16x2` and `.f32` compatible (same basic type, same size).
+  `ptxas` rejects the combination and so does the core.
+
+### 5.3 `Float`
+
+Status: implemented in `PTXLean/Core/Float/` (provisional until the pilot), with the mapping
+from PTX types in `PTXLean/Core/Types/Float.lean`. Checked examples are in
+`Tests/Core/Float.lean`; the comparison with the GPU is in `Tests/Core/FloatGpu.lean`.
+
+```lean
+structure FloatFormat where
+  expBits    : Nat
+  manBits    : Nat
+  signed     : Bool            -- false for ue8m0, ue4m3, ue5m3
+  specials   : FloatSpecials   -- ieee | nanOnly | none: what the largest exponent encodes
+  subnormals : Bool            -- false for ue8m0, which has no zero either
+
+inductive FVal                 -- what an encoding stands for; belongs to no format
+  | nan
+  | inf    (neg : Bool)
+  | zero   (neg : Bool)
+  | finite (q : Rat)           -- q ≠ 0
+```
+
+- **Every operation is exact arithmetic on rationals followed by one rounding step.**
+  `FVal.add`, `mul`, `div`, `fma` compute the mathematical result, with the IEEE 754 rules
+  for zeros, infinities and invalid operations. `FloatFormat.round` is the only place where
+  precision is lost. This replaced the earlier plan of a rounding primitive over integer
+  mantissas with a sticky bit: with `Rat` in Lean core the exact result can simply be
+  written down, which is easier to audit and is the statement the error-bound proofs need.
+- **Square root** is the one operation without a rational result. `sqrtStandIn` gives a
+  rational that rounds the same way as the true root in every mode, from an integer square
+  root (`isqrt`, proved correct).
+- **Formats are described, not listed.** The three kinds of `specials` and the `subnormals`
+  flag cover all formats of spec 5.2.3. `FloatKind.format?` maps each PTX type to its format;
+  **tf32** has none, because its layout is implementation defined.
+- **NaN has no payload in `FVal`.** `encode?` fails on NaN and on any value the format cannot
+  hold, and the caller supplies the bits. Single- and half-precision results are "an
+  unspecified NaN" (9.7.3), so the instruction asks the oracle; double precision keeps
+  payloads, which the instruction does on the encodings.
+- Rounding modes: `.rn`, `.rna`, `.rz`, `.rm`, `.rp`. `.rs` is not a mode of `round`; it is to
+  be built by the instruction from `.rz` and rounding away from zero. `IntRounding` (`.rni`,
+  `.rzi`, `.rmi`, `.rpi`) rounds a rational to an integer.
+- **Left to the instructions, on purpose:** `.ftz`, `.sat`, `.satfinite`, `.relu`; which NaN
+  to return; what a format without infinity, zero or sign does with a value it cannot hold.
+  `round` returns an `FVal` (possibly an infinity or a zero), so these are small steps
+  around it. Two such rules were observed on the GPU and are stated in the test file, not
+  in the core: `.satfinite` clamps to the largest finite number, and a conversion to
+  `.ue8m0` of a value below the smallest number gives the smallest number.
+- **Proved:** the exact operations and their rounded forms are commutative; rounding leaves
+  zeros, infinities and NaN alone; `isqrt` is the integer square root.
+- **Not proved here:** that `round` returns a neighbour of the exact value, and the error
+  bounds that follow. These are statements over the reals and belong to `PTXLean.Reals`.
+- Small examples can be proved by evaluation in the kernel (`decide +kernel`), including
+  double precision at the edges of its range.
+
+Checked against an RTX 5090 (`scripts/probes/float-vectors.py` generates the reference
+results, about 130,000; a model with a wrong rounding mode, or with `fma` as multiply then
+add, is rejected by the same checks):
+
+| What | Formats | Modes |
+|---|---|---|
+| `add`, `sub`, `mul`, `div`, `fma`, `sqrt` | f32, f64 | rn, rz, rm, rp |
+| `add`, `sub`, `mul`, `fma` | f16, bf16 | rn (the only one they have) |
+| `cvt` between formats | f64 to f32, f32 to f16, f32 to bf16 | rn, rz, rm, rp (bf16: rn, rz) |
+| `cvt` integer to float | s32, u32, s64, u64 to f32 and f64 | rn, rz, rm, rp |
+| `cvt` float to integer, in range | f32 to s32 | rni, rzi, rmi, rpi |
+| decoding, every encoding | e4m3, e5m2, e2m3, e3m2, e2m1, ue8m0, s2f6 | exact |
+| encoding, a sweep of the range | e4m3, e5m2, e2m3, e3m2, e2m1 (rn); ue8m0 (rz, rp) | as listed |
+
+Inputs are special values (zeros, subnormals, ties, the largest numbers, infinities, NaN),
+all pairs of them, and pseudo-random values.
+
+What the GPU settled that the spec does not say: formats without NaN treat the largest
+exponent as an ordinary one; `.e4m3` has ordinary numbers next to its two NaN encodings;
+`.ue8m0` has no zero and no subnormals; padding bits above a 6-bit or 4-bit element are
+ignored on input.
+
+Not checked on the GPU: `.rna` (no instruction on these formats uses it); `.ue4m3` and
+`.ue5m3`, and `.rz` for the small signed formats, which need a PTX version later than the
+local toolkit's 9.2; `.tf32`.
+
+## 6. Layer 1: program
+
+### 6.1 `Syntax`
+
+Status: provisional.
+
+A deep embedding with uniform instructions:
+
+```lean
+structure Instr where
+  guard    : Option Guard         -- @p or @!p
+  opcode   : OpName               -- structured name, not a closed enumeration
+  mods     : List Modifier        -- everything written after the opcode, in order
+  operands : List Operand
+```
+
+- Operands: register, vector tuple, immediate, address expression, array element, label,
+  function symbol, special register (with component), bit bucket `_`, call parameter lists.
+- Constant expressions are evaluated before the core sees them (rules of 4.5.5); the syntax
+  holds `.s64`/`.u64`/`.f64` constants and the exact-bits forms `0f…`/`0d…`.
+- A module holds the header (`.version`, `.target`, `.address_size`), global declarations
+  (state space, type, alignment, array shape, initializer, attributes, linkage) and functions
+  (`.entry`/`.func`, parameters, nested blocks, labelled statements, in-body directives).
+- Opcode names are open, with a lookup table, instead of a closed Lean enumeration. This is
+  what lets the core be locked, at the cost of weaker static guarantees.
+- The parser is untrusted glue outside the core: it is checked by round-tripping and by
+  comparing its accept/reject verdict with `ptxas`.
+
+### 6.2 `Linked`
+
+Status: decided in outline (it is part of the module structure); details provisional.
+
+The form the kernel executes. Linking resolves labels to positions and register names to
+width-typed registers, and decodes each instruction once into the typed form its definition
+declares. It keeps name resolution and decoding out of the execution loop and out of every
+proof about a step, at the cost of a translation step and a second program type.
+
+### 6.3 `Check`
+
+Status: provisional.
+
+A decidable predicate with error reports: every instruction decodes, operands have the types
+its form requires, every feature used is available under the config in force at that
+statement, and target names are valid for the version.
+
+## 7. Layer 2: machine
+
+### 7.1 `Thread` and `Machine`: state
+
+Status: provisional, except that the state is closed (decided).
+
+```
+Machine
+├─ global and const memory, kernel parameters
+├─ in-flight operations
+├─ trace of events
+└─ CTAs (grouped into clusters by index)
+   ├─ shared memory
+   ├─ barrier state
+   └─ threads (grouped into warps and warpgroups by index)
+      ├─ call frames: registers, .param variables, return point
+      ├─ pc, phase index, status (running / exited)
+      └─ local memory and stack pointer
+```
+
+- Warps, warpgroups (four consecutive warps) and clusters are derived from indices, not
+  separate containers.
+- Registers are per call frame, since PTX registers are function-scoped. The carry flag is a
+  hidden per-thread register.
+- A `Launch` record fixes grid, cluster and block dimensions, the entry function, parameter
+  bytes, initial memory, and the address-window layout. Special registers are computed from
+  it and the thread's position; time-like ones come from the oracle.
+- Which further kinds of state the core carries before the lock (for example tensor memory)
+  is decided by the coverage pass (section 11).
+
+### 7.2 `Memory`
+
+Status: provisional.
+
+- Each addressable state space is a byte map with allocated regions; an access outside every
+  region, or to a read-only region for writing, is undefined behaviour.
+- Addresses are plain integers of the module's address size. Generic addressing (6.4.1.1)
+  is resolved through the windows in the launch layout:
+  `resolve : GenericAddr → Option (Space × Offset)`. `.shared::cluster` resolves into the
+  shared memory of any CTA in the cluster.
+- Alignment to the access size is checked on every access (6.4.1); violation is undefined.
+- Bytes are always concrete. Memory the spec leaves uninitialized gets its contents from the
+  oracle at allocation ("unknown but constant", 8.2.6); there is no "undefined byte" value.
+
+### 7.3 `Trace`
+
+Status: decided that events keep their qualifiers; the event vocabulary is provisional.
+
+Every memory access appends an event carrying thread, kind (read, write, read-modify-write),
+space, address, size, bytes, and the qualifiers the instruction was written with: semantics
+(weak, relaxed, acquire, release, acq_rel, volatile, mmio), scope and proxy. The sequential
+semantics ignores the qualifiers; they are kept for the `Synchronized` predicate and for a
+possible later formalization of the spec's memory model (chapter 8). There is one event per
+scalar memory operation; the events of a vector or packed access are marked as mutually
+unordered (8.2.4). Synchronization (barrier completion and the like) is recorded as events too.
+
+## 8. Layer 3: kernel
+
+### 8.1 `Prog`: effect programs
+
+Status: decided as the mechanism. The definitions below were compiled, together with a toy
+effect type, the three kinds of interpreter and two small proofs.
+
+```lean
+/-- A program over an effect type `E`: a result, or one effect and a continuation. -/
+inductive Prog (E : Type → Type) (α : Type) : Type 1 where
+  | pure (a : α) : Prog E α
+  | step {ι : Type} (e : E ι) (k : ι → Prog E α) : Prog E α
+
+/-- Executable reading: interpret every effect in a monad `M`. -/
+def Prog.run {M : Type → Type} [Monad M] (h : {ι : Type} → E ι → M ι) : Prog E α → M α
+
+/-- Relational reading: `h e s x s'` says effect `e` may answer `x`, moving state `s` to `s'`. -/
+inductive Prog.Rel (h : {ι : Type} → E ι → σ → ι → σ → Prop) : Prog E α → σ → α → σ → Prop
+```
+
+The answer type depends on the effect, and `Prog E` is a monad, so instruction definitions
+are written in `do` notation. Two things the experiment showed:
+
+- **Programs are data, but not syntax.** A continuation is a Lean function, so a program
+  cannot be analysed without running it. What works is an instrumented interpreter: run the
+  program with chosen answers and record the effects it performs. Checks such as "writes only
+  its destination register" are therefore tests over sampled inputs, or proofs, not a
+  syntactic scan.
+- **Proofs need their own tooling.** A direct proof about a four-effect program through the
+  relational reading took one case split per effect. A proof calculus is needed (section 9.2).
+
+### 8.2 `Effect`: the effect list
+
+Status: decided that the list is closed and lists kinds of interaction with the machine, not
+instructions. The list itself is provisional; a sketch with four instruction bodies was compiled.
+
+Principle: an operation is a primitive effect only if it touches something the kernel owns
+(machine state, the oracle, the outcome). Everything else is ordinary Lean code or a helper
+program built from the primitives.
+
+| Effect | Answer | Notes |
+|---|---|---|
+| `ctx` | the context record | read-only: config, `Impl`, launch data, own ids |
+| `readReg r` | `BitVec w` | `r : Reg w`, with the width in the type |
+| `writeReg r v` | nothing | predicates are width-1 registers |
+| `load acc addr n` | `BitVec (8·n)` | `acc` is the access descriptor: space, semantics, scope, proxy |
+| `store acc addr n v` | nothing | |
+| `choose c ok` | a value of the coded type `c` | the oracle's answer must satisfy `ok` |
+| `fail f` | empty type | undefined or unsupported; the program cannot continue |
+
+Not yet placed: stack allocation, register access for the other participants of a group
+step, barrier state, in-flight operations, synchronization events.
+
+- **Control flow is the program's result, not an effect**: `next`, `jump`, `call`, `ret`,
+  `exit`, `trap`, or "go to phase k". There is exactly one control decision per instruction.
+- **Register widths are in the type**, so a width mismatch is a compile error. Decoding
+  therefore needs the register declarations, which is one reason for `Linked`.
+- **`choose` asks for a coded type** (boolean, `w` bits, a bounded number, float values), so
+  the oracle is plain data and can be replayed from a hardware run.
+- **No atomic-update primitive.** A load and a store in one instruction are already atomic
+  (section 8.5); the access descriptor marks them as one read-modify-write for the trace.
+- Not effects: bit and float computation, address resolution and special registers (pure
+  functions of the context), the width rules, lane access.
+
+### 8.3 `InstrDef`: the plug-in interface
+
+Status: decided that the core holds only the interface; the record is provisional.
+
+```lean
+structure InstrDef where
+  name     : OpName
+  Form     : Type                                   -- the instruction's own decoded form
+  decode   : Instr → Except DecodeError Form
+  features : Form → List Feature
+  group    : Form → Group                           -- single thread, warp, warpgroup or CTA
+  exec     : Form → Prog Eff Control
+```
+
+`InstrDef` contains no instructions. The definitions and the lookup table live in
+`PTXLean.Instructions` and are passed to the kernel as a parameter, as is the feature
+availability table. The core compiles, and can be locked, with no instruction defined.
+
+### 8.4 `Interp`: outcomes and nondeterminism
+
+Status: the mapping below is decided; how it is expressed in the handlers is provisional.
+
+```lean
+inductive Outcome (α : Type)
+  | ok          (a : α)
+  | undefined   (why : UBReason)      -- the spec gives the execution no meaning
+  | unsupported (what : String)       -- recognized, but not (yet) given semantics
+```
+
+| Kind of underspecification | Mechanism |
+|---|---|
+| Undefined on a violated precondition | `undefined`; kernel theorems prove it unreachable |
+| Undefined on non-uniform warp execution | same, raised by the group-step rule |
+| Unspecified value | `choose`: the oracle supplies the value |
+| Unspecified computation with a bound | `choose` under an admissibility predicate |
+| Implementation-defined | a field of an `Impl` record (warp size, layout, byte order, ...) |
+
+- **The oracle** is an explicit input. Given an oracle, execution is a function, so it can
+  be run and tested; quantifying over oracles gives the relational reading. "Bit-exact up to
+  nondeterminism" means: for every admissible oracle.
+- **Admissibility.** `Impl` carries `admissible : ApproxOp → List FVal → FVal → Prop`. The
+  core treats it abstractly, because the spec states these bounds against real functions;
+  `PTXLean.Reals` defines it from the spec's ulp, relative and absolute error bounds. `mma`
+  accumulation uses the same hook: the allowed results are those of some accumulation order
+  and rounding within the stated precision (9.7.16.5.14).
+- In differential tests the oracle is replayed from the hardware run: oracle-supplied values
+  are taken from the observed result and checked for admissibility where that is decidable.
+
+### 8.5 `Step`: transitions
+
+Status: atomicity and phases are decided; the rest is provisional.
+
+One transition is one of:
+
+1. **A thread step**: one thread executes the instruction at its pc.
+2. **A group step**: a set of threads positioned at the same collective instruction execute
+   it together. The definition declares its group (warp, warpgroup, CTA) and, for `.sync`
+   forms, a member mask. The step is enabled when the participants have converged.
+   Violations the spec declares undefined (executing thread outside its mask, an exited
+   participant, differing qualifiers) yield undefined behaviour.
+3. **An environment step**: a transition not owned by a thread, which completes an in-flight
+   operation such as an asynchronous copy. In-flight operations are data records in the
+   machine state, never suspended programs.
+
+- **Atomic instructions, phases for waiting (decided).** An instruction is one atomic
+  transition. An instruction that waits (a barrier, a wait on an async group) is a fixed
+  sequence of phases; each phase is an atomic transition that is enabled only when its
+  readiness condition holds. The thread stores the phase index, which resets when the pc
+  advances. Example, `bar.sync`: phase 0 is always enabled and records the arrival,
+  completing the barrier if this is the last arrival; phase 1 is enabled once the barrier
+  has completed and moves on.
+- Reasons: in `Synchronized` executions another thread cannot observe a state inside an
+  instruction, so finer steps add interleavings without adding behaviours we could trust;
+  per-instruction lemmas are statements about one transition; every transition is total
+  because effect programs are finite.
+- Accepted consequences: weak accesses appear atomic, although the spec guarantees
+  whole-value atomicity only for strong operations (8.10.3), which only a racy program could
+  observe; waiting instructions are written as small state machines.
+- The scheduler asks the oracle which enabled transition runs next.
+- Each thread has its own pc and call stack, as on `sm_70` and later (3.2). The `.uni`
+  hints do not affect the semantics.
+- Guards (`@p`) are handled by the kernel: a false guard skips the instruction.
+
+### 8.6 `Run`: executions and behaviours
+
+Status: fusion as a static relation is decided; the rest is provisional.
+
+`Run` iterates `Step` from a launch to completion and defines the behaviours of a module.
+
+**Multiply-add fusion is static.** `add`/`sub`/`mul` without a rounding modifier may be fused
+into a multiply-add by the assembler (9.7.3). Since that is the assembler's decision, it is
+modelled as a relation on modules, `Fuses P P'` (some unrounded `mul`/`add` pairs replaced by
+`fma`), and the behaviours of `P` are the union over all such `P'`. The predicate
+`ExplicitRounding P` (every float instruction has a rounding modifier) makes `P' = P`.
+
+## 9. Layer 4: reasoning
+
+### 9.1 `Trust`: what is assumed
+
+Status: decided as the approach; the exact predicates are provisional.
+
+`Trust` is the one place that lists the gaps between the model and real hardware that Lean
+cannot check. Each is a named predicate, and theorems carry them as hypotheses.
+
+1. **`Synchronized trace`**: any two memory events from different threads that overlap, at
+   least one a write, are ordered by *happens-before*: the transitive closure of program
+   order and synchronization edges (barrier completion, a release observed by an acquire,
+   thread start and end), computed from the trace.
+   **Assumption A1**: for executions satisfying this, the spec's memory model (chapter 8)
+   allows no outcome beyond the sequential ones, at any granularity of interleaving. The
+   argument would go through the Coherence and Causality axioms (8.10.1, 8.10.6) and the
+   reordering of race-free blocks; it is not proved. Race freedom in the spec's own sense is
+   not enough, because conflicting strong operations are not a data race (8.7.1) yet may
+   behave non-sequentially without `fence.sc`.
+2. **`ExplicitRounding module`**: see section 8.6. Assumption: fusion is the only
+   value-changing transformation `ptxas` performs.
+3. **Admissible oracle**: the values the oracle supplies respect the spec's bounds.
+4. **Target floor**: `Config.hasSemantics`.
+
+Most of these are properties proved about a specific kernel or checked by inspection. What is
+taken on faith is the link behind each one.
+
+### 9.2 `Logic`: what is derived
+
+Status: provisional; its usability is something the pilot must demonstrate.
+
+Theorems only, so Lean checks all of it and it adds nothing to what must be trusted:
+
+- **Rules for effect programs**: one rule per effect plus sequencing (a weakest-precondition
+  calculus), so a proof about an instruction never unfolds the interpreter.
+- **Facts about single steps**: for example, one thread's step leaves other threads'
+  registers unchanged, and a step is deterministic once the oracle is fixed.
+- **Rules for whole runs**: a property preserved by every step holds in every reachable
+  state; straight-line code in one thread can be reasoned about as a sequence.
+
+## 10. Open questions
+
+1. **The effect set.** The provisional list of section 8.2 has unplaced items, and the split
+   between primitives and helpers is to be confirmed by the pilot.
+2. **Readiness conditions.** Waiting is a readiness condition per phase (decided); its form,
+   presumably a read-only program, is not fixed.
+3. **Collective instructions.** One program run once for the whole group, with
+   thread-indexed register effects, or one program per thread joined by a rendezvous rule.
+4. **Completion of in-flight operations.** Whether the kernel defines what completing each
+   kind of record does, or the instruction definition supplies a completion program.
+5. **Interpreters and how they relate.** Which interpreters belong to the kernel, and the
+   theorem tying them together: a run with a given oracle is one of the relational runs, and
+   every relational run arises from some oracle. Also whether the trace is produced by the
+   memory handler or by a separate interpreter.
+6. **What the kernel guarantees.** The step-level theorems that instruction proofs rely on,
+   and the proof calculus.
+7. **Trusted base.** A precise statement of what has to be trusted: Lean, the core
+   definitions, the instruction definitions and the syntax tree as input; the parser is only tested.
+8. **`Synchronized` and atomics.** In its strict form the predicate excludes concurrent
+   `atom`/`red` updates to one location, which the Atomicity axiom (8.10.3) allows. Relaxing
+   it needs a further argument.
+
+## 11. Conditions for locking the core
+
+1. **Pilot instructions**, one per archetype (`docs/scoping.md`, section 4), including one
+   added after 7.0, one deprecated form and `mma.sync`. They confirm or overturn the
+   provisional parts of this note.
+2. **Coverage pass.** For every instruction family in the spec, one line stating which
+   effects and which state it needs, without implementing it. The scoping read only sampled
+   the instruction chapter, so this pass is what shows whether the closed effect list and
+   state inventory are sufficient, and which families start as `unsupported`.
+3. **An end-to-end proof** on a small kernel with an error bound, through `PTXLean.Reals`.
+4. **Differential tests** of the pilot against the GPU.
+
+## 12. Assumptions to test
+
+- *Confirmed on an RTX 5090* (`scripts/probes/`, 2026-11-17): the layout the core assumes.
+  - Memory is little-endian for 16-, 32-, 64- and 128-bit accesses; the spec does not say.
+  - Element `i` of a vector access is at the address plus `i` times the element size, and
+    `.x` is element 0. A `.v2 .u64` access and a `.b128` access of the same bytes agree, so a
+    vector register is the concatenation of its components with component 0 in the low bits.
+  - The elements of a packed value are adjacent bit fields with no carry between them
+    (`add.u16x2`, `add.u8x4`, `add.f16x2`), and padding sits above the element
+    (`cvt` to `.e2m3x2`).
+  - Where the spec says "upper bits" it means the most significant ones (`cvt` to `.f16x2`,
+    `.e4m3x2`, `.e2m1x2`).
+  - Which lane is called "lane 0" is a naming choice of the core and cannot be wrong; the
+    points above are what makes lane `i` the element at the `i`-th lowest address.
+- *Confirmed with `ptxas` 9.2:* an `a` target also satisfies the `family` rules of its own
+  architecture and of earlier ones in its family.
+- `.ue4m3` and `.ue5m3` are taken to be `.e4m3`-like without the sign bit (subnormals, a zero,
+  one NaN encoding). The local toolkit cannot assemble them.
+- Fusion is the only value-changing transformation `ptxas` performs; the spec says "in particular".
+- Assumption A1 (section 9.1) cannot be tested, only argued.
+
+## 13. Decision log
+
+All on 2026-11-16.
+
+| Decision | Where |
+|---|---|
+| Dynamic semantics only for `sm_70` and later | 5.1 |
+| Sequentially consistent executable core; memory events keep their qualifiers; the trust condition is a named predicate. The spec's axiomatic memory model is not formalized now | 7.3, 9.1 |
+| Fusion is nondeterministic, with a predicate under which the choice disappears | 8.6 |
+| One Lake package with three libraries; boundaries enforced by an import check | 2.1, 2.2 |
+| Lean v4.35.0 with Mathlib `v4.35.0`; Lean's module system in all three libraries | 2.1, 2.3 |
+| Architecture: a small kernel with plug-ins; instruction meanings are effect programs read by interpreters | 3 |
+| One instruction is one atomic transition; waiting instructions are sequences of phases | 8.5 |
+| The core is closed: no open extension of state or effects. This replaced an earlier decision that the core state be extensible | 3, 7.1 |
+| In-flight operations are data records in the machine state | 8.5 |
+| The core holds only the interface for instruction definitions, never the definitions | 8.3 |
+| Module structure of the core in five layers | 4 |
+| A coverage pass is a condition for locking | 11 |
+| Low-level choices are recorded as provisional and validated by the pilot, not by review | 1 |
+| Where `ptxas` accepts more than the spec, the core follows the spec and the tests record the difference | 5.2 |
+| Floating point is exact rational arithmetic followed by one rounding step; bulk agreement with the GPU is checked by evaluation, small examples in the kernel | 5.3 |
