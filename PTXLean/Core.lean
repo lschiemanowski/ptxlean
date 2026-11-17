@@ -4,6 +4,9 @@ public import PTXLean.Core.Config
 public import PTXLean.Core.Bits
 public import PTXLean.Core.Float
 public import PTXLean.Core.Types
+public import PTXLean.Core.Syntax
+public import PTXLean.Core.Linked
+public import PTXLean.Core.Check
 
 /-!
 # PTXLean.Core

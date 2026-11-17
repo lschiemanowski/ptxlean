@@ -1,0 +1,172 @@
+module
+
+public import PTXLean.Core.Syntax
+public import PTXLean.Core.Linked.SpecialReg
+
+/-!
+# Linked programs: definitions
+
+The form of a program that is executed. Compared with the syntax:
+
+* every name is resolved: a register is a number with its type, a variable is a reference
+  into a table of declarations, a label is a position, a function is an index;
+* every constant expression is evaluated;
+* a function body is its instructions only, so a position (`pc`) is an index into it;
+  declarations, labels and block markers are gone;
+* every instruction is decoded once, into a `Form`.
+
+`Form` is a parameter. The core does not know what a decoded instruction looks like; the
+instruction set supplies the type together with a `Decoder`, the static half of the
+instruction interface. Its dynamic half, what a form does when executed, is supplied to the
+kernel (layer 3) for the same `Form`.
+-/
+
+@[expose] public section
+
+namespace PTX
+
+universe u
+
+/-- A register of a function: its number in the function's register file, and its type. -/
+structure RegRef where
+  id   : Nat
+  type : VarType
+deriving DecidableEq, Repr
+
+/-- Whether a variable is declared at module scope or inside a function. -/
+inductive VarScope where
+  | module
+  | function
+deriving DecidableEq, Repr
+
+/-- A variable in memory: an index into the module's or the function's table of variables,
+with its state space. -/
+structure VarRef where
+  scope : VarScope
+  idx   : Nat
+  space : StateSpace
+deriving DecidableEq, Repr
+
+/-- A resolved atom. -/
+inductive LAtom where
+  /-- A register, or one component of a vector register. -/
+  | reg (r : RegRef) (comp : Option (Fin 4) := none)
+  /-- A special register, or one component of it. -/
+  | sreg (r : SpecialReg) (comp : Option (Fin 4) := none)
+  /-- The value of a register plus a constant (inside an address). -/
+  | regOff (r : RegRef) (offset : Const)
+  /-- The address of a variable plus a constant. -/
+  | var (v : VarRef) (offset : Const := .s64 0)
+  /-- A constant. -/
+  | imm (c : Const)
+  /-- A position in the current function. -/
+  | label (pc : Nat)
+  /-- The table of an indexed branch: the label of a `.branchtargets` directive. -/
+  | branchTargets (pcs : List Nat)
+  /-- A function, as an index into the module's functions. -/
+  | func (f : Nat)
+  /-- The possible targets of an indirect call: the label of a `.calltargets` directive. -/
+  | callTargets (fs : List Nat)
+  /-- The signature of an indirect call: the label of a `.callprototype` directive, as an
+  index into the function's prototypes. -/
+  | prototype (p : Nat)
+  /-- The bit bucket. -/
+  | bucket
+deriving DecidableEq, Repr
+
+/-- A resolved operand: the same shapes as in the syntax, over resolved atoms. -/
+abbrev LOperand := OperandOf LAtom
+
+/-- An instruction with resolved operands, not yet decoded. This is what a decoder sees. The
+guard is not part of it: guards are handled uniformly by the kernel. -/
+structure LInstr where
+  opcode   : String
+  mods     : List String := []
+  operands : List LOperand := []
+deriving DecidableEq, Repr
+
+/-- Why an instruction could not be decoded. -/
+inductive DecodeError where
+  /-- No instruction has this opcode. -/
+  | unknownOpcode (opcode : String)
+  /-- The instruction exists in PTX, but this instruction set does not define it (yet). -/
+  | unsupported (reason : String)
+  /-- This is not a valid instruction: wrong modifiers, operand shapes or operand types. -/
+  | invalid (reason : String)
+deriving DecidableEq, Repr
+
+/-- The static half of the instruction interface: how instructions are decoded and which
+features each decoded form uses. It is supplied by the instruction set. -/
+structure Decoder (Form : Type u) where
+  /-- Decode an instruction under the configuration in force. This is also where operands
+  are checked against the instruction's type. -/
+  decode   : Config → LInstr → Except DecodeError Form
+  /-- The features a form depends on; each must be available for the module to be valid. -/
+  features : Form → List Feature
+
+/-- One instruction of a linked function. -/
+structure LStmt (Form : Type u) where
+  /-- The guard: a predicate register, and whether it is negated. -/
+  guard : Option (RegRef × Bool) := none
+  /-- The instruction as resolved, kept for reports and static checks. -/
+  instr : LInstr
+  /-- The instruction as decoded. -/
+  form  : Form
+
+/-- A formal parameter: a register or a variable of the function. -/
+inductive ParamRef where
+  | reg (r : RegRef)
+  | var (v : VarRef)
+deriving DecidableEq, Repr
+
+/-- The signature given by a `.callprototype` directive. -/
+structure Prototype where
+  ret    : List VarDecl
+  params : List VarDecl
+  tuning : List Tuning := []
+deriving DecidableEq, Repr
+
+/-- A linked function. -/
+structure LFunction (Form : Type u) where
+  name       : String
+  kind       : FuncKind
+  linkage    : Linkage := .none
+  /-- The configuration in force where the function is defined. -/
+  config     : Config
+  /-- The register file: register `i` has type `regs[i]`. -/
+  regs       : List VarType := []
+  /-- The function's variables in memory, each declared once (a declaration `x<3>` gives
+  three): parameters in `.param` space, `.local` and `.shared` variables, and the parameter
+  blocks of call sites. -/
+  vars       : List VarDecl := []
+  ret        : List ParamRef := []
+  params     : List ParamRef := []
+  tuning     : List Tuning := []
+  prototypes : List Prototype := []
+  /-- The instructions; `none` for a function that is declared and not defined. -/
+  body       : Option (List (LStmt Form)) := none
+
+/-- A linked module. -/
+structure LModule (Form : Type u) where
+  version : Version
+  /-- The configuration given by the module header. -/
+  config  : Config
+  /-- The module-scope variables, each declared once. -/
+  vars    : List VarDecl := []
+  funcs   : List (LFunction Form) := []
+
+namespace LModule
+
+variable {Form : Type u}
+
+/-- The function with the given name. -/
+def func? (m : LModule Form) (name : String) : Option (LFunction Form) :=
+  m.funcs.find? (·.name == name)
+
+/-- The kernels the module defines. -/
+def entries (m : LModule Form) : List (LFunction Form) :=
+  m.funcs.filter fun f => f.kind == .entry && f.body.isSome
+
+end LModule
+
+end PTX

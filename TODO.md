@@ -71,9 +71,13 @@ Layer 0, values. These do not depend on any open question:
 
 Layer 1, program:
 
-- [ ] `Syntax` (6.1)
-- [ ] `Linked` and the linking step (6.2)
-- [ ] `Check`: decoding, operand typing, gating (6.3)
+- [x] `Syntax`: constant expressions and their evaluation, operands, instructions,
+      declarations, functions, modules (6.1); examples in `Tests/Core/Syntax.lean`, about 90
+      of them reproducing what `ptxas` computes
+- [x] `Linked` and the linking step: special registers, resolved operands, the decoder
+      interface, `link` (6.2); examples in `Tests/Core/Linked.lean`
+- [x] `Check`: target names, linking, declared types, gating (6.3); still to add: array
+      shapes and initializers, state-space placement rules, the rules around `call`
 
 Layer 2, machine:
 
@@ -85,7 +89,7 @@ Layer 3, kernel. Partly blocked on the open questions:
 
 - [ ] `Prog`: effect programs and their generic readings (8.1)
 - [ ] `Effect` (8.2)
-- [ ] `InstrDef` (8.3)
+- [ ] `InstrDef`: the dynamic half of the instruction interface (8.3)
 - [ ] `Interp`: executable with oracle, relational, tracing (8.4)
 - [ ] `Step` and the scheduler (8.5)
 - [ ] `Run`, including the fusion relation (8.6)

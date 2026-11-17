@@ -5,6 +5,8 @@ import Tests.Core.Bits
 import Tests.Core.Types
 import Tests.Core.Float
 import Tests.Core.FloatGpu
+import Tests.Core.Syntax
+import Tests.Core.Linked
 
 /-!
 # Tests

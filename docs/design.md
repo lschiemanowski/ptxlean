@@ -154,16 +154,16 @@ Principles:
 | `Bits` | views of raw bits beyond what `BitVec` has: resizing, lanes, padding | functions on `BitVec` |
 | `Float` | formats, exact operations, rounding, encoding | a format record; a value type over `Rat` |
 | `Types` | data type vocabulary, variable types, operand rules | a record: element type, count, stride |
-| `Syntax` | the module as written | tree: module, functions, statements, operands |
-| `Linked` | the module as executed: names resolved, instructions decoded once | arrays indexed by position |
-| `Check` | is a module valid for its config? | a decidable predicate with error reports |
+| `Syntax` | the module as written; constant expressions | records and flat lists: module, functions, statements, operands |
+| `Linked` | the module as executed: names resolved, instructions decoded once; the decoder interface | lists indexed by position, generic in the decoded form |
+| `Check` | is a module valid for its config and instruction set? | a decidable predicate with error reports |
 | `Memory` | byte storage, regions, address resolution | abstract type with read/write laws |
 | `Thread` | registers, call frames, pc, phase | record |
 | `Machine` | the grid of blocks and threads; launch setup | record of the above, plus memory |
 | `Trace` | events and the ordering between them | list of event records |
 | `Prog` | effect programs and their generic readings | free monad |
 | `Effect` | the closed list of effects, control results, oracle codes | one inductive type |
-| `InstrDef` | the form of an instruction definition, and the lookup table type | record of decoder, features, program |
+| `InstrDef` | the dynamic half of the instruction interface | record of group and program, over the decoded form |
 | `Interp` | what each effect does to a machine | one handler per reading |
 | `Step` | one transition: thread, group or environment | function from machine and oracle to machine |
 | `Run` | whole executions and the behaviours of a module | iteration of `Step` |
@@ -373,46 +373,131 @@ local toolkit's 9.2; `.tf32`.
 
 ### 6.1 `Syntax`
 
-Status: provisional.
+Status: implemented in `PTXLean/Core/Syntax/` (provisional until the pilot); checked
+examples in `Tests/Core/Syntax.lean`.
 
 A deep embedding with uniform instructions:
 
 ```lean
 structure Instr where
   guard    : Option Guard         -- @p or @!p
-  opcode   : OpName               -- structured name, not a closed enumeration
-  mods     : List Modifier        -- everything written after the opcode, in order
+  opcode   : String               -- the first word: add, ld, cvt, cp, mbarrier, ...
+  mods     : List String          -- everything written after the opcode, in order
   operands : List Operand
 ```
 
-- Operands: register, vector tuple, immediate, address expression, array element, label,
-  function symbol, special register (with component), bit bucket `_`, call parameter lists.
-- Constant expressions are evaluated before the core sees them (rules of 4.5.5); the syntax
-  holds `.s64`/`.u64`/`.f64` constants and the exact-bits forms `0f…`/`0d…`.
-- A module holds the header (`.version`, `.target`, `.address_size`), global declarations
-  (state space, type, alignment, array shape, initializer, attributes, linkage) and functions
-  (`.entry`/`.func`, parameters, nested blocks, labelled statements, in-body directives).
-- Opcode names are open, with a lookup table, instead of a closed Lean enumeration. This is
-  what lets the core be locked, at the cost of weaker static guarantees.
-- The parser is untrusted glue outside the core: it is checked by round-tripping and by
-  comparing its accept/reject verdict with `ptxas`.
+- **Opcodes and modifiers are text**, not a closed Lean enumeration. The core fixes the shape
+  of an instruction and nothing about which instructions exist; this is what lets it be
+  locked. An instruction's definition interprets its modifiers, with the vocabulary of
+  layer 0 (`DataType.ofName?`, rounding modes) to help.
+- **Names are not resolved.** An identifier operand may be a register, a special register, a
+  variable, a label or a function; `Linked` decides.
+- **Operands are shallow by construction:** atoms (name with optional vector component,
+  constant expression, name plus offset, bit bucket) and five groupings (`{...}`, `[...]`,
+  `(...)`, `v[i]`, `a|b`). This covers every operand form found in the spec, including
+  texture and tensor operands, without any recursion in the type.
+- **Nesting in the text is flat lists with markers:** a block `{ ... }` in a body is
+  `blockOpen`/`blockClose` around its statements, and a nested initializer is a list with
+  `open`/`close`. No type refers to itself through a list, so equality on syntax is decidable
+  (Lean cannot derive it otherwise), and the flat statement list is what `Linked` indexes.
+  `Check` requires the markers to balance.
+- A module holds the header (`.version`, `.target`, `.address_size`), then items: variable
+  declarations (state space, type, alignment, array shape, initializer, attributes, linkage,
+  `.ptr`), functions (`.entry`/`.func`, return and input parameters, tuning directives, an
+  optional body), later `.target` directives, aliases. `Module.config` gives the `Config`.
+- Dropped as meaningless for execution: comments, debugging directives, metadata sections.
+- **Constant expressions are part of the core**, a change from the earlier plan to have the
+  parser evaluate them. The tree is kept (`ConstExpr`), `ConstExpr.eval` gives the value, and
+  `Const.toBits?` converts it to the type of the instruction or variable using it. The
+  evaluation rules are spec text (4.5), so they belong in the formalization and not in
+  untrusted glue.
+- **The assembler is the reference for constant expressions,** because it is what folds them;
+  no hardware is involved. The definitions agree with `ptxas` on every expression they
+  evaluate (about 90 examples, read back from the GPU), and reject some that `ptxas`
+  accepts. The cases:
+
+  | Case | Spec | `ptxas` | Core |
+  |---|---|---|---|
+  | type of `&`, `\|`, `^` | text: usual conversions; Table 5: unsigned | usual conversions | usual conversions |
+  | type of `%` | Table 5: signed | unsigned | unsigned (follows `ptxas`) |
+  | shift count of 64 or more | "fully defined", not stated | count modulo 64 | rejected |
+  | `c ? a : b`, one branch signed, one unsigned | both converted to unsigned | type of the chosen branch | rejected |
+  | `c ? a : b` on doubles | allowed | rejected | allowed (follows the spec) |
+  | integer literal of 2^64 or more | not stated | wraps to 0 | rejected |
+  | subnormal or overflowing decimal literal | not stated | rejected | rejected |
+  | integer constant for a floating-point type, or the reverse | "converted to the appropriate size" | rejected | rejected |
+  | `0f...` constant for `.f64` | not stated | zero-extends the 32 bits | rejected |
+
+- The parser is untrusted glue outside the core: it is to be checked by round-tripping and
+  by comparing its accept/reject verdict with `ptxas`. It also resolves operator precedence.
+- Not yet covered: how a constant converts for 128-bit, 16-bit floating-point and packed
+  types (untested, so rejected); `.unified(...)` on address operands.
 
 ### 6.2 `Linked`
 
-Status: decided in outline (it is part of the module structure); details provisional.
+Status: implemented in `PTXLean/Core/Linked/` (provisional until the pilot); checked examples
+in `Tests/Core/Linked.lean`.
 
-The form the kernel executes. Linking resolves labels to positions and register names to
-width-typed registers, and decodes each instruction once into the typed form its definition
-declares. It keeps name resolution and decoding out of the execution loop and out of every
-proof about a step, at the cost of a translation step and a second program type.
+The form the kernel executes. `link` resolves every name, evaluates every constant
+expression, and has each instruction decoded once. It keeps name resolution and decoding
+out of the execution loop and out of every proof about a step, at the cost of a translation
+step and a second program type.
+
+- **A function body becomes its instructions only.** A position (`pc`) is an index into that
+  list; declarations, labels and block markers are gone. A label is the position of the next
+  instruction; the label of a `.branchtargets`, `.calltargets` or `.callprototype` directive
+  names that table.
+- **Registers are numbered per function** and carry their type (`RegRef`). A declaration
+  `%r<4>` gives four. Variables in memory (`.param`, `.local`, `.shared`, and the parameter
+  blocks of call sites) are numbered in a second table (`VarRef`); module variables in a
+  third. Addresses are assigned later, by the memory layout.
+- **Scopes follow the blocks.** A name is looked up in the enclosing blocks, innermost
+  first, then among the function's labels, the module's variables, its functions, and the
+  special registers.
+- **Operands keep their shape.** A resolved operand is the same grouping as in the syntax
+  over resolved atoms (`OperandOf LAtom`): register, special register, register plus
+  constant, variable address plus constant, constant, position, branch table, function, call
+  targets, prototype, bit bucket.
+- **Special registers are a closed list** of 89 (chapter 10), with their types. What they
+  hold is defined with the machine state.
+- **The decoded form is a parameter.** See below.
+- Linking is per module. Combining modules (`.extern`, `.weak`, `.common`) is not modelled;
+  a function declared and never defined has no body.
+
+**The static half of the instruction interface** lives here, so that layer 1 does not depend
+on the kernel:
+
+```lean
+structure Decoder (Form : Type u) where
+  decode   : Config → LInstr → Except DecodeError Form
+  features : Form → List Feature
+```
+
+`Form` is one type for all decoded instructions, chosen by the instruction set. Linked
+programs, `link` and `check` are generic in it. The decoder sees an instruction with
+resolved operands and is where operand types are checked against the instruction type. A
+`DecodeError` says whether the opcode is unknown, the instruction is not supported yet, or
+it is invalid PTX. The guard is not the decoder's business: the kernel handles it uniformly.
 
 ### 6.3 `Check`
 
-Status: provisional.
+Status: implemented in `PTXLean/Core/Check.lean` (provisional); examples in
+`Tests/Core/Linked.lean`.
 
-A decidable predicate with error reports: every instruction decodes, operands have the types
-its form requires, every feature used is available under the config in force at that
-statement, and target names are valid for the version.
+`check` decides validity and returns the linked module: every `.target` exists in the
+module's version; the module links, which includes decoding and so operand typing; declared
+types and alignments are legal; and every feature an instruction uses is available under the
+configuration in force at that function (a later `.target` directive changes it).
+`Module.Valid` is the same as a decidable proposition. The dynamic semantics is defined on
+linked modules, so everything it says is conditional on validity.
+
+Not checked yet: array shapes and initializers against their types, where each state space
+may be declared, and the restrictions around `call` (7.1).
+
+A practical point found here: in files that use Lean's module system, some library
+functions are opaque to the kernel (number-to-text conversion was the one that mattered).
+The core avoids them in definitions, so that linking and checking a concrete module can be
+verified by `decide`.
 
 ## 7. Layer 2: machine
 
@@ -536,21 +621,25 @@ step, barrier state, in-flight operations, synchronization events.
 
 ### 8.3 `InstrDef`: the plug-in interface
 
-Status: decided that the core holds only the interface; the record is provisional.
+Status: decided that the core holds only the interface, and that it is split in two; the
+dynamic half is provisional.
+
+- **Static half, layer 1:** `Decoder Form` (section 6.2), with `decode` and `features`.
+- **Dynamic half, layer 3:** for the same `Form`, what a form does when executed and which
+  threads execute it together:
 
 ```lean
-structure InstrDef where
-  name     : OpName
-  Form     : Type                                   -- the instruction's own decoded form
-  decode   : Instr → Except DecodeError Form
-  features : Form → List Feature
-  group    : Form → Group                           -- single thread, warp, warpgroup or CTA
-  exec     : Form → Prog Eff Control
+structure Semantics (Form : Type u) where
+  group : Form → Group                              -- single thread, warp, warpgroup or CTA
+  exec  : Form → Prog Eff Control
 ```
 
-`InstrDef` contains no instructions. The definitions and the lookup table live in
-`PTXLean.Instructions` and are passed to the kernel as a parameter, as is the feature
-availability table. The core compiles, and can be locked, with no instruction defined.
+The two halves cannot disagree on the decoded form, because both are stated over the one
+type `Form`. The core contains no instructions. How the instruction set is organized
+internally (one record per opcode, a table, a sum of per-instruction forms) is the business
+of `PTXLean.Instructions`; the core sees one decoder and one semantics, passed as
+parameters, as is the feature table. The core compiles, and can be locked, with no
+instruction defined.
 
 ### 8.4 `Interp`: outcomes and nondeterminism
 
@@ -744,4 +833,8 @@ All on 2026-11-16.
 | A coverage pass is a condition for locking | 11 |
 | Low-level choices are recorded as provisional and validated by the pilot, not by review | 1 |
 | Where `ptxas` accepts more than the spec, the core follows the spec and the tests record the difference | 5.2 |
+| Where `ptxas` and the spec give different values, the core follows `ptxas` if it can and rejects the program otherwise; it never asserts a value the toolchain does not produce | 6.1 |
+| Constant expressions are evaluated in the core, not by the parser | 6.1 |
+| Syntax types are free of self-nesting: flat lists with markers, shallow operands | 6.1 |
+| The instruction interface is split: decoding and features in layer 1, execution in layer 3, both over one decoded-form type | 6.2, 8.3 |
 | Floating point is exact rational arithmetic followed by one rounding step; bulk agreement with the GPU is checked by evaluation, small examples in the kernel | 5.3 |
