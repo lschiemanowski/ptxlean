@@ -1,7 +1,7 @@
 module
 
 public import PTXLean.Core.Syntax
-public import PTXLean.Core.Linked.SpecialReg
+public import PTXLean.Core.Linked.Features
 
 /-!
 # Linked programs: definitions
@@ -104,10 +104,21 @@ structure Decoder (Form : Type u) where
   /-- The features a form depends on; each must be available for the module to be valid. -/
   features : Form → List Feature
 
+/-- What a guard reads: a predicate register, or a special register that is a predicate
+(`%is_explicit_cluster` is the only one). -/
+inductive PredRef where
+  | reg (r : RegRef)
+  | sreg (r : SpecialReg)
+deriving DecidableEq, Repr
+
 /-- One instruction of a linked function. -/
 structure LStmt (Form : Type u) where
-  /-- The guard: a predicate register, and whether it is negated. -/
-  guard : Option (RegRef × Bool) := none
+  /-- The configuration in force where the instruction stands: the module's, with the
+  architecture of the last `.target` directive before it. The instruction was decoded under
+  it, and its features are checked against it. -/
+  config : Config
+  /-- The guard: a predicate, and whether it is negated. -/
+  guard : Option (PredRef × Bool) := none
   /-- The instruction as resolved, kept for reports and static checks. -/
   instr : LInstr
   /-- The instruction as decoded. -/
@@ -131,7 +142,8 @@ structure LFunction (Form : Type u) where
   name       : String
   kind       : FuncKind
   linkage    : Linkage := .none
-  /-- The configuration in force where the function is defined. -/
+  /-- The configuration in force where the function begins. A `.target` directive in the
+  body changes it for the instructions that follow; each carries its own. -/
   config     : Config
   /-- The register file: register `i` has type `regs[i]`. -/
   regs       : List VarType := []
@@ -151,17 +163,26 @@ structure LModule (Form : Type u) where
   version : Version
   /-- The configuration given by the module header. -/
   config  : Config
+  /-- Every architecture the module names, in its header and in later `.target` directives.
+  The module runs only on devices that support the features of the highest of them
+  (11.1.2). -/
+  archs   : List Arch := []
   /-- The module-scope variables, each declared once. -/
   vars    : List VarDecl := []
+  /-- The functions. A function that is only declared (`.extern`) has no body. -/
   funcs   : List (LFunction Form) := []
+  /-- The names given by `.alias`, each with the index of the function it stands for. -/
+  aliases : List (String × Nat) := []
 
 namespace LModule
 
 variable {Form : Type u}
 
-/-- The function with the given name. -/
+/-- The function with the given name or alias. -/
 def func? (m : LModule Form) (name : String) : Option (LFunction Form) :=
-  m.funcs.find? (·.name == name)
+  match m.aliases.lookup name with
+  | some i => m.funcs[i]?
+  | none   => m.funcs.find? (·.name == name)
 
 /-- The kernels the module defines. -/
 def entries (m : LModule Form) : List (LFunction Form) :=

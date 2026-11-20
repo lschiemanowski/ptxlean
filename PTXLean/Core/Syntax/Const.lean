@@ -25,8 +25,10 @@ contradicts itself; an expression that fails to evaluate makes the module invali
   unsigned; `ptxas` keeps the type of the chosen branch).
 * Division or remainder by zero, an integer literal of 2^64 or more, and a floating-point
   result that is infinite or NaN are rejected.
-* A decimal floating-point literal is the nearest double; one that is not zero and not a
-  normal double is rejected, as `ptxas` does.
+* A decimal floating-point literal is the nearest double. It is rejected when the conversion
+  is out of range, as `ptxas` does: when the nearest double is infinite, and when the number
+  is too small for a normal double and is not a double itself. So a subnormal number is
+  accepted only if it is written exactly.
 -/
 
 @[expose] public section
@@ -107,16 +109,20 @@ def evalInt (n : Nat) (unsignedSuffix : Bool) : Option Const :=
   else if unsignedSuffix || decide (2 ^ 63 ≤ n) then some (.u64 (BitVec.ofNat 64 n))
   else some (.s64 (BitVec.ofNat 64 n))
 
-/-- The value of a decimal floating-point literal: the nearest double, which must be zero or
-a normal number. -/
+/-- The value of a decimal floating-point literal: the nearest double. There is none when
+that is infinite, or when the literal is tiny and not a double itself. Tiny means that it
+would round to less than the smallest normal number even with no lower limit on the
+exponent: it is below the midpoint between that number and its neighbour below at full
+precision. This is when the C library reports a conversion as out of range. -/
 def evalFloat (q : Rat) : Option Const :=
   let f := FloatFormat.binary64
-  if q = 0 then some (.f64 0)
-  else match f.roundRat .rn q with
-    | .finite r =>
-      if pow2 f.emin ≤ r.abs then (f.encode? (.finite r)).map fun c => .f64 (BitVec.ofNat 64 c)
-      else none
-    | _ => none
+  if q = 0 then some (.f64 0) else
+  match f.roundRat .rn q with
+  | .finite r =>
+    let tiny := q.abs < pow2 f.emin - pow2 (f.emin - (f.manBits + 2))
+    if tiny && r != q then none
+    else (f.encode? (.finite r)).map fun c => .f64 (BitVec.ofNat 64 c)
+  | _ => none
 
 /-- A double-precision operation; an infinite or NaN result is rejected. -/
 def floatOp (g : FVal → FVal → FVal) (a b : BitVec 64) : Option Const :=

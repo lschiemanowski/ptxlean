@@ -149,8 +149,8 @@ example : (lt (F (1 / 2)) (F 1)).eval = some (.s64 1) := by decide +kernel
 example : (eq (F (1 / 2)) (F (1 / 2))).eval = some (.s64 1) := by decide +kernel
 
 -- Rejected, as by `ptxas`: division by zero, mixing integers and doubles, logical negation
--- of a double, an exact single-precision constant inside an expression, and literals that
--- are not zero or normal doubles (too large, or in the subnormal range).
+-- of a double, an exact single-precision constant inside an expression, and literals out
+-- of range (too large, or too small for a normal double and not a double themselves).
 example : bits (F 1 / F 0) = none := by decide +kernel
 example : bits (i 1 + F (1 / 2)) = none := by decide +kernel
 example : bits (lnot (F (1 / 2))) = none := by decide +kernel
@@ -158,6 +158,22 @@ example : bits (ConstExpr.f32Bits 0x3F800000 + F 1) = none := by decide +kernel
 example : bits (-(ConstExpr.f32Bits 0x3F800000)) = none := by decide +kernel
 example : bits (F (10 ^ 400)) = none := by decide +kernel
 example : bits (F (49 / 10 ^ 325)) = none := by decide +kernel
+example : bits (F (1 / 10 ^ 400)) = none := by decide +kernel
+-- The limits of the range (`scripts/probes/literals.sh`). At the top, the midpoint between the largest double and 2^1024
+-- is rejected, and anything below it is the largest double.
+example : bits (F (2 ^ 1024 - 2 ^ 971)) = some 0x7fefffffffffffff := by decide +kernel
+example : bits (F (2 ^ 1024 - 2 ^ 970)) = none := by decide +kernel
+example : bits (F (2 ^ 1024 - 2 ^ 970 - 1 / 2)) = some 0x7fefffffffffffff := by decide +kernel
+-- At the bottom, a number below the smallest normal double is accepted if it is a double:
+-- three times the smallest subnormal number, and the largest subnormal number.
+example : bits (F (3 / 2 ^ 1074)) = some 3 := by decide +kernel
+example : bits (F ((2 ^ 52 - 1) / 2 ^ 1074)) = some 0x000fffffffffffff := by decide +kernel
+-- Half the smallest subnormal number is not a double, and is rejected.
+example : bits (F (1 / 2 ^ 1075)) = none := by decide +kernel
+-- So is `2^-1022 - 2^-1075`, although the nearest double is the normal `2^-1022`. One step
+-- closer to it, at `2^-1022 - 2^-1076`, the literal is accepted.
+example : bits (F ((2 ^ 53 - 1) / 2 ^ 1075)) = none := by decide +kernel
+example : bits (F ((2 ^ 54 - 1) / 2 ^ 1076)) = some 0x0010000000000000 := by decide +kernel
 example : bits (cond (F (1 / 2)) (F 1) (F 2)) = none := by decide +kernel
 
 -- SPEC ONLY: a conditional choosing between two doubles (Table 5). `ptxas` rejects it.

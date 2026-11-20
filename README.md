@@ -7,8 +7,13 @@ A formalization of the PTX instruction set in Lean
 - `PTXLean/Instructions`: instruction definitions, written against the core.
 - `PTXLean/Reals`: the real-number view of the semantics. The only library that imports Mathlib.
 - `Tests/`: checked examples, built by `lake build`.
-- `scripts/probes/`: small PTX kernels that check layout assumptions on a local NVIDIA GPU
-  (`scripts/probes/run.sh`; needs the CUDA toolkit and `gcc`), and `float-vectors.py`, which
+- `Harness/`: tools that compare the core with the assembler. `lake exe linkfuzz 20000`
+  checks that many random small modules with the core and with `ptxas` and reports every
+  disagreement (needs the CUDA toolkit, no GPU).
+- `scripts/probes/`: small PTX kernels that check assumptions on layout and label scope on a local NVIDIA GPU
+  (`scripts/probes/run.sh`; needs the CUDA toolkit and `gcc`); `linking.sh`, which asks
+  `ptxas` whether small modules are valid, and `literals.sh`, which asks it about decimal
+  literals at the edges of the double range (no GPU needed for either); and `float-vectors.py`, which
   regenerates the floating-point reference results in `Tests/Core/FloatVectors.lean`.
 - `docs/design.md`: the core design. `docs/scoping.md`: what the PTX ISA spec requires of it.
 - `TODO.md`: the work plan.

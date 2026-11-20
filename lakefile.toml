@@ -32,3 +32,13 @@ roots = ["PTXLean.Reals"]
 [[lean_lib]]
 name = "PTXLeanTests"
 roots = ["Tests"]
+
+# Tools that compare the core with the assembler. Outside PTXLean/, like the tests.
+[[lean_lib]]
+name = "PTXLeanHarness"
+roots = ["Harness"]
+
+# `lake exe linkfuzz`: random small modules, checked by the core and by ptxas.
+[[lean_exe]]
+name = "linkfuzz"
+root = "Harness.LinkFuzz"

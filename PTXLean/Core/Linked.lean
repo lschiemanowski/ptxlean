@@ -2,6 +2,7 @@ module
 
 public import PTXLean.Core.Linked.Names
 public import PTXLean.Core.Linked.SpecialReg
+public import PTXLean.Core.Linked.Features
 public import PTXLean.Core.Linked.Basic
 public import PTXLean.Core.Linked.Link
 

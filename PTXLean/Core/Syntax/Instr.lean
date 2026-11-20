@@ -66,6 +66,17 @@ inductive OperandOf (α : Type) where
   | alt (a b : α)
 deriving DecidableEq, Repr
 
+/-- The atoms of an operand, in the order written. -/
+def OperandOf.atoms {α : Type} : OperandOf α → List α
+  | .atom a => [a]
+  | .braces items => items
+  | .brackets items => items.flatMap fun
+    | .atom a => [a]
+    | .braces as => as
+  | .parens items => items
+  | .index base idx => [base, idx]
+  | .alt a b => [a, b]
+
 /-- An operand as written. -/
 abbrev Operand := OperandOf Atom
 

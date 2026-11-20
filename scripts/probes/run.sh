@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs the layout probes on the local GPU and compares the result with what was observed on
-# 2026-11-17 on an RTX 5090 (sm_120, driver 610.57.04, CUDA 13.2). Each kernel gets a 64-byte
+# Runs the layout probes, and one on label scope, on the local GPU and compares the result
+# with what was observed on 2026-11-17 on an RTX 5090 (sm_120, driver 610.57.04, CUDA 13.2). Each kernel gets a 64-byte
 # buffer; the output is that buffer afterwards, lowest address first.
 #
 # What the expected bytes mean is explained next to each instruction in the .ptx files and
@@ -25,4 +25,6 @@ check packed 00000000000000000000000000000000003c0040 \
   "00 00 00 01 00 42 00 47 00 40 00 3c 40 38 00 00 00 3c 00 40 00 40 00 42"
 check subbyte 00 \
   "00 03 00 02 10 28 00 00 a4"
+check label-scope 00 \
+  "03 00 00 00"
 exit $fail

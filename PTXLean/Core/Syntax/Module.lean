@@ -9,6 +9,10 @@ public import PTXLean.Core.Syntax.Instr
 The tree a PTX source file denotes: the header, then variable declarations and functions;
 a function has parameters and a body of statements.
 
+A module can name more than one target. `ptxas` takes further `.target` directives in two
+places: directly after the first one in the header (`Module.moreTargets`), and as a
+statement in a function body (`Stmt.target`).
+
 Two things are flat lists with markers where the text nests, so that every type here is
 free of self-nesting and equality is decidable: a block `{ ... }` in a function body appears
 as `Stmt.blockOpen` and `Stmt.blockClose` around its statements, and an initializer
@@ -91,12 +95,27 @@ structure VarDecl where
   init    : List InitItem := []
 deriving DecidableEq, Repr
 
+/-- The alignment of a declared variable in bytes: the one given, or by default the size of
+the base type for scalars and arrays and the size of the whole vector for vectors (5.4.5).
+The opaque types have none. -/
+def VarDecl.alignment (d : VarDecl) : Option Nat :=
+  match d.align, d.type with
+  | some a, _       => some a
+  | none,   .data t => some (t.width / 8)
+  | none,   _       => none
+
 /-- A directive with numeric arguments that tunes or constrains a function, such as
 `.maxntid 16, 16, 4`, `.reqntid 256`, `.noreturn` or `.explicitcluster`. The name is kept
 without the dot. -/
 structure Tuning where
   name : String
   args : List Nat := []
+deriving DecidableEq, Repr
+
+/-- What follows `.target`: an architecture and platform options (11.1.2). -/
+structure Target where
+  arch    : Arch
+  options : TargetOptions := {}
 deriving DecidableEq, Repr
 
 /-- A statement in a function body. -/
@@ -109,14 +128,20 @@ inductive Stmt where
   | blockOpen
   /-- `}` -/
   | blockClose
-  /-- `.branchtargets L1, L2, ...`: the possible targets of an indexed branch (11.4.1). -/
-  | branchTargets (labels : List String)
-  /-- `.calltargets f1, f2, ...`: the possible targets of an indirect call (11.4.2). -/
-  | callTargets (funcs : List String)
-  /-- `.callprototype (ret) _ (params)`: the signature of an indirect call (11.4.3). -/
-  | callPrototype (ret params : List VarDecl) (tuning : List Tuning := [])
+  /-- `name: .branchtargets L1, L2, ...`: the possible targets of an indexed branch (11.4.1).
+  The three directives that follow are written with a label, which is how instructions refer
+  to them; the label is part of the statement here. -/
+  | branchTargets (name : String) (labels : List String)
+  /-- `name: .calltargets f1, f2, ...`: the possible targets of an indirect call (11.4.2). -/
+  | callTargets (name : String) (funcs : List String)
+  /-- `name: .callprototype (ret) _ (params)`: the signature of an indirect call (11.4.3). -/
+  | callPrototype (name : String) (ret params : List VarDecl) (tuning : List Tuning := [])
   /-- `.pragma "text"` -/
   | pragma (text : String)
+  /-- A later `.target` directive: from here on, in this function and in those after it,
+  features are checked against this architecture (11.1.2). It is not tied to the block it
+  stands in. `ptxas` accepts the directive here and not between the items of a module. -/
+  | target (t : Target)
 deriving DecidableEq, Repr
 
 inductive FuncKind where
@@ -139,18 +164,29 @@ structure Function where
   body    : Option (List Stmt) := none
 deriving DecidableEq, Repr
 
-/-- What follows `.target`: an architecture and platform options (11.1.2). -/
-structure Target where
-  arch    : Arch
-  options : TargetOptions := {}
-deriving DecidableEq, Repr
+namespace Function
+
+/-- Two parameters agree as far as a signature is concerned: state space, type, array shape
+and alignment. Names do not matter. -/
+def sameParam (d e : VarDecl) : Bool :=
+  d.space == e.space && d.type == e.type && d.dims == e.dims && d.count == e.count &&
+    d.alignment == e.alignment
+
+/-- Two parameter lists agree. -/
+def sameParams (ds es : List VarDecl) : Bool :=
+  ds.length == es.length && (ds.zip es).all fun (d, e) => sameParam d e
+
+/-- Two functions have the same signature: both kernels or both device functions, with
+return values and parameters that agree. Linkage is not part of it. -/
+def sameSignature (f g : Function) : Bool :=
+  f.kind == g.kind && sameParams f.ret g.ret && sameParams f.params g.params
+
+end Function
 
 /-- A top-level item of a module. -/
 inductive Item where
   | var (d : VarDecl)
   | func (f : Function)
-  /-- A later `.target` directive, in force for the rest of the module. -/
-  | target (t : Target)
   /-- `.alias a, b`: `a` is another name for the function `b` (11.3.3). -/
   | «alias» (name aliasee : String)
   /-- A module-scope `.pragma`. -/
@@ -161,6 +197,8 @@ deriving DecidableEq, Repr
 structure Module where
   version     : Version
   target      : Target
+  /-- Further `.target` directives of the header, which may follow the first directly. -/
+  moreTargets : List Target := []
   /-- `.address_size`; 32 if absent (11.1.3). -/
   addressSize : Option AddrSize := none
   items       : List Item := []
@@ -168,12 +206,19 @@ deriving DecidableEq, Repr
 
 namespace Module
 
-/-- The configuration a module starts under. -/
+/-- The texturing mode the header declares, if it does: that of the first `.target` of the
+header that names one. The others must not name another (`Check`). -/
+def texMode? (m : Module) : Option TexMode :=
+  (m.target :: m.moreTargets).findSome? (·.options.texMode)
+
+/-- The configuration a module starts under: the architecture of the last `.target` of the
+header, the texturing mode the header declares, and the other options of the first
+`.target`. -/
 def config (m : Module) : Config where
   version     := m.version
-  arch        := m.target.arch
+  arch        := ((m.moreTargets.getLast?).getD m.target).arch
   addressSize := m.addressSize.getD .a32
-  options     := m.target.options
+  options     := { m.target.options with texMode := m.texMode? }
 
 /-- The functions of a module, declarations included. -/
 def functions (m : Module) : List Function :=

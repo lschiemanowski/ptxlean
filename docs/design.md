@@ -38,7 +38,9 @@ PTXLean/Reals.lean         PTXLean/Reals/...
 
 The parser and the test harness live outside all three. So do the checked examples: they
 are a fourth library, `PTXLeanTests` in `Tests/`, built by a plain `lake build`, so that they
-can keep growing after the core is locked (provisional). Mathlib is a dependency of the
+can keep growing after the core is locked (provisional). The harness is a fifth,
+`PTXLeanHarness` in `Harness/`: so far a printer from the syntax tree to PTX text and
+`lake exe linkfuzz`, which compares `check` with `ptxas` on random modules (6.2). Mathlib is a dependency of the
 package, so every checkout fetches it, but only `PTXLean.Reals` imports it; building the
 other two libraries compiles no Mathlib. Toolchain: Lean v4.35.0 with Mathlib `v4.35.0`.
 
@@ -229,9 +231,15 @@ abbrev FeatureTable := Feature → Option Availability       -- supplied by PTXL
   versions are additive".
 - **Target floor (decided):** `Config.hasSemantics := 70 ≤ arch.canonNum`. Below that a
   module can be checked but not executed.
-- Not yet handled: a module that switches `.target` mid-file (11.1.2). Each statement is to
-  be gated against the target in force at that point, with the dynamic semantics using the
-  highest one; this belongs to `Check`.
+- **A module can name more than one target** (11.1.2). `ptxas` takes further `.target`
+  directives in two places: directly after the first one in the header, and as a statement
+  in a function body. Between the items of a module the directive is a syntax error. The
+  last directive before an instruction or declaration, in source order, is the one in
+  force: it holds through the rest of its function and the functions after it, whatever
+  block it stands in, and it can lower the target as well as raise it. Linking records the
+  configuration in force with every instruction (6.2), and `Check` gates against it (6.3).
+  The linked module lists every architecture named; it runs only on devices that support
+  the highest.
 
 Checked against `ptxas` 9.2 by assembling one-instruction kernels, and reproduced as examples:
 the first version of nine target names; a family-only feature (`add.u8x4`) across nine
@@ -404,7 +412,9 @@ structure Instr where
 - A module holds the header (`.version`, `.target`, `.address_size`), then items: variable
   declarations (state space, type, alignment, array shape, initializer, attributes, linkage,
   `.ptr`), functions (`.entry`/`.func`, return and input parameters, tuning directives, an
-  optional body), later `.target` directives, aliases. `Module.config` gives the `Config`.
+  optional body), aliases. Further `.target` directives are part of the header
+  (`Module.moreTargets`) or statements of a body (`Stmt.target`); see 5.1.
+  `Module.config` gives the `Config` the module starts under.
 - Dropped as meaningless for execution: comments, debugging directives, metadata sections.
 - **Constant expressions are part of the core**, a change from the earlier plan to have the
   parser evaluate them. The tree is kept (`ConstExpr`), `ConstExpr.eval` gives the value, and
@@ -424,7 +434,7 @@ structure Instr where
   | `c ? a : b`, one branch signed, one unsigned | both converted to unsigned | type of the chosen branch | rejected |
   | `c ? a : b` on doubles | allowed | rejected | allowed (follows the spec) |
   | integer literal of 2^64 or more | not stated | wraps to 0 | rejected |
-  | subnormal or overflowing decimal literal | not stated | rejected | rejected |
+  | decimal literal outside the range of a double | not stated | rejected if the nearest double is infinite, or if the number is below the smallest normal double and not a double itself | the same (`scripts/probes/literals.sh`) |
   | integer constant for a floating-point type, or the reverse | "converted to the appropriate size" | rejected | rejected |
   | `0f...` constant for `.f64` | not stated | zero-extends the 32 bits | rejected |
 
@@ -436,7 +446,13 @@ structure Instr where
 ### 6.2 `Linked`
 
 Status: implemented in `PTXLean/Core/Linked/` (provisional until the pilot); checked examples
-in `Tests/Core/Linked.lean`.
+in `Tests/Core/Linked.lean`. The rules on names, scopes, functions and aliases agree with
+`ptxas` in two ways. By hand: the 145 small modules of `scripts/probes/linking.sh`, each with
+its example, except for seven where the core is deliberately stricter (below). By machine:
+`lake exe linkfuzz` generates small modules that are valid by construction, changes each in
+up to three random ways, and compares the verdict of `check` with that of `ptxas -c`. The
+spec says little about these rules, so the assembler is the reference, and most of the
+rules below were found by this comparison and not by reading.
 
 The form the kernel executes. `link` resolves every name, evaluates every constant
 expression, and has each instruction decoded once. It keeps name resolution and decoding
@@ -446,14 +462,53 @@ step and a second program type.
 - **A function body becomes its instructions only.** A position (`pc`) is an index into that
   list; declarations, labels and block markers are gone. A label is the position of the next
   instruction; the label of a `.branchtargets`, `.calltargets` or `.callprototype` directive
-  names that table.
+  names that table, with its entries resolved where the directive stands. The directive
+  carries its label in the syntax tree, since one without a label is a syntax error.
 - **Registers are numbered per function** and carry their type (`RegRef`). A declaration
   `%r<4>` gives four. Variables in memory (`.param`, `.local`, `.shared`, and the parameter
   blocks of call sites) are numbered in a second table (`VarRef`); module variables in a
   third. Addresses are assigned later, by the memory layout.
 - **Scopes follow the blocks.** A name is looked up in the enclosing blocks, innermost
-  first, then among the function's labels, the module's variables, its functions, and the
-  special registers.
+  first, then among the module's variables, its functions, and the special registers.
+  A block holds registers, variables and labels alike: a name is declared once per block and
+  an inner declaration hides an outer one. A name is known from its declaration on, at
+  module level too: a function can use what is declared before it, and itself. Variables,
+  functions and the special registers share the module's namespace.
+- **References to labels are the one exception to "declared before use".** A name that is
+  not declared where it is used, or is declared as a position label, is settled by the
+  innermost enclosing block that declares the name anywhere: if as a position label, the
+  reference goes there, so branches can go forward and a block's own label wins over an
+  earlier one outside; if as anything else, it is an error. A name declared as something
+  else at the point of use (a register, a function) is that thing, even if a label of the
+  same name follows. A label is not known outside its block. That a block's own later label
+  wins over an earlier outer one changes where a branch goes; it is confirmed by a run on
+  the RTX 5090 (`scripts/probes/label-scope.ptx`). All of this is how `ptxas` behaves; the spec is silent on most of it.
+- **A guard** is a predicate register or a special register that is a predicate
+  (`%is_explicit_cluster` is the only one).
+- **Functions.** Declarations of a function may precede its definition and must agree with
+  it in kind, return values and parameters (state space, type, array shape, alignment; not
+  names). The first declaration fixes the linkage; a later item repeats it or, unless it is
+  `.extern`, gives none. Nothing may follow the definition. A function declared and never
+  defined must be `.extern` and has no body; an `.extern` function cannot be defined in the
+  same module.
+- **Module variables.** A variable can be declared `.extern` any number of times and
+  defined at most once (11.7.1); the declarations are one variable, known from the first.
+  They must agree in type and array shape, where a dimension left open in an `.extern`
+  declaration agrees with any size. A definition next to an `.extern` declaration must be
+  `.visible`, `.weak` or `.common`. The linked module keeps the definition, or the first
+  declaration. The core is stricter than `ptxas` in three points: it also requires the
+  same state space and the same alignment, which `ptxas` does not compare, and it rejects
+  a definition without a linking directive next to an `.extern` declaration in either
+  order, where `ptxas` rejects it only if the `.extern` declaration comes first.
+- **Targets.** A `.target` directive in a body changes the architecture in force from there
+  on (5.1). Each linked instruction carries the configuration it was decoded under
+  (`LStmt.config`); a function carries the one it begins under.
+- **Aliases.** `.alias a, b` follows 11.3.3: `a` is declared without a body, `b` is a device
+  function defined in the module and not `.weak`, and the signatures agree. Both are
+  declared before the directive. The name `a`
+  resolves to `b`, and the declaration of `a` is not a function of the linked module.
+  `ptxas` also accepts an alias of an alias; the core does not, since the spec wants the
+  aliasee defined.
 - **Operands keep their shape.** A resolved operand is the same grouping as in the syntax
   over resolved atoms (`OperandOf LAtom`): register, special register, register plus
   constant, variable address plus constant, constant, position, branch table, function, call
@@ -461,8 +516,8 @@ step and a second program type.
 - **Special registers are a closed list** of 89 (chapter 10), with their types. What they
   hold is defined with the machine state.
 - **The decoded form is a parameter.** See below.
-- Linking is per module. Combining modules (`.extern`, `.weak`, `.common`) is not modelled;
-  a function declared and never defined has no body.
+- Linking is per module. Combining modules (`.extern`, `.weak`, `.common`) is not modelled.
+  This corresponds to `ptxas -c`, which is what the probes run.
 
 **The static half of the instruction interface** lives here, so that layer 1 does not depend
 on the kernel:
@@ -485,11 +540,35 @@ Status: implemented in `PTXLean/Core/Check.lean` (provisional); examples in
 `Tests/Core/Linked.lean`.
 
 `check` decides validity and returns the linked module: every `.target` exists in the
-module's version; the module links, which includes decoding and so operand typing; declared
-types and alignments are legal; and every feature an instruction uses is available under the
-configuration in force at that function (a later `.target` directive changes it).
+module's version and has allowed options; every declaration is legal; the module links,
+which includes decoding and so operand typing; and every feature an instruction uses is
+available under the configuration in force where the instruction stands (a `.target`
+directive in a body changes it).
 `Module.Valid` is the same as a decidable proposition. The dynamic semantics is defined on
 linked modules, so everything it says is conditional on validity.
+
+- **Declarations are checked on the module as written**, not on the linked tables, which no
+  longer have everything: registers lose their alignment, alias declarations are dropped,
+  and a `.callprototype` keeps its declarations unlinked. Every declaration must have a
+  variable type of 5.4.2, be a register if it is a predicate, have alignments (its own and
+  that of `.ptr`) that are powers of two, and a type that is available.
+- **Linking directives are checked where they are written** (11.7): none inside a function
+  (on registers, local variables and parameters they are syntax errors); `.common` only on
+  a `.global` variable of a data type, so not on a function; no initializer on an `.extern`
+  variable.
+- **Target options.** A module has one texturing mode: the one a `.target` of its header
+  names, or unified. No other `.target`, in the header or in a body, may name a different
+  one. `.samplerref` can be declared only in independent mode. `map_f64_to_f32` is
+  rejected from `sm_13` on. The `debug` option is not checked: `ptxas` wants debugging
+  sections with it, which the syntax tree drops.
+- **The core names features of its own.** Gating used to cover only what the decoder
+  reports. Declared types and special registers are not instructions and have versions too
+  (`.b128` from PTX 8.3, `%clusterid` from 7.8 on `sm_90`). The core names one feature per
+  type (`.b128`) and per special register (`%clusterid`), and requires it wherever the type
+  is declared or the register is read, in an operand or a guard. When such a feature is
+  available still comes from the feature table; the core holds no version data for them.
+  `ptxas` does not gate the types in an `.extern` declaration or a `.callprototype`; the
+  core gates every declaration.
 
 Not checked yet: array shapes and initializers against their types, where each state space
 may be declared, and the restrictions around `call` (7.1).
@@ -837,4 +916,14 @@ All on 2026-11-16.
 | Constant expressions are evaluated in the core, not by the parser | 6.1 |
 | Syntax types are free of self-nesting: flat lists with markers, shallow operands | 6.1 |
 | The instruction interface is split: decoding and features in layer 1, execution in layer 3, both over one decoded-form type | 6.2, 8.3 |
+| The core names a feature for each declarable type and each special register and checks it itself; availability still comes from the feature table (2026-11-17, after review) | 6.3 |
+| Labels live in the block scopes with registers and variables; directive labels are bound at the directive (2026-11-17, after review) | 6.2 |
+| Rules on names and declarations are recorded as `ptxas` probes with matching Lean examples, like the type rules (2026-11-17, after review) | 6.2 |
+| Module-level names become known in declaration order, like names in a block (2026-11-17, after review) | 6.2 |
+| `check` is compared with `ptxas` on random modules (`lake exe linkfuzz`); for rules the spec leaves open the assembler is the reference (2026-11-17) | 6.2 |
+| A `.branchtargets`, `.calltargets` or `.callprototype` directive carries its label in the syntax tree (2026-11-17, found by fuzzing) | 6.1 |
+| A later `.target` is a statement of a function body or part of the header, never a module item; every linked instruction carries the configuration in force (2026-11-18, after review) | 5.1, 6.2 |
+| Repeated declarations of a module variable are one variable; where `ptxas` does not compare them (state space, alignment) the core requires agreement (2026-11-18, after review) | 6.2 |
+| A decimal literal is in range exactly when the C library's conversion is, as in `ptxas` (2026-11-18, found while testing the printer) | 6.1 |
+| The fuzzer counts a rejection as intended only if the error is of the expected kind and the module is valid once that cause is repaired (2026-11-18, after review) | 6.2 |
 | Floating point is exact rational arithmetic followed by one rounding step; bulk agreement with the GPU is checked by evaluation, small examples in the kernel | 5.3 |

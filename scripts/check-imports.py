@@ -42,7 +42,11 @@ HEADER_ITEM = re.compile(
 
 
 def strip_comments(text: str) -> str:
-    """Remove `--` line comments and (nested) `/- -/` block comments."""
+    """Replace `--` line comments and (nested) `/- -/` block comments by a space each.
+
+    A comment separates tokens: Lean reads `import/- c -/Foo` as `import Foo`, so removing
+    the comment without a trace would join the two words and hide the import.
+    """
     out = []
     i, depth, n = 0, 0, len(text)
     while i < n:
@@ -53,9 +57,12 @@ def strip_comments(text: str) -> str:
         elif two == "-/" and depth > 0:
             depth -= 1
             i += 2
+            if depth == 0:
+                out.append(" ")
         elif depth > 0:
             i += 1
         elif two == "--":
+            out.append(" ")
             while i < n and text[i] != "\n":
                 i += 1
         else:
