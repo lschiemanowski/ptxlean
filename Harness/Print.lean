@@ -10,8 +10,8 @@ It is used to compare what the core says about a module with what the assembler 
 
 It is not part of the core and nothing is proved about it. What it cannot print is written
 as text that makes the assembler fail, so that a gap cannot pass unnoticed: `.attribute(...)`,
-the `mask()` operator in initializers, and a decimal floating-point literal whose value has
-no finite decimal expansion (the parser cannot produce one).
+and a decimal floating-point literal whose value has no finite decimal expansion (the parser
+cannot produce one).
 
 A literal is printed in the form it has in the tree: a decimal one as a decimal, not as the
 bits of the double nearest to it. The assembler rejects some decimal literals that it takes
@@ -149,7 +149,7 @@ def initItems : List InitItem → (needComma : Bool) → String
     (if c then ", " else "") ++
       (match mask with
         | none   => initValue v
-        | some _ => unsupported "mask()") ++ initItems rest true
+        | some m => toString m ++ "(" ++ initValue v ++ ")") ++ initItems rest true
 
 /-- A declaration without its final semicolon, as it stands in a parameter list too. -/
 def varDecl (d : VarDecl) : String :=

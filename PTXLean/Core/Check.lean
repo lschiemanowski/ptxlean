@@ -13,10 +13,14 @@ form if it is. A module is valid when
   module's (5.3: a module declares one texturing mode; it is unified if the header names
   none);
 * every declaration is legal: a variable type of 5.4.2, predicates only as registers,
-  `.samplerref` only in the independent texturing mode, alignments that are powers of two, a type that is available under the configuration in
-  force, and a linking directive only where one is allowed (11.7): on the variables and
-  functions of the module, `.common` only on a `.global` variable of a data type, and no
-  initializer on an `.extern` variable;
+  `.samplerref` only in the independent texturing mode, alignments that are powers of two,
+  a state space that is allowed where the declaration stands (`Check.spaceOk`), a linking
+  directive only where one is allowed (11.7): on the variables and functions of the module,
+  `.common` only on a `.global` variable of a data type, and no initializer on an `.extern`
+  variable; a legal array shape (`Check.shapeOk`); an initializer only on `.global` and
+  `.const` variables, fitting the shape and the type (`Check.initOk`); and a type and
+  initializer whose features are available under the configuration in force;
+* a kernel returns nothing, and a device function or `.callprototype` at most one value;
 * it links: every name resolves, every constant expression has a value, blocks are
   balanced, variables, functions and aliases are declared consistently, and every
   instruction decodes, which includes the typing of its operands;
@@ -34,8 +38,9 @@ the rest of the module.
 `Module.Valid` is the same as a proposition. The dynamic semantics is defined on linked
 modules, so everything it says about a module is conditional on validity.
 
-Not checked yet: array shapes and initializers against their types, the rules on where each
-state space may be declared, and the restrictions around `call` (7.1).
+Not checked: the restrictions around `call` (7.1), which need the instruction set, and
+the capacity of the state spaces (`.const` holds 64 KB, 5.1.3), which is a property of the
+memory layout (`PTXLean.Core.Memory`).
 -/
 
 @[expose] public section
@@ -56,6 +61,15 @@ inductive CheckError where
   /-- A linking directive where none, or not this one, is allowed, or an `.extern` variable
   with an initializer. -/
   | badLinkage (where_ name : String)
+  /-- A declaration in a state space that is not allowed where it stands. -/
+  | badSpace (where_ name : String)
+  /-- An array or a parameterized name that is not allowed, a dimension of zero, or a size
+  left open where nothing else gives it. -/
+  | badShape (where_ name : String)
+  /-- An initializer where none is allowed, or one that does not fit the declaration. -/
+  | badInit (where_ name : String)
+  /-- A kernel with a return value, or a function or prototype with more than one. -/
+  | badSignature (where_ : String)
   /-- A declaration whose type is not available. -/
   | unavailableType (where_ name : String) (feature : Feature)
   /-- Instruction `pc` of a function uses a feature that is not available. -/
@@ -122,20 +136,106 @@ def linkageOk (atModule : Bool) (d : VarDecl) : Bool :=
         | _       => false)
   | _       => atModule
 
-/-- The features a declaration uses: its type. -/
-def declFeatures (d : VarDecl) : List Feature :=
-  match d.type with
-  | .data t => t.base.feature?.toList
-  | _       => []
+/-- Where a declaration stands. The parameters of a `.callprototype` count as those of a
+device function. -/
+inductive Site where
+  | module
+  /-- in a function body -/
+  | body
+  /-- a parameter of a kernel -/
+  | entryParam
+  /-- an input parameter of a device function -/
+  | funcParam
+  /-- a return parameter of a device function -/
+  | funcRet
+deriving DecidableEq, Repr
 
-/-- What is wrong with one declaration, if anything. `fn` is the function it stands in;
-`atModule` says that it is a declaration of the module instead, and `fn` is empty. -/
-def declError (table : FeatureTable) (cfg : Config) (atModule : Bool) (fn : String) (d : VarDecl) :
+/-- The state space of a declaration is allowed where it stands (5.1).
+
+* The module holds `.global`, `.const` and `.shared` variables. Registers and `.local`
+  variables at module scope are a pre-3.0 feature that switches the ABI off; `.tex` is
+  gone since PTX 1.5; `.sreg` variables cannot be declared at all.
+* A function body can also declare registers, `.local` variables and, for the arguments of
+  a call, `.param` variables.
+* A parameter of a kernel is in `.param` space, one of a device function in `.param` space
+  or a register.
+* A texture, sampler or surface is a `.global` variable of the module or a parameter of a
+  kernel. -/
+def spaceOk (site : Site) (d : VarDecl) : Bool :=
+  let s := d.space
+  match d.type with
+  | .data _ =>
+    (match site with
+      | .module     => s == .global || s == .const || s == .shared
+      | .body       =>
+        s == .reg || s == .global || s == .const || s == .shared || s == .local || s == .param
+      | .entryParam => s == .param
+      | .funcParam  => s == .reg || s == .param
+      | .funcRet    => s == .reg || s == .param)
+  | _ => (site == .module && s == .global) || (site == .entryParam && s == .param)
+
+/-- The array shape of a declaration is allowed (5.4.3, 5.4.6).
+
+* Dimensions are not zero, and only the first may be left open.
+* A register is not an array.
+* A parameterized name `x<N>` is not an array, has no initializer and is not a parameter.
+* The shape is complete. A first dimension that is left open is given by the initializer;
+  whether the initializer does so is its own rule (`initOk`). Without an initializer it
+  may stay open in an `.extern` declaration and in an input parameter of a device function
+  in `.param` space. -/
+def shapeOk (site : Site) (d : VarDecl) : Bool :=
+  d.dimsOk &&
+  (d.space != .reg || d.dims.isEmpty) &&
+  (d.count.isNone || (d.dims.isEmpty && d.init.isEmpty && (site == .module || site == .body))) &&
+  (d.shape?.isSome || !d.init.isEmpty || d.linkage == .extern ||
+    (site == .funcParam && d.space == .param))
+
+/-- The initializer of a declaration, if it has one, is allowed (5.4.4): the variable is in
+`.global` or `.const` space and not a parameter, its type is not `.f16` or `.f16x2`, and the
+initializer fits its shape and type (`VarDecl.elems?`).
+
+An address that is stored whole, without `mask()`, needs a variable as wide as an address.
+The spec names `.u32` and `.u64` without saying so. `ptxas` accepts a `.u32` variable for a
+64-bit address, and the loaded module then has the upper half of the address in the four
+bytes after it (`scripts/probes/address-width.ptx`). -/
+def initOk (cfg : Config) (site : Site) (d : VarDecl) : Bool :=
+  d.init.isEmpty ||
+    ((site == .module || site == .body) && (d.space == .global || d.space == .const) &&
+      (match d.type, d.elems? with
+        | .data t, some es =>
+          t.base != .f16 && t.base != .f16x2 &&
+          es.all fun
+            | .addr _ _ _ none => decide (cfg.addressSize.bits ≤ t.base.width)
+            | _ => true
+        | _, _ => false))
+
+/-- The features a declaration uses: its type, and the `mask()` operator in its
+initializer. -/
+def declFeatures (d : VarDecl) : List Feature :=
+  (match d.type with
+    | .data t => t.base.feature?.toList
+    | _       => []) ++ Init.features d.init
+
+/-- What is wrong with one declaration, if anything. `fn` is the function it stands in, or
+empty for a declaration of the module. -/
+def declError (table : FeatureTable) (cfg : Config) (site : Site) (fn : String) (d : VarDecl) :
     Option CheckError :=
   if !declOk d || (d.type == .samplerref && texMode cfg != .independent) then
     some (.badType fn d.name)
-  else if !linkageOk atModule d then some (.badLinkage fn d.name)
+  else if !spaceOk site d then some (.badSpace fn d.name)
+  else if !linkageOk (site == .module) d then some (.badLinkage fn d.name)
+  else if !shapeOk site d then some (.badShape fn d.name)
+  else if !initOk cfg site d then some (.badInit fn d.name)
   else ((declFeatures d).find? fun ft => !table.available cfg ft).map (.unavailableType fn d.name)
+
+/-- What is wrong with a list of return parameters and one of input parameters, if
+anything. There is at most one return value (the ABI), and a kernel has none. -/
+def signatureError (table : FeatureTable) (cfg : Config) (kind : FuncKind) (fn : String)
+    (ret params : List VarDecl) : Option CheckError :=
+  if ret.length > 1 || (kind == .entry && !ret.isEmpty) then some (.badSignature fn) else
+  (ret.findSome? (declError table cfg .funcRet fn)).or
+    (params.findSome?
+      (declError table cfg (if kind == .entry then .entryParam else .funcParam) fn))
 
 /-- Check the declarations in a function body in order, those of its `.callprototype`
 directives included, following its `.target` directives. The result is the configuration in
@@ -144,11 +244,11 @@ def body (table : FeatureTable) (fn : String) : List Stmt → Config → Except 
   | [], cfg => .ok cfg
   | .target t :: rest, cfg => body table fn rest { cfg with arch := t.arch }
   | .decl d :: rest, cfg =>
-    match declError table cfg false fn d with
+    match declError table cfg .body fn d with
     | some e => .error e
     | none   => body table fn rest cfg
   | .callPrototype _ ret params _ :: rest, cfg =>
-    match (ret ++ params).findSome? (declError table cfg false fn) with
+    match signatureError table cfg .func fn ret params with
     | some e => .error e
     | none   => body table fn rest cfg
   | _ :: rest, cfg => body table fn rest cfg
@@ -157,12 +257,12 @@ def body (table : FeatureTable) (fn : String) : List Stmt → Config → Except 
 def declarations (table : FeatureTable) : List Item → Config → Option CheckError
   | [], _ => none
   | .var d :: rest, cfg =>
-    match declError table cfg true "" d with
+    match declError table cfg .module "" d with
     | some e => some e
     | none   => declarations table rest cfg
   | .func f :: rest, cfg =>
     if f.linkage == .common then some (.badLinkage "" f.name) else
-    match (f.ret ++ f.params).findSome? (declError table cfg false f.name) with
+    match signatureError table cfg f.kind f.name f.ret f.params with
     | some e => some e
     | none   =>
       match body table f.name (f.body.getD []) cfg with

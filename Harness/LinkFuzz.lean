@@ -12,14 +12,15 @@ disagree. Module `i` is determined by `SEED + i`, so a report can be reproduced.
 the modules are written there and kept.
 
 What is compared is the part of validity the core decides without an instruction set: names,
-scopes, labels, tables, functions, aliases, linkage, repeated declarations of variables, and
-the target in force. The modules use six instructions, for which a small decoder stands in
+scopes, labels, tables, functions, aliases, linkage, repeated declarations of variables, the
+target in force, and declarations: where a state space may be declared, array shapes and
+initializers. The modules use six instructions, for which a small decoder stands in
 for the real one, and one feature that depends on the target, the special register
 `%clusterid`.
 
 How a module is made: first one that is valid by construction, then up to three random
-changes to it (move or delete something, rename one use of a name, change a linkage, add a
-`.target`, and so on). About half of the changed modules are invalid, each in one small way.
+changes to it (move or delete something, rename one use of a name, change a linkage, a
+type, a shape or an initializer, add a `.target`, and so on). About half of the changed modules are invalid, each in one small way.
 
 Limits:
 
@@ -27,8 +28,8 @@ Limits:
   resolve a name differently; that needs the generated code or a run, and is covered by
   hand in `scripts/probes/linking.sh` where it came up.
 * A module is left out (`skipped`) when its verdict depends on a rule the core does not
-  have yet: the typing of a call against the callee's signature, the size of an array
-  declared without one, or an operand shape the small decoder does not know.
+  have yet: the typing of a call against the callee's signature, or an operand shape the
+  small decoder does not know.
 * A module on which the assembler crashes or reports an internal error gives no verdict.
 * Where the core is stricter than the assembler on purpose, the module is counted apart.
   It counts as such only if the core's error is of the expected kind and the module is
@@ -179,6 +180,22 @@ def genBody (ctx : Ctx) : Gen (List Stmt) := do
     return gs.take at_ ++ [[.label l]] ++ gs.drop at_
   return [reg .u32 "r", reg .pred "p", reg .u64 "q"] ++ groups.flatten
 
+/-- `{ ... }` in an initializer. -/
+def br (items : List InitItem) : List InitItem := [.open] ++ items ++ [.close]
+
+instance : Inhabited InitItem := ⟨.close⟩
+
+/-- A `.global` variable that is valid by construction: a type, perhaps an array shape, and
+perhaps an initializer that fits both. -/
+def genVar (n : String) : Gen VarDecl := do
+  let t ← pick [DataType.u32, .u32, .u32, .u64, .u8, .f32, .b32, .s16]
+  let v (k : Nat) : InitItem := .value (.const (if t == .f32 then .float k else .int k))
+  let (dims, init) ← pick
+    [([], []), ([], []), ([], []), ([], [v 1]), ([some 2], []), ([some 3], br [v 1, v 2]),
+     ([none], br [v 1, v 2]), ([some 2, some 2], br (br [v 1, v 2] ++ br [v 3])),
+     ([none, some 2], br (br [v 1, v 2] ++ br [v 3, v 4]))]
+  return { space := .global, type := .data ⟨t, 1⟩, name := n, dims, init }
+
 def func (n : String) (linkage : Linkage) (body : Option (List Stmt))
     (kind : FuncKind := .func) : Item :=
   .func { kind, linkage, name := n, body }
@@ -190,8 +207,9 @@ def genModule : Gen Module := do
   let mut items : List Item := []
   for g in globals do
     -- A definition, `.extern` declarations, or both; with both the definition is not hidden.
+    let d ← genVar g
     let decl (linkage : Linkage) : Item :=
-      .var { linkage, space := .global, type := .data ⟨.u32, 1⟩, name := g }
+      .var (if linkage == .extern then { d with linkage, init := [] } else { d with linkage })
     let externs := List.replicate (← rand 3) (decl .extern)
     if externs.isEmpty then items := items ++ [decl (← pick [.none, .none, .visible, .weak, .common])]
     else if ← chance 1 2 then items := items ++ externs
@@ -199,6 +217,12 @@ def genModule : Gen Module := do
       let def_ := decl (← pick [.visible, .weak, .common])
       let at_ ← rand (externs.length + 1)
       items := items ++ externs.take at_ ++ [def_] ++ externs.drop at_
+  -- A variable that holds the address of an earlier one.
+  if !globals.isEmpty && (← chance 1 3) then
+    let value : InitValue := .addr (← pick globals) (.int (← pick [0, 0, 4])) (← chance 1 3)
+    let (t, mask) ← pick [(DataType.u64, none), (.u64, none), (.u32, none), (.u8, some 0xFF00)]
+    items := items ++ [.var { space := ← pick [.global, .global, .const], type := .data ⟨t, 1⟩,
+                              name := "w", init := [.value value mask] }]
   let mut callable : List String := []
   let mut later : List Item := []
   let mut aliasable : List String := []
@@ -237,7 +261,7 @@ def genModule : Gen Module := do
 
 /-- The names a change may put somewhere: every kind of name the generator uses. -/
 def pool : List String :=
-  ["f", "g", "h", "b", "k", "x", "y", "r", "p", "q", "L", "M", "N", "%tid"]
+  ["f", "g", "h", "b", "k", "x", "y", "w", "r", "p", "q", "L", "M", "N", "%tid"]
 
 /-- Apply `f` to every place in a module where a name is written, in order. -/
 def mapNames {m : Type → Type} [Monad m] (f : String → m String) (md : Module) : m Module := do
@@ -254,9 +278,15 @@ def mapNames {m : Type → Type} [Monad m] (f : String → m String) (md : Modul
     | .brackets items => return .brackets (← items.mapM fun
         | .atom a => return .atom (← atom a)
         | .braces as => return .braces (← as.mapM atom))
+  let decl (d : VarDecl) : m VarDecl := do
+    let name ← f d.name
+    let init ← d.init.mapM fun
+      | .value (.addr n off generic) mask => return .value (.addr (← f n) off generic) mask
+      | it => pure it
+    return { d with name, init }
   let stmt : Stmt → m Stmt
     | .label n => return .label (← f n)
-    | .decl d => return .decl { d with name := ← f d.name }
+    | .decl d => return .decl (← decl d)
     | .branchTargets n ls => return .branchTargets (← f n) (← ls.mapM f)
     | .callTargets n fs => return .callTargets (← f n) (← fs.mapM f)
     | .instr i => do
@@ -266,7 +296,7 @@ def mapNames {m : Type → Type} [Monad m] (f : String → m String) (md : Modul
       return .instr { i with guard, operands := ← i.operands.mapM operand }
     | s => pure s
   let item : Item → m Item
-    | .var d => return .var { d with name := ← f d.name }
+    | .var d => return .var (← decl d)
     | .alias a b => return .alias (← f a) (← f b)
     | .func fn => do
       let n ← f fn.name
@@ -335,6 +365,25 @@ def genTarget : Gen Target := do
   return targetOf (← pick [80, 90, 120])
     (← pick [none, none, none, none, some .unified, some .independent])
 
+/-- An initializer for a change: a value of some kind in some arrangement of braces. It may
+or may not fit the declaration it lands on. -/
+def genInit : Gen (List InitItem) := do
+  let v : InitItem ← pick
+    [.value (.const (.int 1)), .value (.const (.int 1)), .value (.const (.float 1.5)),
+     .value (.const (.f32Bits 0x3f800000)), .value (.const (.f64Bits 0x3ff0000000000000)),
+     .value (.const (.f64Bits 0x7ff8000000000001)),
+     .value (.addr "x" (.int 0)), .value (.addr "x" (.int 4)), .value (.addr "x" (.int 0) true),
+     .value (.addr "f" (.int 0)), .value (.addr "x" (.int 0)) (some 0xFF),
+     .value (.const (.int 0x1234)) (some 0xFF00), .value (.addr "x" (.int 0)) (some 0xFFFF)]
+  match ← rand 9 with
+  | 0 | 1 | 2 => return [v]
+  | 3 => return br [v, v]
+  | 4 => return br [v]
+  | 5 => return br []
+  | 6 => return br (br [v, v] ++ br [v])
+  | 7 => return br (br [v] ++ br [v])
+  | _ => return br [v, v, v]
+
 /-- One random change. -/
 def mutate (md : Module) : Gen Module := do
   let n := md.items.length
@@ -350,8 +399,11 @@ def mutate (md : Module) : Gen Module := do
   | 8 => changeBody md fun b => do
     let i ← rand (b.length + 1)
     let linkage ← pick [Linkage.none, .none, .none, .none, .none, .visible, .extern]
+    let space ← pick [StateSpace.reg, .reg, .reg, .reg, .local, .param, .global, .const, .shared]
     let d : VarDecl :=
-      { linkage, space := .reg, type := .data ⟨← pick [.u32, .pred, .u64], 1⟩, name := ← pick pool }
+      { linkage, space, type := .data ⟨← pick [.u32, .pred, .u64], 1⟩, name := ← pick pool,
+        dims := ← pick [[], [], [], [], [some 2], [none]],
+        init := ← pick [[], [], [], [], [.value (.const (.int 1))]] }
     return b.take i ++ [.decl d] ++ b.drop i
   | 9 => changeFunction md fun fn => do
     return { fn with linkage := ← pick [.none, .visible, .weak, .extern, .common] }
@@ -359,7 +411,13 @@ def mutate (md : Module) : Gen Module := do
     if ← chance 1 2 then return { fn with body := none }
     else return { fn with kind := if fn.kind == .func then .entry else .func }
   | 11 => changeFunction md fun fn => do
-    return { fn with params := [{ space := .param, type := .data ⟨.u32, 1⟩, name := "a" }] }
+    let par (n : String) : Gen VarDecl := do
+      return { space := ← pick [StateSpace.param, .param, .param, .reg, .global, .local],
+               type := .data ⟨.u32, 1⟩, name := n, dims := ← pick [[], [], [], [some 2], [none]] }
+    match ← rand 4 with
+    | 0 => return { fn with ret := [← par "o"] }
+    | 1 => return { fn with ret := [← par "o", ← par "u"] }
+    | _ => return { fn with params := [← par "a"] }
   | 12 | 13 =>
     let t ← genTarget
     changeBody md fun b => do
@@ -373,12 +431,17 @@ def mutate (md : Module) : Gen Module := do
   | 15 => changeVariable md fun d => do
     return { d with linkage := ← pick [.none, .visible, .weak, .common, .extern] }
   | _ => changeVariable md fun d => do
-    match ← rand 5 with
-    | 0 => return { d with type := .data ⟨← pick [.u64, .b32, .s32], 1⟩ }
-    | 1 => return { d with dims := ← pick [[some 2], [some 4], [none]] }
+    match ← rand 9 with
+    | 0 =>
+      return { d with type := .data ⟨← pick [.u64, .b32, .s32, .f32, .f64, .f16, .b128, .u8, .b16],
+                                     ← pick [1, 1, 1, 2]⟩ }
+    | 1 =>
+      return { d with dims := ← pick [[], [some 2], [some 4], [none], [some 0], [some 2, none],
+                                      [some 2, some 2], [none, some 2], [some 2, some 0]] }
     | 2 => return { d with align := some (← pick [4, 8]) }
-    | 3 => return { d with space := ← pick [.const, .shared] }
-    | _ => return { d with init := [.value (.const (.int 1))] }
+    | 3 => return { d with space := ← pick [.const, .const, .shared, .shared, .local, .param, .tex] }
+    | 4 => return { d with count := some 2 }
+    | _ => return { d with init := ← genInit }
 
 /-- Module number `seed`: a valid module with up to three changes. -/
 def generate (seed : Nat) : Module :=
@@ -411,14 +474,8 @@ def needsCallTyping (m : LModule LInstr) : Bool :=
       | .callTargets is => !is.all plain
       | _               => false
 
-/-- Whether a module needs the rules on array shapes the core lacks: a variable that is
-defined with a dimension left open takes its size from its initializer. -/
-def needsShapes (md : Module) : Bool :=
-  md.variables.any fun d => d.linkage != .extern && d.dims.contains none
-
 /-- What the core says. -/
 def core (md : Module) : Verdict :=
-  if needsShapes md then .skip "array shapes" else
   match check table decoder md with
   | .ok lm => if needsCallTyping lm then .skip "call typing" else .accept
   | .error (.link (.decode _ _ (.unsupported why))) => .skip why
@@ -428,8 +485,11 @@ def hasText (s sub : String) : Bool := (s.splitOn sub).length > 1
 
 /-- What the assembler says about the module in `file`. -/
 def assembler (ptxas : String) (file : System.FilePath) : IO Verdict := do
-  let out ← IO.Process.output
-    { cmd := ptxas, args := #["-c", "-arch=sm_120", "-o", "/dev/null", file.toString] }
+  -- A message that is not valid text is a crash too: the assembler printed memory.
+  let out? ← (some <$> IO.Process.output
+    { cmd := ptxas, args := #["-c", "-arch=sm_120", "-o", "/dev/null", file.toString] }).tryCatch
+      fun _ => pure none
+  let some out := out? | return .crash
   let text := out.stdout ++ out.stderr
   if out.exitCode == 0 then return .accept
   else if hasText text "Internal compiler error" then return .crash
@@ -440,17 +500,26 @@ def assembler (ptxas : String) (file : System.FilePath) : IO Verdict := do
 
 /-! ## Where the core is stricter on purpose
 
-The core follows the spec and rejects four things the assembler accepts:
+The core follows the spec and rejects these things the assembler accepts:
 
 * an alias of an alias;
 * a `.branchtargets` list that names a directive and not a position;
 * declarations of one module variable that differ in state space or alignment;
 * a variable that is defined without a linking directive and also declared `.extern`
-  (the assembler rejects this only when the `.extern` declaration comes first).
+  (the assembler rejects this only when the `.extern` declaration comes first);
+* an array dimension of zero, which the assembler reads as a dimension left open;
+* a register declared as an array in a parameter list of a function without a body, where
+  the assembler does not look;
+* an initializer with an inner list that is incomplete and followed by something;
+* an initializer value the assembler converts and the core does not: a decimal constant for
+  a `.b` type other than `.b64`, an `0f` constant for `.f64` or a `.b` type other than
+  `.b32`, a NaN for `.f32`;
+* a value for a `.b128` variable, and an empty initializer for an `.f16` one;
+* a whole address in a `.u32` variable, where addresses have 64 bits.
 
 For each there is a repair that takes exactly this cause out of a module and leaves the
 rest as it is. A rejection is explained when its error is of the kind that goes with one of
-the four, and a repaired module is valid or is rejected for another of the four. -/
+the cases, and a repaired module is valid or is rejected for another of them. -/
 
 /-- Point every alias of an alias at the function behind it. -/
 def flattenAliases (md : Module) : Module :=
@@ -510,7 +579,103 @@ def alignVariable (n : String) (model : VarDecl) (md : Module) : Module :=
                       linkage := if d.linkage == .none && declared then .visible else d.linkage }
       | it => it }
 
-/-- The repairs that go with an error, if the error is of a kind the four cases give. For a
+/-- Apply `f` to every declaration of the name `n`: in the module, in function bodies and in
+parameter lists. -/
+def mapDecls (n : String) (f : VarDecl → VarDecl) (md : Module) : Module :=
+  let g (d : VarDecl) : VarDecl := if d.name == n then f d else d
+  { md with items := md.items.map fun
+      | .var d => .var (g d)
+      | .func fn =>
+        .func { fn with ret := fn.ret.map g, params := fn.params.map g,
+                        body := fn.body.map fun b => b.map fun
+                          | .decl d => .decl (g d)
+                          | s => s }
+      | it => it }
+
+/-- A first dimension of zero becomes one that is left open, and a register is no array. -/
+def openZeroDims (d : VarDecl) : VarDecl :=
+  if d.space == .reg then { d with dims := [] } else
+  match d.dims with
+  | some 0 :: rest => { d with dims := none :: rest }
+  | _ => d
+
+/-- A complete list of zeros for the brace levels given. -/
+def zeroTree (zero : InitItem) : List (Option Nat × Bool) → List InitItem
+  | [] => [zero]
+  | (some e, _) :: rest => [.open] ++ (List.replicate e (zeroTree zero rest)).flatten ++ [.close]
+  | (none, _) :: _ => [.open, .close]
+
+/-- Fill every incomplete list of an initializer with zeros, apart from vectors. `stack`
+holds, for the lists that are open, what they may hold and how much they hold so far. -/
+def padInit (levels : List (Option Nat × Bool)) (zero : InitItem) :
+    List InitItem → (stack : List (Option Nat × Bool × Nat)) → List InitItem
+  | [], _ => []
+  | it :: rest, stack =>
+    let bump : List (Option Nat × Bool × Nat) → List (Option Nat × Bool × Nat)
+      | (e, x, c) :: outer => (e, x, c + 1) :: outer
+      | [] => []
+    match it with
+    | .value v m => .value v m :: padInit levels zero rest (bump stack)
+    | .open =>
+      let (e, x) := (levels[stack.length]?).getD (none, false)
+      .open :: padInit levels zero rest ((e, x, 0) :: bump stack)
+    | .close =>
+      match stack with
+      | (some e, false, c) :: outer =>
+        (List.replicate (e - c) (zeroTree zero (levels.drop stack.length))).flatten ++
+          [.close] ++ padInit levels zero rest outer
+      | _ :: outer => .close :: padInit levels zero rest outer
+      | [] => .close :: padInit levels zero rest []
+
+/-- Whether a declaration holds floating-point numbers, and the zero that goes with it. -/
+def zeroOf (d : VarDecl) : InitItem :=
+  match d.type with
+  | .data t => .value (.const (if t.base == .f32 || t.base == .f64 then .float 0 else .int 0))
+  | _       => .value (.const (.int 0))
+
+def padDecl (d : VarDecl) : VarDecl := { d with init := padInit d.levels (zeroOf d) d.init [] }
+
+/-- Replace by zero the values the assembler converts and the core does not. -/
+def zeroConverted (d : VarDecl) : VarDecl :=
+  match d.type with
+  | .data vt =>
+    let t := vt.base
+    let converted (e : ConstExpr) : Bool :=
+      match e.eval with
+      | some (.f64 v) =>
+        (t.elem.isBits && t != .b64) || (t == .f32 && ((Const.f64 v).toBits? t).isNone)
+      | some (.f32 _) => t == .f64 || (t.elem.isBits && t != .b32)
+      | _ => false
+    { d with init := d.init.map fun
+        | .value (.const e) none => if converted e then zeroOf d else .value (.const e) none
+        | it => it }
+  | _ => d
+
+/-- A `.b128` variable becomes a `.b64` one. -/
+def narrow128 (d : VarDecl) : VarDecl :=
+  match d.type with
+  | .data ⟨t, len⟩ => if t == .b128 then { d with type := .data ⟨.b64, len⟩ } else d
+  | _ => d
+
+/-- An initializer without values on an `.f16` variable goes. -/
+def dropEmptyF16 (d : VarDecl) : VarDecl :=
+  match d.type with
+  | .data ⟨t, _⟩ =>
+    if (t == .f16 || t == .f16x2) && d.init.all (fun | .value _ _ => false | _ => true) then
+      { d with init := [] }
+    else d
+  | _ => d
+
+/-- A `.u32` variable that is given a whole address becomes a `.u64` one. -/
+def widenAddress (d : VarDecl) : VarDecl :=
+  match d.type with
+  | .data ⟨t, len⟩ =>
+    if t == .u32 && d.init.any (fun | .value (.addr ..) none => true | _ => false) then
+      { d with type := .data ⟨.u64, len⟩ }
+    else d
+  | _ => d
+
+/-- The repairs that go with an error, if the error is of a kind the cases above give. For a
 variable there is one for each of its declarations, taken as the model for the others:
 which of them fits the rest of the module depends on how the variable is used. -/
 def repairs (md : Module) : CheckError → List Module
@@ -518,15 +683,27 @@ def repairs (md : Module) : CheckError → List Module
   | .link (.badUse _ _) => [dropDirectives md]
   | .link (.inconsistentVariable n) =>
     ((md.variables.filter (·.name == n)).map fun model => alignVariable n model md).eraseDups
+  | .badShape _ n => [mapDecls n openZeroDims md]
+  | .badInit _ n =>
+    [mapDecls n padDecl md, mapDecls n zeroConverted md, mapDecls n narrow128 md,
+     mapDecls n dropEmptyF16 md, mapDecls n widenAddress md]
   | _ => []
 
-/-- Whether the core's rejection of a module comes only from the four cases. -/
-def explained : (fuel : Nat) → Module → Bool
-  | 0, _ => false
+/-- Whether the core's rejection of a module comes only from the cases above: `some true`
+if the repairs lead to a module the core accepts, `some false` if they do not, and `none`
+if they lead to one the core cannot judge because the toy instruction set does not cover an
+instruction form in it. -/
+def explained : (fuel : Nat) → Module → Option Bool
+  | 0, _ => some false
   | fuel + 1, md =>
     match check table decoder md with
-    | .ok _ => true
-    | .error e => (repairs md e).any fun fixed => fixed != md && explained fuel fixed
+    | .ok _ => some true
+    | .error (.link (.decode _ _ (.unsupported _))) => none
+    | .error e =>
+      let results := ((repairs md e).filter (· != md)).map (explained fuel)
+      if results.contains (some true) then some true
+      else if results.contains none then none
+      else some false
 
 end PTX.LinkFuzz
 
@@ -561,8 +738,10 @@ def main (args : List String) : IO UInt32 := do
     | .accept, .accept => accepted := accepted + 1
     | .reject _, .reject _ => rejected := rejected + 1
     | .reject why, .accept =>
-      if explained 6 md then stricter := stricter + 1
-      else
+      match explained 6 md with
+      | some true => stricter := stricter + 1
+      | none => skipped := skipped + 1
+      | some false =>
         differing := differing + 1
         report s!"rejects ({why})" "accepts"
     | .accept, .reject why =>

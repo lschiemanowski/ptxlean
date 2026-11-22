@@ -10,7 +10,7 @@ The form of a program that is executed. Compared with the syntax:
 
 * every name is resolved: a register is a number with its type, a variable is a reference
   into a table of declarations, a label is a position, a function is an index;
-* every constant expression is evaluated;
+* every constant expression is evaluated, in operands and in initializers;
 * a function body is its instructions only, so a position (`pc`) is an index into it;
   declarations, labels and block markers are gone;
 * every instruction is decoded once, into a `Form`.
@@ -124,6 +124,47 @@ structure LStmt (Form : Type u) where
   /-- The instruction as decoded. -/
   form  : Form
 
+/-- One element of an initializer, resolved. -/
+inductive LInit where
+  /-- The low bits of `v`, as many as the element has. -/
+  | bits (v : BitVec 64)
+  /-- The address of a `.global` or `.const` variable plus `offset`: its offset in its state
+  space, or its generic address. With `byte`, only that byte of the address, counted from
+  the least significant (the `mask()` operator). -/
+  | var (v : VarRef) (offset : BitVec 64 := 0) (generic : Bool := false)
+      (byte : Option Nat := none)
+  /-- The address of a function, as an index into the module's functions. -/
+  | func (f : Nat) (byte : Option Nat := none)
+deriving DecidableEq, Repr
+
+/-- A variable in memory, of a module or of a function. -/
+structure LVar where
+  /-- The declaration, under one name. -/
+  decl  : VarDecl
+  /-- The array dimensions, complete; empty for a variable that is not an array. `none`
+  where the declaration leaves the size open: an `.extern` variable or a formal parameter
+  declared with `[]`. -/
+  shape : Option (List Nat) := some []
+  /-- The elements of the initializer in order, each of the variable's base type. The
+  elements after them are zero. -/
+  init  : List LInit := []
+deriving DecidableEq, Repr
+
+namespace LVar
+
+def name (v : LVar) : String := v.decl.name
+
+def space (v : LVar) : StateSpace := v.decl.space
+
+/-- The number of bytes of one element of the base type. -/
+def elemBytes (v : LVar) : Nat := v.decl.elemBytes / v.decl.vecLen
+
+/-- The number of bytes the variable occupies, if its shape is complete. -/
+def size? (v : LVar) : Option Nat :=
+  v.shape.map fun dims => dims.foldl (· * ·) v.decl.elemBytes
+
+end LVar
+
 /-- A formal parameter: a register or a variable of the function. -/
 inductive ParamRef where
   | reg (r : RegRef)
@@ -148,9 +189,9 @@ structure LFunction (Form : Type u) where
   /-- The register file: register `i` has type `regs[i]`. -/
   regs       : List VarType := []
   /-- The function's variables in memory, each declared once (a declaration `x<3>` gives
-  three): parameters in `.param` space, `.local` and `.shared` variables, and the parameter
-  blocks of call sites. -/
-  vars       : List VarDecl := []
+  three): parameters in `.param` space, the parameter blocks of call sites, `.local`
+  variables, and the `.global`, `.const` and `.shared` variables declared in the body. -/
+  vars       : List LVar := []
   ret        : List ParamRef := []
   params     : List ParamRef := []
   tuning     : List Tuning := []
@@ -167,8 +208,8 @@ structure LModule (Form : Type u) where
   The module runs only on devices that support the features of the highest of them
   (11.1.2). -/
   archs   : List Arch := []
-  /-- The module-scope variables, each declared once. -/
-  vars    : List VarDecl := []
+  /-- The module-scope variables, each once. -/
+  vars    : List LVar := []
   /-- The functions. A function that is only declared (`.extern`) has no body. -/
   funcs   : List (LFunction Form) := []
   /-- The names given by `.alias`, each with the index of the function it stands for. -/

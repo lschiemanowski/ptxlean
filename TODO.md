@@ -78,14 +78,20 @@ Layer 1, program:
       interface, `link` (6.2); examples in `Tests/Core/Linked.lean`, with at least one for each
       of the 145 `ptxas` probes of `scripts/probes/linking.sh`; compared with `ptxas` on random
       modules by `lake exe linkfuzz`
-- [x] `Check`: target names and options, declarations as written including their linking
-      directives, linking, gating under the target in force including the core's
-      own features for types and special registers (6.3); still to add: array
-      shapes and initializers, state-space placement rules, the rules around `call`
+- [x] `Check`: target names and options, declarations as written (state space by place,
+      array shape, initializer, linking directive), signatures, linking, gating under the
+      target in force including the core's own features for types, special registers and
+      `mask()` (6.3); examples in `Tests/Core/Variables.lean`, one for each of the 140
+      probes of `scripts/probes/variables.sh`; still to add: the rules around `call`
 
 Layer 2, machine:
 
-- [ ] `Memory`: regions, generic-address resolution, alignment (7.2)
+- [x] `Memory`: regions, access with bounds and alignment, generic-address resolution, the
+      layout as an input, the initial memory of a module, and the laws (7.2); examples in
+      `Tests/Core/Memory.lean`. Revised on 2026-11-21 after a review: names for the shared
+      memory of a launch, the parameter window as part of the global one, the image only
+      for an admissible layout, function addresses below `2^bits`. Still to come with `Thread` and `Machine`: local memory and
+      the stack, call-frame parameters, `.shared::cluster`, the regions a launch adds
 - [ ] `Thread` and `Machine`, including the launch record (7.1)
 - [ ] `Trace`: event vocabulary and happens-before (7.3)
 
@@ -112,10 +118,13 @@ Outside the core:
 
 - [x] Harness, first part: printer from the syntax tree to PTX text (`Harness/Print.lean`) and
       `lake exe linkfuzz`, random modules checked by `check` and by `ptxas`
-- [ ] `linkfuzz` to cover what `Check` gains: array shapes and initializers, state-space
-      placement, the typing of calls (it skips modules that depend on the first or the last)
-- [ ] The size an initializer gives to an array defined with an open dimension; until then
-      such a definition agrees only with an `.extern` declaration that leaves it open too
+- [x] `linkfuzz` covers array shapes, initializers and state-space placement
+- [ ] `linkfuzz` to cover the typing of calls (it skips modules that depend on it)
+- [x] GPU probes on initializers and addresses, in `run.sh` (2026-11-21): `initializers`,
+      `address-width`, `shared-extern`, `param-window`
+- [ ] `.address_size 32` cannot be tested: `ptxas` of CUDA 13.2 refuses 32-bit addressing
+- [ ] The capacity of the state spaces (`.const`: 64 KB) is a condition on the layout only;
+      `ptxas` rejects a module with more constants, `check` does not
 - [ ] The `debug` option of `.target` is not checked (`ptxas` wants debugging sections,
       which the syntax tree drops)
 - [ ] Differential test harness: PTX text, `ptxas`, run on the RTX 5090, compare with the semantics

@@ -7,6 +7,8 @@ import Tests.Core.Float
 import Tests.Core.FloatGpu
 import Tests.Core.Syntax
 import Tests.Core.Linked
+import Tests.Core.Variables
+import Tests.Core.Memory
 
 /-!
 # Tests

@@ -1,7 +1,7 @@
 module
 
-import PTXLean.Core
-import Tests.Core.Syntax
+public import PTXLean.Core
+public import Tests.Core.Syntax
 
 /-!
 # Checked examples for `PTXLean.Core.Linked` and `PTXLean.Core.Check`
@@ -16,6 +16,8 @@ The last part, "Cases checked against the assembler", has one example for each p
 error that the tree cannot hold). There the verdict of `check` is the one
 `ptxas` gives, except where an example is marked STRICTER.
 -/
+
+@[expose] public section
 
 namespace PTX.Tests.Linked
 
@@ -34,10 +36,13 @@ def coreFeatures : List String :=
   DataType.named.map (fun p => "." ++ p.1) ++ SpecialReg.named.map (·.1)
 
 /-- A feature table for the tests. `mul.wide`, the types and the special registers exist
-from PTX 7.0 on every target, except, as in the spec, `.b128` (from 8.3) and the two cluster
-registers used below (from 7.8, on `sm_90` and higher). -/
+from PTX 7.0 on every target, except, as in the spec, `.b128` (from 8.3), the two cluster
+registers used below (from 7.8, on `sm_90` and higher) and the `mask()` operator (from 7.1,
+on a constant from 7.3). -/
 def table : FeatureTable := fun f =>
   if f.name == ".b128" then some [{ since := ⟨8, 3⟩, rule := .all }]
+  else if f == Init.maskFeature then some [{ since := ⟨7, 1⟩, rule := .all }]
+  else if f == Init.maskConstFeature then some [{ since := ⟨7, 3⟩, rule := .all }]
   else if f.name == "%is_explicit_cluster" || f.name == "%clusterid" then
     some [{ since := ⟨7, 8⟩, rule := .atLeast 90 }]
   else if f.name == "mul.wide" || coreFeatures.contains f.name then
@@ -837,7 +842,7 @@ def store : Item := kernel [reg u32 "r", ins "st" ["global", "u32"] [mem "x", r 
 
 /-- The variables of the linked module, with their linking directives. -/
 def gvars (items : List Item) : Option (List (String × Linkage)) :=
-  (link toy (modOf items)).toOption.map fun m => m.vars.map fun d => (d.name, d.linkage)
+  (link toy (modOf items)).toOption.map fun m => m.vars.map fun d => (d.name, d.decl.linkage)
 
 -- extern-variable-twice: one variable.
 example : verdict [.var (gx .extern), .var (gx .extern), store] = none := by decide +kernel

@@ -63,6 +63,14 @@ array shape and alignment (`Link.sameVariable`), and a definition that goes with
 `.extern` declaration must be `.visible`, `.weak` or `.common`. The linked module keeps the
 definition, or the first declaration if there is none.
 
+## Variables in memory
+
+Every variable that is not a register is linked into an `LVar`: its declaration under one
+name, its complete array shape, and its initializer as a list of elements (`VarDecl.elems?`)
+with the names in it resolved. A name in an initializer is known only if it is declared
+before the variable, and stands for a `.global` or `.const` variable or for a function
+(5.4.4).
+
 ## Targets
 
 A `.target` directive in a function body changes the architecture in force from there on,
@@ -142,7 +150,7 @@ registers and variables, and the number of `.callprototype` directives passed. -
 structure FuncState where
   cfg    : Config
   regs   : List VarType := []
-  vars   : List VarDecl := []
+  vars   : List LVar := []
   protos : Nat := 0
   env    : Env := {}
 
@@ -161,40 +169,6 @@ def bind (fn name : String) (b : Binding) (env : Env) : Except LinkError Env :=
   | scope :: outer =>
     if (scope.names.lookup name).isSome then .error (.duplicateName fn name)
     else .ok { env with scopes := { scope with names := (name, b) :: scope.names } :: outer }
-
-/-- Declare one name: a register if the declaration is in `.reg` space, otherwise a
-variable in memory. -/
-def declareOne (fn : String) (d : VarDecl) (st : FuncState) (name : String) :
-    Except LinkError (FuncState × Binding) :=
-  if d.space = .reg then
-    match d.type with
-    | .data t =>
-      if d.dims = [] ∧ d.init = [] then
-        let b := Binding.reg ⟨st.regs.length, t⟩
-        (bind fn name b st.env).map fun env => ({ st with regs := st.regs ++ [t], env }, b)
-      else .error (.badDeclaration fn name)
-    | _ => .error (.badDeclaration fn name)
-  else
-    let b := Binding.var ⟨.function, st.vars.length, d.space⟩
-    (bind fn name b st.env).map fun env =>
-      ({ st with vars := st.vars ++ [{ d with name, count := none }], env }, b)
-
-/-- Declare all the names of a declaration, in order. -/
-def declare (fn : String) (d : VarDecl) (st : FuncState) :
-    Except LinkError (FuncState × List Binding) :=
-  (declNames d).foldlM (init := (st, []))
-    fun (st, bs) name => (declareOne fn d st name).map fun (st, b) => (st, bs ++ [b])
-
-/-- Declare a list of formal parameters. Only registers and variables come out of a
-declaration. -/
-def declareParams (fn : String) (ds : List VarDecl) (st : FuncState) :
-    Except LinkError (FuncState × List ParamRef) :=
-  ds.foldlM (init := (st, []))
-    fun (st, ps) d => (declare fn d st).map fun (st, bs) =>
-      (st, ps ++ bs.filterMap fun
-        | .reg r   => some (ParamRef.reg r)
-        | .var v   => some (ParamRef.var v)
-        | .label _ => none)
 
 /-- The names the block whose statements start here declares, up to its closing brace (or
 the end of the function body): a position label with its position, anything else without.
@@ -263,6 +237,63 @@ def lookup (env : Env) (name : String) : Option Resolved :=
   | some (.label (.label pc)) => label <|> some (.label (.label pc))
   | some r                    => some r
   | none                      => label
+
+/-- Resolve one element of an initializer. A name in it is a `.global` or `.const` variable,
+or a function, which takes no offset and has no generic address (5.4.4). -/
+def resolveElem (fn : String) (env : Env) : InitElem → Except LinkError LInit
+  | .bits v => .ok (.bits v)
+  | .addr name off generic byte =>
+    match lookup env name with
+    | some (.var v) =>
+      if v.space == .global || v.space == .const then .ok (.var v off generic byte)
+      else .error (.badUse fn name)
+    | some (.func f) =>
+      if off == 0 && !generic then .ok (.func f byte) else .error (.badUse fn name)
+    | some _ => .error (.badUse fn name)
+    | none   => .error (.unknownName fn name)
+
+/-- A variable in memory as linked, under the given name: its shape, and its initializer
+with the names in it resolved. The names known are those declared before the variable. -/
+def linkVar (fn : String) (env : Env) (d : VarDecl) (name : String) : Except LinkError LVar :=
+  match d.elems? with
+  | none => .error (.badDeclaration fn name)
+  | some es =>
+    (es.mapM (resolveElem fn env)).map fun init =>
+      { decl := { d with name, count := none }, shape := d.shape?, init }
+
+/-- Declare one name: a register if the declaration is in `.reg` space, otherwise a
+variable in memory. -/
+def declareOne (fn : String) (d : VarDecl) (st : FuncState) (name : String) :
+    Except LinkError (FuncState × Binding) :=
+  if d.space = .reg then
+    match d.type with
+    | .data t =>
+      if d.dims = [] ∧ d.init = [] then
+        let b := Binding.reg ⟨st.regs.length, t⟩
+        (bind fn name b st.env).map fun env => ({ st with regs := st.regs ++ [t], env }, b)
+      else .error (.badDeclaration fn name)
+    | _ => .error (.badDeclaration fn name)
+  else
+    (linkVar fn st.env d name).bind fun v =>
+      let b := Binding.var ⟨.function, st.vars.length, d.space⟩
+      (bind fn name b st.env).map fun env => ({ st with vars := st.vars ++ [v], env }, b)
+
+/-- Declare all the names of a declaration, in order. -/
+def declare (fn : String) (d : VarDecl) (st : FuncState) :
+    Except LinkError (FuncState × List Binding) :=
+  (declNames d).foldlM (init := (st, []))
+    fun (st, bs) name => (declareOne fn d st name).map fun (st, b) => (st, bs ++ [b])
+
+/-- Declare a list of formal parameters. Only registers and variables come out of a
+declaration. -/
+def declareParams (fn : String) (ds : List VarDecl) (st : FuncState) :
+    Except LinkError (FuncState × List ParamRef) :=
+  ds.foldlM (init := (st, []))
+    fun (st, ps) d => (declare fn d st).map fun (st, bs) =>
+      (st, ps ++ bs.filterMap fun
+        | .reg r   => some (ParamRef.reg r)
+        | .var v   => some (ParamRef.var v)
+        | .label _ => none)
 
 /-- The position a label names. -/
 def labelPc (fn : String) (env : Env) (name : String) : Except LinkError Nat :=
@@ -415,9 +446,10 @@ def single (ds : List VarDecl) : List VarDecl :=
   ds.flatMap fun d => (declNames d).map fun n => { d with name := n, count := none }
 
 /-- The array shapes of two declarations of a variable agree: the same dimensions, where a
-dimension left open in an `.extern` declaration agrees with any size. -/
+dimension left open in an `.extern` declaration agrees with any size. A dimension a
+definition leaves open is the one its initializer gives. -/
 def sameShape (d e : VarDecl) : Bool :=
-  d.dims.length == e.dims.length && (d.dims.zip e.dims).all fun (a, b) =>
+  d.knownDims.length == e.knownDims.length && (d.knownDims.zip e.knownDims).all fun (a, b) =>
     a == b || (a.isNone && d.linkage == .extern) || (b.isNone && e.linkage == .extern)
 
 /-- Two declarations are of the same variable: they agree in state space, type, array shape
@@ -537,22 +569,29 @@ structure ModState (Form : Type u) where
   cfg   : Config
   vars  : List (String × VarRef) := []
   funcs : List (String × Nat) := []
+  /-- Every variable declaration passed, as linked. -/
+  decls : List LVar := []
   acc   : List (LFunction Form) := []
 
 /-- Link the items of a module in order. `allVars` and `allFuncs` give every module-level
 name its number, aliases included; a name becomes usable when its declaration is reached.
 
+* The initializer of a variable is resolved where the variable stands.
 * A `.target` directive in a function body stays in force for the functions after it.
 * A definition replaces the earlier declarations of the same function and keeps their
   linkage. The declarations of aliases (`skip`) are not functions of their own.
 * Both names of an `.alias` must be declared before it. -/
 def items (d : Decoder Form) (allVars : List (String × VarRef)) (allFuncs : List (String × Nat))
     (linkage : String → Linkage) (skip : List String) :
-    List Item → ModState Form → Except LinkError (List (LFunction Form))
-  | [], st => .ok st.acc
+    List Item → ModState Form → Except LinkError (List LVar × List (LFunction Form))
+  | [], st => .ok (st.decls, st.acc)
   | .var v :: rest, st =>
-    let here := (declNames v).filterMap fun n => (allVars.lookup n).map fun r => (n, r)
-    items d allVars allFuncs linkage skip rest { st with vars := st.vars ++ here }
+    -- The initializer sees the names declared before the variable.
+    let env : Env := { scopes := [], globals := st.vars, funcs := st.funcs }
+    ((declNames v).mapM (linkVar "" env v)).bind fun lvs =>
+      let here := (declNames v).filterMap fun n => (allVars.lookup n).map fun r => (n, r)
+      items d allVars allFuncs linkage skip rest
+        { st with vars := st.vars ++ here, decls := st.decls ++ lvs }
   | .alias a b :: rest, st =>
     if (st.funcs.lookup a).isSome ∧ (st.funcs.lookup b).isSome then
       items d allVars allFuncs linkage skip rest st
@@ -599,7 +638,10 @@ def link {Form : Type u} (d : Decoder Form) (m : Module) : Except LinkError (LMo
           | none =>
             let (table, aliases) := Link.funcNames m.items
             (Link.items d globals (aliases ++ table) (Link.linkageOf m.functions)
-              (aliases.map (·.1)) m.items { cfg := m.config }).map fun funcs =>
+              (aliases.map (·.1)) m.items { cfg := m.config }).map fun (decls, funcs) =>
+              -- Each variable as linked where the declaration that is kept stands.
+              let vars := vars.map fun v =>
+                (decls.find? (·.decl == v)).getD { decl := v, shape := v.shape? }
               { version := m.version, config := m.config, archs := Link.archs m, vars, funcs,
                 aliases }
 

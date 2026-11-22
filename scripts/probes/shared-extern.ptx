@@ -1,0 +1,80 @@
+// Where `.extern .shared` variables are.
+//
+// An `.extern .shared` array of open size is not a variable of its own: it names the shared
+// memory the launch provides beyond what the module declares. All such names get the same
+// address, after every `.shared` variable of the module. With a size, an `.extern .shared`
+// variable is placed like one the module defines. `Layout.admissible` allows the first and
+// requires the second.
+//
+// Output, one byte each, 1 for true:
+//   0  `a` and `b`, both of open size, have the same offset in shared memory
+//   1  and the same generic address
+//   2  `c` and `d`, both of 16 bytes, do not overlap
+//   3  neither overlaps `s`, which the module defines
+//   4  `a` begins after the end of `s`, `c` and `d`
+.version 9.2
+.target sm_120
+.address_size 64
+
+.shared .u32 s[4];
+.extern .shared .align 4 .b8 a[];
+.extern .shared .align 4 .b8 b[];
+.extern .shared .align 4 .b8 c[16];
+.extern .shared .align 4 .b8 d[16];
+
+.visible .entry k(.param .u64 pbuf)
+{
+  .reg .u64 %buf, %a, %b, %c, %d, %s, %t, %u;
+  .reg .u32 %w;
+  .reg .pred %p, %q, %r;
+  ld.param.u64 %buf, [pbuf];
+  mov.u64 %a, a;
+  mov.u64 %b, b;
+  mov.u64 %c, c;
+  mov.u64 %d, d;
+  mov.u64 %s, s;
+
+  setp.eq.u64 %p, %a, %b;
+  selp.u32 %w, 1, 0, %p;
+  st.global.u8 [%buf], %w;
+
+  cvta.shared.u64 %t, a;
+  cvta.shared.u64 %u, b;
+  setp.eq.u64 %p, %t, %u;
+  selp.u32 %w, 1, 0, %p;
+  st.global.u8 [%buf+1], %w;
+
+  // c + 16 <= d or d + 16 <= c
+  add.u64 %t, %c, 16;
+  setp.le.u64 %p, %t, %d;
+  add.u64 %u, %d, 16;
+  setp.le.u64 %q, %u, %c;
+  or.pred %p, %p, %q;
+  selp.u32 %w, 1, 0, %p;
+  st.global.u8 [%buf+2], %w;
+
+  // (c + 16 <= s or s + 16 <= c) and the same for d
+  add.u64 %t, %s, 16;
+  add.u64 %u, %c, 16;
+  setp.le.u64 %p, %u, %s;
+  setp.le.u64 %q, %t, %c;
+  or.pred %p, %p, %q;
+  add.u64 %u, %d, 16;
+  setp.le.u64 %r, %u, %s;
+  setp.le.u64 %q, %t, %d;
+  or.pred %r, %r, %q;
+  and.pred %p, %p, %r;
+  selp.u32 %w, 1, 0, %p;
+  st.global.u8 [%buf+3], %w;
+
+  setp.le.u64 %p, %t, %a;
+  add.u64 %u, %c, 16;
+  setp.le.u64 %q, %u, %a;
+  and.pred %p, %p, %q;
+  add.u64 %u, %d, 16;
+  setp.le.u64 %q, %u, %a;
+  and.pred %p, %p, %q;
+  selp.u32 %w, 1, 0, %p;
+  st.global.u8 [%buf+4], %w;
+  ret;
+}

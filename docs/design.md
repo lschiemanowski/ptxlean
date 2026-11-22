@@ -438,6 +438,26 @@ structure Instr where
   | integer constant for a floating-point type, or the reverse | "converted to the appropriate size" | rejected | rejected |
   | `0f...` constant for `.f64` | not stated | zero-extends the 32 bits | rejected |
 
+- **Array shapes and initializers are read in `Syntax/Init.lean`**, without resolving names:
+  the complete dimensions of a declaration (a first dimension left open is the number of
+  elements the initializer lists), its size in bytes, and the elements of its initializer
+  in order, each converted to the base type as a constant in an instruction is. The spec
+  says little here, so `ptxas` is the reference again (`scripts/probes/variables.sh`), with
+  these differences:
+
+  | Case | Spec | `ptxas` | Core |
+  |---|---|---|---|
+  | a dimension of zero, `a[0]` | not stated | read as `a[]` | rejected |
+  | `{ {1}, {3} }` for `a[2][2]` | "as in C": 3 goes to `a[1][0]` | values one after the other: 3 goes to `a[0][1]` | rejected: an inner list may be incomplete only if nothing follows it |
+  | decimal constant for `.b8`, `.b16`, `.b32` | "converted to the appropriate size" | the single-precision value, or its low bits | rejected |
+  | `0f...` constant for `.f64`, `.b64`, `.b16` | not stated | zero-extended or chopped | rejected |
+  | a NaN for `.f32` | not stated | the default NaN | rejected |
+  | a value for `.b128` | allowed | low 64 bits written, the rest left unset | rejected |
+  | `{}` for an `.f16` array | no initializer for `.f16` | accepted | rejected |
+  | `mask()` of a constant in PTX 7.2 | from 7.3 | from 7.2 | from 7.3 |
+  | a register array in a parameter list without a body | not stated | not looked at | rejected |
+  | a whole address in a `.u32` variable, with 64-bit addresses | "`.u8`, `.u32` or `.u64`" | accepted; on the GPU the four bytes after the variable hold the upper half of the address (`address-width.ptx`) | rejected: without `mask()` the variable must be as wide as an address |
+
 - The parser is untrusted glue outside the core: it is to be checked by round-tripping and
   by comparing its accept/reject verdict with `ptxas`. It also resolves operator precedence.
 - Not yet covered: how a constant converts for 128-bit, 16-bit floating-point and packed
@@ -448,7 +468,8 @@ structure Instr where
 Status: implemented in `PTXLean/Core/Linked/` (provisional until the pilot); checked examples
 in `Tests/Core/Linked.lean`. The rules on names, scopes, functions and aliases agree with
 `ptxas` in two ways. By hand: the 145 small modules of `scripts/probes/linking.sh`, each with
-its example, except for seven where the core is deliberately stricter (below). By machine:
+its example, except for seven where the core is deliberately stricter (below), and the 140
+declarations of `scripts/probes/variables.sh` (6.1, 6.3; fourteen stricter). By machine:
 `lake exe linkfuzz` generates small modules that are valid by construction, changes each in
 up to three random ways, and compares the verdict of `check` with that of `ptxas -c`. The
 spec says little about these rules, so the assembler is the reference, and most of the
@@ -500,6 +521,11 @@ step and a second program type.
   same state space and the same alignment, which `ptxas` does not compare, and it rejects
   a definition without a linking directive next to an `.extern` declaration in either
   order, where `ptxas` rejects it only if the `.extern` declaration comes first.
+- **Variables in memory are linked too** (`LVar`): the declaration under one name, its
+  complete shape, and its initializer as a list of elements. An element is bits, or the
+  address of a variable or function, resolved. A name in an initializer must be declared
+  before the variable, and is a `.global` or `.const` variable or a function (5.4.4). What
+  number an address is depends on the memory layout, so it is filled in there (7.2).
 - **Targets.** A `.target` directive in a body changes the architecture in force from there
   on (5.1). Each linked instruction carries the configuration it was decoded under
   (`LStmt.config`); a function carries the one it begins under.
@@ -552,6 +578,21 @@ linked modules, so everything it says is conditional on validity.
   and a `.callprototype` keeps its declarations unlinked. Every declaration must have a
   variable type of 5.4.2, be a register if it is a predicate, have alignments (its own and
   that of `.ptr`) that are powers of two, and a type that is available.
+- **State spaces are checked against where the declaration stands** (5.1): the module holds
+  `.global`, `.const` and `.shared` variables; a body also registers, `.local` variables and
+  `.param` variables for call arguments; a kernel parameter is in `.param` space, one of a
+  device function in `.param` space or a register; a texture, sampler or surface is a
+  `.global` variable of the module or a kernel parameter. `.tex` and `.sreg` variables
+  cannot be declared.
+- **Array shapes** (5.4.3, 5.4.6): no dimension of zero; only the first may be left open,
+  and then an initializer, an `.extern` directive or the place (an input parameter of a
+  device function) must account for it; a register is not an array; a parameterized name
+  `x<N>` is not an array, has no initializer and is not a parameter.
+- **Initializers** (5.4.4): only on `.global` and `.const` variables, not of type `.f16` or
+  `.f16x2`; the braces follow the shape and each value converts to the base type (6.1). An
+  address needs a `.u32` or `.u64` variable, or `.u8` under `mask()`.
+- **Signatures**: a kernel returns nothing; a device function or `.callprototype` returns at
+  most one value (more needs the ABI switched off, which `ptxas -c` refuses).
 - **Linking directives are checked where they are written** (11.7): none inside a function
   (on registers, local variables and parameters they are syntax errors); `.common` only on
   a `.global` variable of a data type, so not on a function; no initializer on an `.extern`
@@ -563,15 +604,21 @@ linked modules, so everything it says is conditional on validity.
   sections with it, which the syntax tree drops.
 - **The core names features of its own.** Gating used to cover only what the decoder
   reports. Declared types and special registers are not instructions and have versions too
-  (`.b128` from PTX 8.3, `%clusterid` from 7.8 on `sm_90`). The core names one feature per
-  type (`.b128`) and per special register (`%clusterid`), and requires it wherever the type
-  is declared or the register is read, in an operand or a guard. When such a feature is
+  (`.b128` from PTX 8.3, `%clusterid` from 7.8 on `sm_90`), and so has the `mask()`
+  operator of initializers (7.1; on a constant 7.3). The core names one feature per
+  type (`.b128`), per special register (`%clusterid`) and for each use of `mask()`, and
+  requires it wherever the type is declared, the register is read, in an operand or a
+  guard, or the operator is written. When such a feature is
   available still comes from the feature table; the core holds no version data for them.
   `ptxas` does not gate the types in an `.extern` declaration or a `.callprototype`; the
   core gates every declaration.
 
-Not checked yet: array shapes and initializers against their types, where each state space
-may be declared, and the restrictions around `call` (7.1).
+Not checked: the restrictions around `call` (7.1), which need the instruction set; and how
+much a state space holds (`.const`: 64 KB, 5.1.3), which is a condition on the memory layout
+(7.2) and not on the module. `ptxas` does reject a module with more than 64 KB of constants.
+
+`linkfuzz` covers these rules as well: it generates declarations with shapes and
+initializers and changes their type, shape, state space and initializer at random.
 
 A practical point found here: in files that use Lean's module system, some library
 functions are opaque to the kernel (number-to-text conversion was the one that mattered).
@@ -610,17 +657,83 @@ Machine
 
 ### 7.2 `Memory`
 
-Status: provisional.
+Status: implemented in `PTXLean/Core/Memory/` (provisional until the pilot); checked
+examples in `Tests/Core/Memory.lean` and `Tests/Core/Variables.lean`. Revised on 2026-11-21
+after an outside review of the design, whose four findings all held; each has an example
+in `Tests/Core/Memory.lean`. What owns which memory is the machine state (7.1) and not
+built yet.
 
-- Each addressable state space is a byte map with allocated regions; an access outside every
-  region, or to a read-only region for writing, is undefined behaviour.
-- Addresses are plain integers of the module's address size. Generic addressing (6.4.1.1)
-  is resolved through the windows in the launch layout:
-  `resolve : GenericAddr → Option (Space × Offset)`. `.shared::cluster` resolves into the
-  shared memory of any CTA in the cluster.
-- Alignment to the access size is checked on every access (6.4.1); violation is undefined.
-- Bytes are always concrete. Memory the spec leaves uninitialized gets its contents from the
-  oracle at allocation ("unknown but constant", 8.2.6); there is no "undefined byte" value.
+- **A memory is a set of regions** (`Mem`). A region is a range of addresses that is
+  allocated, with its bytes and a write flag. One region is one object: a variable, a buffer
+  from the host, a stack allocation. An access must lie inside a single region. Outside
+  every region, across the end of one, into a read-only one for writing, or at an address
+  that is not a multiple of the access size (6.4.1) it is a `Fault`, which the kernel will
+  turn into undefined behaviour.
+- **Regions are per object, not per state space.** The spec promises nothing about how
+  objects lie relative to each other (5.1.6). What this gives is exact: an access that
+  straddles the end of a region is a fault, even if the next region begins right there.
+  That is stricter than the hardware. It does not give more: addresses are numbers and
+  carry no trace of the object they were computed from, so an address that started in one
+  variable and was moved wholly into another is a valid access to the other. A proof that
+  pointer arithmetic stays inside its object must have that in its hypotheses; the memory
+  does not check it (after review, 2026-11-21).
+- **There is one memory per state space and owner**, not one flat address space: global and
+  constant memory once, shared memory per CTA, local memory per thread. An address in an
+  instruction that names a state space is an offset in that space, as in the spec.
+- **Generic addresses resolve through windows** (`Windows`, 6.4.1.1): `.const`, `.local`,
+  `.shared` and the kernel parameters appear as ranges of one address space, and an address
+  outside them is global. `.shared::cluster` needs the other CTAs and comes with the
+  machine state. Two questions are kept apart:
+  - *Which memory holds the bytes.* `resolve` gives space and offset for a generic address,
+    `route` for an address in an instruction that names a state space.
+  - *Which conversions are defined.* `generic?`, `toSpace?` and `inSpace` are what `cvta`,
+    `cvta.to` and `isspacep` compute.
+
+  They differ for the kernel parameters, whose window is part of the global window
+  (9.7.10.22). On the GPU `isspacep.global` is true for the generic address of a
+  parameter, `cvta.to.global` returns it unchanged, and `ld.global` reads the parameter
+  through it (`param-window.ptx`). So `inSpace` and `toSpace?` count the parameter window
+  as global too, and `route` sends a global address in it to the parameter memory. The
+  first version had `isspacep.global` true and `cvta.to.global` undefined for the same
+  address (found in review, 2026-11-21).
+- **The layout is an input** (`Layout`): the windows, the place of every static variable
+  (`.global`, `.const`, `.shared`, at module scope or in a body) and the address of every
+  function. A program can observe addresses, and neither the spec nor the toolchain promises
+  particular ones, so the core does not compute them. It states what a layout must satisfy
+  (`Layout.admissible`): well-formed windows, every variable at a multiple of its alignment
+  with the size its declaration gives, inside its state space, no two overlapping; the
+  functions at different addresses below `2^bits`, so that they are still different once
+  stored. A theorem about a program holds for every admissible layout; a test supplies the
+  layout it observed. The capacity of a state space is part of this: an admissible layout
+  fits its windows.
+- **A layout places names, and a name is not always an allocation.** Two variables the
+  module defines never overlap. An `.extern .shared` array of open size is a name for the
+  shared memory the launch provides: `ptxas` gives all of them the same address, after the
+  `.shared` variables of the module (`shared-extern.ptx`). So those names may coincide,
+  with each other only. With a size, an `.extern .shared` variable is placed like any
+  other. The first version required all names to be apart, which ruled out the layout
+  the GPU has (found in review, 2026-11-21).
+- **The initial memory of a module** (`Layout.image`) is built from the layout and the
+  linked module: one region per variable the module defines in `.global` and `.const`
+  space, holding its initializer and zero elsewhere, the constant ones read-only. For the
+  initializers `ptxas` stores itself the bytes are the same (`variables.sh`). `.extern`
+  variables, `.shared` variables and host buffers are added by the launch. There is an
+  image only for an admissible layout, and it is proved to hold exactly the variables the
+  module defines, each at its address with its size, initial bytes and write flag
+  (`Memory/Image.lean`).
+- **Bytes are always concrete.** Memory the spec leaves uninitialized ("unknown but
+  constant", 8.2.6) gets its bytes from whoever allocates the region; there is no
+  "undefined byte" value.
+- **Values are little-endian** (section 12).
+- **Laws** (`Memory/Lemmas.lean`): a value stored is the value loaded from the same place;
+  a store does not change what is loaded from bytes it does not touch; a store allocates
+  and frees nothing; the generic address of an offset in a window resolves to that space
+  and offset, and is aligned as the offset is; `cvta.to` is defined exactly where
+  `isspacep` is true, converting back gives the generic address again, and an access
+  through the converted address reads the same memory.
+
+Not built: local memory and the stack, `.param` variables of call frames, and the regions a
+launch adds. They come with `Thread` and `Machine`.
 
 ### 7.3 `Trace`
 
@@ -885,6 +998,20 @@ Theorems only, so Lean checks all of it and it adds nothing to what must be trus
     `.e4m3x2`, `.e2m1x2`).
   - Which lane is called "lane 0" is a naming choice of the core and cannot be wrong; the
     points above are what makes lane `i` the element at the `i`-th lowest address.
+- *Confirmed on an RTX 5090* (2026-11-21), all part of `scripts/probes/run.sh`:
+  - `initializers.ptx`: an address stored by an initializer is the one `mov` and `cvta`
+    give at run time, for a `.global` variable, a `.const` variable, a function and the
+    `mask()` bytes; a generic address stored this way can be loaded through; a variable
+    without an initializer reads as zero.
+  - `address-width.ptx`: a `.u32` variable initialized with a 64-bit address gets all 64
+    bits, so the four bytes after it are overwritten. The core rejects the declaration
+    (6.1). Found when the probe above was first run.
+  - `shared-extern.ptx`: `.extern .shared` arrays of open size all have the same address,
+    after the `.shared` variables of the module; with a size they are placed apart.
+  - `param-window.ptx`: the window of the kernel parameters is part of the global window,
+    for `isspacep`, `cvta.to` and `ld.global`.
+- *Cannot be tested here:* `.address_size 32`. `ptxas` of CUDA 13.2 refuses 32-bit
+  addressing on every target. The core keeps it, from the spec only.
 - *Confirmed with `ptxas` 9.2:* an `a` target also satisfies the `family` rules of its own
   architecture and of earlier ones in its family.
 - `.ue4m3` and `.ue5m3` are taken to be `.e4m3`-like without the sign bit (subnormals, a zero,
@@ -926,4 +1053,12 @@ All on 2026-11-16.
 | Repeated declarations of a module variable are one variable; where `ptxas` does not compare them (state space, alignment) the core requires agreement (2026-11-18, after review) | 6.2 |
 | A decimal literal is in range exactly when the C library's conversion is, as in `ptxas` (2026-11-18, found while testing the printer) | 6.1 |
 | The fuzzer counts a rejection as intended only if the error is of the expected kind and the module is valid once that cause is repaired (2026-11-18, after review) | 6.2 |
+| Memory is one store per state space and owner, made of regions; an access must lie inside one region (2026-11-20) | 7.2 |
+| The memory layout is an input with stated conditions, not computed by the core; so is the capacity of a state space (2026-11-20) | 7.2 |
+| Initializers are linked: elements are bits or resolved addresses, and the layout turns them into bytes (2026-11-20) | 6.2, 7.2 |
+| Where `ptxas` stores other bytes for an initializer than the spec says, or bytes it leaves unset, the core rejects the initializer (2026-11-20) | 6.1 |
+| An address stored without `mask()` needs a variable as wide as an address (2026-11-21, found on the GPU) | 6.1 |
+| A layout places names; `.extern .shared` arrays of open size may share an address (2026-11-21, after review) | 7.2 |
+| The parameter window counts as global for `isspacep` and `cvta.to`; which memory holds the bytes is a separate function (2026-11-21, after review) | 7.2 |
+| `Layout.image` exists only for an admissible layout; function addresses are below `2^bits` (2026-11-21, after review) | 7.2 |
 | Floating point is exact rational arithmetic followed by one rounding step; bulk agreement with the GPU is checked by evaluation, small examples in the kernel | 5.3 |

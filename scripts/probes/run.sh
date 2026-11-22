@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Runs the layout probes, and one on label scope, on the local GPU and compares the result
-# with what was observed on 2026-11-17 on an RTX 5090 (sm_120, driver 610.57.04, CUDA 13.2). Each kernel gets a 64-byte
-# buffer; the output is that buffer afterwards, lowest address first.
+# Runs the probes that need the GPU and compares the result with what was observed on an
+# RTX 5090 (sm_120, driver 610.57.04, CUDA 13.2): on 2026-11-17 for the first five, on
+# 2026-11-21 for the four on initializers and addresses. Each kernel gets a 64-byte buffer;
+# the output is that buffer afterwards, lowest address first.
 #
 # What the expected bytes mean is explained next to each instruction in the .ptx files and
 # summarised in docs/design.md, section 12.
@@ -27,4 +28,13 @@ check subbyte 00 \
   "00 03 00 02 10 28 00 00 a4"
 check label-scope 00 \
   "03 00 00 00"
+# What an initializer stores, and where variables and windows are (docs/design.md, 6.3, 7.2).
+check initializers 00 \
+  "01 01 01 01 01 01 01 01 01 00 00 00 06 00 00 00 05 00 00 00 01 00 00 00 02 00 00 00 03 00 00 00 00 00 00 00 00 00 00 00"
+check address-width 00 \
+  "01 00 01 01 01 01"
+check shared-extern 00 \
+  "01 01 01 01 01"
+check param-window 00 \
+  "01 01 00 00 00 00 01 01 01 01 01 01"
 exit $fail

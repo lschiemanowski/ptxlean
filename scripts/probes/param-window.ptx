@@ -1,0 +1,54 @@
+// The window of the kernel parameters is part of the global window (9.7.10.22).
+//
+// `g` is the generic address of the kernel parameter `pbuf`, and `x` a `.global` variable.
+//
+// Output, one byte each, 1 for true:
+//   0  `isspacep.param g`
+//   1  `isspacep.global g`: the parameter window is inside the global one
+//   2  `isspacep.const g`, 3 `isspacep.local g`, 4 `isspacep.shared g`     (all 0)
+//   5  `isspacep.param` of the generic address of `x`                     (0)
+//   6  `isspacep.global` of the generic address of `x`
+//   7  `cvta.to.global g` is `g` itself
+//   8  `cvta.to.param g` is what `mov` gives for `pbuf`
+//   9  `ld` at `g`, without a state space, reads the parameter
+//   10 `ld.global` at `cvta.to.global g` reads the parameter
+//   11 `ld.param` at `cvta.to.param g` reads the parameter
+.version 9.2
+.target sm_120
+.address_size 64
+
+.global .u32 x[4] = {1, 2, 3, 4};
+
+.visible .entry k(.param .u64 pbuf)
+{
+  .reg .u64 %buf, %g, %t, %v;
+  .reg .u32 %w;
+  .reg .pred %p;
+  ld.param.u64 %buf, [pbuf];
+  cvta.param.u64 %g, pbuf;
+
+  isspacep.param %p, %g;   selp.u32 %w, 1, 0, %p;  st.global.u8 [%buf], %w;
+  isspacep.global %p, %g;  selp.u32 %w, 1, 0, %p;  st.global.u8 [%buf+1], %w;
+  isspacep.const %p, %g;   selp.u32 %w, 1, 0, %p;  st.global.u8 [%buf+2], %w;
+  isspacep.local %p, %g;   selp.u32 %w, 1, 0, %p;  st.global.u8 [%buf+3], %w;
+  isspacep.shared %p, %g;  selp.u32 %w, 1, 0, %p;  st.global.u8 [%buf+4], %w;
+  cvta.global.u64 %t, x;
+  isspacep.param %p, %t;   selp.u32 %w, 1, 0, %p;  st.global.u8 [%buf+5], %w;
+  isspacep.global %p, %t;  selp.u32 %w, 1, 0, %p;  st.global.u8 [%buf+6], %w;
+
+  cvta.to.global.u64 %t, %g;
+  setp.eq.u64 %p, %t, %g;  selp.u32 %w, 1, 0, %p;  st.global.u8 [%buf+7], %w;
+  cvta.to.param.u64 %t, %g;
+  mov.u64 %v, pbuf;
+  setp.eq.u64 %p, %t, %v;  selp.u32 %w, 1, 0, %p;  st.global.u8 [%buf+8], %w;
+
+  ld.u64 %v, [%g];
+  setp.eq.u64 %p, %v, %buf;  selp.u32 %w, 1, 0, %p;  st.global.u8 [%buf+9], %w;
+  cvta.to.global.u64 %t, %g;
+  ld.global.u64 %v, [%t];
+  setp.eq.u64 %p, %v, %buf;  selp.u32 %w, 1, 0, %p;  st.global.u8 [%buf+10], %w;
+  cvta.to.param.u64 %t, %g;
+  ld.param.u64 %v, [%t];
+  setp.eq.u64 %p, %v, %buf;  selp.u32 %w, 1, 0, %p;  st.global.u8 [%buf+11], %w;
+  ret;
+}

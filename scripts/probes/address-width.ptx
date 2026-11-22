@@ -1,0 +1,93 @@
+// An address stored whole needs a variable as wide as an address.
+//
+// `v` is a `.u32` array whose first element is initialized with the 64-bit address of `x`.
+// `ptxas` accepts that. In the loaded module the address is written with all its 64 bits,
+// so the element after it does not hold its own initializer. The core rejects the
+// declaration (`Check.initOk`).
+//
+// Output, one byte each, 1 for true:
+//   0  `v[0]` is the low half of the address of `x`
+//   1  `v[1]` is 5, as its initializer says                          (0: it is not)
+//   2  `v[2]` is 6
+//   3  with `mask()`, the bytes between the address bytes keep their value 9
+//   4  the address bytes stored with `mask()` are the address of `x`
+//   5  a `.u32` initialized with the address of a function is what `mov` gives, and the
+//      element after it keeps its value
+.version 9.2
+.target sm_120
+.address_size 64
+
+.global .u32 x[4] = {1, 2, 3, 4};
+.func f() { ret; }
+.global .u32 v[4] = {x, 5, 6, 7};
+.global .u8 m[16] = {0xff(x), 9, 0xff00(x), 9, 0xff0000(x), 9, 0xff000000(x), 9,
+                     0xff00000000(x), 9, 0xff0000000000(x), 9, 0xff000000000000(x), 9,
+                     0xff00000000000000(x), 9};
+.global .u32 w[2] = {f, 5};
+
+.visible .entry k(.param .u64 pbuf)
+{
+  .reg .u64 %buf, %a, %b, %c;
+  .reg .u32 %w, %v, %i;
+  .reg .pred %p, %q;
+  ld.param.u64 %buf, [pbuf];
+  mov.u64 %b, x;
+
+  ld.global.u32 %v, [v];
+  cvt.u32.u64 %w, %b;
+  setp.eq.u32 %p, %v, %w;
+  selp.u32 %w, 1, 0, %p;
+  st.global.u8 [%buf], %w;
+
+  ld.global.u32 %v, [v+4];
+  setp.eq.u32 %p, %v, 5;
+  selp.u32 %w, 1, 0, %p;
+  st.global.u8 [%buf+1], %w;
+
+  ld.global.u32 %v, [v+8];
+  setp.eq.u32 %p, %v, 6;
+  selp.u32 %w, 1, 0, %p;
+  st.global.u8 [%buf+2], %w;
+
+  // The bytes of `m` at odd offsets, and the address put together from the even ones.
+  ld.global.u64 %a, [m];
+  ld.global.u64 %c, [m+8];
+  and.b64 %b, %a, 0xff00ff00ff00ff00;
+  setp.eq.u64 %p, %b, 0x0900090009000900;
+  and.b64 %b, %c, 0xff00ff00ff00ff00;
+  setp.eq.u64 %q, %b, 0x0900090009000900;
+  and.pred %p, %p, %q;
+  selp.u32 %w, 1, 0, %p;
+  st.global.u8 [%buf+3], %w;
+
+  mov.u64 %b, 0;
+  mov.u32 %i, 0;
+bytes:
+  cvt.u64.u32 %a, %i;
+  shl.b64 %a, %a, 1;
+  mov.u64 %c, m;
+  add.u64 %c, %c, %a;
+  ld.global.u8 %v, [%c];
+  cvt.u64.u32 %c, %v;
+  shl.b32 %v, %i, 3;
+  shl.b64 %c, %c, %v;
+  or.b64 %b, %b, %c;
+  add.u32 %i, %i, 1;
+  setp.lt.u32 %p, %i, 8;
+  @%p bra bytes;
+  mov.u64 %a, x;
+  setp.eq.u64 %p, %a, %b;
+  selp.u32 %w, 1, 0, %p;
+  st.global.u8 [%buf+4], %w;
+
+  ld.global.u32 %v, [w];
+  mov.u64 %a, f;
+  cvt.u32.u64 %w, %a;
+  setp.eq.u32 %p, %v, %w;
+  ld.global.u32 %v, [w+4];
+  setp.eq.u32 %q, %v, 5;
+  and.pred %p, %p, %q;
+  selp.u32 %w, 1, 0, %p;
+  st.global.u8 [%buf+5], %w;
+  ret;
+}
