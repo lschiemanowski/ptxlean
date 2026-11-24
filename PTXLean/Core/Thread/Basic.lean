@@ -1,0 +1,258 @@
+module
+
+public import PTXLean.Core.Linked
+public import PTXLean.Core.Memory
+
+/-!
+# Threads: definitions
+
+The state one thread owns: its calls in progress, its local memory and the carry flag.
+Where the thread is in the grid, and the memory it shares with others, is the machine state
+(`PTXLean.Core.Machine`).
+
+**Registers** belong to a call, because a PTX register is declared in a function (5.1.1).
+A register is kept per component, so that `mov.f32 v.x, a` writes one component of a
+vector register and leaves the others alone (`ptxas` accepts a component as a
+destination). A scalar register has the single component 0.
+
+A component that was **never written** has no value. The spec does not say what reading
+one gives, `ptxas` accepts it without a warning, and on the RTX 5090 it gave leftover data.
+So a read of it returns `none`, which the kernel turns into undefined behaviour. This
+promises less than "some fixed value": a compiler need not make two such reads agree.
+
+**Frame variables.** The `.local` variables of a function exist once per call, and so do
+its `.param` variables: the parameters and return values of a device function, and the
+blocks a function declares to pass arguments (5.1.6). A parameter whose address is taken
+"is located on the stack frame and its address is in the `.local` state space" (Table 7);
+here every `.param` variable of a call is in local memory from the start, which is the same
+to a program that does not guess addresses. The exception is the parameters of a kernel:
+they exist once per launch and belong to the machine.
+
+Where the variables of a call are is not computed. The spec fixes no stack layout, and a
+program can observe the addresses. So whoever makes the call supplies one region for each
+frame variable, with its address and its first contents (8.2.6: unknown but constant), and
+`Frame.fits` says what the regions must satisfy. A theorem about a program holds for every
+choice that fits. The regions are freed when the call returns. As everywhere in `Mem`, each
+variable is a region of its own, so an access that runs over the end of a local array is a
+fault.
+
+**The carry flag** belongs to the thread, not to a call, but it does not survive one: "the
+condition code register is not preserved across calls" (9.7.2). So it has no value after a
+call begins and after a call returns, and reading it then is undefined behaviour.
+
+Not here yet: memory a call allocates while it runs (`alloca`) and the stack pointer. They
+come with those instructions, as further regions the frame owns.
+-/
+
+@[expose] public section
+
+namespace PTX
+
+universe u
+
+/-! ## Registers -/
+
+/-- The register components of one call that have been written: the bits of each, under
+the number of the register and of the component. A component that is not listed was never
+written. -/
+structure RegFile where
+  cells : List ((Nat × Nat) × Nat) := []
+deriving DecidableEq, Repr
+
+namespace RegFile
+
+/-- Set the entry for `k`, in place if there is one. -/
+def put (k : Nat × Nat) (v : Nat) : List ((Nat × Nat) × Nat) → List ((Nat × Nat) × Nat)
+  | [] => [(k, v)]
+  | (k', v') :: rest => if k == k' then (k, v) :: rest else (k', v') :: put k v rest
+
+/-- The bits of a component, if it was written. -/
+def get (f : RegFile) (reg comp : Nat) : Option Nat := f.cells.lookup (reg, comp)
+
+def set (f : RegFile) (reg comp : Nat) (v : Nat) : RegFile := ⟨put (reg, comp) v f.cells⟩
+
+end RegFile
+
+/-! ## Call frames -/
+
+/-- One call in progress. -/
+structure Frame where
+  /-- The function, as an index into the module's functions. -/
+  func   : Nat
+  /-- The position of the instruction the call is at. For a call that waits for a callee
+  this is the `call` instruction. -/
+  pc     : Nat := 0
+  /-- How far that instruction has got, for an instruction that takes several steps
+  (`docs/design.md`, 8.5). It is kept per frame because a caller is in the middle of its
+  `call` while the callee runs. -/
+  phase  : Nat := 0
+  regs   : RegFile := {}
+  /-- For each variable of the function, in the order of `LFunction.vars`: where it is in
+  local memory, if it lives in this frame. -/
+  places : List (Option Placement) := []
+deriving DecidableEq, Repr
+
+namespace Frame
+
+/-- One component of a register, if it was written. -/
+def readComp (f : Frame) (r : RegRef) (i : Nat) : Option (BitVec r.type.base.width) :=
+  (f.regs.get r.id i).map (BitVec.ofNat _)
+
+def writeComp (f : Frame) (r : RegRef) (i : Nat) (v : BitVec r.type.base.width) : Frame :=
+  { f with regs := f.regs.set r.id i v.toNat }
+
+/-- A whole register, if every component was written. Component 0 is in the low bits. -/
+def readReg (f : Frame) (r : RegRef) : Option (BitVec r.type.width) :=
+  if (List.range r.type.len).all fun i => (f.regs.get r.id i).isSome then
+    some (r.type.ofComponents fun i => (f.readComp r i).getD 0)
+  else none
+
+/-- Write every component of a register. -/
+def writeReg (f : Frame) (r : RegRef) (v : BitVec r.type.width) : Frame :=
+  (List.range r.type.len).foldl (fun f i => f.writeComp r i (r.type.component v i)) f
+
+/-- Go to the instruction at `pc`. -/
+def jump (f : Frame) (pc : Nat) : Frame := { f with pc, phase := 0 }
+
+/-- Go to the next instruction. -/
+def advance (f : Frame) : Frame := f.jump (f.pc + 1)
+
+/-- The offset in local memory of variable `idx` of the function, if it lives in the
+frame. -/
+def addr? (f : Frame) (idx : Nat) : Option Nat := (f.places[idx]?.bind id).map (·.offset)
+
+/-- Where the regions of the frame start. -/
+def bases (f : Frame) : List Nat := f.places.filterMap fun p => p.map (·.offset)
+
+end Frame
+
+/-! ## Which variables live in a frame -/
+
+namespace LFunction
+
+variable {Form : Type u}
+
+/-- Variable `i` of the function is a parameter of a kernel. -/
+def isKernelParam (f : LFunction Form) (i : Nat) : Bool :=
+  f.kind == .entry && f.params.any fun
+    | .var v => v.idx == i
+    | .reg _ => false
+
+/-- Variable `i` of the function lives in the call frame: a `.local` variable, or a
+`.param` variable that is not a parameter of a kernel. -/
+def inFrame (f : LFunction Form) (i : Nat) (v : LVar) : Bool :=
+  v.space == .local || (v.space == .param && !f.isKernelParam i)
+
+end LFunction
+
+namespace Frame
+
+variable {Form : Type u}
+
+/-- The regions can hold the frame variables of a call of `f`: there is one for each
+variable that lives in the frame and none for the others; each is writable, has the size
+the declaration gives (if it gives one), starts at a multiple of the variable's alignment
+(5.4.5) and lies inside the local window. -/
+def fits (f : LFunction Form) (w : Windows) (rs : List (Option Region)) : Bool :=
+  rs.length == f.vars.length &&
+  (f.vars.zipIdx.zip rs).all fun ((v, i), r) =>
+    match r with
+    | none   => !f.inFrame i v
+    | some r =>
+      f.inFrame i v && r.writable &&
+      (match v.size? with
+        | some n => r.size == n
+        | none   => true) &&
+      r.base % (v.decl.alignment.getD 1) == 0 &&
+      decide (r.base + r.size ≤ w.local.size)
+
+/-- The frame of a call that has just begun. -/
+def new (func : Nat) (rs : List (Option Region)) : Frame :=
+  { func, places := rs.map fun r => r.map fun r => ⟨r.base, r.size⟩ }
+
+end Frame
+
+/-! ## Threads -/
+
+/-- The state one thread owns. -/
+structure Thread where
+  /-- The calls in progress, innermost first. A thread without one has exited. -/
+  frames  : List Frame := []
+  /-- Local memory (5.1.5): the frame variables of the calls in progress. -/
+  «local» : Mem := {}
+  /-- The carry flag of the condition code register, which `add.cc`, `addc`, `sub.cc`,
+  `subc`, `mad.cc` and `madc` read and write (9.7.2). `none` when it has no value: until
+  it is first written, and again after a call begins or returns, because "the condition
+  code register is not preserved across calls". Reading it then is undefined behaviour,
+  as for a register that was never written. -/
+  carry   : Option Bool := none
+deriving DecidableEq, Repr
+
+namespace Thread
+
+variable {Form : Type u}
+
+/-- The call the thread is executing. -/
+def top? (t : Thread) : Option Frame := t.frames.head?
+
+/-- The thread has exited. -/
+def done (t : Thread) : Bool := t.frames.isEmpty
+
+/-- Change the frame of the call the thread is executing. -/
+def modifyTop (t : Thread) (g : Frame → Frame) : Thread :=
+  match t.frames with
+  | [] => t
+  | f :: rest => { t with frames := g f :: rest }
+
+def readComp (t : Thread) (r : RegRef) (i : Nat) : Option (BitVec r.type.base.width) :=
+  t.top?.bind (·.readComp r i)
+
+def writeComp (t : Thread) (r : RegRef) (i : Nat) (v : BitVec r.type.base.width) : Thread :=
+  t.modifyTop (·.writeComp r i v)
+
+/-- A register of the current call, if every component was written. -/
+def readReg (t : Thread) (r : RegRef) : Option (BitVec r.type.width) :=
+  t.top?.bind (·.readReg r)
+
+def writeReg (t : Thread) (r : RegRef) (v : BitVec r.type.width) : Thread :=
+  t.modifyTop (·.writeReg r v)
+
+/-- The offset in local memory of a frame variable of the current call. -/
+def addr? (t : Thread) (idx : Nat) : Option Nat := t.top?.bind (·.addr? idx)
+
+/-- The instruction the thread is at. -/
+def stmt? (t : Thread) (m : LModule Form) : Option (LStmt Form) :=
+  t.top?.bind fun f => (m.funcs[f.func]?.bind (·.body)).bind (·[f.pc]?)
+
+/-- Begin a call of function `fn`, with `rs` as the regions of its frame variables. `none`
+if the function has no body, the regions do not fit it, or one of them overlaps a region
+that is allocated or starts where one starts. The callee begins without a carry (9.7.2). -/
+def push (t : Thread) (m : LModule Form) (fn : Nat) (w : Windows) (rs : List (Option Region)) :
+    Option Thread :=
+  match m.funcs[fn]? with
+  | none => none
+  | some f =>
+    let new := rs.filterMap id
+    if f.body.isSome && Frame.fits f w rs &&
+        new.all (fun r => t.local.regions.all (·.base != r.base)) then
+      (t.local.allocAll new).map fun mem =>
+        { t with frames := Frame.new fn rs :: t.frames, «local» := mem, carry := none }
+    else none
+
+/-- Free the regions that start at the given addresses. -/
+def freeAll (m : Mem) (bases : List Nat) : Mem := bases.foldl Mem.free m
+
+/-- End the current call: its frame goes, and its frame variables are freed. The caller has
+no carry afterwards (9.7.2). -/
+def pop (t : Thread) : Option Thread :=
+  match t.frames with
+  | [] => none
+  | f :: rest =>
+    some { t with frames := rest, «local» := freeAll t.local f.bases, carry := none }
+
+/-- End the thread: every call goes, and all local memory with them. -/
+def halt (t : Thread) : Thread := { t with frames := [], «local» := {} }
+
+end Thread
+
+end PTX

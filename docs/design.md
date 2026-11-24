@@ -160,7 +160,7 @@ Principles:
 | `Linked` | the module as executed: names resolved, instructions decoded once; the decoder interface | lists indexed by position, generic in the decoded form |
 | `Check` | is a module valid for its config and instruction set? | a decidable predicate with error reports |
 | `Memory` | byte storage, regions, address resolution | abstract type with read/write laws |
-| `Thread` | registers, call frames, pc, phase | record |
+| `Thread` | registers, call frames and their variables, pc, phase | record |
 | `Machine` | the grid of blocks and threads; launch setup | record of the above, plus memory |
 | `Trace` | events and the ordering between them | list of event records |
 | `Prog` | effect programs and their generic readings | free monad |
@@ -629,7 +629,8 @@ verified by `decide`.
 
 ### 7.1 `Thread` and `Machine`: state
 
-Status: provisional, except that the state is closed (decided).
+Status: `Thread` is built (`PTXLean/Core/Thread`); `Machine` and the launch record are not.
+That the state is closed is decided; the rest is provisional.
 
 ```
 Machine
@@ -640,18 +641,73 @@ Machine
    ├─ shared memory
    ├─ barrier state
    └─ threads (grouped into warps and warpgroups by index)
-      ├─ call frames: registers, .param variables, return point
-      ├─ pc, phase index, status (running / exited)
-      └─ local memory and stack pointer
+      ├─ call frames: function, pc, phase, registers, where its variables are
+      ├─ local memory: the frame variables of the calls in progress
+      └─ carry flag
 ```
+
+What `Thread` contains and why:
+
+- **Registers belong to a call, and are kept per component.** A PTX register is declared
+  in a function, so each call has its own. `ptxas` accepts a vector component as a
+  destination (`mov.u32 v.x, a`), so a register is stored component by component; a scalar
+  register is its component 0, and a whole register is the concatenation of its
+  components with component 0 in the low bits (`frames.ptx`).
+- **A component that was never written has no value.** The spec does not say what reading
+  one gives; `ptxas` accepts it without a warning; on the RTX 5090 a `.u32` register read
+  this way gave `0x00fffdc0` in two runs, so it is not zero. A read returns `none`, which
+  the kernel turns into undefined behaviour. This promises less than an arbitrary fixed
+  value would: a compiler need not make two such reads agree. A theorem about a program
+  therefore includes that it reads no register before writing it.
+- **Memory that was never written is different:** the spec says it holds "an unknown but
+  constant value" (8.2.6), so its bytes are concrete and come from whoever allocates the
+  region (7.2). For a `.local` variable this rests on that sentence; a compiler that keeps
+  the variable in a register would have to honour it.
+- **The variables of a call are regions of local memory, supplied with the call.** The
+  `.local` variables of a function exist once per call, and so do its `.param` variables:
+  parameters and return values of a device function, and the blocks a function declares
+  to pass arguments. The parameters of a kernel exist once per launch and belong to the
+  machine. The spec fixes no stack layout and a program can observe the addresses, so the
+  core does not compute them: whoever begins a call supplies one region per frame variable,
+  with address and first contents, and `Frame.fits` says what they must satisfy (the
+  declared size, a multiple of the alignment, writable, inside the local window; no
+  overlap with what is allocated). This is the layout idea of 7.2 applied to calls: a
+  theorem holds for every choice that fits. A return frees the regions. Each variable is
+  a region of its own, so bytes that run over the end of a local array are a fault.
+- **A `.param` variable of a call is in local memory from the start.** The spec puts a
+  parameter there once its address is taken ("located on the stack frame and its address
+  is in the `.local` state space", Table 7; `frames.ptx` confirms that `ld.local` at that
+  address reads the argument). Doing it always is the same to a program that does not
+  guess addresses, and needs one mechanism instead of two.
+- **`pc` and phase are per frame.** A caller is in the middle of its `call` while the
+  callee runs. A thread has exited when it has no frame left; there is no separate status.
+- **The carry flag** of the condition code register (`add.cc`, `addc`, `sub.cc`, `subc`,
+  `mad.cc`, `madc`) belongs to the thread, with no value until it is written. It does not
+  survive a call: "the condition code register is not preserved across calls" (9.7.2), so
+  it has no value after a call begins and after a call returns, and reading it then is
+  undefined behaviour, as for a register that was never written. This rests on the spec
+  sentence alone; it needs no probe, because it removes a promise.
+- **Laws** (`Thread/Lemmas.lean`): a component or register that was written holds that
+  value and no other changes; a register is its components; a call begins with a frame
+  whose registers have no value, and leaves the callers' frames and what their local
+  memory holds; a call that returns at once leaves the thread as it was, except that the
+  carry flag has no value; the carry flag has no value after a call begins or returns; a
+  return frees the variables of the frame and nothing else; local memory stays well formed.
+
+Not built in `Thread`: memory a call allocates while it runs (`alloca`) and the stack
+pointer (`stacksave`, `stackrestore`). They come with those instructions, as further
+regions the frame owns.
+
+Still to come with `Machine`:
 
 - Warps, warpgroups (four consecutive warps) and clusters are derived from indices, not
   separate containers.
-- Registers are per call frame, since PTX registers are function-scoped. The carry flag is a
-  hidden per-thread register.
 - A `Launch` record fixes grid, cluster and block dimensions, the entry function, parameter
-  bytes, initial memory, and the address-window layout. Special registers are computed from
-  it and the thread's position; time-like ones come from the oracle.
+  bytes, initial memory, and the address-window layout. Special registers are of three
+  kinds: computed from the launch and the thread's position (`%tid`, `%ctaid`, the cluster
+  registers); fixed for a launch but given by the environment (`%gridid`, `%envreg`, the
+  shared-memory sizes), a table in the launch record; and changing over time (`%clock`,
+  `%globaltimer`, the performance counters), answered by the oracle.
 - Which further kinds of state the core carries before the lock (for example tensor memory)
   is decided by the coverage pass (section 11).
 
@@ -732,8 +788,8 @@ built yet.
   `isspacep` is true, converting back gives the generic address again, and an access
   through the converted address reads the same memory.
 
-Not built: local memory and the stack, `.param` variables of call frames, and the regions a
-launch adds. They come with `Thread` and `Machine`.
+Local memory and the `.param` variables of calls are in `Thread` (7.1). Not built: the
+regions a launch adds. They come with `Machine`.
 
 ### 7.3 `Trace`
 
@@ -1010,6 +1066,20 @@ Theorems only, so Lean checks all of it and it adds nothing to what must be trus
     after the `.shared` variables of the module; with a size they are placed apart.
   - `param-window.ptx`: the window of the kernel parameters is part of the global window,
     for `isspacep`, `cvta.to` and `ld.global`.
+- *Confirmed on an RTX 5090* (2026-11-24), `frames.ptx` in `scripts/probes/run.sh`: the
+  address of a `.local` variable is in the local window; two `.local` variables of a call
+  do not overlap; one declared with `.align 16` is at a multiple of 16; a recursive call
+  has its own copy of a `.local` variable at another address, and writing it leaves the
+  outer copy alone; a parameter whose address is taken is read by `ld.local` at that
+  address; a vector register written one component at a time and stored whole has
+  component 0 at the lower address.
+- *Observed, not relied on* (RTX 5090, 2026-11-22): a `.u32` register read before it was
+  written gave `0x00fffdc0` twice. The core gives such a read no value (7.1).
+- *From the spec only:* uninitialized memory holds "an unknown but constant value"
+  (8.2.6). The core takes this for `.local` variables too.
+- *From the spec only:* "the condition code register is not preserved across calls"
+  (9.7.2). The core gives the carry flag no value after a call begins or returns. Not
+  probed: the sentence removes a promise, so no observation could contradict the model.
 - *Cannot be tested here:* `.address_size 32`. `ptxas` of CUDA 13.2 refuses 32-bit
   addressing on every target. The core keeps it, from the spec only.
 - *Confirmed with `ptxas` 9.2:* an `a` target also satisfies the `family` rules of its own
@@ -1061,4 +1131,10 @@ All on 2026-11-16.
 | A layout places names; `.extern .shared` arrays of open size may share an address (2026-11-21, after review) | 7.2 |
 | The parameter window counts as global for `isspacep` and `cvta.to`; which memory holds the bytes is a separate function (2026-11-21, after review) | 7.2 |
 | `Layout.image` exists only for an admissible layout; function addresses are below `2^bits` (2026-11-21, after review) | 7.2 |
+| Registers are per call and per component; a component never written has no value, and reading it is undefined behaviour (2026-11-22) | 7.1 |
+| Memory never written keeps concrete bytes chosen at allocation, as the spec says (2026-11-22) | 7.1, 7.2 |
+| The variables of a call are regions of local memory supplied with the call, under `Frame.fits`; no stack layout is computed (2026-11-22) | 7.1 |
+| Every `.param` variable of a call is in local memory, not only one whose address is taken (2026-11-23) | 7.1 |
+| `pc` and phase are per frame; a thread without a frame has exited (2026-11-23) | 7.1 |
+| The carry flag has no value after a call begins or returns, because the condition code register is not preserved across calls (spec 9.7.2); before, it survived a call (2026-11-24) | 7.1 |
 | Floating point is exact rational arithmetic followed by one rounding step; bulk agreement with the GPU is checked by evaluation, small examples in the kernel | 5.3 |

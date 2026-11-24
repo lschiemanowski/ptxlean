@@ -1,0 +1,135 @@
+// Call frames: where the variables of a call are, and registers by component (5.1.5, 5.1.6).
+//
+// Output, one byte each, 1 for true:
+//   0  the address `mov` gives for a `.local` variable is in the local window
+//   1  two `.local` variables of one call do not overlap
+//   2  a `.local` variable declared with `.align 16` is at a multiple of 16
+//   3  recursion: the inner call has its own copy of the `.local` variable `l` at another
+//      address, and writing it leaves the outer copy alone
+//   4  a parameter whose address is taken is in local memory: `ld.local` at that address
+//      reads the argument, and the address is in the local window
+//   5  the two calls of `where` from the kernel, one after the other, both return
+//      (their frame variables may or may not have the same address; not recorded)
+// Bytes 8 to 15: a `.v2 .u32` register whose components were written one at a time, stored
+// whole. Component 0 (`.x`) is at the lower address.
+//
+// The `st.param` instructions of each call stand directly before it, with nothing between,
+// and the `ld.param` of the result directly after, as 7.1 requires. `ptxas` does not
+// enforce this.
+.version 9.2
+.target sm_120
+.address_size 64
+
+// 1 if the inner call sees its own `l`; 2 more if the outer `l` survives the inner write.
+.func (.param .u32 res) rec (.param .u32 depth, .param .u64 outer)
+{
+  .local .u32 l;
+  .reg .u64 %a, %o;
+  .reg .u32 %d, %x, %y;
+  .reg .pred %p, %q;
+  .param .u32 r1;
+  .param .u32 d1;
+  .param .u64 o1;
+  mov.u64 %a, l;
+  ld.param.u32 %d, [depth];
+  ld.param.u64 %o, [outer];
+  setp.eq.u32 %p, %d, 0;
+  @!%p bra inner;
+  mov.u32 %x, 7;
+  st.local.u32 [%a], %x;
+  mov.u32 %x, 1;
+  st.param.u32 [d1], %x;
+  st.param.u64 [o1], %a;
+  call (r1), rec, (d1, o1);
+  ld.param.u32 %x, [r1];
+  ld.local.u32 %y, [%a];
+  setp.eq.u32 %q, %y, 7;
+  selp.u32 %y, 2, 0, %q;
+  or.b32 %x, %x, %y;
+  st.param.u32 [res], %x;
+  ret;
+inner:
+  mov.u32 %x, 9;
+  st.local.u32 [%a], %x;
+  setp.ne.u64 %p, %a, %o;
+  ld.local.u32 %y, [%o];
+  setp.eq.u32 %q, %y, 7;
+  and.pred %p, %p, %q;
+  selp.u32 %x, 1, 0, %p;
+  st.param.u32 [res], %x;
+  ret;
+}
+
+// 1 if `ld.local` at the address of the parameter reads the argument; 2 more if that
+// address is in the local window.
+.func (.param .u32 res) where (.param .u32 x)
+{
+  .reg .u64 %a, %g;
+  .reg .u32 %v, %w;
+  .reg .pred %p;
+  mov.u64 %a, x;
+  ld.local.u32 %v, [%a];
+  setp.eq.u32 %p, %v, 0x1234;
+  selp.u32 %w, 1, 0, %p;
+  cvta.local.u64 %g, %a;
+  isspacep.local %p, %g;
+  selp.u32 %v, 2, 0, %p;
+  or.b32 %w, %w, %v;
+  st.param.u32 [res], %w;
+  ret;
+}
+
+.visible .entry k(.param .u64 pbuf)
+{
+  .local .u32 l1[4];
+  .local .u32 l2;
+  .local .align 16 .b8 buf[3];
+  .reg .u64 %buf, %a, %b, %g, %t;
+  .reg .u32 %w, %x;
+  .reg .v2 .u32 %v;
+  .reg .pred %p, %q;
+  .param .u32 res;
+  .param .u32 d0;
+  .param .u64 o0;
+  .param .u32 arg;
+  ld.param.u64 %buf, [pbuf];
+
+  mov.u64 %a, l1;
+  cvta.local.u64 %g, %a;
+  isspacep.local %p, %g;   selp.u32 %w, 1, 0, %p;  st.global.u8 [%buf], %w;
+
+  mov.u64 %b, l2;
+  add.u64 %t, %a, 16;
+  setp.ge.u64 %p, %b, %t;
+  add.u64 %t, %b, 4;
+  setp.ge.u64 %q, %a, %t;
+  or.pred %p, %p, %q;      selp.u32 %w, 1, 0, %p;  st.global.u8 [%buf+1], %w;
+
+  mov.u64 %a, buf;
+  and.b64 %t, %a, 15;
+  setp.eq.u64 %p, %t, 0;   selp.u32 %w, 1, 0, %p;  st.global.u8 [%buf+2], %w;
+
+  mov.u32 %x, 0;
+  mov.u64 %t, 0;
+  st.param.u32 [d0], %x;
+  st.param.u64 [o0], %t;
+  call (res), rec, (d0, o0);
+  ld.param.u32 %x, [res];
+  setp.eq.u32 %p, %x, 3;   selp.u32 %w, 1, 0, %p;  st.global.u8 [%buf+3], %w;
+
+  mov.u32 %x, 0x1234;
+  st.param.u32 [arg], %x;
+  call (res), where, (arg);
+  ld.param.u32 %x, [res];
+  setp.eq.u32 %p, %x, 3;   selp.u32 %w, 1, 0, %p;  st.global.u8 [%buf+4], %w;
+  mov.u32 %x, 0x1234;
+  st.param.u32 [arg], %x;
+  call (res), where, (arg);
+  ld.param.u32 %x, [res];
+  setp.eq.u32 %p, %x, 3;   selp.u32 %w, 1, 0, %p;  st.global.u8 [%buf+5], %w;
+
+  mov.u32 %v.x, 0x11111111;
+  mov.u32 %v.y, 0x22222222;
+  st.global.v2.u32 [%buf+8], %v;
+  ret;
+}

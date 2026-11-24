@@ -8,6 +8,7 @@ public import PTXLean.Core.Syntax
 public import PTXLean.Core.Linked
 public import PTXLean.Core.Check
 public import PTXLean.Core.Memory
+public import PTXLean.Core.Thread
 
 /-!
 # PTXLean.Core

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Runs the probes that need the GPU and compares the result with what was observed on an
 # RTX 5090 (sm_120, driver 610.57.04, CUDA 13.2): on 2026-11-17 for the first five, on
-# 2026-11-21 for the four on initializers and addresses. Each kernel gets a 64-byte buffer;
-# the output is that buffer afterwards, lowest address first.
+# 2026-11-21 for the four on initializers and addresses, on 2026-11-24 for the one on call
+# frames. Each kernel gets a 64-byte buffer; the output is that buffer afterwards, lowest
+# address first.
 #
 # What the expected bytes mean is explained next to each instruction in the .ptx files and
 # summarised in docs/design.md, section 12.
@@ -37,4 +38,7 @@ check shared-extern 00 \
   "01 01 01 01 01"
 check param-window 00 \
   "01 01 00 00 00 00 01 01 01 01 01 01"
+# Where the variables of a call are, and registers by component (docs/design.md, 7.1).
+check frames 00 \
+  "01 01 01 01 01 01 00 00 11 11 11 11 22 22 22 22"
 exit $fail

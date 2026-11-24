@@ -90,9 +90,14 @@ Layer 2, machine:
       layout as an input, the initial memory of a module, and the laws (7.2); examples in
       `Tests/Core/Memory.lean`. Revised on 2026-11-21 after a review: names for the shared
       memory of a launch, the parameter window as part of the global one, the image only
-      for an admissible layout, function addresses below `2^bits`. Still to come with `Thread` and `Machine`: local memory and
-      the stack, call-frame parameters, `.shared::cluster`, the regions a launch adds
-- [ ] `Thread` and `Machine`, including the launch record (7.1)
+      for an admissible layout, function addresses below `2^bits`. Still to come with
+      `Machine`: `.shared::cluster`, the regions a launch adds
+- [x] `Thread`: registers per call and component, call frames, frame variables as regions
+      of local memory supplied with the call, the carry flag (no value after a call begins
+      or returns, 9.7.2), and the laws (7.1); examples
+      in `Tests/Core/Thread.lean`; `scripts/probes/frames.ptx` on the GPU. Still to come
+      with the instructions: `alloca` and the stack pointer
+- [ ] `Machine`, including the launch record and the special registers (7.1)
 - [ ] `Trace`: event vocabulary and happens-before (7.3)
 
 Layer 3, kernel. Partly blocked on the open questions:
@@ -122,6 +127,7 @@ Outside the core:
 - [ ] `linkfuzz` to cover the typing of calls (it skips modules that depend on it)
 - [x] GPU probes on initializers and addresses, in `run.sh` (2026-11-21): `initializers`,
       `address-width`, `shared-extern`, `param-window`
+- [x] GPU probe on call frames, in `run.sh` (2026-11-23): `frames`
 - [ ] `.address_size 32` cannot be tested: `ptxas` of CUDA 13.2 refuses 32-bit addressing
 - [ ] The capacity of the state spaces (`.const`: 64 KB) is a condition on the layout only;
       `ptxas` rejects a module with more constants, `check` does not
