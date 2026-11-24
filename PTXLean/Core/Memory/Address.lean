@@ -34,9 +34,19 @@ generic address in it is also a global address: `isspacep.global` is true for it
 global address in that window to the parameter memory. A global address in one of the other
 windows is routed to global memory, where a well-formed machine has nothing allocated.
 
-`.local` and `.shared` memory exist once per thread and once per CTA. The window is the
-same for all of them: which thread's or CTA's memory an offset refers to is decided by who
-executes the access. `.shared::cluster` addresses are a matter of the machine state.
+`.local` memory exists once per thread. The window is the same for all of them: which
+thread's memory an offset refers to is decided by who executes the access.
+
+`.shared` memory exists once per CTA, and the CTAs of a **cluster** see each other's. The
+shared window is the window of the cluster, cut into **slices** of `Windows.slice` bytes:
+the CTA of rank `r` in its cluster owns the offsets from `r * slice` on. So the same
+`.shared` variable has a different address in each CTA of a cluster, and an address says
+whose shared memory it is in (`Windows.owner`). On an RTX 5090 the slices are 16 MB apart
+(`scripts/probes/cluster-shared.ptx`). A CTA is in the `.shared` space only at its own
+slice (`isspacep.shared`); the whole cluster is the `.shared::cluster` space
+(`Windows.inCluster`). Two clusters use the same addresses: which cluster is meant is
+decided by who executes the access. A launch without clusters is the case of one slice,
+rank 0, which is the default.
 -/
 
 @[expose] public section
@@ -64,6 +74,9 @@ structure Windows where
   shared  : Window
   /-- The kernel parameters. -/
   param   : Window
+  /-- The distance between the shared memory of one CTA of a cluster and that of the next
+  (by rank). By default the whole shared window is one slice. -/
+  slice   : Nat := shared.size
 deriving DecidableEq, Repr
 
 namespace Windows
@@ -83,11 +96,23 @@ def window? (w : Windows) : StateSpace → Option Window
 def all (w : Windows) : List Window := [w.const, w.local, w.shared, w.param]
 
 /-- The windows do not overlap, start at multiples of `grain`, and end below `2^bits`,
-where `bits` is the address size. -/
+where `bits` is the address size. A slice of the shared window is a multiple of `grain`
+too and no larger than the window; it is empty only if the window is. Otherwise an address
+of the window would be in the `.shared` space of a CTA and in no cluster, and the spec has
+the first inside the second (5.1.7; `Windows.inCluster_iff`). -/
 def wellFormed (w : Windows) (bits : Nat) : Bool :=
   w.const.disjoint w.local && w.const.disjoint w.shared && w.const.disjoint w.param &&
   w.local.disjoint w.shared && w.local.disjoint w.param && w.shared.disjoint w.param &&
-  w.all.all fun v => v.base % grain == 0 && decide (v.base + v.size ≤ 2 ^ bits)
+  (w.all.all fun v => v.base % grain == 0 && decide (v.base + v.size ≤ 2 ^ bits)) &&
+  w.slice % grain == 0 && decide (w.slice ≤ w.shared.size) &&
+  (decide (0 < w.slice) || w.shared.size == 0)
+
+/-- The rank, in its cluster, of the CTA whose shared memory holds an offset of the shared
+window. -/
+def owner (w : Windows) (off : Nat) : Nat := off / w.slice
+
+/-- Where the shared memory of the CTA of a rank begins in the shared window. -/
+def sliceBase (w : Windows) (rank : Nat) : Nat := rank * w.slice
 
 /-- The state space and offset a generic address stands for (6.4.1.1). -/
 def resolve (w : Windows) (addr : Nat) : StateSpace × Nat :=
@@ -103,16 +128,23 @@ def generic? (w : Windows) (space : StateSpace) (offset : Nat) : Option Nat :=
   | .global => some offset
   | s       => (w.window? s).map fun v => v.base + offset
 
-/-- Whether a generic address is in the window of a state space. The global window holds
-the kernel parameters too. -/
-def inSpace (w : Windows) (space : StateSpace) (addr : Nat) : Bool :=
+/-- Whether a generic address is in the window of a state space, for a CTA of the given
+rank in its cluster. The global window holds the kernel parameters too. Of the shared
+window only the CTA's own slice counts. -/
+def inSpace (w : Windows) (space : StateSpace) (addr : Nat) (rank : Nat := 0) : Bool :=
   let s := (w.resolve addr).1
-  s == space || (space == .global && s == .param)
+  (s == space && (s != .shared || w.owner (w.resolve addr).2 == rank)) ||
+    (space == .global && s == .param)
+
+/-- Whether a generic address is in the shared memory of a cluster of `n` CTAs
+(`.shared::cluster`). -/
+def inCluster (w : Windows) (n : Nat) (addr : Nat) : Bool :=
+  (w.resolve addr).1 == .shared && decide ((w.resolve addr).2 < n * w.slice)
 
 /-- The address in `space` that a generic address stands for, if it is in the window of
 that space: the offset in the window, and for global memory the address itself. -/
-def toSpace? (w : Windows) (space : StateSpace) (addr : Nat) : Option Nat :=
-  if w.inSpace space addr then
+def toSpace? (w : Windows) (space : StateSpace) (addr : Nat) (rank : Nat := 0) : Option Nat :=
+  if w.inSpace space addr rank then
     some (if space == .global then addr else (w.resolve addr).2)
   else none
 

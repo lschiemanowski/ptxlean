@@ -1,0 +1,110 @@
+// The shared memory of the CTAs of a cluster (2.2.2, 5.1.7): one window cut into slices.
+//
+// Launched with one thread per CTA. Every CTA adds 1 to a 32-bit counter for each
+// statement that holds for it. `r` is its `%cluster_ctarank`, `a` the address `mov` gives
+// for its `.shared` variable `s` and `g` the generic address of that; `m0` and `m1` are
+// the generic addresses `mapa` gives for `s` in the CTAs of rank 0 and 1, `pitch` is
+// `m1 - m0`, and `s0` is the shared address `mapa.shared::cluster` gives for `s` in the
+// CTA of rank 0. Counters, four bytes each:
+//   0  the CTA ran
+//   1  `getctarank` is `r`, for the generic address `g` and for the variable `s`
+//   2  `getctarank` of `m0` is 0
+//   3  `g - m0` is `r * pitch`: the slices are equally far apart, in the order of rank
+//   4  `a` divided by `pitch` is `r`, and `a - s0` is `r * pitch`: the same variable has a
+//      different address in each CTA, and the address says whose it is
+//   5  `isspacep.shared` is true for `g`
+//   6  `isspacep.shared` for `m0` is true exactly if `r` is 0: of the shared window, a
+//      CTA is in the `.shared` space only at its own slice
+//   7  `isspacep.shared::cluster` is true for `g` and for `m0`
+//   8  every CTA sets its own `s` to 0 and all meet at a cluster barrier, so that each
+//      knows the others' shared memory is there (2.2.2); every CTA then adds 1 to `s` of
+//      the CTA of rank 0, through the address `s0`, and all meet again; the CTA of rank 0
+//      then reads `%cluster_nctarank` from its own `s`. (Counted for the CTAs of rank 0,
+//      so this is the number of clusters.)
+//   9  `pitch` is 16 MB, the value on an RTX 5090: every CTA measures it, not only the
+//      one whose store below comes last
+// Bytes 40 to 47: `pitch`, as the last CTA to store it measured it. The spec does not
+// promise that slices are equally far apart.
+.version 9.2
+.target sm_120
+.address_size 64
+
+.shared .align 8 .u64 s;
+
+.visible .entry k(.param .u64 pbuf)
+{
+  .reg .u64 %buf, %a, %g, %m0, %m1, %s0, %pitch, %d, %e, %x, %old64;
+  .reg .u32 %r, %v, %w, %n, %one, %old;
+  .reg .pred %p, %q, %zero;
+  ld.param.u64 %buf, [pbuf];
+  mov.u32 %one, 1;
+  atom.global.add.u32 %old, [%buf], %one;
+
+  mov.u32 %r, %cluster_ctarank;
+  setp.eq.u32 %zero, %r, 0;
+  mov.u64 %a, s;
+  cvta.shared.u64 %g, %a;
+  mapa.u64 %m0, %g, 0;
+  mapa.u64 %m1, %g, 1;
+  mapa.shared::cluster.u64 %s0, s, 0;
+  sub.u64 %pitch, %m1, %m0;
+  st.global.u64 [%buf+40], %pitch;
+  setp.eq.u64 %p, %pitch, 0x1000000; selp.u32 %w, 1, 0, %p;
+  atom.global.add.u32 %old, [%buf+36], %w;
+
+  getctarank.u64 %v, %g;
+  setp.eq.u32 %p, %v, %r;
+  getctarank.shared::cluster.u64 %v, s;
+  setp.eq.u32 %q, %v, %r;
+  and.pred %p, %p, %q;             selp.u32 %w, 1, 0, %p;
+  atom.global.add.u32 %old, [%buf+4], %w;
+
+  getctarank.u64 %v, %m0;
+  setp.eq.u32 %p, %v, 0;           selp.u32 %w, 1, 0, %p;
+  atom.global.add.u32 %old, [%buf+8], %w;
+
+  sub.u64 %d, %g, %m0;
+  cvt.u64.u32 %e, %r;
+  mul.lo.u64 %e, %e, %pitch;
+  setp.eq.u64 %p, %d, %e;          selp.u32 %w, 1, 0, %p;
+  atom.global.add.u32 %old, [%buf+12], %w;
+
+  div.u64 %d, %a, %pitch;
+  cvt.u64.u32 %x, %r;
+  setp.eq.u64 %p, %d, %x;
+  sub.u64 %d, %a, %s0;
+  setp.eq.u64 %q, %d, %e;
+  and.pred %p, %p, %q;             selp.u32 %w, 1, 0, %p;
+  atom.global.add.u32 %old, [%buf+16], %w;
+
+  isspacep.shared %p, %g;          selp.u32 %w, 1, 0, %p;
+  atom.global.add.u32 %old, [%buf+20], %w;
+
+  isspacep.shared %p, %m0;
+  xor.pred %p, %p, %zero;
+  not.pred %p, %p;                 selp.u32 %w, 1, 0, %p;
+  atom.global.add.u32 %old, [%buf+24], %w;
+
+  isspacep.shared::cluster %p, %g;
+  isspacep.shared::cluster %q, %m0;
+  and.pred %p, %p, %q;             selp.u32 %w, 1, 0, %p;
+  atom.global.add.u32 %old, [%buf+28], %w;
+
+  // 8: own counter to 0; meet; add 1 to the counter of rank 0; meet; rank 0 reads.
+  mov.u64 %x, 0;
+  st.shared.u64 [s], %x;
+  barrier.cluster.arrive.release.aligned;
+  barrier.cluster.wait.acquire.aligned;
+  mov.u64 %x, 1;
+  atom.shared::cluster.add.u64 %old64, [%s0], %x;
+  barrier.cluster.arrive.release.aligned;
+  barrier.cluster.wait.acquire.aligned;
+  @!%zero bra done;
+  ld.shared.u64 %x, [s];
+  mov.u32 %n, %cluster_nctarank;
+  cvt.u64.u32 %e, %n;
+  setp.eq.u64 %p, %x, %e;          selp.u32 %w, 1, 0, %p;
+  atom.global.add.u32 %old, [%buf+32], %w;
+done:
+  ret;
+}

@@ -10,6 +10,7 @@ import Tests.Core.Linked
 import Tests.Core.Variables
 import Tests.Core.Memory
 import Tests.Core.Thread
+import Tests.Core.Machine
 
 /-!
 # Tests

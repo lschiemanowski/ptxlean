@@ -39,8 +39,13 @@ the rest of the module.
 modules, so everything it says about a module is conditional on validity.
 
 Not checked: the restrictions around `call` (7.1), which need the instruction set, and
-the capacity of the state spaces (`.const` holds 64 KB, 5.1.3), which is a property of the
-memory layout (`PTXLean.Core.Memory`).
+the capacity of the state spaces (`.const` holds 64 KB, 5.1.3; `.shared` 48 KB or more per
+CTA, 5.1.7). How much fits is a matter of the device and of how the module is compiled:
+`ptxas` counts, for each kernel, the `.shared` variables its code uses, against the
+capacity of the target it is told to compile for, and the driver compiles a module for
+`sm_120` with the capacity of `sm_120a` (`scripts/probes/limits.sh`,
+`scripts/probes/shared-64k.ptx`). A rule on the module as written would reject kernels
+that run.
 -/
 
 @[expose] public section

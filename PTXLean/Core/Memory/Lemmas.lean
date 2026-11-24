@@ -21,6 +21,10 @@ And about generic addresses, for well-formed windows:
 * `Windows.resolve_generic`: the generic address of an offset in a window resolves to that
   space and offset.
 * `Windows.aligned_generic`: an offset and its generic address are aligned alike.
+* `Windows.owner_sliceBase`, `Windows.inSpace_shared`, `Windows.inCluster_shared`: the
+  shared window of a cluster is cut into slices, one per CTA.
+* `Windows.inCluster_iff`, `Windows.inCluster_of_inSpace`: the shared memory of a cluster
+  is the `.shared` spaces of its CTAs taken together.
 * `Windows.isSome_toSpace?`: converting a generic address to a state space is defined
   exactly where the test for that space succeeds.
 * `Windows.generic?_toSpace?`, `Windows.route_toSpace?`: converting back gives the generic
@@ -322,7 +326,7 @@ theorem resolve_generic (w : Windows) (bits : Nat) (hw : w.wellFormed bits = tru
     w.resolve (v.base + off) = (s, off) := by
   simp only [wellFormed, Bool.and_eq_true, Window.disjoint, Bool.or_eq_true,
     decide_eq_true_eq] at hw
-  obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, _⟩ := hw
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, _⟩, _⟩, _⟩, _⟩ := hw
   cases s <;> simp only [window?, Option.some.injEq, reduceCtorEq] at hs
   all_goals
     subst hs
@@ -341,7 +345,7 @@ theorem aligned_generic (w : Windows) (bits : Nat) (hw : w.wellFormed bits = tru
     cases s <;> simp only [window?, Option.some.injEq, reduceCtorEq] at hs <;> subst hs <;>
       simp [all]
   simp only [wellFormed, Bool.and_eq_true, List.all_eq_true] at hw
-  have hb := (hw.2 v hv).1
+  have hb := (hw.1.1.1.2 v hv).1
   have hbase : v.base % n = 0 := by
     have h16 : v.base % grain = 0 := by simpa using hb
     exact Nat.mod_eq_zero_of_dvd (Nat.dvd_trans hn (Nat.dvd_of_mod_eq_zero h16))
@@ -350,13 +354,13 @@ theorem aligned_generic (w : Windows) (bits : Nat) (hw : w.wellFormed bits = tru
 
 /-- `isspacep` guards `cvta.to`: the conversion to a state space is defined exactly for the
 generic addresses that are in its window. -/
-theorem isSome_toSpace? (w : Windows) (s : StateSpace) (a : Nat) :
-    (w.toSpace? s a).isSome = w.inSpace s a := by
+theorem isSome_toSpace? (w : Windows) (s : StateSpace) (a : Nat) (rank : Nat := 0) :
+    (w.toSpace? s a rank).isSome = w.inSpace s a rank := by
   unfold toSpace?; split <;> simp_all
 
 /-- Converting to a state space and back gives the generic address again. -/
-theorem generic?_toSpace? (w : Windows) (s : StateSpace) (a off : Nat)
-    (h : w.toSpace? s a = some off) : w.generic? s off = some a := by
+theorem generic?_toSpace? (w : Windows) (s : StateSpace) (a off : Nat) (rank : Nat := 0)
+    (h : w.toSpace? s a rank = some off) : w.generic? s off = some a := by
   simp only [toSpace?, inSpace, resolve, Window.contains, Bool.and_eq_true,
     decide_eq_true_eq] at h
   cases s <;> repeat' split at h
@@ -365,8 +369,8 @@ theorem generic?_toSpace? (w : Windows) (s : StateSpace) (a off : Nat)
 
 /-- An access that names a state space, at an address converted from a generic one, reads
 the same memory at the same offset as an access at the generic address. -/
-theorem route_toSpace? (w : Windows) (s : StateSpace) (a off : Nat)
-    (h : w.toSpace? s a = some off) : w.route s off = w.resolve a := by
+theorem route_toSpace? (w : Windows) (s : StateSpace) (a off : Nat) (rank : Nat := 0)
+    (h : w.toSpace? s a rank = some off) : w.route s off = w.resolve a := by
   simp only [toSpace?, inSpace, resolve, Window.contains, Bool.and_eq_true,
     decide_eq_true_eq] at h
   cases s <;> repeat' split at h
@@ -376,6 +380,68 @@ theorem route_toSpace? (w : Windows) (s : StateSpace) (a off : Nat)
     all_goals first
       | rfl
       | (exfalso; omega)
+
+/-- An offset in the slice of a rank belongs to the CTA of that rank. -/
+theorem owner_sliceBase (w : Windows) (rank off : Nat) (h : off < w.slice) :
+    w.owner (w.sliceBase rank + off) = rank := by
+  have hs : 0 < w.slice := by omega
+  unfold owner sliceBase
+  rw [Nat.add_comm, Nat.mul_comm, Nat.add_mul_div_left _ _ hs, Nat.div_eq_of_lt h, Nat.zero_add]
+
+/-- Of the shared window, a CTA is in the `.shared` space exactly at its own slice
+(`isspacep.shared`). -/
+theorem inSpace_shared (w : Windows) (bits : Nat) (hw : w.wellFormed bits = true)
+    (off rank : Nat) (h : off < w.shared.size) :
+    w.inSpace .shared (w.shared.base + off) rank = (w.owner off == rank) := by
+  have := resolve_generic w bits hw .shared w.shared rfl off h
+  simp [inSpace, this]
+
+/-- The shared memory of a cluster of `n` CTAs is its first `n` slices
+(`isspacep.shared::cluster`). -/
+theorem inCluster_shared (w : Windows) (bits : Nat) (hw : w.wellFormed bits = true)
+    (off n : Nat) (h : off < w.shared.size) :
+    w.inCluster n (w.shared.base + off) = decide (off < n * w.slice) := by
+  have := resolve_generic w bits hw .shared w.shared rfl off h
+  simp [inCluster, this]
+
+/-- An address that resolves to shared memory is in the shared window, so the slices are
+not empty. -/
+theorem slice_pos_of_resolve (w : Windows) (bits : Nat) (hw : w.wellFormed bits = true)
+    {addr : Nat} (hs : (w.resolve addr).1 = .shared) : 0 < w.slice := by
+  have hc : w.shared.contains addr = true := by
+    unfold resolve at hs
+    repeat' split at hs
+    all_goals simp_all
+  simp only [wellFormed, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq,
+    beq_iff_eq] at hw
+  simp only [Window.contains, Bool.and_eq_true, decide_eq_true_eq] at hc
+  rcases hw.2 with h | h <;> omega
+
+/-- The `.shared::cluster` space is the `.shared` spaces of the CTAs of the cluster taken
+together (5.1.7): an address is in the shared memory of a cluster of `n` CTAs exactly if
+it is in the `.shared` space of a CTA of rank below `n`. -/
+theorem inCluster_iff (w : Windows) (bits : Nat) (hw : w.wellFormed bits = true)
+    (n addr : Nat) :
+    w.inCluster n addr = true ↔ ∃ rank, rank < n ∧ w.inSpace .shared addr rank = true := by
+  simp only [inCluster, inSpace, owner, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq,
+    bne_iff_ne, decide_eq_true_eq, reduceCtorEq, false_and, or_false]
+  constructor
+  · rintro ⟨hs, hlt⟩
+    exact ⟨_, (Nat.div_lt_iff_lt_mul (w.slice_pos_of_resolve bits hw hs)).mpr hlt, hs,
+      Or.inr rfl⟩
+  · rintro ⟨rank, hr, hs, ho⟩
+    have ho : (w.resolve addr).2 / w.slice = rank := by
+      rcases ho with ho | ho
+      · exact absurd hs ho
+      · exact ho
+    exact ⟨hs, (Nat.div_lt_iff_lt_mul (w.slice_pos_of_resolve bits hw hs)).mp (ho ▸ hr)⟩
+
+/-- Every address in the `.shared` space of a CTA is in the shared memory of its cluster
+(5.1.7: `.shared::cta` is inside `.shared::cluster`). -/
+theorem inCluster_of_inSpace (w : Windows) (bits : Nat) (hw : w.wellFormed bits = true)
+    {n rank addr : Nat} (hr : rank < n) (h : w.inSpace .shared addr rank = true) :
+    w.inCluster n addr = true :=
+  (w.inCluster_iff bits hw n addr).mpr ⟨rank, hr, h⟩
 
 end Windows
 

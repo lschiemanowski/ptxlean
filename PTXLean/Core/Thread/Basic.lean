@@ -29,10 +29,17 @@ to a program that does not guess addresses. The exception is the parameters of a
 they exist once per launch and belong to the machine.
 
 Where the variables of a call are is not computed. The spec fixes no stack layout, and a
-program can observe the addresses. So whoever makes the call supplies one region for each
-frame variable, with its address and its first contents (8.2.6: unknown but constant), and
-`Frame.fits` says what the regions must satisfy. A theorem about a program holds for every
-choice that fits. The regions are freed when the call returns. As everywhere in `Mem`, each
+program can observe the addresses. So whoever makes the call supplies the regions of the
+frame variables, each with its address and its first contents (8.2.6: unknown but
+constant), and `Frame.fits` says what the regions must satisfy. A theorem about a program
+holds for every choice that fits. The regions are freed when the call returns.
+
+A frame variable **may have no region**, like a static variable without a place
+(`Memory/Layout.lean`): the assembler drops a variable the code does not use, and then
+its size need not fit the local window. Such a variable has no address, and an
+instruction that names it has undefined behaviour. `Frame.placesNamed` says that every
+frame variable the function names has a region, and `Frame.complete` that every one has;
+a theorem states the one it needs. As everywhere in `Mem`, each
 variable is a region of its own, so an access that runs over the end of a local array is a
 fault.
 
@@ -149,7 +156,7 @@ namespace Frame
 
 variable {Form : Type u}
 
-/-- The regions can hold the frame variables of a call of `f`: there is one for each
+/-- The regions can hold frame variables of a call of `f`: there is at most one for each
 variable that lives in the frame and none for the others; each is writable, has the size
 the declaration gives (if it gives one), starts at a multiple of the variable's alignment
 (5.4.5) and lies inside the local window. -/
@@ -157,7 +164,7 @@ def fits (f : LFunction Form) (w : Windows) (rs : List (Option Region)) : Bool :
   rs.length == f.vars.length &&
   (f.vars.zipIdx.zip rs).all fun ((v, i), r) =>
     match r with
-    | none   => !f.inFrame i v
+    | none   => true
     | some r =>
       f.inFrame i v && r.writable &&
       (match v.size? with
@@ -165,6 +172,24 @@ def fits (f : LFunction Form) (w : Windows) (rs : List (Option Region)) : Bool :
         | none   => true) &&
       r.base % (v.decl.alignment.getD 1) == 0 &&
       decide (r.base + r.size ≤ w.local.size)
+
+/-- Every variable that lives in the frame has a region. -/
+def complete (f : LFunction Form) (rs : List (Option Region)) : Bool :=
+  (f.vars.zipIdx.zip rs).all fun ((v, i), r) => r.isSome == f.inFrame i v
+
+/-- The frame variables an instruction of `f` names in its operands, by index. -/
+def named (f : LFunction Form) (s : LStmt Form) : List Nat :=
+  (s.instr.operands.flatMap (·.atoms)).filterMap fun
+    | .var v _ =>
+      if v.scope == .function && (f.vars[v.idx]?.any (f.inFrame v.idx)) then some v.idx
+      else none
+    | _        => none
+
+/-- Every frame variable an instruction of `f` names has a region. This is what a theorem
+about a program assumes of the regions a call is given; on the device it holds because
+the assembler keeps the variables the code uses. -/
+def placesNamed (f : LFunction Form) (rs : List (Option Region)) : Bool :=
+  (f.body.getD []).all fun s => (named f s).all fun i => (rs[i]?.bind id).isSome
 
 /-- The frame of a call that has just begun. -/
 def new (func : Nat) (rs : List (Option Region)) : Frame :=

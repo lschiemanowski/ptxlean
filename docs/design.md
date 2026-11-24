@@ -161,7 +161,7 @@ Principles:
 | `Check` | is a module valid for its config and instruction set? | a decidable predicate with error reports |
 | `Memory` | byte storage, regions, address resolution | abstract type with read/write laws |
 | `Thread` | registers, call frames and their variables, pc, phase | record |
-| `Machine` | the grid of blocks and threads; launch setup | record of the above, plus memory |
+| `Machine` | the launch and which launches can happen; the grid of CTAs and threads; special registers | records; lists indexed by linear position |
 | `Trace` | events and the ordering between them | list of event records |
 | `Prog` | effect programs and their generic readings | free monad |
 | `Effect` | the closed list of effects, control results, oracle codes | one inductive type |
@@ -614,8 +614,20 @@ linked modules, so everything it says is conditional on validity.
   core gates every declaration.
 
 Not checked: the restrictions around `call` (7.1), which need the instruction set; and how
-much a state space holds (`.const`: 64 KB, 5.1.3), which is a condition on the memory layout
-(7.2) and not on the module. `ptxas` does reject a module with more than 64 KB of constants.
+much a state space holds (`.const`: 64 KB, 5.1.3; `.shared`: 48 KB or more per CTA,
+5.1.7). The capacity is a limit of the device and of how the module is compiled, not a
+property of the module as written:
+
+- `ptxas` counts, for each kernel, the `.shared` variables its code uses, with their
+  padding, against the capacity of the target it is told to compile for. A variable no
+  kernel uses is dropped (`scripts/probes/limits.sh`).
+- The driver compiles a module for `sm_120` with the capacity of `sm_120a`: a kernel with
+  64 KB of `.shared` variables under `.target sm_120` runs on the RTX 5090
+  (`shared-64k.ptx`).
+
+For one day the core had a capacity rule in `check`, counted over the module. It rejected
+that kernel, and it did not do what it was for (7.2, variables without storage). It was
+taken out again (found in review, 2026-11-24).
 
 `linkfuzz` covers these rules as well: it generates declarations with shapes and
 initializers and changes their type, shape, state space and initializer at random.
@@ -629,17 +641,19 @@ verified by `decide`.
 
 ### 7.1 `Thread` and `Machine`: state
 
-Status: `Thread` is built (`PTXLean/Core/Thread`); `Machine` and the launch record are not.
-That the state is closed is decided; the rest is provisional.
+Status: `Thread` (`PTXLean/Core/Thread`) and `Machine` (`PTXLean/Core/Machine`) are built,
+with checked examples in `Tests/Core/Thread.lean` and `Tests/Core/Machine.lean`. Barrier
+state, operations in flight and the trace are not part of `Machine` yet. That the state is
+closed is decided; the rest is provisional.
 
 ```
 Machine
+├─ launch: what is fixed while it runs
 ├─ global and const memory, kernel parameters
-├─ in-flight operations
-├─ trace of events
+├─ (in-flight operations, trace of events: not built)
 └─ CTAs (grouped into clusters by index)
    ├─ shared memory
-   ├─ barrier state
+   ├─ (barrier state: not built)
    └─ threads (grouped into warps and warpgroups by index)
       ├─ call frames: function, pc, phase, registers, where its variables are
       ├─ local memory: the frame variables of the calls in progress
@@ -668,10 +682,12 @@ What `Thread` contains and why:
   parameters and return values of a device function, and the blocks a function declares
   to pass arguments. The parameters of a kernel exist once per launch and belong to the
   machine. The spec fixes no stack layout and a program can observe the addresses, so the
-  core does not compute them: whoever begins a call supplies one region per frame variable,
-  with address and first contents, and `Frame.fits` says what they must satisfy (the
-  declared size, a multiple of the alignment, writable, inside the local window; no
-  overlap with what is allocated). This is the layout idea of 7.2 applied to calls: a
+  core does not compute them: whoever begins a call supplies the regions of the frame
+  variables, with address and first contents, and `Frame.fits` says what they must
+  satisfy (the declared size, a multiple of the alignment, writable, inside the local
+  window; no overlap with what is allocated). A frame variable may be left without a
+  region, for the reason given in 7.2 (variables without storage); `Frame.placesNamed`
+  says that those the function names have one. This is the layout idea of 7.2 applied to calls: a
   theorem holds for every choice that fits. A return frees the regions. Each variable is
   a region of its own, so bytes that run over the end of a local array are a fault.
 - **A `.param` variable of a call is in local memory from the start.** The spec puts a
@@ -698,18 +714,178 @@ Not built in `Thread`: memory a call allocates while it runs (`alloca`) and the 
 pointer (`stacksave`, `stackrestore`). They come with those instructions, as further
 regions the frame owns.
 
-Still to come with `Machine`:
+What `Machine` contains and why:
 
-- Warps, warpgroups (four consecutive warps) and clusters are derived from indices, not
-  separate containers.
-- A `Launch` record fixes grid, cluster and block dimensions, the entry function, parameter
-  bytes, initial memory, and the address-window layout. Special registers are of three
-  kinds: computed from the launch and the thread's position (`%tid`, `%ctaid`, the cluster
-  registers); fixed for a launch but given by the environment (`%gridid`, `%envreg`, the
-  shared-memory sizes), a table in the launch record; and changing over time (`%clock`,
-  `%globaltimer`, the performance counters), answered by the oracle.
-- Which further kinds of state the core carries before the lock (for example tensor memory)
-  is decided by the coverage pass (section 11).
+- **A machine is one launch** of one kernel. What the host did before is the memory the
+  machine starts with; other launches, and CUDA graphs that order them, are outside.
+  Chaining launches is a layer above: global and constant memory belong to the context
+  (5.1.4, Table 7), so the memory one launch ends with is what the next starts with
+  (`global-persist.ptx`). That nothing else touches the memory while the launch runs will
+  be a named assumption (9.1).
+- **All threads exist from the start**, each at the first instruction of the kernel. The
+  device starts CTAs as others finish (3.1). That is one of the orders in which the
+  threads here can take their steps, because a thread that has not moved has done nothing
+  another could observe; so what holds for every order holds on the device. Two things
+  need care. Shared memory a new CTA gets may be what an earlier one left: covered, since
+  its first contents are supplied and arbitrary. And termination is covered only if it is
+  proved without assuming that every thread gets a turn: a CTA that spins until another
+  CTA writes a flag hangs on a device that starts the other only afterwards, and here
+  that is the order in which the other never moves. Within a cluster the CTAs do run
+  together. What is given up: a fact that holds only because CTAs run in waves cannot be
+  proved, and performance questions that depend on how many CTAs run at once are outside.
+- **A CTA has a life: not started, live, exited.** One thing about a CTA whose threads
+  have not moved can be observed after all: whether its shared memory is there for the
+  other CTAs of its cluster. The spec says the CTA that accesses "has to make sure that
+  the shared memory of the peer CTA exists" and that the peer "hasn't exited" (2.2.2), and
+  its examples meet at a cluster barrier first. So a CTA has started once one of its
+  threads has taken a step, which the kernel records (`Machine.markStarted`); it has
+  exited when all its threads have; and its shared memory is there for its peers only in
+  between (`Machine.ctaLive`). At the start no CTA has started. A program that reaches
+  into a peer without making sure of it first has an order of steps in which the access is
+  undefined, so it cannot be proved safe. The first version let a CTA reach a peer from
+  the start (found in review, 2026-11-24). Not modelled: `clusterlaunchcontrol.try_cancel`
+  (sm_100), which can keep a cluster from ever starting; it is on the list for the
+  coverage pass.
+- **The launch is an input with conditions** (`Launch`, `Launch.admissible`), like the
+  layout it contains. The host chooses the kernel, the grid, block and cluster
+  dimensions and the dynamic shared memory; the environment fixes where things are and
+  the special registers the driver sets. A launch that is not admissible has no machine.
+  The conditions: an admissible layout; a kernel with a body for `sm_70` or later; no
+  empty dimension; a block of at most 1024 by 1024 by 64 threads (10.2) and 1024 in all
+  (not in the spec, but the device refuses more); a grid within the bounds of 10.7; a
+  grid that is a whole number of clusters; the kernel's directives `.maxntid`,
+  `.reqntid`, `.reqnctapercluster`, `.maxclusterrank` and `.explicitcluster`; a place for
+  every kernel parameter; and what the spec promises of the registers the environment
+  sets.
+- **A condition on launches is the unsafe direction.** For programs, being stricter than
+  `ptxas` is safe: fewer programs can be reasoned about. For launches it is the other way
+  round: theorems hold for every admissible launch, so a condition takes launches out of
+  what they cover. Each condition is therefore something the spec promises of every
+  launch, or a launch the driver is known to refuse (`scripts/probes/launch.sh`). It is
+  not claimed that the driver accepts every admissible launch. A device has limits of its
+  own, and they are left out: the size of a cluster (8 CTAs on the RTX 5090), and the
+  capacity of shared memory (6.3). The target
+  of the module is not asked about clusters either: they exist from `sm_90` on, but that
+  is a matter of the device, and the RTX 5090 launches a module for `sm_80` in clusters.
+  The first version required `sm_90` (found in review, 2026-11-24).
+- **A register computed from the position holds its value in full**
+  (`Launch.positionValue_lt`). For that a cluster has fewer than `2^32` CTAs, which the
+  spec implies: `%cluster_nctarank` is a 32-bit register and `%cluster_ctarank` is below
+  it (10.16, 10.17). The bounds on the grid alone allow a cluster of `2^32` CTAs, and
+  then both registers read 0 (found in review, 2026-11-24). The bounds on blocks and
+  grids keep the other registers below `2^32`.
+- **Cluster dimensions** are there if the host gives them or the kernel has
+  `.reqnctapercluster`; the driver then uses the directive's, and `%is_explicit_cluster`
+  is true in both cases (observed).
+- **Positions are two linear indices**: of the CTA in the grid and of the thread in the
+  CTA, with `x` running fastest. `%tid` and `%ctaid` are their coordinates. Warps,
+  warpgroups and clusters are derived, not separate containers:
+  - *Warps are runs of 32 consecutive threads* and the lane is the index in the run:
+    "each warp contains threads of consecutive, increasing thread IDs with the first warp
+    containing thread 0" (3.1). What is assumed is that the thread ID meant there is the
+    linear index; `ids.ptx` confirms on the RTX 5090 that `%laneid` is the linear index
+    modulo 32 and that a shuffle from lane 0 reads the thread at the start of the run.
+    The warp size is 32, as `WARP_SZ` already is in `Syntax`.
+  - *The cluster of a CTA and its place in it* are quotient and remainder of `%ctaid` by
+    the cluster dimensions, and the rank is the linear index of the place (confirmed by
+    the same probe).
+- **Special registers are of three kinds** (`SpecialReg.Source`): computed from the launch
+  and the position (`%tid`, `%ctaid`, `%laneid`, the lane masks, the cluster registers,
+  `%dynamic_smem_size`); set by the environment and fixed for the launch (`%gridid`,
+  `%envreg`, the shared-memory sizes, `%nwarpid`, `%nsmid`, the registers of versions 9.4
+  and 9.5), a table in the launch record; and changing over time (`%clock`, `%globaltimer`, the performance
+  counters), which the oracle answers. `%warpid` and `%smid` are of the third kind: the
+  spec says they give the location "at the moment when read", and on the RTX 5090 three
+  consecutive warps had `%warpid` 2, 3 and 0. An environment register the launch record
+  does not list has no value.
+- **A register the environment sets has a scope** (`SpecialReg.scope`): once for the
+  launch; per cluster, for `%locality_domain_id`, which is then the same in all CTAs of a
+  cluster (10.36, `Launch.envValue_sameCluster`); or per CTA, for the per-CTA global
+  memory, the supplemental-SM flag and `%envreg`, which "can contain cta-wide or
+  grid-wide values" (10.27). The launch record has a table for each scope: values per
+  CTA, values per cluster, and values for the launch, which also hold where the other two
+  list nothing. A register is looked up only in the table of its scope
+  (`Launch.envValue`), so that it has one value in a cluster or in the launch needs no
+  condition, and checking the tables takes one pass. The first version did not require
+  the cluster's value to be one and refused `%envreg` per CTA; the second listed
+  cluster values per CTA and compared them, which took time quadratic in the number of
+  CTAs (both found in review, 2026-11-24).
+- **A value in these tables has the form the spec promises** (`Launch.valueOk`,
+  `Launch.valueOk_of_envValue`), so a machine does not show a value the register cannot
+  have. It fits the register. `%total_smem_size` is a multiple of 128, which both
+  allocation units of 10.30 are, and at least the dynamic shared memory;
+  `%aggr_smem_size` is at least that plus the size of the memory reserved for system
+  software, `%reserved_smem_offset_cap`, if the launch lists it (10.29, 10.31; on the
+  RTX 5090 the aggregate is exactly the user's shared memory plus that size). If the
+  launch lists all three, they describe one allocation: the user's shared memory is the
+  aggregate minus the reserved size, and the total is that rounded up to the allocation
+  unit, so less than 256 bytes more. `%perctamemorysize` is a multiple of
+  1024, and 0 or at least what `.minperctamemory` asks for (10.35).
+  `%locality_domain_supplemental_sm` is 0 or 1 (10.37). `%nsmid` is not 0, because
+  `%smid` ranges from 0 to `%nsmid`-1 (10.8). Each of these can be decided from the
+  launch and the kernel alone. Deliberately not asked:
+  - that `%total_smem_size` covers the `.shared` variables of the module. The spec says
+    it counts what is allocated "statically and dynamically", but on the RTX 5090 a
+    `.shared` variable the kernel does not use is not counted (`smem-size.ptx`), so that
+    condition would exclude launches that happen;
+  - that the user's shared memory lies outside the reserved region. The spec makes an
+    access to that region undefined (10.29) but does not say what the offsets of
+    `%reserved_smem_offset_begin` and `_end` count from. A wrong reading in a condition on
+    the start would exclude launches that happen; as a rule for `ld` and `st` it only
+    makes more accesses undefined. So it is left for those instructions;
+  - bounds that depend on the device, such as the number of locality domains.
+
+  The first version left all values free, the second asked only for the multiples, the
+  third did not relate the aggregate to the reserved size, the fourth not the total to
+  the two (all found in review, 2026-11-24). Relations the spec states between these
+  registers are checked; nothing beyond that. Still open: that `%smid` is below `%nsmid` is a
+  condition on the oracle (9.1); that the two registers of per-CTA global memory are
+  used only in a kernel with `.minperctamemory` (10.34, 10.35) is a rule for `Check`;
+  and the machine does not require that per-CTA global memory is there.
+- **The memory at the start is supplied** (`Start`), under conditions that `Machine.init`
+  checks: the arguments of the kernel; global and constant memory as they are when the
+  launch begins; for each CTA the regions of its shared memory, one per `.shared` variable
+  of the module and one for the dynamic shared memory, where the `.extern .shared` arrays
+  of open size are placed; for each thread the regions of the kernel's frame variables.
+  The contents of shared and local memory are free (8.2.6). Kernel parameters are
+  read-only.
+- **Global and constant memory are not initialized by a launch.** Initializers are
+  applied when the module is loaded; on the RTX 5090 a `.global` variable declared as 7
+  and incremented by the kernel reads 7, 8, 9 in three launches. So a start supplies both
+  memories whole, with free contents. Required is a region for each variable the module
+  defines, at its place and of its size (`Layout.holds`), global regions outside every
+  window, constant ones inside theirs and read-only. `Layout.image` is the memory right
+  after loading and is one such memory (`Layout.holds_image`). The first version built
+  the image at every launch, so a second launch could not be stated (found in review,
+  2026-11-24).
+- **Memory as a thread sees it**: global, constant and parameter memory are the
+  machine's, shared memory is that of its CTA, local memory its own (`Machine.mem?`). For
+  `.shared::cluster`, an offset of the shared window belongs to the CTA of the cluster
+  that owns the slice (7.2), if that is the CTA itself or one that is live
+  (`Machine.sharedOwner?`).
+- **Where a variable is says which memory holds it** (`Machine.addr?`): a state space
+  and an offset. The state space a variable is declared in is not enough: a kernel
+  parameter is in parameter memory, but the `.param` variables of a call are in local
+  memory (above). The first version returned the offset alone, so both could be "offset
+  0 of `.param`" (found in review, 2026-11-24).
+- **Laws** (`Machine/Lemmas.lean`): index and coordinates determine each other; the
+  ranges the spec guarantees for `%tid`, `%ctaid`, `%cluster_ctaid` and
+  `%cluster_ctarank`; the CTAs of a cluster are found by rank; a register set per cluster
+  has one value in a cluster; replacing a thread, a shared memory or the memory of a
+  state space changes that and nothing else; at the start no CTA has started and a CTA
+  reaches no shared memory but its own, and another CTA is reached only while it is
+  live; a machine starts only from an admissible launch, has exactly its threads, each in
+  one call of the kernel at its first instruction with no register written; its global
+  and constant memory are the ones supplied and hold the variables of the module; and
+  every memory is well formed. Not proved: that the memory a launch ends with is one the
+  next can begin with. That needs `Step`.
+
+Not built in `Machine`: barrier state, operations in flight and the trace. They come with
+the first instructions that need them, because their shape depends on open questions of
+layer 3 (section 10). Which further kinds of state the core carries before the lock (for
+example tensor memory) is decided by the coverage pass (section 11). Memory a module only
+declares (`.extern` with a size) is there only if the host's regions contain it: linking
+several modules is outside.
 
 ### 7.2 `Memory`
 
@@ -738,8 +914,7 @@ built yet.
   instruction that names a state space is an offset in that space, as in the spec.
 - **Generic addresses resolve through windows** (`Windows`, 6.4.1.1): `.const`, `.local`,
   `.shared` and the kernel parameters appear as ranges of one address space, and an address
-  outside them is global. `.shared::cluster` needs the other CTAs and comes with the
-  machine state. Two questions are kept apart:
+  outside them is global. Two questions are kept apart:
   - *Which memory holds the bytes.* `resolve` gives space and offset for a generic address,
     `route` for an address in an instruction that names a state space.
   - *Which conversions are defined.* `generic?`, `toSpace?` and `inSpace` are what `cvta`,
@@ -752,12 +927,75 @@ built yet.
   as global too, and `route` sends a global address in it to the parameter memory. The
   first version had `isspacep.global` true and `cvta.to.global` undefined for the same
   address (found in review, 2026-11-21).
+- **The shared window is the window of a cluster, cut into slices** (`Windows.slice`).
+  The CTA of rank `r` owns the offsets from `r * slice` on. That the slices are equally
+  far apart and in the order of rank is an assumption taken from the device: the spec
+  says what `mapa` and `getctarank` give in terms of which CTA owns an address (9.7.10.26,
+  9.7.10.27), not how addresses are laid out. The distance itself is an input. So the same `.shared` variable
+  has a different address in each CTA of a cluster, and an address says whose shared
+  memory it is in (`Windows.owner`). On the RTX 5090 the slices are 16 MB apart, `mov`
+  gives `0x400 + r * 0x1000000` for the first `.shared` variable, `isspacep.shared` is
+  true only at the CTA's own slice and `isspacep.shared::cluster` at all of them, and two
+  clusters use the same addresses (`cluster-shared.ptx`). `inSpace` and `toSpace?`
+  therefore take the rank; `inCluster` is the test for `.shared::cluster`. A layout places
+  a `.shared` variable in a slice, and a slice is a multiple of its alignment. A launch
+  without clusters is the case of one slice, which is the default. A slice is empty only
+  if the window is. With that, the shared memory of a cluster is exactly the `.shared`
+  spaces of its CTAs taken together (`Windows.inCluster_iff`), and in particular every
+  address in the `.shared` space of a CTA is in the shared memory of its cluster, as
+  5.1.7 has it (`Launch.inCluster_of_inSpace`). The first version accepted an empty
+  slice in a window that was not, and then the base of the window was in the `.shared`
+  space of rank 0 and in no cluster (found in review, 2026-11-24). Whether an access
+  that names no state space may reach another CTA's slice is decided with `ld` and `st`.
+- **A variable may have no storage.** The spec gives every declared variable storage.
+  `ptxas` drops a variable the code does not use, and then nothing the core asks of that
+  variable holds on the device. With an unused `.shared` byte aligned to 32 MB added to
+  `cluster-shared.ptx`, `ptxas` writes the same object file and the launch runs with
+  slices 16 MB apart, which is not a multiple of that alignment; the same happens with
+  an unused array larger than a slice. If the core required storage for every variable,
+  a theorem about such a module would be about launches the device does not do, and not
+  about the one it does. So storage is optional:
+  - A layout may leave a static variable without a place, and a call may leave a frame
+    variable without a region. Nothing is asked of a variable without storage.
+  - It has no address (`Layout.addr?`, `Frame.addr?`, `Machine.addr?`), and an
+    instruction that names it has undefined behaviour.
+  - A theorem says which variables it needs. `Layout.placesNamed`, `Frame.placesNamed`
+    and, for the start of a launch, `Start.placesNamed` say that every variable an
+    instruction names has storage. That is an **assumption** about the device, to be
+    listed in `Trust` (9.1): it holds if the assembler keeps what the code uses.
+  - The code that counts for a launch is that of its kernel and of the functions the
+    kernel can reach through the names in the code (`LModule.reach`). `ptxas` gives each
+    kernel the `.shared` variables it uses: with a second kernel that alone uses the
+    aligned byte, launching the first is as before (cluster-other-kernel in `run.sh`).
+    The first version of `Start.placesNamed` asked for the variables of every function
+    of the module (found in review, 2026-11-24). A function reached only through an
+    address read from memory is not found, and a theorem about such a program lists it;
+    leaving a function out makes the assumption weaker, never a theorem wrong.
+  - **A place means storage.** When a launch begins there is a region for every placed
+    variable, also for one the module only declares (`.extern`): `Layout.holds` for
+    global and constant memory, `Start.sharedStatics` for shared memory. On the RTX 5090
+    an `.extern .shared` array of 16 bytes that nothing defines has storage of its own
+    (`shared-extern-sized.ptx`). Only the `.extern .shared` arrays of open size are
+    names without storage of their own. Before, a placed `.extern .shared` variable had
+    an address and the start could not give it a region (found in review, 2026-11-24).
+    The memory right after loading holds all placed variables only if the module
+    defines them (`Layout.ownsPlaced`, `Layout.holds_image`).
+    `Layout.complete` and `Frame.complete` say that every variable has storage, which
+    is what the spec says and what the device does for a module without unused
+    variables.
+  - An initializer that stores the address of a variable without a place has no value,
+    and then there is no image.
+
+  The first version required storage for every variable. The second added a capacity
+  rule to `check` to keep unused variables small; alignment defeats it, and it rejected
+  kernels that run (6.3) (both found in review, 2026-11-24).
 - **The layout is an input** (`Layout`): the windows, the place of every static variable
   (`.global`, `.const`, `.shared`, at module scope or in a body) and the address of every
   function. A program can observe addresses, and neither the spec nor the toolchain promises
   particular ones, so the core does not compute them. It states what a layout must satisfy
-  (`Layout.admissible`): well-formed windows, every variable at a multiple of its alignment
-  with the size its declaration gives, inside its state space, no two overlapping; the
+  (`Layout.admissible`): well-formed windows, every variable that has a place at a multiple
+  of its alignment with the size its declaration gives, inside its state space, no two
+  overlapping; the
   functions at different addresses below `2^bits`, so that they are still different once
   stored. A theorem about a program holds for every admissible layout; a test supplies the
   layout it observed. The capacity of a state space is part of this: an admissible layout
@@ -776,7 +1014,8 @@ built yet.
   variables, `.shared` variables and host buffers are added by the launch. There is an
   image only for an admissible layout, and it is proved to hold exactly the variables the
   module defines, each at its address with its size, initial bytes and write flag
-  (`Memory/Image.lean`).
+  (`Memory/Image.lean`). The image is the memory when the module has been loaded. It is
+  not built again for a launch (7.1).
 - **Bytes are always concrete.** Memory the spec leaves uninitialized ("unknown but
   constant", 8.2.6) gets its bytes from whoever allocates the region; there is no
   "undefined byte" value.
@@ -788,8 +1027,8 @@ built yet.
   `isspacep` is true, converting back gives the generic address again, and an access
   through the converted address reads the same memory.
 
-Local memory and the `.param` variables of calls are in `Thread` (7.1). Not built: the
-regions a launch adds. They come with `Machine`.
+Local memory and the `.param` variables of calls are in `Thread` (7.1); the regions a
+launch adds are in `Machine` (7.1).
 
 ### 7.3 `Trace`
 
@@ -989,6 +1228,11 @@ cannot check. Each is a named predicate, and theorems carry them as hypotheses.
    value-changing transformation `ptxas` performs.
 3. **Admissible oracle**: the values the oracle supplies respect the spec's bounds.
 4. **Target floor**: `Config.hasSemantics`.
+5. **Storage for what the code names**: `Layout.placesNamed` for the static variables
+   named by the kernel and the functions it can reach, `Frame.placesNamed` for the frame
+   variables of every call, `Start.placesNamed` for both when a launch begins (7.2). Assumption: the assembler keeps every variable an
+   instruction of the code names. A variable it drops has no storage on the device, and
+   the core then asks nothing of it.
 
 Most of these are properties proved about a specific kernel or checked by inspection. What is
 taken on faith is the link behind each one.
@@ -1073,6 +1317,71 @@ Theorems only, so Lean checks all of it and it adds nothing to what must be trus
   outer copy alone; a parameter whose address is taken is read by `ld.local` at that
   address; a vector register written one component at a time and stored whole has
   component 0 at the lower address.
+- *Confirmed on an RTX 5090* (2026-11-24), `ids.ptx` in `scripts/probes/run.sh`, for a CTA
+  of 5 by 7 by 3 threads and for 6 by 4 CTAs of 33 threads in clusters of 3 by 2:
+  `%laneid` is the linear thread index modulo `WARP_SZ`, which is 32; the lane masks are
+  those of that lane; a shuffle from lane 0 reads the thread at the start of the run of
+  32; `%clusterid` and `%cluster_ctaid` are quotient and remainder of `%ctaid` by
+  `%cluster_nctaid`; `%cluster_ctarank` is the linear index of `%cluster_ctaid`;
+  `%nclusterid` is `%nctaid` divided by `%cluster_nctaid`; the fourth component of the
+  vector registers is 0; `%dynamic_smem_size` is the size asked for.
+- *Confirmed on an RTX 5090* (2026-11-24), `cluster-shared.ptx`: the shared memory of the
+  CTAs of a cluster lies in slices equally far apart, in the order of rank; the address
+  `mov` gives for a `.shared` variable differs by CTA and says whose it is;
+  `isspacep.shared` is true only at the CTA's own slice, `isspacep.shared::cluster` at
+  all; after the CTAs have met at a cluster barrier, an `atom` through the address `mapa`
+  gives reaches the other CTA's variable. The first version of the probe added to a
+  shared counter it had not set, before any barrier, and gave a generic address to the
+  `.shared::cluster` form of `mapa`; repaired after review, with the same result. Every
+  CTA stored the distance it measured to the same word, so the output showed one
+  measurement; a counter now shows that all eight measure 16 MB (after a second review).
+- *Confirmed on an RTX 5090* (2026-11-24), `smem-size.ptx`: with a used `.shared` array of
+  100 bytes, an unused one of 1000 and D bytes of dynamic shared memory, for D of 0, 28
+  and 300, the dynamic memory begins 112 bytes after the array, `%total_smem_size` is
+  112 + D rounded up to a multiple of 128, and `%aggr_smem_size` is 112 + D + 1024. The
+  unused variable is not counted.
+- *Confirmed on an RTX 5090* (2026-11-24), `global-persist.ptx`: a `.global` variable
+  declared as 7 and incremented by the kernel reads 7, 8 and 9 in three launches of the
+  loaded module. After reloading the module it read 7 again (observed, not in the probe).
+- *Confirmed on an RTX 5090* (2026-11-24), `launch.sh`: the driver and `Launch.admissible`
+  agree in 20 cases, 11 refused and 9 accepted, among them a module for `sm_80` launched
+  in clusters. Two more cases show the device's bound on the size of a cluster, which is
+  not modelled.
+- *Observed with `ptxas` 13.2, not modelled* (2026-11-24), fifteen cases in `limits.sh`: a
+  kernel may use 49,152 bytes of `.shared` variables on `sm_120` and `sm_100f`, 232,448
+  on `sm_90a` and `sm_100a`, 101,376 on `sm_120a`, and one byte more is rejected; the
+  count is per kernel, of the variables it uses, with padding; the option `-arch` decides,
+  not the `.target` line. `sm_107a` is not known to this `ptxas`.
+- *Confirmed on an RTX 5090* (2026-11-24), `shared-64k.ptx`: a kernel with 65,536 bytes of
+  `.shared` variables under `.target sm_120` runs when the driver compiles it, and
+  `%total_smem_size` is 65,536. The driver refuses 101,377 bytes (observed, not in the
+  probe).
+- *Confirmed on an RTX 5090* (2026-11-24), `shared-extern-sized.ptx`: an
+  `.extern .shared` array of 16 bytes that nothing defines is stored to and read back,
+  with no dynamic shared memory; it lies 16 bytes before the defined variable.
+- *Confirmed on an RTX 5090* (2026-11-24), cluster-other-kernel in `run.sh`: the same
+  result when the aligned byte is used by a second kernel that is not launched.
+- *Confirmed on an RTX 5090* (2026-11-24), cluster-unused in `run.sh`: `cluster-shared.ptx`
+  with an unused `.shared` byte aligned to 32 MB gives the same result, with slices
+  16 MB apart. With an unused array of 16,777,217 bytes it assembles to the same object
+  file and runs the same (observed, not in the probe).
+- *Confirmed on an RTX 5090* (2026-11-24), `smem-size.ptx`: `%reserved_smem_offset_begin`
+  is 0, `_end` 288 and `_cap` 1024, the same in both CTAs of a cluster (the last
+  observed, not in the probe).
+- *Observed, not relied on* (RTX 5090, 2026-11-24): `%warpid` was 2, 3 and 0 for three
+  consecutive warps of a CTA and changed between launches; `%smid` was the same within a
+  CTA and differed between CTAs; `%gridid` changed from launch to launch; `%nwarpid` was
+  48 and `%nsmid` 170; with 1000 bytes of dynamic shared memory `%total_smem_size` was
+  1024 and `%aggr_smem_size` 2024; the reserved shared memory was offsets 0 to 1024, and
+  the first `.shared` variable was at 0x400. The core takes all of these from the launch
+  record or the oracle.
+- *From the spec only:* the special registers of versions 9.4 and 9.5 (per-CTA global
+  memory, locality domains) with their scopes, and the forms of their values
+  (`Launch.valueOk`). `ptxas` here stops at 9.2.
+- *From the spec only:* that a CTA must make sure of a peer's shared memory before it
+  reaches into it (2.2.2). Not probed: the model only removes a promise.
+- *Not tested:* that a CTA which waits for another CTA of its grid can hang because the
+  device starts that one only later. The model allows it (7.1).
 - *Observed, not relied on* (RTX 5090, 2026-11-22): a `.u32` register read before it was
   written gave `0x00fffdc0` twice. The core gives such a read no value (7.1).
 - *From the spec only:* uninitialized memory holds "an unknown but constant value"
@@ -1137,4 +1446,27 @@ All on 2026-11-16.
 | Every `.param` variable of a call is in local memory, not only one whose address is taken (2026-11-23) | 7.1 |
 | `pc` and phase are per frame; a thread without a frame has exited (2026-11-23) | 7.1 |
 | The carry flag has no value after a call begins or returns, because the condition code register is not preserved across calls (spec 9.7.2); before, it survived a call (2026-11-24) | 7.1 |
+| A machine is one launch; all its threads exist from the start and are interleaved freely, which includes the order in which a device starts CTAs (2026-11-24) | 7.1 |
+| The launch is an input with conditions, and so is the memory at the start; a launch that is not admissible has no machine (2026-11-24) | 7.1 |
+| Warps are runs of 32 consecutive threads (spec 3.1), by linear index (assumed, confirmed on the RTX 5090) (2026-11-24) | 7.1 |
+| `%warpid` and `%smid` are answered by the oracle, not computed from the position (2026-11-24) | 7.1 |
+| The shared window is that of a cluster, cut into slices by rank; the address of a `.shared` variable depends on the CTA (2026-11-24) | 7.2 |
+| Barrier state, operations in flight and the trace are added to the machine with the instructions that need them (2026-11-24) | 7.1 |
+| Global and constant memory are supplied whole at a launch, with free contents; initializers belong to loading the module (2026-11-24, after review) | 7.1 |
+| A CTA's shared memory is there for its peers only between its first step and its exit (2026-11-24, after review) | 7.1 |
+| A register the environment sets has a scope: launch, cluster or CTA; `%envreg` may be set per CTA (2026-11-24, after review) | 7.1 |
+| The place of a variable is a state space and an offset, because a `.param` variable of a call is in local memory (2026-11-24, after review) | 7.1 |
+| A condition on launches must be a promise of the spec or a refusal that is certain; the target of the module does not decide about clusters, and device limits are left out (2026-11-24, after review) | 7.1 |
+| That the shared slices of a cluster are equally far apart is an assumption from the device (2026-11-24, after review) | 7.2 |
+| The environment's registers are listed in one table per scope and looked up only there, so agreement within a cluster or a launch holds by construction (2026-11-24, after a second review) | 7.1 |
+| A value the environment sets has the form the spec promises where the launch and the kernel decide it; `%total_smem_size` is bounded below by the dynamic size only, because the device does not count unused variables (2026-11-24, after a second review) | 7.1 |
+| A slice of the shared window is empty only if the window is, so the `.shared` space of a CTA lies in the shared memory of its cluster (2026-11-24, after a second review) | 7.2 |
+| ~~The `.shared` variables of a module fit the capacity of 5.1.7, counted over the module~~ Withdrawn the same day: the capacity is the device's, and the rule did not cover alignment (2026-11-24) | 6.3, 7.2 |
+| A variable may have no storage, static or in a frame; naming it is undefined; theorems assume `placesNamed`, which goes into `Trust` (2026-11-24, after a fourth review) | 7.1, 7.2, 9.1 |
+| If a launch lists total, aggregate and reserved shared size, they describe one allocation (2026-11-24, after a fourth review) | 7.1 |
+| The storage assumption of a launch covers its kernel and what the kernel can reach, not the other kernels of the module (2026-11-24, after a fifth review) | 7.2 |
+| A place means storage, also for a variable the module only declares; only `.extern .shared` arrays of open size are names without storage (2026-11-24, after a fifth review) | 7.2 |
+| The total shared size is not required to be the exact rounding of the user's memory: the 255 bytes of slack keep the check independent of how a device counts (2026-11-24, after a fifth review) | 7.1 |
+| A cluster has fewer than `2^32` CTAs, so that every position register holds its value in full (2026-11-24, after a third review) | 7.1 |
+| `%aggr_smem_size` includes the reserved size the launch lists; that user memory avoids the reserved region is left as a rule for `ld` and `st` (2026-11-24, after a third review) | 7.1 |
 | Floating point is exact rational arithmetic followed by one rounding step; bulk agreement with the GPU is checked by evaluation, small examples in the kernel | 5.3 |

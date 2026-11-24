@@ -1,7 +1,12 @@
-// ptxrun FILE.ptx ENTRY HEXBYTES [SIZE]
+// ptxrun FILE.ptx ENTRY HEXBYTES [SIZE [GX GY GZ BX BY BZ [CX CY CZ [SMEM [LAUNCHES]]]]]
 // Loads the PTX module, allocates a device buffer of SIZE bytes (default 64) initialised with
-// HEXBYTES (rest zero; "@path" reads the hex text from a file), launches ENTRY(buf) with one
-// thread, and prints the buffer afterwards, lowest address first, 16 bytes per line.
+// HEXBYTES (rest zero; "@path" reads the hex text from a file), launches ENTRY(buf), and
+// prints the buffer afterwards, lowest address first, 16 bytes per line.
+// The launch has a grid of GX by GY by GZ CTAs of BX by BY BZ threads (default: one thread),
+// cluster dimensions CX by CY by CZ if given and CX is not 0, and SMEM bytes of dynamic
+// shared memory. The kernel is launched LAUNCHES times (default 1), one launch after the
+// other, without reloading the module. If the driver refuses the launch, prints "refused N"
+// with its error code and exits with status 3.
 #include <cuda.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,7 +35,23 @@ int main(int argc, char **argv) {
   CK(cuModuleGetFunction(&fn, mod, argv[2]));
   CK(cuMemAlloc(&d, size)); CK(cuMemcpyHtoD(d, buf, size));
   void *args[1] = {&d};
-  CK(cuLaunchKernel(fn, 1, 1, 1, 1, 1, 1, 0, 0, args, 0)); CK(cuCtxSynchronize());
+  unsigned dim[11] = {1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1};
+  for (int i = 0; i < 11 && 5 + i < argc; i++) dim[i] = (unsigned)strtoul(argv[5 + i], 0, 0);
+  CUlaunchConfig cfg; memset(&cfg, 0, sizeof cfg);
+  cfg.gridDimX = dim[0]; cfg.gridDimY = dim[1]; cfg.gridDimZ = dim[2];
+  cfg.blockDimX = dim[3]; cfg.blockDimY = dim[4]; cfg.blockDimZ = dim[5];
+  cfg.sharedMemBytes = dim[9];
+  CUlaunchAttribute at; memset(&at, 0, sizeof at);
+  if (dim[6]) {
+    at.id = CU_LAUNCH_ATTRIBUTE_CLUSTER_DIMENSION;
+    at.value.clusterDim.x = dim[6]; at.value.clusterDim.y = dim[7]; at.value.clusterDim.z = dim[8];
+    cfg.attrs = &at; cfg.numAttrs = 1;
+  }
+  for (unsigned i = 0; i < dim[10]; i++) {
+    r = cuLaunchKernelEx(&cfg, fn, args, 0);
+    if (r != CUDA_SUCCESS) { printf("refused %d\n", (int)r); return 3; }
+    CK(cuCtxSynchronize());
+  }
   CK(cuMemcpyDtoH(buf, d, size));
   for (size_t i = 0; i < size; i++) printf("%02x%s", buf[i], (i % 16 == 15 || i + 1 == size) ? "\n" : " ");
   cuMemFree(d); cuModuleUnload(mod); cuCtxDestroy(ctx); return 0;

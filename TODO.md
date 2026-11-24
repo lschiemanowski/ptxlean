@@ -82,7 +82,9 @@ Layer 1, program:
       array shape, initializer, linking directive), signatures, linking, gating under the
       target in force including the core's own features for types, special registers and
       `mask()` (6.3); examples in `Tests/Core/Variables.lean`, one for each of the 140
-      probes of `scripts/probes/variables.sh`; still to add: the rules around `call`
+      probes of `scripts/probes/variables.sh`; still to add: the rules around `call`, and
+      that `%perctamemoryoffset` and `%perctamemorysize` are used only in a kernel with
+      `.minperctamemory` (10.34, 10.35; version 9.4, which `ptxas` here does not know)
 
 Layer 2, machine:
 
@@ -90,14 +92,31 @@ Layer 2, machine:
       layout as an input, the initial memory of a module, and the laws (7.2); examples in
       `Tests/Core/Memory.lean`. Revised on 2026-11-21 after a review: names for the shared
       memory of a launch, the parameter window as part of the global one, the image only
-      for an admissible layout, function addresses below `2^bits`. Still to come with
-      `Machine`: `.shared::cluster`, the regions a launch adds
+      for an admissible layout, function addresses below `2^bits`. Extended on 2026-11-24
+      with the slices of the shared window of a cluster
 - [x] `Thread`: registers per call and component, call frames, frame variables as regions
       of local memory supplied with the call, the carry flag (no value after a call begins
       or returns, 9.7.2), and the laws (7.1); examples
       in `Tests/Core/Thread.lean`; `scripts/probes/frames.ptx` on the GPU. Still to come
       with the instructions: `alloca` and the stack pointer
-- [ ] `Machine`, including the launch record and the special registers (7.1)
+- [x] `Machine`: the launch record and which launches can happen, positions (warps and
+      clusters from the indices), the special registers, the state of a launch and how it
+      starts, and the laws (7.1); examples in `Tests/Core/Machine.lean`; `ids.ptx`,
+      `cluster-shared.ptx`, `global-persist.ptx`, `smem-size.ptx` and `launch.sh` on the
+      GPU. Revised on 2026-11-24 after a review: global and constant memory supplied
+      whole, the life of a CTA, scopes of the environment's registers, the memory of a
+      variable with its address, no condition on the target for clusters. Revised again the same day after
+      a second review: one table of environment registers per scope, the promised forms
+      of their values, no empty slice in a shared window that is not empty. And after a
+      third: a cluster of fewer than `2^32` CTAs, the aggregate shared size tied to the
+      reserved size. After a fourth: a variable may have no storage (also in `Memory`
+      and `Thread`), the three shared-size registers describe one allocation. After a
+      fifth: the storage assumption covers the launched kernel and what it reaches, and
+      a placed `.extern` variable has storage at the start. Still to come
+      with the instructions: barrier state, operations in flight; with `Step`: that the
+      memory a launch ends with is one the next can begin with; with `ld` and `st`: that
+      an access to the reserved shared memory is undefined (10.29); with `Trust`: that
+      the oracle answers `%smid` below `%nsmid`
 - [ ] `Trace`: event vocabulary and happens-before (7.3)
 
 Layer 3, kernel. Partly blocked on the open questions:
@@ -111,7 +130,9 @@ Layer 3, kernel. Partly blocked on the open questions:
 
 Layer 4, reasoning:
 
-- [ ] `Trust`: `Synchronized`, `ExplicitRounding`, admissible oracle (9.1)
+- [ ] `Trust`: `Synchronized`, `ExplicitRounding`, admissible oracle (9.1); and that the
+      variables the code names have storage (`Layout.placesNamed`, `Frame.placesNamed`,
+      `Start.placesNamed`, which exist), for the regions of every call the kernel makes
 - [ ] `Logic`: proof calculus for effect programs, step and run rules (9.2)
 
 Outside the core:
@@ -128,9 +149,15 @@ Outside the core:
 - [x] GPU probes on initializers and addresses, in `run.sh` (2026-11-21): `initializers`,
       `address-width`, `shared-extern`, `param-window`
 - [x] GPU probe on call frames, in `run.sh` (2026-11-23): `frames`
+- [x] GPU probes on positions, clusters and refused launches, in `run.sh` (2026-11-24):
+      `ids`, `cluster-shared` (also with an unused variable), `global-persist`,
+      `smem-size`, `shared-64k`, `shared-extern-sized`, `launch.sh`; `ptxrun.c` can launch a grid with clusters,
+      several times; `limits.sh` asks `ptxas` about the capacity of shared memory
 - [ ] `.address_size 32` cannot be tested: `ptxas` of CUDA 13.2 refuses 32-bit addressing
-- [ ] The capacity of the state spaces (`.const`: 64 KB) is a condition on the layout only;
-      `ptxas` rejects a module with more constants, `check` does not
+- [ ] The capacity of the state spaces (`.const`: 64 KB; `.shared`: 48 KB or more per CTA)
+      is not a rule of the core: a placed variable fits the windows of the layout, and
+      the capacity is the device's (`limits.sh`, `shared-64k.ptx`). `ptxas` rejects a
+      module with more constants, `check` does not
 - [ ] The `debug` option of `.target` is not checked (`ptxas` wants debugging sections,
       which the syntax tree drops)
 - [ ] Differential test harness: PTX text, `ptxas`, run on the RTX 5090, compare with the semantics
@@ -143,5 +170,8 @@ Outside the core:
 - [ ] Monotonicity theorem: a module valid at version v behaves the same at any later version
       (known exception: the `sm_101` to `sm_110` rename in 9.0)
 - [ ] Coverage pass: for every instruction family, which effects and state it needs
-      (a condition for locking; `docs/design.md`, section 11)
+      (a condition for locking; `docs/design.md`, section 11). Already known to need
+      state the machine does not have: `clusterlaunchcontrol.try_cancel`, which can keep
+      a cluster from ever starting; and per-CTA global memory (9.4), which the start of
+      a launch does not have to supply
 - [ ] Review, then lock: CI rejects changes under `PTXLean/Core`

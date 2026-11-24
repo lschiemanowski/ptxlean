@@ -1,0 +1,44 @@
+// The registers on the size of shared memory (10.30 to 10.32).
+//
+// `s` is 100 bytes and used; `unused` is 1000 bytes and never named in the kernel; `dyn`
+// names the dynamic shared memory. Four bytes each:
+//   0   `%total_smem_size`
+//   4   `%dynamic_smem_size`
+//   8   `%aggr_smem_size`
+//   12  the address of `dyn` minus that of `s`
+//   16  `%reserved_smem_offset_begin`
+//   20  `%reserved_smem_offset_end`
+//   24  `%reserved_smem_offset_cap`
+// On an RTX 5090 with D bytes of dynamic shared memory: `dyn` is 112 bytes after `s`, the
+// total is 112 + D rounded up to a multiple of 128, and the aggregate is 112 + D + 1024.
+// The reserved memory begins at 0, ends at 288 and has a size of 1024: the aggregate is
+// the user's shared memory plus that size (10.29, 10.31).
+// So the 1000 bytes of `unused` are not there: a `.shared` variable the kernel does not
+// use is not counted, and the size of the variables of a module is no lower bound for
+// `%total_smem_size`. The dynamic size is.
+.version 9.2
+.target sm_120
+.address_size 64
+
+.shared .align 4 .b8 s[100];
+.shared .align 4 .b8 unused[1000];
+.extern .shared .align 4 .b8 dyn[];
+
+.visible .entry k(.param .u64 pbuf)
+{
+  .reg .u64 %buf, %x, %y;
+  .reg .u32 %a;
+  ld.param.u64 %buf, [pbuf];
+  mov.u32 %a, %total_smem_size;    st.global.u32 [%buf], %a;
+  mov.u32 %a, %dynamic_smem_size;  st.global.u32 [%buf+4], %a;
+  mov.u32 %a, %aggr_smem_size;     st.global.u32 [%buf+8], %a;
+  st.shared.u32 [s], %a;
+  mov.u64 %x, s;
+  mov.u64 %y, dyn;
+  sub.u64 %y, %y, %x;
+  st.global.u32 [%buf+12], %y;
+  mov.b32 %a, %reserved_smem_offset_begin;  st.global.u32 [%buf+16], %a;
+  mov.b32 %a, %reserved_smem_offset_end;    st.global.u32 [%buf+20], %a;
+  mov.b32 %a, %reserved_smem_offset_cap;    st.global.u32 [%buf+24], %a;
+  ret;
+}

@@ -1,0 +1,35 @@
+// An `.extern .shared` array with a size has storage of its own (5.1.7, 11.7).
+//
+// Nothing defines `c`, and the launch asks for no dynamic shared memory. On an RTX 5090
+// the kernel stores to `c` and reads the value back: the toolchain gives `c` storage like
+// a variable the module defines. (An `.extern .shared` array of open size is different: a
+// name for the dynamic shared memory, see `shared-extern.ptx`.) Four bytes each:
+//   0  the word at `c + 4`, read back after a store of 0x12345678
+//   4  `%total_smem_size`: 128, so there is shared memory although none was asked for
+//   8  the address of `c` minus that of the defined variable `s`: -16, so `c` has 16 bytes
+//      of its own before `s`
+.version 9.2
+.target sm_120
+.address_size 64
+
+.shared .align 4 .u32 s;
+.extern .shared .align 4 .b8 c[16];
+
+.visible .entry k(.param .u64 pbuf)
+{
+  .reg .u64 %buf, %x, %y;
+  .reg .u32 %a, %b;
+  ld.param.u64 %buf, [pbuf];
+  mov.u32 %a, 0x12345678;
+  st.shared.u32 [c+4], %a;
+  ld.shared.u32 %b, [c+4];
+  st.global.u32 [%buf], %b;
+  mov.u32 %a, %total_smem_size;
+  st.global.u32 [%buf+4], %a;
+  mov.u64 %x, s;
+  mov.u64 %y, c;
+  sub.u64 %y, %y, %x;
+  st.global.u32 [%buf+8], %y;
+  st.shared.u32 [s], %a;
+  ret;
+}

@@ -90,7 +90,7 @@ def placeFuncs (cur : Cursor) : List (LFunction LInstr) → List (List (Option P
 
 def layoutOf (m : LModule LInstr) : Layout :=
   let (cur, vars) := placeAll {} m.vars
-  { windows, vars := vars.filterMap id, funcVars := placeFuncs cur m.funcs,
+  { windows, vars, funcVars := placeFuncs cur m.funcs,
     funcs := (List.range m.funcs.length).map fun i => 0x80000000 + 16 * i }
 
 /-- The linked module, if the items are valid. -/

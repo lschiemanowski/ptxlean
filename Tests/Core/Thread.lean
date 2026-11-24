@@ -213,8 +213,18 @@ example : fitsF (zr 0x200 4) (zr 0x204 4) (zr 0x210 16) (zr 0x220 3) = some true
 -- Any addresses and any order will do.
 example : fitsF (zr 0x900 4) (zr 0x20 4) (zr 0x40 16) (zr 0x10 3) = some true := by
   decide +kernel
--- A frame variable without a region, and a region for a variable that is not in the frame.
-example : fitsF (zr 0x200 4) (zr 0x204 4) none (zr 0x220 3) = some false := by decide +kernel
+-- A frame variable may be without a region (the assembler drops one the code does not
+-- use): it then has no address, and the regions are not complete. A region for a variable
+-- that is not in the frame does not fit.
+example : fitsF (zr 0x200 4) (zr 0x204 4) none (zr 0x220 3) = some true := by decide +kernel
+example : (called [zr 0x200 4, zr 0x204 4, none, zr 0x220 3, none]).map
+    (fun t => [t.addr? 1, t.addr? 2, t.addr? 3]) = some [some 0x204, none, some 0x220] := by
+  decide +kernel
+example : (linked.bind fun m => m.funcs[0]?.map fun f =>
+    (Frame.complete f [zr 0x200 4, zr 0x204 4, none, zr 0x220 3, none],
+     Frame.complete f (fRegions 0x200),
+     Frame.placesNamed f [none, none, none, none, none])) = some (false, true, true) := by
+  decide +kernel
 example : fitsF (zr 0x200 4) (zr 0x204 4) (zr 0x210 16) (zr 0x220 3) (zr 0x230 4)
     = some false := by decide +kernel
 -- The wrong size.

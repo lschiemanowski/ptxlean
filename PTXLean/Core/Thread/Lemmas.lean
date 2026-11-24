@@ -16,6 +16,12 @@ What clients may assume about registers:
 * `Frame.readComp_writeReg`, `Frame.readComp_of_readReg`: a register is its components.
 * `Frame.readComp_new`: in a call that has just begun, no register has a value.
 
+About frame variables:
+
+* `Frame.isSome_addr?_of_placesNamed`: a variable the function names has an address, if
+  the regions of the call give storage to the named variables.
+* `Frame.addr?_new_none`: a variable without a region has no address.
+
 The same hold for the registers of the call a thread is executing (`Thread.readReg` and
 the others), as long as the thread has not exited.
 
@@ -230,6 +236,35 @@ theorem readReg_new (func : Nat) (rs : List (Option Region)) (r : RegRef)
     rw [List.all_eq_false]
     exact ⟨0, List.mem_range.mpr h, by simp [Frame.new, RegFile.get]⟩
   simp [readReg, this]
+
+/-- A frame variable the function names has an address in a call whose regions give
+storage to the named variables. -/
+theorem isSome_addr?_of_placesNamed {Form : Type u} (f : LFunction Form) (fn : Nat)
+    (rs : List (Option Region)) (h : placesNamed f rs = true) {s : LStmt Form}
+    (hs : s ∈ f.body.getD []) {i : Nat} (hi : i ∈ named f s) :
+    ((Frame.new fn rs).addr? i).isSome = true := by
+  simp only [placesNamed, List.all_eq_true] at h
+  have := h s hs i hi
+  unfold addr? Frame.new
+  simp only [List.getElem?_map]
+  cases hr : rs[i]? with
+  | none => simp [hr] at this
+  | some o =>
+    cases o with
+    | none => simp [hr] at this
+    | some r => simp
+
+/-- A variable without a region has no address. -/
+theorem addr?_new_none (fn : Nat) (rs : List (Option Region)) (i : Nat)
+    (h : rs[i]?.bind id = none) : (Frame.new fn rs).addr? i = none := by
+  unfold addr? Frame.new
+  simp only [List.getElem?_map]
+  cases hr : rs[i]? with
+  | none => simp
+  | some o =>
+    cases o with
+    | none => simp
+    | some r => simp [hr] at h
 
 end Frame
 

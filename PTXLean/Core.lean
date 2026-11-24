@@ -9,6 +9,7 @@ public import PTXLean.Core.Linked
 public import PTXLean.Core.Check
 public import PTXLean.Core.Memory
 public import PTXLean.Core.Thread
+public import PTXLean.Core.Machine
 
 /-!
 # PTXLean.Core

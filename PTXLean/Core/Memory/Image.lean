@@ -8,14 +8,21 @@ public import PTXLean.Core.Memory.Layout
 
 What a successful `Layout.image` guarantees:
 
-* `Layout.admissible_of_image`: the layout is admissible. A layout that leaves a variable
-  out gives no image.
+* `Layout.admissible_of_image`: the layout is admissible.
 * `Layout.image_global`, `Layout.image_const`: every `.global` and `.const` variable the
-  module defines has a region at its address, of the size of its placement, holding its
-  initial bytes; writable for `.global`, read-only for `.const`.
+  module defines that has storage (`Layout.statics`) has a region at its address, of the
+  size of its placement, holding its initial bytes; writable for `.global`, read-only for
+  `.const`.
 * `Layout.image_global_only`, `Layout.image_const_only`: and there is no other region.
 * `Layout.image_wellFormed`: no two regions overlap.
 * `Layout.size_of_admissible`: the size of a placement is the size the declaration gives.
+
+And about storage:
+
+* `Layout.isSome_addr?_of_placesNamed`: a static variable an instruction names has an
+  address, in a layout that gives storage to the variables its function names.
+* `LModule.mem_reach_self`: the functions a kernel can reach include the kernel.
+* `Layout.addr?_module_none`: a variable without a place has no address.
 -/
 
 @[expose] public section
@@ -210,6 +217,41 @@ theorem size_of_admissible (l : Layout) (m : LModule Form) (h : l.admissible m =
   simp only [placedOk, hn, Bool.and_eq_true, beq_iff_eq] at hp
   exact hp.1.1
 
+/-- A static variable an instruction names has an address, in a layout that gives storage
+to the named variables. -/
+theorem isSome_addr?_of_placesNamed (l : Layout) (m : LModule Form) {fns : List Nat}
+    (h : l.placesNamed m fns = true) {i : Nat} (hi : i ∈ fns) {f : LFunction Form}
+    (hf : m.funcs[i]? = some f) {s : LStmt Form} (hs : s ∈ f.body.getD [])
+    {v : VarRef} (hv : v ∈ namedStatics s) : (l.addr? (some i) v).isSome = true := by
+  simp only [placesNamed, List.all_eq_true] at h
+  exact h i hi s (by simpa [hf] using hs) v hv
+
+/-- A module-scope variable the layout leaves without a place has no address. -/
+theorem addr?_module_none (l : Layout) (fn : Option Nat) (ref : VarRef)
+    (hs : ref.scope = .module) (h : l.vars[ref.idx]?.bind id = none) :
+    l.addr? fn ref = none := by
+  simp [addr?, hs, h]
+
 end Layout
+
+namespace LModule
+
+variable {Form : Type u}
+
+private theorem mem_go (m : LModule Form) (fn : Nat) :
+    ∀ (fuel : Nat) (acc : List Nat), fn ∈ acc → fn ∈ reach.go m fuel acc
+  | 0, _, h => h
+  | fuel + 1, acc, h => by
+    unfold reach.go
+    simp only
+    split
+    · exact h
+    · exact mem_go m fn fuel _ (List.mem_eraseDups.mpr (List.mem_append_left _ h))
+
+/-- A function reaches itself. -/
+theorem mem_reach_self (m : LModule Form) (fn : Nat) : fn ∈ m.reach fn :=
+  mem_go m fn _ _ (List.mem_singleton.mpr rfl)
+
+end LModule
 
 end PTX

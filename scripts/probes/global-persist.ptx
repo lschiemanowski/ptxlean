@@ -1,0 +1,26 @@
+// Global memory belongs to the context, not to a launch (5.1.4, Table 7): an initializer
+// is applied when the module is loaded, and a launch sees what earlier launches left.
+//
+// The kernel reads the `.global` variable `g`, which is declared with the value 7, stores
+// what it read as four bytes at `buf + 4 * (g - 7)`, and adds 1 to `g`. Launched three
+// times without reloading the module, the buffer holds 7, 8 and 9.
+.version 9.2
+.target sm_120
+.address_size 64
+
+.global .u32 g = 7;
+
+.visible .entry k(.param .u64 pbuf)
+{
+  .reg .u64 %buf, %o;
+  .reg .u32 %v, %i;
+  ld.param.u64 %buf, [pbuf];
+  ld.global.u32 %v, [g];
+  sub.u32 %i, %v, 7;
+  mul.wide.u32 %o, %i, 4;
+  add.u64 %o, %o, %buf;
+  st.global.u32 [%o], %v;
+  add.u32 %v, %v, 1;
+  st.global.u32 [g], %v;
+  ret;
+}
