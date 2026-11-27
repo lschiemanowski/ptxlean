@@ -1,0 +1,72 @@
+// Two writes to a component of a vector register that the device does not do as the spec
+// says. Found on 2026-11-25 by `lake exe instrfuzz`, CUDA 13.2, RTX 5090.
+//
+// 1. Under a guard that is false. The spec says "threads with a False guard predicate do
+//    nothing" (9.7.14.2), so the component should keep its value. A component other than `.x` gets the value of
+//    `.x` instead. With the guard true the write is done as written.
+// 2. `add.sat.s32`. The spec says the result is limited to the range of the type
+//    (9.7.1.1). With a component as destination the sum wraps; with a scalar register as
+//    destination it is limited.
+//
+// Spec and device disagree, so the core defines neither form: `Sem.guardSafe` for the
+// first, and the decoder of `add` for the second (docs/deviations.md, D1 and D2). This probe records what the device
+// does; if a later toolkit does as the spec says, it fails and the forms can be defined.
+//
+// The predicate and the operands are computed from the buffer, so the assembler does not
+// know them. `v` is (0x11, 0x22, 0x33, 0x44), `w` is (0x55, 0x66). Four bytes each:
+//   0  v.x: 0x11
+//   4  v.y after `@p mov.u32 v.y, 0x99` with p false: 0x11, the value of v.x, not 0x22
+//   8  v.z, which no guarded instruction names: 0x33
+//  12  v.w after `@p add.u32 v.w, a, 100` with p false: 0x11, not 0x44
+//  16  a scalar register after `@p mov.u32 a, 0x99` with p false: 5, unchanged
+//  20  w.x: 0x55
+//  24  w.y after `@!p mov.u32 w.y, 0x99` with p false, so the write is done: 0x99
+//  28  a scalar register after `add.sat.s32 d, 0x7fffffff, 5`: 0x7fffffff, limited
+//  32  x.y after `add.sat.s32 x.y, 0x7fffffff, 5`: 0x80000004, not limited
+//  36  a scalar register after `add.sat.s32 d, x.x, x.y` with components as sources
+//      (0x7fffffff and 0x80000004, which is -2147483644): 3, the sum, which needs no limit
+.version 9.2
+.target sm_120
+.address_size 64
+
+.visible .entry k(.param .u64 pbuf)
+{
+  .reg .u64 %buf;
+  .reg .u32 %a, %t, %n;
+  .reg .s32 %big, %five, %d;
+  .reg .pred %p;
+  .reg .v4 .u32 %v;
+  .reg .v2 .u32 %w;
+  .reg .v2 .s32 %x;
+  ld.param.u64 %buf, [pbuf];
+  ld.global.u32 %n, [%buf+60];    // zero
+  setp.ne.u32 %p, %n, 0;          // false
+  add.s32 %big, %n, 0x7fffffff;
+  add.s32 %five, %n, 5;
+  mov.u32 %a, 5;
+  mov.u32 %v.x, 0x11;
+  mov.u32 %v.y, 0x22;
+  mov.u32 %v.z, 0x33;
+  mov.u32 %v.w, 0x44;
+  mov.u32 %w.x, 0x55;
+  mov.u32 %w.y, 0x66;
+  mov.s32 %x.x, %big;
+  @%p  mov.u32 %v.y, 0x99;
+  @%p  add.u32 %v.w, %a, 100;
+  @%p  mov.u32 %a, 0x99;
+  @!%p mov.u32 %w.y, 0x99;
+  mov.u32 %t, %v.x;  st.global.u32 [%buf], %t;
+  mov.u32 %t, %v.y;  st.global.u32 [%buf+4], %t;
+  mov.u32 %t, %v.z;  st.global.u32 [%buf+8], %t;
+  mov.u32 %t, %v.w;  st.global.u32 [%buf+12], %t;
+  st.global.u32 [%buf+16], %a;
+  mov.u32 %t, %w.x;  st.global.u32 [%buf+20], %t;
+  mov.u32 %t, %w.y;  st.global.u32 [%buf+24], %t;
+  add.sat.s32 %d, %big, %five;
+  st.global.s32 [%buf+28], %d;
+  add.sat.s32 %x.y, %big, %five;
+  mov.s32 %d, %x.y;  st.global.s32 [%buf+32], %d;
+  add.sat.s32 %d, %x.x, %x.y;
+  st.global.s32 [%buf+36], %d;
+  ret;
+}

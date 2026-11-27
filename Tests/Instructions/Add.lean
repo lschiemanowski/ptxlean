@@ -1,0 +1,150 @@
+module
+
+import PTXLean.Core
+import PTXLean.Instructions
+import Tests.Instructions.Common
+
+/-!
+# Checked examples for integer `add`
+
+What the decoder of `PTXLean/Instructions/Add.lean` says, with one example for each probe
+on `add` of `scripts/probes/instructions.sh`, under the same name
+(`Tests/Instructions/Common.lean` says how to read them); and what `.sat` computes.
+-/
+
+namespace PTX.Tests.Instructions.Add
+
+open DataType
+open PTX.Tests.Syntax PTX.Tests.Linked PTX.Tests.Variables PTX.Tests.Instructions
+
+-- add-u32
+example : verdict (ins "add" ["u32"] [r "%r", r "%r", r "%r2"]) = .accepted := by decide +kernel
+-- add-s64
+example : verdict (ins "add" ["s64"] [r "%d", r "%d", n 1]) = .accepted := by decide +kernel
+-- add-u8
+example : verdict (ins "add" ["u8"] [r "%b", r "%b", r "%b"]) = .invalid := by decide +kernel
+-- add-bits-type
+example : verdict (ins "add" ["b32"] [r "%br", r "%br", r "%br"]) = .invalid := by decide +kernel
+-- add-pred
+example : verdict (ins "add" ["pred"] [r "%p", r "%p", r "%p2"]) = .invalid := by decide +kernel
+-- add-sat-s32
+example : verdict (ins "add" ["sat", "s32"] [r "%s", r "%s", n 1]) = .accepted := by decide +kernel
+-- add-s32-sat: modifiers come in any order.
+example : verdict (ins "add" ["s32", "sat"] [r "%s", r "%s", n 1]) = .accepted := by decide +kernel
+-- add-sat-s16
+example : verdict (ins "add" ["sat", "s16"] [r "%sh", r "%sh", n 1]) = .invalid := by decide +kernel
+-- add-sat-s64
+example : verdict (ins "add" ["sat", "s64"] [r "%d", r "%d", n 1]) = .invalid := by decide +kernel
+-- add-sat-u32: PART (PTX 9.2, on `sm_107f` and `sm_120f`; `ptxas` rejects it for `sm_120`).
+example : verdict (ins "add" ["sat", "u32"] [r "%r", r "%r", n 1]) = .undefined := by decide +kernel
+-- add-f32: PART
+example : verdict (ins "add" ["f32"] [r "%f", r "%f", r "%f"]) = .undefined := by decide +kernel
+-- add-rounded: PART
+example : verdict (ins "add" ["rn", "f32"] [r "%f", r "%f", r "%f"]) = .undefined := by decide +kernel
+-- add-cc: PART
+example : verdict (ins "add" ["cc", "u32"] [r "%r", r "%r", r "%r2"]) = .undefined := by decide +kernel
+-- add-packed: PART
+example : verdict (ins "add" ["u16x2"] [r "%br", r "%br", r "%br"]) = .undefined := by decide +kernel
+-- add-bits-register: a `.b32` register goes with every 32-bit type.
+example : verdict (ins "add" ["u32"] [r "%br", r "%br", r "%r"]) = .accepted := by decide +kernel
+-- add-signed-unsigned
+example : verdict (ins "add" ["s32"] [r "%r", r "%r", r "%s"]) = .accepted := by decide +kernel
+-- add-constants
+example : verdict (ins "add" ["u32"] [r "%r", n 1, n 2]) = .accepted := by decide +kernel
+-- add-negative-constant
+example : verdict (ins "add" ["u16"] [r "%h", r "%h", neg 1]) = .accepted := by decide +kernel
+-- add-constant-too-big: a constant is cut to the type.
+example : verdict (ins "add" ["u16"] [r "%h", r "%h", n 70000]) = .accepted := by decide +kernel
+-- add-component-source
+example : verdict (ins "add" ["u32"] [r "%r", sel "%v" 0, sel "%v" 1]) = .accepted := by decide +kernel
+-- add-component-destination
+example : verdict (ins "add" ["u32"] [sel "%v" 0, r "%r", r "%r2"]) = .accepted := by decide +kernel
+-- add-wider-source
+example : verdict (ins "add" ["u32"] [r "%r", r "%d", r "%r"]) = .invalid := by decide +kernel
+-- add-wider-destination
+example : verdict (ins "add" ["u32"] [r "%d", r "%r", r "%r"]) = .invalid := by decide +kernel
+-- add-float-constant
+example : verdict (ins "add" ["u32"] [r "%r", r "%r", dec 1]) = .invalid := by decide +kernel
+-- add-bucket
+example : verdict (ins "add" ["u32"] [.atom .bucket, r "%r", r "%r"]) = .invalid := by decide +kernel
+-- add-special-register
+example : verdict (ins "add" ["u32"] [r "%r", r "%r", r "%laneid"]) = .invalid := by decide +kernel
+-- guard-negated
+example : verdict (ins "add" ["u32"] [r "%r", r "%r", n 1] (gd "%p" true)) = .accepted := by
+  decide +kernel
+-- guard-component-add: DEVICE
+example : verdict (ins "add" ["u32"] [sel "%v" 1, r "%r", n 1] (gd "%p")) = .undefined := by
+  decide +kernel
+-- sat-component: DEVICE. The device does not limit the sum.
+example : verdict (ins "add" ["sat", "s32"] [sel "%v" 1, r "%s", n 1]) = .undefined := by
+  decide +kernel
+
+/-! ### Saturating addition -/
+
+-- The sum of two signed numbers, limited to the range of the type (9.7.1.1).
+example : PTX.Instructions.Add.satAdd (0x7fffffff : BitVec 32) 5 = 0x7fffffff := by decide +kernel
+example : PTX.Instructions.Add.satAdd (0x80000000 : BitVec 32) 0xffffffff = 0x80000000 := by decide +kernel
+example : PTX.Instructions.Add.satAdd (0x7fffffff : BitVec 32) 0x80000004 = 3 := by decide +kernel
+example : PTX.Instructions.Add.satAdd (5 : BitVec 32) 0xfffffffe = 3 := by decide +kernel
+
+/-! ### More forms, valid and malformed
+
+A decoder says `invalid` only of what is not PTX, and `undefined` only of what is. -/
+
+-- add-rounded-integer
+example : verdict (ins "add" ["rn", "u32"] [r "%r", r "%r", r "%r2"])
+    = .invalid := by decide +kernel
+-- add-ftz-integer
+example : verdict (ins "add" ["ftz", "u32"] [r "%r", r "%r", r "%r2"])
+    = .invalid := by decide +kernel
+-- add-mixed-precision: PART (9.7.5.1)
+example : verdict (ins "add" ["f32", "f16"] [r "%f", r "%fh", r "%f"])
+    = .undefined := by decide +kernel
+-- add-mixed-precision-rounded: PART
+example : verdict (ins "add" ["rn", "f32", "f16"] [r "%f", r "%fh", r "%f"])
+    = .undefined := by decide +kernel
+-- add-two-types
+example : verdict (ins "add" ["f32", "f32"] [r "%f", r "%f", r "%f"])
+    = .invalid := by decide +kernel
+-- add-cc-u16
+example : verdict (ins "add" ["cc", "u16"] [r "%h", r "%h", r "%h"]) = .invalid := by decide +kernel
+-- add-cc-sat
+example : verdict (ins "add" ["cc", "sat", "s32"] [r "%s", r "%s", r "%s"])
+    = .invalid := by decide +kernel
+-- add-cc-float
+example : verdict (ins "add" ["cc", "f32"] [r "%f", r "%f", r "%f"]) = .invalid := by decide +kernel
+-- add-f16: PART
+example : verdict (ins "add" ["f16"] [r "%fh", r "%fh", r "%fh"]) = .undefined := by decide +kernel
+-- add-f32-modifiers: PART
+example : verdict (ins "add" ["rz", "ftz", "sat", "f32"] [r "%f", r "%f", r "%f"])
+    = .undefined := by decide +kernel
+-- add-f64-ftz
+example : verdict (ins "add" ["ftz", "f64"] [r "%fd", r "%fd", r "%fd"])
+    = .invalid := by decide +kernel
+-- add-f64-sat
+example : verdict (ins "add" ["sat", "f64"] [r "%fd", r "%fd", r "%fd"])
+    = .invalid := by decide +kernel
+-- add-two-rounding-modes
+example : verdict (ins "add" ["rn", "rz", "f32"] [r "%f", r "%f", r "%f"])
+    = .invalid := by decide +kernel
+-- add-sat-twice: STRICTER: the syntax of the spec has `.sat` once (9.7.1.1)
+example : verdict (ins "add" ["sat", "sat", "s32"] [r "%s", r "%s", r "%s"])
+    = .invalid := by decide +kernel
+-- add-two-operands
+example : verdict (ins "add" ["u32"] [r "%r", r "%r"]) = .invalid := by decide +kernel
+-- add-four-operands
+example : verdict (ins "add" ["u32"] [r "%r", r "%r", r "%r", r "%r"])
+    = .invalid := by decide +kernel
+-- add-address-operand
+example : verdict (ins "add" ["u32"] [r "%r", .brackets [.atom (.ident "%r")], r "%r"])
+    = .invalid := by decide +kernel
+-- add-vector-operand
+example : verdict (ins "add" ["u32"] [r "%r", .braces [.ident "%r", .ident "%r2"], r "%r"])
+    = .invalid := by decide +kernel
+-- add-no-type
+example : verdict (ins "add" [] [r "%r", r "%r", r "%r"]) = .invalid := by decide +kernel
+-- add-f32x2: PART
+example : verdict (ins "add" ["rn", "f32x2"] [r "%bd", r "%bd", r "%bd"])
+    = .undefined := by decide +kernel
+
+end PTX.Tests.Instructions.Add

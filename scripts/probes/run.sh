@@ -2,8 +2,10 @@
 # Runs the probes that need the GPU and compares the result with what was observed on an
 # RTX 5090 (sm_120, driver 610.57.04, CUDA 13.2): on 2026-11-17 for the first five, on
 # 2026-11-21 for the four on initializers and addresses, on 2026-11-24 for those on call
-# frames, positions, clusters, global memory and the size of shared memory. Each kernel gets a 64-byte buffer; the output is that
-# buffer afterwards, lowest address first. A probe runs with one thread unless the
+# frames, positions, clusters, global memory and the size of shared memory, on 2026-11-25 for
+# those on operands, on writes to components and on loads into a wider register, on
+# 2026-11-26 for those on the width of an address in a state space, on predicate constants, on NaN constants, on a return with two lanes in a function, on constants as arguments, and the two on `fma`. Each kernel gets a 64-byte buffer; the output is that
+# buffer afterwards, lowest address first (a probe that needs more sets SIZE). A probe runs with one thread unless the
 # dimensions of the launch are given.
 #
 # At the end, launch.sh checks which launches the driver refuses.
@@ -22,7 +24,7 @@ fail=0
 # CX by CY by CZ CTAs (none if CX is 0), with SMEM bytes of dynamic shared memory, done
 # LAUNCHES times.
 check() {
-  local got; got="$("$bin" "$1.ptx" k "$2" 64 "${@:4}" | tr '\n' ' ' | sed 's/  */ /g')"
+  local got; got="$("$bin" "$1.ptx" k "$2" "${SIZE:-64}" "${@:4}" | tr '\n' ' ' | sed 's/  */ /g')"
   local name="$(basename "$1")${4:+ (${*:4})}"
   if [[ "$got" == "$3"* ]]; then echo "ok    $name"; else echo "FAIL  $name"; echo "  got:      $got"; echo "  expected: $3"; fail=1; fi
 }
@@ -73,6 +75,60 @@ grep -q unused "$unused.ptx" || { echo "FAIL  cluster-unused: the variable was n
 check "$unused" 00 \
   "08 00 00 00 08 00 00 00 08 00 00 00 08 00 00 00 08 00 00 00 08 00 00 00 08 00 00 00 08 00 00 00 02 00 00 00 08 00 00 00 00 00 00 01 00 00 00 00" \
   4 2 1 1 1 1 2 2 1
+# Operands read with a type other than their own (docs/design.md, 8.2): the narrow reads
+# of `%ctaid`, `%nctaid` and `%gridid` give the low bits, and an integer constant of type
+# `.b128` has its 64 bits in the low half and zero in the high half. 65600 CTAs of one
+# thread.
+check operands 00 \
+  "05 00 40 00 05 00 00 00 01 01 00 00 00 00 00 00 ff ff ff ff ff ff ff ff 00 00 00 00 00 00 00 00 ff ff ff ff ff ff ff ff 00 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00" \
+  65600 1 1 1 1 1
+# Two writes to a component of a vector register that the device does not do as the spec
+# says (docs/design.md, 8.2): under a guard that is false a component other than `.x`
+# gets the value of `.x`, and `add.sat.s32` into a component is not limited.
+check component-writes 00 \
+  "11 00 00 00 11 00 00 00 33 00 00 00 11 00 00 00 05 00 00 00 55 00 00 00 99 00 00 00 ff ff ff 7f 04 00 00 80 03 00 00 00"
+# A signed load of less than 64 bits into a `.b128` register is sign-extended to 64 bits
+# only, against Table 28 of the spec (docs/deviations.md, D3).
+check wide-load 00 \
+  "80 ff ff ff ff ff ff ff 00 00 00 00 00 00 00 00 80 81 82 83 ff ff ff ff 00 00 00 00 00 00 00 00 80 81 82 83 84 85 86 87 ff ff ff ff ff ff ff ff 80 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"
+# An address in a named state space other than global memory is cut to 32 bits
+# (docs/design.md, 7.2): the address of a variable plus 2^32 or 2^63 reads the variable.
+check space-width 00 \
+  "78 56 34 12 78 56 34 12 78 56 34 12 78 56 34 12 78 56 34 12 78 56 34 12"
+# A constant where a predicate is read: `mov.pred` and `selp` take every constant that is
+# not zero as true, as the spec says; the third source of `setp` is cut to 32 bits first
+# (docs/deviations.md, D4).
+check pred-const 00 \
+  "00 01 01 01 01 00 01 00 00 01 00 00 00 00 00 00 00 01 01 01 01 01 01 01 01 01 01 01 00 00 00 00 00 01 01 01 01 01 01 01 01 01 01 01"
+# A double NaN constant as an `.f32` operand keeps its sign and the upper 23 bits of its
+# payload, and becomes quiet (docs/design.md, section 12).
+check nan-const 00 \
+  "00 00 c0 7f 00 00 c0 ff 00 00 c0 7f 00 00 e0 7f 01 00 c0 7f 00 00 c0 7f ff ff ff 7f 00 00 c0 ff 55 55 d5 7f ff ff ff 7f 01 01 01 01 01 01 01 01 01 01"
+# A thread that returns from a function does not wait for the other threads of its warp
+# (docs/deviations.md, D5): lane 1, still in the function, sees what lane 0 wrote after
+# its return.
+check divergent-ret 00 \
+  "00 00 00 00 01 00 00 00" \
+  1 1 1 32 1 1
+# A constant as argument arrives converted to the type of the parameter, as
+# `Const.toBits?` converts it. The last two calls are ones the core rejects.
+SIZE=192 check call-const 00 \
+  "00 00 20 40 00 00 00 00 00 00 20 40 00 00 00 00 00 00 20 40 00 00 00 00 01 00 c0 7f 00 00 00 00 cd cc cc 3d 00 00 00 00 00 00 80 7f 00 00 00 00 00 00 00 00 00 00 04 40 01 00 00 00 00 00 f8 7f 89 67 45 23 00 00 00 00 ff ff ff ff 00 00 00 00 f9 ff ff ff 00 00 00 00 00 00 00 80 00 00 00 00 ff ff ff ff ff ff ff ff 07 00 00 00 00 00 00 00 00 00 00 00 00 00 04 40 00 00 20 40 00 00 00 00 ff ff ff ff 00 00 00 00 00 00 20 40 00 00 00 00 fe ff ff ff ff ff ff ff 89 67 45 23 00 00 00 00 fb ff ff ff 00 00 00 00 00 00 c0 3f 00 00 00 00 00 00 00 00 00 00 00 00 00 00 20 40 00 00 00 00"
+# `fma`: the single-precision NaN it returns, when `.ftz` flushes a result, and what
+# `.sat` does with a NaN and with negative results (docs/design.md, section 12). The
+# buffer starts with the operands, which the kernel loads.
+SIZE=1168 check fma 0100c07f0000803f0000803f0000803f0200c07f0000803f0000803f0000803f0300c07f0100c07f0200c07f0300c07f1100c0ff0200c07f0000803f0100807f0000803f0000803f0000803f0000803f0300807f0000807f000000000000803f0000807f0000803f000080ff000000000000807f0300c07fffffff1f0000002000000000ffffff1f0000002000000000ffffff9f0000002000000000ffffff1fffffff1f00000000ffffff1fffffff1f00000000ffffff1f0000002000000000ffffff1f0000002000000000ffffff9f0000002000000000ffffff1fffffff1f00000000ffffff1fffffff1f00000000ffffff1f0000002000000000ffffff1f0000002000000000ffffff9f0000002000000000ffffff1fffffff1f00000000ffffff1fffffff1f00000000ffffff1f0000002000000000ffffff1f0000002000000000ffffff9f0000002000000000ffffff1fffffff1f00000000ffffff1fffffff1f00000000000080000000803f00000000010000800000803f000000800000803f00000000010000000000803f00000000010000800000803f00008000ffff7f800000803f0000c000000080800000803f0000c000000080800000803f000080000000c08001000020feffff1f00000000010000a0feffff1f0000000001000020feffff1f0000000001000020feffff1f00000000010000a0feffff1f0000000001000020feffff1f0000000001000020feffff1f00000000010000a0feffff1f0000000001000020feffff1f0000000001000020feffff1f00000000010000a0feffff1f0000000001000020feffff1f00000000000000800000803f00000080000000400000803f00000000000080bf0000803f000000000100c07f0000803f000000000000003f0000803f00000000000080ff0000803f000000000000807f0000803f000000000000c03f0000803f00000000010000000000803f00000000010000000000803f00000000ffff7f3f0000803f000000000000807f0000000000000000010000800000803f00000000ffffff1f00000020000000000100803f0100803f020080bf0100803f0100803f020080bf0000803f0000803f000080bf0000803f0000803f000080bfffff7f7f0000004000000000ffff7f7f0000004000000000cdcccc3d00002041000080bf010000000000003f00000000010000000000003f00000000 \
+  "01 00 c0 7f 00 00 80 3f 00 00 80 3f 00 00 80 3f 02 00 c0 7f 00 00 80 3f 00 00 80 3f 00 00 80 3f 03 00 c0 7f 01 00 c0 7f 02 00 c0 7f 03 00 c0 7f 11 00 c0 ff 02 00 c0 7f 00 00 80 3f 01 00 80 7f 00 00 80 3f 00 00 80 3f 00 00 80 3f 00 00 80 3f 03 00 80 7f 00 00 80 7f 00 00 00 00 00 00 80 3f 00 00 80 7f 00 00 80 3f 00 00 80 ff 00 00 00 00 00 00 80 7f 03 00 c0 7f ff ff ff 1f 00 00 00 20 00 00 00 00 ff ff ff 1f 00 00 00 20 00 00 00 00 ff ff ff 9f 00 00 00 20 00 00 00 00 ff ff ff 1f ff ff ff 1f 00 00 00 00 ff ff ff 1f ff ff ff 1f 00 00 00 00 ff ff ff 1f 00 00 00 20 00 00 00 00 ff ff ff 1f 00 00 00 20 00 00 00 00 ff ff ff 9f 00 00 00 20 00 00 00 00 ff ff ff 1f ff ff ff 1f 00 00 00 00 ff ff ff 1f ff ff ff 1f 00 00 00 00 ff ff ff 1f 00 00 00 20 00 00 00 00 ff ff ff 1f 00 00 00 20 00 00 00 00 ff ff ff 9f 00 00 00 20 00 00 00 00 ff ff ff 1f ff ff ff 1f 00 00 00 00 ff ff ff 1f ff ff ff 1f 00 00 00 00 ff ff ff 1f 00 00 00 20 00 00 00 00 ff ff ff 1f 00 00 00 20 00 00 00 00 ff ff ff 9f 00 00 00 20 00 00 00 00 ff ff ff 1f ff ff ff 1f 00 00 00 00 ff ff ff 1f ff ff ff 1f 00 00 00 00 00 00 80 00 00 00 80 3f 00 00 00 00 01 00 00 80 00 00 80 3f 00 00 00 80 00 00 80 3f 00 00 00 00 01 00 00 00 00 00 80 3f 00 00 00 00 01 00 00 80 00 00 80 3f 00 00 80 00 ff ff 7f 80 00 00 80 3f 00 00 c0 00 00 00 80 80 00 00 80 3f 00 00 c0 00 00 00 80 80 00 00 80 3f 00 00 80 00 00 00 c0 80 01 00 00 20 fe ff ff 1f 00 00 00 00 01 00 00 a0 fe ff ff 1f 00 00 00 00 01 00 00 20 fe ff ff 1f 00 00 00 00 01 00 00 20 fe ff ff 1f 00 00 00 00 01 00 00 a0 fe ff ff 1f 00 00 00 00 01 00 00 20 fe ff ff 1f 00 00 00 00 01 00 00 20 fe ff ff 1f 00 00 00 00 01 00 00 a0 fe ff ff 1f 00 00 00 00 01 00 00 20 fe ff ff 1f 00 00 00 00 01 00 00 20 fe ff ff 1f 00 00 00 00 01 00 00 a0 fe ff ff 1f 00 00 00 00 01 00 00 20 fe ff ff 1f 00 00 00 00 00 00 00 80 00 00 80 3f 00 00 00 80 00 00 00 40 00 00 80 3f 00 00 00 00 00 00 80 bf 00 00 80 3f 00 00 00 00 01 00 c0 7f 00 00 80 3f 00 00 00 00 00 00 00 3f 00 00 80 3f 00 00 00 00 00 00 80 ff 00 00 80 3f 00 00 00 00 00 00 80 7f 00 00 80 3f 00 00 00 00 00 00 c0 3f 00 00 80 3f 00 00 00 00 01 00 00 00 00 00 80 3f 00 00 00 00 01 00 00 00 00 00 80 3f 00 00 00 00 ff ff 7f 3f 00 00 80 3f 00 00 00 00 00 00 80 7f 00 00 00 00 00 00 00 00 01 00 00 80 00 00 80 3f 00 00 00 00 ff ff ff 1f 00 00 00 20 00 00 00 00 01 00 80 3f 01 00 80 3f 02 00 80 bf 01 00 80 3f 01 00 80 3f 02 00 80 bf 00 00 80 3f 00 00 80 3f 00 00 80 bf 00 00 80 3f 00 00 80 3f 00 00 80 bf ff ff 7f 7f 00 00 00 40 00 00 00 00 ff ff 7f 7f 00 00 00 40 00 00 00 00 cd cc cc 3d 00 00 20 41 00 00 80 bf 01 00 00 00 00 00 00 3f 00 00 00 00 01 00 00 00 00 00 00 3f 00 00 00 00 ff ff ff 7f ff ff ff 7f ff ff ff 7f ff ff ff 7f ff ff ff 7f ff ff ff 7f ff ff ff 7f ff ff ff 7f ff ff ff 7f ff ff ff 7f 00 00 00 00 00 00 80 00 00 00 00 80 00 00 00 00 ff ff 7f 00 00 00 00 00 ff ff 7f 00 00 00 00 80 00 00 00 00 ff ff 7f 00 00 00 00 00 ff ff 7f 00 00 00 00 80 00 00 00 00 ff ff 7f 00 00 00 00 00 00 00 80 00 00 00 00 80 00 00 00 00 00 00 80 00 00 00 80 00 00 00 00 80 00 00 00 00 00 00 00 00 00 00 80 00 00 00 00 00 00 00 40 00 00 00 00 80 00 00 80 00 00 00 80 80 00 00 80 00 00 00 00 00 00 00 00 80 ff ff 7f 00 00 00 00 00 00 00 80 80 ff ff 7f 00 00 00 80 00 00 00 00 80 00 00 80 00 00 00 00 00 00 00 80 3f 00 00 00 00 00 00 00 00 00 00 00 3f 00 00 00 00 00 00 80 3f 00 00 80 3f 01 00 00 00 00 00 00 00 ff ff 7f 3f 00 00 00 00 00 00 00 00 00 00 00 00 00 00 80 28 00 00 80 28 00 00 00 80 00 00 00 00 00 00 80 7f ff ff 7f 7f 00 00 80 32 00 00 00 00 01 00 00 00"
+# Which NaN an `fma` returns: one rule in single precision; in double precision one at
+# run time and another where the assembler evaluates the instruction (docs/design.md,
+# section 12). The buffer starts with the operands.
+SIZE=480 check fma-nan 0a0000000000f87f000000000000f03f000000000000f03f000000000000f03f0b0000000000f87f000000000000f03f000000000000f03f000000000000f03f0c0000000000f87f0a0000000000f87f0b0000000000f87f0c0000000000f87f000000000000f03f0b0000000000f87f0c0000000000f87f0a0000000000f87f000000000000f03f0c0000000000f87f0a0000000000f07f000000000000f03f0c0000000000f87f0a0000000000f87f000000000000f03f0c0000000000f8ff000000000000f07f0000000000000000000000000000f03f0a0000000000f8ff000000000000f03f000000000000f03f0a00c07f0000803f0000803f0000803f0b00c07f0c00c0ff0000807f000000000000803f0a0080ff0000803f0000803f \
+  "0a 00 00 00 00 00 f8 7f 00 00 00 00 00 00 f0 3f 00 00 00 00 00 00 f0 3f 00 00 00 00 00 00 f0 3f 0b 00 00 00 00 00 f8 7f 00 00 00 00 00 00 f0 3f 00 00 00 00 00 00 f0 3f 00 00 00 00 00 00 f0 3f 0c 00 00 00 00 00 f8 7f 0a 00 00 00 00 00 f8 7f 0b 00 00 00 00 00 f8 7f 0c 00 00 00 00 00 f8 7f 00 00 00 00 00 00 f0 3f 0b 00 00 00 00 00 f8 7f 0c 00 00 00 00 00 f8 7f 0a 00 00 00 00 00 f8 7f 00 00 00 00 00 00 f0 3f 0c 00 00 00 00 00 f8 7f 0a 00 00 00 00 00 f0 7f 00 00 00 00 00 00 f0 3f 0c 00 00 00 00 00 f8 7f 0a 00 00 00 00 00 f8 7f 00 00 00 00 00 00 f0 3f 0c 00 00 00 00 00 f8 ff 00 00 00 00 00 00 f0 7f 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f0 3f 0a 00 00 00 00 00 f8 ff 00 00 00 00 00 00 f0 3f 00 00 00 00 00 00 f0 3f 0a 00 c0 7f 00 00 80 3f 00 00 80 3f 00 00 80 3f 0b 00 c0 7f 0c 00 c0 ff 00 00 80 7f 00 00 00 00 00 00 80 3f 0a 00 80 ff 00 00 80 3f 00 00 80 3f 0a 00 00 00 00 00 f8 7f 0b 00 00 00 00 00 f8 7f 0c 00 00 00 00 00 f8 7f 0b 00 00 00 00 00 f8 7f 0b 00 00 00 00 00 f8 7f 0c 00 00 00 00 00 f8 7f 0c 00 00 00 00 00 f8 7f 0c 00 00 00 00 00 f8 ff 00 00 00 00 00 00 f8 ff 0a 00 00 00 00 00 f8 ff 0a 00 00 00 00 00 f8 7f 0b 00 00 00 00 00 f8 7f 0c 00 00 00 00 00 f8 7f 0b 00 00 00 00 00 f8 7f 0c 00 00 00 00 00 f8 7f 0c 00 00 00 00 00 f8 7f 0a 00 00 00 00 00 f8 7f 0a 00 00 00 00 00 f8 7f 00 00 00 00 00 00 f8 ff 0a 00 00 00 00 00 f8 ff ff ff ff 7f ff ff ff 7f ff ff ff 7f ff ff ff 7f ff ff ff 7f ff ff ff 7f ff ff ff 7f ff ff ff 7f"
+# `st.param` from a register wider than the type stores a floating-point constant the
+# assembler knows as a number converted to the type, and not its low bits
+# (docs/deviations.md, D6).
+check param-store 00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000840 \
+  "03 00 00 00 03 00 00 00 fd ff ff ff 00 00 40 40 03 00 00 00 01 00 00 00 01 00 00 00 01 00 00 00 00 00 40 40"
 # Global memory belongs to the context: three launches, one after the other, each see what
 # the one before left in a `.global` variable (docs/design.md, 7.1).
 check global-persist 00 \

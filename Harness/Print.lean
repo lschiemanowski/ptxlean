@@ -94,6 +94,7 @@ def atom : Atom → String
     | .un .neg e => name ++ "-" ++ constOperand e
     | e          => name ++ "+" ++ constOperand e
   | .bucket => "_"
+  | .not name => "!" ++ name
 
 def atoms (as : List Atom) : String := join ", " (as.map atom)
 

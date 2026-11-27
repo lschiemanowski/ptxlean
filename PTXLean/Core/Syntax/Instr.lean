@@ -26,6 +26,10 @@ found in the spec:
 | `(a, b)` | argument and return lists of `call` |
 | `v[i]` | array elements |
 | `a\|b` | a pair of destinations, as in `setp ... p\|q` |
+
+A predicate operand can be written with `!` before it, for its complement: the last
+operand of `set` and `setp` in the spec (`{!}c`, 9.7.7.2), and `ptxas` takes it wherever a
+predicate is a source (`mov.pred p, !q`).
 -/
 
 @[expose] public section
@@ -42,6 +46,8 @@ inductive Atom where
   | sum (name : String) (offset : ConstExpr)
   /-- The bit bucket `_`: a destination whose value is discarded. -/
   | bucket
+  /-- `!name`: the complement of a predicate register, as a source. -/
+  | not (name : String)
 deriving DecidableEq, Repr
 
 /-- An item inside square brackets: an atom or a brace list. -/

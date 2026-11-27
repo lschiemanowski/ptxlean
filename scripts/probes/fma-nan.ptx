@@ -1,0 +1,87 @@
+// Which NaN an `fma` returns, at run time and when the assembler can evaluate it.
+//
+// "Single-precision instructions return an unspecified NaN"; "NaN payloads are supported
+// for double-precision instructions" (9.7.3), without a rule for which operand's payload
+// the result has. On an RTX 5090 with CUDA 13.2:
+//
+// * Single precision: always 0x7fffffff, at run time and with constants.
+// * Double precision, at run time (the operands are loaded from the buffer): the NaN of
+//   `b` if `b` is one, else of `c`, else of `a`, made quiet, with its sign; and
+//   0xfff8000000000000 if no operand is a NaN (infinity times zero).
+// * Double precision with constants as operands, which the assembler evaluates itself:
+//   another NaN in some cases. So the same instruction gives one NaN or another
+//   depending on what the assembler knows about its operands.
+//
+// The core builds none of this in: the result is a NaN the oracle chooses
+// (`PTXLean/Instructions/Floats.lean`).
+//
+// The buffer holds the operands: ten triples of doubles from offset 0, four triples of
+// singles from offset 240. Results, with qA = 0x7ff800000000000a, qB = ...0b, qC = ...0c,
+// sA the signalling 0x7ff000000000000a, and a minus sign for the sign bit:
+//   operands        288: at run time     368: with constants
+//   (qA, 1, 1)       7ff800000000000a     7ff800000000000a
+//   (1, qB, 1)       7ff800000000000b     7ff800000000000b
+//   (1, 1, qC)       7ff800000000000c     7ff800000000000c
+//   (qA, qB, qC)     7ff800000000000b     7ff800000000000b
+//   (1, qB, qC)      7ff800000000000b     7ff800000000000c   (differ)
+//   (qA, 1, qC)      7ff800000000000c     7ff800000000000c
+//   (sA, 1, qC)      7ff800000000000c     7ff800000000000a   (differ)
+//   (qA, 1, -qC)     fff800000000000c     7ff800000000000a   (differ)
+//   (inf, 0, 1)      fff8000000000000     fff8000000000000
+//   (-qA, 1, 1)      fff800000000000a     fff800000000000a
+//
+//   448: single precision at run time, 464: with constants, four results each
+.version 9.2
+.target sm_120
+.address_size 64
+
+.visible .entry k(.param .u64 pbuf)
+{
+  .reg .u64 %a;
+  .reg .f64 %x, %y, %z, %r;
+  .reg .f32 %fx, %fy, %fz, %fr;
+  ld.param.u64 %a, [pbuf];
+  ld.global.f64 %x, [%a+0]; ld.global.f64 %y, [%a+8]; ld.global.f64 %z, [%a+16];
+  fma.rn.f64 %r, %x, %y, %z; st.global.f64 [%a+288], %r;
+  fma.rn.f64 %r, 0d7ff800000000000a, 0d3ff0000000000000, 0d3ff0000000000000; st.global.f64 [%a+368], %r;
+  ld.global.f64 %x, [%a+24]; ld.global.f64 %y, [%a+32]; ld.global.f64 %z, [%a+40];
+  fma.rn.f64 %r, %x, %y, %z; st.global.f64 [%a+296], %r;
+  fma.rn.f64 %r, 0d3ff0000000000000, 0d7ff800000000000b, 0d3ff0000000000000; st.global.f64 [%a+376], %r;
+  ld.global.f64 %x, [%a+48]; ld.global.f64 %y, [%a+56]; ld.global.f64 %z, [%a+64];
+  fma.rn.f64 %r, %x, %y, %z; st.global.f64 [%a+304], %r;
+  fma.rn.f64 %r, 0d3ff0000000000000, 0d3ff0000000000000, 0d7ff800000000000c; st.global.f64 [%a+384], %r;
+  ld.global.f64 %x, [%a+72]; ld.global.f64 %y, [%a+80]; ld.global.f64 %z, [%a+88];
+  fma.rn.f64 %r, %x, %y, %z; st.global.f64 [%a+312], %r;
+  fma.rn.f64 %r, 0d7ff800000000000a, 0d7ff800000000000b, 0d7ff800000000000c; st.global.f64 [%a+392], %r;
+  ld.global.f64 %x, [%a+96]; ld.global.f64 %y, [%a+104]; ld.global.f64 %z, [%a+112];
+  fma.rn.f64 %r, %x, %y, %z; st.global.f64 [%a+320], %r;
+  fma.rn.f64 %r, 0d3ff0000000000000, 0d7ff800000000000b, 0d7ff800000000000c; st.global.f64 [%a+400], %r;
+  ld.global.f64 %x, [%a+120]; ld.global.f64 %y, [%a+128]; ld.global.f64 %z, [%a+136];
+  fma.rn.f64 %r, %x, %y, %z; st.global.f64 [%a+328], %r;
+  fma.rn.f64 %r, 0d7ff800000000000a, 0d3ff0000000000000, 0d7ff800000000000c; st.global.f64 [%a+408], %r;
+  ld.global.f64 %x, [%a+144]; ld.global.f64 %y, [%a+152]; ld.global.f64 %z, [%a+160];
+  fma.rn.f64 %r, %x, %y, %z; st.global.f64 [%a+336], %r;
+  fma.rn.f64 %r, 0d7ff000000000000a, 0d3ff0000000000000, 0d7ff800000000000c; st.global.f64 [%a+416], %r;
+  ld.global.f64 %x, [%a+168]; ld.global.f64 %y, [%a+176]; ld.global.f64 %z, [%a+184];
+  fma.rn.f64 %r, %x, %y, %z; st.global.f64 [%a+344], %r;
+  fma.rn.f64 %r, 0d7ff800000000000a, 0d3ff0000000000000, 0dfff800000000000c; st.global.f64 [%a+424], %r;
+  ld.global.f64 %x, [%a+192]; ld.global.f64 %y, [%a+200]; ld.global.f64 %z, [%a+208];
+  fma.rn.f64 %r, %x, %y, %z; st.global.f64 [%a+352], %r;
+  fma.rn.f64 %r, 0d7ff0000000000000, 0d0000000000000000, 0d3ff0000000000000; st.global.f64 [%a+432], %r;
+  ld.global.f64 %x, [%a+216]; ld.global.f64 %y, [%a+224]; ld.global.f64 %z, [%a+232];
+  fma.rn.f64 %r, %x, %y, %z; st.global.f64 [%a+360], %r;
+  fma.rn.f64 %r, 0dfff800000000000a, 0d3ff0000000000000, 0d3ff0000000000000; st.global.f64 [%a+440], %r;
+  ld.global.f32 %fx, [%a+240]; ld.global.f32 %fy, [%a+244]; ld.global.f32 %fz, [%a+248];
+  fma.rn.f32 %fr, %fx, %fy, %fz; st.global.f32 [%a+448], %fr;
+  fma.rn.f32 %fr, 0f7fc0000a, 0f3f800000, 0f3f800000; st.global.f32 [%a+464], %fr;
+  ld.global.f32 %fx, [%a+252]; ld.global.f32 %fy, [%a+256]; ld.global.f32 %fz, [%a+260];
+  fma.rn.f32 %fr, %fx, %fy, %fz; st.global.f32 [%a+452], %fr;
+  fma.rn.f32 %fr, 0f3f800000, 0f7fc0000b, 0fffc0000c; st.global.f32 [%a+468], %fr;
+  ld.global.f32 %fx, [%a+264]; ld.global.f32 %fy, [%a+268]; ld.global.f32 %fz, [%a+272];
+  fma.rn.f32 %fr, %fx, %fy, %fz; st.global.f32 [%a+456], %fr;
+  fma.rn.f32 %fr, 0f7f800000, 0f00000000, 0f3f800000; st.global.f32 [%a+472], %fr;
+  ld.global.f32 %fx, [%a+276]; ld.global.f32 %fy, [%a+280]; ld.global.f32 %fz, [%a+284];
+  fma.rn.f32 %fr, %fx, %fy, %fz; st.global.f32 [%a+460], %fr;
+  fma.rn.f32 %fr, 0fff80000a, 0f3f800000, 0f3f800000; st.global.f32 [%a+476], %fr;
+  ret;
+}

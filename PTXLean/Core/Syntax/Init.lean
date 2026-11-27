@@ -27,7 +27,8 @@ else than the spec says:
 * **Constants** convert as they do in an instruction (`Const.toBits?`). `ptxas` also takes a
   decimal floating-point constant for the `.b` types of every width, an `0f` constant for
   `.f64`, `.b64` and the narrow `.b` types, and a NaN for `.f32`.
-* **`.b128`** takes no values: `ptxas` writes the low 64 bits and leaves the rest unset.
+* **`.b128`** takes no values: `ptxas` writes the low 64 bits and leaves the rest unset
+  (`scripts/probes/operands.ptx`). In an instruction a constant of this type has a value.
 * **`.f16` and `.f16x2`** take no initializer at all (5.4.4); `ptxas` accepts an empty `{}`.
   This rule is in `Check`.
 -/
@@ -58,13 +59,18 @@ def maskByte? (mask : Nat) : Option Nat :=
 def holdsAddress (t : DataType) (masked : Bool) : Bool :=
   t == .u32 || t == .u64 || (masked && t == .u8)
 
-/-- Convert one value of an initializer to the element type `t`. -/
+/-- Convert one value of an initializer to the element type `t`. An element of more than
+64 bits takes no value, and an `.f32` element takes no double NaN: `ptxas` stores the
+default NaN there, whatever the payload, and in an instruction it keeps the payload
+(`Const.toBits?`; `scripts/probes/variables.sh`, `nan-for-f32`). -/
 def elem? (t : DataType) (v : InitValue) (mask : Option Nat) : Option InitElem :=
+  if 64 < t.width then none else
   match mask with
   | none =>
     match v with
     | .const e =>
-      (e.eval.bind (·.toBits? t)).map fun bits => .bits (bits.setWidth 64)
+      (e.eval.bind fun c => if t == .f32 && c.isNaN then none else c.toBits? t).map fun bits =>
+        .bits (bits.setWidth 64)
     | .addr name off generic =>
       match off.eval.bind (·.int?) with
       | some (o, _) => if holdsAddress t false then some (.addr name o generic none) else none

@@ -1,0 +1,64 @@
+// A constant where a predicate is read.
+//
+// "Integer constants are interpreted as predicates: zero is False, non-zero is True"
+// (4.5.3). On an RTX 5090 `mov.pred` and `selp` read a 64-bit constant that way. The third
+// source of `setp` does not: it is cut to 32 bits first, so a constant that is not zero
+// and whose low 32 bits are zero is read as false (`docs/deviations.md`, D4). `setp` in
+// the core does not define a third source of that kind.
+//
+// The constants, in this order:
+//   0, 1, 2, 0x80000000, 0xffffffff, 0x100000000, 0x100000001, 0x200000000,
+//   0x8000000000000000, -1, -0x100000000, 0xffffffff00000000
+// One byte each, 1 for true:
+//   0 to 11   `setp.eq.and.u32 p, 0, 0, C` (the comparison holds, so `p` is `C`)
+//  16 to 27   `mov.pred p, C`
+//  32 to 43   `selp.u32 v, 1, 0, C`
+.version 9.2
+.target sm_120
+.address_size 64
+
+.visible .entry k(.param .u64 pbuf)
+{
+  .reg .pred %p;
+  .reg .u32 %v, %z;
+  .reg .u64 %a;
+  ld.param.u64 %a, [pbuf];
+  mov.u32 %z, 0;
+  setp.eq.and.u32 %p, %z, 0, 0; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+0], %v;
+  setp.eq.and.u32 %p, %z, 0, 1; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+1], %v;
+  setp.eq.and.u32 %p, %z, 0, 2; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+2], %v;
+  setp.eq.and.u32 %p, %z, 0, 0x80000000; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+3], %v;
+  setp.eq.and.u32 %p, %z, 0, 0xffffffff; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+4], %v;
+  setp.eq.and.u32 %p, %z, 0, 0x100000000; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+5], %v;
+  setp.eq.and.u32 %p, %z, 0, 0x100000001; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+6], %v;
+  setp.eq.and.u32 %p, %z, 0, 0x200000000; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+7], %v;
+  setp.eq.and.u32 %p, %z, 0, 0x8000000000000000; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+8], %v;
+  setp.eq.and.u32 %p, %z, 0, -1; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+9], %v;
+  setp.eq.and.u32 %p, %z, 0, -0x100000000; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+10], %v;
+  setp.eq.and.u32 %p, %z, 0, 0xffffffff00000000; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+11], %v;
+  mov.pred %p, 0; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+16], %v;
+  mov.pred %p, 1; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+17], %v;
+  mov.pred %p, 2; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+18], %v;
+  mov.pred %p, 0x80000000; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+19], %v;
+  mov.pred %p, 0xffffffff; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+20], %v;
+  mov.pred %p, 0x100000000; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+21], %v;
+  mov.pred %p, 0x100000001; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+22], %v;
+  mov.pred %p, 0x200000000; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+23], %v;
+  mov.pred %p, 0x8000000000000000; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+24], %v;
+  mov.pred %p, -1; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+25], %v;
+  mov.pred %p, -0x100000000; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+26], %v;
+  mov.pred %p, 0xffffffff00000000; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+27], %v;
+  selp.u32 %v, 1, 0, 0; st.global.u8 [%a+32], %v;
+  selp.u32 %v, 1, 0, 1; st.global.u8 [%a+33], %v;
+  selp.u32 %v, 1, 0, 2; st.global.u8 [%a+34], %v;
+  selp.u32 %v, 1, 0, 0x80000000; st.global.u8 [%a+35], %v;
+  selp.u32 %v, 1, 0, 0xffffffff; st.global.u8 [%a+36], %v;
+  selp.u32 %v, 1, 0, 0x100000000; st.global.u8 [%a+37], %v;
+  selp.u32 %v, 1, 0, 0x100000001; st.global.u8 [%a+38], %v;
+  selp.u32 %v, 1, 0, 0x200000000; st.global.u8 [%a+39], %v;
+  selp.u32 %v, 1, 0, 0x8000000000000000; st.global.u8 [%a+40], %v;
+  selp.u32 %v, 1, 0, -1; st.global.u8 [%a+41], %v;
+  selp.u32 %v, 1, 0, -0x100000000; st.global.u8 [%a+42], %v;
+  selp.u32 %v, 1, 0, 0xffffffff00000000; st.global.u8 [%a+43], %v;
+  ret;
+}

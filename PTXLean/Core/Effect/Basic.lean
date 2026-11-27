@@ -1,0 +1,253 @@
+module
+
+public import PTXLean.Core.Prog
+public import PTXLean.Core.Linked
+public import PTXLean.Core.Memory
+
+/-!
+# Effects: definitions
+
+What an instruction can ask of the machine. The meaning of an instruction is a program
+over `Eff` (`Prog Eff`), and `Eff` is a **closed list**: an instruction definition is a
+value built from these constructors, so it cannot do anything that is not listed here.
+What each effect does to a machine is said by the kernel's handler (`Interp`), not here.
+
+An operation is an effect only if it touches something the kernel owns: machine state, the
+oracle, or the outcome of the execution. Arithmetic on bits and floats is ordinary Lean
+code.
+
+**Asking instead of computing.** An instruction does not compute what the kernel knows; it
+asks. A special register is read with `sreg`, and the kernel computes it from the
+position, looks it up in the launch record or asks the oracle, as the register requires.
+The address of a variable is asked with `addrOf`, and the kernel answers or, for a
+variable without storage, declares the behaviour undefined. So these rules are stated
+once, and an instruction cannot get them wrong. Only plain constants come as a record
+(`Ctx`).
+
+**Failure.** `fail` ends the program: it has no answer (`Empty`), so there is no
+continuation to run. There are two kinds (`Failure`). `undefined` is for behaviour the
+spec gives no meaning, raised by the kernel (a register that was never written) or by an
+instruction (a precondition the spec states). `unsupported` is for what the model has no
+semantics for; it is never a claim about the spec. These are all an instruction can
+raise. That a run has no oracle to go with is the kernel's to say (`Stop.noAnswer` in
+`Interp`), and an instruction has no way to say it.
+
+**Choice.** `choose c ok` asks the oracle for a value of the coded type `c` that satisfies
+`ok`. The codes are few and their values are plain data (`Code.ofNat?`), so the oracle can
+be written down and replayed from a run on a device.
+
+`ok` is a proposition, so a handler cannot test it: it hands over whatever the oracle
+says. That the answer satisfies `ok` is a condition on the oracle, and it is stated on the
+record of a run: `Eff.admits e x` says that `x` is an answer the effect `e` permits, and
+an oracle is admissible for a run if every answer in its record is admitted
+(`Prog.Performed`, `Eff.Admitted`). The kernel's statements are about such runs only.
+
+**Control** is the result of an instruction's program, not an effect: there is exactly one
+control decision per instruction.
+
+**Memory.** `load` and `store` take an address, a size and how the instruction accesses
+(`Access`). The kernel finds the memory that holds the bytes, so an instruction cannot
+resolve an address wrongly. A fault is undefined behaviour, with the fault as the reason.
+
+Not here yet, each to come with the instructions that need it: the carry
+flag, the registers of the other threads of a group step, barrier state, operations in
+flight; and of the control results, `trap`.
+-/
+
+@[expose] public section
+
+namespace PTX
+
+/-! ## Failure -/
+
+/-- Why a behaviour is undefined. -/
+inductive UBReason where
+  /-- A register, or a component of one, was read before it was written. -/
+  | unwritten (r : RegRef)
+  /-- A variable was named that has no storage. -/
+  | noStorage (v : VarRef)
+  /-- A memory access that has no meaning: the bytes are not allocated, or read-only and
+  written, or the address is not a multiple of the access size (6.4.1). The fault names
+  the offset in the memory of the state space the access was resolved to. -/
+  | fault (space : StateSpace) (f : Fault)
+  /-- An instruction found a precondition violated that the spec states for it. -/
+  | violated (what : String)
+deriving DecidableEq, Repr
+
+/-- Why a program cannot continue. -/
+inductive Failure where
+  /-- The spec gives the execution no meaning. -/
+  | undefined (why : UBReason)
+  /-- The model has no semantics for this. -/
+  | unsupported (what : String)
+deriving DecidableEq, Repr
+
+/-! ## What the oracle can be asked -/
+
+/-- The types of values the oracle supplies. -/
+inductive Code where
+  | bool
+  /-- `w` bits -/
+  | bits (w : Nat)
+  /-- a number below `n` -/
+  | below (n : Nat)
+deriving DecidableEq, Repr
+
+namespace Code
+
+/-- The type of the values of a code. -/
+def type : Code → Type
+  | bool    => Bool
+  | bits w  => BitVec w
+  | below n => Fin n
+
+/-- A value as a number, which is how an oracle is written down. -/
+def toNat : (c : Code) → c.type → Nat
+  | bool, b    => b.toNat
+  | bits _, v  => v.toNat
+  | below _, i => i.val
+
+/-- The value of a code that a number stands for, if it stands for one. -/
+def ofNat? : (c : Code) → Nat → Option c.type
+  | bool, n    => if n == 0 then some false else if n == 1 then some true else none
+  | bits w, n  => if n < 2 ^ w then some (BitVec.ofNat w n) else none
+  | below m, n => if h : n < m then some ⟨n, h⟩ else none
+
+end Code
+
+/-! ## Context and control -/
+
+/-- What an instruction may know without asking: constants that are the same for every
+execution of the instruction in a launch. -/
+structure Ctx where
+  /-- The configuration in force where the instruction stands. -/
+  config  : Config
+  /-- The windows of the generic address space. -/
+  windows : Windows
+  /-- The address of each function of the module. -/
+  funcs   : List Nat := []
+deriving DecidableEq, Repr
+
+/-- How an instruction accesses memory: what the kernel needs to find the bytes.
+
+So far it says which state space the instruction names, and which variable the access is
+to if it must stay inside one. To come with the
+instructions that need them: the synchronization of the access (`.volatile`, `.relaxed`,
+`.acquire`, `.release`, `.mmio`) with its scope, and `.shared::cluster`. -/
+structure Access where
+  /-- The state space the address is in, as the instruction names it; `none` for a generic
+  address (6.4.1.1). -/
+  space : Option StateSpace := none
+  /-- The variable the access is to, if the instruction says that its bytes belong to one
+  variable. The kernel then makes an access that leaves the variable undefined behaviour,
+  wherever it lands. An instruction says so for a `.param` variable it names: parameter
+  memory is not an address space a program can walk through (7.1), so `[pa+4]` beyond the
+  end of `pa` is no access to whatever lies next to it. -/
+  var   : Option VarRef := none
+deriving DecidableEq, Repr
+
+/-- What happens after an instruction: the result of its program. -/
+inductive Control where
+  /-- Go to the next instruction. -/
+  | next
+  /-- Go to the instruction at `pc` of the current function. -/
+  | jump (pc : Nat)
+  /-- Stay at this instruction, in phase `k`: it waits for something (8.5). -/
+  | phase (k : Nat)
+  /-- Call a function: the kernel makes the call from the call site, begins the frame of
+  the callee and passes the arguments (`Step.call`). -/
+  | call (c : Call)
+  /-- Return from the current call. -/
+  | ret
+  /-- End the thread. -/
+  | exit
+deriving DecidableEq, Repr
+
+/-! ## The effects -/
+
+/-- The effects an instruction can perform. `Eff ι` are those whose answer has type
+`ι`. -/
+inductive Eff : Type → Type where
+  /-- The constants of the context. -/
+  | ctx : Eff Ctx
+  /-- Read a register of the current call. Undefined if a component was never written. -/
+  | readReg (r : RegRef) : Eff (BitVec r.type.width)
+  /-- Write a register of the current call. -/
+  | writeReg (r : RegRef) (v : BitVec r.type.width) : Eff Unit
+  /-- Read one component of a register. Undefined if it was never written. The index is
+  below the number of components, so a component the register does not have cannot be
+  asked for. -/
+  | readComp (r : RegRef) (i : Fin r.type.len) : Eff (BitVec r.type.base.width)
+  /-- Write one component of a register. -/
+  | writeComp (r : RegRef) (i : Fin r.type.len) (v : BitVec r.type.base.width) : Eff Unit
+  /-- Read a special register (chapter 10). -/
+  | sreg (r : SpecialReg) : Eff (BitVec r.type.width)
+  /-- Where a variable is: the state space whose memory holds it and its offset there.
+  Undefined if it has no storage. -/
+  | addrOf (v : VarRef) : Eff (StateSpace × Nat)
+  /-- Read `n` bytes of memory at an address, lowest address in the low bits. The kernel
+  finds the memory that holds them: the thread's local memory, the shared memory of its
+  CTA, global, constant or parameter memory. Undefined if the access faults. -/
+  | load (acc : Access) (addr n : Nat) : Eff (BitVec (8 * n))
+  /-- Write `n` bytes of memory at an address. Undefined if the access faults. -/
+  | store (acc : Access) (addr n : Nat) (v : BitVec (8 * n)) : Eff Unit
+  /-- Ask the oracle for a value of a coded type that satisfies `ok`. -/
+  | choose (c : Code) (ok : c.type → Prop) : Eff c.type
+  /-- Stop: the program cannot continue. -/
+  | fail (f : Failure) : Eff Empty
+
+/-- An answer the effect permits. Only the oracle is bound: its answer must satisfy what
+was asked for. Every other effect is answered by the kernel, which is not in question
+here. -/
+def Eff.admits : {ι : Type} → Eff ι → ι → Prop
+  | _, .choose _ ok, x => ok x
+  | _, _, _            => True
+
+/-- The answer recorded for an effect, if there is one, is one the effect permits. -/
+def Eff.Admitted (p : Prog.Performed Eff) : Prop :=
+  match p.answer with
+  | some x => p.effect.admits x
+  | none   => True
+
+/-! ## Programs
+
+What instruction meanings are written with: one program for each effect and for the two
+kinds of failure. -/
+
+namespace Sem
+
+variable {α : Type}
+
+def ctx : Prog Eff Ctx := .perform .ctx
+def readReg (r : RegRef) : Prog Eff (BitVec r.type.width) := .perform (.readReg r)
+def writeReg (r : RegRef) (v : BitVec r.type.width) : Prog Eff Unit := .perform (.writeReg r v)
+def readComp (r : RegRef) (i : Fin r.type.len) : Prog Eff (BitVec r.type.base.width) :=
+  .perform (.readComp r i)
+def writeComp (r : RegRef) (i : Fin r.type.len) (v : BitVec r.type.base.width) : Prog Eff Unit :=
+  .perform (.writeComp r i v)
+def sreg (r : SpecialReg) : Prog Eff (BitVec r.type.width) := .perform (.sreg r)
+def addrOf (v : VarRef) : Prog Eff (StateSpace × Nat) := .perform (.addrOf v)
+def choose (c : Code) (ok : c.type → Prop := fun _ => True) : Prog Eff c.type :=
+  .perform (.choose c ok)
+
+/-- Read a value of type `t` from memory. The types that are loaded and stored have a
+whole number of bytes. -/
+def load (acc : Access) (t : DataType) (addr : Nat) : Prog Eff (BitVec t.width) :=
+  (Prog.perform (.load acc addr (t.width / 8))).bind fun v => .pure (v.setWidth t.width)
+
+/-- Write a value of type `t` to memory. -/
+def store (acc : Access) (t : DataType) (addr : Nat) (v : BitVec t.width) : Prog Eff Unit :=
+  .perform (.store acc addr (t.width / 8) (v.setWidth _))
+
+/-- Stop with a failure. The program has any result type, because it has no result. -/
+def fail (f : Failure) : Prog Eff α := .step (.fail f) Empty.elim
+
+/-- Stop: the spec gives this no meaning. -/
+def undefined (why : UBReason) : Prog Eff α := fail (.undefined why)
+
+/-- Stop: the model has no semantics for this. -/
+def unsupported (what : String) : Prog Eff α := fail (.unsupported what)
+
+end Sem
+
+end PTX

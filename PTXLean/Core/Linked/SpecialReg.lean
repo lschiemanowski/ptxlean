@@ -10,8 +10,10 @@ The predefined, read-only registers of spec chapter 10, as a closed list with th
 and types. What each one holds is defined with the machine state (`PTXLean.Core.Machine`);
 from which PTX version and on which targets it exists is a matter for the feature table.
 
-Types are those of the PTX versions in scope (7.0 and later); `%tid`, `%ntid`, `%ctaid` and
-`%nctaid` were 16-bit vectors before version 3.0 and `%gridid` was 32 bits.
+Types are those of the PTX versions in scope (7.0 and later). `%tid`, `%ntid`, `%ctaid` and
+`%nctaid` were 16-bit vectors before version 3.0, and `%gridid` was 16 and then 32 bits
+wide. A `mov` may still read them with those types and gets the low bits
+(`SpecialReg.legacy`).
 -/
 
 @[expose] public section
@@ -91,6 +93,15 @@ def type : SpecialReg → VarType
   | reservedSmemOffsetBegin | reservedSmemOffsetEnd | reservedSmemOffsetCap => ⟨.b32, 1⟩
   | reservedSmemOffset _ => ⟨.b32, 1⟩
   | _ => ⟨.u32, 1⟩
+
+/-- The types a special register had in early versions of PTX. For old code a `mov` may
+read the register, or a component of it, with one of these types, and gets the low bits
+(10.1 to 10.4 and 10.10). No other special register has such a rule; `ptxas` agrees, and
+an RTX 5090 gives the low bits (`scripts/probes/operands.sh`, `operands.ptx`). -/
+def legacy : SpecialReg → List DataType
+  | tid | ntid | ctaid | nctaid => [.u16]
+  | gridid => [.u16, .u32]
+  | _ => []
 
 end SpecialReg
 

@@ -228,19 +228,39 @@ def eval : ConstExpr → Option Const
 
 end ConstExpr
 
+/-- A double NaN as a single: the sign, the upper 23 bits of the payload, and the quiet
+bit set. -/
+def Const.nanToSingle (v : BitVec 64) : BitVec 32 :=
+  ((v >>> 63).setWidth 32 <<< 31) ||| 0x7fc00000#32 ||| ((v >>> 29).setWidth 32 &&& 0x007fffff#32)
+
+/-- The constant is a double NaN. -/
+def Const.isNaN : Const → Bool
+  | .f64 v => (FloatFormat.binary64.decode v).isNaN
+  | _      => false
+
 /-- The bits a constant stands for where a value of type `t` is expected (4.5.1, 4.5.2), if
 the constant may be used there.
 
-* An integer goes with predicate, integer and bit types of up to 64 bits: a predicate is
-  true for a nonzero value, the others take the low bits.
+* An integer goes with predicate, integer and bit types: a predicate is true for a nonzero
+  value, a type of up to 64 bits takes the low bits. For `.b128` the 64 bits of the
+  constant are the low half and the high half is zero, also for a negative constant. The
+  spec does not say how a 64-bit constant becomes 128 bits; this is what `ptxas` and an
+  RTX 5090 do (`scripts/probes/operands.ptx`).
 * A double goes with `.f64` and `.b64` as its bits, and with `.f32` after rounding to
-  nearest; a NaN is not converted.
+  nearest. A NaN keeps its sign and the upper 23 bits of its payload, and becomes quiet
+  (`Const.nanToSingle`). The spec says only that a constant "is converted to the
+  appropriate floating-point size" (4.5.2); this is what `ptxas` and an RTX 5090 do for
+  an operand of an instruction (`scripts/probes/nan-const.ptx`).
 * An exact single-precision constant goes with `.f32` and `.b32`.
 
 Everything else is rejected. This is what `ptxas` accepts for `mov`, except that `ptxas` also
-takes an exact single-precision constant where `.f64` is expected and zero-extends its bits. -/
+takes an exact single-precision constant where `.f64` is expected and zero-extends its bits.
+
+An initializer converts its constants with this function too, but takes none for `.b128`,
+and no double NaN for `.f32`: there `ptxas` stores the default NaN whatever the payload
+(`Init.elem?`). -/
 def Const.toBits? (c : Const) (t : DataType) : Option (BitVec t.width) :=
-  let intLike : Bool := t.isScalar && (t.elem.isBits || t.elem.isInt) && decide (t.width ≤ 64)
+  let intLike : Bool := t.isScalar && (t.elem.isBits || t.elem.isInt)
   match c with
   | .s64 v | .u64 v =>
     if t = .pred then some (BitVec.ofNat _ (if v = 0 then 0 else 1))
@@ -250,7 +270,9 @@ def Const.toBits? (c : Const) (t : DataType) : Option (BitVec t.width) :=
     if t = .f64 || t = .b64 then some (v.setWidth _)
     else if t = .f32 then
       let f := FloatFormat.binary32
-      (f.encode? (f.convert .rn (FloatFormat.binary64.decode v))).map fun n => BitVec.ofNat _ n
+      let x := FloatFormat.binary64.decode v
+      if x.isNaN then some ((Const.nanToSingle v).setWidth _)
+      else (f.encode? (f.convert .rn x)).map fun n => BitVec.ofNat _ n
     else none
   | .f32 v =>
     if t = .f32 || t = .b32 then some (v.setWidth _) else none

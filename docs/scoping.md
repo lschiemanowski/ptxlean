@@ -134,6 +134,26 @@ Suggested pilot instructions, one per archetype: `add.s32` (A), `addc` (B), `fma
 `cp.async.wait_group` (K), a `%tid` read (L). For gating: `szext` (added in 7.6) and
 non-`.sync` `vote` (deprecated).
 
+**Order of the pilots** (decided 2026-11-25). The goal is error bounds for an inference
+engine, so what such a kernel is made of comes first, and synchronization and
+asynchronous operations last:
+
+| | Kind | Pilots | Status |
+|---|---|---|---|
+| 1 | A, L | `mov`, integer `add`, a `%tid` read | done, in part |
+| 2 | F | `ld`, `st` | done, in part: plain accesses |
+| 3 | H, A | `bra`, `call`, with `setp` for the condition; `ret` is done | done, in part: direct calls; `brx.idx` and indirect calls are left |
+| 4 | C | `fma.rn.f32` | done, in part: `.f32` and `.f64`, all rounding modes, `.ftz`, `.sat` |
+| 5 | D | `rcp.approx.f32`, unrounded `mul.f32` | |
+| 6 | E | `add.f16x2` | |
+| 7 | J | `mma.sync`, `shfl.sync` | |
+| 8 | B, G | `addc`, `atom.add` | |
+| 9 | I, K | `bar.sync`; `cp.async` with `cp.async.wait_group` | |
+| 10 | gating | `szext`, non-`.sync` `vote` | |
+
+After step 4 a loop over memory with rounded arithmetic can be written, which is what the
+end-to-end proof on a dot product needs (`docs/design.md`, section 11).
+
 ## 5. Decisions taken on the open questions
 
 Decided on 2026-11-16.

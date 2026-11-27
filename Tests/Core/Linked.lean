@@ -925,4 +925,57 @@ example : verdict [kernel [.decl { decl .local u32 "a" with linkage := .visible 
 example : verdict [func "k" [{ par u32 "a" with linkage := .weak }] body (kind := .entry)]
     = some (.badLinkage "k" "a") := by decide +kernel
 
+/-! ### A decoder sees whether an instruction is guarded
+
+The kernel evaluates guards, but PTX forbids a guard on some instructions: `ptxas`
+rejects `@p st.param.b32 [arg], x` where `arg` is passed to a function (7.1;
+`scripts/probes/operands.sh`). That is a rule of the instruction, so the decoder is told
+whether there is a guard. -/
+
+/-- The toy decoder, except that it rejects a guarded `st`. -/
+def noGuardedStore : Decoder LInstr :=
+  { toy with decode := fun cfg i =>
+      if i.guarded && i.opcode == "st" then .error (.invalid "a guard on st")
+      else toy.decode cfg i }
+
+def storeUnder (guard : Option Guard) : List Stmt :=
+  [regB32 "%a", .decl (decl .reg pred "%p"), ins "st" ["b32"] [r "%a", r "%a"] guard]
+
+example : (link noGuardedStore (one (storeUnder none))).toOption.isSome = true := by decide +kernel
+example : (match link noGuardedStore (one (storeUnder (some { pred := "%p" }))) with
+      | .ok _ => none
+      | .error e => some e)
+    = some (.decode "f" 0 (.invalid "a guard on st")) := by decide +kernel
+-- The flag says that there is a guard, and nothing about it.
+example : (link toy (one (storeUnder (some { pred := "%p", negated := true })))).toOption.map
+      (fun m => m.funcs.map fun f => (f.body.getD []).map fun st => st.instr.guarded)
+    = some [[true]] := by decide +kernel
+
+/-! ### A component selector needs a vector -/
+
+/-- A register of two or four `.u32`. -/
+def vreg (len : Nat) (name : String) : Stmt := .decl { decl .reg u32 name with type := .data ⟨u32, len⟩ }
+def sel (name : String) (i : Fin 4) : Operand := .atom (.ident name (some i))
+def movU32 (dst src : Operand) : Stmt := ins "mov" ["u32"] [dst, src]
+
+-- selector-on-vector
+example : verdict [kernel [vreg 4 "v", reg u32 "r", movU32 (r "r") (sel "v" 3),
+    movU32 (sel "v" 0) (r "r"), movU32 (r "r") (sel "%tid" 3), ret]] = none := by
+  decide +kernel
+-- selector-on-scalar-register
+example : verdict [kernel [reg u32 "r", reg u32 "a", movU32 (r "r") (sel "a" 0), ret]]
+    = some (.link (.badUse "k" "a")) := by decide +kernel
+-- selector-on-scalar-destination
+example : verdict [kernel [reg u32 "r", reg u32 "a", movU32 (sel "a" 0) (r "r"), ret]]
+    = some (.link (.badUse "k" "a")) := by decide +kernel
+-- selector-on-scalar-special-register
+example : verdict [kernel [reg u32 "r", movU32 (r "r") (sel "%laneid" 0), ret]]
+    = some (.link (.badUse "k" "%laneid")) := by decide +kernel
+-- selector-beyond-vector: `ptxas` crashes.
+example : verdict [kernel [vreg 2 "v", reg u32 "r", movU32 (r "r") (sel "v" 2), ret]]
+    = some (.link (.badUse "k" "v")) := by decide +kernel
+-- selector-beyond-vector-destination: STRICTER, `ptxas` accepts the write.
+example : verdict [kernel [vreg 2 "v", reg u32 "r", movU32 (sel "v" 2) (r "r"), ret]]
+    = some (.link (.badUse "k" "v")) := by decide +kernel
+
 end PTX.Tests.Linked

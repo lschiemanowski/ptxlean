@@ -324,7 +324,8 @@ example : verdict (one b32 (.float 1.5)) = bad := by decide +kernel
 example : verdict (one b16 (.float 1.5)) = bad := by decide +kernel
 -- single-for-f64: STRICTER, `ptxas` zero-extends the 32 bits.
 example : verdict (one f64 (.f32Bits 0x3f800000)) = bad := by decide +kernel
--- nan-for-f32: STRICTER, `ptxas` stores the default NaN.
+-- nan-for-f32: STRICTER, `ptxas` stores the default NaN, whatever the payload; in an
+-- instruction it keeps the payload, and the core follows it there (`Const.toBits?`).
 example : verdict (one f32 (.f64Bits 0x7ff8000000000001)) = bad := by decide +kernel
 -- initializer-b128: STRICTER, `ptxas` writes the low 64 bits and leaves the others unset.
 example : verdict (one b128 (.int 1)) = bad := by decide +kernel

@@ -309,9 +309,23 @@ def funcIdx (fn : String) (env : Env) (name : String) : Except LinkError Nat :=
   | some _         => .error (.badUse fn name)
   | none           => .error (.unknownName fn name)
 
+/-- A component selector fits a register of type `t`: there is none, or the register is a
+vector with that component. `ptxas` rejects `.x` on a scalar; on a vector of two it crashes
+on a read of `.z` and accepts a write (`scripts/probes/linking.sh`). -/
+def selectorOk (t : VarType) : Option (Fin 4) → Bool
+  | none   => true
+  | some i => t.selects i.val
+
 /-- Resolve an atom. -/
 def resolveAtom (fn : String) (env : Env) : Atom → Except LinkError LAtom
   | .bucket => .ok .bucket
+  | .not name =>
+    -- `ptxas`: "Illegal argument to predicate negation" for anything but a predicate
+    -- register (`scripts/probes/instructions.sh`).
+    match lookup env name with
+    | some (.reg r) => if r.type = ⟨.pred, 1⟩ then .ok (.notReg r) else .error (.badUse fn name)
+    | some _        => .error (.badUse fn name)
+    | none          => .error (.unknownName fn name)
   | .imm e =>
     match e.eval with
     | some c => .ok (.imm c)
@@ -328,8 +342,10 @@ def resolveAtom (fn : String) (env : Env) : Atom → Except LinkError LAtom
   | .ident name comp =>
     match lookup env name with
     | none => .error (.unknownName fn name)
-    | some (.reg r)  => .ok (.reg r comp)
-    | some (.sreg r) => .ok (.sreg r comp)
+    | some (.reg r)  =>
+      if selectorOk r.type comp then .ok (.reg r comp) else .error (.badUse fn name)
+    | some (.sreg r) =>
+      if selectorOk r.type comp then .ok (.sreg r comp) else .error (.badUse fn name)
     | some other =>
       if comp.isSome then .error (.badUse fn name) else
       match other with
@@ -369,7 +385,8 @@ variable {Form : Type u}
 def linkInstr (d : Decoder Form) (cfg : Config) (fn : String) (env : Env) (pc : Nat) (i : Instr) :
     Except LinkError (LStmt Form) :=
   (i.operands.mapM (resolveOperand fn env)).bind fun operands =>
-    let li : LInstr := { opcode := i.opcode, mods := i.mods, operands }
+    let li : LInstr :=
+      { opcode := i.opcode, mods := i.mods, operands, guarded := i.guard.isSome }
     let g : Except LinkError (Option (PredRef × Bool)) :=
       match i.guard with
       | none   => .ok none

@@ -1,0 +1,52 @@
+// What operands give that are read with a type other than their own.
+//
+// Run as 65600 CTAs of one thread; only the CTA with `%ctaid.x` = 65541 writes.
+//   0  two bytes: `%ctaid.x` read by a 16-bit `mov`: the low 16 bits, 5 (10.3)
+//   2  two bytes: `%nctaid.x` read by a 16-bit `mov`: 65600 mod 65536 = 64 (10.4)
+//   4  four bytes: `%ctaid.x` read by `cvt` as `.u16`: 5
+//   8  one byte: 1 if a 32-bit `mov` of `%gridid` gives the low half of the 64-bit one (10.10)
+//   9  one byte: 1 if a 16-bit `mov` of `%gridid` gives its low 16 bits
+//  16  sixteen bytes: a `.b128` register after `mov.b128` of the constant -1: the 64 bits
+//      of the constant in the low half, zero in the high half
+//  32  sixteen bytes: the constant -1 stored by `st.global.b128`: the same
+//  48  sixteen bytes: a `.b128` register after `mov.b128` of the constant 1
+.version 9.2
+.target sm_120
+.address_size 64
+
+.visible .entry k(.param .u64 pbuf)
+{
+  .reg .u64 %buf, %d;
+  .reg .u32 %r, %c;
+  .reg .u16 %h, %h2;
+  .reg .b128 %q;
+  .reg .pred %p;
+  ld.param.u64 %buf, [pbuf];
+  mov.u32 %c, %ctaid.x;
+  setp.ne.u32 %p, %c, 65541;
+  @%p bra done;
+  mov.u16 %h, %ctaid.x;
+  st.global.u16 [%buf], %h;
+  mov.u16 %h, %nctaid.x;
+  st.global.u16 [%buf+2], %h;
+  cvt.u32.u16 %r, %ctaid.x;
+  st.global.u32 [%buf+4], %r;
+  mov.u64 %d, %gridid;
+  mov.u32 %r, %gridid;
+  cvt.u32.u64 %c, %d;
+  setp.eq.u32 %p, %r, %c;
+  selp.u32 %r, 1, 0, %p;
+  st.global.u8 [%buf+8], %r;
+  mov.u16 %h, %gridid;
+  cvt.u16.u64 %h2, %d;
+  setp.eq.u16 %p, %h, %h2;
+  selp.u32 %r, 1, 0, %p;
+  st.global.u8 [%buf+9], %r;
+  mov.b128 %q, -1;
+  st.global.b128 [%buf+16], %q;
+  st.global.b128 [%buf+32], -1;
+  mov.b128 %q, 1;
+  st.global.b128 [%buf+48], %q;
+done:
+  ret;
+}

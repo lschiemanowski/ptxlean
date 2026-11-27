@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Asks ptxas whether small modules are valid, and compares the answers with what was observed
-# on 2026-11-17 and 2026-11-18 with CUDA 13.2. No GPU is needed. These are the cases behind the rules of
+# on 2026-11-17, 2026-11-18 and 2026-11-25 with CUDA 13.2. No GPU is needed. These are the cases behind the rules of
 # `PTXLean.Core.Linked` and `PTXLean.Core.Check` on names, scopes and declarations; each has a
 # matching example in `Tests/Core/Linked.lean`, under the same name.
 #
 # ptxas runs with -c (compile only), so that a module may call a function it declares
 # `.extern`, as in the core, where linking is per module.
 #
-# In seven cases, marked STRICTER, ptxas accepts a module that the spec rules out or leaves
+# In eight cases, marked STRICTER, ptxas accepts a module that the spec rules out or leaves
 # without a meaning. The core rejects it.
 #
 # One probe has no example in Lean, because the syntax tree cannot hold what it tests:
@@ -724,6 +724,29 @@ probe linkage-on-local err <<'P'
 P
 probe linkage-on-parameter err <<'P'
 .entry k(.weak .param .u32 a) { ret; }
+P
+
+## A component selector needs a vector with that component
+
+probe selector-on-vector ok <<'P'
+.entry k() { .reg .v4 .u32 v; .reg .u32 r; mov.u32 r, v.w; mov.u32 v.x, r; mov.u32 r, %tid.w; ret; }
+P
+probe selector-on-scalar-register err <<'P'
+.entry k() { .reg .u32 r, a; mov.u32 r, a.x; ret; }
+P
+probe selector-on-scalar-destination err <<'P'
+.entry k() { .reg .u32 r, a; mov.u32 a.x, r; ret; }
+P
+probe selector-on-scalar-special-register err <<'P'
+.entry k() { .reg .u32 r; mov.u32 r, %laneid.x; ret; }
+P
+# ptxas does not reject this one: it crashes.
+probe selector-beyond-vector err <<'P'
+.entry k() { .reg .v2 .u32 v; .reg .u32 r; mov.u32 r, v.z; ret; }
+P
+# STRICTER: a vector of two has no third component (5.4.2).
+probe selector-beyond-vector-destination ok <<'P'
+.entry k() { .reg .v2 .u32 v; .reg .u32 r; mov.u32 v.z, r; ret; }
 P
 
 rm -rf "$dir"

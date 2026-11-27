@@ -302,6 +302,26 @@ theorem getElem?_modifyAt_of_ne {α : Type u} (l : List α) {i j : Nat} (f : α 
   | none => rfl
   | some a => simp [h]
 
+/-- Two modifications of a list commute if the two functions do. -/
+theorem modifyAt_comm {α : Type u} (l : List α) (i j : Nat) (f g : α → α)
+    (h : ∀ a, f (g a) = g (f a)) :
+    modifyAt (modifyAt l i f) j g = modifyAt (modifyAt l j g) i f := by
+  apply List.ext_getElem?
+  intro k
+  by_cases hi : i = k <;> by_cases hj : j = k
+  · subst hi; subst hj
+    have hfg : g ∘ f = f ∘ g := funext fun a => (h a).symm
+    rw [getElem?_modifyAt_same, getElem?_modifyAt_same, getElem?_modifyAt_same,
+      getElem?_modifyAt_same, Option.map_map, Option.map_map, hfg]
+  · subst hi
+    rw [getElem?_modifyAt_of_ne _ _ hj, getElem?_modifyAt_same, getElem?_modifyAt_same,
+      getElem?_modifyAt_of_ne _ _ hj]
+  · subst hj
+    rw [getElem?_modifyAt_same, getElem?_modifyAt_of_ne _ _ hi, getElem?_modifyAt_of_ne _ _ hi,
+      getElem?_modifyAt_same]
+  · rw [getElem?_modifyAt_of_ne _ _ hj, getElem?_modifyAt_of_ne _ _ hi,
+      getElem?_modifyAt_of_ne _ _ hi, getElem?_modifyAt_of_ne _ _ hj]
+
 @[simp] theorem length_modifyAt {α : Type u} (l : List α) (i : Nat) (f : α → α) :
     (modifyAt l i f).length = l.length := by
   unfold modifyAt
@@ -392,6 +412,21 @@ theorem shared?_setShared_of_ne (M : Machine) {c c' : Nat} (mem : Mem) (h : c �
     rw [getElem?_modifyAt_same]
     cases M.ctas[id.cta]? <;> rfl
   · rw [getElem?_modifyAt_of_ne _ _ hc]
+
+/-- Replacing memory leaves the launch record as it is. -/
+@[simp] theorem launch_setMem (M : Machine) (id : ThreadId) (s : StateSpace) (mem : Mem) :
+    (M.setMem id s mem).launch = M.launch := by
+  cases s <;> simp only [setMem] <;> first | rfl | (cases M.thread? id <;> rfl)
+
+/-- Replacing memory for one thread leaves the state of every other thread as it is. -/
+theorem thread?_setMem_of_ne (M : Machine) {id id' : ThreadId} (s : StateSpace) (mem : Mem)
+    (h : id ≠ id') : (M.setMem id s mem).thread? id' = M.thread? id' := by
+  cases s <;> simp only [setMem] <;> first
+    | rfl
+    | exact thread?_setShared M id.cta mem id'
+    | (cases M.thread? id with
+       | none => rfl
+       | some t => exact thread?_setThread_of_ne M _ h)
 
 /-- The memory of a state space that was replaced is the new one. -/
 theorem mem?_setMem_same (M : Machine) (id : ThreadId) (s : StateSpace) (mem : Mem)
@@ -679,6 +714,23 @@ theorem ctaStarted_markStarted_of_ne (M : Machine) {c c' : Nat} (h : c ≠ c') :
     (M.markStarted c).param = M.param := rfl
 @[simp] theorem launch_markStarted (M : Machine) (c : Nat) :
     (M.markStarted c).launch = M.launch := rfl
+
+/-- Marking a CTA as started and replacing a thread commute. -/
+theorem markStarted_setThread (M : Machine) (c : Nat) (id : ThreadId) (t : Thread) :
+    (M.setThread id t).markStarted c = (M.markStarted c).setThread id t := by
+  simp only [markStarted, setThread]
+  congr 1
+  exact modifyAt_comm _ _ _ _ _ (fun _ => rfl)
+
+/-- Replacing memory does not start a CTA. -/
+@[simp] theorem ctaStarted_setMem (M : Machine) (id : ThreadId) (s : StateSpace) (mem : Mem)
+    (c : Nat) : (M.setMem id s mem).ctaStarted c = M.ctaStarted c := by
+  cases s <;> simp only [setMem] <;> first
+    | rfl
+    | exact ctaStarted_setShared M id.cta mem c
+    | (cases M.thread? id with
+       | none => rfl
+       | some t => exact ctaStarted_setThread M id _ c)
 
 /-- At the start no CTA has started. -/
 theorem ctaStarted_init {m : LModule Form} {l : Launch} {s : Start} {M : Machine}

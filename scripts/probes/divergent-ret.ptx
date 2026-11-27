@@ -1,0 +1,59 @@
+// A return from a function, with two lanes of a warp in the function.
+//
+// "A divergent return suspends threads until all threads are ready to return to the
+// caller" (9.7.14.6). On an RTX 5090 a thread that returns does not wait: lane 0 returns
+// from `f` at once, goes on in the kernel and sets `flag`; lane 1, which is still in `f`,
+// sees the flag and returns 1. If lane 0 were suspended until lane 1 is ready to return,
+// lane 1 would count to its limit and return 2. The machine code has a real call and
+// three returns, one of them conditional (`cuobjdump -sass`): `f` is not inlined.
+//
+// The core does not make a return wait either (`PTXLean/Core/Step/Call.lean`;
+// `docs/deviations.md`, D5).
+//
+// Four bytes each: what `f` returned in lane 0 (0) and in lane 1 (1). The launch has one
+// CTA of 32 threads; the other lanes do nothing.
+.version 9.2
+.target sm_120
+.address_size 64
+.global .u32 flag = 0;
+.func (.reg .u32 %res) f (.reg .u32 %lane)
+{
+  .reg .pred %p;
+  .reg .u32 %v, %i;
+  mov.u32 %res, 0;
+  setp.eq.u32 %p, %lane, 0;
+  @%p ret;
+  mov.u32 %i, 0;
+L:
+  ld.volatile.global.u32 %v, [flag];
+  setp.ne.u32 %p, %v, 0;
+  @%p bra SEEN;
+  add.u32 %i, %i, 1;
+  setp.lt.u32 %p, %i, 200000000;
+  @%p bra L;
+  mov.u32 %res, 2;
+  ret;
+SEEN:
+  mov.u32 %res, 1;
+  ret;
+}
+.visible .entry k(.param .u64 pbuf)
+{
+  .reg .u64 %a, %o;
+  .reg .u32 %l, %r, %one;
+  .reg .pred %p;
+  ld.param.u64 %a, [pbuf];
+  mov.u32 %l, %laneid;
+  setp.gt.u32 %p, %l, 1;
+  @%p bra DONE;
+  call (%r), f, (%l);
+  setp.eq.u32 %p, %l, 0;
+  mov.u32 %one, 1;
+  @%p st.volatile.global.u32 [flag], %one;
+  cvt.u64.u32 %o, %l;
+  shl.b64 %o, %o, 2;
+  add.u64 %a, %a, %o;
+  st.global.u32 [%a], %r;
+DONE:
+  ret;
+}

@@ -1,0 +1,258 @@
+# Where the device and the assembler differ from the spec
+
+The core is formalized from the PTX ISA spec. This note records every case found so far
+where the real toolchain does something else than the spec says: the device computes
+another value, or the assembler stores another value, gives a construct another meaning,
+or fails. Each entry says what the spec says, what was observed, how to reproduce it, and
+what the core does about it.
+
+A new case gets an entry here and a probe that reproduces it, so that a later toolkit
+that changes the behaviour is noticed.
+
+## Environment
+
+All observations were made with:
+
+| | |
+|---|---|
+| Spec | PTX ISA 9.5 (`scripts/fetch-spec.sh`) |
+| Toolkit | CUDA 13.2; `ptxas` built 2026-03-19, accepts up to `.version 9.2` |
+| Device | NVIDIA GeForce RTX 5090 (`sm_120`), driver 610.57.04 |
+
+Nothing here has been checked on another device or toolkit, and nothing has been reported
+to NVIDIA.
+
+## What the core does
+
+| Kind of difference | What the core does |
+|---|---|
+| The device runs a thread at a time the spec does not allow (D5) | The core allows both: it does not fix when a thread runs. |
+| The device computes a value the spec does not allow (section 1) | The form is not defined: its decoder answers `unsupported`. Following the spec would make the model wrong about the device, and following the device would make it wrong about the spec. |
+| The assembler stores another value or gives another meaning (section 2) | The module is rejected, unless the spec's text contradicts itself and `ptxas` settles it; then the core follows `ptxas`. |
+| The assembler accepts what the spec rules out, or is narrower than its text (sections 3, 4) | The core follows the stricter of the two. |
+
+## 1. The device does not do what the spec says
+
+### D1. A guarded write to a component of a vector register, with the guard false
+
+- **Spec.** "Threads with a False guard predicate do nothing" (9.7.14.2), so the
+  destination keeps its value.
+- **Observed** (2026-11-25). After `@p mov.u32 v.y, 0x99` with `p` false, `v.y` holds the
+  value of `v.x`. The same happens for `v.z` and `v.w`, for `add`, and with `@!p`. A scalar
+  destination and `v.x` keep their value. With the guard true the write is done as
+  written. Seen with `.v4 .u32` and `.v2 .u32` registers.
+- **Not checked.** Other instructions than `mov` and `add`; other vector types; whether
+  the assembler or the driver's compiler is responsible.
+- **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
+  bytes 4 and 12. Found by `lake exe instrfuzz`, program 0.
+- **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
+  guard can have; the decoders of `mov` and `add` answer `unsupported` for the rest
+  (`LInstr.guarded` tells a decoder that there is a guard).
+
+### D2. `add.sat.s32` with a component of a vector register as destination
+
+- **Spec.** `.sat` "limits result to MININT..MAXINT (no overflow) for the size of the
+  operation" (9.7.1.1).
+- **Observed** (2026-11-25). `add.sat.s32 x.y, a, b` with `a` = `0x7fffffff` and `b` = 5
+  gives `0x80000004`: the sum wraps. With a scalar register as destination the same
+  operands give `0x7fffffff`. Components as sources are read correctly. Seen with
+  `.v2 .s32` and `.v4 .u32` registers.
+- **Not checked.** Other instructions with `.sat`; `sub.sat`.
+- **Reproduce.** `scripts/probes/component-writes.ptx`, bytes 28 and 32. Found by
+  `lake exe instrfuzz`, program 16.
+- **Core.** Not defined: the decoder of `add` answers `unsupported`.
+
+### D3. A signed load of less than 64 bits into a `.b128` register
+
+- **Spec.** "When a destination operand has a size that exceeds the instruction-type
+  size, the destination data is zero- or sign-extended to the size of the destination
+  register" (9.4.1); Table 28 lists `.b128` as a destination and has "sext" for `.s8`,
+  `.s16`, `.s32` and `.s64`.
+- **Observed** (2026-11-25). `ld.global.s8 q, [g]` with the byte `0x80` and a `.b128`
+  register `q` gives `0xffffffffffffff80` in the low 64 bits and zero in the upper 64.
+  `.s32` does the same. `.s64` gives ones in the upper half, as the spec says, and the
+  unsigned and bit types are zero-extended as the spec says. In one random program the
+  upper half was neither all zeros nor all ones.
+- **Not checked.** `cvt` and other instructions with a wider destination.
+- **Reproduce.** `scripts/probes/wide-load.ptx` (in `scripts/probes/run.sh`). Found by
+  `lake exe instrfuzz`, programs 113, 125 and 170.
+- **Core.** Not defined: the decoder of `ld` answers `unsupported`.
+
+### D4. A constant as the third source of `setp`
+
+- **Spec.** "Integer constants are interpreted as predicates: zero is False, non-zero is
+  True" (4.5.3), and the third source of `setp` has type `.pred` (9.7.7.2).
+- **Observed** (2026-11-26). `setp.eq.and.u32 p, 0, 0, 0x100000000` gives false: the
+  constant is cut to 32 bits before it is tested. Every constant whose low 32 bits are
+  zero is read as false (`0x200000000`, `0x8000000000000000`, `-0x100000000`); one with a
+  bit among the low 32 is read as true. `mov.pred p, 0x100000000` and
+  `selp.u32 v, 1, 0, 0x100000000` read the same constant as true, as the spec says.
+- **Not checked.** `set`, which has the same third source; whether the assembler or the
+  driver's compiler is responsible.
+- **Reproduce.** `scripts/probes/pred-const.ptx` (in `scripts/probes/run.sh`). Found by a
+  review of `setp`; the random programs only had the constants 0, 1 and 2 there.
+- **Core.** Not defined: the decoder of `setp` answers `unsupported` for a constant third
+  source that is not zero and whose low 32 bits are zero. For every other constant the
+  two readings agree.
+
+### D5. A return with several threads of a warp in the function
+
+- **Spec.** "A divergent return suspends threads until all threads are ready to return to
+  the caller. This allows multiple divergent `ret` instructions" (9.7.14.6).
+- **Observed** (2026-11-26). Lanes 0 and 1 of a warp call the same function. Lane 0
+  returns at once, goes on in the kernel and writes a flag; lane 1, still in the
+  function, reads the flag and only then returns. So lane 0 was not suspended until
+  lane 1 was ready to return. The machine code has a real call and a conditional return;
+  the function is not inlined.
+- **Reading.** The sentence fits the processors before `sm_70`, where a warp had one
+  program counter and a call stack in common; since `sm_70` each thread has its own
+  (3.2, Independent Thread Scheduling). The spec does not restrict the sentence to the
+  old processors.
+- **Not checked.** A device other than the RTX 5090; `ret.uni`; more than two lanes.
+- **Reproduce.** `scripts/probes/divergent-ret.ptx` (in `scripts/probes/run.sh`). Found
+  by a review of `call`.
+- **Core.** This is a difference in when a thread runs, not in a value, so the form is
+  not left undefined. A return in the core does not wait: it is one step of one thread,
+  taken whenever the thread is chosen. An execution in which the threads wait as the
+  spec says is one of those (the thread is not chosen while it would wait), and so is
+  what the device does; a statement about every execution of a program covers both.
+  What the core cannot support is a statement that needs the wait, such as that a
+  program ends on a processor that suspends returning threads
+  (`PTXLean/Core/Step/Call.lean`; `docs/design.md`, 8.5).
+
+### D6. `st.param` from a register wider than the type
+
+- **Spec.** "When a source operand has a size that exceeds the instruction-type size, the
+  source data is truncated (chopped) to the number of bits specified by the
+  instruction-type size" (9.4.1), for `st` as for `ld` and `cvt`.
+- **Observed** (2026-11-26). `mov.f64 x, 0d4008000000000001` into a `.b64` register and
+  then `st.param.u32 [pa], x` passes 3 to the function, and not the low 32 bits, which
+  are 1: the double is converted to the integer. With `st.param.s32` and the negative
+  number the function gets -3, with `st.param.f32` the single 3.0, with `st.param.u16`
+  from a `.b32` register that holds 3.0 it gets 3. The same happens in a function that
+  stores its return value. The low bits are stored, as the spec says, when the register
+  got the same bits by an integer `mov`, when its value is loaded at run time, when the
+  type is as wide as the register, and for a store to global or local memory.
+- **Reading.** The assembler seems to pass on what it knows of the register, a
+  floating-point constant, and to convert it as it converts a constant operand.
+- **Not checked.** Other ways for the assembler to know a floating-point value in a wider
+  register.
+- **Reproduce.** `scripts/probes/param-store.ptx` (in `scripts/probes/run.sh`). Found by
+  `lake exe instrfuzz`, program 110206.
+- **Core.** Not defined: the decoder of `st` answers `unsupported` for `st.param` with a
+  source register wider than the type.
+
+D1 and D2 concern writes to a component of a vector register by an instruction other than a
+plain `mov`. A decoder of any instruction that can write a component should be compared
+with the device before the form is defined.
+
+## 2. The assembler does not do what the spec says
+
+| | Spec | `ptxas` | Core | Reproduce |
+|---|---|---|---|---|
+| A1 | An initializer with an incomplete inner list fills as C does: `{{1}, {3}}` for `a[2][2]` puts 3 in `a[1][0]` (5.4.4) | writes the values one after the other: 3 is in `a[0][1]` | accepts an initializer only if both readings agree | `variables.sh`, `inner-row-short` |
+| A2 | An integer constant is converted to the size of its use (4.5.1) | for a `.b128` variable it writes the low 64 bits and leaves the upper 64 unset (`0x42` was seen there) | a `.b128` variable takes no initializer values | `variables.sh`, `initializer-b128` |
+| A3 | A variable holding an address has type `.u32` or `.u64` (5.4.4) | stores all 64 bits of the address in a `.u32` variable: the four bytes after it hold the upper half | rejects an address in a `.u32` variable under 64-bit addressing | `variables.sh`, `address-u32`; `address-width.ptx` |
+| A4 | In `c ? a : b` with one signed and one unsigned branch, both are converted to unsigned (4.5.5) | the result has the type of the branch chosen | rejected | `Tests/Core/Syntax.lean` |
+| A5 | `c ? a : b` is allowed on floating-point constants (4.5.4) | rejected | allowed, as in the spec | `Tests/Core/Syntax.lean` |
+| A6 | The `mask()` operator on a constant is available from PTX 7.3 (5.4.4) | accepts it from 7.2 | from 7.3 | `variables.sh`, `mask-constant-version-7.2` |
+| A7 | `mov.u32 r1, %pm0_64` is an example in the spec (10.26) | rejected: "Arguments mismatch" | invalid: the register has 64 bits | `operands.sh`, `pm64-32` |
+| A8 | A vector of two has the components `.x` and `.y` (5.4.2) | a read of `.z` crashes the assembler (segmentation fault); a write to `.z` is accepted | both rejected in linking | `linking.sh`, `selector-beyond-vector`, `selector-beyond-vector-destination` |
+| A10 | A load can have a component of a vector register as destination (`ptxas` accepts `ld.global.u32 v.x, [g]`) | a 32-bit load from `.shared` memory into a component (`ld.shared.u32 v.y, [s]`, also without the state space) crashes the assembler when the component is used afterwards, offline and in the driver: "Internal compiler error" (C7907). From the other state spaces, and with `.u8`, it assembles and runs correctly | no load into a component is defined | `instructions.sh`, `ld-shared-component`; found by `lake exe instrfuzz`, programs 110 and 114 |
+| A11 | A `setp` can stand under a guard, and the bit bucket can stand for one of its destinations (9.7.7.2, 9.7.14.2) | a `setp` under a guard whose first destination is the bit bucket (`@c setp.lt.u32 _, a, b`, `@c setp.lt.u32 _\|q, a, b`, any type, with or without a Boolean operator) crashes the assembler with a segmentation fault, offline and in the driver. Without the guard, and with the bucket second (`p\|_`), it assembles and runs correctly | that form is not defined | `instructions.sh`, `setp-guarded-bucket` and the one after it; found by `lake exe instrfuzz`, program 20001 |
+| A12 | (not a difference in meaning: the spec rules these out, and the core rejects them) | the assembler crashes with a segmentation fault on a constant where a call wants a return value (`call (5), f, (a)`), on an `ld.param` from a variable that passes an argument, on an `ld.param` from a result variable before its call, on an `st.param` through a register, and on a scalar register passed for a vector register | rejected, or not defined (`st.param` through a register) | `instructions.sh`, `call-const-ret`, `call-ld-from-argument`, `call-ld-before` |
+| A9 | (not a difference in meaning) | an alias whose name is defined with a body after the `.alias` is accepted without `-c` and crashes `ptxas` with `-c` | rejected | noted in `linking.sh`, not probed |
+
+The spec contradicts itself in one place, and the core follows `ptxas` there: the type of
+`%` in a constant expression is signed by Table 5 and follows the usual conversions by the
+text; `ptxas` gives unsigned (`docs/design.md`, 6.1).
+
+## 3. The assembler accepts what the spec rules out
+
+These are not listed one by one here. Each is a probe marked `STRICTER`, with a matching
+example in Lean, and the core rejects the module:
+
+- `scripts/probes/linking.sh`: 8 cases on names, scopes and declarations;
+- `scripts/probes/variables.sh`: 14 cases on declarations and initializers, among them
+  constants of one type stored into a variable of another (`decimal-for-b32`,
+  `single-for-f64`, `nan-for-f32`).
+
+- `scripts/probes/instructions.sh`: `add.sat.sat.s32`, a modifier twice
+  (`add-sat-twice`), and `bra.uni.uni` (`bra-uni-twice`); an offset in an address outside
+  the signed 32-bit range of 6.4.1, such as `[r+4294967296]` (`ld-offset-too-big` and the
+  two after it); `!p`, the complement of a predicate, as the source of `mov.pred`, where
+  the spec has it only as the third source of `set` and `setp` (`mov-not-pred`); a
+  single-precision constant `0f...` where a double is expected, whose 32 bits `ptxas`
+  zero-extends (`setp-single-const-f64`); a single destination of a half-precision
+  `setp` with two lanes, where the spec writes `p|q` (`setp-half-f16x2-single`).
+
+- `scripts/probes/instructions.sh`, around calls (7.1): `call.uni.uni`; the bit bucket for
+  a return value; an `st.param` that passes an argument and is not directly before its
+  call, or has a position between it and the call that a branch goes to; the same for
+  the `ld.param` of a result after the call; an `st.param` that no call follows; an
+  `st.param` to a variable that receives a result (`call-uni-twice`, `call-ret-bucket`,
+  `call-st-apart`, `call-st-label-between`, `call-ld-apart`, `call-st-without-call`,
+  `call-st-to-result`). `ptxas` enforces of these rules only that the `st.param` and
+  `ld.param` have no guard.
+- `scripts/probes/instructions.sh`, on what a call passes: an array of a bit type for an
+  array of another type of the same size, where the spec asks for "matching type"
+  (`call-array-bits`, `call-array-bytes-for-words`); a constant for a vector register
+  (`call-vector-const`); a decimal constant for a `.b32` parameter, for which the device
+  passes 0, and a single-precision constant for an `.f64` parameter, for which it passes
+  the 32 bits zero-extended (`call-const-float-for-b32`, `call-const-single-for-f64`;
+  `call-const.ptx`); a function with a register parameter of less than 32 bits that is
+  declared and not called (`sig-reg-u16-defined`).
+- `scripts/probes/instructions.sh`, on `fma`: `.sat` twice (`fma-sat-twice`), and a
+  single-precision constant for a double-precision `fma` (`fma-single-constant-f64`).
+
+`lake exe linkfuzz` counts the modules that differ for one of these reasons as "core
+stricter on purpose".
+
+## 4. The assembler is narrower than the text of the spec
+
+Forms the text of the spec does not exclude and `ptxas` rejects. No program with them
+reaches a device, so a decoder rejects them too:
+
+- the bit bucket `_` as destination of `mov` or `add` (`instructions.sh`, `mov-bucket`,
+  `add-bucket`);
+- a special register as an operand of an instruction other than `mov` and `cvt`
+  (`operands.sh`, `sreg-in-add` and the two after it);
+- `.sat` on `add` with a type other than `.s32` (`instructions.sh`, `add-sat-s16`,
+  `add-sat-s64`);
+- a special register read with a floating-point type. A bit-size register such as
+  `%envreg0` is compatible with `.f32` by 5.2.1, and `mov.f32 f, r` is accepted for an
+  ordinary `.b32` register `r`, but `mov.f32 f, %envreg0` is rejected, and so is every
+  `cvt` to or from a floating-point type with a special register as source
+  (`instructions.sh`, `mov-f32-special-register` and the three after it).
+  `Fit.acceptsSreg` in the core has this rule.
+- a value of less than 32 bits passed to a `.param` variable of a function
+  (`instructions.sh`, `call-param-u8`): the spec says "at least 32-bits" of register
+  parameters only, and `ptxas` refuses both ("passing predicate, 8-bit and 16-bit
+  parameters to device functions is not supported");
+- a value in parameter memory with another alignment than the parameter, also between a
+  register and a variable (`call-aligned-formal-register`): the spec asks for matching
+  alignment of byte arrays only;
+- a store to a parameter of a function, and a load from one of its return values, in its
+  own body (`instructions.sh`, `callee-st-input`, `callee-ld-result`); a parameter of the
+  caller passed on as an argument (`call-arg-kernel-param`); a component of a vector
+  register or a special register as an argument (`call-arg-component`,
+  `call-arg-special-register`);
+- the comparisons `lo`, `ls`, `hi` and `hs` of `setp` with a signed, bit or floating-point
+  type. The spec says they "may be used instead of" `lt`, `le`, `gt`, `ge` "for unsigned
+  values" and does not exclude them elsewhere (`instructions.sh`, `setp-lo-s32` and the
+  like).
+
+## 5. The driver and the assembler differ from each other
+
+- **The capacity of shared memory.** A module that names `.target sm_120` and declares
+  64 KB of `.shared` memory is rejected by `ptxas -arch=sm_120` (48 KB) and runs when the
+  driver loads it on the RTX 5090: the driver compiles for the device, with the capacity
+  of `sm_120a` (`scripts/probes/shared-64k.ptx`, `limits.sh`). The core has no rule on
+  capacity: it is the device's (`docs/design.md`, 6.3).
+
+## Where the spec is silent
+
+What the toolchain does where the spec says nothing (the layout of memory, the scope of
+labels, the end of a function body without `ret`, which NaN a floating-point instruction
+returns, when `.ftz` flushes a result, and more) is not a deviation. Those
+observations are in `docs/design.md`, section 12, with their probes.

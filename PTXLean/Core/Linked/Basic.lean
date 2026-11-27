@@ -72,17 +72,26 @@ inductive LAtom where
   | prototype (p : Nat)
   /-- The bit bucket. -/
   | bucket
+  /-- The complement of a predicate register (`!p`), as a source. -/
+  | notReg (r : RegRef)
 deriving DecidableEq, Repr
 
 /-- A resolved operand: the same shapes as in the syntax, over resolved atoms. -/
 abbrev LOperand := OperandOf LAtom
 
-/-- An instruction with resolved operands, not yet decoded. This is what a decoder sees. The
-guard is not part of it: guards are handled uniformly by the kernel. -/
+/-- An instruction with resolved operands, not yet decoded. This is what a decoder sees.
+
+The guard is evaluated by the kernel, the same way for every instruction, and is not part
+of what an instruction does. But whether there is one is a fact a decoder may need: PTX
+forbids a guard on some instructions, such as a `st.param` that passes an argument (7.1;
+`ptxas` rejects it, `scripts/probes/operands.sh`). So `guarded` says whether the
+instruction stands under a guard, and no more. -/
 structure LInstr where
   opcode   : String
   mods     : List String := []
   operands : List LOperand := []
+  /-- The instruction stands under a guard (`@p` or `@!p`). -/
+  guarded  : Bool := false
 deriving DecidableEq, Repr
 
 /-- Why an instruction could not be decoded. -/
@@ -169,6 +178,33 @@ end LVar
 inductive ParamRef where
   | reg (r : RegRef)
   | var (v : VarRef)
+deriving DecidableEq, Repr
+
+/-! ## Call sites
+
+What a `call` instruction says, as data. The kernel makes the call from it (`Step.call`),
+so the instruction set only decodes it. -/
+
+/-- What a call passes for a parameter: a register or a `.param` variable of the caller, or
+a constant (7.1). -/
+inductive Arg where
+  | reg (r : RegRef)
+  | var (v : VarRef)
+  | const (c : Const)
+deriving DecidableEq, Repr
+
+/-- Where a call wants a return value: a register or a `.param` variable of the caller. -/
+inductive RetDest where
+  | reg (r : RegRef)
+  | var (v : VarRef)
+deriving DecidableEq, Repr
+
+/-- A direct call: the function, as an index into the module's functions, what is passed
+for each of its parameters, and where each of its return values goes. -/
+structure Call where
+  func : Nat
+  args : List Arg := []
+  rets : List RetDest := []
 deriving DecidableEq, Repr
 
 /-- The signature given by a `.callprototype` directive. -/

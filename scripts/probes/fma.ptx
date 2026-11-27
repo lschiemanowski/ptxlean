@@ -1,0 +1,109 @@
+// `fma` in single precision: what the spec leaves open, on an RTX 5090.
+//
+// The buffer starts with the operands of 73 cases, three encodings each; the kernel loads
+// them, so the assembler cannot evaluate an instruction itself. The results follow from
+// offset 876, four bytes each, case `i` at 876 + 4 * i:
+//   cases  0 to  9  NaN results, single precision: always 0x7fffffff on the device; the
+//                   core asks the oracle
+//   cases 10 to 37  .ftz: a subnormal input is a zero of its sign; a result is zero if
+//                   it is below the smallest normal number after rounding to 24 bits
+//                   without a lower bound on the exponent. 0x1fffffff times 0x20000000
+//                   is (1 - 2^-24) * 2^-126, which has 24 bits and is flushed in every
+//                   mode
+//   cases 38 to 49  .ftz, closer to the boundary: 0x20000001 times 0x1ffffffe is (1 -
+//                   2^-46) * 2^-126. With 24 bits it is the smallest normal number when
+//                   rounding to nearest or away from zero, and is then not flushed;
+//                   toward zero it stays below and is flushed
+//   cases 50 to 63  .sat: the range from 0 to 1, and +0 for a NaN, for -0 and for
+//                   everything negative
+//   cases 64 to 72  Without modifiers: one rounding of the exact result (the product (1
+//                   + 2^-23)^2 minus 1 + 2^-22 is 2^-46 and not 0; an exact zero is -0
+//                   only when rounding down)
+//
+// Which NaN a double-precision `fma` returns is in fma-nan.ptx.
+//
+// The same cases are examples in Tests/Instructions/Fma.lean, with the values seen here.
+.version 9.2
+.target sm_120
+.address_size 64
+
+.visible .entry k(.param .u64 pbuf)
+{
+  .reg .u64 %a;
+  .reg .f32 %x, %y, %z, %r;
+  ld.param.u64 %a, [pbuf];
+  ld.global.f32 %x, [%a+0]; ld.global.f32 %y, [%a+4]; ld.global.f32 %z, [%a+8]; fma.rn.f32 %r, %x, %y, %z; st.global.f32 [%a+876], %r;
+  ld.global.f32 %x, [%a+12]; ld.global.f32 %y, [%a+16]; ld.global.f32 %z, [%a+20]; fma.rn.f32 %r, %x, %y, %z; st.global.f32 [%a+880], %r;
+  ld.global.f32 %x, [%a+24]; ld.global.f32 %y, [%a+28]; ld.global.f32 %z, [%a+32]; fma.rn.f32 %r, %x, %y, %z; st.global.f32 [%a+884], %r;
+  ld.global.f32 %x, [%a+36]; ld.global.f32 %y, [%a+40]; ld.global.f32 %z, [%a+44]; fma.rn.f32 %r, %x, %y, %z; st.global.f32 [%a+888], %r;
+  ld.global.f32 %x, [%a+48]; ld.global.f32 %y, [%a+52]; ld.global.f32 %z, [%a+56]; fma.rn.f32 %r, %x, %y, %z; st.global.f32 [%a+892], %r;
+  ld.global.f32 %x, [%a+60]; ld.global.f32 %y, [%a+64]; ld.global.f32 %z, [%a+68]; fma.rn.f32 %r, %x, %y, %z; st.global.f32 [%a+896], %r;
+  ld.global.f32 %x, [%a+72]; ld.global.f32 %y, [%a+76]; ld.global.f32 %z, [%a+80]; fma.rn.f32 %r, %x, %y, %z; st.global.f32 [%a+900], %r;
+  ld.global.f32 %x, [%a+84]; ld.global.f32 %y, [%a+88]; ld.global.f32 %z, [%a+92]; fma.rn.f32 %r, %x, %y, %z; st.global.f32 [%a+904], %r;
+  ld.global.f32 %x, [%a+96]; ld.global.f32 %y, [%a+100]; ld.global.f32 %z, [%a+104]; fma.rn.f32 %r, %x, %y, %z; st.global.f32 [%a+908], %r;
+  ld.global.f32 %x, [%a+108]; ld.global.f32 %y, [%a+112]; ld.global.f32 %z, [%a+116]; fma.rn.f32 %r, %x, %y, %z; st.global.f32 [%a+912], %r;
+  ld.global.f32 %x, [%a+120]; ld.global.f32 %y, [%a+124]; ld.global.f32 %z, [%a+128]; fma.rn.ftz.f32 %r, %x, %y, %z; st.global.f32 [%a+916], %r;
+  ld.global.f32 %x, [%a+132]; ld.global.f32 %y, [%a+136]; ld.global.f32 %z, [%a+140]; fma.rn.f32 %r, %x, %y, %z; st.global.f32 [%a+920], %r;
+  ld.global.f32 %x, [%a+144]; ld.global.f32 %y, [%a+148]; ld.global.f32 %z, [%a+152]; fma.rn.ftz.f32 %r, %x, %y, %z; st.global.f32 [%a+924], %r;
+  ld.global.f32 %x, [%a+156]; ld.global.f32 %y, [%a+160]; ld.global.f32 %z, [%a+164]; fma.rn.ftz.f32 %r, %x, %y, %z; st.global.f32 [%a+928], %r;
+  ld.global.f32 %x, [%a+168]; ld.global.f32 %y, [%a+172]; ld.global.f32 %z, [%a+176]; fma.rn.f32 %r, %x, %y, %z; st.global.f32 [%a+932], %r;
+  ld.global.f32 %x, [%a+180]; ld.global.f32 %y, [%a+184]; ld.global.f32 %z, [%a+188]; fma.rz.ftz.f32 %r, %x, %y, %z; st.global.f32 [%a+936], %r;
+  ld.global.f32 %x, [%a+192]; ld.global.f32 %y, [%a+196]; ld.global.f32 %z, [%a+200]; fma.rz.f32 %r, %x, %y, %z; st.global.f32 [%a+940], %r;
+  ld.global.f32 %x, [%a+204]; ld.global.f32 %y, [%a+208]; ld.global.f32 %z, [%a+212]; fma.rz.ftz.f32 %r, %x, %y, %z; st.global.f32 [%a+944], %r;
+  ld.global.f32 %x, [%a+216]; ld.global.f32 %y, [%a+220]; ld.global.f32 %z, [%a+224]; fma.rz.ftz.f32 %r, %x, %y, %z; st.global.f32 [%a+948], %r;
+  ld.global.f32 %x, [%a+228]; ld.global.f32 %y, [%a+232]; ld.global.f32 %z, [%a+236]; fma.rz.f32 %r, %x, %y, %z; st.global.f32 [%a+952], %r;
+  ld.global.f32 %x, [%a+240]; ld.global.f32 %y, [%a+244]; ld.global.f32 %z, [%a+248]; fma.rm.ftz.f32 %r, %x, %y, %z; st.global.f32 [%a+956], %r;
+  ld.global.f32 %x, [%a+252]; ld.global.f32 %y, [%a+256]; ld.global.f32 %z, [%a+260]; fma.rm.f32 %r, %x, %y, %z; st.global.f32 [%a+960], %r;
+  ld.global.f32 %x, [%a+264]; ld.global.f32 %y, [%a+268]; ld.global.f32 %z, [%a+272]; fma.rm.ftz.f32 %r, %x, %y, %z; st.global.f32 [%a+964], %r;
+  ld.global.f32 %x, [%a+276]; ld.global.f32 %y, [%a+280]; ld.global.f32 %z, [%a+284]; fma.rm.ftz.f32 %r, %x, %y, %z; st.global.f32 [%a+968], %r;
+  ld.global.f32 %x, [%a+288]; ld.global.f32 %y, [%a+292]; ld.global.f32 %z, [%a+296]; fma.rm.f32 %r, %x, %y, %z; st.global.f32 [%a+972], %r;
+  ld.global.f32 %x, [%a+300]; ld.global.f32 %y, [%a+304]; ld.global.f32 %z, [%a+308]; fma.rp.ftz.f32 %r, %x, %y, %z; st.global.f32 [%a+976], %r;
+  ld.global.f32 %x, [%a+312]; ld.global.f32 %y, [%a+316]; ld.global.f32 %z, [%a+320]; fma.rp.f32 %r, %x, %y, %z; st.global.f32 [%a+980], %r;
+  ld.global.f32 %x, [%a+324]; ld.global.f32 %y, [%a+328]; ld.global.f32 %z, [%a+332]; fma.rp.ftz.f32 %r, %x, %y, %z; st.global.f32 [%a+984], %r;
+  ld.global.f32 %x, [%a+336]; ld.global.f32 %y, [%a+340]; ld.global.f32 %z, [%a+344]; fma.rp.ftz.f32 %r, %x, %y, %z; st.global.f32 [%a+988], %r;
+  ld.global.f32 %x, [%a+348]; ld.global.f32 %y, [%a+352]; ld.global.f32 %z, [%a+356]; fma.rp.f32 %r, %x, %y, %z; st.global.f32 [%a+992], %r;
+  ld.global.f32 %x, [%a+360]; ld.global.f32 %y, [%a+364]; ld.global.f32 %z, [%a+368]; fma.rn.ftz.f32 %r, %x, %y, %z; st.global.f32 [%a+996], %r;
+  ld.global.f32 %x, [%a+372]; ld.global.f32 %y, [%a+376]; ld.global.f32 %z, [%a+380]; fma.rn.ftz.f32 %r, %x, %y, %z; st.global.f32 [%a+1000], %r;
+  ld.global.f32 %x, [%a+384]; ld.global.f32 %y, [%a+388]; ld.global.f32 %z, [%a+392]; fma.rn.ftz.f32 %r, %x, %y, %z; st.global.f32 [%a+1004], %r;
+  ld.global.f32 %x, [%a+396]; ld.global.f32 %y, [%a+400]; ld.global.f32 %z, [%a+404]; fma.rn.ftz.f32 %r, %x, %y, %z; st.global.f32 [%a+1008], %r;
+  ld.global.f32 %x, [%a+408]; ld.global.f32 %y, [%a+412]; ld.global.f32 %z, [%a+416]; fma.rn.ftz.f32 %r, %x, %y, %z; st.global.f32 [%a+1012], %r;
+  ld.global.f32 %x, [%a+420]; ld.global.f32 %y, [%a+424]; ld.global.f32 %z, [%a+428]; fma.rn.ftz.f32 %r, %x, %y, %z; st.global.f32 [%a+1016], %r;
+  ld.global.f32 %x, [%a+432]; ld.global.f32 %y, [%a+436]; ld.global.f32 %z, [%a+440]; fma.rn.f32 %r, %x, %y, %z; st.global.f32 [%a+1020], %r;
+  ld.global.f32 %x, [%a+444]; ld.global.f32 %y, [%a+448]; ld.global.f32 %z, [%a+452]; fma.rm.ftz.f32 %r, %x, %y, %z; st.global.f32 [%a+1024], %r;
+  ld.global.f32 %x, [%a+456]; ld.global.f32 %y, [%a+460]; ld.global.f32 %z, [%a+464]; fma.rn.ftz.f32 %r, %x, %y, %z; st.global.f32 [%a+1028], %r;
+  ld.global.f32 %x, [%a+468]; ld.global.f32 %y, [%a+472]; ld.global.f32 %z, [%a+476]; fma.rn.ftz.f32 %r, %x, %y, %z; st.global.f32 [%a+1032], %r;
+  ld.global.f32 %x, [%a+480]; ld.global.f32 %y, [%a+484]; ld.global.f32 %z, [%a+488]; fma.rn.f32 %r, %x, %y, %z; st.global.f32 [%a+1036], %r;
+  ld.global.f32 %x, [%a+492]; ld.global.f32 %y, [%a+496]; ld.global.f32 %z, [%a+500]; fma.rz.ftz.f32 %r, %x, %y, %z; st.global.f32 [%a+1040], %r;
+  ld.global.f32 %x, [%a+504]; ld.global.f32 %y, [%a+508]; ld.global.f32 %z, [%a+512]; fma.rz.ftz.f32 %r, %x, %y, %z; st.global.f32 [%a+1044], %r;
+  ld.global.f32 %x, [%a+516]; ld.global.f32 %y, [%a+520]; ld.global.f32 %z, [%a+524]; fma.rz.f32 %r, %x, %y, %z; st.global.f32 [%a+1048], %r;
+  ld.global.f32 %x, [%a+528]; ld.global.f32 %y, [%a+532]; ld.global.f32 %z, [%a+536]; fma.rm.ftz.f32 %r, %x, %y, %z; st.global.f32 [%a+1052], %r;
+  ld.global.f32 %x, [%a+540]; ld.global.f32 %y, [%a+544]; ld.global.f32 %z, [%a+548]; fma.rm.ftz.f32 %r, %x, %y, %z; st.global.f32 [%a+1056], %r;
+  ld.global.f32 %x, [%a+552]; ld.global.f32 %y, [%a+556]; ld.global.f32 %z, [%a+560]; fma.rm.f32 %r, %x, %y, %z; st.global.f32 [%a+1060], %r;
+  ld.global.f32 %x, [%a+564]; ld.global.f32 %y, [%a+568]; ld.global.f32 %z, [%a+572]; fma.rp.ftz.f32 %r, %x, %y, %z; st.global.f32 [%a+1064], %r;
+  ld.global.f32 %x, [%a+576]; ld.global.f32 %y, [%a+580]; ld.global.f32 %z, [%a+584]; fma.rp.ftz.f32 %r, %x, %y, %z; st.global.f32 [%a+1068], %r;
+  ld.global.f32 %x, [%a+588]; ld.global.f32 %y, [%a+592]; ld.global.f32 %z, [%a+596]; fma.rp.f32 %r, %x, %y, %z; st.global.f32 [%a+1072], %r;
+  ld.global.f32 %x, [%a+600]; ld.global.f32 %y, [%a+604]; ld.global.f32 %z, [%a+608]; fma.rn.sat.f32 %r, %x, %y, %z; st.global.f32 [%a+1076], %r;
+  ld.global.f32 %x, [%a+612]; ld.global.f32 %y, [%a+616]; ld.global.f32 %z, [%a+620]; fma.rn.sat.f32 %r, %x, %y, %z; st.global.f32 [%a+1080], %r;
+  ld.global.f32 %x, [%a+624]; ld.global.f32 %y, [%a+628]; ld.global.f32 %z, [%a+632]; fma.rn.sat.f32 %r, %x, %y, %z; st.global.f32 [%a+1084], %r;
+  ld.global.f32 %x, [%a+636]; ld.global.f32 %y, [%a+640]; ld.global.f32 %z, [%a+644]; fma.rn.sat.f32 %r, %x, %y, %z; st.global.f32 [%a+1088], %r;
+  ld.global.f32 %x, [%a+648]; ld.global.f32 %y, [%a+652]; ld.global.f32 %z, [%a+656]; fma.rn.sat.f32 %r, %x, %y, %z; st.global.f32 [%a+1092], %r;
+  ld.global.f32 %x, [%a+660]; ld.global.f32 %y, [%a+664]; ld.global.f32 %z, [%a+668]; fma.rn.sat.f32 %r, %x, %y, %z; st.global.f32 [%a+1096], %r;
+  ld.global.f32 %x, [%a+672]; ld.global.f32 %y, [%a+676]; ld.global.f32 %z, [%a+680]; fma.rn.sat.f32 %r, %x, %y, %z; st.global.f32 [%a+1100], %r;
+  ld.global.f32 %x, [%a+684]; ld.global.f32 %y, [%a+688]; ld.global.f32 %z, [%a+692]; fma.rn.sat.f32 %r, %x, %y, %z; st.global.f32 [%a+1104], %r;
+  ld.global.f32 %x, [%a+696]; ld.global.f32 %y, [%a+700]; ld.global.f32 %z, [%a+704]; fma.rn.sat.f32 %r, %x, %y, %z; st.global.f32 [%a+1108], %r;
+  ld.global.f32 %x, [%a+708]; ld.global.f32 %y, [%a+712]; ld.global.f32 %z, [%a+716]; fma.rn.ftz.sat.f32 %r, %x, %y, %z; st.global.f32 [%a+1112], %r;
+  ld.global.f32 %x, [%a+720]; ld.global.f32 %y, [%a+724]; ld.global.f32 %z, [%a+728]; fma.rn.sat.f32 %r, %x, %y, %z; st.global.f32 [%a+1116], %r;
+  ld.global.f32 %x, [%a+732]; ld.global.f32 %y, [%a+736]; ld.global.f32 %z, [%a+740]; fma.rn.sat.f32 %r, %x, %y, %z; st.global.f32 [%a+1120], %r;
+  ld.global.f32 %x, [%a+744]; ld.global.f32 %y, [%a+748]; ld.global.f32 %z, [%a+752]; fma.rn.sat.f32 %r, %x, %y, %z; st.global.f32 [%a+1124], %r;
+  ld.global.f32 %x, [%a+756]; ld.global.f32 %y, [%a+760]; ld.global.f32 %z, [%a+764]; fma.rn.sat.ftz.f32 %r, %x, %y, %z; st.global.f32 [%a+1128], %r;
+  ld.global.f32 %x, [%a+768]; ld.global.f32 %y, [%a+772]; ld.global.f32 %z, [%a+776]; fma.rn.f32 %r, %x, %y, %z; st.global.f32 [%a+1132], %r;
+  ld.global.f32 %x, [%a+780]; ld.global.f32 %y, [%a+784]; ld.global.f32 %z, [%a+788]; fma.rz.f32 %r, %x, %y, %z; st.global.f32 [%a+1136], %r;
+  ld.global.f32 %x, [%a+792]; ld.global.f32 %y, [%a+796]; ld.global.f32 %z, [%a+800]; fma.rm.f32 %r, %x, %y, %z; st.global.f32 [%a+1140], %r;
+  ld.global.f32 %x, [%a+804]; ld.global.f32 %y, [%a+808]; ld.global.f32 %z, [%a+812]; fma.rn.f32 %r, %x, %y, %z; st.global.f32 [%a+1144], %r;
+  ld.global.f32 %x, [%a+816]; ld.global.f32 %y, [%a+820]; ld.global.f32 %z, [%a+824]; fma.rp.f32 %r, %x, %y, %z; st.global.f32 [%a+1148], %r;
+  ld.global.f32 %x, [%a+828]; ld.global.f32 %y, [%a+832]; ld.global.f32 %z, [%a+836]; fma.rz.f32 %r, %x, %y, %z; st.global.f32 [%a+1152], %r;
+  ld.global.f32 %x, [%a+840]; ld.global.f32 %y, [%a+844]; ld.global.f32 %z, [%a+848]; fma.rn.f32 %r, %x, %y, %z; st.global.f32 [%a+1156], %r;
+  ld.global.f32 %x, [%a+852]; ld.global.f32 %y, [%a+856]; ld.global.f32 %z, [%a+860]; fma.rm.f32 %r, %x, %y, %z; st.global.f32 [%a+1160], %r;
+  ld.global.f32 %x, [%a+864]; ld.global.f32 %y, [%a+868]; ld.global.f32 %z, [%a+872]; fma.rp.f32 %r, %x, %y, %z; st.global.f32 [%a+1164], %r;
+  ret;
+}

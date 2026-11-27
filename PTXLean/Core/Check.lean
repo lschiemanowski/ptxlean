@@ -233,11 +233,22 @@ def declError (table : FeatureTable) (cfg : Config) (site : Site) (fn : String) 
   else if !initOk cfg site d then some (.badInit fn d.name)
   else ((declFeatures d).find? fun ft => !table.available cfg ft).map (.unavailableType fn d.name)
 
+/-- A register as a formal parameter has at least 32 bits: "Parameters in the `.reg` state
+space must be at least 32-bits in size" (7.1, for the ABI, which is the only convention on
+the targets in scope). `ptxas` accepts a narrower one in a declaration and fails when such
+a function is called. -/
+def regParamOk (d : VarDecl) : Bool :=
+  match d.space, d.type with
+  | .reg, .data t => decide (32 ≤ t.width)
+  | _, _          => true
+
 /-- What is wrong with a list of return parameters and one of input parameters, if
-anything. There is at most one return value (the ABI), and a kernel has none. -/
+anything. There is at most one return value (the ABI), and a kernel has none; a register
+among them has at least 32 bits. -/
 def signatureError (table : FeatureTable) (cfg : Config) (kind : FuncKind) (fn : String)
     (ret params : List VarDecl) : Option CheckError :=
-  if ret.length > 1 || (kind == .entry && !ret.isEmpty) then some (.badSignature fn) else
+  if ret.length > 1 || (kind == .entry && !ret.isEmpty) ||
+      !(ret ++ params).all regParamOk then some (.badSignature fn) else
   (ret.findSome? (declError table cfg .funcRet fn)).or
     (params.findSome?
       (declError table cfg (if kind == .entry then .entryParam else .funcParam) fn))

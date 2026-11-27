@@ -367,10 +367,21 @@ theorem generic?_toSpace? (w : Windows) (s : StateSpace) (a off : Nat) (rank : N
   all_goals simp_all [generic?, window?]
   all_goals omega
 
+/-- In well-formed windows no window is larger than a state space has addresses. -/
+theorem size_le_of_wellFormed (w : Windows) (bits : Nat) (hw : w.wellFormed bits = true) :
+    w.const.size ≤ 2 ^ w.spaceBits ∧ w.local.size ≤ 2 ^ w.spaceBits ∧
+      w.shared.size ≤ 2 ^ w.spaceBits ∧ w.param.size ≤ 2 ^ w.spaceBits := by
+  have h : (w.all.all fun v => decide (v.size ≤ 2 ^ w.spaceBits)) = true := by
+    simp only [wellFormed, Bool.and_eq_true] at hw
+    exact hw.1.1.1.1.1.1.1.1.1.1
+  simpa [all] using h
+
 /-- An access that names a state space, at an address converted from a generic one, reads
 the same memory at the same offset as an access at the generic address. -/
-theorem route_toSpace? (w : Windows) (s : StateSpace) (a off : Nat) (rank : Nat := 0)
+theorem route_toSpace? (w : Windows) (bits : Nat) (hw : w.wellFormed bits = true)
+    (s : StateSpace) (a off : Nat) (rank : Nat := 0)
     (h : w.toSpace? s a rank = some off) : w.route s off = w.resolve a := by
+  obtain ⟨hc, hl, hs, hp⟩ := size_le_of_wellFormed w bits hw
   simp only [toSpace?, inSpace, resolve, Window.contains, Bool.and_eq_true,
     decide_eq_true_eq] at h
   cases s <;> repeat' split at h
@@ -380,6 +391,8 @@ theorem route_toSpace? (w : Windows) (s : StateSpace) (a off : Nat) (rank : Nat 
     all_goals first
       | rfl
       | (exfalso; omega)
+      | (congr 1; apply Nat.mod_eq_of_lt; omega)
+      | (apply Nat.mod_eq_of_lt; omega)
 
 /-- An offset in the slice of a rank belongs to the CTA of that rank. -/
 theorem owner_sliceBase (w : Windows) (rank off : Nat) (h : off < w.slice) :

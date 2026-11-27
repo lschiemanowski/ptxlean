@@ -31,7 +31,9 @@ int main(int argc, char **argv) {
   static char log[8192]; CUjit_option opts[2] = {CU_JIT_ERROR_LOG_BUFFER, CU_JIT_ERROR_LOG_BUFFER_SIZE_BYTES};
   void *vals[2] = {log, (void *)(size_t)sizeof log};
   CUresult r = cuModuleLoadDataEx(&mod, src, 2, opts, vals);
-  if (r != CUDA_SUCCESS) { fprintf(stderr, "load failed (%d): %s\n", (int)r, log); return 1; }
+  // Exit code 4: the driver does not accept the module. Other failures (no device, no
+  // driver, a launch that fails) exit with 1, a refused launch with 3.
+  if (r != CUDA_SUCCESS) { fprintf(stderr, "load failed (%d): %s\n", (int)r, log); return 4; }
   CK(cuModuleGetFunction(&fn, mod, argv[2]));
   CK(cuMemAlloc(&d, size)); CK(cuMemcpyHtoD(d, buf, size));
   void *args[1] = {&d};

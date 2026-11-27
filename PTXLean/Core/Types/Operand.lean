@@ -97,6 +97,11 @@ def valid (t : VarType) : Bool :=
     (t.len == 1 ||
       ((t.len == 2 || t.len == 4) && t.base != .pred && decide (t.width ≤ 128)))
 
+/-- A selector for component `i` (`.x`, `.y`, `.z`, `.w` are components 0 to 3) may be
+applied to an operand of this type: it is a vector, and has that component. A scalar has
+no components to select, although it is stored like a vector of one. -/
+def selects (t : VarType) (i : Nat) : Bool := decide (1 < t.len) && decide (i < t.len)
+
 /-- Component `i` of a vector (`.x`, `.y`, `.z`, `.w` are components 0 to 3). -/
 def component (t : VarType) (v : BitVec t.width) (i : Nat) : BitVec t.base.width :=
   Bits.lane t.base.width t.base.width v i

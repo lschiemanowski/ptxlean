@@ -1,0 +1,78 @@
+// What a function receives for a constant, and for a register of a compatible type.
+//
+// "Arguments may be `.param` variables, `.reg` variables, or constants"; "a constant that
+// can be represented in the type of the formal parameter" (7.1). The functions return the
+// bits of their parameter: `f32`, `f64`, `u32`, `s32`, `u64`, `b64`, `b32` take a register
+// of that type; `pf32`, `pu64`, `pu32` a `.param` variable. On an RTX 5090 a constant
+// arrives as `Const.toBits?` of the core converts it to the type of the parameter: an
+// integer cut to the width, a double rounded to a single, a NaN with its payload cut.
+//
+// Eight bytes each, in this order:
+//    0  f32(2.5)
+//    8  f32(0d4004000000000000)
+//   16  f32(0f40200000)
+//   24  f32(0d7ff8000020000000)
+//   32  f32(0.1)
+//   40  f32(1e40)
+//   48  f64(2.5)
+//   56  f64(0d7ff8000000000001)
+//   64  u32(0x123456789)
+//   72  u32(-1)
+//   80  s32(-7)
+//   88  s32(0x80000000)
+//   96  u64(-1)
+//  104  b64(7)
+//  112  b64(0d4004000000000000)
+//  120  b32(0f40200000)
+//  128  b32(0x1ffffffff)
+//  136  pf32(2.5)
+//  144  pu64(-2)
+//  152  pu32(0x123456789)
+//  160  u32(%s)   (a `.s32` register holding -5)
+//  168  f32(%br)   (a `.b32` register holding the bits of 1.5)
+//  176  b32(2.5)   (the core rejects this call: the device passes 0)
+//  184  f64(0f40200000)   (the core rejects this call: the 32 bits, zero-extended)
+.version 9.2
+.target sm_120
+.address_size 64
+.func (.reg .b32 %res) f32 (.reg .f32 %a) { mov.b32 %res, %a; ret; }
+.func (.reg .b64 %res) f64 (.reg .f64 %a) { mov.b64 %res, %a; ret; }
+.func (.reg .b32 %res) u32 (.reg .u32 %a) { mov.b32 %res, %a; ret; }
+.func (.reg .b32 %res) s32 (.reg .s32 %a) { mov.b32 %res, %a; ret; }
+.func (.reg .b64 %res) u64 (.reg .u64 %a) { mov.b64 %res, %a; ret; }
+.func (.reg .b64 %res) b64 (.reg .b64 %a) { mov.b64 %res, %a; ret; }
+.func (.reg .b32 %res) b32 (.reg .b32 %a) { mov.b32 %res, %a; ret; }
+.func (.reg .b32 %res) pf32 (.param .f32 a) { ld.param.b32 %res, [a]; ret; }
+.func (.reg .b64 %res) pu64 (.param .u64 a) { ld.param.b64 %res, [a]; ret; }
+.func (.reg .b32 %res) pu32 (.param .u32 a) { ld.param.b32 %res, [a]; ret; }
+.visible .entry k(.param .u64 pbuf)
+{
+  .reg .u64 %a; .reg .b32 %r; .reg .b64 %d; .reg .s32 %s; .reg .f32 %f; .reg .b32 %br;
+  ld.param.u64 %a, [pbuf];
+  mov.s32 %s, -5; mov.f32 %f, 1.5; mov.b32 %br, %f; mov.b64 %d, 0;
+  call (%r), f32, (2.5); st.global.b32 [%a+0], %r;
+  call (%r), f32, (0d4004000000000000); st.global.b32 [%a+8], %r;
+  call (%r), f32, (0f40200000); st.global.b32 [%a+16], %r;
+  call (%r), f32, (0d7ff8000020000000); st.global.b32 [%a+24], %r;
+  call (%r), f32, (0.1); st.global.b32 [%a+32], %r;
+  call (%r), f32, (1e40); st.global.b32 [%a+40], %r;
+  call (%d), f64, (2.5); st.global.b64 [%a+48], %d;
+  call (%d), f64, (0d7ff8000000000001); st.global.b64 [%a+56], %d;
+  call (%r), u32, (0x123456789); st.global.b32 [%a+64], %r;
+  call (%r), u32, (-1); st.global.b32 [%a+72], %r;
+  call (%r), s32, (-7); st.global.b32 [%a+80], %r;
+  call (%r), s32, (0x80000000); st.global.b32 [%a+88], %r;
+  call (%d), u64, (-1); st.global.b64 [%a+96], %d;
+  call (%d), b64, (7); st.global.b64 [%a+104], %d;
+  call (%d), b64, (0d4004000000000000); st.global.b64 [%a+112], %d;
+  call (%r), b32, (0f40200000); st.global.b32 [%a+120], %r;
+  call (%r), b32, (0x1ffffffff); st.global.b32 [%a+128], %r;
+  call (%r), pf32, (2.5); st.global.b32 [%a+136], %r;
+  call (%d), pu64, (-2); st.global.b64 [%a+144], %d;
+  call (%r), pu32, (0x123456789); st.global.b32 [%a+152], %r;
+  call (%r), u32, (%s); st.global.b32 [%a+160], %r;
+  call (%r), f32, (%br); st.global.b32 [%a+168], %r;
+  call (%r), b32, (2.5); st.global.b32 [%a+176], %r;
+  call (%d), f64, (0f40200000); st.global.b64 [%a+184], %d;
+  ret;
+}

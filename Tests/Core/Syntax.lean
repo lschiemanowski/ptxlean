@@ -195,6 +195,11 @@ example : use (i 4294967295) s32 = some 0xffffffff := by decide +kernel
 example : use (i 65537) u16 = some 1 := by decide +kernel
 example : use (-i 1) u16 = some 0xffff := by decide +kernel
 example : use (i 0x12345) b16 = some 0x2345 := by decide +kernel
+-- For `.b128` the 64 bits of the constant are the low half and the high half is zero,
+-- also for a negative constant (scripts/probes/operands.ptx).
+example : use (i 1) b128 = some 1 := by decide +kernel
+example : use (-i 1) b128 = some 0xffffffff_ffffffff := by decide +kernel
+example : use (F 1) b128 = none := by decide +kernel
 -- A predicate is true for any nonzero integer.
 example : use (i 2) pred = some 1 := by decide +kernel
 example : use (i 0) pred = some 0 := by decide +kernel
@@ -225,10 +230,20 @@ example : use (ConstExpr.f64Bits 0x3FF0000000000000) b32 = none := by decide +ke
 example : use (ConstExpr.f32Bits 0x3F800000) b64 = none := by decide +kernel
 example : use (ConstExpr.f32Bits 0x3F800000) s32 = none := by decide +kernel
 
--- STRICTER: a NaN double for `.f32` (`ptxas` gives 0x7fc00000), and an exact
--- single-precision constant for `.f64` (`ptxas` zero-extends its 32 bits: 0x3dcccccd).
-example : use (ConstExpr.f64Bits 0x7FF8000000000001) f32 = none := by decide +kernel
+-- STRICTER: an exact single-precision constant for `.f64` (`ptxas` zero-extends its 32
+-- bits: 0x3dcccccd).
 example : use (ConstExpr.f32Bits 0x3DCCCCCD) f64 = none := by decide +kernel
+
+-- A NaN double for `.f32` keeps its sign and the upper 23 bits of its payload, and becomes
+-- quiet. The spec does not say which NaN it becomes; these are the values of
+-- `scripts/probes/nan-const.ptx` on an RTX 5090.
+example : [0x7ff8000000000000, 0xfff8000000000000, 0x7ff0000000000001, 0x7ff4000000000000,
+           0x7ff8000020000000, 0x7ff8000010000000, 0x7fffffffffffffff, 0xfff0000000000001,
+           0x7ffaaaaaaaaaaaaa, 0x7ff7ffffe0000000].map (fun v => use (ConstExpr.f64Bits v) f32)
+    = [0x7fc00000, 0xffc00000, 0x7fc00000, 0x7fe00000, 0x7fc00001, 0x7fc00000, 0x7fffffff,
+       0xffc00000, 0x7fd55555, 0x7fffffff].map some := by decide +kernel
+-- The low bit of this payload is lost.
+example : use (ConstExpr.f64Bits 0x7FF8000000000001) f32 = some 0x7fc00000 := by decide +kernel
 end
 
 /-! ## A module, written out

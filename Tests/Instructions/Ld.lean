@@ -1,0 +1,360 @@
+module
+
+import PTXLean.Core
+import PTXLean.Instructions
+import Tests.Instructions.Common
+
+/-!
+# Checked examples for `ld`
+
+What the decoder of `PTXLean/Instructions/Ld.lean` says, with one example for each probe
+on `ld` of `scripts/probes/instructions.sh`, under the same name
+(`Tests/Instructions/Common.lean` says how to read them). What the programs do is compared
+with an RTX 5090 by `lake exe instrfuzz`.
+-/
+
+namespace PTX.Tests.Instructions.Ld
+
+open DataType
+open PTX.Tests.Syntax PTX.Tests.Linked PTX.Tests.Variables PTX.Tests.Instructions
+
+-- ld-global-variable
+example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
+    = .accepted := by decide +kernel
+-- ld-variable-offset
+example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.sum "g" (.int 4))]])
+    = .accepted := by decide +kernel
+-- ld-register
+example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.ident "%d")]])
+    = .accepted := by decide +kernel
+-- ld-register-offset
+example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.sum "%d" (.int 8))]])
+    = .accepted := by decide +kernel
+-- ld-negative-offset
+example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.sum "%d" (.un .neg (.int 8)))]])
+    = .accepted := by decide +kernel
+-- ld-generic-register: without a state space the address is generic
+example : verdict (ins "ld" ["u32"] [r "%r", .brackets [.atom (.ident "%d")]])
+    = .accepted := by decide +kernel
+-- ld-generic-global
+example : verdict (ins "ld" ["u32"] [r "%r", .brackets [.atom (.ident "g")]])
+    = .accepted := by decide +kernel
+-- ld-generic-shared
+example : verdict (ins "ld" ["u32"] [r "%r", .brackets [.atom (.ident "s")]])
+    = .accepted := by decide +kernel
+-- ld-generic-local
+example : verdict (ins "ld" ["u32"] [r "%r", .brackets [.atom (.ident "l")]])
+    = .accepted := by decide +kernel
+-- ld-generic-const
+example : verdict (ins "ld" ["u32"] [r "%r", .brackets [.atom (.ident "c")]])
+    = .invalid := by decide +kernel
+-- ld-generic-param
+example : verdict (ins "ld" ["u64"] [r "%d", .brackets [.atom (.ident "pbuf")]])
+    = .invalid := by decide +kernel
+-- ld-const
+example : verdict (ins "ld" ["const", "u32"] [r "%r", .brackets [.atom (.ident "c")]])
+    = .accepted := by decide +kernel
+-- ld-shared
+example : verdict (ins "ld" ["shared", "u32"] [r "%r", .brackets [.atom (.ident "s")]])
+    = .accepted := by decide +kernel
+-- ld-shared-cta
+example : verdict (ins "ld" ["shared::cta", "u32"] [r "%r", .brackets [.atom (.ident "s")]])
+    = .accepted := by decide +kernel
+-- ld-local
+example : verdict (ins "ld" ["local", "u32"] [r "%r", .brackets [.atom (.ident "l")]])
+    = .accepted := by decide +kernel
+-- ld-param
+example : verdict (ins "ld" ["param", "u64"] [r "%d", .brackets [.atom (.ident "pbuf")]])
+    = .accepted := by decide +kernel
+-- ld-param-entry
+example : verdict (ins "ld" ["param::entry", "u64"] [r "%d", .brackets [.atom (.ident "pbuf")]])
+    = .accepted := by decide +kernel
+-- ld-param-func-of-kernel: COARSE: `.param::func` is valid for a variable of a device function;
+--   the decoder does not see that `pbuf` is a kernel parameter
+example : verdict (ins "ld" ["param::func", "u64"] [r "%d", .brackets [.atom (.ident "pbuf")]])
+    = .undefined := by decide +kernel
+-- ld-param-register: PART
+example : verdict (ins "ld" ["param", "u64"] [r "%d", .brackets [.atom (.ident "%d")]])
+    = .undefined := by decide +kernel
+-- ld-space-mismatch: the state space must be that of the variable (6.4.1)
+example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.ident "s")]])
+    = .invalid := by decide +kernel
+-- ld-space-mismatch-shared
+example : verdict (ins "ld" ["shared", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-space-mismatch-param
+example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.ident "pbuf")]])
+    = .invalid := by decide +kernel
+-- ld-address-bits-register
+example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.ident "%bd")]])
+    = .accepted := by decide +kernel
+-- ld-address-float-register
+example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.ident "%fd")]])
+    = .invalid := by decide +kernel
+-- ld-address-32-bit: PART: the spec extends a narrower address register with zeros (6.4.1);
+--   `ptxas` has no 32-bit addressing
+example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.ident "%r2")]])
+    = .undefined := by decide +kernel
+-- ld-address-16-bit: PART
+example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.ident "%h")]])
+    = .undefined := by decide +kernel
+-- ld-constant-address: PART
+example : verdict (ins "ld" ["local", "u32"] [r "%r", .brackets [.atom (.imm (.int 16))]])
+    = .undefined := by decide +kernel
+-- ld-array-element: PART
+example : verdict (ins "ld" ["global", "u32"] [r "%r", .index (.ident "g") (.imm (.int 4))])
+    = .undefined := by decide +kernel
+-- ld-no-brackets
+example : verdict (ins "ld" ["global", "u32"] [r "%r", r "g"]) = .invalid := by decide +kernel
+-- ld-wider-destination: the value is extended (9.4.1)
+example : verdict (ins "ld" ["global", "u32"] [r "%d", .brackets [.atom (.ident "g")]])
+    = .accepted := by decide +kernel
+-- ld-narrower-destination
+example : verdict (ins "ld" ["global", "u64"] [r "%r", .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-signed-byte
+example : verdict (ins "ld" ["global", "s8"] [r "%s", .brackets [.atom (.ident "g")]])
+    = .accepted := by decide +kernel
+-- ld-float
+example : verdict (ins "ld" ["global", "f32"] [r "%f", .brackets [.atom (.ident "g")]])
+    = .accepted := by decide +kernel
+-- ld-float-bits-register
+example : verdict (ins "ld" ["global", "f32"] [r "%br", .brackets [.atom (.ident "g")]])
+    = .accepted := by decide +kernel
+-- ld-float-wider-bits-register
+example : verdict (ins "ld" ["global", "f32"] [r "%bd", .brackets [.atom (.ident "g")]])
+    = .accepted := by decide +kernel
+-- ld-float-integer-register
+example : verdict (ins "ld" ["global", "f32"] [r "%r", .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-b128
+example : verdict (ins "ld" ["global", "b128"] [r "%q", .brackets [.atom (.ident "g")]])
+    = .accepted := by decide +kernel
+-- ld-pred
+example : verdict (ins "ld" ["global", "pred"] [r "%p", .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-f16
+example : verdict (ins "ld" ["global", "f16"] [r "%h", .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-bucket
+example : verdict (ins "ld" ["global", "u32"] [.atom .bucket, .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-component-destination: DEVICE. `ptxas` crashes on the next one, so no load into a
+--   component is defined (docs/deviations.md, A10).
+example : verdict (ins "ld" ["global", "u32"] [sel "%v" 0, .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-shared-component: `ptxas` crashes.
+example : verdict (ins "ld" ["shared", "u32"] [sel "%v" 1, .brackets [.atom (.ident "s")]])
+    = .undefined := by decide +kernel
+-- ld-signed-into-b128: DEVICE. Table 28 says sign-extended; the device extends to 64 bits
+--   only (docs/deviations.md, D3).
+example : verdict (ins "ld" ["global", "s8"] [r "%q", .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-s64-into-b128
+example : verdict (ins "ld" ["global", "s64"] [r "%q", .brackets [.atom (.ident "g")]])
+    = .accepted := by decide +kernel
+-- ld-unsigned-into-b128
+example : verdict (ins "ld" ["global", "u8"] [r "%q", .brackets [.atom (.ident "g")]])
+    = .accepted := by decide +kernel
+-- ld-guard
+example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.ident "g")]] (gd "%p"))
+    = .accepted := by decide +kernel
+-- ld-guard-component: DEVICE
+example : verdict (ins "ld" ["global", "u32"] [sel "%v" 1, .brackets [.atom (.ident "g")]] (gd "%p"))
+    = .undefined := by decide +kernel
+-- ld-vector: PART
+example : verdict (ins "ld" ["global", "v4", "u32"] [r "%v", .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-weak
+example : verdict (ins "ld" ["weak", "global", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
+    = .accepted := by decide +kernel
+-- ld-volatile: PART
+example : verdict (ins "ld" ["volatile", "global", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-relaxed: PART
+example : verdict (ins "ld" ["relaxed", "gpu", "global", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-cache-operator: PART
+example : verdict (ins "ld" ["global", "ca", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-cache-hint: PART
+example : verdict (ins "ld" ["global", "L1::evict_last", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-cluster: PART
+example : verdict (ins "ld" ["shared::cluster", "u32"] [r "%r", .brackets [.atom (.ident "s")]])
+    = .undefined := by decide +kernel
+-- ld-weak-volatile
+example : verdict (ins "ld" ["weak", "volatile", "global", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-weak-twice
+example : verdict (ins "ld" ["weak", "weak", "global", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-two-spaces
+example : verdict (ins "ld" ["global", "shared", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-scope-alone
+example : verdict (ins "ld" ["cta", "global", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-two-types
+example : verdict (ins "ld" ["global", "u32", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-no-type
+example : verdict (ins "ld" ["global"] [r "%r", .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-one-operand
+example : verdict (ins "ld" ["global", "u32"] [r "%r"]) = .invalid := by decide +kernel
+-- ld-operands-swapped
+example : verdict (ins "ld" ["global", "u32"] [.brackets [.atom (.ident "g")], r "%r"])
+    = .invalid := by decide +kernel
+-- ld-third-operand
+example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.ident "g")], n 0])
+    = .invalid := by decide +kernel
+-- ld-vector-braces: PART
+example : verdict (ins "ld" ["global", "v2", "u32"] [.braces [.ident "%r", .ident "%r2"], .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-braces-without-vector
+example : verdict (ins "ld" ["global", "u32"] [.braces [.ident "%r", .ident "%r2"], .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-vector-into-scalar
+example : verdict (ins "ld" ["global", "v2", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-release: `.release` goes with a store
+example : verdict (ins "ld" ["release", "gpu", "global", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-relaxed-without-scope
+example : verdict (ins "ld" ["relaxed", "global", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-volatile-scope
+example : verdict (ins "ld" ["volatile", "cta", "global", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-volatile-local: PART
+example : verdict (ins "ld" ["volatile", "local", "u32"] [r "%r", .brackets [.atom (.ident "l")]])
+    = .undefined := by decide +kernel
+-- ld-relaxed-local
+example : verdict (ins "ld" ["relaxed", "gpu", "local", "u32"] [r "%r", .brackets [.atom (.ident "l")]])
+    = .invalid := by decide +kernel
+-- ld-mmio: PART
+example : verdict (ins "ld" ["mmio", "relaxed", "sys", "global", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-mmio-scope
+example : verdict (ins "ld" ["mmio", "relaxed", "gpu", "global", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-mmio-alone
+example : verdict (ins "ld" ["mmio", "global", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-relaxed-cache-operator
+example : verdict (ins "ld" ["relaxed", "gpu", "global", "ca", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-store-cache-operator
+example : verdict (ins "ld" ["global", "wb", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-two-cache-operators
+example : verdict (ins "ld" ["global", "ca", "cg", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-nc: PART (9.7.10.9)
+example : verdict (ins "ld" ["global", "nc", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-nc-shared
+example : verdict (ins "ld" ["shared", "nc", "u32"] [r "%r", .brackets [.atom (.ident "s")]])
+    = .invalid := by decide +kernel
+-- ld-prefetch-size: PART
+example : verdict (ins "ld" ["global", "L2::64B", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-offset-too-big: STRICTER: an offset is a signed 32-bit number (6.4.1)
+example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.sum "%d" (.int 4294967296))]])
+    = .invalid := by decide +kernel
+-- ld-offset-2-31: STRICTER
+example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.sum "%d" (.int 2147483648))]])
+    = .invalid := by decide +kernel
+-- ld-variable-offset-too-big: STRICTER
+example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.sum "g" (.int 4294967296))]])
+    = .invalid := by decide +kernel
+-- ld-offset-largest
+example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.sum "%d" (.int 2147483647))]])
+    = .accepted := by decide +kernel
+-- ld-param-entry-local
+example : verdict (ins "ld" ["param::entry", "u32"] [r "%r", .brackets [.atom (.ident "l")]])
+    = .invalid := by decide +kernel
+
+/-! ### What a spelling needs to be available
+
+`.shared::cta` reads what `.shared` reads, and `.param::entry` what `.param` reads for a
+kernel parameter, but the sub-qualifiers are newer than the spaces: PTX 7.8 and 8.3
+(`ptxas` agrees). A form keeps what its spelling needs, so the check of a module sees it.
+The table here has the two features; the feature table of the library is not written
+yet. -/
+
+def spellings : FeatureTable := fun f =>
+  if f.name == "::cta" then some [{ since := ⟨7, 8⟩, rule := .all }]
+  else if f.name == "::entry" then some [{ since := ⟨8, 3⟩, rule := .all }]
+  else table f
+
+/-- Whether a kernel with the instruction is valid at a PTX version, on `sm_80`. The
+kernel has a `.shared` array `s`, a parameter `n` and a `.u32` register. -/
+def validAt (version : Version) (i : Stmt) : Bool :=
+  (check spellings PTX.Instructions.decoder
+    (modOf [.var (var .shared b8 "s" [some 64]),
+            .func { kind := .entry, name := "k", params := [par u32 "n"],
+                    body := some [reg u32 "%r", i, ret] }] version 80)).toOption.isSome
+
+def cta : Stmt := ins "ld" ["shared::cta", "u32"] [r "%r", .brackets [.atom (.ident "s")]]
+def entry : Stmt := ins "ld" ["param::entry", "u32"] [r "%r", .brackets [.atom (.ident "n")]]
+def plain : Stmt := ins "ld" ["shared", "u32"] [r "%r", .brackets [.atom (.ident "s")]]
+
+example : (validAt ⟨7, 7⟩ cta, validAt ⟨7, 8⟩ cta) = (false, true) := by decide +kernel
+example : (validAt ⟨8, 2⟩ entry, validAt ⟨8, 3⟩ entry) = (false, true) := by decide +kernel
+example : validAt ⟨7, 7⟩ plain = true := by decide +kernel
+
+/-! ### `.param::entry` at run time
+
+A kernel `k(n)` whose body also declares a `.param` variable `arg`, as for passing an
+argument to a call. `n` is in parameter memory and holds 6; `arg` lives in the frame, in
+local memory, and holds 19. `ld.param` reads either. `ld.param::entry` reads only a kernel
+parameter: for `arg` the behaviour is undefined (9.7.10.8), although `arg` is a `.param`
+variable and the decoder accepts the instruction. -/
+
+def prog : List Stmt :=
+  [.decl (par u32 "arg"), reg u32 "%r0",
+   ins "ld" ["param::entry", "u32"] [r "%r0", .brackets [.atom (.ident "n")]],
+   ins "ld" ["param", "u32"] [r "%r0", .brackets [.atom (.ident "arg")]],
+   ins "ld" ["param::entry", "u32"] [r "%r0", .brackets [.atom (.ident "arg")]],
+   ret]
+
+def launch : Launch :=
+  { entry := 0, grid := ⟨1, 1, 1⟩, block := ⟨1, 1, 1⟩,
+    layout := { windows, vars := [], funcVars := [[none, none]], funcs := [0x80000000] },
+    params := [some ⟨0, 4⟩, none] }
+
+def world : Option (LModule PTX.Instructions.Form × Machine) :=
+  (link PTX.Instructions.decoder
+    (modOf [.func { kind := .entry, name := "k", params := [par u32 "n"], body := some prog }])
+  ).toOption.bind fun m =>
+    (Machine.init m launch
+      { args := [#[6, 0, 0, 0]], shared := [[]],
+        frames := [[[none, some { base := 0, bytes := #[19, 0, 0, 0] }]]] }).map (m, ·)
+
+def steps (m : LModule PTX.Instructions.Form) : Nat → Exec → Except Stop Exec
+  | 0, s     => .ok s
+  | k + 1, s => (Step.thread PTX.Instructions.semantics m ⟨0, 0⟩ s).bind (steps m k)
+
+/-- Register `r0` after `k` steps, or why a step stopped. -/
+def after (k : Nat) : Option (Except Stop (Option Nat)) :=
+  world.map fun (m, M) =>
+    (steps m k ⟨M, []⟩).map fun s =>
+      ((s.machine.thread? ⟨0, 0⟩).bind fun (t : Thread) => t.readReg ⟨0, ⟨u32, 1⟩⟩).map BitVec.toNat
+
+def shows (k : Nat) : Option (Option Nat) := (after k).bind (·.toOption)
+
+def stops (k : Nat) : Option Stop :=
+  (after k).bind fun
+    | .ok _    => none
+    | .error e => some e
+
+example : world.isSome = true := by decide +kernel
+example : shows 1 = some (some 6) := by decide +kernel
+example : shows 2 = some (some 19) := by decide +kernel
+example : stops 3 = some (.failed (.undefined
+    (.violated "ld.param::entry of an address that is not a kernel parameter"))) := by
+  decide +kernel
+
+end PTX.Tests.Instructions.Ld

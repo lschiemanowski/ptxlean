@@ -45,11 +45,12 @@ Decided:
 
 Open (`docs/design.md`, section 10):
 
-- [ ] The effect set: provisional list, unplaced items, primitives versus helpers
+- [ ] The effect set: unplaced items; operand helpers are in the core (decided)
 - [ ] Form of readiness conditions
 - [ ] Collective instructions: one program per group or per thread
 - [ ] Completion of in-flight operations
-- [ ] Interpreters and the theorem relating them
+- [x] Interpreters: one handler, a function of the machine and an oracle (decided
+      2026-11-24, built 2026-11-25); open is only where the trace is produced
 - [ ] Kernel guarantees and the proof calculus
 - [ ] Statement of the trusted base
 - [ ] Whether `Synchronized` should admit concurrent atomic updates (`atom`/`red`)
@@ -76,7 +77,7 @@ Layer 1, program:
       of them reproducing what `ptxas` computes
 - [x] `Linked` and the linking step: special registers, resolved operands, the decoder
       interface, `link` (6.2); examples in `Tests/Core/Linked.lean`, with at least one for each
-      of the 145 `ptxas` probes of `scripts/probes/linking.sh`; compared with `ptxas` on random
+      of the 151 `ptxas` probes of `scripts/probes/linking.sh`; compared with `ptxas` on random
       modules by `lake exe linkfuzz`
 - [x] `Check`: target names and options, declarations as written (state space by place,
       array shape, initializer, linking directive), signatures, linking, gating under the
@@ -117,15 +118,48 @@ Layer 2, machine:
       memory a launch ends with is one the next can begin with; with `ld` and `st`: that
       an access to the reserved shared memory is undefined (10.29); with `Trust`: that
       the oracle answers `%smid` below `%nsmid`
-- [ ] `Trace`: event vocabulary and happens-before (7.3)
+- [ ] `Trace`: event vocabulary and happens-before (7.3); decided 2026-11-25 that memory
+      events are read off the record of a run, so the module comes with `Run`
 
 Layer 3, kernel. Partly blocked on the open questions:
 
-- [ ] `Prog`: effect programs and their generic readings (8.1)
-- [ ] `Effect` (8.2)
-- [ ] `InstrDef`: the dynamic half of the instruction interface (8.3)
-- [ ] `Interp`: executable with oracle, relational, tracing (8.4)
-- [ ] `Step` and the scheduler (8.5)
+- [x] `Prog`: effect programs, the readings `run` and `log`, and the laws (8.1); examples
+      in `Tests/Core/Prog.lean`. Revised on 2026-11-25 after a review: `log` is `run` with
+      a record of effects and answers, for a handler with state
+- [x] `Effect`: the effects for registers, special registers, addresses, the oracle and
+      failure; control results; operand access with the width rules; and the laws (8.2);
+      examples in `Tests/Core/Effect.lean`, run against a test handler. Extended on
+      2026-11-25 with the static checks `Sem.canRead`, `Sem.canWrite` and
+      `Sem.guardSafe`. Revised on
+      2026-11-25 after a review: the narrow reads of special registers by `mov`, a
+      selector only on a vector (also in linking), integer constants of type `.b128`,
+      what the oracle must respect as a condition on the record (`Eff.admits`);
+      `operands.sh` and `operands.ptx`. Still to come
+      with the instructions: memory access, the carry flag, group steps, barriers,
+      operations in flight, `call` and `trap`; with the decoders: that a special register
+      is an operand of `mov` and `cvt` only, as in `ptxas`
+- [x] `InstrDef`: the dynamic half of the instruction interface, a program per decoded
+      form, and `InstrSet` (8.3). Still to come with the first collective instruction:
+      the group of a form; with the first instruction that waits: how a form selects its
+      program by phase
+- [x] `Interp`: the state a program runs against, the handler for one thread, the oracle
+      as a list of answers, the run of a program and its record, and the laws: what each
+      effect does, what no program can do, what the oracle must respect (8.4); examples
+      in `Tests/Core/Interp.lean`, on a kernel that declares registers, also through
+      its linked instructions. Revised on 2026-11-25 after a review: `noAnswer` is the
+      kernel's own (`Stop`), references are checked against the declarations (`Decls`),
+      one entry point that checks the thread (`Interp.exec`), one predicate for
+      behaviours (`Interp.Behaves`). Still to
+      come: the effects that are not built, and the events of the trace
+- [x] `Step`, first part: one step of one thread, with guards and control, and the laws
+      (8.5); examples in `Tests/Core/Step.lean`, on a kernel with guards and a branch.
+      Revised on 2026-11-25 after a review: `Step.Behaves`, no step in a later phase,
+      the step taken apart with every equation (`Step.thread_ok_iff`), and the decoder
+      is told whether an instruction is guarded (`LInstr.guarded`)
+- [ ] `Step`, the rest: group steps, environment steps, waiting (with the phase a form
+      is in, and the guard read on entry only); the return from a call with `call`; the
+      choice of the next thread with `Run`, built on `Step.Behaves`; what a program is
+      that breaks the promise of `.uni`, before a `.uni` form is supported
 - [ ] `Run`, including the fusion relation (8.6)
 
 Layer 4, reasoning:
@@ -142,6 +176,10 @@ Outside the core:
 
 ## 4. Validate, then lock
 
+- [x] Build safety (2026-11-25): a `decide +kernel` example that is false can use all the
+      memory of the machine while Lean explains the failure. `scripts/check-examples.sh`
+      evaluates the examples of a file first; builds run under a memory cap (`README.md`)
+
 - [x] Harness, first part: printer from the syntax tree to PTX text (`Harness/Print.lean`) and
       `lake exe linkfuzz`, random modules checked by `check` and by `ptxas`
 - [x] `linkfuzz` covers array shapes, initializers and state-space placement
@@ -153,6 +191,8 @@ Outside the core:
       `ids`, `cluster-shared` (also with an unused variable), `global-persist`,
       `smem-size`, `shared-64k`, `shared-extern-sized`, `launch.sh`; `ptxrun.c` can launch a grid with clusters,
       several times; `limits.sh` asks `ptxas` about the capacity of shared memory
+- [x] Probes on operands (2026-11-25): `operands.sh` asks `ptxas` which operands `mov`
+      and others take; `operands.ptx` in `run.sh` checks their values on the GPU
 - [ ] `.address_size 32` cannot be tested: `ptxas` of CUDA 13.2 refuses 32-bit addressing
 - [ ] The capacity of the state spaces (`.const`: 64 KB; `.shared`: 48 KB or more per CTA)
       is not a rule of the core: a placed variable fits the windows of the layout, and
@@ -160,12 +200,158 @@ Outside the core:
       module with more constants, `check` does not
 - [ ] The `debug` option of `.target` is not checked (`ptxas` wants debugging sections,
       which the syntax tree drops)
-- [ ] Differential test harness: PTX text, `ptxas`, run on the RTX 5090, compare with the semantics
+- [x] Differential test harness, first part (2026-11-25): `lake exe instrfuzz` generates
+      random programs of `mov` and `add`, runs them on the RTX 5090 and in the
+      model (`link`, `Machine.init`, `Step.thread`) and compares every register; a
+      program that differs is cut down to its shortest beginning that differs
+- [ ] Differential test harness, the rest: memory, several threads, floating point, the
+      oracle replayed from the device
 - [ ] Evidence record generated by the harness: spec only / assembler-checked / executed, per form and target
-- [ ] Pilot instructions, one per archetype (list in `docs/scoping.md`, section 4), including one added
-      after 7.0, one deprecated form and `mma.sync`
-- [ ] Reals library: real-number view of floats; `round` returns a neighbour of the exact value;
-      error-bound lemmas for the basic operations
+- [x] First instructions (2026-11-25): `mov`, integer `add` and `ret`, in part and marked
+      as pilots, one file each (`PTXLean/Instructions/Mov.lean`, `Add.lean`, `Ret.lean`,
+      put together in `Set.lean`); 95 `ptxas` probes on their forms
+      (`scripts/probes/instructions.sh`), each with an example in the file of its
+      instruction in `Tests/Instructions/`; 300 random programs agree with the GPU.
+      Revised on 2026-11-25 after a review: malformed and not-yet-defined forms told
+      apart, no floating-point read of a special register, the type of an instruction
+      as a feature, `ret` through a real step; the harness counts a GPU that did not run
+      apart from an observed difference
+- [x] `ld` and `st` (2026-11-25): plain accesses in every state space and with generic
+      addresses (`PTXLean/Instructions/Ld.lean`, `St.lean`, `Address.lean`); the core's
+      `load` and `store` effects with their handler and laws; 122 `ptxas` probes on their
+      forms, each with an example; 300 random programs with memory agree with the GPU.
+      Revised on 2026-11-26 after a review: the address width of a state space
+      (`Windows.spaceBits`, in the core), `.param::entry` kept through execution, what a
+      spelling needs kept in the form, offsets limited to signed 32 bits, and the
+      qualifiers read for validity before definedness.
+      Not defined yet: the other synchronizations and their scopes, cache operators and
+      hints, the vector forms, `.shared::cluster`, `st.param`, constant addresses, array
+      elements, 32-bit addressing; and the rule that an access to the reserved shared
+      memory is undefined (10.29)
+- [x] `bra` and `setp` (2026-11-26): `PTXLean/Instructions/Bra.lean` and `Setp.lean`, with
+      no change to the kernel; `!p` as an operand in the syntax. 184 `ptxas` probes on
+      their forms, each with an example; 300 random programs with comparisons, forward
+      branches and counted loops agree with the GPU. Not defined yet: `bra.uni` under a
+      guard, the half-precision types of `setp`, `p|p` as destinations.
+      Revised on 2026-11-26 after a review: a constant third source of `setp` on which
+      device and spec differ is not defined (D4); a double NaN constant for `.f32` is
+      converted (in the core, `Const.toBits?`); the half-precision forms are checked for
+      validity before they are called not defined
+- [x] `call` and the return from a call (2026-11-26, choices agreed before building):
+      in the core `Step/Call.lean` (the call site as data, `Call.fits`, the frame of the
+      callee from the oracle, call and return as transitions) and `Frame.rets`; in the
+      instruction library `Call.lean`, `st.param`, and the rules of 7.1 in `Calls.lean`
+      with `Instructions.check`. 89 `ptxas` probes, each with an example; kernels with
+      recursion and with parameters in memory stepped in Lean; random programs with
+      three device functions agree with the GPU.
+      Revised on 2026-11-26 after a review: the kernel checks that a call site names
+      declared registers and variables; matching compares alignment and dimensions and
+      refuses values of less than 32 bits; register parameters of less than 32 bits are
+      rejected by the core's check; an access to a `.param` variable by name stays
+      inside it (`Access.var`); a return does not wait, which is what the device does
+      and is recorded as deviation D5.
+      Not defined yet: indirect calls, `call.uni` under a guard, parameters without a
+      size, functions without a body. To come: laws for call and return (a call that
+      returns leaves the registers and the local memory of the caller as they were,
+      apart from the destinations), and that a module `Instructions.check` accepts never
+      has a call refused by the kernel
+- [x] `fma` (2026-11-26, choices agreed before building): `.f32` and `.f64`, the four
+      rounding modes, `.ftz` and `.sat` (`PTXLean/Instructions/Fma.lean`, with
+      `Floats.lean` for `.ftz`, `.sat` and a NaN result as the oracle's choice). 46
+      `ptxas` probes, each with an example; 61 results compared with the GPU case by
+      case (`fma.ptx`); random programs agree with the GPU, with the oracle answered as
+      the device answers.
+      Revised on 2026-11-26 after a review: `.ftz` flushes by the result after rounding
+      without a lower bound on the exponent (25,032 results of the device in
+      `Tests/Instructions/FmaGpu.lean`); the random programs replace a double-precision
+      NaN at once and no program is set aside; the other families of `fma` are checked
+      for validity; a form names `fma.f32` or `fma.f64` as a feature.
+      Not defined yet: `.f32x2`, the half-precision, mixed-precision
+      and alternate-format `fma`, a component as destination, `mad.f32`
+- [x] The first statement over the reals (2026-11-27): how far rounding moves a value
+      (`PTXLean/Reals/Round.lean`), for every format and rounding mode, when the exact
+      value is not beyond the largest finite number: half a unit in the last place to
+      nearest, one unit otherwise; relative and absolute error, `2^-24` and `2^-150` for
+      `.f32` to nearest; the direction of `.rm`, `.rp`, `.rz`. Proved over the rationals
+      and restated over the reals (`FVal.toReal?`)
+- [x] The statement for the value of `fma` (`Fma.valueOf`), 2026-11-27, in
+      `PTXLean/Reals/Fma.lean`, with what `.ftz` and `.sat` do to a number in
+      `PTXLean/Reals/Floats.lean`: plain (the rounding theorem on `x * y + z`); with
+      `.ftz` (against the exact result of the flushed inputs, absolute term the smallest
+      normal number; inputs that are not subnormal are not changed); with `.sat` (a number
+      from 0 to 1 for all operands, against the clamped exact result). For rationals and
+      reals, and for `fma.rn.f32` and `fma.rn.f64` with the constants.
+      Revised on 2026-11-27 after a review: the unit in the last place at zero is that
+      of the lowest binade; `.ftz` has an exact statement (`flushes`, the test the
+      instruction makes) besides the one for error bounds, with three examples checked
+      in the kernel; the overview no longer says that rounding to nearest gives an
+      infinity right beyond the largest finite number.
+      Not stated: `.sat` together with `.ftz` as one theorem (it follows from the two);
+      operands that are infinite or NaN; directed rounding for the instruction (the
+      rounding theorem has it)
+- [x] The result of `round` is a number of the format (2026-11-27,
+      `PTXLean/Reals/Encode.lean`): it has an encoding, and decoding the encoding of a
+      value gives the value back. For formats laid out like the IEEE 754 ones
+      (`FloatFormat.Ieee`: `.f16`, `.bf16`, `.f32`, `.f64`), because a format without a
+      zero cannot hold every result (`.ue8m0`: `2^-129` rounded toward zero is a zero).
+      For `fma`: its value is a NaN or has an encoding, for all operands and forms, and is
+      read back from a register as it was written; `writeFloat` does not stop on it
+- [ ] No number of the format lies between the result of `round` and the exact value;
+      rounding is monotone and leaves a number of the format unchanged
+- [x] `Logic`, the start (2026-11-27, `PTXLean/Core/Logic`): how a law about an
+      instruction is stated and proved. Operands (`Interp.Reads`, `Writes`, `setDest`,
+      with the rules that carry a proof through a program) and the lift from a law about
+      the program to a law about a step (`Step.At`, `Step.behaves_iff`,
+      `Step.behaves_next`, the guard). First laws: `Mov.behaves_exec`, `Add.behaves_exec`,
+      applied to a linked program in `Tests/Instructions/Laws.lean`.
+      Revised on 2026-11-27 after a review: what is known of the operands before a step
+      is carried to where its program runs (`Interp.Reads.enter`, `Writes.enter`), and
+      the test states its hypotheses there; a component of a special register such as
+      `%tid.x` has its read law (`reads_sreg_comp`)
+- [x] The bit-exact laws of `fma` (2026-11-27, `PTXLean/Instructions/Fma.lean`): the
+      destination gets the encoding of `Fma.value` (`behaves_exec`), or for a NaN the
+      answer of the oracle if that is a NaN (`behaves_exec_nan`); an answer that is not a
+      NaN is no behaviour (`not_behaves_exec_nan`). With the rule for a question to the
+      oracle in the core (`Logic/Oracle.lean`) and the laws of `writeFloat`
+      (`Instructions/Floats.lean`). Applied to a linked program, a number and a NaN, in
+      `Tests/Instructions/Laws.lean`. Not there: a step-level statement that a step has
+      no behaviour when its program has none
+- [x] The real-number law of `fma` (2026-11-27, `PTXLean/Reals/Fma.lean`): for sources
+      that read as numbers (`ReadsNum`), the program has one behaviour and the destination
+      holds a number within the bound (`behaves_exec_real`, `_ftz`, `_sat`); for one step
+      of the machine, `step_real`, `f32_rn_step`, `f64_rn_step`, with the outcome as the
+      state `Step.goNext id (Interp.setDest ...)`.
+      Not there: the step-level laws with `.ftz`, `.sat` or a guard; an application to a
+      linked program (the tests do not use Mathlib; a test library for the reals is
+      needed); that a later instruction reads the destination as the number it holds
+- [ ] `Logic`: laws for `ld`, `st`, `setp`, `bra`, `call`, `ret`; laws that say when a
+      step is undefined; rules for whole runs (needs `Run`)
+- [ ] The feature table of the instruction library needs, for what is defined so far:
+      `fma.f32` (PTX 2.0, `sm_20`), `fma.f64` (PTX 1.4, `sm_13`); and `setp` with `.f64`
+      (`sm_13`), which no form names yet
+- [ ] A stronger condition on the oracle's NaN where a statement needs one: `isNaNBits`
+      admits signalling NaNs, and the result of an IEEE operation is quiet. The spec says
+      "unspecified NaN" for single precision, so the weaker condition is the one it gives
+- [ ] The feature table of the instruction library, with the rule that `.f64` needs
+      `map_f64_to_f32` on `sm_10` to `sm_12`
+- [ ] Pilot instructions, one per archetype (list and order in `docs/scoping.md`, section
+      4; order decided 2026-11-25: memory, control flow, rounded float, float with
+      allowed result sets, packed, warp-collective, then carry, atomics, synchronization,
+      asynchronous, gating), including one added after 7.0, one deprecated form and
+      `mma.sync`
+- [x] A record of where the device and the assembler differ from the spec
+      (`docs/deviations.md`, 2026-11-25); a new case gets an entry and a probe
+- [ ] Forms the toolchain does not handle as the spec says, and the core therefore
+      does not define (`docs/deviations.md`, D1 to D4, D6, A10 and A11): a guarded write to a
+      component of a vector register, `add.sat.s32` into one, a signed load of less than
+      64 bits into a `.b128` register, a load into a component, a constant third source
+      of `setp` with bits only above the low 32, a guarded `setp` with the bit bucket
+      as first destination, and `st.param` from a register wider than the type. To do: whether `set` reads its third source like `setp`; check with a
+      newer toolkit; check which other instructions that write a component are affected;
+      decide whether to report them to NVIDIA
+- [ ] Reals library: real-number view of floats (done); the error of `round` (done);
+      `round` returns a neighbour of the exact value; error-bound lemmas for the basic
+      operations
 - [ ] End-to-end proof on a small kernel (dot product) with an error bound
 - [ ] Monotonicity theorem: a module valid at version v behaves the same at any later version
       (known exception: the `sm_101` to `sm_110` rename in 9.0)

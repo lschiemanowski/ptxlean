@@ -10,6 +10,9 @@ public import PTXLean.Core.Types.Operand
 * `DataType.narrow_widen`: a result written to a wider register and read back with the same
   instruction type is unchanged.
 * `DataType.compatible_comm`, `DataType.compatible_refl`.
+* `DataType.width_eq_of_accepts`, `DataType.toNat_narrow_of_width_eq`,
+  `DataType.toNat_widen_of_width_eq`: under the ordinary rule the operand is as wide as
+  the instruction type, and then nothing is chopped off or extended.
 * `VarType.component_ofComponents`.
 -/
 
@@ -85,9 +88,38 @@ theorem toNat_widen (t : DataType) {m : Nat} (v : BitVec t.width) (h : t.width �
     (hs : t.signExtends = false) : (t.widen m v).toNat = v.toNat := by
   rw [widen, hs]; exact Bits.toNat_resize v h
 
+/-- Under the ordinary rule the operand is exactly as wide as the instruction type. -/
+theorem width_eq_of_accepts {t o : DataType} (h : t.accepts o = true) : t.width = o.width := by
+  unfold accepts at h
+  split at h
+  · simp only [compatible, Bool.or_eq_true, beq_iff_eq, Bool.and_eq_true] at h
+    rcases h with h | h
+    · rw [h]
+    · exact h.1.1.1
+  · rw [beq_iff_eq.mp h]
+    simp [scalar, width, ElemType.width]
+
+/-- Reading a register that is as wide as the instruction type chops nothing off. -/
+theorem toNat_narrow_of_width_eq (t : DataType) {m : Nat} (v : BitVec m) (h : m = t.width) :
+    (t.narrow v).toNat = v.toNat := by
+  subst h
+  simp [narrow]
+
+/-- Writing to a register that is as wide as the instruction type extends nothing. -/
+theorem toNat_widen_of_width_eq (t : DataType) {m : Nat} (v : BitVec t.width)
+    (h : m = t.width) : (t.widen m v).toNat = v.toNat := by
+  have h1 := narrow_widen t v (Nat.le_of_eq h.symm)
+  have h2 := toNat_narrow_of_width_eq t (t.widen m v) h
+  rw [h1] at h2
+  exact h2.symm
+
 end DataType
 
 namespace VarType
+
+theorem lt_of_selects {t : VarType} {i : Nat} (h : t.selects i = true) : i < t.len := by
+  simp only [selects, Bool.and_eq_true, decide_eq_true_eq] at h
+  exact h.2
 
 theorem component_ofComponents (t : VarType) (f : Nat → BitVec t.base.width) (i : Nat)
     (hi : i < t.len) : t.component (t.ofComponents f) i = f i := by

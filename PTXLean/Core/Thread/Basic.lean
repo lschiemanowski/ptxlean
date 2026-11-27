@@ -47,6 +47,10 @@ fault.
 condition code register is not preserved across calls" (9.7.2). So it has no value after a
 call begins and after a call returns, and reading it then is undefined behaviour.
 
+**Return values.** A caller is in the middle of its `call` while the callee runs, and the
+frame of the caller remembers where the instruction wants the return values (`rets`), so
+that the return of the callee can put them there.
+
 Not here yet: memory a call allocates while it runs (`alloca`) and the stack pointer. They
 come with those instructions, as further regions the frame owns.
 -/
@@ -97,6 +101,9 @@ structure Frame where
   /-- For each variable of the function, in the order of `LFunction.vars`: where it is in
   local memory, if it lives in this frame. -/
   places : List (Option Placement) := []
+  /-- For a call that waits for a callee: where its `call` instruction wants the return
+  values. The return of the callee puts them there (`Step.ret`). -/
+  rets   : List RetDest := []
 deriving DecidableEq, Repr
 
 namespace Frame

@@ -37,6 +37,15 @@ windows is routed to global memory, where a well-formed machine has nothing allo
 `.local` memory exists once per thread. The window is the same for all of them: which
 thread's memory an offset refers to is decided by who executes the access.
 
+**The width of an address.** "Addresses are zero-extended to the specified width as
+needed, and truncated if the register width exceeds the state space address width for the
+target architecture" (6.4.1). The spec does not give the width, so it is part of the
+windows (`Windows.spaceBits`). It applies to an address in a named state space other than
+global memory: a 64-bit register that holds one is cut to that width. On an RTX 5090 the
+width is 32 bits for `.shared`, `.local` and `.const`: adding `2^32`, `2^40` or `2^63` to
+the address in the register reads the same word (`scripts/probes/space-width.ptx`). A
+global address and a generic address use the full address size.
+
 `.shared` memory exists once per CTA, and the CTAs of a **cluster** see each other's. The
 shared window is the window of the cluster, cut into **slices** of `Windows.slice` bytes:
 the CTA of rank `r` in its cluster owns the offsets from `r * slice` on. So the same
@@ -77,6 +86,9 @@ structure Windows where
   /-- The distance between the shared memory of one CTA of a cluster and that of the next
   (by rank). By default the whole shared window is one slice. -/
   slice   : Nat := shared.size
+  /-- The width of an address in a state space other than global memory. An address a
+  register holds is cut to this width when an instruction names such a space (6.4.1). -/
+  spaceBits : Nat := 32
 deriving DecidableEq, Repr
 
 namespace Windows
@@ -95,12 +107,13 @@ def window? (w : Windows) : StateSpace → Option Window
 
 def all (w : Windows) : List Window := [w.const, w.local, w.shared, w.param]
 
-/-- The windows do not overlap, start at multiples of `grain`, and end below `2^bits`,
-where `bits` is the address size. A slice of the shared window is a multiple of `grain`
+/-- No window is larger than a state space has addresses, the windows do not overlap,
+start at multiples of `grain`, and end below `2^bits`, where `bits` is the address size. A slice of the shared window is a multiple of `grain`
 too and no larger than the window; it is empty only if the window is. Otherwise an address
 of the window would be in the `.shared` space of a CTA and in no cluster, and the spec has
 the first inside the second (5.1.7; `Windows.inCluster_iff`). -/
 def wellFormed (w : Windows) (bits : Nat) : Bool :=
+  (w.all.all fun v => decide (v.size ≤ 2 ^ w.spaceBits)) &&
   w.const.disjoint w.local && w.const.disjoint w.shared && w.const.disjoint w.param &&
   w.local.disjoint w.shared && w.local.disjoint w.param && w.shared.disjoint w.param &&
   (w.all.all fun v => v.base % grain == 0 && decide (v.base + v.size ≤ 2 ^ bits)) &&
@@ -149,11 +162,12 @@ def toSpace? (w : Windows) (space : StateSpace) (addr : Nat) (rank : Nat := 0) :
   else none
 
 /-- The memory that holds the bytes of an access that names a state space, and the offset
-in it. Only a global address in the window of the kernel parameters goes elsewhere than
-it says. -/
+in it. A global address in the window of the kernel parameters is in parameter memory. An
+address in another space is cut to the address width of a state space. -/
 def route (w : Windows) (space : StateSpace) (addr : Nat) : StateSpace × Nat :=
   if space == .global && w.param.contains addr then (.param, addr - w.param.base)
-  else (space, addr)
+  else if space == .global then (space, addr)
+  else (space, addr % 2 ^ w.spaceBits)
 
 end Windows
 

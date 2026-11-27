@@ -1,0 +1,238 @@
+module
+
+public import PTXLean.Instructions.Common
+
+/-!
+# What the memory instructions share
+
+The address operand of a memory instruction (6.4.1), and the qualifiers of `ld` and `st`.
+
+**Addresses.** Defined are `[var]`, `[var+off]`, `[reg]` and `[reg+off]`. A variable
+stands for its place in the state space it is declared in, which the kernel knows. A
+register holds a byte address: a generic one if the instruction names no state space,
+otherwise an offset in the space it names. Offsets are added modulo `2^64`.
+
+Not defined: a constant address (`ptxas` takes one only for `.local`), an array element
+`var[i]`, 32-bit addressing, and an address register that is not 64 bits wide (the spec
+extends a narrower one with zeros; `ptxas` rejects a 32-bit register under 64-bit
+addressing).
+
+The state space of the instruction must match that of a variable it names (6.4.1; a
+static error in `ptxas`). An instruction without a state space takes a `.global`,
+`.shared` or `.local` variable, not a `.const` or `.param` one.
+
+An offset is a signed 32-bit number (6.4.1). `ptxas` also takes a larger one; the
+decoder follows the spec.
+
+**Qualifiers.** Defined are the plain accesses: `.weak` or nothing, one state space or
+none, and a type. Valid but not defined: the other synchronizations (`.volatile`,
+`.relaxed`, `.acquire`, `.release`, `.mmio`) with their scopes, cache operators and
+hints, the vector forms, `.shared::cluster`, and `.param::func`. `Quals.of` first says
+whether the modifiers are PTX at all (a `.release` on a load is not), and only then
+whether the form is defined.
+
+A form keeps what its spelling needs to be available (`Quals.needs`): `.shared::cta` is
+PTX 7.8 and `.param::entry` is PTX 8.3, although the accesses they spell are older.
+
+`.param::entry` is kept through execution: the address must be that of a kernel
+parameter, otherwise the behaviour is undefined (`Addr.eval`).
+-/
+
+@[expose] public section
+
+namespace PTX
+
+namespace Instructions
+
+/-- An address operand, as far as it is defined. -/
+inductive Addr where
+  /-- The place of a variable, plus an offset. -/
+  | var (v : VarRef) (off : BitVec 64)
+  /-- The address in a register, plus an offset. -/
+  | reg (r : RegRef) (off : BitVec 64)
+deriving DecidableEq, Repr
+
+namespace Addr
+
+/-- A register can hold an address: one component, of integer or bit type. -/
+def isPointer (r : RegRef) : Bool :=
+  r.type.len == 1 && r.type.base.isScalar && (r.type.base.elem.isInt || r.type.base.elem.isBits)
+
+/-- The address an operand stands for. -/
+def of (o : LOperand) : Except DecodeError Addr :=
+  let offset (c : Const) (k : BitVec 64 → Addr) : Except DecodeError Addr :=
+    match c.int? with
+    | some (x, signed) =>
+      -- A signed 32-bit number (6.4.1).
+      if (signed && (x.toInt < 2 ^ 31 && -(2 ^ 31) ≤ x.toInt)) || (!signed && x.toNat < 2 ^ 31)
+      then .ok (k x)
+      else invalid "an offset outside the signed 32-bit range"
+    | none => invalid "an offset that is not an integer"
+  let pointer (r : RegRef) (k : Addr) : Except DecodeError Addr :=
+    if !isPointer r then invalid "an address register of integer or bit type is expected"
+    else if r.type.base.width != 64 then
+      unsupported "an address register that is not 64 bits wide"
+    else .ok k
+  match o with
+  | .brackets [.atom (.var v off)]    => offset off (.var v)
+  | .brackets [.atom (.reg r none)]   => pointer r (.reg r 0)
+  | .brackets [.atom (.regOff r off)] => (offset off (.reg r)).bind (pointer r)
+  | .brackets [.atom (.imm _)]        => unsupported "a constant address"
+  | .index _ _                        => unsupported "an array element as address"
+  | _                                 => invalid "an address in brackets is expected"
+
+/-- The address can be computed: a register is read as 64 bits. -/
+def typed : Addr → Bool
+  | .var _ _ => true
+  | .reg r _ => Sem.canRead .b64 (.reg r)
+
+/-- The state space an instruction names goes with the address (6.4.1): with a variable
+only its own space, and without a space only a `.global`, `.shared` or `.local`
+variable. A register goes with every space. -/
+def goesWith (space : Option StateSpace) : Addr → Bool
+  | .var v _ =>
+    match space with
+    | some s => v.space == s
+    | none   => v.space == .global || v.space == .shared || v.space == .local
+  | .reg _ _ => true
+
+/-- How to access, and the address: for a variable the memory that holds it, which the
+kernel knows; for a register the space the instruction names, or none.
+
+An access to a `.param` variable by its name is said to be to that variable
+(`Access.var`): parameter memory is not memory a program can walk through, and an offset
+that leaves the variable is undefined behaviour, whatever the frame holds next to it.
+`ptxas` accepts such an offset.
+
+With `entry` the instruction says `.param::entry`: the variable must be a parameter of the
+kernel, which is the one kind of variable in parameter memory; for any other the
+behaviour is undefined (9.7.10.8). -/
+def eval (space : Option StateSpace) (entry : Bool := false) : Addr → Prog Eff (Access × Nat)
+  | .var v off => do
+    let (s, base) ← Sem.addrOf v
+    if entry && s != .param then
+      Sem.undefined (.violated "ld.param::entry of an address that is not a kernel parameter")
+    else
+      -- An access to a `.param` variable by its name must stay inside the variable.
+      pure ({ space := some s, var := if v.space == .param then some v else none },
+            (base + off.toNat) % 2 ^ 64)
+  | .reg r off => do
+    let a ← Sem.read .b64 (.reg r)
+    pure ({ space }, (a.toNat + off.toNat) % 2 ^ 64)
+
+end Addr
+
+/-! ## Qualifiers of `ld` and `st` -/
+
+/-- The types that are loaded and stored (9.7.10.8, 9.7.10.11). -/
+def memTypes : List DataType :=
+  [.b8, .b16, .b32, .b64, .b128, .u8, .u16, .u32, .u64, .s8, .s16, .s32, .s64, .f32, .f64]
+
+/-- The state spaces as an instruction names them. -/
+def spaceNames : List (String × StateSpace) :=
+  [("const", .const), ("global", .global), ("local", .local), ("param", .param),
+   ("param::entry", .param), ("param::func", .param), ("shared", .shared),
+   ("shared::cta", .shared), ("shared::cluster", .shared)]
+
+/-- What a way of naming a state space needs to be available: the sub-qualifiers came
+later than the spaces (`::cta` and `::cluster` with PTX 7.8, `::entry` and `::func` with
+8.3). -/
+def spaceFeature (name : String) : List Feature :=
+  if name == "shared::cta" then [⟨"::cta"⟩]
+  else if name == "shared::cluster" then [⟨"::cluster"⟩]
+  else if name == "param::entry" then [⟨"::entry"⟩]
+  else if name == "param::func" then [⟨"::func"⟩]
+  else []
+
+/-- Synchronizations: `.release` goes with a store, `.acquire` with a load. -/
+def orders : List String := ["volatile", "relaxed", "acquire", "release"]
+def scopes : List String := ["cta", "cluster", "gpu", "sys"]
+
+/-- Cache operators of a load and of a store, vector sizes, and the hints written with a
+cache level; a prefetch size goes with a load only (9.7.10.8, 9.7.10.11). -/
+def loadCache : List String := ["ca", "cg", "cs", "lu", "cv"]
+def storeCache : List String := ["wb", "cg", "cs", "wt"]
+def vecSizes : List String := ["v2", "v4", "v8"]
+def hints : List String :=
+  ["L1::evict_normal", "L1::evict_unchanged", "L1::evict_first", "L1::evict_last",
+   "L1::no_allocate", "L2::evict_normal", "L2::evict_first", "L2::evict_last",
+   "L2::cache_hint"]
+def prefetchSizes : List String := ["L2::64B", "L2::128B", "L2::256B"]
+
+/-- What the modifiers of `ld` or `st` say. -/
+structure Quals where
+  /-- The state space named, if one is. -/
+  space  : Option StateSpace
+  /-- The space is named as `.param::entry`. -/
+  entry  : Bool
+  type   : DataType
+  /-- What the way the instruction is written needs to be available, beyond its type. -/
+  needs  : List Feature
+  /-- A vector form: the data operand is a vector. -/
+  vector : Bool
+  /-- Why the form, though valid, is not defined; nothing if it is a plain access. -/
+  other  : Option String
+deriving DecidableEq, Repr
+
+/-- Read the modifiers of `ld` (`store` false) or `st` (`store` true). A combination that
+is not PTX is invalid; one that is PTX and not a plain access is recorded in `other`. -/
+def Quals.of (store : Bool) (mods : List String) : Except DecodeError Quals :=
+  let cache := if store then storeCache else loadCache
+  let named := mods.filter fun m => (spaceNames.lookup m).isSome
+  let weak := mods.filter (· == "weak")
+  let order := mods.filter (orders.contains ·)
+  let mmio := mods.contains "mmio"
+  let scope := mods.filter (scopes.contains ·)
+  let cops := mods.filter (cache.contains ·)
+  let nc := mods.contains "nc"
+  let hinted := mods.any fun m => hints.contains m || prefetchSizes.contains m
+  let vec := mods.filter (vecSizes.contains ·)
+  let known := (spaceNames.map (·.1)) ++ ["weak", "mmio", "nc"] ++ orders ++ scopes ++ cache ++
+    hints ++ prefetchSizes ++ vecSizes
+  let space := named.head?.bind fun n => List.lookup n spaceNames
+  if named.length > 1 || weak.length > 1 || order.length > 1 || scope.length > 1 ||
+      cops.length > 1 || vec.length > 1 ||
+      (mods.filter (· == "mmio")).length > 1 || (mods.filter (· == "nc")).length > 1 then
+    invalid "a qualifier twice"
+  else if !weak.isEmpty && (!order.isEmpty || mmio) then invalid "one synchronization is expected"
+  else if order.contains (if store then "acquire" else "release") then
+    invalid "a synchronization that does not go with this instruction"
+  else if store && (mods.any (prefetchSizes.contains ·) || nc) then
+    invalid "a qualifier of a load on a store"
+  else if order.contains "volatile" && (!scope.isEmpty || mmio) then
+    invalid ".volatile takes no scope"
+  else if order.isEmpty && (!scope.isEmpty || mmio) then
+    invalid "a scope goes with .relaxed, .acquire or .release"
+  else if !order.isEmpty && !order.contains "volatile" && scope.isEmpty then
+    invalid "a scope is expected"
+  else if mmio && (scope != ["sys"] || !(space == none || space == some .global)) then
+    invalid ".mmio goes with the scope .sys and global memory"
+  else if !order.isEmpty && (!cops.isEmpty || nc) then
+    invalid "cache operators do not go with a synchronization"
+  else if !order.isEmpty && !order.contains "volatile" &&
+      !(space == none || space == some .global || space == some .shared) then
+    invalid "the synchronization does not go with this state space"
+  else if order.contains "volatile" && (space == some .const || space == some .param) then
+    invalid ".volatile does not go with this state space"
+  else if nc && named != ["global"] then invalid ".nc goes with .global"
+  else
+    match mods.filter (!known.contains ·) with
+    | [name] =>
+      match DataType.ofName? name with
+      | none   => invalid "not a type"
+      | some t =>
+        if !memTypes.contains t then invalid "a type the instruction does not have"
+        else
+          let other : Option String :=
+            if !order.isEmpty then some "an access with a synchronization other than .weak"
+            else if !cops.isEmpty || nc || hinted then some "cache operators and hints"
+            else if named.contains "shared::cluster" then some ".shared::cluster"
+            else if named.contains "param::func" then some ".param::func"
+            else none
+          .ok { space, entry := named.contains "param::entry", type := t,
+                needs := named.flatMap spaceFeature, vector := !vec.isEmpty, other }
+    | _ => invalid "one type is expected"
+
+end Instructions
+
+end PTX

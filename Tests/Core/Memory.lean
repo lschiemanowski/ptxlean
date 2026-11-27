@@ -106,6 +106,11 @@ example : windows.route .global 0x40010 = (.param, 0x10) := by decide +kernel
 example : windows.route .global 0x100000 = (.global, 0x100000) := by decide +kernel
 example : windows.route .param 0x10 = (.param, 0x10) := by decide +kernel
 example : windows.route .shared 0x40 = (.shared, 0x40) := by decide +kernel
+-- An address in a state space other than global memory is cut to 32 bits (6.4.1).
+example : windows.route .shared (0x40 + 2 ^ 32) = (.shared, 0x40) := by decide +kernel
+example : windows.route .local (0x40 + 2 ^ 63) = (.local, 0x40) := by decide +kernel
+example : windows.route .global (0x100000 + 2 ^ 32) = (.global, 0x100000 + 2 ^ 32) := by
+  decide +kernel
 -- Whenever the test for a state space succeeds, the conversion is defined.
 example : [StateSpace.const, .global, .local, .param, .shared].all (fun s =>
     [0x10010, 0x20010, 0x30040, 0x40010, 0x41000, 0x100000].all fun a =>

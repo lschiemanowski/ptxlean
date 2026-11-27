@@ -165,8 +165,8 @@ Principles:
 | `Trace` | events and the ordering between them | list of event records |
 | `Prog` | effect programs and their generic readings | free monad |
 | `Effect` | the closed list of effects, control results, oracle codes | one inductive type |
-| `InstrDef` | the dynamic half of the instruction interface | record of group and program, over the decoded form |
-| `Interp` | what each effect does to a machine | one handler per reading |
+| `InstrDef` | the dynamic half of the instruction interface | record of a program per decoded form (and, to come, its group) |
+| `Interp` | what each effect does to a machine | one handler, a function of machine and oracle |
 | `Step` | one transition: thread, group or environment | function from machine and oracle to machine |
 | `Run` | whole executions and the behaviours of a module | iteration of `Step` |
 | `Trust` | the named assumptions | predicates on traces and modules |
@@ -346,8 +346,10 @@ inductive FVal                 -- what an encoding stands for; belongs to no for
   `.ue8m0` of a value below the smallest number gives the smallest number.
 - **Proved:** the exact operations and their rounded forms are commutative; rounding leaves
   zeros, infinities and NaN alone; `isqrt` is the integer square root.
-- **Not proved here:** that `round` returns a neighbour of the exact value, and the error
-  bounds that follow. These are statements over the reals and belong to `PTXLean.Reals`.
+- **Proved in `PTXLean.Reals`** (9.3), with Mathlib: how far `round` moves a value, in
+  units in the last place and relative to the value, and in which direction.
+- **Not proved yet:** that the result of `round` is a number of the format, with no number
+  of the format between it and the exact value.
 - Small examples can be proved by evaluation in the kernel (`decide +kernel`), including
   double precision at the edges of its range.
 
@@ -401,7 +403,8 @@ structure Instr where
 - **Names are not resolved.** An identifier operand may be a register, a special register, a
   variable, a label or a function; `Linked` decides.
 - **Operands are shallow by construction:** atoms (name with optional vector component,
-  constant expression, name plus offset, bit bucket) and five groupings (`{...}`, `[...]`,
+  constant expression, name plus offset, bit bucket, and `!name` for the complement of a
+  predicate, added 2026-11-26 with `setp`) and five groupings (`{...}`, `[...]`,
   `(...)`, `v[i]`, `a|b`). This covers every operand form found in the spec, including
   texture and tensor operands, without any recursion in the type.
 - **Nesting in the text is flat lists with markers:** a block `{ ... }` in a body is
@@ -437,6 +440,8 @@ structure Instr where
   | decimal literal outside the range of a double | not stated | rejected if the nearest double is infinite, or if the number is below the smallest normal double and not a double itself | the same (`scripts/probes/literals.sh`) |
   | integer constant for a floating-point type, or the reverse | "converted to the appropriate size" | rejected | rejected |
   | `0f...` constant for `.f64` | not stated | zero-extends the 32 bits | rejected |
+  | integer constant for `.b128` in an instruction | "converted to the appropriate size" | the 64 bits in the low half, zero above, also for a negative constant | the same (follows `ptxas`; `scripts/probes/operands.ptx` on the GPU) |
+  | integer constant for `.b128` in an initializer | the same | writes the low half and leaves the rest unset | rejected |
 
 - **Array shapes and initializers are read in `Syntax/Init.lean`**, without resolving names:
   the complete dimensions of a declaration (a first dimension left open is the number of
@@ -467,8 +472,8 @@ structure Instr where
 
 Status: implemented in `PTXLean/Core/Linked/` (provisional until the pilot); checked examples
 in `Tests/Core/Linked.lean`. The rules on names, scopes, functions and aliases agree with
-`ptxas` in two ways. By hand: the 145 small modules of `scripts/probes/linking.sh`, each with
-its example, except for seven where the core is deliberately stricter (below), and the 140
+`ptxas` in two ways. By hand: the 151 small modules of `scripts/probes/linking.sh`, each with
+its example, except for eight where the core is deliberately stricter (below), and the 140
 declarations of `scripts/probes/variables.sh` (6.1, 6.3; fourteen stricter). By machine:
 `lake exe linkfuzz` generates small modules that are valid by construction, changes each in
 up to three random ways, and compares the verdict of `check` with that of `ptxas -c`. The
@@ -506,6 +511,19 @@ step and a second program type.
   the RTX 5090 (`scripts/probes/label-scope.ptx`). All of this is how `ptxas` behaves; the spec is silent on most of it.
 - **A guard** is a predicate register or a special register that is a predicate
   (`%is_explicit_cluster` is the only one).
+- **A decoder is told whether an instruction is guarded** (`LInstr.guarded`; added
+  2026-11-25 after a review). The kernel evaluates guards, the same way for every
+  instruction, and a guard is not part of what an instruction does. But PTX forbids a
+  guard on some instructions: `ptxas` rejects `@p st.param.b32 [arg], x` where `arg` is
+  passed to a function (7.1; `scripts/probes/operands.sh`). That is a rule of the
+  instruction, and the decoder could not state it while it saw the same input with and
+  without the guard. It sees that there is a guard, not which.
+- **A component selector needs a vector with that component** (`VarType.selects`; added
+  2026-11-25 after a review). `r.x` is an error if `r` is a scalar register or a scalar
+  special register, and so is `.z` of a vector of two. A scalar is stored like a vector
+  of one, but that is how the frame keeps it, not something an operand can name. `ptxas`
+  rejects the selector on a scalar; on a vector of two it crashes on a read of `.z` and
+  accepts a write, where the core is stricter.
 - **Functions.** Declarations of a function may precede its definition and must agree with
   it in kind, return values and parameters (state space, type, array shape, alignment; not
   names). The first declaration fixes the linkage; a later item repeats it or, unless it is
@@ -709,6 +727,10 @@ What `Thread` contains and why:
   memory holds; a call that returns at once leaves the thread as it was, except that the
   carry flag has no value; the carry flag has no value after a call begins or returns; a
   return frees the variables of the frame and nothing else; local memory stays well formed.
+
+A frame also remembers where its `call` instruction wants the return values (`rets`,
+2026-11-26), because the caller is in the middle of its `call` while the callee runs and
+the return of the callee has to put them there (8.5).
 
 Not built in `Thread`: memory a call allocates while it runs (`alloca`) and the stack
 pointer (`stacksave`, `stackrestore`). They come with those instructions, as further
@@ -1033,6 +1055,11 @@ launch adds are in `Machine` (7.1).
 ### 7.3 `Trace`
 
 Status: decided that events keep their qualifiers; the event vocabulary is provisional.
+Decided on 2026-11-25 that memory events are not produced apart: they are read off the
+record of a run (8.4). The record of an instruction lists every `load` and `store` with
+its access descriptor, address and value, and where the bytes are is a pure function of
+those (`Interp.locate`). The module itself comes with `Run`, when several threads make
+the order of events matter.
 
 Every memory access appends an event carrying thread, kind (read, write, read-modify-write),
 space, address, size, bytes, and the qualifiers the instruction was written with: semantics
@@ -1046,8 +1073,7 @@ unordered (8.2.4). Synchronization (barrier completion and the like) is recorded
 
 ### 8.1 `Prog`: effect programs
 
-Status: decided as the mechanism. The definitions below were compiled, together with a toy
-effect type, the three kinds of interpreter and two small proofs.
+Status: built (2026-11-24).
 
 ```lean
 /-- A program over an effect type `E`: a result, or one effect and a continuation. -/
@@ -1055,15 +1081,37 @@ inductive Prog (E : Type → Type) (α : Type) : Type 1 where
   | pure (a : α) : Prog E α
   | step {ι : Type} (e : E ι) (k : ι → Prog E α) : Prog E α
 
-/-- Executable reading: interpret every effect in a monad `M`. -/
-def Prog.run {M : Type → Type} [Monad M] (h : {ι : Type} → E ι → M ι) : Prog E α → M α
+/-- Answer every effect in a monad `M`. -/
+def Prog.run {M : Type → Type v} [Monad M] (h : {ι : Type} → E ι → M ι) : Prog E α → M α
 
-/-- Relational reading: `h e s x s'` says effect `e` may answer `x`, moving state `s` to `s'`. -/
-inductive Prog.Rel (h : {ι : Type} → E ι → σ → ι → σ → Prop) : Prog E α → σ → α → σ → Prop
+/-- Run from a state with the handler `run` takes, and record the effects performed,
+each with its answer. -/
+def Prog.log (h : {ι : Type} → E ι → StateT σ (Except ε) ι) :
+    Prog E α → σ → List (Performed E) × Except ε (α × σ)
 ```
 
-The answer type depends on the effect, and `Prog E` is a monad, so instruction definitions
-are written in `do` notation. Two things the experiment showed:
+The answer type depends on the effect, and `Prog E` is a lawful monad, so instruction
+definitions are written in `do` notation. The laws say that both readings follow the
+structure of a program: running or recording `p >>= f` is doing so for `p` and then for
+`f` (`Prog.run_bind`, `Prog.log_bind`).
+
+- **There is no separate relational reading.** The first plan had `Prog.Rel`, a handler
+  given as a relation, and a theorem to tie it to the executable one. Only `choose` and the
+  schedule are not determined, so execution is a function of the machine and an oracle,
+  and "the program may do this" is defined as "for some oracle" (8.4). The two readings
+  cannot disagree.
+- **`log` is `run` with a record** (2026-11-25, after a review). It takes the same handler
+  and its result is that of `run` (`Prog.log_run`); in addition it lists the effects
+  performed, in order, each with the answer it got. An effect the handler fails on is
+  recorded without an answer and is the last. The first version answered every effect by
+  a fixed rule without a state, so two reads of one register got the same answer whatever
+  was written between them, and an effect behind such a difference was never recorded.
+  A record is that of one run; a claim about all runs is a test over chosen states, or a
+  proof.
+- **Conditions on answers are stated on the record.** A handler cannot test a proposition,
+  so what the oracle must respect is a predicate on the entries of a record (8.2, 8.4).
+
+Two things the first experiment showed:
 
 - **Programs are data, but not syntax.** A continuation is a Lean function, so a program
   cannot be analysed without running it. What works is an instrumented interpreter: run the
@@ -1076,31 +1124,117 @@ are written in `do` notation. Two things the experiment showed:
 ### 8.2 `Effect`: the effect list
 
 Status: decided that the list is closed and lists kinds of interaction with the machine, not
-instructions. The list itself is provisional; a sketch with four instruction bodies was compiled.
+instructions. Built (2026-11-24) for registers, special registers, addresses, the oracle and
+failure; the rest of the list is provisional and comes with the instructions that need it.
 
 Principle: an operation is a primitive effect only if it touches something the kernel owns
 (machine state, the oracle, the outcome). Everything else is ordinary Lean code or a helper
 program built from the primitives.
 
-| Effect | Answer | Notes |
-|---|---|---|
-| `ctx` | the context record | read-only: config, `Impl`, launch data, own ids |
-| `readReg r` | `BitVec w` | `r : Reg w`, with the width in the type |
-| `writeReg r v` | nothing | predicates are width-1 registers |
-| `load acc addr n` | `BitVec (8·n)` | `acc` is the access descriptor: space, semantics, scope, proxy |
-| `store acc addr n v` | nothing | |
-| `choose c ok` | a value of the coded type `c` | the oracle's answer must satisfy `ok` |
-| `fail f` | empty type | undefined or unsupported; the program cannot continue |
+| Effect | Answer | Notes | Built |
+|---|---|---|---|
+| `ctx` | the context record | plain constants only: config, windows, function addresses | yes |
+| `readReg r` | `BitVec r.type.width` | undefined if a component was never written; predicates are width-1 registers | yes |
+| `writeReg r v` | nothing | | yes |
+| `readComp r i`, `writeComp r i v` | a component of a register | `i` is below the number of components, by its type | yes |
+| `sreg r` | `BitVec r.type.width` | the kernel computes it, looks it up or asks the oracle | yes |
+| `addrOf v` | state space and offset | undefined for a variable without storage | yes |
+| `choose c ok` | a value of the coded type `c` | the oracle's answer must satisfy `ok`: a condition on the run, not a test in the handler (`Eff.admits`) | yes |
+| `fail f` | empty type | undefined or unsupported; the program cannot continue | yes |
+| `load acc addr n` | `BitVec (8·n)` | `acc` is the access descriptor: so far the state space the instruction names, or none for a generic address; semantics, scope and proxy to come. Undefined if the access faults | yes |
+| `store acc addr n v` | nothing | undefined if the access faults | yes |
 
-Not yet placed: stack allocation, register access for the other participants of a group
-step, barrier state, in-flight operations, synchronization events.
+Not yet placed: the carry flag, stack allocation, register access for the other
+participants of a group step, barrier state, in-flight operations, synchronization events.
+
+- **An instruction asks; it does not compute what the kernel knows** (decided 2026-11-24).
+  The first plan had one context record with the launch data, and special registers and
+  addresses as plain functions of it. Layer 2 changed the picture: some special registers
+  are answered by the oracle, and a variable may have no storage, which makes naming it
+  undefined. So both are effects, the rules are stated once in the handler, and an
+  instruction cannot get them wrong. The context keeps only plain constants.
+- **Failure is of two kinds** (`Failure`): `undefined`, with a reason (`UBReason`: a
+  register read before it was written, a variable without storage, a precondition an
+  instruction states), and `unsupported`. A program that fails has no continuation.
+  These two are all an instruction can raise; that the oracle has no answer is the
+  kernel's to say (8.4).
+- **Operand access is part of the core** (`Sem.read`, `Sem.write`; decided 2026-11-24).
+  Reading a source operand of an instruction of type `t` and writing a destination apply
+  the rules that relate `t` to the declared type of a register: the ordinary rule, or the
+  relaxed one of `ld`, `st` and `cvt` (`Fit`). Every instruction uses these two programs,
+  so the rules are applied in one place and locked with the core. An operand that does
+  not fit stops the program as `unsupported`: the decoder should not have let it through.
+  A variable, a label and a function mean different things in different instructions and
+  are not read by these helpers.
+- **`mov` has a rule of its own for special registers** (`Fit.legacy`; 2026-11-25, after
+  a review). For old code the spec lets a `mov` read a component of `%tid`, `%ntid`,
+  `%ctaid` and `%nctaid` with a 16-bit type, and `%gridid` with a 16-bit or 32-bit type,
+  and get the low bits (10.1 to 10.4, 10.10; `SpecialReg.legacy`). `ptxas` accepts exactly
+  these, and the GPU gives the low bits (`scripts/probes/operands.sh`, `operands.ptx`).
+  The ordinary rule does not have them, so no other instruction gets them; `cvt` reads
+  them by the relaxed rule, like any wider register.
+- **Which instructions take a special register is for their decoders.** `ptxas` takes one
+  only as the source of `mov` and `cvt` (`operands.sh`); the spec does not say so. The
+  helpers read one wherever they are asked to.
+- **A special register is not read with a floating-point type** (`Fit.acceptsSreg`;
+  2026-11-25, after a review). `%envreg0` is a `.b32` register and so compatible with
+  `.f32` by 5.2.1, but `ptxas` rejects `mov.f32 f, %envreg0` while it takes
+  `mov.b32 f, %envreg0` and, for an ordinary `.b32` register, `mov.f32 f, r`.
+- **A component selector needs a vector** (`VarType.selects`), in the helpers as in
+  linking (6.2). The component effects take an index below the number of components, so
+  an instruction cannot ask for a component a register does not have.
+- **Memory is asked for, like registers** (built 2026-11-25). An instruction gives the
+  kernel an address, a size and how it accesses (`Access`). The kernel finds the memory
+  that holds the bytes for the thread: a generic address is resolved through the
+  windows, an address in a named state space is an offset in that space, and the memory
+  is the thread's own local memory, the shared memory of its CTA, or global, constant or
+  parameter memory (`Interp.locate`, `Machine.mem?`). So an instruction cannot resolve
+  an address wrongly. For a variable the instruction passes on what `addrOf` answered,
+  which is the memory that really holds the variable: a `.param` variable of a call is in
+  local memory.
+- **An address in a named state space has a width** (`Windows.spaceBits`; 2026-11-26,
+  after a review). The spec says an address is "truncated if the register width exceeds
+  the state space address width for the target architecture" (6.4.1) and does not give
+  the width. The first version used the 64 bits of the register for every state space,
+  so a `.shared` address plus `2^32` was unmapped in the model, while the RTX 5090 reads
+  the same word. The width is now part of the windows, 32 bits by default, and an
+  address in a named space other than global memory is cut to it; no window is larger
+  than a state space has addresses. Measured on the device for `.shared`, `.local` and
+  `.const` (`scripts/probes/space-width.ptx`). A global address and a generic address
+  use the full address size.
+- **A fault is undefined behaviour, with the fault as the reason** (`UBReason.fault`):
+  bytes that are not allocated, a store to read-only memory (constant memory and the
+  kernel parameters), or an address that is not a multiple of the access size (6.4.1).
+  The shared memory of another CTA is not allocated for the thread, so reaching into it
+  without `.shared::cluster` is a fault. Memory that was never written is not a fault:
+  it holds unknown but fixed bytes (7.2).
+- **A component of a vector register is not a safe destination in two cases**
+  (2026-11-25, found by `lake exe instrfuzz`; `scripts/probes/component-writes.ptx`;
+  `docs/deviations.md`, D1 and D2):
+  - *Under a guard that is false.* The spec says the instruction is not executed. With
+    CUDA 13.2 on an RTX 5090 a guarded `mov` or `add` to `v.y`, `v.z` or `v.w` leaves the
+    value of `v.x` in that component. A scalar destination and `v.x` are left alone, and
+    with the guard true the write is done as written.
+  - *`add.sat.s32`.* The spec says the sum is limited to the range of the type. With a
+    component as destination the device lets it wrap.
+
+  Spec and device disagree, and following either would make the model wrong about the
+  other. So the core defines neither form: `Sem.guardSafe` says which destinations an
+  instruction under a guard can have, and a decoder rejects the rest as `unsupported`.
+  Whether other instructions have the second problem is open; a decoder of an
+  instruction that writes a component should be compared with the device first.
+- **An integer constant has a value of type `.b128`**: its 64 bits in the low half and zero
+  above (6.1).
 
 - **Control flow is the program's result, not an effect**: `next`, `jump`, `call`, `ret`,
   `exit`, `trap`, or "go to phase k". There is exactly one control decision per instruction.
+  Built: `next`, `jump`, `phase`, `call`, `ret`, `exit`; `trap` comes with that
+  instruction.
 - **Register widths are in the type**, so a width mismatch is a compile error. Decoding
   therefore needs the register declarations, which is one reason for `Linked`.
-- **`choose` asks for a coded type** (boolean, `w` bits, a bounded number, float values), so
-  the oracle is plain data and can be replayed from a hardware run.
+- **`choose` asks for a coded type** (boolean, `w` bits, a bounded number; float values to
+  come), so the oracle is plain data and can be replayed from a hardware run. A value is
+  written as a number (`Code.toNat`, `Code.ofNat?`).
 - **No atomic-update primitive.** A load and a store in one instruction are already atomic
   (section 8.5); the access descriptor marks them as one read-modify-write for the trace.
 - Not effects: bit and float computation, address resolution and special registers (pure
@@ -1108,17 +1242,19 @@ step, barrier state, in-flight operations, synchronization events.
 
 ### 8.3 `InstrDef`: the plug-in interface
 
-Status: decided that the core holds only the interface, and that it is split in two; the
-dynamic half is provisional.
+Status: built (2026-11-25) for instructions one thread executes. Decided that the core
+holds only the interface, and that it is split in two.
 
 - **Static half, layer 1:** `Decoder Form` (section 6.2), with `decode` and `features`.
-- **Dynamic half, layer 3:** for the same `Form`, what a form does when executed and which
-  threads execute it together:
+- **Dynamic half, layer 3:** for the same `Form`, what a form does when executed:
 
 ```lean
 structure Semantics (Form : Type u) where
-  group : Form → Group                              -- single thread, warp, warpgroup or CTA
-  exec  : Form → Prog Eff Control
+  exec : Form → Prog Eff Control
+
+structure InstrSet (Form : Type u) where
+  decoder   : Decoder Form
+  semantics : Semantics Form
 ```
 
 The two halves cannot disagree on the decoded form, because both are stated over the one
@@ -1128,16 +1264,161 @@ of `PTXLean.Instructions`; the core sees one decoder and one semantics, passed a
 parameters, as is the feature table. The core compiles, and can be locked, with no
 instruction defined.
 
+**How the instruction library is organized** (decided 2026-11-25): one file for each
+instruction or family of instructions, each with the same parts: a type `Form` of its
+decoded instructions, `decode`, `exec`, and the theorem that what the decoder accepts its
+program can execute (`Instructions/Common.lean`). The header of the file says which part
+of the instruction is defined, where it follows `ptxas`, what is left out because of a
+deviation of the device, and how it was checked. `Instructions/Set.lean` puts the files
+together: a decoded instruction is a form of one of them, and the decoder goes by the
+opcode. A status such as "pilot" is stated in the file, not in its name.
+
+**The first instructions** (2026-11-25): `mov`, integer `add`, `ld`, `st` and `ret`
+(`Instructions/Mov.lean`, `Add.lean`, `Ld.lean`, `St.lean`, `Ret.lean`; the address
+operand and the qualifiers the two memory instructions share are in `Address.lean`), each
+defined in part and marked as a pilot. `fma` followed on 2026-11-26 (`Fma.lean`, with
+`Floats.lean` for what the floating-point instructions share), the first instruction
+that rounds and the first that asks the oracle for a value:
+
+- **A floating-point instruction is a function and a thin program.** `Fma.value` gives
+  the result for the bits of the operands: the exact result on the values the encodings
+  stand for, one rounding, then `.ftz` and `.sat`. It has no part in the machine, so a
+  statement about the error of an `fma` is a statement about this function. The program
+  reads, takes the value and writes.
+- **A NaN result is the oracle's choice, in both precisions.** The spec says single
+  precision returns "an unspecified NaN" and that payloads are "supported" in double
+  precision, without a rule for whose. `writeFloat` asks the oracle for an encoding and
+  asks of it only that it is a NaN (`admitted_writeFloat_nan`); a result that is not a
+  NaN asks nothing. This promises less than the device does.
+- **The harness answers the oracle as the device does, as far as that is known.**
+  `lake exe instrfuzz` gives the model the NaN an RTX 5090 returns at run time
+  (`deviceNaN`), so the comparison stays bit for bit. In double precision the device has
+  a second answer where the assembler evaluates an `fma` itself (section 12), and the
+  harness cannot know when that happens. So a random program replaces a
+  double-precision NaN result at once by one fixed NaN (`setp.nan` and a guarded
+  `mov`): the choice never shows, and every difference between model and device is an
+  observation. A first version set aside every program that had asked for a
+  double-precision NaN and then differed; a review showed that this also hid a real
+  difference elsewhere in such a program (2026-11-26). This is the first use of "the
+  oracle replayed from the device", and it shows its limit.
+- **An instruction is a feature of its own where the spec gates it.** `fma.f32` needs
+  `sm_20` and `fma.f64` `sm_13`; a form names `fma.f32` or `fma.f64` besides its type
+  (2026-11-26, after a review), because a module can use the type without the
+  instruction being available.
+- **`.ftz` flushes a result that is still below the smallest normal number after
+  rounding without a lower bound on the exponent**, which is what the device does where
+  the spec does not say (section 12). A first version flushed by the exact value; a
+  review found a result on which the device differs (2026-11-26).
+
+`call` came before it on 2026-11-26 (`Call.lean`, with
+the rules of 7.1 in `Calls.lean`); what it needed in the core is in 8.5. `bra` and `setp` came before it on 2026-11-26
+(`Bra.lean`, `Setp.lean`), with no change to the kernel: a branch is the control result
+`jump`, a conditional branch is a branch under a guard, and a comparison is computation
+on the values the core's floats already give. The one addition to the core is in the
+syntax: `!p`, the complement of a predicate, as an operand (6.1), read by the operand
+helper for the type `.pred`. `ld` and `st` are defined for plain accesses:
+`.weak` or no qualifier, every state space and generic addresses, the fifteen types, and
+a variable or a 64-bit register with an offset as address. What they showed about the
+interface:
+
+- **A decoder checks operands with the core's own conditions.** `Sem.canRead` and
+  `Sem.canWrite` are the conditions of the operand helpers as checks, and they agree with
+  the helpers (`Sem.read_ne_unsupported` and the like). So "what the decoder accepts, the
+  program can execute" is a theorem about an instruction set and short to prove
+  (`typed_of_decode` in each file and in `Set.lean`). This is a check to ask of every instruction set.
+- **A decoder is a parser followed by one type check** (`checked Form.typed`;
+  2026-11-25, after a review). The parser recognizes which form an instruction is; the
+  check accepts it only if its operands can be read and written with its type. So the
+  agreement theorem is one line whatever the parser does (`typed_of_bind_checked`), and
+  a parser can be as detailed as the instruction needs.
+- **`invalid` and `unsupported` are both claims, and are kept apart** (2026-11-25, after a
+  review). `invalid` says the instruction is not PTX; `unsupported` says it is, and is
+  not defined here. The first decoders mixed them: a rounding modifier made any `add`
+  "unsupported", also `add.rn.u32`, which is not PTX, and two type modifiers made it
+  "invalid", also `add.f32.f16`, which is. A decoder now recognizes the form first.
+  The qualifiers of `ld` and `st` are read the same way (`Quals.of`): first whether the
+  combination is PTX at all (`.release` on a load is not, nor a scope without a
+  synchronization, nor a cache operator of the other instruction), then whether the
+  form is defined. 218 probes compare the three answers with `ptxas`. For an opcode no file defines, the
+  set says `unsupported` if it is one of the reserved instruction keywords of the spec
+  (`Instructions.opcodes`) and `unknownOpcode` otherwise.
+- **A form names the type of its instruction as a feature** (2026-11-25, after a review).
+  The core checks the types of declarations against the target. An instruction can use a
+  type no declaration has: `mov.f64` between two `.b64` registers. So each file gives
+  `features`, at least the type, and the check of a module tests the instruction too.
+- **A form keeps what its spelling needs and means** (2026-11-26, after a review). Two
+  spellings of one access can differ in two ways the decoded form must not lose:
+  - *in what they need.* `.shared::cta` reads what `.shared` reads, but is PTX 7.8;
+    `.param::entry` is PTX 8.3. The first forms of `ld` kept only the state space, so no
+    feature table could have told them apart. A form now lists what its spelling needs
+    (`Quals.needs`) beside the type of the instruction.
+  - *in what they promise.* `.param::entry` says the address is that of a kernel
+    parameter, "otherwise behavior is undefined" (9.7.10.8). The first form of `ld`
+    turned it into `.param` and then read whatever memory held the variable, also the
+    frame slot of a `.param` variable of the body. The form keeps the qualifier, and the
+    program makes that case undefined.
+- **An offset in an address is a signed 32-bit number** (6.4.1). `ptxas` takes a larger
+  one; the decoder follows the spec (STRICTER).
+- **Three answers of a decoder are needed, not two**: accepted, invalid, and valid PTX that
+  this set does not define (`unsupported`). The first instructions use the third for the
+  parts they leave out. A decoder cannot tell an opcode PTX does not have from
+  one that is not written yet.
+- **Where `ptxas` is narrower than the text of the spec, a decoder follows `ptxas`**: no
+  bit bucket as destination of `mov` or `add`, no special register as a source of `add`,
+  `.sat` only with `.s32`. A form `ptxas` rejects reaches no device.
+- **The comparison with the GPU found two forms the device does not execute as the spec
+  says** (8.2; `docs/deviations.md`). They are not defined. One of them needs the decoder
+  to know that an instruction is guarded (`LInstr.guarded`, 6.2).
+
+To come with the first collective instruction: which threads execute a form together
+(`group : Form → Group`: a single thread, a warp, a warpgroup or a CTA).
+
+To come with the first instruction that waits: how a form says what it does in each
+phase (8.5). A program can return `phase k`, but `exec` gets only the form and no effect
+reads the phase of the frame, so a form cannot yet tell its second phase from its first.
+Either `exec` takes the phase, or a form gives one program per phase (found in review,
+2026-11-25).
+
 ### 8.4 `Interp`: outcomes and nondeterminism
 
-Status: the mapping below is decided; how it is expressed in the handlers is provisional.
+Status: built (2026-11-25) for the effects of 8.2 that are built. The mapping below is
+decided.
 
 ```lean
-inductive Outcome (α : Type)
-  | ok          (a : α)
-  | undefined   (why : UBReason)      -- the spec gives the execution no meaning
-  | unsupported (what : String)       -- recognized, but not (yet) given semantics
+/-- The state a program runs against. -/
+structure Exec where
+  machine : Machine
+  oracle  : List Nat := []
+
+/-- Why a run stops. -/
+inductive Stop where
+  | failed (f : Failure)      -- undefined or unsupported: what a program can do
+  | noAnswer                  -- the oracle does not fit the run: only the kernel says this
+
+/-- What is declared where an instruction stands. -/
+structure Decls where
+  config : Config;  regs : List VarType;  vars globals : List StateSpace
+
+/-- What an effect does when thread `id` performs it. -/
+def Interp.handle (d : Decls) (id : ThreadId) : Eff ι → StateT Exec (Except Stop) ι
+
+def Interp.run    (d) (id) (p : Prog Eff α) (s : Exec) : Except Stop (α × Exec)
+def Interp.record (d) (id) (p : Prog Eff α) (s : Exec) : List (Prog.Performed Eff)
+
+/-- The entry point: at the instruction the thread is at. -/
+def Interp.exec (m : LModule Form) (id) (p : Prog Eff α) (s : Exec) : Except Stop (α × Exec)
+
+/-- What a program can do. -/
+def Interp.Behaves (d) (id) (p) (s) (out : Except Failure (α × Exec)) : Prop
 ```
+
+A run ends with a result and a state, or stops:
+
+| Stop | Meaning |
+|---|---|
+| `failed (undefined why)` | the spec gives the execution no meaning |
+| `failed (unsupported what)` | the model has no semantics for this; never a claim about the spec |
+| `noAnswer` | the oracle does not fit the run: under this oracle there is no run |
 
 | Kind of underspecification | Mechanism |
 |---|---|
@@ -1150,17 +1431,191 @@ inductive Outcome (α : Type)
 - **The oracle** is an explicit input. Given an oracle, execution is a function, so it can
   be run and tested; quantifying over oracles gives the relational reading. "Bit-exact up to
   nondeterminism" means: for every admissible oracle.
+- **The oracle is a list of numbers, consumed in order** (built 2026-11-25). Each stands
+  for a value of the type asked for (`Code.ofNat?`). If the list is used up, or the next
+  number is not a value of that type, the run stops with `noAnswer`. This is a third way
+  for a run to end, beside undefined and unsupported: it says something about the oracle
+  and nothing about the program, and the behaviours of a program leave such runs out.
+  The alternatives were to wrap a number into the type and to read zeros after the end;
+  both would let a replayed oracle that does not match the run pass unnoticed.
+- **Only the kernel can say `noAnswer`** (2026-11-25, after a review). In the first
+  version it was a third case of `Failure`, which an instruction can raise with `fail`.
+  An instruction could then make a run disappear from every statement about behaviours.
+  Now `Failure` has the two cases an instruction can mean, and `Stop`, the interpreter's
+  own type, adds the third (`Interp.run_fail_ne_noAnswer`).
+- **References are checked against the declarations** (2026-11-25, after a review). A
+  program is a value and can build any reference: a register number the function does
+  not have, a declared register under another type, a variable under another state
+  space. The first version acted on all of them: a register written as `.u64` could be
+  read as `.u32`. Now the handler takes what is declared where the instruction stands
+  (`Decls`) and stops as `unsupported` on a register or variable that is not declared
+  there with that type or state space. A decoder passes on the references linking made,
+  so this is never met by a correct instruction set; it keeps a wrong one from acting on
+  the register file. The alternative, an obligation on every instruction body, would be
+  one more thing to check per instruction.
+- **One entry point, which checks the thread once** (`Interp.exec`; 2026-11-25, after a
+  review). It finds the instruction the thread is at and runs the program under its
+  declarations. A thread that does not exist, has exited or is not at an instruction
+  executes nothing, whatever the program; the first version noticed this only when the
+  program touched a register, so a program without effects, or one that only asked the
+  oracle, ran for a thread that was not there. `Interp.run` below it takes the
+  declarations as given, and its laws stay unconditional.
+- **One predicate for what a program can do** (`Interp.Behaves`; 2026-11-25, after a
+  review): the oracle respected what was asked, and the run ended with this result and
+  state or with this failure. Its outcomes are of type `Except Failure`, so `noAnswer`
+  is not among them. `Admitted` alone is not enough: a run that stops for want of an
+  answer is admitted, because nothing was answered wrongly
+  (`Interp.not_behaves_of_noAnswer`). A program has at most one behaviour from a state,
+  and behaviours follow the structure of a program (`behaves_unique`, `behaves_bind`).
+- **One handler, for one thread.** It takes what is declared at the instruction
+  and the thread that executes, so it does not depend on the instruction set. What it
+  does for each effect is in the table of `Interp/Basic.lean`. Three points:
+  - A special register is the value the launch and the position give; a register that
+    changes while the launch runs (`%clock`, `%warpid`, ...) is the next answer of the
+    oracle, one per read; a register the environment sets that the launch record does not
+    list is `unsupported`, not undefined: the device has a value, the model does not.
+  - A variable without storage and a register that was never written are undefined, with
+    the variable or register as the reason.
+  - A thread that does not exist or has exited executes nothing (`unsupported`); the
+    entry point sees to it, and `Step` never runs one.
+- **What no program can do** is proved once, for every effect, and so holds for every
+  instruction an instruction set can define (`Prog.run_rel`): the launch record does not
+  change, the state of every other thread does not change, and the oracle is only used up
+  from the front (`Interp.run_launch`, `run_thread_of_ne`, `run_oracle`). These are the
+  first of the kernel's guarantees (open question 6).
 - **Admissibility.** `Impl` carries `admissible : ApproxOp → List FVal → FVal → Prop`. The
   core treats it abstractly, because the spec states these bounds against real functions;
   `PTXLean.Reals` defines it from the spec's ulp, relative and absolute error bounds. `mma`
   accumulation uses the same hook: the allowed results are those of some accumulation order
   and rounding within the stated precision (9.7.16.5.14).
+- **What the oracle must respect is stated on the record of a run** (2026-11-25, after a
+  review). `choose c ok` carries a proposition, which no handler can test, so the handler
+  hands over what the oracle says. `Eff.admits e x` says that `x` is an answer the effect
+  `e` permits (for `choose`, that `ok x` holds; every other effect is answered by the
+  kernel), and a run is admissible if every entry of its record is admitted
+  (`Eff.Admitted`). The behaviours of a program are its admissible runs, and every
+  statement of the kernel is about those. For a run of the machine this is
+  `Interp.Admitted`. It follows the structure of a program (`Interp.admitted_bind`), and
+  for a `choose` it says exactly that the answer satisfies what was asked for
+  (`Interp.admitted_choose`); the other effects ask nothing of the oracle. Conditions on
+  the answers for special registers (`%smid` below `%nsmid`) go into `Trust`.
 - In differential tests the oracle is replayed from the hardware run: oracle-supplied values
   are taken from the observed result and checked for admissibility where that is decidable.
 
 ### 8.5 `Step`: transitions
 
-Status: atomicity and phases are decided; the rest is provisional.
+Status: atomicity and phases are decided. Built (2026-11-25): the step of one thread,
+with guards and control (`Step.thread`). The rest is provisional.
+
+```lean
+/-- A program under a guard. -/
+def Step.guarded (g : Option (PredRef × Bool)) (p : Prog Eff Control) : Prog Eff Control
+
+/-- Apply the control result of an instruction to the thread that executed it. -/
+def Step.control (m : LModule Form) (t : Thread) : Control → Except Stop Thread
+
+/-- One step of thread `id`: it executes the instruction it is at. -/
+def Step.thread (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (s : Exec) :
+    Except Stop Exec
+```
+
+What is built:
+
+- **A step of a thread** finds the instruction the thread is at, records that its CTA has
+  started (7.1), runs the program of the instruction under its guard through
+  `Interp.exec`, and applies the control result. It gives the state after the whole
+  instruction, or stops; if the program stops anywhere, nothing of it is kept.
+- **A guard is read like an operand of type `.pred`**, by the kernel, with the operand
+  helper. So a guard that was never written is undefined, and a guard register that is
+  not declared stops as `unsupported`, by the same rules as for every operand.
+- **Control.** `next` and `jump` move in the current function; a jump to a position the
+  function does not have stops as `unsupported`. `phase k` keeps the position. `ret` in
+  the kernel function ends the thread (9.7.14.6). `exit` ends the thread. A thread that
+  ends gives up its calls and its local memory.
+- **Calls and returns** (2026-11-26, `Step/Call.lean`). The choices were agreed before
+  building:
+  - *A call is one transition and a return is one transition, and the kernel does the
+    calling convention.* The `call` instruction only hands over its call site: the
+    function, what is passed for each parameter, where each return value goes (`Call`,
+    data of the linked program). The kernel reads the arguments in the caller, begins
+    the frame of the callee and writes them into its parameters; at `ret` it reads the
+    return values in the callee, ends its call and writes them where the call wanted
+    them, and the caller goes on after its `call`. The frame of the caller remembers
+    those destinations meanwhile. Parameters are registers or `.param` variables on
+    either side, and a value in one can be passed to the other; a `.param` variable of
+    a call is in the local memory of the thread, so passing is a copy inside one thread.
+    No phases are needed.
+  - *The frame of the callee comes from the oracle.* The spec fixes no stack layout, and
+    a program can observe addresses and what memory holds before it is written. So, as
+    at a launch, the regions are not computed: the kernel asks the oracle, for each
+    frame variable of the callee, for an offset in the local window and the first
+    contents. An answer has to fit (`Frame.fits`, apart from what is allocated); with
+    another there is no step (`noAnswer`), so it is no behaviour. Applying a control
+    result can therefore use up answers, and `Step.control` takes and returns what is
+    left of the oracle (`Step.control_oracle`). Unlike at a launch, every frame variable
+    gets a region. `Step.frameAnswers` gives answers that fit if there is room; it is for
+    running programs, and a statement about a program holds for every answer that fits.
+  - *Stack exhaustion is not modelled.* If the local window has no room for a frame, no
+    answer fits and the model says nothing. That the device has room for the calls of a
+    program is an assumption (9.1).
+  - *A call is matched against the function by one predicate*, `Call.fits`: the number
+    of arguments and results, compatible types, and for arrays the same type, size and
+    alignment, as `ptxas` checks it. The instruction set checks every call of a module
+    with it (`Instructions.check`), and the kernel refuses a call that does not fit, so
+    its laws need no assumption about the module.
+  - *An unwritten return register is undefined behaviour at the return*, because the
+    return reads it, and reading a register that was never written is undefined
+    everywhere.
+  - *A return does not wait* (decided 2026-11-26, after a review). The spec says a
+    divergent return "suspends threads until all threads are ready to return to the
+    caller" (9.7.14.6). On an RTX 5090 a returning thread does not wait
+    (`divergent-ret.ptx`; `docs/deviations.md`, D5), and the sentence fits the
+    processors before `sm_70`. In the core a return is one step of one thread, taken
+    whenever the thread is chosen. That contains both: an execution in which threads
+    wait as the spec says is one in which they are not chosen meanwhile. So a statement
+    about every execution of a program holds under the spec's reading and on the device.
+    A statement that a program ends, or cannot deadlock, on a processor that suspends
+    returning threads is not supported. If `Run` gets readiness conditions for waiting
+    instructions (8.6), a waiting return could be added as a restriction of this one.
+  - *The kernel takes nothing of a call site on trust* (2026-11-26, after a review).
+    `Call.fits` also says that every register and variable the call names is declared by
+    the caller as the call site says, as the handler of the effects checks its
+    references (`Decls.hasReg`). The first version read and wrote them unchecked.
+  - *What matches* (revised 2026-11-26, after a review): for a value, the number of
+    components, compatible types, and the alignment, where a register has the alignment
+    of its type; for an array the element type, the dimensions and the alignment; and a
+    value of less than 32 bits is not passed at all. The first version compared the size
+    of an array instead of its dimensions and ignored the alignment of values.
+  - Not built: indirect calls, parameters without a size, functions without a body.
+- **The end of a function body is `unsupported`.** The spec does not say what a thread
+  does past the last instruction. `ptxas` accepts a kernel without a final `ret`, and on
+  an RTX 5090 it ends like one with it (observed 2026-11-25). The core makes no rule of
+  that; a kernel a compiler emits ends in `ret`.
+- **A thread in a later phase takes no step** (2026-11-25, after a review). The first
+  version ran the program of the instruction again, which read the guard again: an
+  instruction that had cleared its own predicate and gone to phase 1 was then skipped.
+  A guard decides whether an instruction is entered, and is read once. Until forms can
+  say what they do in a later phase (8.3), a step of a thread that is in one stops as
+  `unsupported`.
+- **`Step.Behaves` is what a step can do** (2026-11-25, after a review). `Step.thread`
+  takes whatever the oracle says: an instruction that asks for `true`, gets `false` and
+  ends the thread gives a state like any other. A step is a behaviour if the oracle
+  respected what the instruction asked (`Step.Admitted`) and the step ended in this
+  state or with this failure, of the instruction or of applying its control result; its
+  outcomes cannot be `noAnswer`. A step behaves without stopping exactly if its
+  instruction behaves and the control result applies (`Step.behaves_ok_iff`). An
+  instruction that is skipped asks nothing of the oracle (`Step.admitted_guarded`).
+  `Run` is to be built on `Step.Behaves`, not on `Step.thread`.
+- **A step, taken apart** (`Step.thread_ok_iff`): the instruction found, its phase, the
+  declarations, the run of its program, and the control equation, all kept, in both
+  directions. A claim about where a branch lands follows from the control equation
+  without unfolding the step.
+- **What a step cannot do**, for any instruction set: change the launch record, change
+  another thread, or use the oracle other than from the front; and afterwards the CTA of
+  the thread has started (`Step.thread_launch`, `thread_thread_of_ne`, `thread_oracle`,
+  `thread_started`).
+
+To come: which thread steps next (with `Run`), group steps, environment steps, waiting.
 
 One transition is one of:
 
@@ -1189,8 +1644,21 @@ One transition is one of:
   whole-value atomicity only for strong operations (8.10.3), which only a racy program could
   observe; waiting instructions are written as small state machines.
 - The scheduler asks the oracle which enabled transition runs next.
-- Each thread has its own pc and call stack, as on `sm_70` and later (3.2). The `.uni`
-  hints do not affect the semantics.
+- Each thread has its own pc and call stack, as on `sm_70` and later (3.2).
+- **`.uni` is a promise of the program, not a hint without meaning** (corrected
+  2026-11-25, after a review). For `bra.uni` the spec says the active threads of the
+  warp are guaranteed to agree on the guard and the target (9.7.14.3). Under that promise
+  the ordinary update of each thread's pc is right. What a program is that breaks the
+  promise has to be decided, and recorded as a precondition, before a `.uni` form is
+  supported.
+- **`.uni` without a guard is defined; under a guard it is not** (decided 2026-11-26).
+  An unguarded `bra.uni L` has no predicate, and its target is a label, the same for
+  every thread, so the promise holds for every program and the form means what `bra L`
+  means. The same will hold for a direct `call.uni`. Under a guard the promise is about
+  the predicates of the other threads of the warp, which the program of one thread
+  cannot see: that form stays `unsupported` until the kernel has group steps. `ret.uni`
+  stays `unsupported` too. Compilers emit `.uni` on unconditional branches and direct
+  calls, which is why the unguarded forms matter.
 - Guards (`@p`) are handled by the kernel: a false guard skips the instruction.
 
 ### 8.6 `Run`: executions and behaviours
@@ -1228,6 +1696,12 @@ cannot check. Each is a named predicate, and theorems carry them as hypotheses.
    value-changing transformation `ptxas` performs.
 3. **Admissible oracle**: the values the oracle supplies respect the spec's bounds.
 4. **Target floor**: `Config.hasSemantics`.
+6. **Room for the calls**: the local memory of a thread has room for the frames of the
+   calls the program makes, placed as the oracle says (8.5). If it has not, there is no
+   answer that fits and the model has no behaviour for the program; the device would
+   overflow its stack. So a statement "every behaviour of the program ..." is to be read
+   together with "and an answer that fits exists at every call", which
+   `Step.frameAnswers` gives when there is room.
 5. **Storage for what the code names**: `Layout.placesNamed` for the static variables
    named by the kernel and the functions it can reach, `Frame.placesNamed` for the frame
    variables of every call, `Start.placesNamed` for both when a launch begins (7.2). Assumption: the assembler keeps every variable an
@@ -1239,33 +1713,169 @@ taken on faith is the link behind each one.
 
 ### 9.2 `Logic`: what is derived
 
-Status: provisional; its usability is something the pilot must demonstrate.
+Status: begun (2026-11-27) with operands and single steps; the rules for runs are open.
 
-Theorems only, so Lean checks all of it and it adds nothing to what must be trusted:
+Theorems only, so Lean checks all of it and it adds nothing to what must be trusted. It is
+part of the core because it does not depend on any instruction and every law about an
+instruction is stated with it.
 
-- **Rules for effect programs**: one rule per effect plus sequencing (a weakest-precondition
-  calculus), so a proof about an instruction never unfolds the interpreter.
-- **Facts about single steps**: for example, one thread's step leaves other threads'
-  registers unchanged, and a step is deterministic once the oracle is fixed.
-- **Rules for whole runs**: a property preserved by every step holds in every reachable
-  state; straight-line code in one thread can be reasoned about as a sequence.
+- **What a law about an instruction looks like.** It is about the program of the form:
+  from a state in which the operands have these values, the program has this behaviour,
+  with the state afterwards given (`Interp.Behaves d id (exec f) s (.ok (c, s'))`). A
+  program has at most one behaviour from a state, so one behaviour is all of them
+  (`Interp.behaves_iff_of_behaves`): the law says that the program does not fail, what
+  the result is, and that nothing else changed, since the state afterwards is written
+  out. Where the oracle is asked, the law has the answer as a hypothesis.
+- **Operands** (`Logic/Operand.lean`). `Interp.Reads d id t a s x`: thread `id` reads the
+  operand `a` as the bits `x`. It covers a register, a component, a constant, `!p` and a
+  special register the launch gives, so a law is stated once for all operand kinds.
+  `Interp.Writes d id t a s` and `Interp.setDest id t a v s`: the destination can be
+  written, and the state afterwards. Two rules carry a proof through a program:
+  what follows a read behaves as it does with the value read, and what follows a write
+  as it does from the state `setDest` gives (`Reads.behaves_bind`,
+  `Writes.behaves_bind`). With them the laws of `mov` and `add` are three lines each
+  (`Mov.behaves_exec`, `Add.behaves_exec`), and no proof unfolds the interpreter.
+- **From a program to a step** (`Logic/Step.lean`). `Step.At m id s st d`: the thread is
+  about to execute the statement. `Step.behaves_iff`: if the program of the statement
+  behaves with a control result and that result applies to the thread, the step has
+  exactly that outcome; `Step.behaves_next` for an instruction that goes on to the next
+  one, and `Step.behaves_goNext_setDest` for one that sets a destination, with the
+  outcome as the state `Step.goNext id (Interp.setDest ...)`. The guard is handled here once: under a guard that holds the instruction behaves
+  as without it, and under one that does not hold it does nothing.
+- **Operands are known before the step, and the program runs after its entry**
+  (2026-11-27, after a review). A step first marks the CTA as started, and the program
+  of the instruction runs from that state. Reading an operand and writing a destination
+  commute with that entry (`Step.Enters`), so what is known of the operands in the state
+  before the step is carried over (`Interp.Reads.enter`, `Interp.Writes.enter`,
+  `Step.setDest_enter`), and a law about a step takes its hypotheses on the state
+  before it. This is proved for registers and special registers. It does not hold for
+  memory in general: what a thread sees of the shared memory of another CTA of its
+  cluster depends on whether that CTA has started.
+- **A question to the oracle** (`Logic/Oracle.lean`). A law about an instruction that
+  asks has the answer as a hypothesis: what follows a question behaves as it does with
+  the answer, from the state with that answer used up, if the answer is one the question
+  permits; an answer it does not permit is no behaviour, so a law says nothing about
+  it. Writing a destination does not look at the answers that are left.
+- **The laws of `fma`** (`Instructions/Fma.lean`, bit-exact, without Mathlib). For a value
+  that is not a NaN: the destination is set to the encoding of `Fma.value`, and the
+  oracle is not asked; that the value has an encoding is a hypothesis here and a theorem
+  in `PTXLean.Reals` (9.3). For a NaN: the destination is set to the next answer of the
+  oracle, if that is a NaN of the type, and an answer that is not is no behaviour. Both
+  come from the laws of `writeFloat` (`Instructions/Floats.lean`), which every
+  floating-point instruction will use.
+- **A weakest-precondition calculus was considered and not built.** The two rules above
+  are what it would give for operand access, and a law with the state afterwards written
+  out already says what did not change. Whether more is needed shows with memory, with
+  instructions that ask the oracle, and with runs.
+- **Assertions are Lean predicates on the state.** There is no assertion language.
+- **Open:** laws for memory accesses and for reads the oracle answers; laws that say when
+  a step is undefined; **rules for whole runs** (a property preserved by every step
+  holds in every reachable state; straight-line code in one thread as a sequence), which
+  need `Run` (8.6).
+
+### 9.3 `PTXLean.Reals`: values over the reals
+
+Status: begun (2026-11-27). Outside the core, and the only library that uses Mathlib.
+
+A value of the core is a rational number, and so is the exact result of an addition, a
+multiplication or an `fma`. So what rounding does to a value is a statement about
+rationals, and it is proved for rationals. Statements about programs are over the reals,
+because that is where analysis is, and the real functions the spec bounds an
+approximation against (`sqrt`, `ex2`, `sin`) have no rational values. So each statement
+is given a second time for the real number a value stands for.
+
+- **The real view** is partial: `FVal.toReal?` gives the real number of a finite value
+  and of a zero, and nothing for an infinity or a NaN. A theorem then says: if the exact
+  result is in the range of the format, the result is a number, and so far from it. The
+  extended reals were considered and left out: they would complicate every bound.
+- **Rounding** (`Reals/Round.lean`), for every format and rounding mode, and an exact
+  value whose magnitude is at most the largest finite number. The result is a number.
+  Its distance from the exact value is at most half a unit in the last place to nearest
+  and one unit otherwise. In terms of the exact value `q`, the distance is at most
+  `relErr * |q|` or at most `absErr`, whichever is larger, and at most `relErr * |q|`
+  when `q` is not below the smallest normal number; as an equation, the result is
+  `q * (1 + δ) + η` with `|δ| ≤ relErr`, `|η| ≤ absErr` and one of the two zero. For
+  single precision to nearest the two constants are `2^-24` and `2^-150`, for double
+  precision `2^-53` and `2^-1075`. `.rm` does not go above the exact value, `.rp` not
+  below, `.rz` not away from zero.
+- **How it is proved.** `roundRat` computes a number of units and multiplies by the unit.
+  `FloatFormat.roundValue` is that product as a function on rationals, and the distance
+  follows from the choice between the two neighbouring multiples
+  (`RoundingMode.pick`). That the result is no infinity needs that the largest finite
+  number is a multiple of the unit at every smaller magnitude; this holds for every
+  format the core can describe, so the theorems have no condition on the format.
+- **A rounded result is a number of the format** (`Reals/Encode.lean`, 2026-11-27). The
+  value `round` returns has an encoding, for every exact value that is not a NaN and
+  every rounding mode, also beyond the largest finite number; and decoding the encoding
+  of a value gives the value back, zeros with their sign. Both are for a format laid out
+  like the IEEE 754 ones (`FloatFormat.Ieee`: a sign, subnormal numbers, infinities, an
+  exponent field of at least two bits), which `.f16`, `.bf16`, `.f32` and `.f64` are.
+  **A condition on the format is needed** (noted in a review): the rounding theorems
+  hold for every format, but a result need not have an encoding. `.ue8m0` has no zero,
+  and `2^-129` rounded toward zero in it is a zero. For the instructions: the rounding
+  step with `.ftz` or without and `.sat` keep this, so the value of `fma` is a NaN or
+  has an encoding for all operands and forms, `writeFloat` does not stop on it, and what
+  a later instruction decodes from the destination is the value the bounds are about.
+- **Not proved yet:** that no number of the format lies between the result and the exact
+  value; that rounding is monotone and leaves a number of the format unchanged; anything
+  beyond the largest finite number (to nearest the result is still the largest finite
+  number up to half a unit beyond it).
+- **What the instructions do around rounding** (`Reals/Floats.lean`), on numbers. The
+  exact product, sum and `x * y + z` of numbers is that number. An input with `.ftz` is
+  zero if it is below the smallest normal number and unchanged otherwise. A result with
+  `.ftz` is stated twice (2026-11-27, after a review). Exactly: it is zero if
+  `flushes fmt m q` holds for the exact value `q`, and the rounded value otherwise, where
+  `flushes` is the test the instruction makes (8.3), on rationals: `q` rounded to the
+  precision of the format without a lower bound on the exponent is not zero and below
+  the smallest normal number. And as far as an error bound needs it: it is zero and `q`
+  is below the smallest normal number, or it is the rounded value. The second follows
+  from the first and does not fix the result; an instruction that never flushed would
+  satisfy it. A `q` that is not below the smallest normal number is never flushed, for
+  every format. `.sat` clamps to the range from 0 to 1, and clamping does not move two
+  numbers apart.
+- **The value of `fma`** (`Reals/Fma.lean`), for operands that are numbers `x`, `y`, `z`.
+  Plain: the value is `x * y + z` rounded, so the rounding theorem applies as it is; the
+  condition is that `x * y + z` is not beyond the largest finite number. With `.ftz`:
+  the value is close to `x * y + z` of the flushed inputs, within the relative error
+  or within the smallest normal number (`2^-126` for `.f32`, where the plain bound has
+  `2^-150`); flushing the inputs moves the exact result by at most the smallest normal
+  number times `|x| + |y| + 1`, and not at all if no input is subnormal. With `.sat`:
+  the value is a number from 0 to 1 for all operands, and as close to the clamped
+  `x * y + z` as the plain value is to `x * y + z`. Each is given for rationals and for
+  reals, and for `fma.rn.f32` and `fma.rn.f64` with the constants written out.
+- **An executed `fma`** (`Reals/Fma.lean`, 2026-11-27). `ReadsNum d id t a s fmt x`: the
+  thread reads the operand `a` as bits that stand for the number `x`. The law of the
+  program over the reals (`behaves_exec_real`, and with `.ftz` and with `.sat`): if the
+  sources read as the numbers `x`, `y`, `z` and the destination can be written, the
+  program has one behaviour, and in it the destination holds a number within the bound.
+  It is the bit-exact law (9.2) put together with the bound on the value and with the
+  encoding theorem, which removes the hypothesis that the value has an encoding. The law
+  of one step (`step_real`; `f32_rn_step` and `f64_rn_step` with the constants): the
+  step has exactly one outcome, which is the state with the destination set and the
+  thread at the next instruction, so that everything else is unchanged.
+- **Not yet:** the step-level laws with `.ftz`, `.sat` or a guard; an application of the
+  step law to a linked program, which needs a place for tests that use Mathlib; that a
+  later instruction reads the destination as the number it holds.
+- Next: several steps in a row (`Run`, and a rule for sequences); then the dot product.
 
 ## 10. Open questions
 
-1. **The effect set.** The provisional list of section 8.2 has unplaced items, and the split
-   between primitives and helpers is to be confirmed by the pilot.
+1. **The effect set.** The list of section 8.2 has unplaced items. The split between
+   primitives and helpers is decided for operands (helpers in the core) and to be confirmed
+   by the pilot.
 2. **Readiness conditions.** Waiting is a readiness condition per phase (decided); its form,
    presumably a read-only program, is not fixed.
 3. **Collective instructions.** One program run once for the whole group, with
    thread-indexed register effects, or one program per thread joined by a rendezvous rule.
 4. **Completion of in-flight operations.** Whether the kernel defines what completing each
    kind of record does, or the instruction definition supplies a completion program.
-5. **Interpreters and how they relate.** Which interpreters belong to the kernel, and the
-   theorem tying them together: a run with a given oracle is one of the relational runs, and
-   every relational run arises from some oracle. Also whether the trace is produced by the
-   memory handler or by a separate interpreter.
+5. **Interpreters and how they relate.** Decided: one handler, a function of the machine and
+   an oracle; the relational reading is "for some oracle" (8.1); the record of a run comes
+   from `Prog.log` with that handler, and what the oracle must respect is stated on it
+   (8.4). The events of `Trace` are read off that record (7.3; decided 2026-11-25).
 6. **What the kernel guarantees.** The step-level theorems that instruction proofs rely on,
-   and the proof calculus.
+   and the proof calculus. The first are there for one program of one thread (8.4); those
+   for a step and a run, and the calculus, are open.
 7. **Trusted base.** A precise statement of what has to be trusted: Lean, the core
    definitions, the instruction definitions and the syntax tree as input; the parser is only tested.
 8. **`Synchronized` and atomics.** In its strict form the predicate excludes concurrent
@@ -1274,8 +1884,9 @@ Theorems only, so Lean checks all of it and it adds nothing to what must be trus
 
 ## 11. Conditions for locking the core
 
-1. **Pilot instructions**, one per archetype (`docs/scoping.md`, section 4), including one
-   added after 7.0, one deprecated form and `mma.sync`. They confirm or overturn the
+1. **Pilot instructions**, one per archetype, in the order of `docs/scoping.md`, section 4
+   (what an inference kernel is made of first), including one added after 7.0, one
+   deprecated form and `mma.sync`. They confirm or overturn the
    provisional parts of this note.
 2. **Coverage pass.** For every instruction family in the spec, one line stating which
    effects and which state it needs, without implementing it. The scoping read only sampled
@@ -1386,6 +1997,101 @@ Theorems only, so Lean checks all of it and it adds nothing to what must be trus
   written gave `0x00fffdc0` twice. The core gives such a read no value (7.1).
 - *From the spec only:* uninitialized memory holds "an unknown but constant value"
   (8.2.6). The core takes this for `.local` variables too.
+- *Confirmed on an RTX 5090* (2026-11-25), `operands.ptx` in `scripts/probes/run.sh`, in
+  the CTA with `%ctaid.x` = 65541 of 65600: a 16-bit `mov` of `%ctaid.x` and of
+  `%nctaid.x` gives the low 16 bits, and a 32-bit or 16-bit `mov` of `%gridid` its low
+  bits; `mov.b128` and `st.b128` of the constant -1 give ones in the low 64 bits and zero
+  in the high 64.
+- *The device differs from the spec* (RTX 5090, CUDA 13.2, 2026-11-25),
+  `component-writes.ptx` in `scripts/probes/run.sh`: a guarded write to a component of a
+  vector register other than `.x`, with the guard false, puts the value of `.x` there;
+  and `add.sat.s32` into a component is not limited. The core defines neither form
+  (8.2). Every such case is recorded in `docs/deviations.md`. The probe records what the device does, so a toolkit that changes it is noticed.
+- *Confirmed on an RTX 5090* (2026-11-25), `lake exe instrfuzz 200`: 200 random programs
+  of `mov` and `add`, 13,600 instructions, give the same registers in the
+  model and on the device. They cover the six integer types of `add` and `.sat.s32`,
+  the twelve types of `mov`, guards, constants at the edges of the types, components of
+  a vector register, and the special registers the position gives, with the 16-bit
+  reads of `%tid`, `%ntid`, `%ctaid` and `%nctaid`.
+- *Confirmed on an RTX 5090* (2026-11-25), `lake exe instrfuzz 300 100`: 300 random
+  programs of `mov`, `add`, `ld` and `st`, 30,900 instructions, give the same registers
+  and the same bytes of memory in the model and on the device. A program loads and
+  stores in a `.global`, a `.shared`, a `.local` and a `.const` array and in a host
+  buffer, by the name of the variable or through a register, with a state space or with
+  a generic address, in all fifteen types, into wider registers and from wider
+  registers. So the model's resolution of addresses, its byte order, and the extension
+  and truncation rules of 9.4.1 agree with the device, apart from deviation D3.
+- *Confirmed on an RTX 5090* (2026-11-26), `lake exe instrfuzz 300 30000`: 300 random
+  programs of `mov`, `add`, `ld`, `st`, `setp` and `bra`, 45,422 statements, give the same
+  registers and memory in the model and on the device. They cover every comparison of
+  `setp` with every type it is defined for, with NaNs (quiet and signalling), infinities,
+  both zeros and subnormal numbers among the operands, `.ftz`, pairs of destinations, the
+  bit bucket, and the Boolean operators with a predicate, its complement or a constant;
+  and branches forward under a guard, plain and with `.uni`, and counted loops. So the
+  ordered `ne` is false with a NaN on the device too, and `.ftz` compares a subnormal
+  number as zero. The run found an assembler crash, recorded as A11 in
+  `docs/deviations.md`. After a review, `lake exe instrfuzz 300 40000` (44,969
+  statements, no difference) added what the first run did not have: predicate constants
+  of more than 32 bits, and double constants as `.f32` operands, among them NaNs with
+  payloads and numbers at the ends of the range of a single.
+- *Confirmed on an RTX 5090* (2026-11-26), `lake exe instrfuzz 300 60000`: 300 random
+  programs with calls, 45,491 statements in the kernels and about five calls each, give
+  the same registers and memory in the model and on the device. Each program has three
+  device functions with random bodies (parameters in registers, a value in parameter
+  memory, arrays in parameter memory), called with registers, constants and `.param`
+  variables, under guards and with `.uni`. So the calling convention of the core agrees
+  with the device: what is passed and returned, constants converted to the type of the
+  parameter, the registers of the caller kept, the registers of the callee its own, and
+  memory written by a callee seen by the caller. Not covered by the random programs:
+  recursion (checked in Lean, and `frames.ptx` on the device) and the addresses of
+  frame variables, which a program of this kind does not look at.
+- *Observed on an RTX 5090, where the spec is silent* (2026-11-26), `fma.ptx` in
+  `scripts/probes/run.sh`, with the same cases as examples in
+  `Tests/Instructions/Fma.lean`:
+  - A single-precision `fma` whose result is a NaN returns `0x7fffffff`, whatever NaNs
+    the operands are (`fma-nan.ptx`). A double-precision one at run time returns the NaN
+    of its second operand if that is one, else of the third, else of the first, made
+    quiet, with its sign, or `0xfff8000000000000` if no operand is a NaN (infinity times
+    zero). But with constant operands, where the assembler evaluates the instruction
+    itself, it returns another operand's NaN in some cases: one instruction, two answers.
+    A first probe, with constants, had suggested "the first NaN operand"; random programs
+    showed the difference. The core builds no rule in: the result is a NaN the oracle
+    chooses, and this is why.
+  - `.ftz` makes a result zero if it is below the smallest normal number after rounding
+    to the precision of the format without a lower bound on the exponent ("after
+    rounding" in the sense of IEEE 754, 7.5). So `(1 - 2^-24) * 2^-126`, which has 24
+    bits, is zero in every rounding mode, although rounding in the format would give the
+    smallest normal number; `(1 - 2^-46) * 2^-126` is the smallest normal number when
+    rounding to nearest. The spec says "flushes subnormal inputs and results to
+    sign-preserving zero" and not which. The instruction library follows the device
+    (`Instructions.roundFtz`), checked on 25,032 results of the device, most of them near
+    that boundary (`scripts/probes/fma-vectors.py`, `Tests/Instructions/FmaGpu.lean`); the
+    rule "the exact value is below the smallest normal number" fails 72 of them.
+  - `.sat` gives `+0` for a NaN (as the spec says), and also for `-0` and for every
+    negative result; a subnormal positive result stays.
+- *Observed on an RTX 5090, where the spec is silent* (2026-11-26), `nan-const.ptx` in
+  `scripts/probes/run.sh`: a double NaN constant as an `.f32` operand of an instruction
+  keeps its sign and the upper 23 bits of its payload and becomes quiet. The spec says
+  only that a constant "is converted to the appropriate floating-point size" (4.5.2).
+  `Const.toBits?` has this rule (`Const.nanToSingle`); before, it took no NaN, and a
+  decoder called `setp.nan.f32 p, f, 0d7ff8000000000000` invalid. In an initializer
+  `ptxas` stores the default NaN whatever the payload, and the core still takes none
+  there.
+- *Confirmed on an RTX 5090* (2026-11-26), `pred-const.ptx` in `scripts/probes/run.sh`:
+  `mov.pred` and `selp` read every 64-bit constant that is not zero as true (4.5.3). The
+  third source of `setp` is cut to 32 bits first; that is deviation D4.
+- *Confirmed on an RTX 5090* (2026-11-26), `space-width.ptx` in `scripts/probes/run.sh`:
+  the address width of the `.shared`, `.local` and `.const` state spaces is 32 bits. A
+  64-bit register that holds the address of a variable plus `2^32` or `2^63` reads the
+  variable. Adding less leaves the variable: the device then reports an illegal access
+  for `.shared` and reads zeros for `.local` and `.const`; the model has a fault there.
+- *The device and the assembler differ from the spec* (2026-11-25): a signed load of
+  less than 64 bits into a `.b128` register is sign-extended to 64 bits only
+  (`wide-load.ptx`; D3), and a 32-bit load from shared memory into a component of a
+  vector register crashes the assembler (A10). `ld` does not define either
+  (`docs/deviations.md`).
+- *Observed with `ptxas` and on an RTX 5090, no rule made of it* (2026-11-25): a kernel
+  without a final `ret` is accepted and ends like one with it (8.5).
 - *From the spec only:* "the condition code register is not preserved across calls"
   (9.7.2). The core gives the carry flag no value after a call begins or returns. Not
   probed: the sentence removes a promise, so no observation could contradict the model.
@@ -1461,12 +2167,71 @@ All on 2026-11-16.
 | The environment's registers are listed in one table per scope and looked up only there, so agreement within a cluster or a launch holds by construction (2026-11-24, after a second review) | 7.1 |
 | A value the environment sets has the form the spec promises where the launch and the kernel decide it; `%total_smem_size` is bounded below by the dynamic size only, because the device does not count unused variables (2026-11-24, after a second review) | 7.1 |
 | A slice of the shared window is empty only if the window is, so the `.shared` space of a CTA lies in the shared memory of its cluster (2026-11-24, after a second review) | 7.2 |
+| An instruction asks the kernel for special registers and addresses through effects; the context holds only plain constants (2026-11-24) | 8.2 |
+| Execution is a function of the machine and an oracle; the relational reading is "for some oracle", with no second handler (2026-11-24) | 8.1, 8.4 |
+| A step gives the next machine, `undefined` with a reason, or `unsupported`; an unwritten register and a variable without storage are undefined (2026-11-24) | 8.2, 8.4 |
+| Operand access with the width rules is a pair of helper programs in the core (2026-11-24) | 8.2 |
+| The pilot instructions live in `PTXLean.Instructions`, marked as pilots (2026-11-24) | 8.3 |
 | ~~The `.shared` variables of a module fit the capacity of 5.1.7, counted over the module~~ Withdrawn the same day: the capacity is the device's, and the rule did not cover alignment (2026-11-24) | 6.3, 7.2 |
 | A variable may have no storage, static or in a frame; naming it is undefined; theorems assume `placesNamed`, which goes into `Trust` (2026-11-24, after a fourth review) | 7.1, 7.2, 9.1 |
 | If a launch lists total, aggregate and reserved shared size, they describe one allocation (2026-11-24, after a fourth review) | 7.1 |
 | The storage assumption of a launch covers its kernel and what the kernel can reach, not the other kernels of the module (2026-11-24, after a fifth review) | 7.2 |
 | A place means storage, also for a variable the module only declares; only `.extern .shared` arrays of open size are names without storage (2026-11-24, after a fifth review) | 7.2 |
 | The total shared size is not required to be the exact rounding of the user's memory: the 255 bytes of slack keep the check independent of how a device counts (2026-11-24, after a fifth review) | 7.1 |
+| Only the kernel can say that the oracle has no answer: `Failure` has two cases, and the interpreter's `Stop` adds `noAnswer` (2026-11-25, after a review) | 8.2, 8.4 |
+| The handler checks every register and variable reference against what is declared where the instruction stands (`Decls`) (2026-11-25, after a review) | 8.4 |
+| Programs are executed through one entry point that checks once that the thread is at an instruction (`Interp.exec`) (2026-11-25, after a review) | 8.4 |
+| `Interp.Behaves` is the one predicate for what a program can do: admitted, with a result or a failure, never `noAnswer` (2026-11-25, after a review) | 8.4 |
+| How a form selects its program by phase is left to the first instruction that waits (2026-11-25, after a review) | 8.3 |
+| A double NaN constant for an `.f32` operand is converted as the device does it (sign and upper payload kept, quiet); an initializer still takes none (2026-11-26, after a review) | 6.1, 12 |
+| `setp` does not define a constant third source on which the 64-bit reading of the spec and the 32-bit reading of the device differ (D4); a decoder tests everything that makes an instruction invalid before anything that makes it not defined, also for a family it does not define, such as half-precision `setp` (2026-11-26, after a review) | 8.3 |
+| A floating-point instruction is a function of the bits of its operands and a thin program around it; a NaN result is the oracle's choice in both precisions; the harness answers the oracle as the device was seen to answer (2026-11-26, agreed before building) | 8.3 |
+| `.ftz` flushes a result that is below the smallest normal number after rounding without a lower bound on the exponent, as the device does; `.sat` gives `+0` for a NaN, `-0` and negative results (2026-11-26; the rule for `.ftz` corrected the same day, after a review) | 8.3, 12 |
+| `st.param` from a register wider than the type is not defined: the device converts a floating-point constant it knows instead of storing its low bits (D6, found by the random programs once nothing was set aside) (2026-11-26) | 8.3 |
+| The random programs replace a double-precision NaN result at once, so that the oracle's choice never shows and no program is set aside; a form names its instruction as a feature where the spec gates the instruction (2026-11-26, after a review) | 8.3 |
+| A return does not wait for the other threads of the warp: the device does not, and a return that may be taken at any time contains the executions in which it waits; what cannot be claimed is termination on a processor that suspends (2026-11-26, after a review) | 8.5 |
+| An access to a `.param` variable by its name stays inside the variable, enforced by the kernel through `Access.var`; outside it is undefined behaviour, whatever lies next to the variable (2026-11-26, after a review) | 8.2, 8.4 |
+| A register parameter of a device function has at least 32 bits (core check); a value of less than 32 bits is not passed (`Call.fits`) (2026-11-26, after a review) | 6.3, 8.5 |
+| A call is one transition and a return is one; the kernel does the calling convention from the call site the instruction hands over; the frame of the caller remembers where the results go (2026-11-26, agreed before building) | 8.5 |
+| The frame variables of a callee are asked of the oracle, each with offset and first contents; an answer that does not fit is no behaviour; stack exhaustion is an assumption, not modelled (2026-11-26, agreed before building) | 8.5, 9.1 |
+| Whether a call matches its function is one predicate of the core, checked on the module by the instruction set and again by the kernel when the call is made (2026-11-26, agreed before building) | 8.5 |
+| The rules of 7.1 on `st.param` and `ld.param` around a call are a check of the instruction set on the module, after the core's; they follow the spec where `ptxas` enforces less (2026-11-26, agreed before building) | 8.3 |
+| The core's check of a module is followed by the instruction set's own rules (`Instructions.check`); the core's `check` and the decoder interface are unchanged (2026-11-26) | 8.3 |
+| `bra` and `setp` are defined as instruction files with no change to the kernel; `.uni` is defined without a guard, where it promises nothing, and not under one (2026-11-26) | 8.3, 8.5 |
+| `!p`, the complement of a predicate, is an atom of the syntax and is read by the operand helper; only `setp` takes it, as in the spec, although `ptxas` also takes it in `mov.pred` (2026-11-26) | 6.1, 8.2 |
+| An address in a named state space other than global memory is cut to the address width of a state space, which is part of the windows (32 bits on the RTX 5090) (2026-11-26, after a review) | 7.2, 8.2 |
+| A decoded form keeps what its spelling needs to be available and what it promises: `.shared::cta`, `.param::entry` (2026-11-26, after a review) | 8.3 |
+| An offset in an address is a signed 32-bit number, as in the spec; `ptxas` takes more (2026-11-26, after a review) | 8.3 |
+| Memory access is two effects, `load` and `store`, with an access descriptor; the kernel finds the memory; a fault is undefined behaviour with the fault as the reason (2026-11-25) | 8.2, 8.4 |
+| Memory events are read off the record of a run; no trace is produced apart (2026-11-25) | 7.3 |
+| `ld` and `st` are defined for plain accesses; other synchronizations, cache hints, vector forms, `.shared::cluster` and `st.param` are valid and not defined yet (2026-11-25) | 8.3 |
+| `ld` does not define a component of a vector register as destination, nor a signed load of less than 64 bits into a `.b128` register: the toolchain does not do what the spec says (2026-11-25) | 8.3 |
+| The pilots are done in the order of what an inference kernel is made of: memory, control flow, rounded float, float with allowed result sets, packed, warp-collective, then the rest (2026-11-25) | 11 |
+| A decoder is a parser followed by `checked Form.typed`; `invalid` and `unsupported` are both claims and a decoder recognizes the form before it makes one; a form names its type as a feature (2026-11-25, after a review) | 8.3 |
+| A special register is not read with a floating-point type, as in `ptxas` (2026-11-25, after a review) | 8.2 |
+| The first instructions are `mov`, integer `add` and `ret`, in part and marked as pilots, compared with the GPU by `lake exe instrfuzz` (2026-11-25) | 8.3 |
+| Every instruction or family has a file of its own with the same parts; `Instructions/Set.lean` combines them; a status is stated in the file, not in its name (2026-11-25) | 8.3 |
+| Every case where the device or the assembler differs from the spec is recorded in `docs/deviations.md`, with a probe (2026-11-25) | 12 |
+| A decoder checks operands with `Sem.canRead` and `Sem.canWrite`, and that it accepts only what its programs can execute is a theorem to ask of every instruction set (2026-11-25) | 8.3 |
+| A guarded write to a component of a vector register, and `add.sat.s32` into one, are not defined: the device does not do what the spec says (2026-11-25) | 8.2 |
+| `Step.Behaves` is the relation `Run` builds on: admitted, ending in a state or a failure, never `noAnswer` (2026-11-25, after a review) | 8.5 |
+| A thread in a later phase takes no step until forms can say what they do there; a guard is read once, on entry (2026-11-25, after a review) | 8.5 |
+| A decoder is told whether an instruction is guarded, because PTX forbids a guard on some instructions (2026-11-25, after a review) | 6.2 |
+| `.uni` is a promise of the program; what breaks it is to be decided before a `.uni` form is supported (2026-11-25, after a review) | 8.5 |
+| A guard is read by the kernel like an operand of type `.pred`; the end of a function body is `unsupported`; `ret` in the kernel function ends the thread (2026-11-25) | 8.5 |
+| The oracle is a list of numbers consumed in order; one that is used up or does not fit ends the run as `noAnswer`, a third kind of failure that says nothing about the program (2026-11-25) | 8.4 |
+| The handler is for one thread; a special register the environment sets and the launch does not list is `unsupported`; a varying one is one oracle answer per read (2026-11-25) | 8.4 |
+| The instruction interface has no group field until the first collective instruction (2026-11-25) | 8.3 |
+| `Prog.log` is `run` with a record of effects and answers, for a handler with state; the first version answered by a fixed rule and could not show what a run does (2026-11-25, after a review) | 8.1 |
+| What the oracle must respect is a condition on the record of a run (`Eff.admits`), not a test in the handler (2026-11-25, after a review) | 8.2, 8.4 |
+| `mov` reads a few special registers with the narrower types of early PTX versions; no other instruction does (2026-11-25, after a review) | 8.2 |
+| A component selector needs a vector with that component, in linking and in the operand helpers; the component effects take a bounded index (2026-11-25, after a review) | 6.2, 8.2 |
+| An integer constant of type `.b128` is zero-extended from its 64 bits in an instruction, as `ptxas` does; in an initializer it stays rejected (2026-11-25, after a review) | 6.1 |
 | A cluster has fewer than `2^32` CTAs, so that every position register holds its value in full (2026-11-24, after a third review) | 7.1 |
 | `%aggr_smem_size` includes the reserved size the launch lists; that user memory avoids the reserved region is left as a rule for `ld` and `st` (2026-11-24, after a third review) | 7.1 |
 | Floating point is exact rational arithmetic followed by one rounding step; bulk agreement with the GPU is checked by evaluation, small examples in the kernel | 5.3 |
+| The error of rounding is proved over the rationals, in `PTXLean.Reals` with Mathlib, and restated for the reals; the real view of a value is partial, without infinities (2026-11-27) | 9.3 |
+| The bound for `fma` with `.ftz` is against the exact result of the flushed inputs, with the smallest normal number as absolute term; the bound with `.sat` is against the clamped exact result (2026-11-27) | 9.3 |
+| That a rounded result has an encoding and is read back from it is proved for formats laid out like the IEEE 754 ones, not for every format: a format without a zero cannot hold every result (2026-11-27, after a review) | 9.3 |
+| A law about an instruction is about its program, gives one behaviour with the state afterwards written out, and is lifted to a step once in the core; operands through `Reads`, `Writes` and `setDest`; no weakest-precondition calculus yet (2026-11-27) | 9.2 |
+| A law about an instruction that asks the oracle has the answer as a hypothesis; the bit-exact law of `fma` takes the encoding of its value as a hypothesis, which `PTXLean.Reals` proves (2026-11-27) | 9.2 |

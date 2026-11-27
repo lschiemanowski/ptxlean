@@ -2,7 +2,10 @@ module
 
 public import PTXLean.Core
 public import PTXLean.Instructions
-public import Mathlib.Basic.Real.Basic
+public import PTXLean.Reals.Round
+public import PTXLean.Reals.Encode
+public import PTXLean.Reals.Floats
+public import PTXLean.Reals.Fma
 
 /-!
 # PTXLean.Reals
@@ -10,4 +13,9 @@ public import Mathlib.Basic.Real.Basic
 The real-number view of the semantics: the value of a float as a real, error-bound lemmas,
 and the concrete admissibility predicates. This is the only library that imports Mathlib.
 See `docs/design.md`.
+
+* `Reals/Round.lean`: how far rounding moves a value, for every format and rounding mode.
+* `Reals/Encode.lean`: a rounded result has an encoding, and decoding it gives the value back.
+* `Reals/Floats.lean`: what `.ftz` and `.sat` do to a number.
+* `Reals/Fma.lean`: how far the value of `fma` is from `a * b + c`.
 -/

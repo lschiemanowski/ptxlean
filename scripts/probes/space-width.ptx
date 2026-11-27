@@ -1,0 +1,45 @@
+// The width of an address in a state space other than global memory.
+//
+// "Addresses are zero-extended to the specified width as needed, and truncated if the
+// register width exceeds the state space address width for the target architecture"
+// (6.4.1). The spec does not give the width. On an RTX 5090 it is 32 bits for `.shared`,
+// `.local` and `.const`: a 64-bit register holds the address of a variable plus `2^32`
+// or `2^63`, and a load through it in the named space reads the variable. So the width is
+// part of the windows in the core (`Windows.spaceBits`).
+//
+// Adding less than `2^32` leaves the variable and is not done here: for `.shared` the
+// device reports an illegal access, for `.local` and `.const` it reads zeros.
+//
+// The word 0x12345678 is at offset 4 of `s`, `l` and `c`. Four bytes each, all that word:
+//   0  `ld.shared` through the address of `s` plus `2^32`
+//   4  `ld.shared` through the address of `s` plus `2^63`
+//   8  `ld.local` through the address of `l` plus `2^32`
+//  12  `ld.local` through the address of `l` plus `2^63`
+//  16  `ld.const` through the address of `c` plus `2^32`
+//  20  `ld.const` through the address of `c` plus `2^63`
+.version 9.2
+.target sm_120
+.address_size 64
+
+.const .align 16 .u32 c[16] = {0x11111111, 0x12345678, 3, 4};
+.shared .align 16 .b8 s[64];
+
+.visible .entry k(.param .u64 pbuf)
+{
+  .local .align 16 .b8 l[64];
+  .reg .u64 %buf, %a, %zero, %lo, %hi;
+  .reg .u32 %v;
+  ld.param.u64 %buf, [pbuf];
+  ld.global.u64 %zero, [%buf+56];       // zero: the assembler does not know it
+  add.u64 %lo, %zero, 4294967296;
+  add.u64 %hi, %zero, 9223372036854775808;
+  st.shared.u32 [s+4], 0x12345678;
+  st.local.u32 [l+4], 0x12345678;
+  mov.u64 %a, s;  add.u64 %a, %a, %lo;  ld.shared.u32 %v, [%a+4];  st.global.u32 [%buf], %v;
+  mov.u64 %a, s;  add.u64 %a, %a, %hi;  ld.shared.u32 %v, [%a+4];  st.global.u32 [%buf+4], %v;
+  mov.u64 %a, l;  add.u64 %a, %a, %lo;  ld.local.u32 %v, [%a+4];   st.global.u32 [%buf+8], %v;
+  mov.u64 %a, l;  add.u64 %a, %a, %hi;  ld.local.u32 %v, [%a+4];   st.global.u32 [%buf+12], %v;
+  mov.u64 %a, c;  add.u64 %a, %a, %lo;  ld.const.u32 %v, [%a+4];   st.global.u32 [%buf+16], %v;
+  mov.u64 %a, c;  add.u64 %a, %a, %hi;  ld.const.u32 %v, [%a+4];   st.global.u32 [%buf+20], %v;
+  ret;
+}

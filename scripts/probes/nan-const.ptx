@@ -1,0 +1,56 @@
+// A double NaN constant where a single is expected.
+//
+// "Each 64-bit floating-point constant is converted to the appropriate floating-point size
+// based on the data or instruction type at its use" (4.5.2). The spec does not say which
+// NaN a NaN becomes. With CUDA 13.2, as the operand of an instruction, it keeps its sign
+// and the upper 23 bits of its payload and becomes quiet (`Const.nanToSingle` in the
+// core). In an initializer `ptxas` stores the default NaN instead
+// (`variables.sh`, `nan-for-f32`), and the core takes no NaN there.
+//
+// `mov.f32 f, 0d...` with these constants, four bytes each:
+//   0  0d7ff8000000000000
+//   4  0dfff8000000000000
+//   8  0d7ff0000000000001
+//  12  0d7ff4000000000000
+//  16  0d7ff8000020000000
+//  20  0d7ff8000010000000
+//  24  0d7fffffffffffffff
+//  28  0dfff0000000000001
+//  32  0d7ffaaaaaaaaaaaaa
+//  36  0d7ff7ffffe0000000
+// then one byte each, 1 for true: `setp.nan.f32 p, 1.0, 0d...` with the same constants
+// (offsets 40 to 49).
+.version 9.2
+.target sm_120
+.address_size 64
+
+.visible .entry k(.param .u64 pbuf)
+{
+  .reg .pred %p;
+  .reg .u32 %v;
+  .reg .f32 %f, %one;
+  .reg .u64 %a;
+  ld.param.u64 %a, [pbuf];
+  mov.f32 %one, 1.0;
+  mov.f32 %f, 0d7ff8000000000000; st.global.f32 [%a+0], %f;
+  mov.f32 %f, 0dfff8000000000000; st.global.f32 [%a+4], %f;
+  mov.f32 %f, 0d7ff0000000000001; st.global.f32 [%a+8], %f;
+  mov.f32 %f, 0d7ff4000000000000; st.global.f32 [%a+12], %f;
+  mov.f32 %f, 0d7ff8000020000000; st.global.f32 [%a+16], %f;
+  mov.f32 %f, 0d7ff8000010000000; st.global.f32 [%a+20], %f;
+  mov.f32 %f, 0d7fffffffffffffff; st.global.f32 [%a+24], %f;
+  mov.f32 %f, 0dfff0000000000001; st.global.f32 [%a+28], %f;
+  mov.f32 %f, 0d7ffaaaaaaaaaaaaa; st.global.f32 [%a+32], %f;
+  mov.f32 %f, 0d7ff7ffffe0000000; st.global.f32 [%a+36], %f;
+  setp.nan.f32 %p, %one, 0d7ff8000000000000; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+40], %v;
+  setp.nan.f32 %p, %one, 0dfff8000000000000; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+41], %v;
+  setp.nan.f32 %p, %one, 0d7ff0000000000001; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+42], %v;
+  setp.nan.f32 %p, %one, 0d7ff4000000000000; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+43], %v;
+  setp.nan.f32 %p, %one, 0d7ff8000020000000; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+44], %v;
+  setp.nan.f32 %p, %one, 0d7ff8000010000000; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+45], %v;
+  setp.nan.f32 %p, %one, 0d7fffffffffffffff; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+46], %v;
+  setp.nan.f32 %p, %one, 0dfff0000000000001; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+47], %v;
+  setp.nan.f32 %p, %one, 0d7ffaaaaaaaaaaaaa; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+48], %v;
+  setp.nan.f32 %p, %one, 0d7ff7ffffe0000000; selp.u32 %v, 1, 0, %p; st.global.u8 [%a+49], %v;
+  ret;
+}

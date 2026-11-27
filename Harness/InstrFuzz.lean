@@ -1,0 +1,934 @@
+module
+
+public import PTXLean.Core
+public import PTXLean.Instructions
+public import Harness.Print
+
+/-!
+# `lake exe instrfuzz`: the instructions against a GPU
+
+Generates random programs of `mov`, `add`, `ld`, `st`, `setp`, `bra`, `call` and `fma` (with guards,
+special registers, components of a vector register, constants at the edges of the types,
+NaNs, infinities and subnormal numbers, loads into wider registers, accesses in every
+state space and through generic addresses, forward branches, counted loops, and calls of
+device functions with parameters in registers and in memory), runs each
+on the local GPU and in the model, and compares every register and every byte of memory
+at the end.
+
+```
+lake exe instrfuzz [COUNT] [SEED] [DIR]
+```
+
+It needs the CUDA toolkit, `gcc` and an NVIDIA GPU, and is run from the root of the
+repository (it compiles `scripts/probes/ptxrun.c`). With `DIR` the generated modules are
+kept there.
+
+**What is compared.** One program gives two modules with the same registers, the same
+variables and the same instructions. A program accesses five areas of 64 bytes: a
+`.global`, a `.shared`, a `.local` and a `.const` array, and the start of a host buffer
+whose address it loads from the kernel parameter. It first gives every byte of the four
+writable areas and every register a value. The module for the model ends in `ret`. The
+one for the GPU at the end stores every register and the three arrays into the host
+buffer; the model does not run that part (it needs `selp`, which is not defined yet).
+The model runs through `link`, `Machine.init` and `Step.thread`, step by step until the
+thread is at the final `ret`, and its registers and memory are then compared with the
+bytes of the buffer.
+
+**Calls.** A program has three device functions with random bodies: one with registers
+as parameters, one with a value in parameter memory, one with arrays. The kernel calls
+them with registers, constants and `.param` variables, sometimes under a guard or with
+`.uni`. A function works on its own registers and on the arrays of the module, so a call
+shows in its result and in memory. In the model the oracle says where the frame of a
+callee is (`Step.frameAnswers`); a function reads no variable before it has written it
+and looks at no address, so the choice does not show.
+
+**The oracle.** Where the model asks the oracle, the harness answers as the device was
+seen to answer, and the comparison stays bit for bit: for the NaN an `fma` returns that is
+`deviceNaN`. The model itself says only that the result is a NaN. For a double-precision
+NaN the device has a second answer where the assembler evaluates the instruction itself,
+which the harness cannot foresee. So a program replaces such a NaN at once by a fixed one
+(`genFma`): the choice never shows, no program is set aside, and every difference is an
+observation.
+
+**Control flow.** A branch goes forward, over one to three instructions, with or without
+a guard. A loop has a counter of its own (`%cnt`, with the predicate `%lp`) that nothing
+else writes, and runs one to three times. So every program ends. The beginning of a
+program is again a program: a label that a branch names and that was cut off is put at the
+end.
+
+The launch has 3 by 2 CTAs of 5 by 3 threads. On the GPU only thread (3, 2, 0) of CTA
+(1, 1, 0) runs the program, so that no two threads write the same memory; it is the one
+the model steps.
+
+Where the arrays and the buffer are differs between the model and the GPU, so a program
+never looks at an address: the address of the buffer stays in a register that is not
+compared.
+
+Not generated: accesses that are undefined (not aligned, or outside an area).
+
+A program the driver rejects counts as a disagreement: the decoder accepted it. A program
+that was not run at all (no device, no driver, a launch that failed) is not an observation:
+it is counted apart as NOT RUN, nothing is cut down, and the exit code is 2 if that is all
+that went wrong, 1 if a difference was observed.
+-/
+
+public section
+
+namespace PTX.InstrFuzz
+
+open DataType
+
+/-! ## Random choices -/
+
+abbrev Gen := StateM StdGen
+
+/-- A number below `n` (0 if `n` is 0). -/
+def rand (n : Nat) : Gen Nat :=
+  if n = 0 then pure 0 else modifyGet fun g => randNat g 0 (n - 1)
+
+def chance (num den : Nat) : Gen Bool := do return (← rand den) < num
+
+/-- An operand that is a register or a component of one, with the type it is read as. -/
+structure Place where
+  atom : Atom
+  type : DataType
+
+instance : Inhabited Place := ⟨⟨.bucket, u32⟩⟩
+instance : Inhabited DataType := ⟨u32⟩
+instance : Inhabited Instructions.Setp.Cmp := ⟨.eq⟩
+instance : Inhabited ConstExpr := ⟨.int 0⟩
+
+def pick {α : Type} [Inhabited α] (l : List α) : Gen α := do return l[(← rand l.length)]!
+
+/-! ## Registers and memory -/
+
+/-- Two registers of each of these types. -/
+def scalarTypes : List DataType :=
+  [u16, u32, u64, s16, s32, s64, b16, b32, b64, f32, f64, pred, b128]
+
+def typeName (t : DataType) : String := t.name?.getD "?"
+
+/-- The scalar registers, in the order they are declared: their number in the function. -/
+def regs : List (String × DataType) :=
+  scalarTypes.flatMap fun t => [("%" ++ typeName t ++ "a", t), ("%" ++ typeName t ++ "b", t)]
+
+/-- A `.v4 .u32` register, declared after the scalars. -/
+def vec : String := "%v"
+
+def comps : List (Fin 4) := [0, 1, 2, 3]
+
+/-- Everything an instruction can read or write as a register. -/
+def places : List Place :=
+  regs.map (fun (n, t) => ⟨.ident n, t⟩) ++ comps.map fun i => ⟨.ident vec (some i), u32⟩
+
+def preds : List Place := places.filter (·.type == pred)
+
+/-- The special registers a `mov` reads here, with the type they are read as: those the
+position gives, the legacy 16-bit reads among them. -/
+def sregs : List Place :=
+  let xyz (n : String) (t : DataType) : List Place := comps.map fun i => ⟨.ident n (some i), t⟩
+  ["%tid", "%ntid", "%ctaid", "%nctaid"].flatMap (fun n => xyz n u32 ++ xyz n u16) ++
+  ["%laneid", "%lanemask_eq", "%lanemask_lt", "%lanemask_le", "%lanemask_ge", "%lanemask_gt",
+   "%cluster_ctarank", "%cluster_nctarank", "%dynamic_smem_size"].map (⟨.ident ·, u32⟩) ++
+  [⟨.ident "%is_explicit_cluster", pred⟩]
+
+/-- An area of memory the programs access: 64 bytes, aligned to 16. -/
+structure Area where
+  /-- The variable, or the register that holds the address of the host buffer. -/
+  name     : String
+  /-- The state space an instruction names for it. -/
+  space    : String
+  /-- An instruction may also name no state space. -/
+  generic  : Bool := true
+  writable : Bool := true
+
+instance : Inhabited Area := ⟨⟨"g", "global", true, true⟩⟩
+
+/-- A `.global`, a `.shared` and a `.local` array, the first 64 bytes of the host buffer
+(through the register `%buf`), and a `.const` array. -/
+def areas : List Area :=
+  [⟨"g", "global", true, true⟩, ⟨"s", "shared", true, true⟩, ⟨"l", "local", true, true⟩,
+   ⟨"%buf", "global", true, true⟩, ⟨"c", "const", false, false⟩]
+
+def areaBytes : Nat := 64
+
+/-- What the instructions of a function can use: its registers, the special registers,
+and the areas of memory it can name. -/
+structure Pool where
+  places : List Place
+  sregs  : List Place
+  areas  : List Area
+
+def Pool.preds (p : Pool) : List Place := p.places.filter (·.type == pred)
+
+/-- What the kernel uses. -/
+def kernelPool : Pool := ⟨places, sregs, areas⟩
+
+/-- The registers of a device function: one or two of each kind, so that every instruction
+type finds an operand. -/
+def calleeRegs : List (String × DataType) :=
+  [("%h0", b16), ("%x0", b32), ("%y0", b64), ("%t0", u32), ("%t1", u32), ("%w0", u64),
+   ("%e0", f32), ("%g0", f64), ("%q0", pred), ("%q1", pred)]
+
+/-- What a device function uses: its own registers, and the arrays of the module. The
+`.local` array and the host buffer belong to the kernel. -/
+def calleePool : Pool :=
+  ⟨calleeRegs.map fun (n, t) => ⟨.ident n, t⟩, sregs,
+   areas.filter fun a => a.name == "g" || a.name == "s" || a.name == "c"⟩
+
+/-! ## Constants -/
+
+def edges : List Nat :=
+  [0, 1, 2, 0x7f, 0x80, 0xff, 0x7fff, 0x8000, 0xffff, 0x10000, 0x7fffffff, 0x80000000,
+   0xffffffff, 0x100000000, 0x7fffffffffffffff]
+
+/-- An integer constant: an edge of a type or any 63-bit number, sometimes negated. -/
+def genInt : Gen ConstExpr := do
+  let n ← if ← chance 1 2 then pick edges else rand (2 ^ 63)
+  if ← chance 1 3 then return .un .neg (.int n) else return .int n
+
+/-- Encodings a comparison should see: zeros, ones, infinities, quiet and signalling NaNs,
+the smallest and the largest subnormal number, the smallest normal and the largest
+number. -/
+def edges32 : List Nat :=
+  [0x00000000, 0x80000000, 0x3f800000, 0xbf800000, 0x7f800000, 0xff800000, 0x7fc00000,
+   0xffc00000, 0x7f800001, 0x00000001, 0x807fffff, 0x007fffff, 0x00800000, 0x7f7fffff]
+
+def edges64 : List Nat :=
+  [0x0000000000000000, 0x8000000000000000, 0x3ff0000000000000, 0xbff0000000000000,
+   0x7ff0000000000000, 0xfff0000000000000, 0x7ff8000000000000, 0xfff8000000000000,
+   0x7ff0000000000001, 0x0000000000000001, 0x800fffffffffffff, 0x0010000000000000,
+   0x7fefffffffffffff]
+
+/-- Doubles for an `.f32` operand: the edges, NaNs with payloads, numbers between two
+singles and at the ends of the range of a single. -/
+def doubles : List Nat :=
+  edges64 ++
+  [0x7ff4000000000000, 0x7ff8000020000000, 0x7ff8000010000000, 0x7fffffffffffffff,
+   0xfff0000000000001, 0x7ffaaaaaaaaaaaaa, 0x7ff7ffffe0000000,
+   0x3ff0000010000000, 0x3ff0000030000000, 0x3ff0000010000001, 0xbff000002fffffff,
+   0x47efffffe0000000, 0x47effffff0000000, 0x47f0000000000000, 0x36a0000000000000,
+   0x3690000000000000, 0x3690000000000001, 0x380fffffffffffff, 0x3810000000000000]
+
+/-- A constant an instruction of type `t` takes. -/
+def genImm (t : DataType) : Gen ConstExpr := do
+  if t == pred then
+    return .int (← pick [0, 1, 2, 0x80000000, 0x100000000, 0x100000001, 0x8000000000000000])
+  else if t == f32 then
+    -- One in four is a double, which is converted: rounded, or a NaN with its payload cut.
+    if ← chance 1 4 then
+      return .f64Bits (BitVec.ofNat 64 (← if ← chance 1 2 then pick doubles else rand (2 ^ 64)))
+    else
+      return .f32Bits (BitVec.ofNat 32 (← if ← chance 1 2 then pick edges32 else rand (2 ^ 32)))
+  else if t == f64 then
+    return .f64Bits (BitVec.ofNat 64 (← if ← chance 1 2 then pick edges64 else rand (2 ^ 64)))
+  else genInt
+
+/-! ## Instructions -/
+
+def ins (opcode : String) (mods : List String) (operands : List Atom)
+    (guard : Option Guard := none) : Stmt :=
+  .instr { guard, opcode, mods, operands := operands.map .atom }
+
+/-- An instruction with operands of any shape. -/
+def op (opcode : String) (mods : List String) (operands : List Operand)
+    (guard : Option Guard := none) : Stmt :=
+  .instr { guard := guard, opcode := opcode, mods := mods, operands := operands }
+
+def guardName (p : Place) : String :=
+  match p.atom with
+  | .ident n _ => n
+  | _          => ""
+
+def isComponent (p : Place) : Bool :=
+  match p.atom with
+  | .ident _ (some _) => true
+  | _                 => false
+
+/-- A guard, for one instruction in four. -/
+def genAnyGuard (pool : Pool) : Gen (Option Guard) := do
+  if ← chance 1 4 then
+    return some { pred := guardName (← pick pool.preds), negated := ← chance 1 2 }
+  else return none
+
+/-- A guard for an instruction with destination `dst`. A component of a vector register
+gets none: that form is not defined (`Sem.guardSafe`). -/
+def genGuard (pool : Pool) (dst : Place) : Gen (Option Guard) := do
+  if isComponent dst then return none else genAnyGuard pool
+
+def genMov (pool : Pool) : Gen Stmt := do
+  let t ← pick Instructions.Mov.types
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let special := pool.sregs.filter fun p => t.accepts p.type
+  let dst ← pick fits
+  let k ← rand 10
+  let src : Atom ←
+    if k < 5 then (·.atom) <$> pick fits
+    else if k < 8 || special.isEmpty then .imm <$> genImm t
+    else (·.atom) <$> pick special
+  return ins "mov" [typeName t] [dst.atom, src] (← genGuard pool dst)
+
+def genAdd (pool : Pool) : Gen Stmt := do
+  let t ← pick Instructions.Add.types
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let operand : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> genInt
+  let dst ← pick fits
+  -- `.sat` with a component as destination is not defined.
+  let sat ← if t == s32 && !isComponent dst then chance 1 3 else pure false
+  let mods ← if sat then (if ← chance 1 2 then pure ["sat", "s32"] else pure ["s32", "sat"])
+             else pure [typeName t]
+  return ins "add" mods [dst.atom, ← operand, ← operand] (← genGuard pool dst)
+
+/-- `[name]` or `[name+off]`. -/
+def at_ (name : String) (off : Nat) : Operand :=
+  .brackets [.atom (if off == 0 then .ident name else .sum name (.int off))]
+
+/-- The modifiers and the address of an access of type `t` somewhere in an area: aligned to
+the size of the type, and inside the area. -/
+def genAccess (area : Area) (t : DataType) : Gen (List String × Operand) := do
+  let n := t.width / 8
+  let off := (← rand ((areaBytes - n) / n + 1)) * n
+  let named ← if area.generic then chance 2 3 else pure true
+  return ((if named then [area.space] else []) ++ [typeName t], at_ area.name off)
+
+def genLd (pool : Pool) : Gen Stmt := do
+  let t ← pick Instructions.memTypes
+  let (mods, addr) ← genAccess (← pick pool.areas) t
+  -- Not defined, and so not generated: a component as destination, and a signed type of
+  -- less than 64 bits into a 128-bit register (docs/deviations.md, A10 and D3).
+  let fits := pool.places.filter fun p =>
+    t.acceptsWide p.type && !isComponent p && !(Instructions.Ld.narrowSigned t && p.type == b128)
+  -- A function without a register wide enough for the type gets another instruction.
+  if fits.isEmpty then return ← genMov pool
+  let dst ← pick fits
+  return op "ld" mods [.atom dst.atom, addr] (← genGuard pool dst)
+
+def genSt (pool : Pool) : Gen Stmt := do
+  let t ← pick Instructions.memTypes
+  let (mods, addr) ← genAccess (← pick (pool.areas.filter (·.writable))) t
+  let fits := pool.places.filter fun p => t.acceptsWide p.type
+  if fits.isEmpty && t == b128 then return ← genMov pool
+  let src : Atom ←
+    if !fits.isEmpty && (← chance 2 3) then (·.atom) <$> pick fits else .imm <$> genImm t
+  return op "st" mods [addr, .atom src] (← genAnyGuard pool)
+
+/-- A comparison: any type and any comparison that goes with it, registers, components and
+constants as sources, one destination or a pair, the bit bucket, and a Boolean operator
+with a predicate, its complement or a constant. Not generated, because not defined: the
+same register as both destinations, and a guard with the bit bucket first. -/
+def genSetp (pool : Pool) : Gen Stmt := do
+  let t ← pick Instructions.Setp.types
+  let cmp ← pick (Instructions.Setp.cmpsOf t)
+  let cmpName := ((Instructions.Setp.cmpNames.find? (·.2 == cmp)).map (·.1)).getD "eq"
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let operand : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> genImm t
+  let p ← pick pool.preds
+  let others := pool.preds.filter (guardName · != guardName p)
+  let k ← rand 8
+  let dst : Operand ←
+    if k < 4 then pure (.atom p.atom)
+    else if k < 6 then (fun (q : Place) => (.alt p.atom q.atom : Operand)) <$> pick others
+    else if k == 6 then pure (.alt p.atom .bucket)
+    else pure (.alt .bucket p.atom)
+  let ftz ← if t == f32 then chance 1 2 else pure false
+  let bool ← if ← chance 1 3 then some <$> pick ["and", "or", "xor"] else pure none
+  let third : List Operand ← match bool with
+    | none   => pure []
+    | some _ => do
+      let j ← rand 5
+      let c ← pick pool.preds
+      -- A constant of more than 32 bits has some among its low 32: otherwise the device
+      -- does not read it as the spec says, and the form is not defined (D4).
+      let v ← pick [.int 0, .int 1, .int 2, .int 0x80000000, .int 0xffffffff, .int 0x100000001,
+                    .int 0x8000000000000001, ConstExpr.un .neg (.int 1),
+                    ConstExpr.un .neg (.int 0xffffffff)]
+      pure [.atom (if j < 2 then c.atom else if j < 4 then .not (guardName c) else .imm v)]
+  let mods := [cmpName] ++ bool.toList ++ (if ftz then ["ftz"] else []) ++ [typeName t]
+  -- The modifiers come in any order.
+  let mods ← if ← chance 1 4 then pure mods.reverse else pure mods
+  -- Under a guard the bit bucket is not the first destination: that form crashes `ptxas`
+  -- and is not defined (docs/deviations.md, A11).
+  let guard ← if k == 7 then pure none else genAnyGuard pool
+  return op "setp" mods ([dst, .atom (← operand), .atom (← operand)] ++ third) guard
+
+/-- The predicate that says whether a double-precision result is a NaN; nothing else
+uses it. -/
+def nanPred : String := "%nanp"
+
+/-- A fused multiply-add: single or double precision, any rounding mode, `.ftz` and `.sat`
+in single precision, registers and constants as sources. The operands are whatever bits
+the registers hold, so NaNs, infinities and subnormal numbers come up through the
+constants at the edges.
+
+After a double-precision `fma` come two instructions that replace a NaN in the destination
+by one fixed NaN (`setp.nan` and a guarded `mov`). Which NaN such an `fma` returns the
+model leaves to the oracle, and the device has more than one answer: at run time the NaN
+of one operand, another where the assembler evaluates the instruction itself
+(`scripts/probes/fma-nan.ptx`). With the NaN replaced at once, that choice never shows,
+and model and device are compared bit for bit as everywhere else; that the result is a
+NaN is still compared. -/
+def genFma (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick [f32, f64]
+  let fits := pool.places.filter fun p => t.accepts p.type && !isComponent p
+  if fits.isEmpty then return [← genMov pool]
+  let operand : Gen Atom := do
+    if ← chance 3 4 then (·.atom) <$> pick fits else .imm <$> genImm t
+  let dst ← pick fits
+  let rnd ← pick ["rn", "rz", "rm", "rp"]
+  let ftz ← if t == f32 then chance 1 3 else pure false
+  let sat ← if t == f32 then chance 1 4 else pure false
+  let mods := [rnd] ++ (if ftz then ["ftz"] else []) ++ (if sat then ["sat"] else []) ++ [typeName t]
+  let fma := ins "fma" mods [dst.atom, ← operand, ← operand, ← operand] (← genGuard pool dst)
+  if t == f64 then
+    return [fma, ins "setp" ["nan", "f64"] [.ident nanPred, dst.atom, dst.atom],
+            ins "mov" ["f64"] [dst.atom, .imm (.f64Bits 0x7ff8000000000000)]
+              (some { pred := nanPred })]
+  else return [fma]
+
+/-- An instruction that is not a branch, with what belongs to it. -/
+def genSimple (pool : Pool) : Gen (List Stmt) := do
+  let k ← rand 6
+  if k == 5 then genFma pool
+  else
+    return [← if k == 0 then genMov pool else if k == 1 then genAdd pool
+              else if k == 2 then genLd pool else if k == 3 then genSt pool else genSetp pool]
+
+def genSimples (pool : Pool) : Gen (List Stmt) := do
+  let mut out := []
+  for _ in List.range (1 + (← rand 3)) do out := out ++ (← genSimple pool)
+  return out
+
+/-- A branch over one to three instructions to the label `name`: under a guard, plain, or
+with `.uni` (which goes without a guard only). -/
+def genSkip (name : String) : Gen (List Stmt) := do
+  let k ← rand 4
+  let guard : Option Guard ←
+    if k < 2 then pure (some { pred := guardName (← pick kernelPool.preds), negated := ← chance 1 2 })
+    else pure none
+  return [ins "bra" (if k == 3 then ["uni"] else []) [.ident name] guard] ++ (← genSimples kernelPool) ++
+    [.label name]
+
+/-- The counter of the loops and its predicate; no other instruction writes them. -/
+def counter : String := "%cnt"
+def looping : String := "%lp"
+
+/-- A loop to the label `name` that runs one to three times. -/
+def genLoop (name : String) : Gen (List Stmt) := do
+  let times := 1 + (← rand 3)
+  return [ins "mov" ["u32"] [.ident counter, .imm (.int times)], .label name] ++ (← genSimples kernelPool) ++
+    [ins "add" ["u32"] [.ident counter, .ident counter, .imm (.un .neg (.int 1))],
+     ins "setp" ["ne", "u32"] [.ident looping, .ident counter, .imm (.int 0)],
+     ins "bra" [] [.ident name] (some { pred := looping })]
+
+/-! ## Device functions and calls -/
+
+/-- A `.param` variable the kernel declares to pass an argument or receive a result. -/
+def callVar (t : DataType) (name : String) (dims : List (Option Nat) := [])
+    (align : Option Nat := none) : VarDecl :=
+  { space := .param, align, type := .data ⟨t, 1⟩, name, dims }
+
+/-- The `.param` variables of the kernel: `pa` and `pr` (`.u32`) for the second function,
+`xa` (16 bytes) and `xr` (8 bytes), aligned to 8, for the third. -/
+def callVars : List VarDecl :=
+  [callVar u32 "pa", callVar u32 "pr", callVar b8 "xa" [some 16] (some 8),
+   callVar b8 "xr" [some 8] (some 8)]
+
+def regDecl (t : DataType) (n : String) : VarDecl := { space := .reg, type := .data ⟨t, 1⟩, name := n }
+
+/-- `[name+off]` in parameter memory. -/
+def ldParam (t : DataType) (dst : Atom) (name : String) (off : Nat := 0) : Stmt :=
+  op "ld" ["param", typeName t] [.atom dst, at_ name off]
+
+def stParam (t : DataType) (name : String) (src : Atom) (off : Nat := 0) : Stmt :=
+  op "st" ["param", typeName t] [at_ name off, .atom src]
+
+/-- A device function of one of three kinds, with a random body:
+
+* `f0`: `.func (.reg .u32 %res) f0 (.reg .u32 %a, .reg .u64 %b)`, registers only;
+* `f1`: `.func (.param .u32 res) f1 (.param .u32 a, .reg .u32 %b)`, a value in memory;
+* `f2`: `.func (.param .align 8 .b8 res[8]) f2 (.param .align 8 .b8 a[16])`, arrays.
+
+It first moves its parameters into registers and gives the other registers a value, then
+runs a few random instructions on its registers and the arrays of the module, and at the
+end sets its return value. -/
+def genCallee (kind : Nat) : Gen Function := do
+  let pre : List Stmt :=
+    if kind == 0 then
+      [ins "mov" ["u32"] [.ident "%t0", .ident "%a"], ins "mov" ["u64"] [.ident "%w0", .ident "%b"]]
+    else if kind == 1 then
+      [ldParam u32 (.ident "%t0") "a", ins "mov" ["u32"] [.ident "%t1", .ident "%b"]]
+    else
+      [ldParam u32 (.ident "%t0") "a", ldParam u32 (.ident "%t1") "a" 4,
+       ldParam u64 (.ident "%w0") "a" 8]
+  let set : List String :=
+    if kind == 0 then ["%t0", "%w0"] else if kind == 1 then ["%t0", "%t1"]
+    else ["%t0", "%t1", "%w0"]
+  let mut body := calleeRegs.map (fun (n, t) => Stmt.decl (regDecl t n)) ++
+    [.decl (regDecl pred nanPred)] ++ pre
+  for (n, t) in calleeRegs do
+    if !set.contains n then
+      body := body ++ [ins "mov" [typeName t] [.ident n, .imm (← genImm t)]]
+  for _ in List.range (2 + (← rand 5)) do
+    body := body ++ (← genSimple calleePool)
+  let post : List Stmt :=
+    if kind == 0 then [ins "add" ["u32"] [.ident "%res", .ident "%t0", .ident "%t1"]]
+    else if kind == 1 then [stParam u32 "res" (.ident "%t0")]
+    else [stParam u64 "res" (.ident "%w0")]
+  let (ret, params) : List VarDecl × List VarDecl :=
+    if kind == 0 then ([regDecl u32 "%res"], [regDecl u32 "%a", regDecl u64 "%b"])
+    else if kind == 1 then ([callVar u32 "res"], [callVar u32 "a", regDecl u32 "%b"])
+    else ([callVar b8 "res" [some 8] (some 8)], [callVar b8 "a" [some 16] (some 8)])
+  return { kind := .func, name := s!"f{kind}", ret, params,
+           body := some (body ++ post ++ [ins "ret" [] []]) }
+
+/-- The three device functions of a program. -/
+def genCallees : Gen (List Function) := do
+  return [← genCallee 0, ← genCallee 1, ← genCallee 2]
+
+/-- A call of one of the three functions from the kernel. An argument is a register, a
+constant, or a `.param` variable that is stored directly before the call; a result goes to
+a register, or to a `.param` variable that is loaded directly after the call. A call with
+registers only is sometimes under a guard, or has `.uni`. -/
+def genCall : Gen (List Stmt) := do
+  let scalars (t : DataType) : List Place :=
+    places.filter fun p => t.accepts p.type && !isComponent p
+  let value (t : DataType) : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick (scalars t) else .imm <$> genInt
+  -- `st.param` from a register wider than the type is not defined (docs/deviations.md, D6).
+  let stored (t : DataType) : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick (places.filter fun p => t.accepts p.type)
+    else .imm <$> genInt
+  let loaded (t : DataType) : Gen Atom :=
+    (·.atom) <$> pick (places.filter fun p => t.acceptsWide p.type && !isComponent p)
+  let callOf (name : String) (rets args : List Atom) (guard : Option Guard) (uni : Bool) : Stmt :=
+    .instr { guard, opcode := "call", mods := if uni then ["uni"] else [],
+             operands := [.parens rets, .atom (.ident name), .parens args] }
+  let kind ← rand 3
+  if kind == 0 then
+    let guard ← genAnyGuard kernelPool
+    let uni ← if guard.isNone then chance 1 3 else pure false
+    return [callOf "f0" [(← pick (scalars u32)).atom] [← value u32, ← value u64] guard uni]
+  else if kind == 1 then
+    let viaVar ← chance 1 2
+    let before ← if viaVar then pure [stParam u32 "pa" (← stored u32)] else pure []
+    let a : Atom ← if viaVar then pure (.ident "pa") else value u32
+    let b ← value u32
+    if ← chance 1 2 then
+      -- The result through a `.param` variable.
+      return before ++ [callOf "f1" [.ident "pr"] [a, b] none (← chance 1 3),
+                        ldParam u32 (← loaded u32) "pr"]
+    else
+      let guard ← genAnyGuard kernelPool
+      return before ++ [callOf "f1" [(← pick (scalars u32)).atom] [a, b] guard false]
+  else
+    return [stParam u64 "xa" (← stored u64), stParam u64 "xa" (← stored u64) 8,
+            callOf "f2" [.ident "xr"] [.ident "xa"] none (← chance 1 3),
+            ldParam u64 (← loaded u64) "xr"]
+
+/-- Load the address of the host buffer, then give every byte of the writable areas and
+every register a value. A `.b128` register is loaded from the constant array, since `mov`
+is not defined for that type. -/
+def genInit : Gen (List Stmt) := do
+  let mut out := [op "ld" ["param", "u64"] [.atom (.ident "%buf"), at_ "pbuf" 0]]
+  for a in areas.filter (·.writable) do
+    for k in List.range (areaBytes / 8) do
+      let v ← rand (2 ^ 63)
+      out := out ++ [op "st" [a.space, "u64"] [at_ a.name (8 * k), .atom (.imm (.int v))]]
+  for (p, i) in places.zipIdx do
+    if p.type == b128 then
+      out := out ++ [op "ld" ["const", "b128"] [.atom p.atom, at_ "c" (16 * (i % 4))]]
+    else
+      out := out ++ [ins "mov" [typeName p.type] [p.atom, .imm (← genImm p.type)]]
+  return out
+
+/-- The number of instructions that set everything up. -/
+def initLength : Nat := 1 + (areas.filter (·.writable)).length * (areaBytes / 8) + places.length
+
+/-- The statements of a program: the setup, then `n` pieces, each an instruction, a branch
+over a few instructions, or a loop. -/
+def genProgram (n : Nat) : Gen (List Stmt) := do
+  let mut out ← genInit
+  for i in List.range n do
+    let k ← rand 12
+    out := out ++ (← if k < 7 then genSimple kernelPool
+                     else if k < 9 then genSkip s!"skip{i}"
+                     else if k < 10 then genLoop s!"loop{i}" else genCall)
+  return out
+
+/-- The device functions and the statements of the kernel of a program. -/
+def generate (seed n : Nat) : List Function × List Stmt :=
+  ((do let fns ← genCallees; let prog ← genProgram n; pure (fns, prog) : Gen _).run
+    (mkStdGen seed)).1
+
+/-- The labels the branches of the statements name. -/
+def targets (prog : List Stmt) : List String :=
+  prog.filterMap fun
+    | .instr { opcode := "bra", operands := [.atom (.ident name none)], .. } => some name
+    | _ => none
+
+/-- The statements with every label they name: one that was cut off is put at the end, so
+that the beginning of a program is a program, with all its branches still going forward. -/
+def close (prog : List Stmt) : List Stmt :=
+  let defined := prog.filterMap fun
+    | .label name => some name
+    | _           => none
+  prog ++ ((targets prog).eraseDups.filter (!defined.contains ·)).map .label
+
+/-- The number of instructions among the statements. -/
+def instrCount (prog : List Stmt) : Nat :=
+  (prog.filter fun | .instr _ => true | _ => false).length
+
+/-! ## The two modules -/
+
+def reg (t : DataType) (n : String) (len : Nat := 1) : Stmt :=
+  .decl { space := .reg, type := .data ⟨t, len⟩, name := n }
+
+def array (space : StateSpace) (n : String) (init : List InitItem := []) : VarDecl :=
+  { space, align := some 16, type := .data ⟨b8, 1⟩, name := n, dims := [some areaBytes], init }
+
+/-- The registers of a program: those that are compared, then `%buf` and the counter of the
+loops with its predicate. -/
+def decls : List Stmt :=
+  [.decl (array .local "l")] ++ callVars.map .decl ++ regs.map (fun (n, t) => reg t n) ++
+    [reg u32 vec 4, reg u64 "%buf", reg u32 counter, reg pred looping, reg pred nanPred]
+
+/-- The bytes of the constant array: 1, 8, 15, ... -/
+def constBytes : List Nat := (List.range areaBytes).map fun k => (7 * k + 1) % 256
+
+def moduleOf (fns : List Function) (body : List Stmt) : Module where
+  version := ⟨9, 2⟩
+  target := { arch := ⟨120, .base⟩ }
+  addressSize := some .a64
+  items :=
+    [.var (array .global "g"),
+     .var (array .const "c"
+       ([.open] ++ constBytes.map (fun k => .value (.const (.int k))) ++ [.close])),
+     .var (array .shared "s")] ++ fns.map .func ++
+    [.func { kind := .entry, linkage := .visible, name := "k",
+             params := [{ space := .param, type := .data ⟨u64, 1⟩, name := "pbuf" }],
+             body := some body }]
+
+/-- The module the model runs. -/
+def modelModule (fns : List Function) (prog : List Stmt) : Module :=
+  moduleOf fns (decls ++ close prog ++ [ins "ret" [] []])
+
+/-- The thread that runs the program on the GPU, and that the model steps: thread
+(3, 2, 0) of CTA (1, 1, 0) in a grid of 3 by 2 CTAs of 5 by 3 threads. -/
+def grid : Dim3 := ⟨3, 2, 1⟩
+def block : Dim3 := ⟨5, 3, 1⟩
+def me : ThreadId := ⟨1 + 1 * 3, 3 + 2 * 5⟩
+
+/-- Where things are in the host buffer: the area the programs access, then 16 bytes for
+each register, then the three writable arrays as they are at the end. -/
+def slotBytes : Nat := 16
+def regsAt : Nat := areaBytes
+def dumpAt : Nat := regsAt + slotBytes * places.length
+def dumped : List Area := areas.filter fun a => a.writable && a.name != "%buf"
+def bufferBytes : Nat := dumpAt + areaBytes * dumped.length
+
+/-- The module the GPU runs: the same program, run by the one thread only, which at the end
+stores every register and the three arrays into the host buffer. A predicate is stored as
+a `.u32` 0 or 1. -/
+def gpuModule (fns : List Function) (prog : List Stmt) : Module :=
+  let prog := close prog
+  let only (sreg : String) (c : Fin 4) (v : Nat) : List Stmt :=
+    [ins "mov" ["u32"] [.ident "%tmp", .ident sreg (some c)],
+     ins "setp" ["ne", "u32"] [.ident "%cond", .ident "%tmp", .imm (.int v)],
+     ins "bra" [] [.ident "done"] (some { pred := "%cond" })]
+  let store (i : Nat) (p : Place) : List Stmt :=
+    let to (t : String) (a : Atom) : Stmt :=
+      op "st" ["global", t] [at_ "%buf" (regsAt + slotBytes * i), .atom a]
+    if p.type == pred then
+      [ins "selp" ["u32"] [.ident "%tmp", .imm (.int 1), .imm (.int 0), p.atom], to "u32" (.ident "%tmp")]
+    else if isComponent p then
+      [ins "mov" ["u32"] [.ident "%tmp", p.atom], to "u32" (.ident "%tmp")]
+    else [to (typeName p.type) p.atom]
+  let dump (j : Nat) (a : Area) : List Stmt :=
+    (List.range (areaBytes / 8)).flatMap fun k =>
+      [op "ld" [a.space, "u64"] [.atom (.ident "%tmp64"), at_ a.name (8 * k)],
+       op "st" ["global", "u64"]
+         [at_ "%buf" (dumpAt + areaBytes * j + 8 * k), .atom (.ident "%tmp64")]]
+  moduleOf fns (decls ++ [reg u32 "%tmp", reg u64 "%tmp64", reg pred "%cond"] ++
+    prog.take 1 ++
+    only "%tid" 0 3 ++ only "%tid" 1 2 ++ only "%ctaid" 0 1 ++ only "%ctaid" 1 1 ++
+    prog.drop 1 ++
+    (places.zipIdx.flatMap fun (p, i) => store i p) ++
+    (dumped.zipIdx.flatMap fun (a, j) => dump j a) ++
+    [.label "done", ins "ret" [] []])
+
+/-! ## The model -/
+
+def windows : Windows where
+  const  := ⟨0x10000, 0x10000⟩
+  «local» := ⟨0x20000, 0x10000⟩
+  shared := ⟨0x30000, 0x10000⟩
+  param  := ⟨0x40000, 0x1000⟩
+
+/-- Where the model has the arrays and the host buffer. The GPU has them elsewhere; a
+program does not look at addresses. -/
+def globalAt : Nat := 0x100000
+def bufferAt : Nat := 0x200000
+def localAt : Nat := 0x100
+
+/-- The kernel is the last function of the module. -/
+def kernelVars (m : LModule Instructions.Form) : List LVar :=
+  (m.funcs.getLast?.map (·.vars)).getD []
+
+def launch (m : LModule Instructions.Form) : Launch :=
+  { entry := m.funcs.length - 1, grid, block,
+    layout := { windows,
+                vars := [some ⟨globalAt, areaBytes⟩, some ⟨0, areaBytes⟩, some ⟨0, areaBytes⟩],
+                funcVars := m.funcs.map fun f => f.vars.map fun _ => none,
+                funcs := (List.range m.funcs.length).map fun i => 0x80000000 + 0x100 * i },
+    params := (kernelVars m).map fun v => if v.name == "pbuf" then some ⟨0, 8⟩ else none }
+
+/-- Where the model has variable `i` of the kernel in local memory: 64 bytes apart. -/
+def frameAt (i : Nat) : Nat := localAt + 64 * i
+
+/-- Where the `.local` array of the kernel is. -/
+def localArrayAt (m : LModule Instructions.Form) : Nat :=
+  frameAt ((kernelVars m).findIdx fun v => v.name == "l")
+
+/-- The memory at the start: the module as loaded, the host buffer, and for every CTA and
+thread its shared array and the frame variables of the kernel. -/
+def start (m : LModule Instructions.Form) : Option Start :=
+  ((launch m).layout.image m).bind fun img =>
+    (img.global.alloc (Region.zeros bufferAt bufferBytes)).map fun global =>
+      { args := [((List.range 8).map fun i => BitVec.ofNat 8 (bufferAt / 2 ^ (8 * i))).toArray],
+        global, const := img.const,
+        shared := List.replicate grid.count [Region.zeros 0 areaBytes],
+        frames := List.replicate grid.count
+          (List.replicate block.count ((kernelVars m).zipIdx.map fun (v, i) =>
+            if v.name == "pbuf" then none else some (Region.zeros (frameAt i) (v.size?.getD 0)))) }
+
+/-- The NaN an RTX 5090 gives at run time as the result of an `fma` whose result is a NaN,
+for the bits of its operands `a`, `b`, `c` (`scripts/probes/fma-nan.ptx`): in single
+precision always `0x7fffffff`; in double precision the NaN of `b` if it is one, else of
+`c`, else of `a`, made quiet, and `0xfff8000000000000` if none is. The model asks the
+oracle for the NaN, and the harness answers as the device does, so that the comparison
+stays exact.
+
+In double precision this is not the whole of what the device does: where the assembler
+evaluates the instruction itself it can return another operand's NaN. A program replaces
+a double-precision NaN result at once (`genFma`), so the answer given here does not show
+there. -/
+def deviceNaN (t : DataType) (a b c : Nat) : Nat :=
+  if t == f32 then 0x7fffffff
+  else
+    match [b, c, a].find? fun x => FloatFormat.binary64.isNaNCode x with
+    | some x => x ||| 0x0008000000000000
+    | none   => 0xfff8000000000000
+
+/-- One step, with the answers the oracle gives for it.
+
+* At a call it says where the frame of the callee is: above everything the thread has
+  allocated, holding zeros (`Step.frameAnswers`). A function does not read a variable
+  before it has written it, and does not look at an address, so the choice does not show.
+* At an `fma` it says which NaN the result is, if it is one: the one the device gives
+  (`deviceNaN`).
+
+An answer that is not asked for is dropped. -/
+def stepOnce (m : LModule Instructions.Form) (s : Exec) : Except Stop Exec :=
+  let answers : List Nat :=
+    match Step.stmt? m s.machine me, s.machine.thread? me with
+    | some st, some t =>
+      match st.form with
+      | .call f => Step.frameAnswers m t f.site.func
+      | .fma f  =>
+        let read (a : LAtom) : Nat :=
+          match Interp.exec m me (Sem.read f.t a) s with
+          | .ok (v, _) => v.toNat
+          | .error _   => 0
+        [deviceNaN f.t (read f.a) (read f.b) (read f.c)]
+      | _       => []
+    | _, _ => []
+  Step.thread Instructions.semantics m me { s with oracle := answers }
+
+/-- Step the thread until it is at position `stop` of the kernel, in at most `fuel`
+steps. -/
+def runTo (m : LModule Instructions.Form) (stop : Nat) : Nat → Exec → Except String Exec
+  | 0, _        => .error "the model does not come to the end of the program"
+  | fuel + 1, s =>
+    match s.machine.thread? me with
+    | none   => .error "the thread is gone"
+    | some t =>
+      if t.frames.length == 1 && (t.top?.map (·.pc)) == some stop then .ok s
+      else
+        match stepOnce m s with
+        | .error why => .error s!"the model stops: {reprStr why}"
+        | .ok s'     => runTo m stop fuel s'
+
+/-- The bytes a register value takes in its 16 bytes of the buffer. -/
+def bytesOf (t : DataType) (v : Nat) : List Nat :=
+  let width := if t == pred then 4 else t.width / 8
+  (List.range slotBytes).map fun i => if i < width then v / 2 ^ (8 * i) % 256 else 0
+
+/-- What the model says the host buffer holds at the end; or why there is no answer. -/
+def model (fns : List Function) (prog : List Stmt) : Except String (List Nat) :=
+  match link Instructions.decoder (modelModule fns prog) with
+  | .error e => .error s!"the model does not link the program: {reprStr e}"
+  | .ok m =>
+    match (start m).bind (Machine.init m (launch m)) with
+    | none => .error "the model has no machine for the launch"
+    | some M =>
+      -- The final `ret` is the instruction after those of the program. A loop runs at
+      -- most three times and a call takes at most 25 steps.
+      match runTo m (instrCount prog) (100 * prog.length + 1) ⟨M, []⟩ with
+      | .error why => .error why
+      | .ok s =>
+        match s.machine.thread? me with
+        | none => .error "the thread is gone"
+        | some t =>
+          let scalar := regs.zipIdx.map fun ((_, ty), i) =>
+            (t.readReg ⟨i, ⟨ty, 1⟩⟩).map fun v => bytesOf ty v.toNat
+          let vector := comps.map fun c =>
+            (t.readComp ⟨regs.length, ⟨u32, 4⟩⟩ c.val).map fun v => bytesOf u32 v.toNat
+          let bytes (mem : Option Mem) (addr : Nat) : Option (List Nat) :=
+            mem.bind fun mem => (mem.readBytes addr areaBytes).toOption.map (·.map (·.toNat))
+          let parts : List (Option (List Nat)) :=
+            [bytes (some s.machine.global) bufferAt] ++ scalar ++ vector ++
+            [bytes (some s.machine.global) globalAt, bytes (s.machine.shared? me.cta) 0,
+             bytes (some t.local) (localArrayAt m)]
+          match parts.mapM id with
+          | some bs => .ok bs.flatten
+          | none    => .error "a register or an array has no value"
+
+/-- What each 8 bytes of the buffer are, for a report. -/
+def labels : List String :=
+  let eights (n : String) := (List.range (areaBytes / 8)).map fun k => s!"{n}+{8 * k}"
+  eights "buffer" ++ places.flatMap (fun p => [Print.atom p.atom, Print.atom p.atom ++ " (upper half)"]) ++
+    dumped.flatMap fun a => eights a.name
+
+/-! ## The GPU -/
+
+def hexByte? (s : String) : Option Nat :=
+  let d (c : Char) : Option Nat :=
+    if '0' ≤ c && c ≤ '9' then some (c.toNat - '0'.toNat)
+    else if 'a' ≤ c && c ≤ 'f' then some (c.toNat - 'a'.toNat + 10)
+    else none
+  match s.toList with
+  | [a, b] => (d a).bind fun x => (d b).map fun y => 16 * x + y
+  | _      => none
+
+/-- What running a module on the GPU gave. -/
+inductive Gpu where
+  /-- The buffer afterwards. -/
+  | bytes (bs : List Nat)
+  /-- The driver does not accept the module. -/
+  | rejected (why : String)
+  /-- Nothing was run: no device, no driver, or a launch that failed. This is not an
+  observation about the program. -/
+  | notRun (why : String)
+
+/-- Run the kernel of a module on the GPU. -/
+def runGpu (ptxrun : String) (file : System.FilePath) (size : Nat) : IO Gpu := do
+  let out? ← (some <$> IO.Process.output
+    { cmd := ptxrun,
+      args := #[file.toString, "k", "00", toString size,
+                toString grid.x, toString grid.y, toString grid.z,
+                toString block.x, toString block.y, toString block.z] }).tryCatch
+      fun _ => pure none
+  let some out := out? | return .notRun "the runner could not be started"
+  if out.exitCode == 4 then return .rejected out.stderr
+  if out.exitCode != 0 then return .notRun out.stderr
+  let words := ((out.stdout.replace "\n" " ").splitOn " ").filter (· != "")
+  match words.mapM hexByte? with
+  | some bs => return .bytes bs
+  | none    => return .notRun s!"output that is not bytes: {out.stdout}"
+
+/-- How model and GPU compare on a program. -/
+inductive Result where
+  | agree
+  /-- Both ran, and these registers differ (each with both values); or one side has an
+  answer and the other refuses the program. This is an observation. -/
+  | differ (lines : List String)
+  /-- There was nothing to compare: the GPU did not run. -/
+  | notRun (why : String)
+
+def compare (ptxrun : String) (file : System.FilePath) (fns : List Function)
+    (prog : List Stmt) : IO Result := do
+  IO.FS.writeFile file (Print.module (gpuModule fns prog))
+  match ← runGpu ptxrun file bufferBytes, model fns prog with
+  | .notRun why, _ => return .notRun why
+  | .rejected why, .ok _ => return .differ [s!"  the model runs it; the driver rejects it: {why}"]
+  | .rejected why, .error e =>
+    return .differ [s!"  the driver rejects it: {why}", s!"  and {e}"]
+  | .bytes _, .error e => return .differ [s!"  the GPU runs it; {e}"]
+  | .bytes bytes, .ok expected =>
+    if expected == bytes then return .agree
+    let chunk (l : List Nat) (k : Nat) := (l.drop (8 * k)).take 8
+    let bad := labels.zipIdx.filter fun (_, k) => chunk expected k != chunk bytes k
+    return .differ (bad.map fun (name, k) =>
+      s!"  {name}: model {chunk expected k}, GPU {chunk bytes k}")
+
+/-- The shortest beginning of a program on which model and GPU differ, as the number of
+its instructions. It has at least the instructions that set everything up. Only
+an observed difference counts; a GPU that did not run ends the search. -/
+def shortest (ptxrun : String) (file : System.FilePath) (fns : List Function)
+    (prog : List Stmt) : IO Nat := do
+  -- A program is not cut between a double-precision `fma` and the two instructions that
+  -- replace its NaN: there the NaN would show, and that is no difference of the model.
+  let inside (n : Nat) : Bool :=
+    match prog[n]? with
+    | some (.instr i) =>
+      i.guard.any (·.pred == nanPred) || i.operands.any (· == .atom (.ident nanPred))
+    | _ => false
+  for k in List.range (prog.length + 1 - initLength) do
+    let n := initLength + k
+    if !inside n then
+      match ← compare ptxrun file fns (prog.take n) with
+      | .differ _ => return n
+      | .notRun _ => return prog.length
+      | .agree    => pure ()
+  return prog.length
+
+end PTX.InstrFuzz
+
+open PTX PTX.InstrFuzz in
+def main (args : List String) : IO UInt32 := do
+  let count := (args[0]? >>= String.toNat?).getD 50
+  let seed := (args[1]? >>= String.toNat?).getD 0
+  let keep : Option String := args[2]?
+  let dir : System.FilePath ← match keep with
+    | some d => do IO.FS.createDirAll d; pure (System.FilePath.mk d)
+    | none   => IO.FS.createTempDir
+  let cuda := (← IO.getEnv "CUDA_HOME").getD "/usr/local/cuda"
+  let ptxrun := (dir / "ptxrun").toString
+  let cc ← IO.Process.output
+    { cmd := "gcc", args := #["-O1", "-o", ptxrun, "scripts/probes/ptxrun.c",
+                               s!"-I{cuda}/include", "-lcuda"] }
+  if cc.exitCode != 0 then
+    IO.eprintln s!"cannot compile scripts/probes/ptxrun.c: {cc.stderr}"
+    return 2
+  let mut agree := 0
+  let mut differ := 0
+  let mut notRun := 0
+  let mut instrs := 0
+  for i in List.range count do
+    let (fns, prog) := generate (seed + i) 40
+    let file := dir / s!"p{seed + i}.ptx"
+    match ← compare ptxrun file fns prog with
+    | .agree =>
+      agree := agree + 1
+      instrs := instrs + prog.length
+    | .notRun why =>
+      -- Nothing was observed. Say so once in full, and do not look for a shorter program.
+      if notRun == 0 then IO.eprintln s!"program {seed + i} was not run on the GPU: {why}"
+      notRun := notRun + 1
+    | .differ _ =>
+      differ := differ + 1
+      -- Report the shortest beginning of the program that shows a difference.
+      let n ← shortest ptxrun file fns prog
+      let short := prog.take n
+      IO.println s!"--- program {seed + i}: differs after {n} of {prog.length} instructions"
+      match ← compare ptxrun file fns short with
+      | .differ lines => IO.println ("\n".intercalate lines)
+      | _             => pure ()
+      IO.println (Print.module (modelModule fns short))
+  if keep.isNone then IO.FS.removeDirAll dir
+  IO.println s!"{count} programs from seed {seed}: agree {agree} ({instrs} instructions), \
+    DISAGREE {differ}, NOT RUN {notRun}"
+  -- 1: an observed difference. 2: no difference observed, but not every program was run.
+  return if differ != 0 then 1 else if notRun != 0 then 2 else 0

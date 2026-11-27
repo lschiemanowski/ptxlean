@@ -10,6 +10,12 @@ public import PTXLean.Core.Check
 public import PTXLean.Core.Memory
 public import PTXLean.Core.Thread
 public import PTXLean.Core.Machine
+public import PTXLean.Core.Prog
+public import PTXLean.Core.Effect
+public import PTXLean.Core.InstrDef
+public import PTXLean.Core.Interp
+public import PTXLean.Core.Step
+public import PTXLean.Core.Logic
 
 /-!
 # PTXLean.Core

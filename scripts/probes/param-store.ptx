@@ -1,0 +1,72 @@
+// `st.param` from a register wider than the type.
+//
+// "When a source operand has a size that exceeds the instruction-type size, the source data
+// is truncated (chopped) to the number of bits specified by the instruction-type size"
+// (9.4.1). With CUDA 13.2 on an RTX 5090, a `st.param` whose source register is wider than
+// the type does not always do that: if the assembler knows the register to hold a
+// floating-point constant, the number is converted to the type instead. Other stores, a
+// source of the same width, and a value the assembler does not know are not affected
+// (`docs/deviations.md`, D6). `st` in the instruction library does not define `st.param`
+// from a wider register.
+//
+// Four bytes each; the buffer holds the double 0x4008000000000001 at offset 56:
+//    0  a .b64 register that was given the double 3.0000000000000004 (0x4008000000000001)
+//       by mov.f64, stored with st.param.u32 and passed: 3, and not the low bits 1
+//    4  the same in a function, into its return value
+//    8  the negative of it with st.param.s32: -3
+//   12  with st.param.f32: the single 3.0, 0x40400000
+//   16  a .b32 register given 3.0 by mov.f32, with st.param.u16: 3
+//   20  as the spec says, the low bits: the register given the same bits by mov.u64
+//   24  as the spec says: the double loaded from the buffer at run time
+//   28  as the spec says: st.global.u32 of the register given the double by mov.f64
+//   32  as the spec says: the same width, mov.f32 into .b32 and st.param.u32
+.version 9.2
+.target sm_120
+.address_size 64
+
+.func (.param .u32 res) p32 (.param .u32 a) { .reg .u32 %t; ld.param.u32 %t, [a]; st.param.u32 [res], %t; ret; }
+.func (.param .u32 res) retb64 () { .reg .b64 %x; mov.f64 %x, 0d4008000000000001; st.param.u32 [res], %x; ret; }
+.func (.param .u32 res) arr4 (.param .align 4 .b8 a[4]) { .reg .u32 %t; ld.param.u32 %t, [a]; st.param.u32 [res], %t; ret; }
+.func (.param .u32 res) ps32 (.param .s32 a) { .reg .u32 %t; ld.param.u32 %t, [a]; st.param.u32 [res], %t; ret; }
+.func (.param .u32 res) pf32 (.param .f32 a) { .reg .u32 %t; ld.param.u32 %t, [a]; st.param.u32 [res], %t; ret; }
+
+.visible .entry k(.param .u64 pbuf)
+{
+  .reg .u64 %a, %q;
+  .reg .b64 %x;
+  .reg .b32 %w;
+  .reg .u32 %r;
+  .param .u32 pa, pr;
+  .param .align 4 .b8 ar[4];
+  .param .s32 sa;
+  .param .f32 fa;
+  ld.param.u64 %a, [pbuf];
+  mov.u32 %r, 0xdeadbeef;
+  mov.f64 %x, 0d4008000000000001; st.param.u32 [pa], %x; call (pr), p32, (pa); ld.param.u32 %r, [pr];
+  st.global.u32 [%a+0], %r;
+  mov.u32 %r, 0xdeadbeef;
+  call (pr), retb64, (); ld.param.u32 %r, [pr];
+  st.global.u32 [%a+4], %r;
+  mov.u32 %r, 0xdeadbeef;
+  mov.f64 %x, 0dc008000000000001; st.param.s32 [sa], %x; call (pr), ps32, (sa); ld.param.u32 %r, [pr];
+  st.global.u32 [%a+8], %r;
+  mov.u32 %r, 0xdeadbeef;
+  mov.f64 %x, 0d4008000000000001; st.param.f32 [fa], %x; call (pr), pf32, (fa); ld.param.u32 %r, [pr];
+  st.global.u32 [%a+12], %r;
+  mov.u32 %r, 0xdeadbeef;
+  mov.f32 %w, 0f40400000; mov.u32 %r, 0; st.param.u32 [ar], %r; st.param.u16 [ar], %w; call (pr), arr4, (ar); ld.param.u32 %r, [pr];
+  st.global.u32 [%a+16], %r;
+  mov.u32 %r, 0xdeadbeef;
+  mov.u64 %q, 0x4008000000000001; st.param.u32 [pa], %q; call (pr), p32, (pa); ld.param.u32 %r, [pr];
+  st.global.u32 [%a+20], %r;
+  mov.u32 %r, 0xdeadbeef;
+  ld.global.b64 %x, [%a+56]; st.param.u32 [pa], %x; call (pr), p32, (pa); ld.param.u32 %r, [pr];
+  st.global.u32 [%a+24], %r;
+  mov.u32 %r, 0xdeadbeef;
+  mov.f64 %x, 0d4008000000000001; st.global.u32 [%a+48], %x; ld.global.u32 %r, [%a+48];
+  st.global.u32 [%a+28], %r;
+  mov.u32 %r, 0xdeadbeef;
+  mov.f32 %w, 0f40400000; st.param.u32 [pa], %w; call (pr), p32, (pa); ld.param.u32 %r, [pr];
+  st.global.u32 [%a+32], %r;
+  ret;
+}

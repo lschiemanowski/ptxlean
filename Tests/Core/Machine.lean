@@ -1,9 +1,9 @@
 module
 
-import PTXLean.Core
-import Tests.Core.Syntax
-import Tests.Core.Linked
-import Tests.Core.Variables
+public import PTXLean.Core
+public import Tests.Core.Syntax
+public import Tests.Core.Linked
+public import Tests.Core.Variables
 
 /-!
 # Checked examples for `PTXLean.Core.Machine`
@@ -13,6 +13,8 @@ What the GPU does in the same situations is in `scripts/probes/ids.ptx`,
 `scripts/probes/cluster-shared.ptx`, `scripts/probes/global-persist.ptx` and
 `scripts/probes/launch.sh`.
 -/
+
+@[expose] public section
 
 namespace PTX.Tests.Machine
 

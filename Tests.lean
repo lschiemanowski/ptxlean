@@ -11,6 +11,24 @@ import Tests.Core.Variables
 import Tests.Core.Memory
 import Tests.Core.Thread
 import Tests.Core.Machine
+import Tests.Core.Prog
+import Tests.Core.Effect
+import Tests.Core.Interp
+import Tests.Core.Step
+import Tests.Instructions.Common
+import Tests.Instructions.Mov
+import Tests.Instructions.Add
+import Tests.Instructions.Ld
+import Tests.Instructions.St
+import Tests.Instructions.Ret
+import Tests.Instructions.Bra
+import Tests.Instructions.Setp
+import Tests.Instructions.Call
+import Tests.Instructions.Fma
+import Tests.Instructions.FmaVectors
+import Tests.Instructions.FmaGpu
+import Tests.Instructions.Laws
+import Tests.Instructions.Set
 
 /-!
 # Tests

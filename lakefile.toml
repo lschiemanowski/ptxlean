@@ -42,3 +42,9 @@ roots = ["Harness"]
 [[lean_exe]]
 name = "linkfuzz"
 root = "Harness.LinkFuzz"
+
+# `lake exe instrfuzz`: random programs of the instructions that are defined, run by the
+# core and on the local GPU.
+[[lean_exe]]
+name = "instrfuzz"
+root = "Harness.InstrFuzz"
