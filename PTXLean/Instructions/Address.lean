@@ -233,6 +233,102 @@ def Quals.of (store : Bool) (mods : List String) : Except DecodeError Quals :=
                 needs := named.flatMap spaceFeature, vector := !vec.isEmpty, other }
     | _ => invalid "one type is expected"
 
+/-! ## What evaluating an address does -/
+
+namespace Addr
+
+variable {β : Type} {d : Decls} {id id' : ThreadId}
+
+/-- **The address operand evaluates to an access and an address**, for thread `id`: `eval`
+ends with them and leaves the state as it is. -/
+def EvalsTo (d : Decls) (id : ThreadId) (space : Option StateSpace) (entry : Bool) (a : Addr)
+    (s : Exec) (acc : Access) (addr : Nat) : Prop :=
+  Interp.run d id (a.eval space entry) s = .ok ((acc, addr), s)
+
+theorem EvalsTo.behaves {space : Option StateSpace} {entry : Bool} {a : Addr} {s : Exec}
+    {acc : Access} {addr : Nat} (h : EvalsTo d id space entry a s acc addr) :
+    Interp.Behaves d id (a.eval space entry) s (.ok ((acc, addr), s)) := by
+  refine ⟨?_, h⟩
+  cases a with
+  | var v off =>
+    show Interp.Admitted d id ((Sem.addrOf v).bind fun r =>
+      if entry && r.1 != .param then
+        Sem.undefined (.violated "ld.param::entry of an address that is not a kernel parameter")
+      else Prog.pure (({ space := some r.1, var := if v.space == .param then some v else none } : Access),
+        (r.2 + off.toNat) % 2 ^ 64)) s
+    rw [Interp.admitted_bind]
+    refine ⟨Interp.admitted_addrOf _ _, fun r s' _ => ?_⟩
+    split
+    · exact Interp.admitted_fail _ _
+    · exact Interp.admitted_pure _ _
+  | reg r off =>
+    show Interp.Admitted d id ((Sem.read .b64 (.reg r)).bind fun a =>
+      Prog.pure (({ space } : Access), (a.toNat + off.toNat) % 2 ^ 64)) s
+    rw [Interp.admitted_bind]
+    exact ⟨Interp.admitted_read _ _ _ _, fun _ _ _ => Interp.admitted_pure _ _⟩
+
+/-- What follows the evaluation of an address behaves as it does with the access and the
+address. -/
+theorem EvalsTo.behaves_bind {space : Option StateSpace} {entry : Bool} {a : Addr} {s : Exec}
+    {acc : Access} {addr : Nat} (h : EvalsTo d id space entry a s acc addr)
+    (f : Access × Nat → Prog Eff β) (out : Except Failure (β × Exec)) :
+    Interp.Behaves d id ((a.eval space entry).bind f) s out ↔
+      Interp.Behaves d id (f (acc, addr)) s out :=
+  Interp.behaves_bind_of_ok h.behaves f out
+
+/-- A variable that has a place evaluates to that place plus the offset. With `entry` the
+place must be in parameter memory. -/
+theorem evalsTo_var {space : Option StateSpace} {entry : Bool} {v : VarRef} {off : BitVec 64}
+    {s : Exec} {th : Thread} {sp : StateSpace} {base : Nat} (hv : d.hasVar v = true)
+    (ht : Interp.thread id s = .ok th) (ha : s.machine.addr? id v = some (sp, base))
+    (he : (entry && sp != .param) = false) :
+    EvalsTo d id space entry (.var v off) s
+      { space := some sp, var := if v.space == .param then some v else none }
+      ((base + off.toNat) % 2 ^ 64) := by
+  show Interp.run d id ((Sem.addrOf v).bind fun r =>
+      if entry && r.1 != .param then
+        Sem.undefined (.violated "ld.param::entry of an address that is not a kernel parameter")
+      else Prog.pure (({ space := some r.1, var := if v.space == .param then some v else none } : Access),
+        (r.2 + off.toNat) % 2 ^ 64)) s = _
+  rw [Interp.run_bind_of_ok _ _ (a := (sp, base)) (s' := s)
+    (by rw [Interp.run_addrOf v hv ht, ha])]
+  simp [he]
+
+/-- A register that reads as an address evaluates to it plus the offset, in the space the
+instruction names. -/
+theorem evalsTo_reg {space : Option StateSpace} {entry : Bool} {r : RegRef} {off : BitVec 64}
+    {s : Exec} {a : BitVec DataType.b64.width} (hr : Interp.Reads d id .b64 (.reg r) s a) :
+    EvalsTo d id space entry (.reg r off) s { space } ((a.toNat + off.toNat) % 2 ^ 64) := by
+  show Interp.run d id ((Sem.read .b64 (.reg r)).bind fun a =>
+      Prog.pure (({ space } : Access), (a.toNat + off.toNat) % 2 ^ 64)) s = _
+  rw [Interp.run_bind_of_ok _ _ hr]
+  rfl
+
+/-- An address evaluates to the same where a step begins. -/
+theorem EvalsTo.enter {space : Option StateSpace} {entry : Bool} {a : Addr} {s : Exec}
+    {acc : Access} {addr : Nat} (h : EvalsTo d id space entry a s acc addr) :
+    EvalsTo d id space entry a (Step.enter id' s) acc addr := by
+  have he : Step.Enters d id id' (a.eval space entry) s := by
+    cases a with
+    | var v off =>
+      show Step.Enters d id id' ((Sem.addrOf v).bind fun r =>
+        if entry && r.1 != .param then
+          Sem.undefined (.violated "ld.param::entry of an address that is not a kernel parameter")
+        else Prog.pure (({ space := some r.1, var := if v.space == .param then some v else none } : Access),
+          (r.2 + off.toNat) % 2 ^ 64)) s
+      refine Step.enters_bind (Step.enters_addrOf _ _) fun r s' _ => ?_
+      split
+      · exact Step.enters_fail _ _
+      · exact Step.enters_pure _ _
+    | reg r off =>
+      show Step.Enters d id id' ((Sem.read .b64 (.reg r)).bind fun a =>
+        Prog.pure (({ space } : Access), (a.toNat + off.toNat) % 2 ^ 64)) s
+      exact Step.enters_bind_pure _ (Step.enters_read _ _ _ _)
+  unfold EvalsTo at h ⊢
+  rw [he, h]; rfl
+
+end Addr
+
 end Instructions
 
 end PTX

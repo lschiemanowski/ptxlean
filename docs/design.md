@@ -1748,9 +1748,14 @@ instruction is stated with it.
   commute with that entry (`Step.Enters`), so what is known of the operands in the state
   before the step is carried over (`Interp.Reads.enter`, `Interp.Writes.enter`,
   `Step.setDest_enter`), and a law about a step takes its hypotheses on the state
-  before it. This is proved for registers and special registers. It does not hold for
-  memory in general: what a thread sees of the shared memory of another CTA of its
-  cluster depends on whether that CTA has started.
+  before it. For registers this holds whichever thread enters. For memory it is stated
+  for the thread that makes the access (`Interp.Loads.enter`, `Interp.Stores.enter`,
+  `Step.storeAt_enter`), which is all the lift to a step needs: a thread sees the shared
+  memory of its own CTA whether or not the CTA is marked. For the entry of a thread of
+  another CTA the same is true of today's accesses and is deliberately not stated
+  (2026-11-27, after a review): once accesses to the shared memory of the other CTAs of
+  a cluster are defined, that entry makes memory reachable that was not
+  (`Machine.sharedOwner?`), and a law that says otherwise would have to be withdrawn.
 - **A question to the oracle** (`Logic/Oracle.lean`). A law about an instruction that
   asks has the answer as a hypothesis: what follows a question behaves as it does with
   the answer, from the state with that answer used up, if the answer is one the question
@@ -1763,6 +1768,31 @@ instruction is stated with it.
   oracle, if that is a NaN of the type, and an answer that is not is no behaviour. Both
   come from the laws of `writeFloat` (`Instructions/Floats.lean`), which every
   floating-point instruction will use.
+- **Control flow** (2026-11-27). The laws of `bra` and `ret` are about the control result
+  only; what they do to a thread is in the lifts: `Step.behaves_goTo` for a jump to a
+  position the function has, `Step.behaves_halted` for a `ret` in a kernel. The guard is
+  two conditions on the state before the step, `Step.GuardHolds` (no guard, or one that
+  holds) and `Step.GuardFails`: under the first a statement behaves as the program of its
+  form, under the second the step does nothing and the thread goes on
+  (`Step.behaves_skipped`), whatever the instruction. So a conditional branch is the law
+  of `bra` under one or the other. Both are inductive predicates and not functions that
+  match on the guard, so that using them on a concrete machine does not make Lean
+  evaluate the machine.
+- **Two results.** `setp` writes two destinations; a destination that can be written can
+  still be written after another one was set (`Writes.after_setDest`), so its law takes
+  both conditions on the state before.
+- **Memory** (`Logic/Memory.lean`, 2026-11-27). `Interp.Loads d id acc t addr s v`: the
+  thread loads the value `v` from the address. `Interp.Stores d id acc t addr s` and
+  `Interp.storeAt id acc t addr v s`: the store is possible, and the state afterwards.
+  Each has a lemma that gives it from the memory the thread has (`loads_of_mem`,
+  `stores_of_mem`), and the rule that carries a proof past it. The address operand of
+  the memory instructions has its own notion in the instruction library,
+  `Addr.EvalsTo`, for a variable with an offset and for a register. The laws of `ld` and
+  `st` are then three lines each. The handler needed no change. `storeAt` makes the
+  checks of the handler (2026-11-27, after a review): it is the state after the store
+  when the store ends, and the state as it was when the handler stops, for instance for
+  an access that leaves the variable it names (`run_store_eq`). A first version skipped
+  that check and changed the neighbouring variable.
 - **A weakest-precondition calculus was considered and not built.** The two rules above
   are what it would give for operand access, and a law with the state afterwards written
   out already says what did not change. Whether more is needed shows with memory, with
@@ -2235,3 +2265,4 @@ All on 2026-11-16.
 | That a rounded result has an encoding and is read back from it is proved for formats laid out like the IEEE 754 ones, not for every format: a format without a zero cannot hold every result (2026-11-27, after a review) | 9.3 |
 | A law about an instruction is about its program, gives one behaviour with the state afterwards written out, and is lifted to a step once in the core; operands through `Reads`, `Writes` and `setDest`; no weakest-precondition calculus yet (2026-11-27) | 9.2 |
 | A law about an instruction that asks the oracle has the answer as a hypothesis; the bit-exact law of `fma` takes the encoding of its value as a hypothesis, which `PTXLean.Reals` proves (2026-11-27) | 9.2 |
+| Conditions that laws take as hypotheses are inductive predicates or run equations, not definitions by cases, so that using them on a concrete machine does not make Lean evaluate the machine; the laws of memory accesses take their facts before the step, like the others (2026-11-27) | 9.2 |

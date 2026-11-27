@@ -2,6 +2,7 @@ module
 
 public import PTXLean.Core.Logic.Operand
 public import PTXLean.Core.Logic.Oracle
+public import PTXLean.Core.Logic.Memory
 public import PTXLean.Core.Logic.Step
 
 /-!
@@ -13,5 +14,6 @@ nothing to what must be trusted (`docs/design.md`, 9.2).
 
 * `Logic/Operand.lean`: reading an operand and writing a destination.
 * `Logic/Oracle.lean`: a question to the oracle.
+* `Logic/Memory.lean`: loading and storing.
 * `Logic/Step.lean`: from a law about the program of an instruction to a law about a step.
 -/

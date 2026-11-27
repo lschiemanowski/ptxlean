@@ -20,7 +20,9 @@ does, reading sources and writing a destination.
   `Interp.setDest id t a v s` is the state afterwards (`writes_reg`, `writes_comp`,
   `writes_bucket`). The state afterwards is given, not described: everything a write does
   not change is unchanged because `setDest` does not change it (`oracle_setDest`,
-  `launch_setDest`, `thread?_setDest_of_ne`, `thread_setDest_reg`).
+  `launch_setDest`, `thread?_setDest_of_ne`, `thread_setDest_reg`). A destination that
+  can be written can still be written after another one was set (`Writes.after_setDest`), for
+  an instruction with two results.
 * `Reads.behaves_bind`, `Writes.behaves_bind`: what follows a read behaves as it does with
   the value read, and what follows a write as it does from the state `setDest` gives.
   With `Interp.behaves_pure` these are the rules a law about a program of reads, a
@@ -278,6 +280,91 @@ theorem thread_setDest {t : DataType} {a : LAtom} (v : BitVec t.width) {s : Exec
 @[simp] theorem setDest_bucket (t : DataType) (v : BitVec t.width) (s : Exec) :
     setDest id t .bucket v s = s := by
   unfold setDest; split <;> simp_all
+
+/-! ## Two writes in a row -/
+
+/-- A register that can be written fits the type, is declared, and its thread is
+running. -/
+theorem Writes.reg_inv {t : DataType} {r : RegRef} {s : Exec} {fit : Fit}
+    (h : Writes d id t (.reg r none) s fit) :
+    r.type.len = 1 ∧ fit.accepts t r.type.base = true ∧ d.hasReg r = true ∧
+      ∃ th, thread id s = .ok th := by
+  have hv := h 0
+  have e : Sem.write t (.reg r none) 0 fit =
+      if (r.type.len == 1 && fit.accepts t r.type.base) = true then
+        Sem.writeReg r (t.widen _ 0)
+      else Sem.unsupported "a register operand that does not fit the instruction type" := rfl
+  rw [e] at hv
+  by_cases hc : (r.type.len == 1 && fit.accepts t r.type.base) = true
+  · simp only [hc, ↓reduceIte] at hv
+    have hc' := hc
+    simp only [Bool.and_eq_true, beq_iff_eq] at hc'
+    by_cases hr : d.hasReg r = true
+    · refine ⟨hc'.1, hc'.2, hr, ?_⟩
+      cases hth : thread id s with
+      | ok th => exact ⟨th, rfl⟩
+      | error err =>
+        rw [Sem.writeReg, run_perform] at hv
+        simp only [handle, hr, hth, ↓reduceIte] at hv
+        cases hv
+    · rw [run_writeReg_of_not_hasReg _ _ _ (by simpa using hr)] at hv
+      cases hv
+  · simp only [hc, Bool.false_eq_true, ↓reduceIte] at hv
+    unfold Sem.unsupported at hv
+    rw [run_fail] at hv
+    cases hv
+
+/-- A component that can be written fits the type, is declared, and its thread is
+running. -/
+theorem Writes.comp_inv {t : DataType} {r : RegRef} {i : Fin 4} {s : Exec} {fit : Fit}
+    (h : Writes d id t (.reg r (some i)) s fit) :
+    r.type.selects i.val = true ∧ fit.accepts t r.type.base = true ∧ d.hasReg r = true ∧
+      ∃ th, thread id s = .ok th := by
+  have hv := h 0
+  by_cases hc : r.type.selects i.val = true ∧ fit.accepts t r.type.base = true
+  · rw [Sem.write_comp t r i 0 fit hc.1 hc.2] at hv
+    by_cases hr : d.hasReg r = true
+    · refine ⟨hc.1, hc.2, hr, ?_⟩
+      cases hth : thread id s with
+      | ok th => exact ⟨th, rfl⟩
+      | error err =>
+        rw [Sem.writeComp, run_perform] at hv
+        simp only [handle, hr, hth, ↓reduceIte] at hv
+        cases hv
+    · rw [Sem.writeComp, run_perform] at hv
+      simp only [handle, hr] at hv
+      cases hv
+  · have e : Sem.write t (.reg r (some i)) 0 fit =
+        Sem.unsupported "a vector component that does not fit the instruction type" := by
+      simp [Sem.write, hc]
+    rw [e] at hv
+    unfold Sem.unsupported at hv
+    rw [run_fail] at hv
+    cases hv
+
+/-- **A destination that can be written can still be written after another destination
+was set.** -/
+theorem Writes.after_setDest {t : DataType} {a : LAtom} {s : Exec} {fit : Fit}
+    (h : Writes d id t a s fit) (t' : DataType) (a' : LAtom) (v' : BitVec t'.width) :
+    Writes d id t a (Interp.setDest id t' a' v' s) fit := by
+  cases a with
+  | bucket => exact writes_bucket
+  | reg r c =>
+    cases c with
+    | none =>
+      obtain ⟨h1, h2, hr, th, hth⟩ := h.reg_inv
+      obtain ⟨th', hth'⟩ := thread_setDest (t := t') (a := a') v' hth
+      exact writes_reg h1 h2 hr hth'
+    | some i =>
+      obtain ⟨h1, h2, hr, th, hth⟩ := h.comp_inv
+      obtain ⟨th', hth'⟩ := thread_setDest (t := t') (a := a') v' hth
+      exact writes_comp h1 h2 hr hth'
+  | _ =>
+    exfalso
+    have hv := h 0
+    unfold Sem.write Sem.unsupported at hv
+    rw [run_fail] at hv
+    cases hv
 
 end Interp
 

@@ -125,6 +125,27 @@ theorem typed_of_decode {cfg : Config} {i : LInstr} {f : Form} (h : decode cfg i
     f.typed = true :=
   typed_of_bind_checked h
 
+/-! ## What executing it does -/
+
+section Laws
+
+variable {β : Type} {d : Decls} {id id' : ThreadId}
+
+/-- **What `ld` does.** If the address evaluates to an access and an address, the value
+`v` is loaded from there, and the destination can be written, the program has one
+behaviour: the destination is set to `v`, nothing else changes, and control goes on. -/
+theorem behaves_exec {s : Exec} (f : Form) {acc : Access} {a : Nat} {v : BitVec f.t.width}
+    (he : Addr.EvalsTo d id f.space f.entry f.addr s acc a)
+    (hl : Interp.Loads d id acc f.t a s v) (hw : Interp.Writes d id f.t f.dst s .wide) :
+    Interp.Behaves d id (exec f) s (.ok (.next, Interp.setDest id f.t f.dst v s)) := by
+  show Interp.Behaves d id ((f.addr.eval f.space f.entry).bind fun r =>
+    (Sem.load r.1 f.t r.2).bind fun v => (Sem.write f.t f.dst v .wide).bind fun _ =>
+      Prog.pure Control.next) s _
+  rw [he.behaves_bind, hl.behaves_bind, hw.behaves_bind]
+  exact Interp.behaves_pure _ _
+
+end Laws
+
 end Ld
 
 end Instructions

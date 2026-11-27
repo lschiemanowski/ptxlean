@@ -5,7 +5,7 @@ public import PTXLean.Instructions
 public import Tests.Instructions.Common
 
 /-!
-# The laws of `mov`, `add` and `fma`, applied
+# The laws of the instructions, applied
 
 The laws about instructions (`Mov.behaves_exec`, `Add.behaves_exec`, `Fma.behaves_exec`,
 `Fma.behaves_exec_nan`) and the lift to a
@@ -297,5 +297,392 @@ theorem fstep4 (out : Except Failure Exec) :
 example : (t5.machine.thread? id0).bind (·.readReg rFe) = some 0x7fffffff := by decide +kernel
 example : t5.oracle = [7] := by decide +kernel
 example : (Step.thread semantics fm id0 t4).toOption = some t5 := by decide +kernel
+
+/-! ## `setp`, `bra` and `ret`: a loop
+
+The kernel is the loop of `Tests/Instructions/Bra.lean`:
+
+```
+0  mov.u32 %i, 3
+1  mov.u32 %acc, 0
+L:
+2  add.u32 %acc, %acc, %i
+3  add.u32 %i, %i, -1
+4  setp.ne.u32 %p, %i, 0
+5  @%p bra L
+6  bra.uni E
+7  mov.u32 %acc, 99
+E:
+8  ret
+```
+
+The states the laws start from are reached with the step function; each law then gives the
+next state, which is compared with what the step function computes. -/
+
+def loop : List Stmt :=
+  [reg u32 "%i", reg u32 "%acc", reg pred "%p",
+   ins "mov" ["u32"] [r "%i", n 3], ins "mov" ["u32"] [r "%acc", n 0],
+   L "L",
+   ins "add" ["u32"] [r "%acc", r "%acc", r "%i"], ins "add" ["u32"] [r "%i", r "%i", neg 1],
+   ins "setp" ["ne", "u32"] [r "%p", r "%i", n 0], ins "bra" [] [r "L"] (gd "%p"),
+   ins "bra" ["uni"] [r "E"], ins "mov" ["u32"] [r "%acc", n 99],
+   L "E", ret]
+
+def lm : LModule IForm :=
+  ((link PTX.Instructions.decoder (modOf [kernel loop])).toOption).get (by decide +kernel)
+
+def lM0 : Machine :=
+  (Machine.init lm launch { shared := [[]], frames := [[[]]] }).get (by decide +kernel)
+
+def lsteps : Nat → Exec → Option Exec
+  | 0, s     => some s
+  | k + 1, s => (Step.thread semantics lm id0 s).toOption.bind (lsteps k)
+
+def rI : RegRef := ⟨0, ⟨u32, 1⟩⟩
+def rP : RegRef := ⟨2, ⟨pred, 1⟩⟩
+
+/-! ### `setp.ne.u32 %p, %i, 0`, the first time round: `%i` is 2 -/
+
+def u4 : Exec := (lsteps 4 ⟨lM0, []⟩).get (by decide +kernel)
+def ust4 : LStmt IForm := (Step.stmt? lm u4.machine id0).get (by decide +kernel)
+def ud4 : Decls := (Interp.decls? lm u4.machine id0).get (by decide +kernel)
+def uth4 : Thread := (u4.machine.thread? id0).get (by decide +kernel)
+def fs4 : PTX.Instructions.Setp.Form :=
+  { cmp := .ne, ftz := false, t := u32, p := .reg rP none, q := none, a := .reg rI none,
+    b := .imm (.s64 0), comb := none }
+
+/-- The state after the `setp`: `%p` is set. -/
+def u5 : Exec :=
+  Step.goNext id0 (Interp.setDest id0 pred (.reg rP none) (1 : BitVec pred.width)
+    (Step.enter id0 u4))
+
+theorem lstep4 (out : Except Failure Exec) :
+    Step.Behaves semantics lm id0 u4 out ↔ out = .ok u5 := by
+  have hat : Step.At lm id0 u4 ust4 ud4 :=
+    ⟨(Option.some_get _).symm, by decide +kernel, (Option.some_get _).symm⟩
+  have hth : Interp.thread id0 u4 = .ok uth4 :=
+    Interp.thread_of_thread? (Option.some_get _).symm (by decide +kernel)
+  have ha : Interp.Reads ud4 id0 fs4.t fs4.a u4 (2 : BitVec u32.width) :=
+    Interp.reads_reg (r := rI) (t := u32) (v := (2 : BitVec rI.type.width)) (by decide)
+      (by decide) (by decide +kernel) hth (by decide +kernel)
+  have hb : Interp.Reads ud4 id0 fs4.t fs4.b u4 (0 : BitVec u32.width) :=
+    Interp.reads_imm (by decide +kernel)
+  have hw : Interp.Writes ud4 id0 pred fs4.p u4 :=
+    Interp.writes_reg (by decide) (by decide) (by decide +kernel) hth
+  have hform : ust4.form = .setp fs4 := by decide +kernel
+  have hres : PTX.Instructions.Setp.after id0 fs4 (2 : BitVec u32.width) (0 : BitVec u32.width)
+      false (Step.enter id0 u4) =
+      Interp.setDest id0 pred (.reg rP none) (1 : BitVec pred.width) (Step.enter id0 u4) := rfl
+  have hp : Interp.Behaves ud4 id0 (Step.program semantics ust4) (Step.enter id0 u4)
+      (.ok (.next, Interp.setDest id0 pred (.reg rP none) (1 : BitVec pred.width)
+        (Step.enter id0 u4))) := by
+    rw [Step.program_of_guard_none (by decide +kernel), hform, ← hres]
+    exact PTX.Instructions.Setp.behaves_exec fs4 ha.enter hb.enter trivial hw.enter
+      (fun dq h => by cases h)
+  exact Step.behaves_goNext_setDest hat hp out
+
+example : (u5.machine.thread? id0).bind (·.readReg rP) = some 1 := by decide +kernel
+example : (Step.thread semantics lm id0 u4).toOption = some u5 := by decide +kernel
+
+/-! ### `@%p bra L` with `%p` set: the branch is taken -/
+
+def ust5 : LStmt IForm := (Step.stmt? lm u5.machine id0).get (by decide +kernel)
+def ud5 : Decls := (Interp.decls? lm u5.machine id0).get (by decide +kernel)
+def uth5 : Thread := (u5.machine.thread? id0).get (by decide +kernel)
+def fb5 : PTX.Instructions.Bra.Form := ⟨false, 2⟩
+
+/-- The state after the branch: the thread is at 2. -/
+def u6 : Exec := Step.goTo id0 2 (Step.enter id0 u5)
+
+theorem lstep5 (out : Except Failure Exec) :
+    Step.Behaves semantics lm id0 u5 out ↔ out = .ok u6 := by
+  have hat : Step.At lm id0 u5 ust5 ud5 :=
+    ⟨(Option.some_get _).symm, by decide +kernel, (Option.some_get _).symm⟩
+  have hth : Interp.thread id0 u5 = .ok uth5 :=
+    Interp.thread_of_thread? (Option.some_get _).symm (by decide +kernel)
+  have hguard : ust5.guard = some (.reg rP, false) := by decide +kernel
+  have hg : Step.GuardHolds ud5 id0 ust5.guard u5 := by
+    rw [hguard]
+    exact .holds (Interp.reads_reg (r := rP) (t := pred) (v := (1 : BitVec rP.type.width))
+      (by decide) (by decide) (by decide +kernel) hth (by decide +kernel)) (by decide)
+  have hform : ust5.form = .bra fb5 := by decide +kernel
+  have hp : Interp.Behaves ud5 id0 (Step.program semantics ust5) (Step.enter id0 u5)
+      (.ok (.jump 2, Step.enter id0 u5)) := by
+    refine (Step.behaves_program_iff (sem := semantics) (st := ust5) (hg.enter (id' := id0))
+      _).mpr ?_
+    rw [hform]
+    exact PTX.Instructions.Bra.behaves_exec fb5 _
+  exact Step.behaves_goTo hat hp (by rw [Step.thread_enter]; exact hth) (by decide +kernel) out
+
+example : ((u6.machine.thread? id0).bind (·.top?)).map (·.pc) = some 2 := by decide +kernel
+example : (Step.thread semantics lm id0 u5).toOption = some u6 := by decide +kernel
+
+/-! ### `@%p bra L` with `%p` clear, the third time round: the statement is skipped -/
+
+def u13 : Exec := (lsteps 13 ⟨lM0, []⟩).get (by decide +kernel)
+def ust13 : LStmt IForm := (Step.stmt? lm u13.machine id0).get (by decide +kernel)
+def ud13 : Decls := (Interp.decls? lm u13.machine id0).get (by decide +kernel)
+def uth13 : Thread := (u13.machine.thread? id0).get (by decide +kernel)
+
+/-- The state after the skipped branch: the thread is at 6. -/
+def u14 : Exec := Step.goNext id0 (Step.enter id0 u13)
+
+theorem lstep13 (out : Except Failure Exec) :
+    Step.Behaves semantics lm id0 u13 out ↔ out = .ok u14 := by
+  have hat : Step.At lm id0 u13 ust13 ud13 :=
+    ⟨(Option.some_get _).symm, by decide +kernel, (Option.some_get _).symm⟩
+  have hth : Interp.thread id0 u13 = .ok uth13 :=
+    Interp.thread_of_thread? (Option.some_get _).symm (by decide +kernel)
+  have hguard : ust13.guard = some (.reg rP, false) := by decide +kernel
+  have hg : Step.GuardFails ud13 id0 ust13.guard u13 := by
+    rw [hguard]
+    exact .fails (Interp.reads_reg (r := rP) (t := pred) (v := (0 : BitVec rP.type.width))
+      (by decide) (by decide) (by decide +kernel) hth (by decide +kernel)) (by decide)
+  exact Step.behaves_skipped (sem := semantics) hat hg out
+
+example : ((u14.machine.thread? id0).bind (·.top?)).map (·.pc) = some 6 := by decide +kernel
+example : (Step.thread semantics lm id0 u13).toOption = some u14 := by decide +kernel
+
+/-! ### `bra.uni E`: a branch without a guard -/
+
+def ust14 : LStmt IForm := (Step.stmt? lm u14.machine id0).get (by decide +kernel)
+def ud14 : Decls := (Interp.decls? lm u14.machine id0).get (by decide +kernel)
+def uth14 : Thread := (u14.machine.thread? id0).get (by decide +kernel)
+def fb14 : PTX.Instructions.Bra.Form := ⟨true, 8⟩
+
+/-- The state after the branch: the thread is at 8, and the `mov` at 7 was not executed. -/
+def u15 : Exec := Step.goTo id0 8 (Step.enter id0 u14)
+
+theorem lstep14 (out : Except Failure Exec) :
+    Step.Behaves semantics lm id0 u14 out ↔ out = .ok u15 := by
+  have hat : Step.At lm id0 u14 ust14 ud14 :=
+    ⟨(Option.some_get _).symm, by decide +kernel, (Option.some_get _).symm⟩
+  have hth : Interp.thread id0 u14 = .ok uth14 :=
+    Interp.thread_of_thread? (Option.some_get _).symm (by decide +kernel)
+  have hguard : ust14.guard = none := by decide +kernel
+  have hg : Step.GuardHolds ud14 id0 ust14.guard u14 := by rw [hguard]; exact .none _
+  have hform : ust14.form = .bra fb14 := by decide +kernel
+  have hp : Interp.Behaves ud14 id0 (Step.program semantics ust14) (Step.enter id0 u14)
+      (.ok (.jump 8, Step.enter id0 u14)) := by
+    refine (Step.behaves_program_iff (sem := semantics) (st := ust14) (hg.enter (id' := id0))
+      _).mpr ?_
+    rw [hform]
+    exact PTX.Instructions.Bra.behaves_exec fb14 _
+  exact Step.behaves_goTo hat hp (by rw [Step.thread_enter]; exact hth) (by decide +kernel) out
+
+example : (Step.thread semantics lm id0 u14).toOption = some u15 := by decide +kernel
+
+/-! ### `ret`: the thread ends -/
+
+def ust15 : LStmt IForm := (Step.stmt? lm u15.machine id0).get (by decide +kernel)
+def ud15 : Decls := (Interp.decls? lm u15.machine id0).get (by decide +kernel)
+def uth15 : Thread := (u15.machine.thread? id0).get (by decide +kernel)
+def ufr15 : Frame := uth15.top?.get (by decide +kernel)
+
+/-- The state after the `ret`: the thread has ended. -/
+def u16 : Exec := Step.halted id0 (Step.enter id0 u15)
+
+theorem lstep15 (out : Except Failure Exec) :
+    Step.Behaves semantics lm id0 u15 out ↔ out = .ok u16 := by
+  have hat : Step.At lm id0 u15 ust15 ud15 :=
+    ⟨(Option.some_get _).symm, by decide +kernel, (Option.some_get _).symm⟩
+  have hth : Interp.thread id0 u15 = .ok uth15 :=
+    Interp.thread_of_thread? (Option.some_get _).symm (by decide +kernel)
+  have hguard : ust15.guard = none := by decide +kernel
+  have hg : Step.GuardHolds ud15 id0 ust15.guard u15 := by rw [hguard]; exact .none _
+  have hform : ust15.form = .ret ⟨⟩ := by decide +kernel
+  have hp : Interp.Behaves ud15 id0 (Step.program semantics ust15) (Step.enter id0 u15)
+      (.ok (.ret, Step.enter id0 u15)) := by
+    refine (Step.behaves_program_iff (sem := semantics) (st := ust15) (hg.enter (id' := id0))
+      _).mpr ?_
+    rw [hform]
+    exact PTX.Instructions.Ret.behaves_exec ⟨⟩ _
+  exact Step.behaves_halted hat hp (by rw [Step.thread_enter]; exact hth)
+    (fr := ufr15) (by decide +kernel) out
+
+example : (u16.machine.thread? id0).map (·.done) = some true := by decide +kernel
+example : (u16.machine.thread? id0).bind (·.readReg ⟨1, ⟨u32, 1⟩⟩) = none := by decide +kernel
+example : (Step.thread semantics lm id0 u15).toOption = some u16 := by decide +kernel
+
+/-! ## `st` and `ld`: a local variable
+
+```
+.local .u32 buf[2];  .reg .u32 %a;  .reg .u32 %b;
+0  mov.u32 %a, 7
+1  st.local.u32 [buf+4], %a
+2  ld.local.u32 %b, [buf+4]
+3  ret
+```
+
+`buf` is a frame variable of the kernel, eight bytes of local memory at offset 0. -/
+
+def mbody : List Stmt :=
+  [.decl (var .local u32 "buf" [some 2]), reg u32 "%a", reg u32 "%b",
+   ins "mov" ["u32"] [r "%a", n 7],
+   ins "st" ["local", "u32"] [.brackets [.atom (.sum "buf" (.int 4))], r "%a"],
+   ins "ld" ["local", "u32"] [r "%b", .brackets [.atom (.sum "buf" (.int 4))]], ret]
+
+def mm : LModule IForm :=
+  ((link PTX.Instructions.decoder (modOf [kernel mbody])).toOption).get (by decide +kernel)
+
+def mlaunch : Launch :=
+  { entry := 0, grid := ⟨1, 1, 1⟩, block := ⟨1, 1, 1⟩,
+    layout := { windows, vars := [], funcVars := [[none]], funcs := [0x80000000] },
+    params := [none] }
+
+def mM0 : Machine :=
+  (Machine.init mm mlaunch { shared := [[]], frames := [[[some (Region.zeros 0 8)]]] }).get
+    (by decide +kernel)
+
+def msteps : Nat → Exec → Option Exec
+  | 0, s     => some s
+  | k + 1, s => (Step.thread semantics mm id0 s).toOption.bind (msteps k)
+
+def vBuf : VarRef := ⟨.function, 0, .local⟩
+
+/-- The access and the address `[buf+4]` evaluates to: local memory, offset 4. -/
+def accL : Access := { space := some .local }
+
+/-- An `Except` that is `ok` as an option is `ok`. -/
+theorem ok_of_toOption {ε α : Type} {x : Except ε α} {a : α} (h : x.toOption = some a) :
+    x = .ok a := by
+  cases x <;> simp_all [Except.toOption]
+
+/-! ### `st.local.u32 [buf+4], %a` -/
+
+def v1 : Exec := (msteps 1 ⟨mM0, []⟩).get (by decide +kernel)
+def vst1 : LStmt IForm := (Step.stmt? mm v1.machine id0).get (by decide +kernel)
+def vd1 : Decls := (Interp.decls? mm v1.machine id0).get (by decide +kernel)
+def vth1 : Thread := (v1.machine.thread? id0).get (by decide +kernel)
+def vmem1 : Mem := (v1.machine.mem? id0 (Interp.locate accL 4 v1).1).get (by decide +kernel)
+def vreg1 : Region := (vmem1.region? (Interp.locate accL 4 v1).2 (u32.width / 8)).get
+  (by decide +kernel)
+def fst1 : PTX.Instructions.St.Form :=
+  { space := some .local, t := u32, addr := .var vBuf 4, src := .reg rA none, needs := [] }
+
+/-- The state after the `st`: 7 is in `buf[1]`. -/
+def v2 : Exec :=
+  Step.goNext id0 (Interp.storeAt id0 accL u32 4 (7 : BitVec u32.width) (Step.enter id0 v1))
+
+theorem mstep1 (out : Except Failure Exec) :
+    Step.Behaves semantics mm id0 v1 out ↔ out = .ok v2 := by
+  have hat : Step.At mm id0 v1 vst1 vd1 :=
+    ⟨(Option.some_get _).symm, by decide +kernel, (Option.some_get _).symm⟩
+  have hth : Interp.thread id0 v1 = .ok vth1 :=
+    Interp.thread_of_thread? (Option.some_get _).symm (by decide +kernel)
+  have hr : Interp.Reads vd1 id0 fst1.t fst1.src v1 (7 : BitVec u32.width) .wide :=
+    Interp.reads_reg (r := rA) (t := u32) (v := (7 : BitVec rA.type.width)) (by decide)
+      (by decide) (by decide +kernel) hth (by decide +kernel)
+  have he : PTX.Instructions.Addr.EvalsTo vd1 id0 fst1.space false fst1.addr v1 accL 4 :=
+    PTX.Instructions.Addr.evalsTo_var (v := vBuf) (off := 4) (sp := .local) (base := 0)
+      (by decide +kernel) hth (by decide +kernel) rfl
+  have hs : Interp.Stores vd1 id0 accL u32 4 v1 :=
+    Interp.stores_of_mem (mem := vmem1) (r := vreg1) hth (Option.some_get _).symm
+      (by decide +kernel) (by decide +kernel) (Option.some_get _).symm (by decide +kernel)
+  have hform : vst1.form = .st fst1 := by decide +kernel
+  have hguard : vst1.guard = none := by decide +kernel
+  have hg : Step.GuardHolds vd1 id0 vst1.guard v1 := by rw [hguard]; exact .none _
+  have hp : Interp.Behaves vd1 id0 (Step.program semantics vst1) (Step.enter id0 v1)
+      (.ok (.next, Interp.storeAt id0 accL u32 4 (7 : BitVec u32.width) (Step.enter id0 v1))) := by
+    refine (Step.behaves_program_iff (sem := semantics) (st := vst1)
+      (Step.GuardHolds.enter (id' := id0) hg) _).mpr ?_
+    rw [hform]
+    exact PTX.Instructions.St.behaves_exec fst1 (Interp.Reads.enter hr)
+      (PTX.Instructions.Addr.EvalsTo.enter he) (Interp.Stores.enter hs)
+  exact Step.behaves_goNext_storeAt hat hp out
+
+example : ((v2.machine.mem? id0 .local).bind fun m => (m.load 4 4).toOption) = some 7 := by
+  decide +kernel
+example : ((v2.machine.mem? id0 .local).bind fun m => (m.load 0 4).toOption) = some 0 := by
+  decide +kernel
+example : (Step.thread semantics mm id0 v1).toOption = some v2 := by decide +kernel
+
+/-! ### `ld.local.u32 %b, [buf+4]` -/
+
+def vst2 : LStmt IForm := (Step.stmt? mm v2.machine id0).get (by decide +kernel)
+def vd2 : Decls := (Interp.decls? mm v2.machine id0).get (by decide +kernel)
+def vth2 : Thread := (v2.machine.thread? id0).get (by decide +kernel)
+def vmem2 : Mem := (v2.machine.mem? id0 (Interp.locate accL 4 v2).1).get (by decide +kernel)
+def vbytes2 : BitVec (8 * (u32.width / 8)) :=
+  ((vmem2.load (Interp.locate accL 4 v2).2 (u32.width / 8)).toOption).get (by decide +kernel)
+def fld2 : PTX.Instructions.Ld.Form :=
+  { space := some .local, entry := false, t := u32, dst := .reg rB none, addr := .var vBuf 4,
+    needs := [] }
+
+/-- The state after the `ld`: `%b` holds what was stored. -/
+def v3 : Exec :=
+  Step.goNext id0 (Interp.setDest id0 u32 (.reg rB none) (7 : BitVec u32.width)
+    (Step.enter id0 v2))
+
+theorem mstep2 (out : Except Failure Exec) :
+    Step.Behaves semantics mm id0 v2 out ↔ out = .ok v3 := by
+  have hat : Step.At mm id0 v2 vst2 vd2 :=
+    ⟨(Option.some_get _).symm, by decide +kernel, (Option.some_get _).symm⟩
+  have hth : Interp.thread id0 v2 = .ok vth2 :=
+    Interp.thread_of_thread? (Option.some_get _).symm (by decide +kernel)
+  have he : PTX.Instructions.Addr.EvalsTo vd2 id0 fld2.space fld2.entry fld2.addr v2 accL 4 :=
+    PTX.Instructions.Addr.evalsTo_var (v := vBuf) (off := 4) (sp := .local) (base := 0)
+      (by decide +kernel) hth (by decide +kernel) rfl
+  have hbytes : vbytes2.setWidth u32.width = (7 : BitVec u32.width) := by decide +kernel
+  have hl : Interp.Loads vd2 id0 accL u32 4 v2 (7 : BitVec u32.width) := by
+    rw [← hbytes]
+    exact Interp.loads_of_mem (mem := vmem2) hth (Option.some_get _).symm (by decide +kernel)
+      (ok_of_toOption (Option.some_get _).symm)
+  have hw : Interp.Writes vd2 id0 fld2.t fld2.dst v2 .wide :=
+    Interp.writes_reg (by decide) (by decide) (by decide +kernel) hth
+  have hform : vst2.form = .ld fld2 := by decide +kernel
+  have hguard : vst2.guard = none := by decide +kernel
+  have hg : Step.GuardHolds vd2 id0 vst2.guard v2 := by rw [hguard]; exact .none _
+  have hp : Interp.Behaves vd2 id0 (Step.program semantics vst2) (Step.enter id0 v2)
+      (.ok (.next, Interp.setDest id0 u32 (.reg rB none) (7 : BitVec u32.width)
+        (Step.enter id0 v2))) := by
+    refine (Step.behaves_program_iff (sem := semantics) (st := vst2)
+      (Step.GuardHolds.enter (id' := id0) hg) _).mpr ?_
+    rw [hform]
+    exact PTX.Instructions.Ld.behaves_exec fld2 (PTX.Instructions.Addr.EvalsTo.enter he)
+      (Interp.Loads.enter hl) (Interp.Writes.enter hw)
+  exact Step.behaves_goNext_setDest hat hp out
+
+example : (v3.machine.thread? id0).bind (·.readReg rB) = some 7 := by decide +kernel
+example : (Step.thread semantics mm id0 v2).toOption = some v3 := by decide +kernel
+
+/-! ## A store that leaves the variable it names
+
+Two `.param` variables of a kernel body, `pa` and `pr`, four bytes each, side by side in
+local memory at offsets 0 and 4. A store to `[pa+4]` names `pa` and lands in `pr`: the
+handler stops (the behaviour is undefined), and `Interp.storeAt` leaves the state as it
+is. The same bytes reached as `[pr]` are stored. -/
+
+def pbody : List Stmt := [.decl (var .param u32 "pa"), .decl (var .param u32 "pr"), ret]
+
+def pm : LModule IForm :=
+  ((link PTX.Instructions.decoder (modOf [kernel pbody])).toOption).get (by decide +kernel)
+
+def pM0 : Machine :=
+  (Machine.init pm
+    { entry := 0, grid := ⟨1, 1, 1⟩, block := ⟨1, 1, 1⟩,
+      layout := { windows, vars := [], funcVars := [[none, none]], funcs := [0x80000000] },
+      params := [none, none] }
+    { shared := [[]], frames := [[[some (Region.zeros 0 4), some (Region.zeros 4 4)]]] }).get
+    (by decide +kernel)
+
+def p0 : Exec := ⟨pM0, []⟩
+def pd : Decls := (Interp.decls? pm p0.machine id0).get (by decide +kernel)
+
+/-- `[pa+4]` and `[pr]`: local memory, offset 4, said to be in `pa`, respectively `pr`. -/
+def accPa : Access := { space := some .local, var := some ⟨.function, 0, .param⟩ }
+def accPr : Access := { space := some .local, var := some ⟨.function, 1, .param⟩ }
+
+def twentyOne : BitVec u32.width := 21
+
+-- Through `pa` the handler stops, and `storeAt` changes nothing.
+example : (Interp.run pd id0 (Sem.store accPa u32 4 twentyOne) p0).toOption = none := by
+  decide +kernel
+example : Interp.storeAt id0 accPa u32 4 twentyOne p0 = p0 := by decide +kernel
+-- Through `pr` the store ends, in the state `storeAt` gives, and 21 is there.
+example : (Interp.run pd id0 (Sem.store accPr u32 4 twentyOne) p0).toOption
+    = some ((), Interp.storeAt id0 accPr u32 4 twentyOne p0) := by decide +kernel
+example : (((Interp.storeAt id0 accPr u32 4 twentyOne p0).machine.mem? id0 .local).bind fun m =>
+    (m.load 4 4).toOption) = some 21 := by decide +kernel
 
 end PTX.Tests.Instructions.Laws

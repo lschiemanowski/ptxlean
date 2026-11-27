@@ -60,6 +60,19 @@ def features (_ : Form) : List Feature := []
 
 def exec (f : Form) : Prog Eff Control := pure (.jump f.pc)
 
+/-! ## What executing it does -/
+
+section Laws
+
+variable {d : Decls} {id : ThreadId}
+
+/-- **What `bra` does**: nothing to the state, and control goes to the position. -/
+theorem behaves_exec (f : Form) (s : Exec) :
+    Interp.Behaves d id (exec f) s (.ok (.jump f.pc, s)) :=
+  Interp.behaves_pure _ _
+
+end Laws
+
 end Bra
 
 end Instructions

@@ -324,8 +324,28 @@ Outside the core:
       Not there: the step-level laws with `.ftz`, `.sat` or a guard; an application to a
       linked program (the tests do not use Mathlib; a test library for the reals is
       needed); that a later instruction reads the destination as the number it holds
-- [ ] `Logic`: laws for `ld`, `st`, `setp`, `bra`, `call`, `ret`; laws that say when a
-      step is undefined; rules for whole runs (needs `Run`)
+- [x] Laws for `setp`, `bra` and `ret` (2026-11-27), with the lifts for a jump, a skipped
+      statement and a `ret` in a kernel (`Step.behaves_goTo`, `behaves_skipped`,
+      `behaves_halted`; `Step.GuardHolds`, `GuardFails`). Applied along a linked loop in
+      `Tests/Instructions/Laws.lean`: `setp`, the branch taken, the branch skipped,
+      `bra.uni`, `ret`. The step law of `fma` now takes any guard that holds
+- [x] Laws for `ld` and `st` (2026-11-27): `Logic/Memory.lean` (`Interp.Loads`, `Stores`,
+      `storeAt`), `Addr.EvalsTo` for the address operand, `Ld.behaves_exec`,
+      `St.behaves_exec`, the step lift for a store, and the transport of memory facts
+      across the start of a step. Applied to a linked kernel with a local variable in
+      `Tests/Instructions/Laws.lean`. Not there: the laws that say when an access is
+      undefined; that a later load reads what an earlier step stored (a rule for
+      sequences).
+      Revised on 2026-11-27 after a review: `storeAt` makes the handler's checks and
+      changes nothing when the store stops (`run_store_eq`, with a test of a store that
+      leaves the variable it names); the transport of memory facts across the start of
+      a step is stated for the thread that makes the access only
+- [ ] Before steps 5 to 10 of the pilot, in this order: indirect
+      calls; the law for `call` and the return from a call; one form with a vector
+      operand (`ld.v4` or `st.v2`), with how the open element order is modelled put to
+      the user first; `add`: `add.sat.u32`, floating-point `add` with a rounding
+      modifier, mixed-precision `add` (the rest of `add` with steps 5, 6 and 8)
+- [ ] `Logic`: laws that say when a step is undefined; rules for whole runs (needs `Run`)
 - [ ] The feature table of the instruction library needs, for what is defined so far:
       `fma.f32` (PTX 2.0, `sm_20`), `fma.f64` (PTX 1.4, `sm_13`); and `setp` with `.f64`
       (`sm_13`), which no form names yet

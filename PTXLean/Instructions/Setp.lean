@@ -301,6 +301,90 @@ def exec (f : Form) : Prog Eff Control := do
 theorem typed_of_decode {i : LInstr} {f : Form} (h : decode i = .ok f) : f.typed = true :=
   typed_of_bind_checked h
 
+/-! ## What executing it does -/
+
+section Laws
+
+variable {d : Decls} {id : ThreadId}
+
+/-- The two results of the form: for the comparison `t` of the operands, `t` and `!t`, or
+with a Boolean operator `op` and a third source that reads as `c`, `op t c` and
+`op (!t) c`. -/
+def results (f : Form) (x y : BitVec f.t.width) (c : Bool) : Bool × Bool :=
+  match f.comb with
+  | none         => (holds f.cmp f.ftz f.t x y, !holds f.cmp f.ftz f.t x y)
+  | some (op, _) => (op.apply (holds f.cmp f.ftz f.t x y) c,
+                     op.apply (!holds f.cmp f.ftz f.t x y) c)
+
+/-- The third source of the form, if it has one, reads as a predicate that is `c`. -/
+def CombReads (d : Decls) (id : ThreadId) (f : Form) (s : Exec) (c : Bool) : Prop :=
+  match f.comb with
+  | none        => True
+  | some (_, a) => ∃ v, Interp.Reads d id .pred a s v ∧ (v != 0) = c
+
+/-- The state after the form wrote its results. -/
+def after (id : ThreadId) (f : Form) (x y : BitVec f.t.width) (c : Bool) (s : Exec) : Exec :=
+  match f.q with
+  | none    => Interp.setDest id .pred f.p (BitVec.ofBool (results f x y c).1) s
+  | some dq =>
+    Interp.setDest id .pred dq (BitVec.ofBool (results f x y c).2)
+      (Interp.setDest id .pred f.p (BitVec.ofBool (results f x y c).1) s)
+
+/-- **What `setp` does.** If the sources read as `x` and `y`, the third source (if there is
+one) as `c`, and the destinations can be written, the program has one behaviour: the
+destinations are set to the results, nothing else changes, and control goes on. -/
+theorem behaves_exec {s : Exec} (f : Form) {x y : BitVec f.t.width} {c : Bool}
+    (ha : Interp.Reads d id f.t f.a s x) (hb : Interp.Reads d id f.t f.b s y)
+    (hc : CombReads d id f s c) (hp : Interp.Writes d id .pred f.p s)
+    (hq : ∀ dq, f.q = some dq → Interp.Writes d id .pred dq s) :
+    Interp.Behaves d id (exec f) s (.ok (.next, after id f x y c s)) := by
+  obtain ⟨cmp, ftz, t, p, q, a, b, comb⟩ := f
+  replace ha : Interp.Reads d id t a s x := ha
+  replace hb : Interp.Reads d id t b s y := hb
+  replace hp : Interp.Writes d id .pred p s := hp
+  replace hq : ∀ dq, q = some dq → Interp.Writes d id .pred dq s := hq
+  cases comb with
+  | none =>
+    cases q with
+    | none =>
+      show Interp.Behaves d id ((Sem.read t a).bind fun x => (Sem.read t b).bind fun y =>
+        (Sem.write .pred p (BitVec.ofBool (holds cmp ftz t x y))).bind fun _ =>
+          Prog.pure Control.next) s _
+      rw [ha.behaves_bind, hb.behaves_bind]
+      exact (hp.behaves_bind _ _ _).mpr (Interp.behaves_pure _ _)
+    | some dq =>
+      show Interp.Behaves d id ((Sem.read t a).bind fun x => (Sem.read t b).bind fun y =>
+        (Sem.write .pred p (BitVec.ofBool (holds cmp ftz t x y))).bind fun _ =>
+          (Sem.write .pred dq (BitVec.ofBool (!holds cmp ftz t x y))).bind fun _ =>
+            Prog.pure Control.next) s _
+      rw [ha.behaves_bind, hb.behaves_bind]
+      exact (hp.behaves_bind _ _ _).mpr
+        ((((hq dq rfl).after_setDest _ _ _).behaves_bind _ _ _).mpr (Interp.behaves_pure _ _))
+  | some oc =>
+    obtain ⟨op, ca⟩ := oc
+    obtain ⟨v, hv, rfl⟩ := hc
+    cases q with
+    | none =>
+      show Interp.Behaves d id ((Sem.read t a).bind fun x => (Sem.read t b).bind fun y =>
+        (Sem.read .pred ca).bind fun v =>
+          (Sem.write .pred p (BitVec.ofBool (op.apply (holds cmp ftz t x y) (v != 0)))).bind
+            fun _ => Prog.pure Control.next) s _
+      rw [ha.behaves_bind, hb.behaves_bind, hv.behaves_bind]
+      exact (hp.behaves_bind _ _ _).mpr (Interp.behaves_pure _ _)
+    | some dq =>
+      show Interp.Behaves d id ((Sem.read t a).bind fun x => (Sem.read t b).bind fun y =>
+        (Sem.read .pred ca).bind fun v =>
+          (Sem.write .pred p (BitVec.ofBool (op.apply (holds cmp ftz t x y) (v != 0)))).bind
+            fun _ =>
+              (Sem.write .pred dq
+                (BitVec.ofBool (op.apply (!holds cmp ftz t x y) (v != 0)))).bind fun _ =>
+                  Prog.pure Control.next) s _
+      rw [ha.behaves_bind, hb.behaves_bind, hv.behaves_bind]
+      exact (hp.behaves_bind _ _ _).mpr
+        ((((hq dq rfl).after_setDest _ _ _).behaves_bind _ _ _).mpr (Interp.behaves_pure _ _))
+
+end Laws
+
 end Setp
 
 end Instructions

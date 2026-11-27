@@ -43,6 +43,18 @@ def features (_ : Form) : List Feature := []
 
 def exec (_ : Form) : Prog Eff Control := pure .ret
 
+/-! ## What executing it does -/
+
+section Laws
+
+variable {d : Decls} {id : ThreadId}
+
+/-- **What `ret` does**: nothing to the state, and control returns. -/
+theorem behaves_exec (f : Form) (s : Exec) : Interp.Behaves d id (exec f) s (.ok (.ret, s)) :=
+  Interp.behaves_pure _ _
+
+end Laws
+
 end Ret
 
 end Instructions

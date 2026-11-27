@@ -62,8 +62,9 @@ instruction and nothing else changed. `f32_rn_step` and `f64_rn_step` have the c
 written out. The outcome is the state `Step.goNext id (Interp.setDest ...)`, so what the
 step leaves alone can be read off it.
 
-**What is not here.** The step-level laws with `.ftz`, `.sat` or a guard; they follow from
-the laws of the program in the same way. The value for operands that are infinite or NaN,
+**What is not here.** The step-level laws with `.ftz` or `.sat`; they follow from the laws
+of the program in the same way. (A statement whose guard fails does nothing:
+`Step.behaves_skipped`.) The value for operands that are infinite or NaN,
 where no real number is involved. `.sat` together with `.ftz`, which follows from
 `toRat?_valueOf_sat` and the `.ftz` statements. That a later instruction reads the
 destination as the number it holds (a rule for sequences of steps).
@@ -571,18 +572,14 @@ theorem behaves_exec_real_sat {s : Exec} (f : Form) {fmt : FloatFormat}
 
 /-! ## One step of the machine -/
 
-/-- The program of a statement whose form is an `fma` without a guard. -/
-theorem program_eq {st : LStmt Instructions.Form} {f : Form} (hg : st.guard = none)
-    (hform : st.form = .fma f) : Step.program semantics st = exec f := by
-  rw [Step.program_of_guard_none hg, hform]; rfl
-
-/-- **An executed `fma`, over the reals.** If the thread is at an `fma` without a guard,
-`.ftz` or `.sat`, its sources read as the numbers `x`, `y`, `z`, its destination can be
+/-- **An executed `fma`, over the reals.** If the thread is at an `fma` without `.ftz` or
+`.sat`, whose guard (if it has one) holds, its sources read as the numbers `x`, `y`, `z`, its destination can be
 written, and `x * y + z` is not beyond the largest finite number, then the step has exactly
 one outcome: the destination holds a number `r` within the rounding error of `x * y + z`,
 the thread is at the next instruction, and nothing else has changed. -/
 theorem step_real {m : LModule Instructions.Form} {s : Exec} {st : LStmt Instructions.Form}
-    (hat : Step.At m id s st d) (hg : st.guard = none) {f : Form} (hform : st.form = .fma f)
+    (hat : Step.At m id s st d) (hg : Step.GuardHolds d id st.guard s) {f : Form}
+    (hform : st.form = .fma f)
     {fmt : FloatFormat} (hf : formatOf f.t = some fmt) (hI : fmt.Ieee)
     (h1 : fmt.Representable (.finite 1)) (hwid : fmt.width ≤ f.t.width)
     (hftz : f.ftz = false) (hsat : f.sat = false) {x y z : ℝ}
@@ -597,12 +594,15 @@ theorem step_real {m : LModule Instructions.Form} {s : Exec} {st : LStmt Instruc
   obtain ⟨bits, r, hbeh, hdec, hbound⟩ := behaves_exec_real (id := id) f hf hI h1 hwid hftz hsat
     ha.enter hb.enter hc.enter (hw.enter (id' := id)) hmax
   refine ⟨bits, r, fun out => ?_, hdec, hbound⟩
-  exact Step.behaves_goNext_setDest hat (by rw [program_eq hg hform]; exact hbeh) out
+  refine Step.behaves_goNext_setDest hat ?_ out
+  rw [Step.behaves_program_iff hg.enter, hform]
+  exact hbeh
 
 /-- **An executed `fma.rn.f32`.** The destination holds a number within `2^-24` of the
 magnitude of `x * y + z`, or within `2^-150`. -/
 theorem f32_rn_step {m : LModule Instructions.Form} {s : Exec} {st : LStmt Instructions.Form}
-    (hat : Step.At m id s st d) (hg : st.guard = none) {f : Form} (hform : st.form = .fma f)
+    (hat : Step.At m id s st d) (hg : Step.GuardHolds d id st.guard s) {f : Form}
+    (hform : st.form = .fma f)
     (ht : f.t = .f32) (hrn : f.rnd = .rn) (hftz : f.ftz = false) (hsat : f.sat = false)
     {x y z : ℝ} (ha : ReadsNum d id f.t f.a s .binary32 x)
     (hb : ReadsNum d id f.t f.b s .binary32 y) (hc : ReadsNum d id f.t f.c s .binary32 z)
@@ -623,7 +623,8 @@ set_option exponentiation.threshold 2000 in
 /-- **An executed `fma.rn.f64`.** The destination holds a number within `2^-53` of the
 magnitude of `x * y + z`, or within `2^-1075`. -/
 theorem f64_rn_step {m : LModule Instructions.Form} {s : Exec} {st : LStmt Instructions.Form}
-    (hat : Step.At m id s st d) (hg : st.guard = none) {f : Form} (hform : st.form = .fma f)
+    (hat : Step.At m id s st d) (hg : Step.GuardHolds d id st.guard s) {f : Form}
+    (hform : st.form = .fma f)
     (ht : f.t = .f64) (hrn : f.rnd = .rn) (hftz : f.ftz = false) (hsat : f.sat = false)
     {x y z : ℝ} (ha : ReadsNum d id f.t f.a s .binary64 x)
     (hb : ReadsNum d id f.t f.b s .binary64 y) (hc : ReadsNum d id f.t f.c s .binary64 z)

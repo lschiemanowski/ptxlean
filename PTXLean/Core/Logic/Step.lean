@@ -1,6 +1,7 @@
 module
 
 public import PTXLean.Core.Logic.Operand
+public import PTXLean.Core.Logic.Memory
 
 /-!
 # Logic: from a program to a step
@@ -17,22 +18,35 @@ once, for every instruction, how a law about the program gives a law about the s
 * `Step.behaves_next`: for an instruction that goes on to the next one, the outcome is the
   state the program left, with the thread at the next instruction; `Step.behaves_goNext`
   is the same with that state as a function, `Step.goNext`, of the state the program
-  left, and `Step.behaves_goNext_setDest` is the case of an instruction that sets a
-  destination, where nothing more is asked than that the thread is at the instruction
+  left, and `Step.behaves_goNext_setDest` and `Step.behaves_goNext_storeAt` are the cases
+  of an instruction that sets a destination or stores, where nothing more is asked than that the thread is at the instruction
   (`At.thread`: such a thread is running).
 * The guard: without one the program is that of the form (`program_of_guard_none`); under
   a guard that holds the instruction behaves as without it (`behaves_guarded_of_true`),
-  and under one that does not hold it does nothing (`behaves_guarded_of_false`).
+  and under one that does not hold it does nothing (`behaves_guarded_of_false`). For the
+  laws of steps these are put as two conditions on the state before the step:
+  `GuardHolds` (no guard, or one that holds), under which a statement behaves as the
+  program of its form (`behaves_program_iff`), and `GuardFails`, under which the step
+  does nothing and the thread goes on (`behaves_skipped`).
+* `Step.behaves_goTo`: for an instruction that jumps to a position the function has, the
+  outcome is the state the program left with the thread there (`Step.goTo`).
+  `Step.behaves_halted`: a `ret` in a kernel ends the thread (`Step.halted`).
 * A step begins by marking the CTA as started (`Step.enter`), which changes no thread, no
   declaration and no answer of the oracle (`thread_enter`, `decls?_enter`,
   `oracle_enter`). The program runs from that state, and a caller knows its operands in
   the state before the step. So what is known there is carried over:
   `Interp.Reads.enter` and `Interp.Writes.enter`, `setDest_enter` for the state
-  afterwards, and `ask_enter` for an answer of the oracle. They follow from `Step.Enters`: reading an operand and writing a
-  destination give the same result from the state with the CTA marked, and the state
-  they would have given, with the CTA marked (`enters_read`, `enters_write`). That is
-  so for registers and special registers; it is not claimed for memory, where what a
-  thread sees of another CTA's shared memory depends on whether that CTA has started.
+  afterwards, and `ask_enter` for an answer of the oracle. They follow from
+  `Step.Enters`: reading an operand and writing a destination give the same result from
+  the state with the CTA marked, and the state they would have given, with the CTA
+  marked (`enters_read`, `enters_write`). For registers this holds whichever thread
+  enters. For memory it is stated for the thread that makes the access (`enters_load`,
+  `enters_store`, `Interp.Loads.enter`, `Interp.Stores.enter`, `storeAt_enter`): a
+  thread sees its own CTA's shared memory whether or not the CTA is marked. The mark
+  matters to the threads of the other CTAs of the cluster once accesses to their shared
+  memory are defined (`Machine.sharedOwner?`), and then the entry of a thread of another
+  CTA can change what an access does. The lift of a law to a step needs only the entry
+  of the thread that steps.
 
 The outcome is exact: a step has at most one (`Step.behaves_unique`), so these say that
 the step does not fail, what state it ends in, and with it everything that did not change.
@@ -50,7 +64,7 @@ universe u
 namespace Step
 
 variable {Form : Type u} {sem : Semantics Form} {m : LModule Form} {id id' : ThreadId}
-  {α : Type} {d : Decls}
+  {α β : Type} {d : Decls}
 
 /-! ## The state a step begins from -/
 
@@ -197,6 +211,151 @@ theorem setDest_enter (t : DataType) (a : LAtom) (v : BitVec t.width) (s : Exec)
   simp only [thread?_enter]
   split <;> simp [enter_setThread]
 
+/-! ## Memory where a step begins -/
+
+/-- A program that commutes with the entry of a step, followed by programs that do. -/
+theorem enters_bind {p : Prog Eff α} {f : α → Prog Eff β} {s : Exec}
+    (hp : Enters d id id' p s)
+    (hf : ∀ a s', Interp.run d id p s = .ok (a, s') → Enters d id id' (f a) s') :
+    Enters d id id' (p.bind f) s := by
+  unfold Enters at hp ⊢
+  rw [Interp.run_bind, Interp.run_bind, hp]
+  cases hr : Interp.run d id p s with
+  | error e => rfl
+  | ok r =>
+    obtain ⟨a, s'⟩ := r
+    exact hf a s' hr
+
+theorem enters_pure (a : α) (s : Exec) : Enters d id id' (Prog.pure a : Prog Eff α) s := rfl
+
+theorem enters_fail (f : Failure) (s : Exec) : Enters d id id' (Sem.fail f : Prog Eff α) s := by
+  unfold Enters
+  rw [Interp.run_fail, Interp.run_fail]; rfl
+
+@[simp] theorem locate_enter (acc : Access) (addr : Nat) (s : Exec) :
+    Interp.locate acc addr (enter id' s) = Interp.locate acc addr s := rfl
+
+@[simp] theorem mem?_enter (s : Exec) (sp : StateSpace) :
+    (enter id' s).machine.mem? id sp = s.machine.mem? id sp :=
+  Machine.mem?_markStarted _ _ _ _
+
+@[simp] theorem addr?_enter (s : Exec) (v : VarRef) :
+    (enter id' s).machine.addr? id v = s.machine.addr? id v :=
+  Machine.addr?_markStarted _ _ _ _
+
+@[simp] theorem within_enter (acc : Access) (s : Exec) (sp : StateSpace) (mem : Mem)
+    (off n : Nat) :
+    Interp.within acc id (enter id' s) sp mem off n = Interp.within acc id s sp mem off n := by
+  simp [Interp.within, enter]
+
+theorem enters_addrOf (v : VarRef) (s : Exec) : Enters d id id' (Sem.addrOf v) s := by
+  unfold Enters
+  rw [Sem.addrOf, Interp.run_perform, Interp.run_perform]
+  simp only [Interp.handle, thread_enter]
+  split
+  · cases Interp.thread id s with
+    | error e => rfl
+    | ok t =>
+      simp only [Except.bind, enter, Machine.addr?_markStarted]
+      split <;> rfl
+  · rfl
+
+/-- A load gives the same from the state in which the thread that loads has entered its
+step. Stated for the thread itself: what a thread sees of the shared memory of another
+CTA of its cluster depends on whether that CTA has started, so once such accesses are
+defined the entry of a thread of another CTA can change the outcome. -/
+theorem enters_load (acc : Access) (t : DataType) (addr : Nat) (s : Exec) :
+    Enters d id id (Sem.load acc t addr) s := by
+  unfold Sem.load
+  refine enters_bind_pure _ ?_
+  unfold Enters
+  rw [Interp.run_perform, Interp.run_perform]
+  simp only [Interp.handle, thread_enter, locate_enter, within_enter]
+  cases Interp.thread id s with
+  | error e => rfl
+  | ok th =>
+    simp only [Except.bind, enter, Machine.mem?_markStarted]
+    split
+    · rfl
+    · split
+      · split <;> rfl
+      · rfl
+
+/-- A store does the same from the state in which the thread that stores has entered its
+step. Stated for the thread itself, as `enters_load`. -/
+theorem enters_store (acc : Access) (t : DataType) (addr : Nat) (v : BitVec t.width) (s : Exec) :
+    Enters d id id (Sem.store acc t addr v) s := by
+  unfold Enters Sem.store
+  rw [Interp.run_perform, Interp.run_perform]
+  simp only [Interp.handle, thread_enter, locate_enter, within_enter]
+  cases Interp.thread id s with
+  | error e => rfl
+  | ok th =>
+    simp only [Except.bind, enter, Machine.mem?_markStarted]
+    split
+    · rfl
+    · split
+      · split
+        · simp [Except.map, Machine.markStarted_setMem]
+        · rfl
+      · rfl
+
+theorem storeAt_enter (acc : Access) (t : DataType) (addr : Nat) (v : BitVec t.width) (s : Exec) :
+    Interp.storeAt id acc t addr v (enter id s) = enter id (Interp.storeAt id acc t addr v s) := by
+  unfold Interp.storeAt
+  simp only [thread_enter, locate_enter, mem?_enter, within_enter]
+  cases Interp.thread id s with
+  | error e => rfl
+  | ok th =>
+    cases s.machine.mem? id (Interp.locate acc addr s).1 with
+    | none => rfl
+    | some mem =>
+      simp only
+      by_cases hw : Interp.within acc id s (Interp.locate acc addr s).1 mem
+          (Interp.locate acc addr s).2 (t.width / 8) = true
+      · simp only [hw, ↓reduceIte]
+        cases mem.store (Interp.locate acc addr s).2 (t.width / 8) (v.setWidth _) with
+        | error e => rfl
+        | ok mem' => simp [enter, Machine.markStarted_setMem]
+      · simp only [hw, Bool.false_eq_true, ↓reduceIte]
+
+end Step
+
+namespace Interp
+
+variable {d : Decls} {id id' : ThreadId}
+
+/-- **An operand reads the same where the step begins.** -/
+theorem Reads.enter {t : DataType} {a : LAtom} {s : Exec} {x : BitVec t.width} {fit : Fit}
+    (h : Reads d id t a s x fit) : Reads d id t a (Step.enter id' s) x fit := by
+  unfold Reads at h ⊢
+  rw [Step.enters_read t a fit s, h]; rfl
+
+/-- **A destination that can be written can be written where the step begins.** -/
+theorem Writes.enter {t : DataType} {a : LAtom} {s : Exec} {fit : Fit}
+    (h : Writes d id t a s fit) : Writes d id t a (Step.enter id' s) fit := by
+  intro v
+  rw [Step.enters_write t a v fit s, h v, Step.setDest_enter]; rfl
+
+/-- A load gives the same where the step of the thread that loads begins. -/
+theorem Loads.enter {acc : Access} {t : DataType} {addr : Nat} {s : Exec} {v : BitVec t.width}
+    (h : Loads d id acc t addr s v) : Loads d id acc t addr (Step.enter id s) v := by
+  unfold Loads at h ⊢
+  rw [Step.enters_load acc t addr s, h]; rfl
+
+/-- A store that is possible is possible where the step of the thread that stores begins. -/
+theorem Stores.enter {acc : Access} {t : DataType} {addr : Nat} {s : Exec}
+    (h : Stores d id acc t addr s) : Stores d id acc t addr (Step.enter id s) := by
+  intro v
+  rw [Step.enters_store acc t addr v s, h v, Step.storeAt_enter]; rfl
+
+end Interp
+
+namespace Step
+
+variable {Form : Type u} {sem : Semantics Form} {m : LModule Form} {id id' : ThreadId}
+  {α β : Type} {d : Decls}
+
 /-- The oracle answers the same where a step begins. -/
 theorem ask_enter {c : Code} {s s' : Exec} {x : c.type} (h : Interp.ask c s = .ok (x, s')) :
     Interp.ask c (enter id s) = .ok (x, enter id s') := by
@@ -312,24 +471,109 @@ theorem behaves_guarded_of_false {d : Decls} {ref : PredRef} {negated : Bool}
   simp only [hc, Bool.false_eq_true, ↓reduceIte]
   exact Interp.behaves_pure _ _
 
+/-! ## Jumps and the end of a kernel -/
+
+/-- **A step of an instruction that stores and goes on.** -/
+theorem behaves_goNext_storeAt {s : Exec} {st : LStmt Form} {d : Decls} (hat : At m id s st d)
+    {acc : Access} {t : DataType} {addr : Nat} {v : BitVec t.width}
+    (hp : Interp.Behaves d id (program sem st) (enter id s)
+      (.ok (.next, Interp.storeAt id acc t addr v (enter id s))))
+    (out : Except Failure Exec) :
+    Behaves sem m id s out ↔
+      out = .ok (goNext id (Interp.storeAt id acc t addr v (enter id s))) := by
+  obtain ⟨th, hth⟩ := hat.thread
+  obtain ⟨th', hth'⟩ := Interp.thread_storeAt (id := id) acc t addr v
+    (show Interp.thread id (enter id s) = .ok th by rw [thread_enter]; exact hth)
+  exact behaves_goNext hat hp hth' out
+
+/-- The state with thread `id` at position `pc` of its function. -/
+def goTo (id : ThreadId) (pc : Nat) (s : Exec) : Exec :=
+  match s.machine.thread? id with
+  | some t => Interp.setThread id (t.modifyTop (·.jump pc)) s
+  | none   => s
+
+/-- The state with thread `id` ended. -/
+def halted (id : ThreadId) (s : Exec) : Exec :=
+  match s.machine.thread? id with
+  | some t => Interp.setThread id t.halt s
+  | none   => s
+
+/-- **A step of an instruction that jumps**, to a position the function has. -/
+theorem behaves_goTo {s : Exec} {st : LStmt Form} {d : Decls} (hat : At m id s st d)
+    {s1 : Exec} {t : Thread} {pc : Nat}
+    (hp : Interp.Behaves d id (program sem st) (enter id s) (.ok (.jump pc, s1)))
+    (ht : Interp.thread id s1 = .ok t) (hpc : pc < bodyLength m t)
+    (out : Except Failure Exec) :
+    Behaves sem m id s out ↔ out = .ok (goTo id pc s1) := by
+  have e : goTo id pc s1 =
+      { Interp.setThread id (t.modifyTop (·.jump pc)) s1 with oracle := s1.oracle } := by
+    simp [goTo, (Interp.thread?_of_thread ht).1, Interp.setThread]
+  rw [e]
+  exact behaves_iff hat hp ht (by simp [control, hpc]) out
+
+/-- **A step of a `ret` in a kernel**: the thread has one call in progress, and it ends. -/
+theorem behaves_halted {s : Exec} {st : LStmt Form} {d : Decls} (hat : At m id s st d)
+    {s1 : Exec} {t : Thread} {fr : Frame}
+    (hp : Interp.Behaves d id (program sem st) (enter id s) (.ok (.ret, s1)))
+    (ht : Interp.thread id s1 = .ok t) (hfr : t.frames = [fr])
+    (out : Except Failure Exec) :
+    Behaves sem m id s out ↔ out = .ok (halted id s1) := by
+  have e : halted id s1 = { Interp.setThread id t.halt s1 with oracle := s1.oracle } := by
+    simp [halted, (Interp.thread?_of_thread ht).1, Interp.setThread]
+  rw [e]
+  exact behaves_iff hat hp ht (by simp [control, ret_kernel hfr, Except.map]) out
+
+/-! ## The guard of a statement -/
+
+/-- The guard of a statement lets it run: there is none, or the predicate it names reads
+as a value for which it holds. -/
+inductive GuardHolds (d : Decls) (id : ThreadId) : Option (PredRef × Bool) → Exec → Prop where
+  | none (s : Exec) : GuardHolds d id none s
+  | holds {ref : PredRef} {negated : Bool} {s : Exec} {v : BitVec DataType.pred.width}
+      (hr : Interp.Reads d id .pred ref.atom s v) (hc : ((v != 0) != negated) = true) :
+      GuardHolds d id (some (ref, negated)) s
+
+/-- The guard of a statement skips it: the predicate it names reads as a value for which
+it does not hold. -/
+inductive GuardFails (d : Decls) (id : ThreadId) : Option (PredRef × Bool) → Exec → Prop where
+  | fails {ref : PredRef} {negated : Bool} {s : Exec} {v : BitVec DataType.pred.width}
+      (hr : Interp.Reads d id .pred ref.atom s v) (hc : ((v != 0) != negated) = false) :
+      GuardFails d id (some (ref, negated)) s
+
+theorem GuardHolds.enter {d : Decls} {id' : ThreadId} {g : Option (PredRef × Bool)} {s : Exec}
+    (h : GuardHolds d id g s) : GuardHolds d id g (enter id' s) := by
+  cases h with
+  | none => exact .none _
+  | holds hr hc => exact .holds hr.enter hc
+
+theorem GuardFails.enter {d : Decls} {id' : ThreadId} {g : Option (PredRef × Bool)} {s : Exec}
+    (h : GuardFails d id g s) : GuardFails d id g (enter id' s) := by
+  cases h with
+  | fails hr hc => exact .fails hr.enter hc
+
+/-- A statement whose guard lets it run behaves as the program of its form. -/
+theorem behaves_program_iff {d : Decls} {st : LStmt Form} {s : Exec}
+    (hg : GuardHolds d id st.guard s) (out : Except Failure (Control × Exec)) :
+    Interp.Behaves d id (program sem st) s out ↔ Interp.Behaves d id (sem.exec st.form) s out := by
+  unfold program
+  generalize st.guard = g at hg
+  cases hg with
+  | none => rfl
+  | holds hr hc => exact behaves_guarded_of_true hr hc out
+
+/-- **A step of a statement its guard skips**: nothing happens, and the thread goes on. -/
+theorem behaves_skipped {s : Exec} {st : LStmt Form} {d : Decls} (hat : At m id s st d)
+    (hg : GuardFails d id st.guard s) (out : Except Failure Exec) :
+    Behaves sem m id s out ↔ out = .ok (goNext id (enter id s)) := by
+  obtain ⟨th, hth⟩ := hat.thread
+  have hp : Interp.Behaves d id (program sem st) (enter id s) (.ok (.next, enter id s)) := by
+    have hg' := hg.enter (id' := id)
+    unfold program
+    generalize st.guard = g at hg'
+    cases hg' with
+    | fails hr hc => exact behaves_guarded_of_false hr hc
+  exact behaves_goNext hat hp (by rw [thread_enter]; exact hth) out
+
 end Step
-
-namespace Interp
-
-variable {d : Decls} {id id' : ThreadId}
-
-/-- **An operand reads the same where the step begins.** -/
-theorem Reads.enter {t : DataType} {a : LAtom} {s : Exec} {x : BitVec t.width} {fit : Fit}
-    (h : Reads d id t a s x fit) : Reads d id t a (Step.enter id' s) x fit := by
-  unfold Reads at h ⊢
-  rw [Step.enters_read t a fit s, h]; rfl
-
-/-- **A destination that can be written can be written where the step begins.** -/
-theorem Writes.enter {t : DataType} {a : LAtom} {s : Exec} {fit : Fit}
-    (h : Writes d id t a s fit) : Writes d id t a (Step.enter id' s) fit := by
-  intro v
-  rw [Step.enters_write t a v fit s, h v, Step.setDest_enter]; rfl
-
-end Interp
 
 end PTX

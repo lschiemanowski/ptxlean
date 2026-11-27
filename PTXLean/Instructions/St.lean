@@ -121,6 +121,28 @@ theorem typed_of_decode {cfg : Config} {i : LInstr} {f : Form} (h : decode cfg i
     f.typed = true :=
   typed_of_bind_checked h
 
+/-! ## What executing it does -/
+
+section Laws
+
+variable {β : Type} {d : Decls} {id id' : ThreadId}
+
+/-- **What `st` does.** If the source reads as `v`, the address evaluates to an access and
+an address, and a value can be stored there, the program has one behaviour: `v` is stored,
+nothing else changes, and control goes on. -/
+theorem behaves_exec {s : Exec} (f : Form) {acc : Access} {a : Nat} {v : BitVec f.t.width}
+    (hr : Interp.Reads d id f.t f.src s v .wide)
+    (he : Addr.EvalsTo d id f.space false f.addr s acc a)
+    (hs : Interp.Stores d id acc f.t a s) :
+    Interp.Behaves d id (exec f) s (.ok (.next, Interp.storeAt id acc f.t a v s)) := by
+  show Interp.Behaves d id ((Sem.read f.t f.src .wide).bind fun v =>
+    (f.addr.eval f.space).bind fun r => (Sem.store r.1 f.t r.2 v).bind fun _ =>
+      Prog.pure Control.next) s _
+  rw [hr.behaves_bind, he.behaves_bind, hs.behaves_bind]
+  exact Interp.behaves_pure _ _
+
+end Laws
+
 end St
 
 end Instructions

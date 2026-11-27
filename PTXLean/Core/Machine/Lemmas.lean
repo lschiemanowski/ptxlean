@@ -722,6 +722,30 @@ theorem markStarted_setThread (M : Machine) (c : Nat) (id : ThreadId) (t : Threa
   congr 1
   exact modifyAt_comm _ _ _ _ _ (fun _ => rfl)
 
+/-- Marking a CTA as started changes no memory a thread sees, and no place of a variable. -/
+@[simp] theorem mem?_markStarted (M : Machine) (c : Nat) (id : ThreadId) (sp : StateSpace) :
+    (M.markStarted c).mem? id sp = M.mem? id sp := by
+  cases sp <;> simp only [mem?] <;>
+    first | rfl | exact shared?_markStarted _ _ _ | rw [thread?_markStarted]
+
+@[simp] theorem addr?_markStarted (M : Machine) (c : Nat) (id : ThreadId) (v : VarRef) :
+    (M.markStarted c).addr? id v = M.addr? id v := by
+  simp [addr?]
+
+/-- Marking a CTA as started and replacing memory commute. -/
+theorem markStarted_setMem (M : Machine) (c : Nat) (id : ThreadId) (sp : StateSpace) (mem : Mem) :
+    (M.setMem id sp mem).markStarted c = (M.markStarted c).setMem id sp mem := by
+  cases sp <;> simp only [setMem, thread?_markStarted]
+  case shared =>
+    simp only [markStarted, setShared]
+    congr 1
+    exact modifyAt_comm _ _ _ _ _ (fun _ => rfl)
+  case «local» =>
+    cases M.thread? id with
+    | none => rfl
+    | some t => exact markStarted_setThread _ _ _ _
+  all_goals rfl
+
 /-- Replacing memory does not start a CTA. -/
 @[simp] theorem ctaStarted_setMem (M : Machine) (id : ThreadId) (s : StateSpace) (mem : Mem)
     (c : Nat) : (M.setMem id s mem).ctaStarted c = M.ctaStarted c := by
