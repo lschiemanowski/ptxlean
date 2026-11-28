@@ -13,8 +13,27 @@ linked module, made after the core's (`Instructions.check`).
 **A call matches the function it calls** (`Call.fits`, in the core): an argument for
 every parameter and a destination for every return value, of matching type, and for an
 array of matching size and alignment; the function is a device function, not a kernel.
-The kernel refuses a call that does not match, so this rule only moves the refusal from
-the execution to the module.
+For the kernel a call that does not match is undefined behaviour, so this rule excludes
+it for a direct call.
+
+**An indirect call matches what it can reach** (`callOk`): every function of its
+`.calltargets` list or of its call table, of which there is at least one, and with a
+prototype the prototype itself (`fitsProto`). "The call operands are type-checked against
+the type signature of the functions indicated by `flist`", respectively "against the
+prototype" (9.7.14.5). A call table is an array of one dimension in constant or global
+memory whose initializer has only function names (`LVar.callTable?`). Through a prototype
+the function is only known when the call is made, and one that does not match the
+prototype is undefined behaviour.
+
+**The functions of a list have one signature** (`oneSignature`). For a `.calltargets`
+directive the spec says so: "all functions must have the same type signature" (11.4.2).
+This is a rule on the directive, checked for every one of a function whether a call uses
+it or not. For a call table it follows from the sentence above, which speaks of the one
+type signature of the functions of `flist`; a table is a variable like any other until a
+call names it, so there the rule is checked at the call. That every function matches the
+call does not give this: the constant `1` is an argument for a `.u32` and for a `.u64`
+parameter. `ptxas` checks only the operands against each function, and accepts such a
+list and such a table (`docs/deviations.md`, section 3).
 
 **The `.param` variables of a function** are of three kinds, and each is used in one
 way:
@@ -71,6 +90,9 @@ inductive Error where
   | mismatch (fn : String) (pc : Nat)
   /-- A use of a `.param` variable where 7.1 does not allow it. -/
   | misplaced (fn : String) (pc : Nat)
+  /-- A `.calltargets` directive of the function that names functions with different
+  signatures; `idx` counts the directives of the function. -/
+  | targets (fn : String) (idx : Nat)
 deriving DecidableEq, Repr
 
 /-- The `.param` variable of the function that an address names, with the offset. -/
@@ -112,7 +134,7 @@ def collects (fn : LFunction Form) (st : LStmt Form) : Option VarRef :=
 /-- The call that follows from position `pc` on, after only stores that pass arguments,
 with no position a branch goes to on the way. -/
 def callAfter (fn : LFunction Form) (body : List (LStmt Form)) (tg : List Nat) :
-    Nat → Nat → Option PTX.Call
+    Nat → Nat → Option Call.Form
   | 0, _ => none
   | k + 1, pc =>
     if tg.contains pc then none
@@ -121,13 +143,13 @@ def callAfter (fn : LFunction Form) (body : List (LStmt Form)) (tg : List Nat) :
       | none    => none
       | some st =>
         match st.form with
-        | .call f => some f.site
+        | .call f => some f
         | _       => if (passes fn st).isSome then callAfter fn body tg k (pc + 1) else none
 
 /-- The call before the load at position `pc`, with only loads that collect results in
 between, and no position a branch goes to after the call. -/
 def callBefore (fn : LFunction Form) (body : List (LStmt Form)) (tg : List Nat) :
-    Nat → Nat → Option PTX.Call
+    Nat → Nat → Option Call.Form
   | 0, _ => none
   | _, 0 => none
   | k + 1, pc + 1 =>
@@ -137,7 +159,7 @@ def callBefore (fn : LFunction Form) (body : List (LStmt Form)) (tg : List Nat) 
       | none    => none
       | some st =>
         match st.form with
-        | .call f => some f.site
+        | .call f => some f
         | _       => if (collects fn st).isSome then callBefore fn body tg k pc else none
 
 /-- An operand names a variable declared for calls. -/
@@ -146,13 +168,51 @@ def namesCallVar (fn : LFunction Form) (st : LStmt Form) : Bool :=
     | .var v _ => fn.isCallVar v
     | _        => false
 
+/-- The operands of a call match a prototype: an argument for every parameter and a
+destination for every return value, each of which can be passed and fits. -/
+def fitsProto (caller : LFunction Form) (p : Prototype) (f : Call.Form) : Bool :=
+  f.args.length == p.params.length && f.rets.length == p.ret.length &&
+  ((p.params.zip f.args).all fun (d, a) =>
+    (Prototype.shape? d).any fun sh => sh.passable && a.fits caller sh) &&
+  ((p.ret.zip f.rets).all fun (d, r) =>
+    (Prototype.shape? d).any fun sh => sh.passable && r.fits caller sh)
+
+/-- The functions of the call table a variable is, as function `fn` sees it. A call table
+is in constant or global memory (9.7.14.5). -/
+def tableOf (m : LModule Form) (fn : LFunction Form) (v : VarRef) : Option (List Nat) :=
+  if v.space == .const || v.space == .global then
+    (match v.scope with
+      | .module   => m.vars[v.idx]?
+      | .function => fn.vars[v.idx]?).bind (·.callTable?)
+  else none
+
+/-- The functions of a list have one type signature (`LFunction.sameSignature`). -/
+def oneSignature (m : LModule Form) : List Nat → Bool
+  | []      => true
+  | g :: gs =>
+    (m.funcs[g]?).any fun f => gs.all fun h => (m.funcs[h]?).any f.sameSignature
+
+/-- The call matches what it can reach, when function `idx` of the module makes it: the
+function of a direct call; every function of a list or of a call table, of which there is
+at least one and which have one signature; the prototype. -/
+def callOk (m : LModule Form) (idx : Nat) (fn : LFunction Form) (f : Call.Form) : Bool :=
+  match f.callee with
+  | .direct g              => (f.site g).fits m idx
+  | .indirect _ (.list gs) =>
+    !gs.isEmpty && oneSignature m gs && gs.all fun g => (f.site g).fits m idx
+  | .indirect _ (.table v) =>
+    match tableOf m fn v with
+    | some gs => oneSignature m gs && gs.all fun g => (f.site g).fits m idx
+    | none    => false
+  | .indirect _ (.proto p) => (fn.prototypes[p]?).any fun pr => fitsProto fn pr f
+
 /-- What is wrong with the instruction at position `pc` of function `idx`, if
 anything. -/
 def errorAt (m : LModule Form) (idx : Nat) (fn : LFunction Form) (body : List (LStmt Form))
     (tg : List Nat) (pc : Nat) (st : LStmt Form) : Option Error :=
   let misplaced (ok : Bool) : Option Error := if ok then none else some (.misplaced fn.name pc)
   match st.form with
-  | .call f => if f.site.fits m idx then none else some (.mismatch fn.name pc)
+  | .call f => if callOk m idx fn f then none else some (.mismatch fn.name pc)
   | .st f =>
     match named? f.addr with
     | none        => none
@@ -171,9 +231,16 @@ def errorAt (m : LModule Form) (idx : Nat) (fn : LFunction Form) (body : List (L
         (callBefore fn body tg body.length pc).any (·.rets.contains (.var v)))
   | _ => misplaced (!namesCallVar fn st)
 
-/-- The first instruction of the module that breaks a rule, if there is one. -/
+/-- The first `.calltargets` directive of a function that names functions with different
+signatures. -/
+def targetsError (m : LModule Form) (fn : LFunction Form) : Option Error :=
+  (fn.callTargets.findIdx? fun gs => !oneSignature m gs).map (.targets fn.name)
+
+/-- The first thing in the module that breaks a rule, if there is one: in each function
+its `.calltargets` directives first, then its instructions. -/
 def firstError (m : LModule Form) : Option Error :=
   m.funcs.zipIdx.findSome? fun (fn, idx) =>
+    (targetsError m fn).or <|
     match fn.body with
     | none      => none
     | some body =>

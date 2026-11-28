@@ -89,7 +89,7 @@ theorem run_perform {ι : Type} (e : Eff ι) (s : Exec) :
 theorem run_ctx (s : Exec) :
     run d id Sem.ctx s =
       .ok ({ config := d.config, windows := s.machine.launch.layout.windows,
-             funcs := s.machine.launch.layout.funcs }, s) := by
+             funcs := s.machine.launch.layout.funcs, tables := d.tables }, s) := by
   rw [Sem.ctx, run_perform]; rfl
 
 theorem run_readReg (r : RegRef) {s : Exec} {t : Thread} (hr : d.hasReg r = true)

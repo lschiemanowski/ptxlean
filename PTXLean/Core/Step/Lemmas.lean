@@ -135,8 +135,7 @@ theorem call_oracle {w : Windows} {t t' : Thread} {c : Call} {o o' : List Nat}
             split at h
             · cases h
             · next t1 _ =>
-              cases hf : List.foldlM (fun t (x : ParamRef × Nat) => setParam t x.1 x.2) t1
-                  (f.params.zip vals) with
+              cases hf : setParams t1 f.params vals with
               | error e => rw [hf] at h; cases h
               | ok t2 =>
                 rw [hf] at h

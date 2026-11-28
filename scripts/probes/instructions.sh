@@ -32,6 +32,7 @@ helpers='
 .func (.param .u32 res) uarr (.param .u32 a[2]) { ret; }
 .func nop () { ret; }
 .func noret (.reg .u32 %a) { ret; }
+.func noret64 (.reg .u64 %a) { ret; }
 .func (.reg .u64 %res) wide (.reg .u64 %a) { mov.u64 %res, %a; ret; }
 .func (.reg .v2 .u32 %res) vec (.reg .v2 .u32 %a) { ret; }'
 
@@ -238,8 +239,15 @@ probe mov-no-type                        err 'mov %r, %r2;'
 probe mov-b128-other-register            err 'mov.b128 %d, %d;'
 # PART
 probe mov-address-offset                 ok  'mov.u64 %d, g+4;'
-# PART
 probe mov-function-address               ok  'mov.u64 %d, k;'
+probe mov-function-address-b64           ok  'mov.b64 %bd, inc;'
+# PART: ptxas takes a function name with every type
+probe mov-function-address-u32           ok  'mov.u32 %r, k;'
+# PART
+probe mov-function-address-f64           ok  'mov.f64 %fd, k;'
+# PART
+probe mov-function-address-pred          ok  'mov.pred %p, k;'
+probe mov-function-offset                err 'mov.u64 %d, inc+4;'
 
 ## ld
 
@@ -663,8 +671,48 @@ probe call-label                   err 'L: call L;'
 probe call-register-target         err 'call %d;'
 # rejected in linking
 probe call-unknown                 err 'call zzz;'
-# PART: an indirect call
 probe call-indirect-targets        ok  'T: .calltargets inc; call (%r), %d, (%r, %r2), T;'
+probe call-indirect-b64            ok  'T: .calltargets inc; call (%r), %bd, (%r, %r2), T;'
+# PART: a 32-bit address register under 64-bit addressing
+probe call-indirect-u32-register   ok  'T: .calltargets inc; call (%r), %r2, (%r, %r2), T;'
+probe call-indirect-float-register err 'T: .calltargets inc; call (%r), %fd, (%r, %r2), T;'
+probe call-indirect-pred-register  err 'T: .calltargets inc; call (%r), %p, (%r, %r2), T;'
+probe call-indirect-no-list        err 'call (%r), %d, (%r, %r2);'
+probe call-indirect-function-with-list err 'T: .calltargets inc; call (%r), inc, (%r, %r2), T;'
+probe call-indirect-mixed-list     err 'T: .calltargets inc, wide; call (%r), %d, (%r, %r2), T;'
+probe call-indirect-args-mismatch  err 'T: .calltargets inc; call (%r), %d, (%r), T;'
+probe call-indirect-type-mismatch  err 'T: .calltargets inc; call (%d), %d, (%r, %r2), T;'
+probe call-indirect-no-args        ok  'T: .calltargets nop; call %d, T;'
+probe call-indirect-empty-args     ok  'T: .calltargets nop; call %d, (), T;'
+# PART: .uni promises that every thread has the same target
+probe call-indirect-uni            ok  'T: .calltargets inc; call.uni (%r), %d, (%r, %r2), T;'
+probe call-indirect-guarded        ok  'T: .calltargets inc; @%p call (%r), %d, (%r, %r2), T;'
+# PART
+probe call-indirect-guarded-uni    ok  'T: .calltargets inc; @%p call.uni (%r), %d, (%r, %r2), T;'
+probe call-indirect-prototype      ok  'P: .callprototype (.param .u32 _) _ (.param .u32 _, .param .u32 _); call (%r), %d, (%r, %r2), P;'
+probe call-indirect-prototype-reg  ok  'P: .callprototype (.reg .u32 _) _ (.reg .u32 _, .reg .u32 _); call (%r), %d, (%r, %r2), P;'
+probe call-indirect-prototype-args-mismatch err 'P: .callprototype (.param .u32 _) _ (.param .u32 _, .param .u32 _); call (%r), %d, (%r), P;'
+probe call-indirect-prototype-type-mismatch err 'P: .callprototype (.param .u32 _) _ (.param .u32 _, .param .u32 _); call (%d), %d, (%r, %r2), P;'
+probe call-indirect-table          ok  '.global .u64 tb[2] = { inc, inc }; call (%r), %d, (%r, %r2), tb;'
+probe call-indirect-table-const    ok  '.const .u64 tb[2] = { inc, inc }; call (%r), %d, (%r, %r2), tb;'
+probe call-indirect-table-short    ok  '.global .u64 tb[2] = { inc }; call (%r), %d, (%r, %r2), tb;'
+probe call-indirect-table-plain    err '.global .u64 tb[2] = { 1, 2 }; call (%r), %d, (%r, %r2), tb;'
+probe call-indirect-table-mixed    err '.global .u64 tb[2] = { inc, 7 }; call (%r), %d, (%r, %r2), tb;'
+probe call-indirect-table-args-mismatch err '.global .u64 tb[2] = { inc, inc }; call (%r), %d, (%r), tb;'
+probe call-indirect-table-mixed-functions err '.global .u64 tb[2] = { inc, wide }; call (%r), %d, (%r, %r2), tb;'
+probe call-indirect-table-one      ok  '.global .u64 tb[1] = { nop }; call %d, tb;'
+probe call-indirect-table-unsized  ok  '.global .u64 tb[] = { nop, nop }; call %d, tb;'
+probe call-indirect-table-scalar   err '.global .u64 tb = nop; call %d, tb;'
+probe call-indirect-table-2d       err '.global .u64 tb[2][2] = { {nop, nop}, {nop, nop} }; call %d, tb;'
+# STRICTER: "all functions must have the same type signature" (11.4.2); ptxas checks only
+# the operands against each function, and the constant fits both
+probe call-indirect-list-signatures ok 'T: .calltargets noret, noret64; call %d, (1), T;'
+# STRICTER
+probe call-indirect-list-signatures-unused ok 'T: .calltargets noret, noret64;'
+probe call-indirect-list-constant  ok  'T: .calltargets noret, noret; call %d, (1), T;'
+# STRICTER: the functions of flist have one type signature (9.7.14.5)
+probe call-indirect-table-signatures ok '.global .u64 tb[2] = { noret, noret64 }; call %d, (1), tb;'
+probe call-indirect-prototype-constant ok 'P: .callprototype _ (.reg .u64 _); call %d, (1), P;'
 
 ## call: what can be an argument or take a return value
 

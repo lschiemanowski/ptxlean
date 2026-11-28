@@ -126,6 +126,10 @@ structure Ctx where
   windows : Windows
   /-- The address of each function of the module. -/
   funcs   : List Nat := []
+  /-- The call tables that can be named where the instruction stands: the variables
+  declared as arrays of function names, each with its functions (9.7.14.5). A program
+  sees no other part of a declaration. -/
+  tables  : List (VarRef × List Nat) := []
 deriving DecidableEq, Repr
 
 /-- How an instruction accesses memory: what the kernel needs to find the bytes.

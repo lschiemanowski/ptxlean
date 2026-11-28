@@ -146,13 +146,15 @@ structure Env where
   funcs   : List (String × Nat) := []
 
 /-- What a function has accumulated while being linked: the configuration in force, its
-registers and variables, and the number of `.callprototype` directives passed. -/
+registers and variables, the number of `.callprototype` directives passed and the lists of
+the `.calltargets` directives passed. -/
 structure FuncState where
-  cfg    : Config
-  regs   : List VarType := []
-  vars   : List LVar := []
-  protos : Nat := 0
-  env    : Env := {}
+  cfg     : Config
+  regs    : List VarType := []
+  vars    : List LVar := []
+  protos  : Nat := 0
+  targets : List (List Nat) := []
+  env     : Env := {}
 
 namespace Link
 
@@ -429,7 +431,7 @@ def linkBody (d : Decoder Form) (fn : String) :
     (bind fn n (.label .bucket) st.env).bind fun named =>
     (fs.mapM (funcIdx fn named)).bind fun is =>
       (bind fn n (.label (.callTargets is)) st.env).bind fun env =>
-        linkBody d fn rest { st with env } pc acc
+        linkBody d fn rest { st with env, targets := st.targets ++ [is] } pc acc
   | .callPrototype n _ _ _ :: rest, st, pc, acc =>
     (bind fn n (.label (.prototype st.protos)) st.env).bind fun env =>
       linkBody d fn rest { st with env, protos := st.protos + 1 } pc acc
@@ -454,7 +456,8 @@ def linkFunction (d : Decoder Form) (cfg : Config) (globals : List (String × Va
       -- The parameters and the body share the outermost block.
       let scopes := st.env.scopes.map fun s => { s with final := blockNames stmts 0 0 }
       (linkBody d f.name stmts { st with env := { st.env with scopes } } 0 []).map fun (st, is) =>
-        ({ base with regs := st.regs, vars := st.vars, body := some is }, st.cfg)
+        ({ base with regs := st.regs, vars := st.vars, callTargets := st.targets,
+                     body := some is }, st.cfg)
 
 /-! ### Variables of a module -/
 

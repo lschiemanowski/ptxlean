@@ -72,10 +72,133 @@ example : verdictOf [L "L", ins "call" [] [r "L"]] = .invalid := by decide +kern
 example : verdictOf [ins "call" [] [r "%d"]] = .invalid := by decide +kernel
 -- call-unknown: rejected in linking
 example : verdictOf [ins "call" [] [r "zzz"]] = .unlinked := by decide +kernel
--- call-indirect-targets: PART: an indirect call
+/-! ### Indirect calls -/
+
+/-- `call (%r), reg, (%r, %r2), what`, after the statements `pre`. -/
+def icall (reg what : String) (pre : List Stmt := [.callTargets "T" ["inc"]])
+    (args : List Atom := [.ident "%r", .ident "%r2"]) (rets : List Atom := [.ident "%r"])
+    (mods : List String := []) (guard : Option Guard := none) : List Stmt :=
+  pre ++ [ins "call" mods [.parens rets, r reg, .parens args, r what] guard]
+
+/-- A `.callprototype` with the signature of `inc`, with `.param` or `.reg` parameters. -/
+def protoP : Stmt := .callPrototype "P" [par u32 "_"] [par u32 "_", par u32 "_"]
+def protoR : Stmt := .callPrototype "P" [preg u32 "_"] [preg u32 "_", preg u32 "_"]
+
+/-- A call table `tb` in the given state space, with these elements. -/
+def callTable (space : StateSpace) (items : List InitItem) : Stmt :=
+  .decl { var space u64 "tb" [some 2] with init := [.open] ++ items ++ [.close] }
+
+def fref (name : String) : InitItem := .value (.addr name (.int 0))
+
+-- call-indirect-targets
+example : verdictOf (icall "%d" "T") = .accepted := by decide +kernel
+-- call-indirect-b64
+example : verdictOf (icall "%bd" "T") = .accepted := by decide +kernel
+-- call-indirect-u32-register: PART: `ptxas` takes a 32-bit register under 64-bit addressing
+example : verdictOf (icall "%r2" "T") = .undefined := by decide +kernel
+-- call-indirect-float-register
+example : verdictOf (icall "%fd" "T") = .invalid := by decide +kernel
+-- call-indirect-pred-register
+example : verdictOf (icall "%p" "T") = .invalid := by decide +kernel
+-- call-indirect-no-list
+example : verdictOf [ins "call" [] [.parens [.ident "%r"], r "%d", .parens [.ident "%r", .ident "%r2"]]]
+    = .invalid := by decide +kernel
+-- call-indirect-function-with-list
+example : verdictOf (icall "inc" "T") = .invalid := by decide +kernel
+-- call-indirect-mixed-list: every function of the list must match the call
+example : verdictOf (icall "%d" "T" [.callTargets "T" ["inc", "wide"]]) = .invalid := by
+  decide +kernel
+-- call-indirect-args-mismatch
+example : verdictOf (icall "%d" "T" (args := [.ident "%r"])) = .invalid := by decide +kernel
+-- call-indirect-type-mismatch
+example : verdictOf (icall "%d" "T" (rets := [.ident "%d"])) = .invalid := by decide +kernel
+-- call-indirect-no-args
+example : verdictOf [.callTargets "T" ["nop"], ins "call" [] [r "%d", r "T"]] = .accepted := by
+  decide +kernel
+-- call-indirect-empty-args
+example : verdictOf [.callTargets "T" ["nop"], ins "call" [] [r "%d", .parens [], r "T"]]
+    = .accepted := by decide +kernel
+-- call-indirect-uni: PART. `.uni` promises that every thread has the same target, and
+-- the register of each thread says what it calls.
+example : verdictOf (icall "%d" "T" (mods := ["uni"])) = .undefined := by decide +kernel
+-- call-indirect-guarded
+example : verdictOf (icall "%d" "T" (guard := gd "%p")) = .accepted := by decide +kernel
+-- call-indirect-guarded-uni: PART
+example : verdictOf (icall "%d" "T" (mods := ["uni"]) (guard := gd "%p")) = .undefined := by
+  decide +kernel
+-- call-indirect-prototype
+example : verdictOf (icall "%d" "P" [protoP]) = .accepted := by decide +kernel
+-- call-indirect-prototype-reg
+example : verdictOf (icall "%d" "P" [protoR]) = .accepted := by decide +kernel
+-- call-indirect-prototype-args-mismatch
+example : verdictOf (icall "%d" "P" [protoP] (args := [.ident "%r"])) = .invalid := by
+  decide +kernel
+-- call-indirect-prototype-type-mismatch
+example : verdictOf (icall "%d" "P" [protoP] (rets := [.ident "%d"])) = .invalid := by
+  decide +kernel
+-- call-indirect-table
+example : verdictOf (icall "%d" "tb" [callTable .global [fref "inc", fref "inc"]]) = .accepted := by
+  decide +kernel
+-- call-indirect-table-const
+example : verdictOf (icall "%d" "tb" [callTable .const [fref "inc", fref "inc"]]) = .accepted := by
+  decide +kernel
+-- call-indirect-table-short: fewer names than elements, as in the example of the spec
+example : verdictOf (icall "%d" "tb" [callTable .global [fref "inc"]]) = .accepted := by
+  decide +kernel
+-- call-indirect-table-plain: an array of numbers is no call table
+example : verdictOf (icall "%d" "tb" [callTable .global [val (.int 1), val (.int 2)]]) = .invalid := by
+  decide +kernel
+-- call-indirect-table-mixed
+example : verdictOf (icall "%d" "tb" [callTable .global [fref "inc", val (.int 7)]]) = .invalid := by
+  decide +kernel
+-- call-indirect-table-args-mismatch
+example : verdictOf (icall "%d" "tb" [callTable .global [fref "inc", fref "inc"]] (args := [.ident "%r"]))
+    = .invalid := by decide +kernel
+-- call-indirect-table-mixed-functions
+example : verdictOf (icall "%d" "tb" [callTable .global [fref "inc", fref "wide"]]) = .invalid := by
+  decide +kernel
+-- call-indirect-table-one
 example : verdictOf
-    [.callTargets "T" ["inc"], ins "call" [] [.parens [.ident "%r"], r "%d", .parens [.ident "%r", .ident "%r2"], r "T"]]
-    = .undefined := by decide +kernel
+    [.decl { var .global u64 "tb" [some 1] with init := [.open, fref "nop", .close] },
+     ins "call" [] [r "%d", r "tb"]] = .accepted := by decide +kernel
+-- call-indirect-table-unsized
+example : verdictOf
+    [.decl { var .global u64 "tb" [none] with init := [.open, fref "nop", fref "nop", .close] },
+     ins "call" [] [r "%d", r "tb"]] = .accepted := by decide +kernel
+-- call-indirect-table-scalar: a variable that is not an array is no call table
+example : verdictOf
+    [.decl { var .global u64 "tb" [] with init := [fref "nop"] },
+     ins "call" [] [r "%d", r "tb"]] = .invalid := by decide +kernel
+-- call-indirect-table-2d: nor is an array of arrays
+example : verdictOf
+    [.decl { var .global u64 "tb" [some 2, some 2] with
+               init := [.open, .open, fref "nop", fref "nop", .close,
+                        .open, fref "nop", fref "nop", .close, .close] },
+     ins "call" [] [r "%d", r "tb"]] = .invalid := by decide +kernel
+
+/-! The functions of a list have one signature. The constant `1` is an argument for the
+`.u32` parameter of `noret` and for the `.u64` parameter of `noret64`, so that every
+function matches the call does not say it. -/
+
+-- call-indirect-list-signatures: STRICTER
+example : verdictOf
+    [.callTargets "T" ["noret", "noret64"],
+     ins "call" [] [r "%d", .parens [.imm (.int 1)], r "T"]] = .invalid := by decide +kernel
+-- call-indirect-list-signatures-unused: STRICTER. The rule is on the directive.
+example : verdictOf [.callTargets "T" ["noret", "noret64"]] = .invalid := by decide +kernel
+-- call-indirect-list-constant
+example : verdictOf
+    [.callTargets "T" ["noret", "noret"],
+     ins "call" [] [r "%d", .parens [.imm (.int 1)], r "T"]] = .accepted := by decide +kernel
+-- call-indirect-table-signatures: STRICTER
+example : verdictOf
+    [.decl { var .global u64 "tb" [some 2] with
+               init := [.open, fref "noret", fref "noret64", .close] },
+     ins "call" [] [r "%d", .parens [.imm (.int 1)], r "tb"]] = .invalid := by decide +kernel
+-- call-indirect-prototype-constant: which function is called is found when it runs
+example : verdictOf
+    [.callPrototype "P" [] [preg u64 "_"],
+     ins "call" [] [r "%d", .parens [.imm (.int 1)], r "P"]] = .accepted := by decide +kernel
 
 /-! ### Call: what can be an argument or take a return value -/
 
@@ -512,11 +635,11 @@ example : checks (func "f" [var .param u16 "a"] (some [ret])) = true := by decid
 A call site is data an instruction set hands over. `Call.fits` also says that what it
 names is declared by the caller, as it says: the kernel reads and writes those registers
 and variables. The linker only makes references that are declared, so these are call
-sites written by hand, for the kernel of the probes (function 9; its register 2 is `%r`,
+sites written by hand, for the kernel of the probes (function 10; its register 2 is `%r`,
 3 is `%r2`, both `.u32`, and 4 is `%d`, `.u64`; its variable 0 is the `.local` array). -/
 
 def fitsKernel (c : PTX.Call) : Option Bool :=
-  (link PTX.Instructions.decoder (moduleOfBody [])).toOption.map fun m => c.fits m 9
+  (link PTX.Instructions.decoder (moduleOfBody [])).toOption.map fun m => c.fits m 10
 
 def u32Reg (i : Nat) : RegRef := ⟨i, ⟨u32, 1⟩⟩
 
@@ -594,7 +717,11 @@ def step (m : LModule PTX.Instructions.Form) (s : Exec) : Except Stop Exec :=
     match Step.stmt? m s.machine me, s.machine.thread? me with
     | some st, some t =>
       match st.form with
-      | .call f => Step.frameAnswers m t f.site.func
+      | .call f =>
+        -- The function called: the one named, or the one whose address the register holds.
+        match Interp.exec m me (PTX.Instructions.Call.target f) s with
+        | .ok (fn, _) => Step.frameAnswers m t fn
+        | .error _    => []
       | _       => []
     | _, _ => []
   Step.thread PTX.Instructions.semantics m me { s with oracle := answers }
@@ -687,7 +814,7 @@ def mismatch : List Stmt :=
    ins "call" [] [.parens [.ident "%y"], r "sum", .parens [.ident "%x"]], ret]
 
 example : after mismatch 2 =
-    some (.inl (.failed (.unsupported "a call that does not match the function"))) := by
+    some (.inl (.failed (.undefined (.violated "a call that does not match the function")))) := by
   decide +kernel
 example : ((link PTX.Instructions.decoder (modOf [sum, kernel mismatch])).toOption.bind
     PTX.Instructions.Calls.firstError) = some (.mismatch "k" 1) := by decide +kernel
@@ -848,5 +975,164 @@ example : ((link PTX.Instructions.decoder (modOf [forgets, kernel [reg u32 "%y",
         | .error e => some e
         | .ok _    => none) =
     some (some (.failed (.undefined (.unwritten ⟨0, ⟨u32, 1⟩⟩)))) := by decide +kernel
+
+/-! ## Indirect calls, stepped
+
+```
+.func (.reg .u32 %res) first (.reg .u32 %a, .reg .u32 %b)   { mov.u32 %res, %a; ret; }
+.func (.reg .u32 %res) second (.reg .u32 %a, .reg .u32 %b)  { mov.u32 %res, %b; ret; }
+.func (.reg .u32 %res) one (.reg .u32 %a)                   { mov.u32 %res, %a; ret; }
+.global .u64 tbl[2] = { first, second };
+.entry k { .reg .u64 %f;  .reg .u32 %x, %y, %r;  mov.u32 %x, 9;  mov.u32 %y, 4;  ... }
+```
+
+The kernel puts an address into `%f` and calls through it with `%x` and `%y`; `%r` shows
+which function ran. The call is the fourth step, and the kernel is back after the sixth.
+The same three ways run on an RTX 5090 (`scripts/probes/indirect-call.ptx`). -/
+
+def first : Item :=
+  func "first" [preg u32 "%a", preg u32 "%b"] (some [ins "mov" ["u32"] [r "%res", r "%a"], ret])
+    (ret := [preg u32 "%res"])
+def second : Item :=
+  func "second" [preg u32 "%a", preg u32 "%b"] (some [ins "mov" ["u32"] [r "%res", r "%b"], ret])
+    (ret := [preg u32 "%res"])
+def one : Item :=
+  func "one" [preg u32 "%a"] (some [ins "mov" ["u32"] [r "%res", r "%a"], ret])
+    (ret := [preg u32 "%res"])
+def tbl : Item :=
+  .var { var .global u64 "tbl" [some 2] with init := [.open, fref "first", fref "second", .close] }
+
+def ilayout : Layout :=
+  { windows, vars := [some ⟨0x100000, 16⟩], funcVars := [[], [], [], []],
+    funcs := [0x80000000, 0x80000100, 0x80000200, 0x80000300] }
+
+def iworld (body : List Stmt) : Option (LModule PTX.Instructions.Form × Machine) :=
+  (link PTX.Instructions.decoder (modOf [first, second, one, tbl, kernel body])).toOption.bind
+    fun m =>
+      (Machine.init m
+        { entry := 3, grid := ⟨1, 1, 1⟩, block := ⟨1, 1, 1⟩, layout := ilayout }
+        { global := ((ilayout.image m).map (·.global)).getD {}, shared := [[]],
+          frames := [[[]]] }).map (m, ·)
+
+/-- Register `%r` of the kernel after `k` steps, or why a step stopped. -/
+def iafter (body : List Stmt) (k : Nat) : Option (Stop ⊕ Option Nat) :=
+  (iworld body).map fun (m, M) =>
+    match steps m k ⟨M, []⟩ with
+    | .error e => .inl e
+    | .ok s    =>
+      .inr ((s.machine.thread? me).bind fun t =>
+        (t.frames.getLast?.bind fun fr => fr.readReg ⟨3, ⟨u32, 1⟩⟩).map BitVec.toNat)
+
+def ipre : List Stmt :=
+  [reg u64 "%f", reg u32 "%x", reg u32 "%y", reg u32 "%r",
+   ins "mov" ["u32"] [r "%x", n 9], ins "mov" ["u32"] [r "%y", n 4]]
+
+def through (what : String) : Stmt :=
+  ins "call" [] [.parens [.ident "%r"], r "%f", .parens [.ident "%x", .ident "%y"], r what]
+
+/-- The address of function `f` from `mov`, and a call through a `.calltargets` list. -/
+def viaList (f : String) (listed : List String := ["first", "second"]) : List Stmt :=
+  ipre ++ [ins "mov" ["u64"] [r "%f", r f], .callTargets "T" listed, through "T", ret]
+
+/-- The address from element `i` of the call table, and a call through the table. -/
+def viaTable (i : Nat) : List Stmt :=
+  ipre ++ [ins "ld" ["global", "u64"] [r "%f", .brackets [.atom (.sum "tbl" (.int (8 * i)))]],
+           through "tbl", ret]
+
+/-- The address of function `f` from `mov`, and a call through the table. -/
+def viaTableOf (f : String) : List Stmt :=
+  ipre ++ [ins "mov" ["u64"] [r "%f", r f], through "tbl", ret]
+
+/-- The address of function `f` from `mov`, and a call through a prototype. -/
+def viaProto (f : String) : List Stmt :=
+  ipre ++ [protoP, ins "mov" ["u64"] [r "%f", r f], through "P", ret]
+
+example : (iworld (viaList "first")).isSome = true := by decide +kernel
+-- Through a list: the function whose address the register holds is called.
+example : iafter (viaList "first") 6 = some (.inr (some 9)) := by decide +kernel
+example : iafter (viaList "second") 6 = some (.inr (some 4)) := by decide +kernel
+-- Through a call table, with the address loaded from the table, or from `mov`.
+example : iafter (viaTable 0) 6 = some (.inr (some 9)) := by decide +kernel
+example : iafter (viaTable 1) 6 = some (.inr (some 4)) := by decide +kernel
+example : iafter (viaTableOf "second") 6 = some (.inr (some 4)) := by decide +kernel
+-- Through a prototype.
+example : iafter (viaProto "second") 6 = some (.inr (some 4)) := by decide +kernel
+
+-- A function that is not listed: undefined behaviour, with a list and with a table.
+example : iafter (viaList "second" ["first"]) 4 = some (.inl (.failed (.undefined
+    (.violated "an indirect call of a function that is not among its targets")))) := by
+  decide +kernel
+example : iafter (viaTableOf "one") 4 = some (.inl (.failed (.undefined
+    (.violated "an indirect call of a function that is not among its targets")))) := by
+  decide +kernel
+-- An address that is not that of a function.
+example : iafter (ipre ++ [ins "mov" ["u64"] [r "%f", n 5], .callTargets "T" ["first"],
+    through "T", ret]) 4 = some (.inl (.failed (.undefined
+    (.violated "an indirect call of an address that is not a function")))) := by decide +kernel
+-- Through a prototype, a function that does not match the call: the kernel finds it.
+example : iafter (viaProto "one") 4 = some (.inl (.failed (.undefined
+    (.violated "a call that does not match the function")))) := by decide +kernel
+
+/-- A prototype `(.reg .u32 _) _ (.reg t _)`, and a call of `one` through it that passes
+the constant `1`. -/
+def viaProtoConst (t : DataType) : List Stmt :=
+  ipre ++ [.callPrototype "Q" [preg u32 "_"] [preg t "_"], ins "mov" ["u64"] [r "%f", r "one"],
+           ins "call" [] [.parens [.ident "%r"], r "%f", .parens [.imm (.int 1)], r "Q"], ret]
+
+-- With the prototype of `one`, `one` is called.
+example : iafter (viaProtoConst u32) 6 = some (.inr (some 1)) := by decide +kernel
+-- With a prototype that has a `.u64` parameter, `one` does not match the prototype. The
+-- operands fit both, since `1` is a `.u32` and a `.u64`; it is the signatures that differ.
+example : iafter (viaProtoConst u64) 4 = some (.inl (.failed (.undefined
+    (.violated "a call that does not match the function")))) := by decide +kernel
+-- Matching is the same shapes, one for one: `.s32` is not `.u32`.
+example : iafter (viaProtoConst s32) 4 = some (.inl (.failed (.undefined
+    (.violated "a call that does not match the function")))) := by decide +kernel
+
+/-! The rules on modules see the three ways too: every listed function must match, and
+`one` does not. Through a prototype nothing is listed, so the module is valid, and the
+mismatch above is undefined behaviour of a valid module. -/
+
+def irules (body : List Stmt) : Option (Option PTX.Instructions.Calls.Error) :=
+  (link PTX.Instructions.decoder (modOf [first, second, one, tbl, kernel body])).toOption.map
+    PTX.Instructions.Calls.firstError
+
+example : irules (viaList "first") = some none := by decide +kernel
+example : irules (viaTable 1) = some none := by decide +kernel
+example : irules (viaProto "one") = some none := by decide +kernel
+example : irules (viaProtoConst u64) = some none := by decide +kernel
+example : irules (viaList "first" ["one"]) = some (some (.mismatch "k" 3)) := by decide +kernel
+-- A list of functions with different signatures: the directive is wrong, used or not.
+example : irules (viaList "first" ["first", "one"]) = some (some (.targets "k" 0)) := by
+  decide +kernel
+example : irules (ipre ++ [.callTargets "T" ["first", "second"], .callTargets "U" ["first", "one"],
+    ret]) = some (some (.targets "k" 1)) := by decide +kernel
+
+/-! ### Availability
+
+"Indirect call introduced in PTX ISA version 2.1" and "requires `sm_20` or higher"
+(9.7.14.5). An indirect call names the feature `indirect call`, and `check` asks the
+feature table for it. In the table here it needs `sm_80`, to have two targets that are in
+scope; the real rule is for the feature table of the instruction library, which is not
+written yet. A direct call needs nothing. -/
+
+def tableCall : FeatureTable := fun f =>
+  if f == PTX.Instructions.Call.indirectFeature then
+    some [{ since := ⟨7, 0⟩, rule := .atLeast 80 }]
+  else table f
+
+def callOn (sm : Nat) (body : List Stmt) : Option CheckError :=
+  match check tableCall PTX.Instructions.decoder
+      (modOf [func "nop" [] (some [ret]), kernel (body ++ [ret])] ⟨9, 2⟩ sm) with
+  | .ok _    => none
+  | .error e => some e
+
+def throughList : List Stmt :=
+  [reg u64 "%d", .callTargets "T" ["nop"], ins "call" [] [r "%d", r "T"]]
+
+example : callOn 75 throughList = some (.unavailable "k" 0 ⟨"indirect call"⟩) := by
+  decide +kernel
+example : callOn 80 throughList = none := by decide +kernel
+example : callOn 75 [ins "call" [] [r "nop"]] = none := by decide +kernel
 
 end PTX.Tests.Instructions.Call

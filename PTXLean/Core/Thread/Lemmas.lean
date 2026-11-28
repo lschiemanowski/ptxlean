@@ -168,6 +168,17 @@ private theorem get_writeReg (f : Frame) (r : RegRef) (v : BitVec r.type.width) 
   | nil => rfl
   | cons a l ih => rw [List.foldl_cons, ih]; rfl
 
+@[simp] theorem rets_writeComp (f : Frame) (r : RegRef) (i : Nat) (v : BitVec r.type.base.width) :
+    (f.writeComp r i v).rets = f.rets := rfl
+
+@[simp] theorem rets_writeReg (f : Frame) (r : RegRef) (v : BitVec r.type.width) :
+    (f.writeReg r v).rets = f.rets := by
+  unfold writeReg
+  generalize List.range r.type.len = l
+  induction l generalizing f with
+  | nil => rfl
+  | cons a l ih => rw [List.foldl_cons, ih]; rfl
+
 /-- After a register is written, each of its components holds its part of the value. -/
 theorem readComp_writeReg (f : Frame) (r : RegRef) (v : BitVec r.type.width) (i : Nat)
     (hi : i < r.type.len) : (f.writeReg r v).readComp r i = some (r.type.component v i) := by
@@ -290,6 +301,14 @@ variable {Form : Type u}
 @[simp] theorem tail_modifyTop (t : Thread) (g : Frame → Frame) :
     (t.modifyTop g).frames.tail = t.frames.tail := by
   unfold modifyTop; split <;> simp_all
+
+/-- A thread in a call has that call first among its frames. -/
+theorem frames_of_top? {t : Thread} {fr : Frame} (h : t.top? = some fr) :
+    t.frames = fr :: t.frames.tail := by
+  unfold top? at h
+  cases hf : t.frames with
+  | nil => simp [hf] at h
+  | cons a l => simp_all
 
 @[simp] theorem done_modifyTop (t : Thread) (g : Frame → Frame) :
     (t.modifyTop g).done = t.done := by

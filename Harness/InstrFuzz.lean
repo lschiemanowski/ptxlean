@@ -735,7 +735,10 @@ def stepOnce (m : LModule Instructions.Form) (s : Exec) : Except Stop Exec :=
     match Step.stmt? m s.machine me, s.machine.thread? me with
     | some st, some t =>
       match st.form with
-      | .call f => Step.frameAnswers m t f.site.func
+      | .call f =>
+        match Interp.exec m me (Instructions.Call.target f) s with
+        | .ok (fn, _) => Step.frameAnswers m t fn
+        | .error _    => []
       | .fma f  =>
         let read (a : LAtom) : Nat :=
           match Interp.exec m me (Sem.read f.t a) s with

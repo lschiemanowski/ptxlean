@@ -202,6 +202,14 @@ example in Lean, and the core rejects the module:
   the 32 bits zero-extended (`call-const-float-for-b32`, `call-const-single-for-f64`;
   `call-const.ptx`); a function with a register parameter of less than 32 bits that is
   declared and not called (`sig-reg-u16-defined`).
+- `scripts/probes/instructions.sh`, on the list of an indirect call: a `.calltargets`
+  directive that names functions with different signatures, where the spec says "all
+  functions must have the same type signature" (11.4.2), and a call table of such
+  functions (`call-indirect-list-signatures`, `call-indirect-list-signatures-unused`,
+  `call-indirect-table-signatures`). `ptxas` checks the operands of the call against each
+  function and nothing else, so it accepts a call that passes the constant `1` to a list
+  of a function with a `.u32` and one with a `.u64` parameter, and any list that no call
+  uses.
 - `scripts/probes/instructions.sh`, on `fma`: `.sat` twice (`fma-sat-twice`), and a
   single-precision constant for a double-precision `fma` (`fma-single-constant-f64`).
 

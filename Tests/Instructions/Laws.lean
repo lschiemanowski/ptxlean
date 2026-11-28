@@ -8,8 +8,9 @@ public import Tests.Instructions.Common
 # The laws of the instructions, applied
 
 The laws about instructions (`Mov.behaves_exec`, `Add.behaves_exec`, `Fma.behaves_exec`,
-`Fma.behaves_exec_nan`) and the lift to a
-step (`Step.behaves_next`, `PTXLean/Core/Logic`) are stated for any state. Here they are
+`Fma.behaves_exec_nan`, and those of `setp`, `bra`, `ret`, `ld`, `st` and `call`) and the
+lift to a step (`Step.behaves_next`, `Step.behaves_call`, `Step.behaves_ret`,
+`PTXLean/Core/Logic`) are stated for any state. Here they are
 applied to a linked kernel on a machine, to see that they can be: that their hypotheses
 are facts one can establish about a concrete state, and that the state they give is the
 one the step function computes.
@@ -684,5 +685,309 @@ example : (Interp.run pd id0 (Sem.store accPr u32 4 twentyOne) p0).toOption
     = some ((), Interp.storeAt id0 accPr u32 4 twentyOne p0) := by decide +kernel
 example : (((Interp.storeAt id0 accPr u32 4 twentyOne p0).machine.mem? id0 .local).bind fun m =>
     (m.load 4 4).toOption) = some 21 := by decide +kernel
+
+/-! ## `call` and the return from it
+
+```
+.func (.reg .u32 %res) twice (.reg .u32 %a)  { 0  add.u32 %res, %a, %a   1  ret }
+.entry k {
+  .reg .u32 %x, %y;
+  0  mov.u32 %x, 21
+  1  call (%y), twice, (%x)
+  2  ret
+}
+```
+
+The law of the `call` instruction says that it asks the kernel for the call; the law of
+the step says what the kernel then does. Its conditions are the parts of the kernel's
+call, each a fact about the state before the step: the call matches `twice`, the argument
+reads as 21, `twice` has no frame variables for the oracle to place, and the parameter is
+a register. The thread afterwards is written out, not computed by the step. -/
+
+def twice : Item :=
+  func "twice" [preg u32 "%a"] (some [ins "add" ["u32"] [r "%res", r "%a", r "%a"], ret])
+    (ret := [preg u32 "%res"])
+
+def caller : List Stmt :=
+  [reg u32 "%x", reg u32 "%y", ins "mov" ["u32"] [r "%x", n 21],
+   ins "call" [] [.parens [.ident "%y"], r "twice", .parens [.ident "%x"]], ret]
+
+def cm : LModule IForm :=
+  ((link PTX.Instructions.decoder (modOf [twice, kernel caller])).toOption).get
+    (by decide +kernel)
+
+def cM0 : Machine :=
+  (Machine.init cm
+    { entry := 1, grid := ⟨1, 1, 1⟩, block := ⟨1, 1, 1⟩,
+      layout := { windows, vars := [], funcVars := [[], []],
+                  funcs := [0x80000000, 0x80000100] } }
+    { shared := [[]], frames := [[[]]] }).get (by decide +kernel)
+
+def csteps : Nat → Exec → Option Exec
+  | 0, s     => some s
+  | k + 1, s => (Step.thread semantics cm id0 s).toOption.bind (csteps k)
+
+/-- `%x` and `%y` of the kernel; `%res` and `%a` of `twice`. -/
+def kX : RegRef := ⟨0, ⟨u32, 1⟩⟩
+def kY : RegRef := ⟨1, ⟨u32, 1⟩⟩
+def wRes : RegRef := ⟨0, ⟨u32, 1⟩⟩
+def wA : RegRef := ⟨1, ⟨u32, 1⟩⟩
+
+/-! ### `call (%y), twice, (%x)` -/
+
+def c1 : Exec := (csteps 1 ⟨cM0, []⟩).get (by decide +kernel)
+def cst1 : LStmt IForm := (Step.stmt? cm c1.machine id0).get (by decide +kernel)
+def cd1 : Decls := (Interp.decls? cm c1.machine id0).get (by decide +kernel)
+def cth1 : Thread := (c1.machine.thread? id0).get (by decide +kernel)
+def cfr1 : Frame := cth1.top?.get (by decide +kernel)
+def fTwice : LFunction IForm := (cm.funcs[0]?).get (by decide +kernel)
+def fc1 : PTX.Instructions.Call.Form :=
+  { uni := false, callee := .direct 0, args := [.reg kX], rets := [.reg kY] }
+
+/-- The thread with the frame of `twice` begun, before the parameter is written. -/
+def cpushed : Thread :=
+  ((cth1.modifyTop fun fr => { fr with rets := [.reg kY] }).push cm 0 windows []).get
+    (by decide +kernel)
+
+/-- The state after the call: the thread is in `twice`, and `%a` holds 21. -/
+def c2 : Exec :=
+  { Interp.setThread id0 (cpushed.writeReg wA (21 : BitVec 32)) (Step.enter id0 c1) with
+    oracle := [] }
+
+theorem ccall : Step.call cm windows cth1 (fc1.site 0) [] =
+    .ok (cpushed.writeReg wA (21 : BitVec 32), []) :=
+  Step.call_eq (m := cm) (fr := cfr1) (f := fTwice) (vals := [21]) (rs := []) (t1 := cpushed)
+    (by decide +kernel) (Option.some_get _).symm (by decide +kernel) (by decide +kernel)
+    (ok_of_toOption (by decide +kernel)) (ok_of_toOption (by decide +kernel))
+    (by decide +kernel) (ok_of_toOption (by decide +kernel))
+
+theorem cstep1 (out : Except Failure Exec) :
+    Step.Behaves semantics cm id0 c1 out ↔ out = .ok c2 := by
+  have hat : Step.At cm id0 c1 cst1 cd1 :=
+    ⟨(Option.some_get _).symm, by decide +kernel, (Option.some_get _).symm⟩
+  have hth : Interp.thread id0 c1 = .ok cth1 :=
+    Interp.thread_of_thread? (Option.some_get _).symm (by decide +kernel)
+  have hform : cst1.form = .call fc1 := by decide +kernel
+  have hp : Interp.Behaves cd1 id0 (Step.program semantics cst1) (Step.enter id0 c1)
+      (.ok (.call (fc1.site 0), Step.enter id0 c1)) := by
+    rw [Step.program_of_guard_none (by decide +kernel), hform]
+    exact PTX.Instructions.Call.behaves_exec fc1 rfl _
+  -- The windows and the answers of the oracle are named, so that nothing has to compute
+  -- them from the state.
+  have hw : (Step.enter id0 c1).machine.launch.layout.windows = windows := by decide +kernel
+  have ho : (Step.enter id0 c1).oracle = [] := by decide +kernel
+  have hc : Step.call cm (Step.enter id0 c1).machine.launch.layout.windows cth1 (fc1.site 0)
+      (Step.enter id0 c1).oracle = .ok (cpushed.writeReg wA (21 : BitVec 32), []) := by
+    rw [hw, ho]; exact ccall
+  exact Step.behaves_call hat hp (by rw [Step.thread_enter]; exact hth) hc out
+
+-- The state is the one the step function computes.
+example : (Step.thread semantics cm id0 c1).toOption = some c2 := by decide +kernel
+example : (c2.machine.thread? id0).bind (·.readReg wA) = some 21 := by decide +kernel
+
+/-- After the call the thread is about to execute the first instruction of `twice`. -/
+theorem cat2 : ∃ st d, Step.At cm id0 c2 st d := by
+  have hth : Interp.thread id0 (Step.enter id0 c1) = .ok cth1 := by
+    rw [Step.thread_enter]
+    exact Interp.thread_of_thread? (Option.some_get _).symm (by decide +kernel)
+  exact ⟨_, _, Step.at_callee (m := cm) hth ccall (f := fTwice) (Option.some_get _).symm
+    (body := (fTwice.body).get (by decide +kernel)) (Option.some_get _).symm
+    (st0 := (((fTwice.body).get (by decide +kernel))[0]?).get (by decide +kernel))
+    (Option.some_get _).symm⟩
+
+/-- `%a` of `twice` holds after the call what `%x` of the kernel held before it. This is
+the law about register parameters, and nothing here reads the register of the thread
+after the call. -/
+theorem ca21 : (cpushed.writeReg wA (21 : BitVec 32)).readReg wA = some 21 := by
+  have hparams : fTwice.params = [.reg wA] := by decide +kernel
+  exact (Step.call_readReg_reg (m := cm) ccall (f := fTwice) (fr := cfr1) (i := 0) (r := wA)
+    (a := kX) (v := (21 : BitVec 32)) (Option.some_get _).symm (by decide +kernel)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (fun j r' hj h => by
+      rw [hparams] at h
+      cases j with
+      | zero => omega
+      | succ k => simp at h)
+    (by decide)).trans (by decide +kernel)
+
+/-! ### `ret` in `twice`: 42 comes back in `%y` -/
+
+def c3 : Exec := (csteps 3 ⟨cM0, []⟩).get (by decide +kernel)
+def cst3 : LStmt IForm := (Step.stmt? cm c3.machine id0).get (by decide +kernel)
+def cd3 : Decls := (Interp.decls? cm c3.machine id0).get (by decide +kernel)
+def cth3 : Thread := (c3.machine.thread? id0).get (by decide +kernel)
+def calleeFr : Frame := (cth3.frames[0]?).get (by decide +kernel)
+def callerFr : Frame := (cth3.frames[1]?).get (by decide +kernel)
+
+/-- The thread after the return: the frame of `twice` is gone, `%y` of the kernel holds
+42, and the kernel is after its `call`. -/
+def cth4 : Thread :=
+  Step.popped cth3 calleeFr
+    { (callerFr.writeReg kY (42 : BitVec 32)).advance with rets := [] } []
+
+def c4 : Exec := Interp.setThread id0 cth4 (Step.enter id0 c3)
+
+theorem cret : Step.ret cm cth3 = .ok cth4 := by
+  -- Which function the frame is of is named, so that nothing has to compute it.
+  have hfn : calleeFr.func = 0 := by decide +kernel
+  have hf : cm.funcs[calleeFr.func]? = some fTwice := by rw [hfn]; exact (Option.some_get _).symm
+  exact (Step.ret_reg (m := cm) (f := fTwice) (p := wRes) (dst := kY) (v := (42 : BitVec 32))
+    (callee := calleeFr) (caller := callerFr) (rest := [])
+    (by decide +kernel) hf (by decide +kernel) (by decide +kernel)
+    (by decide +kernel)).trans (congrArg Except.ok (by decide +kernel))
+
+theorem cstep3 (out : Except Failure Exec) :
+    Step.Behaves semantics cm id0 c3 out ↔ out = .ok c4 := by
+  have hat : Step.At cm id0 c3 cst3 cd3 :=
+    ⟨(Option.some_get _).symm, by decide +kernel, (Option.some_get _).symm⟩
+  have hth : Interp.thread id0 c3 = .ok cth3 :=
+    Interp.thread_of_thread? (Option.some_get _).symm (by decide +kernel)
+  have hform : cst3.form = .ret ⟨⟩ := by decide +kernel
+  have hp : Interp.Behaves cd3 id0 (Step.program semantics cst3) (Step.enter id0 c3)
+      (.ok (.ret, Step.enter id0 c3)) := by
+    rw [Step.program_of_guard_none (by decide +kernel), hform]
+    exact PTX.Instructions.Ret.behaves_exec ⟨⟩ _
+  exact Step.behaves_ret hat hp (by rw [Step.thread_enter]; exact hth) cret out
+
+example : (Step.thread semantics cm id0 c3).toOption = some c4 := by decide +kernel
+example : (c4.machine.thread? id0).bind (·.readReg kY) = some 42 := by decide +kernel
+example : ((c4.machine.thread? id0).bind (·.top?)).map (·.pc) = some 2 := by decide +kernel
+-- Local memory and the frames are as before the call.
+example : (c4.machine.thread? id0).map (fun t => (t.frames.length, t.local)) =
+    some (1, cth1.local) := by decide +kernel
+
+/-! ## An indirect call, with two arguments and a variable in the frame of the callee
+
+```
+.func (.reg .u32 %res) pick (.reg .u32 %a, .reg .u32 %b)
+    { .local .u32 tmp;  0  mov.u32 %res, %b   1  ret }
+.entry k {
+  .reg .u64 %f;  .reg .u32 %x, %y, %z;
+  0  mov.u32 %x, 21
+  1  mov.u32 %z, 42
+  2  mov.u64 %f, pick
+  T: .calltargets pick;
+  3  call (%y), %f, (%x, %z), T
+  4  ret
+}
+```
+
+The oracle has the answers 16, 7 and 99. The call asks it where `tmp` is and what it
+holds, which uses up the first two; 99 is left. The law of the indirect `call` takes that
+`%f` holds the address of `pick` and that `pick` is in the list. That `%a` and `%b` hold
+21 and 42 afterwards is the law about register parameters, for the first and for the
+second of two. -/
+
+def pick : Item :=
+  func "pick" [preg u32 "%a", preg u32 "%b"]
+    (some [.decl (var .local u32 "tmp"), ins "mov" ["u32"] [r "%res", r "%b"], ret])
+    (ret := [preg u32 "%res"])
+
+def icaller : List Stmt :=
+  [reg u64 "%f", reg u32 "%x", reg u32 "%y", reg u32 "%z",
+   ins "mov" ["u32"] [r "%x", n 21], ins "mov" ["u32"] [r "%z", n 42],
+   ins "mov" ["u64"] [r "%f", r "pick"], .callTargets "T" ["pick"],
+   ins "call" [] [.parens [.ident "%y"], r "%f", .parens [.ident "%x", .ident "%z"], r "T"],
+   ret]
+
+def im : LModule IForm :=
+  ((link PTX.Instructions.decoder (modOf [pick, kernel icaller])).toOption).get
+    (by decide +kernel)
+
+def iM0 : Machine :=
+  (Machine.init im
+    { entry := 1, grid := ⟨1, 1, 1⟩, block := ⟨1, 1, 1⟩,
+      layout := { windows, vars := [], funcVars := [[none], []],
+                  funcs := [0x80000000, 0x80000100] } }
+    { shared := [[]], frames := [[[]]] }).get (by decide +kernel)
+
+def isteps : Nat → Exec → Option Exec
+  | 0, s     => some s
+  | k + 1, s => (Step.thread semantics im id0 s).toOption.bind (isteps k)
+
+/-- `%f`, `%x`, `%y` and `%z` of the kernel; `%a` and `%b` of `pick`. -/
+def iF : RegRef := ⟨0, ⟨u64, 1⟩⟩
+def iX : RegRef := ⟨1, ⟨u32, 1⟩⟩
+def iY : RegRef := ⟨2, ⟨u32, 1⟩⟩
+def iZ : RegRef := ⟨3, ⟨u32, 1⟩⟩
+def pA : RegRef := ⟨1, ⟨u32, 1⟩⟩
+def pB : RegRef := ⟨2, ⟨u32, 1⟩⟩
+
+def d3 : Exec := (isteps 3 ⟨iM0, [16, 7, 99]⟩).get (by decide +kernel)
+def dst3 : LStmt IForm := (Step.stmt? im d3.machine id0).get (by decide +kernel)
+def dd3 : Decls := (Interp.decls? im d3.machine id0).get (by decide +kernel)
+def dth3 : Thread := (d3.machine.thread? id0).get (by decide +kernel)
+def dfr3 : Frame := dth3.top?.get (by decide +kernel)
+def fPick : LFunction IForm := (im.funcs[0]?).get (by decide +kernel)
+def fi3 : PTX.Instructions.Call.Form :=
+  { uni := false, callee := .indirect iF (.list [0]), args := [.reg iX, .reg iZ],
+    rets := [.reg iY] }
+
+/-- The thread with the frame of `pick` begun and `tmp` at offset 16, holding 7. -/
+def dpushed : Thread :=
+  ((dth3.modifyTop fun fr => { fr with rets := [.reg iY] }).push im 0 windows
+    [some (Step.regionOf 16 4 7)]).get (by decide +kernel)
+
+def dth4 : Thread := (dpushed.writeReg pA (21 : BitVec 32)).writeReg pB (42 : BitVec 32)
+
+/-- The state after the call: the thread is in `pick`, and the oracle has 99 left. -/
+def d4 : Exec := { Interp.setThread id0 dth4 (Step.enter id0 d3) with oracle := [99] }
+
+theorem dcall : Step.call im windows dth3 (fi3.site 0) [16, 7, 99] = .ok (dth4, [99]) :=
+  Step.call_eq (m := im) (fr := dfr3) (f := fPick) (vals := [21, 42])
+    (rs := [some (Step.regionOf 16 4 7)]) (t1 := dpushed)
+    (by decide +kernel) (Option.some_get _).symm (by decide +kernel) (by decide +kernel)
+    (ok_of_toOption (by decide +kernel)) (ok_of_toOption (by decide +kernel))
+    (by decide +kernel) (ok_of_toOption (by decide +kernel))
+
+theorem dstep3 (out : Except Failure Exec) :
+    Step.Behaves semantics im id0 d3 out ↔ out = .ok d4 := by
+  have hat : Step.At im id0 d3 dst3 dd3 :=
+    ⟨(Option.some_get _).symm, by decide +kernel, (Option.some_get _).symm⟩
+  have hth : Interp.thread id0 d3 = .ok dth3 :=
+    Interp.thread_of_thread? (Option.some_get _).symm (by decide +kernel)
+  have hform : dst3.form = .call fi3 := by decide +kernel
+  -- `%f` holds the address the launch gives `pick`.
+  have hf : Interp.Reads dd3 id0 iF.type.base (.reg iF) d3 (0x80000000 : BitVec 64) :=
+    Interp.reads_reg (r := iF) (t := u64) (v := (0x80000000 : BitVec iF.type.width))
+      (by decide) (by decide) (by decide +kernel) hth (by decide +kernel)
+  have hp : Interp.Behaves dd3 id0 (Step.program semantics dst3) (Step.enter id0 d3)
+      (.ok (.call (fi3.site 0), Step.enter id0 d3)) := by
+    rw [Step.program_of_guard_none (by decide +kernel), hform]
+    exact PTX.Instructions.Call.behaves_exec_indirect fi3 (r := iF) (among := .list [0]) rfl
+      hf.enter (by decide +kernel) (by decide +kernel)
+  have hw : (Step.enter id0 d3).machine.launch.layout.windows = windows := by decide +kernel
+  have ho : (Step.enter id0 d3).oracle = [16, 7, 99] := by decide +kernel
+  have hc : Step.call im (Step.enter id0 d3).machine.launch.layout.windows dth3 (fi3.site 0)
+      (Step.enter id0 d3).oracle = .ok (dth4, [99]) := by
+    rw [hw, ho]; exact dcall
+  exact Step.behaves_call hat hp (by rw [Step.thread_enter]; exact hth) hc out
+
+example : (Step.thread semantics im id0 d3).toOption = some d4 := by decide +kernel
+
+/-- `%a` and `%b` of `pick` hold what `%x` and `%z` of the kernel held. For `%a` the law
+asks that the later parameter, `%b`, is another register. -/
+theorem da21 : dth4.readReg pA = some 21 ∧ dth4.readReg pB = some 42 := by
+  have hparams : fPick.params = [.reg pA, .reg pB] := by decide +kernel
+  have hfn : im.funcs[(fi3.site 0).func]? = some fPick := (Option.some_get _).symm
+  have htop : dth3.top? = some dfr3 := by decide +kernel
+  constructor
+  · exact (Step.call_readReg_reg (m := im) dcall (i := 0) (r := pA) (a := iX)
+      (v := (21 : BitVec 32)) hfn htop (by decide +kernel) (by decide +kernel)
+      (by decide +kernel)
+      (fun j r' hj h => by
+        rw [hparams] at h
+        match j, hj, h with
+        | 1, _, h => simp at h; subst h; decide
+        | j + 2, _, h => simp at h)
+      (by decide)).trans (by decide +kernel)
+  · exact (Step.call_readReg_reg (m := im) dcall (i := 1) (r := pB) (a := iZ)
+      (v := (42 : BitVec 32)) hfn htop (by decide +kernel) (by decide +kernel)
+      (by decide +kernel)
+      (fun j r' hj h => by
+        rw [hparams] at h
+        match j, hj, h with
+        | j + 2, _, h => simp at h)
+      (by decide)).trans (by decide +kernel)
 
 end PTX.Tests.Instructions.Laws

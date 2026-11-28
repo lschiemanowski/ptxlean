@@ -142,7 +142,7 @@ asynchronous operations last:
 |---|---|---|---|
 | 1 | A, L | `mov`, integer `add`, a `%tid` read | done, in part |
 | 2 | F | `ld`, `st` | done, in part: plain accesses |
-| 3 | H, A | `bra`, `call`, with `setp` for the condition; `ret` is done | done, in part: direct calls; `brx.idx` and indirect calls are left |
+| 3 | H, A | `bra`, `call`, with `setp` for the condition; `ret` is done | done, in part: direct and indirect calls; `brx.idx` is left |
 | 4 | C | `fma.rn.f32` | done, in part: `.f32` and `.f64`, all rounding modes, `.ftz`, `.sat` |
 | 5 | D | `rcp.approx.f32`, unrounded `mul.f32` | |
 | 6 | E | `add.f16x2` | |

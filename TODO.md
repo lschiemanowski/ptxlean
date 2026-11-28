@@ -250,7 +250,7 @@ Outside the core:
       rejected by the core's check; an access to a `.param` variable by name stays
       inside it (`Access.var`); a return does not wait, which is what the device does
       and is recorded as deviation D5.
-      Not defined yet: indirect calls, `call.uni` under a guard, parameters without a
+      Not defined yet: `call.uni` under a guard, parameters without a
       size, functions without a body. To come: laws for call and return (a call that
       returns leaves the registers and the local memory of the caller as they were,
       apart from the destinations), and that a module `Instructions.check` accepts never
@@ -340,8 +340,48 @@ Outside the core:
       changes nothing when the store stops (`run_store_eq`, with a test of a store that
       leaves the variable it names); the transport of memory facts across the start of
       a step is stated for the thread that makes the access only
-- [ ] Before steps 5 to 10 of the pilot, in this order: indirect
-      calls; the law for `call` and the return from a call; one form with a vector
+- [x] Indirect calls (2026-11-27): through a 64-bit register, with a `.calltargets`
+      label, a call table or a `.callprototype` label; `mov` with a function name gives
+      its address. The program of `call` finds the function (`Call.target`); the kernel's
+      call step is unchanged. Core: a call that does not match the function it reaches is
+      undefined behaviour; a program can ask for the declared call tables (`Ctx.tables`,
+      `LVar.callTable?`). Module rules: every function of a list or table matches the
+      call, a prototype matches its operands (`Calls.callOk`). 30 new probes against
+      `ptxas`, stepped examples for the three kinds and the three undefined cases, and a
+      GPU probe (`scripts/probes/indirect-call.ptx`).
+      Revised on 2026-11-27 after a review: a function matches a prototype as a
+      signature, which the kernel compares when it makes the call (`Call.proto`,
+      `Call.fits`), and no longer only through the operands, which a constant fits for
+      several types; the functions of a `.calltargets` directive and of a call table
+      have one signature (`Calls.oneSignature`, `LFunction.callTargets`); a call table is
+      an array of one dimension; an indirect `call.uni` is not defined; an indirect call
+      names the feature `indirect call`. 9 more probes.
+      Not defined: an address register of 32 bits; an indirect `call.uni`; `mov` of a
+      function name with a type that is not 64 bits wide; `mov` of the address of a
+      variable. The random programs of `instrfuzz` have no indirect calls yet
+- [ ] The availability of directives is not checked: `.calltargets` and `.callprototype`
+      (PTX 2.1, `sm_20`), and of the tuning directives, among them `.noreturn` (6.4,
+      `sm_30`) and `.abi_preserve` (9.0, `sm_80`). An indirect call is gated through its
+      own feature, so what is missed for the first two is a directive no call uses
+- [x] Laws for `call` and for the return from a call (2026-11-27): `Call.behaves_exec`
+      and `behaves_exec_indirect` for the program; `Logic/Call.lean` for the steps
+      (`Step.behaves_call`, `behaves_ret`), when the kernel makes a call or a return
+      (`call_eq`, `call_ok`, `ret_eq`, `ret_ok`), where the thread is afterwards
+      (`call_frames`, `at_callee`, `ret_frames`, `at_return`, `SameCall`), and the thread
+      written out for registers (`setParams_cons_reg`, `ret_reg`, `ret_none`). The
+      kernel's call was not changed; three of its parts got names (`argValues`,
+      `setParams`, `setDests`). Applied to a linked kernel that calls a function
+      (`Tests/Instructions/Laws.lean`).
+      Revised on 2026-11-28 after a review: after a call a register parameter holds the
+      value passed for it, if no later parameter is a register with the same number
+      (`Step.call_readReg`, `call_readReg_reg`, from `readReg_setParams`); `SameCall`
+      requires that both threads have ended or neither. The indirect law is applied to
+      a linked kernel with two register arguments and a variable in the frame of the
+      callee, where the call uses up two answers of the oracle.
+      Not done: what a `.param` variable of the callee holds after the call, and one of
+      the caller after the return, as `ld.param` sees it (compiled code passes values
+      this way); the statement from a call to its return (needs `Run`)
+- [ ] Before steps 5 to 10 of the pilot, in this order: one form with a vector
       operand (`ld.v4` or `st.v2`), with how the open element order is modelled put to
       the user first; `add`: `add.sat.u32`, floating-point `add` with a rounding
       modifier, mixed-precision `add` (the rest of `add` with steps 5, 6 and 8)

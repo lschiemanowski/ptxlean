@@ -172,6 +172,18 @@ def elemBytes (v : LVar) : Nat := v.decl.elemBytes / v.decl.vecLen
 def size? (v : LVar) : Option Nat :=
   v.shape.map fun dims => dims.foldl (· * ·) v.decl.elemBytes
 
+/-- The functions of a call table (9.7.14.5): "an array initialized to a list of function
+names". `none` for a variable that is none: one that is not an array of one dimension, one
+without an initializer, or one with an element that is not the address of a function.
+(`ptxas` takes none of these as the list of targets of an indirect call: for a variable
+that is not an array, or an array of arrays, it says "Label or .u32/.u64/.u8 array
+expected".) -/
+def callTable? (v : LVar) : Option (List Nat) :=
+  if v.decl.dims.length != 1 || v.init.isEmpty then none
+  else v.init.mapM fun
+    | .func f none => some f
+    | _            => none
+
 end LVar
 
 /-- A formal parameter: a register or a variable of the function. -/
@@ -199,12 +211,17 @@ inductive RetDest where
   | var (v : VarRef)
 deriving DecidableEq, Repr
 
-/-- A direct call: the function, as an index into the module's functions, what is passed
-for each of its parameters, and where each of its return values goes. -/
+/-- A call: the function, as an index into the module's functions, what is passed for each
+of its parameters, and where each of its return values goes.
+
+`proto` is for an indirect call through a `.callprototype` directive: the index of the
+prototype among those of the caller. The function must then have the signature of the
+prototype, whatever the operands are (9.7.14.5). -/
 structure Call where
-  func : Nat
-  args : List Arg := []
-  rets : List RetDest := []
+  func  : Nat
+  args  : List Arg := []
+  rets  : List RetDest := []
+  proto : Option Nat := none
 deriving DecidableEq, Repr
 
 /-- The signature given by a `.callprototype` directive. -/
@@ -232,6 +249,10 @@ structure LFunction (Form : Type u) where
   params     : List ParamRef := []
   tuning     : List Tuning := []
   prototypes : List Prototype := []
+  /-- The lists of its `.calltargets` directives, in order: the functions each names. An
+  indirect call carries the list it uses (`LAtom.callTargets`); the lists are kept here so
+  that a rule on the directive can be checked where no call uses it. -/
+  callTargets : List (List Nat) := []
   /-- The instructions; `none` for a function that is declared and not defined. -/
   body       : Option (List (LStmt Form)) := none
 

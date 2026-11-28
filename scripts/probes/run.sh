@@ -4,7 +4,7 @@
 # 2026-11-21 for the four on initializers and addresses, on 2026-11-24 for those on call
 # frames, positions, clusters, global memory and the size of shared memory, on 2026-11-25 for
 # those on operands, on writes to components and on loads into a wider register, on
-# 2026-11-26 for those on the width of an address in a state space, on predicate constants, on NaN constants, on a return with two lanes in a function, on constants as arguments, and the two on `fma`. Each kernel gets a 64-byte buffer; the output is that
+# 2026-11-26 for those on the width of an address in a state space, on predicate constants, on NaN constants, on a return with two lanes in a function, on constants as arguments, and the two on `fma`. The one on indirect calls is of 2026-11-27. Each kernel gets a 64-byte buffer; the output is that
 # buffer afterwards, lowest address first (a probe that needs more sets SIZE). A probe runs with one thread unless the
 # dimensions of the launch are given.
 #
@@ -160,5 +160,10 @@ check shared-extern-sized 00 \
 # (docs/design.md, 6.3).
 check shared-64k 00 \
   "cd ab 34 12 00 00 01 00"
+# An indirect call calls the function whose address the register holds, with a list of
+# targets, a call table or a prototype; the address `mov` gives for a function is the one
+# a call table holds (docs/design.md, 8.5).
+check indirect-call 00 \
+  "0d 00 00 00 05 00 00 00 0d 00 00 00 05 00 00 00 05 00 00 00 01 00 00 00"
 ./launch.sh "$bin" || fail=1
 exit $fail

@@ -112,8 +112,19 @@ example : verdict (ins "mov" ["b128"] [r "%d", r "%d"]) = .invalid := by decide 
 -- mov-address-offset: PART
 example : verdict (ins "mov" ["u64"] [r "%d", .atom (.sum "g" (.int 4))])
     = .undefined := by decide +kernel
--- mov-function-address: PART
-example : verdict (ins "mov" ["u64"] [r "%d", r "k"]) = .undefined := by decide +kernel
+-- mov-function-address
+example : verdict (ins "mov" ["u64"] [r "%d", r "k"]) = .accepted := by decide +kernel
+-- mov-function-address-b64
+example : verdict (ins "mov" ["b64"] [r "%bd", r "inc"]) = .accepted := by decide +kernel
+-- mov-function-address-u32: PART: `ptxas` takes a function name with every type
+example : verdict (ins "mov" ["u32"] [r "%r", r "k"]) = .undefined := by decide +kernel
+-- mov-function-address-f64: PART
+example : verdict (ins "mov" ["f64"] [r "%fd", r "k"]) = .undefined := by decide +kernel
+-- mov-function-address-pred: PART
+example : verdict (ins "mov" ["pred"] [r "%p", r "k"]) = .undefined := by decide +kernel
+-- mov-function-offset: rejected in linking
+example : verdict (ins "mov" ["u64"] [r "%d", .atom (.sum "inc" (.int 4))])
+    = .unlinked := by decide +kernel
 
 /-! ### The complement of a predicate
 

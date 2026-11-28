@@ -85,6 +85,7 @@ def preg (t : DataType) (name : String) (len : Nat := 1) : VarDecl :=
 .func (.param .u32 res) uarr (.param .u32 a[2])           { ret; }
 .func nop ()                                              { ret; }
 .func noret (.reg .u32 %a)                                { ret; }
+.func noret64 (.reg .u64 %a)                              { ret; }
 .func (.reg .u64 %res) wide (.reg .u64 %a)                { mov.u64 %res, %a; ret; }
 .func (.reg .v2 .u32 %res) vec (.reg .v2 .u32 %a)         { ret; }
 ``` -/
@@ -101,6 +102,7 @@ def helpers : List Item :=
    func "uarr" [var .param u32 "a" [some 2]] (some [ret]) (ret := [var .param u32 "res"]),
    func "nop" [] (some [ret]),
    func "noret" [preg u32 "%a"] (some [ret]),
+   func "noret64" [preg u64 "%a"] (some [ret]),
    func "wide" [preg u64 "%a"] (some [ins "mov" ["u64"] [r "%res", r "%a"], ret])
      (ret := [preg u64 "%res"]),
    func "vec" [preg u32 "%a" 2] (some [ret]) (ret := [preg u32 "%res" 2])]

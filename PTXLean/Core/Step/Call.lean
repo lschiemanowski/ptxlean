@@ -82,8 +82,23 @@ parameter variables prior to executing the `ret` instruction" (9.7.14.6).
 **The carry flag** has no value after a call begins and after it returns (9.7.2); that is
 in `Thread.push` and `Thread.pop`.
 
-Not here yet: indirect calls (the call site names a function); a parameter declared
-without a size (`[]`, 7.2); functions without a body, which belong to another module.
+**A call that does not match the function it reaches** is undefined behaviour. For a
+direct call the rules on modules exclude it. For an indirect call through a prototype it
+can happen in a valid module, since the function is only known when the call is made: "if
+a function that doesn't match the prototype is called, the behavior is undefined"
+(9.7.14.5). So the call site of such a call names the prototype (`Call.proto`), and the
+function must have its signature (`LFunction.hasSignature`): the same shapes, one for one.
+That the operands fit the function is not enough, because a constant fits parameters of
+several types. Two signatures that differ only in compatible types (`.u32` and `.s32`) do
+not match here. The spec does not say what matching is, and the strict reading only makes
+more calls undefined.
+
+**Indirect calls** need nothing more here. The call site names a function, and the
+program of the instruction finds it: it reads the register that holds the address and
+looks it up among the addresses of the functions (`Ctx.funcs`).
+
+Not here yet: a parameter declared without a size (`[]`, 7.2); functions without a body,
+which belong to another module.
 -/
 
 @[expose] public section
@@ -161,10 +176,48 @@ def isCallVar (f : LFunction Form) (v : VarRef) : Bool :=
       | .var w => w.idx == v.idx
       | .reg _ => false)
 
+/-- The signature of the function: the shapes of its return values and of its
+parameters. -/
+def signature? (f : LFunction Form) : Option (List ParamShape × List ParamShape) :=
+  (f.ret.mapM f.shape?).bind fun rs => (f.params.mapM f.shape?).map fun ps => (rs, ps)
+
+/-- Two functions have the same type signature: their return values and parameters have
+the same shapes, one for one. A register and a `.param` variable of the same type and
+alignment are the same here, since each can be passed for the other (7.1). -/
+def sameSignature (f g : LFunction Form) : Bool :=
+  f.signature?.isSome && f.signature? == g.signature?
+
 /-- The register is one the function declares, with this type. A call site is data an
 instruction set hands to the kernel, and the kernel reads and writes the registers it
 names; so, like the handler of the effects (`Decls.hasReg`), it takes none on trust. -/
 def hasReg (f : LFunction Form) (r : RegRef) : Bool := f.regs[r.id]? == some r.type
+
+end LFunction
+
+namespace Prototype
+
+/-- The shape of a parameter or return value of a `.callprototype` directive. -/
+def shape? (d : VarDecl) : Option ParamShape :=
+  match d.type with
+  | .data t =>
+    if d.space == .reg then some (.value t (t.width / 8))
+    else if d.dims.isEmpty then some (.value t (d.alignment.getD 1))
+    else some (.array t (d.dims.mapM id) (d.alignment.getD 1))
+  | _ => none
+
+/-- The signature of the prototype, as that of a function (`LFunction.signature?`). -/
+def signature? (p : Prototype) : Option (List ParamShape × List ParamShape) :=
+  (p.ret.mapM shape?).bind fun rs => (p.params.mapM shape?).map fun ps => (rs, ps)
+
+end Prototype
+
+namespace LFunction
+
+variable {Form : Type u}
+
+/-- The function has the signature of the prototype. -/
+def hasSignature (f : LFunction Form) (p : Prototype) : Bool :=
+  f.signature?.isSome && f.signature? == p.signature?
 
 end LFunction
 
@@ -203,8 +256,13 @@ variable {Form : Type u}
 
 /-- The call matches the function it calls, when function `caller` of the module makes
 it: the callee is a device function; it is given an argument for every parameter and a
-destination for every return value; each can be passed and fits; and every register and
-variable the call names is one the caller declares. -/
+destination for every return value; each can be passed and fits; every register and
+variable the call names is one the caller declares; and, for a call through a prototype,
+the callee has the signature of that prototype of the caller.
+
+The last is not a consequence of the others. A constant fits a parameter of every type it
+has a value of, so the operands of a call can fit both a prototype and a function with
+another signature. -/
 def fits (m : LModule Form) (caller : Nat) (c : Call) : Bool :=
   match m.funcs[caller]?, m.funcs[c.func]? with
   | some cf, some f =>
@@ -213,7 +271,10 @@ def fits (m : LModule Form) (caller : Nat) (c : Call) : Bool :=
     ((f.params.zip c.args).all fun (p, a) =>
       (f.shape? p).any fun sh => sh.passable && a.fits cf sh) &&
     ((f.ret.zip c.rets).all fun (p, d) =>
-      (f.shape? p).any fun sh => sh.passable && d.fits cf sh)
+      (f.shape? p).any fun sh => sh.passable && d.fits cf sh) &&
+    (match c.proto with
+      | none   => true
+      | some p => (cf.prototypes[p]?).any f.hasSignature)
   | _, _ => false
 
 end Call
@@ -334,6 +395,26 @@ def frameAnswers (m : LModule Form) (t : Thread) (fn : Nat) : List Nat :=
           (base + n, out ++ [base, 0])
         | _, _ => (top, out)).2
 
+/-! ## Passing values -/
+
+/-- The values a call passes: each argument, read in the frame `fr` of the caller, for the
+parameter of `f` it stands for. -/
+def argValues (f : LFunction Form) (t : Thread) (fr : Frame) (args : List Arg) :
+    Except Stop (List Nat) :=
+  (f.params.zip args).mapM fun (p, a) =>
+    match f.shape? p with
+    | some sh => argValue t fr sh a
+    | none    => Interp.unsupported "a parameter that is not a value or an array"
+
+/-- Write values to parameters of the call the thread is executing, one for one, in
+order. -/
+def setParams (t : Thread) (ps : List ParamRef) (vals : List Nat) : Except Stop Thread :=
+  (ps.zip vals).foldlM (fun t (p, x) => setParam t p x) t
+
+/-- Write return values where the call wanted them, one for one, in order. -/
+def setDests (t : Thread) (ds : List RetDest) (vals : List Nat) : Except Stop Thread :=
+  (ds.zip vals).foldlM (fun t (d, x) => setDest t d x) t
+
 /-! ## Call and return -/
 
 /-- Make a call for the thread, which is at the `call` instruction: the state of the
@@ -345,19 +426,15 @@ def call (m : LModule Form) (w : Windows) (t : Thread) (c : Call) (o : List Nat)
   | _, none => Interp.unsupported "a call of a function the module does not have"
   | some fr, some f =>
     if f.body.isNone then Interp.unsupported "a call of a function without a body"
-    else if !c.fits m fr.func then Interp.unsupported "a call that does not match the function"
+    else if !c.fits m fr.func then
+      Interp.undefined (.violated "a call that does not match the function")
     else
       -- The arguments are read in the caller, before the callee has a frame.
-      ((f.params.zip c.args).mapM fun (p, a) =>
-        match f.shape? p with
-        | some sh => argValue t fr sh a
-        | none    => Interp.unsupported "a parameter that is not a value or an array").bind
-      fun vals =>
+      (argValues f t fr c.args).bind fun vals =>
         (askFrame f w f.vars.zipIdx o).bind fun (rs, o') =>
           match (t.modifyTop fun fr => { fr with rets := c.rets }).push m c.func w rs with
           | none    => .error .noAnswer
-          | some t1 =>
-            ((f.params.zip vals).foldlM (fun t (p, x) => setParam t p x) t1).map (·, o')
+          | some t1 => (setParams t1 f.params vals).map (·, o')
 
 /-- Return from the call the thread is executing. In the kernel function the thread ends:
 "a return instruction executed in a top-level entry routine will terminate thread
@@ -378,7 +455,7 @@ def ret (m : LModule Form) (t : Thread) : Except Stop Thread :=
           match t.pop with
           | none    => Interp.unsupported "a thread that has exited"
           | some t1 =>
-            ((caller.rets.zip vals).foldlM (fun t (d, x) => setDest t d x) t1).map
+            (setDests t1 caller.rets vals).map
               fun (t2 : Thread) => t2.modifyTop fun fr => { fr.advance with rets := [] }
 
 end Step

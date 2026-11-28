@@ -70,6 +70,15 @@ theorem behaves_bind_of_ok {p : Prog Eff α} {s s' : Exec} {a : α}
       cases this
   · exact fun h2 => .inl ⟨a, s', h, h2⟩
 
+/-- What follows a question about the context behaves as it does with the answer: the
+configuration, the windows, the addresses of the functions and the call tables, which do
+not depend on the state of the threads. -/
+theorem behaves_ctx_bind (f : Ctx → Prog Eff β) (s : Exec) (out : Except Failure (β × Exec)) :
+    Behaves d id (Sem.ctx.bind f) s out ↔
+      Behaves d id (f (Ctx.mk d.config s.machine.launch.layout.windows
+        s.machine.launch.layout.funcs d.tables)) s out :=
+  behaves_bind_of_ok ⟨admitted_ctx s, run_ctx s⟩ f out
+
 /-- A thread that is running is a thread of the machine. -/
 theorem thread?_of_thread {s : Exec} {th : Thread} (h : thread id s = .ok th) :
     s.machine.thread? id = some th ∧ th.done = false := by

@@ -1,0 +1,48 @@
+// What an indirect call does, in the three ways of saying what can be called (9.7.14.5).
+//
+// `add2` and `sub2` take two `.u32` registers and return one. With 9 and 4:
+//    0  13   through `.calltargets`, the address of `add2` from `mov`
+//    4   5   through `.calltargets`, the address of `sub2` from `mov`
+//    8  13   through the call table `tbl`, the address loaded from its first element
+//   12   5   through the call table `tbl`, the address loaded from its second element
+//   16   5   through a `.callprototype`, the address of `sub2` from `mov`
+//   20   1   the address `mov` gives for `add2` is the one the table holds for it
+.version 9.2
+.target sm_120
+.address_size 64
+.func (.reg .u32 %res) add2 (.reg .u32 %a, .reg .u32 %b) { add.u32 %res, %a, %b; ret; }
+.func (.reg .u32 %res) sub2 (.reg .u32 %a, .reg .u32 %b) { sub.u32 %res, %a, %b; ret; }
+.global .u64 tbl[2] = { add2, sub2 };
+.entry k (.param .u64 buf)
+{
+  .reg .u64 %p, %f, %g;
+  .reg .u32 %x, %y, %r;
+  .reg .pred %q;
+  ld.param.u64 %p, [buf];
+  mov.u32 %x, 9;
+  mov.u32 %y, 4;
+  mov.u64 %f, add2;
+T: .calltargets add2, sub2;
+  call (%r), %f, (%x, %y), T;
+  st.u32 [%p], %r;
+  mov.u64 %f, sub2;
+  call (%r), %f, (%x, %y), T;
+  st.u32 [%p+4], %r;
+  ld.global.u64 %f, [tbl];
+  call (%r), %f, (%x, %y), tbl;
+  st.u32 [%p+8], %r;
+  ld.global.u64 %f, [tbl+8];
+  call (%r), %f, (%x, %y), tbl;
+  st.u32 [%p+12], %r;
+P: .callprototype (.param .u32 _) _ (.param .u32 _, .param .u32 _);
+  mov.u64 %f, sub2;
+  call (%r), %f, (%x, %y), P;
+  st.u32 [%p+16], %r;
+  mov.u64 %f, add2;
+  ld.global.u64 %g, [tbl];
+  setp.eq.u64 %q, %f, %g;
+  mov.u32 %r, 0;
+  @%q mov.u32 %r, 1;
+  st.u32 [%p+20], %r;
+  ret;
+}

@@ -96,6 +96,8 @@ structure Decls where
   vars    : List StateSpace := []
   /-- The state spaces of the variables of the module, by index. -/
   globals : List StateSpace := []
+  /-- The call tables among these variables, each with its functions. -/
+  tables  : List (VarRef × List Nat) := []
 deriving DecidableEq, Repr
 
 namespace Decls
@@ -113,7 +115,10 @@ def hasVar (d : Decls) (v : VarRef) : Bool :=
 
 /-- What is declared at an instruction of the function `fn` that stands under `config`. -/
 def of (m : LModule Form) (fn : LFunction Form) (config : Config) : Decls :=
-  { config, regs := fn.regs, vars := fn.vars.map (·.space), globals := m.vars.map (·.space) }
+  { config, regs := fn.regs, vars := fn.vars.map (·.space), globals := m.vars.map (·.space),
+    tables :=
+      (m.vars.zipIdx.filterMap fun (v, i) => v.callTable?.map (⟨.module, i, v.space⟩, ·)) ++
+      (fn.vars.zipIdx.filterMap fun (v, i) => v.callTable?.map (⟨.function, i, v.space⟩, ·)) }
 
 end Decls
 
@@ -179,7 +184,7 @@ def within (acc : Access) (id : ThreadId) (s : Exec) (space : StateSpace) (mem :
 def handle (d : Decls) (id : ThreadId) : {ι : Type} → Eff ι → M ι
   | _, .ctx => fun s =>
     .ok ({ config := d.config, windows := s.machine.launch.layout.windows,
-           funcs := s.machine.launch.layout.funcs }, s)
+           funcs := s.machine.launch.layout.funcs, tables := d.tables }, s)
   | _, .readReg r => fun s =>
     if d.hasReg r then
       (thread id s).bind fun t =>

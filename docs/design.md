@@ -1133,7 +1133,7 @@ program built from the primitives.
 
 | Effect | Answer | Notes | Built |
 |---|---|---|---|
-| `ctx` | the context record | plain constants only: config, windows, function addresses | yes |
+| `ctx` | the context record | plain constants only: config, windows, function addresses, and the call tables that can be named (the functions of each array declared with function names) | yes |
 | `readReg r` | `BitVec r.type.width` | undefined if a component was never written; predicates are width-1 registers | yes |
 | `writeReg r v` | nothing | | yes |
 | `readComp r i`, `writeComp r i v` | a component of a register | `i` is below the number of components, by its type | yes |
@@ -1586,7 +1586,53 @@ What is built:
     of its type; for an array the element type, the dimensions and the alignment; and a
     value of less than 32 bits is not passed at all. The first version compared the size
     of an array instead of its dimensions and ignored the alignment of values.
-  - Not built: indirect calls, parameters without a size, functions without a body.
+  - *Indirect calls* (2026-11-27). The call site and the call step are as for a direct
+    call. The program of the instruction finds the function: it reads the register that
+    holds the address and looks it up among the addresses of the functions, which a
+    program can ask for (`Ctx.funcs`); then it hands the kernel a call of that function.
+    An address that is no function, and with a list or a table a function that is not
+    listed, is undefined behaviour. Two things changed in the core for this. *A call
+    that does not match the function it reaches is undefined behaviour* and no longer
+    "not defined in the model": through a `.callprototype` it can happen in a valid
+    module, and the spec calls it undefined; for a direct call the rules on modules
+    still exclude it. *A program can ask for the call tables* (`Ctx.tables`): the list
+    of targets of a call through a table is the initializer of an array, and neither a
+    decoder, which sees one instruction, nor a running program saw a declaration's
+    initializer. This is the one part of a declaration a program sees. An alternative
+    was a call site that names a register, with the kernel resolving it; it would have
+    put the lookup into the core a second time. `ptxas` accepts the three kinds for
+    `sm_120`, and on an RTX 5090 each calls the function whose address the register
+    holds (`scripts/probes/indirect-call.ptx`).
+  - *Signatures, not only operands* (2026-11-27, after a review). A constant is an
+    argument for a parameter of every type it has a value of: `1` for a `.u32` and for a
+    `.u64` parameter. So checking the operands of a call against a prototype and against
+    the function separately does not say that the function matches the prototype, and
+    checking them against each function of a list does not say that the functions have
+    one signature. Both are now compared as signatures (`LFunction.signature?`: the
+    shapes of the return values and parameters, the same one for one; a register and a
+    `.param` variable of the same type and alignment are the same shape).
+    *Through a prototype*, the call site names the prototype (`Call.proto`), and the
+    kernel's match (`Call.fits`) requires the function to have its signature; otherwise
+    the call is undefined behaviour, as the spec says. *For a `.calltargets` directive*
+    the spec requires one signature (11.4.2); a linked function keeps the lists of its
+    directives (`LFunction.callTargets`), so that the rule is checked on a directive no
+    call uses too. For a call table the same is checked at the call that names it.
+    `ptxas` checks only the operands, so both rules are stricter than it. Signatures that
+    differ only in compatible types (`.u32`, `.s32`) are different here: the spec does
+    not say what matching is, and the strict reading only makes more calls undefined and
+    more lists invalid.
+  - *A call table is an array of one dimension* (after the same review): `ptxas` refuses
+    a variable that is not an array and an array of arrays as the list of a call, and
+    the spec says "the name of an array".
+  - *An indirect `call.uni` is not defined* (after the same review). `.uni` promises that
+    the threads of a warp have "identical values for the guard predicate and call
+    target". For a direct call without a guard both are the same by construction; for an
+    indirect call the target is what each thread has in its register, and the model has
+    nothing yet that says what a broken promise does.
+  - *An indirect call names a feature* (`indirect call`; PTX 2.1, `sm_20`), as `fma` does
+    for its types, so that the feature table can gate it. The availability of the
+    directives themselves is not checked (see `TODO.md`).
+  - Not built: parameters without a size, functions without a body.
 - **The end of a function body is `unsupported`.** The spec does not say what a thread
   does past the last instruction. `ptxas` accepts a kernel without a final `ret`, and on
   an RTX 5090 it ends like one with it (observed 2026-11-25). The core makes no rule of
@@ -1793,6 +1839,34 @@ instruction is stated with it.
   when the store ends, and the state as it was when the handler stops, for instance for
   an access that leaves the variable it names (`run_store_eq`). A first version skipped
   that check and changed the neighbouring variable.
+- **Calls and returns** (`Logic/Call.lean`, 2026-11-27). The law of `call` is short: its
+  program asks the kernel for a call of the function it names, or of the function whose
+  address its register holds and which it can reach (`Call.behaves_exec`,
+  `Call.behaves_exec_indirect`). What the step does is the kernel's, and is said once:
+  `Step.behaves_call` and `Step.behaves_ret` give the one outcome of the step, the
+  thread as `Step.call` or `Step.ret` leaves it; for a call the answers of the oracle
+  that are left belong to the outcome. When the kernel makes a call is stated as an
+  equivalence in two halves (`Step.call_eq`, `Step.call_ok`): the thread is in a call,
+  the function has a body, the call matches it, the arguments can be read, the oracle's
+  answer is the regions of the frame variables, they can be allocated, and the
+  parameters can be written. Each condition is a run equation of one part of the kernel,
+  which were given names for this (`argValues`, `setParams`, `setDests`); `Step.ret_eq`
+  and `Step.ret_ok` are the same for a return. Where the thread is afterwards holds
+  without looking at values: after a call in a new frame at the first instruction of
+  the function, above the unchanged frame of the caller (`Step.call_frames`,
+  `Step.at_callee`); after a return at the instruction after the `call`
+  (`Step.ret_frames`, `Step.at_return`). Both rest on `Step.SameCall`: passing values
+  changes registers and local memory of a thread and nothing else, and a thread that
+  has ended is in the same call only as one that has ended. For registers: after a call
+  a register parameter holds the value passed for it, if no later parameter is a
+  register with the same number (`Step.call_readReg`, `Step.call_readReg_reg`); the
+  condition is needed, because the kernel takes any list of parameters and with one
+  register twice the last value stays. After a return the thread is written out
+  (`Step.ret_reg`, `Step.ret_none`). A first version (before a review on 2026-11-28)
+  only said that the kernel writes a register parameter and then the others, which is
+  not yet what the register holds afterwards, and its `SameCall` held between an ended
+  thread and a thread with one call. Not yet: what a `.param` variable holds afterwards as a load sees
+  it, and the statement from a call to its return, which is about several steps.
 - **A weakest-precondition calculus was considered and not built.** The two rules above
   are what it would give for operand access, and a law with the state afterwards written
   out already says what did not change. Whether more is needed shows with memory, with
@@ -2266,3 +2340,5 @@ All on 2026-11-16.
 | A law about an instruction is about its program, gives one behaviour with the state afterwards written out, and is lifted to a step once in the core; operands through `Reads`, `Writes` and `setDest`; no weakest-precondition calculus yet (2026-11-27) | 9.2 |
 | A law about an instruction that asks the oracle has the answer as a hypothesis; the bit-exact law of `fma` takes the encoding of its value as a hypothesis, which `PTXLean.Reals` proves (2026-11-27) | 9.2 |
 | Conditions that laws take as hypotheses are inductive predicates or run equations, not definitions by cases, so that using them on a concrete machine does not make Lean evaluate the machine; the laws of memory accesses take their facts before the step, like the others (2026-11-27) | 9.2 |
+| An indirect call is resolved by the program of the instruction, not by the kernel; a call that does not match the function it reaches is undefined behaviour; a program can ask for the declared call tables (2026-11-27) | 8.2, 8.5 |
+| A function matches a prototype, and the functions of a list match each other, as signatures and not through the operands of a call; the call site of a call through a prototype names the prototype; an indirect `call.uni` is not defined (2026-11-27, after a review) | 8.5 |
