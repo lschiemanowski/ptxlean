@@ -375,6 +375,99 @@ theorem Writes.after_setDest {t : DataType} {a : LAtom} {s : Exec} {fit : Fit}
     rw [run_fail] at hv
     cases hv
 
+/-! ## Several sources -/
+
+@[simp] theorem admitted_readAll (t : DataType) (fit : Fit) :
+    ∀ (as : List LAtom) (s : Exec), Admitted d id (Sem.readAll t fit as) s
+  | [], s => admitted_pure _ _
+  | a :: as, s => by
+    show Admitted d id ((Sem.read t a fit).bind fun v =>
+      (Sem.readAll t fit as).bind fun vs => .pure (v :: vs)) s
+    rw [admitted_bind]
+    refine ⟨admitted_read _ _ _ _, fun v s' _ => ?_⟩
+    rw [admitted_bind]
+    exact ⟨admitted_readAll t fit as s', fun _ _ _ => admitted_pure _ _⟩
+
+/-- **Thread `id` reads the operands `as` as the values `xs`**, one for one. -/
+inductive ReadsAll (d : Decls) (id : ThreadId) (t : DataType) (s : Exec) (fit : Fit) :
+    List LAtom → List (BitVec t.width) → Prop where
+  | nil : ReadsAll d id t s fit [] []
+  | cons {a : LAtom} {as : List LAtom} {x : BitVec t.width} {xs : List (BitVec t.width)}
+      (h : Reads d id t a s x fit) (hs : ReadsAll d id t s fit as xs) :
+      ReadsAll d id t s fit (a :: as) (x :: xs)
+
+/-- **Operands that each read as a value read as the list of the values**, and the state
+is as it was. -/
+theorem run_readAll {t : DataType} {fit : Fit} {s : Exec} :
+    ∀ {as : List LAtom} {xs : List (BitVec t.width)},
+      ReadsAll d id t s fit as xs → run d id (Sem.readAll t fit as) s = .ok (xs, s)
+  | _, _, .nil => rfl
+  | a :: as, x :: xs, .cons h hs => by
+    show run d id ((Sem.read t a fit).bind fun v =>
+      (Sem.readAll t fit as).bind fun vs => .pure (v :: vs)) s = _
+    rw [run_bind_of_ok _ _ h, run_bind_of_ok _ _ (run_readAll hs)]
+    rfl
+
+/-- What follows the reading of several operands behaves as it does with their values. -/
+theorem behaves_readAll_bind {t : DataType} {fit : Fit} {s : Exec} {as : List LAtom}
+    {xs : List (BitVec t.width)} (h : ReadsAll d id t s fit as xs)
+    (f : List (BitVec t.width) → Prog Eff β) (out : Except Failure (β × Exec)) :
+    Behaves d id ((Sem.readAll t fit as).bind f) s out ↔ Behaves d id (f xs) s out :=
+  behaves_bind_of_ok ⟨admitted_readAll _ _ _ _, run_readAll h⟩ f out
+
+/-! ## Several destinations -/
+
+/-- The state after thread `id` set destinations to values, one for one, in order. -/
+def setDests (id : ThreadId) (t : DataType) : List LAtom → List (BitVec t.width) → Exec → Exec
+  | a :: as, v :: vs, s => setDests id t as vs (setDest id t a v s)
+  | _, _, s             => s
+
+@[simp] theorem admitted_writeAll (t : DataType) (fit : Fit) :
+    ∀ (as : List LAtom) (vs : List (BitVec t.width)) (s : Exec),
+      Admitted d id (Sem.writeAll t fit as vs) s
+  | [], _, s => admitted_pure _ _
+  | _ :: _, [], s => admitted_pure _ _
+  | a :: as, v :: vs, s => by
+    show Admitted d id ((Sem.write t a v fit).bind fun _ => Sem.writeAll t fit as vs) s
+    rw [admitted_bind]
+    exact ⟨admitted_write _ _ _ _ _, fun _ s' _ => admitted_writeAll t fit as vs s'⟩
+
+/-- **Destinations that can each be written can be written one after the other**, and the
+state afterwards is `setDests`. -/
+theorem run_writeAll {t : DataType} {fit : Fit} :
+    ∀ (as : List LAtom) (vs : List (BitVec t.width)) {s : Exec},
+      (∀ a ∈ as, Writes d id t a s fit) →
+      run d id (Sem.writeAll t fit as vs) s = .ok ((), setDests id t as vs s)
+  | [], _, s, _ => rfl
+  | _ :: _, [], s, _ => rfl
+  | a :: as, v :: vs, s, h => by
+    show run d id ((Sem.write t a v fit).bind fun _ => Sem.writeAll t fit as vs) s = _
+    rw [run_bind_of_ok _ _ (h a List.mem_cons_self v)]
+    exact run_writeAll as vs fun b hb => (h b (List.mem_cons_of_mem _ hb)).after_setDest t a v
+
+theorem behaves_writeAll {t : DataType} {fit : Fit} (as : List LAtom) (vs : List (BitVec t.width))
+    {s : Exec} (h : ∀ a ∈ as, Writes d id t a s fit) :
+    Behaves d id (Sem.writeAll t fit as vs) s (.ok ((), setDests id t as vs s)) :=
+  ⟨admitted_writeAll _ _ _ _ _, run_writeAll as vs h⟩
+
+/-- What follows the writing of several destinations behaves as it does from the state
+with them set. -/
+theorem behaves_writeAll_bind {t : DataType} {fit : Fit} (as : List LAtom)
+    (vs : List (BitVec t.width)) {s : Exec} (h : ∀ a ∈ as, Writes d id t a s fit)
+    (f : Unit → Prog Eff β) (out : Except Failure (β × Exec)) :
+    Behaves d id ((Sem.writeAll t fit as vs).bind f) s out ↔
+      Behaves d id (f ()) (setDests id t as vs s) out :=
+  behaves_bind_of_ok (behaves_writeAll as vs h) f out
+
+/-- A thread that is running is still running after destinations were set. -/
+theorem thread_setDests {t : DataType} : ∀ (as : List LAtom) (vs : List (BitVec t.width))
+    {s : Exec} {th : Thread}, thread id s = .ok th → ∃ th', thread id (setDests id t as vs s) = .ok th'
+  | [], _, s, th, h => ⟨th, h⟩
+  | _ :: _, [], s, th, h => ⟨th, h⟩
+  | a :: as, v :: vs, s, th, h => by
+    obtain ⟨th1, h1⟩ := thread_setDest (t := t) (a := a) v h
+    exact thread_setDests as vs h1
+
 end Interp
 
 end PTX

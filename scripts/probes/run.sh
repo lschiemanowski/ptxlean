@@ -4,7 +4,7 @@
 # 2026-11-21 for the four on initializers and addresses, on 2026-11-24 for those on call
 # frames, positions, clusters, global memory and the size of shared memory, on 2026-11-25 for
 # those on operands, on writes to components and on loads into a wider register, on
-# 2026-11-26 for those on the width of an address in a state space, on predicate constants, on NaN constants, on a return with two lanes in a function, on constants as arguments, and the two on `fma`. The one on indirect calls is of 2026-11-27. Each kernel gets a 64-byte buffer; the output is that
+# 2026-11-26 for those on the width of an address in a state space, on predicate constants, on NaN constants, on a return with two lanes in a function, on constants as arguments, and the two on `fma`. The one on indirect calls is of 2026-11-27, the three on vector loads and the three on vector stores of 2026-11-28. Each kernel gets a 64-byte buffer; the output is that
 # buffer afterwards, lowest address first (a probe that needs more sets SIZE). A probe runs with one thread unless the
 # dimensions of the launch are given.
 #
@@ -27,6 +27,12 @@ check() {
   local got; got="$("$bin" "$1.ptx" k "$2" "${SIZE:-64}" "${@:4}" | tr '\n' ' ' | sed 's/  */ /g')"
   local name="$(basename "$1")${4:+ (${*:4})}"
   if [[ "$got" == "$3"* ]]; then echo "ok    $name"; else echo "FAIL  $name"; echo "  got:      $got"; echo "  expected: $3"; fail=1; fi
+}
+
+# faults NAME MESSAGE: the launch ends with this error.
+faults() {
+  local got; got="$("$bin" "$1.ptx" k 00 64 2>&1 >/dev/null || true)"
+  if [[ "$got" == "$2"* ]]; then echo "ok    $1 ($2)"; else echo "FAIL  $1"; echo "  got:      $got"; echo "  expected: $2"; fail=1; fi
 }
 
 check byte-order 0102030405060708 \
@@ -165,5 +171,25 @@ check shared-64k 00 \
 # a call table holds (docs/design.md, 8.5).
 check indirect-call 00 \
   "0d 00 00 00 05 00 00 00 0d 00 00 00 05 00 00 00 05 00 00 00 01 00 00 00"
+# A vector load extends each element on its own, reads the address before it writes a
+# register of it, and writes nothing under a false guard (docs/design.md, 12).
+check vector-load 00 \
+  "80 00 00 00 81 00 00 00 82 00 00 00 83 00 00 00 80 ff ff ff 81 ff ff ff 82 ff ff ff 83 ff ff ff 80 81 ff ff 82 83 ff ff 80 81 82 83 84 85 86 87 88 89 8a 8b 8c 8d 8e 8f 11 11 11 11 22 22 22 22"
+# A vector load into a list of .b128 registers does not put the elements where the spec
+# says (docs/deviations.md, D7).
+check vector-load-b128 00 \
+  "80 81 82 83 84 85 86 87 80 81 82 83 84 85 86 87 00 00 00 00 00 00 00 00 80 81 82 83 84 85 86 87 80 81 82 83 00 00 00 00 80 81 82 83 00 00 00 00 00 00 00 00 00 00 00 00 80 81 82 83 00 00 00 00"
+# A vector load at an address that is not a multiple of the size of the whole vector
+# faults.
+faults vector-misaligned "error 716"
+# A vector store keeps the low bits of each element, takes constants, components, 128-bit
+# registers and a register twice in a list, and stores nothing under a false guard.
+check vector-store 00 \
+  "44 88 cc 00 dd cc 34 12 88 77 66 55 dd cc bb aa 44 33 22 11 88 77 66 55 cc bb aa 99 00 ff ee dd dd cc bb aa dd cc bb aa 00 00 00 00 00 00 00 00 80 81 82 83 84 85 86 87 11 11 11 11 11 11 11 11"
+faults vector-store-misaligned "error 716"
+# A vector store of an integer or floating-point type from wider registers of a bit type
+# converts the value, where the scalar store keeps the low bits (docs/deviations.md, D8).
+SIZE=48 check vector-store-narrow 00 \
+  "00 00 00 47 00 00 40 40 00 80 00 00 03 00 00 00 00 80 00 00 03 00 00 00 ff ff ff ff 2c 01 2c 01 00 00 00 40 00 00"
 ./launch.sh "$bin" || fail=1
 exit $fail

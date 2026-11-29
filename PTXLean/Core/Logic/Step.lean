@@ -211,6 +211,15 @@ theorem setDest_enter (t : DataType) (a : LAtom) (v : BitVec t.width) (s : Exec)
   simp only [thread?_enter]
   split <;> simp [enter_setThread]
 
+theorem setDests_enter (t : DataType) : ∀ (as : List LAtom) (vs : List (BitVec t.width))
+    (s : Exec), Interp.setDests id t as vs (enter id' s) = enter id' (Interp.setDests id t as vs s)
+  | [], _, s => rfl
+  | _ :: _, [], s => rfl
+  | a :: as, v :: vs, s => by
+    show Interp.setDests id t as vs (Interp.setDest id t a v (enter id' s)) = _
+    rw [setDest_enter, setDests_enter t as vs]
+    rfl
+
 /-! ## Memory where a step begins -/
 
 /-- A program that commutes with the entry of a step, followed by programs that do. -/
@@ -281,11 +290,30 @@ theorem enters_load (acc : Access) (t : DataType) (addr : Nat) (s : Exec) :
       · split <;> rfl
       · rfl
 
+/-- A load of a vector gives the same from the state in which the thread that loads has
+entered its step. -/
+theorem enters_loadVec (acc : Access) (t : DataType) (n addr : Nat) (s : Exec) :
+    Enters d id id (Sem.loadVec acc t n addr) s := by
+  unfold Sem.loadVec
+  refine enters_bind_pure _ ?_
+  unfold Enters
+  rw [Interp.run_perform, Interp.run_perform]
+  simp only [Interp.handle, thread_enter, locate_enter, within_enter]
+  cases Interp.thread id s with
+  | error e => rfl
+  | ok th =>
+    simp only [Except.bind, enter, Machine.mem?_markStarted]
+    split
+    · rfl
+    · split
+      · split <;> rfl
+      · rfl
+
 /-- A store does the same from the state in which the thread that stores has entered its
 step. Stated for the thread itself, as `enters_load`. -/
-theorem enters_store (acc : Access) (t : DataType) (addr : Nat) (v : BitVec t.width) (s : Exec) :
-    Enters d id id (Sem.store acc t addr v) s := by
-  unfold Enters Sem.store
+theorem enters_storeBytes (acc : Access) (addr n : Nat) (v : BitVec (8 * n)) (s : Exec) :
+    Enters d id id (Prog.perform (.store acc addr n v)) s := by
+  unfold Enters
   rw [Interp.run_perform, Interp.run_perform]
   simp only [Interp.handle, thread_enter, locate_enter, within_enter]
   cases Interp.thread id s with
@@ -300,9 +328,18 @@ theorem enters_store (acc : Access) (t : DataType) (addr : Nat) (v : BitVec t.wi
         · rfl
       · rfl
 
-theorem storeAt_enter (acc : Access) (t : DataType) (addr : Nat) (v : BitVec t.width) (s : Exec) :
-    Interp.storeAt id acc t addr v (enter id s) = enter id (Interp.storeAt id acc t addr v s) := by
-  unfold Interp.storeAt
+theorem enters_store (acc : Access) (t : DataType) (addr : Nat) (v : BitVec t.width) (s : Exec) :
+    Enters d id id (Sem.store acc t addr v) s :=
+  enters_storeBytes _ _ _ _ _
+
+theorem enters_storeVec (acc : Access) (t : DataType) (n addr : Nat)
+    (vs : List (BitVec t.width)) (s : Exec) : Enters d id id (Sem.storeVec acc t n addr vs) s :=
+  enters_storeBytes _ _ _ _ _
+
+theorem storeBytesAt_enter (acc : Access) (addr n : Nat) (v : BitVec (8 * n)) (s : Exec) :
+    Interp.storeBytesAt id acc addr n v (enter id s) =
+      enter id (Interp.storeBytesAt id acc addr n v s) := by
+  unfold Interp.storeBytesAt
   simp only [thread_enter, locate_enter, mem?_enter, within_enter]
   cases Interp.thread id s with
   | error e => rfl
@@ -312,12 +349,22 @@ theorem storeAt_enter (acc : Access) (t : DataType) (addr : Nat) (v : BitVec t.w
     | some mem =>
       simp only
       by_cases hw : Interp.within acc id s (Interp.locate acc addr s).1 mem
-          (Interp.locate acc addr s).2 (t.width / 8) = true
+          (Interp.locate acc addr s).2 n = true
       · simp only [hw, ↓reduceIte]
-        cases mem.store (Interp.locate acc addr s).2 (t.width / 8) (v.setWidth _) with
+        cases mem.store (Interp.locate acc addr s).2 n v with
         | error e => rfl
         | ok mem' => simp [enter, Machine.markStarted_setMem]
       · simp only [hw, Bool.false_eq_true, ↓reduceIte]
+
+theorem storeAt_enter (acc : Access) (t : DataType) (addr : Nat) (v : BitVec t.width) (s : Exec) :
+    Interp.storeAt id acc t addr v (enter id s) = enter id (Interp.storeAt id acc t addr v s) :=
+  storeBytesAt_enter _ _ _ _ _
+
+theorem storeVecAt_enter (acc : Access) (t : DataType) (n addr : Nat)
+    (vs : List (BitVec t.width)) (s : Exec) :
+    Interp.storeVecAt id acc t n addr vs (enter id s) =
+      enter id (Interp.storeVecAt id acc t n addr vs s) :=
+  storeBytesAt_enter _ _ _ _ _
 
 end Step
 
@@ -343,11 +390,33 @@ theorem Loads.enter {acc : Access} {t : DataType} {addr : Nat} {s : Exec} {v : B
   unfold Loads at h ⊢
   rw [Step.enters_load acc t addr s, h]; rfl
 
+/-- A load of a vector gives the same where the step of the thread that loads begins. -/
+theorem LoadsVec.enter {acc : Access} {t : DataType} {n addr : Nat} {s : Exec}
+    {vs : List (BitVec t.width)} (h : LoadsVec d id acc t n addr s vs) :
+    LoadsVec d id acc t n addr (Step.enter id s) vs := by
+  unfold LoadsVec at h ⊢
+  rw [Step.enters_loadVec acc t n addr s, h]; rfl
+
 /-- A store that is possible is possible where the step of the thread that stores begins. -/
 theorem Stores.enter {acc : Access} {t : DataType} {addr : Nat} {s : Exec}
     (h : Stores d id acc t addr s) : Stores d id acc t addr (Step.enter id s) := by
   intro v
   rw [Step.enters_store acc t addr v s, h v, Step.storeAt_enter]; rfl
+
+/-- The store of a vector that is possible is possible where the step of the thread that
+stores begins. -/
+theorem StoresVec.enter {acc : Access} {t : DataType} {n addr : Nat} {s : Exec}
+    (h : StoresVec d id acc t n addr s) : StoresVec d id acc t n addr (Step.enter id s) := by
+  intro vs
+  rw [Step.enters_storeVec acc t n addr vs s, h vs, Step.storeVecAt_enter]; rfl
+
+/-- Operands read the same, one for one, where the step begins. -/
+theorem ReadsAll.enter {t : DataType} {fit : Fit} {s : Exec} {as : List LAtom}
+    {xs : List (BitVec t.width)} (h : ReadsAll d id t s fit as xs) :
+    ReadsAll d id t (Step.enter id' s) fit as xs := by
+  induction h with
+  | nil => exact .nil
+  | cons h _ ih => exact .cons h.enter ih
 
 end Interp
 
@@ -441,6 +510,18 @@ theorem behaves_goNext_setDest {s : Exec} {st : LStmt Form} {d : Decls} (hat : A
     (show Interp.thread id (enter id s) = .ok th by rw [thread_enter]; exact hth)
   exact behaves_goNext hat hp hth' out
 
+/-- **A step of an instruction that sets several destinations and goes on.** -/
+theorem behaves_goNext_setDests {s : Exec} {st : LStmt Form} {d : Decls} (hat : At m id s st d)
+    {t : DataType} {as : List LAtom} {vs : List (BitVec t.width)}
+    (hp : Interp.Behaves d id (program sem st) (enter id s)
+      (.ok (.next, Interp.setDests id t as vs (enter id s))))
+    (out : Except Failure Exec) :
+    Behaves sem m id s out ↔ out = .ok (goNext id (Interp.setDests id t as vs (enter id s))) := by
+  obtain ⟨th, hth⟩ := hat.thread
+  obtain ⟨th', hth'⟩ := Interp.thread_setDests (t := t) as vs
+    (show Interp.thread id (enter id s) = .ok th by rw [thread_enter]; exact hth)
+  exact behaves_goNext hat hp hth' out
+
 /-! ## Guards -/
 
 /-- Without a guard, the program of a statement is that of its form. -/
@@ -483,6 +564,19 @@ theorem behaves_goNext_storeAt {s : Exec} {st : LStmt Form} {d : Decls} (hat : A
       out = .ok (goNext id (Interp.storeAt id acc t addr v (enter id s))) := by
   obtain ⟨th, hth⟩ := hat.thread
   obtain ⟨th', hth'⟩ := Interp.thread_storeAt (id := id) acc t addr v
+    (show Interp.thread id (enter id s) = .ok th by rw [thread_enter]; exact hth)
+  exact behaves_goNext hat hp hth' out
+
+/-- **A step of an instruction that stores a vector and goes on.** -/
+theorem behaves_goNext_storeVecAt {s : Exec} {st : LStmt Form} {d : Decls} (hat : At m id s st d)
+    {acc : Access} {t : DataType} {n addr : Nat} {vs : List (BitVec t.width)}
+    (hp : Interp.Behaves d id (program sem st) (enter id s)
+      (.ok (.next, Interp.storeVecAt id acc t n addr vs (enter id s))))
+    (out : Except Failure Exec) :
+    Behaves sem m id s out ↔
+      out = .ok (goNext id (Interp.storeVecAt id acc t n addr vs (enter id s))) := by
+  obtain ⟨th, hth⟩ := hat.thread
+  obtain ⟨th', hth'⟩ := Interp.thread_storeVecAt (id := id) acc t n addr vs
     (show Interp.thread id (enter id s) = .ok th by rw [thread_enter]; exact hth)
   exact behaves_goNext hat hp hth' out
 

@@ -144,6 +144,19 @@ def write (t : DataType) (a : LAtom) (v : BitVec t.width) (fit : Fit := .exact) 
   | .bucket => .pure ()
   | _ => unsupported "an operand that is not a destination"
 
+/-- The values of source operands, in order. Reading changes nothing, so the order does
+not show. -/
+def readAll (t : DataType) (fit : Fit := .exact) : List LAtom → Prog Eff (List (BitVec t.width))
+  | []      => .pure []
+  | a :: as => (read t a fit).bind fun v => (readAll t fit as).bind fun vs => .pure (v :: vs)
+
+/-- Write values to destinations, one for one, in order. With no destination twice the
+order does not show. -/
+def writeAll (t : DataType) (fit : Fit := .exact) :
+    List LAtom → List (BitVec t.width) → Prog Eff Unit
+  | a :: as, v :: vs => (write t a v fit).bind fun _ => writeAll t fit as vs
+  | _, _             => .pure ()
+
 end Sem
 
 end PTX

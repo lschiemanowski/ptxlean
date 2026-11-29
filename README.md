@@ -21,7 +21,7 @@ A formalization of the PTX instruction set in Lean
   disagreement (needs the CUDA toolkit, no GPU). `lake exe instrfuzz 200` runs that many
   random programs of the instructions that are defined on the local GPU and in the core and compares
   every register (needs the CUDA toolkit, `gcc` and an NVIDIA GPU).
-- `scripts/probes/`: small PTX kernels that check assumptions on layout, label scope, initializers, addresses, call frames, thread positions, clusters, global memory across launches, the size of shared memory, operands read with another type, writes to vector components, loads into wider registers, indirect calls and refused launches on a local NVIDIA GPU
+- `scripts/probes/`: small PTX kernels that check assumptions on layout, label scope, initializers, addresses, call frames, thread positions, clusters, global memory across launches, the size of shared memory, operands read with another type, writes to vector components, loads into wider registers, indirect calls, vector loads and stores and refused launches on a local NVIDIA GPU
   (`scripts/probes/run.sh`; needs the CUDA toolkit and `gcc`); `linking.sh` and
   `variables.sh`, which ask `ptxas` whether small modules and declarations are valid and
   which bytes an initializer stores, `literals.sh`, which asks it about decimal

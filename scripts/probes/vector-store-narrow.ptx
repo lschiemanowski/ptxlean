@@ -1,0 +1,53 @@
+// A vector store of an integer or floating-point type from registers of a bit type that
+// are wider than the type.
+//
+// The spec says a source wider than the type is cut to the type's size (9.4.1), for a
+// vector as for a scalar. With CUDA 13.2 on an RTX 5090 the scalar store does that. The
+// vector store converts the value instead, from what the assembler takes the register to
+// hold: an integer to the floating-point type, a floating-point number to the integer
+// type. What a register of a bit type holds depends on the instruction that wrote it, so
+// the core does not define these stores (docs/deviations.md, D8).
+//
+// `x` and `y` are `.b64` registers with 0x8000 and 3, loaded with `ld.b64`; `z` is a
+// `.b32` register with the single 300.5 (43964000), loaded with `ld.f32`; `B` is a
+// `.v2 .b32` register loaded with `ld.v2.f32`, 300.5 twice. The output:
+//   0  `st.global.v2.f32 [buf], {x, y}`: 00 00 00 47 and 00 00 40 40, the singles
+//      32768.0 and 3.0, not 00 80 00 00 and 03 00 00 00
+//   8  `st.global.f32 [buf+8], x` and `[buf+12], y`: 00 80 00 00 and 03 00 00 00
+//  16  `st.global.v2.b32 [buf+16], {x, y}`: 00 80 00 00 and 03 00 00 00
+//  24  `st.global.v2.u8 [buf+24], {z, z}`: ff ff, 300.5 limited to a byte, not 00 00
+//  26  `st.global.v2.u8 [buf+26], B`: ff ff
+//  28  `st.global.v2.s16 [buf+28], {z, z}`: 2c 01 twice, the integer 300, not 00 40
+//  32  `st.global.u8 [buf+32], z` and `st.global.s16 [buf+34], z`: 00, and 00 40
+//  36  `st.global.v2.b8 [buf+36], {z, z}`: 00 00, a bit type is cut
+.version 9.2
+.target sm_120
+.address_size 64
+
+.global .align 16 .b8 g[16] = {0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                               0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+.global .align 8 .b8 h[8] = {0x00, 0x40, 0x96, 0x43, 0x00, 0x40, 0x96, 0x43};
+
+.visible .entry k(.param .u64 pbuf)
+{
+  .reg .u64 %buf;
+  .reg .b64 %x, %y;
+  .reg .b32 %z;
+  .reg .v2 .b32 %B;
+  ld.param.u64 %buf, [pbuf];
+  ld.global.b64 %x, [g];
+  ld.global.b64 %y, [g+8];
+  ld.global.f32 %z, [h];
+  ld.global.v2.f32 %B, [h];
+  st.global.v2.f32 [%buf], {%x, %y};
+  st.global.f32 [%buf+8], %x;
+  st.global.f32 [%buf+12], %y;
+  st.global.v2.b32 [%buf+16], {%x, %y};
+  st.global.v2.u8 [%buf+24], {%z, %z};
+  st.global.v2.u8 [%buf+26], %B;
+  st.global.v2.s16 [%buf+28], {%z, %z};
+  st.global.u8 [%buf+32], %z;
+  st.global.s16 [%buf+34], %z;
+  st.global.v2.b8 [%buf+36], {%z, %z};
+  ret;
+}

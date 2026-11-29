@@ -162,9 +162,9 @@ example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.ident 
 -- ld-guard-component: DEVICE
 example : verdict (ins "ld" ["global", "u32"] [sel "%v" 1, .brackets [.atom (.ident "g")]] (gd "%p"))
     = .undefined := by decide +kernel
--- ld-vector: PART
+-- ld-vector
 example : verdict (ins "ld" ["global", "v4", "u32"] [r "%v", .brackets [.atom (.ident "g")]])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- ld-weak
 example : verdict (ins "ld" ["weak", "global", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
     = .accepted := by decide +kernel
@@ -209,15 +209,154 @@ example : verdict (ins "ld" ["global", "u32"] [.brackets [.atom (.ident "g")], r
 -- ld-third-operand
 example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.ident "g")], n 0])
     = .invalid := by decide +kernel
--- ld-vector-braces: PART
+-- ld-vector-braces
 example : verdict (ins "ld" ["global", "v2", "u32"] [.braces [.ident "%r", .ident "%r2"], .brackets [.atom (.ident "g")]])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- ld-braces-without-vector
 example : verdict (ins "ld" ["global", "u32"] [.braces [.ident "%r", .ident "%r2"], .brackets [.atom (.ident "g")]])
     = .invalid := by decide +kernel
 -- ld-vector-into-scalar
 example : verdict (ins "ld" ["global", "v2", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
     = .invalid := by decide +kernel
+-- ld-vector-v2-register
+example : verdict (ins "ld" ["global", "v2", "u32"] [r "%w", .brackets [.atom (.ident "g")]])
+    = .accepted := by decide +kernel
+-- ld-vector-size-mismatch
+example : verdict (ins "ld" ["global", "v2", "u32"] [r "%v", .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-vector-narrow-type
+example : verdict (ins "ld" ["global", "v4", "u8"] [r "%v", .brackets [.atom (.ident "g")]])
+    = .accepted := by decide +kernel
+-- ld-vector-signed-type
+example : verdict (ins "ld" ["global", "v4", "s8"] [r "%v", .brackets [.atom (.ident "g")]])
+    = .accepted := by decide +kernel
+-- ld-vector-bits-register
+example : verdict (ins "ld" ["global", "v2", "u32"] [r "%vb", .brackets [.atom (.ident "g")]])
+    = .accepted := by decide +kernel
+-- ld-vector-float-type: STRICTER: a scalar load refuses `.f32` for a `.u32` register
+example : verdict (ins "ld" ["global", "v4", "f32"] [r "%v", .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-vector-wide-type
+example : verdict (ins "ld" ["local", "v4", "u64"] [r "%v", .brackets [.atom (.ident "l")]])
+    = .invalid := by decide +kernel
+-- ld-vector-too-wide
+example : verdict (ins "ld" ["global", "v2", "b128"] [.braces [.ident "%q", .ident "%q"], .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-vector-256: PART: a load of 256 bits
+example : verdict (ins "ld" ["global", "v4", "u64"] [.braces [.ident "%d", .ident "%d", .ident "%d", .ident "%d"], .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-vector-256-scalar
+example : verdict (ins "ld" ["global", "v4", "u64"] [r "%d", .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-vector-256-register
+example : verdict (ins "ld" ["global", "v8", "u32"] [r "%v", .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-vector-256-short
+example : verdict (ins "ld" ["global", "v4", "u64"] [.braces [.ident "%d", .ident "%bd"], .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-vector-256-bucket: PART: a load of 256 bits; the bit bucket stands for an element that is not read
+example : verdict (ins "ld" ["global", "v4", "u64"] [.braces [.ident "%d", .bucket, .ident "%bd", .ident "%d"], .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-vector-256-buckets
+example : verdict (ins "ld" ["global", "v4", "u64"] [.braces [.bucket, .bucket, .bucket, .bucket], .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-vector-256-narrow
+example : verdict (ins "ld" ["global", "v4", "u64"] [.braces [.ident "%r", .ident "%r2", .ident "%r", .ident "%r2"], .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-vector-256-float
+example : verdict (ins "ld" ["global", "v4", "u64"] [.braces [.ident "%fd", .ident "%fd", .ident "%fd", .ident "%fd"], .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-vector-256-constant
+example : verdict (ins "ld" ["global", "v4", "u64"] [.braces [.ident "%d", .imm (.int 1), .ident "%bd", .ident "%d"], .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-vector-v8: PART: a load of 256 bits
+example : verdict (ins "ld" ["global", "v8", "u32"] [.braces [.ident "%r", .ident "%r2", .ident "%r", .ident "%r2", .ident "%r", .ident "%r2", .ident "%r", .ident "%r2"], .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-vector-v8-narrow: STRICTER: `.v8` goes with a type of 32 bits
+example : verdict (ins "ld" ["global", "v8", "u8"] [.braces [.ident "%r", .ident "%r2", .ident "%r", .ident "%r2", .ident "%r", .ident "%r2", .ident "%r", .ident "%r2"], .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-vector-list-short
+example : verdict (ins "ld" ["global", "v4", "u32"] [.braces [.ident "%r", .ident "%r2"], .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-vector-list-one
+example : verdict (ins "ld" ["global", "v2", "u32"] [.braces [.ident "%r"], .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-vector-list-twice: the same register twice: undefined behaviour when it is executed
+example : verdict (ins "ld" ["global", "v2", "u32"] [.braces [.ident "%r", .ident "%r"], .brackets [.atom (.ident "g")]])
+    = .accepted := by decide +kernel
+-- ld-vector-list-mixed
+example : verdict (ins "ld" ["global", "v2", "u32"] [.braces [.ident "%r", .ident "%s"], .brackets [.atom (.ident "g")]])
+    = .accepted := by decide +kernel
+-- ld-vector-list-float
+example : verdict (ins "ld" ["global", "v2", "u32"] [.braces [.ident "%r", .ident "%f"], .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-vector-list-wider
+example : verdict (ins "ld" ["global", "v2", "u8"] [.braces [.ident "%r", .ident "%r2"], .brackets [.atom (.ident "g")]])
+    = .accepted := by decide +kernel
+-- ld-vector-list-narrower
+example : verdict (ins "ld" ["global", "v2", "u32"] [.braces [.ident "%h", .ident "%h"], .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-vector-list-widths
+example : verdict (ins "ld" ["global", "v2", "u8"] [.braces [.ident "%r", .ident "%h"], .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-vector-list-bucket: STRICTER: the spec has the bit bucket for the loads of 256 bits only
+example : verdict (ins "ld" ["global", "v2", "u32"] [.braces [.ident "%r", .bucket], .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-vector-list-component: PART
+example : verdict (ins "ld" ["global", "v2", "u32"] [.braces [.ident "%r", .ident "%v" (some 1)], .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-vector-list-pred
+example : verdict (ins "ld" ["global", "v2", "u32"] [.braces [.ident "%p", .ident "%p2"], .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-vector-list-constant
+example : verdict (ins "ld" ["global", "v2", "u32"] [.braces [.ident "%r", .imm (.int 1)], .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-vector-list-float-type: STRICTER: a scalar load refuses `.f32` for a `.u32` register
+example : verdict (ins "ld" ["global", "v2", "f32"] [.braces [.ident "%r", .ident "%r2"], .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-vector-list-b128: DEVICE: D7
+example : verdict (ins "ld" ["global", "v2", "u64"] [.braces [.ident "%q", .ident "%q"], .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-vector-list-int-float: `.u32` and `.f32` do not go together
+example : verdict (ins "ld" ["global", "v2", "b32"] [.braces [.ident "%r", .ident "%f"], .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-vector-list-bits-float: `.b32` goes with both
+example : verdict (ins "ld" ["global", "v2", "b32"] [.braces [.ident "%br", .ident "%f"], .brackets [.atom (.ident "g")]])
+    = .accepted := by decide +kernel
+-- ld-vector-list-chain: STRICTER: every two go together, and `.u32` does not go with `.f32`;
+--   `ptxas` compares each register with the next one only
+example : verdict (ins "ld" ["global", "v4", "b32"] [.braces [.ident "%r", .ident "%br", .ident "%f", .ident "%f"], .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-vector-list-signed-into-b128: DEVICE: a 128-bit register in a list (D7)
+example : verdict (ins "ld" ["global", "v2", "s32"] [.braces [.ident "%q", .ident "%q"], .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-vector-guard
+example : verdict (ins "ld" ["global", "v2", "u32"] [.braces [.ident "%r", .ident "%r2"], .brackets [.atom (.ident "g")]] (gd "%p"))
+    = .accepted := by decide +kernel
+-- ld-vector-guard-register
+example : verdict (ins "ld" ["global", "v4", "u32"] [r "%v", .brackets [.atom (.ident "g")]] (gd "%p"))
+    = .accepted := by decide +kernel
+-- ld-vector-generic
+example : verdict (ins "ld" ["v2", "u32"] [.braces [.ident "%r", .ident "%r2"], .brackets [.atom (.ident "%d")]])
+    = .accepted := by decide +kernel
+-- ld-vector-address-among
+example : verdict (ins "ld" ["v2", "u64"] [.braces [.ident "%d", .ident "%bd"], .brackets [.atom (.ident "%d")]])
+    = .accepted := by decide +kernel
+-- ld-vector-local
+example : verdict (ins "ld" ["local", "v4", "u32"] [r "%v", .brackets [.atom (.ident "l")]])
+    = .accepted := by decide +kernel
+-- ld-vector-shared
+example : verdict (ins "ld" ["shared", "v4", "u32"] [r "%v", .brackets [.atom (.ident "s")]])
+    = .accepted := by decide +kernel
+-- ld-vector-const
+example : verdict (ins "ld" ["const", "v4", "u32"] [r "%v", .brackets [.atom (.ident "c")]])
+    = .accepted := by decide +kernel
+-- ld-vector-param
+example : verdict (ins "ld" ["param", "v2", "u32"] [.braces [.ident "%r", .ident "%r2"], .brackets [.atom (.ident "pbuf")]])
+    = .accepted := by decide +kernel
+-- ld-vector-relaxed: PART
+example : verdict (ins "ld" ["relaxed", "gpu", "global", "v2", "u32"] [.braces [.ident "%r", .ident "%r2"], .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
 -- ld-release: `.release` goes with a store
 example : verdict (ins "ld" ["release", "gpu", "global", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
     = .invalid := by decide +kernel
@@ -304,6 +443,46 @@ def plain : Stmt := ins "ld" ["shared", "u32"] [r "%r", .brackets [.atom (.ident
 example : (validAt ⟨7, 7⟩ cta, validAt ⟨7, 8⟩ cta) = (false, true) := by decide +kernel
 example : (validAt ⟨8, 2⟩ entry, validAt ⟨8, 3⟩ entry) = (false, true) := by decide +kernel
 example : validAt ⟨7, 7⟩ plain = true := by decide +kernel
+
+/-! A written `.weak` is PTX 6.0 on `sm_70` or higher, and an access that names no state
+space is generic addressing, PTX 2.0 on `sm_20` or higher (9.7.10.8, 9.7.10.11). Scalar
+and vector loads and stores name both as features. The table here has their rules, and
+everything else from PTX 1.0 on, so that the old versions and targets can be tried. -/
+
+def olden : FeatureTable := fun f =>
+  if f == PTX.Instructions.weakFeature then some [{ since := ⟨6, 0⟩, rule := .atLeast 70 }]
+  else if f == PTX.Instructions.genericFeature then
+    some [{ since := ⟨2, 0⟩, rule := .atLeast 20 }]
+  else some [{ since := ⟨1, 0⟩, rule := .all }]
+
+/-- Whether a kernel with the instruction is valid at a PTX version on a target. -/
+def validOn (version : Version) (sm : Nat) (i : Stmt) : Bool :=
+  (check olden PTX.Instructions.decoder
+    (modOf [.var (var .shared b8 "s" [some 64]),
+            .func { kind := .entry, name := "k", params := [par u32 "n"],
+                    body := some [reg u32 "%r", reg u32 "%r2", i, ret] }]
+      version sm)).toOption.isSome
+
+def sAddr : Operand := .brackets [.atom (.ident "s")]
+def pair : Operand := .braces [.ident "%r", .ident "%r2"]
+def weakLd : Stmt := ins "ld" ["weak", "shared", "u32"] [r "%r", sAddr]
+def weakVec : Stmt := ins "ld" ["weak", "shared", "v2", "u32"] [pair, sAddr]
+def weakSt : Stmt := ins "st" ["weak", "shared", "u32"] [sAddr, r "%r"]
+def genericLd : Stmt := ins "ld" ["u32"] [r "%r", sAddr]
+def genericVec : Stmt := ins "ld" ["v2", "u32"] [pair, sAddr]
+def genericSt : Stmt := ins "st" ["u32"] [sAddr, r "%r"]
+
+-- `.weak`: not at PTX 5.0, not on `sm_62`, at PTX 6.0 on `sm_70`.
+example : ([weakLd, weakVec, weakSt].map fun i =>
+    (validOn ⟨5, 0⟩ 52 i, validOn ⟨6, 0⟩ 62 i, validOn ⟨6, 0⟩ 70 i))
+    = List.replicate 3 (false, false, true) := by decide +kernel
+-- Generic addressing: not on `sm_13`, on `sm_20`.
+example : ([genericLd, genericVec, genericSt].map fun i =>
+    (validOn ⟨3, 1⟩ 13 i, validOn ⟨3, 1⟩ 20 i))
+    = List.replicate 3 (false, true) := by decide +kernel
+-- An access with a state space and without `.weak` needs neither.
+example : (validOn ⟨3, 1⟩ 13 plain, validOn ⟨5, 0⟩ 52 plain) = (true, true) := by
+  decide +kernel
 
 /-! ### `.param::entry` at run time
 

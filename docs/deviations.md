@@ -142,6 +142,58 @@ to NVIDIA.
 - **Core.** Not defined: the decoder of `st` answers `unsupported` for `st.param` with a
   source register wider than the type.
 
+### D7. A vector load into a list of `.b128` registers
+
+- **Spec.** The registers of a list in braces take the elements of the vector in order
+  (6.4.3), and a destination wider than the type takes the value extended to its size
+  (9.4.1, Table 28, which lists `.b128` as a destination).
+- **Observed** (2026-11-28). `ld.global.v2.u64 {q, r}, [g]` with two `.b128` registers:
+  `q` gets the first element in its low half and again in its upper half, `r` gets zero
+  in its low half and the first element in its upper half. The second element appears
+  in neither. `ld.global.v2.u32` does the same with the element extended to 64 bits. A
+  list of registers of at most 64 bits behaves as the spec says, also when they are
+  wider than the type (`scripts/probes/vector-load.ptx`).
+- **Not checked.** Lists of four; `mov` with a list. A vector store from a list of
+  `.b128` registers does what the spec says (`scripts/probes/vector-store.ptx`).
+- **Reproduce.** `scripts/probes/vector-load-b128.ptx` (in `scripts/probes/run.sh`).
+  Found by `lake exe instrfuzz`, in 17 of 200 programs from seed 140000.
+- **Core.** Not defined: the decoder of `ld` answers `unsupported` for a list with a
+  128-bit register.
+
+### D8. A vector store from wider registers of a bit type
+
+- **Spec.** "When a source operand has a size that exceeds the instruction-type size, the
+  source data is truncated (chopped) to the number of bits specified by the
+  instruction-type size" (9.4.1), and a vector store is a store of each element (8.2.4).
+- **Observed** (2026-11-28). A vector store of an integer or floating-point type whose
+  source is a register of a bit type wider than the type converts the value, from what
+  the assembler takes the register to hold:
+  - `st.global.v2.f32 [a], {x, y}` with two `.b64` registers loaded with `ld.b64`, holding
+    0x8000 and 3, stores the singles 32768.0 and 3.0;
+  - `st.global.v2.u8 [a], {z, z}` with a `.b32` register written by `ld.f32`, `mov.f32`
+    or `fma.f32`, holding 300.5, stores ff ff, the number limited to a byte;
+    `st.global.v2.s16` stores the integer 300; the same from a `.v2 .b32` register loaded
+    with `ld.v2.f32`;
+  - with two `.b128` registers and `st.global.v2.f64` the assembler ends with an internal
+    error (C7907).
+
+  The low bits are stored, as the spec says: by the scalar store in each of these cases;
+  by a vector store of a bit type, from any register; by a vector store of an integer
+  type from registers of an integer type, or from a `.b32` register written by `ld.b32`
+  or `add.u32`.
+- **Reading.** For a vector store that narrows, the assembler converts between its own
+  idea of what a register holds and the type of the store. For a register of an integer
+  type that is a cut; for a register of a bit type it depends on the instruction that
+  wrote the register. This is what D6 shows for `st.param`.
+- **Not checked.** Whether a list that mixes such a register with others is converted as
+  a whole; in one random program it was, in a probe it was not.
+- **Reproduce.** `scripts/probes/vector-store-narrow.ptx` (in `scripts/probes/run.sh`).
+  Found by `lake exe instrfuzz`: 6 of 200 programs from seed 140000 for the
+  floating-point types, programs 150039 and 150150 for the integer types.
+- **Core.** Not defined: the decoder of `st` answers `unsupported` for a vector store of
+  an integer or floating-point type with a source register of a bit type that is wider
+  than the type.
+
 D1 and D2 concern writes to a component of a vector register by an instruction other than a
 plain `mov`. A decoder of any instruction that can write a component should be compared
 with the device before the form is defined.
@@ -202,6 +254,19 @@ example in Lean, and the core rejects the module:
   the 32 bits zero-extended (`call-const-float-for-b32`, `call-const-single-for-f64`;
   `call-const.ptx`); a function with a register parameter of less than 32 bits that is
   declared and not called (`sig-reg-u16-defined`).
+- `scripts/probes/instructions.sh`, on vector loads: the bit bucket in the list of a load
+  of at most 128 bits, where the spec has it for the loads of 256 bits only
+  (`ld-vector-list-bucket`); `.v8` with a type that is not of 32 bits
+  (`ld-vector-v8-narrow`); and a type for a register that a scalar load refuses with it,
+  `ld.v4.f32` into a `.v4 .u32` register and `ld.v2.f32` into a list of `.u32` registers,
+  where `ptxas` rejects `ld.f32` into a `.u32` register (`ld-vector-float-type`,
+  `ld-vector-list-float-type`); and a list whose registers are "similarly typed" (6.4.3)
+  only from each to the next, such as a `.u32`, a `.b32` and two `.f32` registers, where
+  the core asks that every two have compatible types (`ld-vector-list-chain`).
+- `scripts/probes/instructions.sh`, on vector stores, as for the loads: `.v8` with a type
+  that is not of 32 bits (`st-vector-v8-narrow`), a type for a register that a scalar
+  store refuses with it (`st-vector-float-type`, `st-vector-list-float-type`), and a list
+  whose registers go together only from each to the next (`st-vector-list-chain`).
 - `scripts/probes/instructions.sh`, on the list of an indirect call: a `.calltargets`
   directive that names functions with different signatures, where the spec says "all
   functions must have the same type signature" (11.4.2), and a call table of such
@@ -221,6 +286,11 @@ stricter on purpose".
 Forms the text of the spec does not exclude and `ptxas` rejects. No program with them
 reaches a device, so a decoder rejects them too:
 
+- in the list of a vector store, a component of a vector register together with a
+  constant ("must be register or constant"; each goes with a register), and an integer
+  together with a floating-point number, register or constant (`instructions.sh`,
+  `st-vector-list-component-constant`, `st-vector-list-int-constant-float`,
+  `st-vector-list-int-float-constants`);
 - the bit bucket `_` as destination of `mov` or `add` (`instructions.sh`, `mov-bucket`,
   `add-bucket`);
 - a special register as an operand of an instruction other than `mov` and `cvt`

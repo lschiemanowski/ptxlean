@@ -9,7 +9,7 @@ public import PTXLean.Instructions.Address
 
 | Defined | Not defined (decodes as `unsupported`) |
 |---|---|
-| `ld{.weak}{.ss}.type d, [a]` for the fifteen types of the spec, in every state space or with a generic address; `a` a variable or a 64-bit register, with an optional offset; `ld.param` of a variable | the other synchronizations and their scopes; cache operators, hints and a cache policy; the vector forms; `.shared::cluster`, `.param::func`; `ld.param` through a register; a constant address, an array element; 32-bit addressing (`Instructions/Address.lean`) |
+| `ld{.weak}{.ss}.type d, [a]` for the fifteen types of the spec, in every state space or with a generic address; `a` a variable or a 64-bit register, with an optional offset; `ld.param` of a variable; the same with `.v2` or `.v4` for a vector of at most 128 bits, `d` a vector register or a list of registers in braces | the other synchronizations and their scopes; cache operators, hints and a cache policy; the loads of 256 bits (`.v8` with a 32-bit type, `.v4` with a 64-bit type); a component of a vector register or a 128-bit register in a list; `.shared::cluster`, `.param::func`; `ld.param` through a register; a constant address, an array element; 32-bit addressing (`Instructions/Address.lean`) |
 
 The destination register may be wider than the type: the value is extended, with the
 sign for a signed integer type and with zeros otherwise (9.4.1, Table 27).
@@ -17,6 +17,39 @@ sign for a signed integer type and with zeros otherwise (9.4.1, Table 27).
 Where the bytes are is the kernel's to say (`Eff.load`). A load that faults is undefined
 behaviour: bytes that are not allocated, or an address that is not a multiple of the size
 (6.4.1).
+
+**Vector loads** (`VecForm`, `execVec`). `ld.v4.u32 d, [a]` loads four values of type
+`.u32` from the sixteen bytes at `a`, the first from the lowest address, into the
+components of a vector register or into the registers of a list `{d0, d1, d2, d3}`
+(6.4.3). Each value goes to its destination as in a scalar load, extended on its own if
+the register is wider.
+
+* The spec models such a load as one scalar load for each element, "executed in an
+  unspecified order on the elements in the vector" (8.2.4). Here it is one access to all
+  the bytes (`Sem.loadVec`), so the model has no order to choose: the elements are at
+  different addresses, and no other thread acts inside an instruction. The access says
+  how large an element is (`Access.elem`), for whatever later relates the memory
+  operations of an execution.
+* **One access, one region.** This is not the same as a scalar load for each element in
+  every case. The bytes of an access lie in one region of memory, and each variable is a
+  region of its own (`Memory/Basic.lean`). So a vector load whose elements lie in two
+  variables that are next to each other faults as a whole, and is undefined behaviour,
+  although a scalar load of each element ends (`Tests/Instructions/Laws.lean`). The model
+  is stricter than the spec's reading there. Where the variables of a module are
+  relative to each other the spec does not say, so only a program that relies on a
+  layout meets the difference; a vector inside one variable or one allocation does not.
+  That a vector load which ends gives what the scalar loads give is not proved yet.
+* The address must be a multiple of the size of the whole vector (5.4.2); the kernel's
+  load checks that, and the device faults otherwise.
+* The same register twice among the destinations is undefined behaviour: "all elements
+  in vector expression must be unique, otherwise behavior is undefined" (6.4.3).
+* A register of the address may be among the destinations: the address is read first.
+
+Stricter than `ptxas` for a vector: it takes a list in which each register goes with the
+next one, where here every two go together; the bit bucket in every list, where the spec
+has it for the loads of 256 bits only; `.v8` with any type, where the spec has the types
+of 32 bits; and a type for a register that a scalar load refuses with it
+(`ld.v2.f32 {r0, r1}` with `.u32` registers).
 
 Follows `ptxas` where it is narrower than the text of the spec: the bit bucket is not a
 destination; an instruction without a state space does not take a `.const` variable.
@@ -28,11 +61,17 @@ Not defined because the toolchain does not do what the spec says (`docs/deviatio
   guarded or not;
 * D3: a load of type `.s8`, `.s16` or `.s32` into a `.b128` register. Table 28 says the
   value is sign-extended; the device extends it to 64 bits and leaves the upper half
-  zero.
+  zero;
+* D7: a vector load into a list with a `.b128` register. The device writes the first
+  element into both halves of the first register, and the second register does not get
+  the second element.
 
 Checked: the decoder against `ptxas` (`scripts/probes/instructions.sh`, with an example
 for each probe in `Tests/Instructions/Ld.lean`); the program against an RTX 5090 on
-random programs (`lake exe instrfuzz`).
+random programs (`lake exe instrfuzz`); for vector loads, the layout, the extension of
+each element, a register of the address among the destinations, a false guard and the
+fault on an address that is not a multiple of the whole size (`scripts/probes/vectors.ptx`,
+`vector-load.ptx`).
 -/
 
 @[expose] public section
@@ -66,14 +105,97 @@ def is128 : LAtom → Bool
   | .reg r none => r.type.width == 128
   | _           => false
 
-/-- The data operand of a vector form: a list in braces, or a whole vector register. -/
-def isVectorOperand : LOperand → Bool
-  | .braces _ => true
-  | .atom a   => isVector a
-  | _         => false
+/-- `ld.space.vN.t dsts, [addr]`: a vector of as many values of type `t` as there are
+destinations. -/
+structure VecForm where
+  space : Option StateSpace
+  entry : Bool
+  /-- The type of one element. -/
+  t     : DataType
+  /-- Where the elements go, the one at the lowest address first: the components of a
+  vector register, or the registers of a list in braces. -/
+  dsts  : List LAtom
+  addr  : Addr
+  needs : List Feature
+deriving DecidableEq, Repr
 
-/-- Which form an instruction is, if it is one that is defined. -/
-def parse (cfg : Config) (i : LInstr) : Except DecodeError Form :=
+/-- Every destination can be written with the type, and the address computed. -/
+def VecForm.typed (f : VecForm) : Bool :=
+  f.dsts.all (Sem.canWrite f.t · .wide) && f.addr.typed
+
+/-- The type of a scalar register or of a component of a vector register. -/
+def regType : LAtom → Option DataType
+  | .reg r _ => some r.type.base
+  | _        => none
+
+/-- No destination is there twice. -/
+def unique : List LAtom → Bool
+  | []      => true
+  | a :: as => !as.contains a && unique as
+
+/-- Where the `n` elements of a vector of type `t` go: the components of a vector register
+of `n` elements, or the `n` registers of a list in braces, whose types go together. With
+`sink` the bit bucket can stand for an element that is not read, though not for all. -/
+def vecDests (t : DataType) (n : Nat) (sink : Bool := false) :
+    LOperand → Except DecodeError (List LAtom)
+  | .atom (.reg r none) =>
+    if r.type.len == 1 then invalid "ld: a vector is expected as destination"
+    else if r.type.len != n then
+      invalid "ld: the vector register has another number of elements"
+    else if !Fit.wide.accepts t r.type.base then
+      invalid "ld: the destination does not fit the type"
+    else .ok ((List.finRange 4).filterMap fun i =>
+      if i.val < n then some (.reg r (some i)) else none)
+  | .braces as =>
+    if as.length != n then invalid "ld: the list has another number of elements"
+    -- The spec has the bit bucket in a list for the loads of 256 bits only.
+    else if !sink && as.contains .bucket then
+      invalid "ld: the bit bucket in a vector of at most 128 bits"
+    else if as.all (· == .bucket) then invalid "ld: a list of bit buckets only"
+    else if !as.all (fun a => isRegister a || a == .bucket) then
+      invalid "ld: a destination that is not a register"
+    else if !as.all (Sem.canWrite t · .wide) then
+      invalid "ld: a destination does not fit the type"
+    -- "A brace-enclosed list of similarly typed scalars" (6.4.3): here, types that are
+    -- compatible two by two (5.2.1), so `.u32` with `.s32` or `.b32`, `.b32` with `.f32`,
+    -- and not `.u32` with `.f32`. `ptxas` compares each register with the next one only,
+    -- and takes `{u, b, f, f}` with a `.u32`, a `.b32` and two `.f32` registers.
+    else if !(as.filterMap regType).all (fun a => (as.filterMap regType).all a.compatible) then
+      invalid "ld: registers of types that do not go together in a list"
+    else if !as.all Sem.guardSafe then
+      unsupported "ld: a component of a vector register as destination"
+    else if as.any is128 then unsupported "ld: a 128-bit register in a list"
+    else .ok as
+  | _ => invalid "ld: a vector is expected as destination"
+
+/-- Which vector form an instruction is, if it is one that is defined: `n` elements, the
+data operand `d`, the address `addr`. -/
+def parseVec (cfg : Config) (q : Quals) (n : Nat) (policy : Bool) (d : LOperand) (addr : Addr) :
+    Except DecodeError VecForm :=
+  let bits := n * q.type.width
+  if n == 8 && q.type.width != 32 then invalid "ld: .v8 goes with a type of 32 bits"
+  else if bits == 256 && n != 2 then
+    -- `.v8` with a 32-bit type and `.v4` with a 64-bit type (9.7.10.8; PTX 8.8, `sm_100`).
+    -- The destination is a list of that many registers, where the bit bucket can stand
+    -- for an element that is not read.
+    if !(q.space == none || q.space == some .global) then
+      invalid "ld: a load of 256 bits is from global memory"
+    else (vecDests q.type n true d).bind fun _ => unsupported "ld: a load of 256 bits"
+  else if bits > 128 then invalid "ld: a vector of more than 128 bits"
+  else
+    (vecDests q.type n false d).bind fun dsts =>
+      if q.entry && !(addr matches .var _ _) then
+        invalid "ld.param::entry: the name of a kernel parameter is expected"
+      else if policy then unsupported "ld: a cache policy"
+      else if let some why := q.other then unsupported ("ld: " ++ why)
+      else if cfg.addressSize != .a64 then unsupported "ld: 32-bit addressing"
+      else if q.space == some .param && !(addr matches .var _ _) then
+        unsupported "ld.param through a register"
+      else .ok ⟨q.space, q.entry, q.type, dsts, addr, q.needs⟩
+
+/-- Which form an instruction is, if it is one that is defined: a scalar load or a vector
+load. -/
+def parse (cfg : Config) (i : LInstr) : Except DecodeError (Form ⊕ VecForm) :=
   (Quals.of false i.mods).bind fun q =>
     let policy := i.operands.length == 3 && i.mods.contains "L2::cache_hint"
     if !(i.operands.length == 2 || policy) then
@@ -84,9 +206,7 @@ def parse (cfg : Config) (i : LInstr) : Except DecodeError Form :=
         (Addr.of a).bind fun addr =>
           if !addr.goesWith q.space then
             invalid "ld: the state space does not go with the address"
-          else if q.vector then
-            if isVectorOperand d then unsupported "ld: the vector forms"
-            else invalid "ld: a vector is expected as destination"
+          else if let some n := q.vec then (parseVec cfg q n policy d addr).map .inr
           else
             match d with
             | .atom dst =>
@@ -104,15 +224,21 @@ def parse (cfg : Config) (i : LInstr) : Except DecodeError Form :=
                 unsupported "ld: a component of a vector register as destination"
               else if narrowSigned q.type && is128 dst then
                 unsupported "ld: a signed type of less than 64 bits into a 128-bit register"
-              else .ok ⟨q.space, q.entry, q.type, dst, addr, q.needs⟩
+              else .ok (.inl ⟨q.space, q.entry, q.type, dst, addr, q.needs⟩)
             | _ => invalid "ld: the destination is not a register"
       | _ => invalid "ld: a destination and an address are expected"
 
-def decode (cfg : Config) (i : LInstr) : Except DecodeError Form :=
-  (parse cfg i).bind (checked Form.typed)
+def decode (cfg : Config) (i : LInstr) : Except DecodeError (Form ⊕ VecForm) :=
+  (parse cfg i).bind fun
+    | .inl f => (checked Form.typed f).map .inl
+    | .inr f => (checked VecForm.typed f).map .inr
 
 /-- What the form needs to be available: its type, and what its spelling needs. -/
 def features (f : Form) : List Feature := f.t.feature?.toList ++ f.needs
+
+/-- What a vector form needs to be available. The vector sizes `.v2` and `.v4` are as old
+as the instruction. -/
+def featuresVec (f : VecForm) : List Feature := f.t.feature?.toList ++ f.needs
 
 def exec (f : Form) : Prog Eff Control := do
   let (acc, a) ← f.addr.eval f.space f.entry
@@ -120,10 +246,54 @@ def exec (f : Form) : Prog Eff Control := do
   Sem.write f.t f.dst v .wide
   pure .next
 
+/-- Load a vector and write each element to its destination. The same destination twice
+is undefined behaviour (6.4.3). -/
+def execVec (f : VecForm) : Prog Eff Control :=
+  if unique f.dsts then do
+    let (acc, a) ← f.addr.eval f.space f.entry
+    let vs ← Sem.loadVec acc f.t f.dsts.length a
+    Sem.writeAll f.t .wide f.dsts vs
+    pure .next
+  else Sem.undefined (.violated "a vector destination with the same register twice")
+
 /-- What the decoder accepts is well typed. -/
-theorem typed_of_decode {cfg : Config} {i : LInstr} {f : Form} (h : decode cfg i = .ok f) :
-    f.typed = true :=
-  typed_of_bind_checked h
+theorem typed_of_decode {cfg : Config} {i : LInstr} {f : Form}
+    (h : decode cfg i = .ok (.inl f)) : f.typed = true := by
+  unfold decode at h
+  cases hp : parse cfg i with
+  | error e => rw [hp] at h; cases h
+  | ok g =>
+    rw [hp] at h
+    cases g with
+    | inl g =>
+      simp only [Except.bind] at h
+      cases hc : checked Form.typed g with
+      | error e => rw [hc] at h; cases h
+      | ok g' => rw [hc] at h; cases h; exact typed_of_checked hc
+    | inr g =>
+      simp only [Except.bind] at h
+      cases hc : checked VecForm.typed g with
+      | error e => rw [hc] at h; cases h
+      | ok g' => rw [hc] at h; cases h
+
+theorem typed_of_decode_vec {cfg : Config} {i : LInstr} {f : VecForm}
+    (h : decode cfg i = .ok (.inr f)) : f.typed = true := by
+  unfold decode at h
+  cases hp : parse cfg i with
+  | error e => rw [hp] at h; cases h
+  | ok g =>
+    rw [hp] at h
+    cases g with
+    | inl g =>
+      simp only [Except.bind] at h
+      cases hc : checked Form.typed g with
+      | error e => rw [hc] at h; cases h
+      | ok g' => rw [hc] at h; cases h
+    | inr g =>
+      simp only [Except.bind] at h
+      cases hc : checked VecForm.typed g with
+      | error e => rw [hc] at h; cases h
+      | ok g' => rw [hc] at h; cases h; exact typed_of_checked hc
 
 /-! ## What executing it does -/
 
@@ -143,6 +313,32 @@ theorem behaves_exec {s : Exec} (f : Form) {acc : Access} {a : Nat} {v : BitVec 
       Prog.pure Control.next) s _
   rw [he.behaves_bind, hl.behaves_bind, hw.behaves_bind]
   exact Interp.behaves_pure _ _
+
+/-- **What a vector `ld` does.** If no destination is there twice, the address evaluates
+to an access and an address, the values `vs` are loaded from there as one vector, and
+every destination can be written, the program has one behaviour: each destination is set
+to its value, nothing else changes, and control goes on. -/
+theorem behaves_execVec {s : Exec} (f : VecForm) {acc : Access} {a : Nat}
+    {vs : List (BitVec f.t.width)} (hu : unique f.dsts = true)
+    (he : Addr.EvalsTo d id f.space f.entry f.addr s acc a)
+    (hl : Interp.LoadsVec d id acc f.t f.dsts.length a s vs)
+    (hw : ∀ dst ∈ f.dsts, Interp.Writes d id f.t dst s .wide) :
+    Interp.Behaves d id (execVec f) s (.ok (.next, Interp.setDests id f.t f.dsts vs s)) := by
+  unfold execVec
+  simp only [hu, ↓reduceIte]
+  show Interp.Behaves d id ((f.addr.eval f.space f.entry).bind fun r =>
+    (Sem.loadVec r.1 f.t f.dsts.length r.2).bind fun vs =>
+      (Sem.writeAll f.t .wide f.dsts vs).bind fun _ => Prog.pure Control.next) s _
+  rw [he.behaves_bind, hl.behaves_bind, Interp.behaves_writeAll_bind _ _ hw]
+  exact Interp.behaves_pure _ _
+
+/-- **A vector `ld` with the same destination twice is undefined behaviour.** -/
+theorem behaves_execVec_twice {s : Exec} (f : VecForm) (hu : unique f.dsts = false) :
+    Interp.Behaves d id (execVec f) s
+      (.error (.undefined (.violated "a vector destination with the same register twice"))) := by
+  unfold execVec
+  simp only [hu, Bool.false_eq_true, ↓reduceIte]
+  exact ⟨Interp.admitted_fail _ _, Interp.run_fail _ _⟩
 
 end Laws
 

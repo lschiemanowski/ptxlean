@@ -18,7 +18,8 @@ of them, the decoder goes by the opcode, and the program of a form is the one it
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
 So far there are nine, all pilots and all defined in part: `mov`, integer `add`, `ld`,
-`st`, `ret`, `bra`, `setp`, `call`, `fma`.
+`st`, `ret`, `bra`, `setp`, `call`, `fma`. A vector load and a vector store are forms of
+their own (`ldVec`, `stVec`).
 Another opcode of PTX (`Instructions.opcodes`, the reserved instruction keywords of the
 spec) decodes as `unsupported`, and a word that is no opcode as `unknownOpcode`.
 
@@ -41,7 +42,9 @@ inductive Form where
   | mov (f : Mov.Form)
   | add (f : Add.Form)
   | ld (f : Ld.Form)
+  | ldVec (f : Ld.VecForm)
   | st (f : St.Form)
+  | stVec (f : St.VecForm)
   | ret (f : Ret.Form)
   | bra (f : Bra.Form)
   | setp (f : Setp.Form)
@@ -52,8 +55,14 @@ deriving DecidableEq, Repr
 def decode (cfg : Config) (i : LInstr) : Except DecodeError Form :=
   if i.opcode == "mov" then (Mov.decode i).map .mov
   else if i.opcode == "add" then (Add.decode i).map .add
-  else if i.opcode == "ld" then (Ld.decode cfg i).map .ld
-  else if i.opcode == "st" then (St.decode cfg i).map .st
+  else if i.opcode == "ld" then
+    (Ld.decode cfg i).map fun
+      | .inl f => .ld f
+      | .inr f => .ldVec f
+  else if i.opcode == "st" then
+    (St.decode cfg i).map fun
+      | .inl f => .st f
+      | .inr f => .stVec f
   else if i.opcode == "ret" then (Ret.decode i).map .ret
   else if i.opcode == "bra" then (Bra.decode i).map .bra
   else if i.opcode == "setp" then (Setp.decode i).map .setp
@@ -67,7 +76,9 @@ def features : Form → List Feature
   | .mov f => Mov.features f
   | .add f => Add.features f
   | .ld f  => Ld.features f
+  | .ldVec f => Ld.featuresVec f
   | .st f  => St.features f
+  | .stVec f => St.featuresVec f
   | .ret f => Ret.features f
   | .bra f => Bra.features f
   | .setp f => Setp.features f
@@ -81,7 +92,9 @@ def exec : Form → Prog Eff Control
   | .mov f => Mov.exec f
   | .add f => Add.exec f
   | .ld f  => Ld.exec f
+  | .ldVec f => Ld.execVec f
   | .st f  => St.exec f
+  | .stVec f => St.execVec f
   | .ret f => Ret.exec f
   | .bra f => Bra.exec f
   | .setp f => Setp.exec f
@@ -98,7 +111,9 @@ def Form.typed : Form → Bool
   | .mov f => f.typed
   | .add f => f.typed
   | .ld f  => f.typed
+  | .ldVec f => f.typed
   | .st f  => f.typed
+  | .stVec f => f.typed
   | .ret _ => true
   | .bra _ => true
   | .setp f => f.typed
@@ -121,11 +136,19 @@ theorem typed_of_decode {cfg : Config} {i : LInstr} {f : Form} (h : decode cfg i
     · split at h
       · cases hl : Ld.decode cfg i with
         | error e => rw [hl] at h; cases h
-        | ok g => rw [hl] at h; cases h; exact Ld.typed_of_decode hl
+        | ok g =>
+          rw [hl] at h
+          cases g with
+          | inl g => cases h; exact Ld.typed_of_decode hl
+          | inr g => cases h; exact Ld.typed_of_decode_vec hl
       · split at h
         · cases hs : St.decode cfg i with
           | error e => rw [hs] at h; cases h
-          | ok g => rw [hs] at h; cases h; exact St.typed_of_decode hs
+          | ok g =>
+            rw [hs] at h
+            cases g with
+            | inl g => cases h; exact St.typed_of_decode hs
+            | inr g => cases h; exact St.typed_of_decode_vec hs
         · split at h
           · cases hr : Ret.decode i with
             | error e => rw [hr] at h; cases h

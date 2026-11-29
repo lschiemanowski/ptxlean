@@ -109,17 +109,162 @@ example : verdict (ins "st" ["release", "cta", "shared", "u32"] [.brackets [.ato
 -- st-cache-operator: PART
 example : verdict (ins "st" ["global", "wb", "u32"] [.brackets [.atom (.ident "g")], r "%r"])
     = .undefined := by decide +kernel
--- st-vector: PART
+-- st-vector
 example : verdict (ins "st" ["global", "v4", "u32"] [.brackets [.atom (.ident "g")], r "%v"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- st-operands-swapped
 example : verdict (ins "st" ["global", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
     = .invalid := by decide +kernel
 -- st-one-operand
 example : verdict (ins "st" ["global", "u32"] [.brackets [.atom (.ident "g")]])
     = .invalid := by decide +kernel
--- st-vector-braces: PART
+-- st-vector-braces
 example : verdict (ins "st" ["global", "v2", "u32"] [.brackets [.atom (.ident "g")], .braces [.ident "%r", .ident "%r2"]])
+    = .accepted := by decide +kernel
+-- st-vector-v2-register
+example : verdict (ins "st" ["global", "v2", "u32"] [.brackets [.atom (.ident "g")], r "%w"])
+    = .accepted := by decide +kernel
+-- st-vector-size-mismatch
+example : verdict (ins "st" ["global", "v2", "u32"] [.brackets [.atom (.ident "g")], r "%v"])
+    = .invalid := by decide +kernel
+-- st-vector-scalar-source
+example : verdict (ins "st" ["global", "v2", "u32"] [.brackets [.atom (.ident "g")], r "%r"])
+    = .invalid := by decide +kernel
+-- st-vector-narrow-type
+example : verdict (ins "st" ["global", "v4", "u8"] [.brackets [.atom (.ident "g")], r "%v"])
+    = .accepted := by decide +kernel
+-- st-vector-bits-register
+example : verdict (ins "st" ["global", "v2", "u32"] [.brackets [.atom (.ident "g")], r "%vb"])
+    = .accepted := by decide +kernel
+-- st-vector-float-type: STRICTER: a scalar store refuses `.f32` for a `.u32` register
+example : verdict (ins "st" ["global", "v4", "f32"] [.brackets [.atom (.ident "g")], r "%v"])
+    = .invalid := by decide +kernel
+-- st-vector-wide-type
+example : verdict (ins "st" ["global", "v4", "u64"] [.brackets [.atom (.ident "g")], r "%v"])
+    = .invalid := by decide +kernel
+-- st-vector-too-wide
+example : verdict (ins "st" ["global", "v2", "b128"] [.brackets [.atom (.ident "g")], .braces [.ident "%q", .ident "%q"]])
+    = .invalid := by decide +kernel
+-- st-vector-256: PART: a store of 256 bits
+example : verdict (ins "st" ["global", "v4", "u64"] [.brackets [.atom (.ident "g")], .braces [.ident "%d", .ident "%bd", .ident "%d", .ident "%bd"]])
+    = .undefined := by decide +kernel
+-- st-vector-256-bucket: PART: a store of 256 bits; the bit bucket stands for an element that is not written
+example : verdict (ins "st" ["global", "v4", "u64"] [.brackets [.atom (.ident "g")], .braces [.ident "%d", .bucket, .ident "%bd", .ident "%d"]])
+    = .undefined := by decide +kernel
+-- st-vector-256-scalar
+example : verdict (ins "st" ["global", "v4", "u64"] [.brackets [.atom (.ident "g")], r "%d"])
+    = .invalid := by decide +kernel
+-- st-vector-256-buckets
+example : verdict (ins "st" ["global", "v4", "u64"] [.brackets [.atom (.ident "g")], .braces [.bucket, .bucket, .bucket, .bucket]])
+    = .invalid := by decide +kernel
+-- st-vector-256-local
+example : verdict (ins "st" ["local", "v4", "u64"] [.brackets [.atom (.ident "l")], .braces [.ident "%d", .ident "%bd", .ident "%d", .ident "%bd"]])
+    = .invalid := by decide +kernel
+-- st-vector-v8: PART: a store of 256 bits
+example : verdict (ins "st" ["global", "v8", "u32"] [.brackets [.atom (.ident "g")], .braces [.ident "%r", .ident "%r2", .ident "%r", .ident "%r2", .ident "%r", .ident "%r2", .ident "%r", .ident "%r2"]])
+    = .undefined := by decide +kernel
+-- st-vector-v8-narrow: STRICTER: `.v8` goes with a type of 32 bits
+example : verdict (ins "st" ["global", "v8", "u8"] [.brackets [.atom (.ident "g")], .braces [.ident "%r", .ident "%r2", .ident "%r", .ident "%r2", .ident "%r", .ident "%r2", .ident "%r", .ident "%r2"]])
+    = .invalid := by decide +kernel
+-- st-vector-list-short
+example : verdict (ins "st" ["global", "v4", "u32"] [.brackets [.atom (.ident "g")], .braces [.ident "%r", .ident "%r2"]])
+    = .invalid := by decide +kernel
+-- st-vector-list-twice
+example : verdict (ins "st" ["global", "v2", "u32"] [.brackets [.atom (.ident "g")], .braces [.ident "%r", .ident "%r"]])
+    = .accepted := by decide +kernel
+-- st-vector-list-constant
+example : verdict (ins "st" ["global", "v2", "u32"] [.brackets [.atom (.ident "g")], .braces [.ident "%r", .imm (.int 7)]])
+    = .accepted := by decide +kernel
+-- st-vector-list-constants
+example : verdict (ins "st" ["global", "v2", "u32"] [.brackets [.atom (.ident "g")], .braces [.imm (.int 1), .imm (.int 2)]])
+    = .accepted := by decide +kernel
+-- st-vector-list-float-constant-int-type
+example : verdict (ins "st" ["global", "v2", "u32"] [.brackets [.atom (.ident "g")], .braces [.ident "%r", .imm (.float (3/2))]])
+    = .invalid := by decide +kernel
+-- st-vector-list-mixed
+example : verdict (ins "st" ["global", "v2", "u32"] [.brackets [.atom (.ident "g")], .braces [.ident "%r", .ident "%s"]])
+    = .accepted := by decide +kernel
+-- st-vector-list-int-float
+example : verdict (ins "st" ["global", "v2", "b32"] [.brackets [.atom (.ident "g")], .braces [.ident "%r", .ident "%f"]])
+    = .invalid := by decide +kernel
+-- st-vector-list-bits-float
+example : verdict (ins "st" ["global", "v2", "b32"] [.brackets [.atom (.ident "g")], .braces [.ident "%br", .ident "%f"]])
+    = .accepted := by decide +kernel
+-- st-vector-list-chain: STRICTER: every two registers go together; ptxas compares each with the next one only
+example : verdict (ins "st" ["global", "v4", "b32"] [.brackets [.atom (.ident "g")], .braces [.ident "%r", .ident "%br", .ident "%f", .ident "%f"]])
+    = .invalid := by decide +kernel
+-- st-vector-list-wider
+example : verdict (ins "st" ["global", "v2", "u8"] [.brackets [.atom (.ident "g")], .braces [.ident "%r", .ident "%r2"]])
+    = .accepted := by decide +kernel
+-- st-vector-list-narrower
+example : verdict (ins "st" ["global", "v2", "u32"] [.brackets [.atom (.ident "g")], .braces [.ident "%h", .ident "%h"]])
+    = .invalid := by decide +kernel
+-- st-vector-list-widths
+example : verdict (ins "st" ["global", "v2", "u8"] [.brackets [.atom (.ident "g")], .braces [.ident "%r", .ident "%h"]])
+    = .invalid := by decide +kernel
+-- st-vector-list-component
+example : verdict (ins "st" ["global", "v2", "u32"] [.brackets [.atom (.ident "g")], .braces [.ident "%r", .ident "%v" (some 1)]])
+    = .accepted := by decide +kernel
+-- st-vector-list-b128: DEVICE: D8. The device stores the low bits here, but what it does
+--   with a wider register of a bit type depends on what wrote the register.
+example : verdict (ins "st" ["global", "v2", "u64"] [.brackets [.atom (.ident "g")], .braces [.ident "%q", .ident "%q"]])
+    = .undefined := by decide +kernel
+-- st-vector-list-pred
+example : verdict (ins "st" ["global", "v2", "u32"] [.brackets [.atom (.ident "g")], .braces [.ident "%p", .ident "%p2"]])
+    = .invalid := by decide +kernel
+-- st-vector-list-bucket
+example : verdict (ins "st" ["global", "v2", "u32"] [.brackets [.atom (.ident "g")], .braces [.ident "%r", .bucket]])
+    = .invalid := by decide +kernel
+-- st-vector-list-special: PART: a special register in a list
+example : verdict (ins "st" ["global", "v2", "u32"] [.brackets [.atom (.ident "g")], .braces [.ident "%r", .ident "%laneid"]])
+    = .undefined := by decide +kernel
+-- st-vector-list-float-type: STRICTER: a scalar store refuses `.f32` for a `.u32` register
+example : verdict (ins "st" ["global", "v2", "f32"] [.brackets [.atom (.ident "g")], .braces [.ident "%r", .ident "%r2"]])
+    = .invalid := by decide +kernel
+-- st-vector-list-component-constant
+example : verdict (ins "st" ["global", "v2", "u32"] [.brackets [.atom (.ident "g")], .braces [.ident "%v" (some 1), .imm (.int 5)]])
+    = .invalid := by decide +kernel
+-- st-vector-list-int-constant-float
+example : verdict (ins "st" ["global", "v2", "b32"] [.brackets [.atom (.ident "g")], .braces [.ident "%f", .imm (.int 5)]])
+    = .invalid := by decide +kernel
+-- st-vector-list-bits-float-constant
+example : verdict (ins "st" ["global", "v2", "b32"] [.brackets [.atom (.ident "g")], .braces [.ident "%br", .imm (.f32Bits 0x3f800000)]])
+    = .accepted := by decide +kernel
+-- st-vector-list-int-float-constants
+example : verdict (ins "st" ["global", "v2", "b32"] [.brackets [.atom (.ident "g")], .braces [.imm (.int 5), .imm (.f32Bits 0x3f800000)]])
+    = .invalid := by decide +kernel
+-- st-vector-float-wider: DEVICE: D8
+example : verdict (ins "st" ["global", "v2", "f32"] [.brackets [.atom (.ident "g")], .braces [.ident "%bd", .ident "%bd"]])
+    = .undefined := by decide +kernel
+-- st-vector-bits-wider
+example : verdict (ins "st" ["global", "v2", "b32"] [.brackets [.atom (.ident "g")], .braces [.ident "%bd", .ident "%bd"]])
+    = .accepted := by decide +kernel
+-- st-vector-int-from-wider-bits: DEVICE: D8
+example : verdict (ins "st" ["global", "v2", "u8"] [.brackets [.atom (.ident "g")], .braces [.ident "%br", .ident "%br"]])
+    = .undefined := by decide +kernel
+-- st-vector-int-from-bits-vector: DEVICE: D8
+example : verdict (ins "st" ["global", "v2", "u8"] [.brackets [.atom (.ident "g")], r "%vb"])
+    = .undefined := by decide +kernel
+-- st-vector-bits-from-wider-float: a store of a bit type cuts every source
+example : verdict (ins "st" ["global", "v2", "b16"] [.brackets [.atom (.ident "g")], .braces [.ident "%f", .ident "%f"]])
+    = .accepted := by decide +kernel
+-- st-vector-guard
+example : verdict (ins "st" ["global", "v2", "u32"] [.brackets [.atom (.ident "g")], .braces [.ident "%r", .ident "%r2"]] (gd "%p"))
+    = .accepted := by decide +kernel
+-- st-vector-generic
+example : verdict (ins "st" ["v2", "u32"] [.brackets [.atom (.ident "%d")], .braces [.ident "%r", .ident "%r2"]])
+    = .accepted := by decide +kernel
+-- st-vector-local
+example : verdict (ins "st" ["local", "v4", "u32"] [.brackets [.atom (.ident "l")], r "%v"])
+    = .accepted := by decide +kernel
+-- st-vector-shared
+example : verdict (ins "st" ["shared", "v4", "u32"] [.brackets [.atom (.ident "s")], r "%v"])
+    = .accepted := by decide +kernel
+-- st-vector-const
+example : verdict (ins "st" ["const", "v4", "u32"] [.brackets [.atom (.ident "c")], r "%v"])
+    = .invalid := by decide +kernel
+-- st-vector-relaxed: PART
+example : verdict (ins "st" ["relaxed", "gpu", "global", "v2", "u32"] [.brackets [.atom (.ident "g")], .braces [.ident "%r", .ident "%r2"]])
     = .undefined := by decide +kernel
 -- st-acquire: `.acquire` goes with a load
 example : verdict (ins "st" ["acquire", "gpu", "global", "u32"] [.brackets [.atom (.ident "g")], r "%r"])

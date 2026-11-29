@@ -1,0 +1,27 @@
+// A vector load at an address that is a multiple of the size of an element and not of
+// the size of the whole vector. The spec says vector loads and stores "require addresses
+// aligned to a multiple of the access size" (5.4.2). On an RTX 5090 the launch ends with
+// error 716, a misaligned address. In the core such a load is undefined behaviour: the
+// load of a vector is one access to all its bytes (`Sem.loadVec`).
+//
+// All four elements are used afterwards. With only one of them used the assembler loads
+// that one alone, and there is no fault: what the device does with a misaligned vector
+// load depends on what the assembler makes of it, as undefined behaviour may.
+.version 9.2
+.target sm_120
+.address_size 64
+
+.global .align 16 .b8 g[32];
+
+.visible .entry k(.param .u64 pbuf)
+{
+  .reg .u64 %buf;
+  .reg .u32 %a, %b, %c, %d;
+  ld.param.u64 %buf, [pbuf];
+  ld.global.v4.u32 {%a, %b, %c, %d}, [g+4];
+  st.global.u32 [%buf], %a;
+  st.global.u32 [%buf+4], %b;
+  st.global.u32 [%buf+8], %c;
+  st.global.u32 [%buf+12], %d;
+  ret;
+}

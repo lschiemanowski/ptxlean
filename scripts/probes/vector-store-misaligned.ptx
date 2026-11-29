@@ -1,0 +1,17 @@
+// A vector store at an address that is a multiple of the size of an element and not of
+// the size of the whole vector (5.4.2). On an RTX 5090 the launch ends with error 716, a
+// misaligned address. In the core such a store is undefined behaviour: the store of a
+// vector is one access to all its bytes (`Sem.storeVec`).
+.version 9.2
+.target sm_120
+.address_size 64
+
+.visible .entry k(.param .u64 pbuf)
+{
+  .reg .u64 %buf;
+  .reg .u32 %a, %b, %c, %d;
+  ld.param.u64 %buf, [pbuf];
+  mov.u32 %a, 1; mov.u32 %b, 2; mov.u32 %c, 3; mov.u32 %d, 4;
+  st.global.v4.u32 [%buf+4], {%a, %b, %c, %d};
+  ret;
+}

@@ -9,7 +9,7 @@ public import PTXLean.Instructions.Address
 
 | Defined | Not defined (decodes as `unsupported`) |
 |---|---|
-| `st{.weak}{.ss}.type [a], b` for the fifteen types of the spec, in `.global`, `.local` and `.shared` space or with a generic address; `st.param` to a `.param` variable of the function, which passes an argument to a call or sets a return value (7.1; where it may stand is a rule on the module, `Instructions/Calls.lean`); `a` a variable or a 64-bit register, with an optional offset; `b` a register, a component of a vector register, or a constant | the other synchronizations and their scopes; cache operators, hints and a cache policy; the vector forms; `.shared::cluster`; `st.param` through a register, and `st.param` from a register wider than the type; a constant address, an array element; 32-bit addressing (`Instructions/Address.lean`) |
+| `st{.weak}{.ss}.type [a], b` for the fifteen types of the spec, in `.global`, `.local` and `.shared` space or with a generic address; `st.param` to a `.param` variable of the function, which passes an argument to a call or sets a return value (7.1; where it may stand is a rule on the module, `Instructions/Calls.lean`); `a` a variable or a 64-bit register, with an optional offset; `b` a register, a component of a vector register, or a constant; the same with `.v2` or `.v4` for a vector of at most 128 bits, `b` a vector register or a list in braces of registers, components and constants | the other synchronizations and their scopes; cache operators, hints and a cache policy; the stores of 256 bits (`.v8` with a 32-bit type, `.v4` with a 64-bit type); a special register in a list; a vector of an integer or floating-point type from a wider register of a bit type; `.shared::cluster`; `st.param` through a register, and `st.param` from a register wider than the type; a constant address, an array element; 32-bit addressing (`Instructions/Address.lean`) |
 
 The source register may be wider than the type: its low bits are stored (9.4.1,
 Table 28).
@@ -17,6 +17,29 @@ Table 28).
 Where the bytes go is the kernel's to say (`Eff.store`). A store that faults is undefined
 behaviour: bytes that are not allocated or are read-only, as constant memory and the
 kernel parameters are, or an address that is not a multiple of the size (6.4.1).
+
+**Vector stores** (`VecForm`, `execVec`), as the vector loads (`Instructions/Ld.lean`).
+`st.v4.u32 [a], b` stores four values of type `.u32` in the sixteen bytes at `a`, the
+first at the lowest address: the components of a vector register, or the items of a list
+`{b0, b1, b2, b3}`, each a register, a component or a constant (6.4.3). Of each source the
+low bits are stored, as in a scalar store. It is one access to all the bytes
+(`Sem.storeVec`): the address is a multiple of the size of the whole vector (5.4.2), and
+the bytes lie in one region of memory. The same register can be a source twice.
+
+Stricter than `ptxas` for a vector, as for `ld`: a list in which each register goes with
+the next one, where here every two go together; `.v8` with any type; and a type for a
+register that a scalar store refuses with it (`st.v2.f32` from `.u32` registers).
+
+Follows `ptxas` where it is narrower for a vector: a list does not have a component
+together with a constant. Not defined because the device does not do what the spec says
+(`docs/deviations.md`, D8): a vector store of an integer or floating-point type from a
+register of a bit type that is wider than the type. The spec cuts the source to the size
+of the type. The device converts it instead, from what the assembler takes the register
+to hold: `st.v2.u8` from a `.b32` register that a floating-point instruction wrote stores
+the number limited to a byte, `st.v2.f32` from a `.b64` register that an integer
+instruction wrote stores the integer as a single. What a register of a bit type holds is
+not a property of the store, so no such store is defined. A register of an integer type
+is cut as the spec says, and so is every source of a store of a bit type.
 
 Not defined because the toolchain does not do what the spec says (`docs/deviations.md`,
 D6): `st.param` with a source register wider than the type. The spec says the low bits
@@ -32,7 +55,10 @@ one with `.const` does not exist ("stores to const memory are illegal").
 
 Checked: the decoder against `ptxas` (`scripts/probes/instructions.sh`, with an example
 for each probe in `Tests/Instructions/St.lean`); the program against an RTX 5090 on
-random programs (`lake exe instrfuzz`).
+random programs (`lake exe instrfuzz`); for vector stores, the low bits of each element,
+constants, components and 128-bit registers in a list, a register twice, a false guard,
+and the fault on an address that is not a multiple of the whole size
+(`scripts/probes/vector-store.ptx`, `vector-store-misaligned.ptx`).
 -/
 
 @[expose] public section
@@ -61,14 +87,123 @@ def wider (t : DataType) : LAtom → Bool
   | .reg r _ => decide (t.width < r.type.base.width)
   | _        => false
 
-/-- The data operand of a vector form: a list in braces, or a whole vector register. -/
-def isVectorOperand : LOperand → Bool
-  | .braces _ => true
-  | .atom a   => isVector a
+/-- `st.space.vN.t [addr], srcs`: a vector of as many values of type `t` as there are
+sources. -/
+structure VecForm where
+  space : Option StateSpace
+  /-- The type of one element. -/
+  t     : DataType
+  addr  : Addr
+  /-- What the elements are, the one for the lowest address first: the components of a
+  vector register, or the items of a list in braces. -/
+  srcs  : List LAtom
+  needs : List Feature
+deriving DecidableEq, Repr
+
+/-- Every source can be read with the type, and the address computed. -/
+def VecForm.typed (f : VecForm) : Bool :=
+  f.srcs.all (Sem.canRead f.t · .wide) && f.addr.typed
+
+/-- The type of a scalar register or of a component of a vector register. -/
+def regType : LAtom → Option DataType
+  | .reg r _ => some r.type.base
+  | _        => none
+
+/-- Whether an item of a list is of a floating-point kind or of an integer kind: a
+register by its type, a constant by how it is written. A register of a bit type goes with
+both, and has none. -/
+def floatKind : LAtom → Option Bool
+  | .reg r _ =>
+    if r.type.base.elem.isFloat then some true
+    else if r.type.base.elem.isInt then some false else none
+  | .imm c   => some c.int?.isNone
+  | _        => none
+
+/-- A register of a bit type, or a component of one. -/
+def bitsReg : LAtom → Bool
+  | .reg r _ => r.type.base.elem.isBits
+  | _        => false
+
+/-- A component of a vector register. -/
+def isComponent : LAtom → Bool
+  | .reg _ (some _) => true
+  | _               => false
+
+/-- A constant. -/
+def isConst : LAtom → Bool
+  | .imm _ => true
+  | _      => false
+
+/-- A special register, or a component of one. -/
+def isSreg : LAtom → Bool
+  | .sreg _ _ => true
   | _         => false
 
-/-- Which form an instruction is, if it is one that is defined. -/
-def parse (cfg : Config) (i : LInstr) : Except DecodeError Form :=
+/-- What the `n` elements of a vector of type `t` are: the components of a vector register
+of `n` elements, or the `n` items of a list in braces, registers whose types go together
+and constants. With `sink` the bit bucket can stand for an element that is not written,
+though not for all. -/
+def vecSrcs (t : DataType) (n : Nat) (sink : Bool) : LOperand → Except DecodeError (List LAtom)
+  | .atom (.reg r none) =>
+    if r.type.len == 1 then invalid "st: a vector is expected as source"
+    else if r.type.len != n then
+      invalid "st: the vector register has another number of elements"
+    else if !Fit.wide.accepts t r.type.base then invalid "st: the source does not fit the type"
+    else .ok ((List.finRange 4).filterMap fun i =>
+      if i.val < n then some (.reg r (some i)) else none)
+  | .braces as =>
+    if as.length != n then invalid "st: the list has another number of elements"
+    else if !sink && as.contains .bucket then invalid "st: the bit bucket is not a source"
+    else if as.all (· == .bucket) then invalid "st: a list of bit buckets only"
+    else if !as.all (fun a => isValue a || isSreg a || a == .bucket) then
+      invalid "st: a source that is not a register or a constant"
+    else if !(as.filter fun a => isValue a).all (Sem.canRead t · .wide) then
+      invalid "st: a source does not fit the type"
+    -- As for `ld`: the registers of a list have types that are compatible two by two.
+    else if !(as.filterMap regType).all (fun a => (as.filterMap regType).all a.compatible) then
+      invalid "st: registers of types that do not go together in a list"
+    -- An integer does not stand with a floating-point number, register or constant; a
+    -- register of a bit type stands with both. `ptxas` says so for neighbours.
+    else if (as.filterMap floatKind).contains true && (as.filterMap floatKind).contains false then
+      invalid "st: integers and floating-point numbers in one list"
+    -- `ptxas` refuses a list with a component and a constant ("must be register or
+    -- constant"), though it takes each with a register. The core follows it.
+    else if as.any isComponent && as.any isConst then
+      invalid "st: a component and a constant in one list"
+    -- `ptxas` takes a special register in a list, and not as the source of a scalar store.
+    else if as.any isSreg then unsupported "st: a special register in a list"
+    else .ok as
+  | _ => invalid "st: a vector is expected as source"
+
+/-- Which vector form an instruction is, if it is one that is defined: `n` elements, the
+address `addr`, the data operand `b`. -/
+def parseVec (cfg : Config) (q : Quals) (n : Nat) (policy : Bool) (addr : Addr) (b : LOperand) :
+    Except DecodeError VecForm :=
+  let bits := n * q.type.width
+  if n == 8 && q.type.width != 32 then invalid "st: .v8 goes with a type of 32 bits"
+  else if bits == 256 && n != 2 then
+    -- `.v8` with a 32-bit type and `.v4` with a 64-bit type (9.7.10.11; PTX 8.8, `sm_100`).
+    if !(q.space == none || q.space == some .global) then
+      invalid "st: a store of 256 bits is to global memory"
+    else (vecSrcs q.type n true b).bind fun _ => unsupported "st: a store of 256 bits"
+  else if bits > 128 then invalid "st: a vector of more than 128 bits"
+  else
+    (vecSrcs q.type n false b).bind fun srcs =>
+      if policy then unsupported "st: a cache policy"
+      else if let some why := q.other then unsupported ("st: " ++ why)
+      else if q.space == some .param && !(addr matches .var _ _) then
+        unsupported "st.param through a register"
+      else if q.space == some .param && srcs.any (wider q.type) then
+        unsupported "st.param: a source register wider than the type"
+      else if !q.type.elem.isBits && srcs.any (fun a => wider q.type a && bitsReg a) then
+        unsupported "st: a vector of an integer or floating-point type from a wider \
+          register of a bit type"
+      else if cfg.addressSize != .a64 then unsupported "st: 32-bit addressing"
+      else .ok ⟨q.space, q.type, addr, srcs, q.needs⟩
+
+/-- Which form an instruction is, if it is one that is defined: a scalar store or a vector
+store. -/
+def parse (cfg : Config) (i : LInstr) : Except DecodeError (Form ⊕ VecForm) :=
   (Quals.of true i.mods).bind fun q =>
     let policy := i.operands.length == 3 && i.mods.contains "L2::cache_hint"
     if !(i.operands.length == 2 || policy) then invalid "st: an address and a source are expected"
@@ -84,9 +219,7 @@ def parse (cfg : Config) (i : LInstr) : Except DecodeError Form :=
               | .var v _ => v.scope == .function && v.space == .param
               | .reg _ _ => true) then
             invalid "st.param: a .param variable of the function is expected"
-          else if q.vector then
-            if isVectorOperand b then unsupported "st: the vector forms"
-            else invalid "st: a vector is expected as source"
+          else if let some n := q.vec then (parseVec cfg q n policy addr b).map .inr
           else
             match b with
             | .atom src =>
@@ -100,15 +233,20 @@ def parse (cfg : Config) (i : LInstr) : Except DecodeError Form :=
               else if q.space == some .param && wider q.type src then
                 unsupported "st.param: a source register wider than the type"
               else if cfg.addressSize != .a64 then unsupported "st: 32-bit addressing"
-              else .ok ⟨q.space, q.type, addr, src, q.needs⟩
+              else .ok (.inl ⟨q.space, q.type, addr, src, q.needs⟩)
             | _ => invalid "st: the source is not a register or a constant"
       | _ => invalid "st: an address and a source are expected"
 
-def decode (cfg : Config) (i : LInstr) : Except DecodeError Form :=
-  (parse cfg i).bind (checked Form.typed)
+def decode (cfg : Config) (i : LInstr) : Except DecodeError (Form ⊕ VecForm) :=
+  (parse cfg i).bind fun
+    | .inl f => (checked Form.typed f).map .inl
+    | .inr f => (checked VecForm.typed f).map .inr
 
 /-- What the form needs to be available: its type, and what its spelling needs. -/
 def features (f : Form) : List Feature := f.t.feature?.toList ++ f.needs
+
+/-- What a vector form needs to be available. -/
+def featuresVec (f : VecForm) : List Feature := f.t.feature?.toList ++ f.needs
 
 def exec (f : Form) : Prog Eff Control := do
   let v ← Sem.read f.t f.src .wide
@@ -116,10 +254,51 @@ def exec (f : Form) : Prog Eff Control := do
   Sem.store acc f.t a v
   pure .next
 
+/-- Read the sources and store them as one vector. -/
+def execVec (f : VecForm) : Prog Eff Control := do
+  let vs ← Sem.readAll f.t .wide f.srcs
+  let (acc, a) ← f.addr.eval f.space
+  Sem.storeVec acc f.t f.srcs.length a vs
+  pure .next
+
 /-- What the decoder accepts is well typed. -/
-theorem typed_of_decode {cfg : Config} {i : LInstr} {f : Form} (h : decode cfg i = .ok f) :
-    f.typed = true :=
-  typed_of_bind_checked h
+theorem typed_of_decode {cfg : Config} {i : LInstr} {f : Form}
+    (h : decode cfg i = .ok (.inl f)) : f.typed = true := by
+  unfold decode at h
+  cases hp : parse cfg i with
+  | error e => rw [hp] at h; cases h
+  | ok g =>
+    rw [hp] at h
+    cases g with
+    | inl g =>
+      simp only [Except.bind] at h
+      cases hc : checked Form.typed g with
+      | error e => rw [hc] at h; cases h
+      | ok g' => rw [hc] at h; cases h; exact typed_of_checked hc
+    | inr g =>
+      simp only [Except.bind] at h
+      cases hc : checked VecForm.typed g with
+      | error e => rw [hc] at h; cases h
+      | ok g' => rw [hc] at h; cases h
+
+theorem typed_of_decode_vec {cfg : Config} {i : LInstr} {f : VecForm}
+    (h : decode cfg i = .ok (.inr f)) : f.typed = true := by
+  unfold decode at h
+  cases hp : parse cfg i with
+  | error e => rw [hp] at h; cases h
+  | ok g =>
+    rw [hp] at h
+    cases g with
+    | inl g =>
+      simp only [Except.bind] at h
+      cases hc : checked Form.typed g with
+      | error e => rw [hc] at h; cases h
+      | ok g' => rw [hc] at h; cases h
+    | inr g =>
+      simp only [Except.bind] at h
+      cases hc : checked VecForm.typed g with
+      | error e => rw [hc] at h; cases h
+      | ok g' => rw [hc] at h; cases h; exact typed_of_checked hc
 
 /-! ## What executing it does -/
 
@@ -139,6 +318,21 @@ theorem behaves_exec {s : Exec} (f : Form) {acc : Access} {a : Nat} {v : BitVec 
     (f.addr.eval f.space).bind fun r => (Sem.store r.1 f.t r.2 v).bind fun _ =>
       Prog.pure Control.next) s _
   rw [hr.behaves_bind, he.behaves_bind, hs.behaves_bind]
+  exact Interp.behaves_pure _ _
+
+/-- **What a vector `st` does.** If the sources read as the values `vs`, the address
+evaluates to an access and an address, and a vector can be stored there, the program has
+one behaviour: the vector is stored, nothing else changes, and control goes on. -/
+theorem behaves_execVec {s : Exec} (f : VecForm) {acc : Access} {a : Nat}
+    {vs : List (BitVec f.t.width)} (hr : Interp.ReadsAll d id f.t s .wide f.srcs vs)
+    (he : Addr.EvalsTo d id f.space false f.addr s acc a)
+    (hs : Interp.StoresVec d id acc f.t f.srcs.length a s) :
+    Interp.Behaves d id (execVec f) s
+      (.ok (.next, Interp.storeVecAt id acc f.t f.srcs.length a vs s)) := by
+  show Interp.Behaves d id ((Sem.readAll f.t .wide f.srcs).bind fun vs =>
+    (f.addr.eval f.space).bind fun r => (Sem.storeVec r.1 f.t f.srcs.length r.2 vs).bind fun _ =>
+      Prog.pure Control.next) s _
+  rw [Interp.behaves_readAll_bind hr, he.behaves_bind, hs.behaves_bind]
   exact Interp.behaves_pure _ _
 
 end Laws

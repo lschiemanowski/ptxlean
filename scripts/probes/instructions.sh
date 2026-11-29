@@ -308,7 +308,6 @@ probe ld-unsigned-into-b128          ok  'ld.global.u8 %q, [g];'
 probe ld-guard                       ok  '@%p ld.global.u32 %r, [g];'
 # DEVICE
 probe ld-guard-component             ok  '@%p ld.global.u32 %v.y, [g];'
-# PART
 probe ld-vector                      ok  'ld.global.v4.u32 %v, [g];'
 probe ld-weak                        ok  'ld.weak.global.u32 %r, [g];'
 # PART
@@ -331,10 +330,69 @@ probe ld-one-operand                 err 'ld.global.u32 %r;'
 probe ld-operands-swapped            err 'ld.global.u32 [g], %r;'
 probe ld-third-operand               err 'ld.global.u32 %r, [g], 0;'
 
-# PART
 probe ld-vector-braces               ok  'ld.global.v2.u32 {%r, %r2}, [g];'
 probe ld-braces-without-vector       err 'ld.global.u32 {%r, %r2}, [g];'
 probe ld-vector-into-scalar          err 'ld.global.v2.u32 %r, [g];'
+probe ld-vector-v2-register            ok  'ld.global.v2.u32 %w, [g];'
+probe ld-vector-size-mismatch          err 'ld.global.v2.u32 %v, [g];'
+probe ld-vector-narrow-type            ok  'ld.global.v4.u8 %v, [g];'
+probe ld-vector-signed-type            ok  'ld.global.v4.s8 %v, [g];'
+probe ld-vector-bits-register          ok  'ld.global.v2.u32 %vb, [g];'
+# STRICTER: a scalar load refuses `.f32` for a `.u32` register
+probe ld-vector-float-type             ok  'ld.global.v4.f32 %v, [g];'
+probe ld-vector-wide-type              err 'ld.global.v4.u64 %v, [l];'
+probe ld-vector-too-wide               err 'ld.global.v2.b128 {%q, %q}, [g];'
+# PART: a load of 256 bits
+probe ld-vector-256                    ok  'ld.global.v4.u64 {%d, %d, %d, %d}, [g];'
+probe ld-vector-256-scalar             err 'ld.global.v4.u64 %d, [g];'
+probe ld-vector-256-register           err 'ld.global.v8.u32 %v, [g];'
+probe ld-vector-256-short              err 'ld.global.v4.u64 {%d, %bd}, [g];'
+# PART: a load of 256 bits; the bit bucket stands for an element that is not read
+probe ld-vector-256-bucket             ok  'ld.global.v4.u64 {%d, _, %bd, %d}, [g];'
+probe ld-vector-256-buckets            err 'ld.global.v4.u64 {_, _, _, _}, [g];'
+probe ld-vector-256-narrow             err 'ld.global.v4.u64 {%r, %r2, %r, %r2}, [g];'
+probe ld-vector-256-float              err 'ld.global.v4.u64 {%fd, %fd, %fd, %fd}, [g];'
+probe ld-vector-256-constant           err 'ld.global.v4.u64 {%d, 1, %bd, %d}, [g];'
+# PART: a load of 256 bits
+probe ld-vector-v8                     ok  'ld.global.v8.u32 {%r, %r2, %r, %r2, %r, %r2, %r, %r2}, [g];'
+# STRICTER: `.v8` goes with a type of 32 bits
+probe ld-vector-v8-narrow              ok  'ld.global.v8.u8 {%r, %r2, %r, %r2, %r, %r2, %r, %r2}, [g];'
+probe ld-vector-list-short             err 'ld.global.v4.u32 {%r, %r2}, [g];'
+probe ld-vector-list-one               err 'ld.global.v2.u32 {%r}, [g];'
+# the same register twice: undefined behaviour when it is executed
+probe ld-vector-list-twice             ok  'ld.global.v2.u32 {%r, %r}, [g];'
+probe ld-vector-list-mixed             ok  'ld.global.v2.u32 {%r, %s}, [g];'
+probe ld-vector-list-float             err 'ld.global.v2.u32 {%r, %f}, [g];'
+probe ld-vector-list-wider             ok  'ld.global.v2.u8 {%r, %r2}, [g];'
+probe ld-vector-list-narrower          err 'ld.global.v2.u32 {%h, %h}, [g];'
+probe ld-vector-list-widths            err 'ld.global.v2.u8 {%r, %h}, [g];'
+# STRICTER: the spec has the bit bucket for the loads of 256 bits only
+probe ld-vector-list-bucket            ok  'ld.global.v2.u32 {%r, _}, [g];'
+# PART
+probe ld-vector-list-component         ok  'ld.global.v2.u32 {%r, %v.y}, [g];'
+probe ld-vector-list-pred              err 'ld.global.v2.u32 {%p, %p2}, [g];'
+probe ld-vector-list-constant          err 'ld.global.v2.u32 {%r, 1}, [g];'
+# STRICTER: a scalar load refuses `.f32` for a `.u32` register
+probe ld-vector-list-float-type        ok  'ld.global.v2.f32 {%r, %r2}, [g];'
+# DEVICE: a 128-bit register in a list (D7)
+probe ld-vector-list-signed-into-b128  ok  'ld.global.v2.s32 {%q, %q}, [g];'
+# DEVICE: D7
+probe ld-vector-list-b128          ok  'ld.global.v2.u64 {%q, %q}, [g];'
+probe ld-vector-list-int-float     err 'ld.global.v2.b32 {%r, %f}, [g];'
+probe ld-vector-list-bits-float    ok  'ld.global.v2.b32 {%br, %f}, [g];'
+# STRICTER: ptxas compares each register with the next one only; .u32 and .f32 are in
+# one list here
+probe ld-vector-list-chain         ok  'ld.global.v4.b32 {%r, %br, %f, %f}, [g];'
+probe ld-vector-guard                  ok  '@%p ld.global.v2.u32 {%r, %r2}, [g];'
+probe ld-vector-guard-register         ok  '@%p ld.global.v4.u32 %v, [g];'
+probe ld-vector-generic                ok  'ld.v2.u32 {%r, %r2}, [%d];'
+probe ld-vector-address-among          ok  'ld.v2.u64 {%d, %bd}, [%d];'
+probe ld-vector-local                  ok  'ld.local.v4.u32 %v, [l];'
+probe ld-vector-shared                 ok  'ld.shared.v4.u32 %v, [s];'
+probe ld-vector-const                  ok  'ld.const.v4.u32 %v, [c];'
+probe ld-vector-param                  ok  'ld.param.v2.u32 {%r, %r2}, [pbuf];'
+# PART
+probe ld-vector-relaxed                ok  'ld.relaxed.gpu.global.v2.u32 {%r, %r2}, [g];'
 probe ld-release                     err 'ld.release.gpu.global.u32 %r, [g];'
 probe ld-relaxed-without-scope       err 'ld.relaxed.global.u32 %r, [g];'
 probe ld-volatile-scope              err 'ld.volatile.cta.global.u32 %r, [g];'
@@ -396,13 +454,72 @@ probe st-guard                       ok  '@%p st.global.u32 [g], %r;'
 probe st-release                     ok  'st.release.cta.shared.u32 [s], %r;'
 # PART
 probe st-cache-operator              ok  'st.global.wb.u32 [g], %r;'
-# PART
 probe st-vector                      ok  'st.global.v4.u32 [g], %v;'
 probe st-operands-swapped            err 'st.global.u32 %r, [g];'
 probe st-one-operand                 err 'st.global.u32 [g];'
 
-# PART
 probe st-vector-braces               ok  'st.global.v2.u32 [g], {%r, %r2};'
+probe st-vector-v2-register            ok  'st.global.v2.u32 [g], %w;'
+probe st-vector-size-mismatch          err 'st.global.v2.u32 [g], %v;'
+probe st-vector-scalar-source          err 'st.global.v2.u32 [g], %r;'
+probe st-vector-narrow-type            ok  'st.global.v4.u8 [g], %v;'
+probe st-vector-bits-register          ok  'st.global.v2.u32 [g], %vb;'
+# STRICTER: a scalar store refuses `.f32` for a `.u32` register
+probe st-vector-float-type             ok  'st.global.v4.f32 [g], %v;'
+probe st-vector-wide-type              err 'st.global.v4.u64 [g], %v;'
+probe st-vector-too-wide               err 'st.global.v2.b128 [g], {%q, %q};'
+# PART: a store of 256 bits
+probe st-vector-256                    ok  'st.global.v4.u64 [g], {%d, %bd, %d, %bd};'
+# PART: a store of 256 bits; the bit bucket stands for an element that is not written
+probe st-vector-256-bucket             ok  'st.global.v4.u64 [g], {%d, _, %bd, %d};'
+probe st-vector-256-scalar             err 'st.global.v4.u64 [g], %d;'
+probe st-vector-256-buckets            err 'st.global.v4.u64 [g], {_, _, _, _};'
+probe st-vector-256-local              err 'st.local.v4.u64 [l], {%d, %bd, %d, %bd};'
+# PART: a store of 256 bits
+probe st-vector-v8                     ok  'st.global.v8.u32 [g], {%r, %r2, %r, %r2, %r, %r2, %r, %r2};'
+# STRICTER: `.v8` goes with a type of 32 bits
+probe st-vector-v8-narrow              ok  'st.global.v8.u8 [g], {%r, %r2, %r, %r2, %r, %r2, %r, %r2};'
+probe st-vector-list-short             err 'st.global.v4.u32 [g], {%r, %r2};'
+probe st-vector-list-twice             ok  'st.global.v2.u32 [g], {%r, %r};'
+probe st-vector-list-constant          ok  'st.global.v2.u32 [g], {%r, 7};'
+probe st-vector-list-constants         ok  'st.global.v2.u32 [g], {1, 2};'
+probe st-vector-list-float-constant-int-type err 'st.global.v2.u32 [g], {%r, 1.5};'
+probe st-vector-list-mixed             ok  'st.global.v2.u32 [g], {%r, %s};'
+probe st-vector-list-int-float         err 'st.global.v2.b32 [g], {%r, %f};'
+probe st-vector-list-bits-float        ok  'st.global.v2.b32 [g], {%br, %f};'
+# STRICTER: every two registers go together; ptxas compares each with the next one only
+probe st-vector-list-chain             ok  'st.global.v4.b32 [g], {%r, %br, %f, %f};'
+probe st-vector-list-wider             ok  'st.global.v2.u8 [g], {%r, %r2};'
+probe st-vector-list-narrower          err 'st.global.v2.u32 [g], {%h, %h};'
+probe st-vector-list-widths            err 'st.global.v2.u8 [g], {%r, %h};'
+probe st-vector-list-component         ok  'st.global.v2.u32 [g], {%r, %v.y};'
+# DEVICE: D8
+probe st-vector-list-b128              ok  'st.global.v2.u64 [g], {%q, %q};'
+probe st-vector-list-pred              err 'st.global.v2.u32 [g], {%p, %p2};'
+probe st-vector-list-bucket            err 'st.global.v2.u32 [g], {%r, _};'
+# PART: a special register in a list
+probe st-vector-list-special           ok  'st.global.v2.u32 [g], {%r, %laneid};'
+# STRICTER: a scalar store refuses `.f32` for a `.u32` register
+probe st-vector-list-float-type        ok  'st.global.v2.f32 [g], {%r, %r2};'
+probe st-vector-list-component-constant  err 'st.global.v2.u32 [g], {%v.y, 5};'
+probe st-vector-list-int-constant-float  err 'st.global.v2.b32 [g], {%f, 5};'
+probe st-vector-list-bits-float-constant ok  'st.global.v2.b32 [g], {%br, 0f3f800000};'
+probe st-vector-list-int-float-constants err 'st.global.v2.b32 [g], {5, 0f3f800000};'
+# DEVICE: D8
+probe st-vector-float-wider              ok  'st.global.v2.f32 [g], {%bd, %bd};'
+probe st-vector-bits-wider               ok  'st.global.v2.b32 [g], {%bd, %bd};'
+# DEVICE: D8
+probe st-vector-int-from-wider-bits  ok  'st.global.v2.u8 [g], {%br, %br};'
+# DEVICE: D8
+probe st-vector-int-from-bits-vector ok  'st.global.v2.u8 [g], %vb;'
+probe st-vector-bits-from-wider-float ok 'st.global.v2.b16 [g], {%f, %f};'
+probe st-vector-guard                  ok  '@%p st.global.v2.u32 [g], {%r, %r2};'
+probe st-vector-generic                ok  'st.v2.u32 [%d], {%r, %r2};'
+probe st-vector-local                  ok  'st.local.v4.u32 [l], %v;'
+probe st-vector-shared                 ok  'st.shared.v4.u32 [s], %v;'
+probe st-vector-const                  err 'st.const.v4.u32 [c], %v;'
+# PART
+probe st-vector-relaxed                ok  'st.relaxed.gpu.global.v2.u32 [g], {%r, %r2};'
 probe st-acquire                     err 'st.acquire.gpu.global.u32 [g], %r;'
 probe st-load-cache-operator         err 'st.global.ca.u32 [g], %r;'
 probe st-prefetch-size               err 'st.global.L2::64B.u32 [g], %r;'
@@ -789,6 +906,10 @@ probe call-same-var                ok  'call (pa), pinc, (pa);'
 probe call-st-twice                ok  'st.param.u32 [pa], %r; st.param.u32 [pa], %r2; call (pr1), pinc, (pa);'
 probe call-ld-twice                ok  'call (pr1), pinc, (pa); ld.param.u32 %r, [pr1]; ld.param.u32 %r2, [pr1];'
 probe call-st-bytes                ok  'st.param.u8 [big+3], %b; call (bigr), arr, (big); ld.param.u8 %r, [bigr+2];'
+# a vector store passes an argument like a scalar one
+probe call-st-vector               ok  'st.param.v2.u32 [big], {%r, %r2}; call (bigr), arr, (big);'
+# a vector load collects a result like a scalar one
+probe call-ld-vector               ok  'call (bigr), arr, (big); ld.param.v2.u32 {%r, %r2}, [bigr];'
 # DEVICE: the low bits by the spec; the device converts a known float constant (param-store.ptx)
 probe call-st-wider-register       ok  'st.param.u32 [pa], %d; call (pr1), pinc, (pa);'
 probe call-guarded-with-param      ok  'st.param.u32 [pa], %r; @%p call (pr1), pinc, (pa); ld.param.u32 %r, [pr1];'

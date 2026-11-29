@@ -381,12 +381,56 @@ Outside the core:
       Not done: what a `.param` variable of the callee holds after the call, and one of
       the caller after the return, as `ld.param` sees it (compiled code passes values
       this way); the statement from a call to its return (needs `Run`)
-- [ ] Before steps 5 to 10 of the pilot, in this order: one form with a vector
-      operand (`ld.v4` or `st.v2`), with how the open element order is modelled put to
-      the user first; `add`: `add.sat.u32`, floating-point `add` with a rounding
-      modifier, mixed-precision `add` (the rest of `add` with steps 5, 6 and 8)
+- [x] Vector loads (2026-11-28): `ld` with `.v2` or `.v4` for at most 128 bits, into a
+      vector register or a list of registers in braces (`Ld.VecForm`, `Ld.execVec`). One
+      access to all the bytes (`Sem.loadVec`); the access descriptor says how large an
+      element is (`Access.elem`), and the model has no element order. The address is a
+      multiple of the size of the whole vector; the same register twice among the
+      destinations is undefined behaviour. Law `Ld.behaves_execVec`, with
+      `Interp.LoadsVec`, `Interp.setDests` and `Step.behaves_goNext_setDests` in
+      `Logic`. The rules around calls take a vector load as a scalar one (`Calls.loadAddr?`).
+      39 new probes against `ptxas`, three GPU probes (`vector-load.ptx`,
+      `vector-misaligned.ptx`, `vector-load-b128.ptx`), stepped examples with the values
+      the device gave, the law applied to a linked kernel, and vector loads in the
+      programs of `instrfuzz`, which found two things: `ptxas` refuses a list in which a
+      `.u32` and an `.f32` register stand next to each other (the registers of a list
+      now have types that are compatible two by two), and the device does not put the
+      elements into a list of `.b128` registers as the spec says (deviation D7).
+      Revised on 2026-11-28 after a review: the explanation no longer says that a vector
+      load is the scalar loads of its elements in every case (a vector over two regions
+      faults as a whole; test in `Tests/Instructions/Laws.lean`); a written `.weak` and
+      an access without a state space name features (`weakFeature`, `genericFeature`),
+      for scalar and vector loads and for stores; the destination of a load of 256 bits
+      is checked before the form is said to be valid and not defined. 8 more probes.
+      Open: the theorem that a vector load which ends gives what the scalar loads of its
+      elements give (needs that the regions of a memory do not overlap). Decided the
+      same day: a vector access stays one access in one region, for loads and stores.
+      Not defined: the loads of 256 bits (`.v8` with a 32-bit type, `.v4` with a 64-bit
+      type; PTX 8.8, `sm_100`), with the bit bucket in their lists; a component of a
+      vector register in a list; a 128-bit register in a list (D7)
+- [x] Vector stores (2026-11-28): `st` with `.v2` or `.v4` for at most 128 bits, from a
+      vector register or a list in braces of registers, components and constants
+      (`St.VecForm`, `St.execVec`), as the vector loads: one access to all the bytes
+      (`Sem.storeVec`, `Sem.pack`), at a multiple of the size of the whole vector. Law
+      `St.behaves_execVec`, with `Interp.ReadsAll`, `Interp.StoresVec` and
+      `Interp.storeVecAt` in `Logic`; the laws of stores are now proved once for a store
+      of bytes (`storeBytesAt`) and the scalar and the vector ones follow. The rules
+      around calls take a vector store as a scalar one. 46 new probes against `ptxas`,
+      three GPU probes (`vector-store.ptx`, `vector-store-misaligned.ptx`,
+      `vector-store-narrow.ptx`), stepped examples with the values the device gave, the
+      law applied to a linked kernel, and vector stores in the programs of `instrfuzz`,
+      which found three things: `ptxas` refuses a list with a component and a constant,
+      and one with an integer next to a floating-point number (both invalid now); and
+      the device converts the value of a wider register of a bit type in a vector store
+      of an integer or floating-point type, where the spec cuts it (deviation D8).
+      Not defined: the stores of 256 bits; a special register in a list; a vector of an
+      integer or floating-point type from a wider register of a bit type (D8)
+- [ ] Before steps 5 to 10 of the pilot: `add`: `add.sat.u32`, floating-point `add` with
+      a rounding modifier, mixed-precision `add` (the rest of `add` with steps 5, 6 and 8)
 - [ ] `Logic`: laws that say when a step is undefined; rules for whole runs (needs `Run`)
 - [ ] The feature table of the instruction library needs, for what is defined so far:
+      `.weak` (PTX 6.0, `sm_70`) and `generic addressing` (PTX 2.0, `sm_20`) of `ld` and
+      `st`; `indirect call` (PTX 2.1, `sm_20`);
       `fma.f32` (PTX 2.0, `sm_20`), `fma.f64` (PTX 1.4, `sm_13`); and `setp` with `.f64`
       (`sm_13`), which no form names yet
 - [ ] A stronger condition on the oracle's NaN where a statement needs one: `isNaNBits`

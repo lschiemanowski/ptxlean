@@ -292,7 +292,35 @@ def genAccess (area : Area) (t : DataType) : Gen (List String × Operand) := do
   let named ← if area.generic then chance 2 3 else pure true
   return ((if named then [area.space] else []) ++ [typeName t], at_ area.name off)
 
+/-- A vector load of at most 128 bits: two or four elements, at an address that is a
+multiple of the size of the whole vector, into the vector register or into a list of
+different registers whose types go together. The same register twice would be undefined behaviour,
+and is not generated. -/
+def genLdVec (pool : Pool) : Gen Stmt := do
+  let n ← pick [2, 4]
+  let t ← pick (Instructions.memTypes.filter fun t => n * t.width ≤ 128)
+  let area ← pick pool.areas
+  let bytes := n * (t.width / 8)
+  let off := (← rand ((areaBytes - bytes) / bytes + 1)) * bytes
+  let named ← if area.generic then chance 2 3 else pure true
+  let mods := (if named then [area.space] else []) ++ ["v" ++ toString n, typeName t]
+  -- Not defined, and so not generated: a 128-bit register in a list (docs/deviations.md,
+  -- D7).
+  let fits := pool.places.filter fun p =>
+    t.acceptsWide p.type && !isComponent p && p.type != b128
+  let whole := n == 4 && t.acceptsWide u32 && pool.places.any isComponent
+  if whole && (← chance 1 2) then
+    return op "ld" mods [.atom (.ident vec), at_ area.name off] (← genAnyGuard pool)
+  if fits.isEmpty then return ← genMov pool
+  -- The registers of a list have types that are compatible two by two.
+  let start ← rand fits.length
+  let chosen := ((fits.drop start) ++ (fits.take start)).foldl (init := ([] : List Place))
+    fun acc p => if acc.length < n && acc.all (·.type.compatible p.type) then acc ++ [p] else acc
+  if chosen.length < n then return ← genMov pool
+  return op "ld" mods [.braces (chosen.map (·.atom)), at_ area.name off] (← genAnyGuard pool)
+
 def genLd (pool : Pool) : Gen Stmt := do
+  if ← chance 1 4 then return ← genLdVec pool
   let t ← pick Instructions.memTypes
   let (mods, addr) ← genAccess (← pick pool.areas) t
   -- Not defined, and so not generated: a component as destination, and a signed type of
@@ -304,7 +332,45 @@ def genLd (pool : Pool) : Gen Stmt := do
   let dst ← pick fits
   return op "ld" mods [.atom dst.atom, addr] (← genGuard pool dst)
 
+/-- A vector store of at most 128 bits: two or four elements, at an address that is a
+multiple of the size of the whole vector, from the vector register or from a list of
+registers whose types go together, components and constants. -/
+def genStVec (pool : Pool) : Gen Stmt := do
+  let n ← pick [2, 4]
+  let t ← pick (Instructions.memTypes.filter fun t => n * t.width ≤ 128)
+  let area ← pick (pool.areas.filter (·.writable))
+  let bytes := n * (t.width / 8)
+  let off := (← rand ((areaBytes - bytes) / bytes + 1)) * bytes
+  let named ← if area.generic then chance 2 3 else pure true
+  let mods := (if named then [area.space] else []) ++ ["v" ++ toString n, typeName t]
+  let fits := pool.places.filter fun p => t.acceptsWide p.type
+  let whole := n == 4 && t.acceptsWide u32 && pool.places.any isComponent
+  if whole && (← chance 1 3) then
+    return op "st" mods [at_ area.name off, .atom (.ident vec)] (← genAnyGuard pool)
+  -- Not defined, and so not generated: an integer or floating-point type from a wider
+  -- register of a bit type (docs/deviations.md, D8). Not valid: a component together
+  -- with a constant, and an integer together with a floating-point number.
+  let fits := fits.filter fun p =>
+    !(!t.elem.isBits && p.type.elem.isBits && t.width < p.type.width)
+  let consts ← chance 1 2
+  let fits := if consts then fits.filter (!isComponent ·) else fits
+  let mut items : List Atom := []
+  let mut used : List Place := []
+  for _ in List.range n do
+    let ok := fits.filter fun p =>
+      used.all (·.type.compatible p.type) &&
+      -- a constant of the type is an integer or a floating-point number as the type is
+      !(consts && (p.type.elem.isFloat != t.elem.isFloat) && !p.type.elem.isBits)
+    if !ok.isEmpty && (!consts || (← chance 2 3)) then
+      let p ← pick ok
+      used := used ++ [p]
+      items := items ++ [p.atom]
+    else if t == b128 || !consts then return ← genMov pool
+    else items := items ++ [.imm (← genImm t)]
+  return op "st" mods [at_ area.name off, .braces items] (← genAnyGuard pool)
+
 def genSt (pool : Pool) : Gen Stmt := do
+  if ← chance 1 4 then return ← genStVec pool
   let t ← pick Instructions.memTypes
   let (mods, addr) ← genAccess (← pick (pool.areas.filter (·.writable))) t
   let fits := pool.places.filter fun p => t.acceptsWide p.type

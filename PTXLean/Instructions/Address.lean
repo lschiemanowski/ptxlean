@@ -25,14 +25,18 @@ An offset is a signed 32-bit number (6.4.1). `ptxas` also takes a larger one; th
 decoder follows the spec.
 
 **Qualifiers.** Defined are the plain accesses: `.weak` or nothing, one state space or
-none, and a type. Valid but not defined: the other synchronizations (`.volatile`,
-`.relaxed`, `.acquire`, `.release`, `.mmio`) with their scopes, cache operators and
-hints, the vector forms, `.shared::cluster`, and `.param::func`. `Quals.of` first says
+none, a vector size or none, and a type. Valid but not defined: the other synchronizations
+(`.volatile`, `.relaxed`, `.acquire`, `.release`, `.mmio`) with their scopes, cache
+operators and hints, `.shared::cluster`, and `.param::func`. Which vector forms are
+defined is for the instruction to say. `Quals.of` first says
 whether the modifiers are PTX at all (a `.release` on a load is not), and only then
 whether the form is defined.
 
 A form keeps what its spelling needs to be available (`Quals.needs`): `.shared::cta` is
-PTX 7.8 and `.param::entry` is PTX 8.3, although the accesses they spell are older.
+PTX 7.8 and `.param::entry` is PTX 8.3, although the accesses they spell are older; a
+written `.weak` is PTX 6.0 and `sm_70`, although an access without a synchronization is
+weak as well; and an access that names no state space is generic addressing, PTX 2.0 and
+`sm_20`.
 
 `.param::entry` is kept through execution: the address must be that of a kernel
 parameter, otherwise the behaviour is undefined (`Addr.eval`).
@@ -134,6 +138,16 @@ def spaceNames : List (String × StateSpace) :=
    ("param::entry", .param), ("param::func", .param), ("shared", .shared),
    ("shared::cta", .shared), ("shared::cluster", .shared)]
 
+/-- The feature of writing `.weak`: "support for scope qualifier, `.relaxed`, `.acquire`,
+`.weak` qualifiers introduced in PTX ISA version 6.0" and "require `sm_70` or higher"
+(9.7.10.8; the same for `st`). An access without a synchronization is weak too, and as
+old as the instruction. -/
+def weakFeature : Feature := ⟨".weak"⟩
+
+/-- The feature of an access that names no state space: "generic addressing ... introduced
+in PTX ISA version 2.0" and "requires `sm_20` or higher". -/
+def genericFeature : Feature := ⟨"generic addressing"⟩
+
 /-- What a way of naming a state space needs to be available: the sub-qualifiers came
 later than the spaces (`::cta` and `::cluster` with PTX 7.8, `::entry` and `::func` with
 8.3). -/
@@ -168,8 +182,9 @@ structure Quals where
   type   : DataType
   /-- What the way the instruction is written needs to be available, beyond its type. -/
   needs  : List Feature
-  /-- A vector form: the data operand is a vector. -/
-  vector : Bool
+  /-- For a vector form, the number of elements (2, 4 or 8): the data operand is a
+  vector. -/
+  vec    : Option Nat
   /-- Why the form, though valid, is not defined; nothing if it is a plain access. -/
   other  : Option String
 deriving DecidableEq, Repr
@@ -230,7 +245,11 @@ def Quals.of (store : Bool) (mods : List String) : Except DecodeError Quals :=
             else if named.contains "param::func" then some ".param::func"
             else none
           .ok { space, entry := named.contains "param::entry", type := t,
-                needs := named.flatMap spaceFeature, vector := !vec.isEmpty, other }
+                needs := named.flatMap spaceFeature ++
+                  (if weak.isEmpty then [] else [weakFeature]) ++
+                  (if named.isEmpty then [genericFeature] else []),
+                vec := vec.head?.map fun v => if v == "v2" then 2 else if v == "v4" then 4 else 8,
+                other }
     | _ => invalid "one type is expected"
 
 /-! ## What evaluating an address does -/

@@ -990,4 +990,314 @@ theorem da21 : dth4.readReg pA = some 21 ∧ dth4.readReg pB = some 42 := by
         | j + 2, _, h => simp at h)
       (by decide)).trans (by decide +kernel)
 
+/-! ## A vector load
+
+```
+.global .align 16 .b8 g[16] = {0x80, 0x81, ..., 0x8f};
+.entry k {
+  .reg .v4 .u32 %V;  .reg .v4 .s32 %S;  .reg .u32 %a, %b;  .reg .pred %f;
+  ...
+}
+```
+
+The kernels of `scripts/probes/vector-load.ptx`, with what an RTX 5090 gave for them. A
+vector load is one access to all its bytes; each element goes to its destination as in a
+scalar load. -/
+
+def gbytes : Item :=
+  .var { var .global b8 "g" [some 16] with
+           align := some 16,
+           init := [.open] ++ (List.range 16).map (fun i => val (.int (0x80 + i))) ++ [.close] }
+
+def wlayout : Layout :=
+  { windows, vars := [some ⟨0x100000, 16⟩], funcVars := [[]], funcs := [0x80000000] }
+
+def wmod (body : List Stmt) : Option (LModule IForm) :=
+  (link PTX.Instructions.decoder (modOf [gbytes, kernel
+    ([vreg 4 "%V", .decl { decl .reg s32 "%S" with type := .data ⟨s32, 4⟩ }, reg u32 "%a",
+      reg u32 "%b", reg pred "%f"] ++ body ++ [ret])])).toOption
+
+def wmachine (m : LModule IForm) : Option Machine :=
+  Machine.init m { entry := 0, grid := ⟨1, 1, 1⟩, block := ⟨1, 1, 1⟩, layout := wlayout }
+    { global := ((wlayout.image m).map (·.global)).getD {}, shared := [[]], frames := [[[]]] }
+
+def wV : RegRef := ⟨0, ⟨u32, 4⟩⟩
+def wS : RegRef := ⟨1, ⟨s32, 4⟩⟩
+def wRa : RegRef := ⟨2, ⟨u32, 1⟩⟩
+def wRb : RegRef := ⟨3, ⟨u32, 1⟩⟩
+
+/-- The components of `%V` and of `%S` and the registers `%a` and `%b` after `k` steps,
+each if it was written; or why a step stopped. -/
+def wafter (body : List Stmt) (k : Nat) : Option (Stop ⊕ List (Option Nat)) :=
+  (wmod body).bind fun m => (wmachine m).map fun M =>
+    let rec go : Nat → Exec → Except Stop Exec
+      | 0, s     => .ok s
+      | k + 1, s => (Step.thread semantics m id0 s).bind (go k)
+    match go k ⟨M, []⟩ with
+    | .error e => .inl e
+    | .ok s    =>
+      match s.machine.thread? id0 with
+      | none   => .inr []
+      | some t =>
+        .inr (((List.range 4).map fun i => (t.readComp wV i).map BitVec.toNat) ++
+              ((List.range 4).map fun i => (t.readComp wS i).map BitVec.toNat) ++
+              [(t.readReg wRa).map BitVec.toNat, (t.readReg wRb).map BitVec.toNat])
+
+def gm : Operand := mem "g"
+def unwritten (n : Nat) : List (Option Nat) := List.replicate n none
+
+-- Each element is extended to its component on its own: with zeros for `.u8`.
+example : wafter [ins "ld" ["global", "v4", "u8"] [r "%V", gm]] 1
+    = some (.inr ([some 0x80, some 0x81, some 0x82, some 0x83] ++ unwritten 6)) := by
+  decide +kernel
+-- With the sign for `.s8`.
+example : wafter [ins "ld" ["global", "v4", "s8"] [r "%S", gm]] 1
+    = some (.inr (unwritten 4 ++ [some 0xffffff80, some 0xffffff81, some 0xffffff82,
+        some 0xffffff83] ++ unwritten 2)) := by decide +kernel
+-- A list in braces: the first register gets the element at the lowest address.
+example : wafter [ins "ld" ["global", "v2", "s16"] [.braces [.ident "%a", .ident "%b"], gm]] 1
+    = some (.inr (unwritten 8 ++ [some 0xffff8180, some 0xffff8382])) := by decide +kernel
+-- Four elements of 32 bits: the sixteen bytes, four to a component.
+example : wafter [ins "ld" ["global", "v4", "u32"] [r "%V", gm]] 1
+    = some (.inr ([some 0x83828180, some 0x87868584, some 0x8b8a8988, some 0x8f8e8d8c] ++
+        unwritten 6)) := by decide +kernel
+-- An address that is a multiple of the size of an element and not of the whole vector:
+-- undefined behaviour, and a fault on the device.
+example : wafter [ins "ld" ["global", "v4", "u32"] [r "%V", .brackets [.atom (.sum "g" (.int 4))]]] 1
+    = some (.inl (.failed (.undefined (.fault .global (.misaligned 0x100004 16))))) := by
+  decide +kernel
+-- Two elements at the same offset are aligned: eight bytes at a multiple of eight.
+example : wafter [ins "ld" ["global", "v2", "u32"]
+      [.braces [.ident "%a", .ident "%b"], .brackets [.atom (.sum "g" (.int 8))]]] 1
+    = some (.inr (unwritten 8 ++ [some 0x8b8a8988, some 0x8f8e8d8c])) := by decide +kernel
+-- The same register twice among the destinations: undefined behaviour (6.4.3).
+example : wafter [ins "ld" ["global", "v2", "u32"] [.braces [.ident "%a", .ident "%a"], gm]] 1
+    = some (.inl (.failed (.undefined
+        (.violated "a vector destination with the same register twice")))) := by decide +kernel
+-- Under a guard that is false nothing is written.
+example : wafter [ins "setp" ["ne", "u32"] [r "%f", n 0, n 0],
+      ins "ld" ["global", "v4", "u32"] [r "%V", gm] (gd "%f")] 2
+    = some (.inr (unwritten 10)) := by decide +kernel
+
+/-! ### The law of the vector load, applied
+
+`ld.global.v4.u8 %V, [g]`: the address evaluates to the place of `g`, the four bytes
+there are loaded as one vector, and each component of `%V` can be written. -/
+
+def wm : LModule IForm :=
+  (wmod [ins "ld" ["global", "v4", "u8"] [r "%V", gm]]).get (by decide +kernel)
+def w0 : Exec := ⟨(wmachine wm).get (by decide +kernel), []⟩
+def wst0 : LStmt IForm := (Step.stmt? wm w0.machine id0).get (by decide +kernel)
+def wd0 : Decls := (Interp.decls? wm w0.machine id0).get (by decide +kernel)
+def wth0 : Thread := (w0.machine.thread? id0).get (by decide +kernel)
+
+def vG : VarRef := ⟨.module, 0, .global⟩
+def accG : Access := { space := some .global }
+def wmem0 : Mem := (w0.machine.mem? id0 (Interp.locate accG 0x100000 w0).1).get (by decide +kernel)
+def wbytes0 : BitVec (8 * (4 * (u8.width / 8))) :=
+  ((wmem0.load (Interp.locate accG 0x100000 w0).2 (4 * (u8.width / 8))).toOption).get
+    (by decide +kernel)
+def fv0 : PTX.Instructions.Ld.VecForm :=
+  { space := some .global, entry := false, t := u8,
+    dsts := [.reg wV (some 0), .reg wV (some 1), .reg wV (some 2), .reg wV (some 3)],
+    addr := .var vG 0, needs := [] }
+def wvals : List (BitVec u8.width) := [0x80, 0x81, 0x82, 0x83]
+
+/-- The state after the load: the components of `%V` hold the four bytes. -/
+def w1 : Exec := Step.goNext id0 (Interp.setDests id0 u8 fv0.dsts wvals (Step.enter id0 w0))
+
+theorem wstep0 (out : Except Failure Exec) :
+    Step.Behaves semantics wm id0 w0 out ↔ out = .ok w1 := by
+  have hat : Step.At wm id0 w0 wst0 wd0 :=
+    ⟨(Option.some_get _).symm, by decide +kernel, (Option.some_get _).symm⟩
+  have hth : Interp.thread id0 w0 = .ok wth0 :=
+    Interp.thread_of_thread? (Option.some_get _).symm (by decide +kernel)
+  have he : PTX.Instructions.Addr.EvalsTo wd0 id0 fv0.space fv0.entry fv0.addr w0 accG 0x100000 :=
+    PTX.Instructions.Addr.evalsTo_var (v := vG) (off := 0) (sp := .global) (base := 0x100000)
+      (by decide +kernel) hth (by decide +kernel) rfl
+  have hvals : Sem.elems u8 4 wbytes0 = wvals := by decide +kernel
+  have hl : Interp.LoadsVec wd0 id0 accG u8 4 0x100000 w0 wvals := by
+    rw [← hvals]
+    exact Interp.loadsVec_of_mem (mem := wmem0) hth (Option.some_get _).symm (by decide +kernel)
+      (ok_of_toOption (Option.some_get _).symm)
+  have hreg : wd0.hasReg wV = true := by decide +kernel
+  have hw : ∀ dst ∈ fv0.dsts, Interp.Writes wd0 id0 fv0.t dst w0 .wide := by
+    intro dst hdst
+    simp only [fv0, List.mem_cons, List.not_mem_nil, or_false] at hdst
+    rcases hdst with rfl | rfl | rfl | rfl <;>
+      exact Interp.writes_comp (by decide) (by decide) hreg hth
+  have hform : wst0.form = .ldVec fv0 := by decide +kernel
+  have hp : Interp.Behaves wd0 id0 (Step.program semantics wst0) (Step.enter id0 w0)
+      (.ok (.next, Interp.setDests id0 u8 fv0.dsts wvals (Step.enter id0 w0))) := by
+    rw [Step.program_of_guard_none (by decide +kernel), hform]
+    exact PTX.Instructions.Ld.behaves_execVec fv0 (by decide)
+      (PTX.Instructions.Addr.EvalsTo.enter he) (Interp.LoadsVec.enter hl)
+      (fun dst hdst => Interp.Writes.enter (hw dst hdst))
+  exact Step.behaves_goNext_setDests hat hp out
+
+example : (Step.thread semantics wm id0 w0).toOption = some w1 := by decide +kernel
+example : (w1.machine.thread? id0).bind (·.readReg wV)
+    = some 0x00000083000000820000008100000080 := by decide +kernel
+
+/-! ### One access, one region
+
+```
+.global .u32 x = 1;  .global .u32 y = 2;      // at 0x100000 and 0x100004
+```
+
+A scalar load of each ends. A vector load of both is one access to eight bytes, which lie
+in no single region: a fault, and undefined behaviour. Here the model is stricter than
+the spec's reading of a vector load as a scalar load for each element (8.2.4); a program
+meets the difference only if it relies on `y` being placed right after `x`. -/
+
+def xmod (body : List Stmt) : Option (LModule IForm) :=
+  (link PTX.Instructions.decoder (modOf
+    [.var { var .global u32 "x" with init := [val (.int 1)] },
+     .var { var .global u32 "y" with init := [val (.int 2)] },
+     kernel ([reg u32 "%a", reg u32 "%b"] ++ body ++ [ret])])).toOption
+
+def xlayout : Layout :=
+  { windows, vars := [some ⟨0x100000, 4⟩, some ⟨0x100004, 4⟩], funcVars := [[]],
+    funcs := [0x80000000] }
+
+/-- `%a` and `%b` after `k` steps, or why a step stopped. -/
+def xafter (body : List Stmt) (k : Nat) : Option (Stop ⊕ List (Option Nat)) :=
+  (xmod body).bind fun m =>
+    (Machine.init m { entry := 0, grid := ⟨1, 1, 1⟩, block := ⟨1, 1, 1⟩, layout := xlayout }
+      { global := ((xlayout.image m).map (·.global)).getD {}, shared := [[]],
+        frames := [[[]]] }).map fun M =>
+      let rec go : Nat → Exec → Except Stop Exec
+        | 0, s     => .ok s
+        | k + 1, s => (Step.thread semantics m id0 s).bind (go k)
+      match go k ⟨M, []⟩ with
+      | .error e => .inl e
+      | .ok s    =>
+        match s.machine.thread? id0 with
+        | none   => .inr []
+        | some t => .inr [(t.readReg ⟨0, ⟨u32, 1⟩⟩).map BitVec.toNat,
+                          (t.readReg ⟨1, ⟨u32, 1⟩⟩).map BitVec.toNat]
+
+example : xafter [ins "ld" ["global", "u32"] [r "%a", mem "x"],
+                  ins "ld" ["global", "u32"] [r "%b", mem "y"]] 2
+    = some (.inr [some 1, some 2]) := by decide +kernel
+example : xafter [ins "ld" ["global", "v2", "u32"] [.braces [.ident "%a", .ident "%b"], mem "x"]] 1
+    = some (.inl (.failed (.undefined (.fault .global (.unmapped 0x100000 8))))) := by
+  decide +kernel
+
+/-! ## A vector store
+
+The kernels of `scripts/probes/vector-store.ptx`, on the module of the vector loads, with
+what an RTX 5090 gave for them. `%V` holds 11223344, 55667788, 99aabbcc, ddeeff00 and `%a`
+holds aabbccdd; the array `g` holds the bytes 0x80 to 0x8f. A vector store is one access
+to all its bytes; of each source the low bits are stored. -/
+
+/-- The five instructions that give `%V` and `%a` their values. -/
+def sinit : List Stmt :=
+  [ins "mov" ["u32"] [sel "%V" 0, n 0x11223344], ins "mov" ["u32"] [sel "%V" 1, n 0x55667788],
+   ins "mov" ["u32"] [sel "%V" 2, n 0x99aabbcc], ins "mov" ["u32"] [sel "%V" 3, n 0xddeeff00],
+   ins "mov" ["u32"] [r "%a", n 0xaabbccdd]]
+
+/-- The sixteen bytes of `g` as one number, the byte at the lowest address in the low
+bits, after the five instructions and then `k` steps of `body`; or why a step stopped. -/
+def gafter (body : List Stmt) (k : Nat) : Option (Stop ⊕ Option Nat) :=
+  (wmod (sinit ++ body)).bind fun m => (wmachine m).map fun M =>
+    let rec go : Nat → Exec → Except Stop Exec
+      | 0, s     => .ok s
+      | k + 1, s => (Step.thread semantics m id0 s).bind (go k)
+    match go (5 + k) ⟨M, []⟩ with
+    | .error e => .inl e
+    | .ok s    =>
+      .inr ((s.machine.mem? id0 .global).bind fun mem =>
+        ((mem.load 0x100000 16).toOption).map BitVec.toNat)
+
+def gAt (off : Nat) : Operand := .brackets [.atom (.sum "g" (.int off))]
+
+example : gafter [] 0 = some (.inr (some 0x8f8e8d8c8b8a89888786858483828180)) := by
+  decide +kernel
+-- The low byte of each component of a vector register.
+example : gafter [ins "st" ["global", "v4", "u8"] [gm, r "%V"]] 1
+    = some (.inr (some 0x8f8e8d8c8b8a89888786858400cc8844)) := by decide +kernel
+-- A list with a register and a constant, two bytes of each.
+example : gafter [ins "st" ["global", "v2", "u16"] [gAt 4, .braces [.ident "%a", .imm (.int 0x1234)]]] 1
+    = some (.inr (some 0x8f8e8d8c8b8a89881234ccdd83828180)) := by decide +kernel
+-- A list with a component and a register.
+example : gafter [ins "st" ["global", "v2", "u32"] [gAt 8, .braces [.ident "%V" (some 1), .ident "%a"]]] 1
+    = some (.inr (some 0xaabbccdd556677888786858483828180)) := by decide +kernel
+-- A whole vector register.
+example : gafter [ins "st" ["global", "v4", "u32"] [gm, r "%V"]] 1
+    = some (.inr (some 0xddeeff0099aabbcc5566778811223344)) := by decide +kernel
+-- The same register twice.
+example : gafter [ins "st" ["global", "v2", "u32"] [gm, .braces [.ident "%a", .ident "%a"]]] 1
+    = some (.inr (some 0x8f8e8d8c8b8a8988aabbccddaabbccdd)) := by decide +kernel
+-- An address that is not a multiple of the size of the whole vector: undefined behaviour,
+-- and a fault on the device.
+example : gafter [ins "st" ["global", "v4", "u32"] [gAt 4, r "%V"]] 1
+    = some (.inl (.failed (.undefined (.fault .global (.misaligned 0x100004 16))))) := by
+  decide +kernel
+-- Under a guard that is false nothing is stored.
+example : gafter [ins "setp" ["ne", "u32"] [r "%f", n 0, n 0],
+      ins "st" ["global", "v4", "u32"] [gm, r "%V"] (gd "%f")] 2
+    = some (.inr (some 0x8f8e8d8c8b8a89888786858483828180)) := by decide +kernel
+
+/-! ### The law of the vector store, applied
+
+`st.global.v2.u32 [g+8], {%V.y, %a}`: the two sources read as 55667788 and aabbccdd, the
+address evaluates to the place of `g` plus 8, and a vector of eight bytes can be stored
+there. -/
+
+def sm : LModule IForm :=
+  (wmod (sinit ++ [ins "st" ["global", "v2", "u32"]
+    [gAt 8, .braces [.ident "%V" (some 1), .ident "%a"]]])).get (by decide +kernel)
+
+def ssteps : Nat → Exec → Option Exec
+  | 0, s     => some s
+  | k + 1, s => (Step.thread semantics sm id0 s).toOption.bind (ssteps k)
+
+def s5 : Exec := (ssteps 5 ⟨(wmachine sm).get (by decide +kernel), []⟩).get (by decide +kernel)
+def sst5 : LStmt IForm := (Step.stmt? sm s5.machine id0).get (by decide +kernel)
+def sd5 : Decls := (Interp.decls? sm s5.machine id0).get (by decide +kernel)
+def sth5 : Thread := (s5.machine.thread? id0).get (by decide +kernel)
+def smem5 : Mem := (s5.machine.mem? id0 (Interp.locate accG 0x100008 s5).1).get (by decide +kernel)
+def sreg5 : Region :=
+  (smem5.region? (Interp.locate accG 0x100008 s5).2 (2 * (u32.width / 8))).get (by decide +kernel)
+def fs5 : PTX.Instructions.St.VecForm :=
+  { space := some .global, t := u32, addr := .var vG 8,
+    srcs := [.reg wV (some 1), .reg wRa none], needs := [] }
+def svals : List (BitVec u32.width) := [0x55667788, 0xaabbccdd]
+
+/-- The state after the store: the eight bytes from `g+8` on hold the two values. -/
+def s6 : Exec := Step.goNext id0 (Interp.storeVecAt id0 accG u32 2 0x100008 svals (Step.enter id0 s5))
+
+theorem sstep5 (out : Except Failure Exec) :
+    Step.Behaves semantics sm id0 s5 out ↔ out = .ok s6 := by
+  have hat : Step.At sm id0 s5 sst5 sd5 :=
+    ⟨(Option.some_get _).symm, by decide +kernel, (Option.some_get _).symm⟩
+  have hth : Interp.thread id0 s5 = .ok sth5 :=
+    Interp.thread_of_thread? (Option.some_get _).symm (by decide +kernel)
+  have hV : sd5.hasReg wV = true := by decide +kernel
+  have hA : sd5.hasReg wRa = true := by decide +kernel
+  have hr : Interp.ReadsAll sd5 id0 fs5.t s5 .wide fs5.srcs svals :=
+    .cons (Interp.reads_comp (r := wV) (i := 1) (t := u32)
+        (v := (0x55667788 : BitVec wV.type.base.width)) (by decide) (by decide) hV hth
+        (by decide +kernel))
+      (.cons (Interp.reads_reg (r := wRa) (t := u32) (v := (0xaabbccdd : BitVec wRa.type.width))
+        (by decide) (by decide) hA hth (by decide +kernel)) .nil)
+  have he : PTX.Instructions.Addr.EvalsTo sd5 id0 fs5.space false fs5.addr s5 accG 0x100008 :=
+    PTX.Instructions.Addr.evalsTo_var (v := vG) (off := 8) (sp := .global) (base := 0x100000)
+      (by decide +kernel) hth (by decide +kernel) rfl
+  have hs : Interp.StoresVec sd5 id0 accG u32 2 0x100008 s5 :=
+    Interp.storesVec_of_mem (mem := smem5) (r := sreg5) hth (Option.some_get _).symm
+      (by decide +kernel) (by decide +kernel) (Option.some_get _).symm (by decide +kernel)
+  have hform : sst5.form = .stVec fs5 := by decide +kernel
+  have hp : Interp.Behaves sd5 id0 (Step.program semantics sst5) (Step.enter id0 s5)
+      (.ok (.next, Interp.storeVecAt id0 accG u32 2 0x100008 svals (Step.enter id0 s5))) := by
+    rw [Step.program_of_guard_none (by decide +kernel), hform]
+    exact PTX.Instructions.St.behaves_execVec fs5 (Interp.ReadsAll.enter hr)
+      (PTX.Instructions.Addr.EvalsTo.enter he) (Interp.StoresVec.enter hs)
+  exact Step.behaves_goNext_storeVecAt hat hp out
+
+example : (Step.thread semantics sm id0 s5).toOption = some s6 := by decide +kernel
+example : ((s6.machine.mem? id0 .global).bind fun mem => (mem.load 0x100008 8).toOption)
+    = some 0xaabbccdd55667788 := by decide +kernel
+
 end PTX.Tests.Instructions.Laws

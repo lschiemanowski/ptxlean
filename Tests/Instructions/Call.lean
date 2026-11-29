@@ -435,6 +435,24 @@ example : verdictOf
 example : verdictOf
     [ins "st" ["param", "u8"] [.brackets [.atom (.sum "big" (.int 3))], r "%b"], ins "call" [] [.parens [.ident "bigr"], r "arr", .parens [.ident "big"]], ins "ld" ["param", "u8"] [r "%r", .brackets [.atom (.sum "bigr" (.int 2))]]]
     = .accepted := by decide +kernel
+-- call-st-vector: a vector store passes an argument like a scalar one
+example : verdictOf
+    [ins "st" ["param", "v2", "u32"] [mem "big", .braces [.ident "%r", .ident "%r2"]],
+     ins "call" [] [.parens [.ident "bigr"], r "arr", .parens [.ident "big"]]]
+    = .accepted := by decide +kernel
+-- A vector store to such a variable that no call follows is misplaced.
+example : verdictOf
+    [ins "st" ["param", "v2", "u32"] [mem "big", .braces [.ident "%r", .ident "%r2"]]]
+    = .invalid := by decide +kernel
+-- call-ld-vector: a vector load collects a result like a scalar one
+example : verdictOf
+    [ins "call" [] [.parens [.ident "bigr"], r "arr", .parens [.ident "big"]],
+     ins "ld" ["param", "v2", "u32"] [.braces [.ident "%r", .ident "%r2"], mem "bigr"]]
+    = .accepted := by decide +kernel
+-- A vector load from such a variable that no call comes before is misplaced.
+example : verdictOf
+    [ins "ld" ["param", "v2", "u32"] [.braces [.ident "%r", .ident "%r2"], mem "bigr"]]
+    = .invalid := by decide +kernel
 -- call-st-wider-register: DEVICE: the low bits by the spec; the device converts a floating-point
 --   constant it knows (`docs/deviations.md`, D6)
 example : verdictOf

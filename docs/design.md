@@ -1069,6 +1069,19 @@ possible later formalization of the spec's memory model (chapter 8). There is on
 scalar memory operation; the events of a vector or packed access are marked as mutually
 unordered (8.2.4). Synchronization (barrier completion and the like) is recorded as events too.
 
+Decided on 2026-11-28 how a vector access is performed: as one access to all its bytes,
+whose descriptor says how large an element is (`Access.elem`, `Sem.loadVec`). The events
+of the elements are read off that; the program of the instruction performs them in no
+order, so none has to be chosen. One consequence (found in a review, 2026-11-28): the
+bytes of one access lie in one region, so a vector load whose elements lie in two
+variables next to each other faults, where a scalar load of each element ends. The model
+is stricter than 8.2.4 there. The alternative is a load that checks the alignment of the
+whole vector and then reads each element from its own region; it needs a second kind of
+load in the kernel's handler, and serves only programs that rely on where variables are
+relative to each other, which the spec does not fix. Decided on 2026-11-28 to keep the
+one access in one region, for loads and for stores. Also open: the theorem
+that a vector load which ends gives what the scalar loads of its elements give.
+
 ## 8. Layer 3: kernel
 
 ### 8.1 `Prog`: effect programs
@@ -1141,7 +1154,7 @@ program built from the primitives.
 | `addrOf v` | state space and offset | undefined for a variable without storage | yes |
 | `choose c ok` | a value of the coded type `c` | the oracle's answer must satisfy `ok`: a condition on the run, not a test in the handler (`Eff.admits`) | yes |
 | `fail f` | empty type | undefined or unsupported; the program cannot continue | yes |
-| `load acc addr n` | `BitVec (8·n)` | `acc` is the access descriptor: so far the state space the instruction names, or none for a generic address; semantics, scope and proxy to come. Undefined if the access faults | yes |
+| `load acc addr n` | `BitVec (8·n)` | `acc` is the access descriptor: so far the state space the instruction names, or none for a generic address, the variable the access must stay inside, and for a vector the size of an element; semantics, scope and proxy to come. Undefined if the access faults. The address must be a multiple of `n`, which for a vector is the size of the whole vector | yes |
 | `store acc addr n v` | nothing | undefined if the access faults | yes |
 
 Not yet placed: the carry flag, stack allocation, register access for the other
@@ -1839,6 +1852,20 @@ instruction is stated with it.
   when the store ends, and the state as it was when the handler stops, for instance for
   an access that leaves the variable it names (`run_store_eq`). A first version skipped
   that check and changed the neighbouring variable.
+- **Stores of bytes** (2026-11-28). The state after a store and the facts about it are
+  defined and proved once for a store of bytes (`Interp.storeBytesAt`,
+  `run_storeBytes_eq`, `run_storeBytes_of_mem`); `storeAt` for one value and
+  `storeVecAt` for a vector are that with the bytes of the value or of the vector
+  (`Sem.pack`), and `Stores` and `StoresVec` say that the store ends. For a vector store
+  the sources are read first, as a list (`Interp.ReadsAll`, an inductive predicate of
+  the core's own).
+- **Vectors** (2026-11-28). `Interp.LoadsVec d id acc t n addr s vs`: the thread loads the
+  `n` values `vs` of type `t` as one vector, with `loadsVec_of_mem` from the memory.
+  `Interp.setDests`: the state with several destinations set, one for one;
+  destinations that can each be written can be written one after the other
+  (`behaves_writeAll`, from `Writes.after_setDest`). The law of the vector `ld` is the
+  scalar one with these two in place of `Loads` and `setDest`, and the lift to a step
+  is `Step.behaves_goNext_setDests`.
 - **Calls and returns** (`Logic/Call.lean`, 2026-11-27). The law of `call` is short: its
   program asks the kernel for a call of the function it names, or of the function whose
   address its register holds and which it can reach (`Call.behaves_exec`,
@@ -2006,6 +2033,23 @@ is given a second time for the real number a value stands for.
   - Element `i` of a vector access is at the address plus `i` times the element size, and
     `.x` is element 0. A `.v2 .u64` access and a `.b128` access of the same bytes agree, so a
     vector register is the concatenation of its components with component 0 in the low bits.
+  - *Vector loads* (`vector-load.ptx`, `vector-misaligned.ptx`, 2026-11-28). Each element
+    is extended on its own to the width of its register, with the sign for a signed type.
+    A register of the address can be among the destinations: the address is read first.
+    A vector load under a false guard writes nothing, also into a vector register (a
+    guarded write to one component is another matter, D1). A vector load at an address
+    that is a multiple of the element size and not of the size of the whole vector ends
+    the launch with a misaligned-address error, as 5.4.2 lets expect; if only one of its
+    elements is used afterwards the assembler loads that one alone and nothing faults.
+    A list of `.b128` registers does not get the elements as the spec says
+    (`vector-load-b128.ptx`; `docs/deviations.md`, D7), so that form is not defined.
+  - *Vector stores* (`vector-store.ptx`, `vector-store-misaligned.ptx`, 2026-11-28). Of
+    each source the low bits are stored, also from a `.b128` register; a list can have
+    constants, components and the same register twice; a vector store under a false
+    guard stores nothing; one at an address that is not a multiple of the size of the
+    whole vector ends the launch with a misaligned-address error. A vector store of an
+    integer or floating-point type from wider registers of a bit type converts the values
+    (`vector-store-narrow.ptx`; `docs/deviations.md`, D8), so that form is not defined.
   - The elements of a packed value are adjacent bit fields with no carry between them
     (`add.u16x2`, `add.u8x4`, `add.f16x2`), and padding sits above the element
     (`cvt` to `.e2m3x2`).
@@ -2341,4 +2385,5 @@ All on 2026-11-16.
 | A law about an instruction that asks the oracle has the answer as a hypothesis; the bit-exact law of `fma` takes the encoding of its value as a hypothesis, which `PTXLean.Reals` proves (2026-11-27) | 9.2 |
 | Conditions that laws take as hypotheses are inductive predicates or run equations, not definitions by cases, so that using them on a concrete machine does not make Lean evaluate the machine; the laws of memory accesses take their facts before the step, like the others (2026-11-27) | 9.2 |
 | An indirect call is resolved by the program of the instruction, not by the kernel; a call that does not match the function it reaches is undefined behaviour; a program can ask for the declared call tables (2026-11-27) | 8.2, 8.5 |
+| A vector load or store is one access to all its bytes, in one region; the access descriptor says how large an element is, and the model has no element order (2026-11-28) | 7.3, 8.2 |
 | A function matches a prototype, and the functions of a list match each other, as signatures and not through the operands of a call; the call site of a call through a prototype names the prototype; an indirect `call.uni` is not defined (2026-11-27, after a review) | 8.5 |

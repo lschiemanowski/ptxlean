@@ -1,0 +1,41 @@
+// A vector load into a list of `.b128` registers.
+//
+// The spec says a destination wider than the type takes the value extended to its size
+// (9.4.1, Table 28), and that the registers of a list take the elements in order
+// (6.4.3). With CUDA 13.2 on an RTX 5090 the first register gets the first element in
+// both halves, and the second register gets zero in the low half and the first element
+// in the upper half; the second element appears nowhere. So the core does not define a
+// vector load into a list with a 128-bit register (docs/deviations.md, D7).
+//
+// The array `g` holds the bytes 0x80, 0x81, ...; both registers hold 0x11 in every byte
+// before each load. The output:
+//   0  `q` after `ld.global.v2.u64 {q, r}, [g]`: 80 .. 87, then 80 .. 87 again, not zeros
+//  16  `r` after it: zeros, then 80 .. 87, not 88 .. 8f and zeros
+//  32  `q` after `ld.global.v2.u32 {q, r}, [g]`: 80 81 82 83 00 00 00 00, twice
+//  48  `r` after it: zeros, then 80 81 82 83 00 00 00 00
+.version 9.2
+.target sm_120
+.address_size 64
+
+.global .align 16 .b8 g[16] = {0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87,
+                               0x88, 0x89, 0x8a, 0x8b, 0x8c, 0x8d, 0x8e, 0x8f};
+.global .align 16 .b8 ones[16] = {0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11,
+                                  0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11};
+
+.visible .entry k(.param .u64 pbuf)
+{
+  .reg .u64 %buf;
+  .reg .b128 %q, %r;
+  ld.param.u64 %buf, [pbuf];
+  ld.global.b128 %q, [ones];
+  ld.global.b128 %r, [ones];
+  ld.global.v2.u64 {%q, %r}, [g];
+  st.global.b128 [%buf], %q;
+  st.global.b128 [%buf+16], %r;
+  ld.global.b128 %q, [ones];
+  ld.global.b128 %r, [ones];
+  ld.global.v2.u32 {%q, %r}, [g];
+  st.global.b128 [%buf+32], %q;
+  st.global.b128 [%buf+48], %r;
+  ret;
+}

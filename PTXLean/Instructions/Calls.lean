@@ -113,23 +113,31 @@ def targets (body : List (LStmt Form)) : List Nat :=
     | .branchTargets pcs => pcs
     | _                  => []
 
+/-- The address of a store, scalar or vector. -/
+def storeAddr? : Form → Option Addr
+  | .st f    => some f.addr
+  | .stVec f => some f.addr
+  | _        => none
+
 /-- The variable a store passes as an argument: a store without a guard to a variable
-declared for calls. -/
+declared for calls. A vector store passes like a scalar one. -/
 def passes (fn : LFunction Form) (st : LStmt Form) : Option VarRef :=
-  match st.form with
-  | .st f =>
-    (named? f.addr).bind fun (v, _) =>
+  (storeAddr? st.form).bind fun addr =>
+    (named? addr).bind fun (v, _) =>
       if fn.isCallVar v && st.guard.isNone then some v else none
-  | _ => none
+
+/-- The address of a load, scalar or vector. -/
+def loadAddr? : Form → Option Addr
+  | .ld f    => some f.addr
+  | .ldVec f => some f.addr
+  | _        => none
 
 /-- The variable a load collects a result from: a load without a guard from a variable
-declared for calls. -/
+declared for calls. A vector load collects like a scalar one. -/
 def collects (fn : LFunction Form) (st : LStmt Form) : Option VarRef :=
-  match st.form with
-  | .ld f =>
-    (named? f.addr).bind fun (v, _) =>
+  (loadAddr? st.form).bind fun addr =>
+    (named? addr).bind fun (v, _) =>
       if fn.isCallVar v && st.guard.isNone then some v else none
-  | _ => none
 
 /-- The call that follows from position `pc` on, after only stores that pass arguments,
 with no position a branch goes to on the way. -/
@@ -211,24 +219,28 @@ anything. -/
 def errorAt (m : LModule Form) (idx : Nat) (fn : LFunction Form) (body : List (LStmt Form))
     (tg : List Nat) (pc : Nat) (st : LStmt Form) : Option Error :=
   let misplaced (ok : Bool) : Option Error := if ok then none else some (.misplaced fn.name pc)
-  match st.form with
-  | .call f => if callOk m idx fn f then none else some (.mismatch fn.name pc)
-  | .st f =>
-    match named? f.addr with
-    | none        => none
-    | some (v, _) =>
-      if isFormal fn.params v then misplaced false
-      else if isFormal fn.ret v then none
-      else misplaced ((passes fn st).isSome &&
-        (callAfter fn body tg body.length (pc + 1)).any (·.args.contains (.var v)))
-  | .ld f =>
-    match named? f.addr with
+  let load (addr : Addr) : Option Error :=
+    match named? addr with
     | none        => none
     | some (v, _) =>
       if isFormal fn.ret v then misplaced false
       else if isFormal fn.params v then none
       else misplaced ((collects fn st).isSome &&
         (callBefore fn body tg body.length pc).any (·.rets.contains (.var v)))
+  let store (addr : Addr) : Option Error :=
+    match named? addr with
+    | none        => none
+    | some (v, _) =>
+      if isFormal fn.params v then misplaced false
+      else if isFormal fn.ret v then none
+      else misplaced ((passes fn st).isSome &&
+        (callAfter fn body tg body.length (pc + 1)).any (·.args.contains (.var v)))
+  match st.form with
+  | .call f => if callOk m idx fn f then none else some (.mismatch fn.name pc)
+  | .st f    => store f.addr
+  | .stVec f => store f.addr
+  | .ld f    => load f.addr
+  | .ldVec f => load f.addr
   | _ => misplaced (!namesCallVar fn st)
 
 /-- The first `.calltargets` directive of a function that names functions with different

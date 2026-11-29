@@ -134,8 +134,9 @@ deriving DecidableEq, Repr
 
 /-- How an instruction accesses memory: what the kernel needs to find the bytes.
 
-So far it says which state space the instruction names, and which variable the access is
-to if it must stay inside one. To come with the
+So far it says which state space the instruction names, which variable the access is to
+if it must stay inside one, and for a vector access how large an element is. To come with
+the
 instructions that need them: the synchronization of the access (`.volatile`, `.relaxed`,
 `.acquire`, `.release`, `.mmio`) with its scope, and `.shared::cluster`. -/
 structure Access where
@@ -148,6 +149,13 @@ structure Access where
   memory is not an address space a program can walk through (7.1), so `[pa+4]` beyond the
   end of `pa` is no access to whatever lies next to it. -/
   var   : Option VarRef := none
+  /-- For an access to a vector: the number of bytes of one element. "Memory operations
+  with a vector data type are modeled as a set of equivalent memory operations with a
+  scalar data type, executed in an unspecified order on the elements" (8.2.4). The
+  kernel reads or writes all the bytes at once, so there is no order in the model; this
+  says where the elements are, for whatever relates the memory operations of an
+  execution to each other. `none` for an access to one scalar value. -/
+  elem  : Option Nat := none
 deriving DecidableEq, Repr
 
 /-- What happens after an instruction: the result of its program. -/
@@ -242,6 +250,42 @@ def load (acc : Access) (t : DataType) (addr : Nat) : Prog Eff (BitVec t.width) 
 /-- Write a value of type `t` to memory. -/
 def store (acc : Access) (t : DataType) (addr : Nat) (v : BitVec t.width) : Prog Eff Unit :=
   .perform (.store acc addr (t.width / 8) (v.setWidth _))
+
+/-- The access `acc`, made to a vector with elements of type `t`. -/
+def vecAccess (acc : Access) (t : DataType) : Access := { acc with elem := some (t.width / 8) }
+
+/-- The `n` elements of type `t` in the bytes of a vector: element `i` is in the bytes
+from `i` times the size of an element on, so the first element is at the lowest address
+(checked on an RTX 5090, `scripts/probes/vectors.ptx`). -/
+def elems (t : DataType) (n : Nat) (v : BitVec (8 * (n * (t.width / 8)))) :
+    List (BitVec t.width) :=
+  (List.range n).map fun i => (v >>> (i * (8 * (t.width / 8)))).setWidth t.width
+
+/-- Read a vector of `n` values of type `t` from memory, in one access to all its bytes.
+As for every access, the bytes lie in one region; a vector whose elements lie in two
+regions next to each other is a fault, though each element could be read alone.
+The address must be a multiple of the size of the whole vector: vector loads and stores
+"require addresses aligned to a multiple of the access size" (5.4.2), and the device
+faults on one that is only a multiple of the element size (`docs/design.md`, 12). -/
+def loadVec (acc : Access) (t : DataType) (n : Nat) (addr : Nat) :
+    Prog Eff (List (BitVec t.width)) :=
+  (Prog.perform (.load (vecAccess acc t) addr (n * (t.width / 8)))).bind fun v =>
+    .pure (elems t n v)
+
+/-- The bytes of a vector of `n` values of type `t`: element `i` in the bytes from `i`
+times the size of an element on, as `elems` reads them. Of each value the low bits that
+fill an element are kept. -/
+def pack (t : DataType) (n : Nat) (vs : List (BitVec t.width)) :
+    BitVec (8 * (n * (t.width / 8))) :=
+  (vs.take n).zipIdx.foldl
+    (fun acc (v, i) => acc ||| ((v.setWidth _) <<< (i * (8 * (t.width / 8))))) 0
+
+/-- Write a vector of `n` values of type `t` to memory, in one access to all its bytes. As
+for `loadVec`: the address is a multiple of the size of the whole vector, and the bytes
+lie in one region. -/
+def storeVec (acc : Access) (t : DataType) (n : Nat) (addr : Nat) (vs : List (BitVec t.width)) :
+    Prog Eff Unit :=
+  .perform (.store (vecAccess acc t) addr (n * (t.width / 8)) (pack t n vs))
 
 /-- Stop with a failure. The program has any result type, because it has no result. -/
 def fail (f : Failure) : Prog Eff α := .step (.fail f) Empty.elim
