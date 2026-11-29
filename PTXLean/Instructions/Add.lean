@@ -9,20 +9,44 @@ public import PTXLean.Instructions.Common
 
 | Defined | Not defined (decodes as `unsupported`) |
 |---|---|
-| the types `.u16` `.u32` `.u64` `.s16` `.s32` `.s64`, and `.sat` with `.s32` | `add.sat.u32` and the packed types (from PTX 8.0 and 9.2, with target rules); floating-point `add` (9.7.3.1) and `add.cc` (9.7.2.1), which are instructions of their own |
+| the types `.u16` `.u32` `.u64` `.s16` `.s32` `.s64`, and `.sat` with `.s32` and `.u32` | the packed types (from PTX 8.0 and 9.2, with target rules); half-precision `add` (9.7.4.1) and `add.cc` (9.7.2.1), which are instructions of their own |
+
+Floating-point `add` (9.7.3.3) and mixed-precision `add` (9.7.5.1) are instructions of
+their own too, in `Instructions/AddFloat.lean` and `Instructions/AddMixed.lean`; the
+instruction set sends an `add` with a floating-point type, or with more than one type,
+there (`Instructions/Set.lean`).
+
+**`.sat`** "limits result to MININT..MAXINT (no overflow) for the size and signedness of
+the operation": for `.s32` the sum of the two signed numbers limited to the signed range,
+for `.u32` the sum of the two unsigned numbers limited to `2^32 - 1`. `add.sat.u32` is from
+PTX 9.2 and "supported on following family-specific architectures: `sm_107f` or higher in
+the same family, `sm_120f` or higher in the same family"; the form names the feature
+`add.sat.u32` for the feature table.
 
 Follows `ptxas` where it is narrower than the text of the spec: the bit bucket is not a
-destination, a special register is not a source, and `.sat` goes only with `.s32` (and
-`.u32` under its target rule).
+destination, a special register is not a source, and `.sat` goes only with `.s32` and
+`.u32`.
+
+The forms that are not defined are checked for what makes them invalid all the same: the
+modifiers that go with the type, and operands that fit it. An operand of a packed type is
+a `.b32` register; half-precision `add` takes no constant and has `.rn` as its only
+rounding mode; `add.cc` takes the operands of integer `add`.
 
 Not defined because the device does not do what the spec says (`docs/deviations.md`):
 
 * D1: an `add` under a guard whose destination is a component of a vector register;
-* D2: `add.sat.s32` with a component of a vector register as destination.
+* D2: `add.sat.s32` or `add.sat.u32` with a component of a vector register as
+  destination.
+
+The model is of a module assembled without the optimizer (`docs/design.md`, 9.1). With the
+optimizer on, `ptxas` merges an `add` of a constant into an `add.sat` with a constant that
+follows it, and the result is limited where the spec does not limit it, or the other way
+round (`docs/deviations.md`, D10).
 
 Checked: the decoder against `ptxas` (`scripts/probes/instructions.sh`, with an example
 for each probe in `Tests/Instructions/Add.lean`); the program against an RTX 5090 on
-random programs (`lake exe instrfuzz`).
+random programs (`lake exe instrfuzz`); `add.sat.u32` on that device with the targets
+`sm_120a` and `sm_120f` (`scripts/probes/add-sat-u32.ptx`).
 -/
 
 @[expose] public section
@@ -48,8 +72,12 @@ def types : List DataType := [.u16, .u32, .u64, .s16, .s32, .s64]
 /-- The packed types of `add`. -/
 def packed : List String := ["u16x2", "s16x2", "u8x4", "s8x4"]
 
-/-- The types of floating-point `add` (9.7.3.1, 9.7.4.1). -/
-def floats : List String := ["f16", "f16x2", "bf16", "bf16x2", "f32", "f32x2", "f64"]
+/-- The types of half-precision `add` (9.7.4.1). -/
+def halves : List String := ["f16", "f16x2", "bf16", "bf16x2"]
+
+/-- The types of floating-point `add` (9.7.3.3), which `Instructions/AddFloat.lean`
+decodes. -/
+def floats : List String := ["f32", "f32x2", "f64"]
 
 /-- The types of `add.cc` (9.7.2.1). -/
 def carryTypes : List DataType := [.u32, .s32, .u64, .s64]
@@ -75,9 +103,23 @@ def parse (i : LInstr) : Except DecodeError Form :=
   else
     match typeMods, i.operands.mapM atom? with
     | [name], some [dst, a, b] =>
-      if packed.contains name then
-        if rounded || ftz || cc then invalid "add: a modifier that does not go with a packed type"
-        else unsupported "add: the packed types"
+      if packed.contains name || halves.contains name then
+        -- The packed integer types and half precision (9.7.4.1): not defined, and the
+        -- operands are registers that fit the type, a `.b32` register for a packed one.
+        let brain := name == "bf16" || name == "bf16x2"
+        match DataType.ofName? name with
+        | none   => invalid "add: not a type"
+        | some t =>
+          if packed.contains name && (rounded || ftz || cc) then
+            invalid "add: a modifier that does not go with a packed type"
+          else if halves.contains name && (cc || (brain && (ftz || sat)) ||
+              i.mods.any (["rz", "rm", "rp"].contains ·)) then
+            invalid "add: a modifier that does not go with this half-precision type"
+          else if !([dst, a, b].all isRegister && Sem.canWrite t dst && Sem.canRead t a &&
+              Sem.canRead t b) then
+            invalid "add: an operand does not fit the type"
+          else if packed.contains name then unsupported "add: the packed types"
+          else unsupported "add: half-precision addition"
       else if floats.contains name then
         if cc || (name == "f64" && (ftz || sat)) then
           invalid "add: a modifier that does not go with this floating-point type"
@@ -89,21 +131,21 @@ def parse (i : LInstr) : Except DecodeError Form :=
           if !types.contains t then invalid "add: a type the instruction does not have"
           else if rounded || ftz then
             invalid "add: a floating-point modifier with an integer type"
-          else if cc then
-            if !sat && carryTypes.contains t then unsupported "add.cc"
-            else invalid "add: .cc does not go with this type or with .sat"
-          else if sat && t == .u32 then unsupported "add.sat.u32"
-          else if sat && t != .s32 then invalid "add: .sat does not apply to this type"
+          else if cc && (sat || !carryTypes.contains t) then
+            invalid "add: .cc does not go with this type or with .sat"
+          else if sat && !(t == .s32 || t == .u32) then
+            invalid "add: .sat does not apply to this type"
           else if !(isRegister dst && isValue a && isValue b &&
               Sem.canWrite t dst && Sem.canRead t a && Sem.canRead t b) then
             invalid "add: an operand does not fit the type"
+          else if cc then unsupported "add.cc"
           else if i.guarded && !Sem.guardSafe dst then
             unsupported "add: a guarded write to a component of a vector register"
           else if sat && !Sem.guardSafe dst then
             unsupported "add.sat: a component of a vector register as destination"
           else .ok ⟨t, sat, dst, a, b⟩
     | [wide, narrow], some [_, _, _] =>
-      -- Mixed precision (9.7.5.1).
+      -- Mixed precision (9.7.5.1), which `Instructions/AddMixed.lean` decodes.
       if wide == "f32" && (narrow == "f16" || narrow == "bf16") && !cc then
         unsupported "add: mixed-precision addition"
       else invalid "add: two types that do not go together"
@@ -111,8 +153,13 @@ def parse (i : LInstr) : Except DecodeError Form :=
 
 def decode (i : LInstr) : Except DecodeError Form := (parse i).bind (checked Form.typed)
 
-/-- What the form needs to be available: its type. -/
-def features (f : Form) : List Feature := f.t.feature?.toList
+/-- The feature of `add.sat.u32` (PTX 9.2; `sm_107f` and `sm_120f` and higher in their
+families). -/
+def satU32Feature : Feature := ⟨"add.sat.u32"⟩
+
+/-- What the form needs to be available: its type, and for `add.sat.u32` that form. -/
+def features (f : Form) : List Feature :=
+  f.t.feature?.toList ++ (if f.sat && f.t == .u32 then [satU32Feature] else [])
 
 /-- The sum of two signed numbers of `w` bits, limited to the range of the type (`.sat`). -/
 def satAdd {w : Nat} (x y : BitVec w) : BitVec w :=
@@ -120,10 +167,14 @@ def satAdd {w : Nat} (x y : BitVec w) : BitVec w :=
   let hi : Int := 2 ^ (w - 1) - 1
   BitVec.ofInt w (max lo (min hi (x.toInt + y.toInt)))
 
+/-- The sum of two unsigned numbers of `w` bits, limited to the largest (`.sat`). -/
+def satAddU {w : Nat} (x y : BitVec w) : BitVec w :=
+  BitVec.ofNat w (min (2 ^ w - 1) (x.toNat + y.toNat))
+
 /-- The result of the form for two operands: the sum, cut to the width of the type, or
-with `.sat` limited to its range. -/
+with `.sat` limited to its range, signed or unsigned as the type is. -/
 def value (f : Form) (x y : BitVec f.t.width) : BitVec f.t.width :=
-  if f.sat then satAdd x y else x + y
+  if f.sat then (if f.t.elem.isSignedInt then satAdd x y else satAddU x y) else x + y
 
 def exec (f : Form) : Prog Eff Control := do
   let x ← Sem.read f.t f.a

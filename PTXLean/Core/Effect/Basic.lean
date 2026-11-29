@@ -192,6 +192,16 @@ inductive Eff : Type → Type where
   | readComp (r : RegRef) (i : Fin r.type.len) : Eff (BitVec r.type.base.width)
   /-- Write one component of a register. -/
   | writeComp (r : RegRef) (i : Fin r.type.len) (v : BitVec r.type.base.width) : Eff Unit
+  /-- The exact value a register component holds besides its bits, if it holds one
+  (`Exact`). -/
+  | exactOf (r : RegRef) (i : Fin r.type.len) : Eff (Option Exact)
+  /-- Let a register component hold an exact value besides its bits. Every write of the
+  component drops it. -/
+  | keepExact (r : RegRef) (i : Fin r.type.len) (c : Exact) : Eff Unit
+  /-- What the assembler chose for the instruction, where it has a choice: a number the
+  launch gives for the position of the instruction, 0 where it gives none. It is the same
+  for every execution of the instruction in a launch. -/
+  | choice : Eff Nat
   /-- Read a special register (chapter 10). -/
   | sreg (r : SpecialReg) : Eff (BitVec r.type.width)
   /-- Where a variable is: the state space whose memory holds it and its offset there.
@@ -237,6 +247,10 @@ def readComp (r : RegRef) (i : Fin r.type.len) : Prog Eff (BitVec r.type.base.wi
   .perform (.readComp r i)
 def writeComp (r : RegRef) (i : Fin r.type.len) (v : BitVec r.type.base.width) : Prog Eff Unit :=
   .perform (.writeComp r i v)
+def exactOf (r : RegRef) (i : Fin r.type.len) : Prog Eff (Option Exact) := .perform (.exactOf r i)
+def keepExact (r : RegRef) (i : Fin r.type.len) (c : Exact) : Prog Eff Unit :=
+  .perform (.keepExact r i c)
+def choice : Prog Eff Nat := .perform .choice
 def sreg (r : SpecialReg) : Prog Eff (BitVec r.type.width) := .perform (.sreg r)
 def addrOf (v : VarRef) : Prog Eff (StateSpace × Nat) := .perform (.addrOf v)
 def choose (c : Code) (ok : c.type → Prop := fun _ => True) : Prog Eff c.type :=

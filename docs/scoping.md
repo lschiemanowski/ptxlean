@@ -140,11 +140,11 @@ asynchronous operations last:
 
 | | Kind | Pilots | Status |
 |---|---|---|---|
-| 1 | A, L | `mov`, integer `add`, a `%tid` read | done, in part |
-| 2 | F | `ld`, `st` | done, in part: plain accesses |
+| 1 | A, L | `mov`, integer `add`, a `%tid` read | done, in part; `add.sat.u32` too |
+| 2 | F | `ld`, `st` | done, in part: plain accesses, scalar and vector |
 | 3 | H, A | `bra`, `call`, with `setp` for the condition; `ret` is done | done, in part: direct and indirect calls; `brx.idx` is left |
-| 4 | C | `fma.rn.f32` | done, in part: `.f32` and `.f64`, all rounding modes, `.ftz`, `.sat` |
-| 5 | D | `rcp.approx.f32`, unrounded `mul.f32` | |
+| 4 | C | `fma.rn.f32` | done, in part: `.f32` and `.f64`, all rounding modes, `.ftz`, `.sat`; floating-point `add` and mixed-precision `add` (`.f32.f16`, `.f32.bf16`) with a rounding modifier in the same way |
+| 5 | D | `rcp.approx.f32`, unrounded `mul.f32` | done, in part: `rcp` with `.approx` and with a rounding modifier; floating-point `mul`, and `mul` and `add` without a rounding modifier with multiply-add fusion; `sub` and `neg` are left |
 | 6 | E | `add.f16x2` | |
 | 7 | J | `mma.sync`, `shfl.sync` | |
 | 8 | B, G | `addc`, `atom.add` | |

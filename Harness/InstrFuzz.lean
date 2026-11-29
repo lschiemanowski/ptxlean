@@ -7,7 +7,8 @@ public import Harness.Print
 /-!
 # `lake exe instrfuzz`: the instructions against a GPU
 
-Generates random programs of `mov`, `add`, `ld`, `st`, `setp`, `bra`, `call` and `fma` (with guards,
+Generates random programs of `mov`, integer, floating-point and mixed-precision `add`, `ld`,
+`st`, `setp`, `bra`, `call`, `fma`, `rcp` and floating-point `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
 NaNs, infinities and subnormal numbers, loads into wider registers, accesses in every
 state space and through generic addresses, forward branches, counted loops, and calls of
@@ -20,7 +21,16 @@ lake exe instrfuzz [COUNT] [SEED] [DIR]
 ```
 
 It needs the CUDA toolkit, `gcc` and an NVIDIA GPU, and is run from the root of the
-repository (it compiles `scripts/probes/ptxrun.c`). With `DIR` the generated modules are
+repository (it compiles `scripts/probes/ptxrun.c`).
+
+**How a module is assembled.** By `ptxas -O0`, and the driver loads the result: the model
+is of a module assembled without the optimizer (`docs/design.md`, 9.1), and there nothing
+is fused, so the model must have the result of the device with the assembler's choice 0
+everywhere. With `INSTRFUZZ_PTXAS=driver` in the environment the driver assembles the
+module, with its optimizer on. Then the three choices are allowed at an `add` without a
+rounding modifier, and the differences that are left are what the optimizer does beyond
+fusing (`docs/deviations.md`, D9 to D13). Other options of `ptxas` can be given the same
+way (`INSTRFUZZ_PTXAS="--fmad false"`). With `DIR` the generated modules are
 kept there.
 
 **What is compared.** One program gives two modules with the same registers, the same
@@ -42,8 +52,14 @@ shows in its result and in memory. In the model the oracle says where the frame 
 callee is (`Step.frameAnswers`); a function reads no variable before it has written it
 and looks at no address, so the choice does not show.
 
-**The oracle.** Where the model asks the oracle, the harness answers as the device was
-seen to answer, and the comparison stays bit for bit: for the NaN an `fma` returns that is
+**The oracle.** Where the model asks the oracle, the harness answers as the device
+answers, and the comparison stays bit for bit. For an approximate instruction
+(`rcp.approx`) the answer is what the device computed in this very run: the module for the
+GPU logs each such result, and the model is run with the log; the harness then tests that
+each logged result is one the model allows. The same holds for an `add` without a rounding
+modifier, which the assembler may have fused with a `mul`: its result is logged, and the
+model must have that result for a choice of the assembler that is the same every time the
+instruction runs. For the NaN an `fma` returns the answer is
 `deviceNaN`. The model itself says only that the result is a NaN. For a double-precision
 NaN the device has a second answer where the assembler evaluates the instruction itself,
 which the harness cannot foresee. So a program replaces such a NaN at once by a fixed one
@@ -453,10 +469,162 @@ def genFma (pool : Pool) : Gen (List Stmt) := do
               (some { pred := nanPred })]
   else return [fma]
 
+/-- A floating-point `add` with a rounding modifier, sometimes with `.ftz` or `.sat`, and
+after it the two instructions that replace a NaN in the destination by one fixed NaN, in
+both precisions: which NaN an `add` returns the model leaves to the oracle, and the device
+was not asked. -/
+def genAddFloat (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick [f32, f64]
+  let fits := pool.places.filter fun p => t.accepts p.type && !isComponent p
+  if fits.isEmpty then return [← genMov pool]
+  let operand : Gen Atom := do
+    if ← chance 3 4 then (·.atom) <$> pick fits else .imm <$> genImm t
+  let dst ← pick fits
+  let rnd ← pick ["rn", "rz", "rm", "rp"]
+  let ftz ← if t == f32 then chance 1 3 else pure false
+  let sat ← if t == f32 then chance 1 4 else pure false
+  let flags := (if ftz then ["ftz"] else []) ++ (if sat then ["sat"] else []) ++ [typeName t]
+  -- One in three has no rounding modifier: the assembler may fuse it with a product. Its
+  -- result is read from the log of the device (`withLog`), so nothing is replaced.
+  if ← chance 1 3 then
+    return [ins "add" flags [dst.atom, ← operand, ← operand] (← genGuard pool dst)]
+  let nan : ConstExpr :=
+    if t == f64 then .f64Bits 0x7ff8000000000000 else .f32Bits 0x7fc00000
+  return [ins "add" ([rnd] ++ flags) [dst.atom, ← operand, ← operand] (← genGuard pool dst),
+          ins "setp" ["nan", typeName t] [.ident nanPred, dst.atom, dst.atom],
+          ins "mov" [typeName t] [dst.atom, .imm nan] (some { pred := nanPred })]
+
+/-- A floating-point `mul`, with a rounding modifier or without (then in single precision),
+and after it the two instructions that replace a NaN, as for `genAddFloat`: which NaN the
+device gives is not known where the assembler evaluates the instruction itself. That
+other use of the product keeps the assembler from fusing it; the pairs that are fused
+come from `genMulAdd` and `genMulCancel`. -/
+def genMul (pool : Pool) : Gen (List Stmt) := do
+  let rounded ← chance 1 2
+  let t ← if rounded then pick [f32, f64] else pure f32
+  let fits := pool.places.filter fun p => t.accepts p.type && !isComponent p
+  if fits.isEmpty then return [← genMov pool]
+  let operand : Gen Atom := do
+    if ← chance 3 4 then (·.atom) <$> pick fits else .imm <$> genImm t
+  let dst ← pick fits
+  let ftz ← if t == f32 then chance 1 3 else pure false
+  let sat ← if t == f32 then chance 1 6 else pure false
+  let flags := (if ftz then ["ftz"] else []) ++ (if sat then ["sat"] else []) ++ [typeName t]
+  let rnd ← if rounded then pick ["rn", "rz", "rm", "rp"] else pure ""
+  let mods := (if rounded then [rnd] else []) ++ flags
+  let nan : ConstExpr :=
+    if t == f64 then .f64Bits 0x7ff8000000000000 else .f32Bits 0x7fc00000
+  return [ins "mul" mods [dst.atom, ← operand, ← operand] (← genGuard pool dst),
+          ins "setp" ["nan", typeName t] [.ident nanPred, dst.atom, dst.atom],
+          ins "mov" [typeName t] [dst.atom, .imm nan] (some { pred := nanPred })]
+
+/-- A mixed-precision `add` with a rounding modifier: a 16-bit register read as `.f16` or
+as `.bf16`, a single-precision register or constant, sometimes `.sat`; after it the two
+instructions that replace a NaN in the destination, as for `genAddFloat`. -/
+def genAddMixed (pool : Pool) : Gen (List Stmt) := do
+  let n ← pick [f16, bf16]
+  let halves := pool.places.filter fun p => n.accepts p.type
+  let fits := pool.places.filter fun p => f32.accepts p.type && !isComponent p
+  if halves.isEmpty || fits.isEmpty then return [← genMov pool]
+  let dst ← pick fits
+  let c : Atom ← if ← chance 3 4 then (·.atom) <$> pick fits else .imm <$> genImm f32
+  let rnd ← pick ["rn", "rz", "rm", "rp"]
+  let sat ← chance 1 4
+  let mods := [rnd] ++ (if sat then ["sat"] else []) ++ ["f32", typeName n]
+  return [ins "add" mods [dst.atom, (← pick halves).atom, c] (← genGuard pool dst),
+          ins "setp" ["nan", "f32"] [.ident nanPred, dst.atom, dst.atom],
+          ins "mov" ["f32"] [dst.atom, .imm (.f32Bits 0x7fc00000)] (some { pred := nanPred })]
+
+/-- A reciprocal: `rcp.approx{.ftz}.f32`, or `rcp.rnd` in single or double precision. The
+approximate form has a set of results in the model; which of them the device computed is
+read from its log (`withLog`), so nothing is replaced. After a rounded form come the two
+instructions that replace a NaN, as for `genAddFloat`. -/
+def genRcp (pool : Pool) : Gen (List Stmt) := do
+  let approx ← chance 1 2
+  let t ← if approx then pure f32 else pick [f32, f64]
+  let fits := pool.places.filter fun p => t.accepts p.type && !isComponent p
+  if fits.isEmpty then return [← genMov pool]
+  let dst ← pick fits
+  let src : Atom ← if ← chance 3 4 then (·.atom) <$> pick fits else .imm <$> genImm t
+  let ftz ← if t == f32 then chance 1 3 else pure false
+  let mode ← if approx then pure "approx" else pick ["rn", "rz", "rm", "rp"]
+  let mods := [mode] ++ (if ftz then ["ftz"] else []) ++ [typeName t]
+  let rcp := ins "rcp" mods [dst.atom, src] (← genGuard pool dst)
+  if approx then return [rcp]
+  let nan : ConstExpr :=
+    if t == f64 then .f64Bits 0x7ff8000000000000 else .f32Bits 0x7fc00000
+  return [rcp, ins "setp" ["nan", typeName t] [.ident nanPred, dst.atom, dst.atom],
+          ins "mov" [typeName t] [dst.atom, .imm nan] (some { pred := nanPred })]
+
+/-- A `mul` and an `add` without rounding modifiers that the assembler can fuse: the
+product is a source of the `add`, directly or through a `mov`, and has no other use. For
+that the registers that held it are written again afterwards, because the module for the
+GPU stores every register at the end, and a product that is also stored is not fused
+(`scripts/probes/fusion.py`). The `add` mostly has the `.ftz` of the `mul`; with a
+different one the device does not fuse. -/
+def genMulAdd (pool : Pool) : Gen (List Stmt) := do
+  let fits := pool.places.filter fun p => f32.accepts p.type && !isComponent p
+  if fits.isEmpty then return [← genMov pool]
+  let operand : Gen Atom := do
+    if ← chance 3 4 then (·.atom) <$> pick fits else .imm <$> genImm f32
+  let t ← pick fits
+  let u ← pick fits
+  let d ← pick fits
+  let ftz ← chance 1 3
+  let same ← chance 5 6
+  let sat ← chance 1 8
+  let flag (b : Bool) : List String := if b then ["ftz"] else []
+  let mul := ins "mul" (flag ftz ++ ["f32"]) [t.atom, ← operand, ← operand]
+  let via ← chance 1 3
+  let src := if via then u else t
+  let c ← operand
+  let guard ← genGuard pool d
+  let add := ins "add" (flag (ftz == same) ++ (if sat then ["sat"] else []) ++ ["f32"])
+    (if ← chance 1 2 then [d.atom, src.atom, c] else [d.atom, c, src.atom]) guard
+  -- The registers that held the product are written again, unless the `add` has
+  -- certainly written one of them: a product, and the NaN it may be, is not to be seen.
+  let clear := ([t] ++ (if via then [u] else [])).filter (fun p => p.atom != d.atom || guard.isSome)
+    |>.map fun p => ins "mov" ["b32"] [p.atom, .imm (.int 0x3f800000)]
+  return [mul] ++ (if via then [ins "mov" ["b32"] [u.atom, t.atom]] else []) ++ [add] ++ clear
+
+/-- A product and the negated rounded product of the same two registers, added without
+rounding modifiers: `t = a * b` without one, `n = -(a * b)` rounded to nearest, and
+`add d, t, n`. Not fused it is zero; fused it is what rounding the product lost. With
+operands of random bits a fused and an unfused sum mostly agree, and this is where they
+do not. -/
+def genMulCancel (pool : Pool) : Gen (List Stmt) := do
+  let fits := pool.places.filter fun p => f32.accepts p.type && !isComponent p
+  let a ← pick fits
+  let b ← pick fits
+  let free := fits.filter fun p => p.atom != a.atom && p.atom != b.atom
+  if free.isEmpty then return [← genMov pool]
+  let n ← pick free
+  let t ← pick (fits.filter fun p => p.atom != n.atom)
+  let d ← pick fits
+  let ftz ← chance 1 4
+  let guard ← genGuard pool d
+  let flag : List String := if ftz then ["ftz"] else []
+  let fix (p : Place) : List Stmt :=
+    [ins "setp" ["nan", "f32"] [.ident nanPred, p.atom, p.atom],
+     ins "mov" ["f32"] [p.atom, .imm (.f32Bits 0x7fc00000)] (some { pred := nanPred })]
+  return [ins "mul" ["rn", "f32"] [n.atom, b.atom, .imm (.f32Bits 0xbf800000)]] ++ fix n ++
+    [ins "mul" (["rn"] ++ flag ++ ["f32"]) [n.atom, a.atom, n.atom]] ++ fix n ++
+    [ins "mul" (flag ++ ["f32"]) [t.atom, a.atom, b.atom],
+     ins "add" (flag ++ ["f32"])
+       (if ← chance 1 2 then [d.atom, t.atom, n.atom] else [d.atom, n.atom, t.atom]) guard] ++
+    (if t.atom != d.atom || guard.isSome then
+       [ins "mov" ["b32"] [t.atom, .imm (.int 0x3f800000)]] else [])
+
 /-- An instruction that is not a branch, with what belongs to it. -/
 def genSimple (pool : Pool) : Gen (List Stmt) := do
-  let k ← rand 6
-  if k == 5 then genFma pool
+  let k ← rand 13
+  if k == 11 then genMulAdd pool
+  else if k == 12 then genMulCancel pool
+  else if k == 5 then genFma pool
+  else if k == 6 || k == 9 then genAddFloat pool
+  else if k == 7 then genAddMixed pool
+  else if k == 8 then genRcp pool
+  else if k == 10 then genMul pool
   else
     return [← if k == 0 then genMov pool else if k == 1 then genAdd pool
               else if k == 2 then genLd pool else if k == 3 then genSt pool else genSetp pool]
@@ -663,7 +831,7 @@ def decls : List Stmt :=
 /-- The bytes of the constant array: 1, 8, 15, ... -/
 def constBytes : List Nat := (List.range areaBytes).map fun k => (7 * k + 1) % 256
 
-def moduleOf (fns : List Function) (body : List Stmt) : Module where
+def moduleOf (fns : List Function) (body : List Stmt) (more : List Item := []) : Module where
   version := ⟨9, 2⟩
   target := { arch := ⟨120, .base⟩ }
   addressSize := some .a64
@@ -671,7 +839,7 @@ def moduleOf (fns : List Function) (body : List Stmt) : Module where
     [.var (array .global "g"),
      .var (array .const "c"
        ([.open] ++ constBytes.map (fun k => .value (.const (.int k))) ++ [.close])),
-     .var (array .shared "s")] ++ fns.map .func ++
+     .var (array .shared "s")] ++ more ++ fns.map .func ++
     [.func { kind := .entry, linkage := .visible, name := "k",
              params := [{ space := .param, type := .data ⟨u64, 1⟩, name := "pbuf" }],
              body := some body }]
@@ -693,6 +861,48 @@ def regsAt : Nat := areaBytes
 def dumpAt : Nat := regsAt + slotBytes * places.length
 def dumped : List Area := areas.filter fun a => a.writable && a.name != "%buf"
 def bufferBytes : Nat := dumpAt + areaBytes * dumped.length
+
+/-! ### The log of approximate results
+
+An approximate instruction has a set of results in the model and one result on the device.
+The module for the GPU writes each such result, as it is computed, into a log behind the
+compared part of the host buffer: eight bytes for how far the log was written, then eight
+bytes for each result, in the order of execution. The model is then run with the log as
+the answers of the oracle (`stepOnce`), so the two sides stay comparable bit for bit, and
+what is tested of the approximate instruction is that the result of the device is one the
+model allows. The model's module has no log. -/
+
+def logSlots : Nat := 512
+def logAt : Nat := bufferBytes
+def totalBytes : Nat := logAt + 8 + 8 * logSlots
+
+/-- The variable that holds the address of the next entry of the log, and the register a
+function uses to write an entry. -/
+def logVar : String := "logp"
+def logReg : String := "%lg"
+
+/-- An instruction whose result goes into the log: one the model has more than one result
+for. That is an approximate instruction, and a floating-point `add` without a rounding
+modifier, which the assembler may have fused with a product. -/
+def isLogged (i : Instr) : Bool :=
+  (i.opcode == "rcp" && i.mods.contains "approx") ||
+  (i.opcode == "add" && (i.mods.contains "f32" || i.mods.contains "f64") &&
+    !(i.mods.any (["rn", "rz", "rm", "rp", "f16", "bf16"].contains ·)))
+
+/-- The statements with an entry of the log written after every approximate instruction,
+under the guard of that instruction. -/
+def withLog (body : List Stmt) : List Stmt :=
+  body.flatMap fun
+    | .instr i =>
+      match isLogged i, i.operands.head?, i.mods.getLast? with
+      | true, some dst, some t =>
+        [.instr i,
+         op "ld" ["global", "u64"] [.atom (.ident logReg), .brackets [.atom (.ident logVar)]] i.guard,
+         op "st" ["global", t] [.brackets [.atom (.ident logReg)], dst] i.guard,
+         ins "add" ["u64"] [.ident logReg, .ident logReg, .imm (.int 8)] i.guard,
+         op "st" ["global", "u64"] [.brackets [.atom (.ident logVar)], .atom (.ident logReg)] i.guard]
+      | _, _, _ => [.instr i]
+    | s => [s]
 
 /-- The module the GPU runs: the same program, run by the one thread only, which at the end
 stores every register and the three arrays into the host buffer. A predicate is stored as
@@ -716,13 +926,25 @@ def gpuModule (fns : List Function) (prog : List Stmt) : Module :=
       [op "ld" [a.space, "u64"] [.atom (.ident "%tmp64"), at_ a.name (8 * k)],
        op "st" ["global", "u64"]
          [at_ "%buf" (dumpAt + areaBytes * j + 8 * k), .atom (.ident "%tmp64")]]
-  moduleOf fns (decls ++ [reg u32 "%tmp", reg u64 "%tmp64", reg pred "%cond"] ++
+  -- The log starts behind its length, and its length is stored at the end.
+  let logStart : List Stmt :=
+    [ins "add" ["u64"] [.ident "%tmp64", .ident "%buf", .imm (.int (logAt + 8))],
+     op "st" ["global", "u64"] [.brackets [.atom (.ident logVar)], .atom (.ident "%tmp64")]]
+  let logEnd : List Stmt :=
+    [op "ld" ["global", "u64"] [.atom (.ident "%tmp64"), .brackets [.atom (.ident logVar)]],
+     ins "sub" ["u64"] [.ident "%tmp64", .ident "%tmp64", .ident "%buf"],
+     op "st" ["global", "u64"] [at_ "%buf" logAt, .atom (.ident "%tmp64")]]
+  let logged (f : Function) : Function :=
+    { f with body := f.body.map fun b => [reg u64 logReg] ++ withLog b }
+  moduleOf (fns.map logged) (decls ++
+    [reg u32 "%tmp", reg u64 "%tmp64", reg pred "%cond", reg u64 logReg] ++
     prog.take 1 ++
     only "%tid" 0 3 ++ only "%tid" 1 2 ++ only "%ctaid" 0 1 ++ only "%ctaid" 1 1 ++
-    prog.drop 1 ++
+    logStart ++ withLog (prog.drop 1) ++
     (places.zipIdx.flatMap fun (p, i) => store i p) ++
     (dumped.zipIdx.flatMap fun (a, j) => dump j a) ++
-    [.label "done", ins "ret" [] []])
+    logEnd ++ [.label "done", ins "ret" [] []])
+    [.var { space := .global, align := some 8, type := .data ⟨u64, 1⟩, name := logVar }]
 
 /-! ## The model -/
 
@@ -787,55 +1009,144 @@ def deviceNaN (t : DataType) (a b c : Nat) : Nat :=
     | some x => x ||| 0x0008000000000000
     | none   => 0xfff8000000000000
 
+/-- What the harness has from the device while the model runs. -/
+structure Replay where
+  /-- What is left of the log of the device. -/
+  log  : List Nat
+  /-- The choices an assembler has at an `add` without a rounding modifier, as the module
+  was assembled: only 0 without the optimizer, where nothing is fused. -/
+  choices : List Nat := [0]
+  /-- For each `add` without a rounding modifier that was reached, by its function and
+  position: the choices of the assembler that explain every result the device logged
+  there so far. -/
+  plan : List ((Nat × Nat) × List Nat) := []
+
 /-- One step, with the answers the oracle gives for it.
 
 * At a call it says where the frame of the callee is: above everything the thread has
   allocated, holding zeros (`Step.frameAnswers`). A function does not read a variable
   before it has written it, and does not look at an address, so the choice does not show.
 * At an `fma` it says which NaN the result is, if it is one: the one the device gives
-  (`deviceNaN`).
+  (`deviceNaN`). At a floating-point or mixed-precision `add` and at a rounded `rcp` it
+  says a fixed NaN, which the program replaces in the next instruction.
+* At an approximate instruction it says the next entry of the log of the device, and the
+  step is refused if the model does not allow that result.
+* At an `add` without a rounding modifier the next entry of the log is the result of the
+  device. The model has up to three results there, one for each choice of the assembler
+  (not fused, fused with the product in the first source, or in the second). The harness
+  keeps the choices that give the logged result, sets the launch to one of them, and
+  refuses the step if none is left. The choice at an instruction is fixed for a launch, so
+  the choices kept for an `add` are those that explain every result logged there. For a
+  module assembled without the optimizer the only choice is 0.
+* An instruction under a guard that fails logged nothing, and no entry is used.
 
 An answer that is not asked for is dropped. -/
-def stepOnce (m : LModule Instructions.Form) (s : Exec) : Except Stop Exec :=
-  let answers : List Nat :=
-    match Step.stmt? m s.machine me, s.machine.thread? me with
-    | some st, some t =>
-      match st.form with
-      | .call f =>
-        match Interp.exec m me (Instructions.Call.target f) s with
-        | .ok (fn, _) => Step.frameAnswers m t fn
-        | .error _    => []
-      | .fma f  =>
-        let read (a : LAtom) : Nat :=
-          match Interp.exec m me (Sem.read f.t a) s with
-          | .ok (v, _) => v.toNat
-          | .error _   => 0
-        [deviceNaN f.t (read f.a) (read f.b) (read f.c)]
-      | _       => []
-    | _, _ => []
-  Step.thread Instructions.semantics m me { s with oracle := answers }
+def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
+    Except String (Exec × Replay) :=
+  let read (t : DataType) (a : LAtom) : Nat :=
+    match Interp.exec m me (Sem.read t a) s with
+    | .ok (v, _) => v.toNat
+    | .error _   => 0
+  let exactAt (a : LAtom) : Option Exact :=
+    match Interp.exec m me (Sem.exactAt a) s with
+    | .ok (e, _) => e
+    | .error _   => none
+  -- The step with these answers of the oracle, from this state.
+  let step (s : Exec) (answers : List Nat) (r : Replay) : Except String (Exec × Replay) :=
+    match Step.thread Instructions.semantics m me { s with oracle := answers } with
+    | .error why => .error s!"the model stops: {reprStr why}"
+    | .ok s'     => .ok (s', r)
+  match Step.stmt? m s.machine me, s.machine.thread? me with
+  | some st, some t =>
+    -- An instruction under a guard that fails does nothing, and the device logged nothing.
+    let runs : Bool :=
+      match st.guard with
+      | none => true
+      | some (ref, negated) =>
+        match Interp.exec m me (Sem.read .pred ref.atom) s with
+        | .ok (v, _) => (v != 0) != negated
+        | .error _   => true
+    let site : Nat × Nat := (t.top?.map fun f => (f.func, f.pc)).getD (0, 0)
+    match st.form with
+    | .call f =>
+      match Interp.exec m me (Instructions.Call.target f) s with
+      | .ok (fn, _) => step s (Step.frameAnswers m t fn) r
+      | .error _    => step s [] r
+    | .fma f  => step s [deviceNaN f.t (read f.t f.a) (read f.t f.b) (read f.t f.c)] r
+    | .addFloat f =>
+      -- A NaN result of an `add` with a rounding modifier is replaced at once
+      -- (`genAddFloat`), so any NaN will do as the answer.
+      if f.rounded || !runs then step s [if f.t == f64 then 0x7ff8000000000000 else 0x7fc00000] r
+      else
+        match r.log, Instructions.formatOf f.t with
+        | v :: rest, some fmt =>
+          let a := BitVec.ofNat f.t.width (read f.t f.a)
+          let b := BitVec.ofNat f.t.width (read f.t f.b)
+          let fits (k : Nat) : Bool :=
+            let x := Instructions.AddFloat.fused f k (exactAt f.a) (exactAt f.b) a b
+            match fmt.encode? x with
+            | some c => c == v
+            | none   => x.isNaN && fmt.isNaNCode v
+          let left := (r.plan.lookup site).getD r.choices
+          match left.filter fits with
+          | [] =>
+            let show_ (k : Nat) : String :=
+              reprStr (fmt.encode? (Instructions.AddFloat.fused f k (exactAt f.a) (exactAt f.b) a b))
+            .error s!"the result {v} of the device for the add at {site} is none the model has \
+              for a choice of the assembler that explains the earlier results there: the \
+              operands are {a.toNat} and {b.toNat}, the model has {show_ 0}, {show_ 1} and \
+              {show_ 2}, and the choices left were {left}"
+          | k :: ks =>
+            let launch := { s.machine.launch with choices := [(site, k)] }
+            step { s with machine := { s.machine with launch } } [v]
+              { r with log := rest, plan := (site, k :: ks) :: r.plan.filter (·.1 != site) }
+        | _, _ => .error "the device logged fewer results than the model asks for"
+    | .addMixed _ => step s [0x7fc00000] r
+    -- A single-precision NaN of the device is `0x7fffffff`; after a `mul` with a rounding
+    -- modifier a NaN is replaced (`genMul`).
+    | .mul f =>
+      step s [if f.t == f64 then 0x7ff8000000000000 else if f.rounded then 0x7fc00000
+              else 0x7fffffff] r
+    | .rcp f =>
+      match f.mode with
+      | .rounded _ => step s [if f.t == f64 then 0x7ff8000000000000 else 0x7fc00000] r
+      | .approx =>
+        if !runs then step s [] r
+        else
+          match r.log, Instructions.formatOf f.t with
+          | v :: rest, some fmt =>
+            if Instructions.Rcp.allows f (BitVec.ofNat _ (read f.t f.a)) (fmt.decodeNat v) then
+              step s [v] { r with log := rest }
+            else .error s!"the result {v} of the device is not one the model allows for rcp.approx"
+          | _, _ => .error "the device logged fewer results than the model asks for"
+    | _ => step s [] r
+  | _, _ => step s [] r
 
 /-- Step the thread until it is at position `stop` of the kernel, in at most `fuel`
-steps. -/
-def runTo (m : LModule Instructions.Form) (stop : Nat) : Nat → Exec → Except String Exec
-  | 0, _        => .error "the model does not come to the end of the program"
-  | fuel + 1, s =>
+steps. Gives the state and what was learned from the device on the way. -/
+def runTo (m : LModule Instructions.Form) (stop : Nat) :
+    Nat → Replay → Exec → Except String (Exec × Replay)
+  | 0, _, _        => .error "the model does not come to the end of the program"
+  | fuel + 1, r, s =>
     match s.machine.thread? me with
     | none   => .error "the thread is gone"
     | some t =>
-      if t.frames.length == 1 && (t.top?.map (·.pc)) == some stop then .ok s
+      if t.frames.length == 1 && (t.top?.map (·.pc)) == some stop then .ok (s, r)
       else
-        match stepOnce m s with
-        | .error why => .error s!"the model stops: {reprStr why}"
-        | .ok s'     => runTo m stop fuel s'
+        match stepOnce m r s with
+        | .error why  => .error why
+        | .ok (s', r') => runTo m stop fuel r' s'
 
 /-- The bytes a register value takes in its 16 bytes of the buffer. -/
 def bytesOf (t : DataType) (v : Nat) : List Nat :=
   let width := if t == pred then 4 else t.width / 8
   (List.range slotBytes).map fun i => if i < width then v / 2 ^ (8 * i) % 256 else 0
 
-/-- What the model says the host buffer holds at the end; or why there is no answer. -/
-def model (fns : List Function) (prog : List Stmt) : Except String (List Nat) :=
+/-- What the model says the host buffer holds at the end, with the answers of the oracle
+for the approximate instructions taken from the log, and how many entries of the log it
+used; or why there is no answer. -/
+def model (fns : List Function) (prog : List Stmt) (log : List Nat)
+    (choices : List Nat := [0]) : Except String (List Nat × Nat) :=
   match link Instructions.decoder (modelModule fns prog) with
   | .error e => .error s!"the model does not link the program: {reprStr e}"
   | .ok m =>
@@ -844,9 +1155,10 @@ def model (fns : List Function) (prog : List Stmt) : Except String (List Nat) :=
     | some M =>
       -- The final `ret` is the instruction after those of the program. A loop runs at
       -- most three times and a call takes at most 25 steps.
-      match runTo m (instrCount prog) (100 * prog.length + 1) ⟨M, []⟩ with
+      match runTo m (instrCount prog) (100 * prog.length + 1) { log, choices } ⟨M, []⟩ with
       | .error why => .error why
-      | .ok s =>
+      | .ok (s, replay) =>
+        let rest := replay.log
         match s.machine.thread? me with
         | none => .error "the thread is gone"
         | some t =>
@@ -861,7 +1173,7 @@ def model (fns : List Function) (prog : List Stmt) : Except String (List Nat) :=
             [bytes (some s.machine.global) globalAt, bytes (s.machine.shared? me.cta) 0,
              bytes (some t.local) (localArrayAt m)]
           match parts.mapM id with
-          | some bs => .ok bs.flatten
+          | some bs => .ok (bs.flatten, log.length - rest.length)
           | none    => .error "a register or an array has no value"
 
 /-- What each 8 bytes of the buffer are, for a report. -/
@@ -891,11 +1203,30 @@ inductive Gpu where
   observation about the program. -/
   | notRun (why : String)
 
-/-- Run the kernel of a module on the GPU. -/
+/-- How the module is assembled: the options of `ptxas`, `-O0` unless the environment
+variable `INSTRFUZZ_PTXAS` says otherwise; `driver` there leaves it to the driver, whose
+assembler has its optimizer on. -/
+def assembly : IO (Option String) := do
+  match ← IO.getEnv "INSTRFUZZ_PTXAS" with
+  | none          => return some "-O0"
+  | some "driver" => return none
+  | some opts     => return some opts
+
+/-- Run the kernel of a module on the GPU, assembled as `assembly` says. -/
 def runGpu (ptxrun : String) (file : System.FilePath) (size : Nat) : IO Gpu := do
+  let image ← match (← assembly) with
+    | none => pure file.toString
+    | some opts =>
+      let cuda := (← IO.getEnv "CUDA_HOME").getD "/usr/local/cuda"
+      let cubin := file.toString ++ ".cubin"
+      let asm ← IO.Process.output
+        { cmd := s!"{cuda}/bin/ptxas",
+          args := #["-arch=sm_120"] ++ (opts.splitOn " ").toArray ++ #["-o", cubin, file.toString] }
+      if asm.exitCode != 0 then return .rejected (asm.stdout ++ asm.stderr)
+      pure cubin
   let out? ← (some <$> IO.Process.output
     { cmd := ptxrun,
-      args := #[file.toString, "k", "00", toString size,
+      args := #[image, "k", "00", toString size,
                 toString grid.x, toString grid.y, toString grid.z,
                 toString block.x, toString block.y, toString block.z] }).tryCatch
       fun _ => pure none
@@ -919,13 +1250,28 @@ inductive Result where
 def compare (ptxrun : String) (file : System.FilePath) (fns : List Function)
     (prog : List Stmt) : IO Result := do
   IO.FS.writeFile file (Print.module (gpuModule fns prog))
-  match ← runGpu ptxrun file bufferBytes, model fns prog with
+  let gpu ← runGpu ptxrun file totalBytes
+  -- The log of the device: how far it was written, and its entries.
+  let word (bs : List Nat) (at_ : Nat) : Nat :=
+    ((bs.drop at_).take 8).zipIdx.foldl (fun acc (b, k) => acc + b * 2 ^ (8 * k)) 0
+  let (written, log) : Nat × List Nat :=
+    match gpu with
+    | .bytes bs =>
+      let n := (word bs logAt - (logAt + 8)) / 8
+      (n, (List.range (min n logSlots)).map fun k => word bs (logAt + 8 + 8 * k))
+    | _ => (0, [])
+  -- Without the optimizer nothing is fused; with it the assembler has its three choices.
+  let choices := if (← assembly) == some "-O0" then [0] else [0, 1, 2]
+  match gpu, model fns prog log choices with
   | .notRun why, _ => return .notRun why
   | .rejected why, .ok _ => return .differ [s!"  the model runs it; the driver rejects it: {why}"]
   | .rejected why, .error e =>
     return .differ [s!"  the driver rejects it: {why}", s!"  and {e}"]
   | .bytes _, .error e => return .differ [s!"  the GPU runs it; {e}"]
-  | .bytes bytes, .ok expected =>
+  | .bytes all, .ok (expected, used) =>
+    let bytes := all.take bufferBytes
+    if used != written then
+      return .differ [s!"  the device computed {written} approximate results, the model asked for {used}"]
     if expected == bytes then return .agree
     let chunk (l : List Nat) (k : Nat) := (l.drop (8 * k)).take 8
     let bad := labels.zipIdx.filter fun (_, k) => chunk expected k != chunk bytes k
@@ -997,7 +1343,10 @@ def main (args : List String) : IO UInt32 := do
       | _             => pure ()
       IO.println (Print.module (modelModule fns short))
   if keep.isNone then IO.FS.removeDirAll dir
-  IO.println s!"{count} programs from seed {seed}: agree {agree} ({instrs} instructions), \
-    DISAGREE {differ}, NOT RUN {notRun}"
+  let how := match ← assembly with
+    | some opts => s!"ptxas {opts}"
+    | none      => "the driver, optimizer on"
+  IO.println s!"{count} programs from seed {seed}, assembled by {how}: agree {agree} \
+    ({instrs} instructions), DISAGREE {differ}, NOT RUN {notRun}"
   -- 1: an observed difference. 2: no difference observed, but not every program was run.
   return if differ != 0 then 1 else if notRun != 0 then 2 else 0

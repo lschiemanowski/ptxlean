@@ -92,7 +92,8 @@ theorem step0 (out : Except Failure Exec) :
       (.ok (.next, Interp.setDest id0 u32 (.reg rA none) (5 : BitVec u32.width)
         (Step.enter id0 s0))) := by
     rw [Step.program_of_guard_none (by decide +kernel), hform]
-    exact PTX.Instructions.Mov.behaves_exec f0 hr.enter hw.enter
+    exact PTX.Instructions.Mov.behaves_exec f0 hr.enter
+      (Interp.Holds.enter (Interp.holds_imm _ _)) hw.enter
   exact Step.behaves_next hat hp
     (Interp.thread_setDest_reg _ (by rw [Step.thread_enter]; exact hth)) out
 

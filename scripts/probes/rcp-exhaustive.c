@@ -1,0 +1,142 @@
+// rcp-exhaustive: `rcp.approx.f32` and `rcp.approx.ftz.f32` on the local GPU for every one
+// of the 2^32 single-precision encodings, each result tested on the host against the set of
+// results the model allows (`Rcp.allowed` in `PTXLean/Instructions/Rcp.lean`):
+//
+//   a NaN for a NaN; a zero of the same sign for an infinity; an infinity of the same sign
+//   for a zero; otherwise a result within one unit in the last place of the exact `1/a`,
+//   where the unit is the larger of the one at `1/a` and the one at the result, an infinity
+//   counts as 2^128, and a zero or an infinity has the sign of `a`. With `.ftz` a subnormal
+//   operand is a zero, and the result is a zero if `|1/a| <= 2^-126` allows a subnormal one,
+//   and is not subnormal.
+//
+// The test is exact: with `x = |a|` and `y = |r|`, `|y - 1/x| <= u` is `|x*y - 1| <= u*x`,
+// and `x*y` and `u*x` are doubles without rounding (two significands of 24 bits; exponents
+// far inside the range of a double).
+//
+// Prints how many results are allowed, how they lie relative to the correctly rounded
+// `1/a` (the host's division, round to nearest), and the first results that are not allowed.
+// Exit status 0 if every result is allowed. It takes a few minutes.
+//
+// Observed on an RTX 5090 (target sm_120, PTX ISA 9.2, CUDA 13.2), 2026-11-29: every result
+// is allowed. Of the 2^32 results of `rcp.approx.f32`, 3,711,541,618 are the correctly
+// rounded `1/a`, 192,272,544 the number below it and 374,375,920 the number above it, and
+// 16,777,214 are NaNs for NaNs; of `rcp.approx.ftz.f32`, 3,719,494,994, 188,860,392,
+// 369,834,696 and 16,777,214.
+//
+//   gcc -O2 -o rcp-exhaustive rcp-exhaustive.c -I$CUDA_HOME/include -lcuda -lm && ./rcp-exhaustive
+#include <cuda.h>
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#define CK(x) do { CUresult r_ = (x); if (r_ != CUDA_SUCCESS) { const char *s_; cuGetErrorString(r_, &s_); \
+  fprintf(stderr, "error %d (%s) at %s\n", (int)r_, s_ ? s_ : "?", #x); exit(1); } } while (0)
+
+// Thread `i` of the launch takes the encoding `base + i` and stores the two results.
+static const char *ptx =
+  ".version 9.2\n.target sm_120\n.address_size 64\n"
+  ".visible .entry k(.param .u64 pbuf, .param .u32 pbase)\n{\n"
+  "  .reg .u64 %p, %o; .reg .u32 %base, %i, %c, %t, %n; .reg .f32 %a, %r;\n"
+  "  ld.param.u64 %p, [pbuf]; ld.param.u32 %base, [pbase];\n"
+  "  mov.u32 %c, %ctaid.x; mov.u32 %n, %ntid.x; mov.u32 %t, %tid.x;\n"
+  "  mad.lo.u32 %i, %c, %n, %t;\n"
+  "  cvt.u64.u32 %o, %i; shl.b64 %o, %o, 3; add.u64 %p, %p, %o;\n"
+  "  add.u32 %i, %i, %base; mov.b32 %a, %i;\n"
+  "  rcp.approx.f32 %r, %a; st.global.f32 [%p], %r;\n"
+  "  rcp.approx.ftz.f32 %r, %a; st.global.f32 [%p+4], %r;\n"
+  "  ret;\n}\n";
+
+static float f_of(uint32_t w) { float f; memcpy(&f, &w, 4); return f; }
+static uint32_t w_of(float f) { uint32_t w; memcpy(&w, &f, 4); return w; }
+static int is_nan(uint32_t w) { return (w & 0x7fffffffu) > 0x7f800000u; }
+static int is_inf(uint32_t w) { return (w & 0x7fffffffu) == 0x7f800000u; }
+static int is_zero(uint32_t w) { return (w & 0x7fffffffu) == 0; }
+static int is_sub(uint32_t w) { return (w & 0x7f800000u) == 0 && !is_zero(w); }
+
+// The unit in the last place at a positive number, with no upper bound on the exponent.
+static double ulp_at(double v) {
+  int e; frexp(v, &e); e -= 1;               // 2^e <= v < 2^(e+1)
+  if (e < -126) e = -126;
+  return ldexp(1.0, e - 23);
+}
+
+// `r` is within one unit in the last place of `1/a`, for `a` finite and not zero. With
+// `x = |a|` and `y` the size of `r`, negative if `r` has the other sign, the distance of
+// `r` from `1/a` is `|y - 1/x|`. An infinity is allowed if `1/x` is at most one unit below
+// 2^128, or above it.
+static int within(uint32_t a, uint32_t r) {
+  if (is_nan(r)) return 0;
+  int same = ((a ^ r) >> 31) == 0;
+  if ((is_zero(r) || is_inf(r)) && !same) return 0;
+  double x = fabs((double)f_of(a));
+  double y = is_inf(r) ? ldexp(1.0, 128) : fabs((double)f_of(r));
+  if (!same) y = -y;
+  int e; double m = frexp(x, &e);            // x = m * 2^e, 0.5 <= m < 1
+  int eq = (m == 0.5) ? (1 - e) : (-e);      // 2^eq <= 1/x < 2^(eq+1)
+  if (eq < -126) eq = -126;
+  double uq = ldexp(1.0, eq - 23);
+  double uy = is_zero(r) ? ldexp(1.0, -149) : ulp_at(fabs(y));
+  double u = uq > uy ? uq : uy;
+  if (is_inf(r)) return x * y - 1.0 <= u * x;   // 2^128 - 1/x <= u
+  return fabs(x * y - 1.0) <= u * x;
+}
+
+static int allowed(uint32_t a, uint32_t r, int ftz) {
+  if (ftz && is_sub(a)) a &= 0x80000000u;
+  if (is_nan(a)) return is_nan(r);
+  if (is_inf(a)) return r == (a & 0x80000000u);
+  if (is_zero(a)) return r == ((a & 0x80000000u) | 0x7f800000u);
+  if (!ftz) return within(a, r);
+  if (is_sub(r)) return 0;
+  if (is_zero(r)) return ((a ^ r) >> 31) == 0 && fabs((double)f_of(a)) >= ldexp(1.0, 126);
+  return within(a, r);
+}
+
+int main(void) {
+  CUdevice dev; CUcontext ctx; CUmodule mod; CUfunction fn; CUdeviceptr d;
+  const size_t chunk = (size_t)1 << 24;
+  uint32_t *buf = malloc(chunk * 8);
+  CK(cuInit(0)); CK(cuDeviceGet(&dev, 0)); CK(cuCtxCreate(&ctx, NULL, 0, dev));
+  CK(cuModuleLoadData(&mod, ptx)); CK(cuModuleGetFunction(&fn, mod, "k"));
+  CK(cuMemAlloc(&d, chunk * 8));
+  // [form][0: equal to the rounded 1/a, 1: one below, 2: one above, 3: a NaN for a NaN,
+  //        4: another allowed result, 5: not allowed]
+  uint64_t count[2][6]; memset(count, 0, sizeof count);
+  int shown = 0;
+  for (uint64_t base = 0; base < ((uint64_t)1 << 32); base += chunk) {
+    uint32_t b = (uint32_t)base; void *args[2] = {&d, &b};
+    CK(cuLaunchKernel(fn, 1 << 14, 1, 1, 1 << 10, 1, 1, 0, 0, args, 0));
+    CK(cuCtxSynchronize()); CK(cuMemcpyDtoH(buf, d, chunk * 8));
+    for (size_t i = 0; i < chunk; i++) {
+      uint32_t a = b + (uint32_t)i;
+      for (int ftz = 0; ftz < 2; ftz++) {
+        uint32_t r = buf[2 * i + ftz];
+        uint32_t af = (ftz && is_sub(a)) ? (a & 0x80000000u) : a;
+        uint32_t ref = w_of(1.0f / f_of(af));
+        if (ftz && is_sub(ref)) ref &= 0x80000000u;
+        int ok = allowed(a, r, ftz), cls;
+        if (!ok) cls = 5;
+        else if (is_nan(a)) cls = 3;
+        else if (r == ref) cls = 0;
+        else if (r + 1 == ref) cls = 1;
+        else if (r == ref + 1) cls = 2;
+        else cls = 4;
+        count[ftz][cls]++;
+        if ((cls == 5 || cls == 4) && shown < 40) {
+          printf("%s  a=%08x  %s  result=%08x  rounded=%08x\n", cls == 5 ? "NOT ALLOWED" : "other",
+                 a, ftz ? "rcp.approx.ftz.f32" : "rcp.approx.f32    ", r, ref);
+          shown++;
+        }
+      }
+    }
+  }
+  for (int ftz = 0; ftz < 2; ftz++)
+    printf("%s: equal to the rounded 1/a %llu, one below %llu, one above %llu, NaN for NaN %llu, "
+           "other allowed %llu, NOT ALLOWED %llu\n", ftz ? "rcp.approx.ftz.f32" : "rcp.approx.f32",
+           (unsigned long long)count[ftz][0], (unsigned long long)count[ftz][1],
+           (unsigned long long)count[ftz][2], (unsigned long long)count[ftz][3],
+           (unsigned long long)count[ftz][4], (unsigned long long)count[ftz][5]);
+  cuMemFree(d); cuModuleUnload(mod); cuCtxDestroy(ctx);
+  return (count[0][5] || count[1][5]) ? 1 : 0;
+}

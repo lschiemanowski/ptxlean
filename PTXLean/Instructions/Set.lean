@@ -2,6 +2,8 @@ module
 
 public import PTXLean.Instructions.Mov
 public import PTXLean.Instructions.Add
+public import PTXLean.Instructions.AddFloat
+public import PTXLean.Instructions.AddMixed
 public import PTXLean.Instructions.Ret
 public import PTXLean.Instructions.Ld
 public import PTXLean.Instructions.St
@@ -9,6 +11,8 @@ public import PTXLean.Instructions.Bra
 public import PTXLean.Instructions.Setp
 public import PTXLean.Instructions.Call
 public import PTXLean.Instructions.Fma
+public import PTXLean.Instructions.Rcp
+public import PTXLean.Instructions.Mul
 
 /-!
 # The instruction set
@@ -17,9 +21,11 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-So far there are nine, all pilots and all defined in part: `mov`, integer `add`, `ld`,
-`st`, `ret`, `bra`, `setp`, `call`, `fma`. A vector load and a vector store are forms of
-their own (`ldVec`, `stVec`).
+So far there are thirteen, all pilots and all defined in part: `mov`, integer `add`, `ld`,
+`st`, `ret`, `bra`, `setp`, `call`, `fma`, `rcp`, floating-point `mul`, and floating-point
+and mixed-precision `add`, which have the opcode of the integer one and a file each. A
+`mul` that is not a floating-point one decodes as not defined yet. A vector load and a vector
+store are forms of their own (`ldVec`, `stVec`).
 Another opcode of PTX (`Instructions.opcodes`, the reserved instruction keywords of the
 spec) decodes as `unsupported`, and a word that is no opcode as `unknownOpcode`.
 
@@ -41,6 +47,8 @@ namespace Instructions
 inductive Form where
   | mov (f : Mov.Form)
   | add (f : Add.Form)
+  | addFloat (f : AddFloat.Form)
+  | addMixed (f : AddMixed.Form)
   | ld (f : Ld.Form)
   | ldVec (f : Ld.VecForm)
   | st (f : St.Form)
@@ -50,11 +58,26 @@ inductive Form where
   | setp (f : Setp.Form)
   | call (f : Call.Form)
   | fma (f : Fma.Form)
+  | rcp (f : Rcp.Form)
+  | mul (f : Mul.Form)
 deriving DecidableEq, Repr
+
+/-- The second half of the decoder: the floating-point instructions that have one opcode
+each, and what is said of an opcode that no file defines. (The decoder is in two halves so
+that the proof below stays small.) -/
+def decodeMore (i : LInstr) : Except DecodeError Form :=
+  if i.opcode == "fma" then (Fma.decode i).map .fma
+  else if i.opcode == "rcp" then (Rcp.decode i).map .rcp
+  else if i.opcode == "mul" && Mul.claims i then (Mul.decode i).map .mul
+  else if opcodes.contains i.opcode then unsupported (i.opcode ++ ": not defined yet")
+  else .error (.unknownOpcode i.opcode)
 
 def decode (cfg : Config) (i : LInstr) : Except DecodeError Form :=
   if i.opcode == "mov" then (Mov.decode i).map .mov
-  else if i.opcode == "add" then (Add.decode i).map .add
+  else if i.opcode == "add" then
+    if AddFloat.claims i then (AddFloat.decode i).map .addFloat
+    else if AddMixed.claims i then (AddMixed.decode i).map .addMixed
+    else (Add.decode i).map .add
   else if i.opcode == "ld" then
     (Ld.decode cfg i).map fun
       | .inl f => .ld f
@@ -67,14 +90,14 @@ def decode (cfg : Config) (i : LInstr) : Except DecodeError Form :=
   else if i.opcode == "bra" then (Bra.decode i).map .bra
   else if i.opcode == "setp" then (Setp.decode i).map .setp
   else if i.opcode == "call" then (Call.decode i).map .call
-  else if i.opcode == "fma" then (Fma.decode i).map .fma
-  else if opcodes.contains i.opcode then unsupported (i.opcode ++ ": not defined yet")
-  else .error (.unknownOpcode i.opcode)
+  else decodeMore i
 
 /-- What a form needs to be available. -/
 def features : Form → List Feature
   | .mov f => Mov.features f
   | .add f => Add.features f
+  | .addFloat f => AddFloat.features f
+  | .addMixed f => AddMixed.features f
   | .ld f  => Ld.features f
   | .ldVec f => Ld.featuresVec f
   | .st f  => St.features f
@@ -84,6 +107,8 @@ def features : Form → List Feature
   | .setp f => Setp.features f
   | .call f => Call.features f
   | .fma f => Fma.features f
+  | .rcp f => Rcp.features f
+  | .mul f => Mul.features f
 
 /-- The static half. -/
 def decoder : Decoder Form := { decode, features }
@@ -91,6 +116,8 @@ def decoder : Decoder Form := { decode, features }
 def exec : Form → Prog Eff Control
   | .mov f => Mov.exec f
   | .add f => Add.exec f
+  | .addFloat f => AddFloat.exec f
+  | .addMixed f => AddMixed.exec f
   | .ld f  => Ld.exec f
   | .ldVec f => Ld.execVec f
   | .st f  => St.exec f
@@ -100,16 +127,35 @@ def exec : Form → Prog Eff Control
   | .setp f => Setp.exec f
   | .call f => Call.exec f
   | .fma f => Fma.exec f
+  | .rcp f => Rcp.exec f
+  | .mul f => Mul.exec f
 
 def semantics : Semantics Form := { exec }
 
 /-- The instruction set. -/
 def set : InstrSet Form := { decoder, semantics }
 
+/-- The form has a part in multiply-add fusion: a floating-point `mul` without a rounding
+modifier, which leaves its exact product for a later addition, or an `add` without one,
+which may use such a product (`Instructions/Floats.lean`). -/
+def Form.unrounded : Form → Bool
+  | .mul f      => !f.rounded && !f.sat
+  | .addFloat f => !f.rounded
+  | _           => false
+
+/-- **Every floating-point instruction of the module names its rounding mode.** In such a
+module nothing is fused: no instruction leaves an exact product and none asks for the
+assembler's choice, so the launch's choices do not matter. This is what `nvcc --fmad=false`
+emits, and what a program written with `.rn` everywhere is. -/
+def explicitRounding (m : LModule Form) : Bool :=
+  m.funcs.all fun f => (f.body.getD []).all fun st => !st.form.unrounded
+
 /-- The operands of a form can be read and written with its type. -/
 def Form.typed : Form → Bool
   | .mov f => f.typed
   | .add f => f.typed
+  | .addFloat f => f.typed
+  | .addMixed f => f.typed
   | .ld f  => f.typed
   | .ldVec f => f.typed
   | .st f  => f.typed
@@ -119,9 +165,28 @@ def Form.typed : Form → Bool
   | .setp f => f.typed
   | .call _ => true
   | .fma f => f.typed
+  | .rcp f => f.typed
+  | .mul f => f.typed
 
 /-- What the decoder accepts is well typed: the program of a decoded form does not stop
 because an operand does not fit (`Sem.read_ne_unsupported`, `Sem.write_ne_unsupported`). -/
+theorem typed_of_decodeMore {i : LInstr} {f : Form} (h : decodeMore i = .ok f) :
+    f.typed = true := by
+  unfold decodeMore at h
+  split at h
+  · cases hf : Fma.decode i with
+    | error e => rw [hf] at h; cases h
+    | ok g => rw [hf] at h; cases h; exact Fma.typed_of_decode hf
+  · split at h
+    · cases hr : Rcp.decode i with
+      | error e => rw [hr] at h; cases h
+      | ok g => rw [hr] at h; cases h; exact Rcp.typed_of_decode hr
+    · split at h
+      · cases hm : Mul.decode i with
+        | error e => rw [hm] at h; cases h
+        | ok g => rw [hm] at h; cases h; exact Mul.typed_of_decode hm
+      · split at h <;> cases h
+
 theorem typed_of_decode {cfg : Config} {i : LInstr} {f : Form} (h : decode cfg i = .ok f) :
     f.typed = true := by
   unfold decode at h
@@ -130,9 +195,17 @@ theorem typed_of_decode {cfg : Config} {i : LInstr} {f : Form} (h : decode cfg i
     | error e => rw [hm] at h; cases h
     | ok g => rw [hm] at h; cases h; exact Mov.typed_of_decode hm
   · split at h
-    · cases ha : Add.decode i with
-      | error e => rw [ha] at h; cases h
-      | ok g => rw [ha] at h; cases h; exact Add.typed_of_decode ha
+    · split at h
+      · cases ha : AddFloat.decode i with
+        | error e => rw [ha] at h; cases h
+        | ok g => rw [ha] at h; cases h; exact AddFloat.typed_of_decode ha
+      · split at h
+        · cases ha : AddMixed.decode i with
+          | error e => rw [ha] at h; cases h
+          | ok g => rw [ha] at h; cases h; exact AddMixed.typed_of_decode ha
+        · cases ha : Add.decode i with
+          | error e => rw [ha] at h; cases h
+          | ok g => rw [ha] at h; cases h; exact Add.typed_of_decode ha
     · split at h
       · cases hl : Ld.decode cfg i with
         | error e => rw [hl] at h; cases h
@@ -165,11 +238,7 @@ theorem typed_of_decode {cfg : Config} {i : LInstr} {f : Form} (h : decode cfg i
                 · cases hc : Call.decode i with
                   | error e => rw [hc] at h; cases h
                   | ok g => rw [hc] at h; cases h; rfl
-                · split at h
-                  · cases hf : Fma.decode i with
-                    | error e => rw [hf] at h; cases h
-                    | ok g => rw [hf] at h; cases h; exact Fma.typed_of_decode hf
-                  · split at h <;> cases h
+                · exact typed_of_decodeMore h
 
 end Instructions
 

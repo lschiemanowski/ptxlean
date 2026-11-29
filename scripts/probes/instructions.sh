@@ -7,13 +7,18 @@
 # A decoder gives one of three answers: accepted, invalid, or valid PTX that is not defined
 # (`unsupported`). Where ptxas rejects, the decoder says invalid. Where ptxas accepts, the
 # decoder accepts, unless the case is marked:
-#   PART    the form is valid PTX that is not defined yet;
+#   PART    the form is valid PTX that is not defined yet (a few of these this ptxas
+#           rejects, because it does not know a form of a later PTX version or because its
+#           target has no 32-bit addressing; the comment says so);
 #   DEVICE  the form is valid PTX, but the device does not do what the spec says
 #           (docs/deviations.md), so it is not defined;
 #   STRICTER  ptxas accepts what the syntax of the spec does not have; the decoder says
 #           invalid;
+#   TARGET  ptxas rejects the case for the target of the probe; the decoder accepts it
+#           and names a feature, which the feature table decides for a target;
 #   COARSE  ptxas rejects the case for a reason the decoder does not see (whether a
-#           `.param` variable is a parameter of a kernel); the decoder says not defined.
+#           `.param` variable is a parameter, whether a variable is an array, whether the
+#           instruction is in a kernel); the decoder says not defined.
 #
 #   instructions.sh        compare with the expected verdicts
 #   instructions.sh -v     also print the assembler's first message for rejected cases
@@ -80,12 +85,13 @@ P
   if [[ -n "$verbose" && "$got" == err ]]; then echo "ok    $name   ($msg)"; else echo "ok    $name"; fi
 }
 
-# probe NAME ok|err INSTRUCTION  -- the instruction goes into a kernel with these registers
+# probe NAME ok|err INSTRUCTION  -- the instruction goes into a kernel with these registers;
+# the target is sm_120, or the one TARGET names
 probe() {
   local name="$1" want="$2" got msg
   cat > "$dir/$name.ptx" <<P
 .version 9.2
-.target sm_120
+.target ${TARGET:-sm_120}
 .address_size 64
 .global .align 16 .b8 g[64];
 .const .align 16 .b8 c[64] = {1, 2, 3};
@@ -99,11 +105,12 @@ $helpers
   .reg .u8 %b; .reg .u16 %h; .reg .u32 %r, %r2; .reg .u64 %d; .reg .b128 %q;
   .reg .s16 %sh; .reg .s32 %s; .reg .b16 %bh; .reg .b32 %br; .reg .b64 %bd; .reg .f16 %fh;
   .reg .f32 %f; .reg .f64 %fd; .reg .pred %p, %p2; .reg .v4 .u32 %v; .reg .v2 .u32 %w; .reg .v2 .b32 %vb;
+  .reg .v2 .b64 %vd; .reg .v2 .b16 %vh;
   $3
   ret;
 }
 P
-  if msg="$("$PTXAS" -arch=sm_120 -o /dev/null "$dir/$name.ptx" 2>&1)"; then got=ok; else got=err; fi
+  if msg="$("$PTXAS" -arch="${TARGET:-sm_120}" -o /dev/null "$dir/$name.ptx" 2>&1)"; then got=ok; else got=err; fi
   msg="$(grep -oE '(error|fatal) *: .*' <<<"$msg" | head -1)"
   if [[ "$got" != "$want" ]]; then echo "FAIL  $name: expected $want, got $got   $msg"; fail=1; return; fi
   if [[ -n "$verbose" && "$got" == err ]]; then echo "ok    $name   ($msg)"; else echo "ok    $name"; fi
@@ -120,9 +127,19 @@ probe add-sat-s32             ok  'add.sat.s32 %s, %s, 1;'
 probe add-s32-sat             ok  'add.s32.sat %s, %s, 1;'
 probe add-sat-s16             err 'add.sat.s16 %sh, %sh, 1;'
 probe add-sat-s64             err 'add.sat.s64 %d, %d, 1;'
-# PART: from PTX 9.2 on sm_107f and sm_120f; here the target is sm_120.
+# TARGET: from PTX 9.2 on sm_107f and sm_120f and higher in their families; the probes
+# are for sm_120, where ptxas rejects it. The decoder accepts it and names a feature.
 probe add-sat-u32             err 'add.sat.u32 %r, %r, 1;'
-# PART
+TARGET=sm_120f probe add-sat-u32-family      ok  'add.sat.u32 %r, %r, 1;'
+TARGET=sm_120a probe add-sat-u32-arch        ok  'add.sat.u32 %r, %r, 1;'
+TARGET=sm_121f probe add-sat-u32-higher      ok  'add.sat.u32 %r, %r, 1;'
+TARGET=sm_100f probe add-sat-u32-other-family err 'add.sat.u32 %r, %r, 1;'
+TARGET=sm_120f probe add-sat-u32-modifier-last ok 'add.u32.sat %r, %r, %r2;'
+TARGET=sm_120f probe add-sat-u16             err 'add.sat.u16 %h, %h, %h;'
+TARGET=sm_120f probe add-sat-u64             err 'add.sat.u64 %d, %d, %d;'
+# DEVICE: D2
+TARGET=sm_120f probe add-sat-u32-component   ok  'add.sat.u32 %v.x, %r, %r2;'
+# without a rounding modifier, where the assembler may fuse it
 probe add-f32                 ok  'add.f32 %f, %f, %f;'
 probe add-rounded             ok  'add.rn.f32 %f, %f, %f;'
 probe add-cc                  ok  'add.cc.u32 %r, %r, %r2;'
@@ -193,9 +210,8 @@ probe ret-uni                 ok  'ret.uni;'
 
 probe add-rounded-integer                err 'add.rn.u32 %r, %r, %r2;'
 probe add-ftz-integer                    err 'add.ftz.u32 %r, %r, %r2;'
-# PART (9.7.5.1)
+# PART (9.7.5.1): without a rounding modifier
 probe add-mixed-precision                ok  'add.f32.f16 %f, %fh, %f;'
-# PART
 probe add-mixed-precision-rounded        ok  'add.rn.f32.f16 %f, %fh, %f;'
 probe add-two-types                      err 'add.f32.f32 %f, %f, %f;'
 probe add-cc-u16                         err 'add.cc.u16 %h, %h, %h;'
@@ -203,7 +219,6 @@ probe add-cc-sat                         err 'add.cc.sat.s32 %s, %s, %s;'
 probe add-cc-float                       err 'add.cc.f32 %f, %f, %f;'
 # PART
 probe add-f16                            ok  'add.f16 %fh, %fh, %fh;'
-# PART
 probe add-f32-modifiers                  ok  'add.rz.ftz.sat.f32 %f, %f, %f;'
 probe add-f64-ftz                        err 'add.ftz.f64 %fd, %fd, %fd;'
 probe add-f64-sat                        err 'add.sat.f64 %fd, %fd, %fd;'
@@ -218,6 +233,228 @@ probe add-no-type                        err 'add %r, %r, %r;'
 
 # PART
 probe add-f32x2                      ok  'add.rn.f32x2 %bd, %bd, %bd;'
+# PART
+probe add-f32x2-ftz                  ok  'add.rn.ftz.f32x2 %bd, %bd, %bd;'
+# PART
+probe add-f32x2-unrounded            ok  'add.f32x2 %bd, %bd, %bd;'
+probe add-f32x2-sat                  err 'add.rn.sat.f32x2 %bd, %bd, %bd;'
+probe add-f32x2-f64-register         err 'add.rn.f32x2 %bd, %fd, %bd;'
+probe add-f32x2-constant             err 'add.rn.f32x2 %bd, %bd, 1.0;'
+# PART: a component of a `.v2 .b64` register is a `.b64` register like any other
+probe add-f32x2-component-source     ok  'add.rn.f32x2 %bd, %vd.x, %vd.y;'
+# PART
+probe add-f32x2-component-destination ok 'add.rn.f32x2 %vd.x, %bd, %bd;'
+probe add-f32x2-component-narrow     err 'add.rn.f32x2 %bd, %vb.x, %bd;'
+probe add-f32x2-vector               err 'add.rn.f32x2 %bd, %vd, %bd;'
+
+## add, floating point (9.7.3.3); more under add above
+probe addf-modifier-order          ok  'add.f32.rn %f, %f, %f;'
+probe addf-f64                     ok  'add.rm.f64 %fd, %fd, %fd;'
+probe addf-f64-sat                 err 'add.rn.sat.f64 %fd, %fd, %fd;'
+probe addf-f64-rounded-ftz         err 'add.rn.ftz.f64 %fd, %fd, %fd;'
+probe addf-bits-register           ok  'add.rn.f32 %br, %br, %br;'
+probe addf-bits-and-float          ok  'add.rn.f32 %f, %br, %f;'
+probe addf-integer-register        err 'add.rn.f32 %r, %r, %r;'
+probe addf-double-register         err 'add.rn.f32 %f, %fd, %f;'
+probe addf-constant                ok  'add.rn.f32 %f, %f, 0f3f800000;'
+probe addf-decimal-constant        ok  'add.rn.f32 %f, %f, 1.5;'
+probe addf-double-constant         ok  'add.rn.f32 %f, %f, 0d3ff8000000000000;'
+probe addf-integer-constant        err 'add.rn.f32 %f, %f, 1;'
+probe addf-constants               ok  'add.rn.f32 %f, 1.5, 2.5;'
+# STRICTER: a single-precision constant where a double is expected
+probe addf-single-constant-f64     ok  'add.rn.f64 %fd, %fd, 0f3f800000;'
+probe addf-component-source        ok  'add.rn.f32 %f, %vb.x, %vb.y;'
+# PART: not compared with the device (D1, D2)
+probe addf-component-destination   ok  'add.rn.f32 %vb.x, %f, %f;'
+probe addf-special-register        err 'add.rn.f32 %f, %f, %laneid;'
+probe addf-bucket                  err 'add.rn.f32 _, %f, %f;'
+probe addf-rounding-twice          err 'add.rn.rn.f32 %f, %f, %f;'
+probe addf-ftz-twice               err 'add.rn.ftz.ftz.f32 %f, %f, %f;'
+# STRICTER: the syntax of the spec has `.sat` once
+probe addf-sat-twice               ok  'add.rn.sat.sat.f32 %f, %f, %f;'
+probe addf-cc                      err 'add.rn.cc.f32 %f, %f, %f;'
+probe addf-unrounded-ftz           ok  'add.ftz.f32 %f, %f, %f;'
+probe addf-unrounded-f64           ok  'add.f64 %fd, %fd, %fd;'
+probe addf-guard                   ok  '@%p add.rn.f32 %f, %f, %f;'
+probe addf-two-operands            err 'add.rn.f32 %f, %f;'
+probe addf-predicate               err 'add.rn.f32 %f, %f, %p;'
+
+## add, mixed precision (9.7.5.1); two more under add above
+probe addm-rz                          ok  'add.rz.f32.f16 %f, %fh, %f;'
+probe addm-rm                          ok  'add.rm.f32.f16 %f, %fh, %f;'
+probe addm-rp                          ok  'add.rp.f32.f16 %f, %fh, %f;'
+probe addm-sat                         ok  'add.rn.sat.f32.f16 %f, %fh, %f;'
+# PART: without a rounding modifier
+probe addm-unrounded-sat               ok  'add.sat.f32.f16 %f, %fh, %f;'
+probe addm-bf16                        ok  'add.rn.f32.bf16 %f, %bh, %f;'
+# the example of the spec
+probe addm-bf16-sat-last               ok  'add.rz.f32.bf16.sat %f, %bh, %f;'
+# PART
+probe addm-bf16-unrounded              ok  'add.f32.bf16 %f, %bh, %f;'
+probe addm-bf16-f16-register           err 'add.rn.f32.bf16 %f, %fh, %f;'
+probe addm-f16-bits-register           ok  'add.rn.f32.f16 %f, %bh, %f;'
+probe addm-ftz                         err 'add.rn.ftz.f32.f16 %f, %fh, %f;'
+probe addm-cc                          err 'add.rn.cc.f32.f16 %f, %fh, %f;'
+probe addm-types-swapped               err 'add.rn.f16.f32 %f, %fh, %f;'
+probe addm-operands-swapped            err 'add.rn.f32.f16 %f, %f, %fh;'
+probe addm-two-halves                  err 'add.rn.f32.f16 %f, %fh, %fh;'
+probe addm-two-singles                 err 'add.rn.f32.f16 %f, %f, %f;'
+probe addm-u16-register                err 'add.rn.f32.f16 %f, %h, %f;'
+probe addm-u32-register                err 'add.rn.f32.f16 %f, %fh, %r;'
+probe addm-u32-destination             err 'add.rn.f32.f16 %r, %fh, %f;'
+probe addm-double-register             err 'add.rn.f32.f16 %f, %fh, %fd;'
+probe addm-bits-registers              ok  'add.rn.f32.f16 %br, %fh, %br;'
+probe addm-constant                    ok  'add.rn.f32.f16 %f, %fh, 1.0;'
+probe addm-hex-constant                ok  'add.rn.f32.f16 %f, %fh, 0f3f800000;'
+probe addm-double-constant             ok  'add.rn.f32.f16 %f, %fh, 0d3ff0000000000000;'
+probe addm-integer-constant            err 'add.rn.f32.f16 %f, %fh, 1;'
+# the 16-bit operand is not a constant
+probe addm-half-constant               err 'add.rn.f32.f16 %f, 1.0, %f;'
+probe addm-half-hex-constant           err 'add.rn.f32.f16 %f, 0f3f800000, %f;'
+probe addm-component-source            ok  'add.rn.f32.f16 %f, %vh.x, %vb.y;'
+probe addm-bf16-component-source       ok  'add.rn.f32.bf16 %f, %vh.x, %f;'
+# PART: not compared with the device (D1, D2)
+probe addm-component-destination       ok  'add.rn.f32.f16 %vb.x, %fh, %f;'
+probe addm-component-wide              err 'add.rn.f32.f16 %f, %vb.x, %f;'
+probe addm-vector                      err 'add.rn.f32.f16 %f, %vh, %f;'
+probe addm-bucket                      err 'add.rn.f32.f16 _, %fh, %f;'
+probe addm-special-register            err 'add.rn.f32.f16 %f, %fh, %laneid;'
+probe addm-guard                       ok  '@%p add.rn.f32.f16 %f, %fh, %f;'
+probe addm-f64                         err 'add.rn.f64.f16 %fd, %fh, %fd;'
+probe addm-f64-f32                     err 'add.rn.f64.f32 %fd, %f, %fd;'
+probe addm-integer-type                err 'add.rn.u32.f16 %r, %fh, %r;'
+probe addm-rounding-twice              err 'add.rn.rn.f32.f16 %f, %fh, %f;'
+# STRICTER: the syntax of the spec has `.sat` once
+probe addm-sat-twice                   ok  'add.rn.sat.sat.f32.f16 %f, %fh, %f;'
+probe addm-modifier-order              ok  'add.f32.sat.f16.rn %f, %fh, %f;'
+probe addm-two-operands                err 'add.rn.f32.f16 %f, %fh;'
+probe addm-three-types                 err 'add.rn.f32.f16.f32 %f, %fh, %f;'
+probe addm-packed-narrow               err 'add.rn.f32.f16x2 %f, %br, %f;'
+probe addm-packed-wide                 err 'add.rn.f32x2.f16x2 %bd, %br, %bd;'
+# PART: in the spec from PTX 9.4 (9.7.5.1); the ptxas of CUDA 13.2 does not know it
+probe addm-packed-up                   err 'add.rn.f32x2.f16x2.f32x2 %bd, %br, %bd;'
+# PART
+probe addm-packed-up-bf16              err 'add.f32x2.bf16x2.f32x2 %bd, %br, %bd;'
+# PART
+probe addm-packed-down                 err 'add.rz.ftz.f16x2.f32x2.f32x2 %br, %bd, %bd;'
+# PART
+probe addm-packed-down-bf16            err 'add.rz.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe addm-packed-down-rn              err 'add.rn.ftz.f16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe addm-packed-down-no-ftz          err 'add.rz.f16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe addm-packed-up-sat               err 'add.rn.sat.f32x2.f16x2.f32x2 %bd, %br, %bd;'
+probe addm-packed-up-registers         err 'add.rn.f32x2.f16x2.f32x2 %bd, %bd, %bd;'
+TARGET=sm_100 probe addm-target        ok  'add.rn.f32.f16 %f, %fh, %f;'
+# TARGET: `sm_100` or higher
+TARGET=sm_90 probe addm-target-lower   err 'add.rn.f32.f16 %f, %fh, %f;'
+# TARGET
+TARGET=sm_90 probe addm-target-lower-bf16 err 'add.rn.f32.bf16 %f, %bh, %f;'
+
+## add on the alternate formats (9.7.6.1): from PTX 9.4, which this ptxas does not know
+# PART: the example of the spec; in the spec from PTX 9.4; the ptxas of CUDA 13.2 does not know it
+probe adda-example                       err 'add.rn.e5m2x4.e4m3x4.satfinite %br, %br, %br;'
+# PART
+probe adda-plain                         err 'add.rn.e5m2x4.e4m3x4 %br, %br, %br;'
+# PART
+probe adda-unrounded                     err 'add.e4m3x4.e4m3x4 %br, %br, %br;'
+# PART: four numbers of 4 bits in a `.b16` register
+probe adda-e2m1x4                        err 'add.rn.e4m3x4.e2m1x4 %br, %bh, %br;'
+# PART
+probe adda-e2m1p4x4                      err 'add.rn.e4m3x4.e2m1p4x4 %br, %br, %br;'
+# PART
+probe adda-component                     err 'add.rn.e5m2x4.ue8m0x4 %vb.x, %vb.y, %br;'
+probe adda-e2m1x4-wide                   err 'add.rn.e4m3x4.e2m1x4 %br, %br, %br;'
+probe adda-narrow                        err 'add.rn.e5m2x4.e4m3x4 %br, %bh, %br;'
+probe adda-u32-register                  err 'add.rn.e5m2x4.e4m3x4 %r, %r, %r2;'
+probe adda-wide-component                err 'add.rn.e5m2x4.e4m3x4 %br, %vd.x, %br;'
+probe adda-rz                            err 'add.rz.e5m2x4.e4m3x4 %br, %br, %br;'
+probe adda-sat                           err 'add.rn.sat.e5m2x4.e4m3x4 %br, %br, %br;'
+probe adda-result-type                   err 'add.rn.e3m2x4.e4m3x4 %br, %br, %br;'
+probe adda-constant                      err 'add.rn.e5m2x4.e4m3x4 %br, %br, 1;'
+# `.satfinite` goes with the alternate formats only
+probe adda-satfinite-f32                 err 'add.rn.satfinite.f32 %f, %f, %f;'
+probe adda-satfinite-u32                 err 'add.satfinite.u32 %r, %r, %r2;'
+probe adda-satfinite-mixed               err 'add.rn.satfinite.f32.f16 %f, %fh, %f;'
+
+## add: half precision (9.7.4.1), the packed integer types and add.cc (9.7.2.1), none defined;
+## more under add above
+# PART
+probe addh-bits-register                 ok  'add.f16 %bh, %bh, %bh;'
+# PART
+probe addh-rn                            ok  'add.rn.f16 %fh, %fh, %fh;'
+# PART
+probe addh-modifiers                     ok  'add.rn.ftz.sat.f16 %fh, %fh, %fh;'
+# `.rn` is the only rounding mode
+probe addh-rz                            err 'add.rz.f16 %fh, %fh, %fh;'
+probe addh-single-register               err 'add.f16 %fh, %fh, %f;'
+probe addh-single-destination            err 'add.f16 %f, %fh, %fh;'
+probe addh-u16-register                  err 'add.f16 %fh, %h, %fh;'
+probe addh-constant                      err 'add.f16 %fh, %fh, 1.0;'
+# PART
+probe addh-component-source              ok  'add.f16 %fh, %vh.x, %vh.y;'
+# PART
+probe addh-component-destination         ok  'add.f16 %vh.x, %fh, %fh;'
+probe addh-special-register              err 'add.f16 %fh, %fh, %laneid;'
+probe addh-bucket                        err 'add.f16 _, %fh, %fh;'
+probe addh-cc                            err 'add.cc.f16 %fh, %fh, %fh;'
+# STRICTER: the syntax of the spec has `.sat` once
+probe addh-sat-twice                     ok  'add.sat.sat.f16 %fh, %fh, %fh;'
+# PART
+probe addh-f16x2                         ok  'add.f16x2 %br, %br, %br;'
+# PART
+probe addh-f16x2-modifiers               ok  'add.rn.ftz.sat.f16x2 %br, %br, %br;'
+probe addh-f16x2-single-register         err 'add.f16x2 %br, %f, %br;'
+probe addh-f16x2-u32-register            err 'add.f16x2 %br, %r, %br;'
+# PART
+probe addh-f16x2-component               ok  'add.f16x2 %br, %vb.x, %br;'
+# PART
+probe addh-bf16                          ok  'add.bf16 %bh, %bh, %bh;'
+probe addh-bf16-f16-register             err 'add.bf16 %bh, %fh, %bh;'
+probe addh-bf16-sat                      err 'add.rn.sat.bf16 %bh, %bh, %bh;'
+probe addh-bf16-ftz                      err 'add.rn.ftz.bf16 %bh, %bh, %bh;'
+probe addh-bf16-rz                       err 'add.rz.bf16 %bh, %bh, %bh;'
+# PART
+probe addh-bf16x2                        ok  'add.rn.bf16x2 %br, %br, %br;'
+probe addh-bf16x2-wide                   err 'add.bf16x2 %br, %bd, %br;'
+probe addh-bf16x2-sat                    err 'add.sat.bf16x2 %br, %br, %br;'
+# PART
+probe addp-s16x2                         ok  'add.s16x2 %br, %br, %br;'
+# PART
+TARGET=sm_120f probe addp-u8x4           ok  'add.u8x4 %br, %br, %br;'
+# PART
+TARGET=sm_120f probe addp-sat            ok  'add.sat.u16x2 %br, %br, %br;'
+# the operands of a packed type are `.b32` registers
+probe addp-u32-register                  err 'add.u16x2 %r, %r, %r2;'
+probe addp-single-register               err 'add.u16x2 %br, %f, %br;'
+probe addp-narrow                        err 'add.u16x2 %br, %bh, %br;'
+probe addp-constant                      err 'add.u16x2 %br, %br, 1;'
+# PART
+probe addp-component                     ok  'add.u16x2 %vb.x, %vb.y, %br;'
+probe addp-integer-component             err 'add.u16x2 %br, %v.x, %v.y;'
+probe addp-bucket                        err 'add.u16x2 _, %br, %br;'
+probe addp-rounded                       err 'add.rn.u16x2 %br, %br, %br;'
+probe addp-cc                            err 'add.cc.u16x2 %br, %br, %br;'
+# PART
+probe addp-guard                         ok  '@%p add.u16x2 %br, %br, %br;'
+# PART
+probe add-cc-constant                    ok  'add.cc.u32 %r, %r, 1;'
+# PART
+probe add-cc-constants                   ok  'add.cc.u32 %r, 1, 2;'
+probe add-cc-single-register             err 'add.cc.u32 %r, %r, %f;'
+probe add-cc-single-destination          err 'add.cc.u32 %f, %r, %r;'
+probe add-cc-wide-register               err 'add.cc.u32 %r, %d, %r;'
+# PART
+probe add-cc-signed                      ok  'add.cc.s32 %r, %s, %r;'
+# PART
+probe add-cc-bits                        ok  'add.cc.u32 %r, %br, %r;'
+# PART
+probe add-cc-component                   ok  'add.cc.u32 %v.x, %r, %v.y;'
+probe add-cc-bucket                      err 'add.cc.u32 _, %r, %r;'
+probe add-cc-special-register            err 'add.cc.u32 %r, %r, %laneid;'
+# PART
+probe add-cc-u64                         ok  'add.cc.u64 %d, %d, %d;'
+probe add-cc-u64-narrow                  err 'add.cc.s64 %d, %d, %r;'
+# PART
+probe add-cc-guard                       ok  '@%p add.cc.u32 %r, %r, %r;'
 
 ## mov: more forms, valid and malformed
 
@@ -775,6 +1012,11 @@ probe call-uni                     ok  'call.uni (%r), inc, (%r, %r2);'
 probe call-guarded                 ok  '@%p call (%r), inc, (%r, %r2);'
 # PART
 probe call-guarded-uni             ok  '@%p call.uni (%r), inc, (%r, %r2);'
+# COARSE: a call that is not defined is not held against the signature of its function;
+# the rules around calls look at the calls that are decoded
+probe call-guarded-uni-return-type err '@%p call.uni (%f), inc, (%r, %r2);'
+# COARSE
+probe call-guarded-uni-arguments   err '@%p call.uni (%r), inc, (%r);'
 # STRICTER
 probe call-uni-twice               ok  'call.uni.uni (%r), inc, (%r, %r2);'
 probe call-type                    err 'call.u32 (%r), inc, (%r, %r2);'
@@ -1078,6 +1320,13 @@ probe fma-half-constant            err 'fma.rn.f16 %fh, %fh, 1.0, %fh;'
 # PART
 probe fma-f16x2                    ok  'fma.rn.f16x2 %br, %br, %br, %br;'
 probe fma-f16x2-f32-register       err 'fma.rn.f16x2 %br, %f, %br, %br;'
+# PART: components of a vector register, as sources and as destination
+probe fma-half-component-source    ok  'fma.rn.f16 %fh, %vh.x, %vh.y, %fh;'
+# PART
+probe fma-half-component-destination ok 'fma.rn.f16 %vh.x, %fh, %fh, %fh;'
+# PART
+probe fma-f16x2-component          ok  'fma.rn.f16x2 %vb.x, %br, %vb.y, %br;'
+probe fma-f16x2-vector             err 'fma.rn.f16x2 %br, %vb, %br, %br;'
 probe fma-bf16-ftz                 err 'fma.rn.ftz.bf16 %bh, %bh, %bh, %bh;'
 probe fma-bf16-sat                 err 'fma.rn.sat.bf16 %bh, %bh, %bh, %bh;'
 # PART
@@ -1090,6 +1339,10 @@ probe fma-f32x2-ftz                ok  'fma.rz.ftz.f32x2 %bd, %bd, %bd, %bd;'
 probe fma-f32x2-sat                err 'fma.rn.sat.f32x2 %bd, %bd, %bd, %bd;'
 probe fma-f32x2-f64-register       err 'fma.rn.f32x2 %bd, %fd, %bd, %bd;'
 probe fma-f32x2-constant           err 'fma.rn.f32x2 %bd, %bd, 1.0, %bd;'
+# PART
+probe fma-f32x2-component-source   ok  'fma.rn.f32x2 %bd, %vd.x, %vd.y, %bd;'
+# PART
+probe fma-f32x2-component-destination ok 'fma.rn.f32x2 %vd.x, %bd, %bd, %bd;'
 probe fma-relu-f32                 err 'fma.rn.relu.f32 %f, %f, %f, %f;'
 probe fma-oob-f32                  err 'fma.rn.oob.f32 %f, %f, %f, %f;'
 # PART
@@ -1102,9 +1355,39 @@ probe fma-mixed-ftz                err 'fma.rn.ftz.f32.f16 %f, %fh, %fh, %f;'
 # the text of the spec makes the rounding mode optional here; ptxas requires it
 probe fma-mixed-no-rounding        err 'fma.f32.f16 %f, %fh, %fh, %f;'
 probe fma-mixed-operands           err 'fma.rn.f32.f16 %f, %f, %fh, %f;'
+# PART
+probe fma-mixed-component-source   ok  'fma.rn.f32.f16 %f, %vh.x, %fh, %vb.y;'
+# PART
+probe fma-mixed-component-destination ok 'fma.rn.f32.f16 %vb.x, %fh, %fh, %f;'
+probe fma-mixed-component-narrow   err 'fma.rn.f32.f16 %f, %vb.x, %fh, %f;'
 probe fma-mixed-f64                err 'fma.rn.f64.f16 %fd, %fh, %fh, %fd;'
 # PART: in the spec (9.7.5.3); the ptxas of CUDA 13.2 does not know it
 probe fma-mixed-packed             err 'fma.rn.f32x2.f16x2.f32x2.f32x2 %bd, %br, %bd, %bd;'
+
+## fma on packed mixed precision (9.7.5.3) and on the alternate formats (9.7.6.4): from
+## PTX 9.4, which this ptxas does not know
+# PART: in the spec from PTX 9.4; the ptxas of CUDA 13.2 does not know it
+probe fma-mixed-packed-bf16              err 'fma.rz.f32x2.bf16x2.f32x2.f32x2 %bd, %br, %bd, %bd;'
+# PART
+probe fma-mixed-packed-component         err 'fma.rn.f32x2.f16x2.f32x2.f32x2 %vd.x, %vb.x, %bd, %vd.y;'
+# the first source holds two 16-bit numbers
+probe fma-mixed-packed-wide-component    err 'fma.rn.f32x2.f16x2.f32x2.f32x2 %bd, %vd.x, %bd, %bd;'
+probe fma-mixed-packed-registers         err 'fma.rn.f32x2.f16x2.f32x2.f32x2 %bd, %bd, %bd, %bd;'
+probe fma-mixed-packed-narrow            err 'fma.rn.f32x2.f16x2.f32x2.f32x2 %br, %br, %bd, %bd;'
+# PART
+probe fma-alt                            err 'fma.rn.e5m2x4.e4m3x4.e4m3x4 %br, %br, %br, %br;'
+# PART
+probe fma-alt-unrounded                  err 'fma.e4m3x4.ue8m0x4.e2m1p4x4 %br, %br, %br, %br;'
+# PART
+probe fma-alt-satfinite                  err 'fma.rn.satfinite.e5m2x4.e2m1x4.e4m3x4 %br, %bh, %br, %br;'
+# PART
+probe fma-alt-component                  err 'fma.rn.e5m2x4.e4m3x4.e4m3x4 %vb.x, %br, %vb.y, %br;'
+probe fma-alt-e2m1x4-wide                err 'fma.rn.e5m2x4.e2m1x4.e4m3x4 %br, %br, %br, %br;'
+probe fma-alt-rz                         err 'fma.rz.e5m2x4.e4m3x4.e4m3x4 %br, %br, %br, %br;'
+probe fma-alt-result-type                err 'fma.rn.e3m2x4.e4m3x4.e4m3x4 %br, %br, %br, %br;'
+probe fma-alt-u32-register               err 'fma.rn.e5m2x4.e4m3x4.e4m3x4 %r, %r, %r, %r;'
+probe fma-alt-wide-component             err 'fma.rn.e5m2x4.e4m3x4.e4m3x4 %br, %vd.x, %br, %br;'
+probe fma-alt-relu                       err 'fma.rn.relu.e5m2x4.e4m3x4.e4m3x4 %br, %br, %br, %br;'
 
 ## bra
 
@@ -1136,6 +1419,767 @@ probe bra-unknown-label            err 'bra Lx;'
 # PART: an opcode of PTX that no file defines yet
 probe opcode-not-defined                 ok  'sub.u32 %r, %r, %r2;'
 probe opcode-unknown                     err 'frobnicate.u32 %r, %r;'
+
+## rcp (9.7.3.13)
+
+probe rcp-approx                         ok  'rcp.approx.f32 %f, %f;'
+probe rcp-approx-ftz                     ok  'rcp.approx.ftz.f32 %f, %f;'
+probe rcp-modifier-order                 ok  'rcp.ftz.approx.f32 %f, %f;'
+probe rcp-type-first                     ok  'rcp.f32.approx %f, %f;'
+probe rcp-rn                             ok  'rcp.rn.f32 %f, %f;'
+probe rcp-rz                             ok  'rcp.rz.f32 %f, %f;'
+probe rcp-rm                             ok  'rcp.rm.f32 %f, %f;'
+probe rcp-rp                             ok  'rcp.rp.f32 %f, %f;'
+probe rcp-rn-ftz                         ok  'rcp.rn.ftz.f32 %f, %f;'
+probe rcp-f64                            ok  'rcp.rn.f64 %fd, %fd;'
+probe rcp-f64-rz                         ok  'rcp.rz.f64 %fd, %fd;'
+# STRICTER: the syntax of the spec has no `.ftz` on `rcp.rnd.f64`
+probe rcp-f64-ftz                        ok  'rcp.rn.ftz.f64 %fd, %fd;'
+# one of `.approx` and a rounding modifier is required (PTX 1.4 and later)
+probe rcp-no-mode                        err 'rcp.f32 %f, %f;'
+probe rcp-no-mode-f64                    err 'rcp.f64 %fd, %fd;'
+probe rcp-no-mode-ftz                    err 'rcp.ftz.f32 %f, %f;'
+probe rcp-approx-f64                     err 'rcp.approx.f64 %fd, %fd;'
+# PART: an instruction of its own (9.7.3.14)
+probe rcp-approx-ftz-f64                 ok  'rcp.approx.ftz.f64 %fd, %fd;'
+probe rcp-approx-rounded                 err 'rcp.approx.rn.f32 %f, %f;'
+# STRICTER: the syntax of the spec has `.approx` once
+probe rcp-approx-twice                   ok  'rcp.approx.approx.f32 %f, %f;'
+probe rcp-ftz-twice                      err 'rcp.approx.ftz.ftz.f32 %f, %f;'
+probe rcp-rounding-twice                 err 'rcp.rn.rn.f32 %f, %f;'
+probe rcp-two-roundings                  err 'rcp.rn.rz.f32 %f, %f;'
+probe rcp-approx-sat                     err 'rcp.approx.sat.f32 %f, %f;'
+probe rcp-rn-sat                         err 'rcp.rn.sat.f32 %f, %f;'
+probe rcp-full                           err 'rcp.full.f32 %f, %f;'
+probe rcp-f16                            err 'rcp.rn.f16 %fh, %fh;'
+probe rcp-integer-type                   err 'rcp.approx.u32 %r, %r;'
+probe rcp-f32x2                          err 'rcp.approx.f32x2 %bd, %bd;'
+probe rcp-bits-registers                 ok  'rcp.approx.f32 %br, %br;'
+probe rcp-bits-source                    ok  'rcp.approx.f32 %f, %br;'
+probe rcp-integer-destination            err 'rcp.approx.f32 %r, %f;'
+probe rcp-integer-source                 err 'rcp.approx.f32 %f, %r;'
+probe rcp-double-source                  err 'rcp.approx.f32 %f, %fd;'
+probe rcp-double-destination             err 'rcp.approx.f32 %fd, %f;'
+probe rcp-constant                       ok  'rcp.approx.f32 %f, 2.0;'
+probe rcp-hex-constant                   ok  'rcp.approx.f32 %f, 0f40000000;'
+probe rcp-double-constant                ok  'rcp.approx.f32 %f, 0d4000000000000000;'
+probe rcp-integer-constant               err 'rcp.approx.f32 %f, 2;'
+# STRICTER: a single-precision constant where a double is expected
+probe rcp-single-constant-f64            ok  'rcp.rn.f64 %fd, 0f40000000;'
+probe rcp-constant-f64                   ok  'rcp.rn.f64 %fd, 2.0;'
+probe rcp-component-source               ok  'rcp.approx.f32 %f, %vb.x;'
+# PART: not compared with the device (D1, D2)
+probe rcp-component-destination          ok  'rcp.approx.f32 %vb.x, %f;'
+# PART
+probe rcp-rounded-component-destination  ok  'rcp.rn.f32 %vb.x, %f;'
+probe rcp-vector                         err 'rcp.approx.f32 %f, %vb;'
+probe rcp-bucket                         err 'rcp.approx.f32 _, %f;'
+probe rcp-special-register               err 'rcp.approx.f32 %f, %laneid;'
+probe rcp-special-bits-register          err 'rcp.approx.f32 %f, %envreg0;'
+probe rcp-one-operand                    err 'rcp.approx.f32 %f;'
+probe rcp-three-operands                 err 'rcp.approx.f32 %f, %f, %f;'
+probe rcp-address-operand                err 'rcp.approx.f32 %f, [g];'
+probe rcp-variable                       err 'rcp.approx.f32 %f, g;'
+probe rcp-guard                          ok  '@%p rcp.approx.f32 %f, %f;'
+# PART
+probe rcp-guard-component                ok  '@%p rcp.approx.f32 %vb.y, %f;'
+# PART
+probe rcp-approx-ftz-f64-bits            ok  'rcp.approx.ftz.f64 %bd, %bd;'
+probe rcp-approx-ftz-f64-integer         err 'rcp.approx.ftz.f64 %fd, %d;'
+# PART
+probe rcp-approx-ftz-f64-constant        ok  'rcp.approx.ftz.f64 %fd, 2.0;'
+# PART
+probe rcp-approx-ftz-f64-component       ok  'rcp.approx.ftz.f64 %vd.x, %fd;'
+probe rcp-cc                             err 'rcp.rn.cc.f32 %f, %f;'
+
+## mul, floating point (9.7.3.5)
+
+# without a rounding modifier: its product may be fused with a later addition
+probe mul-f32                            ok  'mul.f32 %f, %f, %f;'
+probe mul-f64                            ok  'mul.f64 %fd, %fd, %fd;'
+probe mul-rn                             ok  'mul.rn.f32 %f, %f, %f;'
+probe mul-rz                             ok  'mul.rz.f32 %f, %f, %f;'
+probe mul-rm                             ok  'mul.rm.f32 %f, %f, %f;'
+probe mul-rp                             ok  'mul.rp.f32 %f, %f, %f;'
+probe mul-modifier-order                 ok  'mul.f32.rn %f, %f, %f;'
+probe mul-ftz                            ok  'mul.ftz.f32 %f, %f, %f;'
+probe mul-sat                            ok  'mul.sat.f32 %f, %f, %f;'
+probe mul-modifiers                      ok  'mul.rz.ftz.sat.f32 %f, %f, %f;'
+probe mul-rounded-f64                    ok  'mul.rm.f64 %fd, %fd, %fd;'
+probe mul-f64-ftz                        err 'mul.ftz.f64 %fd, %fd, %fd;'
+probe mul-f64-sat                        err 'mul.rn.sat.f64 %fd, %fd, %fd;'
+probe mul-bits-register                  ok  'mul.rn.f32 %br, %br, %br;'
+probe mul-bits-and-float                 ok  'mul.f32 %f, %br, %f;'
+probe mul-integer-register               err 'mul.rn.f32 %r, %r, %r;'
+probe mul-double-register                err 'mul.rn.f32 %f, %fd, %f;'
+probe mul-constant                       ok  'mul.rn.f32 %f, %f, 0f3f800000;'
+probe mul-decimal-constant               ok  'mul.f32 %f, %f, 1.5;'
+probe mul-double-constant                ok  'mul.rn.f32 %f, %f, 0d3ff8000000000000;'
+probe mul-integer-constant               err 'mul.rn.f32 %f, %f, 2;'
+probe mul-constants                      ok  'mul.rn.f32 %f, 1.5, 2.5;'
+# STRICTER: a single-precision constant where a double is expected
+probe mul-single-constant-f64            ok  'mul.rn.f64 %fd, %fd, 0f3f800000;'
+probe mul-component-source               ok  'mul.f32 %f, %vb.x, %vb.y;'
+# PART: not compared with the device (D1, D2)
+probe mul-component-destination          ok  'mul.f32 %vb.x, %f, %f;'
+probe mul-vector                         err 'mul.f32 %f, %vb, %f;'
+probe mul-special-register               err 'mul.rn.f32 %f, %f, %laneid;'
+probe mul-bucket                         err 'mul.rn.f32 _, %f, %f;'
+probe mul-rounding-twice                 err 'mul.rn.rn.f32 %f, %f, %f;'
+probe mul-two-roundings                  err 'mul.rn.rz.f32 %f, %f, %f;'
+probe mul-ftz-twice                      err 'mul.ftz.ftz.f32 %f, %f, %f;'
+# STRICTER: the syntax of the spec has `.sat` once
+probe mul-sat-twice                      ok  'mul.sat.sat.f32 %f, %f, %f;'
+probe mul-guard                          ok  '@%p mul.f32 %f, %f, %f;'
+probe mul-two-operands                   err 'mul.rn.f32 %f, %f;'
+probe mul-predicate                      err 'mul.rn.f32 %f, %f, %p;'
+# PART: the packed type
+probe mul-f32x2                          ok  'mul.rn.f32x2 %bd, %bd, %bd;'
+# PART
+probe mul-f32x2-ftz                      ok  'mul.ftz.f32x2 %bd, %bd, %bd;'
+probe mul-f32x2-sat                      err 'mul.rn.sat.f32x2 %bd, %bd, %bd;'
+# PART
+probe mul-f32x2-component                ok  'mul.f32x2 %vd.x, %vd.y, %bd;'
+probe mul-f32x2-narrow                   err 'mul.f32x2 %bd, %br, %bd;'
+probe mul-f32x2-constant                 err 'mul.f32x2 %bd, %bd, 1.0;'
+# PART: integer `mul` (9.7.1.3), an instruction no file defines yet
+probe mul-lo                             ok  'mul.lo.u32 %r, %r, %r2;'
+# PART
+probe mul-wide                           ok  'mul.wide.u32 %d, %r, %r2;'
+# PART: half-precision `mul` (9.7.4.3), an instruction no file defines yet
+probe mul-f16                            ok  'mul.f16 %fh, %fh, %fh;'
+
+## Audit of the forms that are not defined (2026-11-29)
+#
+# Every candidate of a comparison of the decoders with ptxas, kept as it was: the name of a
+# probe is its instruction, spelled out. A decoder tests everything that makes an
+# instruction invalid before it says that the instruction is not defined.
+
+## mov: vectors (`mov.vN.type`, packing and unpacking, 9.7.10.4) and addresses
+#
+# STRICTER here: one value as the source of `mov.vN.type`, which the spec does not have; a
+# type that does not fit the registers of a vector; a list of one element; an address
+# unpacked into a list; a special register as a destination; `.b128` with an address.
+
+# PART
+probe mov-v4-u32-v-v ok 'mov.v4.u32 %v, %v;'
+# STRICTER
+probe mov-v4-u32-v-r ok 'mov.v4.u32 %v, %r;'
+probe mov-v4-u32-v-w err 'mov.v4.u32 %v, %w;'
+# PART
+probe mov-v2-u32-w-w ok 'mov.v2.u32 %w, %w;'
+probe mov-v2-u32-w-v err 'mov.v2.u32 %w, %v;'
+# STRICTER
+probe mov-v4-f32-v-v ok 'mov.v4.f32 %v, %v;'
+# PART
+probe mov-v4-s32-v-v ok 'mov.v4.s32 %v, %v;'
+# PART
+probe mov-v4-b32-v-v ok 'mov.v4.b32 %v, %v;'
+# STRICTER
+probe mov-v4-u32-v-1 ok 'mov.v4.u32 %v, 1;'
+# PART
+probe mov-v4-u32-v-list-r-r-r-r ok 'mov.v4.u32 %v, {%r, %r, %r, %r};'
+# PART
+probe mov-v4-u32-v-ntid ok 'mov.v4.u32 %v, %ntid;'
+probe mov-v2-u32-w-tid err 'mov.v2.u32 %w, %tid;'
+probe mov-v3-u32-v-tid err 'mov.v3.u32 %v, %tid;'
+probe mov-v4-u16-v-tid err 'mov.v4.u16 %v, %tid;'
+probe mov-v4-u32-tid-v err 'mov.v4.u32 %tid, %v;'
+# PART
+probe mov-v2-b32-vb-w ok 'mov.v2.b32 %vb, %w;'
+# PART
+probe mov-v2-u32-vb-w ok 'mov.v2.u32 %vb, %w;'
+# PART
+probe mov-v2-u32-w-vb ok 'mov.v2.u32 %w, %vb;'
+# PART
+probe mov-v2-u64-vd-vd ok 'mov.v2.u64 %vd, %vd;'
+# PART
+probe mov-v2-b64-vd-vd ok 'mov.v2.b64 %vd, %vd;'
+# PART
+probe mov-v2-b16-vh-vh ok 'mov.v2.b16 %vh, %vh;'
+probe mov-v2-u8-w-w err 'mov.v2.u8 %w, %w;'
+# STRICTER
+probe mov-v4-u32-v-laneid ok 'mov.v4.u32 %v, %laneid;'
+probe mov-v4-u32-bucket-v err 'mov.v4.u32 _, %v;'
+# PART
+probe if-p-mov-v4-u32-v-v ok '@%p mov.v4.u32 %v, %v;'
+# STRICTER
+probe mov-v4-u32-v-v-x ok 'mov.v4.u32 %v, %v.x;'
+probe mov-u32-v-v err 'mov.u32 %v, %v;'
+probe mov-u32-w-r err 'mov.u32 %w, %r;'
+# PART
+probe mov-b64-bd-w ok 'mov.b64 %bd, %w;'
+# PART
+probe mov-b64-fd-w ok 'mov.b64 %fd, %w;'
+probe mov-b64-d-v err 'mov.b64 %d, %v;'
+probe mov-b32-r-w err 'mov.b32 %r, %w;'
+# PART
+probe mov-b32-r-vh ok 'mov.b32 %r, %vh;'
+# PART
+probe mov-b32-br-vh ok 'mov.b32 %br, %vh;'
+# PART
+probe mov-b64-w-d ok 'mov.b64 %w, %d;'
+# PART
+probe mov-b64-vb-d ok 'mov.b64 %vb, %d;'
+# PART
+probe mov-b128-q-vd ok 'mov.b128 %q, %vd;'
+# PART
+probe mov-b128-q-v ok 'mov.b128 %q, %v;'
+# PART
+probe mov-b128-vd-q ok 'mov.b128 %vd, %q;'
+probe mov-u64-d-w err 'mov.u64 %d, %w;'
+probe mov-f64-fd-w err 'mov.f64 %fd, %w;'
+probe mov-b64-d-list-r-r2-r err 'mov.b64 %d, {%r, %r2, %r};'
+probe mov-b64-d-list-h-h err 'mov.b64 %d, {%h, %h};'
+# PART
+probe mov-b64-d-list-h-h-h-h ok 'mov.b64 %d, {%h, %h, %h, %h};'
+# STRICTER
+probe mov-b64-d-list-d ok 'mov.b64 %d, {%d};'
+# PART
+probe mov-b32-r-list-h-h ok 'mov.b32 %r, {%h, %h};'
+# PART
+probe mov-b32-br-list-h-sh ok 'mov.b32 %br, {%h, %sh};'
+# PART
+probe mov-b32-br-list-h-bh ok 'mov.b32 %br, {%h, %bh};'
+# PART
+probe mov-b32-br-list-fh-fh ok 'mov.b32 %br, {%fh, %fh};'
+# PART
+probe mov-b32-r-list-b-b-b-b ok 'mov.b32 %r, {%b, %b, %b, %b};'
+# PART
+probe mov-b32-f-list-h-h ok 'mov.b32 %f, {%h, %h};'
+# PART
+probe mov-b64-d-list-f-f ok 'mov.b64 %d, {%f, %f};'
+probe mov-b64-d-list-r-f err 'mov.b64 %d, {%r, %f};'
+# PART
+probe mov-b64-d-list-r-s ok 'mov.b64 %d, {%r, %s};'
+# PART
+probe mov-b64-d-list-r-1 ok 'mov.b64 %d, {%r, 1};'
+# PART
+probe mov-b64-d-list-1-2 ok 'mov.b64 %d, {1, 2};'
+probe mov-b64-d-list-r-bucket err 'mov.b64 %d, {%r, _};'
+# PART
+probe mov-b64-d-list-v-x-v-y ok 'mov.b64 %d, {%v.x, %v.y};'
+# PART
+probe mov-b64-d-list-r-laneid ok 'mov.b64 %d, {%r, %laneid};'
+probe mov-b64-d-list-p-p2 err 'mov.b64 %d, {%p, %p2};'
+probe mov-b64-p-list-r-r2 err 'mov.b64 %p, {%r, %r2};'
+probe mov-b64-bucket-list-r-r2 err 'mov.b64 _, {%r, %r2};'
+probe mov-b64-r-list-r-r2 err 'mov.b64 %r, {%r, %r2};'
+probe mov-b64-list-r-f-d err 'mov.b64 {%r, %f}, %d;'
+# PART
+probe mov-b64-list-r-bucket-d ok 'mov.b64 {%r, _}, %d;'
+probe mov-b64-list-bucket-bucket-d err 'mov.b64 {_, _}, %d;'
+# PART
+probe mov-b64-list-r-r2-5 ok 'mov.b64 {%r, %r2}, 5;'
+probe mov-b64-list-r-r2-r err 'mov.b64 {%r, %r2}, %r;'
+# PART
+probe mov-b64-list-r-r2-fd ok 'mov.b64 {%r, %r2}, %fd;'
+probe mov-b64-list-r-r2-w err 'mov.b64 {%r, %r2}, %w;'
+probe mov-b64-list-r-r2-list-r-r2 err 'mov.b64 {%r, %r2}, {%r, %r2};'
+# PART
+probe mov-b64-list-h-h-h-h-d ok 'mov.b64 {%h, %h, %h, %h}, %d;'
+# PART
+probe mov-b64-list-v-x-v-y-d ok 'mov.b64 {%v.x, %v.y}, %d;'
+# PART
+probe mov-b64-list-r-r-d ok 'mov.b64 {%r, %r}, %d;'
+# PART
+probe mov-b32-list-h-h-r ok 'mov.b32 {%h, %h}, %r;'
+# PART
+probe mov-b32-list-b-b-b-b-r ok 'mov.b32 {%b, %b, %b, %b}, %r;'
+# PART
+probe mov-b128-q-list-d-d ok 'mov.b128 %q, {%d, %d};'
+# PART
+probe mov-b128-q-list-r-r-r-r ok 'mov.b128 %q, {%r, %r, %r, %r};'
+# PART
+probe mov-b128-list-d-d-q ok 'mov.b128 {%d, %d}, %q;'
+# PART
+probe mov-b16-bh-list-b-b ok 'mov.b16 %bh, {%b, %b};'
+# PART
+probe mov-b16-h-list-b-b ok 'mov.b16 %h, {%b, %b};'
+probe mov-u64-d-list-r-r2 err 'mov.u64 %d, {%r, %r2};'
+probe mov-u32-r-list-h-h err 'mov.u32 %r, {%h, %h};'
+probe mov-f64-fd-list-r-r2 err 'mov.f64 %fd, {%r, %r2};'
+probe mov-s64-d-list-r-r2 err 'mov.s64 %d, {%r, %r2};'
+probe mov-b8-b-list-b err 'mov.b8 %b, {%b};'
+# PART
+probe if-p-mov-b64-d-list-r-r2 ok '@%p mov.b64 %d, {%r, %r2};'
+# PART
+probe if-p-mov-b64-list-r-r2-d ok '@%p mov.b64 {%r, %r2}, %d;'
+probe mov-b64-d-list-g-g err 'mov.b64 %d, {g, g};'
+probe mov-b64-d-list-r err 'mov.b64 %d, {%r};'
+probe mov-b128-q-d err 'mov.b128 %q, %d;'
+# PART
+probe mov-b128-q-1 ok 'mov.b128 %q, 1;'
+probe mov-b128-d-q err 'mov.b128 %d, %q;'
+# PART
+probe mov-b128-q-tid ok 'mov.b128 %q, %tid;'
+# PART
+probe if-p-mov-b128-q-q ok '@%p mov.b128 %q, %q;'
+# PART
+probe mov-u32-v-x-k ok 'mov.u32 %v.x, k;'
+probe mov-u8-b-k err 'mov.u8 %b, k;'
+# STRICTER
+probe mov-b128-q-k ok 'mov.b128 %q, k;'
+# PART: valid with 32-bit addressing, which the target of the probe does not have
+probe mov-u32-r-g err 'mov.u32 %r, g;'
+probe mov-f32-f-g err 'mov.f32 %f, g;'
+# PART
+probe mov-u64-d-l ok 'mov.u64 %d, l;'
+# COARSE: a `.param` variable that is not a parameter
+probe mov-u64-d-pa err 'mov.u64 %d, pa;'
+# PART
+probe mov-u64-d-s ok 'mov.u64 %d, s;'
+# PART
+probe mov-u64-d-c ok 'mov.u64 %d, c;'
+# PART
+probe mov-u64-d-pbuf ok 'mov.u64 %d, pbuf;'
+probe mov-pred-p-g err 'mov.pred %p, g;'
+# PART
+probe mov-u16-h-g ok 'mov.u16 %h, g;'
+probe mov-u64-bucket-g err 'mov.u64 _, g;'
+probe mov-u64-v-x-g err 'mov.u64 %v.x, g;'
+# PART
+probe mov-v4-u32-list-r-r2-r-r2-v ok 'mov.v4.u32 {%r, %r2, %r, %r2}, %v;'
+# STRICTER
+probe mov-v4-f32-list-f-f-f-f-v ok 'mov.v4.f32 {%f, %f, %f, %f}, %v;'
+probe mov-v4-u32-list-r-r2-v err 'mov.v4.u32 {%r, %r2}, %v;'
+# PART
+probe mov-v2-u32-list-r-r2-w ok 'mov.v2.u32 {%r, %r2}, %w;'
+# PART
+probe mov-v2-u32-list-r-bucket-w ok 'mov.v2.u32 {%r, _}, %w;'
+# PART
+probe mov-v2-u32-list-r-r2-list-r-r2 ok 'mov.v2.u32 {%r, %r2}, {%r, %r2};'
+# PART
+probe mov-v2-u32-w-list-r-r2 ok 'mov.v2.u32 %w, {%r, %r2};'
+# PART
+probe mov-v2-u32-w-list-r-1 ok 'mov.v2.u32 %w, {%r, 1};'
+probe mov-v2-u32-w-list-r-f err 'mov.v2.u32 %w, {%r, %f};'
+probe mov-v2-u32-w-list-h-h err 'mov.v2.u32 %w, {%h, %h};'
+probe mov-v2-u32-w-list-r-r2-r-r2 err 'mov.v2.u32 %w, {%r, %r2, %r, %r2};'
+probe mov-v2-u32-list-r-r2-d err 'mov.v2.u32 {%r, %r2}, %d;'
+probe mov-v2-u32-r-w err 'mov.v2.u32 %r, %w;'
+probe mov-v2-u32-d-w err 'mov.v2.u32 %d, %w;'
+probe mov-v2-u32-w-d err 'mov.v2.u32 %w, %d;'
+probe mov-v2-u32-w-1-5 err 'mov.v2.u32 %w, 1.5;'
+# STRICTER
+probe mov-v2-f32-w-w ok 'mov.v2.f32 %w, %w;'
+# PART
+probe mov-v2-f32-vb-vb ok 'mov.v2.f32 %vb, %vb;'
+probe mov-v2-u64-w-w err 'mov.v2.u64 %w, %w;'
+probe mov-v2-u64-vd-w err 'mov.v2.u64 %vd, %w;'
+probe mov-v2-pred-w-w err 'mov.v2.pred %w, %w;'
+# PART
+probe mov-v4-u32-v-nctaid ok 'mov.v4.u32 %v, %nctaid;'
+# PART
+probe mov-v4-u16-list-h-h-h-h-tid ok 'mov.v4.u16 {%h, %h, %h, %h}, %tid;'
+probe mov-v4-u32-v-g err 'mov.v4.u32 %v, g;'
+probe mov-v4-v4-u32-v-v err 'mov.v4.v4.u32 %v, %v;'
+probe mov-v2-v4-u32-v-v err 'mov.v2.v4.u32 %v, %v;'
+probe mov-v8-u32-v-v err 'mov.v8.u32 %v, %v;'
+probe mov-v2-b128-vd-vd err 'mov.v2.b128 %vd, %vd;'
+probe mov-b64-d-list-1-0-2-0 err 'mov.b64 %d, {1.0, 2.0};'
+probe mov-b64-d-list-r-1-0 err 'mov.b64 %d, {%r, 1.0};'
+# PART
+probe mov-b64-d-list-r-0x100000000 ok 'mov.b64 %d, {%r, 0x100000000};'
+# PART
+probe mov-b32-r-list-h-0x10000 ok 'mov.b32 %r, {%h, 0x10000};'
+# PART
+probe mov-b32-r-list-h-65535 ok 'mov.b32 %r, {%h, 65535};'
+# PART
+probe mov-b64-d-list-r-minus1 ok 'mov.b64 %d, {%r, -1};'
+# PART
+probe mov-b64-list-r-r2-1-5 ok 'mov.b64 {%r, %r2}, 1.5;'
+probe mov-b64-list-r-r2-laneid err 'mov.b64 {%r, %r2}, %laneid;'
+probe mov-b64-list-r-r2-tid err 'mov.b64 {%r, %r2}, %tid;'
+# STRICTER
+probe mov-b64-list-r-laneid-d ok 'mov.b64 {%r, %laneid}, %d;'
+probe mov-b64-list-r-1-d err 'mov.b64 {%r, 1}, %d;'
+probe mov-b64-d-tid err 'mov.b64 %d, %tid;'
+# PART
+probe mov-b128-q-ntid ok 'mov.b128 %q, %ntid;'
+# PART
+probe mov-b64-d-list-w-x-w-y ok 'mov.b64 %d, {%w.x, %w.y};'
+probe mov-b64-w-w err 'mov.b64 %w, %w;'
+probe mov-b64-w-list-r-r2 err 'mov.b64 %w, {%r, %r2};'
+probe mov-b64-vd-d err 'mov.b64 %vd, %d;'
+probe mov-b128-vd-vd err 'mov.b128 %vd, %vd;'
+probe mov-b128-q-list-d err 'mov.b128 %q, {%d};'
+# PART
+probe mov-b128-q-list-d-bd ok 'mov.b128 %q, {%d, %bd};'
+probe mov-b128-q-list-d-fd err 'mov.b128 %q, {%d, %fd};'
+# PART
+probe mov-b128-list-d-bucket-q ok 'mov.b128 {%d, _}, %q;'
+# PART
+probe mov-b128-list-r-r-r-r-q ok 'mov.b128 {%r, %r, %r, %r}, %q;'
+probe mov-b128-list-h-h-q err 'mov.b128 {%h, %h}, %q;'
+# PART
+probe mov-b128-list-d-d-5 ok 'mov.b128 {%d, %d}, 5;'
+probe mov-b8-b-b err 'mov.b8 %b, %b;'
+probe mov-b16-bh-vh err 'mov.b16 %bh, %vh;'
+# PART
+probe mov-b16-list-b-b-bh ok 'mov.b16 {%b, %b}, %bh;'
+# PART
+probe mov-b16-list-b-b-h ok 'mov.b16 {%b, %b}, %h;'
+# PART
+probe mov-b32-list-b-b-b-b-f ok 'mov.b32 {%b, %b, %b, %b}, %f;'
+probe mov-b32-vb-r err 'mov.b32 %vb, %r;'
+# STRICTER
+probe mov-b64-list-r-r2-g ok 'mov.b64 {%r, %r2}, g;'
+# STRICTER
+probe mov-b64-list-r-r2-k ok 'mov.b64 {%r, %r2}, k;'
+probe mov-b64-d-list-k-k err 'mov.b64 %d, {k, k};'
+probe mov-b64-d-list-not-p-not-p err 'mov.b64 %d, {!%p, !%p};'
+probe mov-f64-fd-g err 'mov.f64 %fd, g;'
+# PART
+probe mov-b64-bd-g ok 'mov.b64 %bd, g;'
+# PART
+probe mov-s64-d-g ok 'mov.s64 %d, g;'
+# PART: valid with 32-bit addressing, which the target of the probe does not have
+probe mov-b32-br-g err 'mov.b32 %br, g;'
+# PART: valid with 32-bit addressing, which the target of the probe does not have
+probe mov-s32-s-g err 'mov.s32 %s, g;'
+# PART
+probe mov-b16-bh-g ok 'mov.b16 %bh, g;'
+# PART
+probe mov-u64-d-g-at-5 ok 'mov.u64 %d, g[5];'
+# PART
+probe mov-u64-d-g-at-100 ok 'mov.u64 %d, g[100];'
+# PART: valid with 32-bit addressing, which the target of the probe does not have
+probe mov-u32-r-g-at-5 err 'mov.u32 %r, g[5];'
+# COARSE: a `.param` variable that is not a parameter
+probe mov-u64-d-pf err 'mov.u64 %d, pf;'
+# COARSE: a `.param` variable that is not a parameter
+probe mov-u64-d-big err 'mov.u64 %d, big;'
+# PART
+probe mov-u64-d-n ok 'mov.u64 %d, n;'
+# PART
+probe mov-u64-d-l-plus-4 ok 'mov.u64 %d, l+4;'
+# PART
+probe mov-u64-d-g-plus-100 ok 'mov.u64 %d, g+100;'
+# PART
+probe mov-u64-d-s-plus-4 ok 'mov.u64 %d, s+4;'
+# PART
+probe mov-u64-bd-g ok 'mov.u64 %bd, g;'
+probe mov-u64-fd-g err 'mov.u64 %fd, g;'
+probe mov-u64-r-g err 'mov.u64 %r, g;'
+# PART
+probe if-p-mov-u64-d-g ok '@%p mov.u64 %d, g;'
+# STRICTER
+probe mov-b128-q-g ok 'mov.b128 %q, g;'
+probe mov-u64-d-at-g err 'mov.u64 %d, [g];'
+probe mov-pred-p-r err 'mov.pred %p, %r;'
+probe mov-u64-d-p err 'mov.u64 %d, %p;'
+# PART
+probe mov-u64-d-g-at-r ok 'mov.u64 %d, g[%r];'
+probe mov-u64-d-d-at-4 err 'mov.u64 %d, %d[4];'
+probe mov-u64-d-k-at-1 err 'mov.u64 %d, k[1];'
+probe mov-u64-p-g-at-4 err 'mov.u64 %p, g[4];'
+probe mov-f64-fd-g-at-4 err 'mov.f64 %fd, g[4];'
+probe mov-u64-bucket-g-at-4 err 'mov.u64 _, g[4];'
+
+## ld: addresses, cache hints and cache policies
+#
+# A constant address goes with `.local` only, as ptxas has it. The hints are for global
+# memory, an L2 eviction priority goes with an access of 256 bits, and a cache policy goes
+# with `.L2::cache_hint` and the other way round.
+
+probe ld-global-u32-r-at-5 err 'ld.global.u32 %r, [5];'
+probe ld-global-u32-p-at-5 err 'ld.global.u32 %p, [5];'
+probe ld-global-u32-bucket-at-5 err 'ld.global.u32 _, [5];'
+probe ld-global-u32-f-at-5 err 'ld.global.u32 %f, [5];'
+probe ld-global-f32-r-at-5 err 'ld.global.f32 %r, [5];'
+probe ld-global-u32-h-at-5 err 'ld.global.u32 %h, [5];'
+# PART: valid with 32-bit addressing, which the target of the probe does not have
+probe ld-global-u32-r-at-r err 'ld.global.u32 %r, [%r];'
+probe ld-global-u32-p-at-r err 'ld.global.u32 %p, [%r];'
+probe ld-global-u32-h-at-r-plus-4 err 'ld.global.u32 %h, [%r+4];'
+probe ld-global-u32-p-g-at-4 err 'ld.global.u32 %p, g[4];'
+probe ld-shared-u32-r-g-at-4 err 'ld.shared.u32 %r, g[4];'
+probe ld-global-u32-r-l-at-4 err 'ld.global.u32 %r, l[4];'
+probe ld-u32-r-c-at-1 err 'ld.u32 %r, c[1];'
+# PART
+probe ld-u32-r-g-at-1 ok 'ld.u32 %r, g[1];'
+# PART
+probe ld-global-u32-r-g-at-100 ok 'ld.global.u32 %r, g[100];'
+probe ld-param-u32-r-at-5 err 'ld.param.u32 %r, [5];'
+# COARSE: the variable is not an array
+probe ld-param-u32-r-pa-at-0 err 'ld.param.u32 %r, pa[0];'
+probe ld-const-u32-r-at-5 err 'ld.const.u32 %r, [5];'
+# PART
+probe ld-local-u32-r-at-5 ok 'ld.local.u32 %r, [5];'
+probe ld-shared-u32-r-at-5 err 'ld.shared.u32 %r, [5];'
+probe ld-u32-r-at-5 err 'ld.u32 %r, [5];'
+probe ld-param-entry-u32-r-at-5 err 'ld.param::entry.u32 %r, [5];'
+# PART
+probe ld-param-entry-u32-r-at-r ok 'ld.param::entry.u32 %r, [%r];'
+# PART
+probe ld-param-entry-u32-r-at-d ok 'ld.param::entry.u32 %r, [%d];'
+# COARSE: the variable is not an array
+probe ld-param-entry-u64-d-pbuf-at-0 err 'ld.param::entry.u64 %d, pbuf[0];'
+probe ld-global-u32-r-at-f err 'ld.global.u32 %r, [%f];'
+probe ld-global-u32-r-at-p err 'ld.global.u32 %r, [%p];'
+probe ld-global-u32-r-at-v-x err 'ld.global.u32 %r, [%v.x];'
+# PART
+probe ld-global-u32-r-at-bh ok 'ld.global.u32 %r, [%bh];'
+probe ld-global-u32-r-at-q err 'ld.global.u32 %r, [%q];'
+probe ld-global-u32-r-at-minus4 err 'ld.global.u32 %r, [-4];'
+probe ld-global-u32-r-at-1-5 err 'ld.global.u32 %r, [1.5];'
+probe ld-global-v2-u32-list-r-r2-at-5 err 'ld.global.v2.u32 {%r, %r2}, [5];'
+probe ld-global-v2-u32-list-r-p-at-5 err 'ld.global.v2.u32 {%r, %p}, [5];'
+# PART
+probe ld-global-v2-u32-list-r-r2-g-at-4 ok 'ld.global.v2.u32 {%r, %r2}, g[4];'
+probe ld-global-v2-u32-list-r-f-at-r err 'ld.global.v2.u32 {%r, %f}, [%r];'
+# PART
+probe ld-param-entry-v2-u32-list-v-x-r-at-d ok 'ld.param::entry.v2.u32 {%v.x, %r}, [%d];'
+# PART
+probe ld-param-entry-v2-b64-list-q-q-at-d ok 'ld.param::entry.v2.b64 {%q, %q}, [%d];'
+# PART
+probe ld-param-entry-v2-u32-list-r-r2-at-d ok 'ld.param::entry.v2.u32 {%r, %r2}, [%d];'
+# PART
+probe ld-global-L2-cache-hint-u32-r-at-g-d ok 'ld.global.L2::cache_hint.u32 %r, [g], %d;'
+# PART
+probe ld-global-L2-cache-hint-u32-r-at-g-bd ok 'ld.global.L2::cache_hint.u32 %r, [g], %bd;'
+probe ld-global-L2-cache-hint-u32-r-at-g-r err 'ld.global.L2::cache_hint.u32 %r, [g], %r;'
+probe ld-global-L2-cache-hint-u32-r-at-g-fd err 'ld.global.L2::cache_hint.u32 %r, [g], %fd;'
+# PART
+probe ld-global-L2-cache-hint-u32-r-at-g-5 ok 'ld.global.L2::cache_hint.u32 %r, [g], 5;'
+probe ld-global-L2-cache-hint-u32-r-at-g-v err 'ld.global.L2::cache_hint.u32 %r, [g], %v;'
+probe ld-global-L2-cache-hint-u32-r-at-g-bucket err 'ld.global.L2::cache_hint.u32 %r, [g], _;'
+probe ld-global-L2-cache-hint-u32-r-at-g-at-g err 'ld.global.L2::cache_hint.u32 %r, [g], [g];'
+probe ld-global-L2-cache-hint-u32-r-at-g err 'ld.global.L2::cache_hint.u32 %r, [g];'
+probe ld-global-u32-r-at-g-d err 'ld.global.u32 %r, [g], %d;'
+# PART
+probe ld-L2-cache-hint-u32-r-at-g-d ok 'ld.L2::cache_hint.u32 %r, [g], %d;'
+probe ld-shared-L2-cache-hint-u32-r-at-s-d err 'ld.shared.L2::cache_hint.u32 %r, [s], %d;'
+probe ld-local-L2-cache-hint-u32-r-at-l-d err 'ld.local.L2::cache_hint.u32 %r, [l], %d;'
+probe ld-global-L2-cache-hint-u32-p-at-g-d err 'ld.global.L2::cache_hint.u32 %p, [g], %d;'
+# PART
+probe ld-global-L2-cache-hint-v2-u32-list-r-r2-at-g-d ok 'ld.global.L2::cache_hint.v2.u32 {%r, %r2}, [g], %d;'
+probe ld-global-L2-cache-hint-v2-u32-list-r-p-at-g-d err 'ld.global.L2::cache_hint.v2.u32 {%r, %p}, [g], %d;'
+# PART
+probe ld-global-L2-cache-hint-L1-evict-last-u32-r-at-g-d ok 'ld.global.L2::cache_hint.L1::evict_last.u32 %r, [g], %d;'
+probe ld-global-L2-cache-hint-L2-evict-last-u32-r-at-g-d err 'ld.global.L2::cache_hint.L2::evict_last.u32 %r, [g], %d;'
+# PART
+probe ld-global-L2-cache-hint-L2-64B-u32-r-at-g-d ok 'ld.global.L2::cache_hint.L2::64B.u32 %r, [g], %d;'
+# PART
+probe ld-global-L2-cache-hint-ca-u32-r-at-g-d ok 'ld.global.L2::cache_hint.ca.u32 %r, [g], %d;'
+# PART
+probe ld-relaxed-gpu-global-L2-cache-hint-u32-r-at-g-d ok 'ld.relaxed.gpu.global.L2::cache_hint.u32 %r, [g], %d;'
+probe ld-volatile-global-L2-cache-hint-u32-r-at-g-d err 'ld.volatile.global.L2::cache_hint.u32 %r, [g], %d;'
+# PART
+probe ld-weak-global-L2-cache-hint-u32-r-at-g-d ok 'ld.weak.global.L2::cache_hint.u32 %r, [g], %d;'
+probe ld-global-L1-evict-last-L1-evict-first-u32-r-at-g err 'ld.global.L1::evict_last.L1::evict_first.u32 %r, [g];'
+# PART
+probe ld-global-L1-no-allocate-u32-r-at-g ok 'ld.global.L1::no_allocate.u32 %r, [g];'
+probe ld-global-L2-evict-last-u32-r-at-g err 'ld.global.L2::evict_last.u32 %r, [g];'
+probe ld-global-L2-evict-normal-u32-r-at-g err 'ld.global.L2::evict_normal.u32 %r, [g];'
+probe ld-global-L1-evict-last-L2-evict-last-u32-r-at-g err 'ld.global.L1::evict_last.L2::evict_last.u32 %r, [g];'
+probe ld-global-L2-evict-last-v2-u32-list-r-r2-at-g err 'ld.global.L2::evict_last.v2.u32 {%r, %r2}, [g];'
+# PART
+probe ld-global-L2-evict-last-v4-u64-list-d-d-d-d-at-g ok 'ld.global.L2::evict_last.v4.u64 {%d, %d, %d, %d}, [g];'
+probe ld-global-L2-evict-last-L2-evict-first-v4-u64-list-d-d-d-d-at-g err 'ld.global.L2::evict_last.L2::evict_first.v4.u64 {%d, %d, %d, %d}, [g];'
+# PART
+probe ld-L2-evict-last-v4-u64-list-d-d-d-d-at-g ok 'ld.L2::evict_last.v4.u64 {%d, %d, %d, %d}, [g];'
+# PART
+probe ld-global-L1-evict-last-v4-u64-list-d-d-d-d-at-g ok 'ld.global.L1::evict_last.v4.u64 {%d, %d, %d, %d}, [g];'
+probe ld-shared-L1-evict-last-u32-r-at-s err 'ld.shared.L1::evict_last.u32 %r, [s];'
+probe ld-local-L1-evict-last-u32-r-at-l err 'ld.local.L1::evict_last.u32 %r, [l];'
+probe ld-const-L1-evict-last-u32-r-at-c err 'ld.const.L1::evict_last.u32 %r, [c];'
+probe ld-param-L1-evict-last-u32-r-at-pa err 'ld.param.L1::evict_last.u32 %r, [pa];'
+# PART
+probe ld-L1-evict-last-u32-r-at-g ok 'ld.L1::evict_last.u32 %r, [g];'
+probe ld-global-ca-L1-evict-last-u32-r-at-g err 'ld.global.ca.L1::evict_last.u32 %r, [g];'
+# PART
+probe ld-global-ca-L2-64B-u32-r-at-g ok 'ld.global.ca.L2::64B.u32 %r, [g];'
+probe ld-global-L2-64B-L2-128B-u32-r-at-g err 'ld.global.L2::64B.L2::128B.u32 %r, [g];'
+# PART
+probe ld-global-L2-64B-v2-u32-list-r-r2-at-g ok 'ld.global.L2::64B.v2.u32 {%r, %r2}, [g];'
+probe ld-shared-L2-64B-u32-r-at-s err 'ld.shared.L2::64B.u32 %r, [s];'
+probe ld-local-L2-64B-u32-r-at-l err 'ld.local.L2::64B.u32 %r, [l];'
+# PART
+probe ld-L2-64B-u32-r-at-g ok 'ld.L2::64B.u32 %r, [g];'
+# PART
+probe ld-global-L1-evict-first-L2-64B-u32-r-at-g ok 'ld.global.L1::evict_first.L2::64B.u32 %r, [g];'
+# PART
+probe ld-volatile-global-L2-64B-u32-r-at-g ok 'ld.volatile.global.L2::64B.u32 %r, [g];'
+probe ld-volatile-global-L1-evict-last-u32-r-at-g err 'ld.volatile.global.L1::evict_last.u32 %r, [g];'
+probe ld-volatile-global-ca-u32-r-at-g err 'ld.volatile.global.ca.u32 %r, [g];'
+probe ld-volatile-shared-L2-64B-u32-r-at-s err 'ld.volatile.shared.L2::64B.u32 %r, [s];'
+# PART
+probe ld-relaxed-gpu-global-L1-evict-last-u32-r-at-g ok 'ld.relaxed.gpu.global.L1::evict_last.u32 %r, [g];'
+# PART
+probe ld-relaxed-gpu-global-L2-64B-u32-r-at-g ok 'ld.relaxed.gpu.global.L2::64B.u32 %r, [g];'
+probe ld-relaxed-gpu-shared-L1-evict-last-u32-r-at-s err 'ld.relaxed.gpu.shared.L1::evict_last.u32 %r, [s];'
+# PART
+probe ld-acquire-sys-global-L1-evict-last-u32-r-at-g ok 'ld.acquire.sys.global.L1::evict_last.u32 %r, [g];'
+probe ld-mmio-relaxed-sys-global-L1-evict-last-u32-r-at-g err 'ld.mmio.relaxed.sys.global.L1::evict_last.u32 %r, [g];'
+probe ld-mmio-relaxed-sys-global-L2-64B-u32-r-at-g err 'ld.mmio.relaxed.sys.global.L2::64B.u32 %r, [g];'
+probe ld-mmio-relaxed-sys-global-v2-u32-list-r-r2-at-g err 'ld.mmio.relaxed.sys.global.v2.u32 {%r, %r2}, [g];'
+probe ld-mmio-relaxed-sys-global-ca-u32-r-at-g err 'ld.mmio.relaxed.sys.global.ca.u32 %r, [g];'
+# PART
+probe ld-global-cg-u32-r-at-g ok 'ld.global.cg.u32 %r, [g];'
+# PART
+probe ld-global-cs-u32-r-at-g ok 'ld.global.cs.u32 %r, [g];'
+# PART
+probe ld-global-lu-u32-r-at-g ok 'ld.global.lu.u32 %r, [g];'
+# PART
+probe ld-global-cv-u32-r-at-g ok 'ld.global.cv.u32 %r, [g];'
+# PART
+probe ld-shared-ca-u32-r-at-s ok 'ld.shared.ca.u32 %r, [s];'
+# PART
+probe ld-local-ca-u32-r-at-l ok 'ld.local.ca.u32 %r, [l];'
+# PART
+probe ld-const-ca-u32-r-at-c ok 'ld.const.ca.u32 %r, [c];'
+# PART
+probe ld-ca-u32-r-at-g ok 'ld.ca.u32 %r, [g];'
+# PART
+probe ld-weak-global-ca-u32-r-at-g ok 'ld.weak.global.ca.u32 %r, [g];'
+# PART
+probe ld-global-nc-ca-u32-r-at-g ok 'ld.global.nc.ca.u32 %r, [g];'
+probe ld-global-nc-lu-u32-r-at-g err 'ld.global.nc.lu.u32 %r, [g];'
+# PART
+probe ld-global-nc-L1-evict-last-u32-r-at-g ok 'ld.global.nc.L1::evict_last.u32 %r, [g];'
+# PART
+probe ld-global-nc-L2-64B-u32-r-at-g ok 'ld.global.nc.L2::64B.u32 %r, [g];'
+# PART
+probe ld-global-nc-v2-u32-list-r-r2-at-g ok 'ld.global.nc.v2.u32 {%r, %r2}, [g];'
+# PART
+probe ld-global-nc-L2-cache-hint-u32-r-at-g-d ok 'ld.global.nc.L2::cache_hint.u32 %r, [g], %d;'
+probe ld-weak-global-nc-u32-r-at-g err 'ld.weak.global.nc.u32 %r, [g];'
+probe ld-volatile-global-nc-u32-r-at-g err 'ld.volatile.global.nc.u32 %r, [g];'
+probe ld-relaxed-gpu-global-nc-u32-r-at-g err 'ld.relaxed.gpu.global.nc.u32 %r, [g];'
+probe ld-nc-u32-r-at-g err 'ld.nc.u32 %r, [g];'
+probe ld-global-u32-proxy-readonly-r-at-g err 'ld.global.u32.proxy::readonly %r, [g];'
+probe ld-u32-proxy-readonly-r-at-g err 'ld.u32.proxy::readonly %r, [g];'
+probe ld-shared-u32-proxy-readonly-r-at-s err 'ld.shared.u32.proxy::readonly %r, [s];'
+# PART
+probe ld-global-ca-L2-cache-hint-u32-r-at-g-d ok 'ld.global.ca.L2::cache_hint.u32 %r, [g], %d;'
+# PART
+probe ld-global-L1-evict-last-L2-cache-hint-L2-64B-u32-r-at-g-d ok 'ld.global.L1::evict_last.L2::cache_hint.L2::64B.u32 %r, [g], %d;'
+# PART
+probe ld-acquire-gpu-global-L2-cache-hint-u32-r-at-g-d ok 'ld.acquire.gpu.global.L2::cache_hint.u32 %r, [g], %d;'
+probe ld-mmio-relaxed-sys-global-L2-cache-hint-u32-r-at-g-d err 'ld.mmio.relaxed.sys.global.L2::cache_hint.u32 %r, [g], %d;'
+probe ld-const-L2-cache-hint-u32-r-at-c-d err 'ld.const.L2::cache_hint.u32 %r, [c], %d;'
+probe ld-param-L2-cache-hint-u32-r-at-pa-d err 'ld.param.L2::cache_hint.u32 %r, [pa], %d;'
+# PART
+probe ld-local-u32-r-at-minus4 ok 'ld.local.u32 %r, [-4];'
+# PART
+probe ld-local-u32-r-at-4294967295 ok 'ld.local.u32 %r, [4294967295];'
+# PART
+probe ld-local-u32-r-at-4294967296 ok 'ld.local.u32 %r, [4294967296];'
+probe ld-local-u32-r-at-1-5 err 'ld.local.u32 %r, [1.5];'
+probe ld-local-u32-p-at-5 err 'ld.local.u32 %p, [5];'
+# PART
+probe ld-local-v2-u32-list-r-r2-at-16 ok 'ld.local.v2.u32 {%r, %r2}, [16];'
+# PART
+probe ld-global-u32-r-g-at-r ok 'ld.global.u32 %r, g[%r];'
+probe ld-global-u32-r-d-at-4 err 'ld.global.u32 %r, %d[4];'
+# PART
+probe ld-global-u32-r-g-at-minus1 ok 'ld.global.u32 %r, g[-1];'
+probe ld-global-u32-r-g-at-1-5 err 'ld.global.u32 %r, g[1.5];'
+probe ld-global-u32-r-k-at-1 err 'ld.global.u32 %r, k[1];'
+probe ld-global-u32-r-at-q-plus-4 err 'ld.global.u32 %r, [%q+4];'
+# PART
+probe ld-global-u32-r-at-h-plus-4 ok 'ld.global.u32 %r, [%h+4];'
+# PART: valid with 32-bit addressing, which the target of the probe does not have
+probe ld-global-u32-r-at-s err 'ld.global.u32 %r, [%s];'
+# PART
+probe ld-global-u32-r-at-b ok 'ld.global.u32 %r, [%b];'
+probe ld-param-entry-u64-d-at-pbuf-plus-4 ok 'ld.param::entry.u64 %d, [pbuf+4];'
+probe ld-param-entry-u32-r-at-pa err 'ld.param::entry.u32 %r, [pa];'
+probe ld-param-entry-u32-r-at-g err 'ld.param::entry.u32 %r, [g];'
+# PART
+probe ld-param-u32-r-at-d ok 'ld.param.u32 %r, [%d];'
+# COARSE: `.param::func` in a kernel
+probe ld-param-func-u32-r-at-d err 'ld.param::func.u32 %r, [%d];'
+
+## st: addresses, cache hints and cache policies
+
+probe st-global-u32-at-5-r err 'st.global.u32 [5], %r;'
+probe st-global-u32-at-5-p err 'st.global.u32 [5], %p;'
+probe st-global-u32-at-5-bucket err 'st.global.u32 [5], _;'
+probe st-global-u32-at-5-h err 'st.global.u32 [5], %h;'
+probe st-const-u32-at-5-r err 'st.const.u32 [5], %r;'
+probe st-param-entry-u32-at-5-r err 'st.param::entry.u32 [5], %r;'
+# PART
+probe st-global-u32-g-at-4-r ok 'st.global.u32 g[4], %r;'
+probe st-global-u32-g-at-4-p err 'st.global.u32 g[4], %p;'
+probe st-shared-u32-g-at-4-r err 'st.shared.u32 g[4], %r;'
+# PART: valid with 32-bit addressing, which the target of the probe does not have
+probe st-global-u32-at-r-r err 'st.global.u32 [%r], %r;'
+probe st-global-u32-at-r-fd err 'st.global.u32 [%r], %fd;'
+probe st-global-u32-at-r-h err 'st.global.u32 [%r], %h;'
+probe st-param-u32-at-5-r err 'st.param.u32 [5], %r;'
+probe st-param-u32-g-at-4-r err 'st.param.u32 g[4], %r;'
+# COARSE: the variable is not an array
+probe st-param-u32-pa-at-0-r err 'st.param.u32 pa[0], %r;'
+# PART
+probe st-param-u32-at-pa-d ok 'st.param.u32 [pa], %d;'
+probe st-global-v2-u32-at-5-list-r-r2 err 'st.global.v2.u32 [5], {%r, %r2};'
+probe st-global-v2-u32-at-5-list-r-p err 'st.global.v2.u32 [5], {%r, %p};'
+# PART
+probe st-global-v2-u32-g-at-4-list-r-laneid ok 'st.global.v2.u32 g[4], {%r, %laneid};'
+probe st-global-v2-u32-at-r-list-r-f err 'st.global.v2.u32 [%r], {%r, %f};'
+# PART
+probe st-global-L2-cache-hint-u32-at-g-r-d ok 'st.global.L2::cache_hint.u32 [g], %r, %d;'
+probe st-global-L2-cache-hint-u32-at-g-r-r err 'st.global.L2::cache_hint.u32 [g], %r, %r;'
+probe st-global-L2-cache-hint-u32-at-g-r err 'st.global.L2::cache_hint.u32 [g], %r;'
+probe st-global-L2-cache-hint-u32-at-g-p-d err 'st.global.L2::cache_hint.u32 [g], %p, %d;'
+# PART
+probe st-global-L2-cache-hint-v2-u32-at-g-list-r-r2-d ok 'st.global.L2::cache_hint.v2.u32 [g], {%r, %r2}, %d;'
+probe st-shared-L2-cache-hint-u32-at-s-r-d err 'st.shared.L2::cache_hint.u32 [s], %r, %d;'
+# PART
+probe st-global-L2-cache-hint-L1-evict-last-u32-at-g-r-d ok 'st.global.L2::cache_hint.L1::evict_last.u32 [g], %r, %d;'
+# PART
+probe st-global-L1-evict-last-u32-at-g-r ok 'st.global.L1::evict_last.u32 [g], %r;'
+# PART
+probe st-global-L1-no-allocate-u32-at-g-r ok 'st.global.L1::no_allocate.u32 [g], %r;'
+probe st-global-L2-evict-last-u32-at-g-r err 'st.global.L2::evict_last.u32 [g], %r;'
+# PART
+probe st-global-L2-evict-last-v4-u64-at-g-list-d-d-d-d ok 'st.global.L2::evict_last.v4.u64 [g], {%d, %d, %d, %d};'
+probe st-shared-L1-evict-last-u32-at-s-r err 'st.shared.L1::evict_last.u32 [s], %r;'
+probe st-local-L1-evict-last-u32-at-l-r err 'st.local.L1::evict_last.u32 [l], %r;'
+# PART
+probe st-L1-evict-last-u32-at-g-r ok 'st.L1::evict_last.u32 [g], %r;'
+probe st-global-wb-L1-evict-last-u32-at-g-r err 'st.global.wb.L1::evict_last.u32 [g], %r;'
+# PART
+probe st-global-cg-u32-at-g-r ok 'st.global.cg.u32 [g], %r;'
+# PART
+probe st-global-cs-u32-at-g-r ok 'st.global.cs.u32 [g], %r;'
+# PART
+probe st-global-wt-u32-at-g-r ok 'st.global.wt.u32 [g], %r;'
+# PART
+probe st-shared-wb-u32-at-s-r ok 'st.shared.wb.u32 [s], %r;'
+# PART
+probe st-local-wb-u32-at-l-r ok 'st.local.wb.u32 [l], %r;'
+# PART
+probe st-wb-u32-at-g-r ok 'st.wb.u32 [g], %r;'
+probe st-volatile-global-wb-u32-at-g-r err 'st.volatile.global.wb.u32 [g], %r;'
+probe st-volatile-global-L1-evict-last-u32-at-g-r err 'st.volatile.global.L1::evict_last.u32 [g], %r;'
+# PART
+probe st-relaxed-gpu-global-L1-evict-last-u32-at-g-r ok 'st.relaxed.gpu.global.L1::evict_last.u32 [g], %r;'
+probe st-relaxed-gpu-global-wb-u32-at-g-r err 'st.relaxed.gpu.global.wb.u32 [g], %r;'
+# PART
+probe st-release-gpu-global-L2-cache-hint-u32-at-g-r-d ok 'st.release.gpu.global.L2::cache_hint.u32 [g], %r, %d;'
+probe st-volatile-global-L2-cache-hint-u32-at-g-r-d err 'st.volatile.global.L2::cache_hint.u32 [g], %r, %d;'
+probe st-mmio-relaxed-sys-global-L1-evict-last-u32-at-g-r err 'st.mmio.relaxed.sys.global.L1::evict_last.u32 [g], %r;'
+probe st-mmio-relaxed-sys-global-v2-u32-at-g-list-r-r2 err 'st.mmio.relaxed.sys.global.v2.u32 [g], {%r, %r2};'
+# PART
+probe st-global-wb-L2-cache-hint-u32-at-g-r-d ok 'st.global.wb.L2::cache_hint.u32 [g], %r, %d;'
+# PART
+probe st-L2-cache-hint-u32-at-g-r-d ok 'st.L2::cache_hint.u32 [g], %r, %d;'
+probe st-local-L2-cache-hint-u32-at-l-r-d err 'st.local.L2::cache_hint.u32 [l], %r, %d;'
+# PART
+probe st-global-L2-cache-hint-u32-at-g-r-5 ok 'st.global.L2::cache_hint.u32 [g], %r, 5;'
+# PART
+probe st-global-L2-cache-hint-u32-at-g-r-bd ok 'st.global.L2::cache_hint.u32 [g], %r, %bd;'
+probe st-global-L2-cache-hint-u32-at-g-r-fd err 'st.global.L2::cache_hint.u32 [g], %r, %fd;'
+# PART
+probe st-local-u32-at-5-r ok 'st.local.u32 [5], %r;'
+probe st-local-u32-at-5-p err 'st.local.u32 [5], %p;'
+probe st-global-u32-at-q-r err 'st.global.u32 [%q], %r;'
+# PART
+probe st-global-u32-at-h-r ok 'st.global.u32 [%h], %r;'
 
 rm -rf "$dir"
 exit $fail

@@ -4,7 +4,7 @@
 # 2026-11-21 for the four on initializers and addresses, on 2026-11-24 for those on call
 # frames, positions, clusters, global memory and the size of shared memory, on 2026-11-25 for
 # those on operands, on writes to components and on loads into a wider register, on
-# 2026-11-26 for those on the width of an address in a state space, on predicate constants, on NaN constants, on a return with two lanes in a function, on constants as arguments, and the two on `fma`. The one on indirect calls is of 2026-11-27, the three on vector loads and the three on vector stores of 2026-11-28. Each kernel gets a 64-byte buffer; the output is that
+# 2026-11-26 for those on the width of an address in a state space, on predicate constants, on NaN constants, on a return with two lanes in a function, on constants as arguments, and the two on `fma`. The one on indirect calls is of 2026-11-27, the three on vector loads and the three on vector stores of 2026-11-28. The one on `add.sat.u32` is of 2026-11-29. Each kernel gets a 64-byte buffer; the output is that
 # buffer afterwards, lowest address first (a probe that needs more sets SIZE). A probe runs with one thread unless the
 # dimensions of the launch are given.
 #
@@ -191,5 +191,23 @@ faults vector-store-misaligned "error 716"
 # converts the value, where the scalar store keeps the low bits (docs/deviations.md, D8).
 SIZE=48 check vector-store-narrow 00 \
   "00 00 00 47 00 00 40 40 00 80 00 00 03 00 00 00 00 80 00 00 03 00 00 00 ff ff ff ff 2c 01 2c 01 00 00 00 40 00 00"
+# add.sat.u32 limits the unsigned sum; with a component as destination it does not (D2).
+SIZE=32 check add-sat-u32 00 \
+  "ff ff ff ff 0c 00 00 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 10 00 00 00 05 00 00 00"
+# An add of a constant before an add.sat with a constant is merged into it (D10).
+SIZE=32 check add-sat-merge 00 \
+  "ff ff ff 7f ff ff ff 7f 9e 55 cf 96 9e 55 cf 96 9e 55 cf 96 2d 56 cf 96 fa ff ff 7f"
+# add of two operands the assembler knows, at a tie: rounded the other way (D13).
+SIZE=32 check add-const-tie 00 \
+  "e8 b0 77 7f e7 b0 77 7f e7 b0 77 7f e7 b0 77 7f e8 b0 77 7f"
+# What the assembler does to mul and add without a rounding modifier besides fusing them:
+# a saturating sum replaced by a constant, also for a NaN (D11), and two multiplications
+# by constants combined if one is a power of two (D12).
+SIZE=32 check unrounded 00 \
+  "00 00 80 3f 00 00 00 00 00 00 00 00 ff ff 7f 7f 00 00 80 7f 03 00 00 00 04 00 00 00 02 00 10 41"
+# mul.ftz without a rounding modifier of a subnormal number and an infinity: a NaN at run
+# time, the infinity where the assembler knows the operands (D9).
+SIZE=32 check mul-ftz-const 00 \
+  "ff ff ff 7f 00 00 80 7f 00 00 80 7f ff ff ff 7f 00 00 80 ff 00 00 00 00 00 00 00 00"
 ./launch.sh "$bin" || fail=1
 exit $fail

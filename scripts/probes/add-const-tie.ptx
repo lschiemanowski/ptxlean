@@ -1,0 +1,32 @@
+// `add` of two operands the assembler knows, at a tie (docs/deviations.md, D13).
+//
+// `a` is the largest single (7f7fffff), `b` is fd04f178. Their sum is exactly halfway
+// between two numbers, and rounded to nearest it is the even one, 7f77b0e8. That is what
+// the device computes when the operands come from memory. Where the assembler knows both
+// operands it evaluates the instruction itself and gives 7f77b0e7, also with `.rn`.
+// `ptxas -O0` and `ptxas --fmad false` give 7f77b0e8 in every case. The output:
+//   0  `add.rn.f32 d, a, b`, loaded from memory:       e8 b0 77 7f
+//   4  `add.rn.f32 d, 0f7f7fffff, 0ffd04f178`:         e7 b0 77 7f
+//   8  `add.f32` with the two constants:               e7 b0 77 7f
+//  12  `add.rn.f32`, `a` moved into a register:        e7 b0 77 7f
+//  16  `add.rn.f32 d, a, 0ffd04f178`, `a` loaded:      e8 b0 77 7f
+.version 9.2
+.target sm_120
+.address_size 64
+
+.global .align 4 .b8 g[8] = {0xff, 0xff, 0x7f, 0x7f, 0x78, 0xf1, 0x04, 0xfd};
+
+.visible .entry k(.param .u64 pbuf)
+{
+  .reg .u64 %buf;
+  .reg .f32 %a, %b, %x, %d;
+  ld.param.u64 %buf, [pbuf];
+  ld.global.f32 %a, [g]; ld.global.f32 %b, [g+4];
+  add.rn.f32 %d, %a, %b;                      st.global.f32 [%buf], %d;
+  add.rn.f32 %d, 0f7f7fffff, 0ffd04f178;      st.global.f32 [%buf+4], %d;
+  add.f32 %d, 0f7f7fffff, 0ffd04f178;         st.global.f32 [%buf+8], %d;
+  mov.f32 %x, 0f7f7fffff;
+  add.rn.f32 %d, %x, 0ffd04f178;              st.global.f32 [%buf+12], %d;
+  add.rn.f32 %d, %a, 0ffd04f178;              st.global.f32 [%buf+16], %d;
+  ret;
+}

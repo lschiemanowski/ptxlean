@@ -98,6 +98,10 @@ structure Frame where
   `call` while the callee runs. -/
   phase  : Nat := 0
   regs   : RegFile := {}
+  /-- The exact values register components hold besides their bits (`Exact`), under the
+  number of the register and of the component. Every write of a component drops the one
+  it held. -/
+  exacts : List ((Nat × Nat) × Exact) := []
   /-- For each variable of the function, in the order of `LFunction.vars`: where it is in
   local memory, if it lives in this frame. -/
   places : List (Option Placement) := []
@@ -113,7 +117,15 @@ def readComp (f : Frame) (r : RegRef) (i : Nat) : Option (BitVec r.type.base.wid
   (f.regs.get r.id i).map (BitVec.ofNat _)
 
 def writeComp (f : Frame) (r : RegRef) (i : Nat) (v : BitVec r.type.base.width) : Frame :=
-  { f with regs := f.regs.set r.id i v.toNat }
+  { f with regs := f.regs.set r.id i v.toNat,
+           exacts := f.exacts.filter fun e => e.1 != (r.id, i) }
+
+/-- The exact value a component holds besides its bits, if it holds one. -/
+def exactAt (f : Frame) (r : RegRef) (i : Nat) : Option Exact := f.exacts.lookup (r.id, i)
+
+/-- Let a component hold an exact value besides its bits. -/
+def keepExact (f : Frame) (r : RegRef) (i : Nat) (c : Exact) : Frame :=
+  { f with exacts := ((r.id, i), c) :: f.exacts.filter fun e => e.1 != (r.id, i) }
 
 /-- A whole register, if every component was written. Component 0 is in the low bits. -/
 def readReg (f : Frame) (r : RegRef) : Option (BitVec r.type.width) :=
@@ -241,6 +253,15 @@ def readComp (t : Thread) (r : RegRef) (i : Nat) : Option (BitVec r.type.base.wi
 
 def writeComp (t : Thread) (r : RegRef) (i : Nat) (v : BitVec r.type.base.width) : Thread :=
   t.modifyTop (·.writeComp r i v)
+
+/-- The exact value a register component of the current call holds besides its bits, if
+it holds one. -/
+def exactAt (t : Thread) (r : RegRef) (i : Nat) : Option Exact :=
+  t.top?.bind (·.exactAt r i)
+
+/-- Let a register component of the current call hold an exact value. -/
+def keepExact (t : Thread) (r : RegRef) (i : Nat) (c : Exact) : Thread :=
+  t.modifyTop (·.keepExact r i c)
 
 /-- A register of the current call, if every component was written. -/
 def readReg (t : Thread) (r : RegRef) : Option (BitVec r.type.width) :=

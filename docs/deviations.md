@@ -30,6 +30,11 @@ to NVIDIA.
 | The device computes a value the spec does not allow (section 1) | The form is not defined: its decoder answers `unsupported`. Following the spec would make the model wrong about the device, and following the device would make it wrong about the spec. |
 | The assembler stores another value or gives another meaning (section 2) | The module is rejected, unless the spec's text contradicts itself and `ptxas` settles it; then the core follows `ptxas`. |
 | The assembler accepts what the spec rules out, or is narrower than its text (sections 3, 4) | The core follows the stricter of the two. |
+| The optimizer of the assembler gives another value than the device computes at run time (D9 to D13) | Outside the model. The model is of a module assembled without the optimizer, `ptxas -O0` (decided 2026-11-29; `docs/design.md`, 9.1): there the device does what the spec says in each of these cases, and the core defines them as the spec does. |
+
+D1 to D8 were found with the optimizer on. They are the same with `ptxas -O0`: every probe
+of `scripts/probes/run.sh` that can be assembled alone gives the same bytes without the
+optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler evaluates.
 
 ## 1. The device does not do what the spec says
 
@@ -49,17 +54,19 @@ to NVIDIA.
   guard can have; the decoders of `mov` and `add` answer `unsupported` for the rest
   (`LInstr.guarded` tells a decoder that there is a guard).
 
-### D2. `add.sat.s32` with a component of a vector register as destination
+### D2. `add.sat` with a component of a vector register as destination
 
 - **Spec.** `.sat` "limits result to MININT..MAXINT (no overflow) for the size of the
   operation" (9.7.1.1).
 - **Observed** (2026-11-25). `add.sat.s32 x.y, a, b` with `a` = `0x7fffffff` and `b` = 5
   gives `0x80000004`: the sum wraps. With a scalar register as destination the same
   operands give `0x7fffffff`. Components as sources are read correctly. Seen with
-  `.v2 .s32` and `.v4 .u32` registers.
+  `.v2 .s32` and `.v4 .u32` registers. `add.sat.u32 x.y, a, b` with `a` = `0xfffffff0`
+  and `b` = `0x20` gives `0x10` in the same way (2026-11-29).
 - **Not checked.** Other instructions with `.sat`; `sub.sat`.
-- **Reproduce.** `scripts/probes/component-writes.ptx`, bytes 28 and 32. Found by
-  `lake exe instrfuzz`, program 16.
+- **Reproduce.** `scripts/probes/component-writes.ptx`, bytes 28 and 32, and
+  `scripts/probes/add-sat-u32.ptx`, bytes 24 to 27. Found by `lake exe instrfuzz`,
+  program 16.
 - **Core.** Not defined: the decoder of `add` answers `unsupported`.
 
 ### D3. A signed load of less than 64 bits into a `.b128` register
@@ -193,6 +200,124 @@ to NVIDIA.
 - **Core.** Not defined: the decoder of `st` answers `unsupported` for a vector store of
   an integer or floating-point type with a source register of a bit type that is wider
   than the type.
+
+### D9. `mul.ftz` without a rounding modifier, of a subnormal number and an infinity
+
+- **Spec.** "`mul.ftz.f32` ... flushes subnormal inputs and results to sign-preserving
+  zero" (9.7.3.5). A subnormal operand is then a zero, and zero times infinity is a NaN.
+- **Observed** (2026-11-29). `mul.ftz.f32 r, a, b` with `a` the smallest subnormal number
+  and `b` infinity:
+  - with the operands loaded from memory the result is a NaN (`7fffffff`), as the spec
+    says;
+  - with the operands written as constants, or moved into registers from constants, the
+    result is the infinity, with the sign of the product;
+  - `mul.rn.ftz.f32` gives the NaN in both cases;
+  - assembled with `ptxas -O0` or `--fmad false` the result is the NaN in every case.
+
+  A subnormal number times a finite number is zero in every one of these cases.
+- **Reading.** Where the assembler knows both operands it evaluates the instruction
+  itself. For a `mul` without a rounding modifier, which it may fuse with an addition,
+  it does not flush the subnormal operand before it decides that the product is an
+  infinity. Which result a program gets depends on what the assembler knows about the
+  operands.
+- **Reproduce.** `scripts/probes/mul-ftz-const.ptx` (in `scripts/probes/run.sh`). Found by
+  `lake exe instrfuzz`: 11 of 600 programs from the seeds 290000, 300000 and 310000.
+- **Core.** Outside the model, which is of a module assembled without the optimizer. The
+  core gives the NaN, as the spec says and as the device does with `ptxas -O0`.
+
+### D10. An `add` with a constant before an `add.sat` with a constant
+
+- **Spec.** `add.sat` "limits result to MININT..MAXINT (no overflow) for the size and
+  signedness of the operation" (9.7.1.1); `add` without `.sat` wraps. Each instruction
+  works on the values of its operands.
+- **Observed** (2026-11-29), with `u` = `16cf561e` loaded from memory.
+  - `add.u32 x, u, 2147483648; add.sat.s32 d, -128, x` gives `7fffffff`. `x` is
+    `96cf561e`, negative as a signed number, and `-128 + x` is `96cf559e`, with nothing to
+    limit.
+  - `add.u32 x, u, 16; add.sat.s32 d, 2147483647, x` gives `96cf562d`, where the sum
+    overflows and the spec says `7fffffff`.
+  - The same with the constant of the `add.sat` moved into a register first, with a `mov`
+    of `x` in between, across a branch, and with the `add.sat` under a guard.
+  - The spec's result comes out if the constant of the `add.sat` is loaded from memory, if
+    the first `add` has two registers, if `x` has another use, if the saturating `add`
+    comes first, and with `ptxas -O0` in every case.
+- **Reading.** With the optimizer on, the assembler adds the two constants first and
+  applies one saturating addition, which is not the same computation. It needs to know
+  both constants, and follows them through `mov` and across branches.
+- **Not checked.** `add.sat.u32`; whether other pairs of instructions are merged in the
+  same way; other instructions with `.sat`.
+- **Reproduce.** `scripts/probes/add-sat-merge.ptx` (in `scripts/probes/run.sh`). Found by
+  `lake exe instrfuzz`, program 300194.
+- **Core.** Outside the model, which is of a module assembled without the optimizer.
+  `add.sat` is defined as the spec says, which is what the device computes with
+  `ptxas -O0`, and on operands the assembler does not know
+  (`scripts/probes/add-sat-u32.ptx`). For one day `add.sat` was not defined because of
+  this.
+
+### D11. `.sat` without a rounding modifier, on a NaN
+
+- **Spec.** "`add.sat` clamps the result to [0.0, 1.0]. NaN results are flushed to +0.0f"
+  (9.7.3.3). A `mul` or `add` without a rounding modifier "may be optimized aggressively
+  by the code optimizer"; the spec names fusion.
+- **Observed** (2026-11-29). `mul.f32 t, x, x; add.sat.f32 d, t, 692.5` with `x` a NaN
+  loaded from memory gives 1. With `.rn` on both, with the addend loaded from memory, or
+  with `ptxas --fmad false`, it gives `+0`.
+- **Reading.** `x * x + 692.5` is at least 1 for every number, so `.sat` gives 1, and the
+  assembler puts the constant in its place. A NaN is not taken into account.
+- **Not checked.** Which other sums are replaced; `.sat` on `mul` and `fma`.
+- **Reproduce.** `scripts/probes/unrounded.ptx`, bytes 0 to 11 (in
+  `scripts/probes/run.sh`). Found by `lake exe instrfuzz`, program 310111.
+- **Core.** Outside the model, which is of a module assembled without the optimizer. The
+  core gives `+0`, as the spec says.
+
+### D12. Two multiplications by constants, without rounding modifiers
+
+- **Spec.** `mul` computes "the product of two values"; without a rounding modifier it
+  "defaults to round-to-nearest-even" (9.7.3.5).
+- **Observed** (2026-11-29). `mul.f32 t, x, 2.0; mul.f32 d, t, 0.5` with `x` the largest
+  number gives `x`, where `x * 2` is an infinity and half of it too. `(x * 0.5) * 2` with
+  `x` = `3 * 2^-149` gives `x`, where rounding the half first gives `4 * 2^-149`. The same
+  for 4 and 0.25, and for 0.75 and 4. With `.rn` each product is rounded. `(x * 3) * 3`,
+  `(x * 0.1) * 0.1` and `(x * 1.5) * 1.5` are rounded twice with or without a modifier.
+- **Reading.** The assembler multiplies the two constants first if one of them is a power
+  of two. That is the product of `x` and the exact product of the constants, which is what
+  using the exact intermediate product gives.
+- **Not checked.** Constants the assembler knows through registers; chains of more than
+  two; whether an `add` of constants is treated alike (`(x + 1) + -1` was not).
+- **Reproduce.** `scripts/probes/unrounded.ptx`, bytes 12 to 31.
+- **Core.** Outside the model, which is of a module assembled without the optimizer. The
+  core rounds each product, as the spec says.
+
+### D13. `add` of two operands the assembler knows, at a tie
+
+- **Spec.** `add.rn` rounds "mantissa LSB ... to nearest even" (9.7.3.3).
+- **Observed** (2026-11-29). The largest single (`7f7fffff`) plus `fd04f178` is exactly
+  halfway between two numbers; to nearest it is the even one, `7f77b0e8`.
+  - With the operands loaded from memory, `add.rn.f32` gives `7f77b0e8`.
+  - With the two operands written as constants, or one of them moved into a register from
+    a constant, `add.rn.f32`, `add.f32`, `add.rn.ftz.f32` and `add.ftz.f32` give
+    `7f77b0e7`.
+  - Assembled with `ptxas -O0` or `--fmad false`, every one of these gives `7f77b0e8`.
+- **Reading.** Where the assembler knows both operands it evaluates the instruction
+  itself, and with the optimizer on it does not round a tie to even. A rounding modifier
+  does not prevent it.
+- **Not checked.** Other operands than this pair; the other rounding modes; `mul`, `fma`
+  and `rcp` on known operands; double precision.
+- **Reproduce.** `scripts/probes/add-const-tie.ptx` (in `scripts/probes/run.sh`). Found by
+  `lake exe instrfuzz`, program 360146.
+- **Core.** Outside the model, which is of a module assembled without the optimizer. The
+  core gives `7f77b0e8`, as the spec says. A decoder could not have seen this case: a
+  constant can reach an instruction through registers. This is the deviation that led to
+  the assumption: with `ptxas -O0` the device agreed with the model on every program
+  tried.
+
+D9 to D13 have one thing in common: with its optimizer on, the assembler evaluates and
+rewrites instructions from what it knows of their operands, and not always as the device
+computes them at run time. D9, D11 and D12 are about `mul` and `add` without a rounding
+modifier, which the spec lets an optimizer treat "aggressively"; D10 and D13 are about
+instructions it does not. The list is what one day of random programs found, and is not
+known to be complete. The model does not follow the optimizer: it is of a module
+assembled with `ptxas -O0`.
 
 D1 and D2 concern writes to a component of a vector register by an instruction other than a
 plain `mov`. A decoder of any instruction that can write a component should be compared

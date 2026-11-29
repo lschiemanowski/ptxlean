@@ -144,6 +144,30 @@ def write (t : DataType) (a : LAtom) (v : BitVec t.width) (fit : Fit := .exact) 
   | .bucket => .pure ()
   | _ => unsupported "an operand that is not a destination"
 
+/-- The exact value an operand holds besides its bits (`Exact`): of a scalar register, or
+of a component of a vector register. Any other operand holds none. -/
+def exactAt : LAtom → Prog Eff (Option Exact)
+  | .reg r none =>
+    if h : r.type.len = 1 then exactOf r ⟨0, by omega⟩ else .pure none
+  | .reg r (some i) =>
+    if h : r.type.selects i.val = true then exactOf r ⟨i.val, VarType.lt_of_selects h⟩
+    else .pure none
+  | _ => .pure none
+
+/-- Let a destination hold an exact value besides the bits that were just written to it,
+or none. Only a scalar register or a component of a vector register holds one; a write
+has already dropped what it held. -/
+def keep (a : LAtom) : Option Exact → Prog Eff Unit
+  | none   => .pure ()
+  | some c =>
+    match a with
+    | .reg r none =>
+      if h : r.type.len = 1 then keepExact r ⟨0, by omega⟩ c else .pure ()
+    | .reg r (some i) =>
+      if h : r.type.selects i.val = true then keepExact r ⟨i.val, VarType.lt_of_selects h⟩ c
+      else .pure ()
+    | _ => .pure ()
+
 /-- The values of source operands, in order. Reading changes nothing, so the order does
 not show. -/
 def readAll (t : DataType) (fit : Fit := .exact) : List LAtom → Prog Eff (List (BitVec t.width))

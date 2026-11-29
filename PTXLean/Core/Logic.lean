@@ -5,6 +5,7 @@ public import PTXLean.Core.Logic.Oracle
 public import PTXLean.Core.Logic.Memory
 public import PTXLean.Core.Logic.Step
 public import PTXLean.Core.Logic.Call
+public import PTXLean.Core.Logic.Exact
 
 /-!
 # Logic: what is derived
@@ -18,4 +19,6 @@ nothing to what must be trusted (`docs/design.md`, 9.2).
 * `Logic/Memory.lean`: loading and storing.
 * `Logic/Step.lean`: from a law about the program of an instruction to a law about a step.
 * `Logic/Call.lean`: the steps of a call and of a return from one.
+* `Logic/Exact.lean`: the exact value a register holds besides its bits, and the
+  assembler's choice at an instruction (multiply-add fusion).
 -/

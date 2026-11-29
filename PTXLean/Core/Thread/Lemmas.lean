@@ -277,6 +277,47 @@ theorem addr?_new_none (fn : Nat) (rs : List (Option Region)) (i : Nat)
     | none => simp
     | some r => simp [hr] at h
 
+/-! ## The exact value a component holds -/
+
+/-- A list from which the entries of a key were removed has none for it. -/
+private theorem lookup_filter_ne {β : Type} (k : Nat × Nat) :
+    ∀ l : List ((Nat × Nat) × β), (l.filter fun e => e.1 != k).lookup k = none
+  | [] => rfl
+  | (a, b) :: rest => by
+    by_cases h : a = k
+    · subst h
+      simp only [List.filter_cons, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+      exact lookup_filter_ne _ rest
+    · have h1 : (a != k) = true := by simpa using h
+      have h2 : (k == a) = false := by simpa using Ne.symm h
+      simp only [List.filter_cons, h1, ↓reduceIte, List.lookup_cons, h2]
+      exact lookup_filter_ne k rest
+
+/-- A write drops what the component held. -/
+theorem exactAt_writeComp_same (f : Frame) (r : RegRef) (i : Nat)
+    (v : BitVec r.type.base.width) : (f.writeComp r i v).exactAt r i = none :=
+  lookup_filter_ne _ _
+
+/-- A write of a register with one component drops what it held. -/
+theorem exactAt_writeReg_same (f : Frame) (r : RegRef) (v : BitVec r.type.width)
+    (h : r.type.len = 1) : (f.writeReg r v).exactAt r 0 = none := by
+  simp only [writeReg, h, List.range_one, List.foldl_cons, List.foldl_nil]
+  exact exactAt_writeComp_same _ _ _ _
+
+/-- A component holds the value it was made to hold. -/
+theorem exactAt_keepExact_same (f : Frame) (r : RegRef) (i : Nat) (c : Exact) :
+    (f.keepExact r i c).exactAt r i = some c := by
+  simp [exactAt, keepExact]
+
+@[simp] theorem regs_keepExact (f : Frame) (r : RegRef) (i : Nat) (c : Exact) :
+    (f.keepExact r i c).regs = f.regs := rfl
+
+@[simp] theorem readComp_keepExact (f : Frame) (r s : RegRef) (i j : Nat) (c : Exact) :
+    (f.keepExact r i c).readComp s j = f.readComp s j := rfl
+
+@[simp] theorem readReg_keepExact (f : Frame) (r s : RegRef) (i : Nat) (c : Exact) :
+    (f.keepExact r i c).readReg s = f.readReg s := rfl
+
 end Frame
 
 namespace Thread
@@ -500,6 +541,32 @@ theorem wellFormed_pop {t t' : Thread} (h : t.pop = some t') (ht : t.local.WellF
   exact ht.filter _
 
 @[simp] theorem done_halt (t : Thread) : t.halt.done = true := rfl
+
+/-! ## The exact value a register of the current call holds -/
+
+/-- A write of a register with one component drops what it held. -/
+theorem exactAt_writeReg_same (t : Thread) (r : RegRef) (v : BitVec r.type.width)
+    (h : r.type.len = 1) : (t.writeReg r v).exactAt r 0 = none := by
+  cases hf : t.top? <;> simp [exactAt, writeReg, hf, Frame.exactAt_writeReg_same _ _ _ h]
+
+/-- A write of a component drops what it held. -/
+theorem exactAt_writeComp_same (t : Thread) (r : RegRef) (i : Nat)
+    (v : BitVec r.type.base.width) : (t.writeComp r i v).exactAt r i = none := by
+  cases hf : t.top? <;> simp [exactAt, writeComp, hf, Frame.exactAt_writeComp_same]
+
+/-- A component of a running thread holds the value it was made to hold. -/
+theorem exactAt_keepExact_same (t : Thread) (r : RegRef) (i : Nat) (c : Exact)
+    (h : t.done = false) : (t.keepExact r i c).exactAt r i = some c := by
+  obtain ⟨f, hf⟩ := top?_of_not_done t h
+  simp [exactAt, keepExact, hf, Frame.exactAt_keepExact_same]
+
+@[simp] theorem readComp_keepExact (t : Thread) (r s : RegRef) (i j : Nat) (c : Exact) :
+    (t.keepExact r i c).readComp s j = t.readComp s j := by
+  cases hf : t.top? <;> simp [readComp, keepExact, hf]
+
+@[simp] theorem readReg_keepExact (t : Thread) (r s : RegRef) (i : Nat) (c : Exact) :
+    (t.keepExact r i c).readReg s = t.readReg s := by
+  cases hf : t.top? <;> simp [readReg, keepExact, hf]
 
 end Thread
 

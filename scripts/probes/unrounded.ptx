@@ -1,0 +1,44 @@
+// What the assembler does to `mul` and `add` without a rounding modifier, besides fusing
+// them (docs/deviations.md, D11 and D12). Every operand is loaded from memory.
+//
+// D11. `.sat` makes a NaN `+0`. `mul.f32 t, x, x; add.sat.f32 d, t, 692.5` is 1 for every
+// number `x`, and the assembler replaces it by 1: also for a NaN.
+//   0  `x` a NaN, without rounding modifiers:       00 00 80 3f, where the spec says +0
+//   4  the same with `.rn` on both:                 00 00 00 00
+//   8  the addend loaded from memory, no modifiers: 00 00 00 00
+//
+// D12. `(x * 2) * 0.5` with `x` the largest number: `x * 2` is beyond the format, an
+// infinity, and half of it too. The assembler multiplies the two constants first.
+//  12  without rounding modifiers:                  ff ff 7f 7f, the largest number
+//  16  with `.rn` on both:                          00 00 80 7f, infinity
+//  20  `(x * 0.5) * 2` with `x` = 3 * 2^-149, without: 03 00 00 00; rounding the half
+//      first gives 04 00 00 00
+//  24  the same with `.rn` on both:                 04 00 00 00
+//  28  `(x * 3) * 3` with `x` = 1 + 2^-23, without: 02 00 10 41, each product rounded;
+//      multiplying the constants first would give 01 00 10 41. Two constants that are
+//      no powers of two are not multiplied first
+.version 9.2
+.target sm_120
+.address_size 64
+
+.global .align 4 .b8 g[20] = {0x00, 0x00, 0xc0, 0x7f,  0x20, 0x23, 0x2d, 0x44,
+                              0xff, 0xff, 0x7f, 0x7f,  0x03, 0x00, 0x00, 0x00,
+                              0x01, 0x00, 0x80, 0x3f};
+
+.visible .entry k(.param .u64 pbuf)
+{
+  .reg .u64 %buf;
+  .reg .f32 %n, %c, %m, %s, %o, %t, %d;
+  ld.param.u64 %buf, [pbuf];
+  ld.global.f32 %n, [g]; ld.global.f32 %c, [g+4]; ld.global.f32 %m, [g+8];
+  ld.global.f32 %s, [g+12]; ld.global.f32 %o, [g+16];
+  mul.f32 %t, %n, %n;      add.sat.f32 %d, %t, 0f442d2320;      st.global.f32 [%buf], %d;
+  mul.rn.f32 %t, %n, %n;   add.rn.sat.f32 %d, %t, 0f442d2320;   st.global.f32 [%buf+4], %d;
+  mul.f32 %t, %n, %n;      add.sat.f32 %d, %t, %c;              st.global.f32 [%buf+8], %d;
+  mul.f32 %t, %m, 2.0;     mul.f32 %d, %t, 0.5;                 st.global.f32 [%buf+12], %d;
+  mul.rn.f32 %t, %m, 2.0;  mul.rn.f32 %d, %t, 0.5;              st.global.f32 [%buf+16], %d;
+  mul.f32 %t, %s, 0.5;     mul.f32 %d, %t, 2.0;                 st.global.f32 [%buf+20], %d;
+  mul.rn.f32 %t, %s, 0.5;  mul.rn.f32 %d, %t, 2.0;              st.global.f32 [%buf+24], %d;
+  mul.f32 %t, %o, 3.0;     mul.f32 %d, %t, 3.0;                 st.global.f32 [%buf+28], %d;
+  ret;
+}

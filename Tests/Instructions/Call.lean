@@ -38,6 +38,15 @@ example : verdictOf
 example : verdictOf
     [ins "call" ["uni"] [.parens [.ident "%r"], r "inc", .parens [.ident "%r", .ident "%r2"]] (gd "%p")]
     = .undefined := by decide +kernel
+-- call-guarded-uni-return-type: COARSE: a call that is not defined is not held against the
+-- signature of its function; the rules around calls look at the calls that are decoded
+example : verdictOf
+    [ins "call" ["uni"] [.parens [.ident "%f"], r "inc", .parens [.ident "%r", .ident "%r2"]] (gd "%p")]
+    = .undefined := by decide +kernel
+-- call-guarded-uni-arguments: COARSE
+example : verdictOf
+    [ins "call" ["uni"] [.parens [.ident "%r"], r "inc", .parens [.ident "%r"]] (gd "%p")]
+    = .undefined := by decide +kernel
 -- call-uni-twice: STRICTER
 example : verdictOf
     [ins "call" ["uni", "uni"] [.parens [.ident "%r"], r "inc", .parens [.ident "%r", .ident "%r2"]]]

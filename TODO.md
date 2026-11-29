@@ -425,12 +425,85 @@ Outside the core:
       of an integer or floating-point type, where the spec cuts it (deviation D8).
       Not defined: the stores of 256 bits; a special register in a list; a vector of an
       integer or floating-point type from a wider register of a bit type (D8)
-- [ ] Before steps 5 to 10 of the pilot: `add`: `add.sat.u32`, floating-point `add` with
-      a rounding modifier, mixed-precision `add` (the rest of `add` with steps 5, 6 and 8)
+- [x] `add.sat.u32` (2026-11-29): the unsigned sum limited to `2^32 - 1` (`Add.satAddU`),
+      with the feature `add.sat.u32` (PTX 9.2; `sm_107f` and `sm_120f` and higher in
+      their families). With a component of a vector register as destination the device
+      does not limit the sum, as for `.s32` (D2), so that form is not defined. Probes
+      for a target of their own (`TARGET=` in `instructions.sh`), a GPU probe with
+      `.target sm_120a` (`add-sat-u32.ptx`).
+- [x] Floating-point `add` with a rounding modifier (2026-11-29):
+      `add.rnd{.ftz}{.sat}.f32` and `add.rnd.f64`, in a file of its own
+      (`Instructions/AddFloat.lean`); the instruction set sends an `add` with a
+      floating-point type there. The exact sum rounded once, `.ftz` and `.sat` as for
+      `fma`, a NaN from the oracle; laws `AddFloat.behaves_exec`, `behaves_exec_nan`,
+      `not_behaves_exec_nan`. `add.rm.f32` and `add.rp.f32` name a feature (`sm_20`).
+      27 new probes against `ptxas`; 35,000 results with `.ftz` and `.sat` from the
+      device (`scripts/probes/add-vectors.py`, `Tests/Instructions/AddGpu.lean`);
+      floating-point `add` in the programs of `instrfuzz`.
+      Not defined: `add` without a rounding modifier (step 5, with fusion); `.f32x2`
+      (step 6). Open: the theorems over the reals for `add`, as `Reals/Fma.lean` has them
+      for `fma`; the law applied to a linked program.
+- [x] Mixed-precision `add` with a rounding modifier (2026-11-29):
+      `add.rnd{.sat}.f32.f16` and `add.rnd{.sat}.f32.bf16` (9.7.5.1), in a file of its
+      own (`Instructions/AddMixed.lean`); the instruction set sends an `add` with more
+      than one type there. The conversion of the 16-bit operand changes no value, so the
+      value is that of the single-precision `add` (`AddFloat.valueOf`); `.sat` as there,
+      no `.ftz`, a NaN from the oracle; laws `AddMixed.behaves_exec`, `behaves_exec_nan`,
+      `not_behaves_exec_nan`. The features `add.f32.f16` and `add.f32.bf16` (PTX 8.6,
+      `sm_100`). 56 new probes against `ptxas`; 69,520 results from the device
+      (`scripts/probes/add-mixed-vectors.py`, `Tests/Instructions/AddMixedGpu.lean`);
+      mixed-precision `add` in the programs of `instrfuzz`.
+      Not defined: the form without a rounding modifier (step 5, with fusion); the forms
+      on packed types (PTX 9.4, which the `ptxas` of CUDA 13.2 does not know; decoded
+      from the spec alone); a component of a vector register as destination.
+      Open: the theorems over the reals; the law applied to a linked program.
+- [x] A component of a vector register is an operand of the forms of `add` and `fma`
+      that are not defined yet (2026-11-29, after review): `add.rn.f32x2`, and the
+      packed, half-precision and mixed-precision `fma`. The decoders called them
+      invalid; `ptxas` accepts them. 18 probes
+- [x] The forms of `add` and `fma` that are not defined are checked for validity like
+      the defined ones (2026-11-29, after review): `add` and `fma` on the alternate
+      formats (9.7.6.1, 9.7.6.4) decode as not defined (`add` was called invalid, `fma`
+      was required to have a rounding modifier), with `.satfinite` as a modifier of
+      `add`; the operands of packed mixed-precision `fma`, of half-precision `add`, of
+      `add` on the packed integer types and of `add.cc` have to fit their types. 85
+      probes; those on forms from PTX 9.4 follow the spec alone, because the `ptxas` of
+      CUDA 13.2 does not know them
+- [ ] The rest of `add` comes with steps 5, 6 and 8 of the pilot
+- [x] Audit of the forms that are not defined (2026-11-29): a decoder tests everything
+      that makes an instruction invalid before it says the instruction is not defined.
+      Compared with `ptxas` on 438 candidates, 405 of them kept as probes with examples.
+      Fixed: `mov`'s vector forms (`mov.vN.type`, packing and unpacking) are checked for
+      sizes, types and operands, an address takes an integer or bit type, an array
+      element is an address, a label is not an operand; in `ld` and `st` an address that
+      is not defined (a constant, an array element, a narrow register) no longer hides an
+      invalid data operand, a constant address goes with `.local` only, a register of
+      more than 64 bits is not an address, the cache hints are checked (global memory
+      only, one priority for each level, an L2 priority with 256 bits only, not with a
+      cache operator, `.volatile` and `.mmio` restrictions, `.nc` restrictions), and a
+      cache policy goes with `.L2::cache_hint` and is a 64-bit register or an integer;
+      `ld.param::entry` through a register is PTX and not defined (it was invalid).
+      `setp`, `bra` and `ret` needed no change
+- [ ] A call that is not defined (`call.uni` under a guard, or through a register) is
+      not held against the signature of its function: the decoder stops linking before
+      the rules around calls run, so a call with the wrong arguments is called valid PTX
+      (probes `call-guarded-uni-return-type`, `-arguments`, marked COARSE). To close it,
+      a not-defined call would have to be decoded and refused later
+- [ ] What a decoder does not see, and `ptxas` rejects (marked COARSE): the address of a
+      `.param` variable that is not a parameter (`mov`), an index on a variable that is
+      not an array, `.param::func` in a kernel
+- [ ] `ld`: `.proxy::readonly` (PTX 9.4) and `.unified` on the address (PTX 8.0) are PTX
+      and decode as invalid; the syntax has no place for `.unified`
+- [ ] `ptxas` of CUDA 13.2 crashes on `st.param.u32 [%d], %d`, `ld.param.ca.u32 %r, [pa]`,
+      `ld.param.u32 %r, ua[1]` and `ld.param::func.u32 %r, [pa]` in a kernel; the decoder
+      says not defined for all four, unchecked
 - [ ] `Logic`: laws that say when a step is undefined; rules for whole runs (needs `Run`)
 - [ ] The feature table of the instruction library needs, for what is defined so far:
       `.weak` (PTX 6.0, `sm_70`) and `generic addressing` (PTX 2.0, `sm_20`) of `ld` and
-      `st`; `indirect call` (PTX 2.1, `sm_20`);
+      `st`; `indirect call` (PTX 2.1, `sm_20`); `add.sat.u32` (PTX 9.2, the families of
+      `sm_107f` and `sm_120f`); `add.f32 with .rm or .rp` (`sm_20`);
+      `add.f32.f16` and `add.f32.bf16` (PTX 8.6, `sm_100`);
+      `rcp.f32 with a rounding modifier` and `rcp.f64 with .rz, .rm or .rp` (`sm_20`);
       `fma.f32` (PTX 2.0, `sm_20`), `fma.f64` (PTX 1.4, `sm_13`); and `setp` with `.f64`
       (`sm_13`), which no form names yet
 - [ ] A stronger condition on the oracle's NaN where a statement needs one: `isNaNBits`
@@ -438,6 +511,60 @@ Outside the core:
       "unspecified NaN" for single precision, so the weaker condition is the one it gives
 - [ ] The feature table of the instruction library, with the rule that `.f64` needs
       `map_f64_to_f32` on `sm_10` to `sm_12`
+- [x] Pilot step 5a, approximate results (2026-11-29): `rcp.approx{.ftz}.f32`, with
+      `rcp.rnd{.ftz}.f32` and `rcp.rnd.f64` (`Instructions/Rcp.lean`). An approximate
+      instruction has a set of allowed results, of which the oracle chooses one
+      (`writeAmong`, `withinUlps`, `withinUlpsFtz` in `Instructions/Floats.lean`); laws
+      `Rcp.behaves_exec_rounded`, `behaves_exec_rounded_nan`, `behaves_exec_approx`,
+      `not_behaves_exec_approx`. Features: `rcp.f32 with a rounding modifier` and
+      `rcp.f64 with .rz, .rm or .rp` (`sm_20`). On an RTX 5090 every result of
+      `rcp.approx.f32` and `rcp.approx.ftz.f32` is allowed, for all 2^32 operands
+      (`scripts/probes/rcp-exhaustive.c`); 49,392 results agree with the model
+      (`scripts/probes/rcp-vectors.py`, `Tests/Instructions/RcpGpu.lean`); 58 probes
+      against `ptxas`; `rcp` in the programs of `instrfuzz`, which now replays the
+      approximate results of the device as answers of the oracle.
+      Not defined: `rcp.approx.ftz.f64`; a component of a vector register as destination.
+      Open: theorems over the reals from `Rcp.allowed` (a relative error bound); the
+      laws applied to a linked program
+- [x] Pilot steps 5b and 5c, `mul` and multiply-add fusion (2026-11-29). Floating-point
+      `mul` (`Instructions/Mul.lean`): `mul{.rnd}{.ftz}{.sat}.f32`, `mul{.rnd}.f64`. `add`
+      without a rounding modifier is defined (`Instructions/AddFloat.lean`).
+      Fusion (`docs/design.md`, 8.6): a register holds the exact product of a `mul`
+      without a rounding modifier besides its bits (`Exact` in the register file; effects
+      `exactOf`, `keepExact`); the assembler's choice at an `add` is in the launch
+      (`Launch.choices`, effect `choice`); `mov` copies the product.
+      `Core/Logic/Exact.lean` (`Holds`, `Keeps`, `Chooses`);
+      laws `Mul.behaves_exec`, `AddFloat.behaves_exec_fused`, `Mov.behaves_exec_exact`;
+      `fusedSum_cases` (the sum is one of three); `Instructions.explicitRounding`.
+      `scripts/probes/fusion.py`: 66 programs on the device, each assembled six ways.
+      `instrfuzz` logs the result of every `add` without a rounding modifier on the
+      device and requires one choice per instruction that explains all of them; for a
+      module assembled with `-O0` that choice is 0.
+- [x] The optimizer of the assembler (2026-11-29). `instrfuzz` with the programs for
+      fusion found five cases in which `ptxas` with its optimizer on gives another value
+      than the device computes at run time (`docs/deviations.md`, D9 to D13, each with a
+      probe in `run.sh`): `mul.ftz` of known operands, an `add` merged into an `add.sat`,
+      a saturating sum replaced by a constant, two multiplications by constants combined,
+      and `add.rn` of two known operands at a tie. Decided: the model is of a module
+      assembled with `ptxas -O0` (`docs/design.md`, 9.1). The cases are defined as the
+      spec has them; the declines that were tried first, and the withdrawal of `add.sat`,
+      are undone. `instrfuzz` assembles with `-O0` by default
+      (`INSTRFUZZ_PTXAS=driver` for the optimizer)
+- [ ] After the decision for `-O0`: the GPU probes of `run.sh` and the generated tables
+      of device results were made with the optimizer on. The probes give the same bytes
+      with `-O0`, except those of D9 to D13 and the NaN of a folded `fma`; the tables
+      (`FloatVectors`, `FmaVectors`, `AddVectors`, `AddMixedVectors`, `RcpVectors`) were
+      not made again. To do: run both ways and record both
+- [ ] How a user gets a binary the model is about: `ptxas -O0` on the PTX text, loaded as
+      a cubin. Whether `nvcc` can be made to assemble that way, and what it costs in
+      speed, is not looked at
+- [ ] Fusion, open: `sub` and `neg` (the assembler fuses through both); half-precision
+      and mixed-precision `mul` and `add`; a theorem over the reals from `fusedSum_cases`
+      (the error of a fused or unfused sum); the invariant that an exact value a register
+      holds rounds to its bits, for every step; that a module with
+      `explicitRounding` does not depend on `Launch.choices`, as a theorem about runs;
+      which NaN a double-precision `mul` without a rounding modifier gives on the device
+      (the fuzzer has it in single precision only)
 - [ ] Pilot instructions, one per archetype (list and order in `docs/scoping.md`, section
       4; order decided 2026-11-25: memory, control flow, rounded float, float with
       allowed result sets, packed, warp-collective, then carry, atomics, synchronization,

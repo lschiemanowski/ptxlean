@@ -73,6 +73,10 @@ def handle {ι : Type} : Eff ι → M ι
       let new := old - (old / 2 ^ (w * i.val) % 2 ^ w) * 2 ^ (w * i.val) + v.toNat * 2 ^ (w * i.val)
       modify fun s => { s with regs := (r.id, new) :: s.regs.filter (·.1 != r.id) }
     | none => throw (.unsupported "not in the test handler")
+  -- No register holds an exact value here, and the assembler chose nothing.
+  | .exactOf _ _ => pure none
+  | .keepExact _ _ _ => pure ()
+  | .choice => pure 0
   | .sreg r => pure (BitVec.ofNat _ (sregValue r))
   | .addrOf v => if v.idx == 0 then pure (.global, 0x1000) else throw (.undefined (.noStorage v))
   | .load _ _ _ => throw (.unsupported "not in the test handler")
@@ -269,6 +273,9 @@ def describe : Prog.Performed Eff → String × Nat × Nat
   | ⟨.writeReg r v, _⟩    => ("write", r.id, v.toNat)
   | ⟨.readComp r _, v⟩    => ("read component", r.id, (v.map (·.toNat)).getD 0)
   | ⟨.writeComp r _ v, _⟩ => ("write component", r.id, v.toNat)
+  | ⟨.exactOf r _, _⟩     => ("exact value", r.id, 0)
+  | ⟨.keepExact r _ _, _⟩ => ("keep exact value", r.id, 0)
+  | ⟨.choice, _⟩          => ("choice", 0, 0)
   | ⟨.sreg _, _⟩          => ("sreg", 0, 0)
   | ⟨.ctx, _⟩             => ("ctx", 0, 0)
   | ⟨.addrOf _, _⟩        => ("addrOf", 0, 0)

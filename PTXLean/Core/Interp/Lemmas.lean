@@ -118,6 +118,23 @@ theorem run_writeComp (r : RegRef) (i : Fin r.type.len) (v : BitVec r.type.base.
     run d id (Sem.writeComp r i v) s = .ok ((), setThread id (t.writeComp r i.val v) s) := by
   rw [Sem.writeComp, run_perform]; simp only [handle, hr, ht, ↓reduceIte]; rfl
 
+theorem run_exactOf (r : RegRef) (i : Fin r.type.len) {s : Exec} {t : Thread}
+    (hr : d.hasReg r = true) (ht : thread id s = .ok t) :
+    run d id (Sem.exactOf r i) s = .ok (t.exactAt r i.val, s) := by
+  rw [Sem.exactOf, run_perform]; simp only [handle, hr, ht, ↓reduceIte]; rfl
+
+theorem run_keepExact (r : RegRef) (i : Fin r.type.len) (c : Exact) {s : Exec} {t : Thread}
+    (hr : d.hasReg r = true) (ht : thread id s = .ok t) :
+    run d id (Sem.keepExact r i c) s = .ok ((), setThread id (t.keepExact r i.val c) s) := by
+  rw [Sem.keepExact, run_perform]; simp only [handle, hr, ht, ↓reduceIte]; rfl
+
+/-- What the assembler chose for the instruction the thread is at: what the launch lists
+for its position, 0 if nothing. -/
+theorem run_choice {s : Exec} {t : Thread} (ht : thread id s = .ok t) :
+    run d id Sem.choice s =
+      .ok (((t.top?.bind fun f => s.machine.launch.choices.lookup (f.func, f.pc)).getD 0), s) := by
+  rw [Sem.choice, run_perform]; simp only [handle, ht]; rfl
+
 /-- A register that is not declared where the instruction stands, or not with this type,
 is not read. -/
 theorem run_readReg_of_not_hasReg (r : RegRef) (s : Exec) (hr : d.hasReg r = false) :
@@ -266,6 +283,27 @@ theorem handle_ok {ι : Type} (e : Eff ι) {s s' : Exec} {x : ι}
       | error err => rw [ht] at h; cases h
       | ok t => rw [ht] at h; cases h; exact ⟨.inr (.inl ⟨_, rfl⟩), [], rfl⟩
     · simp only [hd] at h; cases h
+  | exactOf r i =>
+    simp only [handle] at h
+    by_cases hd : d.hasReg r = true
+    · simp only [hd, ↓reduceIte] at h
+      cases ht : thread id s with
+      | error err => rw [ht] at h; cases h
+      | ok t => rw [ht] at h; cases h; exact same rfl
+    · simp only [hd] at h; cases h
+  | keepExact r i c =>
+    simp only [handle] at h
+    by_cases hd : d.hasReg r = true
+    · simp only [hd, ↓reduceIte] at h
+      cases ht : thread id s with
+      | error err => rw [ht] at h; cases h
+      | ok t => rw [ht] at h; cases h; exact ⟨.inr (.inl ⟨_, rfl⟩), [], rfl⟩
+    · simp only [hd] at h; cases h
+  | choice =>
+    simp only [handle] at h
+    cases ht : thread id s with
+    | error err => rw [ht] at h; cases h
+    | ok t => rw [ht] at h; cases h; exact same rfl
   | sreg r =>
     simp only [handle] at h
     cases ht : thread id s with
@@ -455,6 +493,17 @@ theorem admitted_choose (c : Code) (ok : c.type → Prop) (s : Exec) :
     (v : BitVec r.type.base.width) (s : Exec) : Admitted d id (Sem.writeComp r i v) s :=
   (admitted_perform (.writeComp r i v) s).mpr fun _ _ _ => trivial
 
+@[simp] theorem admitted_exactOf (r : RegRef) (i : Fin r.type.len) (s : Exec) :
+    Admitted d id (Sem.exactOf r i) s :=
+  (admitted_perform (.exactOf r i) s).mpr fun _ _ _ => trivial
+
+@[simp] theorem admitted_keepExact (r : RegRef) (i : Fin r.type.len) (c : Exact) (s : Exec) :
+    Admitted d id (Sem.keepExact r i c) s :=
+  (admitted_perform (.keepExact r i c) s).mpr fun _ _ _ => trivial
+
+@[simp] theorem admitted_choice (s : Exec) : Admitted d id Sem.choice s :=
+  (admitted_perform .choice s).mpr fun _ _ _ => trivial
+
 @[simp] theorem admitted_sreg (r : SpecialReg) (s : Exec) : Admitted d id (Sem.sreg r) s :=
   (admitted_perform (.sreg r) s).mpr fun _ _ _ => trivial
 
@@ -516,6 +565,31 @@ theorem admitted_choose (c : Code) (ok : c.type → Prop) (s : Exec) :
   · exact admitted_unsupported _ _
 
 /-- Writing to an operand asks nothing of the oracle. -/
+@[simp] theorem admitted_exactAt (a : LAtom) (s : Exec) : Admitted d id (Sem.exactAt a) s := by
+  unfold Sem.exactAt
+  split
+  · split
+    · exact admitted_exactOf _ _ _
+    · exact admitted_pure _ _
+  · split
+    · exact admitted_exactOf _ _ _
+    · exact admitted_pure _ _
+  · exact admitted_pure _ _
+
+@[simp] theorem admitted_keep (a : LAtom) (c : Option Exact) (s : Exec) :
+    Admitted d id (Sem.keep a c) s := by
+  unfold Sem.keep
+  split
+  · exact admitted_pure _ _
+  · split
+    · split
+      · exact admitted_keepExact _ _ _ _
+      · exact admitted_pure _ _
+    · split
+      · exact admitted_keepExact _ _ _ _
+      · exact admitted_pure _ _
+    · exact admitted_pure _ _
+
 @[simp] theorem admitted_write (t : DataType) (a : LAtom) (v : BitVec t.width) (fit : Fit)
     (s : Exec) : Admitted d id (Sem.write t a v fit) s := by
   unfold Sem.write

@@ -170,7 +170,7 @@ def vecDests (t : DataType) (n : Nat) (sink : Bool := false) :
 
 /-- Which vector form an instruction is, if it is one that is defined: `n` elements, the
 data operand `d`, the address `addr`. -/
-def parseVec (cfg : Config) (q : Quals) (n : Nat) (policy : Bool) (d : LOperand) (addr : Addr) :
+def parseVec (cfg : Config) (q : Quals) (n : Nat) (d : LOperand) (p : Addr.Parsed) :
     Except DecodeError VecForm :=
   let bits := n * q.type.width
   if n == 8 && q.type.width != 32 then invalid "ld: .v8 goes with a type of 32 bits"
@@ -184,49 +184,45 @@ def parseVec (cfg : Config) (q : Quals) (n : Nat) (policy : Bool) (d : LOperand)
   else if bits > 128 then invalid "ld: a vector of more than 128 bits"
   else
     (vecDests q.type n false d).bind fun dsts =>
-      if q.entry && !(addr matches .var _ _) then
-        invalid "ld.param::entry: the name of a kernel parameter is expected"
-      else if policy then unsupported "ld: a cache policy"
-      else if let some why := q.other then unsupported ("ld: " ++ why)
+      if let some why := q.other then unsupported ("ld: " ++ why)
       else if cfg.addressSize != .a64 then unsupported "ld: 32-bit addressing"
-      else if q.space == some .param && !(addr matches .var _ _) then
+      else if q.space == some .param && !p.named then
         unsupported "ld.param through a register"
-      else .ok ⟨q.space, q.entry, q.type, dsts, addr, q.needs⟩
+      else p.get.map fun addr => ⟨q.space, q.entry, q.type, dsts, addr, q.needs⟩
 
 /-- Which form an instruction is, if it is one that is defined: a scalar load or a vector
-load. -/
+load. Everything that makes an instruction invalid is tested before anything that makes
+it not defined; the address is asked for last. -/
 def parse (cfg : Config) (i : LInstr) : Except DecodeError (Form ⊕ VecForm) :=
   (Quals.of false i.mods).bind fun q =>
-    let policy := i.operands.length == 3 && i.mods.contains "L2::cache_hint"
-    if !(i.operands.length == 2 || policy) then
-      invalid "ld: a destination and an address are expected"
-    else
-      match i.operands with
-      | d :: a :: _ =>
-        (Addr.of a).bind fun addr =>
-          if !addr.goesWith q.space then
-            invalid "ld: the state space does not go with the address"
-          else if let some n := q.vec then (parseVec cfg q n policy d addr).map .inr
-          else
-            match d with
-            | .atom dst =>
-              if !isRegister dst then invalid "ld: the destination is not a register"
-              else if !Sem.canWrite q.type dst .wide then
-                invalid "ld: the destination does not fit the type"
-              else if q.entry && !(addr matches .var _ _) then
-                invalid "ld.param::entry: the name of a kernel parameter is expected"
-              else if policy then unsupported "ld: a cache policy"
-              else if let some why := q.other then unsupported ("ld: " ++ why)
-              else if cfg.addressSize != .a64 then unsupported "ld: 32-bit addressing"
-              else if q.space == some .param && !(addr matches .var _ _) then
-                unsupported "ld.param through a register"
-              else if !Sem.guardSafe dst then
-                unsupported "ld: a component of a vector register as destination"
-              else if narrowSigned q.type && is128 dst then
-                unsupported "ld: a signed type of less than 64 bits into a 128-bit register"
-              else .ok (.inl ⟨q.space, q.entry, q.type, dst, addr, q.needs⟩)
-            | _ => invalid "ld: the destination is not a register"
-      | _ => invalid "ld: a destination and an address are expected"
+    -- "When the optional argument `cache_policy` is specified, the qualifier
+    -- `.level::cache_hint` is required"; `ptxas` requires the argument with the qualifier.
+    match i.operands, q.policy with
+    | [d, a], false | [d, a, _], true =>
+      (Addr.of a).bind fun p =>
+        if !p.goesWith q.space then
+          invalid "ld: the state space does not go with the address"
+        else if q.policy && !(i.operands.drop 2).all isPolicy then
+          invalid "ld: the cache policy is a 64-bit register or an integer"
+        else if let some n := q.vec then (parseVec cfg q n d p).map .inr
+        else
+          match d with
+          | .atom dst =>
+            if !isRegister dst then invalid "ld: the destination is not a register"
+            else if !Sem.canWrite q.type dst .wide then
+              invalid "ld: the destination does not fit the type"
+            else if let some why := q.other then unsupported ("ld: " ++ why)
+            else if cfg.addressSize != .a64 then unsupported "ld: 32-bit addressing"
+            else if q.space == some .param && !p.named then
+              unsupported "ld.param through a register"
+            else if !Sem.guardSafe dst then
+              unsupported "ld: a component of a vector register as destination"
+            else if narrowSigned q.type && is128 dst then
+              unsupported "ld: a signed type of less than 64 bits into a 128-bit register"
+            else p.get.map fun addr => .inl ⟨q.space, q.entry, q.type, dst, addr, q.needs⟩
+          | _ => invalid "ld: the destination is not a register"
+    | _, _ => invalid "ld: a destination and an address are expected, and a cache policy with \
+                .L2::cache_hint"
 
 def decode (cfg : Config) (i : LInstr) : Except DecodeError (Form ⊕ VecForm) :=
   (parse cfg i).bind fun

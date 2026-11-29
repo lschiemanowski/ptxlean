@@ -536,4 +536,447 @@ example : stops 3 = some (.failed (.undefined
     (.violated "ld.param::entry of an address that is not a kernel parameter"))) := by
   decide +kernel
 
+/-! ### Addresses, cache hints and cache policies
+
+The candidates of the audit of 2026-11-29, each under the name of its probe, which is the
+instruction spelled out. What makes a load invalid is tested before what makes it not
+defined: a constant address, an array element or an address register of less than 64 bits
+does not hide a destination that does not fit. -/
+
+-- ld-global-u32-r-at-5
+example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.imm (.int 5))]])
+    = .invalid := by decide +kernel
+-- ld-global-u32-p-at-5
+example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%p"), .brackets [.atom (.imm (.int 5))]])
+    = .invalid := by decide +kernel
+-- ld-global-u32-bucket-at-5
+example : verdict (ins "ld" ["global", "u32"] [.atom (.bucket), .brackets [.atom (.imm (.int 5))]])
+    = .invalid := by decide +kernel
+-- ld-global-u32-f-at-5
+example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%f"), .brackets [.atom (.imm (.int 5))]])
+    = .invalid := by decide +kernel
+-- ld-global-f32-r-at-5
+example : verdict (ins "ld" ["global", "f32"] [.atom (.ident "%r"), .brackets [.atom (.imm (.int 5))]])
+    = .invalid := by decide +kernel
+-- ld-global-u32-h-at-5
+example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%h"), .brackets [.atom (.imm (.int 5))]])
+    = .invalid := by decide +kernel
+-- ld-global-u32-r-at-r: PART: valid with 32-bit addressing, which the target of the probe does not have
+example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%r")]])
+    = .undefined := by decide +kernel
+-- ld-global-u32-p-at-r
+example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%p"), .brackets [.atom (.ident "%r")]])
+    = .invalid := by decide +kernel
+-- ld-global-u32-h-at-r-plus-4
+example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%h"), .brackets [.atom (.sum "%r" (.int 4))]])
+    = .invalid := by decide +kernel
+-- ld-global-u32-p-g-at-4
+example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%p"), .index (.ident "g") (.imm (.int 4))])
+    = .invalid := by decide +kernel
+-- ld-shared-u32-r-g-at-4
+example : verdict (ins "ld" ["shared", "u32"] [.atom (.ident "%r"), .index (.ident "g") (.imm (.int 4))])
+    = .invalid := by decide +kernel
+-- ld-global-u32-r-l-at-4
+example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .index (.ident "l") (.imm (.int 4))])
+    = .invalid := by decide +kernel
+-- ld-u32-r-c-at-1
+example : verdict (ins "ld" ["u32"] [.atom (.ident "%r"), .index (.ident "c") (.imm (.int 1))])
+    = .invalid := by decide +kernel
+-- ld-u32-r-g-at-1: PART
+example : verdict (ins "ld" ["u32"] [.atom (.ident "%r"), .index (.ident "g") (.imm (.int 1))])
+    = .undefined := by decide +kernel
+-- ld-global-u32-r-g-at-100: PART
+example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .index (.ident "g") (.imm (.int 100))])
+    = .undefined := by decide +kernel
+-- ld-param-u32-r-at-5
+example : verdict (ins "ld" ["param", "u32"] [.atom (.ident "%r"), .brackets [.atom (.imm (.int 5))]])
+    = .invalid := by decide +kernel
+-- ld-param-u32-r-pa-at-0: COARSE: the variable is not an array
+example : verdict (ins "ld" ["param", "u32"] [.atom (.ident "%r"), .index (.ident "pa") (.imm (.int 0))])
+    = .undefined := by decide +kernel
+-- ld-const-u32-r-at-5
+example : verdict (ins "ld" ["const", "u32"] [.atom (.ident "%r"), .brackets [.atom (.imm (.int 5))]])
+    = .invalid := by decide +kernel
+-- ld-local-u32-r-at-5: PART
+example : verdict (ins "ld" ["local", "u32"] [.atom (.ident "%r"), .brackets [.atom (.imm (.int 5))]])
+    = .undefined := by decide +kernel
+-- ld-shared-u32-r-at-5
+example : verdict (ins "ld" ["shared", "u32"] [.atom (.ident "%r"), .brackets [.atom (.imm (.int 5))]])
+    = .invalid := by decide +kernel
+-- ld-u32-r-at-5
+example : verdict (ins "ld" ["u32"] [.atom (.ident "%r"), .brackets [.atom (.imm (.int 5))]])
+    = .invalid := by decide +kernel
+-- ld-param-entry-u32-r-at-5
+example : verdict (ins "ld" ["param::entry", "u32"] [.atom (.ident "%r"), .brackets [.atom (.imm (.int 5))]])
+    = .invalid := by decide +kernel
+-- ld-param-entry-u32-r-at-r: PART
+example : verdict (ins "ld" ["param::entry", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%r")]])
+    = .undefined := by decide +kernel
+-- ld-param-entry-u32-r-at-d: PART
+example : verdict (ins "ld" ["param::entry", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%d")]])
+    = .undefined := by decide +kernel
+-- ld-param-entry-u64-d-pbuf-at-0: COARSE: the variable is not an array
+example : verdict (ins "ld" ["param::entry", "u64"] [.atom (.ident "%d"), .index (.ident "pbuf") (.imm (.int 0))])
+    = .undefined := by decide +kernel
+-- ld-global-u32-r-at-f
+example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%f")]])
+    = .invalid := by decide +kernel
+-- ld-global-u32-r-at-p
+example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%p")]])
+    = .invalid := by decide +kernel
+-- ld-global-u32-r-at-v-x
+example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%v" (some 0))]])
+    = .invalid := by decide +kernel
+-- ld-global-u32-r-at-bh: PART
+example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%bh")]])
+    = .undefined := by decide +kernel
+-- ld-global-u32-r-at-q
+example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%q")]])
+    = .invalid := by decide +kernel
+-- ld-global-u32-r-at-minus4
+example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.imm (.un .neg (.int 4)))]])
+    = .invalid := by decide +kernel
+-- ld-global-u32-r-at-1-5
+example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.imm (.float 1.5))]])
+    = .invalid := by decide +kernel
+-- ld-global-v2-u32-list-r-r2-at-5
+example : verdict (ins "ld" ["global", "v2", "u32"] [.braces [.ident "%r", .ident "%r2"], .brackets [.atom (.imm (.int 5))]])
+    = .invalid := by decide +kernel
+-- ld-global-v2-u32-list-r-p-at-5
+example : verdict (ins "ld" ["global", "v2", "u32"] [.braces [.ident "%r", .ident "%p"], .brackets [.atom (.imm (.int 5))]])
+    = .invalid := by decide +kernel
+-- ld-global-v2-u32-list-r-r2-g-at-4: PART
+example : verdict (ins "ld" ["global", "v2", "u32"] [.braces [.ident "%r", .ident "%r2"], .index (.ident "g") (.imm (.int 4))])
+    = .undefined := by decide +kernel
+-- ld-global-v2-u32-list-r-f-at-r
+example : verdict (ins "ld" ["global", "v2", "u32"] [.braces [.ident "%r", .ident "%f"], .brackets [.atom (.ident "%r")]])
+    = .invalid := by decide +kernel
+-- ld-param-entry-v2-u32-list-v-x-r-at-d: PART
+example : verdict (ins "ld" ["param::entry", "v2", "u32"] [.braces [.ident "%v" (some 0), .ident "%r"], .brackets [.atom (.ident "%d")]])
+    = .undefined := by decide +kernel
+-- ld-param-entry-v2-b64-list-q-q-at-d: PART
+example : verdict (ins "ld" ["param::entry", "v2", "b64"] [.braces [.ident "%q", .ident "%q"], .brackets [.atom (.ident "%d")]])
+    = .undefined := by decide +kernel
+-- ld-param-entry-v2-u32-list-r-r2-at-d: PART
+example : verdict (ins "ld" ["param::entry", "v2", "u32"] [.braces [.ident "%r", .ident "%r2"], .brackets [.atom (.ident "%d")]])
+    = .undefined := by decide +kernel
+-- ld-global-L2-cache-hint-u32-r-at-g-d: PART
+example : verdict (ins "ld" ["global", "L2::cache_hint", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")], .atom (.ident "%d")])
+    = .undefined := by decide +kernel
+-- ld-global-L2-cache-hint-u32-r-at-g-bd: PART
+example : verdict (ins "ld" ["global", "L2::cache_hint", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")], .atom (.ident "%bd")])
+    = .undefined := by decide +kernel
+-- ld-global-L2-cache-hint-u32-r-at-g-r
+example : verdict (ins "ld" ["global", "L2::cache_hint", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")], .atom (.ident "%r")])
+    = .invalid := by decide +kernel
+-- ld-global-L2-cache-hint-u32-r-at-g-fd
+example : verdict (ins "ld" ["global", "L2::cache_hint", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")], .atom (.ident "%fd")])
+    = .invalid := by decide +kernel
+-- ld-global-L2-cache-hint-u32-r-at-g-5: PART
+example : verdict (ins "ld" ["global", "L2::cache_hint", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")], .atom (.imm (.int 5))])
+    = .undefined := by decide +kernel
+-- ld-global-L2-cache-hint-u32-r-at-g-v
+example : verdict (ins "ld" ["global", "L2::cache_hint", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")], .atom (.ident "%v")])
+    = .invalid := by decide +kernel
+-- ld-global-L2-cache-hint-u32-r-at-g-bucket
+example : verdict (ins "ld" ["global", "L2::cache_hint", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")], .atom (.bucket)])
+    = .invalid := by decide +kernel
+-- ld-global-L2-cache-hint-u32-r-at-g-at-g
+example : verdict (ins "ld" ["global", "L2::cache_hint", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")], .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-global-L2-cache-hint-u32-r-at-g
+example : verdict (ins "ld" ["global", "L2::cache_hint", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-global-u32-r-at-g-d
+example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")], .atom (.ident "%d")])
+    = .invalid := by decide +kernel
+-- ld-L2-cache-hint-u32-r-at-g-d: PART
+example : verdict (ins "ld" ["L2::cache_hint", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")], .atom (.ident "%d")])
+    = .undefined := by decide +kernel
+-- ld-shared-L2-cache-hint-u32-r-at-s-d
+example : verdict (ins "ld" ["shared", "L2::cache_hint", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "s")], .atom (.ident "%d")])
+    = .invalid := by decide +kernel
+-- ld-local-L2-cache-hint-u32-r-at-l-d
+example : verdict (ins "ld" ["local", "L2::cache_hint", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "l")], .atom (.ident "%d")])
+    = .invalid := by decide +kernel
+-- ld-global-L2-cache-hint-u32-p-at-g-d
+example : verdict (ins "ld" ["global", "L2::cache_hint", "u32"] [.atom (.ident "%p"), .brackets [.atom (.ident "g")], .atom (.ident "%d")])
+    = .invalid := by decide +kernel
+-- ld-global-L2-cache-hint-v2-u32-list-r-r2-at-g-d: PART
+example : verdict (ins "ld" ["global", "L2::cache_hint", "v2", "u32"] [.braces [.ident "%r", .ident "%r2"], .brackets [.atom (.ident "g")], .atom (.ident "%d")])
+    = .undefined := by decide +kernel
+-- ld-global-L2-cache-hint-v2-u32-list-r-p-at-g-d
+example : verdict (ins "ld" ["global", "L2::cache_hint", "v2", "u32"] [.braces [.ident "%r", .ident "%p"], .brackets [.atom (.ident "g")], .atom (.ident "%d")])
+    = .invalid := by decide +kernel
+-- ld-global-L2-cache-hint-L1-evict-last-u32-r-at-g-d: PART
+example : verdict (ins "ld" ["global", "L2::cache_hint", "L1::evict_last", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")], .atom (.ident "%d")])
+    = .undefined := by decide +kernel
+-- ld-global-L2-cache-hint-L2-evict-last-u32-r-at-g-d
+example : verdict (ins "ld" ["global", "L2::cache_hint", "L2::evict_last", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")], .atom (.ident "%d")])
+    = .invalid := by decide +kernel
+-- ld-global-L2-cache-hint-L2-64B-u32-r-at-g-d: PART
+example : verdict (ins "ld" ["global", "L2::cache_hint", "L2::64B", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")], .atom (.ident "%d")])
+    = .undefined := by decide +kernel
+-- ld-global-L2-cache-hint-ca-u32-r-at-g-d: PART
+example : verdict (ins "ld" ["global", "L2::cache_hint", "ca", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")], .atom (.ident "%d")])
+    = .undefined := by decide +kernel
+-- ld-relaxed-gpu-global-L2-cache-hint-u32-r-at-g-d: PART
+example : verdict (ins "ld" ["relaxed", "gpu", "global", "L2::cache_hint", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")], .atom (.ident "%d")])
+    = .undefined := by decide +kernel
+-- ld-volatile-global-L2-cache-hint-u32-r-at-g-d
+example : verdict (ins "ld" ["volatile", "global", "L2::cache_hint", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")], .atom (.ident "%d")])
+    = .invalid := by decide +kernel
+-- ld-weak-global-L2-cache-hint-u32-r-at-g-d: PART
+example : verdict (ins "ld" ["weak", "global", "L2::cache_hint", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")], .atom (.ident "%d")])
+    = .undefined := by decide +kernel
+-- ld-global-L1-evict-last-L1-evict-first-u32-r-at-g
+example : verdict (ins "ld" ["global", "L1::evict_last", "L1::evict_first", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-global-L1-no-allocate-u32-r-at-g: PART
+example : verdict (ins "ld" ["global", "L1::no_allocate", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-global-L2-evict-last-u32-r-at-g
+example : verdict (ins "ld" ["global", "L2::evict_last", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-global-L2-evict-normal-u32-r-at-g
+example : verdict (ins "ld" ["global", "L2::evict_normal", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-global-L1-evict-last-L2-evict-last-u32-r-at-g
+example : verdict (ins "ld" ["global", "L1::evict_last", "L2::evict_last", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-global-L2-evict-last-v2-u32-list-r-r2-at-g
+example : verdict (ins "ld" ["global", "L2::evict_last", "v2", "u32"] [.braces [.ident "%r", .ident "%r2"], .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-global-L2-evict-last-v4-u64-list-d-d-d-d-at-g: PART
+example : verdict (ins "ld" ["global", "L2::evict_last", "v4", "u64"] [.braces [.ident "%d", .ident "%d", .ident "%d", .ident "%d"], .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-global-L2-evict-last-L2-evict-first-v4-u64-list-d-d-d-d-at-g
+example : verdict (ins "ld" ["global", "L2::evict_last", "L2::evict_first", "v4", "u64"] [.braces [.ident "%d", .ident "%d", .ident "%d", .ident "%d"], .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-L2-evict-last-v4-u64-list-d-d-d-d-at-g: PART
+example : verdict (ins "ld" ["L2::evict_last", "v4", "u64"] [.braces [.ident "%d", .ident "%d", .ident "%d", .ident "%d"], .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-global-L1-evict-last-v4-u64-list-d-d-d-d-at-g: PART
+example : verdict (ins "ld" ["global", "L1::evict_last", "v4", "u64"] [.braces [.ident "%d", .ident "%d", .ident "%d", .ident "%d"], .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-shared-L1-evict-last-u32-r-at-s
+example : verdict (ins "ld" ["shared", "L1::evict_last", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "s")]])
+    = .invalid := by decide +kernel
+-- ld-local-L1-evict-last-u32-r-at-l
+example : verdict (ins "ld" ["local", "L1::evict_last", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "l")]])
+    = .invalid := by decide +kernel
+-- ld-const-L1-evict-last-u32-r-at-c
+example : verdict (ins "ld" ["const", "L1::evict_last", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "c")]])
+    = .invalid := by decide +kernel
+-- ld-param-L1-evict-last-u32-r-at-pa
+example : verdict (ins "ld" ["param", "L1::evict_last", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "pa")]])
+    = .invalid := by decide +kernel
+-- ld-L1-evict-last-u32-r-at-g: PART
+example : verdict (ins "ld" ["L1::evict_last", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-global-ca-L1-evict-last-u32-r-at-g
+example : verdict (ins "ld" ["global", "ca", "L1::evict_last", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-global-ca-L2-64B-u32-r-at-g: PART
+example : verdict (ins "ld" ["global", "ca", "L2::64B", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-global-L2-64B-L2-128B-u32-r-at-g
+example : verdict (ins "ld" ["global", "L2::64B", "L2::128B", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-global-L2-64B-v2-u32-list-r-r2-at-g: PART
+example : verdict (ins "ld" ["global", "L2::64B", "v2", "u32"] [.braces [.ident "%r", .ident "%r2"], .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-shared-L2-64B-u32-r-at-s
+example : verdict (ins "ld" ["shared", "L2::64B", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "s")]])
+    = .invalid := by decide +kernel
+-- ld-local-L2-64B-u32-r-at-l
+example : verdict (ins "ld" ["local", "L2::64B", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "l")]])
+    = .invalid := by decide +kernel
+-- ld-L2-64B-u32-r-at-g: PART
+example : verdict (ins "ld" ["L2::64B", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-global-L1-evict-first-L2-64B-u32-r-at-g: PART
+example : verdict (ins "ld" ["global", "L1::evict_first", "L2::64B", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-volatile-global-L2-64B-u32-r-at-g: PART
+example : verdict (ins "ld" ["volatile", "global", "L2::64B", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-volatile-global-L1-evict-last-u32-r-at-g
+example : verdict (ins "ld" ["volatile", "global", "L1::evict_last", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-volatile-global-ca-u32-r-at-g
+example : verdict (ins "ld" ["volatile", "global", "ca", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-volatile-shared-L2-64B-u32-r-at-s
+example : verdict (ins "ld" ["volatile", "shared", "L2::64B", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "s")]])
+    = .invalid := by decide +kernel
+-- ld-relaxed-gpu-global-L1-evict-last-u32-r-at-g: PART
+example : verdict (ins "ld" ["relaxed", "gpu", "global", "L1::evict_last", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-relaxed-gpu-global-L2-64B-u32-r-at-g: PART
+example : verdict (ins "ld" ["relaxed", "gpu", "global", "L2::64B", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-relaxed-gpu-shared-L1-evict-last-u32-r-at-s
+example : verdict (ins "ld" ["relaxed", "gpu", "shared", "L1::evict_last", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "s")]])
+    = .invalid := by decide +kernel
+-- ld-acquire-sys-global-L1-evict-last-u32-r-at-g: PART
+example : verdict (ins "ld" ["acquire", "sys", "global", "L1::evict_last", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-mmio-relaxed-sys-global-L1-evict-last-u32-r-at-g
+example : verdict (ins "ld" ["mmio", "relaxed", "sys", "global", "L1::evict_last", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-mmio-relaxed-sys-global-L2-64B-u32-r-at-g
+example : verdict (ins "ld" ["mmio", "relaxed", "sys", "global", "L2::64B", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-mmio-relaxed-sys-global-v2-u32-list-r-r2-at-g
+example : verdict (ins "ld" ["mmio", "relaxed", "sys", "global", "v2", "u32"] [.braces [.ident "%r", .ident "%r2"], .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-mmio-relaxed-sys-global-ca-u32-r-at-g
+example : verdict (ins "ld" ["mmio", "relaxed", "sys", "global", "ca", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-global-cg-u32-r-at-g: PART
+example : verdict (ins "ld" ["global", "cg", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-global-cs-u32-r-at-g: PART
+example : verdict (ins "ld" ["global", "cs", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-global-lu-u32-r-at-g: PART
+example : verdict (ins "ld" ["global", "lu", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-global-cv-u32-r-at-g: PART
+example : verdict (ins "ld" ["global", "cv", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-shared-ca-u32-r-at-s: PART
+example : verdict (ins "ld" ["shared", "ca", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "s")]])
+    = .undefined := by decide +kernel
+-- ld-local-ca-u32-r-at-l: PART
+example : verdict (ins "ld" ["local", "ca", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "l")]])
+    = .undefined := by decide +kernel
+-- ld-const-ca-u32-r-at-c: PART
+example : verdict (ins "ld" ["const", "ca", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "c")]])
+    = .undefined := by decide +kernel
+-- ld-ca-u32-r-at-g: PART
+example : verdict (ins "ld" ["ca", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-weak-global-ca-u32-r-at-g: PART
+example : verdict (ins "ld" ["weak", "global", "ca", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-global-nc-ca-u32-r-at-g: PART
+example : verdict (ins "ld" ["global", "nc", "ca", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-global-nc-lu-u32-r-at-g
+example : verdict (ins "ld" ["global", "nc", "lu", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-global-nc-L1-evict-last-u32-r-at-g: PART
+example : verdict (ins "ld" ["global", "nc", "L1::evict_last", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-global-nc-L2-64B-u32-r-at-g: PART
+example : verdict (ins "ld" ["global", "nc", "L2::64B", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-global-nc-v2-u32-list-r-r2-at-g: PART
+example : verdict (ins "ld" ["global", "nc", "v2", "u32"] [.braces [.ident "%r", .ident "%r2"], .brackets [.atom (.ident "g")]])
+    = .undefined := by decide +kernel
+-- ld-global-nc-L2-cache-hint-u32-r-at-g-d: PART
+example : verdict (ins "ld" ["global", "nc", "L2::cache_hint", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")], .atom (.ident "%d")])
+    = .undefined := by decide +kernel
+-- ld-weak-global-nc-u32-r-at-g
+example : verdict (ins "ld" ["weak", "global", "nc", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-volatile-global-nc-u32-r-at-g
+example : verdict (ins "ld" ["volatile", "global", "nc", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-relaxed-gpu-global-nc-u32-r-at-g
+example : verdict (ins "ld" ["relaxed", "gpu", "global", "nc", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-nc-u32-r-at-g
+example : verdict (ins "ld" ["nc", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-global-u32-proxy-readonly-r-at-g
+example : verdict (ins "ld" ["global", "u32", "proxy::readonly"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-u32-proxy-readonly-r-at-g
+example : verdict (ins "ld" ["u32", "proxy::readonly"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-shared-u32-proxy-readonly-r-at-s
+example : verdict (ins "ld" ["shared", "u32", "proxy::readonly"] [.atom (.ident "%r"), .brackets [.atom (.ident "s")]])
+    = .invalid := by decide +kernel
+-- ld-global-ca-L2-cache-hint-u32-r-at-g-d: PART
+example : verdict (ins "ld" ["global", "ca", "L2::cache_hint", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")], .atom (.ident "%d")])
+    = .undefined := by decide +kernel
+-- ld-global-L1-evict-last-L2-cache-hint-L2-64B-u32-r-at-g-d: PART
+example : verdict (ins "ld" ["global", "L1::evict_last", "L2::cache_hint", "L2::64B", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")], .atom (.ident "%d")])
+    = .undefined := by decide +kernel
+-- ld-acquire-gpu-global-L2-cache-hint-u32-r-at-g-d: PART
+example : verdict (ins "ld" ["acquire", "gpu", "global", "L2::cache_hint", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")], .atom (.ident "%d")])
+    = .undefined := by decide +kernel
+-- ld-mmio-relaxed-sys-global-L2-cache-hint-u32-r-at-g-d
+example : verdict (ins "ld" ["mmio", "relaxed", "sys", "global", "L2::cache_hint", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")], .atom (.ident "%d")])
+    = .invalid := by decide +kernel
+-- ld-const-L2-cache-hint-u32-r-at-c-d
+example : verdict (ins "ld" ["const", "L2::cache_hint", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "c")], .atom (.ident "%d")])
+    = .invalid := by decide +kernel
+-- ld-param-L2-cache-hint-u32-r-at-pa-d
+example : verdict (ins "ld" ["param", "L2::cache_hint", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "pa")], .atom (.ident "%d")])
+    = .invalid := by decide +kernel
+-- ld-local-u32-r-at-minus4: PART
+example : verdict (ins "ld" ["local", "u32"] [.atom (.ident "%r"), .brackets [.atom (.imm (.un .neg (.int 4)))]])
+    = .undefined := by decide +kernel
+-- ld-local-u32-r-at-4294967295: PART
+example : verdict (ins "ld" ["local", "u32"] [.atom (.ident "%r"), .brackets [.atom (.imm (.int 4294967295))]])
+    = .undefined := by decide +kernel
+-- ld-local-u32-r-at-4294967296: PART
+example : verdict (ins "ld" ["local", "u32"] [.atom (.ident "%r"), .brackets [.atom (.imm (.int 4294967296))]])
+    = .undefined := by decide +kernel
+-- ld-local-u32-r-at-1-5
+example : verdict (ins "ld" ["local", "u32"] [.atom (.ident "%r"), .brackets [.atom (.imm (.float 1.5))]])
+    = .invalid := by decide +kernel
+-- ld-local-u32-p-at-5
+example : verdict (ins "ld" ["local", "u32"] [.atom (.ident "%p"), .brackets [.atom (.imm (.int 5))]])
+    = .invalid := by decide +kernel
+-- ld-local-v2-u32-list-r-r2-at-16: PART
+example : verdict (ins "ld" ["local", "v2", "u32"] [.braces [.ident "%r", .ident "%r2"], .brackets [.atom (.imm (.int 16))]])
+    = .undefined := by decide +kernel
+-- ld-global-u32-r-g-at-r: PART
+example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .index (.ident "g") (.ident "%r")])
+    = .undefined := by decide +kernel
+-- ld-global-u32-r-d-at-4
+example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .index (.ident "%d") (.imm (.int 4))])
+    = .invalid := by decide +kernel
+-- ld-global-u32-r-g-at-minus1: PART
+example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .index (.ident "g") (.imm (.un .neg (.int 1)))])
+    = .undefined := by decide +kernel
+-- ld-global-u32-r-g-at-1-5
+example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .index (.ident "g") (.imm (.float 1.5))])
+    = .invalid := by decide +kernel
+-- ld-global-u32-r-k-at-1
+example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .index (.ident "k") (.imm (.int 1))])
+    = .invalid := by decide +kernel
+-- ld-global-u32-r-at-q-plus-4
+example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.sum "%q" (.int 4))]])
+    = .invalid := by decide +kernel
+-- ld-global-u32-r-at-h-plus-4: PART
+example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.sum "%h" (.int 4))]])
+    = .undefined := by decide +kernel
+-- ld-global-u32-r-at-s: PART: valid with 32-bit addressing, which the target of the probe does not have
+example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%s")]])
+    = .undefined := by decide +kernel
+-- ld-global-u32-r-at-b: PART
+example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%b")]])
+    = .undefined := by decide +kernel
+-- ld-param-entry-u64-d-at-pbuf-plus-4
+example : verdict (ins "ld" ["param::entry", "u64"] [.atom (.ident "%d"), .brackets [.atom (.sum "pbuf" (.int 4))]])
+    = .accepted := by decide +kernel
+-- ld-param-entry-u32-r-at-pa
+example : verdict (ins "ld" ["param::entry", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "pa")]])
+    = .invalid := by decide +kernel
+-- ld-param-entry-u32-r-at-g
+example : verdict (ins "ld" ["param::entry", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- ld-param-u32-r-at-d: PART
+example : verdict (ins "ld" ["param", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%d")]])
+    = .undefined := by decide +kernel
+-- ld-param-func-u32-r-at-d: COARSE: `.param::func` in a kernel
+example : verdict (ins "ld" ["param::func", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%d")]])
+    = .undefined := by decide +kernel
+
 end PTX.Tests.Instructions.Ld

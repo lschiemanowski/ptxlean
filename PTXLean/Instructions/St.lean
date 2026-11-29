@@ -177,7 +177,7 @@ def vecSrcs (t : DataType) (n : Nat) (sink : Bool) : LOperand → Except DecodeE
 
 /-- Which vector form an instruction is, if it is one that is defined: `n` elements, the
 address `addr`, the data operand `b`. -/
-def parseVec (cfg : Config) (q : Quals) (n : Nat) (policy : Bool) (addr : Addr) (b : LOperand) :
+def parseVec (cfg : Config) (q : Quals) (n : Nat) (p : Addr.Parsed) (b : LOperand) :
     Except DecodeError VecForm :=
   let bits := n * q.type.width
   if n == 8 && q.type.width != 32 then invalid "st: .v8 goes with a type of 32 bits"
@@ -189,9 +189,8 @@ def parseVec (cfg : Config) (q : Quals) (n : Nat) (policy : Bool) (addr : Addr) 
   else if bits > 128 then invalid "st: a vector of more than 128 bits"
   else
     (vecSrcs q.type n false b).bind fun srcs =>
-      if policy then unsupported "st: a cache policy"
-      else if let some why := q.other then unsupported ("st: " ++ why)
-      else if q.space == some .param && !(addr matches .var _ _) then
+      if let some why := q.other then unsupported ("st: " ++ why)
+      else if q.space == some .param && !p.named then
         unsupported "st.param through a register"
       else if q.space == some .param && srcs.any (wider q.type) then
         unsupported "st.param: a source register wider than the type"
@@ -199,43 +198,43 @@ def parseVec (cfg : Config) (q : Quals) (n : Nat) (policy : Bool) (addr : Addr) 
         unsupported "st: a vector of an integer or floating-point type from a wider \
           register of a bit type"
       else if cfg.addressSize != .a64 then unsupported "st: 32-bit addressing"
-      else .ok ⟨q.space, q.type, addr, srcs, q.needs⟩
+      else p.get.map fun addr => ⟨q.space, q.type, addr, srcs, q.needs⟩
 
 /-- Which form an instruction is, if it is one that is defined: a scalar store or a vector
-store. -/
+store. Everything that makes an instruction invalid is tested before anything that makes
+it not defined; the address is asked for last. -/
 def parse (cfg : Config) (i : LInstr) : Except DecodeError (Form ⊕ VecForm) :=
   (Quals.of true i.mods).bind fun q =>
-    let policy := i.operands.length == 3 && i.mods.contains "L2::cache_hint"
-    if !(i.operands.length == 2 || policy) then invalid "st: an address and a source are expected"
-    else
-      match i.operands with
-      | a :: b :: _ =>
-        (Addr.of a).bind fun addr =>
-          if q.space == some .const then invalid "st: stores to constant memory are illegal"
-          else if q.entry then invalid "st: a kernel parameter is not written"
-          else if q.space != some .param && !addr.goesWith q.space then
-            invalid "st: the state space does not go with the address"
-          else if q.space == some .param && !(match addr with
-              | .var v _ => v.scope == .function && v.space == .param
-              | .reg _ _ => true) then
-            invalid "st.param: a .param variable of the function is expected"
-          else if let some n := q.vec then (parseVec cfg q n policy addr b).map .inr
-          else
-            match b with
-            | .atom src =>
-              if !isValue src then invalid "st: the source is not a register or a constant"
-              else if !Sem.canRead q.type src .wide then
-                invalid "st: the source does not fit the type"
-              else if policy then unsupported "st: a cache policy"
-              else if let some why := q.other then unsupported ("st: " ++ why)
-              else if q.space == some .param && !(addr matches .var _ _) then
-                unsupported "st.param through a register"
-              else if q.space == some .param && wider q.type src then
-                unsupported "st.param: a source register wider than the type"
-              else if cfg.addressSize != .a64 then unsupported "st: 32-bit addressing"
-              else .ok (.inl ⟨q.space, q.type, addr, src, q.needs⟩)
-            | _ => invalid "st: the source is not a register or a constant"
-      | _ => invalid "st: an address and a source are expected"
+    match i.operands, q.policy with
+    | [a, b], false | [a, b, _], true =>
+      (Addr.of a).bind fun p =>
+        if q.space == some .const then invalid "st: stores to constant memory are illegal"
+        else if q.entry then invalid "st: a kernel parameter is not written"
+        else if !p.goesWith q.space then
+          invalid "st: the state space does not go with the address"
+        else if q.space == some .param && !(match p.target with
+            | .var v => v.scope == .function
+            | _      => true) then
+          invalid "st.param: a .param variable of the function is expected"
+        else if q.policy && !(i.operands.drop 2).all isPolicy then
+          invalid "st: the cache policy is a 64-bit register or an integer"
+        else if let some n := q.vec then (parseVec cfg q n p b).map .inr
+        else
+          match b with
+          | .atom src =>
+            if !isValue src then invalid "st: the source is not a register or a constant"
+            else if !Sem.canRead q.type src .wide then
+              invalid "st: the source does not fit the type"
+            else if let some why := q.other then unsupported ("st: " ++ why)
+            else if q.space == some .param && !p.named then
+              unsupported "st.param through a register"
+            else if q.space == some .param && wider q.type src then
+              unsupported "st.param: a source register wider than the type"
+            else if cfg.addressSize != .a64 then unsupported "st: 32-bit addressing"
+            else p.get.map fun addr => .inl ⟨q.space, q.type, addr, src, q.needs⟩
+          | _ => invalid "st: the source is not a register or a constant"
+    | _, _ => invalid "st: an address and a source are expected, and a cache policy with \
+                .L2::cache_hint"
 
 def decode (cfg : Config) (i : LInstr) : Except DecodeError (Form ⊕ VecForm) :=
   (parse cfg i).bind fun

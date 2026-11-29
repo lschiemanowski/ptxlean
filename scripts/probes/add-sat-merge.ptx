@@ -1,0 +1,40 @@
+// `add.sat.s32` after an `add` with a constant: the assembler merges the two
+// (docs/deviations.md, D10).
+//
+// `u` is 16cf561e, loaded from memory. `add.u32 x, u, 2147483648` is 96cf561e, which as a
+// signed number is negative, and `add.sat.s32 d, -128, x` is 96cf559e: nothing to limit.
+// With the optimizer on (the driver, `ptxas -O1` and higher) the result is 7fffffff: the
+// two constants are added first, and `u + 2147483520` is limited. `ptxas -O0` gives
+// 96cf559e. The output:
+//   0  `add.u32 x, u, 2147483648; add.sat.s32 d, -128, x`:          ff ff ff 7f
+//   4  the same, `-128` moved into a register first:                ff ff ff 7f
+//   8  the same, `-128` loaded from memory:                         9e 55 cf 96, as the spec says
+//  12  the same, `x` also stored:                                   9e 55 cf 96
+//  16  the first `add` with two registers:                          9e 55 cf 96
+//  20  `add.u32 x, u, 16; add.sat.s32 d, 2147483647, x`:            2d 56 cf 96, where the
+//      spec says 7fffffff: here the limit is lost
+//  24  `add.sat.s32 y, s, 2147483647; add.s32 d, y, -5`, the saturating one first:
+//                                                                   fa ff ff 7f, as the spec says
+.version 9.2
+.target sm_120
+.address_size 64
+
+.global .align 8 .b8 g[12] = {0x1e, 0x56, 0xcf, 0x16, 0x00, 0x00, 0x00, 0x80,
+                              0x80, 0xff, 0xff, 0xff};
+
+.visible .entry k(.param .u64 pbuf)
+{
+  .reg .u64 %buf;
+  .reg .u32 %u, %x, %w; .reg .s32 %s, %d, %y, %k;
+  ld.param.u64 %buf, [pbuf];
+  ld.global.u32 %u, [g]; ld.global.s32 %s, [g]; ld.global.u32 %w, [g+4]; ld.global.s32 %k, [g+8];
+  add.u32 %x, %u, 2147483648; add.sat.s32 %d, -128, %x;                   st.global.s32 [%buf], %d;
+  add.u32 %x, %u, 2147483648; mov.s32 %y, -128; add.sat.s32 %d, %y, %x;   st.global.s32 [%buf+4], %d;
+  add.u32 %x, %u, 2147483648; add.sat.s32 %d, %k, %x;                     st.global.s32 [%buf+8], %d;
+  add.u32 %x, %u, 2147483648; st.global.u32 [%buf+28], %x; add.sat.s32 %d, -128, %x;
+                                                                          st.global.s32 [%buf+12], %d;
+  add.u32 %x, %u, %w; add.sat.s32 %d, -128, %x;                           st.global.s32 [%buf+16], %d;
+  add.u32 %x, %u, 16; add.sat.s32 %d, 2147483647, %x;                     st.global.s32 [%buf+20], %d;
+  add.sat.s32 %y, %s, 2147483647; add.s32 %d, %y, -5;                     st.global.s32 [%buf+24], %d;
+  ret;
+}

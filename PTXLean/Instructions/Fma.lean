@@ -72,17 +72,8 @@ def types : List DataType := [.f32, .f64]
 /-- The types of half-precision `fma` (9.7.4.4). -/
 def halfTypes : List String := ["f16", "f16x2", "bf16", "bf16x2"]
 
-/-- The types of alternate-format `fma` (9.7.6.4), which names three of them. -/
-def altTypes : List String :=
-  ["e5m2x4", "e4m3x4", "e3m2x4", "e2m3x4", "e2m1x4", "e2m1p4x4", "ue8m0x4"]
-
 /-- The modifiers of `fma` that are not a rounding mode or a type. -/
 def flags : List String := ["ftz", "sat", "relu", "oob", "satfinite"]
-
-/-- A whole register. -/
-def isWhole : LAtom → Bool
-  | .reg _ none => true
-  | _           => false
 
 /-- The operands of the form can be read and written with its type, which is one that is
 defined. -/
@@ -100,10 +91,26 @@ def parse (i : LInstr) : Except DecodeError Form :=
   let rest := i.mods.filter fun m => (roundings.lookup m).isNone && !flags.contains m
   if flags.any fun m => (i.mods.filter (· == m)).length > 1 then invalid "fma: a modifier twice"
   else
-    match rnds, i.operands.mapM atom? with
-    | [], _ => invalid "fma: a rounding modifier is required"
-    | _ :: _ :: _, _ => invalid "fma: more than one rounding modifier"
-    | [rnd], some [dst, a, b, c] =>
+    match rest, rnds, i.operands.mapM atom? with
+    | [x, y, z], _, some [dst, a, b, c] =>
+      -- Alternate formats (9.7.6.4): four numbers in each operand, `c` and `d` of the
+      -- first type, `a` of the second and `b` of the third. `.rn` is the only rounding
+      -- mode and may be left out.
+      match DataType.ofName? x, DataType.ofName? y, DataType.ofName? z with
+      | some tx, some ty, some tz =>
+        if !(altResults.contains x && altTypes.contains y && altTypes.contains z) then
+          invalid "fma: three types that do not go together"
+        else if has "ftz" || has "sat" || has "relu" || has "oob" ||
+            !(rnds == [] || rnds == [.rn]) then
+          invalid "fma: a modifier that does not go with the alternate formats"
+        else if !([dst, a, b, c].all isRegister && Sem.canWrite tx dst && Sem.canRead ty a &&
+            Sem.canRead tz b && Sem.canRead tx c) then
+          invalid "fma: an operand does not fit the types"
+        else unsupported "fma: the alternate formats"
+      | _, _, _ => invalid "fma: three types that do not go together"
+    | _, [], _ => invalid "fma: a rounding modifier is required"
+    | _, _ :: _ :: _, _ => invalid "fma: more than one rounding modifier"
+    | _, [rnd], some [dst, a, b, c] =>
       match rest with
       | [name] =>
         match DataType.ofName? name with
@@ -117,7 +124,7 @@ def parse (i : LInstr) : Except DecodeError Form :=
                 (half && rnd != .rn) || (brain && (has "ftz" || has "sat")) ||
                 (has "sat" && has "relu") then
               invalid "fma: a modifier that does not go with this type"
-            else if !([dst, a, b, c].all isWhole && Sem.canWrite t dst && Sem.canRead t a &&
+            else if !([dst, a, b, c].all isRegister && Sem.canWrite t dst && Sem.canRead t a &&
                 Sem.canRead t b && Sem.canRead t c) then
               invalid "fma: an operand does not fit the type"
             else unsupported "fma: the packed and half-precision types"
@@ -141,25 +148,26 @@ def parse (i : LInstr) : Except DecodeError Form :=
             invalid "fma: two types that do not go together"
           else if has "ftz" || has "relu" || has "oob" || has "satfinite" then
             invalid "fma: a modifier that does not go with mixed precision"
-          else if !(isWhole dst && Sem.canWrite .f32 dst && isWhole a && isWhole b &&
+          else if !(isRegister dst && Sem.canWrite .f32 dst && isRegister a && isRegister b &&
               Sem.canRead n a && Sem.canRead n b && isValue c && Sem.canRead .f32 c) then
             invalid "fma: an operand does not fit the types"
           else unsupported "fma: mixed precision"
         | none => invalid "fma: two types that do not go together"
       | [d, x, y, z] =>
-        -- Mixed precision on packed types.
-        if d == "f32x2" && (x == "f16x2" || x == "bf16x2") && y == "f32x2" && z == "f32x2" &&
-            !flags.any has && [dst, a, b, c].all isWhole then
-          unsupported "fma: mixed precision"
-        else invalid "fma: four types that do not go together"
-      | [x, y, z] =>
-        -- Alternate formats (9.7.6.4).
-        if [x, y, z].all (altTypes.contains ·) && !has "ftz" && !has "sat" && !has "relu" &&
-            !has "oob" && [dst, a, b, c].all isWhole then
-          unsupported "fma: the alternate formats"
-        else invalid "fma: three types that do not go together"
+        -- Mixed precision on packed types, with the types the syntax of the spec gives
+        -- the operands: two 16-bit numbers in `a`, two singles in `b`, `c` and `d`.
+        match DataType.ofName? d, DataType.ofName? x, DataType.ofName? y, DataType.ofName? z with
+        | some td, some tx, some ty, some tz =>
+          if !(d == "f32x2" && (x == "f16x2" || x == "bf16x2") && y == "f32x2" &&
+              z == "f32x2" && !flags.any has) then
+            invalid "fma: four types that do not go together"
+          else if !([dst, a, b, c].all isRegister && Sem.canWrite td dst && Sem.canRead tx a &&
+              Sem.canRead ty b && Sem.canRead tz c) then
+            invalid "fma: an operand does not fit the types"
+          else unsupported "fma: mixed precision"
+        | _, _, _, _ => invalid "fma: four types that do not go together"
       | _ => invalid "fma: one type is expected"
-    | [_], _ => invalid "fma: a destination and three sources are expected, each a register \
+    | _, [_], _ => invalid "fma: a destination and three sources are expected, each a register \
                   or a value"
 
 def decode (i : LInstr) : Except DecodeError Form := (parse i).bind (checked Form.typed)

@@ -12,10 +12,14 @@ stands for its place in the state space it is declared in, which the kernel know
 register holds a byte address: a generic one if the instruction names no state space,
 otherwise an offset in the space it names. Offsets are added modulo `2^64`.
 
-Not defined: a constant address (`ptxas` takes one only for `.local`), an array element
-`var[i]`, 32-bit addressing, and an address register that is not 64 bits wide (the spec
-extends a narrower one with zeros; `ptxas` rejects a 32-bit register under 64-bit
-addressing).
+Not defined: a constant address, which goes with `.local` only, as `ptxas` has it; an
+array element `var[i]` (6.4.2), with an integer or a register as index; 32-bit addressing;
+and an address register of less than 64 bits (the spec extends a narrower one with zeros;
+`ptxas` rejects a 32-bit register under 64-bit addressing). A register of more than 64
+bits is not an address. An operand that is not defined does not hide an instruction that
+is not PTX: `Addr.of` says what the operand names (`Parsed.target`), the instruction
+tests with that everything that makes it invalid, and asks for the address last
+(`Parsed.get`).
 
 The state space of the instruction must match that of a variable it names (6.4.1; a
 static error in `ptxas`). An instruction without a state space takes a `.global`,
@@ -31,6 +35,17 @@ operators and hints, `.shared::cluster`, and `.param::func`. Which vector forms 
 defined is for the instruction to say. `Quals.of` first says
 whether the modifiers are PTX at all (a `.release` on a load is not), and only then
 whether the form is defined.
+
+The cache hints are checked as far as the spec and `ptxas` say when they are PTX: one
+eviction priority for each cache level and one prefetch size; hints for global memory
+only, by its name or through generic addressing; eviction priorities or a cache operator,
+not both; an L2 eviction priority with an access of 256 bits only; `.volatile` with a
+prefetch size and no other hint; `.mmio` with no hint and no vector; `.nc` with `.ca`,
+`.cg` or `.cs` and without `.weak`. `.L2::cache_hint` goes with a third operand, the
+cache policy, and the other way round (`Quals.policy`, `isPolicy`). Two qualifiers of
+`ld` are not known here and make an instruction invalid, though they are PTX:
+`.proxy::readonly` (PTX 9.4) and `.unified` on the address operand (PTX 8.0), which the
+syntax has no place for.
 
 A form keeps what its spelling needs to be available (`Quals.needs`): `.shared::cta` is
 PTX 7.8 and `.param::entry` is PTX 8.3, although the accesses they spell are older; a
@@ -62,8 +77,51 @@ namespace Addr
 def isPointer (r : RegRef) : Bool :=
   r.type.len == 1 && r.type.base.isScalar && (r.type.base.elem.isInt || r.type.base.elem.isBits)
 
-/-- The address an operand stands for. -/
-def of (o : LOperand) : Except DecodeError Addr :=
+/-- What an address operand names. -/
+inductive Target where
+  /-- A variable, by its name or as an array with an index. -/
+  | var (v : VarRef)
+  /-- The address in a register. -/
+  | reg
+  /-- A constant address. -/
+  | imm
+deriving DecidableEq, Repr
+
+/-- An address operand that is PTX: what it names, and the address if the form is
+defined, or why it is not. An instruction first tests everything that makes it invalid,
+with `target`, and asks for the address last (`get`): an operand that is not defined does
+not hide an instruction that is not PTX. -/
+structure Parsed where
+  target : Target
+  addr?  : Option Addr
+  why    : String := ""
+deriving DecidableEq, Repr
+
+/-- The address, or that the form is not defined. -/
+def Parsed.get (p : Parsed) : Except DecodeError Addr :=
+  match p.addr? with
+  | some a => .ok a
+  | none   => unsupported p.why
+
+/-- The operand names a variable. -/
+def Parsed.named (p : Parsed) : Bool := p.target matches .var _
+
+/-- The state space an instruction names goes with the operand (6.4.1): with a variable
+only its own space, and without a space only a `.global`, `.shared` or `.local`
+variable; a register goes with every space; a constant address goes with `.local` only
+(`ptxas`: "Immediate addresses allowed only for .local state space"). -/
+def Parsed.goesWith (space : Option StateSpace) (p : Parsed) : Bool :=
+  match p.target with
+  | .var v =>
+    match space with
+    | some s => v.space == s
+    | none   => v.space == .global || v.space == .shared || v.space == .local
+  | .reg => true
+  | .imm => space == some .local
+
+/-- The address an operand stands for. Three forms are PTX and not defined: a register of
+less than 64 bits, a constant address, and an array element (6.4.2). -/
+def of (o : LOperand) : Except DecodeError Parsed :=
   let offset (c : Const) (k : BitVec 64 → Addr) : Except DecodeError Addr :=
     match c.int? with
     | some (x, signed) =>
@@ -72,33 +130,38 @@ def of (o : LOperand) : Except DecodeError Addr :=
       then .ok (k x)
       else invalid "an offset outside the signed 32-bit range"
     | none => invalid "an offset that is not an integer"
-  let pointer (r : RegRef) (k : Addr) : Except DecodeError Addr :=
+  let pointer (r : RegRef) (k : Addr) : Except DecodeError Parsed :=
     if !isPointer r then invalid "an address register of integer or bit type is expected"
+    -- "128-bit addresses are not supported" (6.4.1).
+    else if r.type.base.width > 64 then invalid "an address register of more than 64 bits"
     else if r.type.base.width != 64 then
-      unsupported "an address register that is not 64 bits wide"
-    else .ok k
+      .ok ⟨.reg, none, "an address register that is not 64 bits wide"⟩
+    else .ok ⟨.reg, some k, ""⟩
   match o with
-  | .brackets [.atom (.var v off)]    => offset off (.var v)
+  | .brackets [.atom (.var v off)]    => (offset off (.var v)).map fun a => ⟨.var v, some a, ""⟩
   | .brackets [.atom (.reg r none)]   => pointer r (.reg r 0)
   | .brackets [.atom (.regOff r off)] => (offset off (.reg r)).bind (pointer r)
-  | .brackets [.atom (.imm _)]        => unsupported "a constant address"
-  | .index _ _                        => unsupported "an array element as address"
+  | .brackets [.atom (.imm c)]        =>
+    if c.int?.isSome then .ok ⟨.imm, none, "a constant address"⟩
+    else invalid "a constant address that is not an integer"
+  -- "The expression within square brackets is either a constant integer, a register
+  -- variable, or a simple register with constant offset expression" (6.4.2).
+  | .index (.var v off) idx =>
+    let index : Bool :=
+      match idx with
+      | .imm c      => c.int?.isSome
+      | .reg r none => isPointer r && r.type.base.width ≤ 64
+      | .regOff r c => isPointer r && r.type.base.width ≤ 64 && c.int?.isSome
+      | _           => false
+    if off == .s64 0 && index then .ok ⟨.var v, none, "an array element as address"⟩
+    else invalid "an array element: the index is an integer or a register"
+  | .index _ _                        => invalid "an array element: a variable is expected"
   | _                                 => invalid "an address in brackets is expected"
 
 /-- The address can be computed: a register is read as 64 bits. -/
 def typed : Addr → Bool
   | .var _ _ => true
   | .reg r _ => Sem.canRead .b64 (.reg r)
-
-/-- The state space an instruction names goes with the address (6.4.1): with a variable
-only its own space, and without a space only a `.global`, `.shared` or `.local`
-variable. A register goes with every space. -/
-def goesWith (space : Option StateSpace) : Addr → Bool
-  | .var v _ =>
-    match space with
-    | some s => v.space == s
-    | none   => v.space == .global || v.space == .shared || v.space == .local
-  | .reg _ _ => true
 
 /-- How to access, and the address: for a variable the memory that holds it, which the
 kernel knows; for a register the space the instruction names, or none.
@@ -167,10 +230,11 @@ cache level; a prefetch size goes with a load only (9.7.10.8, 9.7.10.11). -/
 def loadCache : List String := ["ca", "cg", "cs", "lu", "cv"]
 def storeCache : List String := ["wb", "cg", "cs", "wt"]
 def vecSizes : List String := ["v2", "v4", "v8"]
-def hints : List String :=
+def l1Hints : List String :=
   ["L1::evict_normal", "L1::evict_unchanged", "L1::evict_first", "L1::evict_last",
-   "L1::no_allocate", "L2::evict_normal", "L2::evict_first", "L2::evict_last",
-   "L2::cache_hint"]
+   "L1::no_allocate"]
+def l2Hints : List String := ["L2::evict_normal", "L2::evict_first", "L2::evict_last"]
+def hints : List String := l1Hints ++ l2Hints ++ ["L2::cache_hint"]
 def prefetchSizes : List String := ["L2::64B", "L2::128B", "L2::256B"]
 
 /-- What the modifiers of `ld` or `st` say. -/
@@ -187,7 +251,16 @@ structure Quals where
   vec    : Option Nat
   /-- Why the form, though valid, is not defined; nothing if it is a plain access. -/
   other  : Option String
+  /-- `.L2::cache_hint` is written: the instruction has a cache policy as third operand. -/
+  policy : Bool := false
 deriving DecidableEq, Repr
+
+/-- A cache policy, the third operand of an access with `.L2::cache_hint`: "the 64-bit
+operand `cache_policy`", a register of integer or bit type, or an integer constant. -/
+def isPolicy : LOperand → Bool
+  | .atom (.reg r none) => Addr.isPointer r && r.type.base.width == 64
+  | .atom (.imm c)      => c.int?.isSome
+  | _                   => false
 
 /-- Read the modifiers of `ld` (`store` false) or `st` (`store` true). A combination that
 is not PTX is invalid; one that is PTX and not a plain access is recorded in `other`. -/
@@ -201,12 +274,18 @@ def Quals.of (store : Bool) (mods : List String) : Except DecodeError Quals :=
   let cops := mods.filter (cache.contains ·)
   let nc := mods.contains "nc"
   let hinted := mods.any fun m => hints.contains m || prefetchSizes.contains m
+  let l1 := mods.filter (l1Hints.contains ·)
+  let l2 := mods.filter (l2Hints.contains ·)
+  let evict := !l1.isEmpty || !l2.isEmpty
+  let policy := mods.contains "L2::cache_hint"
+  let prefetch := mods.filter (prefetchSizes.contains ·)
   let vec := mods.filter (vecSizes.contains ·)
   let known := (spaceNames.map (·.1)) ++ ["weak", "mmio", "nc"] ++ orders ++ scopes ++ cache ++
     hints ++ prefetchSizes ++ vecSizes
   let space := named.head?.bind fun n => List.lookup n spaceNames
   if named.length > 1 || weak.length > 1 || order.length > 1 || scope.length > 1 ||
-      cops.length > 1 || vec.length > 1 ||
+      cops.length > 1 || vec.length > 1 || l1.length > 1 || l2.length > 1 || prefetch.length > 1 ||
+      (mods.filter (· == "L2::cache_hint")).length > 1 ||
       (mods.filter (· == "mmio")).length > 1 || (mods.filter (· == "nc")).length > 1 then
     invalid "a qualifier twice"
   else if !weak.isEmpty && (!order.isEmpty || mmio) then invalid "one synchronization is expected"
@@ -230,6 +309,22 @@ def Quals.of (store : Bool) (mods : List String) : Except DecodeError Quals :=
   else if order.contains "volatile" && (space == some .const || space == some .param) then
     invalid ".volatile does not go with this state space"
   else if nc && named != ["global"] then invalid ".nc goes with .global"
+  -- `ld.global.nc` has the cache operators `.ca`, `.cg` and `.cs`, and no `.weak`
+  -- (9.7.10.9).
+  else if nc && (!weak.isEmpty || cops.any (["lu", "cv"].contains ·)) then
+    invalid "a qualifier that does not go with .nc"
+  -- Eviction priorities, the cache hint and the prefetch size are for global memory, by
+  -- its name or through generic addressing.
+  else if hinted && !(space == none || space == some .global) then
+    invalid "cache hints go with global memory"
+  -- The syntax has a cache operator or eviction priorities, not both.
+  else if evict && !cops.isEmpty then
+    invalid "an eviction priority does not go with a cache operator"
+  -- `.volatile` takes a prefetch size and no other hint; `.mmio` takes none, and no
+  -- vector.
+  else if order.contains "volatile" && (evict || policy) then
+    invalid "a cache hint that does not go with .volatile"
+  else if mmio && (hinted || !vec.isEmpty) then invalid ".mmio takes no cache hint and no vector"
   else
     match mods.filter (!known.contains ·) with
     | [name] =>
@@ -237,6 +332,10 @@ def Quals.of (store : Bool) (mods : List String) : Except DecodeError Quals :=
       | none   => invalid "not a type"
       | some t =>
         if !memTypes.contains t then invalid "a type the instruction does not have"
+        -- "Qualifier `.level2::eviction_priority` is supported if `.vec` is `.v8`" with a
+        -- type of 32 bits, or `.v4` with a type of 64 bits.
+        else if !l2.isEmpty && !((vec == ["v8"] && t.width == 32) || (vec == ["v4"] && t.width == 64)) then
+          invalid "an L2 eviction priority goes with an access of 256 bits"
         else
           let other : Option String :=
             if !order.isEmpty then some "an access with a synchronization other than .weak"
@@ -249,7 +348,7 @@ def Quals.of (store : Bool) (mods : List String) : Except DecodeError Quals :=
                   (if weak.isEmpty then [] else [weakFeature]) ++
                   (if named.isEmpty then [genericFeature] else []),
                 vec := vec.head?.map fun v => if v == "v2" then 2 else if v == "v4" then 4 else 8,
-                other }
+                other, policy }
     | _ => invalid "one type is expected"
 
 /-! ## What evaluating an address does -/

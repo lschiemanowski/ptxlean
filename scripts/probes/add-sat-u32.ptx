@@ -1,0 +1,45 @@
+// `add.sat.u32`: the sum of two unsigned numbers, limited to 2^32 - 1.
+//
+// The form is from PTX 9.2 and available on `sm_120f` and higher in its family (9.7.1.1);
+// `ptxas` and the driver take it with `.target sm_120a` and `sm_120f`, not `sm_120`.
+// With a component of a vector register as destination the device does not limit the
+// sum (docs/deviations.md, D2), so the core does not define that form.
+//
+// `a` is fffffff0, `b` is 20, `c` is 5, `d` is 7, loaded from memory. The output:
+//   0  `add.sat.u32 r, a, b`: ff ff ff ff
+//   4  `add.sat.u32 r, c, d`: 0c 00 00 00
+//   8  `add.u32.sat r, a, 15`: ff ff ff ff, the largest number without limiting
+//  12  `add.sat.u32 r, a, 16`: ff ff ff ff
+//  16  `add.sat.u32 r, a, -1`: ff ff ff ff, the constant is 2^32 - 1
+//  20  `add.sat.u32 r, a, a`: ff ff ff ff
+//  24  `add.sat.u32 V.y, a, b`: 10 00 00 00, the sum cut and not limited (D2);
+//      then `V.x`, untouched: 05 00 00 00
+.version 9.2
+.target sm_120a
+.address_size 64
+
+.global .align 16 .b8 g[16] = {0xf0, 0xff, 0xff, 0xff, 0x20, 0x00, 0x00, 0x00,
+                               0x05, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00};
+
+.visible .entry k(.param .u64 pbuf)
+{
+  .reg .u64 %buf;
+  .reg .u32 %a, %b, %c, %d, %r;
+  .reg .v4 .u32 %V;
+  ld.param.u64 %buf, [pbuf];
+  ld.global.u32 %a, [g];
+  ld.global.u32 %b, [g+4];
+  ld.global.u32 %c, [g+8];
+  ld.global.u32 %d, [g+12];
+  add.sat.u32 %r, %a, %b; st.global.u32 [%buf], %r;
+  add.sat.u32 %r, %c, %d; st.global.u32 [%buf+4], %r;
+  add.u32.sat %r, %a, 15; st.global.u32 [%buf+8], %r;
+  add.sat.u32 %r, %a, 16; st.global.u32 [%buf+12], %r;
+  add.sat.u32 %r, %a, -1; st.global.u32 [%buf+16], %r;
+  add.sat.u32 %r, %a, %a; st.global.u32 [%buf+20], %r;
+  mov.u32 %V.x, %c; mov.u32 %V.y, %c;
+  add.sat.u32 %V.y, %a, %b;
+  mov.u32 %r, %V.y; st.global.u32 [%buf+24], %r;
+  mov.u32 %r, %V.x; st.global.u32 [%buf+28], %r;
+  ret;
+}

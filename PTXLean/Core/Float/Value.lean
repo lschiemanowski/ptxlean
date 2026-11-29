@@ -139,4 +139,14 @@ def le (x y : FVal) : Bool := lt x y || eq x y
 
 end FVal
 
+/-- An exact value a register can hold besides its bits: what an instruction left there
+for a later one that may use it in place of the rounded bits. A multiplication without a
+rounding modifier leaves its exact product, which an addition without one may use
+(multiply-add fusion; `docs/design.md`, 8.6). `tag` says which instructions may use the
+value; it is for the instruction set to give it a meaning. -/
+structure Exact where
+  value : FVal
+  tag   : Nat
+deriving DecidableEq, Repr
+
 end PTX

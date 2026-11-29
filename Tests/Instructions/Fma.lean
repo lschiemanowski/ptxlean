@@ -196,6 +196,19 @@ example : verdict (ins "fma" ["rn", "f16x2"] [r "%br", r "%br", r "%br", r "%br"
 -- fma-f16x2-f32-register
 example : verdict (ins "fma" ["rn", "f16x2"] [r "%br", r "%f", r "%br", r "%br"])
     = .invalid := by decide +kernel
+-- fma-half-component-source: PART: components of a vector register, as sources and as
+-- destination
+example : verdict (ins "fma" ["rn", "f16"] [r "%fh", sel "%vh" 0, sel "%vh" 1, r "%fh"])
+    = .undefined := by decide +kernel
+-- fma-half-component-destination: PART
+example : verdict (ins "fma" ["rn", "f16"] [sel "%vh" 0, r "%fh", r "%fh", r "%fh"])
+    = .undefined := by decide +kernel
+-- fma-f16x2-component: PART
+example : verdict (ins "fma" ["rn", "f16x2"] [sel "%vb" 0, r "%br", sel "%vb" 1, r "%br"])
+    = .undefined := by decide +kernel
+-- fma-f16x2-vector
+example : verdict (ins "fma" ["rn", "f16x2"] [r "%br", r "%vb", r "%br", r "%br"])
+    = .invalid := by decide +kernel
 -- fma-bf16-ftz
 example : verdict (ins "fma" ["rn", "ftz", "bf16"] [r "%bh", r "%bh", r "%bh", r "%bh"])
     = .invalid := by decide +kernel
@@ -223,6 +236,12 @@ example : verdict (ins "fma" ["rn", "f32x2"] [r "%bd", r "%fd", r "%bd", r "%bd"
 -- fma-f32x2-constant
 example : verdict (ins "fma" ["rn", "f32x2"] [r "%bd", r "%bd", dec 1.0, r "%bd"])
     = .invalid := by decide +kernel
+-- fma-f32x2-component-source: PART
+example : verdict (ins "fma" ["rn", "f32x2"] [r "%bd", sel "%vd" 0, sel "%vd" 1, r "%bd"])
+    = .undefined := by decide +kernel
+-- fma-f32x2-component-destination: PART
+example : verdict (ins "fma" ["rn", "f32x2"] [sel "%vd" 0, r "%bd", r "%bd", r "%bd"])
+    = .undefined := by decide +kernel
 -- fma-relu-f32
 example : verdict (ins "fma" ["rn", "relu", "f32"] [r "%f", r "%f", r "%f", r "%f"])
     = .invalid := by decide +kernel
@@ -247,12 +266,74 @@ example : verdict (ins "fma" ["f32", "f16"] [r "%f", r "%fh", r "%fh", r "%f"])
 -- fma-mixed-operands
 example : verdict (ins "fma" ["rn", "f32", "f16"] [r "%f", r "%f", r "%fh", r "%f"])
     = .invalid := by decide +kernel
+-- fma-mixed-component-source: PART
+example : verdict (ins "fma" ["rn", "f32", "f16"] [r "%f", sel "%vh" 0, r "%fh", sel "%vb" 1])
+    = .undefined := by decide +kernel
+-- fma-mixed-component-destination: PART
+example : verdict (ins "fma" ["rn", "f32", "f16"] [sel "%vb" 0, r "%fh", r "%fh", r "%f"])
+    = .undefined := by decide +kernel
+-- fma-mixed-component-narrow
+example : verdict (ins "fma" ["rn", "f32", "f16"] [r "%f", sel "%vb" 0, r "%fh", r "%f"])
+    = .invalid := by decide +kernel
 -- fma-mixed-f64
 example : verdict (ins "fma" ["rn", "f64", "f16"] [r "%fd", r "%fh", r "%fh", r "%fd"])
     = .invalid := by decide +kernel
 -- fma-mixed-packed: PART: in the spec (9.7.5.3); the `ptxas` of CUDA 13.2 does not know it
 example : verdict (ins "fma" ["rn", "f32x2", "f16x2", "f32x2", "f32x2"] [r "%bd", r "%br", r "%bd", r "%bd"])
     = .undefined := by decide +kernel
+
+/-! ### Packed mixed precision and the alternate formats
+
+Both are from PTX 9.4, which the `ptxas` of CUDA 13.2 does not know: it rejects every one
+of these, and what is said here follows the spec alone. An operand has to fit the type the
+instruction gives it: in the packed mixed form the first source holds two 16-bit numbers
+and is 32 bits wide. -/
+
+-- fma-mixed-packed-bf16: PART: in the spec from PTX 9.4; the ptxas of CUDA 13.2 does not know it
+example : verdict (ins "fma" ["rz", "f32x2", "bf16x2", "f32x2", "f32x2"] [r "%bd", r "%br", r "%bd", r "%bd"])
+    = .undefined := by decide +kernel
+-- fma-mixed-packed-component: PART
+example : verdict (ins "fma" ["rn", "f32x2", "f16x2", "f32x2", "f32x2"] [sel "%vd" 0, sel "%vb" 0, r "%bd", sel "%vd" 1])
+    = .undefined := by decide +kernel
+-- fma-mixed-packed-wide-component: the first source holds two 16-bit numbers
+example : verdict (ins "fma" ["rn", "f32x2", "f16x2", "f32x2", "f32x2"] [r "%bd", sel "%vd" 0, r "%bd", r "%bd"])
+    = .invalid := by decide +kernel
+-- fma-mixed-packed-registers
+example : verdict (ins "fma" ["rn", "f32x2", "f16x2", "f32x2", "f32x2"] [r "%bd", r "%bd", r "%bd", r "%bd"])
+    = .invalid := by decide +kernel
+-- fma-mixed-packed-narrow
+example : verdict (ins "fma" ["rn", "f32x2", "f16x2", "f32x2", "f32x2"] [r "%br", r "%br", r "%bd", r "%bd"])
+    = .invalid := by decide +kernel
+-- fma-alt: PART
+example : verdict (ins "fma" ["rn", "e5m2x4", "e4m3x4", "e4m3x4"] [r "%br", r "%br", r "%br", r "%br"])
+    = .undefined := by decide +kernel
+-- fma-alt-unrounded: PART
+example : verdict (ins "fma" ["e4m3x4", "ue8m0x4", "e2m1p4x4"] [r "%br", r "%br", r "%br", r "%br"])
+    = .undefined := by decide +kernel
+-- fma-alt-satfinite: PART
+example : verdict (ins "fma" ["rn", "satfinite", "e5m2x4", "e2m1x4", "e4m3x4"] [r "%br", r "%bh", r "%br", r "%br"])
+    = .undefined := by decide +kernel
+-- fma-alt-component: PART
+example : verdict (ins "fma" ["rn", "e5m2x4", "e4m3x4", "e4m3x4"] [sel "%vb" 0, r "%br", sel "%vb" 1, r "%br"])
+    = .undefined := by decide +kernel
+-- fma-alt-e2m1x4-wide
+example : verdict (ins "fma" ["rn", "e5m2x4", "e2m1x4", "e4m3x4"] [r "%br", r "%br", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- fma-alt-rz
+example : verdict (ins "fma" ["rz", "e5m2x4", "e4m3x4", "e4m3x4"] [r "%br", r "%br", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- fma-alt-result-type
+example : verdict (ins "fma" ["rn", "e3m2x4", "e4m3x4", "e4m3x4"] [r "%br", r "%br", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- fma-alt-u32-register
+example : verdict (ins "fma" ["rn", "e5m2x4", "e4m3x4", "e4m3x4"] [r "%r", r "%r", r "%r", r "%r"])
+    = .invalid := by decide +kernel
+-- fma-alt-wide-component
+example : verdict (ins "fma" ["rn", "e5m2x4", "e4m3x4", "e4m3x4"] [r "%br", sel "%vd" 0, r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- fma-alt-relu
+example : verdict (ins "fma" ["rn", "relu", "e5m2x4", "e4m3x4", "e4m3x4"] [r "%br", r "%br", r "%br", r "%br"])
+    = .invalid := by decide +kernel
 
 /-! ### The instruction is a feature
 

@@ -48,6 +48,8 @@ What each effect does:
 | `ctx` | the configuration in force at the instruction, and the windows and function addresses of the layout |
 | `readReg`, `readComp` | the register of the current call of the thread; undefined if it was never written |
 | `writeReg`, `writeComp` | changes that register and nothing else |
+| `exactOf`, `keepExact` | the exact value a register component of the current call holds besides its bits; a write of the component drops it |
+| `choice` | what the launch lists for the position of the instruction (`Launch.choices`), 0 if nothing |
 | `sreg` | the value the launch and the position give (`Launch.sreg?`); for a register that changes while the launch runs, the next answer of the oracle; `unsupported` for a register the environment sets and the launch record does not list |
 | `addrOf` | where the variable is for this thread (`Machine.addr?`); undefined if it has no storage |
 | `load`, `store` | the bytes in the memory the address is in for this thread (`Interp.locate`, `Machine.mem?`): its own local memory, the shared memory of its CTA, global, constant or parameter memory; undefined if the access faults |
@@ -207,6 +209,17 @@ def handle (d : Decls) (id : ThreadId) : {ι : Type} → Eff ι → M ι
     if d.hasReg r then
       (thread id s).bind fun t => .ok ((), setThread id (t.writeComp r i.val v) s)
     else unsupported "a register that is not declared"
+  | _, .exactOf r i => fun s =>
+    if d.hasReg r then
+      (thread id s).bind fun t => .ok (t.exactAt r i.val, s)
+    else unsupported "a register that is not declared"
+  | _, .keepExact r i c => fun s =>
+    if d.hasReg r then
+      (thread id s).bind fun t => .ok ((), setThread id (t.keepExact r i.val c) s)
+    else unsupported "a register that is not declared"
+  | _, .choice => fun s =>
+    (thread id s).bind fun t =>
+      .ok (((t.top?.bind fun f => s.machine.launch.choices.lookup (f.func, f.pc)).getD 0), s)
   | _, .sreg r => fun s =>
     (thread id s).bind fun _ =>
       match s.machine.launch.sreg? id r with

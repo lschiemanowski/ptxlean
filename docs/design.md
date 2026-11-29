@@ -1151,6 +1151,8 @@ program built from the primitives.
 | `writeReg r v` | nothing | | yes |
 | `readComp r i`, `writeComp r i v` | a component of a register | `i` is below the number of components, by its type | yes |
 | `sreg r` | `BitVec r.type.width` | the kernel computes it, looks it up or asks the oracle | yes |
+| `exactOf r i`, `keepExact r i c` | the exact value a register component holds besides its bits, or none | for multiply-add fusion (8.6); every write of the component drops it | yes |
+| `choice` | a number | what the launch lists for the position of the instruction (`Launch.choices`), 0 if nothing: the assembler's choice where it has one | yes |
 | `addrOf v` | state space and offset | undefined for a variable without storage | yes |
 | `choose c ok` | a value of the coded type `c` | the oracle's answer must satisfy `ok`: a condition on the run, not a test in the handler (`Eff.admits`) | yes |
 | `fail f` | empty type | undefined or unsupported; the program cannot continue | yes |
@@ -1722,15 +1724,66 @@ One transition is one of:
 
 ### 8.6 `Run`: executions and behaviours
 
-Status: fusion as a static relation is decided; the rest is provisional.
+Status: `Run` is provisional. Multiply-add fusion is built (2026-11-29), and not as the
+relation on modules this section had first.
 
 `Run` iterates `Step` from a launch to completion and defines the behaviours of a module.
 
-**Multiply-add fusion is static.** `add`/`sub`/`mul` without a rounding modifier may be fused
-into a multiply-add by the assembler (9.7.3). Since that is the assembler's decision, it is
-modelled as a relation on modules, `Fuses P P'` (some unrounded `mul`/`add` pairs replaced by
-`fma`), and the behaviours of `P` are the union over all such `P'`. The predicate
-`ExplicitRounding P` (every float instruction has a rounding modifier) makes `P' = P`.
+**Multiply-add fusion.** "`mul`/`add` and `mul`/`sub` sequences with no rounding modifiers
+may be optimized to use fused-multiply-add instructions on the target device" (9.7.3.5).
+
+- *What the assembler does* (`scripts/probes/fusion.py`, 66 programs on an RTX 5090, each
+  assembled six ways). Which pairs are fused is a data-flow analysis inside `ptxas`, not a
+  pattern in the text. It follows a product through `mov`, also of a bit type, through
+  `neg`, across branches, around a loop, and through a `.local` variable whose address is
+  not taken. It does not follow it through other memory, through `abs`, `min`, `selp`, a
+  scaling or a conversion, or across a call. A rounding modifier on either instruction,
+  `.ftz` on one of the two only, `.sat` on the `mul`, or any other use of the product
+  prevents it. How far it goes depends on the optimization level, and with `-O0` or
+  `--fmad false` nothing is fused. `nvcc` contracts some products itself into `fma.rn`
+  and leaves the other `add`, `sub` and `mul` without a rounding modifier; with
+  `--fmad=false` it gives every one `.rn`.
+- *The model* has two pieces, and does not reproduce that analysis.
+  - A register can hold an exact value besides its bits (`Exact`, in the register file of
+    a call). A `mul` without a rounding modifier leaves its exact product with its
+    destination; `mov` copies it; every write of the register drops it. So the product
+    travels with the value, through branches and loops, with no analysis.
+  - The assembler's choice at an `add` without a rounding modifier is part of the launch
+    (`Launch.choices`): 0 for no fusion, 1 to use the exact product of the first source if
+    it holds one, 2 for the second. It is fixed for the launch, as the choice of an
+    assembler is. The fused `add` rounds the exact product plus the other operand once,
+    as `fma` does.
+- *What this gives.* An addition is fused only where a product reaches it: `x - x` on a
+  loaded value is zero under every choice. With `.ftz` the exact product is used as it
+  is, before the flushing a `mul.ftz` on its own would do (`a = c = 2^-126`, `b = 1/2`:
+  fused `1.5 * 2^-126`, not fused `2^-126`, as on the device). The result of such an
+  `add` is one of at most three values (`fusedSum_cases`), which is the local statement a
+  proof of an error bound uses.
+- *Rejected: a relation on modules* (`Fuses P P'`, the behaviours of `P` being those of
+  every `P'`). Which `add` reads the product of which `mul` would have to be a static
+  data-flow analysis in the definition, and the link between `P` and `P'` a theorem of
+  its own. *Rejected: no tracking at all*, an `add` that may take either operand as any
+  exact value that rounds to it (2026-11-29, after review). It is sound for bounds, but it
+  gives `x - x` a nonzero result where no product exists, and with `.ftz` it misses the
+  fused result above. A behaviour is also used to say that an execution exists, and
+  there a result no assembler gives is a false statement.
+- *Three ways fusion disappears*, different in kind. A rounding modifier on the
+  instructions is in the program (`Instructions.explicitRounding`, decidable for a
+  module); `nvcc --fmad=false` and `ptxas --fmad false` are assumptions about how the
+  module was compiled; that `-O0` fuses nothing is an observation about this assembler.
+- *More than fusion* (2026-11-29, found by `instrfuzz`). With its optimizer on, the
+  assembler does more to these instructions than fuse them, and to instructions with a
+  rounding modifier too (`docs/deviations.md`, D9 to D13). For one afternoon the model
+  declined each case as it was found. Then the model was made to be of a module assembled
+  without the optimizer (9.1), and the cases are defined as the spec has them. Under that
+  assumption nothing is fused either: the choices of a launch are all 0, and the other
+  choices say what the spec allows an assembler to do.
+- *Open.* The model allows a fusion wherever a product reaches an `add`, also where
+  `ptxas` chooses not to. A product that was stored to memory and loaded again is not
+  fused in the model; the optimizer of `ptxas` does fuse one that went through a `.local`
+  variable whose address is not taken, which is outside the model (9.1). `sub` and `neg` are not defined yet; when they are, `neg` negates the product
+  and `sub` uses it. A statement about every choice of the assembler quantifies over
+  `Launch.choices`; with `Run` it becomes a statement about the behaviours of a module.
 
 ## 9. Layer 4: reasoning
 
@@ -1751,8 +1804,27 @@ cannot check. Each is a named predicate, and theorems carry them as hypotheses.
    reordering of race-free blocks; it is not proved. Race freedom in the spec's own sense is
    not enough, because conflicting strong operations are not a data race (8.7.1) yet may
    behave non-sequentially without `fence.sc`.
-2. **`ExplicitRounding module`**: see section 8.6. Assumption: fusion is the only
-   value-changing transformation `ptxas` performs.
+2. **Assembled without the optimizer** (decided 2026-11-29). The model is of a module
+   assembled by `ptxas -O0`, and loaded as that binary. The CUDA driver assembles PTX
+   text with the optimizer on, and so does `ptxas` by default; a statement of the model
+   says nothing about such a binary.
+   - *Why.* With its optimizer on, the assembler evaluates and rewrites instructions
+     from what it knows of their operands, and the result is not always what the device
+     computes at run time: an `add` of a constant merged into a following `add.sat`, a
+     saturating sum replaced by a constant also for a NaN, two multiplications by
+     constants combined, `add.rn` of two known operands rounded the wrong way at a tie
+     (`docs/deviations.md`, D9 to D13). What the assembler knows of an operand is a
+     data-flow fact a decoder does not see, so these cannot be carved out form by form,
+     and the list is not known to be complete.
+   - *What it gives.* With `ptxas -O0` the device agreed with the model on every random
+     program tried (`lake exe instrfuzz`, which assembles that way by default), and
+     nothing is fused: the assembler's choice (8.6) is 0 at every instruction.
+   - *What it costs.* The binary a proof is about is not the one the driver would make
+     from the same text, and it is slower.
+   - *Multiply-add fusion* stays in the model as what the spec allows an assembler to
+     do (8.6). A module in which every floating-point instruction names its rounding
+     mode (`Instructions.explicitRounding`) has nothing to fuse under any assembler that
+     keeps to the spec.
 3. **Admissible oracle**: the values the oracle supplies respect the spec's bounds.
 4. **Target floor**: `Config.hasSemantics`.
 6. **Room for the calls**: the local memory of a thread has room for the frames of the
@@ -1826,7 +1898,37 @@ instruction is stated with it.
   in `PTXLean.Reals` (9.3). For a NaN: the destination is set to the next answer of the
   oracle, if that is a NaN of the type, and an answer that is not is no behaviour. Both
   come from the laws of `writeFloat` (`Instructions/Floats.lean`), which every
-  floating-point instruction will use.
+  floating-point instruction will use. Floating-point `add` with a rounding modifier
+  (`Instructions/AddFloat.lean`, 2026-11-29) is the second: the same three laws, with
+  the exact sum in place of the exact `a * b + c`. Mixed-precision `add`
+  (`Instructions/AddMixed.lean`, 2026-11-29) is the third, and the first with operands
+  of two types: its value is that of the single-precision `add` on the value of the
+  16-bit operand, because every number of `.f16` and of `.bf16` is a single-precision
+  number and the conversion changes nothing.
+- **An approximate result** (`Instructions/Floats.lean`, `Instructions/Rcp.lean`,
+  2026-11-29). Where the spec bounds the error of an instruction and does not give its
+  result ("the maximum ulp error is 1"), the instruction has a set of results, and the
+  oracle chooses one: `writeAmong` asks for an encoding whose value a test allows, the
+  same mechanism as for a NaN result. So the instruction has no value function; it has
+  the test, `Rcp.allowed`, and a statement about a program with such an instruction is
+  about every allowed result. The laws are those of a NaN result with the test in place
+  of "is a NaN": the destination is set to the answer if it is allowed, and an answer
+  that is not allowed is no behaviour. The instruction always asks, also where one
+  result is allowed.
+  - *Which unit.* The spec does not say whether the unit in the last place is the one at
+    the exact value or the one at the result. `withinUlps` takes the larger, which allows
+    more, so a statement proved for every allowed result holds under either reading. An
+    infinity counts as the power of two above the largest number, and a zero or an
+    infinity has the sign of the exact value.
+  - *No device function.* An RTX 5090 gives the correctly rounded reciprocal for about
+    87 of 100 operands and a neighbour for the others; another device may differ. The
+    model has the set of the spec only. The device is tested for membership: on every
+    one of the 2^32 operands outside Lean (`scripts/probes/rcp-exhaustive.c`), and on a
+    sample with the model's own test (`Tests/Instructions/RcpGpu.lean`).
+  - *The harness replays the device.* The model cannot predict an approximate result, so
+    `instrfuzz` runs the device first: its module logs every approximate result as it is
+    computed, and the model is run with the log as the answers of the oracle, each tested
+    against `Rcp.allowed`. Everything else stays compared bit for bit.
 - **Control flow** (2026-11-27). The laws of `bra` and `ret` are about the control result
   only; what they do to a thread is in the lifts: `Step.behaves_goTo` for a jump to a
   position the function has, `Step.behaves_halted` for a `ret` in a kernel. The guard is
@@ -2260,7 +2362,7 @@ All on 2026-11-16.
 |---|---|
 | Dynamic semantics only for `sm_70` and later | 5.1 |
 | Sequentially consistent executable core; memory events keep their qualifiers; the trust condition is a named predicate. The spec's axiomatic memory model is not formalized now | 7.3, 9.1 |
-| Fusion is nondeterministic, with a predicate under which the choice disappears | 8.6 |
+| Fusion is nondeterministic, with a predicate under which the choice disappears (how it is modelled changed on 2026-11-29) | 8.6 |
 | One Lake package with three libraries; boundaries enforced by an import check | 2.1, 2.2 |
 | Lean v4.35.0 with Mathlib `v4.35.0`; Lean's module system in all three libraries | 2.1, 2.3 |
 | Architecture: a small kernel with plug-ins; instruction meanings are effect programs read by interpreters | 3 |
@@ -2385,5 +2487,10 @@ All on 2026-11-16.
 | A law about an instruction that asks the oracle has the answer as a hypothesis; the bit-exact law of `fma` takes the encoding of its value as a hypothesis, which `PTXLean.Reals` proves (2026-11-27) | 9.2 |
 | Conditions that laws take as hypotheses are inductive predicates or run equations, not definitions by cases, so that using them on a concrete machine does not make Lean evaluate the machine; the laws of memory accesses take their facts before the step, like the others (2026-11-27) | 9.2 |
 | An indirect call is resolved by the program of the instruction, not by the kernel; a call that does not match the function it reaches is undefined behaviour; a program can ask for the declared call tables (2026-11-27) | 8.2, 8.5 |
+| One opcode can be several instructions of the spec, each with a file and a form of its own; the instruction set sends an instruction to one of them by its type modifiers (`add`: integer in `Add.lean`, floating point in `AddFloat.lean`, mixed precision in `AddMixed.lean`). A floating-point or mixed-precision `add` without a rounding modifier is not defined until fusion is (2026-11-29) | 8.3, 8.6 |
+| A decoder tests everything that makes an instruction invalid before it says the instruction is not defined, so `unsupported` is said only of PTX; an operand that is not defined (an address `Addr.Parsed`, the qualifiers `Quals.other`) is carried through the tests and refused last. Checked against `ptxas` on the candidates of an audit, kept as probes. Three things a decoder does not see stay coarse: a call that is not defined against its function, whether a `.param` variable is a parameter, whether a variable is an array (2026-11-29) | 8.3 |
+| An approximate instruction has a set of allowed results, chosen by the oracle like a NaN; the unit in the last place is the larger of the two the spec could mean; the model has no device function, and the fuzzer replays the device's results as the oracle's answers (2026-11-29) | 8.3, 9.2 |
+| Multiply-add fusion: a register holds the exact product of a `mul` without a rounding modifier besides its bits, and the assembler's choice at an `add` without one is part of the launch; not a relation on modules, and not an `add` that may take any value that rounds to its operand (2026-11-29, after review) | 8.6 |
+| The model is of a module assembled without the optimizer (`ptxas -O0`): with it on, the assembler rewrites instructions from what it knows of their operands, not always as the device computes them, and a decoder cannot see what it knows. The cases found are recorded as deviations and defined as the spec has them (2026-11-29) | 9.1 |
 | A vector load or store is one access to all its bytes, in one region; the access descriptor says how large an element is, and the model has no element order (2026-11-28) | 7.3, 8.2 |
 | A function matches a prototype, and the functions of a list match each other, as signatures and not through the operands of a call; the call site of a call through a prototype names the prototype; an indirect `call.uni` is not defined (2026-11-27, after a review) | 8.5 |

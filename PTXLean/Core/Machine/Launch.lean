@@ -172,6 +172,12 @@ structure Launch where
   dynamicShared : Nat := 0
   /-- Where the memory of the module is. -/
   layout        : Layout
+  /-- What the assembler chose at an instruction where it has a choice, by the function
+  and the position of the instruction; 0 where nothing is listed. Like the layout, it is
+  fixed for the launch and not something a program decides. The one choice so far is
+  whether an addition without a rounding modifier is fused with a multiplication
+  (`docs/design.md`, 8.6). -/
+  choices       : List ((Nat × Nat) × Nat) := []
   /-- For each variable of the kernel, in the order of `LFunction.vars`: its place in the
   window of the kernel parameters, if it is one of them. -/
   params        : List (Option Placement) := []
