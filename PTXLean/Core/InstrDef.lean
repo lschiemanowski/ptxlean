@@ -72,6 +72,10 @@ deriving DecidableEq, Repr
 /-- A form the threads of a warp execute together. `meets` and `offer` are for reading the
 operands: what they change is dropped, and they cannot ask the oracle. -/
 structure Collective where
+  /-- The form is one the whole warp executes at one place ("aligned"): the group is the
+  32 lanes of the warp, all at this very instruction, and they evaluate its guard
+  identically. The mask of `meets` is not used then. -/
+  aligned : Bool := false
   /-- On what terms the thread meets others. -/
   meets  : Prog Eff Meet
   /-- What the thread brings for the others. It is read only of a thread that takes part. -/

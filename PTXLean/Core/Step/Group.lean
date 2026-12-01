@@ -16,6 +16,9 @@ thread meets at a collective instruction (`Step/Basic.lean`).
   instruction is `Plain`, and every thread of it is always at such an instruction
   (`Plain.collective?`).
 
+* `Step.alignedAt_inv`: what the meeting of an aligned instruction is, if there is one:
+  its members are the lanes of the warp, in order, running, and at the place.
+
 What a step cannot do, alone or as a group:
 
 * `Step.step_launch`: the launch record does not change.
@@ -53,20 +56,31 @@ theorem step_eq (s : Exec) :
   | none => rfl
   | some p =>
     obtain ⟨st, c⟩ := p
-    show (match guardHolds m id st (enter id s) with
-        | .ok true => group sem m id c s
-        | _        => thread sem m id s) =
-      match (match guardHolds m id st (enter id s) with
-          | .ok true => some (meeting sem m id c (enter id s))
-          | _        => none) with
+    show (if c.aligned = true then
+          (alignedMeeting m id st c (enter id s)).bind fun
+            | some ms => accepts m (brought ms) ms (enter id s)
+            | none    =>
+              Interp.unsupported "a thread that waits for the others its instruction names"
+        else
+          match guardHolds m id st (enter id s) with
+          | .ok true => group sem m id c s
+          | _        => thread sem m id s) =
+      match (if c.aligned = true then some (alignedMeeting m id st c (enter id s))
+          else
+            match guardHolds m id st (enter id s) with
+            | .ok true => some (meeting sem m id c (enter id s))
+            | _        => none) with
       | none   => thread sem m id s
       | some r => r.bind fun
         | some ms => accepts m (brought ms) ms (enter id s)
         | none    =>
           Interp.unsupported "a thread that waits for the others its instruction names"
-    cases guardHolds m id st (enter id s) with
-    | error e => rfl
-    | ok g => cases g <;> rfl
+    by_cases ha : c.aligned = true
+    · rw [if_pos ha, if_pos ha]
+    · rw [if_neg ha, if_neg ha]
+      cases guardHolds m id st (enter id s) with
+      | error e => rfl
+      | ok g => cases g <;> rfl
 
 /-! ## An instruction that is not collective -/
 
@@ -295,19 +309,105 @@ theorem fst_of_offers {s : Exec} :
         cases h
         simp [fst_of_offers hr]
 
-/-- A meeting is that of a collective instruction whose guard holds. -/
+/-- A meeting is that of a collective instruction whose guard holds, or that of an aligned
+one. -/
 theorem meeting_of_meeting? {s : Exec}
     {r : Except Stop (Option (List (ThreadId × Collective × List Nat)))}
     (h : meeting? sem m id s = some r) :
     ∃ st c, collective? sem m s.machine id = some (st, c) ∧
-      guardHolds m id st (enter id s) = .ok true ∧ r = meeting sem m id c (enter id s) := by
+      ((c.aligned = false ∧ guardHolds m id st (enter id s) = .ok true ∧
+          r = meeting sem m id c (enter id s)) ∨
+       (c.aligned = true ∧ r = alignedMeeting m id st c (enter id s))) := by
   unfold meeting? at h
   split at h
   · cases h
   · next st c hc =>
     split at h
-    · next hg => exact ⟨st, c, hc, hg, (Option.some.inj h).symm⟩
+    · next ha => exact ⟨st, c, hc, .inr ⟨ha, (Option.some.inj h).symm⟩⟩
+    · next ha =>
+      split at h
+      · next hg =>
+        exact ⟨st, c, hc, .inl ⟨by simpa using ha, hg, (Option.some.inj h).symm⟩⟩
+      · cases h
+
+/-! ### The meeting of an aligned instruction -/
+
+/-- The threads of a warp are in the CTA and the warp of the thread. -/
+theorem mem_warpOf {j : ThreadId} (h : j ∈ warpOf id) :
+    j.cta = id.cta ∧ Launch.warp j.thread = Launch.warp id.thread := by
+  unfold warpOf at h
+  obtain ⟨i, hi, rfl⟩ := List.mem_map.mp h
+  have hlt : i < 32 := by simpa [warpSize] using List.mem_range.mp hi
+  refine ⟨rfl, ?_⟩
+  show (Launch.warp id.thread * warpSize + i) / warpSize = Launch.warp id.thread
+  simp only [warpSize]
+  omega
+
+/-- Threads of one warp have the same warp. -/
+theorem warpOf_congr {j : ThreadId} (h1 : j.cta = id.cta)
+    (h2 : Launch.warp j.thread = Launch.warp id.thread) : warpOf j = warpOf id := by
+  unfold warpOf
+  rw [h1, h2]
+
+/-- A thread is in its warp. -/
+theorem self_mem_warpOf (id : ThreadId) : id ∈ warpOf id := by
+  unfold warpOf
+  refine List.mem_map.mpr ⟨Launch.lane id.thread, List.mem_range.mpr ?_, ?_⟩
+  · show id.thread % warpSize < warpSize
+    exact Nat.mod_lt _ (by decide)
+  · have : Launch.warp id.thread * warpSize + Launch.lane id.thread = id.thread := by
+      show id.thread / warpSize * warpSize + id.thread % warpSize = id.thread
+      simp only [warpSize]
+      omega
+    rw [this]
+
+/-- **What a meeting of an aligned instruction is, if there is one**: its members are the
+threads asked for, in that order; they are running; and they are at the place. -/
+theorem alignedAt_inv {lanes : List ThreadId} {pos : Option (Nat × Nat × Nat)}
+    {st : LStmt Form} {c : Collective} {s : Exec}
+    {ms : List (ThreadId × Collective × List Nat)}
+    (h : alignedAt m lanes pos st c s = .ok (some ms)) :
+    ms.map (·.1) = lanes ∧ (∀ j ∈ lanes, s.machine.running j = true) ∧
+      (∀ j ∈ lanes, position? s.machine j = pos) := by
+  unfold alignedAt at h
+  split at h
+  · cases h
+  · split at h
     · cases h
+    · next hrun =>
+      split at h
+      · next hpos =>
+        refine ⟨?_, fun j hj => ?_, fun j hj => ?_⟩
+        · cases hg : guards m st s lanes with
+          | error e => rw [hg] at h; cases h
+          | ok gs =>
+            rw [hg] at h
+            simp only [Except.bind] at h
+            split at h
+            · cases ht : terms m c s lanes with
+              | error e => rw [ht] at h; cases h
+              | ok ts =>
+                rw [ht] at h
+                simp only [] at h
+                split at h
+                · cases ho : offers m s (lanes.map (·, c)) with
+                  | error e => rw [ho] at h; cases h
+                  | ok ms' =>
+                    rw [ho] at h
+                    cases h
+                    rw [fst_of_offers ho]
+                    simp [List.map_map, Function.comp_def]
+                · cases h
+            · split at h
+              · cases h
+                simp [List.map_map, Function.comp_def]
+              · cases h
+        · have := hrun
+          simp only [List.any_eq_true, not_exists, not_and, Bool.not_eq_true] at this
+          have h2 := this j hj
+          simpa using h2
+        · exact eq_of_beq (List.all_eq_true.mp hpos j hj)
+      · cases h
 
 /-- The members of a meeting are the threads its terms name, in the order of their
 lanes. -/
@@ -355,8 +455,12 @@ theorem running_of_mem_movers {s : Exec} {id' : ThreadId} (h : id' ∈ movers se
       | some ms =>
         right
         have h' : id' ∈ ms.map (·.1) := h
-        obtain ⟨st, c, _, _, hr⟩ := meeting_of_meeting? hm
-        have hrun := running_of_mem_meeting hr.symm h'
+        obtain ⟨st, c, _, hcase⟩ := meeting_of_meeting? hm
+        have hrun : (enter id s).machine.running id' = true := by
+          rcases hcase with ⟨_, _, hr⟩ | ⟨_, hr⟩
+          · exact running_of_mem_meeting hr.symm h'
+          · obtain ⟨hfst, hrun, _⟩ := alignedAt_inv hr.symm
+            exact hrun id' (hfst ▸ h')
         unfold Machine.running at hrun ⊢
         rw [show (enter id s).machine.thread? id' = s.machine.thread? id' from
           Machine.thread?_markStarted _ _ _] at hrun

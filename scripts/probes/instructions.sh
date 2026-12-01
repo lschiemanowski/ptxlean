@@ -1707,6 +1707,139 @@ probe shfl-special-b                     err 'shfl.sync.up.b32 %br, %br, %laneid
 probe shfl-negative                      ok  'shfl.sync.up.b32 %br, %br, -1, 0, 0xffffffff;'
 probe shfl-decimal                       err 'shfl.sync.up.b32 %br, %br, 1.0, 0, 0xffffffff;'
 
+## mma.sync (9.7.16.5.14): the integer form of shape .m16n8k16; examples in Tests/Instructions/Mma.lean
+
+probe mma-s8                             ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-u8                             ok  'mma.sync.aligned.m16n8k16.row.col.s32.u8.u8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-s8-u8                          ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.u8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-u8-s8                          ok  'mma.sync.aligned.m16n8k16.row.col.s32.u8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-satfinite                      ok  'mma.sync.aligned.m16n8k16.row.col.satfinite.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-satfinite-last                 ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32.satfinite {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-satfinite-first                ok  'mma.satfinite.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+# STRICTER: the syntax of the spec has `.satfinite` once (9.7.16.5.14)
+probe mma-satfinite-twice                ok  'mma.sync.aligned.m16n8k16.row.col.satfinite.satfinite.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+# STRICTER: the syntax of the spec has `.sync` once
+probe mma-sync-twice                     ok  'mma.sync.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-sat                            err 'mma.sync.aligned.m16n8k16.row.col.sat.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-rounding                       err 'mma.sync.aligned.m16n8k16.row.col.rn.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-unknown-modifier               err 'mma.sync.aligned.m16n8k16.row.col.wide.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-in-place                       ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-guard                          ok  '@%p mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-d-b32                          ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%br,%br,%br,%br}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-c-b32                          ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%br,%br,%br,%br};'
+probe mma-d-u32                          ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%r,%r,%r,%r}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-c-u32                          ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%r,%r,%r,%r};'
+probe mma-d-f32                          err 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%f,%f,%f,%f}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-c-f32                          err 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%f,%f,%f,%f};'
+probe mma-d-u64                          err 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%d,%d,%d,%d}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-c-u64                          err 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%d,%d,%d,%d};'
+probe mma-d-u16                          err 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%h,%h,%h,%h}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-c-u16                          err 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%h,%h,%h,%h};'
+probe mma-d-float-among                  err 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%br,%r,%f}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-c-float-among                  err 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%br,%r,%f};'
+probe mma-d-mixed-integers               ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%r,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-c-mixed-integers               ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%r,%s,%s};'
+probe mma-d-three                        err 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+# PART: the bit bucket as a destination
+probe mma-d-bucket                       ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {_,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+# PART: a write to a component was not compared with the device for this instruction
+probe mma-d-component                    ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%vb.x,%vb.y,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-d-constant                     err 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {1,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+# PART: a whole vector register in place of a list of registers
+probe mma-d-vector                       ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 %v, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-d-plain                        err 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 %s, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-a-u32                          ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%r,%r}, {%br}, {%s,%s,%s,%s};'
+probe mma-a-s32                          ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%s,%s}, {%br}, {%s,%s,%s,%s};'
+probe mma-a-f32                          ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%f,%f}, {%br}, {%s,%s,%s,%s};'
+probe mma-a-b64                          err 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%bd,%bd}, {%br}, {%s,%s,%s,%s};'
+probe mma-a-u16                          err 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%h,%h}, {%br}, {%s,%s,%s,%s};'
+probe mma-a-packed                       ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%hx,%hx}, {%br}, {%s,%s,%s,%s};'
+# STRICTER: the spec has `.b32` registers for the elements; a predicate register has one bit
+probe mma-a-pred                         ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%p,%p}, {%br}, {%s,%s,%s,%s};'
+probe mma-a-mixed                        ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%f}, {%br}, {%s,%s,%s,%s};'
+probe mma-a-constant                     err 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {1,2}, {%br}, {%s,%s,%s,%s};'
+probe mma-a-component                    ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%vb.x,%vb.y}, {%br}, {%s,%s,%s,%s};'
+probe mma-a-one                          err 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-a-three                        err 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br,%br}, {%br}, {%s,%s,%s,%s};'
+# PART: a whole vector register in place of a list of registers
+probe mma-a-vector                       ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, %vb, {%br}, {%s,%s,%s,%s};'
+probe mma-a-bucket                       err 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {_,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-b-plain                        err 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, %br, {%s,%s,%s,%s};'
+probe mma-b-u32                          ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%r}, {%s,%s,%s,%s};'
+probe mma-b-f32                          ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%f}, {%s,%s,%s,%s};'
+probe mma-b-constant                     err 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {1}, {%s,%s,%s,%s};'
+probe mma-b-plain-constant               err 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, 1, {%s,%s,%s,%s};'
+probe mma-b-two                          err 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br,%br}, {%s,%s,%s,%s};'
+probe mma-b-b64                          err 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%bd}, {%s,%s,%s,%s};'
+probe mma-b-component                    ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%vb.y}, {%s,%s,%s,%s};'
+probe mma-c-constants                    ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {0,0,0,0};'
+probe mma-c-constant-among               ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,0,%s,%s};'
+probe mma-c-constant-negative            ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {-1,0,0,0};'
+probe mma-c-constant-wide                ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {0x100000000,0,0,0};'
+probe mma-c-constant-float               err 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {1.0,0,0,0};'
+probe mma-c-three                        err 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s};'
+# PART: a whole vector register in place of a list of registers
+probe mma-c-vector                       ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, %v;'
+probe mma-c-component                    ok  'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%v.x,%v.y,%v.z,%v.w};'
+probe mma-three-operands                 err 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br};'
+probe mma-five-operands                  err 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s}, {%s,%s,%s,%s};'
+probe mma-no-sync                        err 'mma.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-no-aligned                     err 'mma.sync.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-col-row                        err 'mma.sync.aligned.m16n8k16.col.row.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-row-row                        err 'mma.sync.aligned.m16n8k16.row.row.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-no-layout                      err 'mma.sync.aligned.m16n8k16.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-one-layout                     err 'mma.sync.aligned.m16n8k16.row.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-layout-apart                   err 'mma.sync.aligned.m16n8k16.col.s32.s8.s8.s32.row {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-no-shape                       err 'mma.sync.aligned.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-two-shapes                     err 'mma.sync.aligned.m16n8k16.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-order-aligned-first            ok  'mma.aligned.sync.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-order-shape-last               ok  'mma.sync.aligned.row.col.s32.s8.s8.s32.m16n8k16 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-order-types-first              ok  'mma.s32.s8.s8.s32.sync.aligned.m16n8k16.row.col {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-types-u32-s8-s8-s32            err 'mma.sync.aligned.m16n8k16.row.col.u32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-types-s32-s8-s8-u32            err 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.u32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-types-s32-s16-s8-s32           err 'mma.sync.aligned.m16n8k16.row.col.s32.s16.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-types-s32-s8-s8                err 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-types-s8-s8-s32                err 'mma.sync.aligned.m16n8k16.row.col.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-types-s32-s8-s8-s32-s32        err 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-types-b32-s8-s8-b32            err 'mma.sync.aligned.m16n8k16.row.col.b32.s8.s8.b32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-types-s8-s32-s32-s8            err 'mma.sync.aligned.m16n8k16.row.col.s8.s32.s32.s8 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-types-s32-s32-s8-s32           err 'mma.sync.aligned.m16n8k16.row.col.s32.s32.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+probe mma-satfinite-float                err 'mma.sync.aligned.m16n8k16.row.col.satfinite.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+# the other shapes and types
+# PART: another shape or type of `mma`, not defined yet
+probe mma-m8n8k16                        ok  'mma.sync.aligned.m8n8k16.row.col.s32.s8.s8.s32 {%s,%s}, {%br}, {%br}, {%s,%s};'
+# PART: another shape or type of `mma`, not defined yet
+probe mma-m16n8k32                       ok  'mma.sync.aligned.m16n8k32.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br,%br,%br}, {%br,%br}, {%s,%s,%s,%s};'
+# PART: another shape or type of `mma`, not defined yet
+probe mma-u4                             ok  'mma.sync.aligned.m16n8k32.row.col.s32.u4.u4.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+# PART: another shape or type of `mma`, not defined yet
+probe mma-f16                            ok  'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+# PART: another shape or type of `mma`, not defined yet
+probe mma-f16-f16                        ok  'mma.sync.aligned.m16n8k16.row.col.f16.f16.f16.f16 {%br,%br}, {%br,%br,%br,%br}, {%br,%br}, {%br,%br};'
+# PART: another shape or type of `mma`, not defined yet
+probe mma-bf16                           ok  'mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+# PART: another shape or type of `mma`, not defined yet
+probe mma-f16-m16n8k8                    ok  'mma.sync.aligned.m16n8k8.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br}, {%br}, {%f,%f,%f,%f};'
+# PART: another shape or type of `mma`, not defined yet
+probe mma-tf32                           ok  'mma.sync.aligned.m16n8k8.row.col.f32.tf32.tf32.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+# PART: another shape or type of `mma`, not defined yet
+probe mma-f64                            ok  'mma.sync.aligned.m8n8k4.row.col.f64.f64.f64.f64 {%fd,%fd}, {%fd}, {%fd}, {%fd,%fd};'
+# PART: another shape or type of `mma`, not defined yet
+probe mma-f64-rz                         ok  'mma.sync.aligned.m8n8k4.row.col.rz.f64.f64.f64.f64 {%fd,%fd}, {%fd}, {%fd}, {%fd,%fd};'
+# PART: another shape or type of `mma`, not defined yet
+probe mma-b1                             ok  'mma.sync.aligned.m16n8k128.row.col.s32.b1.b1.s32.xor.popc {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+# PART: another shape or type of `mma`, not defined yet
+probe mma-e4m3                           ok  'mma.sync.aligned.m16n8k16.row.col.f32.e4m3.e4m3.f32 {%f,%f,%f,%f}, {%br,%br}, {%br}, {%f,%f,%f,%f};'
+# PART: another shape or type of `mma`, not defined yet
+probe mma-sp                             ok  'mma.sp.sync.aligned.m16n8k32.row.col.s32.u8.u8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br,%br}, {%s,%s,%s,%s}, %r, 0x1;'
+# COARSE: a form of another shape is not looked at further; this one has the operands of `.m16n8k16`
+probe mma-m16n8k16-wrong-count           err 'mma.sync.aligned.m8n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
+# COARSE: a form of another type is not looked at further; this one has the operands of the integer form
+probe mma-f16-wrong-count                err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br}, {%br}, {%f,%f,%f,%f};'
+# TARGET: the shape .m16n8k16 needs sm_80
+probet mma-target-75                     err sm_75 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%br,%br,%br,%br}, {%br,%br}, {%br}, {%br,%br,%br,%br};'
+probet mma-target-80                     ok  sm_80 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%br,%br,%br,%br}, {%br,%br}, {%br}, {%br,%br,%br,%br};'
+
 ## Audit of the forms that are not defined (2026-11-29)
 #
 # Every candidate of a comparison of the decoders with ptxas, kept as it was: the name of a

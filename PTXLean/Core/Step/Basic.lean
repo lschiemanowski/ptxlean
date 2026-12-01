@@ -191,7 +191,8 @@ def named (M : Machine) (id : ThreadId) (mask : Nat) : List ThreadId :=
     if M.running j then some j else none
 
 /-- Thread `j` has arrived for a meeting on the terms `own`: it is at a collective
-instruction, its guard holds, and its terms are those. The form it is at is the answer.
+instruction that is not aligned, its guard holds, and its terms are those. The form it is
+at is the answer.
 
 A thread whose guard or terms cannot be read has not arrived: that is a failure of its
 own instruction, for its own step to report, and not of a thread that happens to name
@@ -201,12 +202,14 @@ def arrived (sem : Semantics Form) (m : LModule Form) (own : Meet) (s : Exec)
   match collective? sem m s.machine j with
   | none => none
   | some (st, c) =>
-    match guardHolds m j st s with
-    | .ok true =>
-      match peek m j c.meets s with
-      | .ok mt => if mt == own then some c else none
-      | .error _ => none
-    | _ => none
+    if c.aligned then none
+    else
+      match guardHolds m j st s with
+      | .ok true =>
+        match peek m j c.meets s with
+        | .ok mt => if mt == own then some c else none
+        | .error _ => none
+      | _ => none
 
 /-- What the threads that have arrived bring, in the order given. If an offer cannot be
 read, that is a failure. -/
@@ -255,28 +258,109 @@ def group (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (c : Collect
     | some ms => accepts m (brought ms) ms (enter id s)
     | none    => Interp.unsupported "a thread that waits for the others its instruction names"
 
+/-! ### An aligned instruction
+
+"The mandatory `.aligned` qualifier indicates that all threads in the warp must execute
+the same `mma` instruction. In conditionally executed code, a `mma` instruction should
+only be used if it is known that all threads in the warp evaluate the condition
+identically, otherwise behavior is undefined." And: undefined "if any thread in the warp
+has exited" (PTX ISA 9.7.16.5.14).
+
+So the group of an aligned form is the warp, and the place is part of the meeting: two
+threads at two instructions of the same text do not meet. The guard is part of it too,
+for a thread whose guard fails must not go on alone and come to the instruction again
+while the others still wait there. -/
+
+/-- Where thread `j` is: the function, the position and the phase of the call it is
+executing. -/
+def position? (M : Machine) (j : ThreadId) : Option (Nat × Nat × Nat) :=
+  ((M.thread? j).bind (·.top?)).map fun fr => (fr.func, fr.pc, fr.phase)
+
+/-- The 32 lanes of the warp of `id`, as threads, in order. -/
+def warpOf (id : ThreadId) : List ThreadId :=
+  (List.range warpSize).map fun i => ⟨id.cta, Launch.warp id.thread * warpSize + i⟩
+
+/-- Whether the guard of the statement holds, for each thread. -/
+def guards (m : LModule Form) (st : LStmt Form) (s : Exec) : List ThreadId → Except Stop (List Bool)
+  | []      => .ok []
+  | j :: js => (guardHolds m j st s).bind fun g => (guards m st s js).map (g :: ·)
+
+/-- The terms of each thread. -/
+def terms (m : LModule Form) (c : Collective) (s : Exec) : List ThreadId → Except Stop (List Meet)
+  | []      => .ok []
+  | j :: js => (peek m j c.meets s).bind fun t => (terms m c s js).map (t :: ·)
+
+/-- The meeting of the threads `lanes` at the aligned instruction `st` at the place `pos`.
+
+* A lane the launch gave no thread: the model has no meaning for it. The spec speaks of
+  "all threads in the warp" and does not say what a warp of fewer than 32 threads does.
+* A thread that has exited: undefined, as the spec says.
+* A thread that is somewhere else: nothing yet; the others wait for it.
+* All at the place: if the guard holds for all, they meet, and it is undefined if their
+  terms differ. If it holds for none, they meet to skip the instruction: each brings
+  nothing, and its accept does not run, because its guard fails. If it holds for some and
+  not for others, the behaviour is undefined.
+
+A guard or terms that cannot be read is a failure of this step: all are at the
+instruction, so it is the instruction of each of them that fails. -/
+def alignedAt (m : LModule Form) (lanes : List ThreadId) (pos : Option (Nat × Nat × Nat))
+    (st : LStmt Form) (c : Collective) (s : Exec) :
+    Except Stop (Option (List (ThreadId × Collective × List Nat))) :=
+  if lanes.any fun j => (s.machine.thread? j).isNone then
+    .error (.failed (.unsupported
+      "an aligned collective instruction in a warp of fewer than 32 threads"))
+  else if lanes.any fun j => !s.machine.running j then
+    .error (.failed (.undefined (.violated
+      "an aligned collective instruction in a warp of which a thread has exited")))
+  else if lanes.all fun j => position? s.machine j == pos then
+    (guards m st s lanes).bind fun gs =>
+      if gs.all (·) then
+        (terms m c s lanes).bind fun ts =>
+          if ts.all (· == ts.headD ⟨[], 0⟩) then (offers m s (lanes.map (·, c))).map some
+          else .error (.failed (.undefined (.violated
+      "threads at an aligned collective instruction that do not agree on its terms")))
+      else if gs.all (!·) then .ok (some (lanes.map fun j => (j, c, [])))
+      else .error (.failed (.undefined (.violated
+      "an aligned collective instruction under a condition that the threads of the warp do not evaluate identically")))
+  else .ok none
+
+/-- The meeting of thread `id` at its aligned instruction: that of its warp, at the place
+where it is. -/
+def alignedMeeting (m : LModule Form) (id : ThreadId) (st : LStmt Form) (c : Collective)
+    (s : Exec) : Except Stop (Option (List (ThreadId × Collective × List Nat))) :=
+  alignedAt m (warpOf id) (position? s.machine id) st c s
+
 /-- **One step that thread `id` takes, alone or with its group.** At an ordinary
-instruction, and at a collective one whose guard fails, it is the step of the thread. At
-a collective instruction whose guard holds it is the step of the group. -/
+instruction, and at a collective one that is not aligned and whose guard fails, it is the
+step of the thread. At a collective instruction whose guard holds, and at an aligned one
+whatever its guard, it is the step of the group. -/
 def step (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (s : Exec) :
     Except Stop Exec :=
   match collective? sem m s.machine id with
   | none => thread sem m id s
   | some (st, c) =>
-    match guardHolds m id st (enter id s) with
-    | .ok true => group sem m id c s
-    | _        => thread sem m id s
+    if c.aligned then
+      (alignedMeeting m id st c (enter id s)).bind fun
+        | some ms => accepts m (brought ms) ms (enter id s)
+        | none    =>
+          Interp.unsupported "a thread that waits for the others its instruction names"
+    else
+      match guardHolds m id st (enter id s) with
+      | .ok true => group sem m id c s
+      | _        => thread sem m id s
 
-/-- The meeting of thread `id`, if it is at a collective instruction whose guard holds;
-a failure on the way is a failure of the step. -/
+/-- The meeting of thread `id`, if it is at a collective instruction whose guard holds or
+at an aligned one; a failure on the way is a failure of the step. -/
 def meeting? (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (s : Exec) :
     Option (Except Stop (Option (List (ThreadId × Collective × List Nat)))) :=
   match collective? sem m s.machine id with
   | none => none
   | some (st, c) =>
-    match guardHolds m id st (enter id s) with
-    | .ok true => some (meeting sem m id c (enter id s))
-    | _        => none
+    if c.aligned then some (alignedMeeting m id st c (enter id s))
+    else
+      match guardHolds m id st (enter id s) with
+      | .ok true => some (meeting sem m id c (enter id s))
+      | _        => none
 
 /-- **Thread `id` can take a step now.** It cannot while it waits at a collective
 instruction for a thread it names. A step that fails is a step. -/

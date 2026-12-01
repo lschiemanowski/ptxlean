@@ -16,6 +16,7 @@ public import PTXLean.Instructions.Rcp
 public import PTXLean.Instructions.Mul
 public import PTXLean.Instructions.MulHalf
 public import PTXLean.Instructions.Shfl
+public import PTXLean.Instructions.Mma
 
 /-!
 # The instruction set
@@ -24,8 +25,9 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-So far there are sixteen, all pilots and all defined in part: `mov`, integer `add`, `ld`,
-`st`, `ret`, `bra`, `setp`, `call`, `fma`, `rcp`, `shfl.sync`, floating-point and
+So far there are seventeen, all pilots and all defined in part: `mov`, integer `add`, `ld`,
+`st`, `ret`, `bra`, `setp`, `call`, `fma`, `rcp`, `shfl.sync`, integer `mma.sync`,
+floating-point and
 half-precision `mul`,
 and floating-point, half-precision and mixed-precision `add`, which have the opcode of
 the integer one and a file each. A
@@ -34,8 +36,8 @@ store are forms of their own (`ldVec`, `stVec`).
 Another opcode of PTX (`Instructions.opcodes`, the reserved instruction keywords of the
 spec) decodes as `unsupported`, and a word that is no opcode as `unknownOpcode`.
 
-`shfl.sync` is executed by the threads its mask names together (`collective`); every other
-form by one thread.
+`shfl.sync` is executed by the threads its mask names together, and `mma.sync` by the
+whole warp (`collective`); every other form by one thread.
 
 A form names the type of its instruction as a feature, so the check of a module tests the
 instruction against the target in force, and not only the registers it uses: `mov.f64`
@@ -71,6 +73,7 @@ inductive Form where
   | mul (f : Mul.Form)
   | mulHalf (f : MulHalf.Form)
   | shfl (f : Shfl.Form)
+  | mma (f : Mma.Form)
 deriving DecidableEq, Repr
 
 /-- The second half of the decoder: the floating-point instructions that have one opcode
@@ -82,6 +85,7 @@ def decodeMore (i : LInstr) : Except DecodeError Form :=
   else if i.opcode == "mul" && Mul.claims i then (Mul.decode i).map .mul
   else if i.opcode == "mul" && MulHalf.claims i then (MulHalf.decode i).map .mulHalf
   else if i.opcode == "shfl" then (Shfl.decode i).map .shfl
+  else if i.opcode == "mma" then (Mma.decode i).map .mma
   else if opcodes.contains i.opcode then unsupported (i.opcode ++ ": not defined yet")
   else .error (.unknownOpcode i.opcode)
 
@@ -126,6 +130,7 @@ def features : Form → List Feature
   | .mul f => Mul.features f
   | .mulHalf f => MulHalf.features f
   | .shfl f => Shfl.features f
+  | .mma f => Mma.features f
 
 /-- The static half. -/
 def decoder : Decoder Form := { decode, features }
@@ -149,11 +154,14 @@ def exec : Form → Prog Eff Control
   | .mul f => Mul.exec f
   | .mulHalf f => MulHalf.exec f
   | .shfl f => Shfl.exec f
+  | .mma f => Mma.exec f
 
 /-- The forms that threads execute together, with what each thread offers and does
-(`Semantics.collective`). So far that is `shfl.sync`. -/
+(`Semantics.collective`): `shfl.sync` by the threads its mask names, `mma.sync` by the
+whole warp at one place. -/
 def collective : Form → Option Collective
   | .shfl f => some (Shfl.collective f)
+  | .mma f  => some (Mma.collective f)
   | _       => none
 
 def semantics : Semantics Form := { exec, collective }
@@ -198,6 +206,7 @@ def Form.typed : Form → Bool
   | .mul f => f.typed
   | .mulHalf f => f.typed
   | .shfl f => f.typed
+  | .mma f => f.typed
 
 /-- What the decoder accepts is well typed: the program of a decoded form does not stop
 because an operand does not fit (`Sem.read_ne_unsupported`, `Sem.write_ne_unsupported`). -/
@@ -224,7 +233,11 @@ theorem typed_of_decodeMore {i : LInstr} {f : Form} (h : decodeMore i = .ok f) :
           · cases hm : Shfl.decode i with
             | error e => rw [hm] at h; cases h
             | ok g => rw [hm] at h; cases h; exact Shfl.typed_of_decode hm
-          · split at h <;> cases h
+          · split at h
+            · cases hm : Mma.decode i with
+              | error e => rw [hm] at h; cases h
+              | ok g => rw [hm] at h; cases h; exact Mma.typed_of_decode hm
+            · split at h <;> cases h
 
 theorem typed_of_decode {cfg : Config} {i : LInstr} {f : Form} (h : decode cfg i = .ok f) :
     f.typed = true := by

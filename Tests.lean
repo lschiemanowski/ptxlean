@@ -49,6 +49,7 @@ import Tests.Instructions.Run
 import Tests.Instructions.Loop
 import Tests.Instructions.Shfl
 import Tests.Instructions.ShflLaw
+import Tests.Instructions.Mma
 import Tests.Instructions.Set
 import Tests.Kernels.Dot
 

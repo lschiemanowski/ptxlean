@@ -1405,6 +1405,11 @@ another thread's registers: it gets what the others offered.
   family of effects and of laws, and gives an instruction the registers of other threads.
 - So far the group is lanes of a warp, named by a mask. A warpgroup or a CTA as the group
   comes with the first instruction that has one.
+- *An aligned form* (2026-12-01, with `mma.sync`, after a review). `Collective.aligned`
+  says that the form is one the whole warp executes at one place. Its group is the 32
+  lanes of the warp, its mask is not used, and where the threads stand and what their
+  guards say is part of the meeting (8.5). It is a field of the form and not of its
+  terms, because the kernel has to know it before it reads a guard or an operand.
 
 To come with the first instruction that waits: how a form says what it does in each
 phase (8.5). A program can return `phase k`, but `exec` gets only the form and no effect
@@ -1730,6 +1735,40 @@ It is one transition, and a schedule names it by any one of its members.
 - *A lane that brings nothing* (not named, no thread, or exited) is for the instruction to
   deal with: `shfl.sync` takes bits from the oracle, because the spec calls the result
   unpredictable and not the behaviour undefined. The device gives 0.
+- *An aligned instruction is met at one place, by the whole warp* (2026-12-01, with
+  `mma.sync`, after a review; `Step.alignedAt`). The rule above lets two instructions of
+  the same text in two branches meet, which is right for `shfl.sync` and wrong for
+  `mma.sync`: "all threads in the warp must execute the same `mma` instruction", under a
+  condition that "all threads in the warp evaluate [...] identically, otherwise behavior
+  is undefined", and undefined "if any thread in the warp has exited". For a form that
+  is `aligned`:
+  - the members are the 32 lanes of the warp. A lane the launch gave no thread stops the
+    step as something the model has no meaning for (`unsupported`): the spec speaks of
+    all threads of the warp and does not say what a warp of fewer does. A thread that
+    has exited makes the behaviour undefined. These are two cases, kept apart;
+  - a thread has arrived when it is at the same place: the same function, position and
+    phase (`Step.position?`). A thread that is somewhere else is waited for, also one
+    that is at another aligned instruction. Two such instructions never meet, the launch
+    does not end, and that is what the device does (`scripts/probes/mma.py`,
+    `two-sites`: the kernel hangs);
+  - the guard is part of the meeting. If it holds for all, they meet. If it holds for
+    none, they meet to skip: one step takes all 32 past the instruction. If it holds for
+    some, the behaviour is undefined. So a thread whose guard fails does not go on alone
+    here, as it does at `shfl.sync`: it could come to the instruction again, in the next
+    round of a loop, and meet threads that still wait there from the round before, and
+    the model would give a result where the spec gives none. The cost: a warp whose
+    guards all fail still waits for its last thread before it skips, which a device need
+    not do;
+  - a guard or terms that cannot be read is a failure of the step, since all are at the
+    instruction and it is the instruction of each that fails; terms that differ are
+    undefined.
+
+  That every member finds the same meeting, and so that the step is the same whoever
+  names it, is proved for these too (`Step.meeting?_eq_of_mem`, by
+  `Step.collective?_of_position`: two threads at the same place are at the same
+  instruction). On the device a missing lane counts as zeros: with 16 threads, or with
+  half of the lanes exited or under a failing guard, the others get C. The model follows
+  the spec there.
 - *Whether threads meet is decided before any data is read* (after review). At first an
   offer held the terms and the data together, and a thread's step read the whole offer of
   every thread its mask named. So a thread reported the failure of another thread's
@@ -1804,7 +1843,9 @@ It is one transition, and a schedule names it by any one of its members.
   not collective `Step.step` is `Step.thread` (`Step.step_of_plain`), and a module
   without a collective instruction is `Step.Plain`, an instance a proof about such a
   kernel declares once (`Kernels/Dot/Proof.lean`).
-- *Not done:* the law of `shfl.sync` for a form with a second destination; a whole launch of a kernel with `shfl.sync`, which needs the part of `Run`
+- *Not done:* the laws of a step of an aligned warp, and with them the exact statement
+  for integer `mma.sync`; the law of `shfl.sync` for a form with a second destination; a
+  whole launch of a kernel with `shfl.sync`, which needs the part of `Run`
   about steps of several threads in any order; groups other than lanes of a warp.
 
 One transition is one of:
@@ -2968,6 +3009,7 @@ All on 2026-11-16.
 | An instruction of a packed type takes its operands apart, computes each element with the value function of the scalar instruction, and writes the results as one value; a NaN in an element is one question to the oracle for the whole value, which fixes the other elements (2026-12-01) | 9.2 |
 | The assembler's choice at an `add` without a rounding modifier is made each time the instruction runs: the launch lists the choices the assembler may make, and the oracle says which where there are several; one choice listed, or none, asks nothing. It was one choice for an instruction until a loop showed that `ptxas` fuses some executions of an instruction and not others (2026-12-01, after a review) | 8.6 |
 | A collective instruction is two programs for each thread, an offer and an accept; the kernel makes the threads its mask names meet and advances them in one step, named in a schedule by any member. A guard that fails skips the instruction for that thread alone, and the others wait. A thread that waits cannot be scheduled. `Run` says which threads a step advances (2026-12-01, with `shfl.sync`, after a review) | 8.3, 8.5, 8.6 |
+| An aligned collective instruction (`mma.sync`) is met by the 32 lanes of the warp at one place, with the guard part of the meeting: all hold, all fail and the warp skips together, or the behaviour is undefined. A warp of fewer threads has no meaning in the model; an exited thread makes it undefined. A floating-point `mma.sync` will have its result open, with what is known of it a named accuracy contract that laws take as a hypothesis, not a bound built into the instruction (2026-12-01, after a review) | 8.3, 8.5 |
 | The exact values of a register component are a list, one for each element of a packed type; their mark names the type of the instruction and not its width; a packed `add` has one choice of the assembler for all its elements (2026-12-01, from the pilot on packed types and a review) | 8.6 |
 | The model is of a module assembled without the optimizer (`ptxas -O0`): with it on, the assembler rewrites instructions from what it knows of their operands, not always as the device computes them, and a decoder cannot see what it knows. The cases found are recorded as deviations and defined as the spec has them (2026-11-29) | 9.1 |
 | A run is a schedule of thread steps, given with the run and not asked of the oracle; `Run.exec` is the run as executed and `Run.Behaves` what a launch can do: every step a behaviour of a running thread, a failing step the last. What a kernel computes is stated of launches that end, with that they end (2026-11-30, after a review) | 8.6 |

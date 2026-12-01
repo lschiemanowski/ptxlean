@@ -31,7 +31,9 @@ that a proof does not unfold `Step.meeting`.
 
 * `Step.meeting?_eq_of_mem`: every member of a meeting finds the same meeting, so the
   step is the same, with the same outcome and the same answers left, whichever of them a
-  schedule names (`step_eq_of_mem`, `takes_iff_of_mem`, `movers_eq_of_mem`).
+  schedule names (`step_eq_of_mem`, `takes_iff_of_mem`, `movers_eq_of_mem`). It holds
+  for the meeting of an aligned instruction too: its members are at the same place, and
+  two threads at the same place are at the same instruction (`collective?_of_position`).
 
 **A thread in a call, for every state.** A proof about a group needs facts about a thread
 that hold whatever the other threads have done in the meantime. `Step.Operand` and
@@ -237,39 +239,42 @@ theorem collective?_of_at {j : ThreadId} {s : Exec} {st : LStmt Form} {d : Decls
   rw [hat.stmt]
   simp [hat.phase, hc]
 
-/-- **A thread has arrived**: it is at a collective instruction, its guard holds, and its
-terms are those asked for. -/
+/-- **A thread has arrived**: it is at a collective instruction that is not aligned, its
+guard holds, and its terms are those asked for. -/
 theorem arrived_of {j : ThreadId} {s s1 : Exec} {st : LStmt Form} {d : Decls} {c : Collective}
     {own : Meet} (hat : At m j s st d) (hc : sem.collective st.form = some c)
-    (hg : GuardHolds d j st.guard { s with oracle := [] })
+    (ha : c.aligned = false) (hg : GuardHolds d j st.guard { s with oracle := [] })
     (hm : Interp.run d j c.meets { s with oracle := [] } = .ok (own, s1)) :
     arrived sem m own s j = some c := by
   unfold arrived
   rw [collective?_of_at hat hc]
-  simp only []
+  simp only [ha, Bool.false_eq_true, ↓reduceIte]
   rw [guardHolds_of hat.decls hg, peek_eq hat.decls hm]
   simp
 
 /-- What a thread that has arrived was found to be. -/
 theorem arrived_some {j : ThreadId} {s : Exec} {own : Meet} {c : Collective}
     (h : arrived sem m own s j = some c) :
-    ∃ st, collective? sem m s.machine j = some (st, c) ∧ guardHolds m j st s = .ok true ∧
-      peek m j c.meets s = .ok own := by
+    ∃ st, collective? sem m s.machine j = some (st, c) ∧ c.aligned = false ∧
+      guardHolds m j st s = .ok true ∧ peek m j c.meets s = .ok own := by
   unfold arrived at h
   split at h
   · cases h
   · next st c' hc =>
     split at h
-    · next hg =>
+    · cases h
+    · next ha =>
       split at h
-      · next mt hp =>
+      · next hg =>
         split at h
-        · next he =>
-          cases h
-          exact ⟨st, hc, hg, by rw [hp, eq_of_beq he]⟩
+        · next mt hp =>
+          split at h
+          · next he =>
+            cases h
+            exact ⟨st, hc, by simpa using ha, hg, by rw [hp, eq_of_beq he]⟩
+          · cases h
         · cases h
       · cases h
-    · cases h
 
 /-! ## The meeting -/
 
@@ -404,15 +409,24 @@ theorem Accepts.admitted {table : Nat → Option (List Nat)}
     cases h2
     exact ih
 
-/-- The meeting of a thread at a collective instruction whose guard holds. -/
+/-- The meeting of a thread at a collective instruction that is not aligned and whose
+guard holds. -/
 theorem meeting?_eq {s : Exec} {st : LStmt Form} {c : Collective}
-    (hcol : collective? sem m s.machine id = some (st, c))
+    (hcol : collective? sem m s.machine id = some (st, c)) (ha : c.aligned = false)
     (hg : guardHolds m id st (enter id s) = .ok true) :
     meeting? sem m id s = some (meeting sem m id c (enter id s)) := by
   unfold meeting?
   rw [hcol]
-  simp only []
+  simp only [ha, Bool.false_eq_true, ↓reduceIte]
   rw [hg]
+
+/-- The meeting of a thread at an aligned instruction, whatever its guard. -/
+theorem meeting?_aligned {s : Exec} {st : LStmt Form} {c : Collective}
+    (hcol : collective? sem m s.machine id = some (st, c)) (ha : c.aligned = true) :
+    meeting? sem m id s = some (alignedMeeting m id st c (enter id s)) := by
+  unfold meeting?
+  rw [hcol]
+  simp only [ha, ↓reduceIte]
 
 /-- **A step of a group has exactly one outcome**: if the threads meet as `ms` and do
 their parts from the state the step begins in to `s'`, the step is taken, the oracle is
@@ -555,42 +569,99 @@ theorem collective?_enter (s : Exec) (id' j : ThreadId) :
   unfold collective? stmt? phase
   simp only [enter, Machine.thread?_markStarted]
 
+/-- Where a thread is does not change where a step begins. -/
+theorem position?_enter (s : Exec) (id' j : ThreadId) :
+    position? (enter id' s).machine j = position? s.machine j := by
+  unfold position?
+  simp only [enter, Machine.thread?_markStarted]
+
+/-- Two threads at the same place are at the same instruction. -/
+theorem collective?_of_position {M : Machine} {j : ThreadId}
+    (h : position? M j = position? M id) :
+    collective? sem m M j = collective? sem m M id := by
+  have hs : ∀ k : ThreadId, stmt? m M k =
+      ((M.thread? k).bind (·.top?)).bind fun f =>
+        (m.funcs[f.func]?.bind (·.body)).bind (·[f.pc]?) := by
+    intro k
+    unfold stmt? Thread.stmt?
+    cases M.thread? k <;> rfl
+  unfold collective? phase
+  rw [hs j, hs id]
+  unfold position? at h
+  cases hj : (M.thread? j).bind (·.top?) with
+  | none =>
+    cases hi : (M.thread? id).bind (·.top?) with
+    | none => rfl
+    | some b => rw [hj, hi] at h; cases h
+  | some a =>
+    cases hi : (M.thread? id).bind (·.top?) with
+    | none => rw [hj, hi] at h; cases h
+    | some b =>
+      rw [hj, hi] at h
+      have h' : (a.func, a.pc, a.phase) = (b.func, b.pc, b.phase) := Option.some.inj h
+      have h1 : a.func = b.func := congrArg (·.1) h'
+      have h2 : a.pc = b.pc := congrArg (·.2.1) h'
+      have h3 : a.phase = b.phase := congrArg (·.2.2) h'
+      simp only [Option.bind_some, Option.map_some, Option.getD_some, h1, h2, h3]
+
+/-- The members of a meeting are in the CTA of the thread that names it. -/
+theorem cta_of_mem_meeting? {s : Exec} {ms : List (ThreadId × Collective × List Nat)}
+    (h : meeting? sem m id s = some (.ok (some ms))) {j : ThreadId} (hj : j ∈ ms.map (·.1)) :
+    j.cta = id.cta := by
+  obtain ⟨st, c, _, hcase⟩ := meeting_of_meeting? h
+  rcases hcase with ⟨_, _, hmeet⟩ | ⟨_, hmeet⟩
+  · obtain ⟨own, _, _, hmem, _⟩ := meeting_inv hmeet.symm
+    exact (mem_named (hmem ▸ hj : j ∈ named (enter id s).machine id own.mask)).1
+  · obtain ⟨hfst, _, _⟩ := alignedAt_inv hmeet.symm
+    exact (mem_warpOf (hfst ▸ hj)).1
+
 /-- **Every member of a meeting finds the same meeting.** -/
 theorem meeting?_eq_of_mem {s : Exec} {ms : List (ThreadId × Collective × List Nat)}
     (h : meeting? sem m id s = some (.ok (some ms))) {j : ThreadId} (hj : j ∈ ms.map (·.1)) :
     meeting? sem m j s = some (.ok (some ms)) := by
-  obtain ⟨st, c, _, _, hmeet⟩ := meeting_of_meeting? h
-  obtain ⟨own, hown, _, hmem, harr⟩ := meeting_inv hmeet.symm
-  have hjn : j ∈ named (enter id s).machine id own.mask := hmem ▸ hj
-  obtain ⟨hcta, hwarp, hbit⟩ := mem_named hjn
-  obtain ⟨cj, hcj⟩ := harr j hj
-  obtain ⟨stj, hcolj, hgj, hpj⟩ := arrived_some hcj
-  have he : enter j s = enter id s := enter_congr hcta s
-  rw [collective?_enter] at hcolj
-  rw [meeting?_eq hcolj (by rw [he]; exact hgj), he]
-  congr 1
-  -- the meeting of `j` is that of `id`: the same terms, the same threads, the same offers
-  rw [hmeet]
-  unfold meeting
-  rw [hpj, hown]
-  simp only [Except.bind]
-  rw [named_congr hcta hwarp, hbit]
-  have hself : own.mask.testBit (Launch.lane id.thread) = true := by
-    obtain ⟨own', ho', hb', _, _⟩ := meeting_inv hmeet.symm
-    rw [hown] at ho'
-    cases ho'
-    exact hb'
-  rw [hself]
+  obtain ⟨st, c, hcol, hcase⟩ := meeting_of_meeting? h
+  rcases hcase with ⟨_, _, hmeet⟩ | ⟨hal, hmeet⟩
+  · obtain ⟨own, hown, _, hmem, harr⟩ := meeting_inv hmeet.symm
+    have hjn : j ∈ named (enter id s).machine id own.mask := hmem ▸ hj
+    obtain ⟨hcta, hwarp, hbit⟩ := mem_named hjn
+    obtain ⟨cj, hcj⟩ := harr j hj
+    obtain ⟨stj, hcolj, haj, hgj, hpj⟩ := arrived_some hcj
+    have he : enter j s = enter id s := enter_congr hcta s
+    rw [collective?_enter] at hcolj
+    rw [meeting?_eq hcolj haj (by rw [he]; exact hgj), he]
+    congr 1
+    -- the meeting of `j` is that of `id`: the same terms, the same threads, the same offers
+    rw [hmeet]
+    unfold meeting
+    rw [hpj, hown]
+    simp only [Except.bind]
+    rw [named_congr hcta hwarp, hbit]
+    have hself : own.mask.testBit (Launch.lane id.thread) = true := by
+      obtain ⟨own', ho', hb', _, _⟩ := meeting_inv hmeet.symm
+      rw [hown] at ho'
+      cases ho'
+      exact hb'
+    rw [hself]
+  · -- an aligned instruction: the same warp, the same place, and so the same instruction
+    obtain ⟨hfst, _, hpos⟩ := alignedAt_inv hmeet.symm
+    have hjw : j ∈ warpOf id := hfst ▸ hj
+    obtain ⟨hcta, hwarp⟩ := mem_warpOf hjw
+    have he : enter j s = enter id s := enter_congr hcta s
+    have hp : position? (enter id s).machine j = position? (enter id s).machine id := hpos j hjw
+    have hp' : position? s.machine j = position? s.machine id := by
+      rw [position?_enter, position?_enter] at hp
+      exact hp
+    have hcolj : collective? sem m s.machine j = some (st, c) :=
+      (collective?_of_position hp').trans hcol
+    rw [meeting?_aligned hcolj hal, he, hmeet]
+    unfold alignedMeeting
+    rw [warpOf_congr hcta hwarp, hp]
 
 /-- **A step of a group is the same step whichever member names it.** -/
 theorem step_eq_of_mem {s : Exec} {ms : List (ThreadId × Collective × List Nat)}
     (h : meeting? sem m id s = some (.ok (some ms))) {j : ThreadId} (hj : j ∈ ms.map (·.1)) :
     step sem m j s = step sem m id s := by
-  have hcta : j.cta = id.cta := by
-    obtain ⟨st, c, _, _, hmeet⟩ := meeting_of_meeting? h
-    obtain ⟨own, _, _, hmem, _⟩ := meeting_inv hmeet.symm
-    exact (mem_named (hmem ▸ hj : j ∈ named (enter id s).machine id own.mask)).1
-  rw [step_eq, step_eq, meeting?_eq_of_mem h hj, h, enter_congr hcta]
+  rw [step_eq, step_eq, meeting?_eq_of_mem h hj, h, enter_congr (cta_of_mem_meeting? h hj)]
 
 /-- It advances the same threads. -/
 theorem movers_eq_of_mem {s : Exec} {ms : List (ThreadId × Collective × List Nat)}
@@ -603,12 +674,8 @@ theorem movers_eq_of_mem {s : Exec} {ms : List (ThreadId × Collective × List N
 theorem takes_iff_of_mem {s : Exec} {ms : List (ThreadId × Collective × List Nat)}
     (h : meeting? sem m id s = some (.ok (some ms))) {j : ThreadId} (hj : j ∈ ms.map (·.1))
     (out : Except Failure Exec) : Takes sem m j s out ↔ Takes sem m id s out := by
-  have hcta : j.cta = id.cta := by
-    obtain ⟨st, c, _, _, hmeet⟩ := meeting_of_meeting? h
-    obtain ⟨own, _, _, hmem, _⟩ := meeting_inv hmeet.symm
-    exact (mem_named (hmem ▸ hj : j ∈ named (enter id s).machine id own.mask)).1
   unfold Takes ready Allowed
-  rw [step_eq_of_mem h hj, meeting?_eq_of_mem h hj, h, enter_congr hcta]
+  rw [step_eq_of_mem h hj, meeting?_eq_of_mem h hj, h, enter_congr (cta_of_mem_meeting? h hj)]
 
 end Step
 

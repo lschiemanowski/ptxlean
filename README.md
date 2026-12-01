@@ -9,8 +9,9 @@ Work in progress.
 
 - The core semantics (modules, memory, threads, launches, floating point) is built but
   not yet frozen.
-- Sixteen instructions are defined so far, each in part: `mov`, `add` (integer,
+- Seventeen instructions are defined so far, each in part: `mov`, `add` (integer,
   floating-point, half-precision and mixed-precision), `mul` (floating-point and
-  half-precision), `fma`, `rcp`, `ld`, `st`, `bra`, `setp`, `call`, `ret` and `shfl.sync`.
+  half-precision), `fma`, `rcp`, `ld`, `st`, `bra`, `setp`, `call`, `ret`, `shfl.sync` and
+  `mma.sync` (integer).
 - Everything is written compared with `ptxas` on an RTX 5090.
 

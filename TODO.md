@@ -518,6 +518,7 @@ Outside the core:
       `sm_107f` and `sm_120f`); `add.f32 with .rm or .rp` (`sm_20`);
       `add.f32.f16` and `add.f32.bf16` (PTX 8.6, `sm_100`);
       `rcp.f32 with a rounding modifier` and `rcp.f64 with .rz, .rm or .rp` (`sm_20`);
+      `mma.sync with .u8/.s8 elements and shape .m16n8k16` (PTX 7.0, `sm_80`);
       `fma.f32` (PTX 2.0, `sm_20`), `fma.f64` (PTX 1.4, `sm_13`); and `setp` with `.f64`
       (`sm_13`), which no form names yet
 - [ ] A stronger condition on the oracle's NaN where a statement needs one: `isNaNBits`
@@ -652,7 +653,37 @@ Outside the core:
       source may be a component of a vector register (`Step.Operand.comp`, applied in
       `Comp.exchange_comp`), and the descriptions of `Step.Kept` and `Step.KeptAll` say
       what they list and no more (the flag that a CTA has started is not kept)
-- [ ] Pilot 7, what is left: `mma.sync`; the law of `shfl.sync` for a form with a second
+- [x] Pilot 7, integer `mma.sync` (`Instructions/Mma.lean`, 2026-12-01):
+      `mma.sync.aligned.m16n8k16.row.col{.satfinite}.s32.atype.btype.s32` with `.u8` and
+      `.s8` elements; the sum is exact and then wrapped or limited. With it the meeting of
+      an aligned warp in the core (`Step.alignedAt`, `Collective.aligned`; after a
+      review): the 32 lanes at one place, the guard part of the meeting, a warp of fewer
+      threads not defined, an exited thread undefined. The laws about meetings hold for
+      it too, with that the step is the same whoever names it. 105 probes of the forms
+      against `ptxas`; on an RTX 5090 the layout by matrices with one element, the four
+      pairs of types, wrapping, `.satfinite` on a sum whose parts overflow and cancel, an
+      accumulator that is its own destination, and who has to take part
+      (`scripts/probes/mma.py`, 13 checks); four kernels computed by the model and by
+      the device, 128 elements each, and two instructions of the same text that do not
+      meet (`Tests/Instructions/Mma.lean`)
+- [ ] `mma.sync`, what is left: the laws of a step of an aligned warp and the exact
+      statement for the integer form (one symbolic group step, with an accumulator that
+      is its own destination); the floating-point forms. For those the spec leaves the
+      result open ("the accumulation order, rounding and handling of subnormal inputs
+      are unspecified") and gives no rule for the error of one addition, so a bound is
+      not built into the instruction: what is known of the result is to be a named
+      accuracy contract that the laws take as a hypothesis, tested on the device
+      (decided 2026-12-01, after a review). Observed on an RTX 5090 with
+      `.f32.f16.f16.f32`: results are truncated and not rounded to nearest; a small term
+      is lost when large ones cancel (`2^30 - 2^30 + 1` gives 0), so the error is
+      relative to the sum of the magnitudes, at most `2^-22.6` of it on 5120 random
+      elements; subnormal inputs are exact; a NaN is `0x7fffffff`; `(-0) * 1 + (-0)` is
+      `+0`. (The largest `.f32` plus `65504^2` stays the largest `.f32`, which rounding
+      to nearest gives too, so it says nothing about overflow.) The fragments of the
+      floating-point form differ from the integer one (four registers of A and two of
+      B), so its layout needs its own check with matrices of one element; the other
+      shapes and types; a warp of fewer than 32 threads
+- [ ] Pilot 7, what is left besides: the law of `shfl.sync` for a form with a second
       destination; a whole launch of a kernel with `shfl.sync`; a component of a vector
       register as destination; the instruction fuzzer runs one thread and does not
       generate `shfl.sync`

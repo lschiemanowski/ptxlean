@@ -416,14 +416,14 @@ theorem Shfl.step_group_asked {mode : Shfl.Mode} {mk : BitVec DataType.u32.width
       obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hy
       have hrun := Shfl.run_meets (f j) ((hmem j hj).mask.reads (hI0 j hj))
       rw [(hmem j hj).mode] at hrun
-      exact Step.arrived_of (hmem j hj).at_.enter (by rw [(hmem j hj).form]; rfl)
+      exact Step.arrived_of (hmem j hj).at_.enter (by rw [(hmem j hj).form]; rfl) rfl
         ((hmem j hj).guard.holds (hI0 j hj)) hrun
     · intro y hy
       obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hy
       exact Step.peek_eq (hdecl j hj) (Shfl.run_offer (f j) ((hmem j hj).a.reads (hI0 j hj))
         ((hmem j hj).b.reads (hI0 j hj)) ((hmem j hj).c.reads (hI0 j hj)))
   have hm : Step.meeting? semantics m id s = some (.ok (some ms)) := by
-    rw [Step.meeting?_eq hcol hg, hmeet]
+    rw [Step.meeting?_eq hcol rfl hg, hmeet]
   -- what each takes
   let v : ThreadId → BitVec DataType.b32.width := fun j =>
     if miss j then ans j
