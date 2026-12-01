@@ -635,11 +635,19 @@ Outside the core:
       with an example each; the source lane of every lane for eight settings, and kernels
       on a warp and on two threads, with the results of an RTX 5090
       (`scripts/probes/shfl.py`, 10 kernels; `Tests/Instructions/Shfl.lean`)
-- [ ] Pilot 7, what is left: `mma.sync`; laws for a group step, for a proof about a kernel
-      with `shfl.sync`; that a group step is the same whichever member names it, as a
-      theorem (it is checked by evaluation); a component of a vector register as
-      destination; the instruction fuzzer runs one thread and does not generate
-      `shfl.sync`
+- [x] Laws for a step of a group (2026-12-01; `Core/Logic/Group.lean`,
+      `Instructions/Steps.lean`): a meeting from facts about its members
+      (`Step.meeting_eq`), the members' parts as steps of threads (`Step.Accepts`), the
+      exact outcome (`Step.takes_group`), that the step is the same whichever member
+      names it (`Step.takes_iff_of_mem`), and for `shfl.sync` with every source lane
+      there (`Shfl.step_group`). Applied to an exchange in place on 32 lanes with any
+      values (`Tests/Instructions/ShflLaw.lean`). Before them, after a review: all
+      threads have arrived before any offer is read
+- [ ] Pilot 7, what is left: `mma.sync`; the law of `shfl.sync` for a source lane that
+      brings nothing (the oracle, in the order of the lanes) and for a form with a second
+      destination; a whole launch of a kernel with `shfl.sync`; a component of a vector
+      register as destination; the instruction fuzzer runs one thread and does not
+      generate `shfl.sync`
 - [ ] Pilot instructions, one per archetype (list and order in `docs/scoping.md`, section
       4; order decided 2026-11-25: memory, control flow, rounded float, float with
       allowed result sets, packed, warp-collective, then carry, atomics, synchronization,

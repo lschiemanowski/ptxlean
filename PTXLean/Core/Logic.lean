@@ -8,6 +8,7 @@ public import PTXLean.Core.Logic.Call
 public import PTXLean.Core.Logic.Exact
 public import PTXLean.Core.Logic.After
 public import PTXLean.Core.Logic.Launch
+public import PTXLean.Core.Logic.Group
 
 /-!
 # Logic: what is derived
@@ -27,4 +28,7 @@ nothing to what must be trusted (`docs/design.md`, 9.2).
   about everything else.
 * `Logic/Launch.lean`: memory in a launch: the start, loads from and stores to global
   memory, and the parameters of a kernel.
+* `Logic/Group.lean`: a step of a group: how its threads are found to meet, their parts as
+  steps of threads, its one outcome, and that it is the same step whichever member names
+  it.
 -/

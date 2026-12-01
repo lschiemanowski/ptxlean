@@ -151,7 +151,7 @@ theorem accepts_launch {table : Nat → Option (List Nat)} :
   | [], s, s', h => by cases h; rfl
   | (j, c, o) :: rest, s, s', h => by
     unfold accepts at h
-    cases h1 : thread (acting (c.accept o table)) m j s with
+    cases h1 : thread (acting (c.accept (Launch.lane j.thread) o table)) m j s with
     | error e => rw [h1] at h; cases h
     | ok s1 =>
       rw [h1] at h
@@ -164,7 +164,7 @@ theorem accepts_thread_of_not_mem {table : Nat → Option (List Nat)} {id' : Thr
   | [], s, s', _, h => by cases h; rfl
   | (j, c, o) :: rest, s, s', hn, h => by
     unfold accepts at h
-    cases h1 : thread (acting (c.accept o table)) m j s with
+    cases h1 : thread (acting (c.accept (Launch.lane j.thread) o table)) m j s with
     | error e => rw [h1] at h; cases h
     | ok s1 =>
       rw [h1] at h
@@ -178,7 +178,7 @@ theorem accepts_oracle {table : Nat → Option (List Nat)} :
   | [], s, s', h => by cases h; exact ⟨[], rfl⟩
   | (j, c, o) :: rest, s, s', h => by
     unfold accepts at h
-    cases h1 : thread (acting (c.accept o table)) m j s with
+    cases h1 : thread (acting (c.accept (Launch.lane j.thread) o table)) m j s with
     | error e => rw [h1] at h; cases h
     | ok s1 =>
       rw [h1] at h
@@ -258,24 +258,42 @@ theorem running_of_mem_named {M : Machine} {mask : Nat} {j : ThreadId}
   · next hr => cases hi'; exact hr
   · cases hi'
 
-/-- The members of a meeting are among the threads its mask names. -/
-theorem fst_of_mapM_zip {α : Type v} :
-    ∀ {l : List (ThreadId × Option α)} {ms : List (ThreadId × α)},
-      (l.mapM fun (x : ThreadId × Option α) => x.2.map (x.1, ·)) = some ms →
-      ms.map (·.1) = l.map (·.1)
-  | [], ms, h => by cases h; rfl
-  | (j, o) :: rest, ms, h => by
+/-- The threads that have all arrived are those that were asked, in that order. -/
+theorem fst_of_mapM_arrived {own : Meet} {s : Exec} :
+    ∀ {ids : List ThreadId} {cs : List (ThreadId × Collective)},
+      (ids.mapM fun j => (arrived sem m own s j).map (j, ·)) = some cs → cs.map (·.1) = ids
+  | [], cs, h => by cases h; rfl
+  | j :: rest, cs, h => by
     rw [List.mapM_cons] at h
-    cases o with
-    | none => cases h
-    | some a =>
+    cases ha : arrived sem m own s j with
+    | none => rw [ha] at h; cases h
+    | some c =>
+      rw [ha] at h
       simp only [Option.map_some, Option.bind_eq_bind, Option.bind_some] at h
-      cases hr : (rest.mapM fun (x : ThreadId × Option α) => x.2.map (x.1, ·)) with
+      cases hr : (rest.mapM fun j => (arrived sem m own s j).map (j, ·)) with
       | none => rw [hr] at h; cases h
-      | some ms' =>
+      | some cs' =>
         rw [hr] at h
         cases h
-        simp [fst_of_mapM_zip hr]
+        simp [fst_of_mapM_arrived hr]
+
+/-- Reading the offers keeps the threads and their order. -/
+theorem fst_of_offers {s : Exec} :
+    ∀ {cs : List (ThreadId × Collective)} {ms : List (ThreadId × Collective × List Nat)},
+      offers m s cs = .ok ms → ms.map (·.1) = cs.map (·.1)
+  | [], ms, h => by cases h; rfl
+  | (j, c) :: rest, ms, h => by
+    unfold offers at h
+    cases hp : peek m j c.offer s with
+    | error e => rw [hp] at h; cases h
+    | ok d =>
+      rw [hp] at h
+      cases hr : offers m s rest with
+      | error e => rw [hr] at h; cases h
+      | ok ms' =>
+        rw [hr] at h
+        cases h
+        simp [fst_of_offers hr]
 
 /-- A meeting is that of a collective instruction whose guard holds. -/
 theorem meeting_of_meeting? {s : Exec}
@@ -291,27 +309,35 @@ theorem meeting_of_meeting? {s : Exec}
     · next hg => exact ⟨st, c, hc, hg, (Option.some.inj h).symm⟩
     · cases h
 
+/-- The members of a meeting are the threads its terms name, in the order of their
+lanes. -/
+theorem members_of_meeting {c : Collective} {s : Exec} {own : Meet}
+    {ms : List (ThreadId × Collective × List Nat)} (ho : peek m id c.meets s = .ok own)
+    (h : meeting sem m id c s = .ok (some ms)) : ms.map (·.1) = named s.machine id own.mask := by
+  unfold meeting at h
+  rw [ho] at h
+  simp only [Except.bind] at h
+  split at h
+  · split at h
+    · cases h
+    · next cs hcs =>
+      cases hf : offers m s cs with
+      | error e => rw [hf] at h; cases h
+      | ok ms' =>
+        rw [hf] at h
+        cases h
+        rw [fst_of_offers hf, fst_of_mapM_arrived hcs]
+  · cases h
+
 /-- The members of a meeting are running threads. -/
 theorem running_of_mem_meeting {c : Collective} {s : Exec}
     {ms : List (ThreadId × Collective × List Nat)} (h : meeting sem m id c s = .ok (some ms))
     {j : ThreadId} (hj : j ∈ ms.map (·.1)) : s.machine.running j = true := by
-  unfold meeting at h
   cases ho : peek m id c.meets s with
-  | error e => rw [ho] at h; cases h
+  | error e => unfold meeting at h; rw [ho] at h; cases h
   | ok own =>
-    rw [ho] at h
-    simp only [Except.bind] at h
-    split at h
-    · cases hmp : (named s.machine id own.mask).mapM (arrival sem m own s) with
-      | error e => rw [hmp] at h; cases h
-      | ok offers =>
-        rw [hmp] at h
-        simp only [Except.map, Except.ok.injEq] at h
-        have hf := fst_of_mapM_zip h
-        rw [hf] at hj
-        obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hj
-        exact running_of_mem_named (List.of_mem_zip (a := x.1) (b := x.2) hx).1
-    · cases h
+    rw [members_of_meeting ho h] at hj
+    exact running_of_mem_named hj
 
 /-- A step advances the thread it is named by, and threads that are running. -/
 theorem running_of_mem_movers {s : Exec} {id' : ThreadId} (h : id' ∈ movers sem m id s) :

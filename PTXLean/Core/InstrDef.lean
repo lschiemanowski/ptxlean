@@ -32,8 +32,8 @@ thread that takes part (`Collective`):
 * its **terms** (`meets`): which lanes it names and what has to agree for threads to meet
   (`Meet`);
 * its **offer**: what it brings for the others, read from its operands;
-* its **accept**: what the thread does once the group has met, given what it brought and
-  what each lane brought.
+* its **accept**: what the thread does once the group has met, given its lane, what it
+  brought and what each lane brought.
 
 The kernel does the meeting (`Step.group`): it decides who takes part, runs every offer
 before any accept, and advances all of them in one step. An instruction cannot read
@@ -76,9 +76,9 @@ structure Collective where
   meets  : Prog Eff Meet
   /-- What the thread brings for the others. It is read only of a thread that takes part. -/
   offer  : Prog Eff (List Nat)
-  /-- What a thread does once the group has met: for what it brought and what each lane
-  brought, nothing for a lane that does not take part. -/
-  accept : List Nat → (Nat → Option (List Nat)) → Prog Eff Control
+  /-- What a thread does once the group has met: for its lane, what it brought, and what
+  each lane brought, nothing for a lane that does not take part. -/
+  accept : Nat → List Nat → (Nat → Option (List Nat)) → Prog Eff Control
 
 /-- The dynamic half of an instruction set: what each decoded form does. -/
 structure Semantics (Form : Type u) where

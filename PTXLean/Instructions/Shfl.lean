@@ -21,7 +21,7 @@ mask names execute it together, in one step of the machine.
 
 * On what **terms** a thread meets others (`meets`): the mode, which is the qualifier, and
   its mask. These are read first, and of them alone it depends whether threads meet.
-* What a thread **offers** (`offer`): its `a`, and with it its `b`, its `c` and its lane.
+* What a thread **offers** (`offer`): its `a`, and with it its `b` and its `c`.
   It is read only of a thread that takes part; if it cannot be read, as when `a` was
   never written, the step of the group is undefined.
 * What a thread **does** when all have arrived (`accept`): it computes its source lane `j`
@@ -200,17 +200,16 @@ def source (mode : Mode) (lane b c : Nat) : Nat × Bool :=
 def meets (f : Form) : Prog Eff Meet :=
   (Sem.read .u32 f.mask).bind fun mask => .pure { key := [f.mode.code], mask := mask.toNat }
 
-/-- What a thread offers: its `a`, and with it its `b`, its `c` and its lane, which are
-for itself. -/
+/-- What a thread offers: its `a`, and with it its `b` and its `c`, which are for itself. -/
 def offer (f : Form) : Prog Eff (List Nat) :=
   (Sem.read .b32 f.a).bind fun a => (Sem.read .b32 f.b).bind fun b =>
-    (Sem.read .b32 f.c).bind fun c => (Sem.sreg .laneid).bind fun lane =>
-      .pure [a.toNat, b.toNat, c.toNat, lane.toNat]
+    (Sem.read .b32 f.c).bind fun c => .pure [a.toNat, b.toNat, c.toNat]
 
-/-- The `a` a thread gets from lane `j`: its own if `j` is its lane; what that lane
-brought; or, if the lane brought nothing, bits the oracle chooses. -/
-def taken (own : List Nat) (table : Nat → Option (List Nat)) (j : Nat) : Prog Eff (BitVec 32) :=
-  if j == own.getD 3 0 then .pure (BitVec.ofNat 32 (own.getD 0 0))
+/-- The `a` a thread at `lane` gets from lane `j`: its own if `j` is its lane; what that
+lane brought; or, if the lane brought nothing, bits the oracle chooses. -/
+def taken (lane : Nat) (own : List Nat) (table : Nat → Option (List Nat)) (j : Nat) :
+    Prog Eff (BitVec 32) :=
+  if j == lane then .pure (BitVec.ofNat 32 (own.getD 0 0))
   else
     match table j with
     | some d => .pure (BitVec.ofNat 32 (d.getD 0 0))
@@ -218,9 +217,10 @@ def taken (own : List Nat) (table : Nat → Option (List Nat)) (j : Nat) : Prog 
 
 /-- What a thread does when all have arrived: it takes the `a` of its source lane and
 writes it to `d`, and whether the lane was in range to `p`. -/
-def accept (f : Form) (own : List Nat) (table : Nat → Option (List Nat)) : Prog Eff Control :=
-  let src := source f.mode (own.getD 3 0) (own.getD 1 0) (own.getD 2 0)
-  (taken own table src.1).bind fun v =>
+def accept (f : Form) (lane : Nat) (own : List Nat) (table : Nat → Option (List Nat)) :
+    Prog Eff Control :=
+  let src := source f.mode lane (own.getD 1 0) (own.getD 2 0)
+  (taken lane own table src.1).bind fun v =>
     (Sem.write .b32 f.dst v).bind fun _ =>
       match f.p with
       | some p =>
@@ -238,6 +238,59 @@ def exec (_ : Form) : Prog Eff Control :=
 /-- What the decoder accepts is well typed. -/
 theorem typed_of_decode {i : LInstr} {f : Form} (h : decode i = .ok f) : f.typed = true :=
   typed_of_bind_checked h
+
+/-! ## What the three programs do
+
+For the laws of a step of the group (`Instructions/Steps.lean`). -/
+
+section Laws
+
+variable {d : Decls} {id : ThreadId}
+
+/-- The terms of a form whose mask reads as `mk`: its mode, and the lanes of `mk`. -/
+theorem run_meets {s : Exec} (f : Form) {mk : BitVec DataType.u32.width}
+    (hm : Interp.Reads d id .u32 f.mask s mk) :
+    Interp.run d id (meets f) s = .ok (⟨[f.mode.code], mk.toNat⟩, s) := by
+  unfold meets
+  rw [Interp.run_bind_of_ok _ _ hm]
+  rfl
+
+/-- What a form offers whose sources read as `a`, `b` and `c`. -/
+theorem run_offer {s : Exec} (f : Form) {a b c : BitVec DataType.b32.width}
+    (ha : Interp.Reads d id .b32 f.a s a) (hb : Interp.Reads d id .b32 f.b s b)
+    (hc : Interp.Reads d id .b32 f.c s c) :
+    Interp.run d id (offer f) s = .ok ([a.toNat, b.toNat, c.toNat], s) := by
+  unfold offer
+  rw [Interp.run_bind_of_ok _ _ ha, Interp.run_bind_of_ok _ _ hb, Interp.run_bind_of_ok _ _ hc]
+  rfl
+
+/-- A thread takes what its source lane brought, if that lane brought something; the
+oracle is not asked. For its own lane that is its own `a`. -/
+theorem taken_of_table {lane : Nat} {own : List Nat} {table : Nat → Option (List Nat)} {j : Nat}
+    {dj : List Nat} (h : table j = some dj) (hown : j = lane → dj.getD 0 0 = own.getD 0 0) :
+    taken lane own table j = .pure (BitVec.ofNat 32 (dj.getD 0 0)) := by
+  unfold taken
+  by_cases e : j = lane
+  · rw [if_pos (by simp [e]), hown e]
+  · rw [if_neg (by simp [e]), h]
+
+/-- **What the accept of a form without a second destination does**, when its source
+lane brought something: the destination is set to what was taken, nothing else changes,
+and control goes on. -/
+theorem behaves_accept {s : Exec} (f : Form) {lane : Nat} {own : List Nat}
+    {table : Nat → Option (List Nat)} {v : BitVec 32} (hp : f.p = none)
+    (ht : taken lane own table (source f.mode lane (own.getD 1 0) (own.getD 2 0)).1 = .pure v)
+    (hw : Interp.Writes d id .b32 f.dst s) :
+    Interp.Behaves d id (accept f lane own table) s
+      (.ok (.next, Interp.setDest id .b32 f.dst v s)) := by
+  have e : accept f lane own table =
+      (Sem.write .b32 f.dst v).bind fun _ => Prog.pure Control.next := by
+    unfold accept
+    simp only [ht, Prog.pure_bind, hp]
+  rw [e]
+  exact (hw.behaves_bind v _ _).mpr (Interp.behaves_pure _ _)
+
+end Laws
 
 /-! ## The source lane -/
 

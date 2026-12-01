@@ -190,37 +190,47 @@ def named (M : Machine) (id : ThreadId) (mask : Nat) : List ThreadId :=
     let j : ThreadId := ⟨id.cta, Launch.warp id.thread * warpSize + i⟩
     if M.running j then some j else none
 
-/-- What thread `j` brings to a meeting on the terms `own`: its offer, if it is at a
-collective instruction, its guard holds, and its terms are those. Nothing otherwise: it
-has not arrived, and the others wait.
+/-- Thread `j` has arrived for a meeting on the terms `own`: it is at a collective
+instruction, its guard holds, and its terms are those. The form it is at is the answer.
 
-Whether it has arrived is decided before its offer is read. A thread whose guard or terms
-cannot be read has not arrived: that is a failure of its own instruction, for its own
-step to report, and not of a thread that happens to name it. Only the offer of a thread
-that takes part is read, and if that fails, the step of the group fails. -/
-def arrival (sem : Semantics Form) (m : LModule Form) (own : Meet) (s : Exec)
-    (j : ThreadId) : Except Stop (Option (Collective × List Nat)) :=
+A thread whose guard or terms cannot be read has not arrived: that is a failure of its
+own instruction, for its own step to report, and not of a thread that happens to name
+it. -/
+def arrived (sem : Semantics Form) (m : LModule Form) (own : Meet) (s : Exec)
+    (j : ThreadId) : Option Collective :=
   match collective? sem m s.machine j with
-  | none => .ok none
+  | none => none
   | some (st, c) =>
     match guardHolds m j st s with
     | .ok true =>
       match peek m j c.meets s with
-      | .ok mt => if mt == own then (peek m j c.offer s).map fun d => some (c, d) else .ok none
-      | .error _ => .ok none
-    | _ => .ok none
+      | .ok mt => if mt == own then some c else none
+      | .error _ => none
+    | _ => none
+
+/-- What the threads that have arrived bring, in the order given. If an offer cannot be
+read, that is a failure. -/
+def offers (m : LModule Form) (s : Exec) :
+    List (ThreadId × Collective) → Except Stop (List (ThreadId × Collective × List Nat))
+  | []           => .ok []
+  | (j, c) :: cs => (peek m j c.offer s).bind fun d => (offers m s cs).map ((j, c, d) :: ·)
 
 /-- The threads that meet with thread `id` at its collective instruction `c`, in the order
 of their lanes, with what each brings; nothing if one of them has not arrived. It is
 undefined if the thread does not name itself: "the behavior of `shfl.sync` is undefined if
-the executing thread is not in the `membermask`". -/
+the executing thread is not in the `membermask`".
+
+There are two passes. First it is settled that every thread the mask names has arrived,
+from the guards and the terms alone. Only then are the offers read. So a thread that
+still waits for one of them does not fail on the data of another, which is the order of
+the spec too: "wait for all threads in membermask to arrive", and then the sources. -/
 def meeting (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (c : Collective)
     (s : Exec) : Except Stop (Option (List (ThreadId × Collective × List Nat))) :=
   (peek m id c.meets s).bind fun own =>
     if own.mask.testBit (Launch.lane id.thread) then
-      let ids := named s.machine id own.mask
-      (ids.mapM (arrival sem m own s)).map fun offers =>
-        (ids.zip offers).mapM fun (j, o) => o.map (j, ·)
+      match (named s.machine id own.mask).mapM fun j => (arrived sem m own s j).map (j, ·) with
+      | none    => .ok none
+      | some cs => (offers m s cs).map some
     else
       .error (.failed (.undefined (.violated
         "a thread that is not among the lanes its collective instruction names")))
@@ -234,7 +244,7 @@ offer was read before, so what one member writes is not what another one gets. -
 def accepts (m : LModule Form) (table : Nat → Option (List Nat)) :
     List (ThreadId × Collective × List Nat) → Exec → Except Stop Exec
   | [], s                => .ok s
-  | (j, c, d) :: rest, s => (thread (acting (c.accept d table)) m j s).bind (accepts m table rest)
+  | (j, c, d) :: rest, s => (thread (acting (c.accept (Launch.lane j.thread) d table)) m j s).bind (accepts m table rest)
 
 /-- **A step of the group thread `id` is in**, at its collective instruction `c`: if all
 have arrived, each does its part. If one has not, there is no step: the thread waits
@@ -301,8 +311,9 @@ def AcceptsAdmitted (m : LModule Form) (table : Nat → Option (List Nat)) :
     List (ThreadId × Collective × List Nat) → Exec → Prop
   | [], _                => True
   | (j, c, d) :: rest, s =>
-    Admitted (acting (c.accept d table)) m j s ∧
-      ∀ s1, thread (acting (c.accept d table)) m j s = .ok s1 → AcceptsAdmitted m table rest s1
+    Admitted (acting (c.accept (Launch.lane j.thread) d table)) m j s ∧
+      ∀ s1, thread (acting (c.accept (Launch.lane j.thread) d table)) m j s = .ok s1 →
+        AcceptsAdmitted m table rest s1
 
 /-- The oracle respected what this step asked of it: the instruction of the thread, or
 those of the members of its meeting. Only an accept can ask: the terms and the offers are

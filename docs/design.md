@@ -1706,8 +1706,9 @@ collective instruction whose guard holds, the step is that of the group the thre
    has arrived if it is at a collective instruction, its guard holds, and its terms are
    the same (`Step.arrival`). If one has not, there is no step: the thread waits
    (`Step.ready`).
-3. The offer of every member is read, and then every member does its accept, in the order
-   of the lanes, with what each lane brought. All of them move on.
+3. Only then is the offer of every member read, and then every member does its accept, in
+   the order of the lanes, with its lane, what it brought and what each lane brought. All
+   of them move on.
 
 It is one transition, and a schedule names it by any one of its members.
 
@@ -1744,16 +1745,49 @@ It is one transition, and a schedule names it by any one of its members.
   a step can do, says that the thread can step. As executed a step of a waiting thread
   stops, and the relation had that as a failure of the instruction; it is no outcome at
   all (`Step.not_takes_of_not_ready`).
-- *The same step, whoever names it.* The members and what they do depend on the mask and
-  the lanes only, so every member gives the same state and the same answers left
-  (checked by evaluation, `Tests/Instructions/Shfl.lean`; not proved).
+- *All have arrived before any offer is read* (after a third review). With three lanes
+  named, two at the instruction and one not yet, a lane failed on the unwritten source of
+  the other lane that was there, although it should still have waited for the third. The
+  meeting is now two passes: first that every named thread has arrived, from guards and
+  terms alone; then the offers. That is the order of the spec's pseudocode too.
+- *The same step, whoever names it* (`Step.meeting?_eq_of_mem`, `step_eq_of_mem`,
+  `takes_iff_of_mem`; proved). Every member of a meeting finds the same meeting: the same
+  terms, the same threads in the order of their lanes, the same offers. So the step, the
+  threads it advances, its outcomes and the answers of the oracle that are left are the
+  same whichever member a schedule names.
+- *The laws* (`Core/Logic/Group.lean`, `Instructions/Steps.lean`; 2026-12-01).
+  - A meeting follows from facts about its members (`Step.meeting_eq`): each is at a
+    collective instruction, its guard holds, its terms are those asked for
+    (`Step.arrived_of`), and its offer reads as given.
+  - The members then do their parts one after the other (`Step.Accepts`), and each part is
+    an ordinary step of that thread, of the instruction set that executes its accept
+    (`Step.acting`). So every law about a step of a thread applies as it is.
+  - The step of the group has exactly that outcome (`Step.takes_group`):
+    `Step.Takes ... out ↔ out = .ok s'`. Existence, uniqueness, that the thread could
+    step, and that the oracle was held to what was asked are one statement.
+  - What is known of a member is what is known of a thread alone, its frame
+    (`Step.InCall`), and a step gives the frame of each member afterwards and that
+    everything but those threads is as it was (`Step.KeptAll`). No invariant for a warp
+    was needed. An operand and a guard are described by the frame alone (`Step.Operand`,
+    `Step.Guard`), so that they hold in every state in which the thread is in that call,
+    whatever the other members have written in the meantime.
+  - `Shfl.step_group` is that for `shfl.sync`, when every source lane is the lane of a
+    member: each member has the `a` of its source lane in its destination and is one
+    statement further, and the oracle is not asked.
+  - *Applied* (`Tests/Instructions/ShflLaw.lean`): 32 lanes with any values `x i` in a
+    register that is both source and destination of `shfl.sync.bfly`; after the step lane
+    `i` holds `x (i ^^^ 1)`, named by any of the 32 threads. The state is not computed.
+- *The accept gets its lane from the kernel* (the same day). The offer of `shfl.sync` read
+  `%laneid` to tell the accept where the thread is. The kernel knows the lane, which is
+  what the table of offers is indexed by, and passes it.
 - *What stays as it was.* `Step.thread` and every law about it. At an instruction that is
   not collective `Step.step` is `Step.thread` (`Step.step_of_plain`), and a module
   without a collective instruction is `Step.Plain`, an instance a proof about such a
   kernel declares once (`Kernels/Dot/Proof.lean`).
-- *Not done:* laws for a group step that a proof about a kernel with `shfl.sync` would
-  use; that the step is the same for every member, as a theorem; groups other than lanes
-  of a warp.
+- *Not done:* the law of `shfl.sync` for a source lane that brings nothing, with the
+  answers of the oracle in the order of the lanes, and for a form with a second
+  destination; a whole launch of a kernel with `shfl.sync`, which needs the part of `Run`
+  about steps of several threads in any order; groups other than lanes of a warp.
 
 One transition is one of:
 

@@ -410,6 +410,26 @@ example : (stop 2 unwritten (each 2 3 ++ [0]), stop 2 unwritten (each 2 3 ++ [1]
     = (some (.failed (.undefined (.unwritten ⟨4, ⟨u32, 1⟩⟩))),
        some (.failed (.undefined (.unwritten ⟨4, ⟨u32, 1⟩⟩)))) := by decide +kernel
 
+/-- Three threads, all named. Only lane 0 writes `%x`, the source.
+
+```
+3  @%even mov.u32 %x, 7
+4  shfl.sync.bfly.b32 %d, %x, 1, 31, 7
+``` -/
+def groupOfThree : List Stmt :=
+  [ins "mov" ["u32"] [r "%x", n 7] (gd "%even"), shfl "bfly" (r "%d") "%x" 1 31 7]
+
+-- Lanes 0 and 1 are at the instruction, and lane 2 is not yet. Lane 0 waits: that all have
+-- arrived is settled before the offer of any is read, so the `%x` of lane 1, which was
+-- never written, is not looked at. (Found in a review: lane 0 could step, and failed on it.)
+example : can 3 groupOfThree (each 2 4) 0 = some (false, [0]) := by decide +kernel
+example : stop 3 groupOfThree (each 2 4 ++ [0])
+    = some (.failed (.unsupported "a thread that waits for the others its instruction names")) := by
+  decide +kernel
+-- When lane 2 has arrived, they meet, and then the offer of lane 1 cannot be read.
+example : stop 3 groupOfThree (each 3 4 ++ [0])
+    = some (.failed (.undefined (.unwritten ⟨4, ⟨u32, 1⟩⟩))) := by decide +kernel
+
 /-- Both lanes take lane 2, which has no thread: each gets bits of the oracle. -/
 def bothAsk : List Stmt := [shfl "idx" (r "%d") "%a" 2 31 3]
 
@@ -433,7 +453,7 @@ def asking : Semantics IForm :=
     collective := fun _ => some {
       meets := .pure ⟨[], 1⟩,
       offer := (Sem.choose (.bits 1) fun v => v.toNat = 1).bind fun v => .pure [v.toNat],
-      accept := fun _ _ => .pure .next } }
+      accept := fun _ _ _ => .pure .next } }
 
 example : ((after 1 swap []).bind fun (m, r) => r.toOption.bind fun s =>
       match Step.step asking m ⟨0, 0⟩ { s with oracle := [0] } with
