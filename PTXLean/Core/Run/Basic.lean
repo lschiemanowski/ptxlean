@@ -10,9 +10,9 @@ program's choice. It is given with the run, as the oracle's answers are: a **sch
 the list of the threads that step, in order.
 
 ```
-Run.exec     the run as executed: one `Step.thread` for each thread of the schedule
+Run.exec     the run as executed: one `Step.step` for each thread of the schedule
 Run.Behaves  what a launch can do: a run in which every step is a behaviour of a thread
-             that is running
+             that is running and can step
 Run.Completes, Run.Ends, Run.Fails
              a behaviour after which every thread has exited; that there is one; that
              there is a behaviour that fails
@@ -20,13 +20,29 @@ Run.Reaches  a behaviour of `k` steps of one thread, from one state to another
 ```
 
 **Executed and allowed.** `Run.exec` takes whatever the schedule and the oracle say, as
-`Step.thread` takes whatever the oracle says. `Run.Behaves` is the statement about the
-program: each thread of the schedule was running when its turn came, and each step is a
-behaviour (`Step.Behaves`), so the oracle respected what the instructions asked of it. A
-schedule that names a thread that has exited, or one the launch does not have, is no
-behaviour, although `Run.exec` gives it an outcome (a step of such a thread stops as not
-defined). There is one implementation of a step, and `Run.Behaves` is `Run.exec` together
-with these conditions, as `Step.Behaves` is `Step.thread` together with its condition.
+`Step.step` takes whatever the oracle says. `Run.Behaves` is the statement about the
+program: each thread of the schedule was running and could step when its turn came, and
+each step is a behaviour (`Step.Takes`), so the oracle respected what the instructions
+asked of it. A schedule that names a thread that has exited, one the launch does not
+have, or one that waits for another thread, is no behaviour, although `Run.exec` gives it
+an outcome (a step of such a thread stops as not defined). There is one implementation of
+a step, and `Run.Behaves` is `Run.exec` together with these conditions, as `Step.Takes`
+is `Step.step` together with its condition.
+
+**A thread of the schedule names a step, and a step can advance several threads.** At a
+collective instruction the threads its mask names step together (`Step.group`), and the
+schedule names that step by any one of them: the step is the same. So a thread that is
+not in a schedule may have been advanced, by a step of its group that another member
+named. `Step.movers` are the threads a step advances, and a thread no step of a run
+advances is as it was (`Run.Unmoved`, `Run.exec_thread_of_unmoved`). In a module without
+a collective instruction every step advances the thread that names it and no other
+(`Step.Plain`).
+
+**Waiting.** A thread at a collective instruction cannot step until the threads it names
+have arrived (`Step.ready`). A schedule that names it before that is no behaviour: it
+cannot make a launch fail while the thread it waits for could still step. If that thread
+never arrives, no schedule goes on from there with the waiting thread, and the launch
+does not end.
 
 **A schedule is the steps taken.** A run that fails ends there: the schedule of a
 behaviour that fails has the failing step as its last. So the schedule of a behaviour says
@@ -46,7 +62,7 @@ the oracle of the first state.
 launch that ends does so in one state, and every behaviour is a prefix of that run
 (`Run/Lemmas.lean`). No fairness is needed for that.
 
-Not here yet: steps of a group of threads, steps of the environment, and waiting; a
+Not here yet: steps of the environment, and waiting in a later phase of an instruction; a
 schedule will then name transitions of these kinds too. Nothing says yet that every thread
 that can step is given a turn (fairness), which a statement that a launch of several
 threads ends will need.
@@ -58,12 +74,6 @@ namespace PTX
 
 universe u
 
-/-- Thread `id` is running: it is a thread of the machine and has not exited. -/
-def Machine.running (M : Machine) (id : ThreadId) : Bool :=
-  match M.thread? id with
-  | some t => !t.done
-  | none   => false
-
 namespace Run
 
 variable {Form : Type u}
@@ -71,21 +81,21 @@ variable {Form : Type u}
 /-- The threads that step, in order. -/
 abbrev Schedule := List ThreadId
 
-/-- The run as executed: the threads of the schedule each take a step, in order. It stops
-with the first step that stops. -/
+/-- The run as executed: the threads of the schedule each take a step, alone or with their
+group, in order. It stops with the first step that stops. -/
 def exec (sem : Semantics Form) (m : LModule Form) : Schedule → Exec → Except Stop Exec
   | [], s        => .ok s
-  | id :: ids, s => (Step.thread sem m id s).bind (exec sem m ids)
+  | id :: ids, s => (Step.step sem m id s).bind (exec sem m ids)
 
-/-- The schedule and the oracle are ones the launch can have: each thread is running when
-its turn comes, the oracle respected what its instruction asked, and a step that stops is
-the last. -/
+/-- The schedule and the oracle are ones the launch can have: each thread is running and
+can step when its turn comes, the oracle respected what the step asked, and a step that
+stops is the last. -/
 def Admitted (sem : Semantics Form) (m : LModule Form) : Schedule → Exec → Prop
   | [], _        => True
   | id :: ids, s =>
-    s.machine.running id = true ∧ Step.Admitted sem m id s ∧
-      (∀ s1, Step.thread sem m id s = .ok s1 → Admitted sem m ids s1) ∧
-      (∀ e, Step.thread sem m id s = .error e → ids = [])
+    s.machine.running id = true ∧ Step.ready sem m id s = true ∧ Step.Allowed sem m id s ∧
+      (∀ s1, Step.step sem m id s = .ok s1 → Admitted sem m ids s1) ∧
+      (∀ e, Step.step sem m id s = .error e → ids = [])
 
 /-- What a launch can do from a state: under this schedule it came to this state, or
 failed with this failure at its last step. That the oracle has no answer is not among the
@@ -113,6 +123,13 @@ steps of that thread has that behaviour. Steps one after the other add up
 def Reaches (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (k : Nat) (s s' : Exec) :
     Prop :=
   Behaves sem m (List.replicate k id) s (.ok s')
+
+/-- No step of the run advances thread `id'`: it is not among the threads any step of the
+schedule advances. -/
+def Unmoved (sem : Semantics Form) (m : LModule Form) (id' : ThreadId) : Schedule → Exec → Prop
+  | [], _        => True
+  | id :: ids, s =>
+    id' ∉ Step.movers sem m id s ∧ ∀ s1, Step.step sem m id s = .ok s1 → Unmoved sem m id' ids s1
 
 /-- No thread but `id` is running. -/
 def Sole (M : Machine) (id : ThreadId) : Prop :=

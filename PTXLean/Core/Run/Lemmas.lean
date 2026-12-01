@@ -8,8 +8,8 @@ public import PTXLean.Core.Run.Basic
 Runs taken apart and put together, so that clients do not unfold `Run.exec`:
 
 * `Run.behaves_nil`, `Run.behaves_cons`, `Run.behaves_singleton`: a behaviour is a step
-  that is a behaviour of a running thread, and then a behaviour from the state it gives;
-  or a step that fails, as the last.
+  that is a behaviour of a thread that is running and can step (`Step.Takes`), and then a
+  behaviour from the state it gives; or a step that fails, as the last.
 * `Run.behaves_append`, `Run.Behaves.append`, `Run.Behaves.step`: behaviours one after
   the other are a behaviour, and a behaviour splits at every point of its schedule.
 * `Run.behaves_unique`: a schedule has at most one behaviour from a state.
@@ -17,7 +17,9 @@ Runs taken apart and put together, so that clients do not unfold `Run.exec`:
 What a run cannot do, for any instruction set:
 
 * `Run.exec_launch`: the launch record does not change.
-* `Run.exec_thread_of_not_mem`: a thread that takes no step is as it was.
+* `Run.exec_thread_of_unmoved`: a thread that no step of the run advances is as it was;
+  in a module without a collective instruction that is every thread the schedule does
+  not name (`Run.exec_thread_of_not_mem`).
 * `Run.exec_oracle`: the oracle is only used up, from the front.
 
 The end of a launch:
@@ -80,14 +82,14 @@ variable {Form : Type u} {sem : Semantics Form} {m : LModule Form}
 @[simp] theorem exec_nil (s : Exec) : exec sem m [] s = .ok s := rfl
 
 theorem exec_cons (id : ThreadId) (ids : Schedule) (s : Exec) :
-    exec sem m (id :: ids) s = (Step.thread sem m id s).bind (exec sem m ids) := rfl
+    exec sem m (id :: ids) s = (Step.step sem m id s).bind (exec sem m ids) := rfl
 
 /-- A run that does not stop is a step that does not stop, and then a run. -/
 theorem exec_cons_ok {id : ThreadId} {ids : Schedule} {s s' : Exec} :
     exec sem m (id :: ids) s = .ok s' ↔
-      ∃ s1, Step.thread sem m id s = .ok s1 ∧ exec sem m ids s1 = .ok s' := by
+      ∃ s1, Step.step sem m id s = .ok s1 ∧ exec sem m ids s1 = .ok s' := by
   rw [exec_cons]
-  cases h : Step.thread sem m id s with
+  cases h : Step.step sem m id s with
   | error e =>
     constructor
     · intro h'; cases h'
@@ -104,7 +106,7 @@ theorem exec_append (xs ys : Schedule) (s : Exec) :
   | nil => rfl
   | cons id xs ih =>
     rw [List.cons_append, exec_cons, exec_cons]
-    cases Step.thread sem m id s with
+    cases Step.step sem m id s with
     | error e => rfl
     | ok s1 => exact ih s1
 
@@ -115,19 +117,36 @@ theorem exec_launch {ids : Schedule} {s s' : Exec} (h : exec sem m ids s = .ok s
   | nil => cases h; rfl
   | cons id ids ih =>
     obtain ⟨s1, h1, h2⟩ := exec_cons_ok.mp h
-    exact (ih h2).trans (Step.thread_launch h1)
+    exact (ih h2).trans (Step.step_launch h1)
 
-/-- A thread that takes no step is as it was. -/
-theorem exec_thread_of_not_mem {ids : Schedule} {s s' : Exec} {id' : ThreadId}
-    (hn : id' ∉ ids) (h : exec sem m ids s = .ok s') :
+/-- A thread that no step of the run advances is as it was. -/
+theorem exec_thread_of_unmoved {ids : Schedule} {s s' : Exec} {id' : ThreadId}
+    (hn : Unmoved sem m id' ids s) (h : exec sem m ids s = .ok s') :
     s'.machine.thread? id' = s.machine.thread? id' := by
   induction ids generalizing s with
   | nil => cases h; rfl
   | cons id ids ih =>
     obtain ⟨s1, h1, h2⟩ := exec_cons_ok.mp h
-    have hne : id ≠ id' := fun e => hn (e ▸ List.mem_cons_self)
-    exact (ih (fun hm => hn (List.mem_cons_of_mem _ hm)) h2).trans
-      (Step.thread_thread_of_ne hne h1)
+    exact (ih (hn.2 s1 h1) h2).trans (Step.step_thread_of_not_mem hn.1 h1)
+
+/-- In a module without a collective instruction, a thread the schedule does not name is
+advanced by no step. -/
+theorem unmoved_of_not_mem [Step.Plain sem m] {id' : ThreadId} :
+    ∀ {ids : Schedule} {s : Exec}, id' ∉ ids → Unmoved sem m id' ids s
+  | [], _, _ => trivial
+  | id :: ids, s, hn => by
+    refine ⟨?_, fun s1 _ => unmoved_of_not_mem fun hm => hn (List.mem_cons_of_mem _ hm)⟩
+    rw [Step.movers_of_plain (Step.Plain.collective? s.machine id)]
+    intro hm
+    exact hn (by simp at hm; simp [hm])
+
+/-- In a module without a collective instruction, a thread that takes no step is as it
+was. With a collective instruction that is not so: a thread is also advanced by the step
+of its group that another member is named for (`exec_thread_of_unmoved`). -/
+theorem exec_thread_of_not_mem [Step.Plain sem m] {ids : Schedule} {s s' : Exec}
+    {id' : ThreadId} (hn : id' ∉ ids) (h : exec sem m ids s = .ok s') :
+    s'.machine.thread? id' = s.machine.thread? id' :=
+  exec_thread_of_unmoved (unmoved_of_not_mem hn) h
 
 /-- The oracle is only used up, from the front. -/
 theorem exec_oracle {ids : Schedule} {s s' : Exec} (h : exec sem m ids s = .ok s') :
@@ -136,7 +155,7 @@ theorem exec_oracle {ids : Schedule} {s s' : Exec} (h : exec sem m ids s = .ok s
   | nil => cases h; exact ⟨[], rfl⟩
   | cons id ids ih =>
     obtain ⟨s1, h1, h2⟩ := exec_cons_ok.mp h
-    obtain ⟨u1, e1⟩ := Step.thread_oracle h1
+    obtain ⟨u1, e1⟩ := Step.step_oracle h1
     obtain ⟨u2, e2⟩ := ih h2
     exact ⟨u1 ++ u2, by rw [List.append_assoc, ← e2]; exact e1⟩
 
@@ -152,43 +171,43 @@ theorem behaves_nil {s : Exec} {out : Except Failure Exec} :
     | ok s' => cases h; rfl
   · rintro rfl; exact ⟨trivial, rfl⟩
 
-/-- A behaviour, taken apart at its first step: the thread is running, and either its step
-is a behaviour that does not fail and the rest is a behaviour from the state it gives, or
-its step fails and is the last. -/
+/-- A behaviour, taken apart at its first step: the thread is running, and either the step
+it takes is a behaviour that does not fail (`Step.Takes`, which says that it can step) and
+the rest is a behaviour from the state it gives, or its step fails and is the last. -/
 theorem behaves_cons {id : ThreadId} {ids : Schedule} {s : Exec} {out : Except Failure Exec} :
     Behaves sem m (id :: ids) s out ↔
       s.machine.running id = true ∧
-        ((∃ s1, Step.Behaves sem m id s (.ok s1) ∧ Behaves sem m ids s1 out) ∨
-         (∃ f, Step.Behaves sem m id s (.error f) ∧ ids = [] ∧ out = .error f)) := by
+        ((∃ s1, Step.Takes sem m id s (.ok s1) ∧ Behaves sem m ids s1 out) ∨
+         (∃ f, Step.Takes sem m id s (.error f) ∧ ids = [] ∧ out = .error f)) := by
   constructor
-  · rintro ⟨⟨hr, ha, hrest, hlast⟩, he⟩
+  · rintro ⟨⟨hr, hy, ha, hrest, hlast⟩, he⟩
     refine ⟨hr, ?_⟩
     rw [exec_cons] at he
-    cases ht : Step.thread sem m id s with
+    cases ht : Step.step sem m id s with
     | error e =>
       rw [ht] at he
       cases out with
       | ok s' => cases he
       | error f =>
         cases he
-        exact .inr ⟨f, ⟨ha, ht⟩, hlast _ ht, rfl⟩
+        exact .inr ⟨f, ⟨hy, ha, ht⟩, hlast _ ht, rfl⟩
     | ok s1 =>
       rw [ht] at he
-      exact .inl ⟨s1, ⟨ha, ht⟩, hrest s1 ht, he⟩
-  · rintro ⟨hr, ⟨s1, ⟨ha, ht⟩, har, her⟩ | ⟨f, ⟨ha, ht⟩, rfl, rfl⟩⟩
-    · have ht' : Step.thread sem m id s = .ok s1 := ht
-      refine ⟨⟨hr, ha, fun s2 h2 => ?_, fun e h2 => ?_⟩, ?_⟩
+      exact .inl ⟨s1, ⟨hy, ha, ht⟩, hrest s1 ht, he⟩
+  · rintro ⟨hr, ⟨s1, ⟨hy, ha, ht⟩, har, her⟩ | ⟨f, ⟨hy, ha, ht⟩, rfl, rfl⟩⟩
+    · have ht' : Step.step sem m id s = .ok s1 := ht
+      refine ⟨⟨hr, hy, ha, fun s2 h2 => ?_, fun e h2 => ?_⟩, ?_⟩
       · rw [ht'] at h2; cases h2; exact har
       · rw [ht'] at h2; cases h2
       · rw [exec_cons, ht']; exact her
-    · have ht' : Step.thread sem m id s = .error (.failed f) := ht
-      refine ⟨⟨hr, ha, fun s2 h2 => ?_, fun _ _ => rfl⟩, ?_⟩
+    · have ht' : Step.step sem m id s = .error (.failed f) := ht
+      refine ⟨⟨hr, hy, ha, fun s2 h2 => ?_, fun _ _ => rfl⟩, ?_⟩
       · rw [ht'] at h2; cases h2
       · rw [exec_cons, ht']; rfl
 
 /-- One step as a run. -/
 theorem behaves_singleton {id : ThreadId} {s : Exec} {out : Except Failure Exec} :
-    Behaves sem m [id] s out ↔ s.machine.running id = true ∧ Step.Behaves sem m id s out := by
+    Behaves sem m [id] s out ↔ s.machine.running id = true ∧ Step.Takes sem m id s out := by
   rw [behaves_cons]
   constructor
   · rintro ⟨hr, ⟨s1, hs, hb⟩ | ⟨f, hs, _, rfl⟩⟩
@@ -200,10 +219,18 @@ theorem behaves_singleton {id : ThreadId} {s : Exec} {out : Except Failure Exec}
     | error f => exact ⟨hr, .inr ⟨f, hs, rfl, rfl⟩⟩
 
 /-- A step that does not fail, and then a behaviour. -/
-theorem Behaves.step {id : ThreadId} {ids : Schedule} {s s1 : Exec} {out : Except Failure Exec}
-    (hr : s.machine.running id = true) (hs : Step.Behaves sem m id s (.ok s1))
+theorem Behaves.take {id : ThreadId} {ids : Schedule} {s s1 : Exec} {out : Except Failure Exec}
+    (hr : s.machine.running id = true) (hs : Step.Takes sem m id s (.ok s1))
     (hb : Behaves sem m ids s1 out) : Behaves sem m (id :: ids) s out :=
   behaves_cons.mpr ⟨hr, .inl ⟨s1, hs, hb⟩⟩
+
+/-- In a module without a collective instruction: a step of the thread that does not
+fail, and then a behaviour. -/
+theorem Behaves.step [Step.Plain sem m] {id : ThreadId} {ids : Schedule} {s s1 : Exec}
+    {out : Except Failure Exec}
+    (hr : s.machine.running id = true) (hs : Step.Behaves sem m id s (.ok s1))
+    (hb : Behaves sem m ids s1 out) : Behaves sem m (id :: ids) s out :=
+  Behaves.take hr ((Step.takes_of_plain (Step.Plain.collective? _ _)).mpr hs) hb
 
 /-- A behaviour splits at every point of its schedule: the first part did not fail and
 the second is a behaviour from the state it gives, or the first part failed and there is
@@ -285,8 +312,12 @@ theorem sole_of_init {l : Launch} {st : Start} {M : Machine} (h : Machine.init m
 
 /-- A step of the one thread leaves it the only one. -/
 theorem Sole.step {id : ThreadId} {s s1 : Exec} (hs : Sole s.machine id)
-    (h : Step.thread sem m id s = .ok s1) : Sole s1.machine id := fun id' hne => by
-  rw [Machine.running_congr (Step.thread_thread_of_ne (Ne.symm hne) h)]
+    (h : Step.step sem m id s = .ok s1) : Sole s1.machine id := fun id' hne => by
+  have hn : id' ∉ Step.movers sem m id s := fun hm => by
+    rcases Step.running_of_mem_movers hm with e | hr
+    · exact hne e
+    · rw [hs id' hne] at hr; cases hr
+  rw [Machine.running_congr (Step.step_thread_of_not_mem hn h)]
   exact hs id' hne
 
 /-- With one thread, the schedule of a behaviour names that thread only: it is determined
@@ -305,7 +336,7 @@ theorem behaves_sole {id : ThreadId} {ids : Schedule} {s : Exec} {out : Except F
       cases hr
     subst hid
     rcases hrest with ⟨s1, hstep, hb⟩ | ⟨f, _, hnil, _⟩
-    · have := ih (hs.step hstep.2) hb
+    · have := ih (hs.step hstep.2.2) hb
       rw [List.length_cons, List.replicate_succ, ← this]
     · subst hnil; rfl
 
@@ -389,8 +420,15 @@ theorem done_of_sole {M : Machine} {id : ThreadId} (hs : Sole M id)
 theorem Reaches.refl (id : ThreadId) (s : Exec) : Reaches sem m id 0 s s :=
   behaves_nil.mpr rfl
 
-/-- One step that is a behaviour of a running thread. -/
-theorem Reaches.step {id : ThreadId} {s s1 : Exec} (hr : s.machine.running id = true)
+/-- One step that a running thread takes, alone or with its group. -/
+theorem Reaches.take {id : ThreadId} {s s1 : Exec} (hr : s.machine.running id = true)
+    (hs : Step.Takes sem m id s (.ok s1)) : Reaches sem m id 1 s s1 :=
+  Behaves.take hr hs (behaves_nil.mpr rfl)
+
+/-- In a module without a collective instruction: one step that is a behaviour of a
+running thread. -/
+theorem Reaches.step [Step.Plain sem m] {id : ThreadId} {s s1 : Exec}
+    (hr : s.machine.running id = true)
     (hs : Step.Behaves sem m id s (.ok s1)) : Reaches sem m id 1 s s1 :=
   Behaves.step hr hs (behaves_nil.mpr rfl)
 

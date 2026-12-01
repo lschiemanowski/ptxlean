@@ -45,6 +45,10 @@ abbrev IForm := PTX.Instructions.Form
 
 theorem funcs_length : linked.funcs.length = 1 := by decide +kernel
 
+/-- The kernel has no instruction that threads execute together: every step of a launch
+of it is a step of one thread (`Step.Plain`). -/
+instance plain : Step.Plain semantics linked := ⟨by decide +kernel⟩
+
 /-- The kernel, and its instructions. -/
 def fn : LFunction IForm := (linked.funcs[0]?).get (by decide +kernel)
 def body : List (LStmt IForm) := fn.body.get (by decide +kernel)

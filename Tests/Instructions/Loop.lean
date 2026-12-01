@@ -65,6 +65,9 @@ def kernelBody : List Stmt :=
 def lm : LModule IForm :=
   ((link PTX.Instructions.decoder (modOf [kernel kernelBody])).toOption).get (by decide +kernel)
 
+/-- The kernel has no instruction that threads execute together. -/
+instance : Step.Plain semantics lm := ⟨by decide +kernel⟩
+
 /-- The kernel, and its instructions. -/
 def fn : LFunction IForm := (lm.funcs[0]?).get (by decide +kernel)
 def body : List (LStmt IForm) := fn.body.get (by decide +kernel)

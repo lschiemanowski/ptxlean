@@ -15,6 +15,7 @@ public import PTXLean.Instructions.Fma
 public import PTXLean.Instructions.Rcp
 public import PTXLean.Instructions.Mul
 public import PTXLean.Instructions.MulHalf
+public import PTXLean.Instructions.Shfl
 
 /-!
 # The instruction set
@@ -23,14 +24,18 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-So far there are fifteen, all pilots and all defined in part: `mov`, integer `add`, `ld`,
-`st`, `ret`, `bra`, `setp`, `call`, `fma`, `rcp`, floating-point and half-precision `mul`,
+So far there are sixteen, all pilots and all defined in part: `mov`, integer `add`, `ld`,
+`st`, `ret`, `bra`, `setp`, `call`, `fma`, `rcp`, `shfl.sync`, floating-point and
+half-precision `mul`,
 and floating-point, half-precision and mixed-precision `add`, which have the opcode of
 the integer one and a file each. A
 `mul` that is neither decodes as not defined yet. A vector load and a vector
 store are forms of their own (`ldVec`, `stVec`).
 Another opcode of PTX (`Instructions.opcodes`, the reserved instruction keywords of the
 spec) decodes as `unsupported`, and a word that is no opcode as `unknownOpcode`.
+
+`shfl.sync` is executed by the threads its mask names together (`collective`); every other
+form by one thread.
 
 A form names the type of its instruction as a feature, so the check of a module tests the
 instruction against the target in force, and not only the registers it uses: `mov.f64`
@@ -65,6 +70,7 @@ inductive Form where
   | rcp (f : Rcp.Form)
   | mul (f : Mul.Form)
   | mulHalf (f : MulHalf.Form)
+  | shfl (f : Shfl.Form)
 deriving DecidableEq, Repr
 
 /-- The second half of the decoder: the floating-point instructions that have one opcode
@@ -75,6 +81,7 @@ def decodeMore (i : LInstr) : Except DecodeError Form :=
   else if i.opcode == "rcp" then (Rcp.decode i).map .rcp
   else if i.opcode == "mul" && Mul.claims i then (Mul.decode i).map .mul
   else if i.opcode == "mul" && MulHalf.claims i then (MulHalf.decode i).map .mulHalf
+  else if i.opcode == "shfl" then (Shfl.decode i).map .shfl
   else if opcodes.contains i.opcode then unsupported (i.opcode ++ ": not defined yet")
   else .error (.unknownOpcode i.opcode)
 
@@ -118,6 +125,7 @@ def features : Form → List Feature
   | .rcp f => Rcp.features f
   | .mul f => Mul.features f
   | .mulHalf f => MulHalf.features f
+  | .shfl f => Shfl.features f
 
 /-- The static half. -/
 def decoder : Decoder Form := { decode, features }
@@ -140,8 +148,15 @@ def exec : Form → Prog Eff Control
   | .rcp f => Rcp.exec f
   | .mul f => Mul.exec f
   | .mulHalf f => MulHalf.exec f
+  | .shfl f => Shfl.exec f
 
-def semantics : Semantics Form := { exec }
+/-- The forms that threads execute together, with what each thread offers and does
+(`Semantics.collective`). So far that is `shfl.sync`. -/
+def collective : Form → Option Collective
+  | .shfl f => some (Shfl.collective f)
+  | _       => none
+
+def semantics : Semantics Form := { exec, collective }
 
 /-- The instruction set. -/
 def set : InstrSet Form := { decoder, semantics }
@@ -182,6 +197,7 @@ def Form.typed : Form → Bool
   | .rcp f => f.typed
   | .mul f => f.typed
   | .mulHalf f => f.typed
+  | .shfl f => f.typed
 
 /-- What the decoder accepts is well typed: the program of a decoded form does not stop
 because an operand does not fit (`Sem.read_ne_unsupported`, `Sem.write_ne_unsupported`). -/
@@ -204,7 +220,11 @@ theorem typed_of_decodeMore {i : LInstr} {f : Form} (h : decodeMore i = .ok f) :
         · cases hm : MulHalf.decode i with
           | error e => rw [hm] at h; cases h
           | ok g => rw [hm] at h; cases h; exact MulHalf.typed_of_decode hm
-        · split at h <;> cases h
+        · split at h
+          · cases hm : Shfl.decode i with
+            | error e => rw [hm] at h; cases h
+            | ok g => rw [hm] at h; cases h; exact Shfl.typed_of_decode hm
+          · split at h <;> cases h
 
 theorem typed_of_decode {cfg : Config} {i : LInstr} {f : Form} (h : decode cfg i = .ok f) :
     f.typed = true := by

@@ -62,8 +62,15 @@ is not at an instruction, and a step stops as `unsupported`. The spec does not s
 happens there. `ptxas` accepts a kernel without a final `ret`, and on an RTX 5090 it ends
 like one with it; the core makes no rule of that.
 
-Not here yet: steps of a group of threads, steps of the environment, waiting (a phase with
-a condition), and the choice of which thread steps next, which comes with `Run`.
+**A step of a group** (`step`, `group`). A collective form (`Semantics.collective`) is
+executed by the threads its mask names, together and in one step: every one of them reads
+what it brings, and then every one does its part with what the others brought. So a
+thread never sees a register another thread has already written in the same step. The
+step is named by any one of its members. Until all of them have arrived it cannot be
+taken (`ready`). `movers` are the threads a step advances.
+
+Not here yet: steps of the environment, waiting in a later phase, and groups other than
+the lanes of a warp.
 -/
 
 @[expose] public section
@@ -139,6 +146,143 @@ def thread (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (s : Exec) 
             { Interp.setThread id t' s' with oracle := o }
     else Interp.unsupported "an instruction in a phase after the first"
 
+/-! ## A step of a group
+
+A collective form is executed by the threads its mask names, in one step. Any of them can
+be the one a schedule names: the step is the same. -/
+
+/-- The instruction set that executes the program `p` whatever the form: how a thread
+that takes part in a group step is made to run its accept. -/
+def acting (p : Prog Eff Control) : Semantics Form := { exec := fun _ => p }
+
+/-- The collective instruction thread `id` is at, if it is at one. -/
+def collective? (sem : Semantics Form) (m : LModule Form) (M : Machine) (id : ThreadId) :
+    Option (LStmt Form × Collective) :=
+  (stmt? m M id).bind fun st =>
+    if phase M id = 0 then (sem.collective st.form).map (st, ·) else none
+
+/-- What a program of thread `j` says, without executing it: nothing changes, and the
+oracle is not asked. This is how the kernel reads a guard, the terms and the offer of a
+thread at a collective instruction, of which it does not yet know whether it takes part.
+A program that asks the oracle here has no meaning: there would be an answer that nothing
+uses up and nothing holds to what was asked. -/
+def peek {α : Type} (m : LModule Form) (j : ThreadId) (p : Prog Eff α) (s : Exec) :
+    Except Stop α :=
+  match Interp.exec m j p { s with oracle := [] } with
+  | .ok (a, _)        => .ok a
+  | .error .noAnswer  =>
+    Interp.unsupported "a collective instruction that asks the oracle before its threads have met"
+  | .error (.failed f) => .error (.failed f)
+
+/-- Whether the guard of the instruction holds for thread `id`. -/
+def guardHolds (m : LModule Form) (id : ThreadId) (st : LStmt Form) (s : Exec) :
+    Except Stop Bool :=
+  match st.guard with
+  | none => .ok true
+  | some (ref, negated) =>
+    (peek m id (Sem.read .pred ref.atom) s).map fun v => (v != 0) != negated
+
+/-- The threads of the warp of `id` at the lanes the mask names that are running, in the
+order of their lanes. A lane with no thread, or with one that has exited, is left out:
+"all non-exited threads corresponding to `membermask`". -/
+def named (M : Machine) (id : ThreadId) (mask : Nat) : List ThreadId :=
+  ((List.range warpSize).filter (mask.testBit ·)).filterMap fun i =>
+    let j : ThreadId := ⟨id.cta, Launch.warp id.thread * warpSize + i⟩
+    if M.running j then some j else none
+
+/-- What thread `j` brings to a meeting on the terms `own`: its offer, if it is at a
+collective instruction, its guard holds, and its terms are those. Nothing otherwise: it
+has not arrived, and the others wait.
+
+Whether it has arrived is decided before its offer is read. A thread whose guard or terms
+cannot be read has not arrived: that is a failure of its own instruction, for its own
+step to report, and not of a thread that happens to name it. Only the offer of a thread
+that takes part is read, and if that fails, the step of the group fails. -/
+def arrival (sem : Semantics Form) (m : LModule Form) (own : Meet) (s : Exec)
+    (j : ThreadId) : Except Stop (Option (Collective × List Nat)) :=
+  match collective? sem m s.machine j with
+  | none => .ok none
+  | some (st, c) =>
+    match guardHolds m j st s with
+    | .ok true =>
+      match peek m j c.meets s with
+      | .ok mt => if mt == own then (peek m j c.offer s).map fun d => some (c, d) else .ok none
+      | .error _ => .ok none
+    | _ => .ok none
+
+/-- The threads that meet with thread `id` at its collective instruction `c`, in the order
+of their lanes, with what each brings; nothing if one of them has not arrived. It is
+undefined if the thread does not name itself: "the behavior of `shfl.sync` is undefined if
+the executing thread is not in the `membermask`". -/
+def meeting (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (c : Collective)
+    (s : Exec) : Except Stop (Option (List (ThreadId × Collective × List Nat))) :=
+  (peek m id c.meets s).bind fun own =>
+    if own.mask.testBit (Launch.lane id.thread) then
+      let ids := named s.machine id own.mask
+      (ids.mapM (arrival sem m own s)).map fun offers =>
+        (ids.zip offers).mapM fun (j, o) => o.map (j, ·)
+    else
+      .error (.failed (.undefined (.violated
+        "a thread that is not among the lanes its collective instruction names")))
+
+/-- What each lane brought. -/
+def brought (ms : List (ThreadId × Collective × List Nat)) (lane : Nat) : Option (List Nat) :=
+  (ms.find? fun x => Launch.lane x.1.thread == lane).map (·.2.2)
+
+/-- The members of a meeting each do their part, in the order of their lanes. Every
+offer was read before, so what one member writes is not what another one gets. -/
+def accepts (m : LModule Form) (table : Nat → Option (List Nat)) :
+    List (ThreadId × Collective × List Nat) → Exec → Except Stop Exec
+  | [], s                => .ok s
+  | (j, c, d) :: rest, s => (thread (acting (c.accept d table)) m j s).bind (accepts m table rest)
+
+/-- **A step of the group thread `id` is in**, at its collective instruction `c`: if all
+have arrived, each does its part. If one has not, there is no step: the thread waits
+(`ready`). -/
+def group (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (c : Collective)
+    (s : Exec) : Except Stop Exec :=
+  (meeting sem m id c (enter id s)).bind fun
+    | some ms => accepts m (brought ms) ms (enter id s)
+    | none    => Interp.unsupported "a thread that waits for the others its instruction names"
+
+/-- **One step that thread `id` takes, alone or with its group.** At an ordinary
+instruction, and at a collective one whose guard fails, it is the step of the thread. At
+a collective instruction whose guard holds it is the step of the group. -/
+def step (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (s : Exec) :
+    Except Stop Exec :=
+  match collective? sem m s.machine id with
+  | none => thread sem m id s
+  | some (st, c) =>
+    match guardHolds m id st (enter id s) with
+    | .ok true => group sem m id c s
+    | _        => thread sem m id s
+
+/-- The meeting of thread `id`, if it is at a collective instruction whose guard holds;
+a failure on the way is a failure of the step. -/
+def meeting? (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (s : Exec) :
+    Option (Except Stop (Option (List (ThreadId × Collective × List Nat)))) :=
+  match collective? sem m s.machine id with
+  | none => none
+  | some (st, c) =>
+    match guardHolds m id st (enter id s) with
+    | .ok true => some (meeting sem m id c (enter id s))
+    | _        => none
+
+/-- **Thread `id` can take a step now.** It cannot while it waits at a collective
+instruction for a thread it names. A step that fails is a step. -/
+def ready (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (s : Exec) : Bool :=
+  match meeting? sem m id s with
+  | some (.ok none) => false
+  | _               => true
+
+/-- **The threads a step of thread `id` advances**: itself, or the members of its
+meeting. -/
+def movers (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (s : Exec) :
+    List ThreadId :=
+  match meeting? sem m id s with
+  | some (.ok (some ms)) => ms.map (·.1)
+  | _                    => [id]
+
 /-- The oracle respected what the instruction of this step asked of it. -/
 def Admitted (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (s : Exec) : Prop :=
   ∀ st d, stmt? m s.machine id = some st → phase s.machine id = 0 →
@@ -151,6 +295,31 @@ and of applying its control result; that the oracle has no answer is not among t
 def Behaves (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (s : Exec)
     (out : Except Failure Exec) : Prop :=
   Admitted sem m id s ∧ thread sem m id s = out.mapError .failed
+
+/-- The oracle respected what the members of a meeting asked of it, each in its turn. -/
+def AcceptsAdmitted (m : LModule Form) (table : Nat → Option (List Nat)) :
+    List (ThreadId × Collective × List Nat) → Exec → Prop
+  | [], _                => True
+  | (j, c, d) :: rest, s =>
+    Admitted (acting (c.accept d table)) m j s ∧
+      ∀ s1, thread (acting (c.accept d table)) m j s = .ok s1 → AcceptsAdmitted m table rest s1
+
+/-- The oracle respected what this step asked of it: the instruction of the thread, or
+those of the members of its meeting. Only an accept can ask: the terms and the offers are
+read without the oracle (`peek`). -/
+def Allowed (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (s : Exec) : Prop :=
+  match meeting? sem m id s with
+  | some (.ok (some ms)) => AcceptsAdmitted m (brought ms) ms (enter id s)
+  | some _               => True
+  | none                 => Admitted sem m id s
+
+/-- What a step that thread `id` takes, alone or with its group, can do: the thread can
+step, the oracle respected what was asked of it, and the step ended in this state, or with
+this failure. A thread that waits takes no step: it has no outcome here, and in
+particular it does not fail. -/
+def Takes (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (s : Exec)
+    (out : Except Failure Exec) : Prop :=
+  ready sem m id s = true ∧ Allowed sem m id s ∧ step sem m id s = out.mapError .failed
 
 end Step
 

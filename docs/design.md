@@ -1392,8 +1392,19 @@ interface:
   says** (8.2; `docs/deviations.md`). They are not defined. One of them needs the decoder
   to know that an instruction is guarded (`LInstr.guarded`, 6.2).
 
-To come with the first collective instruction: which threads execute a form together
-(`group : Form → Group`: a single thread, a warp, a warpgroup or a CTA).
+**Collective forms** (2026-12-01, with `shfl.sync`, the first). A form that threads of a
+warp execute together has, in place of one program, three for each thread that takes part
+(`Semantics.collective`, `Collective`): its *terms* (`meets`), which say which lanes it
+names and what has to agree for threads to meet; its *offer*, what it brings, read from
+its operands; and its *accept*, what it does once the group has met, given what it
+brought and what each lane brought. The kernel does the meeting (8.5). All are ordinary
+programs of one thread, so
+the laws of operands hold for them as they are, and an instruction still cannot read
+another thread's registers: it gets what the others offered.
+- *Rejected: one program for the group, with effects that name a lane.* It needs a second
+  family of effects and of laws, and gives an instruction the registers of other threads.
+- So far the group is lanes of a warp, named by a mask. A warpgroup or a CTA as the group
+  comes with the first instruction that has one.
 
 To come with the first instruction that waits: how a form says what it does in each
 phase (8.5). A program can return `phase k`, but `exec` gets only the form and no effect
@@ -1683,7 +1694,66 @@ What is built:
   the thread has started (`Step.thread_launch`, `thread_thread_of_ne`, `thread_oracle`,
   `thread_started`).
 
-To come: group steps, environment steps, waiting. Which thread steps next is in `Run` (8.6).
+To come: environment steps, and waiting in a later phase. Which thread steps next is in
+`Run` (8.6).
+
+**A step of a group** (2026-12-01; `Step.group`, `Step.step`, `Step/Group.lean`). At a
+collective instruction whose guard holds, the step is that of the group the thread meets:
+
+1. The thread's terms are read. They name lanes by a mask; if they do not name its own,
+   the behaviour is undefined, as the spec says for `shfl.sync`.
+2. The members are the threads at those lanes that have not exited (`Step.named`). Each
+   has arrived if it is at a collective instruction, its guard holds, and its terms are
+   the same (`Step.arrival`). If one has not, there is no step: the thread waits
+   (`Step.ready`).
+3. The offer of every member is read, and then every member does its accept, in the order
+   of the lanes, with what each lane brought. All of them move on.
+
+It is one transition, and a schedule names it by any one of its members.
+
+- *Why one transition.* What a member gets is what the others had when they arrived, and
+  they cannot change it while they wait. So a meeting in two phases with a record in the
+  machine has the same results, with more state and more interleavings. Reading every
+  offer before any accept is what makes `shfl.sync r, r, ...` an exchange.
+- *A guard that fails skips the instruction for that thread alone* (after review). The
+  first plan let such a thread take part in the meeting and bring nothing, so that the
+  others would not wait for it. That is not what the device does: with two instructions
+  in a row, each under a guard that holds for one of two lanes, the lanes exchange
+  through the two instructions, and a lane waits until a neighbour that skipped the
+  instruction has exited (`scripts/probes/shfl.py`, `two-guards`, `guard-wait`). A thread
+  whose guard fails has not executed the instruction, which is what the spec's "have
+  executed `shfl.sync`" asks for.
+- *Threads meet by key and mask, not by position.* Two `shfl.sync` in two branches meet
+  (`two-sites`). Threads that name each other with different modes or masks never meet:
+  no step is enabled, and the launch does not end. That is not undefined behaviour.
+- *A lane that brings nothing* (not named, no thread, or exited) is for the instruction to
+  deal with: `shfl.sync` takes bits from the oracle, because the spec calls the result
+  unpredictable and not the behaviour undefined. The device gives 0.
+- *Whether threads meet is decided before any data is read* (after review). At first an
+  offer held the terms and the data together, and a thread's step read the whole offer of
+  every thread its mask named. So a thread reported the failure of another thread's
+  instruction, an operand never written, although the two did not meet and it should
+  have waited. Now the terms are read first; a thread whose guard or terms cannot be read
+  has not arrived, and that failure is for its own step to report. Only the offer of a
+  thread that takes part is read, and if that fails the step of the group fails.
+- *The oracle is asked by an accept only* (after review). Guards, terms and offers are
+  read without being executed (`Step.peek`): what they change is dropped. An oracle
+  question there would get an answer that nothing uses up and that `Run.Behaves` holds to
+  nothing, so such a program has no step (`unsupported`).
+- *A thread that waits takes no step* (after review). `Step.Takes`, the relation for what
+  a step can do, says that the thread can step. As executed a step of a waiting thread
+  stops, and the relation had that as a failure of the instruction; it is no outcome at
+  all (`Step.not_takes_of_not_ready`).
+- *The same step, whoever names it.* The members and what they do depend on the mask and
+  the lanes only, so every member gives the same state and the same answers left
+  (checked by evaluation, `Tests/Instructions/Shfl.lean`; not proved).
+- *What stays as it was.* `Step.thread` and every law about it. At an instruction that is
+  not collective `Step.step` is `Step.thread` (`Step.step_of_plain`), and a module
+  without a collective instruction is `Step.Plain`, an instance a proof about such a
+  kernel declares once (`Kernels/Dot/Proof.lean`).
+- *Not done:* laws for a group step that a proof about a kernel with `shfl.sync` would
+  use; that the step is the same for every member, as a theorem; groups other than lanes
+  of a warp.
 
 One transition is one of:
 
@@ -1785,7 +1855,20 @@ modules this section had first.
   behaviour fails.
 - *Open.* Fairness, which a statement that a launch of several threads ends needs. That
   steps of threads that share nothing commute, as a theorem. A schedule names threads;
-  with group steps and environment steps it will name transitions.
+  a step of a group is named by any one of its members (8.5); with environment steps a schedule will name transitions of another kind too.
+
+**Steps that advance several threads** (2026-12-01). A schedule is still a list of
+threads, and a thread names the step it takes, alone or with its group (`Step.step`). So
+a thread that a schedule does not name may have been advanced. `Step.movers` are the
+threads a step advances; a thread that no step of a run advances is as it was
+(`Run.Unmoved`, `Run.exec_thread_of_unmoved`), and in a module without a collective
+instruction that is every thread the schedule does not name
+(`Run.exec_thread_of_not_mem`, under `Step.Plain`). A thread that waits at a collective
+instruction is not eligible (`Step.ready`, a conjunct of `Run.Admitted`): a schedule that
+names it is no behaviour, so naming it cannot make a launch fail while the thread it
+waits for could still step (both after a review). The theorems for one thread hold as
+they were: a step advances its own thread and threads that are running
+(`Step.running_of_mem_movers`).
 
 **Multiply-add fusion.** "`mul`/`add` and `mul`/`sub` sequences with no rounding modifiers
 may be optimized to use fused-multiply-add instructions on the target device" (9.7.3.5).
@@ -2437,8 +2520,8 @@ inputs.
    by the pilot.
 2. **Readiness conditions.** Waiting is a readiness condition per phase (decided); its form,
    presumably a read-only program, is not fixed.
-3. **Collective instructions.** One program run once for the whole group, with
-   thread-indexed register effects, or one program per thread joined by a rendezvous rule.
+3. **Collective instructions.** Decided (2026-12-01): two programs per thread, an offer and
+   an accept, joined by the kernel in one step of the group (8.3, 8.5).
 4. **Completion of in-flight operations.** Whether the kernel defines what completing each
    kind of record does, or the instruction definition supplies a completion program.
 5. **Interpreters and how they relate.** Decided: one handler, a function of the machine and
@@ -2832,6 +2915,7 @@ All on 2026-11-16.
 | Multiply-add fusion: a register holds the exact product of a `mul` without a rounding modifier besides its bits, and the assembler's choice at an `add` without one is part of the launch; not a relation on modules, and not an `add` that may take any value that rounds to its operand (2026-11-29, after review) | 8.6 |
 | An instruction of a packed type takes its operands apart, computes each element with the value function of the scalar instruction, and writes the results as one value; a NaN in an element is one question to the oracle for the whole value, which fixes the other elements (2026-12-01) | 9.2 |
 | The assembler's choice at an `add` without a rounding modifier is made each time the instruction runs: the launch lists the choices the assembler may make, and the oracle says which where there are several; one choice listed, or none, asks nothing. It was one choice for an instruction until a loop showed that `ptxas` fuses some executions of an instruction and not others (2026-12-01, after a review) | 8.6 |
+| A collective instruction is two programs for each thread, an offer and an accept; the kernel makes the threads its mask names meet and advances them in one step, named in a schedule by any member. A guard that fails skips the instruction for that thread alone, and the others wait. A thread that waits cannot be scheduled. `Run` says which threads a step advances (2026-12-01, with `shfl.sync`, after a review) | 8.3, 8.5, 8.6 |
 | The exact values of a register component are a list, one for each element of a packed type; their mark names the type of the instruction and not its width; a packed `add` has one choice of the assembler for all its elements (2026-12-01, from the pilot on packed types and a review) | 8.6 |
 | The model is of a module assembled without the optimizer (`ptxas -O0`): with it on, the assembler rewrites instructions from what it knows of their operands, not always as the device computes them, and a decoder cannot see what it knows. The cases found are recorded as deviations and defined as the spec has them (2026-11-29) | 9.1 |
 | A run is a schedule of thread steps, given with the run and not asked of the oracle; `Run.exec` is the run as executed and `Run.Behaves` what a launch can do: every step a behaviour of a running thread, a failing step the last. What a kernel computes is stated of launches that end, with that they end (2026-11-30, after a review) | 8.6 |

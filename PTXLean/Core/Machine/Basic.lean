@@ -256,6 +256,12 @@ def ctaDone (M : Machine) (cta : Nat) : Bool :=
 /-- Every thread has exited. -/
 def done (M : Machine) : Bool := M.ctas.all fun c => c.threads.all (·.done)
 
+/-- Thread `id` is running: it is a thread of the machine and has not exited. -/
+def running (M : Machine) (id : ThreadId) : Bool :=
+  match M.thread? id with
+  | some t => !t.done
+  | none   => false
+
 /-- One of the threads of the CTA has taken a step. -/
 def ctaStarted (M : Machine) (cta : Nat) : Bool :=
   match M.ctas[cta]? with

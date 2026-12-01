@@ -32,6 +32,10 @@ namespace PTX.Tests.Instructions.Run
 open PTX.Instructions (semantics)
 open PTX.Tests.Instructions.Laws
 
+/-- The kernel has no instruction that threads execute together: every step of it is a
+step of one thread. -/
+instance : Step.Plain semantics lm := ⟨by decide +kernel⟩
+
 /-- Steps of the one thread leave it the only one. -/
 theorem sole_lsteps : ∀ (k : Nat) {s s' : Exec}, lsteps k s = some s' →
     Run.Sole s.machine id0 → Run.Sole s'.machine id0
@@ -40,7 +44,12 @@ theorem sole_lsteps : ∀ (k : Nat) {s s' : Exec}, lsteps k s = some s' →
     unfold lsteps at h
     cases ht : Step.thread semantics lm id0 s with
     | error e => rw [ht] at h; cases h
-    | ok s1 => rw [ht] at h; exact sole_lsteps k h (hs.step ht)
+    | ok s1 =>
+      rw [ht] at h
+      have hstep : Step.step semantics lm id0 s = .ok s1 := by
+        rw [Step.step_of_plain (Step.Plain.collective? _ _)]
+        exact ht
+      exact sole_lsteps k h (hs.step hstep)
 
 /-- The launch has one thread. -/
 theorem sole_start : Run.Sole lM0 id0 :=
@@ -53,7 +62,7 @@ theorem sole_u13 : Run.Sole u13.machine id0 :=
 theorem tail_completes : Run.Completes semantics lm [id0, id0, id0] u13 u16 :=
   ⟨Run.Behaves.step (by decide +kernel) ((lstep13 _).mpr rfl)
     (Run.Behaves.step (by decide +kernel) ((lstep14 _).mpr rfl)
-      (Run.behaves_singleton.mpr ⟨by decide +kernel, (lstep15 _).mpr rfl⟩)),
+      (Run.Behaves.step (by decide +kernel) ((lstep15 _).mpr rfl) (Run.behaves_nil.mpr rfl))),
    by decide +kernel⟩
 
 /-- **It ends in that state only.** -/

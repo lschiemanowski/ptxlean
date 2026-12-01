@@ -47,7 +47,8 @@ Open (`docs/design.md`, section 10):
 
 - [ ] The effect set: unplaced items; operand helpers are in the core (decided)
 - [ ] Form of readiness conditions
-- [ ] Collective instructions: one program per group or per thread
+- [x] Collective instructions: an offer and an accept per thread, joined by the kernel in
+      one step of the group (decided 2026-12-01; 8.3, 8.5)
 - [ ] Completion of in-flight operations
 - [x] Interpreters: one handler, a function of the machine and an oracle (decided
       2026-11-24, built 2026-11-25); open is only where the trace is produced
@@ -156,7 +157,8 @@ Layer 3, kernel. Partly blocked on the open questions:
       Revised on 2026-11-25 after a review: `Step.Behaves`, no step in a later phase,
       the step taken apart with every equation (`Step.thread_ok_iff`), and the decoder
       is told whether an instruction is guarded (`LInstr.guarded`)
-- [ ] `Step`, the rest: group steps, environment steps, waiting (with the phase a form
+- [x] `Step`, group steps (2026-12-01): `Step.group` and `Step.step`, with `shfl.sync`
+- [ ] `Step`, the rest: environment steps, waiting in a later phase (with the phase a form
       is in, and the guard read on entry only); the return from a call with `call`; the
       choice of the next thread with `Run`, built on `Step.Behaves`; what a program is
       that breaks the promise of `.uni`, before a `.uni` form is supported
@@ -165,7 +167,9 @@ Layer 3, kernel. Partly blocked on the open questions:
       running (`Run.Behaves`), launches that end (`Run.Completes`, `Run.Ends`), and what
       holds for one thread: one schedule, one final state, no failure. Fusion is in the
       thread state and the launch (8.6), not a relation on modules
-- [ ] `Run`, the rest: group steps, environment steps and waiting as transitions of a
+- [x] `Run`, group steps (2026-12-01): a schedule names a step by a member; `Step.ready`,
+      `Step.movers`, `Run.Unmoved`
+- [ ] `Run`, the rest: environment steps and waiting in a later phase as transitions of a
       schedule; fairness; that steps of threads that share nothing commute
 
 Layer 4, reasoning:
@@ -619,6 +623,23 @@ Outside the core:
 - [ ] Pilot 6, what is left: a component of a vector register as destination (not
       compared with the device); the laws as steps (`Instructions/Steps.lean`); a bound
       over the reals for an element
+- [x] Pilot 7, a collective instruction: `shfl.sync` (`Instructions/Shfl.lean`,
+      2026-12-01), and with it the step of a group in the core (`Step.group`, `Step.step`,
+      `Step/Group.lean`): a collective form is an offer and an accept for each thread
+      (`Semantics.collective`); the threads the mask names meet by mode and mask and are
+      advanced in one step; a guard that fails skips the instruction for that thread
+      alone; a thread that waits cannot be scheduled (`Step.ready`) and takes no step
+      (`Step.Takes`); `Run` says which threads a step advances (`Step.movers`,
+      `Run.Unmoved`). After a second review: whether threads meet is decided from their
+      terms before any data is read, and terms and offers cannot ask the oracle. Checked: 35 assembler probes
+      with an example each; the source lane of every lane for eight settings, and kernels
+      on a warp and on two threads, with the results of an RTX 5090
+      (`scripts/probes/shfl.py`, 10 kernels; `Tests/Instructions/Shfl.lean`)
+- [ ] Pilot 7, what is left: `mma.sync`; laws for a group step, for a proof about a kernel
+      with `shfl.sync`; that a group step is the same whichever member names it, as a
+      theorem (it is checked by evaluation); a component of a vector register as
+      destination; the instruction fuzzer runs one thread and does not generate
+      `shfl.sync`
 - [ ] Pilot instructions, one per archetype (list and order in `docs/scoping.md`, section
       4; order decided 2026-11-25: memory, control flow, rounded float, float with
       allowed result sets, packed, warp-collective, then carry, atomics, synchronization,

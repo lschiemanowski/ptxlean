@@ -1,0 +1,263 @@
+module
+
+public import PTXLean.Instructions.Common
+
+/-!
+# `shfl.sync` (9.7.10.6)
+
+**Status: pilot, defined in part.**
+
+| Defined | Not defined (decodes as `unsupported`) |
+|---|---|
+| `shfl.sync.mode.b32 d[\|p], a, b, c, membermask` with the modes `.up`, `.down`, `.bfly` and `.idx`; `a`, `b`, `c` and the mask are registers or integer constants | a component of a vector register as destination; `shfl` without `.sync`, which is deprecated |
+
+"Exchange register data between threads of a warp. `shfl.sync` will cause executing
+thread to wait until all non-exited threads corresponding to `membermask` have executed
+`shfl.sync` with the same qualifiers and same `membermask` value before resuming
+execution."
+
+**It is a collective instruction** (`Semantics.collective`, `Step.group`): the threads the
+mask names execute it together, in one step of the machine.
+
+* On what **terms** a thread meets others (`meets`): the mode, which is the qualifier, and
+  its mask. These are read first, and of them alone it depends whether threads meet.
+* What a thread **offers** (`offer`): its `a`, and with it its `b`, its `c` and its lane.
+  It is read only of a thread that takes part; if it cannot be read, as when `a` was
+  never written, the step of the group is undefined.
+* What a thread **does** when all have arrived (`accept`): it computes its source lane `j`
+  and whether that lane is in range (`source`), takes the `a` of lane `j`, or its own if
+  `j` is out of range, writes it to `d`, and writes whether it was in range to `p`.
+
+So every `a` is read before any `d` is written: `shfl.sync.bfly.b32 r, r, 1, 31, m` swaps
+the registers of neighbours.
+
+**The source lane** is the spec's, with `lane` the `%laneid` of the thread, `bval` and
+`cval` the low five bits of `b` and `c`, and `segmask` bits 8 to 12 of `c`:
+
+```
+maxLane = (lane & segmask) | (cval & ~segmask);   minLane = lane & segmask;
+.up:    j = lane - bval;                       pval = (j >= maxLane)
+.down:  j = lane + bval;                       pval = (j <= maxLane)
+.bfly:  j = lane ^ bval;                       pval = (j <= maxLane)
+.idx:   j = minLane | (bval & ~segmask);       pval = (j <= maxLane)
+if (!pval) j = lane;   d = SourceA[j];   p = pval
+```
+
+**A lane that brings nothing.** "Results are undefined if a thread sources a register from
+an inactive thread or a thread that is not in `membermask`", and the value of such a lane
+"is unpredictable". That is said of the result, not of the behaviour: the thread gets
+bits the oracle chooses, and `p` is still whether the lane was in range. On an RTX 5090
+the bits are 0. A lane brings nothing if it is not named by the mask, has no thread, or
+has exited.
+
+**The thread itself not in its mask**: "the behavior of `shfl.sync` is undefined if the
+executing thread is not in the `membermask`". That is undefined behaviour here
+(`Step.meeting`).
+
+**A guard that fails** skips the instruction for that thread alone, as everywhere. The
+thread has then not executed it: the others go on waiting, until it executes a `shfl.sync`
+that matches or exits. On the device two lanes exchange through two different
+instructions, each under a guard that holds for one of them
+(`scripts/probes/shfl.py`, `two-guards`).
+
+**Which threads meet.** Those the mask names, by "the same qualifiers and same
+`membermask` value": the mode and the mask, and not the position of the instruction. Two
+`shfl.sync` in two branches meet (`two-sites`). Threads that name each other with
+different modes or masks never meet, and wait.
+
+**Targets.** What is defined is the rule for `sm_70` and higher. "For `.target sm_6x` or
+below, all threads in `membermask` must execute the same `shfl.sync` instruction in
+convergence, and only threads belonging to some `membermask` can be active when the
+`shfl.sync` instruction is executed. Otherwise, the behavior is undefined." The form
+names the feature `shfl.sync`, which a table is to give to `sm_70` and higher only.
+
+Follows `ptxas` where the spec does not say: `d` and `a` are registers of 32 bits of any
+type, `b` and `c` too, the mask is one of an integer or bit type; `a`, `b`, `c` and the
+mask can be integer constants; a special register is not a source; the bit bucket is not
+`d` but can be `p`; the modifiers come in any order.
+
+A component of a vector register as destination is not defined, as for the other
+instructions that are not a plain `mov` (`docs/deviations.md`, D1 and D2): it was not
+compared with the device.
+
+Checked: the decoder against `ptxas` (`scripts/probes/instructions.sh`, with an example
+for each probe in `Tests/Instructions/Shfl.lean`); the source lane of every lane for
+eight settings of mode, `b` and `c`, and kernels on a warp, against an RTX 5090 with the
+module assembled by `ptxas -O0` (`scripts/probes/shfl.py`, the same file).
+-/
+
+@[expose] public section
+
+namespace PTX
+
+namespace Instructions
+
+namespace Shfl
+
+/-- How the source lane is computed. -/
+inductive Mode where
+  | up | down | bfly | idx
+deriving DecidableEq, Repr
+
+def modes : List (String × Mode) :=
+  [("up", .up), ("down", .down), ("bfly", .bfly), ("idx", .idx)]
+
+/-- The mode as a number, for the key the threads have to agree on. -/
+def Mode.code : Mode → Nat
+  | .up => 0 | .down => 1 | .bfly => 2 | .idx => 3
+
+/-- `shfl.sync.mode.b32 dst|p, a, b, c, mask`; `p` is there if the instruction has a second
+destination. -/
+structure Form where
+  mode : Mode
+  dst  : LAtom
+  p    : Option LAtom
+  a    : LAtom
+  b    : LAtom
+  c    : LAtom
+  mask : LAtom
+deriving DecidableEq, Repr
+
+/-- A predicate register, or the bit bucket. -/
+def isPredDest : LAtom → Bool
+  | .reg r none => r.type == ⟨.pred, 1⟩
+  | .bucket     => true
+  | _           => false
+
+/-- The operands of the form can be read and written. -/
+def Form.typed (f : Form) : Bool :=
+  Sem.canWrite .b32 f.dst && f.p.all (Sem.canWrite .pred ·) && Sem.canRead .b32 f.a &&
+    Sem.canRead .b32 f.b && Sem.canRead .b32 f.c && Sem.canRead .u32 f.mask
+
+/-- The destinations of an operand `d` or `d|p`. -/
+def dests : LOperand → Option (LAtom × Option LAtom)
+  | .atom d  => some (d, none)
+  | .alt d p => some (d, some p)
+  | _        => none
+
+/-- Which form an instruction is, if it is one that is defined. -/
+def parse (i : LInstr) : Except DecodeError Form :=
+  let ms := i.mods.filterMap (modes.lookup ·)
+  let count (m : String) : Nat := (i.mods.filter (· == m)).length
+  if i.mods.any fun m => (modes.lookup m).isNone && m != "sync" && m != "b32" then
+    invalid "shfl: a modifier or a type the instruction does not have"
+  else if count "sync" > 1 || count "b32" > 1 then invalid "shfl: a modifier twice"
+  else if count "b32" = 0 then invalid "shfl: the type .b32 is expected"
+  else
+    match ms with
+    | []          => invalid "shfl: a mode is expected"
+    | _ :: _ :: _ => invalid "shfl: more than one mode"
+    | [mode]      =>
+      if count "sync" = 0 then
+        -- The deprecated instruction has four operands and no mask.
+        if i.operands.length == 4 then unsupported "shfl without .sync, which is deprecated"
+        else invalid "shfl: .sync is expected"
+      else
+        match i.operands with
+        | [d, .atom a, .atom b, .atom c, .atom mask] =>
+          match dests d with
+          | none          => invalid "shfl: the destination is not a register or a pair"
+          | some (dst, p) =>
+            if !(isRegister dst && Sem.canWrite .b32 dst) then
+              invalid "shfl: the destination is not a register of 32 bits"
+            else if !p.all isPredDest then
+              invalid "shfl: the second destination is not a predicate register"
+            else if !([a, b, c, mask].all isValue && Sem.canRead .b32 a && Sem.canRead .b32 b &&
+                Sem.canRead .b32 c && Sem.canRead .u32 mask) then
+              invalid "shfl: an operand does not fit"
+            else if !Sem.guardSafe dst then
+              unsupported "shfl: a component of a vector register as destination"
+            else .ok ⟨mode, dst, p, a, b, c, mask⟩
+        | _ => invalid "shfl: a destination and four sources are expected"
+
+def decode (i : LInstr) : Except DecodeError Form := (parse i).bind (checked Form.typed)
+
+/-- The feature of `shfl.sync` as it is defined here: with the rule of `sm_70` and
+higher for which threads meet. -/
+def feature : Feature := ⟨"shfl.sync"⟩
+
+def features (_ : Form) : List Feature := DataType.b32.feature?.toList ++ [feature]
+
+/-- **The source lane of a thread**, and whether it is in range: for the lane of the
+thread and its `b` and `c`. Out of range, the source is the thread's own lane. -/
+def source (mode : Mode) (lane b c : Nat) : Nat × Bool :=
+  let bval := b % 32
+  let cval := c % 32
+  let seg := c / 256 % 32
+  -- `~segmask`, in five bits
+  let rest := 31 - seg
+  let maxLane := (lane &&& seg) ||| (cval &&& rest)
+  let minLane := lane &&& seg
+  match mode with
+  | .up   => if maxLane + bval ≤ lane then (lane - bval, true) else (lane, false)
+  | .down => if lane + bval ≤ maxLane then (lane + bval, true) else (lane, false)
+  | .bfly => if lane ^^^ bval ≤ maxLane then (lane ^^^ bval, true) else (lane, false)
+  | .idx  =>
+    if minLane ||| (bval &&& rest) ≤ maxLane then (minLane ||| (bval &&& rest), true)
+    else (lane, false)
+
+/-- On what terms a thread meets others: the mode, and the lanes its mask names. -/
+def meets (f : Form) : Prog Eff Meet :=
+  (Sem.read .u32 f.mask).bind fun mask => .pure { key := [f.mode.code], mask := mask.toNat }
+
+/-- What a thread offers: its `a`, and with it its `b`, its `c` and its lane, which are
+for itself. -/
+def offer (f : Form) : Prog Eff (List Nat) :=
+  (Sem.read .b32 f.a).bind fun a => (Sem.read .b32 f.b).bind fun b =>
+    (Sem.read .b32 f.c).bind fun c => (Sem.sreg .laneid).bind fun lane =>
+      .pure [a.toNat, b.toNat, c.toNat, lane.toNat]
+
+/-- The `a` a thread gets from lane `j`: its own if `j` is its lane; what that lane
+brought; or, if the lane brought nothing, bits the oracle chooses. -/
+def taken (own : List Nat) (table : Nat → Option (List Nat)) (j : Nat) : Prog Eff (BitVec 32) :=
+  if j == own.getD 3 0 then .pure (BitVec.ofNat 32 (own.getD 0 0))
+  else
+    match table j with
+    | some d => .pure (BitVec.ofNat 32 (d.getD 0 0))
+    | none   => Sem.choose (.bits 32)
+
+/-- What a thread does when all have arrived: it takes the `a` of its source lane and
+writes it to `d`, and whether the lane was in range to `p`. -/
+def accept (f : Form) (own : List Nat) (table : Nat → Option (List Nat)) : Prog Eff Control :=
+  let src := source f.mode (own.getD 3 0) (own.getD 1 0) (own.getD 2 0)
+  (taken own table src.1).bind fun v =>
+    (Sem.write .b32 f.dst v).bind fun _ =>
+      match f.p with
+      | some p =>
+        (Sem.write .pred p (BitVec.ofNat _ src.2.toNat)).bind fun _ => Prog.pure Control.next
+      | none => Prog.pure Control.next
+
+/-- The form as the threads execute it together. -/
+def collective (f : Form) : Collective :=
+  { meets := meets f, offer := offer f, accept := accept f }
+
+/-- The form is not executed by one thread. -/
+def exec (_ : Form) : Prog Eff Control :=
+  Sem.unsupported "shfl.sync: the threads it names execute it together"
+
+/-- What the decoder accepts is well typed. -/
+theorem typed_of_decode {i : LInstr} {f : Form} (h : decode i = .ok f) : f.typed = true :=
+  typed_of_bind_checked h
+
+/-! ## The source lane -/
+
+/-- Out of range, the source is the thread's own lane. -/
+theorem source_of_not_inRange {mode : Mode} {lane b c : Nat}
+    (h : (source mode lane b c).2 = false) : (source mode lane b c).1 = lane := by
+  unfold source at h ⊢
+  cases mode <;> simp only at h ⊢ <;> split <;> simp_all
+
+/-- `.bfly` with the whole warp as one segment and no clamp exchanges a lane with the one
+whose number differs in the bits of `b`. -/
+theorem source_bfly (lane b : Nat) (hl : lane < 32) :
+    source .bfly lane b 31 = (lane ^^^ (b % 32), true) := by
+  have h : lane ^^^ (b % 32) < 32 :=
+    Nat.xor_lt_two_pow (n := 5) hl (Nat.mod_lt _ (by decide))
+  simp [source]
+  omega
+
+end Shfl
+
+end Instructions
+
+end PTX

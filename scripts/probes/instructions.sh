@@ -1665,6 +1665,48 @@ probet mulh-f16-target-53                ok  sm_53 'mul.f16 %bh, %bh, %bh;'
 TARGET=sm_80 probe mulh-bf16-target      err 'mul.bf16 %bh, %bh, %bh;'
 TARGET=sm_86 probe mulh-bf16x2-target    err 'mul.bf16x2 %br, %br, %br;'
 
+## shfl.sync (9.7.10.6); examples in Tests/Instructions/Shfl.lean
+
+probe shfl-up                            ok  'shfl.sync.up.b32 %br, %br, 1, 0, 0xffffffff;'
+probe shfl-pair                          ok  'shfl.sync.down.b32 %br|%p, %br, %r, %r2, %br;'
+probe shfl-registers                     ok  'shfl.sync.bfly.b32 %r, %s, 1, 0x1f, %r2;'
+probe shfl-float-registers               ok  'shfl.sync.idx.b32 %f, %f, %s, %s, %s;'
+probe shfl-constant-source               ok  'shfl.sync.up.b32 %br, 7, 1, 0, 0xffffffff;'
+probe shfl-wide-source                   err 'shfl.sync.up.b32 %br, %bd, 1, 0, 0xffffffff;'
+probe shfl-wide-destination              err 'shfl.sync.up.b32 %bd, %br, 1, 0, 0xffffffff;'
+probe shfl-narrow-source                 err 'shfl.sync.up.b32 %br, %h, 1, 0, 0xffffffff;'
+probe shfl-wide-b                        err 'shfl.sync.up.b32 %br, %br, %bd, 0, 0xffffffff;'
+probe shfl-narrow-b                      err 'shfl.sync.up.b32 %br, %br, %h, 0, 0xffffffff;'
+probe shfl-float-c                       ok  'shfl.sync.up.b32 %br, %br, 1, %f, 0xffffffff;'
+probe shfl-float-mask                    err 'shfl.sync.up.b32 %br, %br, 1, 0, %f;'
+probe shfl-wide-mask                     err 'shfl.sync.up.b32 %br, %br, 1, 0, %bd;'
+probe shfl-pred-mask                     err 'shfl.sync.up.b32 %br, %br, 1, 0, %p;'
+probe shfl-bucket                        err 'shfl.sync.up.b32 _, %br, 1, 0, 0xffffffff;'
+probe shfl-bucket-pair                   err 'shfl.sync.up.b32 _|%p, %br, 1, 0, 0xffffffff;'
+probe shfl-pair-bucket                   ok  'shfl.sync.up.b32 %br|_, %br, 1, 0, 0xffffffff;'
+probe shfl-pair-not-pred                 err 'shfl.sync.up.b32 %br|%r, %br, 1, 0, 0xffffffff;'
+probe shfl-component-source              ok  'shfl.sync.up.b32 %br, %vb.y, 1, 0, 0xffffffff;'
+# PART: a write to a component was not compared with the device for this instruction
+probe shfl-component-destination         ok  'shfl.sync.up.b32 %vb.x, %br, 1, 0, 0xffffffff;'
+probe shfl-packed-register               ok  'shfl.sync.up.b32 %br, %hx, 1, 0, 0xffffffff;'
+probe shfl-four-operands                 err 'shfl.sync.up.b32 %br, %br, 1, 0;'
+probe shfl-type                          err 'shfl.sync.up.u32 %r, %r, 1, 0, 0xffffffff;'
+probe shfl-type-wide                     err 'shfl.sync.up.b64 %bd, %bd, 1, 0, 0xffffffff;'
+probe shfl-no-mode                       err 'shfl.sync.b32 %br, %br, 1, 0, 0xffffffff;'
+probe shfl-two-modes                     err 'shfl.sync.up.down.b32 %br, %br, 1, 0, 0xffffffff;'
+# modifiers come in any order
+probe shfl-modifier-order                ok  'shfl.up.sync.b32 %br, %br, 1, 0, 0xffffffff;'
+probe shfl-mode-last                     ok  'shfl.sync.b32.up %br, %br, 1, 0, 0xffffffff;'
+# PART: the deprecated `shfl`, with four operands. This ptxas rejects it for its targets:
+# "without '.sync' is not supported on .target sm_70 and higher from PTX ISA version 6.4"
+probe shfl-no-sync                       err 'shfl.up.b32 %br, %br, 1, 0;'
+probe shfl-no-sync-mask                  err 'shfl.up.b32 %br, %br, 1, 0, 0xffffffff;'
+probe shfl-guard                         ok  '@%p shfl.sync.up.b32 %br, %br, 1, 0, 0xffffffff;'
+probe shfl-special-mask                  err 'shfl.sync.up.b32 %br, %br, 1, 0, %laneid;'
+probe shfl-special-b                     err 'shfl.sync.up.b32 %br, %br, %laneid, 0, 0xffffffff;'
+probe shfl-negative                      ok  'shfl.sync.up.b32 %br, %br, -1, 0, 0xffffffff;'
+probe shfl-decimal                       err 'shfl.sync.up.b32 %br, %br, 1.0, 0, 0xffffffff;'
+
 ## Audit of the forms that are not defined (2026-11-29)
 #
 # Every candidate of a comparison of the decoders with ptxas, kept as it was: the name of a

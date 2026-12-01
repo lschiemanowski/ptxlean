@@ -19,6 +19,7 @@ public import PTXLean.Instructions.Fma
 public import PTXLean.Instructions.Rcp
 public import PTXLean.Instructions.Mul
 public import PTXLean.Instructions.MulHalf
+public import PTXLean.Instructions.Shfl
 public import PTXLean.Instructions.Set
 public import PTXLean.Instructions.Calls
 public import PTXLean.Instructions.Steps
@@ -31,7 +32,8 @@ Instruction definitions, written against the interface in `PTXLean.Core`. See
 
 * One file for each instruction or family of instructions: `Instructions/Mov.lean`,
   `Add.lean`, `AddFloat.lean`, `AddHalf.lean`, `AddMixed.lean`, `Ld.lean`, `St.lean`, `Ret.lean`,
-  `Bra.lean`, `Setp.lean`, `Call.lean`, `Fma.lean`, `Rcp.lean`, `Mul.lean`, `MulHalf.lean`. The header of each says which part of
+  `Bra.lean`, `Setp.lean`, `Call.lean`, `Fma.lean`, `Rcp.lean`, `Mul.lean`, `MulHalf.lean`,
+  `Shfl.lean`. The header of each says which part of
   the instruction it defines and how it was checked. An instruction is one of the spec's:
   integer, floating-point, half-precision and mixed-precision `add` have one opcode and a
   file each.
@@ -48,7 +50,7 @@ Instruction definitions, written against the interface in `PTXLean.Core`. See
 * `Instructions/Steps.lean`: the laws of the instructions as steps of a thread in a call,
   for a proof that goes through a kernel step by step.
 
-The fifteen instructions so far are pilots, each defined in part. The feature availability
+The sixteen instructions so far are pilots, each defined in part. The feature availability
 table is not written yet.
 
 Files under `PTXLean/Instructions` may import only `PTXLean.Core.*`,
