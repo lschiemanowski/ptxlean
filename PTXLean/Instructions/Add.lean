@@ -9,12 +9,13 @@ public import PTXLean.Instructions.Common
 
 | Defined | Not defined (decodes as `unsupported`) |
 |---|---|
-| the types `.u16` `.u32` `.u64` `.s16` `.s32` `.s64`, and `.sat` with `.s32` and `.u32` | the packed types (from PTX 8.0 and 9.2, with target rules); half-precision `add` (9.7.4.1) and `add.cc` (9.7.2.1), which are instructions of their own |
+| the types `.u16` `.u32` `.u64` `.s16` `.s32` `.s64`, and `.sat` with `.s32` and `.u32` | the packed types (from PTX 8.0 and 9.2, with target rules); `add.cc` (9.7.2.1), which is an instruction of its own |
 
-Floating-point `add` (9.7.3.3) and mixed-precision `add` (9.7.5.1) are instructions of
-their own too, in `Instructions/AddFloat.lean` and `Instructions/AddMixed.lean`; the
-instruction set sends an `add` with a floating-point type, or with more than one type,
-there (`Instructions/Set.lean`).
+Floating-point `add` (9.7.3.3), half-precision `add` (9.7.4.1) and mixed-precision `add`
+(9.7.5.1) are instructions of their own too, in `Instructions/AddFloat.lean`,
+`Instructions/AddHalf.lean` and `Instructions/AddMixed.lean`; the instruction set sends an
+`add` with a floating-point type, or with more than one type, there
+(`Instructions/Set.lean`).
 
 **`.sat`** "limits result to MININT..MAXINT (no overflow) for the size and signedness of
 the operation": for `.s32` the sum of the two signed numbers limited to the signed range,
@@ -29,14 +30,17 @@ destination, a special register is not a source, and `.sat` goes only with `.s32
 
 The forms that are not defined are checked for what makes them invalid all the same: the
 modifiers that go with the type, and operands that fit it. An operand of a packed type is
-a `.b32` register; half-precision `add` takes no constant and has `.rn` as its only
-rounding mode; `add.cc` takes the operands of integer `add`.
+a `.b32` register; `add.cc` takes the operands of integer `add`.
 
 Not defined because the device does not do what the spec says (`docs/deviations.md`):
 
 * D1: an `add` under a guard whose destination is a component of a vector register;
 * D2: `add.sat.s32` or `add.sat.u32` with a component of a vector register as
-  destination.
+  destination;
+* D14: `add.sat.s32` with two constants as sources. Assembled without the optimizer, the
+  device does not give the limited sum where the first constant is `-2^31`. The form is
+  not defined for any two constants: what the assembler does with them was seen on some
+  pairs only. With a register as either source the device does what the spec says.
 
 The model is of a module assembled without the optimizer (`docs/design.md`, 9.1). With the
 optimizer on, `ptxas` merges an `add` of a constant into an `add.sat` with a constant that
@@ -72,7 +76,8 @@ def types : List DataType := [.u16, .u32, .u64, .s16, .s32, .s64]
 /-- The packed types of `add`. -/
 def packed : List String := ["u16x2", "s16x2", "u8x4", "s8x4"]
 
-/-- The types of half-precision `add` (9.7.4.1). -/
+/-- The types of half-precision `add` (9.7.4.1), which `Instructions/AddHalf.lean`
+decodes. -/
 def halves : List String := ["f16", "f16x2", "bf16", "bf16x2"]
 
 /-- The types of floating-point `add` (9.7.3.3), which `Instructions/AddFloat.lean`
@@ -103,23 +108,20 @@ def parse (i : LInstr) : Except DecodeError Form :=
   else
     match typeMods, i.operands.mapM atom? with
     | [name], some [dst, a, b] =>
-      if packed.contains name || halves.contains name then
-        -- The packed integer types and half precision (9.7.4.1): not defined, and the
-        -- operands are registers that fit the type, a `.b32` register for a packed one.
-        let brain := name == "bf16" || name == "bf16x2"
+      if packed.contains name then
+        -- The packed integer types: not defined, and the operands are `.b32` registers.
         match DataType.ofName? name with
         | none   => invalid "add: not a type"
         | some t =>
-          if packed.contains name && (rounded || ftz || cc) then
+          if rounded || ftz || cc then
             invalid "add: a modifier that does not go with a packed type"
-          else if halves.contains name && (cc || (brain && (ftz || sat)) ||
-              i.mods.any (["rz", "rm", "rp"].contains ·)) then
-            invalid "add: a modifier that does not go with this half-precision type"
           else if !([dst, a, b].all isRegister && Sem.canWrite t dst && Sem.canRead t a &&
               Sem.canRead t b) then
             invalid "add: an operand does not fit the type"
-          else if packed.contains name then unsupported "add: the packed types"
-          else unsupported "add: half-precision addition"
+          else unsupported "add: the packed types"
+      else if halves.contains name then
+        -- Half precision (9.7.4.1), which `Instructions/AddHalf.lean` decodes.
+        unsupported "add: half-precision addition"
       else if floats.contains name then
         if cc || (name == "f64" && (ftz || sat)) then
           invalid "add: a modifier that does not go with this floating-point type"
@@ -143,6 +145,8 @@ def parse (i : LInstr) : Except DecodeError Form :=
             unsupported "add: a guarded write to a component of a vector register"
           else if sat && !Sem.guardSafe dst then
             unsupported "add.sat: a component of a vector register as destination"
+          else if sat && t == .s32 && isConstant a && isConstant b then
+            unsupported "add.sat.s32 of two constants"
           else .ok ⟨t, sat, dst, a, b⟩
     | [wide, narrow], some [_, _, _] =>
       -- Mixed precision (9.7.5.1), which `Instructions/AddMixed.lean` decodes.

@@ -85,6 +85,28 @@ P
   if [[ -n "$verbose" && "$got" == err ]]; then echo "ok    $name   ($msg)"; else echo "ok    $name"; fi
 }
 
+# probet NAME ok|err TARGET INSTRUCTION  -- a module for an old target, which the kernel
+# of `probe` does not fit (`.b128` needs sm_70): PTX 7.0, and a kernel with the registers
+# %bh (.b16), %br (.b32) and %fh (.f16). ptxas does not assemble for a target below sm_75,
+# but it checks a module that names one; it is told to assemble for sm_120.
+probet() {
+  local name="$1" want="$2" got msg
+  cat > "$dir/$name.ptx" <<P
+.version 7.0
+.target $3
+.address_size 64
+.visible .entry k() {
+  .reg .b16 %bh; .reg .b32 %br; .reg .f16 %fh;
+  $4
+  ret;
+}
+P
+  if msg="$("$PTXAS" -arch=sm_120 -o /dev/null "$dir/$name.ptx" 2>&1)"; then got=ok; else got=err; fi
+  msg="$(grep -oE '(error|fatal) *: .*' <<<"$msg" | head -1)"
+  if [[ "$got" != "$want" ]]; then echo "FAIL  $name: expected $want, got $got   $msg"; fail=1; return; fi
+  if [[ -n "$verbose" && "$got" == err ]]; then echo "ok    $name   ($msg)"; else echo "ok    $name"; fi
+}
+
 # probe NAME ok|err INSTRUCTION  -- the instruction goes into a kernel with these registers;
 # the target is sm_120, or the one TARGET names
 probe() {
@@ -105,7 +127,7 @@ $helpers
   .reg .u8 %b; .reg .u16 %h; .reg .u32 %r, %r2; .reg .u64 %d; .reg .b128 %q;
   .reg .s16 %sh; .reg .s32 %s; .reg .b16 %bh; .reg .b32 %br; .reg .b64 %bd; .reg .f16 %fh;
   .reg .f32 %f; .reg .f64 %fd; .reg .pred %p, %p2; .reg .v4 .u32 %v; .reg .v2 .u32 %w; .reg .v2 .b32 %vb;
-  .reg .v2 .b64 %vd; .reg .v2 .b16 %vh;
+  .reg .v2 .b64 %vd; .reg .v2 .b16 %vh; .reg .f16x2 %hx;
   $3
   ret;
 }
@@ -125,6 +147,9 @@ probe add-bits-type           err 'add.b32 %br, %br, %br;'
 probe add-pred                err 'add.pred %p, %p, %p2;'
 probe add-sat-s32             ok  'add.sat.s32 %s, %s, 1;'
 probe add-s32-sat             ok  'add.s32.sat %s, %s, 1;'
+# DEVICE: D14: two constants as sources of `add.sat.s32`
+probe add-sat-constants       ok  'add.sat.s32 %s, -2147483648, 1;'
+probe add-sat-constant-first  ok  'add.sat.s32 %s, -2147483648, %s;'
 probe add-sat-s16             err 'add.sat.s16 %sh, %sh, 1;'
 probe add-sat-s64             err 'add.sat.s64 %d, %d, 1;'
 # TARGET: from PTX 9.2 on sm_107f and sm_120f and higher in their families; the probes
@@ -217,7 +242,6 @@ probe add-two-types                      err 'add.f32.f32 %f, %f, %f;'
 probe add-cc-u16                         err 'add.cc.u16 %h, %h, %h;'
 probe add-cc-sat                         err 'add.cc.sat.s32 %s, %s, %s;'
 probe add-cc-float                       err 'add.cc.f32 %f, %f, %f;'
-# PART
 probe add-f16                            ok  'add.f16 %fh, %fh, %fh;'
 probe add-f32-modifiers                  ok  'add.rz.ftz.sat.f32 %f, %f, %f;'
 probe add-f64-ftz                        err 'add.ftz.f64 %fd, %fd, %fd;'
@@ -375,13 +399,9 @@ probe adda-satfinite-f32                 err 'add.rn.satfinite.f32 %f, %f, %f;'
 probe adda-satfinite-u32                 err 'add.satfinite.u32 %r, %r, %r2;'
 probe adda-satfinite-mixed               err 'add.rn.satfinite.f32.f16 %f, %fh, %f;'
 
-## add: half precision (9.7.4.1), the packed integer types and add.cc (9.7.2.1), none defined;
-## more under add above
-# PART
+## add: half precision (9.7.4.1); examples in Tests/Instructions/AddHalf.lean
 probe addh-bits-register                 ok  'add.f16 %bh, %bh, %bh;'
-# PART
 probe addh-rn                            ok  'add.rn.f16 %fh, %fh, %fh;'
-# PART
 probe addh-modifiers                     ok  'add.rn.ftz.sat.f16 %fh, %fh, %fh;'
 # `.rn` is the only rounding mode
 probe addh-rz                            err 'add.rz.f16 %fh, %fh, %fh;'
@@ -389,33 +409,60 @@ probe addh-single-register               err 'add.f16 %fh, %fh, %f;'
 probe addh-single-destination            err 'add.f16 %f, %fh, %fh;'
 probe addh-u16-register                  err 'add.f16 %fh, %h, %fh;'
 probe addh-constant                      err 'add.f16 %fh, %fh, 1.0;'
-# PART
 probe addh-component-source              ok  'add.f16 %fh, %vh.x, %vh.y;'
-# PART
+# PART: a write to a component was not compared with the device for this instruction
 probe addh-component-destination         ok  'add.f16 %vh.x, %fh, %fh;'
 probe addh-special-register              err 'add.f16 %fh, %fh, %laneid;'
 probe addh-bucket                        err 'add.f16 _, %fh, %fh;'
 probe addh-cc                            err 'add.cc.f16 %fh, %fh, %fh;'
 # STRICTER: the syntax of the spec has `.sat` once
 probe addh-sat-twice                     ok  'add.sat.sat.f16 %fh, %fh, %fh;'
-# PART
+probe addh-ftz-twice                     err 'add.ftz.ftz.f16x2 %br, %br, %br;'
+probe addh-rn-twice                      err 'add.rn.rn.f16x2 %br, %br, %br;'
+# modifiers come in any order
+probe addh-modifier-order                ok  'add.sat.ftz.f16x2.rn %br, %br, %br;'
+probe addh-guard                         ok  '@%p add.f16x2 %br, %br, %br;'
 probe addh-f16x2                         ok  'add.f16x2 %br, %br, %br;'
-# PART
 probe addh-f16x2-modifiers               ok  'add.rn.ftz.sat.f16x2 %br, %br, %br;'
+# an `.f16x2` register is an operand of `.f16x2` too (9.7.4; 9.7.4.1 names `.b32` only)
+probe addh-f16x2-register                ok  'add.f16x2 %hx, %hx, %hx;'
+probe addh-f16x2-register-mixed          ok  'add.f16x2 %br, %hx, %br;'
 probe addh-f16x2-single-register         err 'add.f16x2 %br, %f, %br;'
 probe addh-f16x2-u32-register            err 'add.f16x2 %br, %r, %br;'
-# PART
+probe addh-f16x2-wide                    err 'add.f16x2 %br, %bd, %br;'
+probe addh-f16x2-narrow                  err 'add.f16x2 %br, %bh, %br;'
+probe addh-f16x2-constant                err 'add.f16x2 %br, %br, 1;'
+probe addh-f16x2-rz                      err 'add.rz.f16x2 %br, %br, %br;'
+probe addh-f16x2-bucket                  err 'add.f16x2 _, %br, %br;'
+probe addh-f16x2-special-register        err 'add.f16x2 %br, %br, %laneid;'
+probe addh-f16x2-cc                      err 'add.cc.f16x2 %br, %br, %br;'
 probe addh-f16x2-component               ok  'add.f16x2 %br, %vb.x, %br;'
 # PART
+probe addh-f16x2-component-destination   ok  'add.f16x2 %vb.x, %br, %br;'
+probe addh-f16-packed-register           err 'add.f16 %fh, %hx, %fh;'
 probe addh-bf16                          ok  'add.bf16 %bh, %bh, %bh;'
 probe addh-bf16-f16-register             err 'add.bf16 %bh, %fh, %bh;'
+probe addh-bf16-f16-destination          err 'add.bf16 %fh, %bh, %bh;'
 probe addh-bf16-sat                      err 'add.rn.sat.bf16 %bh, %bh, %bh;'
 probe addh-bf16-ftz                      err 'add.rn.ftz.bf16 %bh, %bh, %bh;'
 probe addh-bf16-rz                       err 'add.rz.bf16 %bh, %bh, %bh;'
-# PART
 probe addh-bf16x2                        ok  'add.rn.bf16x2 %br, %br, %br;'
 probe addh-bf16x2-wide                   err 'add.bf16x2 %br, %bd, %br;'
 probe addh-bf16x2-sat                    err 'add.sat.bf16x2 %br, %br, %br;'
+# a `.bf16x2` operand is a `.b32` register only
+probe addh-bf16x2-packed-register        err 'add.bf16x2 %br, %hx, %br;'
+# TARGET: half-precision arithmetic needs sm_53 ("f16 arithemetic and compare
+# instructions", as ptxas spells it); an `.f16` register does not
+probet addh-f16-target                   err sm_52 'add.f16 %bh, %bh, %bh;'
+probet addh-f16x2-target                 err sm_52 'add.f16x2 %br, %br, %br;'
+probet addh-f16-target-53                ok  sm_53 'add.f16 %bh, %bh, %bh;'
+probet addh-f16x2-target-53              ok  sm_53 'add.f16x2 %br, %br, %br;'
+probet addh-f16-register-only            ok  sm_52 'mov.b16 %bh, %fh;'
+# TARGET: `add.bf16` and `add.bf16x2` are from PTX 7.8 and need sm_90
+TARGET=sm_80 probe addh-bf16-target      err 'add.bf16 %bh, %bh, %bh;'
+TARGET=sm_86 probe addh-bf16x2-target    err 'add.bf16x2 %br, %br, %br;'
+
+## add: the packed integer types and add.cc (9.7.2.1), none defined; more under add above
 # PART
 probe addp-s16x2                         ok  'add.s16x2 %br, %br, %br;'
 # PART
@@ -1532,6 +1579,12 @@ probe mul-ftz-twice                      err 'mul.ftz.ftz.f32 %f, %f, %f;'
 probe mul-sat-twice                      ok  'mul.sat.sat.f32 %f, %f, %f;'
 probe mul-guard                          ok  '@%p mul.f32 %f, %f, %f;'
 probe mul-two-operands                   err 'mul.rn.f32 %f, %f;'
+# modifiers a floating-point `mul` does not have: those of the integer one, and others
+probe mul-hi-float                       err 'mul.hi.f32 %f, %f, %f;'
+probe mul-wide-float                     err 'mul.wide.f64 %fd, %fd, %fd;'
+probe mul-cc                             err 'mul.cc.f32 %f, %f, %f;'
+probe mul-satfinite                      err 'mul.rn.satfinite.f32 %f, %f, %f;'
+probe mul-approx                         err 'mul.approx.f32 %f, %f, %f;'
 probe mul-predicate                      err 'mul.rn.f32 %f, %f, %p;'
 # PART: the packed type
 probe mul-f32x2                          ok  'mul.rn.f32x2 %bd, %bd, %bd;'
@@ -1546,8 +1599,71 @@ probe mul-f32x2-constant                 err 'mul.f32x2 %bd, %bd, 1.0;'
 probe mul-lo                             ok  'mul.lo.u32 %r, %r, %r2;'
 # PART
 probe mul-wide                           ok  'mul.wide.u32 %d, %r, %r2;'
-# PART: half-precision `mul` (9.7.4.3), an instruction no file defines yet
+# half-precision `mul` (`Tests/Instructions/MulHalf.lean`)
 probe mul-f16                            ok  'mul.f16 %fh, %fh, %fh;'
+
+## mul: half precision (9.7.4.3); examples in Tests/Instructions/MulHalf.lean
+probe mulh-bits-register                 ok  'mul.f16 %bh, %bh, %bh;'
+probe mulh-rn                            ok  'mul.rn.f16 %fh, %fh, %fh;'
+probe mulh-modifiers                     ok  'mul.rn.ftz.sat.f16 %fh, %fh, %fh;'
+# `.rn` is the only rounding mode
+probe mulh-rz                            err 'mul.rz.f16 %fh, %fh, %fh;'
+probe mulh-single-register               err 'mul.f16 %fh, %fh, %f;'
+probe mulh-single-destination            err 'mul.f16 %f, %fh, %fh;'
+probe mulh-u16-register                  err 'mul.f16 %fh, %h, %fh;'
+probe mulh-constant                      err 'mul.f16 %fh, %fh, 1.0;'
+probe mulh-component-source              ok  'mul.f16 %fh, %vh.x, %vh.y;'
+# PART: a write to a component was not compared with the device for this instruction
+probe mulh-component-destination         ok  'mul.f16 %vh.x, %fh, %fh;'
+probe mulh-special-register              err 'mul.f16 %fh, %fh, %laneid;'
+probe mulh-bucket                        err 'mul.f16 _, %fh, %fh;'
+# STRICTER: the syntax of the spec has `.sat` once
+probe mulh-sat-twice                     ok  'mul.sat.sat.f16 %fh, %fh, %fh;'
+# modifiers a half-precision `mul` does not have
+probe mulh-hi                            err 'mul.hi.f16 %fh, %fh, %fh;'
+probe mulh-lo-packed                     err 'mul.lo.f16x2 %br, %br, %br;'
+probe mulh-wide                          err 'mul.wide.bf16 %bh, %bh, %bh;'
+probe mulh-cc                            err 'mul.cc.f16x2 %br, %br, %br;'
+probe mulh-satfinite                     err 'mul.satfinite.bf16x2 %br, %br, %br;'
+probe mulh-approx                        err 'mul.approx.f16 %fh, %fh, %fh;'
+probe mulh-ftz-twice                     err 'mul.ftz.ftz.f16x2 %br, %br, %br;'
+probe mulh-rn-twice                      err 'mul.rn.rn.f16x2 %br, %br, %br;'
+# modifiers come in any order
+probe mulh-modifier-order                ok  'mul.sat.ftz.f16x2.rn %br, %br, %br;'
+probe mulh-guard                         ok  '@%p mul.f16x2 %br, %br, %br;'
+probe mulh-f16x2                         ok  'mul.f16x2 %br, %br, %br;'
+probe mulh-f16x2-modifiers               ok  'mul.rn.ftz.sat.f16x2 %br, %br, %br;'
+probe mulh-f16x2-register                ok  'mul.f16x2 %hx, %hx, %hx;'
+probe mulh-f16x2-register-mixed          ok  'mul.f16x2 %br, %hx, %br;'
+probe mulh-f16x2-single-register         err 'mul.f16x2 %br, %f, %br;'
+probe mulh-f16x2-u32-register            err 'mul.f16x2 %br, %r, %br;'
+probe mulh-f16x2-wide                    err 'mul.f16x2 %br, %bd, %br;'
+probe mulh-f16x2-narrow                  err 'mul.f16x2 %br, %bh, %br;'
+probe mulh-f16x2-constant                err 'mul.f16x2 %br, %br, 1;'
+probe mulh-f16x2-rz                      err 'mul.rz.f16x2 %br, %br, %br;'
+probe mulh-f16x2-bucket                  err 'mul.f16x2 _, %br, %br;'
+probe mulh-f16x2-special-register        err 'mul.f16x2 %br, %br, %laneid;'
+probe mulh-f16x2-component               ok  'mul.f16x2 %br, %vb.x, %br;'
+# PART
+probe mulh-f16x2-component-destination   ok  'mul.f16x2 %vb.x, %br, %br;'
+probe mulh-f16-packed-register           err 'mul.f16 %fh, %hx, %fh;'
+probe mulh-bf16                          ok  'mul.bf16 %bh, %bh, %bh;'
+probe mulh-bf16-f16-register             err 'mul.bf16 %bh, %fh, %bh;'
+probe mulh-bf16-f16-destination          err 'mul.bf16 %fh, %bh, %bh;'
+probe mulh-bf16-sat                      err 'mul.rn.sat.bf16 %bh, %bh, %bh;'
+probe mulh-bf16-ftz                      err 'mul.rn.ftz.bf16 %bh, %bh, %bh;'
+probe mulh-bf16-rz                       err 'mul.rz.bf16 %bh, %bh, %bh;'
+probe mulh-bf16x2                        ok  'mul.rn.bf16x2 %br, %br, %br;'
+probe mulh-bf16x2-wide                   err 'mul.bf16x2 %br, %bd, %br;'
+probe mulh-bf16x2-sat                    err 'mul.sat.bf16x2 %br, %br, %br;'
+probe mulh-bf16x2-packed-register        err 'mul.bf16x2 %br, %hx, %br;'
+# TARGET: half-precision arithmetic needs sm_53; `mul.bf16` and `mul.bf16x2` are from
+# PTX 7.8 and need sm_90
+probet mulh-f16-target                   err sm_52 'mul.f16 %bh, %bh, %bh;'
+probet mulh-f16x2-target                 err sm_52 'mul.f16x2 %br, %br, %br;'
+probet mulh-f16-target-53                ok  sm_53 'mul.f16 %bh, %bh, %bh;'
+TARGET=sm_80 probe mulh-bf16-target      err 'mul.bf16 %bh, %bh, %bh;'
+TARGET=sm_86 probe mulh-bf16x2-target    err 'mul.bf16x2 %br, %br, %br;'
 
 ## Audit of the forms that are not defined (2026-11-29)
 #

@@ -56,6 +56,11 @@ def isValue : LAtom → Bool
   | .imm _   => true
   | _        => false
 
+/-- A constant. -/
+def isConstant : LAtom → Bool
+  | .imm _ => true
+  | _      => false
+
 /-- The opcodes of PTX: the reserved instruction keywords of the spec (Table 2). An
 instruction is named by the first of them it is written with, as in `cp.async.bulk`. -/
 def opcodes : List String :=

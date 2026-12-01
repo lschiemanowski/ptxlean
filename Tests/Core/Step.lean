@@ -1,8 +1,8 @@
 module
 
-import PTXLean.Core
-import Tests.Core.Machine
-import Tests.Core.Effect
+public import PTXLean.Core
+public import Tests.Core.Machine
+public import Tests.Core.Effect
 
 /-!
 # Checked examples for `PTXLean.Core.Step`
@@ -14,6 +14,8 @@ for the decoder of the linking examples, which decodes an instruction to itself:
 opcodes of that decoder stand in for kinds of instruction that are not built: here `setp`
 clears a predicate and waits, and `mul` asks the oracle.
 -/
+
+@[expose] public section
 
 namespace PTX.Tests.Step
 

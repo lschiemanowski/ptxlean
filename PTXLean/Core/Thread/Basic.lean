@@ -99,8 +99,9 @@ structure Frame where
   phase  : Nat := 0
   regs   : RegFile := {}
   /-- The exact values register components hold besides their bits (`Exact`), under the
-  number of the register and of the component. Every write of a component drops the one
-  it held. -/
+  number of the register and of the component: one entry for a component, with a value
+  for each element of a packed type. Every write of a component drops the entry it
+  held. -/
   exacts : List ((Nat × Nat) × Exact) := []
   /-- For each variable of the function, in the order of `LFunction.vars`: where it is in
   local memory, if it lives in this frame. -/

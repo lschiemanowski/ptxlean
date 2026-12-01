@@ -31,6 +31,16 @@ example : verdict (ins "add" ["pred"] [r "%p", r "%p", r "%p2"]) = .invalid := b
 example : verdict (ins "add" ["sat", "s32"] [r "%s", r "%s", n 1]) = .accepted := by decide +kernel
 -- add-s32-sat: modifiers come in any order.
 example : verdict (ins "add" ["s32", "sat"] [r "%s", r "%s", n 1]) = .accepted := by decide +kernel
+-- add-sat-constants: DEVICE: D14. Assembled without the optimizer, the device does not
+--   give the limited sum where the first of two constants is `-2^31`.
+example : verdict (ins "add" ["sat", "s32"] [r "%s", neg 2147483648, n 1]) = .undefined := by
+  decide +kernel
+example : verdict (ins "add" ["sat", "s32"] [r "%s", n 5, n 7]) = .undefined := by decide +kernel
+-- add-sat-constant-first: with a register as either source it is defined, and so is the
+--   unsigned form with two constants.
+example : verdict (ins "add" ["sat", "s32"] [r "%s", neg 2147483648, r "%s"]) = .accepted := by
+  decide +kernel
+example : verdict (ins "add" ["sat", "u32"] [r "%r", n 5, n 7]) = .accepted := by decide +kernel
 -- add-sat-s16
 example : verdict (ins "add" ["sat", "s16"] [r "%sh", r "%sh", n 1]) = .invalid := by decide +kernel
 -- add-sat-s64
@@ -172,8 +182,8 @@ example : verdict (ins "add" ["cc", "sat", "s32"] [r "%s", r "%s", r "%s"])
     = .invalid := by decide +kernel
 -- add-cc-float
 example : verdict (ins "add" ["cc", "f32"] [r "%f", r "%f", r "%f"]) = .invalid := by decide +kernel
--- add-f16: PART
-example : verdict (ins "add" ["f16"] [r "%fh", r "%fh", r "%fh"]) = .undefined := by decide +kernel
+-- add-f16: half-precision `add` (`Tests/Instructions/AddHalf.lean`)
+example : verdict (ins "add" ["f16"] [r "%fh", r "%fh", r "%fh"]) = .accepted := by decide +kernel
 -- add-f32-modifiers
 example : verdict (ins "add" ["rz", "ftz", "sat", "f32"] [r "%f", r "%f", r "%f"])
     = .accepted := by decide +kernel
@@ -234,84 +244,14 @@ example : verdict (ins "add" ["rn", "f32x2"] [r "%bd", sel "%vb" 0, r "%bd"])
 example : verdict (ins "add" ["rn", "f32x2"] [r "%bd", r "%vd", r "%bd"])
     = .invalid := by decide +kernel
 
-/-! ### Half precision, the packed integer types and `add.cc`
+/-! ### The packed integer types and `add.cc`
 
-None of them is defined, and each is an instruction or a family of its own in the spec.
-What is said of them here is which forms are PTX: the modifiers that go with the type, and
-operands that are registers of a type that fits (a `.b32` register for a packed type;
-for `add.cc` also a constant as a source). -/
+Neither is defined, and each is an instruction or a family of its own in the spec. What is
+said of them here is which forms are PTX: the modifiers that go with the type, and
+operands that are registers of a type that fits (a `.b32` register for a packed type; for
+`add.cc` also a constant as a source). Half-precision `add` has its examples in
+`Tests/Instructions/AddHalf.lean`. -/
 
--- addh-bits-register: PART
-example : verdict (ins "add" ["f16"] [r "%bh", r "%bh", r "%bh"]) = .undefined := by decide +kernel
--- addh-rn: PART
-example : verdict (ins "add" ["rn", "f16"] [r "%fh", r "%fh", r "%fh"])
-    = .undefined := by decide +kernel
--- addh-modifiers: PART
-example : verdict (ins "add" ["rn", "ftz", "sat", "f16"] [r "%fh", r "%fh", r "%fh"])
-    = .undefined := by decide +kernel
--- addh-rz: `.rn` is the only rounding mode
-example : verdict (ins "add" ["rz", "f16"] [r "%fh", r "%fh", r "%fh"])
-    = .invalid := by decide +kernel
--- addh-single-register
-example : verdict (ins "add" ["f16"] [r "%fh", r "%fh", r "%f"]) = .invalid := by decide +kernel
--- addh-single-destination
-example : verdict (ins "add" ["f16"] [r "%f", r "%fh", r "%fh"]) = .invalid := by decide +kernel
--- addh-u16-register
-example : verdict (ins "add" ["f16"] [r "%fh", r "%h", r "%fh"]) = .invalid := by decide +kernel
--- addh-constant
-example : verdict (ins "add" ["f16"] [r "%fh", r "%fh", dec 1.0]) = .invalid := by decide +kernel
--- addh-component-source: PART
-example : verdict (ins "add" ["f16"] [r "%fh", sel "%vh" 0, sel "%vh" 1])
-    = .undefined := by decide +kernel
--- addh-component-destination: PART
-example : verdict (ins "add" ["f16"] [sel "%vh" 0, r "%fh", r "%fh"])
-    = .undefined := by decide +kernel
--- addh-special-register
-example : verdict (ins "add" ["f16"] [r "%fh", r "%fh", r "%laneid"])
-    = .invalid := by decide +kernel
--- addh-bucket
-example : verdict (ins "add" ["f16"] [.atom .bucket, r "%fh", r "%fh"])
-    = .invalid := by decide +kernel
--- addh-cc
-example : verdict (ins "add" ["cc", "f16"] [r "%fh", r "%fh", r "%fh"])
-    = .invalid := by decide +kernel
--- addh-sat-twice: STRICTER: the syntax of the spec has `.sat` once
-example : verdict (ins "add" ["sat", "sat", "f16"] [r "%fh", r "%fh", r "%fh"])
-    = .invalid := by decide +kernel
--- addh-f16x2: PART
-example : verdict (ins "add" ["f16x2"] [r "%br", r "%br", r "%br"])
-    = .undefined := by decide +kernel
--- addh-f16x2-modifiers: PART
-example : verdict (ins "add" ["rn", "ftz", "sat", "f16x2"] [r "%br", r "%br", r "%br"])
-    = .undefined := by decide +kernel
--- addh-f16x2-single-register
-example : verdict (ins "add" ["f16x2"] [r "%br", r "%f", r "%br"]) = .invalid := by decide +kernel
--- addh-f16x2-u32-register
-example : verdict (ins "add" ["f16x2"] [r "%br", r "%r", r "%br"]) = .invalid := by decide +kernel
--- addh-f16x2-component: PART
-example : verdict (ins "add" ["f16x2"] [r "%br", sel "%vb" 0, r "%br"])
-    = .undefined := by decide +kernel
--- addh-bf16: PART
-example : verdict (ins "add" ["bf16"] [r "%bh", r "%bh", r "%bh"]) = .undefined := by decide +kernel
--- addh-bf16-f16-register
-example : verdict (ins "add" ["bf16"] [r "%bh", r "%fh", r "%bh"]) = .invalid := by decide +kernel
--- addh-bf16-sat
-example : verdict (ins "add" ["rn", "sat", "bf16"] [r "%bh", r "%bh", r "%bh"])
-    = .invalid := by decide +kernel
--- addh-bf16-ftz
-example : verdict (ins "add" ["rn", "ftz", "bf16"] [r "%bh", r "%bh", r "%bh"])
-    = .invalid := by decide +kernel
--- addh-bf16-rz
-example : verdict (ins "add" ["rz", "bf16"] [r "%bh", r "%bh", r "%bh"])
-    = .invalid := by decide +kernel
--- addh-bf16x2: PART
-example : verdict (ins "add" ["rn", "bf16x2"] [r "%br", r "%br", r "%br"])
-    = .undefined := by decide +kernel
--- addh-bf16x2-wide
-example : verdict (ins "add" ["bf16x2"] [r "%br", r "%bd", r "%br"]) = .invalid := by decide +kernel
--- addh-bf16x2-sat
-example : verdict (ins "add" ["sat", "bf16x2"] [r "%br", r "%br", r "%br"])
-    = .invalid := by decide +kernel
 -- addp-s16x2: PART
 example : verdict (ins "add" ["s16x2"] [r "%br", r "%br", r "%br"])
     = .undefined := by decide +kernel

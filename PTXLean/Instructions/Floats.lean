@@ -25,6 +25,14 @@ The core gives the exact result of an operation and one rounding step
   (`behaves_writeFloat_nan_bind`), and an answer that is not a NaN is no behaviour
   (`not_behaves_writeFloat_nan_bind`).
 
+* **The results of a packed type** are written together: `writeFloats` takes a value for
+  each element. If none is a NaN it writes their encodings side by side. Otherwise the
+  oracle is asked once, for the whole value: `fitsValues` says that each element that is
+  a NaN is some NaN, and every other element is the encoding of its value. Values that
+  are not one for each element stop the program (`writeFloats_of_length_ne`). The laws are
+  those of `writeFloat` (`behaves_writeFloats_bind`, `behaves_writeFloats_nan_bind`,
+  `not_behaves_writeFloats_nan_bind`).
+
 * **An approximate result** is asked of the oracle too: `writeAmong` writes a result the
   oracle chooses among those a test allows. The test of an instruction that is accurate to
   some units in the last place is `withinUlps`, with `withinUlpsFtz` for `.ftz`. The laws
@@ -72,6 +80,13 @@ def altTypes : List String :=
 
 /-- The alternate formats an instruction can name for its result (9.7.6). -/
 def altResults : List String := ["e5m2x4", "e4m3x4"]
+
+/-- The feature of computing in half precision: the instructions of 9.7.4 on `.f16` and
+`.f16x2` "require `sm_53` or higher", each by its own note. It is apart from the types: an
+`.f16` register can be declared, loaded and stored on a target that cannot add two of
+them. `ptxas` has one feature for all of them, "f16 arithemetic and compare instructions"
+(its spelling), and so has the model. -/
+def halfFeature : Feature := ⟨"f16 arithmetic and compare instructions"⟩
 
 /-- The format of a floating-point instruction type. -/
 def formatOf (t : DataType) : Option FloatFormat :=
@@ -127,6 +142,57 @@ def writeFloat (t : DataType) (dst : LAtom) (v : FVal) : Prog Eff Unit :=
     | some n => Sem.write t dst (BitVec.ofNat _ n)
     | none   => Sem.unsupported "a floating-point result the format cannot hold"
   | _, none => Sem.unsupported "a type that is not a floating-point format"
+
+/-! ## A result for each element
+
+An instruction of a packed type computes each element on its own and writes them as one
+value. A NaN can come up in one element and not in the other. The oracle is then asked
+once for the whole value, and what is asked of it fixes every element that is not a NaN:
+so one instruction uses up at most one answer, and one that has no NaN uses none.
+
+On an RTX 5090 the NaN of a half-precision element is `0x7fff`, for `.f16` and `.bf16`
+(`scripts/probes/add-half-vectors.py`); the model says only that it is a NaN. -/
+
+/-- The bits `c` are a result for the value `v`: for a NaN some NaN of the format, for
+another value its encoding. -/
+def fitsValue (fmt : FloatFormat) (v : FVal) (c : Nat) : Bool :=
+  match v with
+  | .nan => fmt.isNaNCode c
+  | v    => fmt.encode? v == some c
+
+/-- Every element of `bits` is a result for its value, the values being those of the
+elements in order, and the padding between elements is zero. -/
+def fitsValues (t : DataType) (fmt : FloatFormat) (vs : List FVal) (bits : BitVec t.width) :
+    Bool :=
+  ((List.range t.count).all fun i => fitsValue fmt (vs.getD i .nan) (t.lane bits i).toNat) &&
+    decide (t.Padded bits)
+
+/-- The value of type `t` with the encodings `ns` as its elements, in order. -/
+def packed (t : DataType) (ns : List Nat) : BitVec t.width :=
+  t.pack fun i => BitVec.ofNat _ (ns.getD i 0)
+
+/-- Write the results of an instruction of type `t`, one value for each element: their
+encodings side by side, or, if one of them is a NaN, a value the oracle chooses in which
+that element is a NaN of the format and every other element is the encoding of its value.
+A result the format cannot hold stops the program; rounding gives none.
+
+The values have to be as many as the type has elements, or the program stops. Without
+that test a list that is too short would be written with zeros in the elements it lacks,
+or ask the oracle for them, and one that is too long could ask for a NaN that is in no
+element. -/
+def writeFloats (t : DataType) (dst : LAtom) (vs : List FVal) : Prog Eff Unit :=
+  match formatOf t with
+  | some fmt =>
+    if vs.length != t.count then
+      Sem.unsupported "a result for each element of the type is expected"
+    else if vs.any (·.isNaN) then
+      (Sem.choose (.bits t.width) fun bits => fitsValues t fmt vs bits = true).bind fun bits =>
+        Sem.write t dst bits
+    else
+      match vs.mapM fmt.encode? with
+      | some ns => Sem.write t dst (packed t ns)
+      | none    => Sem.unsupported "a floating-point result the format cannot hold"
+  | none => Sem.unsupported "a type that is not a floating-point format"
 
 /-! ## Results within a bound
 
@@ -196,37 +262,80 @@ pieces (`docs/design.md`, 8.6):
   written; `mov` copies it;
 * at an addition without a rounding modifier the assembler has a choice
   (`Launch.choices`, `Sem.choice`): 0 for no fusion, 1 to use the exact product of the
-  first source if it holds one, 2 for the second. The choice is fixed for the launch.
+  first source if it holds one, 2 for the second. The launch lists the choices the
+  assembler may make at the instruction: one, which is then the choice every time, or
+  several, among which the oracle says which each time the instruction runs.
 
 So an addition is fused only where a product reaches it, and the fused result is that of
-a multiply-add: the exact product plus the other operand, rounded once. -/
+a multiply-add: the exact product plus the other operand, rounded once.
 
-/-- The mark of an exact product: the width of the type and whether the instruction has
-`.ftz`. An addition uses a product only with its own mark: `ptxas` fuses a `mul` and an
-`add` of one type that both have `.ftz` or both have not. -/
-def fusionTag (t : DataType) (ftz : Bool) : Nat := 2 * t.width + ftz.toNat
+For a packed type the register holds a product for each element, and the choice at the
+addition is one for all of them (`usable` and `fusedSum` take the element): on the device
+both elements are fused or none (`scripts/probes/fusion-packed.py`). -/
+
+/-- The mark of an exact product: the type of the instruction, as its place among the
+types the spec names, and whether the instruction has `.ftz`. An addition uses a product
+only with its own mark: `ptxas` fuses a `mul` and an `add` of one type that both have
+`.ftz` or both have not.
+
+The mark names the type and not its width, because the bits of a product can reach an
+addition of another type of the same width: a `mov.b32` takes the exact values along, and
+a `.b32` register is an operand of `.f32`, `.f16x2` and `.bf16x2` alike. The exact
+products of a `mul.f16x2` are not what an `add.bf16x2` adds, which reads the same bits as
+other numbers (`fusionTag_inj`). -/
+def fusionTag (t : DataType) (ftz : Bool) : Nat :=
+  2 * DataType.named.findIdx (·.2 == t) + ftz.toNat
+
+/-- Two marks are equal only for one type and one setting of `.ftz`, for a type the spec
+names. -/
+theorem fusionTag_inj {t t' : DataType} {z z' : Bool} (ht : t.name?.isSome = true)
+    (h : fusionTag t z = fusionTag t' z') : t = t' ∧ z = z' := by
+  unfold fusionTag at h
+  have hi : DataType.named.findIdx (·.2 == t) = DataType.named.findIdx (·.2 == t') ∧ z = z' := by
+    cases z <;> cases z' <;> simp only [Bool.toNat_true, Bool.toNat_false] at h <;>
+      first
+        | exact ⟨by omega, rfl⟩
+        | exact absurd h (by omega)
+  refine ⟨?_, hi.2⟩
+  have hlt : DataType.named.findIdx (·.2 == t) < DataType.named.length := by
+    apply List.findIdx_lt_length_of_exists
+    unfold DataType.name? at ht
+    rw [Option.isSome_map, List.find?_isSome] at ht
+    exact ht
+  have h1 := List.findIdx_getElem (p := (·.2 == t)) (xs := DataType.named) (w := hlt)
+  have hlt' : DataType.named.findIdx (·.2 == t') < DataType.named.length := hi.1 ▸ hlt
+  have h2 := List.findIdx_getElem (p := (·.2 == t')) (xs := DataType.named) (w := hlt')
+  have e1 := eq_of_beq h1
+  have e2 := eq_of_beq h2
+  rw [← e1, ← e2]
+  simp only [hi.1]
 
 /-- The choices of the assembler at an addition without a rounding modifier. -/
 def fuseLeft : Nat := 1
 def fuseRight : Nat := 2
 
-/-- The exact value an addition uses for an operand, if the operand holds one with the
-mark of the addition. -/
-def usable (tag : Nat) (e : Option Exact) : Option FVal := (e.filter (·.tag == tag)).map (·.value)
+/-- The exact value an addition uses for element `i` of an operand, if the operand holds
+exact values with the mark of the addition. A scalar type has element 0 only. -/
+def usable (tag : Nat) (e : Option Exact) (i : Nat) : Option FVal :=
+  (e.filter (·.tag == tag)).bind (·.lane? i)
 
-/-- The exact sum an addition without a rounding modifier rounds. With the choice to fuse
-on a side, and that operand holding an exact product, it is the product plus the other
+/-- The exact sum an addition without a rounding modifier rounds, for element `i` of its
+operands, whose values there are `a` and `b`. With the choice to fuse on a side, and that
+operand holding an exact product for the element, it is the product plus the other
 operand, the sum of a multiply-add. Otherwise it is the sum of the two operands. With
-`ftz` the operands are flushed; an exact product is used as it is. -/
+`ftz` the operands are flushed; an exact product is used as it is.
+
+The choice is one for the execution of the instruction: for a packed type every element
+is fused on the same side. On an RTX 5090 that is what `ptxas` does (`scripts/probes/fusion-packed.py`). -/
 def fusedSum (fmt : FloatFormat) (ftz : Bool) (tag choice : Nat) (ea eb : Option Exact)
-    (a b : FVal) : FVal :=
+    (i : Nat) (a b : FVal) : FVal :=
   let input (v : FVal) : FVal := if ftz then flush fmt v else v
   if choice == fuseLeft then
-    match usable tag ea with
+    match usable tag ea i with
     | some p => p.add (input b)
     | none   => (input a).add (input b)
   else if choice == fuseRight then
-    match usable tag eb with
+    match usable tag eb i with
     | some p => (input a).add p
     | none   => (input a).add (input b)
   else (input a).add (input b)
@@ -235,22 +344,24 @@ def fusedSum (fmt : FloatFormat) (ftz : Bool) (tag choice : Nat) (ea eb : Option
 first operand plus the second, or the first plus the exact product of the second. One
 multiply-add uses one product. -/
 theorem fusedSum_cases (fmt : FloatFormat) (ftz : Bool) (tag choice : Nat)
-    (ea eb : Option Exact) (a b : FVal) :
+    (ea eb : Option Exact) (i : Nat) (a b : FVal) :
     let input (v : FVal) : FVal := if ftz then flush fmt v else v
-    fusedSum fmt ftz tag choice ea eb a b = (input a).add (input b) ∨
-    (∃ p, usable tag ea = some p ∧ fusedSum fmt ftz tag choice ea eb a b = p.add (input b)) ∨
-    (∃ p, usable tag eb = some p ∧ fusedSum fmt ftz tag choice ea eb a b = (input a).add p) := by
+    fusedSum fmt ftz tag choice ea eb i a b = (input a).add (input b) ∨
+    (∃ p, usable tag ea i = some p ∧
+      fusedSum fmt ftz tag choice ea eb i a b = p.add (input b)) ∨
+    (∃ p, usable tag eb i = some p ∧
+      fusedSum fmt ftz tag choice ea eb i a b = (input a).add p) := by
   intro input
   unfold fusedSum
   by_cases h1 : (choice == fuseLeft) = true
   · simp only [h1, ↓reduceIte]
-    cases h : usable tag ea with
+    cases h : usable tag ea i with
     | none => exact .inl rfl
     | some p => exact .inr (.inl ⟨p, rfl, rfl⟩)
   · simp only [h1, Bool.false_eq_true, ↓reduceIte]
     by_cases h2 : (choice == fuseRight) = true
     · simp only [h2, ↓reduceIte]
-      cases h : usable tag eb with
+      cases h : usable tag eb i with
       | none => exact .inl rfl
       | some p => exact .inr (.inr ⟨p, rfl, rfl⟩)
     · simp only [h2, Bool.false_eq_true, ↓reduceIte]
@@ -259,8 +370,8 @@ theorem fusedSum_cases (fmt : FloatFormat) (ftz : Bool) (tag choice : Nat)
 /-- Where the assembler chose no fusion, or no operand holds a product, the sum is that
 of the two operands. -/
 theorem fusedSum_plain (fmt : FloatFormat) (ftz : Bool) (tag : Nat) (ea eb : Option Exact)
-    (a b : FVal) :
-    fusedSum fmt ftz tag 0 ea eb a b =
+    (i : Nat) (a b : FVal) :
+    fusedSum fmt ftz tag 0 ea eb i a b =
       (if ftz then flush fmt a else a).add (if ftz then flush fmt b else b) := by
   simp [fusedSum, fuseLeft, fuseRight]
 
@@ -342,6 +453,110 @@ theorem not_behaves_writeFloat_nan_bind {t : DataType} {dst : LAtom} {fmt : Floa
     ¬ Interp.Behaves d id ((writeFloat t dst .nan).bind f) s out := by
   rw [writeFloat_nan hf, Prog.bind_assoc]
   exact Interp.not_behaves_choose_bind hask (by simp [hnan]) _ out
+
+/-! ### The results of a packed type -/
+
+/-- Results none of which is a NaN, with the encodings `ns`, are written side by side. -/
+theorem writeFloats_of_encode? {t : DataType} {dst : LAtom} {vs : List FVal} {fmt : FloatFormat}
+    {ns : List Nat} (hf : formatOf t = some fmt) (hl : vs.length = t.count)
+    (hv : vs.any (·.isNaN) = false) (hn : vs.mapM fmt.encode? = some ns) :
+    writeFloats t dst vs = Sem.write t dst (packed t ns) := by
+  simp [writeFloats, hf, hl, hv, hn]
+
+/-- Results with a NaN among them are asked of the oracle and written. -/
+theorem writeFloats_nan {t : DataType} {dst : LAtom} {vs : List FVal} {fmt : FloatFormat}
+    (hf : formatOf t = some fmt) (hl : vs.length = t.count) (hv : vs.any (·.isNaN) = true) :
+    writeFloats t dst vs =
+      (Sem.choose (.bits t.width) fun bits => fitsValues t fmt vs bits = true).bind fun bits =>
+        Sem.write t dst bits := by
+  simp [writeFloats, hf, hl, hv]
+
+/-- Values that are not one for each element of the type are not written: the program
+stops, and the oracle is not asked. -/
+theorem writeFloats_of_length_ne {t : DataType} {dst : LAtom} {vs : List FVal}
+    {fmt : FloatFormat} (hf : formatOf t = some fmt) (hl : vs.length ≠ t.count) :
+    writeFloats t dst vs = Sem.unsupported "a result for each element of the type is expected" := by
+  simp [writeFloats, hf, hl]
+
+/-- Results none of which is a NaN ask nothing of the oracle. -/
+theorem admitted_writeFloats_of_no_nan (t : DataType) (dst : LAtom) {vs : List FVal}
+    (hv : vs.any (·.isNaN) = false) (s : Exec) :
+    Interp.Admitted d id (writeFloats t dst vs) s := by
+  unfold writeFloats
+  split
+  · split
+    · exact Interp.admitted_unsupported _ _
+    · simp only [hv, Bool.false_eq_true, ↓reduceIte]
+      split
+      · exact Interp.admitted_write _ _ _ _ _
+      · exact Interp.admitted_unsupported _ _
+  · exact Interp.admitted_unsupported _ _
+
+/-- With a NaN among the results, the oracle respected what was asked exactly if in its
+answer every element is a result for its value. -/
+theorem admitted_writeFloats_nan (t : DataType) (dst : LAtom) {vs : List FVal}
+    {fmt : FloatFormat} (hf : formatOf t = some fmt) (hl : vs.length = t.count)
+    (hv : vs.any (·.isNaN) = true) (s : Exec) :
+    Interp.Admitted d id (writeFloats t dst vs) s ↔
+      ∀ bits s', Interp.ask (.bits t.width) s = .ok (bits, s') →
+        fitsValues t fmt vs bits = true := by
+  rw [writeFloats_nan hf hl hv, Interp.admitted_bind, Interp.admitted_choose]
+  constructor
+  · exact fun h => h.1
+  · exact fun h => ⟨h, fun _ _ _ => Interp.admitted_write _ _ _ _ _⟩
+
+/-- What follows the write of results none of which is a NaN behaves as it does from the
+state with the destination set to their encodings side by side. -/
+theorem behaves_writeFloats_bind {t : DataType} {dst : LAtom} {vs : List FVal}
+    {fmt : FloatFormat} {ns : List Nat} {s : Exec} (hf : formatOf t = some fmt)
+    (hl : vs.length = t.count)
+    (hv : vs.any (·.isNaN) = false) (hn : vs.mapM fmt.encode? = some ns)
+    (hw : Interp.Writes d id t dst s) (f : Unit → Prog Eff β)
+    (out : Except Failure (β × Exec)) :
+    Interp.Behaves d id ((writeFloats t dst vs).bind f) s out ↔
+      Interp.Behaves d id (f ()) (Interp.setDest id t dst (packed t ns) s) out := by
+  rw [writeFloats_of_encode? hf hl hv hn]
+  exact hw.behaves_bind _ f out
+
+/-- What follows the write of results with a NaN among them behaves as it does from the
+state with the destination set to the answer of the oracle, if every element of the
+answer is a result for its value. -/
+theorem behaves_writeFloats_nan_bind {t : DataType} {dst : LAtom} {vs : List FVal}
+    {fmt : FloatFormat} {s s' : Exec} {bits : BitVec t.width} (hf : formatOf t = some fmt)
+    (hl : vs.length = t.count) (hv : vs.any (·.isNaN) = true)
+    (hask : Interp.ask (.bits t.width) s = .ok (bits, s'))
+    (hfit : fitsValues t fmt vs bits = true)
+    (hw : Interp.Writes d id t dst s) (f : Unit → Prog Eff β)
+    (out : Except Failure (β × Exec)) :
+    Interp.Behaves d id ((writeFloats t dst vs).bind f) s out ↔
+      Interp.Behaves d id (f ()) (Interp.setDest id t dst bits s') out := by
+  rw [writeFloats_nan hf hl hv, Prog.bind_assoc, Interp.behaves_choose_bind hask hfit]
+  exact (hw.of_ask hask).behaves_bind bits f out
+
+/-- An answer in which an element is not a result for its value is no behaviour. -/
+theorem not_behaves_writeFloats_nan_bind {t : DataType} {dst : LAtom} {vs : List FVal}
+    {fmt : FloatFormat} {s s' : Exec} {bits : BitVec t.width} (hf : formatOf t = some fmt)
+    (hl : vs.length = t.count) (hv : vs.any (·.isNaN) = true)
+    (hask : Interp.ask (.bits t.width) s = .ok (bits, s'))
+    (hfit : fitsValues t fmt vs bits = false)
+    (f : Unit → Prog Eff β) (out : Except Failure (β × Exec)) :
+    ¬ Interp.Behaves d id ((writeFloats t dst vs).bind f) s out := by
+  rw [writeFloats_nan hf hl hv, Prog.bind_assoc]
+  exact Interp.not_behaves_choose_bind hask (by simp [hfit]) _ out
+
+/-- An element of the encodings written side by side is the encoding of its value. -/
+theorem lane_packed {t : DataType} (ns : List Nat) {i : Nat} (ht : t.WellFormed)
+    (hi : i < t.count) : t.lane (packed t ns) i = BitVec.ofNat _ (ns.getD i 0) :=
+  DataType.lane_pack t _ i ht hi
+
+/-- In an answer the oracle may give, an element whose value is a NaN is a NaN, and
+another element is the encoding of its value. -/
+theorem fitsValue_of_fitsValues {t : DataType} {fmt : FloatFormat} {vs : List FVal}
+    {bits : BitVec t.width} (h : fitsValues t fmt vs bits = true) {i : Nat} (hi : i < t.count) :
+    fitsValue fmt (vs.getD i .nan) (t.lane bits i).toNat = true := by
+  unfold fitsValues at h
+  rw [Bool.and_eq_true, List.all_eq_true] at h
+  exact h.1 i (List.mem_range.mpr hi)
 
 /-- A result among those allowed is asked of the oracle and written. -/
 theorem writeAmong_eq {t : DataType} {dst : LAtom} {ok : FVal → Bool} {fmt : FloatFormat}

@@ -6,6 +6,8 @@ public import PTXLean.Core.Logic.Memory
 public import PTXLean.Core.Logic.Step
 public import PTXLean.Core.Logic.Call
 public import PTXLean.Core.Logic.Exact
+public import PTXLean.Core.Logic.After
+public import PTXLean.Core.Logic.Launch
 
 /-!
 # Logic: what is derived
@@ -21,4 +23,8 @@ nothing to what must be trusted (`docs/design.md`, 9.2).
 * `Logic/Call.lean`: the steps of a call and of a return from one.
 * `Logic/Exact.lean`: the exact value a register holds besides its bits, and the
   assembler's choice at an instruction (multiply-add fusion).
+* `Logic/After.lean`: what is still known after a step, about the thread that took it and
+  about everything else.
+* `Logic/Launch.lean`: memory in a launch: the start, loads from and stores to global
+  memory, and the parameters of a kernel.
 -/

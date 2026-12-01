@@ -63,6 +63,13 @@ And about the start:
 * `Machine.thread_init`: every thread is in one call of the kernel, at its first
   instruction, with no register written.
 * `Machine.wellFormed_init`: every memory is well formed.
+* `Machine.memOk_init`, `Machine.fits_init`: the memory supplied is what the module and
+  the launch call for, and the regions of the frame variables fit the kernel.
+* `Machine.param_init`, `Start.paramRegions_get`, `Start.paramRegions_length`: parameter
+  memory is one region for each kernel parameter, at its place, holding its argument.
+* `Launch.paramsOk_of_admissible`, `Launch.paramsOk_get`, `Launch.wellFormed_of_admissible`:
+  the place of a kernel parameter has the size and the alignment of its declaration and
+  lies in the parameter window, and the windows are well formed.
 -/
 
 @[expose] public section
@@ -470,7 +477,9 @@ theorem mem?_setMem_local_of_ne (M : Machine) {id id' : ThreadId} (mem : Mem) (h
 
 /-! ## The start -/
 
-private theorem getElem?_of_mapM {α β : Type} (f : α → Option β) :
+/-- Where a list is mapped with a function that may have no value, and all of it has one:
+the result has the same length, and each element is the value for its place. -/
+theorem getElem?_of_mapM {α β : Type} (f : α → Option β) :
     ∀ (l : List α) (ys : List β), l.mapM f = some ys →
       ys.length = l.length ∧ ∀ i : Nat, ys[i]? = l[i]?.bind f := by
   intro l
@@ -535,6 +544,18 @@ there before it. -/
 theorem global_init {m : LModule Form} {l : Launch} {s : Start} {M : Machine}
     (h : init m l s = some M) : M.global = s.global ∧ M.const = s.const :=
   ⟨(init_eq h).2.2.2.1, (init_eq h).2.2.2.2.1⟩
+
+/-- The memory a launch begins with is what the module and the launch call for. -/
+theorem memOk_init {m : LModule Form} {l : Launch} {s : Start} {M : Machine}
+    (h : init m l s = some M) : s.memOk l.layout m = true := (init_eq h).2.2.1
+
+/-- Parameter memory at the start is the regions of the kernel parameters, each holding
+its argument (`Start.paramRegions`). -/
+theorem param_init {m : LModule Form} {l : Launch} {s : Start} {M : Machine}
+    (h : init m l s = some M) :
+    ∃ f rs, m.funcs[l.entry]? = some f ∧ s.paramRegions l f = some rs ∧ M.param.regions = rs := by
+  obtain ⟨_, _, _, _, _, f, hf, ⟨rs, hrs, ha⟩, _⟩ := init_eq h
+  exact ⟨f, rs, hf, hrs, by simpa using Mem.regions_allocAll ha⟩
 
 /-- Global and constant memory hold the variables the module defines. -/
 theorem holds_init {m : LModule Form} {l : Launch} {s : Start} {M : Machine}
@@ -626,6 +647,15 @@ theorem frames_init {m : LModule Form} {l : Launch} {s : Start} {M : Machine}
   obtain ⟨hf, hc, _, _⟩ := Thread.push_eq hp
   exact ⟨rs, hf, hc⟩
 
+/-- At the start the regions of the frame variables of a thread fit the kernel. -/
+theorem fits_init {m : LModule Form} {l : Launch} {s : Start} {M : Machine}
+    (h : init m l s = some M) {id : ThreadId} {t : Thread} (ht : M.thread? id = some t) :
+    ∃ f rs, m.funcs[l.entry]? = some f ∧ Frame.fits f l.layout.windows rs = true ∧
+      t.frames = [Frame.new l.entry rs] := by
+  obtain ⟨rs, hp⟩ := thread_init h ht
+  obtain ⟨f, hf, hfit⟩ := Thread.fits_of_push hp
+  exact ⟨f, rs, hf, hfit, (Thread.push_eq hp).1⟩
+
 /-- At the start every memory is well formed. -/
 theorem wellFormed_init {m : LModule Form} {l : Launch} {s : Start} {M : Machine}
     (h : init m l s = some M) :
@@ -646,6 +676,93 @@ theorem wellFormed_init {m : LModule Form} {l : Launch} {s : Start} {M : Machine
   · intro id t ht
     obtain ⟨rs, hpush⟩ := thread_init h ht
     exact Thread.wellFormed_push hpush h0
+
+/-! ## The kernel parameters -/
+
+/-- **The region of a kernel parameter.** Where the regions of the kernel parameters are
+defined, parameter `j` has a place, an argument of the size of the place, and region `j`
+holds that argument at that place. -/
+theorem _root_.PTX.Start.paramRegions_get {s : Start} {l : Launch} {f : LFunction Form}
+    {rs : List Region} (h : s.paramRegions l f = some rs) {j : Nat} {v : VarRef}
+    (hv : f.params[j]? = some (.var v)) :
+    ∃ place bytes, l.params[v.idx]? = some (some place) ∧ s.args[j]? = some bytes ∧
+      bytes.size = place.size ∧
+      rs[j]? = some { base := place.offset, bytes, writable := false } := by
+  unfold Start.paramRegions at h
+  split at h
+  · rename_i hlen
+    have hlen' : s.args.length = f.params.length := by simpa using hlen
+    obtain ⟨hl, hget⟩ := getElem?_of_mapM _ _ _ h
+    have hj : j < f.params.length := (List.getElem?_eq_some_iff.mp hv).1
+    have hja : j < s.args.length := by omega
+    have hz : (f.params.zip s.args)[j]? = some (ParamRef.var v, s.args[j]) := by
+      rw [List.getElem?_zip_eq_some]
+      exact ⟨hv, List.getElem?_eq_getElem hja⟩
+    have hr := hget j
+    rw [hz] at hr
+    simp only [Option.bind_some] at hr
+    have hjr : j < rs.length := by
+      rw [hl, List.length_zip]; omega
+    rw [List.getElem?_eq_getElem hjr] at hr
+    cases hp : l.params[v.idx]?.bind id with
+    | none => simp [hp] at hr
+    | some place =>
+      simp only [hp, Option.bind_some] at hr
+      split at hr
+      · rename_i hsz
+        refine ⟨place, s.args[j], ?_, List.getElem?_eq_getElem hja, by simpa using hsz, ?_⟩
+        · cases hq : l.params[v.idx]? with
+          | none => simp [hq] at hp
+          | some o => simp [hq] at hp; rw [hp]
+        · rw [List.getElem?_eq_getElem hjr]
+          exact hr
+      · cases hr
+  · cases h
+
+/-- There is one region for each parameter. -/
+theorem _root_.PTX.Start.paramRegions_length {s : Start} {l : Launch} {f : LFunction Form}
+    {rs : List Region} (h : s.paramRegions l f = some rs) : rs.length = f.params.length := by
+  unfold Start.paramRegions at h
+  split at h
+  · rename_i hlen
+    have hlen' : s.args.length = f.params.length := by simpa using hlen
+    rw [(getElem?_of_mapM _ _ _ h).1, List.length_zip]
+    omega
+  · cases h
+
+/-- In an admissible launch the places of the kernel parameters fit the kernel. -/
+theorem _root_.PTX.Launch.paramsOk_of_admissible {l : Launch} {m : LModule Form}
+    {f : LFunction Form} (h : l.admissible m = true) (hf : m.funcs[l.entry]? = some f) :
+    l.paramsOk f = true := by
+  simp only [Launch.admissible, hf, Bool.and_eq_true] at h
+  exact h.2.1.2
+
+/-- In an admissible launch the windows are well formed. -/
+theorem _root_.PTX.Launch.wellFormed_of_admissible {l : Launch} {m : LModule Form}
+    (h : l.admissible m = true) :
+    l.layout.windows.wellFormed m.config.addressSize.bits = true := by
+  simp only [Launch.admissible, Bool.and_eq_true] at h
+  have h1 := h.1.1.1
+  simp only [Layout.admissible, Bool.and_eq_true] at h1
+  exact h1.1.1.1.1.1.1.1.1
+
+/-- **The place of a kernel parameter** is what the declaration asks for: the variable
+is a parameter of the kernel, the place has its size, is at a multiple of its alignment,
+and lies in the parameter window. -/
+theorem _root_.PTX.Launch.paramsOk_get {l : Launch} {f : LFunction Form}
+    (h : l.paramsOk f = true) {i : Nat} {v : LVar} {p : Placement}
+    (hv : f.vars[i]? = some v) (hp : l.params[i]? = some (some p)) :
+    f.isKernelParam i = true ∧ v.size? = some p.size ∧
+      p.offset % (v.decl.alignment.getD 1) = 0 ∧
+      p.offset + p.size ≤ l.layout.windows.param.size := by
+  simp only [Launch.paramsOk, Bool.and_eq_true, List.all_eq_true] at h
+  have hmem : ((v, i), some p) ∈ f.vars.zipIdx.zip l.params := by
+    apply List.mem_of_getElem? (i := i)
+    rw [List.getElem?_zip_eq_some]
+    exact ⟨by simp [List.getElem?_zipIdx, hv], hp⟩
+  have := h.1.2 _ hmem
+  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at this
+  exact ⟨this.1.1.1, this.1.1.2, this.1.2, this.2⟩
 
 /-! ## The life of a CTA -/
 

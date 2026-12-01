@@ -1,13 +1,14 @@
 name = "ptxlean"
 # `lake build` builds the Mathlib-free libraries and runs the checked examples in Tests/.
 # Build the reals library explicitly:
-#   lake exe cache get && lake build PTXLeanReals
-defaultTargets = ["PTXLeanCore", "PTXLeanInstructions", "PTXLeanTests"]
+#   lake exe cache get && lake build PTXLeanReals PTXLeanKernelsReals
+defaultTargets = ["PTXLeanCore", "PTXLeanInstructions", "PTXLeanKernels", "PTXLeanTests"]
 
 [leanOptions]
 autoImplicit = false
 
-# Only PTXLean.Reals may import Mathlib; scripts/check-imports.py enforces this.
+# Only PTXLean.Reals and Kernels.Reals may import Mathlib; scripts/check-imports.py
+# enforces this.
 [[require]]
 name = "mathlib"
 scope = "leanprover-community"
@@ -27,6 +28,19 @@ roots = ["PTXLean.Instructions"]
 [[lean_lib]]
 name = "PTXLeanReals"
 roots = ["PTXLean.Reals"]
+
+# Kernels with theorems about them. Outside PTXLean/, free of Mathlib like the core; what
+# is proved about them over the reals goes in Kernels/Reals, a library of its own.
+[[lean_lib]]
+name = "PTXLeanKernels"
+roots = ["Kernels"]
+
+# What is proved about the kernels over the reals. With PTXLean.Reals, the only code
+# that imports Mathlib. Build it explicitly, like PTXLeanReals:
+#   lake build PTXLeanKernelsReals
+[[lean_lib]]
+name = "PTXLeanKernelsReals"
+roots = ["Kernels.Reals"]
 
 # Checked examples. Outside PTXLean/ so they can grow after the core is locked.
 [[lean_lib]]
@@ -48,3 +62,9 @@ root = "Harness.LinkFuzz"
 [[lean_exe]]
 name = "instrfuzz"
 root = "Harness.InstrFuzz"
+
+# `lake exe dotcheck`: the dot-product kernel of Kernels/Dot, printed from the module the
+# theorem is about, run on the local GPU and compared with the model and with `Dot.ref`.
+[[lean_exe]]
+name = "dotcheck"
+root = "Harness.DotCheck"

@@ -139,14 +139,25 @@ def le (x y : FVal) : Bool := lt x y || eq x y
 
 end FVal
 
-/-- An exact value a register can hold besides its bits: what an instruction left there
-for a later one that may use it in place of the rounded bits. A multiplication without a
-rounding modifier leaves its exact product, which an addition without one may use
-(multiply-add fusion; `docs/design.md`, 8.6). `tag` says which instructions may use the
-value; it is for the instruction set to give it a meaning. -/
+/-- Exact values a register component can hold besides its bits: what an instruction left
+there for a later one that may use them in place of the rounded bits. A multiplication
+without a rounding modifier leaves its exact product, which an addition without one may
+use (multiply-add fusion; `docs/design.md`, 8.6).
+
+There is one value for each element of the component, as the instruction that left them
+took it apart, element 0 first: one for a scalar type, two for a packed type of two
+elements, whose multiplication leaves a product in each. `tag` says which instructions may
+use the values; it is for the instruction set to give it a meaning, and that meaning has
+to tell apart the types whose elements the values are. -/
 structure Exact where
-  value : FVal
-  tag   : Nat
+  values : List FVal
+  tag    : Nat
 deriving DecidableEq, Repr
+
+/-- The exact value for element `i`, if there is one. -/
+def Exact.lane? (e : Exact) (i : Nat) : Option FVal := e.values[i]?
+
+@[simp] theorem Exact.lane?_mk (vs : List FVal) (tag i : Nat) :
+    (Exact.mk vs tag).lane? i = vs[i]? := rfl
 
 end PTX

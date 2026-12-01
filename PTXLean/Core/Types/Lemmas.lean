@@ -7,6 +7,8 @@ public import PTXLean.Core.Types.Operand
 
 * `DataType.lane_pack`, `DataType.padded_pack`, `DataType.eq_of_lane_eq`: a value of a
   well-formed type is its elements, nothing more.
+* `DataType.narrow_self`, `DataType.widen_self`: an operand or a register as wide as the
+  type is read or written whole.
 * `DataType.narrow_widen`: a result written to a wider register and read back with the same
   instruction type is unchanged.
 * `DataType.compatible_comm`, `DataType.compatible_refl`.
@@ -71,6 +73,14 @@ theorem compatible_comm (a b : DataType) : compatible a b = compatible b a := by
   generalize b.elem.isInt = ib
   cases e <;> cases w <;> cases pa <;> cases pb <;> cases sa <;> cases sb <;>
     cases ba <;> cases bb <;> cases ia <;> cases ib <;> rfl
+
+/-- An operand as wide as the type is read whole. -/
+@[simp] theorem narrow_self (t : DataType) (v : BitVec t.width) : t.narrow v = v := by
+  simp [narrow]
+
+/-- A result written to a register as wide as the type is written as it is. -/
+@[simp] theorem widen_self (t : DataType) (v : BitVec t.width) : t.widen t.width v = v := by
+  simp [widen]
 
 /-- A narrow result kept in a wider register reads back unchanged (9.4.1). -/
 theorem narrow_widen (t : DataType) {m : Nat} (v : BitVec t.width) (h : t.width ≤ m) :

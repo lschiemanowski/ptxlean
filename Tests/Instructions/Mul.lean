@@ -114,6 +114,16 @@ example : verdict (ins "mul" ["sat", "sat", "f32"] [r "%f", r "%f", r "%f"])
 -- mul-guard
 example : verdict (ins "mul" ["f32"] [r "%f", r "%f", r "%f"] (gd "%p"))
     = .accepted := by decide +kernel
+-- mul-hi-float, mul-wide-float, mul-cc, mul-satfinite, mul-approx: modifiers a
+--   floating-point `mul` does not have: those of the integer one, and others
+example : verdict (ins "mul" ["hi", "f32"] [r "%f", r "%f", r "%f"]) = .invalid := by decide +kernel
+example : verdict (ins "mul" ["wide", "f64"] [r "%fd", r "%fd", r "%fd"]) = .invalid := by
+  decide +kernel
+example : verdict (ins "mul" ["cc", "f32"] [r "%f", r "%f", r "%f"]) = .invalid := by decide +kernel
+example : verdict (ins "mul" ["rn", "satfinite", "f32"] [r "%f", r "%f", r "%f"]) = .invalid := by
+  decide +kernel
+example : verdict (ins "mul" ["approx", "f32"] [r "%f", r "%f", r "%f"]) = .invalid := by
+  decide +kernel
 -- mul-two-operands
 example : verdict (ins "mul" ["rn", "f32"] [r "%f", r "%f"]) = .invalid := by decide +kernel
 -- mul-predicate
@@ -140,8 +150,8 @@ example : verdict (ins "mul" ["lo", "u32"] [r "%r", r "%r", r "%r2"])
 -- mul-wide: PART
 example : verdict (ins "mul" ["wide", "u32"] [r "%d", r "%r", r "%r2"])
     = .undefined := by decide +kernel
--- mul-f16: PART: half-precision `mul` (9.7.4.3), an instruction no file defines yet
-example : verdict (ins "mul" ["f16"] [r "%fh", r "%fh", r "%fh"]) = .undefined := by decide +kernel
+-- mul-f16: half-precision `mul` (`Tests/Instructions/MulHalf.lean`)
+example : verdict (ins "mul" ["f16"] [r "%fh", r "%fh", r "%fh"]) = .accepted := by decide +kernel
 
 /-! ### What `mul` computes
 
@@ -198,7 +208,7 @@ with `ptxas -O0` or `--fmad false`. The model is of a module assembled with `-O0
 the choice is 0 at every instruction; the other choices say what the spec allows an
 assembler to do. -/
 
-def launchWith (choices : List ((Nat × Nat) × Nat)) : Launch :=
+def launchWith (choices : List ((Nat × Nat) × List Nat)) : Launch :=
   { entry := 0, grid := ⟨1, 1, 1⟩, block := ⟨1, 1, 1⟩,
     layout := { windows, vars := [], funcVars := [[none]], funcs := [0x80000000] },
     params := [none], choices }
@@ -212,7 +222,7 @@ def run (body : List Stmt) (n site choice : Nat) : Option (Stop ⊕ Option Nat) 
   let prog := [.decl (var .local f32 "loc"), reg f32 "%a", reg f32 "%b", reg f32 "%c",
     reg f32 "%t", reg f32 "%u", reg f32 "%d", reg b32 "%x"] ++ body ++ [ret]
   ((link PTX.Instructions.decoder (modOf [kernel prog])).toOption.bind fun m =>
-    (Machine.init m (launchWith [((0, site), choice)])
+    (Machine.init m (launchWith [((0, site), [choice])])
       { shared := [[]], frames := [[[some (Region.zeros 0 4)]]] }).map (m, ·)).map
     fun (m, M) =>
       match steps m n ⟨M, []⟩ with
@@ -320,5 +330,58 @@ example : run [set "%a" 0x7fc00000, set "%c" 0x442d2320, i3 "add" ["sat", "f32"]
 example : run (abc ++ [i3 "mul" ["f32"] "%t" "%a" "%b",
     ins "st" ["local", "f32"] [.brackets [.atom (.ident "loc")], r "%t"],
     ins "mov" ["f32"] [r "%d", r "%t"]]) 6 4 0 = bits 0x3f801000 := by decide +kernel
+
+/-! ### The exact values of a packed type, and what they are marked with
+
+A component holds one exact value for each element (`Exact`), and the mark names the type
+of the instruction that left them (`Instructions.fusionTag`). These are examples of the
+definitions; the kernels are in `Tests/Instructions/MulHalf.lean`. -/
+
+open PTX.Instructions in
+-- A `.b32` register is an operand of `.f32`, `.f16x2` and `.bf16x2`: three marks.
+example : fusionTag f32 false ≠ fusionTag f16x2 false ∧ fusionTag f16x2 false ≠ fusionTag bf16x2 false
+    ∧ fusionTag f32 false ≠ fusionTag bf16x2 false := by decide +kernel
+open PTX.Instructions in
+-- `.ftz` is part of the mark, as before.
+example : fusionTag f16x2 false ≠ fusionTag f16x2 true := by decide +kernel
+open PTX.Instructions in
+-- The marks of the types that had one before are different from each other.
+example : [fusionTag f32 false, fusionTag f32 true, fusionTag f64 false, fusionTag f64 true].Nodup := by
+  decide +kernel
+
+/-- What a `mul.f16x2` of `{3, 5}` by `{1, 1}` would leave: a product for each element. -/
+def twoProducts : Exact := ⟨[.finite 3, .finite 5], Instructions.fusionTag f16x2 false⟩
+
+open PTX.Instructions in
+-- An addition of the same type finds the product of each element, and none beyond.
+example : (List.range 3).map (usable (fusionTag f16x2 false) (some twoProducts))
+    = [some (.finite 3), some (.finite 5), none] := by decide +kernel
+open PTX.Instructions in
+-- An addition of another type of the same width finds none: it reads the bits as other
+-- numbers. Nor does one with `.ftz`.
+example : (List.range 2).map (usable (fusionTag bf16x2 false) (some twoProducts)) = [none, none] := by
+  decide +kernel
+open PTX.Instructions in
+example : usable (fusionTag f32 false) (some twoProducts) 0 = none
+    ∧ usable (fusionTag f16x2 true) (some twoProducts) 0 = none := by decide +kernel
+open PTX.Instructions in
+-- The sum an addition rounds, element by element, under one choice for the instruction:
+-- fused on the left, each element uses its own product (`5 + 2`, where the operand read
+-- as 1); not fused, or with the product on the other side, it is the sum of the operands.
+example : fusedSum .binary16 false (fusionTag f16x2 false) fuseLeft (some twoProducts) none 1
+    (.finite 1) (.finite 2) = .finite 7 := by decide +kernel
+open PTX.Instructions in
+example : fusedSum .binary16 false (fusionTag f16x2 false) fuseLeft (some twoProducts) none 0
+    (.finite 1) (.finite 2) = .finite 5 := by decide +kernel
+open PTX.Instructions in
+example : fusedSum .binary16 false (fusionTag f16x2 false) fuseRight (some twoProducts) none 1
+    (.finite 1) (.finite 2) = .finite 3 := by decide +kernel
+open PTX.Instructions in
+example : fusedSum .binary16 false (fusionTag f16x2 false) 0 (some twoProducts) none 1
+    (.finite 1) (.finite 2) = .finite 3 := by decide +kernel
+open PTX.Instructions in
+-- The same operand under an addition of `.bf16x2`: nothing to fuse with.
+example : fusedSum { expBits := 8, manBits := 7 } false (fusionTag bf16x2 false) fuseLeft
+    (some twoProducts) none 1 (.finite 1) (.finite 2) = .finite 3 := by decide +kernel
 
 end PTX.Tests.Instructions.Mul

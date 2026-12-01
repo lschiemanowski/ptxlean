@@ -172,12 +172,16 @@ structure Launch where
   dynamicShared : Nat := 0
   /-- Where the memory of the module is. -/
   layout        : Layout
-  /-- What the assembler chose at an instruction where it has a choice, by the function
-  and the position of the instruction; 0 where nothing is listed. Like the layout, it is
-  fixed for the launch and not something a program decides. The one choice so far is
-  whether an addition without a rounding modifier is fused with a multiplication
+  /-- What the assembler may choose at an instruction where it has a choice, by the
+  function and the position of the instruction: the choices it may make there, and only
+  0 where nothing is listed. Like the layout, it is fixed for the launch and not
+  something a program decides. One choice listed is the choice, every time the
+  instruction runs. Where several are listed the oracle says which, each time the
+  instruction runs (`Sem.choice`): an assembler may turn one instruction into several,
+  as when it unrolls a loop, and choose for each. The one choice so far is whether an
+  addition without a rounding modifier is fused with a multiplication
   (`docs/design.md`, 8.6). -/
-  choices       : List ((Nat × Nat) × Nat) := []
+  choices       : List ((Nat × Nat) × List Nat) := []
   /-- For each variable of the kernel, in the order of `LFunction.vars`: its place in the
   window of the kernel parameters, if it is one of them. -/
   params        : List (Option Placement) := []

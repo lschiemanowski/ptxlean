@@ -128,12 +128,12 @@ theorem run_keepExact (r : RegRef) (i : Fin r.type.len) (c : Exact) {s : Exec} {
     run d id (Sem.keepExact r i c) s = .ok ((), setThread id (t.keepExact r i.val c) s) := by
   rw [Sem.keepExact, run_perform]; simp only [handle, hr, ht, ↓reduceIte]; rfl
 
-/-- What the assembler chose for the instruction the thread is at: what the launch lists
-for its position, 0 if nothing. -/
-theorem run_choice {s : Exec} {t : Thread} (ht : thread id s = .ok t) :
-    run d id Sem.choice s =
-      .ok (((t.top?.bind fun f => s.machine.launch.choices.lookup (f.func, f.pc)).getD 0), s) := by
-  rw [Sem.choice, run_perform]; simp only [handle, ht]; rfl
+/-- What the assembler may choose for the instruction the thread is at: what the launch
+lists for its position, nothing if it lists nothing. -/
+theorem run_choices {s : Exec} {t : Thread} (ht : thread id s = .ok t) :
+    run d id Sem.choices s =
+      .ok (((t.top?.bind fun f => s.machine.launch.choices.lookup (f.func, f.pc)).getD []), s) := by
+  rw [Sem.choices, run_perform]; simp only [handle, ht]; rfl
 
 /-- A register that is not declared where the instruction stands, or not with this type,
 is not read. -/
@@ -299,7 +299,7 @@ theorem handle_ok {ι : Type} (e : Eff ι) {s s' : Exec} {x : ι}
       | error err => rw [ht] at h; cases h
       | ok t => rw [ht] at h; cases h; exact ⟨.inr (.inl ⟨_, rfl⟩), [], rfl⟩
     · simp only [hd] at h; cases h
-  | choice =>
+  | choices =>
     simp only [handle] at h
     cases ht : thread id s with
     | error err => rw [ht] at h; cases h
@@ -501,8 +501,20 @@ theorem admitted_choose (c : Code) (ok : c.type → Prop) (s : Exec) :
     Admitted d id (Sem.keepExact r i c) s :=
   (admitted_perform (.keepExact r i c) s).mpr fun _ _ _ => trivial
 
-@[simp] theorem admitted_choice (s : Exec) : Admitted d id Sem.choice s :=
-  (admitted_perform .choice s).mpr fun _ _ _ => trivial
+@[simp] theorem admitted_choices (s : Exec) : Admitted d id Sem.choices s :=
+  (admitted_perform .choices s).mpr fun _ _ _ => trivial
+
+/-- The assembler's choice asks nothing the oracle could answer wrongly: every one of the
+choices listed is permitted. -/
+@[simp] theorem admitted_choice (s : Exec) : Admitted d id Sem.choice s := by
+  unfold Sem.choice
+  rw [admitted_bind]
+  refine ⟨admitted_choices s, fun cs s' _ => ?_⟩
+  split
+  · exact admitted_pure _ _
+  · exact admitted_pure _ _
+  · rw [admitted_bind]
+    exact ⟨(admitted_choose _ _ _).mpr fun _ _ _ => trivial, fun _ _ _ => admitted_pure _ _⟩
 
 @[simp] theorem admitted_sreg (r : SpecialReg) (s : Exec) : Admitted d id (Sem.sreg r) s :=
   (admitted_perform (.sreg r) s).mpr fun _ _ _ => trivial

@@ -26,12 +26,17 @@ the exact sum, the result flushed or rounded, then clamped to `[0, 1]`.
 be optimized aggressively by the code optimizer. In particular, `mul`/`add` sequences with
 no rounding modifiers may be optimized to use fused-multiply-add instructions". The model
 of that is in `Instructions/Floats.lean`: the assembler has a choice at each such `add`,
-fixed for the launch, and where it chose to fuse and the operand holds the exact product
+and where it chose to fuse and the operand holds the exact product
 a `mul` without a rounding modifier left there, the `add` rounds that product plus the
 other operand, as a multiply-add does (`fused`, `fusedSum`). Otherwise it is the addition
 rounded to nearest (`fused_zero`). So the result is one of at most three values
-(`fusedSum_cases`), and a statement about a program with such an `add` holds for a launch
-with a given choice, or for every choice.
+(`fusedSum_cases`). The launch says which choices the assembler may make at the
+instruction (`Launch.choices`). With one listed it is the choice every time, and the
+laws are `behaves_exec_fused` and `behaves_exec_fused_nan`. With several the oracle says
+which each time the instruction runs (`behaves_exec_asked`, `behaves_exec_asked_nan`):
+an optimizing assembler fuses one instruction in some of its executions and not in
+others, where it unrolls a loop. So a statement about a program with such an `add` holds
+for a launch with a given choice, or for every sequence of choices.
 
 The model is of a module assembled without the optimizer (`docs/design.md`, 9.1), and then
 nothing is fused: the assembler's choice is 0 everywhere. With the optimizer on, `ptxas`
@@ -184,7 +189,7 @@ def fused (f : Form) (choice : Nat) (ea eb : Option Exact) (a b : BitVec f.t.wid
   match formatOf f.t with
   | some fmt =>
     let r := roundFtz fmt .rn f.ftz
-      (fusedSum fmt f.ftz (fusionTag f.t f.ftz) choice ea eb (fmt.decode a) (fmt.decode b))
+      (fusedSum fmt f.ftz (fusionTag f.t f.ftz) choice ea eb 0 (fmt.decode a) (fmt.decode b))
     if f.sat then saturate r else r
   | none => .nan
 
@@ -313,6 +318,62 @@ theorem behaves_exec_fused_nan {s s' : Exec} (f : Form) {fmt : FloatFormat}
   simp only [hr, Bool.false_eq_true, ↓reduceIte, Prog.bind_assoc]
   rw [hea.behaves_bind, heb.behaves_bind, hk.behaves_bind, hv,
     behaves_writeFloat_nan_bind hf hask hnan hw]
+  exact Interp.behaves_pure _ _
+
+/-! ### Where the assembler has several choices
+
+A launch can list several choices for the instruction (`Launch.choices`). The oracle then
+says which of them the assembler made, each time the instruction runs, and that answer
+comes before the one for a NaN. -/
+
+/-- **What `add` without a rounding modifier does where the launch lists several choices,
+for a result that is not a NaN.** If the next answer of the oracle is the place `i` in
+the list, the choice `k` is the one at that place: the destination is set to the encoding
+of the value `fused` gives for `k`, the answer is used up, and control goes on. -/
+theorem behaves_exec_asked {s s' : Exec} (f : Form) {fmt : FloatFormat} {x y : BitVec f.t.width}
+    {ea eb : Option Exact} {cs : List Nat} {i : (Code.below cs.length).type} {k n : Nat}
+    (hr : f.rounded = false) (hf : formatOf f.t = some fmt)
+    (ha : Interp.Reads d id f.t f.a s x) (hb : Interp.Reads d id f.t f.b s y)
+    (hea : Interp.Holds d id f.a s ea) (heb : Interp.Holds d id f.b s eb)
+    (hc : Interp.Allows d id s cs) (h2 : 2 ≤ cs.length)
+    (hask : Interp.ask (.below cs.length) s = .ok (i, s'))
+    (hk : k = cs.getD ((Code.below cs.length).toNat i) 0)
+    (hw : Interp.Writes d id f.t f.dst s)
+    (hv : fused f k ea eb x y ≠ .nan) (hn : fmt.encode? (fused f k ea eb x y) = some n) :
+    Interp.Behaves d id (exec f) s
+      (.ok (.next, Interp.setDest id f.t f.dst (BitVec.ofNat _ n) s')) := by
+  subst hk
+  unfold exec
+  rw [ha.behaves_bind, hb.behaves_bind]
+  unfold result
+  simp only [hr, Bool.false_eq_true, ↓reduceIte, Prog.bind_assoc]
+  rw [hea.behaves_bind, heb.behaves_bind, hc.behaves_choice_bind h2 hask,
+    behaves_writeFloat_bind hf hv hn (hw.of_ask hask)]
+  exact Interp.behaves_pure _ _
+
+/-- **The same for a NaN.** The oracle is asked twice: for the choice, and then for the
+bits; if the second answer is a NaN of the type, the destination is set to it. -/
+theorem behaves_exec_asked_nan {s s' s'' : Exec} (f : Form) {fmt : FloatFormat}
+    {x y bits : BitVec f.t.width} {ea eb : Option Exact} {cs : List Nat}
+    {i : (Code.below cs.length).type} {k : Nat}
+    (hr : f.rounded = false) (hf : formatOf f.t = some fmt)
+    (ha : Interp.Reads d id f.t f.a s x) (hb : Interp.Reads d id f.t f.b s y)
+    (hea : Interp.Holds d id f.a s ea) (heb : Interp.Holds d id f.b s eb)
+    (hc : Interp.Allows d id s cs) (h2 : 2 ≤ cs.length)
+    (hask : Interp.ask (.below cs.length) s = .ok (i, s'))
+    (hk : k = cs.getD ((Code.below cs.length).toNat i) 0)
+    (hw : Interp.Writes d id f.t f.dst s)
+    (hv : fused f k ea eb x y = .nan)
+    (hask' : Interp.ask (.bits f.t.width) s' = .ok (bits, s''))
+    (hnan : isNaNBits f.t bits = true) :
+    Interp.Behaves d id (exec f) s (.ok (.next, Interp.setDest id f.t f.dst bits s'')) := by
+  subst hk
+  unfold exec
+  rw [ha.behaves_bind, hb.behaves_bind]
+  unfold result
+  simp only [hr, Bool.false_eq_true, ↓reduceIte, Prog.bind_assoc]
+  rw [hea.behaves_bind, heb.behaves_bind, hc.behaves_choice_bind h2 hask, hv,
+    behaves_writeFloat_nan_bind hf hask' hnan (hw.of_ask hask)]
   exact Interp.behaves_pure _ _
 
 end Laws

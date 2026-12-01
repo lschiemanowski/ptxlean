@@ -15,6 +15,7 @@ public import PTXLean.Core.Effect
 public import PTXLean.Core.InstrDef
 public import PTXLean.Core.Interp
 public import PTXLean.Core.Step
+public import PTXLean.Core.Run
 public import PTXLean.Core.Logic
 
 /-!

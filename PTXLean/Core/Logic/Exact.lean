@@ -18,9 +18,14 @@ without one, where the assembler chose to fuse, uses it in place of the rounded 
   written can keep a value (`Writes.keeps`), and then holds it (`holds_keepIn_reg`).
 * A write drops what the destination held (`holds_setDest_reg`), so an exact value never
   outlives the bits it belongs to.
-* `Chooses d id s k`: the assembler's choice at the instruction is `k`
-  (`Chooses.behaves_bind`); it is what the launch lists for the position (`chooses`).
-* Each holds the same where a step begins (`Holds.enter`, `Keeps.enter`, `Chooses.enter`).
+* `Allows d id s cs`: the assembler may choose among `cs` at the instruction, which is
+  what the launch lists for the position (`allows`).
+* `Chooses d id s k`: its choice is `k` every time, and the oracle is not asked
+  (`Chooses.behaves_bind`): the launch lists `k` alone (`Allows.chooses`), or nothing and
+  `k` is 0 (`chooses_zero`). Where the launch lists several, the oracle says which each
+  time the instruction runs (`Allows.behaves_choice_bind`).
+* Each holds the same where a step begins (`Holds.enter`, `Keeps.enter`, `Allows.enter`,
+  `Chooses.enter`).
 -/
 
 @[expose] public section
@@ -53,13 +58,37 @@ theorem enters_keepExact (r : RegRef) (i : Fin r.type.len) (c : Exact) (s : Exec
     | ok t => simp [Except.bind, Except.map, enter_setThread]
   · rfl
 
-theorem enters_choice (s : Exec) : Enters d id id' Sem.choice s := by
+theorem enters_choices (s : Exec) : Enters d id id' Sem.choices s := by
   unfold Enters
-  rw [Sem.choice, Interp.run_perform, Interp.run_perform]
+  rw [Sem.choices, Interp.run_perform, Interp.run_perform]
   simp only [Interp.handle, thread_enter, launch_enter]
   cases Interp.thread id s with
   | error e => rfl
   | ok t => rfl
+
+/-- A question to the oracle is answered the same where a step begins. -/
+theorem enters_choose (c : Code) (ok : c.type → Prop) (s : Exec) :
+    Enters d id id' (Sem.choose c ok) s := by
+  unfold Enters
+  rw [Interp.run_choose, Interp.run_choose]
+  unfold Interp.ask
+  have h : (enter id' s).oracle = s.oracle := rfl
+  rw [h]
+  cases s.oracle with
+  | nil => rfl
+  | cons n rest =>
+    dsimp only
+    cases hc : c.ofNat? n with
+    | none => rfl
+    | some x => rfl
+
+theorem enters_choice (s : Exec) : Enters d id id' Sem.choice s := by
+  unfold Sem.choice
+  refine enters_bind (enters_choices s) fun cs s' _ => ?_
+  split
+  · exact enters_pure _ _
+  · exact enters_pure _ _
+  · exact enters_bind (enters_choose _ _ _) fun _ _ _ => enters_pure _ _
 
 theorem enters_exactAt (a : LAtom) (s : Exec) : Enters d id id' (Sem.exactAt a) s := by
   unfold Sem.exactAt
@@ -294,7 +323,19 @@ theorem thread_keepIn {a : LAtom} (c : Option Exact) {s : Exec} {th : Thread}
 
 /-! ## The assembler's choice -/
 
-/-- **The assembler's choice at the instruction thread `id` is at is `k`.** -/
+/-- **The assembler may choose among `cs` at the instruction thread `id` is at.** -/
+def Allows (d : Decls) (id : ThreadId) (s : Exec) (cs : List Nat) : Prop :=
+  run d id Sem.choices s = .ok (cs, s)
+
+/-- They are what the launch lists for the position of the instruction, nothing if it
+lists nothing. -/
+theorem allows {s : Exec} {th : Thread} (ht : thread id s = .ok th) :
+    Allows d id s
+      ((th.top?.bind fun f => s.machine.launch.choices.lookup (f.func, f.pc)).getD []) :=
+  run_choices ht
+
+/-- **The assembler's choice at the instruction thread `id` is at is `k`**, every time,
+and the oracle is not asked: the launch lists `k` alone there, or nothing and `k` is 0. -/
 def Chooses (d : Decls) (id : ThreadId) (s : Exec) (k : Nat) : Prop :=
   run d id Sem.choice s = .ok (k, s)
 
@@ -308,19 +349,52 @@ theorem Chooses.behaves_bind {s : Exec} {k : Nat} (h : Chooses d id s k)
     Behaves d id (Sem.choice.bind f) s out ↔ Behaves d id (f k) s out :=
   behaves_bind_of_ok h.behaves f out
 
-/-- The choice is what the launch lists for the position of the instruction, 0 if it
-lists nothing. -/
-theorem chooses {s : Exec} {th : Thread} (ht : thread id s = .ok th) :
-    Chooses d id s
-      ((th.top?.bind fun f => s.machine.launch.choices.lookup (f.func, f.pc)).getD 0) :=
-  run_choice ht
+/-- One choice listed is the choice. -/
+theorem Allows.chooses {s : Exec} {k : Nat} (h : Allows d id s [k]) : Chooses d id s k := by
+  unfold Chooses Sem.choice
+  rw [run_bind_of_ok _ _ h]
+  rfl
+
+/-- Nothing listed is the choice 0. -/
+theorem Allows.chooses_zero {s : Exec} (h : Allows d id s []) : Chooses d id s 0 := by
+  unfold Chooses Sem.choice
+  rw [run_bind_of_ok _ _ h]
+  rfl
 
 /-- A launch that lists no choice chooses 0 everywhere: nothing is fused. -/
 theorem chooses_zero {s : Exec} {th : Thread} (ht : thread id s = .ok th)
     (h : s.machine.launch.choices = []) : Chooses d id s 0 := by
-  have := chooses (d := d) ht
+  have := allows (d := d) ht
   rw [h] at this
-  simpa using this
+  exact Allows.chooses_zero (by simpa using this)
+
+/-- **Several choices listed: the oracle says which, this time.** If the launch lists the
+choices `cs`, at least two, and the next answer of the oracle is the place `i` in that
+list, the choice is the one at that place, and the answer is used up. Every place is
+permitted. -/
+theorem Allows.behaves_choice {s s' : Exec} {cs : List Nat} (h : Allows d id s cs)
+    (h2 : 2 ≤ cs.length) {i : (Code.below cs.length).type}
+    (hask : ask (.below cs.length) s = .ok (i, s')) :
+    Behaves d id Sem.choice s (.ok (cs.getD ((Code.below cs.length).toNat i) 0, s')) := by
+  refine ⟨admitted_choice _, ?_⟩
+  unfold Sem.choice
+  rw [run_bind_of_ok _ _ h]
+  match cs, h2, i, hask with
+  | [], h2, _, _ => simp at h2
+  | [_], h2, _, _ => simp at h2
+  | a :: b :: rest, _, i, hask =>
+    show run d id ((Sem.choose (.below (a :: b :: rest).length)).bind _) s = _
+    rw [run_bind_of_ok _ _ (by rw [run_choose]; exact hask)]
+    rfl
+
+/-- What follows the question behaves as it does with the choice the oracle named. -/
+theorem Allows.behaves_choice_bind {s s' : Exec} {cs : List Nat} (h : Allows d id s cs)
+    (h2 : 2 ≤ cs.length) {i : (Code.below cs.length).type}
+    (hask : ask (.below cs.length) s = .ok (i, s'))
+    (f : Nat → Prog Eff β) (out : Except Failure (β × Exec)) :
+    Behaves d id (Sem.choice.bind f) s out ↔
+      Behaves d id (f (cs.getD ((Code.below cs.length).toNat i) 0)) s' out :=
+  behaves_bind_of_ok (h.behaves_choice h2 hask) f out
 
 end Interp
 
@@ -350,6 +424,12 @@ theorem Keeps.enter {a : LAtom} {s : Exec} (h : Keeps d id a s) :
     Keeps d id a (Step.enter id' s) := by
   intro c
   rw [Step.enters_keep a c s, h c, keepIn_enter]; rfl
+
+/-- What the assembler may choose is the same where the step begins. -/
+theorem Allows.enter {s : Exec} {cs : List Nat} (h : Allows d id s cs) :
+    Allows d id (Step.enter id' s) cs := by
+  unfold Allows at h ⊢
+  rw [Step.enters_choices s, h]; rfl
 
 /-- The assembler's choice is the same where the step begins. -/
 theorem Chooses.enter {s : Exec} {k : Nat} (h : Chooses d id s k) :

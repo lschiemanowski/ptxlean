@@ -21,6 +21,8 @@ And about generic addresses, for well-formed windows:
 * `Windows.resolve_generic`: the generic address of an offset in a window resolves to that
   space and offset.
 * `Windows.aligned_generic`: an offset and its generic address are aligned alike.
+* `Windows.size_le_of_wellFormed`, `Windows.param_end_le_of_wellFormed`: a window is no
+  larger than a state space has addresses, and the parameter window ends below `2^bits`.
 * `Windows.owner_sliceBase`, `Windows.inSpace_shared`, `Windows.inCluster_shared`: the
   shared window of a cluster is cut into slices, one per CTA.
 * `Windows.inCluster_iff`, `Windows.inCluster_of_inSpace`: the shared memory of a cluster
@@ -375,6 +377,17 @@ theorem size_le_of_wellFormed (w : Windows) (bits : Nat) (hw : w.wellFormed bits
     simp only [wellFormed, Bool.and_eq_true] at hw
     exact hw.1.1.1.1.1.1.1.1.1.1
   simpa [all] using h
+
+/-- The window of the kernel parameters ends below `2^bits`. -/
+theorem param_end_le_of_wellFormed (w : Windows) (bits : Nat) (hw : w.wellFormed bits = true) :
+    w.param.base + w.param.size ≤ 2 ^ bits := by
+  have h : (w.all.all fun v => v.base % grain == 0 && decide (v.base + v.size ≤ 2 ^ bits))
+      = true := by
+    simp only [wellFormed, Bool.and_eq_true] at hw
+    exact hw.1.1.1.2
+  simp only [all, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
+    decide_eq_true_eq] at h
+  exact h.2.2.2.2
 
 /-- An access that names a state space, at an address converted from a generic one, reads
 the same memory at the same offset as an access at the generic address. -/

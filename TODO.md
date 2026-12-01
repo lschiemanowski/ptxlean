@@ -160,7 +160,13 @@ Layer 3, kernel. Partly blocked on the open questions:
       is in, and the guard read on entry only); the return from a call with `call`; the
       choice of the next thread with `Run`, built on `Step.Behaves`; what a program is
       that breaks the promise of `.uni`, before a `.uni` form is supported
-- [ ] `Run`, including the fusion relation (8.6)
+- [x] `Run`, for steps of threads (2026-11-30): schedules, the run as executed
+      (`Run.exec`), behaviours built on `Step.Behaves` with every scheduled thread
+      running (`Run.Behaves`), launches that end (`Run.Completes`, `Run.Ends`), and what
+      holds for one thread: one schedule, one final state, no failure. Fusion is in the
+      thread state and the launch (8.6), not a relation on modules
+- [ ] `Run`, the rest: group steps, environment steps and waiting as transitions of a
+      schedule; fairness; that steps of threads that share nothing commute
 
 Layer 4, reasoning:
 
@@ -497,7 +503,11 @@ Outside the core:
 - [ ] `ptxas` of CUDA 13.2 crashes on `st.param.u32 [%d], %d`, `ld.param.ca.u32 %r, [pa]`,
       `ld.param.u32 %r, ua[1]` and `ld.param::func.u32 %r, [pa]` in a kernel; the decoder
       says not defined for all four, unchecked
-- [ ] `Logic`: laws that say when a step is undefined; rules for whole runs (needs `Run`)
+- [ ] `Logic`: laws that say when a step is undefined. What is still known after a step
+      is there for steps on registers (`Logic/After.lean`) and for loads from and stores
+      to global memory and loads of kernel parameters (`Logic/Launch.lean`, 2026-11-30).
+      Missing: what a load gives after a store, as a law of steps; the other state
+      spaces and generic addresses; calls
 - [ ] The feature table of the instruction library needs, for what is defined so far:
       `.weak` (PTX 6.0, `sm_70`) and `generic addressing` (PTX 2.0, `sm_20`) of `ld` and
       `st`; `indirect call` (PTX 2.1, `sm_20`); `add.sat.u32` (PTX 9.2, the families of
@@ -558,6 +568,13 @@ Outside the core:
 - [ ] How a user gets a binary the model is about: `ptxas -O0` on the PTX text, loaded as
       a cubin. Whether `nvcc` can be made to assemble that way, and what it costs in
       speed, is not looked at
+- [x] The exact values a register component holds are one for each element of a packed
+      type (`Exact.values`), and their mark names the type (`Instructions.fusionTag`,
+      `fusionTag_inj`), not its width (2026-12-01; found by pilot 6 before any packed
+      instruction was written, the mark after a review). On the device a packed `mul` and
+      `add` are fused in both elements or in none (`scripts/probes/fusion-packed.py`).
+      Examples of the definitions in `Tests/Instructions/Mul.lean`; kernels come with the
+      half-precision `add` and `mul`
 - [ ] Fusion, open: `sub` and `neg` (the assembler fuses through both); half-precision
       and mixed-precision `mul` and `add`; a theorem over the reals from `fusedSum_cases`
       (the error of a fused or unfused sum); the invariant that an exact value a register
@@ -565,6 +582,43 @@ Outside the core:
       `explicitRounding` does not depend on `Launch.choices`, as a theorem about runs;
       which NaN a double-precision `mul` without a rounding modifier gives on the device
       (the fuzzer has it in single precision only)
+- [x] Pilot 6, a packed type: half-precision `add` (`Instructions/AddHalf.lean`,
+      2026-12-01), `.f16`, `.f16x2`, `.bf16` and `.bf16x2`, with `.rn` or without, `.ftz`
+      and `.sat`. The elements are computed one by one with the value function of the
+      single-precision `add` and written as one value (`writeFloats`); a NaN in an element
+      is one question to the oracle for the whole value. Checked: 51 assembler probes with
+      an example each; 42,000 element results of an RTX 5090 (`AddHalfGpu.lean`); the
+      instruction fuzzer generates the four types. The `.bf16` forms name the features
+      `add.bf16` and `add.bf16x2` (PTX 7.8, `sm_90`), the `.f16` forms the feature of
+      half-precision arithmetic (`sm_53`; after a review, as was the test in
+      `writeFloats` that there is a value for each element)
+- [ ] A `mov` that packs or unpacks (`mov.b32 p, {h0, h1}`, `mov.b32 {h0, h1}, p`) is not
+      defined. When it is, the exact values of the elements have to go through it as
+      `docs/design.md`, 8.6 says: `ptxas` still fuses a packed product that was unpacked
+      and packed again in the same order (`scripts/probes/fusion-packed.py`)
+- [x] Pilot 6, half-precision `mul` (`Instructions/MulHalf.lean`, 2026-12-01), the four
+      types as for `add`; without `.rn` and `.sat` it leaves the exact product of each
+      element. Checked: 47 assembler probes with an example each; 42,000 element results
+      of an RTX 5090 (`MulHalfGpu.lean`); 22 kernels with a `mul` and an `add` under each
+      choice of the assembler, with the results of the device at `-O0` and `-O3`
+      (`Tests/Instructions/MulHalf.lean`, `scripts/probes/fusion-packed.py`); the
+      instruction fuzzer generates `mul`, pairs of `mul` and `add`, and logs an `add`
+      without `.rn` as it does in single precision
+- [x] `add.sat.s32` of two constants is not defined (`docs/deviations.md`, D14,
+      2026-12-01): with `ptxas -O0` the device does not give the limited sum where the
+      first constant is `-2^31`. Found by `instrfuzz` while this pilot was checked; the
+      first difference with the toolchain the model is of
+- [x] The assembler's choice at an `add` without a rounding modifier is made each time
+      the instruction runs (2026-12-01): `Launch.choices` lists the choices the assembler
+      may make at an instruction, and the oracle says which where there are several
+      (`Sem.choice`, `Interp.Allows`). `ptxas` with its optimizer on fuses one instruction
+      in some executions and not in others, where it unrolls a loop
+      (`scripts/probes/fusion-packed.py`, `f16-loop`); the loop is a test with the
+      device's result (`Tests/Instructions/MulHalf.lean`). Nothing changes for a module
+      assembled with `-O0`
+- [ ] Pilot 6, what is left: a component of a vector register as destination (not
+      compared with the device); the laws as steps (`Instructions/Steps.lean`); a bound
+      over the reals for an element
 - [ ] Pilot instructions, one per archetype (list and order in `docs/scoping.md`, section
       4; order decided 2026-11-25: memory, control flow, rounded float, float with
       allowed result sets, packed, warp-collective, then carry, atomics, synchronization,
@@ -573,17 +627,66 @@ Outside the core:
 - [x] A record of where the device and the assembler differ from the spec
       (`docs/deviations.md`, 2026-11-25); a new case gets an entry and a probe
 - [ ] Forms the toolchain does not handle as the spec says, and the core therefore
-      does not define (`docs/deviations.md`, D1 to D4, D6, A10 and A11): a guarded write to a
+      does not define (`docs/deviations.md`, D1 to D4, D6, D14, A10 and A11): a guarded write to a
       component of a vector register, `add.sat.s32` into one, a signed load of less than
       64 bits into a `.b128` register, a load into a component, a constant third source
       of `setp` with bits only above the low 32, a guarded `setp` with the bit bucket
-      as first destination, and `st.param` from a register wider than the type. To do: whether `set` reads its third source like `setp`; check with a
+      as first destination, `st.param` from a register wider than the type, and `add.sat.s32` of two constants. To do: whether `set` reads its third source like `setp`; check with a
       newer toolkit; check which other instructions that write a component are affected;
       decide whether to report them to NVIDIA
 - [ ] Reals library: real-number view of floats (done); the error of `round` (done);
       `round` returns a neighbour of the exact value; error-bound lemmas for the basic
       operations
-- [ ] End-to-end proof on a small kernel (dot product) with an error bound
+- [x] End-to-end proof on a small kernel (dot product) with an error bound: done for one
+      thread and `fma.rn.f32` (`Dot.correct`, `Dot.correct_real`, 2026-11-30). The items
+      below that are still open are theorems of their own. Plan
+      (2026-11-30, with points of a review taken over):
+      - The kernel: one thread, a loop over two arrays of `n` binary32 values,
+        accumulating with `fma.rn.f32` from `+0`, the result stored to an output cell.
+        Defined once as a `Module` in Lean; that value is linked for the proof and
+        printed (`PTX.Print.module`) for `ptxas -O0` and the GPU, so the text that is
+        run cannot drift from the kernel that is proved
+      - The statement, fixed before the lemmas are written: for every `n` the counter
+        can hold, zero included, with the two arrays readable, the output cell writable
+        and the ranges of addresses such that the address arithmetic does not wrap, the
+        launch ends (`Run.Ends`), and the four bytes of the output cell are the encoding
+        of the left-to-right `fma.rn.f32` fold over the values in the memory at the
+        start. For `n = 0` it stores `+0` and loads nothing. Bit-exact, without Mathlib.
+        As written (`Dot.Correct`): readable includes aligned; that the addresses do not
+        wrap follows from where memory lies at the start; the output cell may be an
+        element; the fold must not meet a NaN
+      - [x] What is still known after a step, for steps on registers
+        (`Core/Logic/After.lean`: the frame of the thread, `Step.InCall`, and what is
+        kept, `Step.Kept`; `Instructions/Steps.lean`: `mov`, integer `add`, `setp`,
+        `bra`, `ret` as such steps; `Run.Reaches`: steps of one thread in a row). An
+        integer loop as the check (`Tests/Instructions/Loop.lean`): any number of rounds
+        from a described state, and a launch of 5006 steps that ends
+      - [x] The same for the steps the dot product adds (`Core/Logic/Launch.lean`,
+        `Core/Memory/Regions.lean`, more of `Instructions/Steps.lean`): a load from
+        global memory through a register, `ld.param` of an argument, `fma`, and the
+        store at the end (global memory is then the memory with the value stored). And
+        the start: what `Machine.init` gives the thread and parameter memory
+      - [x] The kernel (`Kernels/Dot/Basic.lean`), what it is compared with
+        (`Dot.ref`) and the statement as a definition (`Dot.Correct`,
+        `Kernels/Dot/Contract.lean`; `docs/design.md`, 9.4); evaluated on launches in
+        `Tests/Kernels/Dot.lean`; run on the GPU from the printed text and compared
+        with the model and with `Dot.ref` (`lake exe dotcheck`)
+      - [x] The proof of `Dot.Correct` (`Dot.correct`, `Kernels/Dot/Proof.lean`,
+        2026-11-30), of the statement as it was written, and `Dot.correct_all`: that is
+        all the launch can do
+      - [ ] The statement for a NaN on the way: the cell holds some NaN, for every
+        oracle whose answers are NaNs. The first that follows the answers of the oracle
+        through a loop
+      - [x] The bound over the reals (`Kernels/Reals/Dot.lean`, 2026-11-30):
+        `Dot.ref_bound`, `Dot.ref_bound_gamma` and, with the theorem about the bits,
+        `Dot.correct_real`. With `u = 2^-24`: under
+        `(1 + u)^n (sum |x_i y_i| + 2^-126) <= 2^128 - 2^104` the result is within
+        `((1 + u)^n - 1) (sum |x_i y_i| + 2^-126)` of the exact dot product. From the
+        value of one `fma` (`Fma.f32_rn`), not from the law of a step
+      - [ ] Then, each a theorem of its own: the kernel with `mul` and `add` without
+        rounding modifiers, for every `Launch.choices` (needs the error of `add` and
+        `mul` over the reals and `fusedSum_cases`); the kernel on many threads, each with
+        its own output cell (needs that the steps of the other threads do not disturb it)
 - [ ] Monotonicity theorem: a module valid at version v behaves the same at any later version
       (known exception: the `sm_101` to `sm_110` rename in 9.0)
 - [ ] Coverage pass: for every instruction family, which effects and state it needs

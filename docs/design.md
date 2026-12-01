@@ -40,9 +40,13 @@ The parser and the test harness live outside all three. So do the checked exampl
 are a fourth library, `PTXLeanTests` in `Tests/`, built by a plain `lake build`, so that they
 can keep growing after the core is locked (provisional). The harness is a fifth,
 `PTXLeanHarness` in `Harness/`: so far a printer from the syntax tree to PTX text and
-`lake exe linkfuzz`, which compares `check` with `ptxas` on random modules (6.2). Mathlib is a dependency of the
-package, so every checkout fetches it, but only `PTXLean.Reals` imports it; building the
-other two libraries compiles no Mathlib. Toolchain: Lean v4.35.0 with Mathlib `v4.35.0`.
+`lake exe linkfuzz`, which compares `check` with `ptxas` on random modules (6.2). Kernels
+with theorems about them are a sixth, `PTXLeanKernels` in `Kernels/` (9.4): they are
+written against the core and the instructions and are free of Mathlib; what is proved
+about them over the reals is in `Kernels/Reals`, a seventh library
+(`PTXLeanKernelsReals`), built on request like `PTXLeanReals`. Mathlib is a dependency of the
+package, so every checkout fetches it, but only `PTXLean.Reals` and `Kernels/Reals`
+import it; building the other libraries compiles no Mathlib. Toolchain: Lean v4.35.0 with Mathlib `v4.35.0`.
 
 ### 2.2 Import boundaries
 
@@ -51,7 +55,10 @@ A single package does not stop one library from importing another, so
 
 - files under `PTXLean/Core` may import only `PTXLean.Core.*` and Lean's own `Init`, `Std`, `Lean`;
 - files under `PTXLean/Instructions` may additionally import `PTXLean.Instructions.*`;
-- only files under `PTXLean/Reals` may import Mathlib.
+- only files under `PTXLean/Reals` may import Mathlib;
+- files under `Kernels` may import what the instructions may, and `Kernels.*`, but not
+  `Kernels.Reals.*`; files under `Kernels/Reals` may import what `PTXLean/Reals` may, and
+  `Kernels.*`.
 
 Checking direct imports is enough: if every core file imports only core and Lean modules,
 nothing else can enter transitively. The same CI run will later carry the lock check
@@ -1151,8 +1158,8 @@ program built from the primitives.
 | `writeReg r v` | nothing | | yes |
 | `readComp r i`, `writeComp r i v` | a component of a register | `i` is below the number of components, by its type | yes |
 | `sreg r` | `BitVec r.type.width` | the kernel computes it, looks it up or asks the oracle | yes |
-| `exactOf r i`, `keepExact r i c` | the exact value a register component holds besides its bits, or none | for multiply-add fusion (8.6); every write of the component drops it | yes |
-| `choice` | a number | what the launch lists for the position of the instruction (`Launch.choices`), 0 if nothing: the assembler's choice where it has one | yes |
+| `exactOf r i`, `keepExact r i c` | the exact values a register component holds besides its bits, one for each element of a packed type, or none | for multiply-add fusion (8.6); every write of the component drops them | yes |
+| `choices` | a list of numbers | what the launch lists for the position of the instruction (`Launch.choices`), nothing if it lists nothing: the choices the assembler may make there. `Sem.choice` is the one made this time: the one listed, 0 if none is, or the one the oracle names among several | yes |
 | `addrOf v` | state space and offset | undefined for a variable without storage | yes |
 | `choose c ok` | a value of the coded type `c` | the oracle's answer must satisfy `ok`: a condition on the run, not a test in the handler (`Eff.admits`) | yes |
 | `fail f` | empty type | undefined or unsupported; the program cannot continue | yes |
@@ -1676,7 +1683,7 @@ What is built:
   the thread has started (`Step.thread_launch`, `thread_thread_of_ne`, `thread_oracle`,
   `thread_started`).
 
-To come: which thread steps next (with `Run`), group steps, environment steps, waiting.
+To come: group steps, environment steps, waiting. Which thread steps next is in `Run` (8.6).
 
 One transition is one of:
 
@@ -1704,7 +1711,8 @@ One transition is one of:
 - Accepted consequences: weak accesses appear atomic, although the spec guarantees
   whole-value atomicity only for strong operations (8.10.3), which only a racy program could
   observe; waiting instructions are written as small state machines.
-- The scheduler asks the oracle which enabled transition runs next.
+- Which enabled transition runs next is given with the run, as a schedule (8.6). It was
+  first planned as a question to the oracle.
 - Each thread has its own pc and call stack, as on `sm_70` and later (3.2).
 - **`.uni` is a promise of the program, not a hint without meaning** (corrected
   2026-11-25, after a review). For `bra.uni` the spec says the active threads of the
@@ -1724,10 +1732,60 @@ One transition is one of:
 
 ### 8.6 `Run`: executions and behaviours
 
-Status: `Run` is provisional. Multiply-add fusion is built (2026-11-29), and not as the
-relation on modules this section had first.
+Status: begun (2026-11-30) with runs of thread steps; group steps, environment steps and
+waiting are open. Multiply-add fusion is built (2026-11-29), and not as the relation on
+modules this section had first.
 
 `Run` iterates `Step` from a launch to completion and defines the behaviours of a module.
+
+**Runs** (`Run/Basic.lean`, `Run/Lemmas.lean`, 2026-11-30).
+
+- *A schedule* is the list of the threads that step, in order. Which thread steps next
+  is not the program's choice; it is given with the run, as the oracle's answers are.
+  It is a list of its own and not a question to the oracle, as was planned first: the
+  answers an instruction is given and the order of the threads are then independent, a
+  law about one thread does not speak of scheduling, and a log of device results can be
+  replayed without scheduling answers between them.
+- *Executed and allowed*, as for a step (8.5). `Run.exec` is the run as executed, one
+  `Step.thread` for each thread of the schedule; it takes whatever the schedule and the
+  oracle say. `Run.Behaves` is what a launch can do: every step is a behaviour
+  (`Step.Behaves`) of a thread that was running when its turn came, and a step that
+  fails is the last. There is one implementation of a step; `Run.Behaves` is `Run.exec`
+  with these conditions (`Run.behaves_cons` takes it apart step by step). "For some
+  schedule and some oracle the evaluator gives this state" would be too much (2026-11-30,
+  after a review): `Step.thread` goes on after an answer the instruction does not
+  permit, and gives a step of a thread that has exited an outcome.
+- *Prefixes and whole launches.* A behaviour is a prefix of an execution: the empty
+  schedule is one, and so is one that stops in the middle of a loop. What a kernel
+  computes is a statement about `Run.Completes`, a behaviour after which every thread
+  has exited, and it has two halves: that the launch ends (`Run.Ends`), and that every
+  run that ends does so in the state claimed. Without the first the second can hold of a
+  kernel that never ends.
+- *Laws.* Behaviours one after the other are a behaviour, and a behaviour splits at
+  every point of its schedule (`Run.behaves_append`); a schedule has at most one
+  behaviour from a state; a run does not change the launch record or a thread that takes
+  no step, and uses the oracle from the front only.
+- *One thread* (`Run.Sole`, which holds at the start of a launch of one CTA of one
+  thread and is kept by its steps). The schedule of a behaviour is determined by its
+  length. If the launch ends, it does so under one schedule and in one state, every
+  behaviour is a prefix of that run, and none fails (`Run.completes_unique`,
+  `Run.behaves_of_completes`, `Run.not_fails_of_ends`). So for one thread, to show that
+  the launch ends in a state is to show everything; no fairness is needed. When that
+  thread has exited, every thread has (`Run.done_of_sole`).
+- *Steps of one thread in a row* (`Run.Reaches sem m id k s s'`: the schedule of `k`
+  steps of thread `id` is a behaviour from `s` to `s'`). No step, one step, and two
+  stretches one after the other, whose numbers of steps add up (`Reaches.refl`,
+  `Reaches.step`, `Reaches.trans`); this is how a proof goes through a program, with the
+  count as part of the statement. If every thread has exited at the end, the launch ends
+  there (`Reaches.ends`).
+- *Checked* (`Tests/Core/Run.lean`, `Tests/Instructions/Run.lean`): schedules of two
+  threads that share nothing give the same state in either order; the launch of 48
+  threads ends when each has taken its steps; and for the loop kernel of the law tests,
+  from the laws of its last three steps: the launch ends, in that state only, and no
+  behaviour fails.
+- *Open.* Fairness, which a statement that a launch of several threads ends needs. That
+  steps of threads that share nothing commute, as a theorem. A schedule names threads;
+  with group steps and environment steps it will name transitions.
 
 **Multiply-add fusion.** "`mul`/`add` and `mul`/`sub` sequences with no rounding modifiers
 may be optimized to use fused-multiply-add instructions on the target device" (9.7.3.5).
@@ -1748,11 +1806,75 @@ may be optimized to use fused-multiply-add instructions on the target device" (9
     a call). A `mul` without a rounding modifier leaves its exact product with its
     destination; `mov` copies it; every write of the register drops it. So the product
     travels with the value, through branches and loops, with no analysis.
-  - The assembler's choice at an `add` without a rounding modifier is part of the launch
-    (`Launch.choices`): 0 for no fusion, 1 to use the exact product of the first source if
-    it holds one, 2 for the second. It is fixed for the launch, as the choice of an
-    assembler is. The fused `add` rounds the exact product plus the other operand once,
-    as `fma` does.
+  - *One value for each element* (2026-12-01, found by the pilot on packed types). The
+    entry of a component is a list, element 0 first: one value for a scalar type, two for
+    `.f16x2`, whose `mul` leaves a product in each element. With one value only, the
+    second product of a packed `mul` had no place, and after the lock none could be made.
+    The entry stays one for the component: a whole `mov` copies it and a write drops it,
+    as before.
+  - *The mark names the type* (the same day, after review). An entry has a mark that says
+    which instructions may use it (`Exact.tag`, a number the instruction set gives a
+    meaning; `Instructions.fusionTag`). It was the width of the type and `.ftz`, which
+    gives `.f32`, `.f16x2` and `.bf16x2` one mark; and a `.b32` register is an operand of
+    all three, with `mov.b32` taking the entry along. An `add.bf16x2` would have used the
+    exact products of a `mul.f16x2`, which are not the numbers it reads from the same
+    bits. The mark is now the type itself, by its place among the types the spec names,
+    with `.ftz` (`fusionTag_inj`). No two types that are defined so far had the same
+    mark, so nothing that was checked changes.
+  - The assembler's choice at an `add` without a rounding modifier: 0 for no fusion, 1 to
+    use the exact product of the first source if it holds one, 2 for the second. The
+    launch lists the choices the assembler may make at an instruction (`Launch.choices`),
+    and only 0 where it lists nothing. One choice listed is the choice every time the
+    instruction runs, and nothing is asked. Where several are listed, the oracle says
+    which each time the instruction runs (`Sem.choice`, `Interp.Allows`,
+    `Allows.behaves_choice_bind`). The fused `add` rounds the exact product plus the
+    other operand once, as `fma` does.
+  - *Why each time the instruction runs* (2026-12-01, found by `instrfuzz` with the
+    optimizer on, and decided after a review; `scripts/probes/fusion-packed.py`,
+    `f16-loop`). Until then the launch gave one choice for an instruction, "fixed for the
+    launch, as the choice of an assembler is". It is not: in a loop of three rounds in
+    which the product is also an operand of the next round, `ptxas -O3` fuses the `mul`
+    and the `add` in the last round only. It unrolls the loop, and in the first two
+    copies the product has another use. The same instruction of the text is fused in
+    some of its executions and not in others, in half and in single precision, and no
+    one choice for it gives what the device computes. With the three choices listed and
+    the answers "no, no, left" the model has it (`Tests/Instructions/MulHalf.lean`).
+    - *What the launch still says.* Which choices the assembler may make is the launch's,
+      not the oracle's: it is a fact about how the module was assembled. A module
+      assembled with `ptxas -O0` lists nothing, so the choice is 0, the oracle is not
+      asked, and every statement and test of that launch is as it was. An assembler that
+      does choose once for an instruction is a launch that lists that one choice.
+    - *What is claimed.* A statement for a launch that lists the three choices
+      everywhere holds for every sequence of choices, which is more than any assembler
+      does. That a behaviour is allowed does not say it was observed: of the three
+      results the model has for an `add` of two products, the device gave two, one with
+      each setting of the optimizer. A bound proved for every sequence is the useful
+      direction; a claim that an execution exists on a device needs the device.
+    - *Rejected: a sequence of choices for each thread in the launch*, used up one for
+      each such `add`. It says the same, and needs a counter in the state of a thread.
+      *Rejected: leaving one choice for an instruction*, which makes "for every choice of
+      the assembler" a statement about assemblers that do not unroll.
+  - *A packed `add` has one choice, for every element* (2026-12-01;
+    `scripts/probes/fusion-packed.py`, 24 programs on an RTX 5090, each at `-O0` and
+    `-O3`). With the optimizer on, `mul.f16x2` and `add.f16x2` are fused in both
+    elements, each with its own product, on either side and through a `mov.b32`; so are
+    `mul.bf16x2` and `add.bf16x2`. An element is not fused on its own: a scalar product
+    packed beside another value (`mov.b32 p, {h0, h1}`) is added as its rounded bits, also
+    where one element has its product on the left and the other on the right. So
+    `fusedSum` takes the element and uses the choice of the instruction for each.
+  - *Taking a packed value apart and putting it together* (the same probe, after review).
+    A packed product that is unpacked (`mov.b32 {h0, h1}, m`) and packed again in the
+    same order is fused as before. Packed with the halves swapped it is not, and a scalar
+    `add.f16` of one half is not fused either: the assembler follows the whole value
+    through a pair of moves that changes nothing, and not an element. No `mov` that packs
+    or unpacks is defined yet. What it has to do when it is: the unpacking `mov` gives
+    each half the exact value of its element, under a mark that names the packed type and
+    the position, which no scalar instruction uses; the packing `mov` puts the entry
+    together again where every half carries such a value of one type, and otherwise
+    leaves none, so that scalar products packed side by side are not fused. That allows a
+    fusion after a swap, where `ptxas` has none, as the model allows other fusions the
+    assembler does not choose. The entry of a component and its mark (`Exact`) are enough
+    for it; nothing in the core has to change.
 - *What this gives.* An addition is fused only where a product reaches it: `x - x` on a
   loaded value is zero under every choice. With `.ftz` the exact product is used as it
   is, before the flushing a `mul.ftz` on its own would do (`a = c = 2^-126`, `b = 1/2`:
@@ -1782,8 +1904,9 @@ may be optimized to use fused-multiply-add instructions on the target device" (9
   `ptxas` chooses not to. A product that was stored to memory and loaded again is not
   fused in the model; the optimizer of `ptxas` does fuse one that went through a `.local`
   variable whose address is not taken, which is outside the model (9.1). `sub` and `neg` are not defined yet; when they are, `neg` negates the product
-  and `sub` uses it. A statement about every choice of the assembler quantifies over
-  `Launch.choices`; with `Run` it becomes a statement about the behaviours of a module.
+  and `sub` uses it. A statement about every choice of the assembler is one about a launch
+  that lists the three choices, for every oracle; with `Run` it is a statement about the
+  behaviours of a module.
 
 ## 9. Layer 4: reasoning
 
@@ -1819,6 +1942,12 @@ cannot check. Each is a named predicate, and theorems carry them as hypotheses.
    - *What it gives.* With `ptxas -O0` the device agreed with the model on every random
      program tried (`lake exe instrfuzz`, which assembles that way by default), and
      nothing is fused: the assembler's choice (8.6) is 0 at every instruction.
+   - *One exception so far* (2026-12-01, found by the same fuzzer). `add.sat.s32` of two
+     constants, the first `-2^31`, does not give the limited sum with `ptxas -O0`, and
+     does with the optimizer on (`docs/deviations.md`, D14). That form can be seen by a
+     decoder, and is not defined. So "without the optimizer" does not mean "as the spec
+     says" by itself; it is the assumption under which the differences found so far could
+     be carved out form by form.
    - *What it costs.* The binary a proof is about is not the one the driver would make
      from the same text, and it is slower.
    - *Multiply-add fusion* stays in the model as what the spec allows an assembler to
@@ -1905,6 +2034,59 @@ instruction is stated with it.
   of two types: its value is that of the single-precision `add` on the value of the
   16-bit operand, because every number of `.f16` and of `.bf16` is a single-precision
   number and the conversion changes nothing.
+- **A packed type** (`Instructions/AddHalf.lean`, 2026-12-01; the pilot of the archetype).
+  Half-precision `add` has the scalar types `.f16` and `.bf16` and the packed types
+  `.f16x2` and `.bf16x2`. A packed value stays plain bits in a `.b32` register; the
+  instruction takes its operands apart with `DataType.lane`, computes each element with
+  the value function of the scalar instruction in the format of the element, and writes
+  the results as one value (`writeFloats`, with `DataType.pack`). The core needed nothing
+  new for this; what it needed was for fusion (8.6).
+  - *One question for the instruction.* If no element is a NaN the encodings are written
+    side by side and the oracle is not asked. Otherwise it is asked once, for the whole
+    value, and what is asked fixes every element that is not a NaN (`fitsValues`): a NaN
+    in one element does not make the other one free. So an instruction uses at most one
+    answer, as every instruction so far. *Rejected: one question for each NaN element*,
+    which makes the number of answers used depend on the data in more ways, for no gain.
+  - *The laws* are those of `writeFloat` with a list of values in place of one: for
+    results without a NaN the destination is set to `packed t ns`, whose element `i` is
+    the encoding of value `i` (`lane_packed`); with a NaN it is set to the answer, if
+    every element of the answer is a result for its value. For the scalar types the
+    value written is the one encoding (`AddHalf.packed_f16`, `packed_bf16`).
+  - *On the device* (RTX 5090, `ptxas -O0`): 2,800 records with independent elements,
+    42,000 element results, agree with the model in every bit
+    (`Tests/Instructions/AddHalfGpu.lean`); 484 of the records have a NaN in exactly one
+    element of the `.f16x2` result. A NaN of the device is `0x7fff` in both formats, which
+    the model does not say. The scalar instruction gives the bits of an element of the
+    packed one.
+  - *A value for each element, or nothing is written* (after review). `writeFloats` stops
+    the program if the values are not as many as the type has elements. Without the test
+    a list that is too short was written with zeros in the missing elements, or asked the
+    oracle for them. `AddHalf` always gives the right number (`length_values`,
+    `length_fused`); the test is for the instructions that use the helper next.
+  - *The instruction is a feature of its own* (after review). Half-precision `add`
+    "requires `sm_53` or higher", and a register of type `.f16` does not: the type as a
+    feature is not enough. The `.f16` and `.f16x2` forms name
+    `Instructions.halfFeature`, the one feature `ptxas` has for half-precision arithmetic
+    and comparison; the `.bf16` forms name `add.bf16` and `add.bf16x2` (PTX 7.8, `sm_90`).
+  - *Half-precision `mul`* (`Instructions/MulHalf.lean`, 2026-12-01) is the second
+    instruction of a packed type, and the one that leaves exact products in the elements:
+    its values are those of the single-precision `mul` in each element, written with
+    `writeFloats`, and without `.rn` and `.sat` the destination holds the exact product
+    of each element under the mark of the type (`MulHalf.kept`, `usable_kept`). 42,000
+    element results of the device agree with the model
+    (`Tests/Instructions/MulHalfGpu.lean`).
+  - *Fusion in a packed type, end to end* (`Tests/Instructions/MulHalf.lean`). 22 kernels
+    with a half-precision `mul` and `add` are run under each of the three choices of the
+    assembler. Under choice 0 the model has what the device gives with `ptxas -O0`, and
+    under the choice for the side of the product what it gives with the optimizer on, in
+    both elements and for both formats, with different operands in the two elements
+    (`scripts/probes/fusion-packed.py`): through a `mov.b32`; not with `.rn`
+    on either instruction, with `.sat` on the `mul`, or with `.ftz` on one of the two
+    only; with `.ftz` on both, the exact product is used where `mul.ftz` alone gives
+    zero; of two products the device takes the left one, which is choice 1; and the
+    products of one type are not used by an `add` of another type of the same width.
+  - *Not done:* the laws as steps of a thread (`Instructions/Steps.lean`), an application
+    of the laws to a kernel, and a bound over the reals for an element.
 - **An approximate result** (`Instructions/Floats.lean`, `Instructions/Rcp.lean`,
   2026-11-29). Where the spec bounds the error of an instruction and does not give its
   result ("the maximum ulp error is 1"), the instruction has a set of results, and the
@@ -2001,10 +2183,63 @@ instruction is stated with it.
   out already says what did not change. Whether more is needed shows with memory, with
   instructions that ask the oracle, and with runs.
 - **Assertions are Lean predicates on the state.** There is no assertion language.
-- **Open:** laws for memory accesses and for reads the oracle answers; laws that say when
-  a step is undefined; **rules for whole runs** (a property preserved by every step
-  holds in every reachable state; straight-line code in one thread as a sequence), which
-  need `Run` (8.6).
+- **What is still known after a step** (`Logic/After.lean`, `Instructions/Steps.lean`,
+  2026-11-30). A law gives the state afterwards written out, which is enough for one
+  step and not for the body of a loop: after each step a proof needs to know again where
+  the thread is, what its registers hold, and that memory is as it was.
+  - *What is carried along is the frame.* `Step.InCall s id fr rest`: thread `id` is
+    executing a call whose frame is `fr`, with `rest` the frames of its callers. Position
+    and registers are read off the frame, with the laws on frames that existed
+    (`Frame.readReg_writeReg_same`, `Frame.readReg_writeReg_of_ne`) and the new ones for
+    going to another instruction. From it come the hypotheses of the laws: the thread is
+    at the instruction at the position of the frame (`InCall.at`), a register reads as
+    the frame has it and can be written, a guard on a predicate register holds or fails.
+  - *What a step leaves as it was* is `Step.Kept id s s'`: global, constant and
+    parameter memory, the shared memory of every CTA, the launch record, the answers of
+    the oracle, and every other thread. It is reflexive and transitive, so it goes along
+    a run, and a thread that was the only one that could run still is (`Kept.sole`).
+  - *The steps.* For a program that behaves in a given way: a register is set and the
+    thread goes on (`InCall.step_setDest`); nothing changes and it goes on, or its guard
+    skips it (`step_next`, `step_skip`); it jumps (`step_jump`); a `ret` in a kernel ends
+    the thread (`step_ret`). Each says that the step is a behaviour, gives the frame
+    afterwards, and gives `Kept`. `Instructions/Steps.lean` puts the laws of `mov`,
+    integer `add`, `setp`, `bra` and `ret` in that form.
+  - *No calculus.* There are no triples and no rule for loops. A loop is an induction on
+    what is left of it, with a statement about frames as the hypothesis, and
+    `Run.Reaches.trans` (8.6) puts the stretches together.
+  - *Checked* (`Tests/Instructions/Loop.lean`): a kernel that adds up the numbers below
+    1000. From a state that is only described (the thread is in a call of the kernel at
+    the head of the loop, three registers hold `n`, `i` and `a`, with `n` any number),
+    `5 (n - i) + 2` steps reach the end of the loop with the sum in the register and
+    everything else kept. With the three steps before and the return: the launch ends
+    after 5006 steps, proved without a step being evaluated. The step function agrees
+    on the first rounds (in the build) and on the whole launch (evaluated once,
+    2026-11-30: position 8 and the sum 499500 after 5005 steps, every thread exited after
+    5006).
+  - *Memory in a launch* (`Logic/Launch.lean`, `Memory/Regions.lean`, 2026-11-30). The
+    laws of loads and stores ask where an access is located; a statement about a kernel
+    says that memory holds values and that the launch got arguments. In between:
+    `Step.GlobalApart` (no region of global memory meets a window, at the start and after
+    steps that keep global memory), under which a load that `Mem.load` allows on global
+    memory is a load of that value and a store that `Mem.store` allows ends
+    (`InCall.loads_global`, `InCall.stores_global`); a step that stores to global memory
+    gives the frame one further, global memory as the memory with the value stored, and
+    `Kept` from the state with that memory (`InCall.step_store_global`); a kernel
+    parameter is in parameter memory at its place and loads as the bytes of its argument
+    (`InCall.addr?_param`, `InCall.loads_param`). About the start: every thread is in
+    one call of the kernel with regions that fit it (`inCall_init`), parameter memory is
+    the regions of the arguments (`Machine.param_init`, `Start.paramRegions_get`), and a
+    place has the size and alignment of its declaration (`Launch.paramsOk_get`).
+    `Instructions/Steps.lean` has `ld`, `ld` of a kernel parameter, `fma` with a result
+    that is not a NaN, and `st` to global memory as steps.
+  - *Not yet:* what a load gives after a store, at the level of steps (the memory laws
+    `Mem.load_store_same` and `Mem.load_store_disjoint` say it of the memory, and the
+    first kernel stores once, after its last load); accesses to the other state spaces
+    and through generic addresses; a NaN result and the other floating-point instructions
+    as steps; a write to a component of a vector register, or by an instruction with two
+    results; the local memory and the carry flag of the thread, which `InCall` does not
+    mention; calls.
+- **Open:** laws for reads the oracle answers; laws that say when a step is undefined.
 
 ### 9.3 `PTXLean.Reals`: values over the reals
 
@@ -2089,7 +2324,111 @@ is given a second time for the real number a value stands for.
 - **Not yet:** the step-level laws with `.ftz`, `.sat` or a guard; an application of the
   step law to a linked program, which needs a place for tests that use Mathlib; that a
   later instruction reads the destination as the number it holds.
-- Next: several steps in a row (`Run`, and a rule for sequences); then the dot product.
+- The first use on a kernel is the dot product (9.4), through the value of `fma` and not
+  through the laws of steps.
+
+### 9.4 `Kernels`: theorems about programs
+
+Status: begun (2026-11-30). One kernel, with its statement, the proof of it, and the
+bound against the exact result.
+
+A kernel with a theorem about it is neither core nor instruction nor test. Each has a
+directory in `Kernels/`, outside `PTXLean/` and free of Mathlib (2.1).
+
+**One module for the proof and for the device.** A kernel is defined once, as a syntax
+tree (`Kernels/Syntax.lean` has short names for its parts). That value is linked for the
+theorems and printed for the assembler (`PTX.Print.module`), so the text that is run
+cannot drift from the kernel that is proved; no copy is kept as text.
+
+**The statement before the proof.** What is to be proved about a kernel is a definition
+(a `Prop`), written and checked by Lean before the lemmas for it exist; the proof is
+later a theorem of that type. So the statement is not shaped by what turned out to be
+easy to prove, and the repository has no `sorry`. Until the proof exists the statement is
+tried in two ways: on launches that can be evaluated (`Tests/Kernels`), where what it
+asks for holds and the run ends in the state it gives; and against the device on random
+inputs.
+
+**The dot product, one thread** (`Kernels/Dot`).
+
+- *The kernel* (`Dot.module`): a loop over two arrays of `n` single-precision numbers
+  that adds up the products with `fma.rn.f32` from `+0`, keeps the sum in a register and
+  stores it once at the end. Seventeen instructions, `.version 7.0`, `.target sm_80`; a
+  launch takes `9 n + 10` steps.
+- *What it is compared with* (`Dot.ref`): the same sum as a function of two lists of
+  bits, with no mention of the kernel. It has no value if a sum on the way is a NaN.
+- *The statement* (`Dot.Correct`). Given: a launch with one thread, in any layout, with
+  any values of the environment and any oracle; the arguments `x`, `y`, `out`, `n`;
+  global memory at the start holds `n` words at `x` and at `y` where loads can read them
+  (`Dot.words?`: allocated, at a multiple of four); `Dot.ref` of them has a value; the
+  value can be stored at `out` (`Mem.store` on the memory of the start). Then the launch
+  ends (`Run.Ends`), global memory is the memory of the start with the value stored at
+  `out`, constant memory is as it was, and no answer of the oracle was used. With the
+  laws for one thread (8.6) that is all the launch can do.
+- *What is not asked.* That the three ranges are apart: the kernel stores after the last
+  load, so the output cell may be one of the elements, and the sum is that of the values
+  at the start. That the addresses do not wrap around: memory at the start lies below
+  `2^64` (`Start.memOk`).
+- *A NaN* is left to a statement of its own: the oracle chooses its bits, so the cell
+  holds some NaN, and it is the first statement that follows the answers of the oracle
+  through a loop. The bound over the reals has a condition on the range that excludes
+  it.
+- *Checked.* `Tests/Kernels/Dot.lean`, evaluated: three elements, one and none; the
+  output cell on an element; both arrays the same; another layout, with three
+  allocations far apart, one read-only, and the parameters elsewhere in their window;
+  what the model does where the statement asks for something that is missing (a
+  misaligned array, elements that are not allocated, a cell that is not allocated or not
+  writable: undefined behaviour); a NaN on the way. `lake exe dotcheck`: the printed
+  module assembled by `ptxas -O0` and run on an RTX 5090, with the buffer afterwards
+  compared with the model's and the output cell with `Dot.ref`
+  (`scripts/probes/kernelrun.c` launches a kernel with several arguments). 2026-11-30:
+  309 cases with 14,721 elements, nine of them with a NaN, no difference; 49 more with
+  the optimizer on, none. The
+  inputs tell rounding modes apart: with `fma.rz` in place of `fma.rn` the device gives
+  another sum in 19 of 20 cases of twenty ordinary numbers.
+- *The proof* (`Dot.correct : Dot.Correct`, `Kernels/Dot/Proof.lean`, 2026-11-30). The
+  statement is proved as it was written; it did not have to change. The proof follows
+  the thread: what the launch gives (`start`: the frame, the places of the four
+  parameters and parameter memory, from `Machine.init`), six steps before the loop, the
+  loop by induction on the elements left with one round of nine steps as the step of the
+  induction, and the store and the return. What is carried is the frame (`Inv`: position
+  and the six registers that live across a round), `Step.GlobalApart`, and `Step.Kept`.
+  A launch with `n` elements takes `9 n + 10` steps, as counted by `Run.Reaches`. No
+  step is evaluated; the only evaluation is of closed facts about the kernel (which form
+  each of the seventeen instructions decodes to, its registers and parameters). It
+  depends on `propext`, `Classical.choice` and `Quot.sound` and on no other axiom.
+  `Dot.correct_all`: under the same conditions every way the launch ends is that one,
+  and no behaviour of it fails. In `Tests/Kernels/Dot.lean` the theorem is applied to
+  the launch of three elements.
+- *The bound over the reals* (`Kernels/Reals/Dot.lean`, 2026-11-30). With `u = 2^-24`:
+  for `n` pairs of numbers (finite or zero), if
+  `(1 + u)^n (Σ |x_i y_i| + 2^-126) ≤ 2^128 - 2^104`, then `Dot.ref` has a value, it
+  stands for a number `r`, and `|r - Σ x_i y_i| ≤ ((1 + u)^n - 1) (Σ |x_i y_i| + 2^-126)`
+  (`Dot.ref_bound`); for `n u < 1` the factor is at most `n u / (1 - n u)`
+  (`Dot.ref_bound_gamma`).
+  - The condition is on the inputs and says that no sum on the way can overflow. So it
+    also gives what `Dot.Correct` had to ask for, that no sum is a NaN, and that every
+    sum has an encoding, which the theorem about the bits could not show without the
+    reals.
+  - The bound is in terms of `Σ |x_i y_i|`, not of the result, which cancellation can
+    make zero. `2^-126` covers sums so small that they are rounded to a multiple of
+    `2^-149`: `2^-150` each, which is `u 2^-126`.
+  - It is a statement about the function `Dot.ref` alone, by induction on the pairs left
+    for any sum so far (`Dot.fold_bound`), from the error of the value of one `fma`
+    (`Fma.f32_rn`) and that the value is read back as it was written (`Fma.f32_decode`).
+    No step of a machine is in it; the laws of steps over the reals (9.3) were not
+    needed, because the theorem about the bits had already reduced the kernel to
+    `Dot.ref`.
+  - `Dot.correct_real` puts the two together: for a launch as in `Dot.Correct`, with
+    arrays of numbers that meet the condition and an output cell that can be stored to,
+    the launch ends, the cell holds bits that stand for a number `r`, global memory is
+    otherwise as it was, and `r` is within the bound of the exact dot product of the
+    numbers in the arrays at the start. It depends on `propext`, `Classical.choice` and
+    `Quot.sound` only.
+  - On the arrays of the tests (three elements) the error is 24 % of the bound
+    (computed once with rationals).
+- *Open.* The statement for a NaN on the way, and for arrays with an infinity in them.
+  The kernel with `mul` and `add` without rounding modifiers, and the kernel on many
+  threads (`TODO.md`).
 
 ## 10. Open questions
 
@@ -2491,6 +2830,14 @@ All on 2026-11-16.
 | A decoder tests everything that makes an instruction invalid before it says the instruction is not defined, so `unsupported` is said only of PTX; an operand that is not defined (an address `Addr.Parsed`, the qualifiers `Quals.other`) is carried through the tests and refused last. Checked against `ptxas` on the candidates of an audit, kept as probes. Three things a decoder does not see stay coarse: a call that is not defined against its function, whether a `.param` variable is a parameter, whether a variable is an array (2026-11-29) | 8.3 |
 | An approximate instruction has a set of allowed results, chosen by the oracle like a NaN; the unit in the last place is the larger of the two the spec could mean; the model has no device function, and the fuzzer replays the device's results as the oracle's answers (2026-11-29) | 8.3, 9.2 |
 | Multiply-add fusion: a register holds the exact product of a `mul` without a rounding modifier besides its bits, and the assembler's choice at an `add` without one is part of the launch; not a relation on modules, and not an `add` that may take any value that rounds to its operand (2026-11-29, after review) | 8.6 |
+| An instruction of a packed type takes its operands apart, computes each element with the value function of the scalar instruction, and writes the results as one value; a NaN in an element is one question to the oracle for the whole value, which fixes the other elements (2026-12-01) | 9.2 |
+| The assembler's choice at an `add` without a rounding modifier is made each time the instruction runs: the launch lists the choices the assembler may make, and the oracle says which where there are several; one choice listed, or none, asks nothing. It was one choice for an instruction until a loop showed that `ptxas` fuses some executions of an instruction and not others (2026-12-01, after a review) | 8.6 |
+| The exact values of a register component are a list, one for each element of a packed type; their mark names the type of the instruction and not its width; a packed `add` has one choice of the assembler for all its elements (2026-12-01, from the pilot on packed types and a review) | 8.6 |
 | The model is of a module assembled without the optimizer (`ptxas -O0`): with it on, the assembler rewrites instructions from what it knows of their operands, not always as the device computes them, and a decoder cannot see what it knows. The cases found are recorded as deviations and defined as the spec has them (2026-11-29) | 9.1 |
+| A run is a schedule of thread steps, given with the run and not asked of the oracle; `Run.exec` is the run as executed and `Run.Behaves` what a launch can do: every step a behaviour of a running thread, a failing step the last. What a kernel computes is stated of launches that end, with that they end (2026-11-30, after a review) | 8.6 |
+| A kernel with a theorem about it lives in `Kernels/`, defined once as a syntax tree that is linked for the proof and printed for the device; what is to be proved is a definition written before the proof and tried by evaluation and against the device; the first is the dot product by one thread with `fma.rn.f32`, compared with a fold that has no value where a sum is a NaN (2026-11-30) | 9.4 |
+| What a proof carries from step to step is the frame of the thread (`Step.InCall`) and that everything else is as it was (`Step.Kept`); each kind of step gives both again; no triples and no loop rule: a loop is an induction, and steps of one thread in a row are counted (`Run.Reaches`) (2026-11-30) | 8.6, 9.2 |
+| A statement about a kernel is in terms of the memory and the arguments of the launch; `Logic/Launch.lean` turns it into what the laws of loads and stores ask for, with global memory outside the windows as the fact that is kept; the first kernel theorem, `Dot.correct`, was proved as stated beforehand (2026-11-30) | 9.2, 9.4 |
+| The error bound of a kernel is proved of the function its bits were shown to be, over the reals and with no machine in it; the condition is on the inputs, the bound in terms of the sum of the magnitudes; first: the dot product within `((1 + u)^n - 1) (Σ \|x_i y_i\| + 2^-126)` (2026-11-30) | 9.4 |
 | A vector load or store is one access to all its bytes, in one region; the access descriptor says how large an element is, and the model has no element order (2026-11-28) | 7.3, 8.2 |
 | A function matches a prototype, and the functions of a list match each other, as signatures and not through the operands of a call; the call site of a call through a prototype names the prototype; an indirect `call.uni` is not defined (2026-11-27, after a review) | 8.5 |

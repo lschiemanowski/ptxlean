@@ -61,7 +61,7 @@ def callVars : List VarDecl :=
 /-- The registers of the probes: `%b` `.u8`, `%h` `.u16`, `%r` and `%r2` `.u32`, `%d`
 `.u64`, `%q` `.b128`, `%sh` `.s16`, `%s` `.s32`, `%bh` `.b16`, `%br` `.b32`, `%bd` `.b64`,
 `%fh` `.f16`, `%f` `.f32`, `%fd` `.f64`, `%p` and `%p2` `.pred`, `%v` `.v4 .u32`, `%w`
-`.v2 .u32`, `%vb` `.v2 .b32`, `%vd` `.v2 .b64`, `%vh` `.v2 .b16`; a `.local` array `l` of 64 bytes; and the `.param` variables `callVars`. -/
+`.v2 .u32`, `%vb` `.v2 .b32`, `%vd` `.v2 .b64`, `%vh` `.v2 .b16`, `%hx` `.f16x2`; a `.local` array `l` of 64 bytes; and the `.param` variables `callVars`. -/
 def decls : List Stmt :=
   [.decl (var .local b8 "l" [some 64]),
    reg u8 "%b", reg u16 "%h", reg u32 "%r", reg u32 "%r2", reg u64 "%d", reg b128 "%q",
@@ -70,7 +70,7 @@ def decls : List Stmt :=
    .decl { decl .reg b32 "%vb" with type := .data ⟨b32, 2⟩ }] ++
   callVars.map .decl ++
   [.decl { decl .reg b64 "%vd" with type := .data ⟨b64, 2⟩ },
-   .decl { decl .reg b16 "%vh" with type := .data ⟨b16, 2⟩ }]
+   .decl { decl .reg b16 "%vh" with type := .data ⟨b16, 2⟩ }, reg f16x2 "%hx"]
 
 /-- A register as a formal parameter. -/
 def preg (t : DataType) (name : String) (len : Nat := 1) : VarDecl :=

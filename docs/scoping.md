@@ -145,7 +145,7 @@ asynchronous operations last:
 | 3 | H, A | `bra`, `call`, with `setp` for the condition; `ret` is done | done, in part: direct and indirect calls; `brx.idx` is left |
 | 4 | C | `fma.rn.f32` | done, in part: `.f32` and `.f64`, all rounding modes, `.ftz`, `.sat`; floating-point `add` and mixed-precision `add` (`.f32.f16`, `.f32.bf16`) with a rounding modifier in the same way |
 | 5 | D | `rcp.approx.f32`, unrounded `mul.f32` | done, in part: `rcp` with `.approx` and with a rounding modifier; floating-point `mul`, and `mul` and `add` without a rounding modifier with multiply-add fusion; `sub` and `neg` are left |
-| 6 | E | `add.f16x2` | |
+| 6 | E | `add.f16x2` | done, in part: half-precision `add` and `mul` with `.f16`, `.f16x2`, `.bf16` and `.bf16x2`, with `.rn` or without, `.ftz` and `.sat`, and multiply-add fusion in both elements of a packed type; a component of a vector register as destination is left |
 | 7 | J | `mma.sync`, `shfl.sync` | |
 | 8 | B, G | `addc`, `atom.add` | |
 | 9 | I, K | `bar.sync`; `cp.async` with `cp.async.wait_group` | |

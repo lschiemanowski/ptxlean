@@ -3,6 +3,7 @@ module
 public import PTXLean.Instructions.Mov
 public import PTXLean.Instructions.Add
 public import PTXLean.Instructions.AddFloat
+public import PTXLean.Instructions.AddHalf
 public import PTXLean.Instructions.AddMixed
 public import PTXLean.Instructions.Ret
 public import PTXLean.Instructions.Ld
@@ -13,6 +14,7 @@ public import PTXLean.Instructions.Call
 public import PTXLean.Instructions.Fma
 public import PTXLean.Instructions.Rcp
 public import PTXLean.Instructions.Mul
+public import PTXLean.Instructions.MulHalf
 
 /-!
 # The instruction set
@@ -21,10 +23,11 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-So far there are thirteen, all pilots and all defined in part: `mov`, integer `add`, `ld`,
-`st`, `ret`, `bra`, `setp`, `call`, `fma`, `rcp`, floating-point `mul`, and floating-point
-and mixed-precision `add`, which have the opcode of the integer one and a file each. A
-`mul` that is not a floating-point one decodes as not defined yet. A vector load and a vector
+So far there are fifteen, all pilots and all defined in part: `mov`, integer `add`, `ld`,
+`st`, `ret`, `bra`, `setp`, `call`, `fma`, `rcp`, floating-point and half-precision `mul`,
+and floating-point, half-precision and mixed-precision `add`, which have the opcode of
+the integer one and a file each. A
+`mul` that is neither decodes as not defined yet. A vector load and a vector
 store are forms of their own (`ldVec`, `stVec`).
 Another opcode of PTX (`Instructions.opcodes`, the reserved instruction keywords of the
 spec) decodes as `unsupported`, and a word that is no opcode as `unknownOpcode`.
@@ -48,6 +51,7 @@ inductive Form where
   | mov (f : Mov.Form)
   | add (f : Add.Form)
   | addFloat (f : AddFloat.Form)
+  | addHalf (f : AddHalf.Form)
   | addMixed (f : AddMixed.Form)
   | ld (f : Ld.Form)
   | ldVec (f : Ld.VecForm)
@@ -60,6 +64,7 @@ inductive Form where
   | fma (f : Fma.Form)
   | rcp (f : Rcp.Form)
   | mul (f : Mul.Form)
+  | mulHalf (f : MulHalf.Form)
 deriving DecidableEq, Repr
 
 /-- The second half of the decoder: the floating-point instructions that have one opcode
@@ -69,6 +74,7 @@ def decodeMore (i : LInstr) : Except DecodeError Form :=
   if i.opcode == "fma" then (Fma.decode i).map .fma
   else if i.opcode == "rcp" then (Rcp.decode i).map .rcp
   else if i.opcode == "mul" && Mul.claims i then (Mul.decode i).map .mul
+  else if i.opcode == "mul" && MulHalf.claims i then (MulHalf.decode i).map .mulHalf
   else if opcodes.contains i.opcode then unsupported (i.opcode ++ ": not defined yet")
   else .error (.unknownOpcode i.opcode)
 
@@ -76,6 +82,7 @@ def decode (cfg : Config) (i : LInstr) : Except DecodeError Form :=
   if i.opcode == "mov" then (Mov.decode i).map .mov
   else if i.opcode == "add" then
     if AddFloat.claims i then (AddFloat.decode i).map .addFloat
+    else if AddHalf.claims i then (AddHalf.decode i).map .addHalf
     else if AddMixed.claims i then (AddMixed.decode i).map .addMixed
     else (Add.decode i).map .add
   else if i.opcode == "ld" then
@@ -97,6 +104,7 @@ def features : Form → List Feature
   | .mov f => Mov.features f
   | .add f => Add.features f
   | .addFloat f => AddFloat.features f
+  | .addHalf f => AddHalf.features f
   | .addMixed f => AddMixed.features f
   | .ld f  => Ld.features f
   | .ldVec f => Ld.featuresVec f
@@ -109,6 +117,7 @@ def features : Form → List Feature
   | .fma f => Fma.features f
   | .rcp f => Rcp.features f
   | .mul f => Mul.features f
+  | .mulHalf f => MulHalf.features f
 
 /-- The static half. -/
 def decoder : Decoder Form := { decode, features }
@@ -117,6 +126,7 @@ def exec : Form → Prog Eff Control
   | .mov f => Mov.exec f
   | .add f => Add.exec f
   | .addFloat f => AddFloat.exec f
+  | .addHalf f => AddHalf.exec f
   | .addMixed f => AddMixed.exec f
   | .ld f  => Ld.exec f
   | .ldVec f => Ld.execVec f
@@ -129,18 +139,21 @@ def exec : Form → Prog Eff Control
   | .fma f => Fma.exec f
   | .rcp f => Rcp.exec f
   | .mul f => Mul.exec f
+  | .mulHalf f => MulHalf.exec f
 
 def semantics : Semantics Form := { exec }
 
 /-- The instruction set. -/
 def set : InstrSet Form := { decoder, semantics }
 
-/-- The form has a part in multiply-add fusion: a floating-point `mul` without a rounding
-modifier, which leaves its exact product for a later addition, or an `add` without one,
-which may use such a product (`Instructions/Floats.lean`). -/
+/-- The form has a part in multiply-add fusion: a `mul` without a rounding modifier,
+floating-point or half-precision, which leaves its exact product for a later addition, or
+an `add` without one, which may use such a product (`Instructions/Floats.lean`). -/
 def Form.unrounded : Form → Bool
   | .mul f      => !f.rounded && !f.sat
+  | .mulHalf f  => !f.rounded && !f.sat
   | .addFloat f => !f.rounded
+  | .addHalf f  => !f.rounded
   | _           => false
 
 /-- **Every floating-point instruction of the module names its rounding mode.** In such a
@@ -155,6 +168,7 @@ def Form.typed : Form → Bool
   | .mov f => f.typed
   | .add f => f.typed
   | .addFloat f => f.typed
+  | .addHalf f => f.typed
   | .addMixed f => f.typed
   | .ld f  => f.typed
   | .ldVec f => f.typed
@@ -167,6 +181,7 @@ def Form.typed : Form → Bool
   | .fma f => f.typed
   | .rcp f => f.typed
   | .mul f => f.typed
+  | .mulHalf f => f.typed
 
 /-- What the decoder accepts is well typed: the program of a decoded form does not stop
 because an operand does not fit (`Sem.read_ne_unsupported`, `Sem.write_ne_unsupported`). -/
@@ -185,7 +200,11 @@ theorem typed_of_decodeMore {i : LInstr} {f : Form} (h : decodeMore i = .ok f) :
       · cases hm : Mul.decode i with
         | error e => rw [hm] at h; cases h
         | ok g => rw [hm] at h; cases h; exact Mul.typed_of_decode hm
-      · split at h <;> cases h
+      · split at h
+        · cases hm : MulHalf.decode i with
+          | error e => rw [hm] at h; cases h
+          | ok g => rw [hm] at h; cases h; exact MulHalf.typed_of_decode hm
+        · split at h <;> cases h
 
 theorem typed_of_decode {cfg : Config} {i : LInstr} {f : Form} (h : decode cfg i = .ok f) :
     f.typed = true := by
@@ -200,12 +219,16 @@ theorem typed_of_decode {cfg : Config} {i : LInstr} {f : Form} (h : decode cfg i
         | error e => rw [ha] at h; cases h
         | ok g => rw [ha] at h; cases h; exact AddFloat.typed_of_decode ha
       · split at h
-        · cases ha : AddMixed.decode i with
+        · cases ha : AddHalf.decode i with
           | error e => rw [ha] at h; cases h
-          | ok g => rw [ha] at h; cases h; exact AddMixed.typed_of_decode ha
-        · cases ha : Add.decode i with
-          | error e => rw [ha] at h; cases h
-          | ok g => rw [ha] at h; cases h; exact Add.typed_of_decode ha
+          | ok g => rw [ha] at h; cases h; exact AddHalf.typed_of_decode ha
+        · split at h
+          · cases ha : AddMixed.decode i with
+            | error e => rw [ha] at h; cases h
+            | ok g => rw [ha] at h; cases h; exact AddMixed.typed_of_decode ha
+          · cases ha : Add.decode i with
+            | error e => rw [ha] at h; cases h
+            | ok g => rw [ha] at h; cases h; exact Add.typed_of_decode ha
     · split at h
       · cases hl : Ld.decode cfg i with
         | error e => rw [hl] at h; cases h

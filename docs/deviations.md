@@ -32,6 +32,10 @@ to NVIDIA.
 | The assembler accepts what the spec rules out, or is narrower than its text (sections 3, 4) | The core follows the stricter of the two. |
 | The optimizer of the assembler gives another value than the device computes at run time (D9 to D13) | Outside the model. The model is of a module assembled without the optimizer, `ptxas -O0` (decided 2026-11-29; `docs/design.md`, 9.1): there the device does what the spec says in each of these cases, and the core defines them as the spec does. |
 
+D14 is the one case so far in which the device does not do what the spec says with
+`ptxas -O0` and does with the optimizer on; it is in section 1, and its form is not
+defined.
+
 D1 to D8 were found with the optimizer on. They are the same with `ptxas -O0`: every probe
 of `scripts/probes/run.sh` that can be assembled alone gives the same bytes without the
 optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler evaluates.
@@ -250,7 +254,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   `lake exe instrfuzz`, program 300194.
 - **Core.** Outside the model, which is of a module assembled without the optimizer.
   `add.sat` is defined as the spec says, which is what the device computes with
-  `ptxas -O0`, and on operands the assembler does not know
+  `ptxas -O0`, except for two constants (D14), and on operands the assembler does not know
   (`scripts/probes/add-sat-u32.ptx`). For one day `add.sat` was not defined because of
   this.
 
@@ -310,6 +314,34 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   constant can reach an instruction through registers. This is the deviation that led to
   the assumption: with `ptxas -O0` the device agreed with the model on every program
   tried.
+
+### D14. `add.sat.s32` of two constants, assembled without the optimizer
+
+- **Spec.** `add.sat` "limits result to MININT..MAXINT (no overflow) for the size and
+  signedness of the operation" (9.7.1.1).
+- **Observed** (2026-12-01), with the module assembled by `ptxas -O0`.
+  - `add.sat.s32 d, -2147483648, 1` gives `7fffffff`, where the limited sum is `80000001`.
+    With `-1` as the second constant it gives `7fffffff` (the sum is below the range, and
+    limited it is `80000000`); with `65536`, `7fffffff`; with `-2147483648`, 0; with
+    `2147483647`, `7fffffff`, where the sum is `-1`. With 0 it gives `80000000`.
+  - With the two constants the other way round the result is the limited sum. So it is
+    with a register as either source, the register holding `-2^31` or the constant being
+    it; with every other first constant that was tried; and for `add.sat.u32`.
+  - Assembled with the optimizer on, every one of these gives the limited sum.
+- **Reading.** What comes out is the second constant minus the first, limited. Without
+  its optimizer the assembler seems to turn the addition of a known first operand into a
+  subtraction of its negation, and `-2^31` has none in 32 bits.
+- **Not checked.** Other first constants than the 9 tried; `.s32` constants that reach
+  the instruction through a `mov`, which gave the limited sum in the two cases tried;
+  other instructions with `.sat` on constants.
+- **Reproduce.** `scripts/probes/add-sat-constants.py`, 20 pairs at `-O0` and `-O3`. Found
+  by `lake exe instrfuzz`, program 217 of seed 31.
+- **Core.** `add.sat.s32` with two constants as sources is not defined, for any two
+  constants: what the assembler makes of them was seen on some pairs only, and such an
+  instruction is a constant. With a register as either source, and for `.u32`, it is
+  defined as the spec says. This is the first difference found with `ptxas -O0`, the
+  toolchain the model is of; before it the device had agreed with the model on every
+  program tried there.
 
 D9 to D13 have one thing in common: with its optimizer on, the assembler evaluates and
 rewrites instructions from what it knows of their operands, and not always as the device

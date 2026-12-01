@@ -21,13 +21,16 @@ jobs:
             | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
-      # The default targets: PTXLean.Core, PTXLean.Instructions and the checked examples in
-      # Tests/. Mathlib is fetched as a dependency of the package but not compiled for these.
-      - name: Build core and instructions, run the checked examples
+      # The default targets: PTXLean.Core, PTXLean.Instructions, the kernels with their
+      # bit-level proofs (Kernels, without Kernels/Reals) and the checked examples in Tests/.
+      # Mathlib is fetched as a dependency of the package but not compiled for these.
+      - name: Build core, instructions and kernels, run the checked examples
         run: lake build
 
       - name: Fetch the Mathlib build cache
         run: lake exe cache get
 
-      - name: Build reals
-        run: lake build PTXLeanReals
+      # The two libraries that use Mathlib: the reals library, and the kernels' theorems
+      # over the reals (the error bounds). Neither is a default target.
+      - name: Build reals and the kernels' bounds over the reals
+        run: lake build PTXLeanReals PTXLeanKernelsReals

@@ -42,6 +42,13 @@ record of a run: `Eff.admits e x` says that `x` is an answer the effect `e` perm
 an oracle is admissible for a run if every answer in its record is admitted
 (`Prog.Performed`, `Eff.Admitted`). The kernel's statements are about such runs only.
 
+**The assembler's choice.** Some of what an instruction does is the assembler's to
+decide, and the spec leaves it open (multiply-add fusion). The launch says which choices
+the assembler may make at an instruction (`choices`); `choice` is the one made this time.
+With one choice listed nothing is asked. With several the oracle is asked each time the
+instruction runs, because an assembler does not always choose once for an instruction of
+the text: where it unrolls a loop it chooses for each copy.
+
 **Control** is the result of an instruction's program, not an effect: there is exactly one
 control decision per instruction.
 
@@ -198,10 +205,10 @@ inductive Eff : Type → Type where
   /-- Let a register component hold an exact value besides its bits. Every write of the
   component drops it. -/
   | keepExact (r : RegRef) (i : Fin r.type.len) (c : Exact) : Eff Unit
-  /-- What the assembler chose for the instruction, where it has a choice: a number the
-  launch gives for the position of the instruction, 0 where it gives none. It is the same
-  for every execution of the instruction in a launch. -/
-  | choice : Eff Nat
+  /-- What the assembler may choose for the instruction, where it has a choice: the numbers
+  the launch lists for the position of the instruction, none where it lists nothing. They
+  are the same for every execution of the instruction in a launch. -/
+  | choices : Eff (List Nat)
   /-- Read a special register (chapter 10). -/
   | sreg (r : SpecialReg) : Eff (BitVec r.type.width)
   /-- Where a variable is: the state space whose memory holds it and its offset there.
@@ -250,11 +257,25 @@ def writeComp (r : RegRef) (i : Fin r.type.len) (v : BitVec r.type.base.width) :
 def exactOf (r : RegRef) (i : Fin r.type.len) : Prog Eff (Option Exact) := .perform (.exactOf r i)
 def keepExact (r : RegRef) (i : Fin r.type.len) (c : Exact) : Prog Eff Unit :=
   .perform (.keepExact r i c)
-def choice : Prog Eff Nat := .perform .choice
+def choices : Prog Eff (List Nat) := .perform .choices
 def sreg (r : SpecialReg) : Prog Eff (BitVec r.type.width) := .perform (.sreg r)
 def addrOf (v : VarRef) : Prog Eff (StateSpace × Nat) := .perform (.addrOf v)
 def choose (c : Code) (ok : c.type → Prop := fun _ => True) : Prog Eff c.type :=
   .perform (.choose c ok)
+
+/-- **What the assembler chose for the instruction**, this time. Where the launch lists
+nothing it is 0, and where it lists one choice it is that one: the oracle is not asked,
+and the choice is the same every time the instruction runs. Where the launch lists
+several, the oracle says which of them, by its place in the list, each time the
+instruction runs. -/
+def choice : Prog Eff Nat :=
+  choices.bind fun cs =>
+    match cs with
+    | []  => .pure 0
+    | [k] => .pure k
+    | _   =>
+      (choose (.below cs.length)).bind fun i =>
+        .pure (cs.getD ((Code.below cs.length).toNat i) 0)
 
 /-- Read a value of type `t` from memory. The types that are loaded and stored have a
 whole number of bytes. -/

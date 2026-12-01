@@ -15,12 +15,17 @@ What clients may assume about registers:
   registers.
 * `Frame.readComp_writeReg`, `Frame.readComp_of_readReg`: a register is its components.
 * `Frame.readComp_new`: in a call that has just begun, no register has a value.
+* `Frame.readReg_jump`, `Frame.readReg_advance` and the others on `jump` and `advance`:
+  going to another instruction changes the position and nothing else.
 
 About frame variables:
 
 * `Frame.isSome_addr?_of_placesNamed`: a variable the function names has an address, if
   the regions of the call give storage to the named variables.
 * `Frame.addr?_new_none`: a variable without a region has no address.
+* `Frame.none_of_fits`: a variable that does not live in the frame is given no region.
+* `Frame.addr?_writeReg`, `Frame.addr?_advance`: writing a register and going on move no
+  variable.
 
 The same hold for the registers of the call a thread is executing (`Thread.readReg` and
 the others), as long as the thread has not exited.
@@ -28,6 +33,7 @@ the others), as long as the thread has not exited.
 And about calls:
 
 * `Thread.top?_push`: a call begins with a new frame.
+* `Thread.fits_of_push`: it begins only with regions that fit the function.
 * `Thread.frames_push`, `Thread.readBytes_push`: it leaves the frames of the callers as
   they are, and what their local memory holds.
 * `Thread.pop_push`: a call that returns at once leaves the thread as it was, except that
@@ -236,6 +242,41 @@ theorem readComp_of_readReg (f : Frame) (r : RegRef) (v : BitVec r.type.width) (
     simp [readComp, hn]
   · cases h
 
+/-! ### Going to another instruction
+
+A jump changes where the call is and nothing else. -/
+
+@[simp] theorem func_jump (f : Frame) (pc : Nat) : (f.jump pc).func = f.func := rfl
+@[simp] theorem pc_jump (f : Frame) (pc : Nat) : (f.jump pc).pc = pc := rfl
+@[simp] theorem phase_jump (f : Frame) (pc : Nat) : (f.jump pc).phase = 0 := rfl
+@[simp] theorem places_jump (f : Frame) (pc : Nat) : (f.jump pc).places = f.places := rfl
+@[simp] theorem readComp_jump (f : Frame) (pc : Nat) (r : RegRef) (i : Nat) :
+    (f.jump pc).readComp r i = f.readComp r i := rfl
+@[simp] theorem readReg_jump (f : Frame) (pc : Nat) (r : RegRef) :
+    (f.jump pc).readReg r = f.readReg r := rfl
+@[simp] theorem exactAt_jump (f : Frame) (pc : Nat) (r : RegRef) (i : Nat) :
+    (f.jump pc).exactAt r i = f.exactAt r i := rfl
+
+@[simp] theorem addr?_jump (f : Frame) (pc : Nat) (i : Nat) : (f.jump pc).addr? i = f.addr? i :=
+  rfl
+
+/-- Writing a register moves no variable. -/
+@[simp] theorem addr?_writeReg (f : Frame) (r : RegRef) (v : BitVec r.type.width) (i : Nat) :
+    (f.writeReg r v).addr? i = f.addr? i := by
+  simp [addr?]
+
+@[simp] theorem addr?_advance (f : Frame) (i : Nat) : f.advance.addr? i = f.addr? i := rfl
+
+@[simp] theorem func_advance (f : Frame) : f.advance.func = f.func := rfl
+@[simp] theorem pc_advance (f : Frame) : f.advance.pc = f.pc + 1 := rfl
+@[simp] theorem phase_advance (f : Frame) : f.advance.phase = 0 := rfl
+@[simp] theorem places_advance (f : Frame) : f.advance.places = f.places := rfl
+@[simp] theorem readComp_advance (f : Frame) (r : RegRef) (i : Nat) :
+    f.advance.readComp r i = f.readComp r i := rfl
+@[simp] theorem readReg_advance (f : Frame) (r : RegRef) : f.advance.readReg r = f.readReg r := rfl
+@[simp] theorem exactAt_advance (f : Frame) (r : RegRef) (i : Nat) :
+    f.advance.exactAt r i = f.exactAt r i := rfl
+
 /-- In a call that has just begun, no register has a value. -/
 theorem readComp_new (func : Nat) (rs : List (Option Region)) (r : RegRef) (i : Nat) :
     (Frame.new func rs).readComp r i = none := rfl
@@ -276,6 +317,26 @@ theorem addr?_new_none (fn : Nat) (rs : List (Option Region)) (i : Nat)
     cases o with
     | none => simp
     | some r => simp [hr] at h
+
+/-- A variable that does not live in the frame is given no region: in a kernel, its
+parameters. -/
+theorem none_of_fits {Form : Type u} {f : LFunction Form} {w : Windows}
+    {rs : List (Option Region)} (h : Frame.fits f w rs = true) {i : Nat} {v : LVar}
+    (hv : f.vars[i]? = some v) (hn : f.inFrame i v = false) : rs[i]?.bind id = none := by
+  cases hr : rs[i]? with
+  | none => rfl
+  | some o =>
+    cases o with
+    | none => rfl
+    | some r =>
+      exfalso
+      simp only [Frame.fits, Bool.and_eq_true, List.all_eq_true] at h
+      have hmem : ((v, i), some r) ∈ f.vars.zipIdx.zip rs := by
+        apply List.mem_of_getElem? (i := i)
+        rw [List.getElem?_zip_eq_some]
+        exact ⟨by simp [List.getElem?_zipIdx, hv], hr⟩
+      have := h.2 _ hmem
+      simp [hn] at this
 
 /-! ## The exact value a component holds -/
 
@@ -410,6 +471,21 @@ theorem regions_freeAll (bs : List Nat) : ∀ (m : Mem),
     apply List.filter_congr
     intro r _
     by_cases h : r.base = b <;> simp [h, Bool.and_comm]
+
+/-- A call begins only with regions that fit the function. -/
+theorem fits_of_push {t t' : Thread} {m : LModule Form} {fn : Nat} {w : Windows}
+    {rs : List (Option Region)} (h : t.push m fn w rs = some t') :
+    ∃ f, m.funcs[fn]? = some f ∧ Frame.fits f w rs = true := by
+  unfold push at h
+  split at h
+  · cases h
+  · rename_i f hf
+    dsimp only at h
+    split at h
+    · rename_i hc
+      simp only [Bool.and_eq_true] at hc
+      exact ⟨f, hf, hc.1.2⟩
+    · cases h
 
 /-- What a call that begins leaves: the frame, no carry, and local memory with the new
 regions. -/

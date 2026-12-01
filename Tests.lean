@@ -15,13 +15,18 @@ import Tests.Core.Prog
 import Tests.Core.Effect
 import Tests.Core.Interp
 import Tests.Core.Step
+import Tests.Core.Run
 import Tests.Instructions.Common
 import Tests.Instructions.Mov
 import Tests.Instructions.Add
 import Tests.Instructions.AddFloat
+import Tests.Instructions.AddHalf
 import Tests.Instructions.AddMixed
 import Tests.Instructions.Rcp
 import Tests.Instructions.Mul
+import Tests.Instructions.MulHalf
+import Tests.Instructions.MulHalfVectors
+import Tests.Instructions.MulHalfGpu
 import Tests.Instructions.Ld
 import Tests.Instructions.St
 import Tests.Instructions.Ret
@@ -33,12 +38,17 @@ import Tests.Instructions.FmaVectors
 import Tests.Instructions.FmaGpu
 import Tests.Instructions.AddVectors
 import Tests.Instructions.AddGpu
+import Tests.Instructions.AddHalfVectors
+import Tests.Instructions.AddHalfGpu
 import Tests.Instructions.AddMixedVectors
 import Tests.Instructions.AddMixedGpu
 import Tests.Instructions.RcpVectors
 import Tests.Instructions.RcpGpu
 import Tests.Instructions.Laws
+import Tests.Instructions.Run
+import Tests.Instructions.Loop
 import Tests.Instructions.Set
+import Tests.Kernels.Dot
 
 /-!
 # Tests

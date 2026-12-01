@@ -7,8 +7,9 @@ public import Harness.Print
 /-!
 # `lake exe instrfuzz`: the instructions against a GPU
 
-Generates random programs of `mov`, integer, floating-point and mixed-precision `add`, `ld`,
-`st`, `setp`, `bra`, `call`, `fma`, `rcp` and floating-point `mul` (with guards,
+Generates random programs of `mov`, integer, floating-point, half-precision and
+mixed-precision `add`, `ld`, `st`, `setp`, `bra`, `call`, `fma`, `rcp`, and floating-point
+and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
 NaNs, infinities and subnormal numbers, loads into wider registers, accesses in every
 state space and through generic addresses, forward branches, counted loops, and calls of
@@ -58,9 +59,12 @@ answers, and the comparison stays bit for bit. For an approximate instruction
 GPU logs each such result, and the model is run with the log; the harness then tests that
 each logged result is one the model allows. The same holds for an `add` without a rounding
 modifier, which the assembler may have fused with a `mul`: its result is logged, and the
-model must have that result for a choice of the assembler that is the same every time the
-instruction runs. For the NaN an `fma` returns the answer is
-`deviceNaN`. The model itself says only that the result is a NaN. For a double-precision
+model must have that result for a choice of the assembler, which may be another each time
+the instruction runs. For the NaN an `fma` returns the answer is
+`deviceNaN`. For a half-precision `add` or `mul` with a NaN in an element the answer is
+the whole value as the device has it, with `0x7fff` in that element (`halfWord`). A
+half-precision `add` without `.rn` is logged as the single-precision one is, and the
+model must have its result for a choice of the assembler, one for both elements. The model itself says only that the result is a NaN. For a double-precision
 NaN the device has a second answer where the assembler evaluates the instruction itself,
 which the harness cannot foresee. So a program replaces such a NaN at once by a fixed one
 (`genFma`): the choice never shows, no program is set aside, and every difference is an
@@ -294,7 +298,15 @@ def genAdd (pool : Pool) : Gen Stmt := do
   let sat ← if t == s32 && !isComponent dst then chance 1 3 else pure false
   let mods ← if sat then (if ← chance 1 2 then pure ["sat", "s32"] else pure ["s32", "sat"])
              else pure [typeName t]
-  return ins "add" mods [dst.atom, ← operand, ← operand] (← genGuard pool dst)
+  let a ← operand
+  let b ← operand
+  -- `.sat` with two constants is not defined (`docs/deviations.md`, D14): the first
+  -- source is then a register.
+  let both := match a, b with
+    | .imm _, .imm _ => true
+    | _, _           => false
+  let a ← if sat && both then (·.atom) <$> pick fits else pure a
+  return ins "add" mods [dst.atom, a, b] (← genGuard pool dst)
 
 /-- `[name]` or `[name+off]`. -/
 def at_ (name : String) (off : Nat) : Operand :=
@@ -535,6 +547,103 @@ def genAddMixed (pool : Pool) : Gen (List Stmt) := do
           ins "setp" ["nan", "f32"] [.ident nanPred, dst.atom, dst.atom],
           ins "mov" ["f32"] [dst.atom, .imm (.f32Bits 0x7fc00000)] (some { pred := nanPred })]
 
+/-- A half-precision `add`: `.f16` or `.bf16` on 16-bit registers, `.f16x2` or `.bf16x2`
+on 32-bit ones, with `.rn` or without, and for the `.f16` types sometimes `.ftz` or
+`.sat`. The operands are whatever bits the registers hold, so NaNs, infinities and
+subnormal numbers come up in one element or in both. Nothing is replaced afterwards: where
+an element is a NaN the harness answers the oracle with the NaN of the device
+(`halfAnswer`), and the comparison is bit for bit. -/
+def genAddHalf (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick [f16, f16x2, bf16, bf16x2]
+  let fits := pool.places.filter fun p => t.accepts p.type && !isComponent p
+  if fits.isEmpty then return [← genMov pool]
+  let dst ← pick fits
+  let brain := t == bf16 || t == bf16x2
+  let rn ← chance 1 2
+  let ftz ← if brain then pure false else chance 1 3
+  let sat ← if brain then pure false else chance 1 4
+  let mods := (if rn then ["rn"] else []) ++ (if ftz then ["ftz"] else []) ++
+    (if sat then ["sat"] else []) ++ [typeName t]
+  return [ins "add" mods [dst.atom, (← pick fits).atom, (← pick fits).atom] (← genGuard pool dst)]
+
+/-- A half-precision `mul`, as `genAddHalf`. Without `.rn` and `.sat` it leaves its exact
+products with the destination, which a later half-precision `add` may meet by chance. An
+optimizing assembler fuses such a pair in some executions of the `add` and not in others
+(`scripts/probes/fusion-packed.py`, `f16-loop`); the model has a choice for each. -/
+def genMulHalf (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick [f16, f16x2, bf16, bf16x2]
+  let fits := pool.places.filter fun p => t.accepts p.type && !isComponent p
+  if fits.isEmpty then return [← genMov pool]
+  let dst ← pick fits
+  let brain := t == bf16 || t == bf16x2
+  let rn ← chance 1 2
+  let ftz ← if brain then pure false else chance 1 3
+  let sat ← if brain then pure false else chance 1 4
+  let mods := (if rn then ["rn"] else []) ++ (if ftz then ["ftz"] else []) ++
+    (if sat then ["sat"] else []) ++ [typeName t]
+  return [ins "mul" mods [dst.atom, (← pick fits).atom, (← pick fits).atom] (← genGuard pool dst)]
+
+/-- A half-precision `mul` and `add` without `.rn`, of one type: what an assembler may
+fuse, in both elements of a packed type. Sometimes the product goes through a `mov`,
+sometimes only one of the two has `.ftz`, sometimes the `add` has `.sat`; the product is
+the first or the second source. With operands of random bits a fused and an unfused sum
+mostly agree; `genMulCancelHalf` is where they do not. -/
+def genMulAddHalf (pool : Pool) : Gen (List Stmt) := do
+  let ty ← pick [f16, f16x2, bf16, bf16x2]
+  let fits := pool.places.filter fun p => ty.accepts p.type && !isComponent p
+  if fits.isEmpty then return [← genMov pool]
+  let brain := ty == bf16 || ty == bf16x2
+  let t ← pick fits
+  let u ← pick fits
+  let d ← pick fits
+  let ftz ← if brain then pure false else chance 1 3
+  let same ← if brain then pure true else chance 5 6
+  let sat ← if brain then pure false else chance 1 8
+  let flag (b : Bool) : List String := if b then ["ftz"] else []
+  let mul := ins "mul" (flag ftz ++ [typeName ty]) [t.atom, (← pick fits).atom, (← pick fits).atom]
+  let via ← chance 1 3
+  let src := if via then u else t
+  let c ← pick fits
+  let guard ← genGuard pool d
+  let add := ins "add" (flag (ftz == same) ++ (if sat then ["sat"] else []) ++ [typeName ty])
+    (if ← chance 1 2 then [d.atom, src.atom, c.atom] else [d.atom, c.atom, src.atom]) guard
+  let bits := if ty.width == 16 then "b16" else "b32"
+  -- The registers that held the products are written again, unless the `add` has
+  -- certainly written one of them, as in `genMulAdd`: a product is used by its `add` and
+  -- by nothing else, so that it is fused every time the `add` runs, or never.
+  let clear := ([t] ++ (if via then [u] else [])).filter (fun p => p.atom != d.atom || guard.isSome)
+    |>.map fun p => ins "mov" [bits] [p.atom, .imm (.int 0x3c00)]
+  return [mul] ++ (if via then [ins "mov" [bits] [u.atom, t.atom]] else []) ++ [add] ++ clear
+
+/-- A half-precision product and the negated rounded product of the same two registers,
+added without `.rn`: `t = a * b` without it, `n = a * (b * -1)` with `.rn` on both
+multiplications, and `add d, t, n`. Not fused it is zero; fused it is what rounding the
+product lost, in each element. -/
+def genMulCancelHalf (pool : Pool) : Gen (List Stmt) := do
+  let ty ← pick [f16, f16x2, bf16, bf16x2]
+  let fits := pool.places.filter fun p => ty.accepts p.type && !isComponent p
+  let a ← pick fits
+  let b ← pick fits
+  let free := fits.filter fun p => p.atom != a.atom && p.atom != b.atom
+  if free.isEmpty then return [← genMov pool]
+  let n ← pick free
+  let t ← pick (fits.filter fun p => p.atom != n.atom)
+  let d ← pick fits
+  let guard ← genGuard pool d
+  let name := typeName ty
+  -- `-1` in each element of the type.
+  let minus : Nat := if ty == f16 then 0xbc00 else if ty == f16x2 then 0xbc00bc00
+    else if ty == bf16 then 0xbf80 else 0xbf80bf80
+  let bits := if ty.width == 16 then "b16" else "b32"
+  return [ins "mov" [bits] [n.atom, .imm (.int minus)],
+          ins "mul" ["rn", name] [n.atom, b.atom, n.atom],
+          ins "mul" ["rn", name] [n.atom, a.atom, n.atom],
+          ins "mul" [name] [t.atom, a.atom, b.atom],
+          ins "add" [name]
+            (if ← chance 1 2 then [d.atom, t.atom, n.atom] else [d.atom, n.atom, t.atom]) guard] ++
+    (if t.atom != d.atom || guard.isSome then
+       [ins "mov" [bits] [t.atom, .imm (.int 0x3c00)]] else [])
+
 /-- A reciprocal: `rcp.approx{.ftz}.f32`, or `rcp.rnd` in single or double precision. The
 approximate form has a set of results in the model; which of them the device computed is
 read from its log (`withLog`), so nothing is replaced. After a rounded form come the two
@@ -617,8 +726,12 @@ def genMulCancel (pool : Pool) : Gen (List Stmt) := do
 
 /-- An instruction that is not a branch, with what belongs to it. -/
 def genSimple (pool : Pool) : Gen (List Stmt) := do
-  let k ← rand 13
-  if k == 11 then genMulAdd pool
+  let k ← rand 17
+  if k == 13 then genAddHalf pool
+  else if k == 14 then genMulHalf pool
+  else if k == 15 then genMulAddHalf pool
+  else if k == 16 then genMulCancelHalf pool
+  else if k == 11 then genMulAdd pool
   else if k == 12 then genMulCancel pool
   else if k == 5 then genFma pool
   else if k == 6 || k == 9 then genAddFloat pool
@@ -883,11 +996,19 @@ def logReg : String := "%lg"
 
 /-- An instruction whose result goes into the log: one the model has more than one result
 for. That is an approximate instruction, and a floating-point `add` without a rounding
-modifier, which the assembler may have fused with a product. -/
+modifier or a half-precision `add` without `.rn`, which the assembler may have fused with
+a product. -/
 def isLogged (i : Instr) : Bool :=
   (i.opcode == "rcp" && i.mods.contains "approx") ||
   (i.opcode == "add" && (i.mods.contains "f32" || i.mods.contains "f64") &&
-    !(i.mods.any (["rn", "rz", "rm", "rp", "f16", "bf16"].contains ·)))
+    !(i.mods.any (["rn", "rz", "rm", "rp", "f16", "bf16"].contains ·))) ||
+  (i.opcode == "add" && (i.mods.any (["f16", "f16x2", "bf16", "bf16x2"].contains ·)) &&
+    !(i.mods.any (["rn", "f32"].contains ·)))
+
+/-- The type a result is stored into the log with: the type of the instruction, or for a
+half-precision one the bit type of its width. -/
+def logType (t : String) : String :=
+  if t == "f16" || t == "bf16" then "b16" else if t == "f16x2" || t == "bf16x2" then "b32" else t
 
 /-- The statements with an entry of the log written after every approximate instruction,
 under the guard of that instruction. -/
@@ -898,7 +1019,7 @@ def withLog (body : List Stmt) : List Stmt :=
       | true, some dst, some t =>
         [.instr i,
          op "ld" ["global", "u64"] [.atom (.ident logReg), .brackets [.atom (.ident logVar)]] i.guard,
-         op "st" ["global", t] [.brackets [.atom (.ident logReg)], dst] i.guard,
+         op "st" ["global", logType t] [.brackets [.atom (.ident logReg)], dst] i.guard,
          ins "add" ["u64"] [.ident logReg, .ident logReg, .imm (.int 8)] i.guard,
          op "st" ["global", "u64"] [.brackets [.atom (.ident logVar)], .atom (.ident logReg)] i.guard]
       | _, _, _ => [.instr i]
@@ -1009,17 +1130,37 @@ def deviceNaN (t : DataType) (a b c : Nat) : Nat :=
     | some x => x ||| 0x0008000000000000
     | none   => 0xfff8000000000000
 
+/-- What the device writes for the values of the elements of a half-precision
+instruction: in each element the encoding of the value, and `0x7fff` where the value is a
+NaN (`scripts/probes/add-half-vectors.py`, `mul-half-vectors.py`). The model asks the
+oracle for this if an element is a NaN, and says of that element only that it is a
+NaN. -/
+def halfWord (fmt : FloatFormat) (vs : List FVal) : Nat :=
+  vs.zipIdx.foldl (init := 0) fun acc (v, i) => acc + ((fmt.encode? v).getD 0x7fff) * 2 ^ (16 * i)
+
+/-- The value `v` of the device has in every element what the value of the model stands
+for. -/
+def halfFits (fmt : FloatFormat) (vs : List FVal) (v : Nat) : Bool :=
+  v < 2 ^ (16 * vs.length) && vs.zipIdx.all fun (x, i) =>
+    let c := v / 2 ^ (16 * i) % 2 ^ 16
+    match fmt.encode? x with
+    | some e => e == c
+    | none   => x.isNaN && fmt.isNaNCode c
+
+/-- The answer of the oracle that makes the assembler's choice `k` among the choices
+`cs` the launch lists: its place in the list. Nothing if the list has one choice, for
+then the oracle is not asked (`Sem.choice`). -/
+def picked (cs : List Nat) (k : Nat) : List Nat :=
+  if cs.length < 2 then [] else [cs.findIdx (· == k)]
+
 /-- What the harness has from the device while the model runs. -/
 structure Replay where
   /-- What is left of the log of the device. -/
   log  : List Nat
   /-- The choices an assembler has at an `add` without a rounding modifier, as the module
-  was assembled: only 0 without the optimizer, where nothing is fused. -/
+  was assembled: only 0 without the optimizer, where nothing is fused. They are what the
+  launch of the model lists for the instruction. -/
   choices : List Nat := [0]
-  /-- For each `add` without a rounding modifier that was reached, by its function and
-  position: the choices of the assembler that explain every result the device logged
-  there so far. -/
-  plan : List ((Nat × Nat) × List Nat) := []
 
 /-- One step, with the answers the oracle gives for it.
 
@@ -1033,11 +1174,12 @@ structure Replay where
   step is refused if the model does not allow that result.
 * At an `add` without a rounding modifier the next entry of the log is the result of the
   device. The model has up to three results there, one for each choice of the assembler
-  (not fused, fused with the product in the first source, or in the second). The harness
-  keeps the choices that give the logged result, sets the launch to one of them, and
-  refuses the step if none is left. The choice at an instruction is fixed for a launch, so
-  the choices kept for an `add` are those that explain every result logged there. For a
-  module assembled without the optimizer the only choice is 0.
+  (not fused, fused with the product in the first source, or in the second). The launch
+  lists the choices the assembler had, and the harness answers the oracle with one that
+  gives the logged result, or refuses the step if there is none. The choice is made each
+  time the instruction runs: an optimizing assembler fuses one instruction in some of
+  its executions and not in others (`docs/design.md`, 8.6). For a module assembled
+  without the optimizer the only choice is 0, and nothing is asked.
 * An instruction under a guard that fails logged nothing, and no entry is used.
 
 An answer that is not asked for is dropped. -/
@@ -1087,21 +1229,55 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
             match fmt.encode? x with
             | some c => c == v
             | none   => x.isNaN && fmt.isNaNCode v
-          let left := (r.plan.lookup site).getD r.choices
-          match left.filter fits with
+          match r.choices.filter fits with
           | [] =>
             let show_ (k : Nat) : String :=
               reprStr (fmt.encode? (Instructions.AddFloat.fused f k (exactAt f.a) (exactAt f.b) a b))
             .error s!"the result {v} of the device for the add at {site} is none the model has \
-              for a choice of the assembler that explains the earlier results there: the \
-              operands are {a.toNat} and {b.toNat}, the model has {show_ 0}, {show_ 1} and \
-              {show_ 2}, and the choices left were {left}"
-          | k :: ks =>
-            let launch := { s.machine.launch with choices := [(site, k)] }
-            step { s with machine := { s.machine with launch } } [v]
-              { r with log := rest, plan := (site, k :: ks) :: r.plan.filter (·.1 != site) }
+              for a choice of the assembler: the operands are {a.toNat} and {b.toNat}, the \
+              model has {show_ 0}, {show_ 1} and {show_ 2}, and the choices are {r.choices}"
+          | k :: _ =>
+            let launch := { s.machine.launch with choices := [(site, r.choices)] }
+            step { s with machine := { s.machine with launch } } (picked r.choices k ++ [v])
+              { r with log := rest }
         | _, _ => .error "the device logged fewer results than the model asks for"
     | .addMixed _ => step s [0x7fc00000] r
+    | .mulHalf f =>
+      match Instructions.formatOf f.t with
+      | some fmt =>
+        step s [halfWord fmt (Instructions.MulHalf.values f (BitVec.ofNat _ (read f.t f.a))
+          (BitVec.ofNat _ (read f.t f.b)))] r
+      | none => step s [] r
+    | .addHalf f =>
+      match Instructions.formatOf f.t with
+      | none => step s [] r
+      | some fmt =>
+        let a := BitVec.ofNat f.t.width (read f.t f.a)
+        let b := BitVec.ofNat f.t.width (read f.t f.b)
+        -- With `.rn` there is one result, and the NaN of the device is known. An
+        -- instruction under a guard that fails asks nothing.
+        if f.rounded || !runs then step s [halfWord fmt (Instructions.AddHalf.values f a b)] r
+        else
+          -- Without `.rn` the result is read from the log of the device, and must be the
+          -- one the model has for a choice of the assembler, as for the single-precision
+          -- `add`; the choice is one for both elements.
+          match r.log with
+          | v :: rest =>
+            let fits (k : Nat) : Bool :=
+              halfFits fmt (Instructions.AddHalf.fused f k (exactAt f.a) (exactAt f.b) a b) v
+            match r.choices.filter fits with
+            | [] =>
+              let show_ (k : Nat) : String :=
+                toString (halfWord fmt (Instructions.AddHalf.fused f k (exactAt f.a) (exactAt f.b) a b))
+              .error s!"the result {v} of the device for the half-precision add at {site} is \
+                none the model has for a choice of the assembler: the operands are {a.toNat} \
+                and {b.toNat}, the model has {show_ 0}, {show_ 1} and {show_ 2}, and the \
+                choices are {r.choices}"
+            | k :: _ =>
+              let launch := { s.machine.launch with choices := [(site, r.choices)] }
+              step { s with machine := { s.machine with launch } } (picked r.choices k ++ [v])
+                { r with log := rest }
+          | [] => .error "the device logged fewer results than the model asks for"
     -- A single-precision NaN of the device is `0x7fffffff`; after a `mul` with a rounding
     -- modifier a NaN is replaced (`genMul`).
     | .mul f =>

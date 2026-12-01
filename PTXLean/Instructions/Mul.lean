@@ -27,8 +27,9 @@ without `.sat`, leaves its exact product with the destination register (`kept`,
 register until the register is written. `ptxas` does not fuse a `mul.sat`.
 
 This file has the forms with one floating-point type, `.f32`, `.f64` and `.f32x2`
-(`claims`). Integer `mul` (9.7.1.3), half-precision `mul` (9.7.4.3) and mixed-precision
-`mul` (9.7.5.4) are instructions of their own that no file defines yet.
+(`claims`). Half-precision `mul` (9.7.4.3) is an instruction of its own, in
+`Instructions/MulHalf.lean`. Integer `mul` (9.7.1.3) and mixed-precision `mul` (9.7.5.4)
+are instructions of their own that no file defines yet.
 
 Follows `ptxas` where it is narrower than the text of the spec: a special register is not
 a source, and the bit bucket is not a destination. Stricter than `ptxas`, which accepts
@@ -84,13 +85,20 @@ def typeNames : List String := ["f32", "f64", "f32x2"]
 /-- The modifiers of `mul` that are not a rounding mode or a type. -/
 def flags : List String := ["ftz", "sat"]
 
-/-- The modifiers of an instruction that are neither a rounding mode nor a flag: its
-types. -/
+/-- The modifiers of an instruction that name a type. -/
 def typeMods (i : LInstr) : List String :=
-  i.mods.filter fun m => (roundings.lookup m).isNone && !flags.contains m
+  i.mods.filter fun m => (DataType.ofName? m).isSome
+
+/-- The modifiers of an instruction that are no rounding mode, no flag and no type. A
+floating-point `mul` has none: `.hi`, `.lo` and `.wide` belong to the integer one, and
+`ptxas` rejects every other one (`.cc`, `.satfinite`, `.approx`). -/
+def strayMods (i : LInstr) : List String :=
+  i.mods.filter fun m =>
+    (roundings.lookup m).isNone && !flags.contains m && (DataType.ofName? m).isNone
 
 /-- A `mul` is one of this file's: it names one type, and that is `.f32`, `.f64` or
-`.f32x2`. -/
+`.f32x2`, whatever its other modifiers are. So a modifier that does not belong to it is
+found here and called invalid, and not left to "not defined". -/
 def claims (i : LInstr) : Bool :=
   match typeMods i with
   | [name] => typeNames.contains name
@@ -109,6 +117,8 @@ def parse (i : LInstr) : Except DecodeError Form :=
   let has (m : String) : Bool := i.mods.contains m
   if flags.any fun m => (i.mods.filter (· == m)).length > 1 then invalid "mul: a modifier twice"
   else if rnds.length > 1 then invalid "mul: more than one rounding modifier"
+  else if !(strayMods i).isEmpty then
+    invalid "mul: a modifier that does not go with a floating-point type"
   else
     match typeMods i, i.operands.mapM atom? with
     | [name], some [dst, a, b] =>
@@ -173,7 +183,7 @@ def kept (f : Form) (a b : BitVec f.t.width) : Option Exact :=
   match formatOf f.t with
   | some fmt =>
     if !f.rounded && !f.sat then
-      some ⟨exactOf fmt f.ftz (fmt.decode a) (fmt.decode b), fusionTag f.t f.ftz⟩
+      some ⟨[exactOf fmt f.ftz (fmt.decode a) (fmt.decode b)], fusionTag f.t f.ftz⟩
     else none
   | none => none
 

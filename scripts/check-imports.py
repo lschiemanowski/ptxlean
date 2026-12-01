@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
-"""Check the import boundaries between the three PTXLean libraries.
+"""Check the import boundaries between the PTXLean libraries and the kernels.
 
-All three libraries live in one Lake package, so Lake does not stop one from importing
+The libraries live in one Lake package, so Lake does not stop one from importing
 another. This script enforces the dependency direction by reading each file's import header:
 
   PTXLean/Core           may import  PTXLean.Core.*  and Lean's own Init, Std, Lean
   PTXLean/Instructions   may also import  PTXLean.Instructions.*
   PTXLean/Reals          may also import  PTXLean.Reals.*  and  Mathlib.*
+  Kernels                may import what PTXLean/Instructions may, and  Kernels.*  but not
+                         Kernels.Reals.*
+  Kernels/Reals          may import what PTXLean/Reals may, and  Kernels.*
+
+So Mathlib enters in two places only, PTXLean/Reals and Kernels/Reals.
 
 Checking direct imports is enough: if every core file imports only core and Lean modules,
 nothing else can enter transitively.
@@ -33,6 +38,9 @@ REALS = INSTRUCTIONS + ["PTXLean.Reals", "Mathlib"]
 
 # library directory name -> module prefixes its files may import
 LIBRARIES = {"Core": CORE, "Instructions": INSTRUCTIONS, "Reals": REALS}
+
+KERNELS = INSTRUCTIONS + ["Kernels"]
+KERNELS_REALS = REALS + ["Kernels"]
 
 NAME = r"[A-Za-z_«][\w.'«»!?]*"
 HEADER_ITEM = re.compile(
@@ -119,6 +127,28 @@ def main() -> int:
                 errors.append(f"{rel}: PTXLean.{library} must not import {module}")
             elif is_all and not allowed(module, [f"PTXLean.{library}"]):
                 errors.append(f"{rel}: `import all {module}` reaches outside PTXLean.{library}")
+
+    # The kernels: Kernels.lean and Kernels/**, with Kernels/Reals.lean and Kernels/Reals/**
+    # as the part that may use the reals.
+    kernels = root / "Kernels"
+    files = ([root / "Kernels.lean"] if (root / "Kernels.lean").is_file() else []) + (
+        sorted(kernels.rglob("*.lean")) if kernels.is_dir() else [])
+    for path in files:
+        rel = path.relative_to(root)
+        parts = rel.with_suffix("").parts
+        reals = len(parts) > 1 and parts[1] == "Reals"
+        name = "Kernels.Reals" if reals else "Kernels"
+        checked += 1
+        is_module, imports = header_of(path)
+        if not is_module:
+            errors.append(f"{rel}: not a module (the file must start with `module`)")
+        for module, is_all in imports:
+            if not allowed(module, KERNELS_REALS if reals else KERNELS):
+                errors.append(f"{rel}: {name} must not import {module}")
+            elif not reals and allowed(module, ["Kernels.Reals"]):
+                errors.append(f"{rel}: {name} must not import {module}")
+            elif is_all and not allowed(module, ["Kernels"]):
+                errors.append(f"{rel}: `import all {module}` reaches outside the kernels")
 
     for e in errors:
         print(e, file=sys.stderr)
