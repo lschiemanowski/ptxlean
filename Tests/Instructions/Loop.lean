@@ -274,8 +274,8 @@ theorem leave (h : Step.InCall s id fr rest) (inv : Inv fr 3 n i a) (hge : n.toN
 end Steps
 
 /-- **The loop.** From the head with `k` numbers left before `n`, `5 * k + 2` steps reach
-`done`, with `%acc` larger by the sum of those numbers, and everything but the thread as
-it was. -/
+`done`, with `%acc` larger by the sum of those numbers, and what `Step.Kept` lists as it
+was. -/
 theorem loop {id : ThreadId} {rest : List Frame} {n : BitVec 32} (k : Nat) :
     ∀ {s : Exec} {fr : Frame} {i a : BitVec 32}, Step.InCall s id fr rest → Inv fr 3 n i a →
       i.toNat + k = n.toNat →

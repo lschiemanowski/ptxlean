@@ -159,9 +159,10 @@ theorem thread?_halted (s : Exec) :
 
 /-! ## What a step leaves as it was -/
 
-/-- **From `s` to `s'`, everything but thread `id` is as it was**: global, constant and
+/-- **What a step of thread `id` from `s` to `s'` left as it was**: global, constant and
 parameter memory, the shared memory of every CTA, the launch record, the answers of the
-oracle, and every other thread. -/
+oracle, and every other thread. These and no more: whether a CTA has started is not among
+them, and a step sets that for the CTA of its thread (`Step.thread_started`). -/
 structure Kept (id : ThreadId) (s s' : Exec) : Prop where
   global : s'.machine.global = s.machine.global
   const  : s'.machine.const = s.machine.const
@@ -297,6 +298,15 @@ theorem reads_reg (h : InCall s id fr rest) {t : DataType} {r : RegRef} {fit : F
   obtain ⟨th, hth, hfr⟩ := h.thread
   exact Interp.reads_reg h1 h2 hr hth (by simp [Thread.readReg, Thread.top?, hfr, hv])
 
+/-- **A component of a vector register that the frame has reads as its low bits.** -/
+theorem reads_comp (h : InCall s id fr rest) {t : DataType} {r : RegRef} {i : Fin 4} {fit : Fit}
+    {v : BitVec r.type.base.width} (h1 : r.type.selects i.val = true)
+    (h2 : fit.accepts t r.type.base = true) (hr : d.hasReg r = true)
+    (hv : fr.readComp r i.val = some v) :
+    Interp.Reads d id t (.reg r (some i)) s (t.narrow v) fit := by
+  obtain ⟨th, hth, hfr⟩ := h.thread
+  exact Interp.reads_comp h1 h2 hr hth (by simp [Thread.readComp, Thread.top?, hfr, hv])
+
 /-- A register that holds no exact value in the frame holds none. -/
 theorem holds_reg_none (h : InCall s id fr rest) {r : RegRef} (h1 : r.type.len = 1)
     (hr : d.hasReg r = true) (hv : fr.exactAt r 0 = none) :
@@ -336,7 +346,7 @@ theorem guardFails_reg (h : InCall s id fr rest) {r : RegRef} {negated : Bool}
 variable {st : LStmt Form}
 
 /-- **A step that sets a register and goes on.** The thread is in the same call, with the
-register written and the position one further, and everything else is as it was. -/
+register written and the position one further, and what `Kept` lists is as it was. -/
 theorem step_setDest (h : InCall s id fr rest) (hat : At m id s st d) {t : DataType} {r : RegRef}
     {v : BitVec t.width}
     (hp : Interp.Behaves d id (program sem st) (Step.enter id s)

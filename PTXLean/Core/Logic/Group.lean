@@ -51,12 +51,17 @@ variable {Form : Type u} {sem : Semantics Form} {m : LModule Form} {id : ThreadI
 
 /-! ## Operands and guards, from the frame -/
 
-/-- **The operand is `x` for a thread whose frame is `fr`**: a register whose value the
-frame has, or a constant. Nothing else of the state is in it. -/
+/-- **The operand is `x` for a thread whose frame is `fr`**: a scalar register or a
+component of a vector register whose value the frame has, or a constant. Nothing else of
+the state is in it. -/
 inductive Operand (d : Decls) (fr : Frame) (t : DataType) : LAtom → BitVec t.width → Prop where
   | reg {r : RegRef} {v : BitVec r.type.width} (h1 : r.type.len = 1)
       (h2 : Fit.exact.accepts t r.type.base = true) (hr : d.hasReg r = true)
       (hv : fr.readReg r = some v) : Operand d fr t (.reg r none) (t.narrow v)
+  | comp {r : RegRef} {i : Fin 4} {v : BitVec r.type.base.width}
+      (h1 : r.type.selects i.val = true) (h2 : Fit.exact.accepts t r.type.base = true)
+      (hr : d.hasReg r = true) (hv : fr.readComp r i.val = some v) :
+      Operand d fr t (.reg r (some i)) (t.narrow v)
   | imm {c : Const} {v : BitVec t.width} (hc : c.toBits? t = some v) : Operand d fr t (.imm c) v
 
 /-- It reads as that in every state in which the thread is in that call. -/
@@ -65,6 +70,7 @@ theorem Operand.reads {d : Decls} {fr : Frame} {rest : List Frame} {t : DataType
     Interp.Reads d id t a s x := by
   cases ho with
   | reg h1 h2 hr hv => exact h.reads_reg h1 h2 hr hv
+  | comp h1 h2 hr hv => exact h.reads_comp h1 h2 hr hv
   | imm hc => exact Interp.reads_imm hc
 
 /-- **The guard holds for a thread whose frame is `fr`**: there is none, or it names a
@@ -115,9 +121,10 @@ theorem At.enter {j id' : ThreadId} {s : Exec} {st : LStmt Form} {d : Decls}
 
 /-! ## What a step of a group leaves as it was -/
 
-/-- **From `s` to `s'`, everything but the threads `ids` is as it was**: global, constant
+/-- **What a step of the threads `ids` from `s` to `s'` left as it was**: global, constant
 and parameter memory, the shared memory of every CTA, the launch record, the answers of
-the oracle, and every other thread. -/
+the oracle, and every other thread. These and no more: whether a CTA has started is not
+among them, and a step sets that for the CTA of the thread that names it. -/
 structure KeptAll (ids : List ThreadId) (s s' : Exec) : Prop where
   global : s'.machine.global = s.machine.global
   const  : s'.machine.const = s.machine.const
@@ -150,6 +157,43 @@ theorem KeptAll.after {id' : ThreadId} {ids : List ThreadId} {s s1 s' : Exec}
      by_cases e : id' = k
      · rw [← e]; exact hsame
      · exact h1.others k e⟩
+
+/-- A step of one thread that left the answers `o`, and then steps of others that left
+`o'`. -/
+theorem KeptAll.cons_with {j : ThreadId} {ids : List ThreadId} {s s1 s' : Exec}
+    {o o' : List Nat} (h1 : Kept j { s with oracle := o } s1)
+    (h2 : KeptAll ids { s1 with oracle := o' } s') : KeptAll (j :: ids) { s with oracle := o' } s' :=
+  ⟨h2.global.trans h1.global, h2.const.trans h1.const, h2.param.trans h1.param,
+   fun c => (h2.shared c).trans (h1.shared c), h2.launch.trans h1.launch, h2.oracle,
+   fun id' hn =>
+     (h2.others id' fun hm => hn (List.mem_cons_of_mem _ hm)).trans
+       (h1.others id' fun e => hn (by simp [e]))⟩
+
+/-- **A step that sets a register and goes on, with the answers `o` of the oracle left.**
+As `InCall.step_setDest`, for an instruction that asked the oracle on the way: what `Kept`
+lists is as it was, but for the oracle, which has `o` left. -/
+theorem InCall.step_setDest_with {s : Exec} {fr : Frame} {rest : List Frame} {st : LStmt Form}
+    {d : Decls} (h : InCall s id fr rest) (hat : At m id s st d) {t : DataType} {r : RegRef}
+    {v : BitVec t.width} (o : List Nat)
+    (hp : Interp.Behaves d id (program sem st) (Step.enter id s)
+      (.ok (.next, Interp.setDest id t (.reg r none) v { Step.enter id s with oracle := o }))) :
+    ∃ s', Behaves sem m id s (.ok s') ∧
+      InCall s' id ((fr.writeReg r (t.widen _ v)).advance) rest ∧
+      Kept id { s with oracle := o } s' := by
+  have h2 : InCall ({ Step.enter id s with oracle := o } : Exec) id fr rest := h.enter
+  obtain ⟨th, hth, _⟩ := (h2.setDest_reg t r v).thread
+  refine ⟨_, (behaves_goNext hat hp hth _).mpr rfl, (h2.setDest_reg t r v).goNext, ?_⟩
+  have k1 : Kept id ({ s with oracle := o } : Exec)
+      ({ Step.enter id s with oracle := o } : Exec) :=
+    kept_enter (id := id) (id' := id) ({ s with oracle := o } : Exec)
+  exact (k1.trans (kept_setDest _ _ _ _)).trans (kept_goNext _)
+
+/-- A lane no member is at brought nothing. -/
+theorem brought_none {ms : List (ThreadId × Collective × List Nat)} {lane : Nat}
+    (h : ∀ x ∈ ms, Launch.lane x.1.thread ≠ lane) : brought ms lane = none := by
+  unfold brought
+  rw [List.find?_eq_none.mpr fun x hx => by simpa using h x hx]
+  rfl
 
 /-! ## Reading without executing -/
 

@@ -27,7 +27,7 @@ memory at that address (`GlobalApart.locate`), so:
   stored;
 * `InCall.step_store_global`: a step that stores to global memory and goes on. The thread
   is in the same call one position further; global memory is the memory with the value
-  stored; and everything else is as it was.
+  stored; and the rest of what `Kept` lists is as it was.
 
 **The parameters of a kernel.** `InCall.addr?_param`: a parameter of the kernel that has
 a place is in parameter memory at that place. `InCall.loads_param`: loading it gives the

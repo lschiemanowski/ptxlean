@@ -643,8 +643,16 @@ Outside the core:
       there (`Shfl.step_group`). Applied to an exchange in place on 32 lanes with any
       values (`Tests/Instructions/ShflLaw.lean`). Before them, after a review: all
       threads have arrived before any offer is read
-- [ ] Pilot 7, what is left: `mma.sync`; the law of `shfl.sync` for a source lane that
-      brings nothing (the oracle, in the order of the lanes) and for a form with a second
+- [x] The law of `shfl.sync` for source lanes that bring nothing (2026-12-01;
+      `Shfl.step_group_asked` in `Instructions/Steps.lean`, with
+      `Step.InCall.step_setDest_with` in `Core/Logic/Group.lean`): one answer of the
+      oracle for each member that asks, in the order of the lanes; exactly one outcome.
+      `Shfl.step_group` is now a case of it. Applied to two lanes that both ask, with any
+      answers (`Ask.both_ask` in `Tests/Instructions/ShflLaw.lean`). After a review: a
+      source may be a component of a vector register (`Step.Operand.comp`, applied in
+      `Comp.exchange_comp`), and the descriptions of `Step.Kept` and `Step.KeptAll` say
+      what they list and no more (the flag that a CTA has started is not kept)
+- [ ] Pilot 7, what is left: `mma.sync`; the law of `shfl.sync` for a form with a second
       destination; a whole launch of a kernel with `shfl.sync`; a component of a vector
       register as destination; the instruction fuzzer runs one thread and does not
       generate `shfl.sync`

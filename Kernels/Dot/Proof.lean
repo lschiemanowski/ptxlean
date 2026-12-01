@@ -11,8 +11,8 @@ conditions every way the launch ends is that one, and no behaviour of it fails.
 The proof follows the thread from the start of the launch to its return, with what
 `Core/Logic/After.lean`, `Core/Logic/Launch.lean` and `Instructions/Steps.lean` give: what
 is carried from step to step is the frame of the thread (`Step.InCall`), that global
-memory lies outside the windows (`Step.GlobalApart`), and that everything but the thread
-is as it was (`Step.Kept`).
+memory lies outside the windows (`Step.GlobalApart`), and that the memories, the launch
+record, the oracle and the other threads are as they were (`Step.Kept`).
 
 * **The kernel, taken apart**: its function, its instructions by position, and the form
   each decodes to. These are facts about one closed term and are checked by evaluation.
@@ -871,7 +871,7 @@ theorem loop {id : ThreadId} {rest : List Frame} {po : BitVec 64} {n : BitVec 32
 /-! ## After the loop -/
 
 /-- **The store and the return**: two steps from `done`. The sum is stored where `%po`
-points, the thread has exited, and everything else is as it was. -/
+points, the thread has exited, and the rest of what `Step.Kept` lists is as it was. -/
 theorem last {s : Exec} {id : ThreadId} {fr : Frame} {px py po : BitVec 64} {n i acc : BitVec 32}
     {g' : Mem} (h : Step.InCall s id fr []) (ha : Step.GlobalApart s)
     (inv : Inv fr 15 px py po n i acc) (hst : s.machine.global.store po.toNat 4 acc = .ok g') :

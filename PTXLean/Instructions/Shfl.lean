@@ -290,6 +290,36 @@ theorem behaves_accept {s : Exec} (f : Form) {lane : Nat} {own : List Nat}
   rw [e]
   exact (hw.behaves_bind v _ _).mpr (Interp.behaves_pure _ _)
 
+/-- A thread whose source lane is another one that brought nothing asks the oracle. -/
+theorem taken_of_none {lane : Nat} {own : List Nat} {table : Nat → Option (List Nat)} {j : Nat}
+    (h : table j = none) (hne : j ≠ lane) : taken lane own table j = Sem.choose (.bits 32) := by
+  unfold taken
+  rw [if_neg (by simp [hne]), h]
+
+/-- **What the accept of a form without a second destination does, when its source lane
+brought nothing.** The oracle is asked for 32 bits; any answer is permitted. The
+destination is set to the answer, the answer is used up, and control goes on. -/
+theorem behaves_accept_asked {s s' : Exec} (f : Form) {lane : Nat} {own : List Nat}
+    {table : Nat → Option (List Nat)} {bits : BitVec 32} (hp : f.p = none)
+    (ht : taken lane own table (source f.mode lane (own.getD 1 0) (own.getD 2 0)).1 =
+      Sem.choose (.bits 32))
+    (hask : Interp.ask (.bits 32) s = .ok (bits, s')) (hw : Interp.Writes d id .b32 f.dst s) :
+    Interp.Behaves d id (accept f lane own table) s
+      (.ok (.next, Interp.setDest id .b32 f.dst bits s')) := by
+  have e : accept f lane own table =
+      (Sem.choose (.bits 32)).bind fun v =>
+        (Sem.write .b32 f.dst v).bind fun _ => Prog.pure Control.next := by
+    unfold accept
+    simp only [ht, hp]
+    rfl
+  rw [e, Interp.behaves_choose_bind hask trivial]
+  exact ((hw.of_ask hask).behaves_bind bits _ _).mpr (Interp.behaves_pure _ _)
+
+/-- Thirty-two bits, as a number, are an answer the oracle can give for them. -/
+theorem ofNat?_toNat (v : BitVec 32) : (Code.bits 32).ofNat? v.toNat = some v := by
+  show (if v.toNat < 2 ^ 32 then some (BitVec.ofNat 32 v.toNat) else none) = some v
+  rw [if_pos v.isLt, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+
 end Laws
 
 /-! ## The source lane -/

@@ -1766,17 +1766,37 @@ It is one transition, and a schedule names it by any one of its members.
     `Step.Takes ... out ↔ out = .ok s'`. Existence, uniqueness, that the thread could
     step, and that the oracle was held to what was asked are one statement.
   - What is known of a member is what is known of a thread alone, its frame
-    (`Step.InCall`), and a step gives the frame of each member afterwards and that
-    everything but those threads is as it was (`Step.KeptAll`). No invariant for a warp
-    was needed. An operand and a guard are described by the frame alone (`Step.Operand`,
-    `Step.Guard`), so that they hold in every state in which the thread is in that call,
+    (`Step.InCall`), and a step gives the frame of each member afterwards and what it
+    left as it was (`Step.KeptAll`): global, constant and parameter memory, the shared
+    memory of every CTA, the launch record, the answers of the oracle and every other
+    thread. That list is all `Step.KeptAll` says, and `Step.Kept` for a thread alone. A
+    step also marks the CTA of its thread as started, which is not in the list (found in
+    a review, 2026-12-01; the descriptions said "everything else"). No invariant for a
+    warp was needed. An operand and a guard are described by the frame alone
+    (`Step.Operand`, `Step.Guard`): a scalar register, a component of a vector register
+    (added after the same review, with `Comp.exchange_comp` as its use), or a constant;
+    so that they hold in every state in which the thread is in that call,
     whatever the other members have written in the meantime.
   - `Shfl.step_group` is that for `shfl.sync`, when every source lane is the lane of a
     member: each member has the `a` of its source lane in its destination and is one
     statement further, and the oracle is not asked.
+  - `Shfl.step_group_asked` is the general law, of which the one before is a case. Some
+    members have a source lane that is the lane of no member. Each of these takes what
+    the oracle says, one answer of 32 bits each, and the answers stand at the head of the
+    oracle in the order of the lanes of the members that ask. The step has exactly one
+    outcome: each member has in its destination the `a` of its source lane or its answer,
+    the oracle has what came after the answers, and the memories, the launch record and
+    the other threads are as they were. The law is about an oracle that begins with such answers; any 32 bits are
+    one. It says nothing of an oracle that is too short or begins with a larger number.
+  - A step of a thread that asks is `Step.InCall.step_setDest_with`: as the law for an
+    instruction that sets a register, with the answers that are left as a parameter.
   - *Applied* (`Tests/Instructions/ShflLaw.lean`): 32 lanes with any values `x i` in a
     register that is both source and destination of `shfl.sync.bfly`; after the step lane
-    `i` holds `x (i ^^^ 1)`, named by any of the 32 threads. The state is not computed.
+    `i` holds `x (i ^^^ 1)`, named by any of the 32 threads. And two lanes that both take
+    lane 2, which is not named: with an oracle that begins with any `n0` and `n1`, lane 0
+    ends with `n0`, lane 1 with `n1`, and the rest of the oracle is left, named by either
+    thread. And two lanes whose source is the component `%vb.y` of a vector register
+    (`Comp.exchange_comp`). The state is not computed in any of them.
 - *The accept gets its lane from the kernel* (the same day). The offer of `shfl.sync` read
   `%laneid` to tell the accept where the thread is. The kernel knows the lane, which is
   what the table of offers is indexed by, and passes it.
@@ -1784,9 +1804,7 @@ It is one transition, and a schedule names it by any one of its members.
   not collective `Step.step` is `Step.thread` (`Step.step_of_plain`), and a module
   without a collective instruction is `Step.Plain`, an instance a proof about such a
   kernel declares once (`Kernels/Dot/Proof.lean`).
-- *Not done:* the law of `shfl.sync` for a source lane that brings nothing, with the
-  answers of the oracle in the order of the lanes, and for a form with a second
-  destination; a whole launch of a kernel with `shfl.sync`, which needs the part of `Run`
+- *Not done:* the law of `shfl.sync` for a form with a second destination; a whole launch of a kernel with `shfl.sync`, which needs the part of `Run`
   about steps of several threads in any order; groups other than lanes of a warp.
 
 One transition is one of:
@@ -2328,7 +2346,7 @@ instruction is stated with it.
     1000. From a state that is only described (the thread is in a call of the kernel at
     the head of the loop, three registers hold `n`, `i` and `a`, with `n` any number),
     `5 (n - i) + 2` steps reach the end of the loop with the sum in the register and
-    everything else kept. With the three steps before and the return: the launch ends
+    what `Step.Kept` lists kept. With the three steps before and the return: the launch ends
     after 5006 steps, proved without a step being evaluated. The step function agrees
     on the first rounds (in the build) and on the whole launch (evaluated once,
     2026-11-30: position 8 and the sum 499500 after 5005 steps, every thread exited after
@@ -2437,7 +2455,7 @@ is given a second time for the real number a value stands for.
   encoding theorem, which removes the hypothesis that the value has an encoding. The law
   of one step (`step_real`; `f32_rn_step` and `f64_rn_step` with the constants): the
   step has exactly one outcome, which is the state with the destination set and the
-  thread at the next instruction, so that everything else is unchanged.
+  thread at the next instruction, so that what else is unchanged can be read from it.
 - **Not yet:** the step-level laws with `.ftz`, `.sat` or a guard; an application of the
   step law to a linked program, which needs a place for tests that use Mathlib; that a
   later instruction reads the destination as the number it holds.
@@ -2954,7 +2972,7 @@ All on 2026-11-16.
 | The model is of a module assembled without the optimizer (`ptxas -O0`): with it on, the assembler rewrites instructions from what it knows of their operands, not always as the device computes them, and a decoder cannot see what it knows. The cases found are recorded as deviations and defined as the spec has them (2026-11-29) | 9.1 |
 | A run is a schedule of thread steps, given with the run and not asked of the oracle; `Run.exec` is the run as executed and `Run.Behaves` what a launch can do: every step a behaviour of a running thread, a failing step the last. What a kernel computes is stated of launches that end, with that they end (2026-11-30, after a review) | 8.6 |
 | A kernel with a theorem about it lives in `Kernels/`, defined once as a syntax tree that is linked for the proof and printed for the device; what is to be proved is a definition written before the proof and tried by evaluation and against the device; the first is the dot product by one thread with `fma.rn.f32`, compared with a fold that has no value where a sum is a NaN (2026-11-30) | 9.4 |
-| What a proof carries from step to step is the frame of the thread (`Step.InCall`) and that everything else is as it was (`Step.Kept`); each kind of step gives both again; no triples and no loop rule: a loop is an induction, and steps of one thread in a row are counted (`Run.Reaches`) (2026-11-30) | 8.6, 9.2 |
+| What a proof carries from step to step is the frame of the thread (`Step.InCall`) and that the memories, the launch record, the oracle and the other threads are as they were (`Step.Kept`); each kind of step gives both again; no triples and no loop rule: a loop is an induction, and steps of one thread in a row are counted (`Run.Reaches`) (2026-11-30) | 8.6, 9.2 |
 | A statement about a kernel is in terms of the memory and the arguments of the launch; `Logic/Launch.lean` turns it into what the laws of loads and stores ask for, with global memory outside the windows as the fact that is kept; the first kernel theorem, `Dot.correct`, was proved as stated beforehand (2026-11-30) | 9.2, 9.4 |
 | The error bound of a kernel is proved of the function its bits were shown to be, over the reals and with no machine in it; the condition is on the inputs, the bound in terms of the sum of the magnitudes; first: the dot product within `((1 + u)^n - 1) (Σ \|x_i y_i\| + 2^-126)` (2026-11-30) | 9.4 |
 | A vector load or store is one access to all its bytes, in one region; the access descriptor says how large an element is, and the model has no element order (2026-11-28) | 7.3, 8.2 |
