@@ -1,0 +1,203 @@
+module
+
+import PTXLean.Core
+import PTXLean.Instructions
+import Tests.Instructions.Common
+
+/-!
+# Gating: which instruction is there under which version and target
+
+The check of a module with the feature table of the instruction library
+(`Instructions.checkModule`, `PTXLean/Instructions/Features.lean`), on kernels of one
+instruction, under twelve PTX versions and six targets. It is a part of the grid on which
+the check was compared with `ptxas` (`scripts/probes/gating.py`, under the same names:
+eighteen versions and nine targets, 4698 cases, all in agreement but the four noted
+there; `gating.py --model` repeats the comparison on all of them).
+
+Each example gives, for the versions 6.3, 6.4, 7.0, 7.5, 7.6, 7.8, 8.0, 8.1, 8.3, 8.6, 8.8
+and 9.2 in this order, a number whose six binary digits say whether the module is valid
+for the targets `sm_75`, `sm_80`, `sm_90`, `sm_100`, `sm_120` and `sm_120f`, the first
+digit for `sm_75`.
+
+The versions before 7.0 are outside what the model is for; they are here because `vote`
+and `shfl` without `.sync` were removed with 6.4, and the only way to see the forms
+accepted by the assembler at hand is with 6.3.
+-/
+
+namespace PTX.Tests.Instructions.Gating
+
+open DataType
+open PTX.Tests.Syntax PTX.Tests.Linked PTX.Tests.Variables PTX.Tests.Instructions
+
+def regs : List Stmt :=
+  [reg u32 "%r", reg u32 "%r2", reg s32 "%s", reg u64 "%d", reg b16 "%bh", reg b32 "%br",
+   reg f16 "%fh", reg f32 "%f", reg pred "%p", reg pred "%p2"]
+
+/-- The kernel of the probes around one instruction, for a version and a target; with `q`
+it also has a `.b128` register `%q`. -/
+def moduleAt (version : Version) (arch : Arch) (i : Stmt) (q : Bool) : Module :=
+  { version, target := { arch }, addressSize := some .a64,
+    items := [.var { var .global b8 "g" [some 64] with align := some 16 },
+              .var { var .shared b8 "s" [some 64] with align := some 16 },
+              .func { kind := .entry, name := "k", params := [par u32 "n"],
+                      body := some (regs ++ (if q then [reg b128 "%q"] else []) ++ [i, ret]) }] }
+
+/-- The module is valid: it links, decodes, and every feature it uses is there. -/
+def validAt (version : Version) (arch : Arch) (i : Stmt) (q : Bool := false) : Bool :=
+  (PTX.Instructions.checkModule (moduleAt version arch i q)).toOption.isSome
+
+def versions : List Version :=
+  [⟨6, 3⟩, ⟨6, 4⟩, ⟨7, 0⟩, ⟨7, 5⟩, ⟨7, 6⟩, ⟨7, 8⟩, ⟨8, 0⟩, ⟨8, 1⟩, ⟨8, 3⟩, ⟨8, 6⟩, ⟨8, 8⟩, ⟨9, 2⟩]
+
+def targets : List Arch :=
+  [⟨75, .base⟩, ⟨80, .base⟩, ⟨90, .base⟩, ⟨100, .base⟩, ⟨120, .base⟩, ⟨120, .f⟩]
+
+/-- For each version, the targets the module is valid for, as a number in binary. -/
+def rows (i : Stmt) (q : Bool := false) : List Nat :=
+  versions.map fun v => targets.foldl (fun n a => 2 * n + (validAt v a i q).toNat) 0
+
+/-! ### The feature table lists what the instruction files name -/
+
+open PTX.Instructions in
+example : ([Szext.feature, Vote.feature, Vote.removedFeature, Vote.ballotFeature, Shfl.feature,
+      Shfl.removedFeature,
+      Bar.feature, Bar.countFeature, Bar.barrierFeature, Bar.ctaFeature, CpAsync.feature,
+      CpAsync.ctaFeature, Atom.feature, Atom.wideFeature, Atom.scopeFeature, Atom.semFeature,
+      Add.satU32Feature, Addc.wideFeature, Subc.wideFeature, AddFloat.directedFeature,
+      Mul.directedFeature, Rcp.roundedFeature, Rcp.directedFeature, halfFeature,
+      AddHalf.bf16Feature, AddHalf.bf16x2Feature, MulHalf.bf16Feature, MulHalf.bf16x2Feature,
+      AddMixed.feature f16, AddMixed.feature bf16, weakFeature, genericFeature,
+      Call.indirectFeature, Mma.feature, MmaFloat.feature, ⟨"fma.f32"⟩, ⟨"fma.f64"⟩, ⟨"::cta"⟩,
+      ⟨"::cluster"⟩, ⟨"::entry"⟩, ⟨"::func"⟩].all fun f => (PTX.Instructions.table f).isSome) = true := by
+  decide +kernel
+-- Every type and every special register is listed, and a name that is none is not.
+example : ((DataType.named.all fun p => (PTX.Instructions.table ⟨"." ++ p.1⟩).isSome) &&
+    (SpecialReg.named.all fun p => (PTX.Instructions.table p.2.feature).isSome),
+    (PTX.Instructions.table ⟨"no such feature"⟩).isSome) = (true, false) := by decide +kernel
+
+/-! ### Features that were removed, and a type of some targets
+
+`vote` without `.sync`: there from PTX 1.2 until 6.4 on `sm_12` and higher, and from 6.4
+on the targets from `sm_12` and below `sm_70`. `shfl` without `.sync`: the same from PTX
+3.0 and `sm_30`. Most of these cases are from the text of the spec alone: the assembler at
+hand has no target below `sm_75`. -/
+
+/-- Whether a feature is there for a version and a target. -/
+def there (f : Feature) (c : Version × Arch) : Bool :=
+  PTX.Instructions.table.available
+    { version := c.1, arch := c.2, addressSize := .a64, options := {} } f
+
+example : ([(⟨6, 3⟩, ⟨75, .base⟩), (⟨6, 4⟩, ⟨75, .base⟩), (⟨7, 0⟩, ⟨80, .base⟩),
+      (⟨7, 0⟩, ⟨60, .base⟩), (⟨9, 2⟩, ⟨53, .base⟩), (⟨9, 2⟩, ⟨70, .base⟩),
+      (⟨1, 1⟩, ⟨11, .base⟩), (⟨7, 0⟩, ⟨11, .base⟩), (⟨7, 0⟩, ⟨12, .base⟩),
+      (⟨1, 2⟩, ⟨12, .base⟩), (⟨1, 2⟩, ⟨11, .base⟩)].map
+        (there PTX.Instructions.Vote.removedFeature))
+    = [true, false, false, true, true, false, false, false, true, true, false] := by
+  decide +kernel
+example : ([(⟨6, 3⟩, ⟨75, .base⟩), (⟨6, 4⟩, ⟨75, .base⟩), (⟨7, 0⟩, ⟨60, .base⟩),
+      (⟨7, 0⟩, ⟨20, .base⟩), (⟨7, 0⟩, ⟨30, .base⟩), (⟨2, 0⟩, ⟨30, .base⟩),
+      (⟨3, 0⟩, ⟨30, .base⟩), (⟨9, 2⟩, ⟨70, .base⟩)].map
+        (there PTX.Instructions.Shfl.removedFeature))
+    = [true, false, true, false, true, false, true, false] := by decide +kernel
+-- `.b128`: from PTX 8.3, on `sm_70` and higher.
+example : ([(⟨8, 3⟩, ⟨60, .base⟩), (⟨8, 3⟩, ⟨70, .base⟩), (⟨8, 2⟩, ⟨80, .base⟩),
+      (⟨9, 2⟩, ⟨120, .base⟩)].map (there ⟨".b128"⟩))
+    = [false, true, false, true] := by decide +kernel
+-- A module with it for a target below `sm_70` is valid PTX at 7.0, and has no semantics:
+-- such a target is below the floor of the model.
+example : (validAt ⟨7, 0⟩ ⟨60, .base⟩ (ins "vote" ["all", "pred"] [.atom (.ident "%p"), .atom (.ident "%p2")]),
+    validAt ⟨7, 0⟩ ⟨80, .base⟩ (ins "vote" ["all", "pred"] [.atom (.ident "%p"), .atom (.ident "%p2")]),
+    (moduleAt ⟨7, 0⟩ ⟨60, .base⟩ ret false).config.hasSemantics)
+    = (true, false, false) := by decide +kernel
+
+/-! ### The grid -/
+
+-- add: `add.s32 %s, %s, %s;`
+example : rows (ins "add" ["s32"] [.atom (.ident "%s"), .atom (.ident "%s"), .atom (.ident "%s")])
+    = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- cvt: `cvt.u64.u32 %d, %r;`
+example : rows (ins "cvt" ["u64", "u32"] [.atom (.ident "%d"), .atom (.ident "%r")])
+    = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- szext: `szext.clamp.u32 %r, %r, %r2;`
+example : rows (ins "szext" ["clamp", "u32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r2")])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- vote: `vote.all.pred %p, %p2;`
+example : rows (ins "vote" ["all", "pred"] [.atom (.ident "%p"), .atom (.ident "%p2")])
+    = [0b100000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000] := by decide +kernel
+-- vote-ballot: `vote.ballot.b32 %br, %p;`
+example : rows (ins "vote" ["ballot", "b32"] [.atom (.ident "%br"), .atom (.ident "%p")])
+    = [0b100000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000] := by decide +kernel
+-- vote-sync: `vote.sync.all.pred %p, %p2, 0xffffffff;`
+example : rows (ins "vote" ["sync", "all", "pred"] [.atom (.ident "%p"), .atom (.ident "%p2"), .atom (.imm (.int 4294967295))])
+    = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- shfl: `shfl.up.b32 %br, %br, %br, %br;`
+example : rows (ins "shfl" ["up", "b32"] [.atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br")])
+    = [0b100000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000] := by decide +kernel
+-- shfl-sync: `shfl.sync.up.b32 %br, %br, %br, %br, 0xffffffff;`
+example : rows (ins "shfl" ["sync", "up", "b32"] [.atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br"), .atom (.imm (.int 4294967295))])
+    = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- bar-sync: `bar.sync 0;`
+example : rows (ins "bar" ["sync"] [.atom (.imm (.int 0))])
+    = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- barrier-sync: `barrier.sync 0;`
+example : rows (ins "barrier" ["sync"] [.atom (.imm (.int 0))])
+    = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- barrier-cta: `barrier.cta.sync 0;`
+example : rows (ins "barrier" ["cta", "sync"] [.atom (.imm (.int 0))])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- atom: `atom.global.add.u32 %r, [g], %r2;`
+example : rows (ins "atom" ["global", "add", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")], .atom (.ident "%r2")])
+    = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- st-weak: `st.weak.global.u32 [g], %r;`
+example : rows (ins "st" ["weak", "global", "u32"] [.brackets [.atom (.ident "g")], .atom (.ident "%r")])
+    = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- cp-async: `cp.async.ca.shared.global [s], [g], 4;`
+example : rows (ins "cp" ["async", "ca", "shared", "global"] [.brackets [.atom (.ident "s")], .brackets [.atom (.ident "g")], .atom (.imm (.int 4))])
+    = [0b000000, 0b000000, 0b010000, 0b010000, 0b010000, 0b011000, 0b011000, 0b011000, 0b011000, 0b011100, 0b011111, 0b011111] := by decide +kernel
+-- cp-async-cta: `cp.async.ca.shared::cta.global [s], [g], 4;`
+-- (`ptxas` takes it from PTX 7.0 on `sm_80`; the spec has `::cta` from 7.8.)
+example : rows (ins "cp" ["async", "ca", "shared::cta", "global"] [.brackets [.atom (.ident "s")], .brackets [.atom (.ident "g")], .atom (.imm (.int 4))])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b011000, 0b011000, 0b011000, 0b011000, 0b011100, 0b011111, 0b011111] := by decide +kernel
+-- ld-shared-cta: `ld.shared::cta.u32 %r, [s];`
+example : rows (ins "ld" ["shared::cta", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "s")]])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- ld-param-entry: `ld.param::entry.u32 %r, [n];`
+example : rows (ins "ld" ["param::entry", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "n")]])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- ld-b128: `ld.global.b128 %q, [g];`
+example : rows (ins "ld" ["global", "b128"] [.atom (.ident "%q"), .brackets [.atom (.ident "g")]]) true
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- add-f16: `add.f16 %fh, %fh, %fh;`
+example : rows (ins "add" ["f16"] [.atom (.ident "%fh"), .atom (.ident "%fh"), .atom (.ident "%fh")])
+    = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- add-bf16: `add.bf16 %bh, %bh, %bh;`
+example : rows (ins "add" ["bf16"] [.atom (.ident "%bh"), .atom (.ident "%bh"), .atom (.ident "%bh")])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b001000, 0b001000, 0b001000, 0b001000, 0b001100, 0b001111, 0b001111] := by decide +kernel
+-- add-f32-f16: `add.rn.f32.f16 %f, %fh, %f;`
+example : rows (ins "add" ["rn", "f32", "f16"] [.atom (.ident "%f"), .atom (.ident "%fh"), .atom (.ident "%f")])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000100, 0b000111, 0b000111] := by decide +kernel
+-- add-sat-u32: `add.sat.u32 %r, %r, %r2;`
+example : rows (ins "add" ["sat", "u32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r2")])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000001] := by decide +kernel
+-- mma-s8: `mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};`
+example : rows (ins "mma" ["sync", "aligned", "m16n8k16", "row", "col", "s32", "s8", "s8", "s32"] [.braces [.ident "%s", .ident "%s", .ident "%s", .ident "%s"], .braces [.ident "%br", .ident "%br"], .braces [.ident "%br"], .braces [.ident "%s", .ident "%s", .ident "%s", .ident "%s"]])
+    = [0b000000, 0b000000, 0b010000, 0b010000, 0b010000, 0b011000, 0b011000, 0b011000, 0b011000, 0b011100, 0b011111, 0b011111] := by decide +kernel
+-- laneid: `mov.u32 %r, %laneid;`
+example : rows (ins "mov" ["u32"] [.atom (.ident "%r"), .atom (.ident "%laneid")])
+    = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- cluster-ctarank: `mov.u32 %r, %cluster_ctarank;`
+example : rows (ins "mov" ["u32"] [.atom (.ident "%r"), .atom (.ident "%cluster_ctarank")])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b001000, 0b001000, 0b001000, 0b001000, 0b001100, 0b001111, 0b001111] := by decide +kernel
+-- is-explicit-cluster: `mov.pred %p, %is_explicit_cluster;`
+example : rows (ins "mov" ["pred"] [.atom (.ident "%p"), .atom (.ident "%is_explicit_cluster")])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b001000, 0b001000, 0b001000, 0b001000, 0b001100, 0b001111, 0b001111] := by decide +kernel
+-- reserved-smem: `mov.b32 %br, %reserved_smem_offset_begin;`
+example : rows (ins "mov" ["b32"] [.atom (.ident "%br"), .atom (.ident "%reserved_smem_offset_begin")])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b010000, 0b011000, 0b011000, 0b011000, 0b011000, 0b011100, 0b011111, 0b011111] := by decide +kernel
+-- aggr-smem-size: `mov.u32 %r, %aggr_smem_size;`
+example : rows (ins "mov" ["u32"] [.atom (.ident "%r"), .atom (.ident "%aggr_smem_size")])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b001000, 0b001000, 0b001100, 0b001111, 0b001111] := by decide +kernel
+-- current-graph-exec: `mov.u64 %d, %current_graph_exec;`
+example : rows (ins "mov" ["u64"] [.atom (.ident "%d"), .atom (.ident "%current_graph_exec")])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+end PTX.Tests.Instructions.Gating

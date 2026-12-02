@@ -519,6 +519,38 @@ theorem passed_push {t t' : Thread} {m : LModule Form} {fn : Nat} {w : Windows}
       rfl
     · cases h
 
+/-- A call and a return leave the arrivals of the thread at barriers as they are. -/
+theorem arrivals_push {t t' : Thread} {m : LModule Form} {fn : Nat} {w : Windows}
+    {rs : List (Option Region)} (h : t.push m fn w rs = some t') : t'.arrivals = t.arrivals := by
+  unfold push at h
+  split at h
+  · cases h
+  · dsimp only at h
+    split at h
+    · simp only [Option.map_eq_some_iff] at h
+      obtain ⟨mem, _, rfl⟩ := h
+      rfl
+    · cases h
+
+/-- A call leaves the asynchronous copies of the thread as they are. -/
+theorem copies_push {t t' : Thread} {m : LModule Form} {fn : Nat} {w : Windows}
+    {rs : List (Option Region)} (h : t.push m fn w rs = some t') : t'.copies = t.copies := by
+  unfold push at h
+  split at h
+  · cases h
+  · dsimp only at h
+    split at h
+    · simp only [Option.map_eq_some_iff] at h
+      obtain ⟨mem, _, rfl⟩ := h
+      rfl
+    · cases h
+
+theorem arrivals_pop {t t' : Thread} (h : t.pop = some t') : t'.arrivals = t.arrivals := by
+  unfold pop at h
+  split at h
+  · cases h
+  · cases h; rfl
+
 /-- A return leaves what the thread has passed as it is. -/
 theorem passed_pop {t t' : Thread} (h : t.pop = some t') : t'.passed = t.passed := by
   unfold pop at h
@@ -573,6 +605,8 @@ theorem pop_push {t t' : Thread} {m : LModule Form} {fn : Nat} {w : Windows}
     t'.pop = some { t with carry := none } := by
   obtain ⟨hf, hc, _, hfresh⟩ := push_eq h
   have hp := passed_push h
+  have har := arrivals_push h
+  have hcp := copies_push h
   have hreg := regions_push h
   have hb := bases_new fn rs
   unfold pop

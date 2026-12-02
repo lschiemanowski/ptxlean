@@ -198,6 +198,13 @@ structure Access where
   does not look at this field; it is in the record of a run, for whatever relates the
   memory operations of an execution to each other (8.4). -/
   atomic : Option Atomic := none
+  /-- The access is made by an asynchronous copy the thread initiated, the one with this
+  number (`cp.async`, `Eff.initiate`), and not by the thread at this point of its program:
+  "the `cp` instruction will initiate the memory copy operation asynchronously and control
+  will return to the executing thread before the copy operation is complete". The kernel
+  does not look at this field; it is in the record of a run, where the operation counts as
+  one of the copy (`Trace.Op.copy`). -/
+  copy   : Option Nat := none
 deriving DecidableEq, Repr
 
 /-- What happens after an instruction: the result of its program. -/
@@ -246,6 +253,21 @@ inductive Eff : Type → Type where
   | carry (k : FlagKind) : Eff Bool
   /-- Set the carry flag, as an instruction of the kind `k`. -/
   | setCarry (k : FlagKind) (c : Bool) : Eff Unit
+  /-- Signal the arrival of the thread at barrier `a` of its CTA, with the thread count
+  `count` (none: all threads of the CTA), as an aligned instruction or not, to wait there
+  or not (9.7.15.1). The kernel records it with the thread (`Thread.arrivals`); what a
+  barrier is waiting for and when it completes is the kernel's (`Step.barrierOpen`). -/
+  | arrive (a : Nat) (count : Option Nat) (aligned waits : Bool) : Eff Unit
+  /-- The thread initiates an asynchronous copy to `n` bytes at `dst` of the shared memory
+  of its CTA: the number of the copy among those of the thread (`Thread.copies`).
+  Undefined if a copy of the thread that is in no group yet writes one of those bytes. -/
+  | initiate (dst n : Nat) : Eff Nat
+  /-- The copies of the thread that are in no group become a group
+  (`cp.async.commit_group`). -/
+  | commit : Eff Unit
+  /-- The thread waits until at most the `n` most recent of its groups are pending
+  (`cp.async.wait_group`): the numbers of the copies it has seen complete by that. -/
+  | await (n : Nat) : Eff (List Nat)
   /-- What the assembler may choose for the instruction, where it has a choice: the numbers
   the launch lists for the position of the instruction, none where it lists nothing. They
   are the same for every execution of the instruction in a launch. -/
@@ -304,6 +326,11 @@ def keepExact (r : RegRef) (i : Fin r.type.len) (c : Exact) : Prog Eff Unit :=
   .perform (.keepExact r i c)
 def carry (k : FlagKind) : Prog Eff Bool := .perform (.carry k)
 def setCarry (k : FlagKind) (c : Bool) : Prog Eff Unit := .perform (.setCarry k c)
+def arrive (a : Nat) (count : Option Nat) (aligned waits : Bool) : Prog Eff Unit :=
+  .perform (.arrive a count aligned waits)
+def initiate (dst n : Nat) : Prog Eff Nat := .perform (.initiate dst n)
+def commit : Prog Eff Unit := .perform .commit
+def await (n : Nat) : Prog Eff (List Nat) := .perform (.await n)
 def choices : Prog Eff (List Nat) := .perform .choices
 def accuracy (name : String) : Prog Eff (Option Rat) := .perform (.accuracy name)
 def sreg (r : SpecialReg) : Prog Eff (BitVec r.type.width) := .perform (.sreg r)

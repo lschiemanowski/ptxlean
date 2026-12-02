@@ -104,6 +104,20 @@ def linked? : Option (LModule Instructions.Form) :=
 /-- The kernel linked. -/
 def linked : LModule Instructions.Form := linked?.get (by decide +kernel)
 
+/-- The module is valid PTX of this instruction set under its version and target: every
+instruction decodes, every feature it uses is there, and the rules around calls hold. -/
+theorem valid : (Instructions.checkModule module).toOption.isSome = true := by decide +kernel
+
+/-- The module that is proved about is the checked module. Linking alone asks nothing of
+versions and targets; this is what says that the kernel is PTX its version has. -/
+theorem checked : Instructions.checkModule module = .ok linked := by
+  cases h : Instructions.checkModule module with
+  | error e => have := valid; rw [h] at this; cases this
+  | ok lm =>
+    have : linked? = some lm := by
+      simp [linked?, Instructions.link_of_checkModule h, Except.toOption]
+    simp [linked, this]
+
 /-- The steps a launch with `n` elements takes: six before the loop, nine for each
 element, two to leave the loop, and the store and the return. -/
 def steps (n : Nat) : Nat := 9 * n + 10

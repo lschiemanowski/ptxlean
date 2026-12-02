@@ -336,6 +336,25 @@ def check {Form : Type u} (table : FeatureTable) (d : Decoder Form) (m : Module)
       | .error e => .error (.link e)
       | .ok lm => (lm.funcs.forM (Check.function table d)).map fun _ => lm
 
+/-- A module that passes the check is the module linked: the check adds conditions, and
+does not change what is run. So a statement about the linked module of a text that passes
+the check is a statement about the checked module. -/
+theorem link_of_check {Form : Type u} {table : FeatureTable} {d : Decoder Form} {m : Module}
+    {lm : LModule Form} (h : check table d m = .ok lm) : link d m = .ok lm := by
+  unfold check at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · split at h
+      · cases h
+      · split at h
+        · cases h
+        · rename_i lm' hl
+          cases hf : lm'.funcs.forM (Check.function table d) with
+          | error e => rw [hf] at h; cases h
+          | ok u => rw [hf] at h; cases h; exact hl
+
 /-- The module is valid under the instruction set and feature table. -/
 def Module.Valid {Form : Type u} (table : FeatureTable) (d : Decoder Form) (m : Module) : Prop :=
   (check table d m).isOk = true

@@ -412,6 +412,188 @@ def meeting? (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (s : Exec
       else none
     | .error _ => none
 
+/-! ## Barriers
+
+"Each CTA instance has sixteen barriers numbered 0..15." A thread that executes a barrier
+instruction signals its arrival, and with `.sync` it waits: "for all non-exited threads
+from its warp", which "marks warps' arrival at barrier", and "for non-exited threads of all
+other warps participating in the barrier to arrive". "When a barrier completes, the
+waiting threads are restarted without delay, and the barrier is reinitialized so that it
+can be immediately reused" (PTX ISA 9.7.15.1).
+
+**Where the state is.** A barrier has no record of its own: what is known of it is which
+threads of the CTA have arrived since it last completed, and each thread keeps its
+arrivals (`Thread.arrivals`, written by the effect `arrive`). A thread that waits stays at
+its instruction in a later phase (`Control.phase`): it is parked.
+
+**When it is complete, and for whom** (`participants`). Without a thread count, the
+barrier is complete when every thread of the CTA that has not exited has arrived, and for
+all of them. This is looked at when a waiting thread is to step, not when a thread
+arrives: such a barrier also becomes complete when the last thread that was not there
+exits. With a count `b`, it is complete when `b / 32` warps have arrived, and for the
+threads of the first so many that arrived (an arrival has its place in the order,
+`Arrival.stamp`): a thread whose warp has not arrived, or arrived when the count was
+reached already, goes on waiting. A warp counts when all its threads have arrived and
+none has exited, so that once enough warps have arrived, nothing but the step that
+completes the barrier changes which they are: a later arrival is later in the order, and
+an exit makes no warp count. A thread that waits at a barrier with a count while a thread
+of its warp has exited has no meaning here (`broken`): on a device the rest of the warp
+counts as the warp, but from when is not recorded. On an RTX 5090 (`scripts/probes/bar.py`) threads that
+exited, before or while others wait, are not waited for; one warp is a count of 32; and a
+count of 64 with one of two warps exited is never reached.
+
+**The step that completes it** (`release`). A parked thread cannot step while its barrier
+is not complete for it. When it is, the step named by any of the threads it is complete
+for moves those that wait on in one step, and takes the arrival from each of them, so
+that the barrier is, for them, as before their arrival.
+
+**Aligned** (`resume`, `Interp.arrived`). An aligned instruction is one all threads execute
+alike. Arrivals at one barrier, one of them aligned, are at one instruction. And when a
+barrier with an aligned arrival completes, no thread that was asked for may have exited:
+for the unaligned `barrier.sync` such a thread is not waited for, for an aligned one it
+is a thread that did not execute the instruction, and the behaviour is undefined.
+
+What this does not find: threads that are at the same aligned instruction and came to it
+by different ways (one in the first round of a loop, one in the second, each branching
+around it in the other). A state says where a thread is, not how it came there. That is
+left to a theorem about the kernel (`Uniform`, `docs/design.md` 9.1). -/
+
+/-- The threads of CTA `c` that have not exited and have arrived at barrier `a`, with
+their arrivals, in the order of their numbers. -/
+def arrivals (M : Machine) (c a : Nat) : List (Nat × Arrival) :=
+  (List.range M.launch.block.count).filterMap fun t =>
+    (M.thread? ⟨c, t⟩).bind fun th =>
+      if th.done then none else (th.arrivals.find? (·.barrier == a)).map (t, ·)
+
+/-- Warp `w` of the CTA has arrived at a barrier with a thread count: every thread of it
+has, and none has exited. A warp of which a thread has exited does not count: when such a
+warp would become one that has arrived depends on when the thread exited, which no state
+records, and an exit must not change which warps a barrier that is complete already is
+complete for (`broken` is what becomes of its threads). -/
+def warpArrived (M : Machine) (c a w : Nat) : Bool :=
+  (M.launch.warpThreads w).all fun t =>
+    M.running ⟨c, t⟩ &&
+      ((M.thread? ⟨c, t⟩).any fun th => th.arrivals.any (·.barrier == a))
+
+/-- A warp with the place of its last arrival, put into a list that is in the order of
+those places. (By structural recursion, so that an example can be evaluated by the
+kernel of Lean.) -/
+def insertWarp (x : Nat × Nat) : List (Nat × Nat) → List (Nat × Nat)
+  | []      => [x]
+  | y :: ys => if x.1 ≤ y.1 then x :: y :: ys else y :: insertWarp x ys
+
+/-- The warps of a CTA that have a thread: warp 0 to the warp of the last thread. -/
+def warps (l : Launch) : List Nat := List.range ((l.block.count + warpSize - 1) / warpSize)
+
+/-- The place of warp `w` in the order of arrivals at the barrier: that of the last
+arrival of its threads. -/
+def warpStamp (M : Machine) (c a w : Nat) : Nat :=
+  (M.launch.warpThreads w).foldl (fun n t =>
+    max n ((((M.thread? ⟨c, t⟩).bind fun th =>
+      th.arrivals.find? (·.barrier == a)).map (·.stamp)).getD 0)) 0
+
+/-- The warps that have arrived at the barrier, in the order in which they arrived: by
+the last arrival of each. -/
+def arrivedWarps (M : Machine) (c a : Nat) : List Nat :=
+  ((((warps M.launch).filter (warpArrived M c a)).map fun w =>
+      (warpStamp M c a w, w)).foldr insertWarp []).map (·.2)
+
+/-- **The threads a barrier with the thread count `b` completes for**, if it is complete:
+the threads of the first `b / 32` warps that arrived, when so many have. A thread of a
+warp that has not arrived, or that arrived after the count was reached, is not among
+them: it goes on waiting, for the next time the barrier completes. Once the barrier is
+complete it is complete for the same threads until its step is taken
+(`Step.counted_stable`). -/
+def counted (M : Machine) (c a b : Nat) : Option (List (Nat × Arrival)) :=
+  let ws := arrivedWarps M c a
+  if b ≤ warpSize * ws.length then
+    some ((arrivals M c a).filter fun z =>
+      (ws.take (b / warpSize)).contains (Launch.warp z.1))
+  else none
+
+/-- **The threads a barrier completes for**, if it is complete: without a count, all that
+have arrived, when every thread of the CTA that has not exited has; with a count, as
+`counted` says. -/
+def participants (M : Machine) (c a : Nat) : Option (List (Nat × Arrival)) :=
+  match arrivals M c a with
+  | []      => none
+  | y :: ys =>
+    match y.2.count with
+    | none   =>
+      if (List.range M.launch.block.count).all fun k =>
+          !M.running ⟨c, k⟩ || (y :: ys).any (·.1 == k) then some (y :: ys)
+      else none
+    | some b => counted M c a b
+
+/-- **Barrier `a` of CTA `c` is complete.** -/
+def barrierOpen (M : Machine) (c a : Nat) : Bool := (participants M c a).isSome
+
+/-- A thread a completing barrier asked for is missing: one of the CTA, without a count,
+or one of a warp that takes part, has exited. For an aligned instruction that is a thread
+that did not execute the instruction the others execute. -/
+def missing (M : Machine) (c : Nat) (ps : List (Nat × Arrival)) : Bool :=
+  (List.range M.launch.block.count).any fun k =>
+    !M.running ⟨c, k⟩ &&
+      ps.any fun y => y.2.count.isNone || Launch.warp y.1 == Launch.warp k
+
+/-- The barrier thread `id` waits at, if it waits at one. -/
+def waitsAt? (M : Machine) (id : ThreadId) : Option Nat :=
+  (M.thread? id).bind fun th => (th.arrivals.find? (·.waits)).map (·.barrier)
+
+/-- A thread after a barrier it had arrived at has completed: without that arrival, and
+at the next instruction if it waited. -/
+def released (a : Nat) (th : Thread) : Thread :=
+  let th' := { th with arrivals := th.arrivals.filter (·.barrier != a) }
+  if (th.arrivals.find? (·.barrier == a)).any (·.waits) then th'.modifyTop (·.advance) else th'
+
+/-- One thread that had arrived is released. -/
+def releaseOne (c a : Nat) (M : Machine) (y : Nat × Arrival) : Machine :=
+  match M.thread? ⟨c, y.1⟩ with
+  | some th => M.setThread ⟨c, y.1⟩ (released a th)
+  | none    => M
+
+/-- **The machine after barrier `a` of CTA `c` has completed** for the threads `ps`. -/
+def release (M : Machine) (c a : Nat) (ps : List (Nat × Arrival)) : Machine :=
+  ps.foldl (releaseOne c a) M
+
+/-- The threads the step of the parked thread `id` completes its barrier for, with the
+barrier: it waits at one that is complete, and is one of them. -/
+def completes? (M : Machine) (id : ThreadId) : Option (Nat × List (Nat × Arrival)) :=
+  (waitsAt? M id).bind fun a =>
+    (participants M id.cta a).bind fun ps =>
+      if ps.any (·.1 == id.thread) then some (a, ps) else none
+
+/-- Thread `id` is parked: at an instruction of a form that waits, in a phase after the
+first. -/
+def parked (sem : Semantics Form) (m : LModule Form) (M : Machine) (id : ThreadId) : Bool :=
+  phase M id != 0 && (stmt? m M id).any fun st => sem.waits st.form
+
+/-- Thread `id` waits at a barrier with a thread count, and a thread of its warp has
+exited. That has no meaning here (`warpArrived`): the step of the thread says so. -/
+def broken (M : Machine) (id : ThreadId) : Bool :=
+  (M.thread? id).any fun th =>
+    (th.arrivals.find? (·.waits)).any fun x =>
+      x.count.isSome &&
+        (M.launch.warpThreads (Launch.warp id.thread)).any fun t => !M.running ⟨id.cta, t⟩
+
+/-- The step of a parked thread: the barrier it waits at completes, if it is complete for
+it. Where one of the arrivals is by an aligned instruction and a thread that was asked
+for has exited, the behaviour is undefined: "all threads in CTA will execute the same
+`barrier{.cta}` instruction", and "in conditionally executed code, an aligned
+`barrier{.cta}` instruction should only be used if it is known that all threads in CTA
+evaluate the condition identically, otherwise behavior is undefined". -/
+def resume (id : ThreadId) (s : Exec) : Except Stop Exec :=
+  match completes? s.machine id with
+  | some (a, ps) =>
+    if ps.any (·.2.aligned) && missing s.machine id.cta ps then
+      .error (.failed (.undefined (.violated
+        "an aligned barrier that a thread exited without coming to")))
+    else .ok { s with machine := release s.machine id.cta a ps }
+  | none         =>
+    if broken s.machine id then
+      Interp.unsupported "a barrier with a thread count, in a warp of which a thread has exited"
+    else Interp.unsupported "a thread that waits at a barrier that is not complete"
+
 /-- The aligned instruction thread `id` is at, as a function and a position, if it is at
 one. -/
 def alignedSite? (sem : Semantics Form) (m : LModule Form) (M : Machine) (id : ThreadId) :
@@ -432,10 +614,12 @@ def alone (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (s : Exec) :
 instruction, and at a collective one whose guard fails, it is the step of the thread
 (`alone`). At a collective instruction whose guard holds it is the step of the group: if
 all have arrived, each does its part (`accepts`); if one has not, there is no step, and
-the thread waits (`ready`). -/
+the thread waits (`ready`). A thread that is parked at a barrier takes the step that
+completes the barrier (`resume`). -/
 def step (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (s : Exec) :
     Except Stop Exec :=
-  match meeting? sem m id s with
+  if parked sem m s.machine id then resume id s
+  else match meeting? sem m id s with
   | none   => alone sem m id s
   | some r => r.bind fun
     | some ms => accepts m (brought ms) ms (enter id s)
@@ -445,7 +629,8 @@ def step (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (s : Exec) :
 /-- **Thread `id` can take a step now.** It cannot while it waits at a collective
 instruction for a thread it names. A step that fails is a step. -/
 def ready (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (s : Exec) : Bool :=
-  match meeting? sem m id s with
+  if parked sem m s.machine id then (completes? s.machine id).isSome || broken s.machine id
+  else match meeting? sem m id s with
   | some (.ok none) => false
   | _               => true
 
@@ -453,7 +638,11 @@ def ready (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (s : Exec) :
 meeting. -/
 def movers (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (s : Exec) :
     List ThreadId :=
-  match meeting? sem m id s with
+  if parked sem m s.machine id then
+    match completes? s.machine id with
+    | some (_, ps) => ps.map fun y => ⟨id.cta, y.1⟩
+    | none         => [id]
+  else match meeting? sem m id s with
   | some (.ok (some ms)) => ms.map (·.1)
   | _                    => [id]
 
@@ -483,7 +672,8 @@ def AcceptsAdmitted (m : LModule Form) (table : Nat → Option (List Nat)) :
 those of the members of its meeting. Only an accept can ask: the terms and the offers are
 read without the oracle (`peek`). -/
 def Allowed (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (s : Exec) : Prop :=
-  match meeting? sem m id s with
+  if parked sem m s.machine id then True
+  else match meeting? sem m id s with
   | some (.ok (some ms)) => AcceptsAdmitted m (brought ms) ms (enter id s)
   | some _               => True
   | none                 => Admitted sem m id s

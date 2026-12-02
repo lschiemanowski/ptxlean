@@ -1,0 +1,175 @@
+module
+
+public import PTXLean.Instructions.Set
+public import PTXLean.Instructions.Calls
+
+/-!
+# The feature table of the instruction set
+
+When each feature is there: from which PTX version, and on which targets
+(`docs/design.md`, 5.1). The core has the kinds of statement the spec makes
+(`Availability`, `TargetRule`) and the check of a module against a table (`PTX.check`);
+this is the table, for everything the instruction files, the types and the special
+registers name.
+
+A statement of the spec is of one of these shapes, and the table has it as it is written:
+
+* "Introduced in PTX ISA version 7.6", "requires `sm_70` or higher": one clause
+  (`szext`).
+* A feature for families of targets: a clause for each (`add.sat.u32`: `sm_107f` and
+  `sm_120f` "or higher in the same family").
+* A feature that was removed: "`vote` is not supported on `sm_70` or higher starting PTX
+  ISA version 6.4". Two clauses: as it was introduced, until 6.4; and from 6.4, on the
+  targets from its first one to below `sm_70` (`TargetRule.between`). The deprecated
+  `shfl` is the same, from PTX 3.0 and `sm_30`.
+
+**Where a statement is.** Each instruction file names its features beside the form that
+uses them and quotes the spec there. Here they are in one list, `named`, with the clause
+for each. The features of the types (`DataType.feature?`, `.name`) and of the special
+registers (`SpecialReg.feature`, the name of the register) are made from the lists of the
+core.
+
+**Types.** The fundamental types are as old as PTX, except `.b128` ("support for `.b128`
+type introduced in PTX ISA version 8.3" and it "requires `sm_70` or higher", in the notes
+of each instruction that has it; this is the least a form with the type asks, and a form
+can ask more, as `atom` does with `sm_90`; `ptxas` says "Feature 'Type .b128' requires PTX ISA
+.version 8.3 or later" also of a declaration) and `.f64`, which "requires `sm_13` or
+higher" wherever an instruction has it. The other types (`.bf16`, the
+packed and the alternate formats) "cannot be used as fundamental types" and are
+"supported as source or destination formats by certain instructions" (5.2.3): the
+instruction that takes one has a feature of its own, and the name of the type is gated by
+nothing.
+
+**What the table is exact for.** The versions in scope, 7.0 and later. A clause gives
+the version a feature was introduced with where the spec states one, also when that is
+before 7.0; but forms that are as old as PTX 1.x are gated by no version (a 32-bit
+`add.cc` under PTX 1.1, `rcp.approx` before 1.4), and a module of such a version is not
+what the check is for. Not confirmed from the text of the spec, and of no consequence
+from 7.0 on: that the directed rounding of `add.f32` and `mul.f32` is as old as the
+instruction, that a declaration of `.f64` needs `sm_13` and one of `.b128` PTX 8.3, and
+that `.f16` and `.f16x2` can be declared from PTX 1.0.
+
+**What is not here.** Target options: `.f64` on `sm_10` to `sm_12` with `map_f64_to_f32`.
+The versions before 6.3 and the targets below `sm_75` are from the text of the spec
+alone: the `ptxas` at hand takes no older target, and no older version with the targets it
+takes (`scripts/probes/gating.py` says what was compared).
+-/
+
+@[expose] public section
+
+namespace PTX
+
+namespace Instructions
+
+/-- "Introduced in PTX ISA version `major.minor`", on the targets of `rule`. -/
+def since (major minor : Nat) (rule : TargetRule := .all) : Clause :=
+  { since := ⟨major, minor⟩, rule }
+
+/-- **The features the instruction files name**, each with when it is there. -/
+def named : List (Feature × Availability) :=
+  [-- integer arithmetic
+   (Add.satU32Feature, [since 9 2 (.family 107), since 9 2 (.family 120)]),
+   (Addc.wideFeature, [since 4 3 (.atLeast 20)]),
+   (Subc.wideFeature, [since 4 3 (.atLeast 20)]),
+   (Szext.feature, [since 7 6 (.atLeast 70)]),
+   -- floating point
+   (AddFloat.directedFeature, [since 1 0 (.atLeast 20)]),
+   (Mul.directedFeature, [since 1 0 (.atLeast 20)]),
+   (⟨"fma.f32"⟩, [since 2 0 (.atLeast 20)]),
+   (⟨"fma.f64"⟩, [since 1 4 (.atLeast 13)]),
+   (Rcp.roundedFeature, [since 2 0 (.atLeast 20)]),
+   (Rcp.directedFeature, [since 2 0 (.atLeast 20)]),
+   (halfFeature, [since 4 2 (.atLeast 53)]),
+   (AddHalf.bf16Feature, [since 7 8 (.atLeast 90)]),
+   (AddHalf.bf16x2Feature, [since 7 8 (.atLeast 90)]),
+   (MulHalf.bf16Feature, [since 7 8 (.atLeast 90)]),
+   (MulHalf.bf16x2Feature, [since 7 8 (.atLeast 90)]),
+   (AddMixed.feature .f16, [since 8 6 (.atLeast 100)]),
+   (AddMixed.feature .bf16, [since 8 6 (.atLeast 100)]),
+   -- memory
+   (weakFeature, [since 6 0 (.atLeast 70)]),
+   (genericFeature, [since 2 0 (.atLeast 20)]),
+   (⟨"::cta"⟩, [since 7 8 (.atLeast 30)]),
+   (⟨"::cluster"⟩, [since 7 8 (.atLeast 90)]),
+   (⟨"::entry"⟩, [since 8 3]),
+   (⟨"::func"⟩, [since 8 3]),
+   (Atom.feature, [since 1 1 (.atLeast 11)]),
+   (Atom.wideFeature, [since 1 2 (.atLeast 12)]),
+   (Atom.scopeFeature, [since 5 0 (.atLeast 60)]),
+   (Atom.semFeature, [since 6 0 (.atLeast 70)]),
+   (CpAsync.feature, [since 7 0 (.atLeast 80)]),
+   (CpAsync.ctaFeature, [since 7 8 (.atLeast 80)]),
+   -- control flow
+   (Call.indirectFeature, [since 2 1 (.atLeast 20)]),
+   -- threads together
+   (Bar.feature, [since 1 0]),
+   (Bar.countFeature, [since 2 0 (.atLeast 20)]),
+   (Bar.barrierFeature, [since 6 0 (.atLeast 30)]),
+   (Bar.ctaFeature, [since 7 8]),
+   (Shfl.feature, [since 6 0 (.atLeast 30)]),
+   (Shfl.removedFeature,
+     [{ since := ⟨3, 0⟩, rule := .atLeast 30, «until» := some ⟨6, 4⟩ },
+      since 6 4 (.between 30 70)]),
+   (Vote.feature, [since 6 0 (.atLeast 30)]),
+   (Vote.removedFeature,
+     [{ since := ⟨1, 2⟩, rule := .atLeast 12, «until» := some ⟨6, 4⟩ },
+      since 6 4 (.between 12 70)]),
+   (Vote.ballotFeature, [since 1 2 (.atLeast 20)]),
+   (Mma.feature, [since 7 0 (.atLeast 80)]),
+   (MmaFloat.feature, [since 7 0 (.atLeast 80)])]
+
+/-- When a special register is there (chapter 10, the notes of each). -/
+def sregAvailability : SpecialReg → Availability
+  | .tid | .ntid | .ctaid | .nctaid | .gridid | .clock => [since 1 0]
+  | .laneid | .warpid | .smid => [since 1 3]
+  | .nwarpid | .nsmid | .clock64 => [since 2 0 (.atLeast 20)]
+  | .lanemaskEq | .lanemaskLe | .lanemaskLt | .lanemaskGe | .lanemaskGt =>
+    [since 2 0 (.atLeast 20)]
+  | .clockHi => [since 5 0 (.atLeast 20)]
+  | .isExplicitCluster | .clusterid | .nclusterid | .clusterCtaid | .clusterNctaid
+  | .clusterCtarank | .clusterNctarank => [since 7 8 (.atLeast 90)]
+  | .pm i => if i.val < 4 then [since 1 3] else [since 3 0 (.atLeast 20)]
+  | .pm64 _ => [since 4 0 (.atLeast 50)]
+  | .envreg _ => [since 2 1]
+  | .globaltimer | .globaltimerLo | .globaltimerHi => [since 3 1 (.atLeast 30)]
+  | .reservedSmemOffsetBegin | .reservedSmemOffsetEnd | .reservedSmemOffsetCap
+  | .reservedSmemOffset _ => [since 7 6 (.atLeast 80)]
+  | .totalSmemSize | .dynamicSmemSize => [since 4 1 (.atLeast 20)]
+  | .aggrSmemSize => [since 8 1 (.atLeast 90)]
+  | .currentGraphExec => [since 8 0 (.atLeast 50)]
+  | .perctamemoryoffset | .perctamemorysize => [since 9 4 (.atLeast 80)]
+  | .localityDomainId | .localityDomainSupplementalSm => [since 9 5 (.atLeast 100)]
+
+/-- When the name of a type can be written. -/
+def typeAvailability (name : String) : Availability :=
+  if name == "b128" then [since 8 3 (.atLeast 70)]
+  else if name == "f64" then [since 1 0 (.atLeast 13)]
+  else [since 1 0]
+
+/-- Every feature with its availability: those the instruction files name, the types, the
+special registers, and the `mask()` operator of an initializer (5.4.4: PTX 7.1, and 7.3
+on a constant). -/
+def listed : List (Feature × Availability) :=
+  named ++
+    DataType.named.map (fun p => (⟨"." ++ p.1⟩, typeAvailability p.1)) ++
+    SpecialReg.named.map (fun p => (p.2.feature, sregAvailability p.2)) ++
+    [(Init.maskFeature, [since 7 1]), (Init.maskConstFeature, [since 7 3])]
+
+/-- **The feature table of the instruction set.** A feature that is not listed is
+available nowhere. -/
+def table : FeatureTable := fun f => listed.lookup f
+
+/-- **A module of this instruction set, checked**: it links, every instruction decodes,
+every feature it uses is there under its version and target, and it keeps the rules
+around calls. -/
+def checkModule (m : Module) : Except Rejected (LModule Form) := check table m
+
+/-- A module that passes the check is the module linked with the decoder. Linking alone
+asks nothing of versions and targets: a kernel that is proved about should come with the
+fact that its module passes this check (`Kernels`, `checked`). -/
+theorem link_of_checkModule {m : Module} {lm : LModule Form} (h : checkModule m = .ok lm) :
+    link decoder m = .ok lm := link_of_check h
+
+end Instructions
+
+end PTX

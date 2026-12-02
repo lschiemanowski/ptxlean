@@ -164,42 +164,44 @@ theorem thread?_halted (s : Exec) :
 /-! ## What a step leaves as it was -/
 
 /-- **What a thread keeps of its own**: if thread `id` runs in `s'`, it ran in `s`, with
-the same local memory, the same carry flag, and the same aligned instructions passed. Its
+the same local memory, the same carry flag, the same aligned instructions passed, and the
+same arrivals at barriers. Its
 frames are what a law says more about (`InCall`); a thread that has exited has given its
 local memory up. -/
 def Own (id : ThreadId) (s s' : Exec) : Prop :=
   ∀ th', s'.machine.thread? id = some th' → th'.done = false →
     ∃ th, s.machine.thread? id = some th ∧ th.done = false ∧ th'.«local» = th.«local» ∧
-      th'.carry = th.carry ∧ th'.passed = th.passed
+      th'.carry = th.carry ∧ th'.passed = th.passed ∧ th'.arrivals = th.arrivals
 
 theorem Own.refl (id : ThreadId) (s : Exec) : Own id s s :=
-  fun th' h hd => ⟨th', h, hd, rfl, rfl, rfl⟩
+  fun th' h hd => ⟨th', h, hd, rfl, rfl, rfl, rfl⟩
 
 theorem Own.trans {s s1 s2 : Exec} (h1 : Own id s s1) (h2 : Own id s1 s2) : Own id s s2 :=
   fun th2 h hd => by
-    obtain ⟨th1, e1, d1, l1, c1, p1⟩ := h2 th2 h hd
-    obtain ⟨th, e, d0, l, c, p⟩ := h1 th1 e1 d1
-    exact ⟨th, e, d0, l1.trans l, c1.trans c, p1.trans p⟩
+    obtain ⟨th1, e1, d1, l1, c1, p1, a1⟩ := h2 th2 h hd
+    obtain ⟨th, e, d0, l, c, p, a⟩ := h1 th1 e1 d1
+    exact ⟨th, e, d0, l1.trans l, c1.trans c, p1.trans p, a1.trans a⟩
 
 /-- A thread that is as it was has kept its own. -/
 theorem Own.of_thread? {s s' : Exec} {id' : ThreadId}
     (e : s'.machine.thread? id' = s.machine.thread? id') : Own id' s s' :=
-  fun th' h hd => ⟨th', e ▸ h, hd, rfl, rfl, rfl⟩
+  fun th' h hd => ⟨th', e ▸ h, hd, rfl, rfl, rfl, rfl⟩
 
 /-- A change of the frame of the current call keeps the thread's own. -/
 theorem modifyTop_own (th : Thread) (g : Frame → Frame) :
     (th.modifyTop g).done = th.done ∧ (th.modifyTop g).«local» = th.«local» ∧
-      (th.modifyTop g).carry = th.carry ∧ (th.modifyTop g).passed = th.passed := by
+      (th.modifyTop g).carry = th.carry ∧ (th.modifyTop g).passed = th.passed ∧
+      (th.modifyTop g).arrivals = th.arrivals := by
   unfold Thread.modifyTop
   cases h : th.frames with
-  | nil => exact ⟨rfl, rfl, rfl, rfl⟩
+  | nil => exact ⟨rfl, rfl, rfl, rfl, rfl⟩
   | cons f rest => simp [Thread.done, h]
 
 /-- A change of the thread that keeps its own, where it still runs afterwards. -/
 theorem own_onThread (g : Thread → Thread) (s : Exec)
     (hg : ∀ th, (g th).done = false →
       th.done = false ∧ (g th).«local» = th.«local» ∧ (g th).carry = th.carry ∧
-        (g th).passed = th.passed) :
+        (g th).passed = th.passed ∧ (g th).arrivals = th.arrivals) :
     Own id s (onThread id g s) := fun th' h hd => by
   rw [thread?_onThread] at h
   cases hth : s.machine.thread? id with
@@ -207,8 +209,8 @@ theorem own_onThread (g : Thread → Thread) (s : Exec)
   | some th =>
     rw [hth] at h
     cases h
-    obtain ⟨d0, l, c, p⟩ := hg th hd
-    exact ⟨th, rfl, d0, l, c, p⟩
+    obtain ⟨d0, l, c, p, a⟩ := hg th hd
+    exact ⟨th, rfl, d0, l, c, p, a⟩
 
 /-- Setting a destination keeps the thread's own. -/
 theorem own_setDest (t : DataType) (a : LAtom) (v : BitVec t.width) (s : Exec) :
@@ -227,8 +229,8 @@ theorem own_setDest (t : DataType) (a : LAtom) (v : BitVec t.width) (s : Exec) :
           some (th.modifyTop g) := Machine.thread?_setThread_same _ _ _ (by rw [hth]; rfl)
       rw [e] at h
       cases h
-      obtain ⟨d0, l, c, p⟩ := modifyTop_own th g
-      exact ⟨th, hth, d0 ▸ hd, l, c, p⟩
+      obtain ⟨d0, l, c, p, a⟩ := modifyTop_own th g
+      exact ⟨th, hth, d0 ▸ hd, l, c, p, a⟩
     unfold Interp.setDest
     split
     · next r th1 h1 => rw [hth] at h1; cases h1; exact key _
@@ -286,7 +288,7 @@ theorem kept_setDests (t : DataType) :
 theorem kept_onThread (g : Thread → Thread) (s : Exec)
     (hg : ∀ th, (g th).done = false →
       th.done = false ∧ (g th).«local» = th.«local» ∧ (g th).carry = th.carry ∧
-        (g th).passed = th.passed) :
+        (g th).passed = th.passed ∧ (g th).arrivals = th.arrivals) :
     Kept id s (onThread id g s) :=
   ⟨global_onThread _ _, const_onThread _ _, param_onThread _ _, fun _ => shared?_onThread _ _ _,
    launch_onThread _ _, oracle_onThread _ _, fun _ hne => thread?_onThread_of_ne _ _ hne,
@@ -295,8 +297,8 @@ theorem kept_onThread (g : Thread → Thread) (s : Exec)
 theorem kept_modifyTop (g : Frame → Frame) (s : Exec) :
     Kept id s (onThread id (·.modifyTop g) s) :=
   kept_onThread _ s fun th hd => by
-    obtain ⟨d0, l, c, p⟩ := modifyTop_own th g
-    exact ⟨d0 ▸ hd, l, c, p⟩
+    obtain ⟨d0, l, c, p, a⟩ := modifyTop_own th g
+    exact ⟨d0 ▸ hd, l, c, p, a⟩
 
 theorem kept_goNext (s : Exec) : Kept id s (goNext id s) := kept_modifyTop _ s
 theorem kept_goTo (pc : Nat) (s : Exec) : Kept id s (goTo id pc s) := kept_modifyTop _ s
@@ -591,7 +593,7 @@ theorem Carry.of_kept {s s' : Exec} {k : FlagKind} {c : Bool} (h : Carry s id k 
   | none => rw [hth] at hrun; cases hrun
   | some th' =>
     rw [hth] at hrun
-    obtain ⟨th, e, _, _, hc, _⟩ := hk.own th' hth (by simpa using hrun)
+    obtain ⟨th, e, _, _, hc, _, _⟩ := hk.own th' hth (by simpa using hrun)
     obtain ⟨th0, e0, h0⟩ := h
     rw [e] at e0
     cases e0
@@ -701,11 +703,12 @@ theorem step_setDest_carry (h : InCall s id fr rest) (hat : At m id s st d) {t :
         rfl
       obtain ⟨th3', e3, hcar3⟩ := hc3
       have hown := K4.own th' hth' hd
-      obtain ⟨thx, ex, _, hl, hcx, hpx⟩ := hown
+      obtain ⟨thx, ex, _, hl, hcx, hpx, hax⟩ := hown
       rw [e3] at ex
       cases ex
       -- the local memory of the state before the carry was set is that of the start
-      have hloc : th3'.«local» = th0.«local» ∧ th3'.passed = th0.passed := by
+      have hloc : th3'.«local» = th0.«local» ∧ th3'.passed = th0.passed ∧
+          th3'.arrivals = th0.arrivals := by
         have e2 : (Interp.setDest id t (.reg r none) v (Step.enter id s)).machine.thread? id =
             some (th0.writeReg r (t.widen _ v)) := by
           rw [thread?_setDest_reg, thread?_enter, e0]
@@ -718,9 +721,10 @@ theorem step_setDest_carry (h : InCall s id fr rest) (hat : At m id s st d) {t :
           rfl
         rw [e3] at e3'
         cases e3'
-        exact ⟨(modifyTop_own th0 _).2.1, (modifyTop_own th0 _).2.2.2⟩
+        exact ⟨(modifyTop_own th0 _).2.1, (modifyTop_own th0 _).2.2.2.1,
+          (modifyTop_own th0 _).2.2.2.2⟩
       exact ⟨_, hbase, by simp [Thread.done, hfr0], hl.trans hloc.1, hcx.trans hcar3,
-        hpx.trans hloc.2⟩
+        hpx.trans hloc.2.1, hax.trans hloc.2.2⟩
 
 end InCall
 

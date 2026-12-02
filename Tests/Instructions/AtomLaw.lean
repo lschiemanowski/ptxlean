@@ -283,7 +283,7 @@ theorem inv_step {out : Except Failure Exec} (h : Inv all b p v0 past gone s)
     ∃ s' past' gone', out = .ok s' ∧ Inv all b p v0 past' gone' s' := by
   have hj : j ∈ all := Classical.byContradiction fun hn => by
     rw [h.rest j hn] at hr; cases hr
-  have hb := (Step.takes_of_plain (Step.Plain.collective? _ _)).mp ht
+  have hb := (Step.takes_of_plain (Step.Plain.collective? _ _) (Step.Plain.parked _ _)).mp ht
   by_cases hp : j ∈ past
   · have hg : j ∉ gone := fun hg => by rw [h.exited j hg] at hr; cases hr
     obtain ⟨s', hb', hi⟩ := step_ret h hp hg

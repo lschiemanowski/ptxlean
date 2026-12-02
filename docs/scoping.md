@@ -140,7 +140,7 @@ asynchronous operations last:
 
 | | Kind | Pilots | Status |
 |---|---|---|---|
-| 1 | A, L | `mov`, integer `add`, a `%tid` read | done, in part; `add.sat.u32` too |
+| 1 | A, L | `mov`, integer `add`, a `%tid` read | done, in part; `add.sat.u32` too, and `cvt` between integer types (2026-12-02) |
 | 2 | F | `ld`, `st` | done, in part: plain accesses, scalar and vector |
 | 3 | H, A | `bra`, `call`, with `setp` for the condition; `ret` is done | done, in part: direct and indirect calls; `brx.idx` is left |
 | 4 | C | `fma.rn.f32` | done, in part: `.f32` and `.f64`, all rounding modes, `.ftz`, `.sat`; floating-point `add` and mixed-precision `add` (`.f32.f16`, `.f32.bf16`) with a rounding modifier in the same way |
@@ -148,8 +148,8 @@ asynchronous operations last:
 | 6 | E | `add.f16x2` | done, in part: half-precision `add` and `mul` with `.f16`, `.f16x2`, `.bf16` and `.bf16x2`, with `.rn` or without, `.ftz` and `.sat`, and multiply-add fusion in both elements of a packed type; a component of a vector register as destination is left |
 | 7 | J | `mma.sync`, `shfl.sync` | done, in part: `shfl.sync` with its four modes, as the first collective instruction, with the step of a group in the core; `mma.sync` with `.u8`/`.s8` elements and shape `.m16n8k16`, as the first aligned instruction, with the meeting of a whole warp in the core, and its law for a step of the warp; `mma.sync` with `.f16` elements (`.f32.f16.f16.f32`), its result held to a bound the launch lists; the laws of that form and the other shapes and types are left |
 | 8 | B, G | `addc`, `atom.add` | done, in part: `add.cc` and `addc{.cc}`, and `sub.cc` and `subc{.cc}`, with the carry flag as state of the thread, which remembers whether an addition or a subtraction wrote it, and its effects in the core; `mad.cc` and `madc` are left (they need integer `mul` first); `atom.add` on global memory with `.u32`, `.s32` and `.u64` and the scopes `.gpu` and `.sys`, as a load and a store in one step with a mark for the record of a run, its law for a step, and a theorem that threads adding to one word lose no addition under any schedule, also for a kernel from its launch (`Kernels/Counter`); the other operations of `atom`, its floating-point and vector forms, `.shared` memory, the scopes `.cta` and `.cluster`, and `red` are left |
-| 9 | I, K | `bar.sync`; `cp.async` with `cp.async.wait_group` | |
-| 10 | gating | `szext`, non-`.sync` `vote` | |
+| 9 | I, K | `bar.sync`; `cp.async` with `cp.async.wait_group` | done, in part: `bar.sync` and `barrier.sync`, with and without a thread count, on barriers whose state is the arrivals the threads keep, the step that completes a barrier, laws for the barrier without a count, and a kernel proved under every schedule with progress (`Kernels/Exchange`); the trace of a run with the properties `Synchronized`, `RaceFree` and `Uniform`; `cp.async` with `commit_group`, `wait_group` and `wait_all`, the copy performed when it is initiated and in flight in the trace. Left: `bar.arrive` and `bar.red`, laws with a thread count across steps, the trace properties proved for a kernel, laws and a kernel for `cp.async`, its source size and bulk forms |
+| 10 | gating | `szext`, non-`.sync` `vote` | done: `szext` (PTX 7.6); `vote.sync`, and `vote` and `shfl` without `.sync` as forms that are decoded and gated (removed for `sm_70` and higher with PTX 6.4); the feature table of the instruction library, and its check compared with `ptxas` on a grid of versions and targets |
 
 After step 4 a loop over memory with rounded arithmetic can be written, which is what the
 end-to-end proof on a dot product needs (`docs/design.md`, section 11).

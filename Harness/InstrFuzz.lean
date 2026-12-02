@@ -308,6 +308,43 @@ def genAdd (pool : Pool) : Gen Stmt := do
   let a ← if sat && both then (·.atom) <$> pick fits else pure a
   return ins "add" mods [dst.atom, a, b] (← genGuard pool dst)
 
+/-- `cvt` between two integer types: the registers as wide as the types or wider, a
+special register or a constant as the source at times, and `.sat` where it is allowed. -/
+def genCvt (pool : Pool) : Gen Stmt := do
+  let d ← pick Instructions.Cvt.ints
+  let a ← pick Instructions.Cvt.ints
+  -- A 128-bit register as destination is not defined (`docs/deviations.md`, D3).
+  let dsts := pool.places.filter fun p => d.acceptsWide p.type && p.type != b128
+  let srcs := pool.places.filter fun p => a.acceptsWide p.type
+  let special := pool.sregs.filter fun p => a.acceptsWide p.type && p.type != pred
+  let dst ← pick dsts
+  let k ← rand 10
+  let src : Atom ←
+    if k < 6 then (·.atom) <$> pick srcs
+    else if k < 8 || special.isEmpty then .imm <$> genImm a
+    else (·.atom) <$> pick special
+  -- `.sat` with a component as destination is not defined (D2).
+  let sat ← if Instructions.Cvt.covers d a || isComponent dst then pure false else chance 1 2
+  let types := [typeName d, typeName a]
+  let mods ← if sat then (if ← chance 1 2 then pure ("sat" :: types) else pure (types ++ ["sat"]))
+             else pure types
+  return ins "cvt" mods [dst.atom, src] (← genGuard pool dst)
+
+/-- `szext`: both modes and both types; the number of bits from a register, or a constant
+that is often near 0, 32 or beyond. -/
+def genSzext (pool : Pool) : Gen Stmt := do
+  let t ← pick Instructions.Szext.types
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let widths := pool.places.filter fun p => u32.accepts p.type
+  let dst ← pick fits
+  let a : Atom ← if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> genInt
+  let b : Atom ←
+    if ← chance 1 2 then (·.atom) <$> pick widths
+    else .imm <$> (.int <$> pick [0, 1, 2, 7, 8, 15, 16, 17, 31, 32, 33, 40, 63, 64, 65, 255,
+      0x80000000, 0xffffffff])
+  let mode ← pick ["clamp", "wrap"]
+  return ins "szext" [mode, typeName t] [dst.atom, a, b] (← genGuard pool dst)
+
 /-- `[name]` or `[name+off]`. -/
 def at_ (name : String) (off : Nat) : Operand :=
   .brackets [.atom (if off == 0 then .ident name else .sum name (.int off))]
@@ -726,8 +763,10 @@ def genMulCancel (pool : Pool) : Gen (List Stmt) := do
 
 /-- An instruction that is not a branch, with what belongs to it. -/
 def genSimple (pool : Pool) : Gen (List Stmt) := do
-  let k ← rand 17
-  if k == 13 then genAddHalf pool
+  let k ← rand 21
+  if k ≥ 19 then return [← genSzext pool]
+  else if k ≥ 17 then return [← genCvt pool]
+  else if k == 13 then genAddHalf pool
   else if k == 14 then genMulHalf pool
   else if k == 15 then genMulAddHalf pool
   else if k == 16 then genMulCancelHalf pool

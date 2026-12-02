@@ -24,7 +24,7 @@ position one further, or with the position the branch names. What its registers 
 follows from the laws on frames (`Frame.readReg_writeReg_same`,
 `Frame.readReg_writeReg_of_ne`, `Frame.readReg_advance`).
 
-Here so far: `mov`, integer `add`, `setp` with one destination and no third source, `bra`,
+Here so far: `mov`, integer `add`, integer `cvt`, `setp` with one destination and no third source, `bra`,
 `ret` in a kernel, `ld` (and `ld` of a kernel parameter by its name, `Ld.step_param`), `fma`
 with a result that is not a NaN, each with a scalar register as destination, and `st` to global memory, whose step changes global memory and
 keeps the rest. `Atom.step_global` is the step of `atom.add` on global memory: it changes
@@ -32,7 +32,10 @@ the word and writes what the word held to the destination, in one step. `Addc.st
 `Addc.step_cc`, and `Subc.step` and `Subc.step_cc`, are the steps of the additions and the
 subtractions with the carry flag: the flag the instruction reads is given as one of its
 kind (`Step.Carry`), and a step that writes it is said relative to the state with the new
-flag (`Step.carried`). A statement that its guard skips is `Step.InCall.step_skip`, for every
+flag (`Step.carried`). `Ld.step_shared` and `St.step_shared` are `ld` and `st` on the
+shared memory of the CTA. `Bar.step_arrive` is the step of a thread that arrives at a
+barrier and waits; the step that later moves it on is not of an instruction but of the
+kernel (`Step.takes_release`, `Core/Logic/Barrier.lean`). A statement that its guard skips is `Step.InCall.step_skip`, for every
 instruction.
 
 The last laws are of another kind: `Shfl.step_group_asked` is the step of the threads a
@@ -93,6 +96,22 @@ theorem Add.step (f : Add.Form) {r : RegRef} {x y : BitVec f.t.width}
   refine h.step_setDest hat ?_
   rw [Step.behaves_program_iff hg.enter, hform]
   have hbe := Add.behaves_exec (s := Step.enter id s) f ha.enter hb.enter hw.enter
+  rw [hdst] at hbe
+  exact hbe
+
+/-- **A step of `cvt` between integer types**: the destination register has the source
+converted, extended to its width as the destination type says. -/
+theorem Cvt.step (f : Cvt.Form) {r : RegRef} {x : BitVec f.a.width}
+    (h : Step.InCall s id fr rest) (hat : Step.At m id s st d)
+    (hg : Step.GuardHolds d id st.guard s) (hform : st.form = Instructions.Form.cvt f)
+    (hdst : f.dst = .reg r none)
+    (ha : Interp.Reads d id f.a f.src s x .wide) (hw : Interp.Writes d id f.d f.dst s .wide) :
+    ∃ s', Step.Behaves semantics m id s (.ok s') ∧
+      Step.InCall s' id ((fr.writeReg r (f.d.widen _ (Cvt.convert f.d f.a f.sat x))).advance) rest ∧
+      Step.Kept id s s' := by
+  refine h.step_setDest hat ?_
+  rw [Step.behaves_program_iff hg.enter, hform]
+  have hbe := Cvt.behaves_exec (s := Step.enter id s) f ha.enter hw.enter
   rw [hdst] at hbe
   exact hbe
 
@@ -511,7 +530,7 @@ theorem Shfl.step_group_asked {mode : Shfl.Mode} {mk : BitVec DataType.u32.width
     fun j hj => (hin j hj).enter
   have hdecl : ∀ j ∈ ids, Interp.decls? m s0.machine j = some (d j) := fun j hj => by
     rw [Step.decls?_enter]; exact (hmem j hj).at_.decls
-  have hmeets : ∀ j ∈ ids, Step.peek m j (Shfl.meets (f j)) s0 = .ok ⟨[mode.code], mk.toNat⟩ :=
+  have hmeets : ∀ j ∈ ids, Step.peek m j (Shfl.meets (f j)) s0 = .ok ⟨[0, mode.code], mk.toNat⟩ :=
     fun j hj => by
       have := Shfl.run_meets (f j) ((hmem j hj).mask.reads (hI0 j hj))
       rw [(hmem j hj).mode] at this
@@ -523,7 +542,7 @@ theorem Shfl.step_group_asked {mode : Shfl.Mode} {mk : BitVec DataType.u32.width
   have hg : Step.guardHolds m id (st id) s0 = .ok true :=
     Step.guardHolds_of (hdecl id hid) ((hmem id hid).guard.holds (hI0 id hid))
   have hmeet : Step.meeting semantics m id (Shfl.collective (f id)) s0 = .ok (some ms) := by
-    refine Step.meeting_eq (own := ⟨[mode.code], mk.toNat⟩) (hmeets id hid) ?_ ?_ ?_ ?_
+    refine Step.meeting_eq (own := ⟨[0, mode.code], mk.toNat⟩) (hmeets id hid) ?_ ?_ ?_ ?_
     · exact (Step.mem_named (hids ▸ hid : id ∈ Step.named s.machine id mk.toNat)).2.2
     · rw [hfst]; show Step.named (Step.enter id s).machine id mk.toNat = ids
       rw [Step.named_enter]; exact hids
@@ -1148,12 +1167,11 @@ theorem MmaFloat.step_group_inv {st : LStmt Instructions.Form} {f : MmaFloat.For
   have hbr : Step.brought ms = Mma.tableOf x := Step.brought_warpOf hx
   have hadm : Step.AcceptsAdmitted m (Step.brought ms) ms (Step.enter id s) := by
     have := ht.2.1
-    unfold Step.Allowed at this
-    rw [hm] at this
+    rw [Step.allowed_eq s (Step.parked_of_meeting? hm), hm] at this
     exact this
   have hacc : Step.accepts m (Step.brought ms) ms (Step.enter id s) = out.mapError .failed := by
     have := ht.2.2
-    rw [Step.step_eq, hm] at this
+    rw [Step.step_eq s (Step.parked_of_meeting? hm), hm] at this
     exact this
   obtain ⟨ans, o', hall, ho⟩ := MmaFloat.accepts_inv (table := Step.brought ms)
     (bound := bound) fr rest xs out (Step.warpOf id) (Step.enter id s) hnd hb
@@ -1163,6 +1181,66 @@ theorem MmaFloat.step_group_inv {st : LStmt Instructions.Form} {f : MmaFloat.For
   have := hall j hj
   rw [hbr, ← hx j hj] at this
   exact this
+
+/-! ## Shared memory, and a barrier -/
+
+/-- **A step of `ld` from shared memory**: the destination register has what the shared
+memory of the CTA holds at the address. -/
+theorem Ld.step_shared (f : Ld.Form) {r : RegRef} {acc : Access} {a : Nat} {mem : Mem}
+    {v : BitVec (8 * (f.t.width / 8))}
+    (h : Step.InCall s id fr rest) (hat : Step.At m id s st d)
+    (hg : Step.GuardHolds d id st.guard s) (hform : st.form = Instructions.Form.ld f)
+    (hdst : f.dst = .reg r none)
+    (he : Addr.EvalsTo d id f.space f.entry f.addr s acc a)
+    (hs : acc.space = some .shared) (hv : acc.var = none)
+    (hm : s.machine.shared? id.cta = some mem)
+    (hlt : a < 2 ^ s.machine.launch.layout.windows.spaceBits)
+    (hl : mem.load a (f.t.width / 8) = .ok v) (hw : Interp.Writes d id f.t f.dst s .wide) :
+    ∃ s', Step.Behaves semantics m id s (.ok s') ∧
+      Step.InCall s' id ((fr.writeReg r (f.t.widen _ (v.setWidth f.t.width))).advance) rest ∧
+      Step.Kept id s s' :=
+  Ld.step f h hat hg hform hdst he (h.loads_shared hs hv hm hlt hl) hw
+
+/-- **A step of `st` to shared memory**: the shared memory of the CTA is the memory with
+the value stored, and the rest of what `Step.Kept` lists is as it was. -/
+theorem St.step_shared (f : St.Form) {acc : Access} {a : Nat} {v : BitVec f.t.width}
+    {mem mem' : Mem} (h : Step.InCall s id fr rest) (hat : Step.At m id s st d)
+    (hg : Step.GuardHolds d id st.guard s) (hform : st.form = Instructions.Form.st f)
+    (hr : Interp.Reads d id f.t f.src s v .wide)
+    (he : Addr.EvalsTo d id f.space false f.addr s acc a)
+    (hs : acc.space = some .shared) (hv : acc.var = none)
+    (hm : s.machine.shared? id.cta = some mem)
+    (hlt : a < 2 ^ s.machine.launch.layout.windows.spaceBits)
+    (hst : mem.store a (f.t.width / 8) (v.setWidth _) = .ok mem') :
+    ∃ s', Step.Behaves semantics m id s (.ok s') ∧ Step.InCall s' id fr.advance rest ∧
+      s'.machine.shared? id.cta = some mem' ∧ Step.Kept id (Step.withShared id mem' s) s' := by
+  refine h.step_store_shared hat hs hv hm hlt hst ?_
+  rw [Step.behaves_program_iff hg.enter, hform]
+  exact St.behaves_exec (s := Step.enter id s) f hr.enter he.enter
+    ((h.enter (id' := id)).stores_shared hs hv (by rw [Step.shared?_enter]; exact hm) hlt hst)
+
+/-- **A step of `bar.sync`: the thread arrives at the barrier and waits.** The barrier
+reads as `a` and the count is `count`, and the arrival has a meaning (`Interp.arrived_ok`
+says when). Then the thread is in the same call at the same instruction, in phase 1; it
+has the arrival besides those it had; and what `Step.Kept` lists is as it was in the
+state with the arrival recorded. The step that later moves it on is the one that
+completes the barrier (`Step.takes_release`). -/
+theorem Bar.step_arrive (f : Bar.Form) {a : BitVec DataType.u32.width} {count : Option Nat}
+    {x : Arrival} {l : List Arrival} (h : Step.InCall s id fr rest) (hat : Step.At m id s st d)
+    (hg : Step.GuardHolds d id st.guard s) (hform : st.form = Instructions.Form.bar f)
+    (ha : Interp.Reads d id .u32 f.a s a) (hb : Bar.CountIs f d id s count)
+    (harr : Step.Arrivals s id l)
+    (hok : ∀ th, s.machine.thread? id = some th →
+      Interp.arrived id a.toNat count f.aligned true th s.machine =
+        .ok { th with arrivals := x :: th.arrivals }) :
+    ∃ s', Step.Behaves semantics m id s (.ok s') ∧
+      Step.InCall s' id { fr with phase := 1 } rest ∧ Step.Arrivals s' id (x :: l) ∧
+      Step.Kept id (Step.arrivedAt id x s) s' := by
+  refine h.step_park hat harr ?_
+  rw [Step.behaves_program_iff hg.enter, hform]
+  refine Bar.behaves_exec f h.enter ha.enter hb.enter fun th hth => ?_
+  rw [Step.thread?_enter] at hth
+  exact (Step.arrived_markStarted _ _ _ _ _ _ _ _).trans (hok th hth)
 
 end Instructions
 

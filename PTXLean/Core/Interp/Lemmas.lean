@@ -354,6 +354,36 @@ theorem handle_ok {ι : Type} (e : Eff ι) {s s' : Exec} {x : ι}
     cases ht : thread id s with
     | error err => rw [ht] at h; cases h
     | ok t => rw [ht] at h; cases h; exact ⟨.inr (.inl ⟨_, rfl⟩), [], rfl⟩
+  | arrive a count aligned waits =>
+    simp only [handle] at h
+    cases ht : thread id s with
+    | error err => rw [ht] at h; cases h
+    | ok t =>
+      rw [ht] at h
+      simp only [Except.bind] at h
+      cases ha : arrived id a count aligned waits t s.machine with
+      | error err => rw [ha] at h; cases h
+      | ok t' => rw [ha] at h; cases h; exact ⟨.inr (.inl ⟨_, rfl⟩), [], rfl⟩
+  | initiate dst n =>
+    simp only [handle] at h
+    cases ht : thread id s with
+    | error err => rw [ht] at h; cases h
+    | ok t =>
+      rw [ht] at h
+      simp only [Except.bind] at h
+      split at h
+      · cases h
+      · cases h; exact ⟨.inr (.inl ⟨_, rfl⟩), [], rfl⟩
+  | commit =>
+    simp only [handle] at h
+    cases ht : thread id s with
+    | error err => rw [ht] at h; cases h
+    | ok t => rw [ht] at h; cases h; exact ⟨.inr (.inl ⟨_, rfl⟩), [], rfl⟩
+  | await n =>
+    simp only [handle] at h
+    cases ht : thread id s with
+    | error err => rw [ht] at h; cases h
+    | ok t => rw [ht] at h; cases h; exact ⟨.inr (.inl ⟨_, rfl⟩), [], rfl⟩
   | sreg r =>
     simp only [handle] at h
     cases ht : thread id s with
@@ -560,6 +590,20 @@ theorem admitted_choose (c : Code) (ok : c.type → Prop) (s : Exec) :
 @[simp] theorem admitted_setCarry (k : FlagKind) (c : Bool) (s : Exec) :
     Admitted d id (Sem.setCarry k c) s :=
   (admitted_perform (.setCarry k c) s).mpr fun _ _ _ => trivial
+
+@[simp] theorem admitted_arrive (a : Nat) (count : Option Nat) (aligned waits : Bool) (s : Exec) :
+    Admitted d id (Sem.arrive a count aligned waits) s :=
+  (admitted_perform (.arrive a count aligned waits) s).mpr fun _ _ _ => trivial
+
+@[simp] theorem admitted_initiate (dst n : Nat) (s : Exec) :
+    Admitted d id (Sem.initiate dst n) s :=
+  (admitted_perform (.initiate dst n) s).mpr fun _ _ _ => trivial
+
+@[simp] theorem admitted_commit (s : Exec) : Admitted d id Sem.commit s :=
+  (admitted_perform .commit s).mpr fun _ _ _ => trivial
+
+@[simp] theorem admitted_await (n : Nat) (s : Exec) : Admitted d id (Sem.await n) s :=
+  (admitted_perform (.await n) s).mpr fun _ _ _ => trivial
 
 @[simp] theorem admitted_accuracy (name : String) (s : Exec) :
     Admitted d id (Sem.accuracy name) s :=

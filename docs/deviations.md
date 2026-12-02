@@ -67,13 +67,21 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   operands give `0x7fffffff`. Components as sources are read correctly. Seen with
   `.v2 .s32` and `.v4 .u32` registers. `add.sat.u32 x.y, a, b` with `a` = `0xfffffff0`
   and `b` = `0x20` gives `0x10` in the same way (2026-11-29).
+  - `cvt.sat` (2026-12-02): `cvt.sat.u32.u64 v.y, a` with `a` = `0x1234567890abcdef`
+    gives `0x90abcdef`, the low 32 bits, where a scalar destination gives `0xffffffff`.
+    `cvt.sat.u32.s64` and `cvt.sat.u32.s32` of a negative number give its low 32 bits,
+    where a scalar destination gives 0. The other pairs of types tried are limited as
+    the spec says (`.s32` from `.u64` and `.u32`, `.u16` from `.u64`, `.s8` and `.u8`
+    from `.u32`).
 - **Not checked.** Other instructions with `.sat`; `sub.sat`.
 - **Reproduce.** `scripts/probes/component-writes.ptx`, bytes 28 and 32, and
   `scripts/probes/add-sat-u32.ptx`, bytes 24 to 27. Found by `lake exe instrfuzz`,
-  program 16.
-- **Core.** Not defined: the decoder of `add` answers `unsupported`.
+  program 16. For `cvt`: `scripts/probes/cvt.py`, the kernels `v: sat. ...`; found by
+  `lake exe instrfuzz`, program 4158 of that day.
+- **Core.** Not defined: the decoders of `add` and of `cvt` answer `unsupported`, for
+  `.sat` with a component as destination whatever the types.
 
-### D3. A signed load of less than 64 bits into a `.b128` register
+### D3. A signed load or conversion of less than 64 bits into a `.b128` register
 
 - **Spec.** "When a destination operand has a size that exceeds the instruction-type
   size, the destination data is zero- or sign-extended to the size of the destination
@@ -84,10 +92,23 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   `.s32` does the same. `.s64` gives ones in the upper half, as the spec says, and the
   unsigned and bit types are zero-extended as the spec says. In one random program the
   upper half was neither all zeros nor all ones.
-- **Not checked.** `cvt` and other instructions with a wider destination.
+  - `cvt` (2026-12-02) does the same: "the result is extended to the destination
+    register width after chopping. The type of extension (sign or zero) is based on the
+    destination format" (6.5.1), and `cvt.s16.s16`, `cvt.s32.u32` and `cvt.s8.u8` into a
+    `.b128` register give the sign in the low 64 bits and zero above. `.s64` and the
+    unsigned types are extended as the spec says. In one random program (4117 of that
+    day) the upper half was all ones after conversions that give zeros there when run
+    alone; it was not reduced. The three kernels alone do it too, rarely: in 6 of 120
+    runs (forty of each, the same day) the upper half was all ones, which is what the
+    spec says, with the same kernel and the same input. So the device does not always
+    give the same upper half, and the probe accepts both.
+- **Not checked.** Other instructions with a wider destination.
 - **Reproduce.** `scripts/probes/wide-load.ptx` (in `scripts/probes/run.sh`). Found by
-  `lake exe instrfuzz`, programs 113, 125 and 170.
-- **Core.** Not defined: the decoder of `ld` answers `unsupported`.
+  `lake exe instrfuzz`, programs 113, 125 and 170. For `cvt`: `scripts/probes/cvt.py`,
+  the kernels `q: ...`.
+- **Core.** Not defined: the decoder of `ld` answers `unsupported` for the signed types
+  of less than 64 bits, and the decoder of `cvt` for a `.b128` register as destination
+  with any type, because of the program that was not reduced.
 
 ### D4. A constant as the third source of `setp`
 
@@ -462,6 +483,14 @@ example in Lean, and the core rejects the module:
   uses.
 - `scripts/probes/instructions.sh`, on `fma`: `.sat` twice (`fma-sat-twice`), and a
   single-precision constant for a double-precision `fma` (`fma-single-constant-f64`).
+
+- `scripts/probes/gating.py`, on versions: `cp.async` with `.shared::cta` under PTX 7.0
+  to 7.7, where "support for sub-qualifier `::cta` introduced in PTX ISA version 7.8"
+  (`cp-async-cta`; `ptxas` asks for 7.8 where a load names `.shared::cta`).
+- `scripts/probes/instructions.sh`, on `szext` and `vote.sync`: the mode after the type
+  (`szext-mode-after-type`, `vote-sync-type-first`), `.sync` after the mode
+  (`vote-all-sync`), and a constant as the source of `vote.sync`, where "operand `a` is a
+  predicate register" (`vote-sync-source-constant`).
 
 `lake exe linkfuzz` counts the modules that differ for one of these reasons as "core
 stricter on purpose".

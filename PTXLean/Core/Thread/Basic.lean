@@ -221,6 +221,69 @@ end Frame
 
 /-! ## Threads -/
 
+/-- **An arrival at a barrier of the CTA** (9.7.15.1): which of the sixteen barriers, the
+thread count the instruction named (none: all threads of the CTA), whether the thread
+waits there for the others (`.sync`) or goes on (`.arrive`), whether the instruction was
+an aligned one, and where it stands, as a function and a position. A thread keeps it from
+the instruction that signals its arrival until the barrier completes. -/
+structure Arrival where
+  barrier : Nat
+  count   : Option Nat := none
+  waits   : Bool := true
+  aligned : Bool := true
+  site    : Nat × Nat := (0, 0)
+  /-- Its place among the arrivals at the barrier since the barrier last completed: later
+  arrivals have larger numbers. It says which warps arrived first. -/
+  stamp   : Nat := 0
+deriving DecidableEq, Repr
+
+/-- **The asynchronous copies of a thread** (`cp.async`, 9.7.10.28.1.1). "A commit
+operation creates a per-thread async-group containing all prior asynchronous operations
+[...] initiated by the executing thread but none of the asynchronous operations following
+the commit operation", and a wait is for "only N or fewer of the most recent
+cp.async-groups" to be pending.
+
+The copies of a thread are numbered in the order it initiates them. Kept here is which of
+them are in no group yet, and the groups that no wait has seen complete. The bytes are
+not kept: a copy is performed when it is initiated (`Instructions/CpAsync.lean` says why
+that is enough), and what is in flight shows in the trace of a run
+(`Core/Trace/Basic.lean`). -/
+structure Copies where
+  /-- How many copies the thread has initiated: the number of the next. -/
+  next   : Nat := 0
+  /-- The copies that are in no group yet: the number of each, its destination and the
+  number of its bytes. -/
+  fresh  : List (Nat × Nat × Nat) := []
+  /-- The groups that no wait has seen complete, the oldest first: the numbers of the
+  copies of each. -/
+  groups : List (List Nat) := []
+deriving DecidableEq, Repr
+
+namespace Copies
+
+/-- A copy to `n` bytes at `dst` is initiated. -/
+def initiate (c : Copies) (dst n : Nat) : Copies :=
+  { c with next := c.next + 1, fresh := (c.next, dst, n) :: c.fresh }
+
+/-- A copy to `n` bytes at `dst` would write a byte that a copy of the group being made
+writes: "two or more `cp.async` operations within a `cp.async`-group copying data to the
+same location results in undefined behavior" (9.7.10.28.3.2). -/
+def clashes (c : Copies) (dst n : Nat) : Bool :=
+  c.fresh.any fun x => decide (dst < x.2.1 + x.2.2) && decide (x.2.1 < dst + n)
+
+/-- The copies that are in no group become a group, the most recent one. -/
+def commit (c : Copies) : Copies :=
+  { c with fresh := [], groups := c.groups ++ [c.fresh.map (·.1)] }
+
+/-- The copies a wait for all but the `n` most recent groups sees complete. -/
+def seen (c : Copies) (n : Nat) : List Nat := (c.groups.take (c.groups.length - n)).flatten
+
+/-- After that wait: the `n` most recent groups, or fewer, are left. -/
+def await (c : Copies) (n : Nat) : Copies :=
+  { c with groups := c.groups.drop (c.groups.length - n) }
+
+end Copies
+
 /-- The state one thread owns. -/
 structure Thread where
   /-- The calls in progress, innermost first. A thread without one has exited. -/
@@ -242,6 +305,12 @@ structure Thread where
   often, which is what tells one time round a loop from the next (`Step.position?`).
   Nothing a program does reads it. -/
   passed  : List (Nat × Nat) := []
+  /-- The barriers of the CTA the thread has arrived at and that have not completed since
+  (`Arrival`). The state of a barrier is what the threads of the CTA have here: there is
+  no other record of it. -/
+  arrivals : List Arrival := []
+  /-- The asynchronous copies the thread has initiated, and their groups (`Copies`). -/
+  copies : Copies := {}
 deriving DecidableEq, Repr
 
 namespace Thread
@@ -316,7 +385,8 @@ def pop (t : Thread) : Option Thread :=
     some { t with frames := rest, «local» := freeAll t.local f.bases, carry := none }
 
 /-- End the thread: every call goes, and all local memory with them. -/
-def halt (t : Thread) : Thread := { t with frames := [], «local» := {} }
+def halt (t : Thread) : Thread :=
+  { t with frames := [], «local» := {}, arrivals := [], copies := {} }
 
 end Thread
 

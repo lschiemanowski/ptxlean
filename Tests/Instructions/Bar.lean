@@ -1,0 +1,595 @@
+module
+
+import PTXLean.Core
+import PTXLean.Instructions
+import Tests.Instructions.Common
+
+/-!
+# Checked examples for `bar.sync` and `barrier.sync`
+
+What the decoder of `PTXLean/Instructions/Bar.lean` says, with one example for each probe
+on `bar` and `barrier` of `scripts/probes/instructions.sh`, under the same name
+(`Tests/Instructions/Common.lean` says how to read them); and kernels of one CTA under
+schedules, with what an RTX 5090 does for kernels of their kind (`scripts/probes/bar.py`).
+-/
+
+namespace PTX.Tests.Instructions.Bar
+
+open DataType
+open PTX.Tests.Syntax PTX.Tests.Linked PTX.Tests.Variables PTX.Tests.Instructions
+
+/-! ### Forms -/
+
+-- bar-sync
+example : verdict (ins "bar" ["sync"] [.atom (.imm (.int 0))])
+    = .accepted := by decide +kernel
+-- bar-sync-count
+example : verdict (ins "bar" ["sync"] [.atom (.imm (.int 0)), .atom (.imm (.int 32))])
+    = .accepted := by decide +kernel
+-- bar-sync-register
+example : verdict (ins "bar" ["sync"] [.atom (.ident "%r")])
+    = .accepted := by decide +kernel
+-- bar-sync-registers
+example : verdict (ins "bar" ["sync"] [.atom (.ident "%r"), .atom (.ident "%r2")])
+    = .accepted := by decide +kernel
+-- bar-sync-constant-register
+example : verdict (ins "bar" ["sync"] [.atom (.imm (.int 3)), .atom (.ident "%r")])
+    = .accepted := by decide +kernel
+-- bar-cta-sync
+example : verdict (ins "bar" ["cta", "sync"] [.atom (.imm (.int 1))])
+    = .accepted := by decide +kernel
+-- bar-sync-cta
+example : verdict (ins "bar" ["sync", "cta"] [.atom (.imm (.int 1))])
+    = .invalid := by decide +kernel
+-- barrier-sync
+example : verdict (ins "barrier" ["sync"] [.atom (.imm (.int 0))])
+    = .accepted := by decide +kernel
+-- barrier-sync-aligned
+example : verdict (ins "barrier" ["sync", "aligned"] [.atom (.imm (.int 0))])
+    = .accepted := by decide +kernel
+-- barrier-cta-sync-aligned
+example : verdict (ins "barrier" ["cta", "sync", "aligned"] [.atom (.imm (.int 0)), .atom (.imm (.int 64))])
+    = .accepted := by decide +kernel
+-- barrier-aligned-sync: STRICTER: the syntax of the spec has `.sync{.aligned}`, in this order (9.7.15.1)
+example : verdict (ins "barrier" ["aligned", "sync"] [.atom (.imm (.int 0))])
+    = .invalid := by decide +kernel
+-- barrier-sync-register
+example : verdict (ins "barrier" ["sync"] [.atom (.ident "%r"), .atom (.ident "%r2")])
+    = .accepted := by decide +kernel
+-- bar-sync-aligned
+example : verdict (ins "bar" ["sync", "aligned"] [.atom (.imm (.int 0))])
+    = .invalid := by decide +kernel
+-- bar-sync-16
+example : verdict (ins "bar" ["sync"] [.atom (.imm (.int 16))])
+    = .invalid := by decide +kernel
+-- bar-sync-15
+example : verdict (ins "bar" ["sync"] [.atom (.imm (.int 15))])
+    = .accepted := by decide +kernel
+-- bar-sync-count-33
+example : verdict (ins "bar" ["sync"] [.atom (.imm (.int 0)), .atom (.imm (.int 33))])
+    = .invalid := by decide +kernel
+-- bar-sync-count-0
+example : verdict (ins "bar" ["sync"] [.atom (.imm (.int 0)), .atom (.imm (.int 0))])
+    = .accepted := by decide +kernel
+-- bar-sync-three
+example : verdict (ins "bar" ["sync"] [.atom (.imm (.int 0)), .atom (.imm (.int 32)), .atom (.imm (.int 1))])
+    = .invalid := by decide +kernel
+-- bar-sync-none
+example : verdict (ins "bar" ["sync"] [])
+    = .invalid := by decide +kernel
+-- bar-none
+example : verdict (ins "bar" [] [.atom (.imm (.int 0))])
+    = .invalid := by decide +kernel
+-- barrier-none
+example : verdict (ins "barrier" [] [.atom (.imm (.int 0))])
+    = .invalid := by decide +kernel
+-- bar-sync-u64-register
+example : verdict (ins "bar" ["sync"] [.atom (.ident "%d")])
+    = .invalid := by decide +kernel
+-- bar-sync-s32-register
+example : verdict (ins "bar" ["sync"] [.atom (.ident "%s")])
+    = .accepted := by decide +kernel
+-- bar-sync-b32-register
+example : verdict (ins "bar" ["sync"] [.atom (.ident "%br")])
+    = .accepted := by decide +kernel
+-- bar-sync-float-register
+example : verdict (ins "bar" ["sync"] [.atom (.ident "%f")])
+    = .invalid := by decide +kernel
+-- bar-sync-u16-register
+example : verdict (ins "bar" ["sync"] [.atom (.ident "%h")])
+    = .invalid := by decide +kernel
+-- bar-sync-pred
+example : verdict (ins "bar" ["sync"] [.atom (.ident "%p")])
+    = .invalid := by decide +kernel
+-- bar-sync-negative
+example : verdict (ins "bar" ["sync"] [.atom (.imm (.un .neg (.int 1)))])
+    = .invalid := by decide +kernel
+-- bar-sync-float-constant
+example : verdict (ins "bar" ["sync"] [.atom (.imm (.float 1.0))])
+    = .invalid := by decide +kernel
+-- bar-sync-component
+example : verdict (ins "bar" ["sync"] [.atom (.ident "%v" (some 0))])
+    = .accepted := by decide +kernel
+-- bar-sync-special
+example : verdict (ins "bar" ["sync"] [.atom (.ident "%laneid")])
+    = .invalid := by decide +kernel
+-- bar-sync-bucket
+example : verdict (ins "bar" ["sync"] [.atom (.bucket)])
+    = .invalid := by decide +kernel
+-- bar-sync-guard: PART: an aligned barrier under a guard is not defined yet
+example : verdict (ins "bar" ["sync"] [.atom (.imm (.int 0))] (gd "%p"))
+    = .undefined := by decide +kernel
+-- barrier-sync-guard
+example : verdict (ins "barrier" ["sync"] [.atom (.imm (.int 0))] (gd "%p"))
+    = .accepted := by decide +kernel
+-- barrier-sync-aligned-guard: PART: an aligned barrier under a guard is not defined yet
+example : verdict (ins "barrier" ["sync", "aligned"] [.atom (.imm (.int 0))] (gd "%p"))
+    = .undefined := by decide +kernel
+-- bar-sync-twice: STRICTER: the syntax of the spec has `.sync` once
+example : verdict (ins "bar" ["sync", "sync"] [.atom (.imm (.int 0))])
+    = .invalid := by decide +kernel
+-- bar-sync-type
+example : verdict (ins "bar" ["sync", "u32"] [.atom (.imm (.int 0))])
+    = .invalid := by decide +kernel
+-- bar-cta-twice
+example : verdict (ins "bar" ["cta", "cta", "sync"] [.atom (.imm (.int 0))])
+    = .invalid := by decide +kernel
+-- bar-arrive: PART: `bar.arrive` is not defined yet
+example : verdict (ins "bar" ["arrive"] [.atom (.imm (.int 0)), .atom (.imm (.int 32))])
+    = .undefined := by decide +kernel
+-- bar-arrive-no-count: COARSE: `bar.arrive` is not defined yet; without a thread count it is not valid
+example : verdict (ins "bar" ["arrive"] [.atom (.imm (.int 0))])
+    = .undefined := by decide +kernel
+-- bar-red-popc: PART: `bar.red` is not defined yet
+example : verdict (ins "bar" ["red", "popc", "u32"] [.atom (.ident "%r"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .undefined := by decide +kernel
+-- bar-red-and: PART: `bar.red` is not defined yet
+example : verdict (ins "bar" ["red", "and", "pred"] [.atom (.ident "%p2"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .undefined := by decide +kernel
+-- barrier-arrive: PART: `barrier.arrive` is not defined yet
+example : verdict (ins "barrier" ["arrive"] [.atom (.imm (.int 0)), .atom (.imm (.int 32))])
+    = .undefined := by decide +kernel
+-- barrier-red-or: PART: `barrier.red` is not defined yet
+example : verdict (ins "barrier" ["red", "or", "pred"] [.atom (.ident "%p2"), .atom (.imm (.int 0)), .atom (.imm (.int 32)), .atom (.ident "%p")])
+    = .undefined := by decide +kernel
+-- bar-sync-arrive
+example : verdict (ins "bar" ["sync", "arrive"] [.atom (.imm (.int 0)), .atom (.imm (.int 32))])
+    = .invalid := by decide +kernel
+-- bar-warp-sync: PART: `bar.warp.sync` (9.7.15.2) is not defined yet
+example : verdict (ins "bar" ["warp", "sync"] [.atom (.imm (.int 4294967295))])
+    = .undefined := by decide +kernel
+-- barrier-cluster-sync: COARSE: `barrier.cluster` (9.7.15.3) is not defined yet; this form of it is not valid
+example : verdict (ins "barrier" ["cluster", "sync"] [])
+    = .undefined := by decide +kernel
+-- barrier-cluster-arrive: PART: `barrier.cluster` (9.7.15.3) is not defined yet
+example : verdict (ins "barrier" ["cluster", "arrive"] [])
+    = .undefined := by decide +kernel
+
+/-! ### The instruction is a feature
+
+"`bar.sync` without a thread count introduced in PTX ISA version 1.0"; "register operands,
+thread count [...] introduced in PTX ISA version 2.0" and they "require `sm_20` or
+higher"; "`barrier` instruction introduced in PTX ISA version 6.0" and it "requires `sm_30`
+or higher"; "`.cta` qualifier introduced in PTX ISA version 7.8". -/
+
+def featuresOf (opcode : String) (mods : List String) (ops : List Operand) :
+    Option (List Feature) :=
+  ((link PTX.Instructions.decoder (modOf [kernel [reg u32 "%r", reg u32 "%r2",
+      ins opcode mods ops, ret]])).toOption.bind fun m =>
+    (m.funcs[0]?.bind (·.body)).bind (·[0]?)).map fun st => PTX.Instructions.features st.form
+
+example : (featuresOf "bar" ["sync"] [n 0], featuresOf "bar" ["sync"] [n 0, n 32],
+    featuresOf "bar" ["sync"] [r "%r"], featuresOf "barrier" ["cta", "sync", "aligned"] [n 0])
+    = (some [PTX.Instructions.Bar.feature],
+       some [PTX.Instructions.Bar.feature, PTX.Instructions.Bar.countFeature],
+       some [PTX.Instructions.Bar.feature, PTX.Instructions.Bar.countFeature],
+       some [PTX.Instructions.Bar.feature, PTX.Instructions.Bar.barrierFeature,
+             PTX.Instructions.Bar.ctaFeature]) := by decide +kernel
+
+/-! ### Kernels
+
+The module has `.global .u32 w[4]` at `0x100000`, whose first word is 7, and a kernel with
+the registers `%t`, `%v`, `%old`, `%a` and `%b` (`.u32`, registers 0 to 4) and `%p` and
+`%q` (`.pred`). The launch has one CTA of as many threads as an example says, in a row.
+Every kernel begins with
+
+```
+0  mov.u32 %t, %tid.x
+1  setp.ge.u32 %p, %t, 32          // the thread is of the second warp
+2  setp.ge.u32 %q, %t, 16          // the thread is not among the first sixteen
+3  mov.u32 %v, 5
+```
+
+A schedule names the threads by their number. -/
+
+abbrev IForm := PTX.Instructions.Form
+
+def regs : List Stmt :=
+  [reg u32 "%t", reg u32 "%v", reg u32 "%old", reg u32 "%a", reg u32 "%b", reg pred "%p",
+   reg pred "%q"]
+
+def prologue : List Stmt :=
+  [ins "mov" ["u32"] [r "%t", sel "%tid" 0], ins "setp" ["ge", "u32"] [r "%p", r "%t", n 32],
+   ins "setp" ["ge", "u32"] [r "%q", r "%t", n 16], ins "mov" ["u32"] [r "%v", n 5]]
+
+def layout : Layout :=
+  { windows, vars := [some ⟨0x100000, 16⟩], funcVars := [[]], funcs := [0x80000000] }
+
+def world (body : List Stmt) (threads : Nat) : Option (LModule IForm × Machine) :=
+  (link PTX.Instructions.decoder (modOf
+    [.var { var .global u32 "w" [some 4] with init := [.open, val (.int 7), .close] },
+     kernel (regs ++ prologue ++ body ++ [ret])])).toOption.bind fun m =>
+    (Machine.init m { entry := 0, grid := ⟨1, 1, 1⟩, block := ⟨threads, 1, 1⟩, layout }
+      { global := ((layout.image m).map (·.global)).getD {}, shared := [[]],
+        frames := [List.replicate threads []] }).map (m, ·)
+
+/-- The run of the kernel under a schedule: the state, or why it stopped. -/
+def after (body : List Stmt) (threads : Nat) (schedule : List Nat) :
+    Option (LModule IForm × Except Stop Exec) :=
+  (world body threads).map fun (m, M) =>
+    (m, Run.exec PTX.Instructions.semantics m (schedule.map fun t => ⟨0, t⟩) ⟨M, []⟩)
+
+def see {β : Type} (body : List Stmt) (threads : Nat) (schedule : List Nat) (g : Exec → β) :
+    Option β :=
+  (after body threads schedule).bind fun (_, x) => x.toOption.map g
+
+def stop (body : List Stmt) (threads : Nat) (schedule : List Nat) : Option Stop :=
+  (after body threads schedule).bind fun (_, x) => match x with | .error e => some e | .ok _ => none
+
+/-- Whether each of the threads `ts` can step, and how many threads its step advances,
+after a schedule. -/
+def can (body : List Stmt) (threads : Nat) (schedule ts : List Nat) : Option (List (Bool × Nat)) :=
+  (after body threads schedule).bind fun (m, x) =>
+    x.toOption.map fun s => ts.map fun t =>
+      (Step.ready PTX.Instructions.semantics m ⟨0, t⟩ s,
+       (Step.movers PTX.Instructions.semantics m ⟨0, t⟩ s).length)
+
+/-- Where the threads `ts` are: the position and the phase, or nothing for one that has
+exited. -/
+def places (ts : List Nat) (s : Exec) : List (Option (Nat × Nat)) :=
+  ts.map fun t => ((s.machine.thread? ⟨0, t⟩).bind (·.top?)).map fun fr => (fr.pc, fr.phase)
+
+/-- Register `%old` of the threads `ts`. -/
+def olds (ts : List Nat) (s : Exec) : List (Option Nat) :=
+  ts.map fun t => (s.machine.thread? ⟨0, t⟩).bind fun th =>
+    (th.readReg ⟨2, ⟨u32, 1⟩⟩).map BitVec.toNat
+
+/-- Each thread of a list takes `k` steps, one thread after the other. -/
+def each (k : Nat) (ts : List Nat) : List Nat := ts.flatMap (List.replicate k)
+
+def warp0 : List Nat := List.range 32
+def warp1 : List Nat := List.range' 32 32
+def both : List Nat := List.range 64
+
+def sync (ops : List Operand := [n 0]) (opcode : String := "bar") (mods : List String := ["sync"])
+    (g : Option Guard := none) : Stmt := ins opcode mods ops g
+
+/-- The second warp stores 5 to `w`; all wait at barrier 0; all load `w`.
+
+```
+4  @%p st.global.u32 [w], %v
+5  bar.sync 0
+6  ld.global.u32 %old, [w]
+```
+-/
+def exchange : List Stmt :=
+  [ins "st" ["global", "u32"] [.brackets [.atom (.ident "w")], r "%v"] (gd "%p"), sync,
+   ins "ld" ["global", "u32"] [r "%old", .brackets [.atom (.ident "w")]]]
+
+/-! #### Waiting, and the step that completes the barrier -/
+
+-- `exchange`: the first warp comes to the barrier while the second has not begun. Its
+-- threads have arrived and are parked: at the instruction, in phase 1. None can step.
+example : (see exchange 64 (each 6 warp0) (places [0, 31, 32]),
+    can exchange 64 (each 6 warp0) [0, 31, 32])
+    = (some [some (5, 1), some (5, 1), some (0, 0)],
+       some [(false, 1), (false, 1), (true, 1)]) := by decide +kernel
+-- A schedule that names one of them has no step for it.
+example : stop exchange 64 (each 6 warp0 ++ [0])
+    = some (.failed (.unsupported "a thread that waits at a barrier that is not complete")) := by
+  decide +kernel
+-- While one thread of the second warp is still on its way, the barrier is not complete.
+example : can exchange 64 (each 6 warp0 ++ each 6 (List.range' 32 31)) [0, 40, 63]
+    = some [(false, 1), (false, 1), (true, 1)] := by decide +kernel
+-- With the last arrival it is. The step of any thread that waits there moves all 64 on,
+-- and the barrier is as before: no thread has an arrival left.
+example : (can exchange 64 (each 6 both) [0, 63],
+    see exchange 64 (each 6 both ++ [40]) (places [0, 31, 32, 63]),
+    see exchange 64 (each 6 both ++ [40]) fun s =>
+      both.all fun t => (s.machine.thread? ⟨0, t⟩).all (·.arrivals.isEmpty))
+    = (some [(true, 64), (true, 64)],
+       some [some (6, 0), some (6, 0), some (6, 0), some (6, 0)], some true) := by decide +kernel
+-- Every thread then loads what the second warp stored, and the launch ends.
+example : (see exchange 64 (each 6 both ++ [0] ++ each 1 both) (olds [0, 31, 32, 63]),
+    see exchange 64 (each 6 both ++ [0] ++ each 2 both) (·.machine.done))
+    = (some [some 5, some 5, some 5, some 5], some true) := by decide +kernel
+-- `no barrier`: without it the first warp, running first, loads what `w` held before.
+example : see [ins "st" ["global", "u32"] [.brackets [.atom (.ident "w")], r "%v"] (gd "%p"),
+      ins "ld" ["global", "u32"] [r "%old", .brackets [.atom (.ident "w")]]] 64
+      (each 6 warp0 ++ each 6 warp1) (olds [0, 31, 32, 63])
+    = some [some 7, some 7, some 5, some 5] := by decide +kernel
+
+/-! #### The barrier again, and other barriers -/
+
+-- `two rounds`: the same barrier twice in a row.
+example : see [sync, sync] 64 (each 5 both ++ [3] ++ each 1 both ++ [60]) (places [0, 63])
+    = some [some (6, 0), some (6, 0)] := by decide +kernel
+-- Barrier 15, `barrier.sync`, `.cta` and `.aligned`, and the barrier and the count from
+-- registers (`register`).
+example : (can [sync [n 15]] 64 (each 5 both) [0],
+    can [sync [n 3] "barrier" ["cta", "sync", "aligned"]] 64 (each 5 both) [0],
+    can [ins "mov" ["u32"] [r "%a", n 3], ins "mov" ["u32"] [r "%b", n 64],
+      sync [r "%a", r "%b"]] 64 (each 7 both) [0])
+    = (some [(true, 64)], some [(true, 64)], some [(true, 64)]) := by decide +kernel
+-- Threads at two barriers do not wait for each other's barrier: the first warp at
+-- barrier 1 with a count of 32, the second at barrier 2.
+example : can [ins "bra" [] [r "other"] (gd "%p"), sync [n 1, n 32], ins "bra" [] [r "done"],
+      L "other", sync [n 2, n 32], L "done"] 64 (each 6 both) [0, 32]
+    = some [(true, 32), (true, 32)] := by decide +kernel
+
+/-! #### A thread count: the warps that arrived first
+
+With a count the barrier completes for as many warps as the count says, those that
+arrived first, and a warp has arrived when its last thread has. -/
+
+-- (Found in a review.) Thread 32 arrives first and then the whole first warp. The count
+-- of 32 is reached by the first warp: the barrier completes for its 32 threads. Thread 32
+-- cannot name the step, is not moved by it, and goes on waiting for its own warp.
+example : (can [sync [n 0, n 32]] 64 (each 5 [32] ++ each 5 warp0) [0, 32],
+    see [sync [n 0, n 32]] 64 (each 5 [32] ++ each 5 warp0 ++ [7]) (places [0, 31, 32]))
+    = (some [(true, 32), (false, 1)], some [some (5, 0), some (5, 0), some (4, 1)]) := by
+  decide +kernel
+-- When the rest of its warp has arrived too, the barrier completes for the second warp.
+example : (can [sync [n 0, n 32]] 64 (each 5 [32] ++ each 5 warp0 ++ [7]) [32],
+    can [sync [n 0, n 32]] 64 (each 5 [32] ++ each 5 warp0 ++ [7] ++ each 5 (List.range' 33 31)) [32])
+    = (some [(false, 1)], some [(true, 32)]) := by decide +kernel
+-- Both warps have arrived before a step completes the barrier: it completes for the
+-- warp that arrived first, here the second, and then for the other.
+example : (can [sync [n 0, n 32]] 64 (each 5 warp1 ++ each 5 warp0) [0, 32],
+    can [sync [n 0, n 32]] 64 (each 5 warp1 ++ each 5 warp0 ++ [40]) [0, 32])
+    = (some [(false, 1), (true, 32)], some [(true, 32), (true, 1)]) := by decide +kernel
+-- A count of 64 is both warps, together.
+example : can [sync [n 0, n 64]] 64 (each 5 warp1 ++ each 5 warp0) [0, 32]
+    = some [(true, 64), (true, 64)] := by decide +kernel
+
+/-! #### Threads that have exited
+
+For `barrier.sync` without `.aligned`, a thread that has exited is not waited for, as on
+the device. For the aligned `bar.sync` such a thread did not execute the instruction the
+others execute: the step that would complete the barrier is undefined. -/
+
+/-- The second warp returns at once; the first waits at a barrier.
+
+```
+4  @!%p bra stay
+5  ret
+6  barrier.sync ...          (stay)
+```
+-/
+def leaves (ops : List Operand) (opcode : String := "barrier") : List Stmt :=
+  [ins "bra" [] [r "stay"] (gd "%p" true), ret, L "stay", sync ops opcode]
+
+-- `exited before`: the second warp has exited when the first comes to the barrier.
+example : can (leaves [n 0]) 64 (each 6 warp1 ++ each 6 warp0) [0]
+    = some [(true, 32)] := by decide +kernel
+-- `exits late`: the first warp waits while the second is on its way to its `ret`, and
+-- the barrier is complete when the last of them has exited, with no arrival then.
+example : (can (leaves [n 0]) 64 (each 6 warp0 ++ each 5 warp1) [0],
+    can (leaves [n 0]) 64 (each 6 warp0 ++ each 6 (List.range' 32 31) ++ each 5 [63]) [0],
+    can (leaves [n 0]) 64 (each 6 warp0 ++ each 6 warp1) [0],
+    see (leaves [n 0]) 64 (each 6 warp0 ++ each 6 warp1 ++ [0] ++ each 1 warp0) (·.machine.done))
+    = (some [(false, 1)], some [(false, 1)], some [(true, 32)], some true) := by decide +kernel
+-- The same with `bar.sync`, which is aligned: undefined, whether the others exited before
+-- or while the first warp waited. (Found in a review: it was let through.)
+example : (stop (leaves [n 0] "bar") 64 (each 6 warp1 ++ each 6 warp0 ++ [0]),
+    stop (leaves [n 0] "bar") 64 (each 6 warp0 ++ each 6 warp1 ++ [0]))
+    = (some (.failed (.undefined (.violated
+        "an aligned barrier that a thread exited without coming to"))),
+       some (.failed (.undefined (.violated
+        "an aligned barrier that a thread exited without coming to")))) := by decide +kernel
+-- `count 32`: one warp is a count of 32, whatever the second warp does; with one thread
+-- of the warp missing it is not complete. The second warp is not asked for, so this is
+-- so for `bar.sync` too.
+example : (can (leaves [n 0, n 32]) 64 (each 6 warp0) [0],
+    can (leaves [n 0, n 32]) 64 (each 6 (List.range 31)) [0],
+    see (leaves [n 0, n 32] "bar") 64 (each 6 warp1 ++ each 6 warp0 ++ [0]) (places [0]))
+    = (some [(true, 32)], some [(false, 1)], some [some (7, 0)]) := by decide +kernel
+-- `count 64, one warp`: a count of 64 is not reached by one warp, also when the other
+-- has exited. No thread can step: on the device the kernel does not end.
+example : can (leaves [n 0, n 64]) 64 (each 6 warp1 ++ each 6 warp0) [0, 31]
+    = some [(false, 1), (false, 1)] := by decide +kernel
+
+/-- Sixteen threads of a warp wait at a barrier with a count of 32, and the other sixteen
+return. -/
+def half (opcode : String) : List Stmt :=
+  [ins "bra" [] [r "stay"] (gd "%q" true), ret, L "stay", sync [n 0, n 32] opcode]
+
+-- `half warps`: with a count, a warp of which a thread has exited has no meaning here, in
+-- either form. (On the device the sixteen that are left are the warp.) A thread that
+-- waits there can be named, and its step says so.
+example : (can (half "barrier") 32 (each 6 (List.range 16) ++ each 6 (List.range' 16 16)) [0],
+    stop (half "barrier") 32 (each 6 (List.range 16) ++ each 6 (List.range' 16 16) ++ [0]),
+    stop (half "bar") 32 (each 6 (List.range 16) ++ each 6 (List.range' 16 16) ++ [0]))
+    = (some [(true, 1)],
+       some (.failed (.unsupported
+        "a barrier with a thread count, in a warp of which a thread has exited")),
+       some (.failed (.unsupported
+        "a barrier with a thread count, in a warp of which a thread has exited"))) := by
+  decide +kernel
+
+/-- Thread 0 returns without coming to the barrier; the others wait at it with a count
+of 64.
+
+```
+4  setp.eq.u32 %q, %t, 0
+5  @%q bra out
+6  barrier.sync 0, 64
+7  ret                        (out)
+```
+-/
+def oneLeaves : List Stmt :=
+  [ins "setp" ["eq", "u32"] [r "%q", r "%t", n 0], ins "bra" [] [r "out"] (gd "%q"),
+   sync [n 0, n 64] "barrier", L "out"]
+
+-- (Found in a review.) Three warps. Thirty-one threads of the first arrive, then the
+-- second and the third: the count of 64 is reached by those two. Then thread 0 exits.
+-- That makes no warp count, so the barrier is still complete for the second and the
+-- third, and for no thread of the first; before, the first warp took the place of the
+-- third. A thread of the first warp has no meaning from then on.
+example : (can oneLeaves 96 (each 7 (List.range' 1 31) ++ each 7 (List.range' 32 64) ++
+      List.replicate 7 0) [32, 64, 1],
+    stop oneLeaves 96 (each 7 (List.range' 1 31) ++ each 7 (List.range' 32 64) ++
+      List.replicate 7 0 ++ [1]))
+    = (some [(true, 64), (true, 64), (true, 1)],
+       some (.failed (.unsupported
+        "a barrier with a thread count, in a warp of which a thread has exited"))) := by
+  decide +kernel
+-- `partial warp`: 48 threads and no count.
+example : can [sync [n 5]] 48 (each 5 (List.range 48)) [47] = some [(true, 48)] := by
+  decide +kernel
+
+/-! #### Under a guard, and at two instructions -/
+
+-- A thread whose guard fails does not arrive. Here the guard of a `barrier.sync` fails
+-- for the second warp, whose threads go on; the first warp waits for them until they have
+-- exited. (An aligned barrier under a guard is not defined: `bar-sync-guard` above.)
+example : (see [sync [n 0] "barrier" ["sync"] (gd "%p" true)] 64 (each 5 both) (places [0, 32]),
+    can [sync [n 0] "barrier" ["sync"] (gd "%p" true)] 64 (each 5 both) [0],
+    can [sync [n 0] "barrier" ["sync"] (gd "%p" true)] 64 (each 5 both ++ each 1 warp1) [0])
+    = (some [some (4, 1), some (5, 0)], some [(false, 1)], some [(true, 32)]) := by
+  decide +kernel
+
+/-- Thread 0 goes to one barrier instruction and the others to another, both on
+barrier 0.
+
+```
+4  setp.eq.u32 %q, %t, 0
+5  @%q bra other
+6  <first> 0
+7  bra done
+8  <second> 0                 (other)
+```
+-/
+def twoSites (first second : String) : List Stmt :=
+  [ins "setp" ["eq", "u32"] [r "%q", r "%t", n 0], ins "bra" [] [r "other"] (gd "%q"),
+   sync [n 0] first, ins "bra" [] [r "done"], L "other", sync [n 0] second, L "done"]
+
+-- Arrivals at one barrier, one of them aligned, are at one instruction. For two threads
+-- of a warp it is undefined otherwise, whichever of them arrives first and whichever of
+-- the two instructions is the aligned one. (Found in a review: it depended on the order.)
+-- Two unaligned instructions may differ.
+example : [stop (twoSites "bar" "bar") 32 (each 7 [0] ++ each 7 [1]),
+    stop (twoSites "bar" "barrier") 32 (each 7 [0] ++ each 7 [1]),
+    stop (twoSites "bar" "barrier") 32 (each 7 [1] ++ each 7 [0]),
+    stop (twoSites "barrier" "bar") 32 (each 7 [0] ++ each 7 [1])]
+    = List.replicate 4 (some (.failed (.undefined (.violated
+        "threads of a warp that execute different barrier instructions, one of them aligned")))) := by
+  decide +kernel
+example : can (twoSites "barrier" "barrier") 32 (each 7 (List.range 32)) [0, 1]
+    = some [(true, 32), (true, 32)] := by decide +kernel
+
+/-- The two warps go to different barrier instructions on barrier 0. -/
+def twoWarps (opcode : String) : List Stmt :=
+  [ins "bra" [] [r "other"] (gd "%p"), sync [n 0] opcode, ins "bra" [] [r "done"],
+   L "other", sync [n 0] opcode, L "done"]
+
+-- Two warps at different aligned instructions: no meaning here. (Found in a review: all
+-- 64 were let go.) The spec says that all threads of the CTA execute the same aligned
+-- instruction, and shows warps at `bar.arrive` and at `bar.sync` on one barrier. With
+-- `barrier.sync` the two warps meet.
+example : (stop (twoWarps "bar") 64 (each 6 [0] ++ each 6 [32]),
+    can (twoWarps "barrier") 64 (each 6 both) [0, 32])
+    = (some (.failed (.unsupported
+        "threads of two warps at different barrier instructions, one of them aligned")),
+       some [(true, 64), (true, 64)]) := by decide +kernel
+
+/-! #### What the model does not find
+
+An aligned instruction is one all threads execute alike: "in conditionally executed code,
+an aligned `barrier{.cta}` instruction should only be used if it is known that all threads
+in CTA evaluate the condition identically, otherwise behavior is undefined". The model
+finds that where threads arrive at different instructions, and where a thread has exited.
+It does not find threads that come to the same instruction by different ways. That the
+threads of a kernel come to each aligned barrier alike is for a theorem about the kernel
+to prove (`docs/design.md`, 9.1). -/
+
+/-- A loop of two rounds, counted in `%a`. Thread `t` executes the barrier in round `t`
+and branches around it in the other.
+
+```
+4   mov.u32 %a, 0
+5   setp.eq.u32 %q, %a, %t         (loop)
+6   @!%q bra skip
+7   bar.sync 0
+8   add.u32 %a, %a, 1              (skip)
+9   setp.lt.u32 %q, %a, 2
+10  @%q bra loop
+```
+-/
+def rounds : List Stmt :=
+  [ins "mov" ["u32"] [r "%a", n 0], L "loop", ins "setp" ["eq", "u32"] [r "%q", r "%a", r "%t"],
+   ins "bra" [] [r "skip"] (gd "%q" true), sync, L "skip",
+   ins "add" ["u32"] [r "%a", r "%a", n 1], ins "setp" ["lt", "u32"] [r "%q", r "%a", n 2],
+   ins "bra" [] [r "loop"] (gd "%q")]
+
+-- (Found in a review.) Two threads. Thread 0 comes to the barrier in its first round and
+-- thread 1 in its second: they do not evaluate the condition identically, and by the spec
+-- the behaviour is undefined. Here they are at the same instruction, and the barrier
+-- completes for both.
+example : can rounds 2 (each 8 [0] ++ each 13 [1]) [0, 1]
+    = some [(true, 2), (true, 2)] := by decide +kernel
+
+/-! #### What the trace shows
+
+The properties of a trace that a theorem about a kernel has to establish
+(`PTXLean/Core/Trace/Basic.lean`; `docs/design.md`, 9.1), on the kernels above. -/
+
+/-- The trace of the kernel under a schedule. -/
+def traceOf (body : List Stmt) (threads : Nat) (schedule : List Nat) :
+    Option (List Trace.Event) :=
+  (world body threads).map fun (m, M) =>
+    Trace.ofRun PTX.Instructions.semantics m (schedule.map fun t => ⟨0, t⟩) ⟨M, []⟩
+
+/-- Whether the trace is synchronized, and whether it is uniform. -/
+def shows (body : List Stmt) (threads : Nat) (schedule : List Nat) : Option (Bool × Bool) :=
+  (traceOf body threads schedule).map fun tr =>
+    (Trace.synchronized tr, Trace.uniform ((List.range threads).map fun t => ⟨0, t⟩) tr)
+
+-- `rounds`: the two threads come to the barrier by different ways, and the trace is not
+-- uniform, although the step completes the barrier for both.
+example : shows rounds 2 (each 8 [0] ++ each 13 [1] ++ [0]) = some (true, false) := by
+  decide +kernel
+-- `count 32` with `bar.sync`: the barrier completes for the first warp, and the second
+-- has returned without coming to it. An aligned instruction is one all threads of the CTA
+-- execute: the trace is not uniform. (Found in a review: the first check looked at the
+-- threads the barrier completes for only.) With the unaligned `barrier.sync` nothing is
+-- asked.
+example : (shows (leaves [n 0, n 32] "bar") 64 (each 6 warp1 ++ each 6 warp0 ++ [0]),
+    shows (leaves [n 0, n 32]) 64 (each 6 warp1 ++ each 6 warp0 ++ [0]))
+    = (some (true, false), some (true, true)) := by decide +kernel
+-- `exchange`: the threads come to the barrier alike. But the 32 threads of the second
+-- warp store to one word, and no two of these stores are ordered: the trace is not
+-- synchronized.
+example : shows exchange 64 (each 6 both ++ [40] ++ each 2 both) = some (false, true) := by
+  decide +kernel
+-- `two rounds` of the barrier alone, with nothing in memory: synchronized and uniform.
+example : shows [sync, sync] 64 (each 5 both ++ [3] ++ each 1 both ++ [60] ++ each 1 both)
+    = some (true, true) := by decide +kernel
+
+/-! #### What has no meaning -/
+
+-- A barrier number from a register that is not 0 to 15; a count that is not a multiple of
+-- the warp size; a count of 0; and two counts at one barrier.
+example : (stop [ins "mov" ["u32"] [r "%a", n 16], sync [r "%a"]] 32 (each 6 [0]),
+    stop [ins "mov" ["u32"] [r "%b", n 48], sync [n 0, r "%b"]] 32 (each 6 [0]),
+    stop [sync [n 0, n 0]] 32 (each 5 [0]),
+    stop [ins "bra" [] [r "other"] (gd "%q"), sync [n 0, n 32] "barrier", ins "bra" [] [r "done"],
+      L "other", sync [n 0, n 64] "barrier", L "done"] 32 (each 6 [0] ++ each 6 [16]))
+    = (some (.failed (.undefined (.violated "a barrier that is not one of the sixteen of the CTA"))),
+       some (.failed (.undefined (.violated
+        "a thread count of a barrier that is not a multiple of the warp size"))),
+       some (.failed (.unsupported "a barrier with a thread count of 0")),
+       some (.failed (.unsupported "arrivals at one barrier with different thread counts"))) := by
+  decide +kernel
+
+end PTX.Tests.Instructions.Bar

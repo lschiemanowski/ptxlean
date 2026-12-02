@@ -91,6 +91,10 @@ structure Semantics (Form : Type u) where
   /-- For a form that threads execute together: what each of them brings and does. Such a
   form is executed through this and not through `exec`. -/
   collective : Form → Option Collective := fun _ => none
+  /-- The form is one a thread can wait at (`Control.phase`): a barrier. Only a thread at
+  such a form is ever parked, so a module without one has only ordinary steps
+  (`Step.Plain`). -/
+  waits : Form → Bool := fun _ => false
 
 /-- An instruction set: how instructions are decoded and what the decoded forms do. -/
 structure InstrSet (Form : Type u) where

@@ -384,7 +384,9 @@ def envOk (l : Launch) (tuning : List Tuning) : Bool :=
 /-- The launch is one the model covers:
 
 * the layout is admissible, and the shared window holds a slice for each CTA of a cluster;
-* the entry is a kernel with a body, for a target that has semantics here (`sm_70`);
+* the entry is a kernel with a body, and the module is in what the model is for: PTX 7.0
+  or later, and all of its code for targets that have semantics here (`sm_70` or higher;
+  `LModule.inScope`);
 * the dimensions can be launched, and the directives of the kernel are respected;
 * the kernel parameters have their places;
 * the dynamic shared memory fits a 32-bit register;
@@ -402,7 +404,7 @@ def admissible (l : Launch) (m : LModule Form) : Bool :=
   match m.funcs[l.entry]? with
   | none   => false
   | some f =>
-    f.kind == .entry && f.body.isSome && f.config.hasSemantics &&
+    f.kind == .entry && f.body.isSome && m.inScope &&
     l.dimsOk && f.tuning.all l.tuningOk && l.paramsOk f && l.envOk f.tuning
 
 end Launch

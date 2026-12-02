@@ -174,6 +174,30 @@ theorem store_any {m m' : Mem} {a n : Nat} {v : BitVec (8 * n)}
   simp only [hal, ↓reduceIte, length_toBytes, hfind, hw]
   exact ⟨_, rfl⟩
 
+/-- **A place that could be stored to can be stored to after a store elsewhere**: a store
+allocates and frees nothing, and leaves every region as writable as it was. -/
+theorem store_after {m m' m2 : Mem} {a n b k : Nat} {v : BitVec (8 * n)} {w : BitVec (8 * k)}
+    (h : m.store a n v = .ok m') (h2 : m.store b k w = .ok m2) (w' : BitVec (8 * k)) :
+    ∃ m3, m'.store b k w' = .ok m3 := by
+  obtain ⟨hal2, r, hr, _, _, hw⟩ := store_inv h2
+  obtain ⟨hal, _⟩ := store_inv h
+  unfold store at h
+  simp only [hal, ↓reduceIte] at h
+  obtain ⟨_, _, hm⟩ := writeBytes_ok h
+  have hmap := find?_update_map a (toBytes n v).length b k (·.write a (toBytes n v))
+    (·.writable) (fun r x j => Region.covers_write r a _ x j)
+    (fun r _ => Region.writable_write r a _) m.regions
+  have hfind : m.regions.find? (·.covers b k) = some r := hr
+  rw [hfind, ← hm] at hmap
+  cases h1 : m'.regions.find? (·.covers b k) with
+  | none => rw [h1] at hmap; cases hmap
+  | some r' =>
+    rw [h1] at hmap
+    have hw' : r'.writable = true := (Option.some.inj hmap).trans hw
+    unfold store writeBytes region?
+    simp only [hal2, ↓reduceIte, length_toBytes, h1, hw']
+    exact ⟨_, rfl⟩
+
 /-- A region of the list after `update` is one of the list before, as it was or as the
 function made it. -/
 theorem mem_update {a n : Nat} {f : Region → Region} {l : List Region} {r : Region}

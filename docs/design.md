@@ -212,6 +212,7 @@ inductive TargetRule
   | atLeast (n : Nat)      -- sm_n or higher
   | exact   (n : Nat)      -- sm_na only
   | family  (n : Nat)      -- sm_nf or higher in the same family
+  | between (lo hi : Nat)  -- sm_lo or higher and below sm_hi (2026-12-02, for a removed feature)
 
 structure Clause where
   since : Version
@@ -237,7 +238,9 @@ abbrev FeatureTable := Feature → Option Availability       -- supplied by PTXL
   holding in every later version (`Availability.holds_mono`), the basic fact behind "PTX
   versions are additive".
 - **Target floor (decided):** `Config.hasSemantics := 70 ≤ arch.canonNum`. Below that a
-  module can be checked but not executed.
+  module can be checked but not executed. A launch asks it of every function and every
+  instruction of the module, with PTX 7.0 or later (`LModule.inScope`, 2026-12-02; see the
+  feature table below).
 - **A module can name more than one target** (11.1.2). `ptxas` takes further `.target`
   directives in two places: directly after the first one in the header, and as a statement
   in a function body. Between the items of a module the directive is a syntax error. The
@@ -247,6 +250,61 @@ abbrev FeatureTable := Feature → Option Availability       -- supplied by PTXL
   configuration in force with every instruction (6.2), and `Check` gates against it (6.3).
   The linked module lists every architecture named; it runs only on devices that support
   the highest.
+
+**The feature table, and gating end to end** (2026-12-02, pilot 10;
+`Instructions/Features.lean`).
+
+- *The table* (`Instructions.table`) lists every feature the instruction files name with
+  the clauses the spec gives, the types, the special registers and `mask()`.
+  `Instructions.checkModule` is the check of a module with it. Before, each test had a
+  table of its own, with the clauses it tried.
+- *An instruction that came later*: `szext`, "introduced in PTX ISA version 7.6",
+  "requires `sm_70` or higher": one clause.
+- *A form that was removed*: `vote` without `.sync`, "not supported on `sm_70` or higher
+  starting PTX ISA version 6.4". Two clauses: as introduced (PTX 1.2, `sm_12`) with an
+  end version of 6.4, and from 6.4 on the targets from `sm_12` to below `sm_70`. That
+  needed a fifth target rule, `between`; `until` was there for the target names that were
+  renamed. (A first rule `below` let the form in on `sm_10` and `sm_11`, which never had
+  it; found in a review.)
+- *A removed form is decoded* (`Instructions/Vote.lean`, `Instructions/Shfl.lean`). Only
+  what decodes reaches the check, so a form that is PTX on some targets must decode for
+  the check to say on which. `vote` without `.sync` and `shfl` without `.sync` (from PTX
+  3.0 and `sm_30`) decode to forms that name their feature and have no program: a machine
+  that came to one would stop as `unsupported`. This is the one kind of form that decodes
+  and is not defined.
+- *The floor of a launch is about the whole module* (`LModule.inScope`, in
+  `Launch.admissible`): PTX 7.0 or later, and every function and every instruction for a
+  target of `sm_70` or higher. Before (found in two reviews, 2026-12-02) it was about the
+  target of the kernel where it begins. A kernel of PTX 7.0 for `sm_80` whose body goes
+  on with `.target sm_60` passed the check with a removed form and was launched; worse, it
+  could execute `shfl.sync` or `vote.sync` there by the rule of `sm_70`, where the spec
+  asks of `sm_6x` that the threads "execute the same [...] instruction in convergence". A
+  module of PTX 6.3 for `sm_75` was launched too. Both pass the check as before, and are
+  not launched (`Tests/Instructions/Vote.lean`). The floor asks all the code and not what
+  the kernel can reach: what a call through a table or a pointer reaches is not known
+  from the text, and a module with code from both sides of the floor is not what the
+  model is for. So no machine comes to a removed form.
+- *Types.* The fundamental types are as old as PTX, but `.b128` (PTX 8.3, and `sm_70`:
+  the instructions that take it ask for that) and `.f64` (`sm_13`). The names of the other types are gated by nothing: they "cannot be used as
+  fundamental types" and belong to the instructions that take them, each of which has a
+  feature.
+- *Compared with `ptxas`* (`scripts/probes/gating.py`): 29 kernels of one instruction
+  under 18 versions from 6.3 to 9.2 and 9 targets from `sm_75` to `sm_120a`, 4698 cases.
+  `gating.py` compares `ptxas` with what was recorded, and `gating.py --model` computes
+  the check of the model on every case and compares the two.
+  The check of the model agrees on all but four, where `ptxas` takes `cp.async` with
+  `.shared::cta` before PTX 7.8 and the model follows the spec. The cases include every
+  pair of a version and a target that do not go together, so the table of target names
+  (`knownTargets`) is confirmed on them too. A part of the grid (twelve versions, six
+  targets) is in `Tests/Instructions/Gating.lean`, checked by the kernel of Lean, with
+  the boundaries the assembler cannot reach (`sm_11` and `sm_12`, `sm_20` and `sm_30`,
+  PTX 2.0 and 3.0, `.b128` on `sm_60`).
+- *What the comparison cannot reach*: versions before 6.3 and targets below `sm_75`, which
+  the assembler at hand does not take. So the lower clause of a removed form and every
+  "requires `sm_20`" are from the text of the spec alone, and the table is meant to be
+  exact for PTX 7.0 and later only (the rows of some features begin at the version the
+  spec names for the form tried, not at that of the instruction).
+- *Not built:* target options (`map_f64_to_f32` for `.f64` on `sm_10` to `sm_12`).
 
 Checked against `ptxas` 9.2 by assembling one-instruction kernels, and reproduced as examples:
 the first version of nine target names; a family-only feature (`add.u8x4`) across nine
@@ -678,12 +736,12 @@ Machine
 ├─ (in-flight operations, trace of events: not built)
 └─ CTAs (grouped into clusters by index)
    ├─ shared memory
-   ├─ (barrier state: not built)
    └─ threads (grouped into warps and warpgroups by index)
       ├─ call frames: function, pc, phase, registers, where its variables are
       ├─ local memory: the frame variables of the calls in progress
       ├─ carry flag
-      └─ aligned instructions passed without executing them
+      ├─ aligned instructions passed without executing them
+      └─ arrivals at barriers of the CTA (the state of a barrier is these and no more)
 ```
 
 What `Thread` contains and why:
@@ -751,6 +809,15 @@ What `Thread` contains and why:
   instruction, and reads it when it decides whether the threads of a warp are at the
   same place. It is state a device does not have; it stands for the order in which a
   warp on a device comes to an instruction, which the model's schedules do not keep.
+- **The arrivals of a thread at barriers** (`Thread.arrivals`, 2026-12-02): the barriers
+  of its CTA it has arrived at and that have not completed since, each with the thread
+  count, whether the thread waits, whether the instruction was aligned, where it stands,
+  and its place in the order of arrivals. The state of a barrier is what the threads of
+  the CTA have here (8.5).
+- **The asynchronous copies of a thread** (`Thread.copies`, 2026-12-02): how many it has
+  initiated, those that are in no group yet with their destinations, and the groups no
+  wait has seen complete. Bookkeeping only: the bytes are copied when the copy is
+  initiated (8.5).
 - **Laws** (`Thread/Lemmas.lean`): a component or register that was written holds that
   value and no other changes; a register is its components; a call begins with a frame
   whose registers have no value, and leaves the callers' frames and what their local
@@ -932,9 +999,13 @@ What `Machine` contains and why:
   every memory is well formed. Not proved: that the memory a launch ends with is one the
   next can begin with. That needs `Step`.
 
-Not built in `Machine`: barrier state, operations in flight and the trace. They come with
-the first instructions that need them, because their shape depends on open questions of
-layer 3 (section 10). Which further kinds of state the core carries before the lock (for
+The state of a barrier is with the threads (`Thread.arrivals`, 2026-12-02, with `bar.sync`;
+8.5). So is what a thread keeps of its asynchronous copies (`Thread.copies`, 2026-12-02,
+with `cp.async`; 8.5): which of them are in no group yet, and the groups no wait has seen
+complete. The bytes of a copy are not kept, because a copy is performed when it is
+initiated; that it is in flight shows in the trace. The trace is no part of the machine
+either: it is read off a run (7.3). Further kinds of operations in flight (bulk copies,
+`mbarrier` objects) come with their instructions. Which further kinds of state the core carries before the lock (for
 example tensor memory) is decided by the coverage pass (section 11). Memory a module only
 declares (`.extern` with a size) is there only if the host's regions contain it: linking
 several modules is outside.
@@ -1084,7 +1155,47 @@ launch adds are in `Machine` (7.1).
 
 ### 7.3 `Trace`
 
-Status: decided that events keep their qualifiers; the event vocabulary is provisional.
+Status: built (2026-12-02, pilot 9; `Core/Trace/Basic.lean`, `Core/Trace/Lemmas.lean`),
+for memory operations, barriers, groups and asynchronous copies; the qualifiers of an
+access beyond `atomic` come with the instructions that have them. What was decided before
+is below; what was built:
+
+- *The trace is read off a run and is no part of it.* `Trace.ofRun` computes the events
+  beside `Run.exec`, from the state each step begins in (`Trace.ofStep`). Neither the
+  step nor the run nor any law about them is changed, and a statement about
+  `Run.Behaves` does not mention events. This answers open question 9: the events no
+  program performs (a barrier completes, threads execute a collective instruction
+  together, a thread exits) are computed from what `Step.completes?` and
+  `Step.meeting?` say of the state, by the same functions the step uses; the theorem
+  "leaving the events out gives the step" is not needed, because there is nothing to
+  leave out. What is proved instead: the trace of two stretches of a schedule is the
+  trace of the first and then that of the second (`Trace.ofRun_append`); the step that
+  completes a barrier has one event, for the threads the step moves on, and none if it
+  fails (`Trace.ofStep_parked`, after a review: the first version had the event also
+  for a failing step); the operations of the step of a thread are by that thread.
+- *Events* (`Trace.Event`): `at` (a thread executes the instruction at a place, one for
+  each step it takes at an instruction; the events of a thread are the way it took),
+  `op` (a load or a store: the thread, the memory, the address, the number of bytes,
+  what an atomic operation says of itself, and the asynchronous copy it belongs to if it
+  does; an access that faults is recorded too, as the last event of its run), `barrier` (a barrier completes for these threads), `group`, `initiate` and
+  `observe` (a thread initiates a copy; a wait saw copies complete), `exit`.
+- *Three properties*, each a check on the list and the proposition that it holds:
+  `Synchronized`, `RaceFree` and `Uniform` (9.1). What orders two operations: the order
+  of an agent's own operations, the completion of a barrier, and the initiation and the
+  observed completion of an asynchronous copy, whose operations are those of an agent
+  of its own (`Trace.step`). The exit of a thread orders nothing, and a group step
+  orders nothing: fewer edges make the premise harder to have.
+- *Checked* on runs that can be evaluated (`Tests/Kernels/Exchange.lean`, `Counter.lean`,
+  `Tests/Instructions/Bar.lean`, `CpAsync.lean`): the exchange kernel is synchronized and
+  uniform under the schedules tried, and not synchronized without its barrier, also
+  under a schedule that gives the right result; the counter is race free and not
+  synchronized; a kernel whose threads come to a barrier in different rounds of a loop
+  is not uniform; a load of the destination of a copy before a wait is not synchronized.
+- *Not built:* a proof of one of the properties for every schedule of a kernel (the
+  exchange kernel is the first to do it for); acquire and release patterns, fences,
+  proxies.
+
+Before (2026-11-25 to 2026-11-28): decided that events keep their qualifiers.
 Decided on 2026-11-25 that memory events are not produced apart: they are read off the
 record of a run (8.4). The record of an instruction lists every `load` and `store` with
 its access descriptor, address and value, and where the bytes are is a pure function of
@@ -1183,6 +1294,10 @@ program built from the primitives.
 | `sreg r` | `BitVec r.type.width` | the kernel computes it, looks it up or asks the oracle | yes |
 | `exactOf r i`, `keepExact r i c` | the exact values a register component holds besides its bits, one for each element of a packed type, or none | for multiply-add fusion (8.6); every write of the component drops them | yes |
 | `carry k`, `setCarry k c` | the carry flag of the thread, as an instruction of the kind `k` (addition or subtraction); a flag of the other kind cannot be read (`unsupported`, D15) | reading it has no meaning in the model while it has no value (reported as undefined; the spec only withholds the value): before one of the instructions of 9.7.2 wrote it, and after a call began or returned | yes |
+| `initiate dst n` | the number of the copy | the thread initiates an asynchronous copy to `n` bytes at `dst` of the shared memory of its CTA (`Thread.copies`); undefined if a copy of the thread that is in no group yet writes one of those bytes |
+| `commit` | nothing | the copies of the thread that are in no group become a group |
+| `await n` | the copies seen complete | all but the `n` most recent groups of the thread are seen complete, and are forgotten |
+| `arrive a count aligned waits` | nothing | the thread has arrived at barrier `a` of its CTA (`Thread.arrivals`); undefined for a barrier that is not one of the sixteen, a count that is not a multiple of the warp size, and threads of a warp at different aligned instructions; without a meaning for a count of 0, a second arrival before the barrier completes, and two counts at one barrier | yes |
 | `choices` | a list of numbers | what the launch lists for the position of the instruction (`Launch.choices`), nothing if it lists nothing: the choices the assembler may make there. `Sem.choice` is the one made this time: the one listed, 0 if none is, or the one the oracle names among several | yes |
 | `accuracy name` | a rational bound, or none | what the launch lists about the device under the name (`Launch.accuracy`), nothing if it lists none; for a result the spec leaves open (8.6). Asks nothing of the oracle | yes |
 | `addrOf v` | state space and offset | undefined for a variable without storage | yes |
@@ -1191,8 +1306,7 @@ program built from the primitives.
 | `load acc addr n` | `BitVec (8·n)` | `acc` is the access descriptor: so far the state space the instruction names, or none for a generic address, the variable the access must stay inside, and for a vector the size of an element, and for the two accesses of an atomic operation its `.sem` and `.scope` (`Access.atomic`); the synchronization of a plain load or store, and the proxy, to come. Undefined if the access faults. The address must be a multiple of `n`, which for a vector is the size of the whole vector | yes |
 | `store acc addr n v` | nothing | undefined if the access faults | yes |
 
-Not yet placed: stack allocation, barrier state, in-flight operations, synchronization
-events.
+Not yet placed: stack allocation, in-flight operations, synchronization events.
 
 - **An instruction asks; it does not compute what the kernel knows** (decided 2026-11-24).
   The first plan had one context record with the launch data, and special registers and
@@ -1820,6 +1934,13 @@ It is one transition, and a schedule names it by any one of its members.
     come to, and later executes it with them, is undefined here, because its visits are
     counted differently. The spec asks that the condition be evaluated identically "in
     conditionally executed code", and that thread evaluated it once more.
+
+    *What visits do not find* (2026-12-02, noted with barriers after a review): a
+    condition that is a branch around the instruction and not a guard on it. A lane
+    that branches around the `mma.sync` in the first round of a loop and comes to it in
+    the second has passed it as often as a lane that waits at it since the first: not
+    at all. They meet, where the spec has undefined behaviour. Visits tell the rounds
+    of a loop apart only for guards. See `Uniform` in 9.1.
   - *Rejected, after a review: the guard as part of the meeting.* In the first version a
     warp whose guards all failed met to skip the instruction in one step, so that a
     thread could not skip alone, come round a loop and meet threads that still waited
@@ -1969,6 +2090,217 @@ One transition is one of:
   advances. Example, `bar.sync`: phase 0 is always enabled and records the arrival,
   completing the barrier if this is the last arrival; phase 1 is enabled once the barrier
   has completed and moves on.
+- **Barriers: arrive, park, and one step that completes** (2026-12-02, with `bar.sync`;
+  `Step/Basic.lean`). The second phase is not a step of each waiting thread, as the
+  example above has it. A thread that executes `bar.sync` signals its arrival (the effect
+  `arrive`) and stays at the instruction in phase 1: it is parked, and cannot be
+  scheduled while its barrier is not complete. When it is complete, the step named by
+  any thread that waits there moves all the waiting threads on at once and takes the
+  arrival from every thread that had arrived (`Step.release`), so that the barrier is as
+  before its first arrival: "the waiting threads are restarted without delay, and the
+  barrier is reinitialized". One step for all needs no count of the times a barrier
+  completed, which a step for each waiter would need to know its own.
+  - *Where the state is.* A barrier has no record of its own. What is known of it is
+    which threads of the CTA have arrived since it last completed, and each thread keeps
+    its arrivals (`Thread.arrivals`: the barrier, the thread count, whether it waits,
+    whether the instruction was aligned, and where it stands). So what a step leaves as
+    it was needs no new part: a step of another thread leaves a thread as it was
+    (`Step.Kept.others`), and a step of the thread keeps its arrivals (`Step.Own`).
+  - *When it is complete, and for whom* (`Step.participants`). Without a count the
+    barrier is complete when every thread of the CTA that has not exited has arrived, and
+    for all of them. It is looked at when a waiting thread is to step and not when a
+    thread arrives, because such a barrier also becomes complete when the last thread
+    that was not there exits. With a count `b` it is complete when `b / 32` warps have
+    arrived, and for the threads of the first so many that arrived; an arrival has its
+    place in the order (`Arrival.stamp`). A warp has arrived when all its threads have
+    and none has exited (`Step.warpArrived`). On an RTX 5090 (`scripts/probes/bar.py`):
+    threads that exited, before or while others wait, are not waited for; one warp is a
+    count of 32; a count of 64 with one of two warps exited is never reached; sixteen
+    threads of a warp whose other sixteen exited are that warp (which the model does not
+    follow, see the second review below).
+  - *After a review (2026-12-02): only the warps that count are let go.* At first a
+    barrier with a count was complete when enough warps had arrived, and then every
+    thread that had arrived was moved on: also a thread whose own warp had not arrived,
+    which then ran ahead of its warp, and warps beyond the count. Now the step moves the
+    threads of the warps the barrier completes for, and only one of those can name it
+    (`Step.completes?`). The others go on waiting, for the next time. With more warps
+    arrived than the count asks, the first by arrival are taken, as a device that
+    completes a barrier the moment the count is reached would have it.
+  - *After a second review (2026-12-02): with a count, only whole warps.* A warp counted
+    as arrived when every thread of it that had not exited had arrived, as the spec's
+    "all non-exited threads from its warp" reads, and its place in the order was that of
+    its last arrival. So an exit could make a warp count, with a place before warps that
+    had arrived already: three warps, a count of 64, thirty-one threads of the first
+    wait, then the second and the third arrive and the barrier is complete for those
+    two; then the last thread of the first exits, and the first warp took the place of
+    the third. A barrier that is complete must stay complete for the same threads until
+    its step is taken, since which waiter is scheduled first is the schedule's. To place
+    such a warp rightly its exit would need a place in the order of arrivals, in a state
+    no thread keeps. Instead a warp of which a thread has exited does not count at a
+    barrier with a count, and a thread that waits at one in such a warp has no meaning
+    (`Step.broken`: it can be named, and its step is `unsupported`). Then nothing but
+    the step that completes the barrier changes which warps it is complete for: a warp
+    that arrives later is later in the order (its last arrival has a stamp above all
+    that are there), a warp that has arrived consists of parked threads, and an exit
+    makes no warp count. It is tested (`oneLeaves` in `Tests/Instructions/Bar.lean`)
+    and proved as a statement about two states (`Step.counted_stable`, 2026-12-02): if
+    the barrier is complete in a state, then in every state of the launch in which the
+    threads of the warps that had arrived are as they were, and every warp that has
+    arrived since is later in the order, it is complete for the same threads. What the
+    other threads did in between does not matter. `Interp.arrived_stamp` gives the
+    second condition for an arrival: its stamp is above all that are there. For the
+    proof the warps that have arrived are listed from the warps of the CTA
+    (`Step.warps`, `Step.warpStamp`, `Step.counted`) and not from the arrivals; what the
+    definitions give is the same. *Not proved* (asked for in a third review): that the
+    steps of a launch satisfy the two conditions, which needs that a thread with an
+    arrival that waits is parked, a fact about an instruction set and not about a
+    state. The barrier without a count is not touched: there, "non-exited threads"
+    stays as the spec has it.
+  - *Which threads are parked* (`Step.parked`): those in a later phase of a form the
+    instruction set marks as one a thread waits at (`Semantics.waits`). A module without
+    such a form, and without a collective one, has only ordinary steps (`Step.Plain`),
+    and that is decided from the module, not from a state.
+  - *Aligned* (after the same review). `bar.sync` is `barrier.sync.aligned`: "all threads
+    in CTA will execute the same `barrier{.cta}` instruction", and under a condition only
+    if "all threads in CTA evaluate the condition identically, otherwise behavior is
+    undefined". Three rules, each on the strict side:
+    - arrivals at one barrier, one of them aligned, are at one instruction, whichever
+      came first (the first version looked at the arriving thread's instruction only, so
+      the verdict depended on the order). Two threads of a warp at different ones:
+      undefined. Two warps at different ones: no meaning (`unsupported`), and not
+      undefined, because the spec's own example of a producer and a consumer has warps at
+      `bar.arrive` and at `bar.sync` on one barrier, and the device lets two warps at two
+      `bar.sync` meet (`two instructions`);
+    - when a barrier with an aligned arrival completes, a thread that was asked for and
+      has exited makes the step undefined (`Step.missing`): it did not execute the
+      instruction the others execute. The first version let it through, as for the
+      unaligned form. This is stricter than the device, which does not wait for such a
+      thread in either form; the spec's "non-exited threads" is kept for `barrier.sync`
+      without `.aligned`;
+    - an aligned barrier under a guard is not defined (the decoder says so). A thread
+      whose guard fails passes an instruction that others execute, and to tell that from
+      a thread that is only later needs the visits `mma.sync` has (`Thread.passed`).
+
+    Not found: a thread that is alive, never comes to an aligned instruction, and does
+    not exit. The others wait for it.
+
+    *Not found either, and it matters* (2026-12-02, after the second review): threads
+    that come to the same aligned instruction by different ways. Two threads in a loop
+    of two rounds, thread `t` executing `bar.sync 0` in round `t` and branching around
+    it in the other: they do not "evaluate the condition identically", the spec calls
+    it undefined, and here thread 0 in its first round and thread 1 in its second are
+    at one instruction and the barrier completes for both (`rounds` in
+    `Tests/Instructions/Bar.lean`). The function and position say where a thread is,
+    not how it came there. Nothing a thread keeps tells the two apart: each has executed
+    the instruction as often as the other, and a branch around an instruction is not a
+    pass of it (`Thread.passed` counts guards that fail). What would tell them apart is
+    the way each took, and comparing ways is too strict to be of use: a kernel in which
+    threads branch differently before a barrier that all of them then execute, as in
+    `if (i < n) s[i] = x[i]; __syncthreads();`, is valid, and to see that the barrier
+    is not under that condition is a fact about the control flow of the function, not
+    about a state. So it is not a check of the step. It is an obligation of whoever
+    states a theorem about a kernel with an aligned instruction, listed in `Trust`
+    (9.1), and a check on the trace of a run (`Trace.Uniform`, 7.3): `rounds` is not
+    uniform. The same holds for `mma.sync`.
+
+    *Nor: a thread of the CTA that leaves for good without coming to an aligned barrier
+    with a count* (after a third review). With a count the step asks only for the warps
+    that take part, so `bar.sync 0, 32` completes for one warp while the other has
+    returned without executing it. But an aligned instruction is one "all threads in
+    CTA" execute. A state cannot tell a thread that exited without coming to the
+    instruction from one for which the barrier completed earlier, so this too is left
+    to `Trace.Uniform`, which asks of every thread of the CTA that it goes the way the
+    barrier's threads took.
+  - *Laws* (2026-12-02; `Logic/Barrier.lean`, `Logic/Shared.lean`,
+    `Instructions/Steps.lean`).
+    - `Step.takes_of_at`: at an instruction that is not collective, what the step can do
+      is what the step of the thread can do, in any module. A module with a barrier is
+      not `Plain`, so its proofs go through this for the ordinary instructions.
+    - The arrival: `Bar.step_arrive`, from `Step.InCall.step_park`. The thread is in the
+      same call at the same instruction, in phase 1, with the arrival besides those it
+      had (`Step.Arrivals`); what `Kept` lists is as it was in the state with the arrival
+      recorded (`Step.arrivedAt`), as a step that writes the carry is said relative to
+      the state with the new carry. `Interp.arrived_ok` says when an arrival has a
+      meaning, from what is known of the other threads of the CTA.
+    - The step that completes: `Step.takes_release`, with exactly one outcome,
+      `Step.release`; `Step.release_spec` says what that state is (memories and launch
+      as they were, the threads it did not complete for as they were, each one it
+      completed for released) and `Step.released_of` what a released thread is;
+      `Step.completes?_of_all` is the case without a count, all threads arrived.
+    - Shared memory: `Step.InCall.loads_shared`, `stores_shared`, `step_store_shared`,
+      and `Ld.step_shared`, `St.step_shared`. An access that names `.shared` is to the
+      shared memory of the thread's CTA at the address cut to the width of a state
+      space, so these need nothing about where the windows are, where the laws for
+      global memory need `GlobalApart`.
+    - *Applied* (`Tests/Instructions/BarLaw.lean`): for a CTA of any number of threads
+      at `bar.sync 0`, the step of a thread that has not arrived has exactly one outcome,
+      in which it waits and the others are as they were (`arrive`); and when all wait,
+      the step named by any of them has exactly one outcome, in which every thread is at
+      the next instruction with no arrival left (`meet`). The states are not computed.
+    - *While a thread has not arrived* (after the second review):
+      `Step.not_ready_of_fresh`. A thread that waits at a barrier without a count cannot
+      be scheduled while a thread of its CTA that has not exited has no arrival at that
+      barrier (`Step.participants_none_of_fresh`; a barrier without a count is never
+      `broken`). Applied as `wait` in the same file: with one thread of the CTA still
+      before `bar.sync 0`, no thread that waits there can be named.
+    - *A kernel* (2026-12-02; `Kernels/Exchange`, 9.4): a row of threads that each
+      write a word, wait at `bar.sync 0` and read their neighbour's word, proved under
+      every schedule with these laws.
+  - *Not built:* `bar.arrive` (the arrival says whether its thread waits, so the state
+    carries it; and its trace must record the arrival apart from the completion, so
+    that what a producer does after it arrived is not put before the consumers) and
+    `bar.red`; laws for a barrier with a count and for the undefined cases; an applied law for a store to and a load from shared memory; a theorem about
+    a kernel under every schedule.
+- **Asynchronous copies** (2026-12-02, pilot 9; `Instructions/CpAsync.lean`).
+  `cp.async` "initiates an asynchronous copy operation" from global to shared memory and
+  "control will return to the executing thread before the copy operation is complete";
+  `cp.async.commit_group` makes a group of the copies of the thread that are in none;
+  `cp.async.wait_group N` waits "till only N or fewer of the most recent
+  cp.async-groups are pending".
+  - *The copy is performed in the step that initiates it.* The source is read and the
+    destination written at once; the thread keeps the numbers of its copies and their
+    groups (`Thread.copies`; the effects `initiate`, `commit`, `await`), and a wait
+    takes no time. This is one of the times a device may choose.
+  - *Why that is enough: the trace.* The load and the store of a copy carry its number
+    (`Access.copy`) and are, in the trace, operations of an agent of its own: after what
+    its thread did before it initiated the copy, before what the thread does after a
+    wait that saw it complete, and ordered with nothing else (7.3). "Once an
+    asynchronous copy operation is initiated, modifying the source memory location [...]
+    or reading from the destination memory location before the asynchronous operation
+    completes, exhibits undefined behavior" (9.7.10.28.1): every such access conflicts
+    with an operation of the copy and is not ordered with it, so the trace is not
+    `Synchronized`, also when the access is by the thread itself, and also when a
+    barrier lies between and the thread has not waited. In a synchronized trace no
+    operation of another agent that conflicts with the copy lies between its initiation
+    and the wait (a load of the source may), so it makes no difference to what is
+    loaded when in between the copy is performed.
+  - *What it costs, and what may be claimed* (narrowed after a second review). A
+    statement about a kernel with `cp.async` holds of the device only together with
+    `Trace.Synchronized` of its traces, and only as a statement about what the kernel
+    loads and about the memory after the waits. The state of the model between the
+    initiation and the wait already has the copied bytes, where the device may still
+    have the copy pending: a behaviour that ends just after a `cp.async` is
+    synchronized, and its shared memory is not what the device need have then. So a
+    claim about every prefix, as the exchange kernel's invariant makes, does not carry
+    to the bytes of a copy that no wait has seen complete. That a copy can be moved to
+    its initiation without changing what a synchronized execution loads, and its final
+    memory, is argued and not proved (9.1, with assumption A1).
+  - *Rejected.* Completion as an entry of the schedule of its own, as planned first: it
+    adds interleavings that a synchronized execution cannot tell apart, and makes the
+    schedule something else than a list of threads, which every law about a run would
+    have to follow. A check in the handler of `load` and `store` against copies in
+    flight, which would make the step itself undefined for an early access: every
+    memory law and every kernel proof would carry that no copy is in flight. (A review
+    was asked before building, and chose the same.)
+  - *Undefined in the step:* two copies of one group to the same bytes
+    (9.7.10.28.3.2), and an access that faults (a misaligned address ends the launch
+    on the device).
+  - *Checked:* 43 probes of the forms against `ptxas`; twenty kernels of one thread on
+    an RTX 5090 (`scripts/probes/cp.py`), the same in the model
+    (`Tests/Instructions/CpAsync.lean`). On the device a load before the wait finds the
+    copied bytes; nothing is taken from that.
+  - *Not built:* a source size and `ignore-src`; cache hints; `cp.async.bulk`;
+    completion through an `mbarrier`; laws for these steps; a kernel with a theorem.
 - Reasons: in `Synchronized` executions another thread cannot observe a state inside an
   instruction, so finer steps add interleavings without adding behaviours we could trust;
   per-instruction lemmas are statements about one transition; every transition is total
@@ -2319,10 +2651,30 @@ Status: decided as the approach; the exact predicates are provisional.
 `Trust` is the one place that lists the gaps between the model and real hardware that Lean
 cannot check. Each is a named predicate, and theorems carry them as hypotheses.
 
-1. **`Synchronized trace`**: any two memory events from different threads that overlap, at
-   least one a write, are ordered by *happens-before*: the transitive closure of program
-   order and synchronization edges (barrier completion, a release observed by an acquire,
-   thread start and end), computed from the trace.
+1. **`Synchronized trace`** (`Trace.Synchronized`, built 2026-12-02; 7.3): any two
+   memory operations of different agents that overlap, at least one a store, are
+   ordered by *happens-before*, computed from the trace: the order of an agent's own
+   operations, the completion of a barrier, and the initiation and the observed
+   completion of an asynchronous copy. (Planned first with more edges: a release
+   observed by an acquire, and thread start and end. They are not there; fewer edges
+   make the premise harder to have.)
+   - *What the check is about* (stated after a review). The memories of the model: byte
+     arrays that do not alias, one address for a byte. Two mappings of one allocation
+     at different addresses would pass as disjoint; the model has none, and a launch
+     whose host memory has them is outside it. All operations are in the generic proxy.
+     Operations are compared by their bytes: a vector access is one operation on all its
+     bytes, and operations of different widths conflict when they share a byte.
+   - *`RaceFree`* (`Trace.RaceFree`) is the spec's own notion (8.7.1): conflicting
+     operations are ordered, or morally strong relative to each other, which here means
+     both part of an atomic operation whose scope includes the other thread, on the
+     same bytes. A synchronized trace is race free (`Trace.raceFree_of_synchronized`).
+     The counter (`Kernels/Counter`) is race free and not synchronized; its theorem is
+     about the model under every schedule and does not rest on A1.
+   - *Asynchronous copies.* The model performs a copy when it is initiated (8.5). A1 is
+     taken to include that, for a synchronized execution, what the threads load and the
+     memory after the waits are as with a copy performed at any time the spec allows.
+     It does not include the bytes of a destination before a wait has seen the copy
+     complete.
    **Assumption A1**: for executions satisfying this, the spec's memory model (chapter 8)
    allows no outcome beyond the sequential ones, at any granularity of interleaving. The
    argument would go through the Coherence and Causality axioms (8.10.1, 8.10.6) and the
@@ -2357,7 +2709,7 @@ cannot check. Each is a named predicate, and theorems carry them as hypotheses.
      mode (`Instructions.explicitRounding`) has nothing to fuse under any assembler that
      keeps to the spec.
 3. **Admissible oracle**: the values the oracle supplies respect the spec's bounds.
-4. **Target floor**: `Config.hasSemantics`.
+4. **Target and version floor**: `LModule.inScope` (`Config.hasSemantics` of all the code of the module, and PTX 7.0 or later).
 6. **Room for the calls**: the local memory of a thread has room for the frames of the
    calls the program makes, placed as the oracle says (8.5). If it has not, there is no
    answer that fits and the model has no behaviour for the program; the device would
@@ -2369,6 +2721,44 @@ cannot check. Each is a named predicate, and theorems carry them as hypotheses.
    variables of every call, `Start.placesNamed` for both when a launch begins (7.2). Assumption: the assembler keeps every variable an
    instruction of the code names. A variable it drops has no storage on the device, and
    the core then asks nothing of it.
+
+7. **Aligned instructions are reached alike** (`Uniform`; 2026-12-02, after a review of
+   barriers). An aligned instruction (`mma.sync`, `bar.sync` and `barrier.sync.aligned`)
+   is one that all threads of the warp, or of the CTA, execute, and "in conditionally
+   executed code" only if all of them "evaluate the condition identically, otherwise
+   behavior is undefined". The step finds the cases a state shows: threads at different
+   aligned instructions, a thread that exited, and for an aligned collective
+   instruction a guard that holds for one thread and fails for another on the same
+   visit (8.5; an aligned barrier under a guard is not defined at all). It does not find threads
+   that come to the same instruction by different ways, in different rounds of a loop
+   for one, and gives such an execution a meaning where the spec gives none.
+   - *What is assumed of an execution.* Every time an aligned instruction is executed,
+     the threads that execute it together have evaluated alike every condition the
+     instruction is executed under. For a kernel in which every thread executes the same
+     aligned instructions in the same order, each the same number of times in each round
+     of each loop, that holds.
+   - *How it is to be discharged.* Unlike the items above it is a property of the model's
+     own executions, so it can be proved and not only assumed: as a predicate on the
+     trace of an execution, proved for each kernel, as `Synchronized` is.
+   - *The predicate* (`Trace.Uniform`, 2026-12-02; 7.3). The threads a barrier completes
+     for by an aligned instruction took the same way to it, the same instructions in
+     the same order from the start of the launch; every thread of the CTA goes that way
+     too (its way in the whole trace begins with it, or it is still on it and has not
+     exited), whether the barrier completes for it then or not; and the threads of an
+     aligned group took the same way. The second part was added after a review: with a
+     thread count a barrier completes for some warps, and the first version did not ask
+     anything of the others.
+   - *What it does not say* (after a second review). It speaks of the barriers that
+     complete. A barrier that never completes, because the threads it waits for left
+     (`bar.sync 0, 64` with one warp of two returned), has no event, and the trace is
+     uniform while the launch cannot end. So a theorem for the device needs, besides
+     `Uniform`, that the launch ends from every state it can reach, as `exchanges` has
+     it. To see it in the trace, an arrival by an aligned instruction would have to be
+     an event of its own, which also `bar.arrive` will need.
+   - *It is the strict form.* Threads that branch differently before an aligned
+     instruction that none of the branches is a condition of are valid by the spec and
+     not uniform. The form that accepts them speaks of the control flow of the
+     function, and is open. None of the kernels with a theorem has a branch.
 
 Most of these are properties proved about a specific kernel or checked by inspection. What is
 taken on faith is the link behind each one.
@@ -2731,9 +3121,11 @@ is given a second time for the real number a value stands for.
 
 ### 9.4 `Kernels`: theorems about programs
 
-Status: begun (2026-11-30). Two kernels: one of one thread, with its statement, the proof
-of it, and the bound against the exact result; and one of every thread of a launch, with
-a theorem about every schedule (2026-12-02).
+Status: begun (2026-11-30). Three kernels: one of one thread, with its statement, the
+proof of it, and the bound against the exact result; one of every thread of a launch,
+with a theorem about every schedule (2026-12-02); and one with a barrier, with a theorem
+about every schedule that includes that every behaviour can be continued to the end
+(2026-12-02).
 
 A kernel with a theorem about it is neither core nor instruction nor test. Each has a
 directory in `Kernels/`, outside `PTXLean/` and free of Mathlib (2.1).
@@ -2742,6 +3134,15 @@ directory in `Kernels/`, outside `PTXLean/` and free of Mathlib (2.1).
 tree (`Kernels/Syntax.lean` has short names for its parts). That value is linked for the
 theorems and printed for the assembler (`PTX.Print.module`), so the text that is run
 cannot drift from the kernel that is proved; no copy is kept as text.
+
+**The module is the checked module** (2026-12-02, after a review). Linking asks nothing
+of versions and targets: a module with `szext` under PTX 7.0 links, and a machine starts
+on it. So each kernel has two theorems beside its linked module: `valid`, that the
+module passes the check of the instruction library with the feature table
+(`Instructions.checkModule`), and `checked`, that what the check returns is the module
+its theorems are about (from `link_of_check`: the check adds conditions and does not
+change what is linked). An edit of a kernel that makes it invalid PTX for its version
+and target stops the build.
 
 **The statement before the proof.** What is to be proved about a kernel is a definition
 (a `Prop`), written and checked by Lean before the lemmas for it exist; the proof is
@@ -2849,6 +3250,45 @@ done: a harness that does this, as `dotcheck` does for the dot product; the hand
 kernel of `scripts/probes/atom.py`, which is run with the other probes, has the same five
 instructions and two more that store what each thread got back.
 
+**Neighbours across a barrier** (`Kernels/Exchange`, 2026-12-02).
+
+- *The kernel* (`Exchange.module`, eleven instructions): the buffer is a row of records
+  of two words, one for each thread of the block and one more. Thread `t` computes the
+  address of its record from `%tid.x` (`cvt.u64.u32` and three doublings), writes
+  `8 * t` to its first word, waits at `bar.sync 0`, reads the first word of record
+  `t + 1`, and writes what it read to its second word. No two threads write the same
+  word; the only word one thread writes and another reads is written before the barrier
+  and read after it.
+- *The theorem* (`Exchange.exchanges`). For every launch of one CTA that is a row of `n`
+  threads, with a buffer whose record words can be stored to and whose word behind the
+  records holds `x`: no behaviour fails, whatever the schedule; when all threads have
+  exited, every record holds what its thread gave and what the next thread gave (`x`
+  for the last); and every behaviour can be continued to one after which all threads
+  have exited. The last is more than the counter has (there, that some schedule ends):
+  no schedule leads to a state from which the launch cannot end.
+- *The proof* is an invariant in two phases (`Inv`, `PhaseA`, `PhaseB`). Before the
+  barrier completes every thread is on its way to it or waits at it, with how far it
+  has come and what its registers hold (`Pre`); after it, every thread is on its way
+  from it or has exited (`Post`). A step of an ordinary instruction is the step of its
+  thread (`Step.takes_of_at`) with the law of the instruction, and leaves the rest as
+  it was (`Moved`, which also says which word it stored to). A thread that waits has no
+  step while another has not arrived (`Step.not_ready_of_fresh`), and when all wait the
+  step named by any of them completes the barrier (`Step.takes_release`). Progress is
+  by running each thread to the barrier, completing it, and running each to its end.
+- *Hypotheses.* The block is `⟨n, 1, 1⟩`, so that `%tid.x` is the number of the thread;
+  `n ≤ 2^32`; and the records and the word behind them end below `2^64`. A review
+  noted that the first follows from the limits of a launch and the second reserves four
+  bytes behind the last access; both are kept as they are.
+- *Checked*: launches of one and three threads in the model under schedules, the
+  kernel without the barrier (another result under one schedule), and the theorem
+  applied to a launch (`Tests/Kernels/Exchange.lean`); the kernel as printed from the
+  module on an RTX 5090 with 3, 64, 100 and 1024 threads, twenty launches each
+  (`scripts/probes/bar.py`, `neighbours`).
+- *Not proved:* `Trace.Synchronized` and `Trace.Uniform` of its traces for every
+  schedule (they are checked for the schedules of the tests); a kernel that uses the
+  barrier twice; the same on shared memory, which needs the address of a variable in a
+  register (`mov` of a name is not defined).
+
 ## 10. Open questions
 
 1. **The effect set.** The list of section 8.2 has unplaced items. The split between
@@ -2860,6 +3300,10 @@ instructions and two more that store what each thread got back.
    an accept, joined by the kernel in one step of the group (8.3, 8.5).
 4. **Completion of in-flight operations.** Whether the kernel defines what completing each
    kind of record does, or the instruction definition supplies a completion program.
+   For `cp.async` neither (2026-12-02): the copy is performed when it is initiated, and
+   that it is in flight is a matter of the trace (8.5). Whether that carries to bulk
+   copies and to completion through an `mbarrier`, where another thread can observe the
+   completion, is open.
 5. **Interpreters and how they relate.** Decided: one handler, a function of the machine and
    an oracle; the relational reading is "for some oracle" (8.1); the record of a run comes
    from `Prog.log` with that handler, and what the oracle must respect is stated on it
@@ -2874,7 +3318,20 @@ instructions and two more that store what each thread got back.
    it needs a further argument. The accesses of an `atom` carry a mark for that
    (`Access.atomic`, 8.2), and the theorem about a counter (8.5) is stated of all schedules
    without the predicate; what the predicate says of such accesses is to be decided with
-   `Trace`.
+   `Trace`. Proposed for then (2026-12-02, after a review): two predicates and not one
+   with an exemption. `Synchronized` stays as assumption A1 has it, every conflicting pair
+   ordered by happens-before, atomics included; `RaceFree` is the spec's weaker notion,
+   in which morally strong operations do not race, and it is what a kernel such as the
+   counter can be proved to have. That a counter of atomics behaves sequentially is then
+   argued for that case, not obtained by weakening the premise of A1. Built so
+   (2026-12-02): `Trace.Synchronized` and `Trace.RaceFree` (7.3, 9.1).
+9. **Events that no program performs.** The record of a step lists the effects of its
+   program. The completion of a barrier, the exit of a thread and, later, the completion
+   of a copy are steps of the kernel, so their events have to come from the step
+   machinery, and a theorem has to say that leaving the events out gives the step as it
+   is defined now (noted in a review, 2026-12-02). Decided otherwise (2026-12-02): the
+   trace is computed beside the run from the states the steps begin in, so the step
+   carries no events and there is nothing to leave out (7.3).
 
 ## 11. Conditions for locking the core
 
@@ -3257,6 +3714,14 @@ All on 2026-11-16.
 | A collective instruction is two programs for each thread, an offer and an accept; the kernel makes the threads its mask names meet and advances them in one step, named in a schedule by any member. A guard that fails skips the instruction for that thread alone, and the others wait. A thread that waits cannot be scheduled. `Run` says which threads a step advances (2026-12-01, with `shfl.sync`, after a review) | 8.3, 8.5, 8.6 |
 | An aligned collective instruction (`mma.sync`) is executed by the 32 lanes of the warp at one place: a thread executes it when it is there and its guard holds; a thread whose guard fails goes on alone. Undefined: a thread at the place whose guard fails while another's holds, a thread that executes another aligned instruction, a thread that has exited. A warp of fewer threads has no meaning in the model. A floating-point `mma.sync` will have its result open, with what is known of it a named accuracy contract that laws take as a hypothesis, not a bound built into the instruction (2026-12-01, after two reviews) | 8.3, 8.5 |
 | The condition of an aligned instruction is compared by visits: a thread records the aligned instructions it passes without executing (`Thread.passed`), a place includes how often it passed the instruction there, and only threads on the same visit are compared; a thread that has passed more often than one that executes is undefined. Before, any two threads at the place were compared, which called a loop undefined whose guard is false for all in one round and true for all in the next (2026-12-02, after a review) | 8.5 |
+| A barrier of a CTA is the arrivals its threads keep (`Thread.arrivals`), written by the effect `arrive`; a thread that waits is parked at its instruction in a later phase; a barrier is complete when the warps that count have arrived, exited threads left out, looked at when a waiter is to step; the step named by any thread it completes for moves those threads on and clears their arrivals, and with a count those are the threads of the first warps that arrived, a warp counting only whole (a thread that waits in a warp of which one has exited is `unsupported`, so that an exit cannot change which warps a complete barrier is complete for; after a second review). For an aligned barrier the arrivals are at one instruction and no thread that was asked for has exited, else undefined, and a guard is not defined. Not a second step of each waiter, as sketched before (2026-12-02, with `bar.sync`) | 7.1, 8.2, 8.5 |
+| That the threads which execute an aligned instruction together came to it alike (same round of a loop, same branches the instruction is under) is not checked by the step: a state does not show it, and comparing the ways threads took rejects valid kernels. It is a named obligation (`Uniform`), to become a predicate on the trace that a kernel theorem proves. Holds for `bar.sync` and `mma.sync` (2026-12-02, after a review) | 8.5, 9.1 |
+| The trace of a run is read off beside it (`Trace.ofRun`) and is no part of the machine or the step; events: where a thread is at each step, memory operations from the record of the step's programs, barrier completions and groups from the step's own functions, exits. `Synchronized`, `RaceFree` and `Uniform` are checks on it. Happens-before is program order, barrier completion, and the initiation and observed completion of a copy; not thread exit (2026-12-02) | 7.3, 9.1 |
+| `cp.async` performs its copy in the step that initiates it; the thread keeps only the numbers and groups of its copies; in the trace the operations of a copy are those of an agent of its own, so that an access the spec calls undefined in the window makes the trace not `Synchronized`. A theorem about a kernel with `cp.async` is meaningful only together with that. Not a schedule entry for the completion, and not a check in the memory handler (2026-12-02, after asking a review) | 8.5, 9.1 |
+| `Uniform` asks of every thread of the CTA that it goes the way the threads of an aligned barrier completion took, not only of those the barrier completes for (2026-12-02, after a review) | 7.3, 9.1 |
+| A barrier with a count that is complete stays complete for the same threads between two states in which the threads of the arrived warps are the same and later warps are later in the order (`Step.counted_stable`); the warps are listed from the warps of the CTA for it (2026-12-02, after a review) | 8.5 |
+| The instruction library has one feature table (`Instructions.table`), compared with `ptxas` on a grid of versions and targets. A form that was removed (`vote` and `shfl` without `.sync`) is decoded and gated by two clauses, the second with the new target rule `between`; it has no program. The floor of a launch is about the whole module, `LModule.inScope`: PTX 7.0 or later and all code for `sm_70` or higher, where before it was the target of the entry (2026-12-02, pilot 10, after two reviews) | 5.1 |
+| `vote.sync` is a collective form, as `shfl.sync`; the key the threads agree on begins with a number for the instruction, so that threads at different collective instructions never meet (2026-12-02) | 8.5 |
 | The carry flag has the kind of instruction that wrote it, an addition or a subtraction (`FlagKind`); the effects that read and write it name their kind, and a read of the other kind is `unsupported`, because the device keeps the flag of a subtraction the other way round (D15). `sub.cc` and `subc` are defined with it (2026-12-02) | 7.1, 8.2 |
 | The carry flag is read and written by two effects; it has no value until it is written and after a call, and the model gives a read of it then no meaning, reported as undefined behaviour (a restriction of the model: the spec only says the flag is not preserved, and the device reads 0 before, and keeps it across a call). A step that writes it is said relative to the state with the new carry (`Step.carried`), as a store to global memory is said relative to the state with the new memory; a step that does not write it keeps it, through `Step.Own` (2026-12-01, with `add.cc` and `addc`) | 8.2, 9.2 |
 | What a device is taken to do where the spec leaves a result open is a bound listed in the launch record under a name (`Launch.accuracy`), read by an effect; an instruction holds the oracle's answer to it, and to nothing more than the spec where none is listed. Not a hypothesis about the oracle's answers, which would need the record of a run to be stated (2026-12-01) | 8.2, 8.6 |

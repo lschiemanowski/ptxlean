@@ -69,7 +69,9 @@ different modes or masks never meet, and wait.
 below, all threads in `membermask` must execute the same `shfl.sync` instruction in
 convergence, and only threads belonging to some `membermask` can be active when the
 `shfl.sync` instruction is executed. Otherwise, the behavior is undefined." The form
-names the feature `shfl.sync`, which a table is to give to `sm_70` and higher only.
+names the feature `shfl.sync`, which the table has as the spec does, from PTX 6.0 on
+`sm_30` and higher. That only the rule of `sm_70` is executed is the floor of a launch:
+all the code of a module that is launched is for `sm_70` or higher (`LModule.inScope`).
 
 Follows `ptxas` where the spec does not say: `d` and `a` are registers of 32 bits of any
 type, `b` and `c` too, the mask is one of an integer or bit type; `a`, `b`, `c` and the
@@ -176,6 +178,75 @@ def decode (i : LInstr) : Except DecodeError Form := (parse i).bind (checked For
 higher for which threads meet. -/
 def feature : Feature := ⟨"shfl.sync"⟩
 
+/-! ## `shfl` without `.sync`: a removed form
+
+`shfl.mode.b32 d[|p], a, b, c` (9.7.10.5): "introduced in PTX ISA version 3.0", "requires
+`sm_30` or higher", "deprecated in PTX ISA version 6.0 in favor of `shfl.sync`", and "not
+supported on `sm_70` or higher starting PTX ISA version 6.4". As `vote` without `.sync`
+(`Instructions/Vote.lean`), it is decoded, so that the check of a module can say where it
+is PTX, and has no program. No machine comes to it: from PTX 7.0 on the targets that
+have it are below `sm_70`, and a launch asks that the module is of 7.0 or later and all
+of its code for `sm_70` or higher (`LModule.inScope`). The program stops as `unsupported`.
+
+Follows `ptxas` (with PTX 6.3, the one version at hand that has the form): the mode and
+the type come in either order, and a component of a vector register is a destination. -/
+
+/-- `shfl.mode.b32 dst|p, a, b, c`, without `.sync` and without a mask. -/
+structure Legacy where
+  mode : Mode
+  dst  : LAtom
+  p    : Option LAtom
+  a    : LAtom
+  b    : LAtom
+  c    : LAtom
+deriving DecidableEq, Repr
+
+def Legacy.typed (f : Legacy) : Bool :=
+  Sem.canWrite .b32 f.dst && f.p.all (Sem.canWrite .pred ·) && Sem.canRead .b32 f.a &&
+    Sem.canRead .b32 f.b && Sem.canRead .b32 f.c
+
+/-- The instruction is `shfl` without `.sync`. -/
+def claimsLegacy (i : LInstr) : Bool := i.opcode == "shfl" && !i.mods.contains "sync"
+
+def parseLegacy (i : LInstr) : Except DecodeError Legacy :=
+  -- The mode and the type come in either order, as for `shfl.sync`.
+  match i.mods.filter (· != "b32"), i.operands with
+  | [m], [d, .atom a, .atom b, .atom c] =>
+    match modes.lookup m, dests d with
+    | none, _ => invalid "shfl: a mode is expected"
+    | _, none => invalid "shfl: the destination is not a register or a pair"
+    | some mode, some (dst, p) =>
+      if i.mods.length != 2 then invalid "shfl: a mode and the type .b32 are expected"
+      else if !(isRegister dst && Sem.canWrite .b32 dst) then
+        invalid "shfl: the destination is not a register of 32 bits"
+      else if !p.all isPredDest then
+        invalid "shfl: the second destination is not a predicate register"
+      else if !([a, b, c].all isValue && Sem.canRead .b32 a && Sem.canRead .b32 b &&
+          Sem.canRead .b32 c) then
+        invalid "shfl: an operand does not fit"
+      -- A component of a vector register is a destination here: the form has no program,
+      -- and what is asked of it is where it is PTX.
+      else .ok ⟨mode, dst, p, a, b, c⟩
+  | _, _ => invalid "shfl: a mode, the type .b32, a destination and three sources are \
+      expected; with a mask, .sync"
+
+def decodeLegacy (i : LInstr) : Except DecodeError Legacy :=
+  (parseLegacy i).bind (checked Legacy.typed)
+
+/-- `shfl` without `.sync`: PTX 3.0 and `sm_30`, and from PTX 6.4 below `sm_70` only. -/
+def removedFeature : Feature := ⟨"shfl without .sync"⟩
+
+def featuresLegacy (_ : Legacy) : List Feature :=
+  DataType.b32.feature?.toList ++ [removedFeature]
+
+/-- The form has no program: no module the model is for has it (`LModule.inScope`). -/
+def execLegacy (_ : Legacy) : Prog Eff Control :=
+  Sem.unsupported "shfl without .sync: a form of the targets below sm_70"
+
+theorem typed_of_decodeLegacy {i : LInstr} {f : Legacy} (h : decodeLegacy i = .ok f) :
+    f.typed = true :=
+  typed_of_bind_checked h
+
 def features (_ : Form) : List Feature := DataType.b32.feature?.toList ++ [feature]
 
 /-- **The source lane of a thread**, and whether it is in range: for the lane of the
@@ -196,9 +267,13 @@ def source (mode : Mode) (lane b c : Nat) : Nat × Bool :=
     if minLane ||| (bval &&& rest) ≤ maxLane then (minLane ||| (bval &&& rest), true)
     else (lane, false)
 
-/-- On what terms a thread meets others: the mode, and the lanes its mask names. -/
+/-- On what terms a thread meets others: the instruction and its mode, and the lanes its
+mask names. The first number of the key is the instruction's (0 for `shfl.sync`, 1 for
+`vote.sync`): the kernel compares keys and not instructions, so that two `shfl.sync` of
+the same text at two places meet, and a thread at one collective instruction must not
+meet a thread at another. -/
 def meets (f : Form) : Prog Eff Meet :=
-  (Sem.read .u32 f.mask).bind fun mask => .pure { key := [f.mode.code], mask := mask.toNat }
+  (Sem.read .u32 f.mask).bind fun mask => .pure { key := [0, f.mode.code], mask := mask.toNat }
 
 /-- What a thread offers: its `a`, and with it its `b` and its `c`, which are for itself. -/
 def offer (f : Form) : Prog Eff (List Nat) :=
@@ -250,7 +325,7 @@ variable {d : Decls} {id : ThreadId}
 /-- The terms of a form whose mask reads as `mk`: its mode, and the lanes of `mk`. -/
 theorem run_meets {s : Exec} (f : Form) {mk : BitVec DataType.u32.width}
     (hm : Interp.Reads d id .u32 f.mask s mk) :
-    Interp.run d id (meets f) s = .ok (⟨[f.mode.code], mk.toNat⟩, s) := by
+    Interp.run d id (meets f) s = .ok (⟨[0, f.mode.code], mk.toNat⟩, s) := by
   unfold meets
   rw [Interp.run_bind_of_ok _ _ hm]
   rfl

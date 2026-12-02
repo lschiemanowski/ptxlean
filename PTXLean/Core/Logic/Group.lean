@@ -525,10 +525,11 @@ theorem takes_group {s s' : Exec} {ms : List (ThreadId × Collective × List Nat
     (hacc : Accepts m (brought ms) ms (enter id s) s') (out : Except Failure Exec) :
     Takes sem m id s out ↔ out = .ok s' := by
   have hstep : step sem m id s = .ok s' := by
-    rw [step_eq, hm]
+    rw [step_eq s (parked_of_meeting? hm), hm]
     exact hacc.accepts
-  have hready : ready sem m id s = true := by unfold ready; rw [hm]
-  have hallowed : Allowed sem m id s := by unfold Allowed; rw [hm]; exact hacc.admitted
+  have hready : ready sem m id s = true := by rw [ready_eq s (parked_of_meeting? hm), hm]
+  have hallowed : Allowed sem m id s := by
+    rw [allowed_eq s (parked_of_meeting? hm), hm]; exact hacc.admitted
   constructor
   · rintro ⟨_, _, ht⟩
     rw [hstep] at ht
@@ -939,21 +940,24 @@ theorem meeting?_eq_of_mem {s : Exec} {ms : List (ThreadId × Collective × List
 theorem step_eq_of_mem {s : Exec} {ms : List (ThreadId × Collective × List Nat)}
     (h : meeting? sem m id s = some (.ok (some ms))) {j : ThreadId} (hj : j ∈ ms.map (·.1)) :
     step sem m j s = step sem m id s := by
-  rw [step_eq, step_eq, meeting?_eq_of_mem h hj, h, enter_congr (cta_of_mem_meeting? h hj)]
+  rw [step_eq s (parked_of_meeting? (meeting?_eq_of_mem h hj)), step_eq s (parked_of_meeting? h),
+    meeting?_eq_of_mem h hj, h, enter_congr (cta_of_mem_meeting? h hj)]
 
 /-- It advances the same threads. -/
 theorem movers_eq_of_mem {s : Exec} {ms : List (ThreadId × Collective × List Nat)}
     (h : meeting? sem m id s = some (.ok (some ms))) {j : ThreadId} (hj : j ∈ ms.map (·.1)) :
     movers sem m j s = movers sem m id s := by
-  unfold movers
-  rw [meeting?_eq_of_mem h hj, h]
+  rw [movers_eq s (parked_of_meeting? (meeting?_eq_of_mem h hj)), movers_eq s (parked_of_meeting? h),
+    meeting?_eq_of_mem h hj, h]
 
 /-- **And it has the same outcomes**, the answers of the oracle that are left included. -/
 theorem takes_iff_of_mem {s : Exec} {ms : List (ThreadId × Collective × List Nat)}
     (h : meeting? sem m id s = some (.ok (some ms))) {j : ThreadId} (hj : j ∈ ms.map (·.1))
     (out : Except Failure Exec) : Takes sem m j s out ↔ Takes sem m id s out := by
-  unfold Takes ready Allowed
-  rw [step_eq_of_mem h hj, meeting?_eq_of_mem h hj, h, enter_congr (cta_of_mem_meeting? h hj)]
+  unfold Takes
+  rw [ready_eq s (parked_of_meeting? (meeting?_eq_of_mem h hj)), ready_eq s (parked_of_meeting? h),
+    allowed_eq s (parked_of_meeting? (meeting?_eq_of_mem h hj)), allowed_eq s (parked_of_meeting? h),
+    step_eq_of_mem h hj, meeting?_eq_of_mem h hj, h, enter_congr (cta_of_mem_meeting? h hj)]
 
 /-! ## A thread that passes an aligned instruction -/
 
@@ -1001,8 +1005,8 @@ theorem Kept.pass {s s' : Exec} (h : Kept id s s') (site : Nat × Nat) :
     | some t1 =>
       rw [e] at hth'
       cases hth'
-      obtain ⟨th, e0, d0, l, c, p⟩ := h.own t1 e hd
-      refine ⟨{ th with passed := site :: th.passed }, ?_, d0, l, c, congrArg (site :: ·) p⟩
+      obtain ⟨th, e0, d0, l, c, p, a⟩ := h.own t1 e hd
+      refine ⟨{ th with passed := site :: th.passed }, ?_, d0, l, c, congrArg (site :: ·) p, a⟩
       rw [thread?_pass, e0]
       rfl
 
@@ -1046,15 +1050,16 @@ theorem InCall.takes_pass {s : Exec} {fr : Frame} {rest : List Frame} {st : LStm
     simp [ha]
   obtain ⟨s1, hb, hin, hk⟩ := h.step_skip (sem := sem) hat (hg.fails h)
   have hstep : step sem m id s = .ok (Step.pass id (fr.func, fr.pc) s1) := by
-    rw [step_eq, hm]
+    rw [step_eq s (parked_of_collective? hcol), hm]
     show alone sem m id s = _
     unfold alone
     rw [hsite]
     have : Step.thread sem m id s = .ok s1 := hb.2
     rw [this]
     rfl
-  have hready : ready sem m id s = true := by unfold ready; rw [hm]
-  have hallowed : Allowed sem m id s := by unfold Allowed; rw [hm]; exact hb.1
+  have hready : ready sem m id s = true := by rw [ready_eq s (parked_of_collective? hcol), hm]
+  have hallowed : Allowed sem m id s := by
+    rw [allowed_eq s (parked_of_collective? hcol), hm]; exact hb.1
   refine ⟨_, fun out => ⟨?_, ?_⟩, hin.pass _, hk.pass _⟩
   · rintro ⟨_, _, ht⟩
     rw [hstep] at ht

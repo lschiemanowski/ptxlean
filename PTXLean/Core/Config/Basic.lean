@@ -53,7 +53,8 @@ def targetValid (c : Config) : Bool := c.arch.validAt c.version
 
 /-- The target floor: this formalization gives dynamic semantics only to targets `sm_70` and
 later, where the spec's memory consistency model and independent thread scheduling apply
-(spec 3.2, 8.1). Modules for older targets can be checked but not run. -/
+(spec 3.2, 8.1). Modules for older targets can be checked but not run: a launch asks this
+of all the code of the module (`LModule.inScope`). -/
 def hasSemantics (c : Config) : Bool := 70 ≤ c.arch.canonNum
 
 end Config

@@ -8,6 +8,9 @@ public import Kernels.Dot.Proof
 public import Kernels.Counter.Basic
 public import Kernels.Counter.Example
 public import Kernels.Counter.Proof
+public import Kernels.Exchange.Basic
+public import Kernels.Exchange.Example
+public import Kernels.Exchange.Proof
 
 /-!
 # Kernels
@@ -22,4 +25,8 @@ reals is in `Kernels/Reals`, which may import `PTXLean.Reals` and Mathlib.
 * `Kernels/Counter`: one word of global memory that every thread of a launch adds to with
   `atom.add`, after loading its address and computing its number. The kernel, and that no
   addition is lost under any schedule, from the launch on (`Counter.counts`).
+* `Kernels/Exchange`: a row of threads, each of which writes a word, waits at `bar.sync`,
+  and reads the word its neighbour wrote. The kernel, and that under any schedule no
+  behaviour fails, every thread has read what its neighbour wrote when the launch has
+  ended, and every behaviour can be continued to the end (`Exchange.exchanges`).
 -/

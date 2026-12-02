@@ -50,6 +50,7 @@ What each effect does:
 | `writeReg`, `writeComp` | changes that register and nothing else |
 | `exactOf`, `keepExact` | the exact value a register component of the current call holds besides its bits; a write of the component drops it |
 | `carry`, `setCarry` | the carry flag of the thread, with the kind of instruction that wrote it; reading it is undefined while it has no value: before it was written, and after a call began or returned; and has no meaning in the model for an instruction of the other kind |
+| `arrive` | the thread has arrived at a barrier of its CTA (`arrived`): the arrival is recorded with the thread; undefined or without a meaning where the arrival is not one the spec describes |
 | `choices` | what the launch lists for the position of the instruction (`Launch.choices`), nothing if it lists nothing; `Sem.choice` takes the one that is listed, or asks the oracle which of several |
 | `accuracy` | the bound the launch lists under the name (`Launch.accuracy`), nothing if it lists none |
 | `sreg` | the value the launch and the position give (`Launch.sreg?`); for a register that changes while the launch runs, the next answer of the oracle; `unsupported` for a register the environment sets and the launch record does not list |
@@ -184,6 +185,45 @@ def within (acc : Access) (id : ThreadId) (s : Exec) (space : StateSpace) (mem :
       sp == space && (mem.regions.find? (·.base == base)).any (·.covers off n)
     | none => false
 
+/-- **The thread with its arrival at barrier `a` recorded**, if the arrival has a meaning
+(9.7.15.1). The barrier is one of sixteen; a thread count is "a multiple of the warp
+size"; the arrivals at a barrier that has not completed name the same count; and a thread
+arrives once.
+
+An aligned instruction says that "all threads in CTA will execute the same `barrier{.cta}`
+instruction". So where one of two arrivals at a barrier is by an aligned instruction,
+whichever came first, they have to be at the same instruction. For two threads of a warp
+that is undefined otherwise ("all threads in warp [...] must execute `barrier{.cta}`
+instruction in convergence"). For threads of two warps the spec does not agree with
+itself: its example of a producer and a consumer has warps at `bar.arrive` and at
+`bar.sync` on one barrier, both aligned forms. That case has no meaning here. -/
+def arrived (id : ThreadId) (a : Nat) (count : Option Nat) (aligned waits : Bool) (t : Thread)
+    (M : Machine) : Except Stop Thread :=
+  match t.top? with
+  | none    => unsupported "a thread that is not at an instruction"
+  | some fr =>
+    let others := (List.range M.launch.block.count).filterMap fun k =>
+      (M.thread? ⟨id.cta, k⟩).bind fun th =>
+        if th.done then none else (th.arrivals.find? (·.barrier == a)).map (k, ·)
+    let x : Arrival :=
+      { barrier := a, count, waits, aligned, site := (fr.func, fr.pc),
+        stamp := others.foldl (fun n y => max n (y.2.stamp + 1)) 0 }
+    let elsewhere := others.filter fun y => y.2.site != x.site && (aligned || y.2.aligned)
+    if 16 ≤ a then undefined (.violated "a barrier that is not one of the sixteen of the CTA")
+    else if count == some 0 then unsupported "a barrier with a thread count of 0"
+    else if count.any (· % warpSize != 0) then
+      undefined (.violated "a thread count of a barrier that is not a multiple of the warp size")
+    else if t.arrivals.any (·.barrier == a) then
+      unsupported "a thread that arrives at a barrier again before the barrier has completed"
+    else if others.any (·.2.count != count) then
+      unsupported "arrivals at one barrier with different thread counts"
+    else if elsewhere.any (fun y => Launch.warp y.1 == Launch.warp id.thread) then
+      undefined (.violated
+        "threads of a warp that execute different barrier instructions, one of them aligned")
+    else if !elsewhere.isEmpty then
+      unsupported "threads of two warps at different barrier instructions, one of them aligned"
+    else .ok { t with arrivals := x :: t.arrivals }
+
 /-- What an effect does when thread `id` performs it, under the declarations `d`. The thread is taken to be at that instruction (`Interp.exec`). -/
 def handle (d : Decls) (id : ThreadId) : {ι : Type} → Eff ι → M ι
   | _, .ctx => fun s =>
@@ -229,6 +269,19 @@ def handle (d : Decls) (id : ThreadId) : {ι : Type} → Eff ι → M ι
       | none         => undefined .noCarry
   | _, .setCarry k c => fun s =>
     (thread id s).bind fun t => .ok ((), setThread id { t with carry := some (k, c) } s)
+  | _, .arrive a count aligned waits => fun s =>
+    (thread id s).bind fun t =>
+      (arrived id a count aligned waits t s.machine).map fun t' => ((), setThread id t' s)
+  | _, .initiate dst n => fun s =>
+    (thread id s).bind fun t =>
+      if t.copies.clashes dst n then
+        undefined (.violated "two asynchronous copies of one group to the same location")
+      else .ok (t.copies.next, setThread id { t with copies := t.copies.initiate dst n } s)
+  | _, .commit => fun s =>
+    (thread id s).bind fun t => .ok ((), setThread id { t with copies := t.copies.commit } s)
+  | _, .await n => fun s =>
+    (thread id s).bind fun t =>
+      .ok (t.copies.seen n, setThread id { t with copies := t.copies.await n } s)
   | _, .choices => fun s =>
     (thread id s).bind fun t =>
       .ok (((t.top?.bind fun f => s.machine.launch.choices.lookup (f.func, f.pc)).getD []), s)

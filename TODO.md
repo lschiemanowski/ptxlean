@@ -512,22 +512,15 @@ Outside the core:
       to global memory and loads of kernel parameters (`Logic/Launch.lean`, 2026-11-30).
       Missing: what a load gives after a store, as a law of steps; the other state
       spaces and generic addresses; calls
-- [ ] The feature table of the instruction library needs, for what is defined so far:
-      `.weak` (PTX 6.0, `sm_70`) and `generic addressing` (PTX 2.0, `sm_20`) of `ld` and
-      `st`; `indirect call` (PTX 2.1, `sm_20`); `add.sat.u32` (PTX 9.2, the families of
-      `sm_107f` and `sm_120f`); `add.f32 with .rm or .rp` (`sm_20`);
-      `add.f32.f16` and `add.f32.bf16` (PTX 8.6, `sm_100`);
-      `rcp.f32 with a rounding modifier` and `rcp.f64 with .rz, .rm or .rp` (`sm_20`);
-      `mma.sync with .u8/.s8 elements and shape .m16n8k16` and
-      `mma.sync with .f16 elements and shape .m16n8k16` (PTX 7.0, `sm_80`);
-      `64-bit add.cc and addc` (PTX 4.3, `sm_20`);
-      `fma.f32` (PTX 2.0, `sm_20`), `fma.f64` (PTX 1.4, `sm_13`); and `setp` with `.f64`
-      (`sm_13`), which no form names yet
+- [x] The feature table of the instruction library (2026-12-02, pilot 10;
+      `Instructions/Features.lean`, `Instructions.table`, `Instructions.checkModule`):
+      every feature the instruction files name, with its clauses from the spec; the
+      types (`.b128` from PTX 8.3, `.f64` from `sm_13`); the special registers; `mask()`
 - [ ] A stronger condition on the oracle's NaN where a statement needs one: `isNaNBits`
       admits signalling NaNs, and the result of an IEEE operation is quiet. The spec says
       "unspecified NaN" for single precision, so the weaker condition is the one it gives
-- [ ] The feature table of the instruction library, with the rule that `.f64` needs
-      `map_f64_to_f32` on `sm_10` to `sm_12`
+- [ ] The rule that `.f64` is there on `sm_10` to `sm_12` with `map_f64_to_f32` (a
+      target option; the feature table has `.f64` from `sm_13`)
 - [x] Pilot step 5a, approximate results (2026-11-29): `rcp.approx{.ftz}.f32`, with
       `rcp.rnd{.ftz}.f32` and `rcp.rnd.f64` (`Instructions/Rcp.lean`). An approximate
       instruction has a set of allowed results, of which the oracle chooses one
@@ -744,6 +737,158 @@ Outside the core:
       (`Tests/Instructions/Subc.lean`); the laws of a step (`Subc.step`, `Subc.step_cc`),
       applied to a difference of 64 bits in two halves (`sub64` in
       `Tests/Instructions/SubcLaw.lean`)
+- [x] Pilot 9, step 1, first part (2026-12-02): barriers of a CTA and `bar.sync`
+      (`Instructions/Bar.lean`). The state of a barrier is the arrivals its threads keep
+      (`Thread.arrivals`, the effect `arrive`); a waiting thread is parked in a later
+      phase; `Step.barrierOpen` says when a barrier is complete, and the step named by
+      any waiter moves all of them on (`Step.release`). `bar.sync` and `barrier.sync`
+      with `.cta` and `.aligned`, with and without a thread count. 48 probes of the forms
+      against `ptxas`; eleven kernels on an RTX 5090 (`scripts/probes/bar.py`); kernels of
+      their kind in the model under schedules (`Tests/Instructions/Bar.lean`). After a
+      review: with a count a barrier completes for the threads of the first warps that
+      arrived and for no others (`Step.participants`, `Arrival.stamp`); the aligned rules
+      do not depend on the order of arrival, a thread that exited without coming to an
+      aligned barrier is undefined behaviour, two warps at different aligned instructions
+      have no meaning, and an aligned barrier under a guard is not defined. After a
+      second review: with a count only a whole warp counts, and a thread that waits in a
+      warp of which one has exited has no meaning (`Step.broken`), so that an exit does
+      not change which warps a complete barrier is complete for; and that threads come
+      to an aligned instruction alike is not checked by the step but a named obligation
+      (`Uniform`, design 9.1; the loop that shows it is `rounds` in the tests)
+- [x] Pilot 9, step 1, laws (2026-12-02; `Core/Logic/Barrier.lean`,
+      `Core/Logic/Shared.lean`): the step of an arrival (`Bar.step_arrive`,
+      `Step.InCall.step_park`, `Interp.arrived_ok`), the step that completes a barrier
+      (`Step.takes_release`, `Step.release_spec`, `Step.completes?_of_all`), a step of an
+      ordinary instruction in a module that is not plain (`Step.takes_of_at`), and `ld`
+      and `st` on shared memory (`Ld.step_shared`, `St.step_shared`). Applied to a CTA of
+      any number of threads at `bar.sync 0` (`arrive` and `meet` in
+      `Tests/Instructions/BarLaw.lean`); and no thread that waits at a barrier without a
+      count can be scheduled while a live thread of the CTA has not arrived
+      (`Step.not_ready_of_fresh`, applied as `wait`)
+- [x] Integer `cvt` (2026-12-02; `Instructions/Cvt.lean`): `cvt{.sat}.d.a` between the
+      eight integer types, registers wider than the types (9.4.1), a special register or a
+      constant as source; `Cvt.step`. 192 probes of the forms against `ptxas`, the 128
+      pairs of types with and without `.sat` all as `ptxas` has them; in the random
+      programs of `instrfuzz` (600 programs agree with an RTX 5090). Two forms differ on
+      the device and are not defined: `cvt.sat` into a component of a vector register
+      (D2) and `cvt` into a 128-bit register (D3); `scripts/probes/cvt.py` (45 kernels).
+      Conversions from or to a floating-point type are left
+- [x] Pilot 9, step 1, a kernel with a barrier proved under every schedule (2026-12-02;
+      `Kernels/Exchange`, `Exchange.exchanges`): a row of `n` threads, each writes a word,
+      waits at `bar.sync 0`, reads the word of the next thread and writes it to a second
+      word. No behaviour fails; when all have exited every record holds what its thread
+      gave and what it got; and every behaviour can be continued to the end (progress,
+      not only that some schedule ends). The proof is an invariant in two phases, with
+      `Step.not_ready_of_fresh` for the threads that wait and `Step.takes_release` for
+      the step that completes the barrier. Run in the model under schedules
+      (`Tests/Kernels/Exchange.lean`) and, printed from the module, on an RTX 5090 with
+      3 to 1024 threads (`bar.py`, `neighbours`). New in the core for it:
+      `Step.takes_unique`, `Step.arrivals_init`, `Mem.store_after`
+- [x] Pilot 9, step 1, a barrier with a count stays complete for the same threads
+      (2026-12-02, asked for in a review; `Step.counted_stable`, `Interp.arrived_stamp`
+      in `Core/Logic/Barrier.lean`). For it the warps that have arrived are listed from
+      the warps of the CTA (`Step.warps`, `Step.warpStamp`, `Step.counted`), not from the
+      arrivals; what the definitions give is unchanged (the tests are as they were)
+- [x] Pilot 9, step 2: the trace (2026-12-02; `Core/Trace/Basic.lean`,
+      `Core/Trace/Lemmas.lean`). Events read off a run beside it (`Trace.ofRun`): where a
+      thread is at each step, memory operations, barrier completions, groups, the
+      initiation and observed completion of a copy, exits. Three checks on a trace, each
+      with its proposition: `Synchronized` (the premise of A1), `RaceFree` (8.7.1) and
+      `Uniform` (aligned instructions are reached alike, by every thread of the CTA).
+      `Trace.ofRun_append`, `ofStep_parked`, `raceFree_of_synchronized`. Checked on the
+      exchange kernel, the counter, barrier kernels and copies
+- [x] Pilot 9, step 3: `cp.async`, `cp.async.commit_group`, `cp.async.wait_group`,
+      `cp.async.wait_all` (2026-12-02; `Instructions/CpAsync.lean`). The copy is
+      performed when it is initiated; the thread keeps the numbers and groups of its
+      copies (`Thread.copies`; the effects `initiate`, `commit`, `await`); in the trace
+      a copy is an agent of its own, so that a load of the destination or a store to
+      the source before a wait saw the copy complete makes the trace not synchronized.
+      43 probes of the forms against `ptxas`; twenty kernels on an RTX 5090
+      (`scripts/probes/cp.py`), the same in the model. Not as planned first (completion
+      as an entry of the schedule): design 8.5 says why
+- [x] Pilot 9, a review by Astra through the command line (2026-12-02), on the exchange
+      kernel, the stability theorem, the trace and the plan for `cp.async`. Taken:
+      `Uniform` asks of every thread of the CTA; the step that completes a barrier and
+      fails has no event; the scope of the check behind A1 is stated (no aliasing, the
+      generic proxy, bytes); the comment of `Cvt.convert_unsigned`; eager copies with a
+      trace check, with the regression that a barrier does not carry the order of a
+      copy the thread has not waited for. Not taken yet: the next entry
+- [x] Pilot 10: gating (2026-12-02).
+      - `szext` (`Instructions/Szext.lean`), the instruction that is younger than the
+        oldest version in scope (PTX 7.6): 35 probes of the forms against `ptxas`, in
+        the random programs of `instrfuzz` (400 programs agree with an RTX 5090).
+      - `vote.sync` (`Instructions/Vote.lean`) as a collective instruction, as
+        `shfl.sync` is: 45 probes of the forms, fourteen kernels on an RTX 5090
+        (`scripts/probes/vote.py`), the same in the model. The key the threads meet on
+        begins with a number for the instruction (0 `shfl.sync`, 1 `vote.sync`).
+      - `vote` without `.sync` and `shfl` without `.sync`, the forms that were removed
+        ("not supported on `sm_70` or higher starting PTX ISA version 6.4"): decoded,
+        each with a feature the table gates by two clauses, and no program. For them
+        the target rule `TargetRule.between`.
+      - The feature table (above), and the check of a module with it compared with
+        `ptxas` on 29 instructions under 18 versions and 9 targets
+        (`scripts/probes/gating.py`, and `gating.py --model` for the model's side of
+        every case): 4698 cases, all in agreement but four, where `ptxas` takes
+        `cp.async` with `.shared::cta` before PTX 7.8 and the model follows the spec.
+        A part of the grid, and the boundaries below `sm_75`, are computed by the
+        kernel of Lean in `Tests/Instructions/Gating.lean`.
+      - Astra's review (asked through `codex`), taken: the removed clause let the form
+        in on `sm_10` and `sm_11` (`between` in place of a first rule `below`); `shfl`
+        without `.sync` hid from the check as `unsupported` (now decoded and gated);
+        `.b128` asks for `sm_70`; the rounded `rcp` rows from PTX 2.0; the claim that no
+        machine comes to a removed form was wrong (below), and the header of
+        `Vote.lean` says so, with both ways as tests; the comparison of the whole grid
+        can be repeated (`--model`).
+      - Astra's second review, taken: **the floor of a launch** is now about the whole
+        module (`LModule.inScope` in `Launch.admissible`: PTX 7.0 or later, every
+        function and instruction for `sm_70` or higher). Before, a kernel for `sm_80`
+        whose body goes on with `.target sm_60` was launched and could execute
+        `shfl.sync` or `vote.sync` by the rule of `sm_70`; a module of PTX 6.3 too.
+        `shfl` without `.sync` takes the mode and the type in either order and a
+        component of a vector register as destination, as `ptxas` does with PTX 6.3
+        (`vote` without `.sync` the component too); headers corrected (`shfl.sync` is
+        gated from `sm_30`, as the spec has it).
+      - Astra's third review, taken: the kernels that are proved about were linked
+        with `link`, which asks nothing of versions and targets (a module with `szext`
+        under PTX 7.0 links, and a machine starts on it). Each kernel now has `valid`
+        and `checked`: `Instructions.checkModule module = .ok linked`, so the module of
+        its theorems is the checked module (`Kernels/{Dot,Counter,Exchange}/Basic.lean`;
+        `link_of_check` in the core and `link_of_checkModule` for the library say that
+        the check does not change what is linked).
+- [ ] Pilot 10, what is left:
+      - target options (`map_f64_to_f32`) are not built;
+      - versions before 6.3 and targets below `sm_75` rest on the text of the spec
+        alone, and the table is meant to be exact for PTX 7.0 and later only; the old
+        tables of the tests are as they were (each test has the clauses it tries)
+- [ ] Pilot 9, what is left before the lock:
+      - that a barrier with a count stays complete across the steps of a launch, from
+        `Step.counted_stable`: its two conditions for every step that does not complete
+        the barrier (needs that a thread with a waiting arrival is parked), and the
+        same along a run;
+      - `Trace.Synchronized` and `Trace.Uniform` proved of every schedule of the
+        exchange kernel, as the first such proof;
+      - that an eager copy is what a synchronized execution observes, against a
+        semantics in which a copy completes at a time of its own (now part of
+        assumption A1);
+      - `Uniform` in the form that accepts threads that branch differently before an
+        aligned instruction none of the branches is a condition of;
+      - arrivals at a barrier as events of their own, so that `Uniform` can speak of an
+        aligned barrier that never completes (now covered only by a proof that the
+        launch ends), and for `bar.arrive`;
+      - laws for the steps of `cp.async`, and a kernel with a theorem (a per-thread
+        destination needs the address of a shared variable in a register: `mov` of a
+        name, or `cvta`);
+      - a source size and `ignore-src`, cache hints, `cp.async.bulk`, `mbarrier`
+- [ ] Pilot 9, step 1, what is left: laws for a barrier with a count and for the
+      undefined cases (the theorem that such a barrier stays complete for the same
+      threads is there, as a statement about two states; that the steps of a kernel
+      satisfy its two conditions is for the laws); a kernel with two rounds and a
+      barrier used again; the same kernel on shared memory, which needs `mov` of the
+      address of a variable; the shared-memory laws applied; `bar.arrive`,
+      `bar.red`, `bar.warp.sync`, `barrier.cluster`; an aligned barrier under a guard
+      (needs visits, as `mma.sync`); a live thread that never comes to an aligned barrier;
+      a barrier with a count in a warp of which a thread has exited (the device takes
+      the rest as the warp; to follow it an exit needs a place in the order of arrivals)
 - [ ] The counter, what is left: what each thread gets back (`%old`) as a statement about
       a run; the kernel printed and run on the device by a harness, as `dotcheck` does
       for the dot product (it was run once by hand, 2026-12-02, with the sums for 16

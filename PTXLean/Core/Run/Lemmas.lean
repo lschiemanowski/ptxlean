@@ -150,7 +150,7 @@ theorem unmoved_of_not_mem [Step.Plain sem m] {id' : ThreadId} :
   | [], _, _ => trivial
   | id :: ids, s, hn => by
     refine ⟨?_, fun s1 _ => unmoved_of_not_mem fun hm => hn (List.mem_cons_of_mem _ hm)⟩
-    rw [Step.movers_of_plain (Step.Plain.collective? s.machine id)]
+    rw [Step.movers_of_plain (Step.Plain.collective? s.machine id) (Step.Plain.parked s.machine id)]
     intro hm
     exact hn (by simp at hm; simp [hm])
 
@@ -244,7 +244,7 @@ theorem Behaves.step [Step.Plain sem m] {id : ThreadId} {ids : Schedule} {s s1 :
     {out : Except Failure Exec}
     (hr : s.machine.running id = true) (hs : Step.Behaves sem m id s (.ok s1))
     (hb : Behaves sem m ids s1 out) : Behaves sem m (id :: ids) s out :=
-  Behaves.take hr ((Step.takes_of_plain (Step.Plain.collective? _ _)).mpr hs) hb
+  Behaves.take hr ((Step.takes_of_plain (Step.Plain.collective? _ _) (Step.Plain.parked _ _)).mpr hs) hb
 
 /-- A behaviour splits at every point of its schedule: the first part did not fail and
 the second is a behaviour from the state it gives, or the first part failed and there is

@@ -67,6 +67,8 @@ And about the start:
   the launch call for, and the regions of the frame variables fit the kernel.
 * `Machine.param_init`, `Start.paramRegions_get`, `Start.paramRegions_length`: parameter
   memory is one region for each kernel parameter, at its place, holding its argument.
+* `Launch.inScope_of_admissible`, `Launch.hasSemantics_of_admissible`: the floor of the
+  model holds of all the code of a launched module;
 * `Launch.paramsOk_of_admissible`, `Launch.paramsOk_get`, `Launch.wellFormed_of_admissible`:
   the place of a kernel parameter has the size and the alignment of its declaration and
   lies in the parameter window, and the windows are well formed.
@@ -736,6 +738,26 @@ theorem _root_.PTX.Launch.paramsOk_of_admissible {l : Launch} {m : LModule Form}
     l.paramsOk f = true := by
   simp only [Launch.admissible, hf, Bool.and_eq_true] at h
   exact h.2.1.2
+
+/-- In an admissible launch the module is in what the model is for: PTX 7.0 or later, and
+all of its code for targets that have semantics. -/
+theorem _root_.PTX.Launch.inScope_of_admissible {l : Launch} {m : LModule Form}
+    (h : l.admissible m = true) : m.inScope = true := by
+  unfold Launch.admissible at h
+  split at h
+  · simp at h
+  · simp only [Bool.and_eq_true] at h
+    exact h.2.1.1.1.1.2
+
+/-- In an admissible launch every instruction stands under a target that has semantics. -/
+theorem _root_.PTX.Launch.hasSemantics_of_admissible {l : Launch} {m : LModule Form}
+    {f : LFunction Form} {body : List (LStmt Form)} {st : LStmt Form}
+    (h : l.admissible m = true) (hf : f ∈ m.funcs) (hb : f.body = some body) (hst : st ∈ body) :
+    st.config.hasSemantics = true := by
+  have hs := Launch.inScope_of_admissible h
+  simp only [LModule.inScope, Bool.and_eq_true, List.all_eq_true] at hs
+  have := (hs.2 f hf).2 st (by simpa [hb] using hst)
+  exact this
 
 /-- In an admissible launch the windows are well formed. -/
 theorem _root_.PTX.Launch.wellFormed_of_admissible {l : Launch} {m : LModule Form}

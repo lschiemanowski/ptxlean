@@ -47,7 +47,7 @@ theorem sole_lsteps : ∀ (k : Nat) {s s' : Exec}, lsteps k s = some s' →
     | ok s1 =>
       rw [ht] at h
       have hstep : Step.step semantics lm id0 s = .ok s1 := by
-        rw [Step.step_of_plain (Step.Plain.collective? _ _)]
+        rw [Step.step_of_plain (Step.Plain.collective? _ _) (Step.Plain.parked _ _)]
         exact ht
       exact sole_lsteps k h (hs.step hstep)
 

@@ -6,7 +6,11 @@ public import PTXLean.Instructions.Mov
 public import PTXLean.Instructions.Add
 public import PTXLean.Instructions.Addc
 public import PTXLean.Instructions.Subc
+public import PTXLean.Instructions.Cvt
+public import PTXLean.Instructions.Szext
+public import PTXLean.Instructions.Bar
 public import PTXLean.Instructions.Atom
+public import PTXLean.Instructions.CpAsync
 public import PTXLean.Instructions.AddFloat
 public import PTXLean.Instructions.AddHalf
 public import PTXLean.Instructions.AddMixed
@@ -23,10 +27,12 @@ public import PTXLean.Instructions.Rcp
 public import PTXLean.Instructions.Mul
 public import PTXLean.Instructions.MulHalf
 public import PTXLean.Instructions.Shfl
+public import PTXLean.Instructions.Vote
 public import PTXLean.Instructions.Mma
 public import PTXLean.Instructions.MmaFloat
 public import PTXLean.Instructions.Set
 public import PTXLean.Instructions.Calls
+public import PTXLean.Instructions.Features
 public import PTXLean.Instructions.Steps
 
 /-!
@@ -36,9 +42,9 @@ Instruction definitions, written against the interface in `PTXLean.Core`. See
 `docs/design.md`, 8.3.
 
 * One file for each instruction or family of instructions: `Instructions/Mov.lean`,
-  `Add.lean`, `Addc.lean`, `Subc.lean`, `Atom.lean`, `AddFloat.lean`, `AddHalf.lean`, `AddMixed.lean`, `Ld.lean`, `St.lean`, `Ret.lean`,
+  `Add.lean`, `Addc.lean`, `Subc.lean`, `Cvt.lean`, `Szext.lean`, `Atom.lean`, `CpAsync.lean`, `Bar.lean`, `AddFloat.lean`, `AddHalf.lean`, `AddMixed.lean`, `Ld.lean`, `St.lean`, `Ret.lean`,
   `Bra.lean`, `Setp.lean`, `Call.lean`, `Fma.lean`, `Rcp.lean`, `Mul.lean`, `MulHalf.lean`,
-  `Shfl.lean`, `Mma.lean`, `MmaFloat.lean`. The header of each says which part of
+  `Shfl.lean`, `Vote.lean`, `Mma.lean`, `MmaFloat.lean`. The header of each says which part of
   the instruction it defines and how it was checked. An instruction is one of the spec's:
   integer, floating-point, half-precision and mixed-precision `add` have one opcode and a
   file each.
@@ -52,6 +58,8 @@ Instruction definitions, written against the interface in `PTXLean.Core`. See
 * `Instructions/Set.lean`: the files put together into one instruction set.
 * `Instructions/Calls.lean`: the rules of 7.1 around calls, which are about more than one
   instruction, and `Instructions.check`, the check of a module for this instruction set.
+* `Instructions/Features.lean`: the feature table of the instruction set: when each
+  feature of a form, a type or a special register is there, by PTX version and target.
 * `Instructions/Steps.lean`: the laws of the instructions as steps of a thread in a call,
   for a proof that goes through a kernel step by step.
 

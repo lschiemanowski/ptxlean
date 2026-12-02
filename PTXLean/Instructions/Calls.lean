@@ -282,6 +282,17 @@ def check (table : FeatureTable) (m : Module) : Except Rejected (LModule Form) :
     | some e => .error (.calls e)
     | none   => .ok lm
 
+/-- A module that passes the check is the module linked with the decoder. -/
+theorem link_of_check {table : FeatureTable} {m : Module} {lm : LModule Form}
+    (h : check table m = .ok lm) : link decoder m = .ok lm := by
+  unfold check at h
+  split at h
+  · cases h
+  · rename_i lm' hc
+    split at h
+    · cases h
+    · cases h; exact PTX.link_of_check hc
+
 end Instructions
 
 end PTX

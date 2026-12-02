@@ -4,7 +4,11 @@ public import PTXLean.Instructions.Mov
 public import PTXLean.Instructions.Add
 public import PTXLean.Instructions.Addc
 public import PTXLean.Instructions.Subc
+public import PTXLean.Instructions.Cvt
+public import PTXLean.Instructions.Szext
+public import PTXLean.Instructions.Bar
 public import PTXLean.Instructions.Atom
+public import PTXLean.Instructions.CpAsync
 public import PTXLean.Instructions.AddFloat
 public import PTXLean.Instructions.AddHalf
 public import PTXLean.Instructions.AddMixed
@@ -19,6 +23,7 @@ public import PTXLean.Instructions.Rcp
 public import PTXLean.Instructions.Mul
 public import PTXLean.Instructions.MulHalf
 public import PTXLean.Instructions.Shfl
+public import PTXLean.Instructions.Vote
 public import PTXLean.Instructions.Mma
 public import PTXLean.Instructions.MmaFloat
 
@@ -29,8 +34,8 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-So far there are twenty, all pilots and all defined in part: `mov`, integer `add`,
-`add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `ld`,
+So far there are twenty-one, all pilots and all defined in part: `mov`, integer `add`,
+`add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `fma`, `rcp`, `shfl.sync`, `mma.sync` with integer
 and with half-precision elements (a file each), floating-point and
 half-precision `mul`,
@@ -67,6 +72,10 @@ inductive Form where
   | addMixed (f : AddMixed.Form)
   | addc (f : Addc.Form)
   | subc (f : Subc.Form)
+  | cvt (f : Cvt.Form)
+  | szext (f : Szext.Form)
+  | bar (f : Bar.Form)
+  | cp (f : CpAsync.Form)
   | atom (f : Atom.Form)
   | ld (f : Ld.Form)
   | ldVec (f : Ld.VecForm)
@@ -81,6 +90,8 @@ inductive Form where
   | mul (f : Mul.Form)
   | mulHalf (f : MulHalf.Form)
   | shfl (f : Shfl.Form)
+  | shflOld (f : Shfl.Legacy)
+  | vote (f : Vote.Form)
   | mma (f : Mma.Form)
   | mmaFloat (f : MmaFloat.Form)
 deriving DecidableEq, Repr
@@ -93,12 +104,22 @@ def decodeMore (i : LInstr) : Except DecodeError Form :=
   else if i.opcode == "rcp" then (Rcp.decode i).map .rcp
   else if i.opcode == "mul" && Mul.claims i then (Mul.decode i).map .mul
   else if i.opcode == "mul" && MulHalf.claims i then (MulHalf.decode i).map .mulHalf
+  else if Shfl.claimsLegacy i then (Shfl.decodeLegacy i).map .shflOld
   else if i.opcode == "shfl" then (Shfl.decode i).map .shfl
   else if i.opcode == "addc" then (Addc.decode i).map .addc
+  else if i.opcode == "cvt" then (Cvt.decode i).map .cvt
   else if i.opcode == "mma" && MmaFloat.claims i then (MmaFloat.decode i).map .mmaFloat
   else if i.opcode == "mma" then (Mma.decode i).map .mma
   else if opcodes.contains i.opcode then unsupported (i.opcode ++ ": not defined yet")
   else .error (.unknownOpcode i.opcode)
+
+/-- The asynchronous copies, and then the second half. (A part of its own, again so that
+the proof below stays small.) -/
+def decodeRest (cfg : Config) (i : LInstr) : Except DecodeError Form :=
+  if CpAsync.claims i then (CpAsync.decode cfg i).map .cp
+  else if i.opcode == "szext" then (Szext.decode i).map .szext
+  else if i.opcode == "vote" then (Vote.decode i).map .vote
+  else decodeMore i
 
 def decode (cfg : Config) (i : LInstr) : Except DecodeError Form :=
   if i.opcode == "mov" then (Mov.decode i).map .mov
@@ -122,7 +143,8 @@ def decode (cfg : Config) (i : LInstr) : Except DecodeError Form :=
   else if i.opcode == "call" then (Call.decode i).map .call
   else if i.opcode == "atom" then (Atom.decode cfg i).map .atom
   else if Subc.claims i then (Subc.decode i).map .subc
-  else decodeMore i
+  else if Bar.claims i then (Bar.decode cfg i).map .bar
+  else decodeRest cfg i
 
 /-- What a form needs to be available. -/
 def features : Form → List Feature
@@ -133,6 +155,10 @@ def features : Form → List Feature
   | .addMixed f => AddMixed.features f
   | .addc f => Addc.features f
   | .subc f => Subc.features f
+  | .cvt f => Cvt.features f
+  | .szext f => Szext.features f
+  | .bar f => Bar.features f
+  | .cp f => CpAsync.features f
   | .atom f => Atom.features f
   | .ld f  => Ld.features f
   | .ldVec f => Ld.featuresVec f
@@ -147,6 +173,8 @@ def features : Form → List Feature
   | .mul f => Mul.features f
   | .mulHalf f => MulHalf.features f
   | .shfl f => Shfl.features f
+  | .shflOld f => Shfl.featuresLegacy f
+  | .vote f => Vote.features f
   | .mma f => Mma.features f
   | .mmaFloat f => MmaFloat.features f
 
@@ -161,6 +189,10 @@ def exec : Form → Prog Eff Control
   | .addMixed f => AddMixed.exec f
   | .addc f => Addc.exec f
   | .subc f => Subc.exec f
+  | .cvt f => Cvt.exec f
+  | .szext f => Szext.exec f
+  | .bar f => Bar.exec f
+  | .cp f => CpAsync.exec f
   | .atom f => Atom.exec f
   | .ld f  => Ld.exec f
   | .ldVec f => Ld.execVec f
@@ -175,6 +207,8 @@ def exec : Form → Prog Eff Control
   | .mul f => Mul.exec f
   | .mulHalf f => MulHalf.exec f
   | .shfl f => Shfl.exec f
+  | .shflOld f => Shfl.execLegacy f
+  | .vote f => Vote.exec f
   | .mma f => Mma.exec f
   | .mmaFloat f => MmaFloat.exec f
 
@@ -183,11 +217,17 @@ def exec : Form → Prog Eff Control
 whole warp at one place. -/
 def collective : Form → Option Collective
   | .shfl f => some (Shfl.collective f)
+  | .vote f => Vote.collective? f
   | .mma f  => some (Mma.collective f)
   | .mmaFloat f => some (MmaFloat.collective f)
   | _       => none
 
-def semantics : Semantics Form := { exec, collective }
+/-- The forms a thread waits at (`Semantics.waits`): the barriers. -/
+def waits : Form → Bool
+  | .bar _ => true
+  | _      => false
+
+def semantics : Semantics Form := { exec, collective, waits }
 
 /-- The instruction set. -/
 def set : InstrSet Form := { decoder, semantics }
@@ -218,6 +258,10 @@ def Form.typed : Form → Bool
   | .addMixed f => f.typed
   | .addc f => f.typed
   | .subc f => f.typed
+  | .cvt f => f.typed
+  | .szext f => f.typed
+  | .bar f => f.typed
+  | .cp f => f.typed
   | .atom f => f.typed
   | .ld f  => f.typed
   | .ldVec f => f.typed
@@ -232,6 +276,8 @@ def Form.typed : Form → Bool
   | .mul f => f.typed
   | .mulHalf f => f.typed
   | .shfl f => f.typed
+  | .shflOld f => f.typed
+  | .vote f => f.typed
   | .mma f => f.typed
   | .mmaFloat f => f.typed
 
@@ -241,13 +287,13 @@ theorem typed_of_decodeMore {i : LInstr} {f : Form} (h : decodeMore i = .ok f) :
     f.typed = true := by
   unfold decodeMore at h
   split at h
-  · cases hf : Fma.decode i with
-    | error e => rw [hf] at h; cases h
-    | ok g => rw [hf] at h; cases h; exact Fma.typed_of_decode hf
+  · cases hm : Fma.decode i with
+    | error e => rw [hm] at h; cases h
+    | ok g => rw [hm] at h; cases h; exact Fma.typed_of_decode hm
   · split at h
-    · cases hr : Rcp.decode i with
-      | error e => rw [hr] at h; cases h
-      | ok g => rw [hr] at h; cases h; exact Rcp.typed_of_decode hr
+    · cases hm : Rcp.decode i with
+      | error e => rw [hm] at h; cases h
+      | ok g => rw [hm] at h; cases h; exact Rcp.typed_of_decode hm
     · split at h
       · cases hm : Mul.decode i with
         | error e => rw [hm] at h; cases h
@@ -257,22 +303,47 @@ theorem typed_of_decodeMore {i : LInstr} {f : Form} (h : decodeMore i = .ok f) :
           | error e => rw [hm] at h; cases h
           | ok g => rw [hm] at h; cases h; exact MulHalf.typed_of_decode hm
         · split at h
-          · cases hm : Shfl.decode i with
+          · cases hm : Shfl.decodeLegacy i with
             | error e => rw [hm] at h; cases h
-            | ok g => rw [hm] at h; cases h; exact Shfl.typed_of_decode hm
+            | ok g => rw [hm] at h; cases h; exact Shfl.typed_of_decodeLegacy hm
           · split at h
-            · cases hm : Addc.decode i with
+            · cases hm : Shfl.decode i with
               | error e => rw [hm] at h; cases h
-              | ok g => rw [hm] at h; cases h; exact Addc.typed_of_decode hm
+              | ok g => rw [hm] at h; cases h; exact Shfl.typed_of_decode hm
             · split at h
-              · cases hm : MmaFloat.decode i with
+              · cases hm : Addc.decode i with
                 | error e => rw [hm] at h; cases h
-                | ok g => rw [hm] at h; cases h; exact MmaFloat.typed_of_decode hm
+                | ok g => rw [hm] at h; cases h; exact Addc.typed_of_decode hm
               · split at h
-                · cases hm : Mma.decode i with
+                · cases hm : Cvt.decode i with
                   | error e => rw [hm] at h; cases h
-                  | ok g => rw [hm] at h; cases h; exact Mma.typed_of_decode hm
-                · split at h <;> cases h
+                  | ok g => rw [hm] at h; cases h; exact Cvt.typed_of_decode hm
+                · split at h
+                  · cases hm : MmaFloat.decode i with
+                    | error e => rw [hm] at h; cases h
+                    | ok g => rw [hm] at h; cases h; exact MmaFloat.typed_of_decode hm
+                  · split at h
+                    · cases hm : Mma.decode i with
+                      | error e => rw [hm] at h; cases h
+                      | ok g => rw [hm] at h; cases h; exact Mma.typed_of_decode hm
+                    · split at h <;> cases h
+
+theorem typed_of_decodeRest {cfg : Config} {i : LInstr} {f : Form}
+    (h : decodeRest cfg i = .ok f) : f.typed = true := by
+  unfold decodeRest at h
+  split at h
+  · cases hc : CpAsync.decode cfg i with
+    | error e => rw [hc] at h; cases h
+    | ok g => rw [hc] at h; cases h; exact CpAsync.typed_of_decode hc
+  · split at h
+    · cases hz : Szext.decode i with
+      | error e => rw [hz] at h; cases h
+      | ok g => rw [hz] at h; cases h; exact Szext.typed_of_decode hz
+    · split at h
+      · cases hv : Vote.decode i with
+        | error e => rw [hv] at h; cases h
+        | ok g => rw [hv] at h; cases h; exact Vote.typed_of_decode hv
+      · exact typed_of_decodeMore h
 
 theorem typed_of_decode {cfg : Config} {i : LInstr} {f : Form} (h : decode cfg i = .ok f) :
     f.typed = true := by
@@ -341,7 +412,11 @@ theorem typed_of_decode {cfg : Config} {i : LInstr} {f : Form} (h : decode cfg i
                     · cases hs : Subc.decode i with
                       | error e => rw [hs] at h; cases h
                       | ok g => rw [hs] at h; cases h; exact Subc.typed_of_decode hs
-                    · exact typed_of_decodeMore h
+                    · split at h
+                      · cases hb : Bar.decode cfg i with
+                        | error e => rw [hb] at h; cases h
+                        | ok g => rw [hb] at h; cases h; exact Bar.typed_of_decode hb
+                      · exact typed_of_decodeRest h
 
 end Instructions
 

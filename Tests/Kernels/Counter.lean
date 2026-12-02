@@ -86,6 +86,20 @@ example : (outcome 1 1 (each 5 [th 0 0]) g w,
     outcome 1 64 (each 5 ((List.range 64).map (th 0))) g w)
     = (some (true, some 8), some (true, some 2087)) := by decide +kernel
 
+/-! ## The trace
+
+The additions of two threads to one word are not ordered by anything, so the trace of the
+counter is not synchronized (`Trace.Synchronized`, the premise of assumption A1). It has
+no data race in the sense of the spec (8.7.1, `Trace.RaceFree`): the two operations of
+one `atom.add` and those of another are morally strong relative to each other. That the
+counter comes out right all the same is what `counts` proves of the model. -/
+
+-- synchronized, race free
+example : (machine? 2 3 g w).map (fun M =>
+      let tr := Trace.ofRun semantics linked (turns 5 six) ⟨M, []⟩
+      (Trace.synchronized tr, Trace.raceFree tr))
+    = some (false, true) := by decide +kernel
+
 /-! ## Without what the theorem asks for -/
 
 -- an address that is not a multiple of four: the `atom.add` of the first thread to come

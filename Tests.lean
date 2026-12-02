@@ -22,7 +22,14 @@ import Tests.Instructions.Add
 import Tests.Instructions.Addc
 import Tests.Instructions.AddcLaw
 import Tests.Instructions.Subc
+import Tests.Instructions.Cvt
+import Tests.Instructions.CpAsync
+import Tests.Instructions.Szext
+import Tests.Instructions.Vote
+import Tests.Instructions.Gating
 import Tests.Instructions.SubcLaw
+import Tests.Instructions.Bar
+import Tests.Instructions.BarLaw
 import Tests.Instructions.Atom
 import Tests.Instructions.AtomLaw
 import Tests.Instructions.AddFloat
@@ -62,6 +69,7 @@ import Tests.Instructions.MmaFloatLaw
 import Tests.Instructions.Set
 import Tests.Kernels.Dot
 import Tests.Kernels.Counter
+import Tests.Kernels.Exchange
 
 /-!
 # Tests

@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""From which PTX version and on which targets does `ptxas` take an instruction, and does
+the model say the same?
+
+The feature table of the instruction library (`PTXLean/Instructions/Features.lean`) says
+when each feature is there. This assembles one-instruction kernels under 18 versions and
+9 targets, 4698 cases, and compares whether `ptxas` takes each with what was recorded on
+2026-12-02 (CUDA 13.2). With `--model` it also computes the check of the model
+(`Instructions.checkModule`) for every case and compares it with what `ptxas` answers
+now: they agree on all cases but those of `KNOWN`.
+
+* `cp-async-cta` with PTX 7.0 to 7.7 on `sm_80`: `ptxas` takes `cp.async` with
+  `.shared::cta`, and the model does not: "support for sub-qualifier `::cta` introduced in
+  PTX ISA version 7.8" (9.7.10.28.3.1). The model follows the spec. (`ptxas` does ask for
+  7.8 where a load names `.shared::cta`.)
+
+A part of the grid is checked by the kernel of Lean in `Tests/Instructions/Gating.lean`.
+
+What the grid shows:
+
+* a version that does not have a target rejects everything ("PTX .version 7.6 does not
+  support .target sm_120"), which is the table of target names in the core
+  (`knownTargets`);
+* an instruction that came later: `szext` from PTX 7.6;
+* forms that were removed: `vote` and `shfl` without `.sync` are taken with PTX 6.3 and
+  not from 6.4 on, on every target here, all of which are `sm_70` or higher;
+* features of targets: `cp.async` and `mma` from `sm_80`, the cluster registers and
+  `.bf16` arithmetic from `sm_90`, `add.f32.f16` from `sm_100`, `add.sat.u32` on
+  `sm_120f` and `sm_120a` and not on `sm_120`.
+
+The `ptxas` at hand has no target below `sm_75` and takes no version below 6.3 with the
+targets it has. What the table says of older versions and targets is from the text of the
+spec alone; some of it is tried in `Tests/Instructions/Gating.lean`.
+
+Each row of the table below is a version, each column a target, in the order of `VERSIONS`
+and `TARGETS`; 1 is accepted. A case has a name, the instruction as PTX, and the same
+instruction as a term of the syntax tree, for the model.
+
+  gating.py            compare `ptxas` with the recorded verdicts; exit status 1 on a
+                       difference
+  gating.py --record   print the verdicts in the form of the table below
+  gating.py --model    compare the model with `ptxas` on every case (run from the
+                       repository, with the library built)
+"""
+import json, os, re, subprocess, sys, tempfile
+
+CUDA = os.environ.get("CUDA_HOME", "/usr/local/cuda")
+TMP = tempfile.mkdtemp()
+
+VERSIONS = ['6.3', '6.4', '7.0', '7.5', '7.6', '7.7', '7.8', '8.0', '8.1', '8.2', '8.3', '8.5', '8.6', '8.7', '8.8', '9.0', '9.1', '9.2']
+TARGETS = ['75', '80', '90', '90a', '100', '100f', '120', '120f', '120a']
+CASES = [
+  ('add', 'add.s32 %s, %s, %s;',
+   'ins "add" ["s32"] [.atom (.ident "%s"), .atom (.ident "%s"), .atom (.ident "%s")]'),
+  ('cvt', 'cvt.u64.u32 %d, %r;',
+   'ins "cvt" ["u64", "u32"] [.atom (.ident "%d"), .atom (.ident "%r")]'),
+  ('szext', 'szext.clamp.u32 %r, %r, %r2;',
+   'ins "szext" ["clamp", "u32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r2")]'),
+  ('vote', 'vote.all.pred %p, %p2;',
+   'ins "vote" ["all", "pred"] [.atom (.ident "%p"), .atom (.ident "%p2")]'),
+  ('vote-ballot', 'vote.ballot.b32 %br, %p;',
+   'ins "vote" ["ballot", "b32"] [.atom (.ident "%br"), .atom (.ident "%p")]'),
+  ('vote-sync', 'vote.sync.all.pred %p, %p2, 0xffffffff;',
+   'ins "vote" ["sync", "all", "pred"] [.atom (.ident "%p"), .atom (.ident "%p2"), .atom (.imm (.int 4294967295))]'),
+  ('shfl', 'shfl.up.b32 %br, %br, %br, %br;',
+   'ins "shfl" ["up", "b32"] [.atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br")]'),
+  ('shfl-sync', 'shfl.sync.up.b32 %br, %br, %br, %br, 0xffffffff;',
+   'ins "shfl" ["sync", "up", "b32"] [.atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br"), .atom (.imm (.int 4294967295))]'),
+  ('bar-sync', 'bar.sync 0;',
+   'ins "bar" ["sync"] [.atom (.imm (.int 0))]'),
+  ('barrier-sync', 'barrier.sync 0;',
+   'ins "barrier" ["sync"] [.atom (.imm (.int 0))]'),
+  ('barrier-cta', 'barrier.cta.sync 0;',
+   'ins "barrier" ["cta", "sync"] [.atom (.imm (.int 0))]'),
+  ('atom', 'atom.global.add.u32 %r, [g], %r2;',
+   'ins "atom" ["global", "add", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")], .atom (.ident "%r2")]'),
+  ('st-weak', 'st.weak.global.u32 [g], %r;',
+   'ins "st" ["weak", "global", "u32"] [.brackets [.atom (.ident "g")], .atom (.ident "%r")]'),
+  ('cp-async', 'cp.async.ca.shared.global [s], [g], 4;',
+   'ins "cp" ["async", "ca", "shared", "global"] [.brackets [.atom (.ident "s")], .brackets [.atom (.ident "g")], .atom (.imm (.int 4))]'),
+  ('cp-async-cta', 'cp.async.ca.shared::cta.global [s], [g], 4;',
+   'ins "cp" ["async", "ca", "shared::cta", "global"] [.brackets [.atom (.ident "s")], .brackets [.atom (.ident "g")], .atom (.imm (.int 4))]'),
+  ('ld-shared-cta', 'ld.shared::cta.u32 %r, [s];',
+   'ins "ld" ["shared::cta", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "s")]]'),
+  ('ld-param-entry', 'ld.param::entry.u32 %r, [n];',
+   'ins "ld" ["param::entry", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "n")]]'),
+  ('ld-b128', 'ld.global.b128 %q, [g];',
+   'ins "ld" ["global", "b128"] [.atom (.ident "%q"), .brackets [.atom (.ident "g")]]'),
+  ('add-f16', 'add.f16 %fh, %fh, %fh;',
+   'ins "add" ["f16"] [.atom (.ident "%fh"), .atom (.ident "%fh"), .atom (.ident "%fh")]'),
+  ('add-bf16', 'add.bf16 %bh, %bh, %bh;',
+   'ins "add" ["bf16"] [.atom (.ident "%bh"), .atom (.ident "%bh"), .atom (.ident "%bh")]'),
+  ('add-f32-f16', 'add.rn.f32.f16 %f, %fh, %f;',
+   'ins "add" ["rn", "f32", "f16"] [.atom (.ident "%f"), .atom (.ident "%fh"), .atom (.ident "%f")]'),
+  ('add-sat-u32', 'add.sat.u32 %r, %r, %r2;',
+   'ins "add" ["sat", "u32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r2")]'),
+  ('mma-s8', 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};',
+   'ins "mma" ["sync", "aligned", "m16n8k16", "row", "col", "s32", "s8", "s8", "s32"] [.braces [.ident "%s", .ident "%s", .ident "%s", .ident "%s"], .braces [.ident "%br", .ident "%br"], .braces [.ident "%br"], .braces [.ident "%s", .ident "%s", .ident "%s", .ident "%s"]]'),
+  ('laneid', 'mov.u32 %r, %laneid;',
+   'ins "mov" ["u32"] [.atom (.ident "%r"), .atom (.ident "%laneid")]'),
+  ('cluster-ctarank', 'mov.u32 %r, %cluster_ctarank;',
+   'ins "mov" ["u32"] [.atom (.ident "%r"), .atom (.ident "%cluster_ctarank")]'),
+  ('is-explicit-cluster', 'mov.pred %p, %is_explicit_cluster;',
+   'ins "mov" ["pred"] [.atom (.ident "%p"), .atom (.ident "%is_explicit_cluster")]'),
+  ('reserved-smem', 'mov.b32 %br, %reserved_smem_offset_begin;',
+   'ins "mov" ["b32"] [.atom (.ident "%br"), .atom (.ident "%reserved_smem_offset_begin")]'),
+  ('aggr-smem-size', 'mov.u32 %r, %aggr_smem_size;',
+   'ins "mov" ["u32"] [.atom (.ident "%r"), .atom (.ident "%aggr_smem_size")]'),
+  ('current-graph-exec', 'mov.u64 %d, %current_graph_exec;',
+   'ins "mov" ["u64"] [.atom (.ident "%d"), .atom (.ident "%current_graph_exec")]'),
+]
+DECL = '.reg .u32 %r, %r2; .reg .s32 %s; .reg .u64 %d; .reg .b16 %bh; .reg .b32 %br; .reg .f16 %fh; .reg .f32 %f; .reg .pred %p, %p2;'
+
+# Where the model does not follow `ptxas`: (case, version, target).
+KNOWN = {("cp-async-cta", v, "80") for v in ("7.0", "7.5", "7.6", "7.7")}
+
+def ptxas(ver, sm, name, instr):
+    q = " .reg .b128 %q;" if name == "ld-b128" else ""
+    src = os.path.join(TMP, "g.ptx")
+    open(src, "w").write(f""".version {ver}
+.target sm_{sm}
+.address_size 64
+.global .align 16 .b8 g[64];
+.shared .align 16 .b8 s[64];
+.visible .entry k(.param .u32 n) {{
+  {DECL}{q}
+  {instr}
+  ret;
+}}
+""")
+    return subprocess.run([f"{CUDA}/bin/ptxas", f"-arch=sm_{sm}", "-o", "/dev/null", src],
+                          capture_output=True).returncode == 0
+
+# What `ptxas` of CUDA 13.2 answered.
+EXPECTED = {
+  'add': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'cvt': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'szext': ['000000000', '000000000', '000000000', '000000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'vote': ['100000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000'],
+  'vote-ballot': ['100000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000'],
+  'vote-sync': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'shfl': ['100000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000'],
+  'shfl-sync': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'bar-sync': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'barrier-sync': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'barrier-cta': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'atom': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'st-weak': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'cp-async': ['000000000', '000000000', '010000000', '010000000', '010000000', '010000000', '011000000', '011100000', '011100000', '011100000', '011100000', '011100000', '011110000', '011110101', '011111111', '011111111', '011111111', '011111111'],
+  'cp-async-cta': ['000000000', '000000000', '010000000', '010000000', '010000000', '010000000', '011000000', '011100000', '011100000', '011100000', '011100000', '011100000', '011110000', '011110101', '011111111', '011111111', '011111111', '011111111'],
+  'ld-shared-cta': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'ld-param-entry': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'ld-b128': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'add-f16': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'add-bf16': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
+  'add-f32-f16': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000010000', '000010101', '000011111', '000011111', '000011111', '000011111'],
+  'add-sat-u32': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000011'],
+  'mma-s8': ['000000000', '000000000', '010000000', '010000000', '010000000', '010000000', '011000000', '011100000', '011100000', '011100000', '011100000', '011100000', '011110000', '011110101', '011111111', '011111111', '011111111', '011111111'],
+  'laneid': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'cluster-ctarank': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
+  'is-explicit-cluster': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
+  'reserved-smem': ['000000000', '000000000', '000000000', '000000000', '010000000', '010000000', '011000000', '011100000', '011100000', '011100000', '011100000', '011100000', '011110000', '011110101', '011111111', '011111111', '011111111', '011111111'],
+  'aggr-smem-size': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
+  'current-graph-exec': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+}
+
+def model():
+    """The verdict of the model for every case: name -> rows as in `EXPECTED`."""
+    sfx = lambda t: ".f" if t.endswith("f") else ".a" if t.endswith("a") else ".base"
+    lines = ["import PTXLean.Core", "import PTXLean.Instructions", "import Tests.Instructions.Common",
+             "open PTX PTX.Tests.Syntax PTX.Tests.Linked PTX.Tests.Variables PTX.Tests.Instructions DataType",
+             'def rs : List Stmt := [reg u32 "%r", reg u32 "%r2", reg s32 "%s", reg u64 "%d", reg b16 "%bh", '
+             'reg b32 "%br", reg f16 "%fh", reg f32 "%f", reg pred "%p", reg pred "%p2"]',
+             "def ok (major minor num : Nat) (sfx : Suffix) (i : Stmt) (q : Bool) : Bool := "
+             "(PTX.Instructions.checkModule { version := ⟨major, minor⟩, target := { arch := ⟨num, sfx⟩ }, "
+             'addressSize := some .a64, items := [.var { var .global b8 "g" [some 64] with align := some 16 }, '
+             '.var { var .shared b8 "s" [some 64] with align := some 16 }, .func { kind := .entry, name := "k", '
+             'params := [par u32 "n"], body := some (rs ++ (if q then [reg b128 "%q"] else []) ++ [i, ret]) }] }'
+             ").toOption.isSome",
+             "def vs : List (Nat × Nat) := [" + ", ".join("(" + v.replace(".", ", ") + ")" for v in VERSIONS) + "]",
+             "def ts : List (Nat × Suffix) := [" + ", ".join(f"({t.rstrip('fa')}, {sfx(t)})" for t in TARGETS) + "]"]
+    for name, _, term in CASES:
+        lines.append(f'#eval ("{name}", vs.map fun v => ts.map fun t => ok v.1 v.2 t.1 t.2 ({term}) '
+                     f'{"true" if name == "ld-b128" else "false"})')
+    src = os.path.join(TMP, "Grid.lean")
+    open(src, "w").write("\n".join(lines) + "\n")
+    out = subprocess.run(["lake", "env", "lean", src], capture_output=True, text=True).stdout
+    got = {m.group(1): ["".join("1" if x else "0" for x in row) for row in json.loads(m.group(2))]
+           for m in re.finditer(r'\("([\w-]+)",\s*(\[\[.*?\]\])\)', out, flags=re.S)}
+    if len(got) != len(CASES): sys.exit("the model's verdicts could not be computed:\n" + out[:2000])
+    return got
+
+def main():
+    fail = 0
+    mine = model() if "--model" in sys.argv else None
+    agree = known = 0
+    for name, instr, _ in CASES:
+        got = ["".join("1" if ptxas(v, t, name, instr) else "0" for t in TARGETS) for v in VERSIONS]
+        if "--record" in sys.argv: print(f"  {name!r}: {got!r},"); continue
+        if mine is not None:
+            for v, a, b in zip(VERSIONS, got, mine[name]):
+                for t, x, y in zip(TARGETS, a, b):
+                    if x == y: agree += 1
+                    elif (name, v, t) in KNOWN: known += 1
+                    else: print(f"FAIL  {name} with PTX {v} on sm_{t}: ptxas {x}, model {y}"); fail = 1
+        elif got == EXPECTED.get(name): print(f"ok    {name}")
+        else:
+            fail = 1
+            for v, a, b in zip(VERSIONS, got, EXPECTED.get(name, [""] * len(VERSIONS))):
+                if a != b: print(f"FAIL  {name} with PTX {v}: got {a}, recorded {b}")
+    if mine is not None:
+        print(f"model and ptxas agree on {agree} cases; {known} differ on purpose (KNOWN)")
+    return fail
+
+if __name__ == "__main__":
+    sys.exit(main())

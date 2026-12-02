@@ -107,11 +107,19 @@ example : verdict (ins "shfl" ["up", "sync", "b32"] [r "%br", r "%br", n 1, n 0,
 -- shfl-mode-last
 example : verdict (ins "shfl" ["sync", "b32", "up"] [r "%br", r "%br", n 1, n 0, n 0xffffffff])
     = .accepted := by decide +kernel
--- shfl-no-sync: PART: the deprecated `shfl`, with four operands. This ptxas rejects it for its
---   targets: "without '.sync' is not supported on .target sm_70 and higher from PTX ISA version
---   6.4"
+-- shfl-no-sync: GATED: the deprecated `shfl`, with four operands, is decoded; it is PTX
+--   below `sm_70` only, from PTX 6.4 (`Instructions/Features.lean`). This ptxas rejects it for
+--   its targets: "without '.sync' is not supported on .target sm_70 and higher from PTX ISA
+--   version 6.4"
 example : verdict (ins "shfl" ["up", "b32"] [r "%br", r "%br", n 1, n 0])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
+-- With PTX 6.3, the one version at hand that has the form, `ptxas` takes the mode and the
+-- type in either order, and a component of a vector register as destination.
+example : (verdict (ins "shfl" ["b32", "up"] [r "%br", r "%br", n 1, n 0]),
+    verdict (ins "shfl" ["up", "b32"] [sel "%vb" 0, r "%br", n 1, n 0]),
+    verdict (ins "shfl" ["up", "b32", "b32"] [r "%br", r "%br", n 1, n 0]),
+    verdict (ins "shfl" ["up", "down", "b32"] [r "%br", r "%br", n 1, n 0]))
+    = (.accepted, .accepted, .invalid, .invalid) := by decide +kernel
 -- shfl-no-sync-mask
 example : verdict (ins "shfl" ["up", "b32"] [r "%br", r "%br", n 1, n 0, n 0xffffffff])
     = .invalid := by decide +kernel

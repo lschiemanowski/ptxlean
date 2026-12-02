@@ -80,6 +80,10 @@ def handle {ι : Type} : Eff ι → M ι
   | .accuracy _ => pure none
   | .carry _ => throw (.undefined .noCarry)
   | .setCarry _ _ => pure ()
+  | .arrive _ _ _ _ => pure ()
+  | .initiate _ _ => pure 0
+  | .commit => pure ()
+  | .await _ => pure []
   | .sreg r => pure (BitVec.ofNat _ (sregValue r))
   | .addrOf v => if v.idx == 0 then pure (.global, 0x1000) else throw (.undefined (.noStorage v))
   | .load _ _ _ => throw (.unsupported "not in the test handler")
@@ -282,6 +286,10 @@ def describe : Prog.Performed Eff → String × Nat × Nat
   | ⟨.accuracy _, _⟩      => ("accuracy", 0, 0)
   | ⟨.carry _, _⟩         => ("carry", 0, 0)
   | ⟨.setCarry _ _, _⟩    => ("set carry", 0, 0)
+  | ⟨.arrive a _ _ _, _⟩  => ("arrive", a, 0)
+  | ⟨.initiate a _, _⟩    => ("initiate", a, 0)
+  | ⟨.commit, _⟩          => ("commit", 0, 0)
+  | ⟨.await k, _⟩         => ("await", k, 0)
   | ⟨.sreg _, _⟩          => ("sreg", 0, 0)
   | ⟨.ctx, _⟩             => ("ctx", 0, 0)
   | ⟨.addrOf _, _⟩        => ("addrOf", 0, 0)

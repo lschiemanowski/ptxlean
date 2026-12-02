@@ -16,7 +16,7 @@ the table of features is supplied by `PTXLean.Instructions`.
 
 namespace PTX
 
-/-- The four ways the spec states which targets support a feature. -/
+/-- The ways the spec states which targets support a feature. -/
 inductive TargetRule where
   /-- Supported on all target architectures. -/
   | all
@@ -26,12 +26,18 @@ inductive TargetRule where
   | exact (n : Nat)
   /-- "Supported on `sm_nf` or higher in the same family": family-specific targets. -/
   | family (n : Nat)
+  /-- Every target whose number is at least `lo` and below `hi`: what is left of a
+  feature that "requires `sm_lo` or higher" and was removed "for `.target sm_hi` or
+  higher" (the `vote` and `shfl` instructions without `.sync`, 9.7.15.9: "not supported
+  on `sm_70` or higher starting PTX ISA version 6.4"). -/
+  | between (lo hi : Nat)
 deriving DecidableEq, Repr
 
 /-- Whether a target satisfies a rule.
 
 - `atLeast` ignores the suffix: `sm_90a` satisfies "sm_80 or higher".
 - `exact` needs the `a` suffix and the same architecture.
+- `between` ignores the suffix, as `atLeast` does.
 - `family` needs the `f` or the `a` suffix, the same family, and a number at least `n`.
   That an `a` target also gets the family features of its own architecture is how `ptxas`
   9.2 behaves: `add.u8x4`, listed for `sm_120f` only, is accepted on `sm_120a` and `sm_121a`,
@@ -39,6 +45,7 @@ deriving DecidableEq, Repr
 def TargetRule.matches : TargetRule → Arch → Bool
   | .all,       _ => true
   | .atLeast n, a => decide (Arch.canon n ≤ a.canonNum)
+  | .between lo hi, a => decide (Arch.canon lo ≤ a.canonNum) && decide (a.canonNum < Arch.canon hi)
   | .exact n,   a => a.suffix == .a && a.canonNum == Arch.canon n
   | .family n,  a =>
       a.suffix != .base && a.family == Arch.familyOf n && decide (Arch.canon n ≤ a.canonNum)

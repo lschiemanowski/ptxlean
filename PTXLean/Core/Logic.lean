@@ -9,6 +9,8 @@ public import PTXLean.Core.Logic.Exact
 public import PTXLean.Core.Logic.After
 public import PTXLean.Core.Logic.Launch
 public import PTXLean.Core.Logic.Group
+public import PTXLean.Core.Logic.Shared
+public import PTXLean.Core.Logic.Barrier
 
 /-!
 # Logic: what is derived

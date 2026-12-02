@@ -45,15 +45,189 @@ variable {Form : Type u} {sem : Semantics Form} {m : LModule Form} {id : ThreadI
 
 /-! ## The step, by cases -/
 
-/-- The step by what the thread meets. -/
-theorem step_eq (s : Exec) :
+/-- A thread in the first phase of its instruction is not parked. -/
+theorem parked_of_phase {M : Machine} (h : phase M id = 0) : parked sem m M id = false := by
+  unfold parked
+  simp [h]
+
+/-- A thread at a collective instruction is in its first phase. -/
+theorem phase_of_collective? {M : Machine} {x : LStmt Form × Collective}
+    (h : collective? sem m M id = some x) : phase M id = 0 := by
+  unfold collective? at h
+  cases hs : stmt? m M id with
+  | none => rw [hs] at h; cases h
+  | some st =>
+    rw [hs] at h
+    simp only [Option.bind_some] at h
+    split at h
+    · assumption
+    · cases h
+
+theorem parked_of_collective? {M : Machine} {x : LStmt Form × Collective}
+    (h : collective? sem m M id = some x) : parked sem m M id = false :=
+  parked_of_phase (phase_of_collective? h)
+
+/-- A thread that has a meeting is not parked. -/
+theorem parked_of_meeting? {s : Exec}
+    {r : Except Stop (Option (List (ThreadId × Collective × List Nat)))}
+    (h : meeting? sem m id s = some r) : parked sem m s.machine id = false := by
+  cases hc : collective? sem m s.machine id with
+  | none => unfold meeting? at h; rw [hc] at h; cases h
+  | some x => exact parked_of_collective? hc
+
+/-- The step of a parked thread completes its barrier. -/
+theorem step_of_parked {s : Exec} (hp : parked sem m s.machine id = true) :
+    step sem m id s = resume id s := by
+  unfold step
+  rw [if_pos hp]
+
+/-- The step of a thread that is not parked, by what the thread meets. -/
+theorem step_eq (s : Exec) (hp : parked sem m s.machine id = false) :
     step sem m id s =
       match meeting? sem m id s with
       | none   => alone sem m id s
       | some r => r.bind fun
         | some ms => accepts m (brought ms) ms (enter id s)
         | none    =>
-          Interp.unsupported "a thread that waits for the others its instruction names" := rfl
+          Interp.unsupported "a thread that waits for the others its instruction names" := by
+  unfold step
+  rw [if_neg (by simp [hp])]
+  rfl
+
+theorem ready_eq (s : Exec) (hp : parked sem m s.machine id = false) :
+    ready sem m id s =
+      match meeting? sem m id s with
+      | some (.ok none) => false
+      | _               => true := by
+  unfold ready
+  rw [if_neg (by simp [hp])]
+  rfl
+
+theorem movers_eq (s : Exec) (hp : parked sem m s.machine id = false) :
+    movers sem m id s =
+      match meeting? sem m id s with
+      | some (.ok (some ms)) => ms.map (·.1)
+      | _                    => [id] := by
+  unfold movers
+  rw [if_neg (by simp [hp])]
+  rfl
+
+theorem allowed_eq (s : Exec) (hp : parked sem m s.machine id = false) :
+    Allowed sem m id s =
+      match meeting? sem m id s with
+      | some (.ok (some ms)) => AcceptsAdmitted m (brought ms) ms (enter id s)
+      | some _               => True
+      | none                 => Admitted sem m id s := by
+  unfold Allowed
+  rw [if_neg (by simp [hp])]
+  rfl
+
+/-! ## A barrier that completes -/
+
+theorem launch_releaseOne (c a : Nat) (M : Machine) (y : Nat × Arrival) :
+    (releaseOne c a M y).launch = M.launch := by
+  unfold releaseOne; split <;> rfl
+
+theorem thread?_releaseOne_of_ne (c a : Nat) (M : Machine) (y : Nat × Arrival) {id' : ThreadId}
+    (h : (⟨c, y.1⟩ : ThreadId) ≠ id') : (releaseOne c a M y).thread? id' = M.thread? id' := by
+  unfold releaseOne
+  split
+  · exact Machine.thread?_setThread_of_ne _ _ h
+  · rfl
+
+theorem launch_foldl_releaseOne (c a : Nat) : ∀ (l : List (Nat × Arrival)) (M : Machine),
+    (l.foldl (releaseOne c a) M).launch = M.launch
+  | [], _ => rfl
+  | y :: l, M => by
+    rw [List.foldl_cons, launch_foldl_releaseOne c a l, launch_releaseOne]
+
+theorem thread?_foldl_releaseOne (c a : Nat) {id' : ThreadId} :
+    ∀ (l : List (Nat × Arrival)) (M : Machine), id' ∉ l.map (fun y => (⟨c, y.1⟩ : ThreadId)) →
+      (l.foldl (releaseOne c a) M).thread? id' = M.thread? id'
+  | [], _, _ => rfl
+  | y :: l, M, h => by
+    rw [List.map_cons, List.mem_cons, not_or] at h
+    rw [List.foldl_cons, thread?_foldl_releaseOne c a l _ h.2,
+      thread?_releaseOne_of_ne c a M y (Ne.symm h.1)]
+
+/-- A barrier that completes leaves the launch record as it is. -/
+theorem launch_release (M : Machine) (c a : Nat) (ps : List (Nat × Arrival)) :
+    (release M c a ps).launch = M.launch :=
+  launch_foldl_releaseOne c a ps M
+
+/-- And every thread it does not complete for. -/
+theorem thread?_release_of_not_mem (M : Machine) (c a : Nat) (ps : List (Nat × Arrival))
+    {id' : ThreadId} (h : id' ∉ ps.map (fun y => (⟨c, y.1⟩ : ThreadId))) :
+    (release M c a ps).thread? id' = M.thread? id' :=
+  thread?_foldl_releaseOne c a ps M h
+
+/-- The threads a barrier completes for have arrived at it. -/
+theorem mem_arrivals_of_participants {M : Machine} {c a : Nat} {ps : List (Nat × Arrival)}
+    (h : participants M c a = some ps) {y : Nat × Arrival} (hy : y ∈ ps) : y ∈ arrivals M c a := by
+  unfold participants at h
+  split at h
+  · cases h
+  · next z zs hz =>
+    rw [hz]
+    split at h
+    · split at h
+      · cases h; exact hy
+      · cases h
+    · unfold counted at h
+      simp only [] at h
+      split at h
+      · cases h; rw [← hz]; exact (List.mem_filter.mp hy).1
+      · cases h
+
+/-- What `completes?` gives: a barrier the thread waits at, and the threads it completes
+for. -/
+theorem completes?_some {M : Machine} {a : Nat} {ps : List (Nat × Arrival)}
+    (h : completes? M id = some (a, ps)) :
+    waitsAt? M id = some a ∧ participants M id.cta a = some ps := by
+  unfold completes? at h
+  cases hw : waitsAt? M id with
+  | none => rw [hw] at h; cases h
+  | some b =>
+    rw [hw] at h
+    simp only [Option.bind_some] at h
+    cases hp : participants M id.cta b with
+    | none => rw [hp] at h; cases h
+    | some qs =>
+      rw [hp] at h
+      simp only [Option.bind_some] at h
+      split at h
+      · cases h; exact ⟨rfl, hp⟩
+      · cases h
+
+/-- The threads that have arrived at a barrier are running. -/
+theorem running_of_mem_arrivals {M : Machine} {c a : Nat} {y : Nat × Arrival}
+    (h : y ∈ arrivals M c a) : M.running ⟨c, y.1⟩ = true := by
+  unfold arrivals at h
+  obtain ⟨t, _, ht⟩ := List.mem_filterMap.mp h
+  unfold Machine.running
+  cases hth : M.thread? ⟨c, t⟩ with
+  | none => rw [hth] at ht; cases ht
+  | some th =>
+    rw [hth] at ht
+    simp only [Option.bind_some] at ht
+    split at ht
+    · cases ht
+    · next hd =>
+      obtain ⟨x, _, hx⟩ := Option.map_eq_some_iff.mp ht
+      cases hx
+      simp [hth, hd]
+
+/-- What the step of a parked thread is, if it does not stop. -/
+theorem resume_ok {s s' : Exec} (h : resume id s = .ok s') :
+    ∃ a ps, completes? s.machine id = some (a, ps) ∧
+      s' = { s with machine := release s.machine id.cta a ps } := by
+  unfold resume at h
+  split at h
+  · next a ps hc =>
+    split at h
+    · cases h
+    · cases h; exact ⟨a, ps, hc, rfl⟩
+  · split at h <;> cases h
 
 /-! ## The step a thread takes alone -/
 
@@ -129,33 +303,31 @@ theorem meeting?_of_plain {s : Exec} (h : collective? sem m s.machine id = none)
   rw [h]
 
 /-- At an instruction that is not collective, the step is the step of the thread. -/
-theorem step_of_plain {s : Exec} (h : collective? sem m s.machine id = none) :
-    step sem m id s = thread sem m id s := by
-  rw [step_eq, meeting?_of_plain h]
+theorem step_of_plain {s : Exec} (h : collective? sem m s.machine id = none)
+    (hp : parked sem m s.machine id = false) : step sem m id s = thread sem m id s := by
+  rw [step_eq s hp, meeting?_of_plain h]
   exact alone_of_plain h
 
 /-- There the thread can always step. -/
-theorem ready_of_plain {s : Exec} (h : collective? sem m s.machine id = none) :
-    ready sem m id s = true := by
-  unfold ready
-  rw [meeting?_of_plain h]
+theorem ready_of_plain {s : Exec} (h : collective? sem m s.machine id = none)
+    (hp : parked sem m s.machine id = false) : ready sem m id s = true := by
+  rw [ready_eq s hp, meeting?_of_plain h]
 
 /-- And the step advances that thread alone. -/
-theorem movers_of_plain {s : Exec} (h : collective? sem m s.machine id = none) :
-    movers sem m id s = [id] := by
-  unfold movers
-  rw [meeting?_of_plain h]
+theorem movers_of_plain {s : Exec} (h : collective? sem m s.machine id = none)
+    (hp : parked sem m s.machine id = false) : movers sem m id s = [id] := by
+  rw [movers_eq s hp, meeting?_of_plain h]
 
-theorem allowed_of_plain {s : Exec} (h : collective? sem m s.machine id = none) :
-    Allowed sem m id s ↔ Admitted sem m id s := by
-  unfold Allowed
-  rw [meeting?_of_plain h]
+theorem allowed_of_plain {s : Exec} (h : collective? sem m s.machine id = none)
+    (hp : parked sem m s.machine id = false) : Allowed sem m id s ↔ Admitted sem m id s := by
+  rw [allowed_eq s hp, meeting?_of_plain h]
 
 /-- There what the step can do is what the step of the thread can do. -/
 theorem takes_of_plain {s : Exec} (h : collective? sem m s.machine id = none)
+    (hp : parked sem m s.machine id = false)
     {out : Except Failure Exec} : Takes sem m id s out ↔ Behaves sem m id s out := by
   unfold Takes Behaves
-  rw [allowed_of_plain h, step_of_plain h, ready_of_plain h]
+  rw [allowed_of_plain h hp, step_of_plain h hp, ready_of_plain h hp]
   simp
 
 /-- A thread that waits takes no step: it has no outcome, and does not fail. -/
@@ -164,14 +336,34 @@ theorem not_takes_of_not_ready {s : Exec} (h : ready sem m id s = false)
   rw [ht.1] at h
   cases h
 
-/-- **The module has no collective instruction.** -/
-def plain (sem : Semantics Form) (m : LModule Form) : Bool :=
-  m.funcs.all fun f => (f.body.getD []).all fun st => (sem.collective st.form).isNone
+/-- A thread has at most one step from a state, alone or with its group: the oracle is
+part of the state. -/
+theorem takes_unique {s : Exec} {o1 o2 : Except Failure Exec}
+    (h1 : Takes sem m id s o1) (h2 : Takes sem m id s o2) : o1 = o2 := by
+  have h := h1.2.2.symm.trans h2.2.2
+  cases o1 <;> cases o2 <;> simp [Except.mapError] at h <;> simp [h]
 
-/-- The module has no collective instruction: every step is the step of one thread. A
-proof about such a module goes through it with the laws of thread steps alone. -/
+/-- **The module has no collective instruction, and none a thread waits at.** -/
+def plain (sem : Semantics Form) (m : LModule Form) : Bool :=
+  m.funcs.all fun f => (f.body.getD []).all fun st =>
+    (sem.collective st.form).isNone && !sem.waits st.form
+
+/-- The module has no collective instruction and no barrier: every step is the step of
+one thread. A proof about such a module goes through it with the laws of thread steps
+alone. -/
 class Plain (sem : Semantics Form) (m : LModule Form) : Prop where
   plain : plain sem m = true
+
+/-- A statement at which a thread of the module is, is one of the module. -/
+theorem mem_of_stmt? {M : Machine} {id : ThreadId} {st : LStmt Form} (hs : stmt? m M id = some st) :
+    ∃ f ∈ m.funcs, st ∈ f.body.getD [] := by
+  unfold stmt? at hs
+  obtain ⟨t, _, ht⟩ := Option.bind_eq_some_iff.mp hs
+  unfold Thread.stmt? at ht
+  obtain ⟨fr, _, hfr⟩ := Option.bind_eq_some_iff.mp ht
+  obtain ⟨body, hb, hst⟩ := Option.bind_eq_some_iff.mp hfr
+  obtain ⟨f, hf, hbody⟩ := Option.bind_eq_some_iff.mp hb
+  exact ⟨f, List.mem_of_getElem? hf, by rw [hbody]; exact List.mem_of_getElem? hst⟩
 
 /-- In a module without a collective instruction no thread is ever at one. -/
 theorem Plain.collective? [h : Plain sem m] (M : Machine) (id : ThreadId) :
@@ -180,21 +372,28 @@ theorem Plain.collective? [h : Plain sem m] (M : Machine) (id : ThreadId) :
   cases hs : stmt? m M id with
   | none => rfl
   | some st =>
-    have hmem : ∃ f ∈ m.funcs, st ∈ f.body.getD [] := by
-      unfold stmt? at hs
-      obtain ⟨t, _, ht⟩ := Option.bind_eq_some_iff.mp hs
-      unfold Thread.stmt? at ht
-      obtain ⟨fr, _, hfr⟩ := Option.bind_eq_some_iff.mp ht
-      obtain ⟨body, hb, hst⟩ := Option.bind_eq_some_iff.mp hfr
-      obtain ⟨f, hf, hbody⟩ := Option.bind_eq_some_iff.mp hb
-      exact ⟨f, List.mem_of_getElem? hf, by rw [hbody]; exact List.mem_of_getElem? hst⟩
-    obtain ⟨f, hf, hst⟩ := hmem
+    obtain ⟨f, hf, hst⟩ := mem_of_stmt? hs
     have h1 := List.all_eq_true.mp h.plain f hf
     have h2 := List.all_eq_true.mp h1 st hst
+    rw [Bool.and_eq_true] at h2
     have h3 : sem.collective st.form = none := by
       cases hc : sem.collective st.form with
       | none => rfl
-      | some c => rw [hc] at h2; cases h2
+      | some c => rw [hc] at h2; cases h2.1
+    simp [h3]
+
+/-- And no thread is ever parked. -/
+theorem Plain.parked [h : Plain sem m] (M : Machine) (id : ThreadId) :
+    Step.parked sem m M id = false := by
+  unfold Step.parked
+  cases hs : stmt? m M id with
+  | none => simp
+  | some st =>
+    obtain ⟨f, hf, hst⟩ := mem_of_stmt? hs
+    have h1 := List.all_eq_true.mp h.plain f hf
+    have h2 := List.all_eq_true.mp h1 st hst
+    rw [Bool.and_eq_true] at h2
+    have h3 : sem.waits st.form = false := by simpa using h2.2
     simp [h3]
 
 /-! ## What a group does not change -/
@@ -243,9 +442,10 @@ theorem accepts_oracle {table : Nat → Option (List Nat)} :
 /-! ## What a step does not change -/
 
 /-- The launch record does not change. -/
-theorem step_launch {s s' : Exec} (h : step sem m id s = .ok s') :
+theorem step_launch_of_running {s s' : Exec} (hp : parked sem m s.machine id = false)
+    (h : step sem m id s = .ok s') :
     s'.machine.launch = s.machine.launch := by
-  rw [step_eq] at h
+  rw [step_eq s hp] at h
   cases hm : meeting? sem m id s with
   | none => rw [hm] at h; exact alone_launch h
   | some r =>
@@ -261,11 +461,12 @@ theorem step_launch {s s' : Exec} (h : step sem m id s = .ok s') :
         exact this
 
 /-- A thread that is not among those the step advances is as it was. -/
-theorem step_thread_of_not_mem {s s' : Exec} {id' : ThreadId}
+theorem step_thread_of_not_mem_of_running {s s' : Exec} {id' : ThreadId}
+    (hp : parked sem m s.machine id = false)
     (hn : id' ∉ movers sem m id s) (h : step sem m id s = .ok s') :
     s'.machine.thread? id' = s.machine.thread? id' := by
-  rw [step_eq] at h
-  unfold movers at hn
+  rw [step_eq s hp] at h
+  rw [movers_eq s hp] at hn
   cases hm : meeting? sem m id s with
   | none =>
     rw [hm] at h hn
@@ -282,9 +483,10 @@ theorem step_thread_of_not_mem {s s' : Exec} {id' : ThreadId}
         exact (accepts_thread_of_not_mem hn h').trans (Machine.thread?_markStarted _ _ _)
 
 /-- The oracle is only used up, from the front. -/
-theorem step_oracle {s s' : Exec} (h : step sem m id s = .ok s') :
+theorem step_oracle_of_running {s s' : Exec} (hp : parked sem m s.machine id = false)
+    (h : step sem m id s = .ok s') :
     ∃ used, s.oracle = used ++ s'.oracle := by
-  rw [step_eq] at h
+  rw [step_eq s hp] at h
   cases hm : meeting? sem m id s with
   | none => rw [hm] at h; exact alone_oracle h
   | some r =>
@@ -298,6 +500,46 @@ theorem step_oracle {s s' : Exec} (h : step sem m id s = .ok s') :
         have h' : accepts m (brought ms) ms (enter id s) = .ok s' := h
         obtain ⟨u, hu⟩ := accepts_oracle h'
         exact ⟨u, hu⟩
+
+/-- What a parked thread's step advances: the threads that had arrived at its barrier, if
+it is complete. -/
+theorem movers_of_parked {s : Exec} (hp : parked sem m s.machine id = true) {a : Nat}
+    {ps : List (Nat × Arrival)} (hc : completes? s.machine id = some (a, ps)) :
+    movers sem m id s = ps.map fun y => ⟨id.cta, y.1⟩ := by
+  unfold movers
+  rw [if_pos hp, hc]
+
+/-- The launch record does not change. -/
+theorem step_launch {s s' : Exec} (h : step sem m id s = .ok s') :
+    s'.machine.launch = s.machine.launch := by
+  cases hp : parked sem m s.machine id with
+  | false => exact step_launch_of_running hp h
+  | true =>
+    rw [step_of_parked hp] at h
+    obtain ⟨a, ps, _, rfl⟩ := resume_ok h
+    exact launch_release _ _ _ _
+
+/-- A thread that is not among those the step advances is as it was. -/
+theorem step_thread_of_not_mem {s s' : Exec} {id' : ThreadId}
+    (hn : id' ∉ movers sem m id s) (h : step sem m id s = .ok s') :
+    s'.machine.thread? id' = s.machine.thread? id' := by
+  cases hp : parked sem m s.machine id with
+  | false => exact step_thread_of_not_mem_of_running hp hn h
+  | true =>
+    rw [step_of_parked hp] at h
+    obtain ⟨a, ps, hc, rfl⟩ := resume_ok h
+    rw [movers_of_parked hp hc] at hn
+    exact thread?_release_of_not_mem _ _ _ _ hn
+
+/-- The oracle is only used up, from the front. -/
+theorem step_oracle {s s' : Exec} (h : step sem m id s = .ok s') :
+    ∃ used, s.oracle = used ++ s'.oracle := by
+  cases hp : parked sem m s.machine id with
+  | false => exact step_oracle_of_running hp h
+  | true =>
+    rw [step_of_parked hp] at h
+    obtain ⟨a, ps, _, rfl⟩ := resume_ok h
+    exact ⟨[], rfl⟩
 
 /-! ## Who a step advances -/
 
@@ -510,9 +752,10 @@ theorem running_of_mem_meeting {c : Collective} {s : Exec}
     exact running_of_mem_named hj
 
 /-- A step advances the thread it is named by, and threads that are running. -/
-theorem running_of_mem_movers {s : Exec} {id' : ThreadId} (h : id' ∈ movers sem m id s) :
+theorem running_of_mem_movers_of_running {s : Exec} {id' : ThreadId}
+    (hp : parked sem m s.machine id = false) (h : id' ∈ movers sem m id s) :
     id' = id ∨ s.machine.running id' = true := by
-  unfold movers at h
+  rw [movers_eq s hp] at h
   cases hm : meeting? sem m id s with
   | none => rw [hm] at h; exact .inl (by simpa using h)
   | some r =>
@@ -535,6 +778,21 @@ theorem running_of_mem_movers {s : Exec} {id' : ThreadId} (h : id' ∈ movers se
         rw [show (enter id s).machine.thread? id' = s.machine.thread? id' from
           Machine.thread?_markStarted _ _ _] at hrun
         exact hrun
+
+/-- A step advances the thread it is named by, and threads that are running. -/
+theorem running_of_mem_movers {s : Exec} {id' : ThreadId} (h : id' ∈ movers sem m id s) :
+    id' = id ∨ s.machine.running id' = true := by
+  cases hp : parked sem m s.machine id with
+  | false => exact running_of_mem_movers_of_running hp h
+  | true =>
+    unfold movers at h
+    rw [if_pos hp] at h
+    split at h
+    · next a ps hc =>
+      obtain ⟨y, hy, rfl⟩ := List.mem_map.mp h
+      exact .inr (running_of_mem_arrivals
+        (mem_arrivals_of_participants (completes?_some hc).2 hy))
+    · exact .inl (by simpa using h)
 
 end Step
 

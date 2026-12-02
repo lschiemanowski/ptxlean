@@ -41,6 +41,9 @@ def fbits (bits : BitVec 32) : Operand := .const (.f32Bits bits)
 /-- `[name]`: the memory at a variable, or at the address a register holds. -/
 def at_ (name : String) : Operand := .brackets [.atom (.ident name)]
 
+/-- `[name+off]`: the memory `off` bytes behind that. -/
+def atOff (name : String) (off : Nat) : Operand := .brackets [.atom (.sum name (.int off))]
+
 /-- A kernel that the host can launch by its name. -/
 def entry (name : String) (params : List VarDecl) (body : List Stmt) : Item :=
   .func { kind := .entry, linkage := .visible, name, params, body := some body }
