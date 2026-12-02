@@ -3343,6 +3343,10 @@ instructions and two more that store what each thread got back.
    effects and which state it needs, without implementing it. The scoping read only sampled
    the instruction chapter, so this pass is what shows whether the closed effect list and
    state inventory are sufficient, and which families start as `unsupported`.
+   Done on 2026-12-02 (`docs/coverage.md`). Most of the chapter fits; five additions are
+   small; six points need a decision, of which one is a mechanism the core lacks and
+   that is in scope: completion of an asynchronous operation that a program can ask
+   about (`mbarrier`).
 3. **An end-to-end proof** on a small kernel with an error bound, through `PTXLean.Reals`.
 4. **Differential tests** of the pilot against the GPU.
 

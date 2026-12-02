@@ -1015,9 +1015,26 @@ Outside the core:
         its own output cell (needs that the steps of the other threads do not disturb it)
 - [ ] Monotonicity theorem: a module valid at version v behaves the same at any later version
       (known exception: the `sm_101` to `sm_110` rename in 9.0)
-- [ ] Coverage pass: for every instruction family, which effects and state it needs
-      (a condition for locking; `docs/design.md`, section 11). Already known to need
-      state the machine does not have: `clusterlaunchcontrol.try_cancel`, which can keep
-      a cluster from ever starting; and per-CTA global memory (9.4), which the start of
-      a launch does not have to supply
+- [x] Coverage pass (2026-12-02; `docs/coverage.md`): for every instruction of chapter
+      9.7, which effects and state it needs, from the text of the spec, with what
+      `ptxas` takes on which target for the families in question. Most entries fit
+      the core as it is. Five additions are small and named (the synchronization of a
+      plain access and fences for the trace; indeterminate bytes; what an arrival
+      brings and the barrier of a cluster; a stack in the frame; a launch that stops).
+      Six things need a decision, in the next entry. Not looked at by the pass: the
+      directives and chapters other than 9.7 (per-CTA global memory, 9.4, which the
+      start of a launch does not have to supply, is still open)
+- [ ] Decisions from the coverage pass (`docs/coverage.md`, section 4), before the lock:
+      1. completion a program can ask about (`mbarrier`, bulk and tensor copies,
+         `st.async`, `red.async`): proposed to build before the lock; it is in scope
+         and on the RTX 5090, and the eager copy of `cp.async` does not carry to it;
+      2. operations in flight that write registers, and four warps together (`wgmma`,
+         `sm_90a` only): proposed to begin as `unsupported`;
+      3. Tensor Memory and instructions that block on a pool (`tcgen05`, `sm_100a`;
+         `setmaxnreg`): proposed to begin as `unsupported`;
+      4. `activemask` and the promises of `.uni` and `ldu`: to decide; proposed as an
+         answer of the oracle and as conditions on the trace;
+      5. the scope of an atomic operation: proposed as a condition on the trace;
+      6. what happens outside the launch (`griddepcontrol`, `clusterlaunchcontrol`,
+         `ld.global.nc`): proposed as an assumption in `Trust`
 - [ ] Review, then lock: CI rejects changes under `PTXLean/Core`
