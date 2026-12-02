@@ -35,7 +35,7 @@ thread that takes part (`Collective`):
 * its **accept**: what the thread does once the group has met, given its lane, what it
   brought and what each lane brought.
 
-The kernel does the meeting (`Step.group`): it decides who takes part, runs every offer
+The kernel does the meeting (`Step.step`): it decides who takes part, runs every offer
 before any accept, and advances all of them in one step. An instruction cannot read
 another thread's registers; it gets what the other threads offered.
 
@@ -73,8 +73,8 @@ deriving DecidableEq, Repr
 operands: what they change is dropped, and they cannot ask the oracle. -/
 structure Collective where
   /-- The form is one the whole warp executes at one place ("aligned"): the group is the
-  32 lanes of the warp, all at this very instruction, and they evaluate its guard
-  identically. The mask of `meets` is not used then. -/
+  32 lanes of the warp, all at this very instruction with a guard that holds. The mask of
+  `meets` is not used then. -/
   aligned : Bool := false
   /-- On what terms the thread meets others. -/
   meets  : Prog Eff Meet

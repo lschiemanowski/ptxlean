@@ -25,7 +25,8 @@ What a run cannot do, for any instruction set:
 The end of a launch:
 
 * `Machine.running_eq_false_of_done`, `Run.behaves_of_done`: when every thread has exited
-  none is running, and the only behaviour is to stay.
+  none is running, and the only behaviour is to stay. `Machine.done_of_not_running` is
+  the converse: when no thread is running, every thread has exited.
 
 One thread (`Run.Sole`):
 
@@ -57,6 +58,19 @@ theorem running_congr {M M' : Machine} {id : ThreadId} (h : M'.thread? id = M.th
     M'.running id = M.running id := by
   unfold running
   rw [h]
+
+/-- When no thread is running, every thread has exited. -/
+theorem done_of_not_running {M : Machine} (h : ∀ id, M.running id = false) : M.done = true := by
+  unfold Machine.done
+  rw [List.all_eq_true]
+  intro c hc
+  rw [List.all_eq_true]
+  intro t ht
+  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hc
+  obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem ht
+  have hth : M.thread? ⟨i, j⟩ = some (M.ctas[i].threads[j]) := by
+    simp [Machine.thread?, hi, hj]
+  simpa [Machine.running, hth] using h ⟨i, j⟩
 
 /-- When every thread has exited, none is running. -/
 theorem running_eq_false_of_done {M : Machine} (h : M.done = true) (id : ThreadId) :

@@ -77,6 +77,9 @@ def handle {ι : Type} : Eff ι → M ι
   | .exactOf _ _ => pure none
   | .keepExact _ _ _ => pure ()
   | .choices => pure []
+  | .accuracy _ => pure none
+  | .carry _ => throw (.undefined .noCarry)
+  | .setCarry _ _ => pure ()
   | .sreg r => pure (BitVec.ofNat _ (sregValue r))
   | .addrOf v => if v.idx == 0 then pure (.global, 0x1000) else throw (.undefined (.noStorage v))
   | .load _ _ _ => throw (.unsupported "not in the test handler")
@@ -276,6 +279,9 @@ def describe : Prog.Performed Eff → String × Nat × Nat
   | ⟨.exactOf r _, _⟩     => ("exact value", r.id, 0)
   | ⟨.keepExact r _ _, _⟩ => ("keep exact value", r.id, 0)
   | ⟨.choices, _⟩         => ("choices", 0, 0)
+  | ⟨.accuracy _, _⟩      => ("accuracy", 0, 0)
+  | ⟨.carry _, _⟩         => ("carry", 0, 0)
+  | ⟨.setCarry _ _, _⟩    => ("set carry", 0, 0)
   | ⟨.sreg _, _⟩          => ("sreg", 0, 0)
   | ⟨.ctx, _⟩             => ("ctx", 0, 0)
   | ⟨.addrOf _, _⟩        => ("addrOf", 0, 0)

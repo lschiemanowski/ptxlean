@@ -19,6 +19,12 @@ import Tests.Core.Run
 import Tests.Instructions.Common
 import Tests.Instructions.Mov
 import Tests.Instructions.Add
+import Tests.Instructions.Addc
+import Tests.Instructions.AddcLaw
+import Tests.Instructions.Subc
+import Tests.Instructions.SubcLaw
+import Tests.Instructions.Atom
+import Tests.Instructions.AtomLaw
 import Tests.Instructions.AddFloat
 import Tests.Instructions.AddHalf
 import Tests.Instructions.AddMixed
@@ -50,8 +56,12 @@ import Tests.Instructions.Loop
 import Tests.Instructions.Shfl
 import Tests.Instructions.ShflLaw
 import Tests.Instructions.Mma
+import Tests.Instructions.MmaLaw
+import Tests.Instructions.MmaFloat
+import Tests.Instructions.MmaFloatLaw
 import Tests.Instructions.Set
 import Tests.Kernels.Dot
+import Tests.Kernels.Counter
 
 /-!
 # Tests

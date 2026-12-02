@@ -506,6 +506,26 @@ theorem push_eq {t t' : Thread} {m : LModule Form} {fn : Nat} {w : Windows}
       exact ⟨rfl, rfl, hm, hc.2⟩
     · cases h
 
+/-- A call leaves what the thread has passed as it is. -/
+theorem passed_push {t t' : Thread} {m : LModule Form} {fn : Nat} {w : Windows}
+    {rs : List (Option Region)} (h : t.push m fn w rs = some t') : t'.passed = t.passed := by
+  unfold push at h
+  split at h
+  · cases h
+  · dsimp only at h
+    split at h
+    · simp only [Option.map_eq_some_iff] at h
+      obtain ⟨mem, _, rfl⟩ := h
+      rfl
+    · cases h
+
+/-- A return leaves what the thread has passed as it is. -/
+theorem passed_pop {t t' : Thread} (h : t.pop = some t') : t'.passed = t.passed := by
+  unfold pop at h
+  split at h
+  · cases h
+  · cases h; rfl
+
 /-- A call begins with a new frame. -/
 theorem top?_push {t t' : Thread} {m : LModule Form} {fn : Nat} {w : Windows}
     {rs : List (Option Region)} (h : t.push m fn w rs = some t') :
@@ -552,6 +572,7 @@ theorem pop_push {t t' : Thread} {m : LModule Form} {fn : Nat} {w : Windows}
     {rs : List (Option Region)} (h : t.push m fn w rs = some t') :
     t'.pop = some { t with carry := none } := by
   obtain ⟨hf, hc, _, hfresh⟩ := push_eq h
+  have hp := passed_push h
   have hreg := regions_push h
   have hb := bases_new fn rs
   unfold pop

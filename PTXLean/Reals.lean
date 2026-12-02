@@ -6,6 +6,7 @@ public import PTXLean.Reals.Round
 public import PTXLean.Reals.Encode
 public import PTXLean.Reals.Floats
 public import PTXLean.Reals.Fma
+public import PTXLean.Reals.Mma
 
 /-!
 # PTXLean.Reals
@@ -18,4 +19,6 @@ See `docs/design.md`.
 * `Reals/Encode.lean`: a rounded result has an encoding, and decoding it gives the value back.
 * `Reals/Floats.lean`: what `.ftz` and `.sat` do to a number.
 * `Reals/Fma.lean`: how far the value of `fma` is from `a * b + c`.
+* `Reals/Mma.lean`: how far an element of a floating-point `mma.sync` is from its row of A
+  times its column of B plus C, under the bound the launch lists for the device.
 -/

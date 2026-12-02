@@ -16,6 +16,8 @@ region of the memory with these bytes.
 * `Mem.load_inv`, `Mem.store_inv`: a load that ends is aligned and reads the bytes of a
   region that covers it; a store that ends is aligned and falls in a writable region.
 * `Region.read_all`: the bytes of a whole region are its contents.
+* `Mem.store_after_store`, `Mem.store_regions`: a place that was stored to can be stored
+  to again, and a store moves no region.
 
 They are what a statement about a launch is turned into what the laws of `ld` and `st`
 ask for (`Logic/Launch.lean`).
@@ -140,6 +142,69 @@ theorem store_inv {m m' : Mem} {a n : Nat} {v : BitVec (8 * n)} (h : m.store a n
         exact ⟨r, rfl, List.mem_of_find?_eq_some hf', hc, hw⟩
       · cases h
   · cases h
+
+/-- **A place that was stored to can be stored to again**: a store allocates and frees
+nothing, and leaves the region writable. -/
+theorem store_after_store {m m' : Mem} {a n : Nat} {v : BitVec (8 * n)}
+    (h : m.store a n v = .ok m') (w : BitVec (8 * n)) : ∃ m'', m'.store a n w = .ok m'' := by
+  obtain ⟨hal, r, hr, _, _, hw⟩ := store_inv h
+  unfold store at h
+  simp only [hal, ↓reduceIte] at h
+  obtain ⟨r', hr', hm⟩ := writeBytes_ok h
+  rw [length_toBytes] at hr' hm
+  have e : r' = r := by
+    have : m.regions.find? (·.covers a n) = some r := hr
+    rw [hr'] at this
+    exact Option.some.inj this
+  subst e
+  have hfind : m'.regions.find? (·.covers a n) = some (r'.write a (toBytes n v)) := by
+    rw [hm]
+    exact find?_update_same a n _ (fun r x k => Region.covers_write r a _ x k) _ r' hr'
+  unfold store writeBytes region?
+  simp only [hal, ↓reduceIte, length_toBytes, hfind, Region.writable_write, hw]
+  exact ⟨_, rfl⟩
+
+/-- **Whether a place can be stored to does not depend on the value**: a place that takes
+one value takes any. -/
+theorem store_any {m m' : Mem} {a n : Nat} {v : BitVec (8 * n)}
+    (h : m.store a n v = .ok m') (w : BitVec (8 * n)) : ∃ m'', m.store a n w = .ok m'' := by
+  obtain ⟨hal, r, hr, _, _, hw⟩ := store_inv h
+  have hfind : m.regions.find? (·.covers a n) = some r := hr
+  unfold store writeBytes region?
+  simp only [hal, ↓reduceIte, length_toBytes, hfind, hw]
+  exact ⟨_, rfl⟩
+
+/-- A region of the list after `update` is one of the list before, as it was or as the
+function made it. -/
+theorem mem_update {a n : Nat} {f : Region → Region} {l : List Region} {r : Region}
+    (h : r ∈ update a n f l) : ∃ r0 ∈ l, r = r0 ∨ r = f r0 := by
+  induction l with
+  | nil => simp [update] at h
+  | cons x l ih =>
+    unfold update at h
+    split at h
+    · rcases List.mem_cons.mp h with e | hm
+      · exact ⟨x, List.mem_cons_self, .inr e⟩
+      · exact ⟨r, List.mem_cons_of_mem _ hm, .inl rfl⟩
+    · rcases List.mem_cons.mp h with e | hm
+      · exact ⟨x, List.mem_cons_self, .inl e⟩
+      · obtain ⟨r0, h0, e⟩ := ih hm
+        exact ⟨r0, List.mem_cons_of_mem _ h0, e⟩
+
+/-- **A store moves no region**: every region afterwards is where one was before, and as
+large. -/
+theorem store_regions {m m' : Mem} {a n : Nat} {v : BitVec (8 * n)}
+    (h : m.store a n v = .ok m') :
+    ∀ r ∈ m'.regions, ∃ r0 ∈ m.regions, r.base = r0.base ∧ r.size = r0.size := by
+  obtain ⟨hal, _⟩ := store_inv h
+  unfold store at h
+  simp only [hal, ↓reduceIte] at h
+  obtain ⟨_, _, hm⟩ := writeBytes_ok h
+  intro r hr
+  rw [hm] at hr
+  obtain ⟨r0, h0, e | e⟩ := mem_update hr
+  · exact ⟨r0, h0, by rw [e], by rw [e]⟩
+  · exact ⟨r0, h0, by rw [e]; simp, by rw [e]; simp⟩
 
 end Mem
 

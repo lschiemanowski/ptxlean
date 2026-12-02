@@ -178,9 +178,9 @@ example : nested.map (·.halt) = some {} := by decide +kernel
 /-! ### The carry flag does not survive a call (9.7.2) -/
 
 /-- The thread with the carry flag set, as after an `add.cc` that overflowed. -/
-def withCarry (t : Thread) : Thread := { t with carry := some true }
+def withCarry (t : Thread) : Thread := { t with carry := some (.carry, true) }
 
-example : started.map (fun t => (withCarry t).carry) = some (some true) := by decide +kernel
+example : started.map (fun t => (withCarry t).carry) = some (some (.carry, true)) := by decide +kernel
 -- Set in the caller, it has no value in the callee.
 example : (linked.bind fun m => started.bind fun t =>
     ((withCarry t).push m 0 windows (fRegions 0x200)).map (·.carry)) = some none := by
@@ -197,7 +197,7 @@ example : (linked.bind fun m => started.bind fun t =>
     ((withCarry t).push m 0 windows (fRegions 0x200)).bind (·.pop)) = started := by
   decide +kernel
 -- Writing a register does not touch it.
-example : started.map (fun t => ((withCarry t).writeReg c 5).carry) = some (some true) := by
+example : started.map (fun t => ((withCarry t).writeReg c 5).carry) = some (some (.carry, true)) := by
   decide +kernel
 
 /-! ### Regions that do not fit -/

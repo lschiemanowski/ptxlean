@@ -49,7 +49,9 @@ What each effect does:
 | `readReg`, `readComp` | the register of the current call of the thread; undefined if it was never written |
 | `writeReg`, `writeComp` | changes that register and nothing else |
 | `exactOf`, `keepExact` | the exact value a register component of the current call holds besides its bits; a write of the component drops it |
+| `carry`, `setCarry` | the carry flag of the thread, with the kind of instruction that wrote it; reading it is undefined while it has no value: before it was written, and after a call began or returned; and has no meaning in the model for an instruction of the other kind |
 | `choices` | what the launch lists for the position of the instruction (`Launch.choices`), nothing if it lists nothing; `Sem.choice` takes the one that is listed, or asks the oracle which of several |
+| `accuracy` | the bound the launch lists under the name (`Launch.accuracy`), nothing if it lists none |
 | `sreg` | the value the launch and the position give (`Launch.sreg?`); for a register that changes while the launch runs, the next answer of the oracle; `unsupported` for a register the environment sets and the launch record does not list |
 | `addrOf` | where the variable is for this thread (`Machine.addr?`); undefined if it has no storage |
 | `load`, `store` | the bytes in the memory the address is in for this thread (`Interp.locate`, `Machine.mem?`): its own local memory, the shared memory of its CTA, global, constant or parameter memory; undefined if the access faults |
@@ -217,9 +219,20 @@ def handle (d : Decls) (id : ThreadId) : {ι : Type} → Eff ι → M ι
     if d.hasReg r then
       (thread id s).bind fun t => .ok ((), setThread id (t.keepExact r i.val c) s)
     else unsupported "a register that is not declared"
+  | _, .carry k => fun s =>
+    (thread id s).bind fun t =>
+      match t.carry with
+      | some (k', c) =>
+        if k' = k then .ok (c, s)
+        else unsupported
+          "a carry flag that an addition wrote and a subtraction reads, or the other way round"
+      | none         => undefined .noCarry
+  | _, .setCarry k c => fun s =>
+    (thread id s).bind fun t => .ok ((), setThread id { t with carry := some (k, c) } s)
   | _, .choices => fun s =>
     (thread id s).bind fun t =>
       .ok (((t.top?.bind fun f => s.machine.launch.choices.lookup (f.func, f.pc)).getD []), s)
+  | _, .accuracy name => fun s => .ok (s.machine.launch.accuracy.lookup name, s)
   | _, .sreg r => fun s =>
     (thread id s).bind fun _ =>
       match s.machine.launch.sreg? id r with

@@ -394,4 +394,24 @@ example : (kernelProgs.bind fun ps => exec (runAll ps) (fun c s => (c, regOf r2 
 example : (kernelProgs.bind fun ps => exec (runAll ps) (fun c s => (c, regOf r2 ⟨2, 0⟩ s))
       (id := ⟨2, 0⟩)) = some (.ok (.ret, some 40)) := by decide +kernel
 
+/-! ### What the launch lists about the device
+
+`Sem.accuracy` gives the bound the launch lists under a name (`Launch.accuracy`), and
+nothing if it lists none. It asks nothing of the oracle. -/
+
+/-- What a program finds under `name` on the machine at the start, with these bounds
+listed in its launch, and the oracle afterwards. -/
+def listed (bounds : List (String × Rat)) (name : String) (oracle : List Nat := []) :
+    Option (Res (Option Rat × List Nat)) :=
+  world.map fun (m, M) =>
+    match PTX.Interp.exec m me (Sem.accuracy name)
+        ⟨{ M with launch := { M.launch with accuracy := bounds } }, oracle⟩ with
+    | .ok (a, s)  => .ok (a, s.oracle)
+    | .error why  => .stopped why
+
+example : listed [] "mma" = some (.ok (none, [])) := by decide +kernel
+example : listed [("mma", 1 / 8), ("other", 2)] "mma" [7] = some (.ok (some (1 / 8), [7])) := by
+  decide +kernel
+example : listed [("other", 2)] "mma" = some (.ok (none, [])) := by decide +kernel
+
 end PTX.Tests.Interp

@@ -49,6 +49,11 @@ With one choice listed nothing is asked. With several the oracle is asked each t
 instruction runs, because an assembler does not always choose once for an instruction of
 the text: where it unrolls a loop it chooses for each copy.
 
+**What is taken of the device.** Where the spec leaves a result open, an instruction can
+ask what the launch lists about the device (`accuracy`): a bound, under a name the
+instruction set gives a meaning. With a bound listed the instruction holds the oracle's
+answer to it; with none it holds the answer to nothing more than the spec says.
+
 **Control** is the result of an instruction's program, not an effect: there is exactly one
 control decision per instruction.
 
@@ -56,9 +61,8 @@ control decision per instruction.
 (`Access`). The kernel finds the memory that holds the bytes, so an instruction cannot
 resolve an address wrongly. A fault is undefined behaviour, with the fault as the reason.
 
-Not here yet, each to come with the instructions that need it: the carry
-flag, the registers of the other threads of a group step, barrier state, operations in
-flight; and of the control results, `trap`.
+Not here yet, each to come with the instructions that need it: barrier state, operations
+in flight; and of the control results, `trap`.
 -/
 
 @[expose] public section
@@ -77,6 +81,12 @@ inductive UBReason where
   written, or the address is not a multiple of the access size (6.4.1). The fault names
   the offset in the memory of the state space the access was resolved to. -/
   | fault (space : StateSpace) (f : Fault)
+  /-- The carry flag was read when it had no value: before an instruction wrote it, or
+  after a call began or returned ("the condition code register is not preserved across
+  calls", 9.7.2). The spec withholds the value there and does not call the read
+  undefined; that the read has no meaning is a restriction of the model, as for a
+  register that was never written. -/
+  | noCarry
   /-- An instruction found a precondition violated that the spec states for it. -/
   | violated (what : String)
 deriving DecidableEq, Repr
@@ -139,13 +149,31 @@ structure Ctx where
   tables  : List (VarRef × List Nat) := []
 deriving DecidableEq, Repr
 
-/-- How an instruction accesses memory: what the kernel needs to find the bytes.
+/-- The memory synchronizing effect an atomic operation names (`.sem`, 9.7.15.5). -/
+inductive MemOrder where
+  | relaxed | acquire | release | acqRel
+deriving DecidableEq, Repr
 
-So far it says which state space the instruction names, which variable the access is to
-if it must stay inside one, and for a vector access how large an element is. To come with
-the
-instructions that need them: the synchronization of the access (`.volatile`, `.relaxed`,
-`.acquire`, `.release`, `.mmio`) with its scope, and `.shared::cluster`. -/
+/-- The threads that can observe the synchronizing effect of an operation (`.scope`). -/
+inductive MemScope where
+  | cta | cluster | gpu | sys
+deriving DecidableEq, Repr
+
+/-- What an atomic operation says of itself: its `.sem` and its `.scope`, with the defaults
+of the spec, `.relaxed` and `.gpu`. -/
+structure Atomic where
+  order : MemOrder := .relaxed
+  scope : MemScope := .gpu
+deriving DecidableEq, Repr
+
+/-- How an instruction accesses memory: what the kernel needs to find the bytes, and what
+the instruction says of the access.
+
+It says which state space the instruction names, which variable the access is to if it
+must stay inside one, for a vector access how large an element is, and whether the access
+is part of an atomic operation. To come with the instructions that need them: the
+synchronization of a load or a store (`.volatile`, `.relaxed`, `.acquire`, `.release`,
+`.mmio`) with its scope, and `.shared::cluster`. -/
 structure Access where
   /-- The state space the address is in, as the instruction names it; `none` for a generic
   address (6.4.1.1). -/
@@ -163,6 +191,13 @@ structure Access where
   says where the elements are, for whatever relates the memory operations of an
   execution to each other. `none` for an access to one scalar value. -/
   elem  : Option Nat := none
+  /-- The access is one of the two of an atomic operation, the load of the old value or
+  the store of the new one (`atom`, 9.7.15.5), with what the operation says of itself. The
+  two are one operation on the location: no memory operation of another thread comes
+  between them. In the model that is so because an instruction is one step. The kernel
+  does not look at this field; it is in the record of a run, for whatever relates the
+  memory operations of an execution to each other (8.4). -/
+  atomic : Option Atomic := none
 deriving DecidableEq, Repr
 
 /-- What happens after an instruction: the result of its program. -/
@@ -205,10 +240,20 @@ inductive Eff : Type → Type where
   /-- Let a register component hold an exact value besides its bits. Every write of the
   component drops it. -/
   | keepExact (r : RegRef) (i : Fin r.type.len) (c : Exact) : Eff Unit
+  /-- The carry flag of the condition code register (9.7.2), read by an instruction of
+  the kind `k`. Undefined if it has no value; without a meaning in the model if an
+  instruction of the other kind wrote it (`FlagKind`). -/
+  | carry (k : FlagKind) : Eff Bool
+  /-- Set the carry flag, as an instruction of the kind `k`. -/
+  | setCarry (k : FlagKind) (c : Bool) : Eff Unit
   /-- What the assembler may choose for the instruction, where it has a choice: the numbers
   the launch lists for the position of the instruction, none where it lists nothing. They
   are the same for every execution of the instruction in a launch. -/
   | choices : Eff (List Nat)
+  /-- The bound the launch lists under a name, if it lists one (`Launch.accuracy`): what is
+  taken to be true of the device where the spec leaves a result open. It is the same for
+  every execution in a launch. -/
+  | accuracy (name : String) : Eff (Option Rat)
   /-- Read a special register (chapter 10). -/
   | sreg (r : SpecialReg) : Eff (BitVec r.type.width)
   /-- Where a variable is: the state space whose memory holds it and its offset there.
@@ -257,7 +302,10 @@ def writeComp (r : RegRef) (i : Fin r.type.len) (v : BitVec r.type.base.width) :
 def exactOf (r : RegRef) (i : Fin r.type.len) : Prog Eff (Option Exact) := .perform (.exactOf r i)
 def keepExact (r : RegRef) (i : Fin r.type.len) (c : Exact) : Prog Eff Unit :=
   .perform (.keepExact r i c)
+def carry (k : FlagKind) : Prog Eff Bool := .perform (.carry k)
+def setCarry (k : FlagKind) (c : Bool) : Prog Eff Unit := .perform (.setCarry k c)
 def choices : Prog Eff (List Nat) := .perform .choices
+def accuracy (name : String) : Prog Eff (Option Rat) := .perform (.accuracy name)
 def sreg (r : SpecialReg) : Prog Eff (BitVec r.type.width) := .perform (.sreg r)
 def addrOf (v : VarRef) : Prog Eff (StateSpace × Nat) := .perform (.addrOf v)
 def choose (c : Code) (ok : c.type → Prop := fun _ => True) : Prog Eff c.type :=

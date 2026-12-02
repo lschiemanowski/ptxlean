@@ -44,8 +44,12 @@ Under these are the facts on the states themselves, for a proof that needs more:
 thread and that they leave the memories alone (`thread?_goNext`, `global_setDest`, ...).
 
 Not here: a step that loads or stores, which is in `Logic/Launch.lean`; a write to a
-component of a vector register or by an instruction with two results; the local memory and the carry flag of the thread, which `InCall` does not
-mention; calls.
+component of a vector register; calls.
+
+**The carry flag.** `Carry s id c` says that thread `id` has the carry `c`. A step that
+does not write it keeps it (`Carry.of_kept`, from `Own`). A step that writes it and a
+register is `InCall.step_setDest_carry`: the thread has the new carry, and what `Kept`
+lists is as it was in the state with that carry (`carried`).
 -/
 
 @[expose] public section
@@ -159,10 +163,83 @@ theorem thread?_halted (s : Exec) :
 
 /-! ## What a step leaves as it was -/
 
+/-- **What a thread keeps of its own**: if thread `id` runs in `s'`, it ran in `s`, with
+the same local memory, the same carry flag, and the same aligned instructions passed. Its
+frames are what a law says more about (`InCall`); a thread that has exited has given its
+local memory up. -/
+def Own (id : ThreadId) (s s' : Exec) : Prop :=
+  ∀ th', s'.machine.thread? id = some th' → th'.done = false →
+    ∃ th, s.machine.thread? id = some th ∧ th.done = false ∧ th'.«local» = th.«local» ∧
+      th'.carry = th.carry ∧ th'.passed = th.passed
+
+theorem Own.refl (id : ThreadId) (s : Exec) : Own id s s :=
+  fun th' h hd => ⟨th', h, hd, rfl, rfl, rfl⟩
+
+theorem Own.trans {s s1 s2 : Exec} (h1 : Own id s s1) (h2 : Own id s1 s2) : Own id s s2 :=
+  fun th2 h hd => by
+    obtain ⟨th1, e1, d1, l1, c1, p1⟩ := h2 th2 h hd
+    obtain ⟨th, e, d0, l, c, p⟩ := h1 th1 e1 d1
+    exact ⟨th, e, d0, l1.trans l, c1.trans c, p1.trans p⟩
+
+/-- A thread that is as it was has kept its own. -/
+theorem Own.of_thread? {s s' : Exec} {id' : ThreadId}
+    (e : s'.machine.thread? id' = s.machine.thread? id') : Own id' s s' :=
+  fun th' h hd => ⟨th', e ▸ h, hd, rfl, rfl, rfl⟩
+
+/-- A change of the frame of the current call keeps the thread's own. -/
+theorem modifyTop_own (th : Thread) (g : Frame → Frame) :
+    (th.modifyTop g).done = th.done ∧ (th.modifyTop g).«local» = th.«local» ∧
+      (th.modifyTop g).carry = th.carry ∧ (th.modifyTop g).passed = th.passed := by
+  unfold Thread.modifyTop
+  cases h : th.frames with
+  | nil => exact ⟨rfl, rfl, rfl, rfl⟩
+  | cons f rest => simp [Thread.done, h]
+
+/-- A change of the thread that keeps its own, where it still runs afterwards. -/
+theorem own_onThread (g : Thread → Thread) (s : Exec)
+    (hg : ∀ th, (g th).done = false →
+      th.done = false ∧ (g th).«local» = th.«local» ∧ (g th).carry = th.carry ∧
+        (g th).passed = th.passed) :
+    Own id s (onThread id g s) := fun th' h hd => by
+  rw [thread?_onThread] at h
+  cases hth : s.machine.thread? id with
+  | none => rw [hth] at h; cases h
+  | some th =>
+    rw [hth] at h
+    cases h
+    obtain ⟨d0, l, c, p⟩ := hg th hd
+    exact ⟨th, rfl, d0, l, c, p⟩
+
+/-- Setting a destination keeps the thread's own. -/
+theorem own_setDest (t : DataType) (a : LAtom) (v : BitVec t.width) (s : Exec) :
+    Own id s (Interp.setDest id t a v s) := by
+  cases hth : s.machine.thread? id with
+  | none =>
+    have e : Interp.setDest id t a v s = s := by
+      unfold Interp.setDest
+      split <;> simp_all
+    rw [e]
+    exact Own.refl _ _
+  | some th =>
+    have key : ∀ g : Frame → Frame,
+        Own id s (Interp.setThread id (th.modifyTop g) s) := fun g th' h hd => by
+      have e : (Interp.setThread id (th.modifyTop g) s).machine.thread? id =
+          some (th.modifyTop g) := Machine.thread?_setThread_same _ _ _ (by rw [hth]; rfl)
+      rw [e] at h
+      cases h
+      obtain ⟨d0, l, c, p⟩ := modifyTop_own th g
+      exact ⟨th, hth, d0 ▸ hd, l, c, p⟩
+    unfold Interp.setDest
+    split
+    · next r th1 h1 => rw [hth] at h1; cases h1; exact key _
+    · next r i th1 h1 => rw [hth] at h1; cases h1; exact key _
+    · exact Own.refl _ _
+
 /-- **What a step of thread `id` from `s` to `s'` left as it was**: global, constant and
 parameter memory, the shared memory of every CTA, the launch record, the answers of the
-oracle, and every other thread. These and no more: whether a CTA has started is not among
-them, and a step sets that for the CTA of its thread (`Step.thread_started`). -/
+oracle, and every other thread; and of the thread itself, if it still runs, its local
+memory and its carry flag (`Own`). These and no more: whether a CTA has started is not
+among them, and a step sets that for the CTA of its thread (`Step.thread_started`). -/
 structure Kept (id : ThreadId) (s s' : Exec) : Prop where
   global : s'.machine.global = s.machine.global
   const  : s'.machine.const = s.machine.const
@@ -171,14 +248,16 @@ structure Kept (id : ThreadId) (s s' : Exec) : Prop where
   launch : s'.machine.launch = s.machine.launch
   oracle : s'.oracle = s.oracle
   others : ∀ id', id ≠ id' → s'.machine.thread? id' = s.machine.thread? id'
+  own    : Own id s s'
 
 theorem Kept.refl (id : ThreadId) (s : Exec) : Kept id s s :=
-  ⟨rfl, rfl, rfl, fun _ => rfl, rfl, rfl, fun _ _ => rfl⟩
+  ⟨rfl, rfl, rfl, fun _ => rfl, rfl, rfl, fun _ _ => rfl, Own.refl _ _⟩
 
 theorem Kept.trans {s s1 s2 : Exec} (h1 : Kept id s s1) (h2 : Kept id s1 s2) : Kept id s s2 :=
   ⟨h2.global.trans h1.global, h2.const.trans h1.const, h2.param.trans h1.param,
    fun c => (h2.shared c).trans (h1.shared c), h2.launch.trans h1.launch,
-   h2.oracle.trans h1.oracle, fun id' hne => (h2.others id' hne).trans (h1.others id' hne)⟩
+   h2.oracle.trans h1.oracle, fun id' hne => (h2.others id' hne).trans (h1.others id' hne),
+   h1.own.trans h2.own⟩
 
 /-- If no other thread could run before, none can afterwards. -/
 theorem Kept.sole {s s' : Exec} (h : Kept id s s') (hs : Run.Sole s.machine id) :
@@ -188,21 +267,42 @@ theorem Kept.sole {s s' : Exec} (h : Kept id s s') (hs : Run.Sole s.machine id) 
 
 /-- The entry of a step, of any thread, keeps everything. -/
 theorem kept_enter (s : Exec) : Kept id s (enter id' s) :=
-  ⟨rfl, rfl, rfl, fun _ => shared?_enter _ _, rfl, rfl, fun _ _ => thread?_enter _ _⟩
+  ⟨rfl, rfl, rfl, fun _ => shared?_enter _ _, rfl, rfl, fun _ _ => thread?_enter _ _,
+   Own.of_thread? (thread?_enter _ _)⟩
 
 theorem kept_setDest (t : DataType) (a : LAtom) (v : BitVec t.width) (s : Exec) :
     Kept id s (Interp.setDest id t a v s) :=
   ⟨global_setDest _ _ _ _, const_setDest _ _ _ _, param_setDest _ _ _ _,
    fun _ => shared?_setDest _ _ _ _ _, Interp.launch_setDest _ _ _ _, Interp.oracle_setDest _ _ _ _,
-   fun _ hne => Interp.thread?_setDest_of_ne _ _ _ _ hne⟩
+   fun _ hne => Interp.thread?_setDest_of_ne _ _ _ _ hne, own_setDest _ _ _ _⟩
 
-theorem kept_onThread (g : Thread → Thread) (s : Exec) : Kept id s (onThread id g s) :=
+theorem kept_setDests (t : DataType) :
+    ∀ (as : List LAtom) (vs : List (BitVec t.width)) (s : Exec),
+      Kept id s (Interp.setDests id t as vs s)
+  | [], _, s => Kept.refl _ _
+  | _ :: _, [], s => Kept.refl _ _
+  | a :: as, v :: vs, s => (kept_setDest t a v s).trans (kept_setDests t as vs _)
+
+theorem kept_onThread (g : Thread → Thread) (s : Exec)
+    (hg : ∀ th, (g th).done = false →
+      th.done = false ∧ (g th).«local» = th.«local» ∧ (g th).carry = th.carry ∧
+        (g th).passed = th.passed) :
+    Kept id s (onThread id g s) :=
   ⟨global_onThread _ _, const_onThread _ _, param_onThread _ _, fun _ => shared?_onThread _ _ _,
-   launch_onThread _ _, oracle_onThread _ _, fun _ hne => thread?_onThread_of_ne _ _ hne⟩
+   launch_onThread _ _, oracle_onThread _ _, fun _ hne => thread?_onThread_of_ne _ _ hne,
+   own_onThread g s hg⟩
 
-theorem kept_goNext (s : Exec) : Kept id s (goNext id s) := kept_onThread _ s
-theorem kept_goTo (pc : Nat) (s : Exec) : Kept id s (goTo id pc s) := kept_onThread _ s
-theorem kept_halted (s : Exec) : Kept id s (halted id s) := kept_onThread _ s
+theorem kept_modifyTop (g : Frame → Frame) (s : Exec) :
+    Kept id s (onThread id (·.modifyTop g) s) :=
+  kept_onThread _ s fun th hd => by
+    obtain ⟨d0, l, c, p⟩ := modifyTop_own th g
+    exact ⟨d0 ▸ hd, l, c, p⟩
+
+theorem kept_goNext (s : Exec) : Kept id s (goNext id s) := kept_modifyTop _ s
+theorem kept_goTo (pc : Nat) (s : Exec) : Kept id s (goTo id pc s) := kept_modifyTop _ s
+/-- A thread that has exited runs no more, so nothing is said of its own. -/
+theorem kept_halted (s : Exec) : Kept id s (halted id s) :=
+  kept_onThread _ s fun th hd => by simp [Thread.halt, Thread.done] at hd
 
 /-- A statement without a guard runs. -/
 theorem guardHolds_of_none {st : LStmt Form} (h : st.guard = none) (s : Exec) :
@@ -210,6 +310,49 @@ theorem guardHolds_of_none {st : LStmt Form} (h : st.guard = none) (s : Exec) :
   rw [h]; exact .none s
 
 /-! ## A thread in a call -/
+
+/-- The frame after registers were written, one value for each, in order. -/
+def writeRegs (fr : Frame) (t : DataType) : List RegRef → List (BitVec t.width) → Frame
+  | r :: rs, v :: vs => writeRegs (fr.writeReg r (t.widen _ v)) t rs vs
+  | _, _             => fr
+
+/-- Writing registers does not move the thread. -/
+@[simp] theorem pc_writeRegs (t : DataType) :
+    ∀ (rs : List RegRef) (vs : List (BitVec t.width)) (fr : Frame),
+      (writeRegs fr t rs vs).pc = fr.pc
+  | [], _, _ => rfl
+  | _ :: _, [], _ => rfl
+  | r :: rs, v :: vs, fr => (pc_writeRegs t rs vs _).trans (by simp)
+
+/-- Writing registers does not change one that is not among them. -/
+theorem readReg_writeRegs_of_not_mem (t : DataType) (s : RegRef) :
+    ∀ (rs : List RegRef) (vs : List (BitVec t.width)) (fr : Frame), s.id ∉ rs.map (·.id) →
+      (writeRegs fr t rs vs).readReg s = fr.readReg s
+  | [], _, _, _ => rfl
+  | _ :: _, [], _, _ => rfl
+  | r :: rs, v :: vs, fr, h => by
+    have h1 : r.id ≠ s.id := fun e => h (by simp [e])
+    have h2 : s.id ∉ rs.map (·.id) := fun hm => h (by simp at hm ⊢; exact .inr hm)
+    exact (readReg_writeRegs_of_not_mem t s rs vs _ h2).trans
+      (Frame.readReg_writeReg_of_ne _ _ _ _ h1)
+
+/-- **A register that was written holds its value**: after different registers were
+written, one value for each, the `k`-th holds the `k`-th value. -/
+theorem readReg_writeRegs (t : DataType) :
+    ∀ (rs : List RegRef) (vs : List (BitVec t.width)) (fr : Frame) (k : Nat) (r : RegRef)
+      (v : BitVec t.width), (rs.map (·.id)).Nodup → rs[k]? = some r → vs[k]? = some v →
+      0 < r.type.base.width → (writeRegs fr t rs vs).readReg r = some (t.widen _ v)
+  | [], _, _, _, _, _, _, h, _, _ => by cases h
+  | _ :: _, [], _, _, _, _, _, _, h, _ => by cases h
+  | r0 :: rs, v0 :: vs, fr, 0, r, v, hnd, hr, hv, hw => by
+    rw [List.map_cons, List.nodup_cons] at hnd
+    cases hr
+    cases hv
+    exact (readReg_writeRegs_of_not_mem t r0 rs vs _ hnd.1).trans
+      (Frame.readReg_writeReg_same _ _ _ hw)
+  | r0 :: rs, v0 :: vs, fr, k + 1, r, v, hnd, hr, hv, hw => by
+    rw [List.map_cons, List.nodup_cons] at hnd
+    exact readReg_writeRegs t rs vs _ k r v hnd.2 hr hv hw
 
 /-- **Thread `id` is executing a call whose frame is `fr`**, with `rest` the frames of its
 callers, innermost first. In a kernel there are none. -/
@@ -252,6 +395,16 @@ theorem setDest_reg (h : InCall s id fr rest) (t : DataType) (r : RegRef) (v : B
   obtain ⟨th, h1, h2⟩ := h
   refine ⟨th.writeReg r (t.widen _ v), by rw [thread?_setDest_reg, h1]; rfl, ?_⟩
   simp [Thread.writeReg, Thread.modifyTop, h2]
+
+/-- After registers were set, one after the other, the frame is the old one with them
+written. -/
+theorem setDests_regs (t : DataType) :
+    ∀ (rs : List RegRef) (vs : List (BitVec t.width)) {s : Exec} {fr : Frame},
+      InCall s id fr rest →
+      InCall (Interp.setDests id t (rs.map (.reg · none)) vs s) id (writeRegs fr t rs vs) rest
+  | [], _, _, _, h => h
+  | _ :: _, [], _, _, h => h
+  | r :: rs, v :: vs, _, _, h => setDests_regs t rs vs (h.setDest_reg t r v)
 
 theorem onThread_modifyTop (h : InCall s id fr rest) (g : Frame → Frame) :
     InCall (onThread id (·.modifyTop g) s) id (g fr) rest := by
@@ -356,6 +509,18 @@ theorem step_setDest (h : InCall s id fr rest) (hat : At m id s st d) {t : DataT
   ⟨_, (behaves_goNext_setDest hat hp _).mpr rfl, ((h.enter).setDest_reg t r v).goNext,
     ((kept_enter s).trans (kept_setDest _ _ _ _)).trans (kept_goNext _)⟩
 
+/-- **A step that sets several registers and goes on.** The thread is in the same call,
+with the registers written in order and the position one further, and what `Kept` lists is
+as it was. -/
+theorem step_setDests (h : InCall s id fr rest) (hat : At m id s st d) {t : DataType}
+    {rs : List RegRef} {vs : List (BitVec t.width)}
+    (hp : Interp.Behaves d id (program sem st) (Step.enter id s)
+      (.ok (.next, Interp.setDests id t (rs.map (.reg · none)) vs (Step.enter id s)))) :
+    ∃ s', Behaves sem m id s (.ok s') ∧ InCall s' id (writeRegs fr t rs vs).advance rest ∧
+      Kept id s s' :=
+  ⟨_, (behaves_goNext_setDests hat hp _).mpr rfl, (h.enter.setDests_regs t rs vs).goNext,
+    ((kept_enter s).trans (kept_setDests _ _ _ _)).trans (kept_goNext _)⟩
+
 /-- **A step of an instruction that changes nothing and goes on.** -/
 theorem step_next (h : InCall s id fr rest) (hat : At m id s st d)
     (hp : Interp.Behaves d id (program sem st) (Step.enter id s) (.ok (.next, Step.enter id s))) :
@@ -389,6 +554,173 @@ theorem step_ret (h : InCall s id fr []) (hat : At m id s st d)
   obtain ⟨th, hth, hfr⟩ := h.thread
   exact ⟨_, (behaves_halted hat hp (by rw [thread_enter]; exact hth) hfr _).mpr rfl,
     h.enter.halted, (kept_enter s).trans (kept_halted _)⟩
+
+end InCall
+
+/-! ## The carry flag
+
+The carry flag is the thread's own (`Own`): a step of an instruction that does not write
+it leaves it as it was. An instruction that writes it leaves the state `carried`, and
+what such a step keeps is said relative to that state. -/
+
+/-- The state with the carry flag of thread `id` set to `c`, by an instruction of the kind
+`k`. -/
+def carried (id : ThreadId) (k : FlagKind) (c : Bool) (s : Exec) : Exec :=
+  onThread id (fun t => { t with carry := some (k, c) }) s
+
+/-- **Thread `id` has the carry `c`**, written by an instruction of the kind `k`. -/
+def Carry (s : Exec) (id : ThreadId) (k : FlagKind) (c : Bool) : Prop :=
+  ∃ th, s.machine.thread? id = some th ∧ th.carry = some (k, c)
+
+/-- A thread whose state is the same has the same carry. -/
+theorem Carry.of_thread? {s s' : Exec} {k : FlagKind} {c : Bool} (h : Carry s id k c)
+    (e : s'.machine.thread? id = s.machine.thread? id) : Carry s' id k c := by
+  obtain ⟨th, h1, h2⟩ := h
+  exact ⟨th, e.trans h1, h2⟩
+
+/-- It has it where a step begins. -/
+theorem Carry.enter {s : Exec} {k : FlagKind} {c : Bool} (h : Carry s id k c) : Carry (enter id' s) id k c :=
+  h.of_thread? (thread?_enter _ _)
+
+/-- **The carry is kept by a step that keeps the thread's own**, if the thread still
+runs. -/
+theorem Carry.of_kept {s s' : Exec} {k : FlagKind} {c : Bool} (h : Carry s id k c)
+    (hk : Kept id s s') (hrun : s'.machine.running id = true) : Carry s' id k c := by
+  unfold Machine.running at hrun
+  cases hth : s'.machine.thread? id with
+  | none => rw [hth] at hrun; cases hrun
+  | some th' =>
+    rw [hth] at hrun
+    obtain ⟨th, e, _, _, hc, _⟩ := hk.own th' hth (by simpa using hrun)
+    obtain ⟨th0, e0, h0⟩ := h
+    rw [e] at e0
+    cases e0
+    exact ⟨th', hth, hc.trans h0⟩
+
+namespace InCall
+
+variable {s : Exec} {fr : Frame} {rest : List Frame}
+
+/-- The thread is in the same call when its carry was set. -/
+theorem carried (h : InCall s id fr rest) (k : FlagKind) (c : Bool) :
+    InCall (Step.carried id k c s) id fr rest := by
+  obtain ⟨th, h1, h2⟩ := h
+  refine ⟨{ th with carry := some (k, c) }, ?_, h2⟩
+  unfold Step.carried
+  rw [thread?_onThread, h1]
+  rfl
+
+/-- And has that carry. -/
+theorem carry_carried (h : InCall s id fr rest) (k : FlagKind) (c : Bool) :
+    Carry (Step.carried id k c s) id k c := by
+  obtain ⟨th, h1, _⟩ := h
+  refine ⟨{ th with carry := some (k, c) }, ?_, rfl⟩
+  unfold Step.carried
+  rw [thread?_onThread, h1]
+  rfl
+
+/-- **A thread in a call that has the carry `c` reads it.** -/
+theorem run_carry (h : InCall s id fr rest) {k : FlagKind} {c : Bool} (hc : Carry s id k c) :
+    Interp.run d id (Sem.carry k) s = .ok (c, s) := by
+  obtain ⟨th, hth, _⟩ := h.thread
+  obtain ⟨th0, e0, h0⟩ := hc
+  rw [(Interp.thread?_of_thread hth).1] at e0
+  cases e0
+  exact Interp.run_carry hth h0
+
+theorem behaves_carry_bind {β : Type} (h : InCall s id fr rest) {k : FlagKind} {c : Bool} (hc : Carry s id k c)
+    (f : Bool → Prog Eff β) (out : Except Failure (β × Exec)) :
+    Interp.Behaves d id ((Sem.carry k).bind f) s out ↔ Interp.Behaves d id (f c) s out :=
+  Interp.behaves_bind_of_ok ⟨Interp.admitted_carry k s, h.run_carry hc⟩ f out
+
+/-- **A thread in a call can set its carry**, and the state afterwards is `carried`. -/
+theorem run_setCarry (h : InCall s id fr rest) (k : FlagKind) (c : Bool) :
+    Interp.run d id (Sem.setCarry k c) s = .ok ((), Step.carried id k c s) := by
+  obtain ⟨th, hth, _⟩ := h.thread
+  rw [Interp.run_setCarry k c hth]
+  unfold Step.carried onThread
+  rw [(Interp.thread?_of_thread hth).1]
+
+theorem behaves_setCarry_bind {β : Type} (h : InCall s id fr rest) (k : FlagKind) (c : Bool)
+    (f : Unit → Prog Eff β) (out : Except Failure (β × Exec)) :
+    Interp.Behaves d id ((Sem.setCarry k c).bind f) s out ↔
+      Interp.Behaves d id (f ()) (Step.carried id k c s) out :=
+  Interp.behaves_bind_of_ok ⟨Interp.admitted_setCarry k c s, h.run_setCarry k c⟩ f out
+
+variable {st : LStmt Form}
+
+/-- **A step that sets a register and the carry, and goes on.** The thread is in the same
+call, with the register written and the position one further, and has the carry `c`. What
+`Kept` lists is as it was in the state with that carry: the memories, the launch record,
+the oracle, the other threads, and the local memory of the thread. -/
+theorem step_setDest_carry (h : InCall s id fr rest) (hat : At m id s st d) {t : DataType}
+    {r : RegRef} {v : BitVec t.width} (k : FlagKind) (c : Bool)
+    (hp : Interp.Behaves d id (program sem st) (Step.enter id s)
+      (.ok (.next, Step.carried id k c (Interp.setDest id t (.reg r none) v (Step.enter id s))))) :
+    ∃ s', Behaves sem m id s (.ok s') ∧
+      InCall s' id ((fr.writeReg r (t.widen _ v)).advance) rest ∧ Carry s' id k c ∧
+      Kept id (Step.carried id k c s) s' := by
+  have h3 : InCall (Step.carried id k c (Interp.setDest id t (.reg r none) v (Step.enter id s))) id
+      (fr.writeReg r (t.widen _ v)) rest := ((h.enter).setDest_reg t r v).carried k c
+  have hc3 : Carry (Step.carried id k c (Interp.setDest id t (.reg r none) v (Step.enter id s)))
+      id k c := ((h.enter).setDest_reg t r v).carry_carried k c
+  obtain ⟨th3, hth3, _⟩ := h3.thread
+  have K12 : Kept id s (Interp.setDest id t (.reg r none) v (Step.enter id s)) :=
+    (kept_enter s).trans (kept_setDest _ _ _ _)
+  have K4 := kept_goNext (id := id)
+    (Step.carried id k c (Interp.setDest id t (.reg r none) v (Step.enter id s)))
+  refine ⟨_, (behaves_goNext hat hp hth3 _).mpr rfl, h3.goNext, ?_, ?_⟩
+  · -- the carry, at the next instruction
+    obtain ⟨th, e, hcar⟩ := hc3
+    refine ⟨th.modifyTop (·.advance), ?_, (modifyTop_own th _).2.2.1.trans hcar⟩
+    rw [thread?_goNext, e]
+    rfl
+  · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    · exact (K4.global.trans ((global_onThread _ _).trans K12.global)).trans
+        (global_onThread _ _).symm
+    · exact (K4.const.trans ((const_onThread _ _).trans K12.const)).trans
+        (const_onThread _ _).symm
+    · exact (K4.param.trans ((param_onThread _ _).trans K12.param)).trans
+        (param_onThread _ _).symm
+    · exact fun k => ((K4.shared k).trans ((shared?_onThread _ _ k).trans (K12.shared k))).trans
+        (shared?_onThread _ _ k).symm
+    · exact (K4.launch.trans ((launch_onThread _ _).trans K12.launch)).trans
+        (launch_onThread _ _).symm
+    · exact (K4.oracle.trans ((oracle_onThread _ _).trans K12.oracle)).trans
+        (oracle_onThread _ _).symm
+    · exact fun id' hne => ((K4.others id' hne).trans
+        ((thread?_onThread_of_ne _ _ hne).trans (K12.others id' hne))).trans
+        (thread?_onThread_of_ne _ _ hne).symm
+    · -- the thread's own: its local memory, and the carry of both states is `c`
+      intro th' hth' hd
+      obtain ⟨th0, e0, hfr0⟩ := h
+      have hbase : (Step.carried id k c s).machine.thread? id =
+          some { th0 with carry := some (k, c) } := by
+        unfold Step.carried
+        rw [thread?_onThread, e0]
+        rfl
+      obtain ⟨th3', e3, hcar3⟩ := hc3
+      have hown := K4.own th' hth' hd
+      obtain ⟨thx, ex, _, hl, hcx, hpx⟩ := hown
+      rw [e3] at ex
+      cases ex
+      -- the local memory of the state before the carry was set is that of the start
+      have hloc : th3'.«local» = th0.«local» ∧ th3'.passed = th0.passed := by
+        have e2 : (Interp.setDest id t (.reg r none) v (Step.enter id s)).machine.thread? id =
+            some (th0.writeReg r (t.widen _ v)) := by
+          rw [thread?_setDest_reg, thread?_enter, e0]
+          rfl
+        have e3' : (Step.carried id k c
+            (Interp.setDest id t (.reg r none) v (Step.enter id s))).machine.thread? id =
+            some { th0.writeReg r (t.widen _ v) with carry := some (k, c) } := by
+          unfold Step.carried
+          rw [thread?_onThread, e2]
+          rfl
+        rw [e3] at e3'
+        cases e3'
+        exact ⟨(modifyTop_own th0 _).2.1, (modifyTop_own th0 _).2.2.2⟩
+      exact ⟨_, hbase, by simp [Thread.done, hfr0], hl.trans hloc.1, hcx.trans hcar3,
+        hpx.trans hloc.2⟩
 
 end InCall
 

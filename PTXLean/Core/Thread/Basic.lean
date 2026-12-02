@@ -45,7 +45,9 @@ fault.
 
 **The carry flag** belongs to the thread, not to a call, but it does not survive one: "the
 condition code register is not preserved across calls" (9.7.2). So it has no value after a
-call begins and after a call returns, and reading it then is undefined behaviour.
+call begins and after a call returns, and reading it then is undefined behaviour. It has
+the kind of instruction that wrote it, an addition or a subtraction (`FlagKind`): a
+device keeps the two differently, and one cannot read the flag of the other.
 
 **Return values.** A caller is in the middle of its `call` while the callee runs, and the
 frame of the caller remembers where the instruction wants the return values (`rets`), so
@@ -228,9 +230,18 @@ structure Thread where
   /-- The carry flag of the condition code register, which `add.cc`, `addc`, `sub.cc`,
   `subc`, `mad.cc` and `madc` read and write (9.7.2). `none` when it has no value: until
   it is first written, and again after a call begins or returns, because "the condition
-  code register is not preserved across calls". Reading it then is undefined behaviour,
-  as for a register that was never written. -/
-  carry   : Option Bool := none
+  code register is not preserved across calls". Reading it then has no meaning in the
+  model, as for a register that was never written; the spec only withholds the value.
+  With the bit it has the kind of instruction that wrote it, an addition or a
+  subtraction (`FlagKind`): the other kind cannot read it. -/
+  carry   : Option (FlagKind × Bool) := none
+  /-- The aligned collective instructions the thread has passed without executing them,
+  because its guard failed: the function and the position of each, the last first. The
+  spec asks that "all threads in the warp evaluate the condition identically" (9.7.16.5.14);
+  two threads at such an instruction are compared only if they have passed it equally
+  often, which is what tells one time round a loop from the next (`Step.position?`).
+  Nothing a program does reads it. -/
+  passed  : List (Nat × Nat) := []
 deriving DecidableEq, Repr
 
 namespace Thread

@@ -56,6 +56,42 @@ theorem not_behaves_choose_bind {c : Code} {ok : c.type → Prop} {s s' : Exec} 
   rintro ⟨ha, -⟩
   exact hok ((admitted_choose c ok s).mp ((admitted_bind _ _ _).mp ha).1 x s' hask)
 
+/-- The oracle answers or has no answer; it does not fail. -/
+theorem ask_ne_failed (c : Code) (s : Exec) (f : Failure) : ask c s ≠ .error (.failed f) := by
+  unfold ask
+  split
+  · exact fun h => by cases h
+  · split <;> exact fun h => by cases h
+
+/-- An answer is the next number of the oracle, read as a value of the type asked for;
+the state afterwards has that number used up. -/
+theorem ask_inv {c : Code} {s s' : Exec} {x : c.type} (h : ask c s = .ok (x, s')) :
+    ∃ n rest, s.oracle = n :: rest ∧ c.ofNat? n = some x ∧ s' = { s with oracle := rest } := by
+  unfold ask at h
+  split at h
+  · cases h
+  · next n rest ho =>
+    split at h
+    · next y hy => cases h; exact ⟨n, rest, ho, hy, rfl⟩
+    · cases h
+
+/-- **Whatever follows a question behaves from an answer the question permits**: a
+behaviour of a program that begins with a question, with any outcome, is a behaviour of
+what follows with an answer the oracle gave and the question permits. -/
+theorem behaves_choose_bind_inv {c : Code} {ok : c.type → Prop} {s : Exec}
+    (f : c.type → Prog Eff β) {out : Except Failure (β × Exec)}
+    (h : Behaves d id ((Sem.choose c ok).bind f) s out) :
+    ∃ x s', ask c s = .ok (x, s') ∧ ok x ∧ Behaves d id (f x) s' out := by
+  rcases (behaves_bind _ _ _ _).mp h with ⟨x, s', h1, h2⟩ | ⟨e, h1, _⟩
+  · have hask : ask c s = .ok (x, s') := by
+      have := h1.2
+      rw [run_choose] at this
+      exact this
+    exact ⟨x, s', hask, (admitted_choose c ok s).mp h1.1 x s' hask, h2⟩
+  · have := h1.2
+    rw [run_choose] at this
+    exact absurd this (ask_ne_failed c s e)
+
 /-- How the oracle answers: its next answer, read as a value of the type asked for, and
 the state with that answer used up. -/
 theorem ask_cons {c : Code} {s : Exec} {n : Nat} {rest : List Nat} {x : c.type}

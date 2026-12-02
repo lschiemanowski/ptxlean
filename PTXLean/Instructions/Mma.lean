@@ -20,9 +20,10 @@ mma.sync.aligned.m16n8k16.row.col{.satfinite}.s32.atype.btype.s32 d, a, b, c;
 
 `d` and `c` are lists in braces of four registers, `a` of two and `b` of one. Every other
 shape and type of `mma`, the sparse form (`mma.sp`) and the forms with a `.kind` are not
-defined. The floating-point forms come next; they are apart because the spec leaves their
-result open ("the accumulation order, rounding and handling of subnormal inputs are
-unspecified"), and the integer form is exact.
+defined here. The form with half-precision elements, `.f32.f16.f16.f32`, has a file of its
+own (`MmaFloat.lean`): the spec leaves its result open ("the accumulation order, rounding
+and handling of subnormal inputs are unspecified"), and the integer form is exact. What
+every form of `mma` is held to before its shape and types are looked at is `header`.
 
 ## The fragments (9.7.16.5.9)
 
@@ -134,11 +135,12 @@ def wholeVector : LOperand → Bool
   | .atom a => isVector a
   | _       => false
 
-/-- Which form an instruction is, if it is one that is defined.
-
-A form of another shape or type is not looked at further: it is called not defined when
-its modifiers are ones `mma` has, whether or not they fit together. -/
-def parse (i : LInstr) : Except DecodeError Form :=
+/-- What every form of `mma` is held to before its shape and its types are looked at: its
+modifiers are ones `mma` has, `.sync` and `.aligned` are there, once, and there is one
+shape. A form with a rounding modifier (for `.f64` only), an operation on bits, the
+sparse form or block scaling is not defined. The answer is the shape and the types named,
+in order. -/
+def header (i : LInstr) : Except DecodeError (String × List String) :=
   let count (m : String) : Nat := (i.mods.filter (· == m)).length
   let known := ["sync", "aligned", "row", "col", "satfinite"] ++ shapes ++ typeMods ++ otherMods
   let types := i.mods.filter (typeMods.contains ·)
@@ -157,41 +159,52 @@ def parse (i : LInstr) : Except DecodeError Form :=
         invalid "mma: a rounding modifier with a type that is not .f64"
       else if i.mods.any (otherMods.contains ·) then
         unsupported "mma: a rounding modifier, an operation on bits, the sparse form or block scaling"
-      else if shape != "m16n8k16" then unsupported "mma: a shape other than .m16n8k16"
-      else if types.length != 4 then invalid "mma: four types are expected"
-      else if types.any fun t => !["s32", "u8", "s8"].contains t then
-        if count "satfinite" > 0 then invalid "mma: .satfinite with a type that is not an integer"
-        else unsupported "mma: elements that are not .u8 or .s8"
-      else if !(types[0]? == some "s32" && types[3]? == some "s32" &&
-          types[1]? != some "s32" && types[2]? != some "s32") then
-        invalid "mma: the types are .s32.atype.btype.s32, with .u8 or .s8"
-      else if i.mods.filter (fun m => m == "row" || m == "col") != ["row", "col"] then
-        invalid "mma: the layouts of this shape are .row.col"
-      else
-        match i.operands with
-        | [d, a, b, c] =>
-          if [d, a, c].any wholeVector then
-            unsupported "mma: a whole vector register in place of a list of registers"
-          else
-            match d, a, b, c with
-            | .braces ds, .braces as, .braces [b], .braces cs =>
-              if ds.length != 4 || as.length != 2 || cs.length != 4 then
-                invalid "mma: four destinations, two registers of A, one of B and four accumulators are expected"
-              else if !ds.all fun x => x == .bucket || (isIntRegister x && Sem.canWrite .b32 x) then
-                invalid "mma: a destination is not an integer register of 32 bits"
-              else if !((b :: as).all fun x => isRegister x && Sem.canRead .b32 x) then
-                invalid "mma: an element register is not a register of 32 bits"
-              else if !cs.all fun x => (isIntRegister x || isConstant x) && Sem.canRead .b32 x then
-                invalid "mma: an accumulator is not an integer register of 32 bits or a constant"
-              else if ds.any (· == .bucket) then
-                unsupported "mma: the bit bucket as a destination"
-              else if !ds.all Sem.guardSafe then
-                unsupported "mma: a component of a vector register as destination"
-              else
-                .ok ⟨count "satfinite" > 0, types[1]? == some "s8", types[2]? == some "s8",
-                  ds, as, b, cs⟩
-            | _, _, _, _ => invalid "mma: lists of registers in braces are expected"
-        | _ => invalid "mma: a destination and three sources are expected"
+      else if types.any (fun t => !["s32", "u8", "s8", "u4", "s4", "b1"].contains t) &&
+          count "satfinite" > 0 then
+        invalid "mma: .satfinite with a type that is not an integer"
+      else .ok (shape, types)
+
+/-- Which form an instruction is, if it is one that is defined.
+
+A form of another shape or type is not looked at further: it is called not defined when
+its modifiers are ones `mma` has, whether or not they fit together. -/
+def parse (i : LInstr) : Except DecodeError Form :=
+  let count (m : String) : Nat := (i.mods.filter (· == m)).length
+  (header i).bind fun (shape, types) =>
+    if shape != "m16n8k16" then unsupported "mma: a shape other than .m16n8k16"
+    else if types.length != 4 then invalid "mma: four types are expected"
+    else if types.any fun t => !["s32", "u8", "s8"].contains t then
+      unsupported "mma: elements that are not .u8 or .s8"
+    else if !(types[0]? == some "s32" && types[3]? == some "s32" &&
+        types[1]? != some "s32" && types[2]? != some "s32") then
+      invalid "mma: the types are .s32.atype.btype.s32, with .u8 or .s8"
+    else if i.mods.filter (fun m => m == "row" || m == "col") != ["row", "col"] then
+      invalid "mma: the layouts of this shape are .row.col"
+    else
+      match i.operands with
+      | [d, a, b, c] =>
+        if [d, a, c].any wholeVector then
+          unsupported "mma: a whole vector register in place of a list of registers"
+        else
+          match d, a, b, c with
+          | .braces ds, .braces as, .braces [b], .braces cs =>
+            if ds.length != 4 || as.length != 2 || cs.length != 4 then
+              invalid "mma: four destinations, two registers of A, one of B and four accumulators are expected"
+            else if !ds.all fun x => x == .bucket || (isIntRegister x && Sem.canWrite .b32 x) then
+              invalid "mma: a destination is not an integer register of 32 bits"
+            else if !((b :: as).all fun x => isRegister x && Sem.canRead .b32 x) then
+              invalid "mma: an element register is not a register of 32 bits"
+            else if !cs.all fun x => (isIntRegister x || isConstant x) && Sem.canRead .b32 x then
+              invalid "mma: an accumulator is not an integer register of 32 bits or a constant"
+            else if ds.any (· == .bucket) then
+              unsupported "mma: the bit bucket as a destination"
+            else if !ds.all Sem.guardSafe then
+              unsupported "mma: a component of a vector register as destination"
+            else
+              .ok ⟨count "satfinite" > 0, types[1]? == some "s8", types[2]? == some "s8",
+                ds, as, b, cs⟩
+          | _, _, _, _ => invalid "mma: lists of registers in braces are expected"
+      | _ => invalid "mma: a destination and three sources are expected"
 
 def decode (i : LInstr) : Except DecodeError Form := (parse i).bind (checked Form.typed)
 
@@ -244,16 +257,6 @@ def element (f : Form) (lane : Nat) (own : List Nat) (table : Nat → Option (Li
 
 /-! ## The three programs -/
 
-/-- The values of a list of operands, as numbers. -/
-def readAll : List LAtom → Prog Eff (List Nat)
-  | []      => .pure []
-  | x :: xs => (Sem.read .b32 x).bind fun v => (readAll xs).bind fun vs => .pure (v.toNat :: vs)
-
-/-- Write the values to the destinations, in order. -/
-def writeAll : List LAtom → List (BitVec 32) → Prog Eff Unit
-  | x :: xs, v :: vs => (Sem.write .b32 x v).bind fun _ => writeAll xs vs
-  | _, _             => .pure ()
-
 /-- The qualifiers as numbers. All threads are at the same instruction, so they agree. -/
 def key (f : Form) : List Nat := [16, 8, 16, f.sat.toNat, f.aSigned.toNat, f.bSigned.toNat]
 
@@ -261,14 +264,18 @@ def key (f : Form) : List Nat := [16, 8, 16, f.sat.toNat, f.aSigned.toNat, f.bSi
 def meets (f : Form) : Prog Eff Meet := .pure { key := key f, mask := 0xffffffff }
 
 /-- What a thread brings: its registers of A, of B, and of C. -/
-def offer (f : Form) : Prog Eff (List Nat) := readAll (f.a ++ [f.b] ++ f.c)
+def offer (f : Form) : Prog Eff (List Nat) :=
+  (Sem.readAll .b32 .exact (f.a ++ [f.b] ++ f.c)).bind fun vs => .pure (vs.map (·.toNat))
 
 /-- What a thread does when the warp has met: it writes its four elements of D. Every
-register was read before, so an accumulator that is also a destination is the old one. -/
+register was read before, so an accumulator that is also a destination is the old one.
+The same destination twice is undefined behaviour (6.4.3). -/
 def accept (f : Form) (lane : Nat) (own : List Nat) (table : Nat → Option (List Nat)) :
     Prog Eff Control :=
-  (writeAll f.d ((List.range 4).map (element f lane own table))).bind fun _ =>
-    Prog.pure Control.next
+  if unique f.d then
+    (Sem.writeAll .b32 .exact f.d ((List.range 4).map (element f lane own table))).bind fun _ =>
+      Prog.pure Control.next
+  else Sem.undefined (.violated "a vector destination with the same register twice")
 
 /-- The form as the threads of the warp execute it together. -/
 def collective (f : Form) : Collective :=
@@ -281,6 +288,120 @@ def exec (_ : Form) : Prog Eff Control :=
 /-- What the decoder accepts is well typed. -/
 theorem typed_of_decode {i : LInstr} {f : Form} (h : decode i = .ok f) : f.typed = true :=
   typed_of_bind_checked h
+
+/-! ## What the three programs do
+
+For the laws of a step of the warp (`Instructions/Steps.lean`). -/
+
+section Laws
+
+variable {d : Decls} {id : ThreadId}
+
+/-- The terms of a form: its qualifiers, and the whole warp. -/
+theorem run_meets (f : Form) (s : Exec) :
+    Interp.run d id (meets f) s = .ok (⟨key f, 0xffffffff⟩, s) := rfl
+
+/-- What a form offers whose sources read as `xs`: those, as numbers. -/
+theorem run_offer {s : Exec} (f : Form) {xs : List (BitVec DataType.b32.width)}
+    (h : Interp.ReadsAll d id .b32 s .exact (f.a ++ [f.b] ++ f.c) xs) :
+    Interp.run d id (offer f) s = .ok (xs.map (·.toNat), s) := by
+  unfold offer
+  rw [Interp.run_bind_of_ok _ _ (Interp.run_readAll h)]
+  rfl
+
+/-- **What the accept does, if no destination is there twice**: the four destinations are
+set to the four elements, and control goes on. -/
+theorem behaves_accept {s : Exec} (f : Form) (lane : Nat) (own : List Nat)
+    (table : Nat → Option (List Nat)) (hu : unique f.d = true)
+    (hw : ∀ a ∈ f.d, Interp.Writes d id .b32 a s) :
+    Interp.Behaves d id (accept f lane own table) s
+      (.ok (.next, Interp.setDests id .b32 f.d
+        ((List.range 4).map (element f lane own table)) s)) := by
+  unfold accept
+  rw [if_pos hu, Interp.behaves_writeAll_bind _ _ hw]
+  exact Interp.behaves_pure _ _
+
+/-- **With the same destination twice the accept is undefined behaviour.** -/
+theorem behaves_accept_twice {s : Exec} (f : Form) (lane : Nat) (own : List Nat)
+    (table : Nat → Option (List Nat)) (hu : unique f.d = false) :
+    Interp.Behaves d id (accept f lane own table) s
+      (.error (.undefined (.violated "a vector destination with the same register twice"))) := by
+  unfold accept
+  simp only [hu, Bool.false_eq_true, ↓reduceIte]
+  exact ⟨Interp.admitted_fail _ _, Interp.run_fail _ _⟩
+
+end Laws
+
+/-! ## The matrices
+
+What a thread computes, said with the matrices A and B of which the lanes hold the
+fragments. -/
+
+/-- What the 32 lanes brought, as the table a thread is given: lane `l` brought `x l`. -/
+def tableOf (x : Nat → List Nat) : Nat → Option (List Nat) :=
+  fun l => if l < warpSize then some (x l) else none
+
+/-- **The lanes hold the fragments of `A` and `B`** (9.7.16.5.9): element `i` of the eight
+of A that lane `l` holds, in its first two registers, is `A[l / 4 + (8 if i >= 4)][4 (l %
+4) + i % 4]`, and element `i` of the four of B, in its third, is `B[4 (l % 4) + i][l /
+4]`. -/
+structure Holds (f : Form) (x : Nat → List Nat) (A B : Nat → Nat → Int) : Prop where
+  a : ∀ l < 32, ∀ i < 8, byte f.aSigned ((x l).getD (i / 4) 0) (i % 4) =
+    A (l / 4 + (if 4 ≤ i then 8 else 0)) (4 * (l % 4) + i % 4)
+  b : ∀ l < 32, ∀ i < 4, byte f.bSigned ((x l).getD 2 0) i = B (4 * (l % 4) + i) (l / 4)
+
+theorem elemA_of_holds {f : Form} {x : Nat → List Nat} {A B : Nat → Nat → Int}
+    (h : Holds f x A B) {r k : Nat} (hr : r < 16) (hk : k < 16) :
+    elemA f (tableOf x) r k = A r k := by
+  have hl : 4 * (r % 8) + k / 4 < warpSize := by simp only [warpSize]; omega
+  have := h.a (4 * (r % 8) + k / 4) (by omega) (4 * (r / 8) + k % 4) (by omega)
+  have e1 : (4 * (r / 8) + k % 4) / 4 = r / 8 := by omega
+  have e2 : (4 * (r / 8) + k % 4) % 4 = k % 4 := by omega
+  have e3 : (4 * (r % 8) + k / 4) / 4 = r % 8 := by omega
+  have e4 : (4 * (r % 8) + k / 4) % 4 = k / 4 := by omega
+  have e5 : r % 8 + (if 4 ≤ 4 * (r / 8) + k % 4 then 8 else 0) = r := by split <;> omega
+  have e6 : 4 * (k / 4) + k % 4 = k := by omega
+  rw [e1, e2, e3, e4, e5, e6] at this
+  unfold elemA at_ tableOf
+  rw [if_pos hl]
+  exact this
+
+theorem elemB_of_holds {f : Form} {x : Nat → List Nat} {A B : Nat → Nat → Int}
+    (h : Holds f x A B) {k j : Nat} (hk : k < 16) (hj : j < 8) :
+    elemB f (tableOf x) k j = B k j := by
+  have hl : 4 * j + k / 4 < warpSize := by simp only [warpSize]; omega
+  have := h.b (4 * j + k / 4) (by omega) (k % 4) (by omega)
+  have e1 : (4 * j + k / 4) % 4 = k / 4 := by omega
+  have e2 : (4 * j + k / 4) / 4 = j := by omega
+  have e3 : 4 * (k / 4) + k % 4 = k := by omega
+  rw [e1, e2, e3] at this
+  unfold elemB at_ tableOf
+  rw [if_pos hl]
+  exact this
+
+theorem foldl_range_congr {g h : Nat → Int} :
+    ∀ (n : Nat) (a : Int), (∀ k < n, g k = h k) →
+      (List.range n).foldl (fun acc k => acc + g k) a =
+        (List.range n).foldl (fun acc k => acc + h k) a
+  | 0, _, _ => rfl
+  | n + 1, a, hgh => by
+    rw [List.range_succ, List.foldl_append, List.foldl_append,
+      foldl_range_congr n a fun k hk => hgh k (by omega)]
+    simp [hgh n (by omega)]
+
+/-- **An element of D, with the matrices**: `A[r][0] B[0][j] + ... + A[r][15] B[15][j]`
+plus the thread's own element of C, wrapped or limited. -/
+theorem element_of_holds {f : Form} {x : Nat → List Nat} {A B : Nat → Nat → Int}
+    (h : Holds f x A B) {lane i : Nat} (hl : lane < 32) (hi : i < 4) (own : List Nat) :
+    element f lane own (tableOf x) i =
+      accumulated f.sat
+        ((List.range 16).foldl (fun acc k => acc + A (rowOf lane i) k * B k (colOf lane i)) 0 +
+          (BitVec.ofNat 32 (own.getD (3 + i) 0)).toInt) := by
+  have hr : rowOf lane i < 16 := by unfold rowOf; split <;> omega
+  have hc : colOf lane i < 8 := by unfold colOf; omega
+  unfold element dot
+  rw [foldl_range_congr 16 0 fun k hk => by
+    rw [elemA_of_holds h hr hk, elemB_of_holds h hk hc]]
 
 end Mma
 

@@ -239,4 +239,18 @@ def name? (t : DataType) : Option String := (named.find? (·.2 == t)).map (·.1)
 
 end DataType
 
+/-- **Which kind of instruction wrote the carry flag** (`Thread.carry`). The spec has "a
+single carry flag bit (CC.CF) holding carry-in/carry-out or borrow-in/borrow-out" (9.7.2)
+for additions and subtractions alike. A device keeps the flag of a subtraction the other
+way round, so an addition that reads the flag of a subtraction, or a subtraction that
+reads the flag of an addition, does not get what the formulas of the spec give
+(`docs/deviations.md`, D15). The flag therefore remembers its kind, and a read of the
+other kind has no meaning in the model. -/
+inductive FlagKind where
+  /-- Written by an addition (`add.cc`, `addc.cc`): the carry out of the sum. -/
+  | carry
+  /-- Written by a subtraction (`sub.cc`, `subc.cc`): the borrow out of the difference. -/
+  | borrow
+deriving DecidableEq, Repr
+
 end PTX

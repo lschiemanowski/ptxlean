@@ -157,7 +157,7 @@ Layer 3, kernel. Partly blocked on the open questions:
       Revised on 2026-11-25 after a review: `Step.Behaves`, no step in a later phase,
       the step taken apart with every equation (`Step.thread_ok_iff`), and the decoder
       is told whether an instruction is guarded (`LInstr.guarded`)
-- [x] `Step`, group steps (2026-12-01): `Step.group` and `Step.step`, with `shfl.sync`
+- [x] `Step`, group steps (2026-12-01): `Step.step` and `Step.step`, with `shfl.sync`
 - [ ] `Step`, the rest: environment steps, waiting in a later phase (with the phase a form
       is in, and the guard read on entry only); the return from a call with `call`; the
       choice of the next thread with `Run`, built on `Step.Behaves`; what a program is
@@ -518,7 +518,9 @@ Outside the core:
       `sm_107f` and `sm_120f`); `add.f32 with .rm or .rp` (`sm_20`);
       `add.f32.f16` and `add.f32.bf16` (PTX 8.6, `sm_100`);
       `rcp.f32 with a rounding modifier` and `rcp.f64 with .rz, .rm or .rp` (`sm_20`);
-      `mma.sync with .u8/.s8 elements and shape .m16n8k16` (PTX 7.0, `sm_80`);
+      `mma.sync with .u8/.s8 elements and shape .m16n8k16` and
+      `mma.sync with .f16 elements and shape .m16n8k16` (PTX 7.0, `sm_80`);
+      `64-bit add.cc and addc` (PTX 4.3, `sm_20`);
       `fma.f32` (PTX 2.0, `sm_20`), `fma.f64` (PTX 1.4, `sm_13`); and `setp` with `.f64`
       (`sm_13`), which no form names yet
 - [ ] A stronger condition on the oracle's NaN where a statement needs one: `isNaNBits`
@@ -625,7 +627,7 @@ Outside the core:
       compared with the device); the laws as steps (`Instructions/Steps.lean`); a bound
       over the reals for an element
 - [x] Pilot 7, a collective instruction: `shfl.sync` (`Instructions/Shfl.lean`,
-      2026-12-01), and with it the step of a group in the core (`Step.group`, `Step.step`,
+      2026-12-01), and with it the step of a group in the core (`Step.step`, `Step.step`,
       `Step/Group.lean`): a collective form is an offer and an accept for each thread
       (`Semantics.collective`); the threads the mask names meet by mode and mask and are
       advanced in one step; a guard that fails skips the instruction for that thread
@@ -656,37 +658,148 @@ Outside the core:
 - [x] Pilot 7, integer `mma.sync` (`Instructions/Mma.lean`, 2026-12-01):
       `mma.sync.aligned.m16n8k16.row.col{.satfinite}.s32.atype.btype.s32` with `.u8` and
       `.s8` elements; the sum is exact and then wrapped or limited. With it the meeting of
-      an aligned warp in the core (`Step.alignedAt`, `Collective.aligned`; after a
-      review): the 32 lanes at one place, the guard part of the meeting, a warp of fewer
-      threads not defined, an exited thread undefined. The laws about meetings hold for
+      an aligned warp in the core (`Step.alignedAt`, `Collective.aligned`; after two
+      reviews): the 32 lanes at one place, each with a guard that holds; a thread whose
+      guard fails goes on alone; undefined where guards differ at the place, where
+      threads execute different aligned instructions, and where one has exited; a warp
+      of fewer threads not defined. The laws about meetings hold for
       it too, with that the step is the same whoever names it. 105 probes of the forms
       against `ptxas`; on an RTX 5090 the layout by matrices with one element, the four
       pairs of types, wrapping, `.satfinite` on a sum whose parts overflow and cancel, an
       accumulator that is its own destination, and who has to take part
-      (`scripts/probes/mma.py`, 13 checks); four kernels computed by the model and by
+      (`scripts/probes/mma.py`, 15 checks); four kernels computed by the model and by
       the device, 128 elements each, and two instructions of the same text that do not
       meet (`Tests/Instructions/Mma.lean`)
-- [ ] `mma.sync`, what is left: the laws of a step of an aligned warp and the exact
-      statement for the integer form (one symbolic group step, with an accumulator that
-      is its own destination); the floating-point forms. For those the spec leaves the
-      result open ("the accumulation order, rounding and handling of subnormal inputs
-      are unspecified") and gives no rule for the error of one addition, so a bound is
-      not built into the instruction: what is known of the result is to be a named
-      accuracy contract that the laws take as a hypothesis, tested on the device
-      (decided 2026-12-01, after a review). Observed on an RTX 5090 with
-      `.f32.f16.f16.f32`: results are truncated and not rounded to nearest; a small term
-      is lost when large ones cancel (`2^30 - 2^30 + 1` gives 0), so the error is
-      relative to the sum of the magnitudes, at most `2^-22.6` of it on 5120 random
-      elements; subnormal inputs are exact; a NaN is `0x7fffffff`; `(-0) * 1 + (-0)` is
-      `+0`. (The largest `.f32` plus `65504^2` stays the largest `.f32`, which rounding
-      to nearest gives too, so it says nothing about overflow.) The fragments of the
-      floating-point form differ from the integer one (four registers of A and two of
-      B), so its layout needs its own check with matrices of one element; the other
-      shapes and types; a warp of fewer than 32 threads
+- [x] Laws for a step of an aligned warp, and the exact statement for integer `mma.sync`
+      (2026-12-01): the meeting from facts about the threads of the warp
+      (`Step.meeting?_aligned_eq`), a step that sets several registers
+      (`Step.InCall.step_setDests`), `Mma.step_group` with exactly one outcome and the
+      four elements of D of every lane, and `Mma.element_of_holds` for what an element is
+      in terms of the matrices. Applied to `D = A B + C` in place on 32 lanes with any
+      integer matrices (`matmul_in_place` in `Tests/Instructions/MmaLaw.lean`)
+- [x] After a review of the laws (2026-12-01): a destination of `mma.sync` twice is
+      undefined behaviour, the law asks for different destinations and what each holds is
+      `Mma.readReg_result`; `Step.Kept` and `Step.KeptAll` say that a thread that still
+      runs keeps its local memory and its carry flag (`Step.Own`); the aligned rule was
+      revised (a warp whose guards all failed could block a kernel the device runs; two
+      `mma.sync` with different qualifiers waited where the spec says undefined)
+- [x] What is taken of the device, in the launch record (2026-12-01; decided for the
+      floating-point `mma.sync`): `Launch.accuracy` lists bounds by name, `Sem.accuracy`
+      reads them, with `Interp.run_accuracy`, `Interp.behaves_accuracy_bind` and
+      `Step.enters_accuracy`; examples in `Tests/Core/Interp.lean`. No instruction reads
+      it yet
+- [x] `mma.sync` with half-precision elements (`Instructions/MmaFloat.lean`, 2026-12-01):
+      `mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32`. Each element of D is 32 bits
+      the oracle chooses, held to the bound the launch lists (`MmaFloat.allowed`): at
+      most `β` times the sum of the magnitudes of the terms from the exact sum, where
+      the inputs are numbers that are not subnormal and the sum cannot leave the format;
+      anything otherwise, and with nothing listed. 59 probes of the forms against
+      `ptxas`; on an RTX 5090 the layout of the fragments by matrices with one element
+      (24 places), and the bound `2^-21` on matrices of five kinds (largest error seen
+      `2^-22.3`); for a kernel the model computes too, the 128 results of the device are
+      allowed with `2^-21` listed (`scripts/probes/mma.py`, 18 checks;
+      `Tests/Instructions/MmaFloat.lean`)
+- [x] Laws for `mma.sync` with half-precision elements (2026-12-01): the step of the
+      warp (`MmaFloat.step_group`, with `behaves_results_bind` and
+      `Step.InCall.step_setDests_with`), the bound in exact rationals
+      (`MmaFloat.allowed_bound`) and over the reals (`MmaFloat.allowed_bound_real` in
+      `PTXLean/Reals/Mma.lean`); applied to a symbolic step of a warp
+      (`Tests/Instructions/MmaFloatLaw.lean`)
+- [x] After a review (2026-12-02):
+      - the condition of an aligned instruction is compared by visits. A thread records
+        the aligned instructions it passes without executing (`Thread.passed`,
+        `Step.pass`), a place includes how often it passed the instruction there
+        (`Step.position?`), and a thread that has passed it more often than one that
+        executes it is undefined (`Step.ahead`). Before, a loop whose guard fails for
+        every lane in one round and holds for every lane in the next was undefined under
+        the schedule that lets one lane run ahead (`rounds` in
+        `Tests/Instructions/Mma.lean` and `scripts/probes/mma.py`). The law of a thread
+        that passes (`Step.InCall.takes_pass`); `Step.Own` keeps the record across other
+        steps; the laws of a step of the warp ask for threads on the same visit;
+      - the bound of `mma.sync` with half-precision elements for every step that is taken
+        (`MmaFloat.step_group_inv`, `float_step_within`; in the core
+        `Interp.behaves_choose_bind_inv`): nothing is assumed about the oracle's answers;
+      - reading a carry flag that has no value is said to be a restriction of the model,
+        not something the spec calls undefined (`Instructions/Addc.lean`, design 7.1);
+      - `atom`: the device probe also runs 16 CTAs of 64 threads, with the default scope,
+        `.acq_rel.gpu` and `.relaxed.sys` (`scripts/probes/atom.py`, 9 kernels), and
+        `counter` says that it begins from a prepared state and not from a launch
+- [x] The counter from a launch (`Kernels/Counter`, 2026-12-02): a kernel that loads the
+      address of a word from its parameter, reads `%tid.x`, adds one and adds the result
+      to the word with `atom.global.add.u32`. `Counter.counts`: for every launch of it,
+      of any grid and block, with the address of a word that can be read and written, no
+      behaviour fails under any schedule, the word holds the start value plus the sum of
+      `%tid.x + 1` over the threads whenever all have exited, and some schedule ends.
+      The invariant says of each thread that has not added at which of four stages it is
+      and what its registers hold by then; the start is from `Machine.init`. Run in the
+      model for launches of 1, 6 and 64 threads (`Tests/Kernels/Counter.lean`), where the
+      theorem is applied to one. In the core for it: `Mem.store_any`
+- [x] `sub.cc` and `subc` (`Instructions/Subc.lean`, 2026-12-02), and a carry flag that
+      remembers its kind (`FlagKind`, in `Thread.carry` and in the effects `carry` and
+      `setCarry`): the device keeps the flag of a subtraction the other way round (D15),
+      so a `subc` that reads the flag of an addition and an `addc` that reads the flag of
+      a subtraction are not defined (`unsupported`); within a kind the formulas of the
+      spec hold on the device. 51 probes of the forms against `ptxas`; ten more kernels
+      on an RTX 5090 (`scripts/probes/carry.py`, 24 in all), computed by the model too
+      (`Tests/Instructions/Subc.lean`); the laws of a step (`Subc.step`, `Subc.step_cc`),
+      applied to a difference of 64 bits in two halves (`sub64` in
+      `Tests/Instructions/SubcLaw.lean`)
+- [ ] The counter, what is left: what each thread gets back (`%old`) as a statement about
+      a run; the kernel printed and run on the device by a harness, as `dotcheck` does
+      for the dot product (it was run once by hand, 2026-12-02, with the sums for 16
+      CTAs of 64 threads and for 1024 threads; the device probe `atom.py` has the same
+      instructions written by hand)
+- [ ] `mma.sync`, what is left:
+      laws for the undefined cases; `.satfinite` in an applied statement; the other shapes and types;
+      a warp of fewer than 32 threads; a bound for a device other than the RTX 5090.
+      Observed on that device with `.f32.f16.f16.f32`, and not in the model: results are
+      truncated and not rounded to nearest; a small term is lost when large ones cancel
+      (`2^30 - 2^30 + 1` gives 0); subnormal inputs are exact; a NaN is `0x7fffffff`;
+      `(-0) * 1 + (-0)` is `+0`. (The largest `.f32` plus `65504^2` stays the largest
+      `.f32`, which rounding to nearest gives too, so it says nothing about overflow.)
 - [ ] Pilot 7, what is left besides: the law of `shfl.sync` for a form with a second
       destination; a whole launch of a kernel with `shfl.sync`; a component of a vector
       register as destination; the instruction fuzzer runs one thread and does not
       generate `shfl.sync`
+- [x] Pilot 8, the carry flag: `add.cc` and `addc{.cc}` (`Instructions/Addc.lean`,
+      2026-12-01), with two effects in the core, `carry` and `setCarry`, and in the logic
+      `Step.Carry`, `Step.carried`, `Carry.of_kept` and `InCall.step_setDest_carry`. The
+      flag has no value until it is written and after a call; reading it then is
+      undefined behaviour (`UBReason.noCarry`). 49 probes of the forms against `ptxas`
+      (three stricter by the spec: `.cc` twice, `addc.u16`, `addc.sat`); 14 kernels on an
+      RTX 5090 (`scripts/probes/carry.py`), eight of them computed by the model too
+      (`Tests/Instructions/Addc.lean`); the laws as steps (`Addc.step`, `Addc.step_cc`),
+      applied to a sum of 64 bits in two halves (`add64` in
+      `Tests/Instructions/AddcLaw.lean`)
+- [x] Pilot 8, atomics: `atom{.sem}{.scope}.global.add` with `.u32`, `.s32` and `.u64`
+      and the scopes `.gpu` and `.sys` (`Instructions/Atom.lean`, 2026-12-01): a load and a store in one program, each
+      marked as a half of one atomic operation with its `.sem` and `.scope`
+      (`Access.atomic`, which the kernel does not look at); atomic because an instruction
+      is one step. 93 probes of the forms against `ptxas`; six kernels on an RTX 5090 with
+      up to 1024 threads (`scripts/probes/atom.py`), and kernels of their kind computed by
+      the model under several schedules (`Tests/Instructions/Atom.lean`); the law as a
+      step (`Atom.step_global`); and `counter` (`Tests/Instructions/AtomLaw.lean`):
+      threads that each add a number to one word never fail, the word holds the sum when
+      all have exited, whatever the schedule, and there is a schedule under which all
+      exit. In the core for it: `GlobalApart.store`, `Mem.store_after_store`,
+      `Mem.store_regions`, `Machine.done_of_not_running`,
+      `InCall.step_store_global_setDest`
+- [ ] Pilot 8, what is left: of `atom`, the other operations (`.inc`, `.dec`, `.min`,
+      `.max`, `.and`, `.or`, `.xor`, `.exch`, `.cas`), the floating-point and vector
+      forms, `.shared` memory and a generic address, the bit bucket or a component as
+      destination, `.L2::cache_hint`, the scopes `.cta` and `.cluster` (under which two
+      operations of threads outside each other's scope are not atomic to each other, so
+      one step is not their meaning; a counter confined to one CTA would satisfy the
+      condition with `.cta`, so what is needed is the scope against the threads that
+      access the word, not against the launch), and `red`; what `Synchronized` says of
+      atomic accesses (with `Trace`, which should take the marked load and store as one
+      read-modify-write, and keep atomicity on the word apart from the order of accesses
+      to other locations); the instruction fuzzer does not generate `atom`;
+      `mad.cc`, `madc` (they need integer `mul`, and are not probed against D15); plain
+      `sub`; the instruction fuzzer does not generate
+      `add.cc`, `addc`, `sub.cc` and `subc`, because a program must not read a carry that has no value; on
+      the device a carry that was never written reads as 0 and a carry survives a call,
+      where the model has undefined behaviour
 - [ ] Pilot instructions, one per archetype (list and order in `docs/scoping.md`, section
       4; order decided 2026-11-25: memory, control flow, rounded float, float with
       allowed result sets, packed, warp-collective, then carry, atomics, synchronization,

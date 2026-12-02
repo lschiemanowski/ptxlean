@@ -127,7 +127,7 @@ $helpers
   .reg .u8 %b; .reg .u16 %h; .reg .u32 %r, %r2; .reg .u64 %d; .reg .b128 %q;
   .reg .s16 %sh; .reg .s32 %s; .reg .b16 %bh; .reg .b32 %br; .reg .b64 %bd; .reg .f16 %fh;
   .reg .f32 %f; .reg .f64 %fd; .reg .pred %p, %p2; .reg .v4 .u32 %v; .reg .v2 .u32 %w; .reg .v2 .b32 %vb;
-  .reg .v2 .b64 %vd; .reg .v2 .b16 %vh; .reg .f16x2 %hx;
+  .reg .v2 .b64 %vd; .reg .v2 .b16 %vh; .reg .f16x2 %hx; .reg .v4 .f32 %vf;
   $3
   ret;
 }
@@ -167,7 +167,6 @@ TARGET=sm_120f probe add-sat-u32-component   ok  'add.sat.u32 %v.x, %r, %r2;'
 # without a rounding modifier, where the assembler may fuse it
 probe add-f32                 ok  'add.f32 %f, %f, %f;'
 probe add-rounded             ok  'add.rn.f32 %f, %f, %f;'
-probe add-cc                  ok  'add.cc.u32 %r, %r, %r2;'
 probe add-packed              ok  'add.u16x2 %br, %br, %br;'
 
 ## add: operands
@@ -239,9 +238,6 @@ probe add-ftz-integer                    err 'add.ftz.u32 %r, %r, %r2;'
 probe add-mixed-precision                ok  'add.f32.f16 %f, %fh, %f;'
 probe add-mixed-precision-rounded        ok  'add.rn.f32.f16 %f, %fh, %f;'
 probe add-two-types                      err 'add.f32.f32 %f, %f, %f;'
-probe add-cc-u16                         err 'add.cc.u16 %h, %h, %h;'
-probe add-cc-sat                         err 'add.cc.sat.s32 %s, %s, %s;'
-probe add-cc-float                       err 'add.cc.f32 %f, %f, %f;'
 probe add-f16                            ok  'add.f16 %fh, %fh, %fh;'
 probe add-f32-modifiers                  ok  'add.rz.ftz.sat.f32 %f, %f, %f;'
 probe add-f64-ftz                        err 'add.ftz.f64 %fd, %fd, %fd;'
@@ -462,7 +458,7 @@ probet addh-f16-register-only            ok  sm_52 'mov.b16 %bh, %fh;'
 TARGET=sm_80 probe addh-bf16-target      err 'add.bf16 %bh, %bh, %bh;'
 TARGET=sm_86 probe addh-bf16x2-target    err 'add.bf16x2 %br, %br, %br;'
 
-## add: the packed integer types and add.cc (9.7.2.1), none defined; more under add above
+## add: the packed integer types, not defined; more under add above (add.cc is under add.cc and addc)
 # PART
 probe addp-s16x2                         ok  'add.s16x2 %br, %br, %br;'
 # PART
@@ -482,26 +478,6 @@ probe addp-rounded                       err 'add.rn.u16x2 %br, %br, %br;'
 probe addp-cc                            err 'add.cc.u16x2 %br, %br, %br;'
 # PART
 probe addp-guard                         ok  '@%p add.u16x2 %br, %br, %br;'
-# PART
-probe add-cc-constant                    ok  'add.cc.u32 %r, %r, 1;'
-# PART
-probe add-cc-constants                   ok  'add.cc.u32 %r, 1, 2;'
-probe add-cc-single-register             err 'add.cc.u32 %r, %r, %f;'
-probe add-cc-single-destination          err 'add.cc.u32 %f, %r, %r;'
-probe add-cc-wide-register               err 'add.cc.u32 %r, %d, %r;'
-# PART
-probe add-cc-signed                      ok  'add.cc.s32 %r, %s, %r;'
-# PART
-probe add-cc-bits                        ok  'add.cc.u32 %r, %br, %r;'
-# PART
-probe add-cc-component                   ok  'add.cc.u32 %v.x, %r, %v.y;'
-probe add-cc-bucket                      err 'add.cc.u32 _, %r, %r;'
-probe add-cc-special-register            err 'add.cc.u32 %r, %r, %laneid;'
-# PART
-probe add-cc-u64                         ok  'add.cc.u64 %d, %d, %d;'
-probe add-cc-u64-narrow                  err 'add.cc.s64 %d, %d, %r;'
-# PART
-probe add-cc-guard                       ok  '@%p add.cc.u32 %r, %r, %r;'
 
 ## mov: more forms, valid and malformed
 
@@ -1665,6 +1641,127 @@ probet mulh-f16-target-53                ok  sm_53 'mul.f16 %bh, %bh, %bh;'
 TARGET=sm_80 probe mulh-bf16-target      err 'mul.bf16 %bh, %bh, %bh;'
 TARGET=sm_86 probe mulh-bf16x2-target    err 'mul.bf16x2 %br, %br, %br;'
 
+## add.cc and addc (9.7.2.1, 9.7.2.2); examples in Tests/Instructions/Addc.lean
+
+probe add-cc                             ok  'add.cc.u32 %r, %r, %r2;'
+probe add-cc-u16                         err 'add.cc.u16 %h, %h, %h;'
+probe add-cc-sat                         err 'add.cc.sat.s32 %s, %s, %s;'
+probe add-cc-float                       err 'add.cc.f32 %f, %f, %f;'
+probe add-cc-constant                    ok  'add.cc.u32 %r, %r, 1;'
+probe add-cc-constants                   ok  'add.cc.u32 %r, 1, 2;'
+probe add-cc-single-register             err 'add.cc.u32 %r, %r, %f;'
+probe add-cc-single-destination          err 'add.cc.u32 %f, %r, %r;'
+probe add-cc-wide-register               err 'add.cc.u32 %r, %d, %r;'
+probe add-cc-signed                      ok  'add.cc.s32 %r, %s, %r;'
+probe add-cc-bits                        ok  'add.cc.u32 %r, %br, %r;'
+probe add-cc-component                   ok  'add.cc.u32 %v.x, %r, %v.y;'
+probe add-cc-bucket                      err 'add.cc.u32 _, %r, %r;'
+probe add-cc-special-register            err 'add.cc.u32 %r, %r, %laneid;'
+probe add-cc-u64                         ok  'add.cc.u64 %d, %d, %d;'
+probe add-cc-u64-narrow                  err 'add.cc.s64 %d, %d, %r;'
+probe add-cc-guard                       ok  '@%p add.cc.u32 %r, %r, %r;'
+# STRICTER: the syntax of the spec has `.cc` once (9.7.2.1)
+probe add-cc-twice                       ok  'add.cc.cc.u32 %r, %r, %r;'
+# PART: a guarded write to a component of a vector register (`docs/deviations.md`)
+probe add-cc-guard-component             ok  '@%p add.cc.u32 %v.x, %r, %r;'
+probe addc-u32                           ok  'addc.u32 %r, %r, %r2;'
+probe addc-cc                            ok  'addc.cc.u32 %r, %r, %r2;'
+probe addc-cc-after-type                 ok  'addc.u32.cc %r, %r, %r2;'
+probe addc-s32                           ok  'addc.s32 %s, %s, %r;'
+probe addc-u64                           ok  'addc.u64 %d, %d, %d;'
+probe addc-cc-s64                        ok  'addc.cc.s64 %d, %d, %d;'
+# STRICTER: the types of `addc` are `.u32`, `.s32`, `.u64` and `.s64` (9.7.2.2)
+probe addc-u16                           ok  'addc.u16 %h, %h, %h;'
+probe addc-b32                           err 'addc.b32 %br, %br, %br;'
+probe addc-f32                           err 'addc.f32 %f, %f, %f;'
+# STRICTER: the spec has no saturation for `addc` (9.7.2.2)
+probe addc-sat                           ok  'addc.sat.s32 %s, %s, %s;'
+# STRICTER: the syntax of the spec has `.cc` once (9.7.2.2)
+probe addc-cc-twice                      ok  'addc.cc.cc.u32 %r, %r, %r;'
+probe addc-no-type                       err 'addc %r, %r, %r;'
+probe addc-two-types                     err 'addc.u32.s32 %r, %r, %r;'
+probe addc-constant                      ok  'addc.u32 %r, %r, 1;'
+probe addc-constants                     ok  'addc.cc.u32 %r, 1, 2;'
+probe addc-negative                      ok  'addc.s32 %s, %s, -1;'
+probe addc-float-constant                err 'addc.u32 %r, %r, 1.0;'
+probe addc-bits                          ok  'addc.u32 %br, %br, %r;'
+probe addc-float-register                err 'addc.u32 %r, %f, %r;'
+probe addc-wide-register                 err 'addc.u32 %r, %d, %r;'
+probe addc-narrow-register               err 'addc.u64 %d, %d, %r;'
+probe addc-component                     ok  'addc.u32 %v.x, %r, %v.y;'
+# PART: a guarded write to a component of a vector register (`docs/deviations.md`)
+probe addc-guard-component               ok  '@%p addc.u32 %v.x, %r, %r;'
+probe addc-bucket                        err 'addc.u32 _, %r, %r;'
+probe addc-special-register              err 'addc.u32 %r, %r, %laneid;'
+probe addc-guard                         ok  '@%p addc.cc.u32 %r, %r, %r;'
+probe addc-two-operands                  err 'addc.u32 %r, %r;'
+probe addc-four-operands                 err 'addc.u32 %r, %r, %r, %r;'
+probe addc-rounding                      err 'addc.rn.u32 %r, %r, %r;'
+probe addc-pred                          err 'addc.u32 %r, %p, %r;'
+
+
+## sub.cc and subc (9.7.2.3, 9.7.2.4); examples in Tests/Instructions/Subc.lean
+
+probe sub-cc                               ok  'sub.cc.u32 %r, %r, %r2;'
+probe sub-cc-u16                           err 'sub.cc.u16 %h, %h, %h;'
+probe sub-cc-sat                           err 'sub.cc.sat.s32 %s, %s, %s;'
+probe sub-cc-float                         err 'sub.cc.f32 %f, %f, %f;'
+probe sub-cc-constant                      ok  'sub.cc.u32 %r, %r, 1;'
+probe sub-cc-constants                     ok  'sub.cc.u32 %r, 1, 2;'
+probe sub-cc-single-register               err 'sub.cc.u32 %r, %r, %f;'
+probe sub-cc-single-destination            err 'sub.cc.u32 %f, %r, %r;'
+probe sub-cc-wide-register                 err 'sub.cc.u32 %r, %d, %r;'
+probe sub-cc-signed                        ok  'sub.cc.s32 %r, %s, %r;'
+probe sub-cc-bits                          ok  'sub.cc.u32 %r, %br, %r;'
+probe sub-cc-component                     ok  'sub.cc.u32 %v.x, %r, %v.y;'
+probe sub-cc-bucket                        err 'sub.cc.u32 _, %r, %r;'
+probe sub-cc-special-register              err 'sub.cc.u32 %r, %r, %laneid;'
+probe sub-cc-u64                           ok  'sub.cc.u64 %d, %d, %d;'
+probe sub-cc-u64-narrow                    err 'sub.cc.s64 %d, %d, %r;'
+probe sub-cc-guard                         ok  '@%p sub.cc.u32 %r, %r, %r;'
+# STRICTER: the syntax of the spec has `.cc` once (9.7.2.3)
+probe sub-cc-twice                         ok  'sub.cc.cc.u32 %r, %r, %r;'
+# PART: a guarded write to a component of a vector register (`docs/deviations.md`)
+probe sub-cc-guard-component               ok  '@%p sub.cc.u32 %v.x, %r, %r;'
+probe subc-u32                             ok  'subc.u32 %r, %r, %r2;'
+probe subc-cc                              ok  'subc.cc.u32 %r, %r, %r2;'
+probe subc-cc-after-type                   ok  'subc.u32.cc %r, %r, %r2;'
+probe subc-s32                             ok  'subc.s32 %s, %s, %r;'
+probe subc-u64                             ok  'subc.u64 %d, %d, %d;'
+probe subc-cc-s64                          ok  'subc.cc.s64 %d, %d, %d;'
+# STRICTER: the types of `subc` are `.u32`, `.s32`, `.u64` and `.s64` (9.7.2.4)
+probe subc-u16                             ok  'subc.u16 %h, %h, %h;'
+probe subc-b32                             err 'subc.b32 %br, %br, %br;'
+probe subc-f32                             err 'subc.f32 %f, %f, %f;'
+# STRICTER: the spec has no saturation for `subc` (9.7.2.4)
+probe subc-sat                             ok  'subc.sat.s32 %s, %s, %s;'
+# STRICTER: the syntax of the spec has `.cc` once (9.7.2.4)
+probe subc-cc-twice                        ok  'subc.cc.cc.u32 %r, %r, %r;'
+probe subc-no-type                         err 'subc %r, %r, %r;'
+probe subc-two-types                       err 'subc.u32.s32 %r, %r, %r;'
+probe subc-constant                        ok  'subc.u32 %r, %r, 1;'
+probe subc-constants                       ok  'subc.cc.u32 %r, 1, 2;'
+probe subc-negative                        ok  'subc.s32 %s, %s, -1;'
+probe subc-float-constant                  err 'subc.u32 %r, %r, 1.0;'
+probe subc-bits                            ok  'subc.u32 %br, %br, %r;'
+probe subc-float-register                  err 'subc.u32 %r, %f, %r;'
+probe subc-wide-register                   err 'subc.u32 %r, %d, %r;'
+probe subc-narrow-register                 err 'subc.u64 %d, %d, %r;'
+probe subc-component                       ok  'subc.u32 %v.x, %r, %v.y;'
+# PART: a guarded write to a component of a vector register (`docs/deviations.md`)
+probe subc-guard-component                 ok  '@%p subc.u32 %v.x, %r, %r;'
+probe subc-bucket                          err 'subc.u32 _, %r, %r;'
+probe subc-special-register                err 'subc.u32 %r, %r, %laneid;'
+probe subc-guard                           ok  '@%p subc.cc.u32 %r, %r, %r;'
+probe subc-two-operands                    err 'subc.u32 %r, %r;'
+probe subc-four-operands                   err 'subc.u32 %r, %r, %r, %r;'
+probe subc-rounding                        err 'subc.rn.u32 %r, %r, %r;'
+probe subc-pred                            err 'subc.u32 %r, %p, %r;'
+# PART: `sub` without `.cc` is not defined yet
+probe sub-plain                            ok  'sub.u32 %r, %r, %r2;'
+# PART: `sub` without `.cc` is not defined yet
+probe sub-plain-s64                        ok  'sub.s64 %d, %d, %d;'
+
 ## shfl.sync (9.7.10.6); examples in Tests/Instructions/Shfl.lean
 
 probe shfl-up                            ok  'shfl.sync.up.b32 %br, %br, 1, 0, 0xffffffff;'
@@ -1812,7 +1909,6 @@ probe mma-m8n8k16                        ok  'mma.sync.aligned.m8n8k16.row.col.s
 probe mma-m16n8k32                       ok  'mma.sync.aligned.m16n8k32.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br,%br,%br}, {%br,%br}, {%s,%s,%s,%s};'
 # PART: another shape or type of `mma`, not defined yet
 probe mma-u4                             ok  'mma.sync.aligned.m16n8k32.row.col.s32.u4.u4.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
-# PART: another shape or type of `mma`, not defined yet
 probe mma-f16                            ok  'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
 # PART: another shape or type of `mma`, not defined yet
 probe mma-f16-f16                        ok  'mma.sync.aligned.m16n8k16.row.col.f16.f16.f16.f16 {%br,%br}, {%br,%br,%br,%br}, {%br,%br}, {%br,%br};'
@@ -1834,11 +1930,85 @@ probe mma-e4m3                           ok  'mma.sync.aligned.m16n8k16.row.col.
 probe mma-sp                             ok  'mma.sp.sync.aligned.m16n8k32.row.col.s32.u8.u8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br,%br}, {%s,%s,%s,%s}, %r, 0x1;'
 # COARSE: a form of another shape is not looked at further; this one has the operands of `.m16n8k16`
 probe mma-m16n8k16-wrong-count           err 'mma.sync.aligned.m8n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};'
-# COARSE: a form of another type is not looked at further; this one has the operands of the integer form
 probe mma-f16-wrong-count                err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br}, {%br}, {%f,%f,%f,%f};'
 # TARGET: the shape .m16n8k16 needs sm_80
 probet mma-target-75                     err sm_75 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%br,%br,%br,%br}, {%br,%br}, {%br}, {%br,%br,%br,%br};'
 probet mma-target-80                     ok  sm_80 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%br,%br,%br,%br}, {%br,%br}, {%br}, {%br,%br,%br,%br};'
+
+## mma.sync: the form .f32.f16.f16.f32 of shape .m16n8k16; examples in Tests/Instructions/MmaFloat.lean
+
+probe mmaf-f16                           ok  'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+probe mmaf-in-place                      ok  'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+probe mmaf-guard                         ok  '@%p mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+probe mmaf-d-b32                         ok  'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%br,%br,%br,%br}, {%br,%br,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+probe mmaf-c-b32                         ok  'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%br,%br,%br,%br};'
+probe mmaf-d-u32                         err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%r,%r,%r,%r}, {%br,%br,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+probe mmaf-c-u32                         err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%r,%r,%r,%r};'
+probe mmaf-d-s32                         err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%s,%s,%s,%s}, {%br,%br,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+probe mmaf-c-s32                         err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%s,%s,%s,%s};'
+probe mmaf-d-f16x2                       err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%hx,%hx,%hx,%hx}, {%br,%br,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+probe mmaf-c-f16x2                       err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%hx,%hx,%hx,%hx};'
+probe mmaf-d-f64                         err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%fd,%fd,%fd,%fd}, {%br,%br,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+probe mmaf-c-f64                         err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%fd,%fd,%fd,%fd};'
+probe mmaf-d-mixed                       ok  'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%br,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+probe mmaf-c-mixed                       ok  'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%f,%br,%f,%f};'
+# PART: a whole vector register in place of a list of registers
+probe mmaf-d-vector                      ok  'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 %vf, {%br,%br,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+# PART: a whole vector register in place of a list of registers
+probe mmaf-c-vector                      ok  'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, %vf;'
+# PART: a write to a component was not compared with the device for this instruction
+probe mmaf-d-component                   ok  'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%vf.x,%vf.y,%vf.z,%vf.w}, {%br,%br,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+probe mmaf-c-component                   ok  'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%vf.x,%vf.y,%vf.z,%vf.w};'
+probe mmaf-d-two                         err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+probe mmaf-c-two                         err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%f,%f};'
+# PART: the bit bucket as a destination
+probe mmaf-d-bucket                      ok  'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {_,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+# PART: a constant as an accumulator
+probe mmaf-c-constant-single             ok  'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {0f3F800000,%f,%f,%f};'
+probe mmaf-c-constant-decimal            err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {1.0,0.0,0.0,0.0};'
+probe mmaf-c-constant-integer            err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {0,0,0,0};'
+probe mmaf-a-f16x2                       ok  'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%hx,%hx,%hx,%hx}, {%br,%br}, {%f,%f,%f,%f};'
+probe mmaf-a-u32                         err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%r,%r,%r,%r}, {%br,%br}, {%f,%f,%f,%f};'
+probe mmaf-a-f32                         err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%f,%f,%f,%f}, {%br,%br}, {%f,%f,%f,%f};'
+probe mmaf-a-b16                         err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%bh,%bh,%bh,%bh}, {%br,%br}, {%f,%f,%f,%f};'
+probe mmaf-a-f16                         err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%fh,%fh,%fh,%fh}, {%br,%br}, {%f,%f,%f,%f};'
+probe mmaf-a-b64                         err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%bd,%bd,%bd,%bd}, {%br,%br}, {%f,%f,%f,%f};'
+probe mmaf-a-two                         err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+probe mmaf-a-constant                    err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {1,2,3,4}, {%br,%br}, {%f,%f,%f,%f};'
+probe mmaf-a-vector                      err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, %v, {%br,%br}, {%f,%f,%f,%f};'
+probe mmaf-a-mixed                       ok  'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%hx,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+probe mmaf-a-component                   ok  'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%vb.x,%vb.y,%vb.x,%vb.y}, {%br,%br}, {%f,%f,%f,%f};'
+probe mmaf-a-pred                        err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%p,%p,%p,%p}, {%br,%br}, {%f,%f,%f,%f};'
+probe mmaf-b-f16x2                       ok  'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%hx,%hx}, {%f,%f,%f,%f};'
+probe mmaf-b-u32                         err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%r,%r}, {%f,%f,%f,%f};'
+probe mmaf-b-one                         err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br}, {%f,%f,%f,%f};'
+probe mmaf-b-four                        err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br,%br,%br}, {%f,%f,%f,%f};'
+# PART: a whole vector register in place of a list of registers
+probe mmaf-b-vector                      ok  'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, %vb, {%f,%f,%f,%f};'
+probe mmaf-b-b16                         err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%bh,%bh}, {%f,%f,%f,%f};'
+probe mmaf-b-constant                    err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {1,2}, {%f,%f,%f,%f};'
+probe mmaf-b-other-type                  ok  'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%hx,%hx}, {%f,%f,%f,%f};'
+probe mmaf-satfinite                     err 'mma.sync.aligned.m16n8k16.row.col.satfinite.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+probe mmaf-rounding                      err 'mma.sync.aligned.m16n8k16.row.col.rn.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+probe mmaf-col-row                       err 'mma.sync.aligned.m16n8k16.col.row.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+probe mmaf-no-sync                       err 'mma.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+# STRICTER: the syntax of the spec has `.sync` once
+probe mmaf-sync-twice                    ok  'mma.sync.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+probe mmaf-order                         ok  'mma.f32.f16.f16.f32.aligned.sync.row.col.m16n8k16 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+probe mmaf-three-operands                err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br};'
+# COARSE: a form of another type is not looked at further; these types do not go together
+probe mmaf-types-f16-f16-f16-f32         err 'mma.sync.aligned.m16n8k16.row.col.f16.f16.f16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+# COARSE: a form of another type is not looked at further; these types do not go together
+probe mmaf-types-f32-f16-f16-f16         err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f16 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+# COARSE: a form of another type is not looked at further; these types do not go together
+probe mmaf-types-f32-f16-f32-f32         err 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f32.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+# PART: another shape or type of `mma`, not defined yet
+probe mmaf-types-f32-bf16-bf16-f32       ok  'mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+# COARSE: a form of another type is not looked at further; these types do not go together
+probe mmaf-types-f16-f16-f16-f16         err 'mma.sync.aligned.m16n8k16.row.col.f16.f16.f16.f16 {%f,%f,%f,%f}, {%br,%br,%br,%br}, {%br,%br}, {%f,%f,%f,%f};'
+# TARGET: the shape .m16n8k16 needs sm_80
+probet mmaf-target-75                    err sm_75 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%br,%br,%br,%br}, {%br,%br,%br,%br}, {%br,%br}, {%br,%br,%br,%br};'
+probet mmaf-target-80                    ok  sm_80 'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%br,%br,%br,%br}, {%br,%br,%br,%br}, {%br,%br}, {%br,%br,%br,%br};'
 
 ## Audit of the forms that are not defined (2026-11-29)
 #
@@ -2471,6 +2641,131 @@ probe st-local-u32-at-5-p err 'st.local.u32 [5], %p;'
 probe st-global-u32-at-q-r err 'st.global.u32 [%q], %r;'
 # PART
 probe st-global-u32-at-h-r ok 'st.global.u32 [%h], %r;'
+
+## atom (9.7.15.5): `.add` on global memory with an integer type; examples in Tests/Instructions/Atom.lean
+
+probe atom-global-u32                          ok  'atom.global.add.u32 %r, [%d], %r2;'
+# PART: `.shared` memory, or a generic address
+probe atom-generic                             ok  'atom.add.u32 %r, [%d], %r2;'
+# PART: `.shared` memory, or a generic address
+probe atom-shared                              ok  'atom.shared.add.u32 %r, [%d], %r2;'
+# PART: `.shared` memory, or a generic address
+probe atom-shared-cluster                      ok  'atom.shared::cluster.add.u32 %r, [%d], %r2;'
+# PART: `.shared` memory, or a generic address
+probe atom-shared-variable                     ok  'atom.shared.add.u32 %r, [s], %r2;'
+# PART: `.shared` memory, or a generic address
+probe atom-generic-variable                    ok  'atom.add.u32 %r, [g], %r2;'
+probe atom-local                               err 'atom.local.add.u32 %r, [%d], %r2;'
+probe atom-param                               err 'atom.param.add.u32 %r, [%d], %r2;'
+probe atom-const                               err 'atom.const.add.u32 %r, [%d], %r2;'
+probe atom-s32                                 ok  'atom.global.add.s32 %s, [%d], %s;'
+probe atom-u64                                 ok  'atom.global.add.u64 %d, [%d], %d;'
+probe atom-s64                                 err 'atom.global.add.s64 %d, [%d], %d;'
+probe atom-u16                                 err 'atom.global.add.u16 %h, [%d], %h;'
+probe atom-b32                                 err 'atom.global.add.b32 %br, [%d], %br;'
+probe atom-b64                                 err 'atom.global.add.b64 %bd, [%d], %bd;'
+probe atom-u8                                  err 'atom.global.add.u8 %b, [%d], %b;'
+# PART: a floating-point type
+probe atom-f32                                 ok  'atom.global.add.f32 %f, [%d], %f;'
+# PART: a floating-point type
+probe atom-f64                                 ok  'atom.global.add.f64 %fd, [%d], %fd;'
+probe atom-variable                            ok  'atom.global.add.u32 %r, [g], %r2;'
+probe atom-variable-offset                     ok  'atom.global.add.u32 %r, [g+4], %r2;'
+probe atom-variable-other-space                err 'atom.global.add.u32 %r, [s], %r2;'
+probe atom-variable-const                      err 'atom.global.add.u32 %r, [c], %r2;'
+probe atom-register-offset                     ok  'atom.global.add.u32 %r, [%d+8], %r2;'
+probe atom-constant                            ok  'atom.global.add.u32 %r, [%d], 1;'
+probe atom-negative-constant                   ok  'atom.global.add.s32 %s, [%d], -1;'
+probe atom-float-constant                      err 'atom.global.add.u32 %r, [%d], 1.0;'
+probe atom-constant-address                    err 'atom.global.add.u32 %r, [16], %r2;'
+probe atom-relaxed                             ok  'atom.relaxed.global.add.u32 %r, [%d], %r2;'
+probe atom-acquire                             ok  'atom.acquire.global.add.u32 %r, [%d], %r2;'
+probe atom-release                             ok  'atom.release.global.add.u32 %r, [%d], %r2;'
+probe atom-acq_rel-gpu                         ok  'atom.acq_rel.gpu.global.add.u32 %r, [%d], %r2;'
+probe atom-scope-only                          ok  'atom.sys.global.add.u32 %r, [%d], %r2;'
+# PART: a scope that does not include every thread of the launch
+probe atom-cta                                 ok  'atom.relaxed.cta.global.add.u32 %r, [%d], %r2;'
+# PART: a scope that does not include every thread of the launch
+probe atom-cluster                             ok  'atom.relaxed.cluster.global.add.u32 %r, [%d], %r2;'
+probe atom-sem-after-space                     ok  'atom.global.acquire.add.u32 %r, [%d], %r2;'
+probe atom-two-sems                            err 'atom.relaxed.acquire.global.add.u32 %r, [%d], %r2;'
+probe atom-two-scopes                          err 'atom.gpu.sys.global.add.u32 %r, [%d], %r2;'
+probe atom-two-spaces                          err 'atom.global.shared.add.u32 %r, [%d], %r2;'
+probe atom-volatile                            err 'atom.volatile.global.add.u32 %r, [%d], %r2;'
+probe atom-weak                                err 'atom.weak.global.add.u32 %r, [%d], %r2;'
+probe atom-op-first                            ok  'atom.add.global.u32 %r, [%d], %r2;'
+probe atom-type-first                          ok  'atom.u32.global.add %r, [%d], %r2;'
+probe atom-no-op                               err 'atom.global.u32 %r, [%d], %r2;'
+probe atom-no-type                             err 'atom.global.add %r, [%d], %r2;'
+probe atom-two-ops                             err 'atom.global.add.inc.u32 %r, [%d], %r2;'
+probe atom-two-types                           err 'atom.global.add.u32.s32 %r, [%d], %r2;'
+# PART: the bit bucket as destination
+probe atom-bucket                              ok  'atom.global.add.u32 _, [%d], %r2;'
+# PART: a component of a vector register as destination
+probe atom-component-destination               ok  'atom.global.add.u32 %v.x, [%d], %r2;'
+probe atom-component-source                    ok  'atom.global.add.u32 %r, [%d], %v.y;'
+probe atom-bits-register                       ok  'atom.global.add.u32 %br, [%d], %br;'
+probe atom-signed-register                     ok  'atom.global.add.u32 %s, [%d], %s;'
+probe atom-wide-destination                    err 'atom.global.add.u32 %d, [%d], %r2;'
+probe atom-wide-source                         err 'atom.global.add.u32 %r, [%d], %d;'
+probe atom-narrow-source                       err 'atom.global.add.u64 %d, [%d], %r;'
+probe atom-float-register                      err 'atom.global.add.u32 %f, [%d], %r2;'
+probe atom-float-source                        err 'atom.global.add.u32 %r, [%d], %f;'
+probe atom-pred-source                         err 'atom.global.add.u32 %r, [%d], %p;'
+probe atom-constant-destination                err 'atom.global.add.u32 1, [%d], %r2;'
+# PART: valid with 32-bit addressing, which the target of the probe does not have
+probe atom-narrow-address                      err 'atom.global.add.u32 %r, [%r], %r2;'
+probe atom-guard                               ok  '@%p atom.global.add.u32 %r, [%d], %r2;'
+# PART: a component of a vector register as destination
+probe atom-guard-component                     ok  '@%p atom.global.add.u32 %v.x, [%d], %r2;'
+probe atom-two-operands                        err 'atom.global.add.u32 %r, [%d];'
+probe atom-four-operands                       err 'atom.global.add.u32 %r, [%d], %r2, %r2;'
+# PART: an operation other than `.add`
+probe atom-inc                                 ok  'atom.global.inc.u32 %r, [%d], %r2;'
+# PART: an operation other than `.add`
+probe atom-dec                                 ok  'atom.global.dec.u32 %r, [%d], %r2;'
+# PART: an operation other than `.add`
+probe atom-cas                                 ok  'atom.global.cas.b32 %br, [%d], %br, %br;'
+# PART: an operation other than `.add`
+probe atom-exch                                ok  'atom.global.exch.b32 %br, [%d], %br;'
+# PART: an operation other than `.add`
+probe atom-min                                 ok  'atom.global.min.s32 %s, [%d], %s;'
+# PART: an operation other than `.add`
+probe atom-max                                 ok  'atom.global.max.u32 %r, [%d], %r;'
+# PART: an operation other than `.add`
+probe atom-and                                 ok  'atom.global.and.b32 %br, [%d], %br;'
+# PART: an operation other than `.add`
+probe atom-or                                  ok  'atom.global.or.b32 %br, [%d], %br;'
+# PART: an operation other than `.add`
+probe atom-xor                                 ok  'atom.global.xor.b32 %br, [%d], %br;'
+probe atom-noftz                               err 'atom.global.add.noftz.f32 %f, [%d], %f;'
+# PART: a floating-point type
+probe atom-noftz-f16                           ok  'atom.global.add.noftz.f16 %fh, [%d], %fh;'
+# PART: `.L2::cache_hint`
+probe atom-cache-hint                          ok  'atom.global.add.L2::cache_hint.u32 %r, [%d], %r2, %d;'
+probe atom-cache-hint-no-policy                err 'atom.global.add.L2::cache_hint.u32 %r, [%d], %r2;'
+# PART: a floating-point type
+probe atom-vector                              ok  'atom.global.add.noftz.v2.f16x2 {%br, %br}, [%d], {%br, %br};'
+probe atom-special-register                    err 'atom.global.add.u32 %r, [%d], %laneid;'
+probe atom-no-brackets                         err 'atom.global.add.u32 %r, %d, %r2;'
+probe atom-rounding                            err 'atom.global.add.rn.u32 %r, [%d], %r2;'
+probe atom-sat                                 err 'atom.global.add.sat.s32 %s, [%d], %s;'
+probe atom-half-without-noftz                  err 'atom.global.add.f16 %fh, [%d], %fh;'
+probe atom-noftz-integer                       err 'atom.global.add.noftz.u32 %r, [%d], %r2;'
+# PART: a floating-point type
+probe atom-noftz-f16x2                         ok  'atom.global.add.noftz.f16x2 %br, [%d], %br;'
+probe atom-noftz-f64                           err 'atom.global.add.noftz.f64 %fd, [%d], %fd;'
+probe atom-vector-integer                      err 'atom.global.add.v2.u32 {%r, %r}, [%d], {%r, %r};'
+# COARSE: a form with another operation than `.add` is not looked at further
+probe atom-noftz-inc                           err 'atom.global.inc.noftz.u32 %r, [%d], %r2;'
+probe atom-b128                                err 'atom.global.add.b128 %q, [%d], %q;'
+# PART: an operation other than `.add`
+probe atom-exch-b128                           ok  'atom.global.exch.b128 %q, [%d], %q;'
+# PART: an address register of less than 64 bits
+probe atom-address-u16                         ok  'atom.global.add.u32 %r, [%h], %r2;'
+probe atom-address-bits                        ok  'atom.global.add.u32 %r, [%bd], %r2;'
+probe atom-address-float                       err 'atom.global.add.u32 %r, [%fd], %r2;'
+probe atom-address-negative-offset             ok  'atom.global.add.u32 %r, [%d+-4], %r2;'
 
 rm -rf "$dir"
 exit $fail

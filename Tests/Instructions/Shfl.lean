@@ -11,7 +11,7 @@ What the decoder of `PTXLean/Instructions/Shfl.lean` says, with one example for 
 on `shfl` of `scripts/probes/instructions.sh`, under the same name
 (`Tests/Instructions/Common.lean` says how to read them); the source lane of every lane,
 with what an RTX 5090 gave; and kernels on a warp, and on two threads, in which the
-threads the mask names take a step together (`Step.group`), with the results of that
+threads the mask names take a step together (`Step.step`), with the results of that
 device (`scripts/probes/shfl.py`).
 -/
 

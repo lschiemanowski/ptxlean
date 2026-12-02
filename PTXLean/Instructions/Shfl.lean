@@ -16,7 +16,7 @@ thread to wait until all non-exited threads corresponding to `membermask` have e
 `shfl.sync` with the same qualifiers and same `membermask` value before resuming
 execution."
 
-**It is a collective instruction** (`Semantics.collective`, `Step.group`): the threads the
+**It is a collective instruction** (`Semantics.collective`, `Step.step`): the threads the
 mask names execute it together, in one step of the machine.
 
 * On what **terms** a thread meets others (`meets`): the mode, which is the qualifier, and

@@ -64,8 +64,6 @@ example : verdict (ins "add" ["sat", "u32"] [sel "%v" 0, r "%r", r "%r2"]) = .un
 example : verdict (ins "add" ["f32"] [r "%f", r "%f", r "%f"]) = .accepted := by decide +kernel
 -- add-rounded: floating-point `add` (`Tests/Instructions/AddFloat.lean`)
 example : verdict (ins "add" ["rn", "f32"] [r "%f", r "%f", r "%f"]) = .accepted := by decide +kernel
--- add-cc: PART
-example : verdict (ins "add" ["cc", "u32"] [r "%r", r "%r", r "%r2"]) = .undefined := by decide +kernel
 -- add-packed: PART
 example : verdict (ins "add" ["u16x2"] [r "%br", r "%br", r "%br"]) = .undefined := by decide +kernel
 -- add-bits-register: a `.b32` register goes with every 32-bit type.
@@ -175,13 +173,6 @@ example : verdict (ins "add" ["rn", "f32", "f16"] [r "%f", r "%fh", r "%f"])
 -- add-two-types
 example : verdict (ins "add" ["f32", "f32"] [r "%f", r "%f", r "%f"])
     = .invalid := by decide +kernel
--- add-cc-u16
-example : verdict (ins "add" ["cc", "u16"] [r "%h", r "%h", r "%h"]) = .invalid := by decide +kernel
--- add-cc-sat
-example : verdict (ins "add" ["cc", "sat", "s32"] [r "%s", r "%s", r "%s"])
-    = .invalid := by decide +kernel
--- add-cc-float
-example : verdict (ins "add" ["cc", "f32"] [r "%f", r "%f", r "%f"]) = .invalid := by decide +kernel
 -- add-f16: half-precision `add` (`Tests/Instructions/AddHalf.lean`)
 example : verdict (ins "add" ["f16"] [r "%fh", r "%fh", r "%fh"]) = .accepted := by decide +kernel
 -- add-f32-modifiers
@@ -244,13 +235,12 @@ example : verdict (ins "add" ["rn", "f32x2"] [r "%bd", sel "%vb" 0, r "%bd"])
 example : verdict (ins "add" ["rn", "f32x2"] [r "%bd", r "%vd", r "%bd"])
     = .invalid := by decide +kernel
 
-/-! ### The packed integer types and `add.cc`
+/-! ### The packed integer types
 
-Neither is defined, and each is an instruction or a family of its own in the spec. What is
-said of them here is which forms are PTX: the modifiers that go with the type, and
-operands that are registers of a type that fits (a `.b32` register for a packed type; for
-`add.cc` also a constant as a source). Half-precision `add` has its examples in
-`Tests/Instructions/AddHalf.lean`. -/
+They are not defined. What is said of them here is which forms are PTX: the modifiers that
+go with the type, and operands that are `.b32` registers. Half-precision `add` has its
+examples in `Tests/Instructions/AddHalf.lean`, and `add.cc` in
+`Tests/Instructions/Addc.lean`. -/
 
 -- addp-s16x2: PART
 example : verdict (ins "add" ["s16x2"] [r "%br", r "%br", r "%br"])
@@ -285,39 +275,6 @@ example : verdict (ins "add" ["cc", "u16x2"] [r "%br", r "%br", r "%br"])
     = .invalid := by decide +kernel
 -- addp-guard: PART
 example : verdict (ins "add" ["u16x2"] [r "%br", r "%br", r "%br"] (gd "%p"))
-    = .undefined := by decide +kernel
--- add-cc-constant: PART
-example : verdict (ins "add" ["cc", "u32"] [r "%r", r "%r", n 1]) = .undefined := by decide +kernel
--- add-cc-constants: PART
-example : verdict (ins "add" ["cc", "u32"] [r "%r", n 1, n 2]) = .undefined := by decide +kernel
--- add-cc-single-register
-example : verdict (ins "add" ["cc", "u32"] [r "%r", r "%r", r "%f"]) = .invalid := by decide +kernel
--- add-cc-single-destination
-example : verdict (ins "add" ["cc", "u32"] [r "%f", r "%r", r "%r"]) = .invalid := by decide +kernel
--- add-cc-wide-register
-example : verdict (ins "add" ["cc", "u32"] [r "%r", r "%d", r "%r"]) = .invalid := by decide +kernel
--- add-cc-signed: PART
-example : verdict (ins "add" ["cc", "s32"] [r "%r", r "%s", r "%r"])
-    = .undefined := by decide +kernel
--- add-cc-bits: PART
-example : verdict (ins "add" ["cc", "u32"] [r "%r", r "%br", r "%r"])
-    = .undefined := by decide +kernel
--- add-cc-component: PART
-example : verdict (ins "add" ["cc", "u32"] [sel "%v" 0, r "%r", sel "%v" 1])
-    = .undefined := by decide +kernel
--- add-cc-bucket
-example : verdict (ins "add" ["cc", "u32"] [.atom .bucket, r "%r", r "%r"])
-    = .invalid := by decide +kernel
--- add-cc-special-register
-example : verdict (ins "add" ["cc", "u32"] [r "%r", r "%r", r "%laneid"])
-    = .invalid := by decide +kernel
--- add-cc-u64: PART
-example : verdict (ins "add" ["cc", "u64"] [r "%d", r "%d", r "%d"])
-    = .undefined := by decide +kernel
--- add-cc-u64-narrow
-example : verdict (ins "add" ["cc", "s64"] [r "%d", r "%d", r "%r"]) = .invalid := by decide +kernel
--- add-cc-guard: PART
-example : verdict (ins "add" ["cc", "u32"] [r "%r", r "%r", r "%r"] (gd "%p"))
     = .undefined := by decide +kernel
 
 end PTX.Tests.Instructions.Add

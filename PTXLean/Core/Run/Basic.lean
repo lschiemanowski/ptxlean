@@ -30,7 +30,7 @@ a step, and `Run.Behaves` is `Run.exec` together with these conditions, as `Step
 is `Step.step` together with its condition.
 
 **A thread of the schedule names a step, and a step can advance several threads.** At a
-collective instruction the threads its mask names step together (`Step.group`), and the
+collective instruction the threads its mask names step together (`Step.step`), and the
 schedule names that step by any one of them: the step is the same. So a thread that is
 not in a schedule may have been advanced, by a step of its group that another member
 named. `Step.movers` are the threads a step advances, and a thread no step of a run

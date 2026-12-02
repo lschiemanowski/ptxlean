@@ -295,9 +295,9 @@ example : verdict (ins "mma" ["sync", "aligned", "m16n8k32", "row", "col", "s32"
 -- mma-u4: PART: another shape or type of `mma`, not defined yet
 example : verdict (ins "mma" ["sync", "aligned", "m16n8k32", "row", "col", "s32", "u4", "u4", "s32"] [.braces [.ident "%s", .ident "%s", .ident "%s", .ident "%s"], .braces [.ident "%br", .ident "%br"], .braces [.ident "%br"], .braces [.ident "%s", .ident "%s", .ident "%s", .ident "%s"]])
     = .undefined := by decide +kernel
--- mma-f16: PART: another shape or type of `mma`, not defined yet
+-- mma-f16
 example : verdict (ins "mma" ["sync", "aligned", "m16n8k16", "row", "col", "f32", "f16", "f16", "f32"] [.braces [.ident "%f", .ident "%f", .ident "%f", .ident "%f"], .braces [.ident "%br", .ident "%br", .ident "%br", .ident "%br"], .braces [.ident "%br", .ident "%br"], .braces [.ident "%f", .ident "%f", .ident "%f", .ident "%f"]])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- mma-f16-f16: PART: another shape or type of `mma`, not defined yet
 example : verdict (ins "mma" ["sync", "aligned", "m16n8k16", "row", "col", "f16", "f16", "f16", "f16"] [.braces [.ident "%br", .ident "%br"], .braces [.ident "%br", .ident "%br", .ident "%br", .ident "%br"], .braces [.ident "%br", .ident "%br"], .braces [.ident "%br", .ident "%br"]])
     = .undefined := by decide +kernel
@@ -328,9 +328,9 @@ example : verdict (ins "mma" ["sp", "sync", "aligned", "m16n8k32", "row", "col",
 -- mma-m16n8k16-wrong-count: COARSE: a form of another shape is not looked at further; this one has the operands of `.m16n8k16`
 example : verdict (ins "mma" ["sync", "aligned", "m8n8k16", "row", "col", "s32", "s8", "s8", "s32"] [.braces [.ident "%s", .ident "%s", .ident "%s", .ident "%s"], .braces [.ident "%br", .ident "%br"], .braces [.ident "%br"], .braces [.ident "%s", .ident "%s", .ident "%s", .ident "%s"]])
     = .undefined := by decide +kernel
--- mma-f16-wrong-count: COARSE: a form of another type is not looked at further; this one has the operands of the integer form
+-- mma-f16-wrong-count
 example : verdict (ins "mma" ["sync", "aligned", "m16n8k16", "row", "col", "f32", "f16", "f16", "f32"] [.braces [.ident "%f", .ident "%f", .ident "%f", .ident "%f"], .braces [.ident "%br", .ident "%br"], .braces [.ident "%br"], .braces [.ident "%f", .ident "%f", .ident "%f", .ident "%f"]])
-    = .undefined := by decide +kernel
+    = .invalid := by decide +kernel
 
 /-! ### The instruction is a feature
 
@@ -391,6 +391,9 @@ def prologue : List Stmt :=
    ins "add" ["u32"] [r "%b", r "%t", n 0x05fb8102], ins "add" ["u32"] [r "%b", r "%b", r "%a1"],
    ins "add" ["u32"] [r "%c0", r "%t", n 100], ins "add" ["u32"] [r "%c1", r "%c0", r "%c0"],
    ins "add" ["u32"] [r "%c2", r "%t", n 0x7ffffff0], ins "add" ["u32"] [r "%c3", r "%t", n 0xfffffffb]]
+
+/-- `@%even mov.u32 %t, 1`: after `lane0`, for lane 0 alone. -/
+def lane0' : Stmt := ins "mov" ["u32"] [r "%t", n 1] (gd "%even")
 
 /-- `setp.eq.u32 %even, %t, 0`: true for lane 0 alone. -/
 def lane0 : Stmt := ins "setp" ["eq", "u32"] [r "%even", r "%t", n 0]
@@ -519,23 +522,29 @@ def twoSites : List Stmt :=
   [lane0, ins "bra" [] [r "other"] (gd "%even" true), mma ["s8", "s8"], ins "bra" [] [r "done"],
    L "other", mma ["s8", "s8"], L "done"]
 
-/-- The kernel `twoSites` with every thread at its `mma.sync`. -/
-def waiting : LModule IForm × Exec :=
-  ((after 32 twoSites (each 32 11)).bind fun (m, r) => r.toOption.map (m, ·)).get (by decide +kernel)
+-- `two-sites`: **two instructions of the same text do not meet.** Lane 0 is at
+-- instruction 11 and the others are at 13. They do not execute the same instruction: the
+-- behaviour is undefined, whoever steps. On the device the kernel does not end.
+example : see 32 twoSites (each 32 11) (pcs 32)
+    = some (some 11 :: List.replicate 31 (some 13)) := by decide +kernel
+example : (stop 32 twoSites (each 32 11 ++ [0]), stop 32 twoSites (each 32 11 ++ [1]))
+    = (some (.failed (.undefined (.violated
+        "threads of a warp that execute different aligned collective instructions"))),
+       some (.failed (.undefined (.violated
+        "threads of a warp that execute different aligned collective instructions")))) := by
+  decide +kernel
 
-/-- `two-sites`: **two instructions of the same text do not meet.** Lane 0 is at
-instruction 11 and the others are at 13, all 32 are there, and none can step: on the
-device the kernel does not end. -/
-theorem two_sites :
-    pcs 32 waiting.2 = some 11 :: List.replicate 31 (some 13) ∧
-    Step.ready PTX.Instructions.semantics waiting.1 ⟨0, 0⟩ waiting.2 = false ∧
-    Step.ready PTX.Instructions.semantics waiting.1 ⟨0, 1⟩ waiting.2 = false := by decide +kernel
+/-- As `twoSites`, with `.s8` elements at one and `.u8` at the other. -/
+def twoTypes : List Stmt :=
+  [lane0, ins "bra" [] [r "other"] (gd "%even" true), mma ["s8", "s8"], ins "bra" [] [r "done"],
+   L "other", mma ["u8", "u8"], L "done"]
 
-/-- So a thread at either has no outcome as a step, and so no failure. -/
-theorem two_sites_take_nothing (out : Except Failure Exec) :
-    ¬ Step.Takes PTX.Instructions.semantics waiting.1 ⟨0, 0⟩ waiting.2 out ∧
-    ¬ Step.Takes PTX.Instructions.semantics waiting.1 ⟨0, 1⟩ waiting.2 out :=
-  ⟨Step.not_takes_of_not_ready two_sites.2.1 out, Step.not_takes_of_not_ready two_sites.2.2 out⟩
+-- "The behavior of `mma` instruction is undefined if all threads in the same warp do not
+-- use the same qualifiers". (Found in a review: these threads waited for ever.)
+example : stop 32 twoTypes (each 32 11 ++ [5])
+    = some (.failed (.undefined (.violated
+        "threads of a warp that execute different aligned collective instructions"))) := by
+  decide +kernel
 
 -- `partial`: a warp of 16 threads. The model has no meaning for it.
 example : stop 16 [mma ["s8", "s8"]] (each 16 9 ++ [0])
@@ -555,8 +564,26 @@ example : stop 32 oneLeaves (each 32 11 ++ [0, 1])
         "an aligned collective instruction in a warp of which a thread has exited"))) := by
   decide +kernel
 
--- `guard-mixed`: the guard holds for lane 0 alone. Undefined, whether the step is named
--- by a thread whose guard holds or by one whose guard fails.
+/-! #### Under a guard
+
+A thread whose guard fails does not execute the instruction and goes on alone. The
+behaviour is undefined where a thread whose guard fails and one whose guard holds are at
+the instruction on the same visit: having passed it equally often before
+(`Step.position?`). In a loop that tells one round from the next (`rounds`). -/
+
+-- `guard-true`: it holds for every lane.
+example : see 32 [all, mma ["s8", "s8"] false false (gd "%p")] (each 32 10 ++ [3])
+    (fun s => fragment 8 s == somes gpuS8S8) = some true := by decide +kernel
+-- `guard-false`: the guard fails for every lane. Each skips the instruction by a step of
+-- its own, also while another is behind, and nothing is written.
+example : see 32 [all, mma ["s8", "s8"] false false (gd "%p" true)] (each 32 11)
+    (fun s => (column 8 32 s == List.replicate 32 none, pcs 32 s))
+    = some (true, List.replicate 32 (some 11)) := by decide +kernel
+example : can 32 [all, mma ["s8", "s8"] false false (gd "%p" true)]
+    (each 31 10 ++ List.replicate 9 31) [0] = some [(true, 1)] := by decide +kernel
+-- `guard-mixed`: the guard holds for lane 0 alone, and all are at the instruction.
+-- Undefined, whether the step is named by a thread whose guard holds or by one whose
+-- guard fails.
 example : (stop 32 [lane0, mma ["s8", "s8"] false false (gd "%even")] (each 32 10 ++ [0]),
     stop 32 [lane0, mma ["s8", "s8"] false false (gd "%even")] (each 32 10 ++ [1]))
     = (some (.failed (.undefined (.violated
@@ -564,16 +591,117 @@ example : (stop 32 [lane0, mma ["s8", "s8"] false false (gd "%even")] (each 32 1
        some (.failed (.undefined (.violated
         "an aligned collective instruction under a condition that the threads of the warp do not evaluate identically")))) := by
   decide +kernel
--- `guard-false`: the guard fails for every lane. One step takes all 32 past the
--- instruction, and nothing is written.
-example : see 32 [all, mma ["s8", "s8"] false false (gd "%p" true)] (each 32 10 ++ [3])
-    (fun s => (column 8 32 s == List.replicate 32 none, pcs 32 s))
-    = some (true, List.replicate 32 (some 11)) := by decide +kernel
--- Also then they go together: while thread 31 is behind, none of the others skips.
-example : can 32 [all, mma ["s8", "s8"] false false (gd "%p" true)]
-    (each 31 10 ++ List.replicate 9 31) [0] = some [(false, 1)] := by decide +kernel
--- `guard-true`: it holds for every lane.
-example : see 32 [all, mma ["s8", "s8"] false false (gd "%p")] (each 32 10 ++ [3])
-    (fun s => fragment 8 s == somes gpuS8S8) = some true := by decide +kernel
+-- The same kernel when the lanes whose guard fails have gone past the instruction before
+-- lane 0 comes to it: they passed it on the visit on which lane 0 executes it, so the step
+-- of lane 0 is undefined, as it is when they are still there. (Before visits were told
+-- apart, lane 0 waited until they had returned.)
+example : (can 32 [lane0, mma ["s8", "s8"] false false (gd "%even")]
+      ((List.range' 1 31).flatMap (List.replicate 11) ++ List.replicate 10 0) [0],
+    stop 32 [lane0, mma ["s8", "s8"] false false (gd "%even")]
+      ((List.range' 1 31).flatMap (List.replicate 11) ++ List.replicate 10 0 ++ [0]))
+    = (some [(true, 1)], some (.failed (.undefined (.violated
+        "an aligned collective instruction under a condition that the threads of the warp do not evaluate identically")))) := by
+  decide +kernel
+
+/-- Two rounds of a loop, counted in `%t`: the guard of the `mma.sync` fails for every
+lane in the first round and holds for every lane in the second.
+
+```
+9   mov.u32 %t, 0
+10  setp.ne.u32 %p, %t, 0            (loop)
+11  @%p mma.sync ...
+12  add.u32 %t, %t, 1
+13  setp.lt.u32 %even, %t, 2
+14  @%even bra loop
+```
+-/
+def rounds : List Stmt :=
+  [ins "mov" ["u32"] [r "%t", n 0], L "loop",
+   ins "setp" ["ne", "u32"] [r "%p", r "%t", n 0],
+   mma ["s8", "s8"] false false (gd "%p"),
+   ins "add" ["u32"] [r "%t", r "%t", n 1],
+   ins "setp" ["lt", "u32"] [r "%even", r "%t", n 2],
+   ins "bra" [] [r "loop"] (gd "%even")]
+
+/-- How often every thread has passed the instruction at position 11 without executing
+it. -/
+def passed (threads : Nat) (s : Exec) : List Nat :=
+  (List.range threads).map fun t => Step.passes s.machine ⟨0, t⟩ (0, 11)
+
+-- `rounds`: **the rounds of a loop are told apart.** (Found in a review: the condition is
+-- evaluated identically, yet the kernel was undefined under this schedule.) All come to
+-- the instruction in the first round; lane 0 passes it and comes to it again, in its
+-- second round, with a guard that holds, beside 31 lanes in their first with a guard that
+-- fails. They are on different visits and are not compared: lane 0 waits, and lane 1 can
+-- pass.
+example : (see 32 rounds (each 32 11 ++ List.replicate 5 0) (fun s => (pcs 32 s, passed 32 s)),
+    can 32 rounds (each 32 11 ++ List.replicate 5 0) [0, 1],
+    stop 32 rounds (each 32 11 ++ List.replicate 5 0 ++ [1]))
+    = (some (List.replicate 32 (some 11), 1 :: List.replicate 31 0),
+       some [(false, 1), (true, 1)], none) := by decide +kernel
+-- When the others have come round too, the warp executes it, named by any lane: every
+-- lane holds what the device gave for the instruction alone, and is one further.
+example : see 32 rounds
+      (each 32 11 ++ List.replicate 5 0 ++ (List.range' 1 31).flatMap (List.replicate 5) ++ [7])
+      (fun s => (fragment 8 s == somes gpuS8S8, pcs 32 s, passed 32 s))
+    = some (true, List.replicate 32 (some 12), List.replicate 32 1) := by decide +kernel
+-- And so it is when they go round together.
+example : see 32 rounds (each 32 11 ++ each 32 1 ++ each 32 4 ++ [0])
+      (fun s => (fragment 8 s == somes gpuS8S8, pcs 32 s))
+    = some (true, List.replicate 32 (some 12)) := by decide +kernel
+
+/-- As `rounds`, but lane 0 begins the count at 1: its guard holds in its first round,
+which is its last. The `mma.sync` is at position 13. -/
+def roundsApart : List Stmt :=
+  [lane0, ins "mov" ["u32"] [r "%t", n 0], lane0', L "loop",
+   ins "setp" ["ne", "u32"] [r "%p", r "%t", n 0],
+   mma ["s8", "s8"] false false (gd "%p"),
+   ins "add" ["u32"] [r "%t", r "%t", n 1],
+   ins "setp" ["lt", "u32"] [r "%even", r "%t", n 2],
+   ins "bra" [] [r "loop"] (gd "%even")]
+
+-- The condition is not evaluated identically: on its first visit the guard of lane 0
+-- holds and that of the others fails. Undefined when a lane whose guard fails steps
+-- beside lane 0, and when lane 0 steps after such a lane has passed the instruction and
+-- come to it again with a guard that holds, which before could meet lane 0 there.
+example : (stop 32 roundsApart (each 32 13 ++ [1]),
+    see 32 roundsApart
+      ((List.range' 1 31).flatMap (List.replicate 18) ++ List.replicate 13 0) (pcs 32),
+    stop 32 roundsApart
+      ((List.range' 1 31).flatMap (List.replicate 18) ++ List.replicate 13 0 ++ [0]))
+    = (some (.failed (.undefined (.violated
+        "an aligned collective instruction under a condition that the threads of the warp do not evaluate identically"))),
+       some (List.replicate 32 (some 13)),
+       some (.failed (.undefined (.violated
+        "an aligned collective instruction under a condition that the threads of the warp do not evaluate identically")))) := by
+  decide +kernel
+
+/-- Lane 0 branches around an `mma.sync` whose guard fails for every lane; then the warp
+exchanges `%a0` with `shfl.sync`. -/
+def skippedThenShuffle : List Stmt :=
+  [lane0, all, ins "bra" [] [r "around"] (gd "%even"),
+   mma ["s8", "s8"] false false (gd "%p" true), L "around",
+   ins "shfl" ["sync", "bfly", "b32"] [r "%d0", r "%a0", n 1, n 31, n 0xffffffff]]
+
+-- `skip-then-shfl`: the lanes at the `mma.sync` skip it, one by one, and the exchange is
+-- done: every lane has the `%a0` of its neighbour. (Found in a review: a warp whose
+-- guards all failed waited at the instruction for lane 0, which waited at the
+-- `shfl.sync` for the warp.)
+example : see 32 skippedThenShuffle (each 32 12 ++ List.range' 1 31 ++ [0]) (column 8 32)
+    = some ((List.range 32).map fun i => some (((i ^^^ 1) + 0x7f80fe03) % 2 ^ 32)) := by
+  decide +kernel
+
+/-! #### A destination twice -/
+
+-- "When specified as destination operand, all elements in vector expression must be
+-- unique, otherwise behavior is undefined" (6.4.3). (Found in a review: the second
+-- element overwrote the first, and the law said so.)
+example : stop 32
+    [ins "mma" ["sync", "aligned", "m16n8k16", "row", "col", "s32", "s8", "s8", "s32"]
+      [.braces [.ident "%d0", .ident "%d0", .ident "%d2", .ident "%d3"],
+       .braces [.ident "%a0", .ident "%a1"], .braces [.ident "%b"], fragC]]
+    (each 32 9 ++ [0])
+    = some (.failed (.undefined (.violated
+        "a vector destination with the same register twice"))) := by decide +kernel
 
 end PTX.Tests.Instructions.Mma

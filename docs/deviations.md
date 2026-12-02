@@ -355,6 +355,34 @@ D1 and D2 concern writes to a component of a vector register by an instruction o
 plain `mov`. A decoder of any instruction that can write a component should be compared
 with the device before the form is defined.
 
+### D15. `subc` after `add.cc`, and `addc` after `sub.cc`: the carry flag of a subtraction
+
+- **Spec.** One flag for both families: "a single carry flag bit (CC.CF) holding
+  carry-in/carry-out or borrow-in/borrow-out" (9.7.2). `sub.cc`: "d = a - b; borrow-out
+  written to CC.CF". `subc`: "d = a - (b + CC.CF)". `addc`: "d = a + b + CC.CF".
+- **Observed** (2026-12-01, `ptxas -O0` and with the optimizer on).
+  - After `sub.cc.u32` of `0 - 1`, which borrows, `addc.u32 d, 0, 0` gives 0. After
+    `1 - 0`, which does not, it gives 1.
+  - After `add.cc.u32` that left a carry, `subc.u32 d, 0, 0` gives 0, where the formula
+    gives `0 - (0 + 1)`. After one that left none it gives `0xffffffff`, where the formula
+    gives 0.
+  - `sub.cc` followed by `subc` gives what the formulas give: `5 - 0` after a borrow is
+    4 and without one 5, and `0 - 1` over three words of 32 bits is all ones.
+- **Reading.** The flag of a subtraction is kept the other way round: it is set when
+  there is no borrow, and `subc` computes `a - b - 1 + flag`. Within one family the
+  instructions agree with the formulas, in the cases tried; mixed, they do not.
+  - A flag that no instruction has written reads as no carry for `addc` and as a borrow
+    for `subc` (2026-12-02): one bit, 0, read the two ways.
+- **Not checked.** More values of the mixed forms; `mad.cc` and `madc`.
+- **Reproduce.** `scripts/probes/carry.py`: `sub.cc then addc`, `add.cc then subc`,
+  `sub.cc then subc`, `subc.cc chain`.
+- **Core** (2026-12-02). The carry flag of a thread has the kind of instruction that wrote
+  it (`FlagKind`, `Thread.carry`). A `subc` that reads a flag an addition wrote, and an
+  `addc` that reads one a subtraction wrote, have no meaning (`unsupported`). Within a
+  kind the model follows the formulas of the spec, and which bit the device keeps for a
+  subtraction is not modelled: it cannot be seen without mixing the two
+  (`Tests/Instructions/Subc.lean`).
+
 ## 2. The assembler does not do what the spec says
 
 | | Spec | `ptxas` | Core | Reproduce |

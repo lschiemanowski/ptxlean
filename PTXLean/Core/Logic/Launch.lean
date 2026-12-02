@@ -28,6 +28,12 @@ memory at that address (`GlobalApart.locate`), so:
 * `InCall.step_store_global`: a step that stores to global memory and goes on. The thread
   is in the same call one position further; global memory is the memory with the value
   stored; and the rest of what `Kept` lists is as it was.
+* `InCall.step_store_global_setDest`: the same for a step that stores and then writes a
+  register, as an atomic operation does.
+* `InCall.loads_global_of`, `stores_global_of`, `storeAt_global_of`: the three laws above
+  for any access that names global memory and no variable, whatever else it says.
+* `GlobalApart.store`: after a store, global memory is still apart from the windows, so
+  these laws hold for the next step too.
 
 **The parameters of a kernel.** `InCall.addr?_param`: a parameter of the kernel that has
 a place is in parameter memory at that place. `InCall.loads_param`: loading it gives the
@@ -98,6 +104,16 @@ theorem GlobalApart.kept {s s' : Exec} (h : GlobalApart s) (k : Kept id s s') :
   rw [k.global, k.launch]
   exact h
 
+/-- **Global memory is still apart from the windows after a store to it**: a store moves
+no region. -/
+theorem GlobalApart.store {s : Exec} (h : GlobalApart s) {a n : Nat} {v : BitVec (8 * n)}
+    {g' : Mem} (hst : s.machine.global.store a n v = .ok g') :
+    GlobalApart { s with machine := { s.machine with global := g' } } := by
+  intro r hr w hw
+  obtain ⟨r0, hr0, hb, hsz⟩ := Mem.store_regions hst r hr
+  rw [hb, hsz]
+  exact h r0 hr0 w hw
+
 /-- **An address inside a region of global memory, accessed as `.global`, is in global
 memory at that address.** -/
 theorem GlobalApart.locate {s : Exec} (h : GlobalApart s) {r : Region}
@@ -111,9 +127,58 @@ theorem GlobalApart.locate {s : Exec} (h : GlobalApart s) {r : Region}
     omega
   simp [Interp.locate, Windows.route, hnot]
 
+/-- The same for every access that names global memory, whatever else it says. -/
+theorem GlobalApart.locate_of {s : Exec} (h : GlobalApart s) {acc : Access}
+    (hs : acc.space = some .global) {r : Region} (hr : r ∈ s.machine.global.regions)
+    {a n : Nat} (hc : r.covers a n = true) (hn : 0 < n) :
+    Interp.locate acc a s = (.global, a) := by
+  have := h.locate hr hc hn
+  unfold Interp.locate at this ⊢
+  rw [hs]
+  exact this
+
 namespace InCall
 
 variable {s : Exec} {fr : Frame} {rest : List Frame}
+
+/-- **A load from global memory**, by an access that names global memory and no variable. -/
+theorem loads_global_of (h : InCall s id fr rest) (ha : GlobalApart s) {acc : Access}
+    (hs : acc.space = some .global) (hv : acc.var = none) {t : DataType} {a : Nat}
+    {v : BitVec (8 * (t.width / 8))} (hn : 0 < t.width / 8)
+    (hl : s.machine.global.load a (t.width / 8) = .ok v) :
+    Interp.Loads d id acc t a s (v.setWidth t.width) := by
+  obtain ⟨th, hth, _⟩ := h.thread
+  obtain ⟨_, r, hr, hc, _⟩ := Mem.load_inv hl
+  have hloc := ha.locate_of hs hr hc hn
+  exact Interp.loads_of_mem hth (mem := s.machine.global) (by rw [hloc]; rfl)
+    (by simp [Interp.within, hv]) (by rw [hloc]; exact hl)
+
+/-- **A store to global memory**, by such an access. -/
+theorem stores_global_of (h : InCall s id fr rest) (ha : GlobalApart s) {acc : Access}
+    (hs : acc.space = some .global) (hv : acc.var = none) {t : DataType} {a : Nat}
+    {w : BitVec (8 * (t.width / 8))} {g' : Mem} (hn : 0 < t.width / 8)
+    (hst : s.machine.global.store a (t.width / 8) w = .ok g') :
+    Interp.Stores d id acc t a s := by
+  obtain ⟨th, hth, _⟩ := h.thread
+  obtain ⟨hal, r, hreg, hr, hc, hw⟩ := Mem.store_inv hst
+  have hloc := ha.locate_of hs hr hc hn
+  exact Interp.stores_of_mem hth (mem := s.machine.global) (by rw [hloc]; rfl)
+    (by simp [Interp.within, hv]) (by rw [hloc]; exact hal) (by rw [hloc]; exact hreg) hw
+
+/-- The state after such a store. -/
+theorem storeAt_global_of (h : InCall s id fr rest) (ha : GlobalApart s) {acc : Access}
+    (hs : acc.space = some .global) (hv : acc.var = none) {t : DataType} {a : Nat}
+    {v : BitVec t.width} {g' : Mem} (hn : 0 < t.width / 8)
+    (hst : s.machine.global.store a (t.width / 8) (v.setWidth _) = .ok g') :
+    Interp.storeAt id acc t a v s = { s with machine := { s.machine with global := g' } } := by
+  obtain ⟨th, hth, _⟩ := h.thread
+  obtain ⟨_, r, _, hr, hc, _⟩ := Mem.store_inv hst
+  have hloc := ha.locate_of hs hr hc hn
+  unfold Interp.storeAt Interp.storeBytesAt
+  rw [hloc]
+  have hm : s.machine.mem? id .global = some s.machine.global := rfl
+  simp only [hth, hm, Interp.within, hv, hst, ↓reduceIte]
+  rfl
 
 /-- **A load from global memory that the memory allows loads that value.** -/
 theorem loads_global (h : InCall s id fr rest) (ha : GlobalApart s) {t : DataType} {a : Nat}
@@ -178,6 +243,34 @@ theorem InCall.step_store_global {s : Exec} {fr : Frame} {rest : List Frame}
   · rw [he]; exact ((h.withGlobal g').enter).goNext
   · rw [he]; simp [goNext_eq]
   · rw [he]; exact (kept_enter _).trans (kept_goNext _)
+
+/-- **A step that stores to global memory, sets a register and goes on**, as an atomic
+operation does with the new value and the old one. The thread is in the same call, with
+the register written, one position further; global memory is the memory with the value
+stored; and the rest of what `Kept` lists is as it was. -/
+theorem InCall.step_store_global_setDest {s : Exec} {fr : Frame} {rest : List Frame}
+    {st : LStmt Form} (h : InCall s id fr rest) (ha : GlobalApart s) (hat : At m id s st d)
+    {acc : Access} (hs : acc.space = some .global) (hv : acc.var = none)
+    {t : DataType} {a : Nat} {v : BitVec t.width} {g' : Mem} (hn : 0 < t.width / 8)
+    (hst : s.machine.global.store a (t.width / 8) (v.setWidth _) = .ok g')
+    {t' : DataType} {r : RegRef} {w : BitVec t'.width}
+    (hp : Interp.Behaves d id (program sem st) (Step.enter id s)
+      (.ok (.next, Interp.setDest id t' (.reg r none) w
+        (Interp.storeAt id acc t a v (Step.enter id s))))) :
+    ∃ s', Behaves sem m id s (.ok s') ∧
+      InCall s' id ((fr.writeReg r (t'.widen _ w)).advance) rest ∧
+      s'.machine.global = g' ∧
+      Kept id { s with machine := { s.machine with global := g' } } s' := by
+  have he : Interp.storeAt id acc t a v (Step.enter id s) =
+      Step.enter id { s with machine := { s.machine with global := g' } } :=
+    (h.enter (id' := id)).storeAt_global_of
+      (ha.kept (kept_enter (id := id) (id' := id) s)) hs hv hn hst
+  rw [he] at hp
+  have h2 := ((h.withGlobal g').enter (id' := id)).setDest_reg t' r w
+  obtain ⟨th, hth, _⟩ := h2.thread
+  refine ⟨_, (behaves_goNext hat hp hth _).mpr rfl, h2.goNext, ?_, ?_⟩
+  · simp [goNext_eq, global_setDest]
+  · exact ((kept_enter _).trans (kept_setDest _ _ _ _)).trans (kept_goNext _)
 
 /-! ## The parameters of a kernel -/
 

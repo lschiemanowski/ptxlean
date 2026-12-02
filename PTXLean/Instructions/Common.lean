@@ -83,6 +83,12 @@ def opcodes : List String :=
 /-- Not a valid instruction. -/
 def invalid {α : Type} (why : String) : Except DecodeError α := .error (.invalid why)
 
+/-- No destination is there twice. "When specified as destination operand, all elements in
+vector expression must be unique, otherwise behavior is undefined" (6.4.3). -/
+def unique : List LAtom → Bool
+  | []      => true
+  | a :: as => !as.contains a && unique as
+
 /-- Valid PTX that is not defined here. -/
 def unsupported {α : Type} (why : String) : Except DecodeError α := .error (.unsupported why)
 

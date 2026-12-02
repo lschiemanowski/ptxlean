@@ -128,11 +128,6 @@ def regType : LAtom → Option DataType
   | .reg r _ => some r.type.base
   | _        => none
 
-/-- No destination is there twice. -/
-def unique : List LAtom → Bool
-  | []      => true
-  | a :: as => !as.contains a && unique as
-
 /-- Where the `n` elements of a vector of type `t` go: the components of a vector register
 of `n` elements, or the `n` registers of a list in braces, whose types go together. With
 `sink` the bit bucket can stand for an element that is not read, though not for all. -/

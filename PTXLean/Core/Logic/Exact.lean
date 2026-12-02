@@ -26,6 +26,10 @@ without one, where the assembler chose to fuse, uses it in place of the rounded 
   time the instruction runs (`Allows.behaves_choice_bind`).
 * Each holds the same where a step begins (`Holds.enter`, `Keeps.enter`, `Allows.enter`,
   `Chooses.enter`).
+* What the launch lists about the device under a name (`Launch.accuracy`) is what
+  `Sem.accuracy` gives, and what follows behaves as it does with that
+  (`Interp.behaves_accuracy_bind`); it is the same where a step begins
+  (`Step.enters_accuracy`).
 -/
 
 @[expose] public section
@@ -57,6 +61,11 @@ theorem enters_keepExact (r : RegRef) (i : Fin r.type.len) (c : Exact) (s : Exec
     | error e => rfl
     | ok t => simp [Except.bind, Except.map, enter_setThread]
   · rfl
+
+theorem enters_accuracy (name : String) (s : Exec) : Enters d id id' (Sem.accuracy name) s := by
+  unfold Enters
+  rw [Interp.run_accuracy, Interp.run_accuracy]
+  rfl
 
 theorem enters_choices (s : Exec) : Enters d id id' Sem.choices s := by
   unfold Enters
@@ -320,6 +329,16 @@ theorem thread_keepIn {a : LAtom} (c : Option Exact) {s : Exec} {th : Thread}
     · exact ⟨_, step _⟩
     · exact ⟨th, ht⟩
   · exact ⟨th, ht⟩
+
+/-! ## What the launch lists about the device -/
+
+/-- **What follows a look at what the launch lists about the device behaves as it does
+with what is listed.** -/
+theorem behaves_accuracy_bind (name : String) (s : Exec) (f : Option Rat → Prog Eff β)
+    (out : Except Failure (β × Exec)) :
+    Behaves d id ((Sem.accuracy name).bind f) s out ↔
+      Behaves d id (f (s.machine.launch.accuracy.lookup name)) s out :=
+  behaves_bind_of_ok ⟨admitted_accuracy name s, run_accuracy name s⟩ f out
 
 /-! ## The assembler's choice -/
 

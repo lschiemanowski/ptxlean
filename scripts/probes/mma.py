@@ -27,8 +27,17 @@ exact, were left untouched, and were equal to C):
 * `late`: the odd lanes count to 200000 first. All elements are exact: the others waited;
 * `two-sites`: the even lanes are at one `mma.sync` and the odd lanes at another with the
   same text. The kernel does not end within the time limit: they do not meet;
+* `two-types`: the same, with `.s8` elements at one and `.u8` at the other;
 * `guard-false`: the guard fails for every lane. Nothing is written, and the kernel ends;
+* `skip-then-shfl`: the even lanes branch around an `mma.sync` whose guard fails for
+  every lane, and then the warp exchanges a register with `shfl.sync`. Every lane gets the
+  register of its neighbour (32 of 32): a lane whose guard fails does not wait at the
+  instruction;
 * `guard-true`: it holds for every lane, and the result is exact;
+* `rounds`: two rounds of a loop; the guard fails for every lane in the first and holds
+  for every lane in the second. The result is exact. (From a review: the model called
+  this undefined under a schedule in which one lane is a round ahead; it now compares the
+  guards of threads on the same visit only, `Step.position?`.)
 * `partial`, `exited`, `guard-mixed`, `late-exit`: a warp of 16 threads; the odd lanes
   exited before, skip it under a guard, or count and exit without coming to it. The lanes
   that execute it get C: the elements of the lanes that are missing count as 0. The spec
@@ -39,12 +48,27 @@ Recorded for the model, which computes the same kernels (`Tests/Instructions/Mma
 * `model-*`: kernels of instructions the model defines, with registers computed from the
   thread number; the four elements of D of every lane.
 
+The form with half-precision elements, `mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32`
+(`PTXLean/Instructions/MmaFloat.lean`), whose result the spec leaves open:
+
+* `float-layout`: A has one element 2.0 and B one element 3.0, at 24 places. D is 6.0 at
+  the row of the one and the column of the other and 0 elsewhere: the fragments are laid
+  out as the spec says (9.7.16.5.8), four registers of A and two of B to a lane;
+* `float-bound`: matrices of five kinds (exponents close together and far apart, one
+  sign, a tiny and a large accumulator), without NaN, infinity or subnormal numbers.
+  Every element is within `BOUND` = 2^-21 of the sum of the magnitudes of its sixteen
+  products and its accumulator. The largest error seen is printed with `--record`
+  (2^-22.2 on 2026-12-01); the bound is measured and not derived;
+* `model-f16`: a kernel the model computes too, with the four elements of D of every
+  lane, which the model holds to that bound (`Tests/Instructions/MmaFloat.lean`).
+
 A kernel that waits forever would hang the device, so each run has a time limit.
 
   mma.py            compare with the recorded observations; exit status 1 on a difference
   mma.py --record   print the observations in the form of the tables below
 """
-import os, random, struct, subprocess, sys, tempfile
+import math, os, random, struct, subprocess, sys, tempfile
+from fractions import Fraction
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CUDA = os.environ.get("CUDA_HOME", "/usr/local/cuda")
@@ -170,8 +194,11 @@ def computed():
 PART = {
   "late": (32, " @%even bra go;\n" + SPIN.format(n=200000) + "go:\n" + mma()),
   "two-sites": (32, " @!%even bra odd;\n" + mma() + " bra done;\nodd:\n" + mma() + "done:\n"),
+  "two-types": (32, " @!%even bra odd;\n" + mma() + " bra done;\nodd:\n" + mma("u8.u8") + "done:\n"),
   "guard-false": (32, " setp.eq.u32 %p, %t, 99;\n" + mma(guard="@%p ")),
   "guard-true": (32, " setp.ne.u32 %p, %t, 99;\n" + mma(guard="@%p ")),
+  "rounds": (32, " mov.u32 %i, 0;\nround:\n setp.ne.u32 %p, %i, 0;\n" + mma(guard="@%p ") +
+                 " add.u32 %i, %i, 1;\n setp.lt.u32 %even, %i, 2;\n @%even bra round;\n"),
   "partial": (16, mma()),
   "exited": (32, " @%even bra go;\n ret;\ngo:\n" + mma()),
   "guard-mixed": (32, mma(guard="@%even ")),
@@ -181,8 +208,10 @@ PART = {
 EXPECTED_PART = {
   'late': (128, 0, 0),
   'two-sites': None,
+  'two-types': None,
   'guard-false': (0, 128, 0),
   'guard-true': (128, 0, 0),
+  'rounds': (128, 0, 0),
   'partial': (0, 0, 64),
   'exited': (0, 0, 64),
   'guard-mixed': (0, 64, 64),
@@ -201,6 +230,18 @@ def part(name):
     cells = [(i, j) for i in range(16) for j in range(8)]
     return (sum(D[i][j] == E[i][j] for i, j in cells), sum(D[i][j] == 0xdead for i, j in cells),
             sum(D[i][j] == C[i][j] for i, j in cells))
+
+def skip_then_shfl():
+    """How many lanes have the `%c0` of their neighbour in `%d0` afterwards."""
+    rnd = random.Random(4)
+    C = [[rnd.randint(1, 1000) for _ in range(8)] for _ in range(16)]
+    body = (" setp.eq.u32 %p, %t, 99;\n @%even bra around;\n" + mma(guard="@%p ") +
+            "around:\n shfl.sync.bfly.b32 %d0, %c0, 1, 31, 0xffffffff;\n")
+    buf = pack(zeros(16, 16), zeros(16, 8), C)
+    rows = launch("skip-then-shfl", LOAD + body, buf)
+    if rows is None: return None
+    c0 = [struct.unpack_from("<I", buf, 64 * lane + 12)[0] for lane in range(32)]
+    return sum(rows[lane][0] == c0[lane ^ 1] for lane in range(32))
 
 # name -> (modifiers of the types, .satfinite, destination): kernels the model computes
 MODELS = {"model-s8-s8": ("s8.s8", "", "d"), "model-u8-s8-satfinite": ("u8.s8", ".satfinite", "d"),
@@ -254,6 +295,140 @@ def model(name):
     want = clamp(E) if sat else wrap(E)
     return [[rows[lane][i] for lane in range(32)] for i in range(4)], matrix(rows) == want
 
+# ---- the form with half-precision elements ----
+
+BOUND = Fraction(1, 2 ** 21)
+# Words 0 to 3 of a lane are its registers of A, 4 and 5 those of B, 6 to 9 those of C, and
+# 10 to 13 are where it stores those of D.
+FHEAD = """.version 7.0
+.target sm_80
+.address_size 64
+.visible .entry k(.param .u64 pbuf) {
+ .reg .u64 %buf, %o; .reg .u32 %t; .reg .b32 %a<4>, %b<2>, %c<4>, %d<4>;
+ ld.param.u64 %buf, [pbuf];
+ mov.u32 %t, %tid.x;
+ cvt.u64.u32 %o, %t;
+ shl.b64 %o, %o, 6;
+ add.u64 %o, %buf, %o;
+"""
+FLOAD = ("".join(f" ld.global.b32 %a{i}, [%o+{4 * i}];" for i in range(4)) + "\n" +
+         "".join(f" ld.global.b32 %b{i}, [%o+{16 + 4 * i}];" for i in range(2)) + "\n" +
+         "".join(f" ld.global.b32 %c{i}, [%o+{24 + 4 * i}];" for i in range(4)) + "\n")
+# The registers of the kernel the model computes too, from the thread number: the halves
+# of A and B and the accumulators are numbers that are not subnormal.
+FCONST = [0x40003c00, 0xc1003e00, 0x38004400, 0xbc004200, 0x3c00c000, 0x45003a00,
+          0x41200000, 0xc2c80000, 0x3dcccccd, 0x49742400]
+FMODEL = "".join(f" add.u32 %{r}, %t, {hex(k)};\n" for r, k in
+                 zip(["a0", "a1", "a2", "a3", "b0", "b1", "c0", "c1", "c2", "c3"], FCONST))
+FMMA = (" mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%d0,%d1,%d2,%d3}, {%a0,%a1,%a2,%a3},"
+        " {%b0,%b1}, {%c0,%c1,%c2,%c3};\n")
+FSTORE = "".join(f" st.global.b32 [%o+{40 + 4 * i}], %d{i};" for i in range(4)) + "\n ret;\n}\n"
+
+def fwords(A, B, C):
+    """The ten registers of every lane, from the bits of the matrices (9.7.16.5.8)."""
+    rows = []
+    for lane in range(32):
+        g, t = lane >> 2, lane % 4
+        a = [A[g + (8 if i in (2, 3, 6, 7) else 0)][t * 2 + (i & 1) + (8 if i >= 4 else 0)] for i in range(8)]
+        b = [B[t * 2 + (i & 1) + (8 if i >= 2 else 0)][g] for i in range(4)]
+        c = [C[g + (8 if i >= 2 else 0)][t * 2 + (i & 1)] for i in range(4)]
+        rows.append([a[0] | a[1] << 16, a[2] | a[3] << 16, a[4] | a[5] << 16, a[6] | a[7] << 16,
+                     b[0] | b[1] << 16, b[2] | b[3] << 16] + c)
+    return rows
+
+def flaunch(name, body, rows=None):
+    """The words 10 to 13 of every lane."""
+    buf = bytearray(64 * 32)
+    for lane, ws in enumerate(rows or []): struct.pack_into("<10I", buf, 64 * lane, *ws)
+    src, image = os.path.join(TMP, name + ".ptx"), os.path.join(TMP, name + ".o")
+    open(src, "w").write(FHEAD + body + FSTORE)
+    subprocess.run([f"{CUDA}/bin/ptxas", "-O0", "-arch=sm_120", "-o", image, src], check=True)
+    out = subprocess.run([RUN, image, "k", buf.hex(), str(64 * 32), "1", "1", "1", "32", "1", "1"],
+                         capture_output=True, text=True, timeout=20, check=True).stdout
+    data = bytes(int(x, 16) for x in out.split())
+    return [list(struct.unpack_from("<4I", data, 64 * lane + 40)) for lane in range(32)]
+
+def hbits(x): return struct.unpack("<H", struct.pack("<e", x))[0]
+def fbits(x): return struct.unpack("<I", struct.pack("<f", x))[0]
+def hval(b): return Fraction(struct.unpack("<e", struct.pack("<H", b))[0])
+def fval(b): return Fraction(struct.unpack("<f", struct.pack("<I", b))[0])
+
+def worst(A, B, C, D):
+    """The largest error of an element of D, as a part of the sum of the magnitudes of its
+    terms; None if an element is not a number."""
+    w = Fraction(0)
+    for i in range(16):
+        for j in range(8):
+            ts = [hval(A[i][k]) * hval(B[k][j]) for k in range(16)] + [fval(C[i][j])]
+            d = struct.unpack("<f", struct.pack("<I", D[i][j]))[0]
+            if d != d or d in (float("inf"), float("-inf")): return None
+            w = max(w, abs(Fraction(d) - sum(ts)) / sum(abs(x) for x in ts))
+    return w
+
+def float_layout():
+    rnd, bad = random.Random(5), 0
+    for trial in range(24):
+        i, k, j = rnd.randrange(16), rnd.randrange(16), rnd.randrange(8)
+        A, B, C = zeros(16, 16), zeros(16, 8), zeros(16, 8)
+        A[i][k], B[k][j] = hbits(2.0), hbits(3.0)
+        want = zeros(16, 8); want[i][j] = fbits(6.0)
+        bad += matrix(flaunch("float-layout", FLOAD + FMMA, fwords(A, B, C))) != want
+    return bad
+
+def float_bound():
+    rnd, w = random.Random(7), Fraction(0)
+    def rh(lo, hi, sign=True):
+        v = rnd.randint(1024, 2047) * 2.0 ** (rnd.randint(lo, hi) - 10)
+        return hbits(v * (rnd.choice([1, -1]) if sign else 1))
+    def rc(lo, hi):
+        return fbits(rnd.choice([1, -1]) * rnd.randint(1 << 23, (1 << 24) - 1) * 2.0 ** rnd.randint(lo, hi))
+    for alo, ahi, clo, chi, sign in [(-1, 1, -24, -22, True), (-7, 7, -40, -5, True), (0, 0, -23, -23, False),
+                                     (-2, 2, -60, -50, True), (-2, 2, -10, 5, True)]:
+        for trial in range(4):
+            A = [[rh(alo, ahi, sign) for _ in range(16)] for _ in range(16)]
+            B = [[rh(alo, ahi, sign) for _ in range(8)] for _ in range(16)]
+            C = [[rc(clo, chi) for _ in range(8)] for _ in range(16)]
+            x = worst(A, B, C, matrix(flaunch("float-bound", FLOAD + FMMA, fwords(A, B, C))))
+            if x is None: return None
+            w = max(w, x)
+    return w
+
+# What an RTX 5090 gave for the kernel `model-f16`: element 0 of every lane, then 1, 2, 3.
+EXPECTED_FLOAT = [
+  [0x42000600, 0x42000600, 0x42000600, 0x42000600, 0x42001601, 0x42001601, 0x42001601, 0x42001601, 0x42002602, 0x42002602, 0x42002602, 0x42002602, 0x42003603, 0x42003603, 0x42003603, 0x42003603, 0x42004604, 0x42004604, 0x42004604, 0x42004604, 0x42005605, 0x42005605, 0x42005605, 0x42005605, 0x42006606, 0x42006606, 0x42006606, 0x42006606, 0x42007607, 0x42007607, 0x42007607, 0x42007607],
+  [0xc29bfd00, 0xc29bfd01, 0xc29bfd02, 0xc29bfd03, 0xc29bf504, 0xc29bf505, 0xc29bf506, 0xc29bf507, 0xc29bed08, 0xc29bed09, 0xc29bed0a, 0xc29bed0b, 0xc29be50c, 0xc29be50d, 0xc29be50e, 0xc29be50f, 0xc29bdd10, 0xc29bdd11, 0xc29bdd12, 0xc29bdd13, 0xc29bd514, 0xc29bd515, 0xc29bd516, 0xc29bd517, 0xc29bcd18, 0xc29bcd19, 0xc29bcd1a, 0xc29bcd1b, 0xc29bc51c, 0xc29bc51d, 0xc29bc51e, 0xc29bc51f],
+  [0xc203a59d, 0xc203d5a9, 0xc20405b5, 0xc20435c1, 0xc203ada3, 0xc203ddcf, 0xc2040dfb, 0xc2043e27, 0xc203b5a9, 0xc203e5f5, 0xc2041641, 0xc204468d, 0xc203bdaf, 0xc203ee1b, 0xc2041e87, 0xc2044ef3, 0xc203c5b5, 0xc203f641, 0xc20426cd, 0xc2045759, 0xc203cdbb, 0xc203fe67, 0xc2042f13, 0xc2045fbf, 0xc203d5c1, 0xc204068d, 0xc2043759, 0xc2046825, 0xc203ddc7, 0xc2040eb3, 0xc2043f9f, 0xc204708b],
+  [0x497421ef, 0x497421ef, 0x497421f0, 0x497421f0, 0x497421f3, 0x497421f3, 0x497421f3, 0x497421f4, 0x497421f7, 0x497421f7, 0x497421f7, 0x497421f7, 0x497421fb, 0x497421fb, 0x497421fb, 0x497421fb, 0x497421ff, 0x497421ff, 0x497421ff, 0x497421ff, 0x49742202, 0x49742203, 0x49742203, 0x49742203, 0x49742206, 0x49742206, 0x49742207, 0x49742207, 0x4974220a, 0x4974220a, 0x4974220b, 0x4974220b],
+]
+
+def float_model():
+    rows = flaunch("model-f16", FMODEL + FMMA)
+    regs = [[(k + lane) & 0xffffffff for k in FCONST] for lane in range(32)]
+    A, B, C = zeros(16, 16), zeros(16, 8), zeros(16, 8)
+    for lane in range(32):
+        g, t = lane >> 2, lane % 4
+        for i in range(8):
+            A[g + (8 if i in (2, 3, 6, 7) else 0)][t * 2 + (i & 1) + (8 if i >= 4 else 0)] = (regs[lane][i >> 1] >> (16 * (i & 1))) & 0xffff
+        for i in range(4):
+            B[t * 2 + (i & 1) + (8 if i >= 2 else 0)][g] = (regs[lane][4 + (i >> 1)] >> (16 * (i & 1))) & 0xffff
+            C[g + (8 if i >= 2 else 0)][t * 2 + (i & 1)] = regs[lane][6 + i]
+    return [[rows[lane][i] for lane in range(32)] for i in range(4)], worst(A, B, C, matrix(rows))
+
+def floats(record):
+    fail = 0
+    bad = float_layout()
+    print(f"FAIL  float-layout: {bad} of 24 wrong" if bad else "ok    float-layout"); fail |= bool(bad)
+    w = float_bound()
+    right = w is not None and w <= BOUND
+    if record and w: print(f"  float-bound: the largest error is 2^{math.log2(float(w)):.2f} of the sum of the magnitudes")
+    print("ok    float-bound" if right else f"FAIL  float-bound: {w!r}"); fail |= not right
+    got, w = float_model()
+    if w is None or w > BOUND: print("FAIL  model-f16: not within the bound"); fail = 1
+    if record: print("EXPECTED_FLOAT = [\n" + "".join("  [" + ", ".join(hex(v) for v in r) + "],\n" for r in got) + "]")
+    elif got == EXPECTED_FLOAT: print("ok    model-f16")
+    else: print("FAIL  model-f16: differs from the record"); fail = 1
+    return fail
+
 def main():
     subprocess.run(["gcc", "-O1", "-o", RUN, os.path.join(HERE, "ptxrun.c"), f"-I{CUDA}/include", "-lcuda"],
                    check=True)
@@ -266,6 +441,10 @@ def main():
         if record: print(f"  {name!r}: {got!r},")
         elif got == EXPECTED_PART[name]: print(f"ok    {name}")
         else: print(f"FAIL  {name}: got {got!r}"); fail = 1
+    got = skip_then_shfl()
+    if record: print(f"  skip-then-shfl: {got!r}")
+    elif got == 32: print("ok    skip-then-shfl")
+    else: print(f"FAIL  skip-then-shfl: got {got!r}"); fail = 1
     for name in MODELS:
         got, right = model(name)
         if not right: print(f"FAIL  {name}: not the exact result"); fail = 1
@@ -273,6 +452,7 @@ def main():
             print(f"  {name!r}: [\n" + "".join("    [" + ", ".join(hex(v) for v in w) + "],\n" for w in got) + "  ],")
         elif got == EXPECTED_MODEL.get(name): print(f"ok    {name}")
         else: print(f"FAIL  {name}: differs from the record"); fail = 1
+    fail |= floats(record)
     return fail
 
 if __name__ == "__main__":

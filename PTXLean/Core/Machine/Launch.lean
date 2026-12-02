@@ -182,6 +182,16 @@ structure Launch where
   addition without a rounding modifier is fused with a multiplication
   (`docs/design.md`, 8.6). -/
   choices       : List ((Nat × Nat) × List Nat) := []
+  /-- What is taken to be true of the device where the spec leaves the result of an
+  instruction open: for a name the instruction set gives a meaning, a bound on the error
+  of the result, as that instruction understands it. Like the layout and the choices, it
+  is fixed for the launch and not something a program decides. Where nothing is listed
+  an instruction holds its result to nothing but what the spec says. A bound that is
+  listed is an assumption about the device, with whatever evidence it was listed on; it
+  is not something the model proves. So far it is for a floating-point `mma.sync`, of
+  which the spec says that "the accumulation order, rounding and handling of subnormal
+  inputs are unspecified" (`docs/design.md`, 8.6). -/
+  accuracy      : List (String × Rat) := []
   /-- For each variable of the kernel, in the order of `LFunction.vars`: its place in the
   window of the kernel parameters, if it is one of them. -/
   params        : List (Option Placement) := []

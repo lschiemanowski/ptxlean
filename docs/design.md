@@ -682,7 +682,8 @@ Machine
    └─ threads (grouped into warps and warpgroups by index)
       ├─ call frames: function, pc, phase, registers, where its variables are
       ├─ local memory: the frame variables of the calls in progress
-      └─ carry flag
+      ├─ carry flag
+      └─ aligned instructions passed without executing them
 ```
 
 What `Thread` contains and why:
@@ -725,9 +726,31 @@ What `Thread` contains and why:
 - **The carry flag** of the condition code register (`add.cc`, `addc`, `sub.cc`, `subc`,
   `mad.cc`, `madc`) belongs to the thread, with no value until it is written. It does not
   survive a call: "the condition code register is not preserved across calls" (9.7.2), so
-  it has no value after a call begins and after a call returns, and reading it then is
-  undefined behaviour, as for a register that was never written. This rests on the spec
-  sentence alone; it needs no probe, because it removes a promise.
+  it has no value after a call begins and after a call returns. The spec does not call a
+  read of it there undefined; it only withholds the value. The model goes further and
+  gives such a read no meaning, reported as a read of a register that was never written
+  is (`UBReason.noCarry`). This is a restriction of the model, on the safe side, and not
+  a claim that the spec makes the program undefined: a theorem about a program includes
+  that it does not read the flag there, and a program that does is outside what the model
+  describes (on an RTX 5090 it reads the flag from before the call, and 0 at the start:
+  `carry.py`).
+  The flag has a kind (`FlagKind`, 2026-12-02, with `sub.cc` and `subc`): the carry of an
+  addition or the borrow of a subtraction. The spec has one flag for both, but the device
+  keeps the flag of a subtraction the other way round, so an `addc` after `sub.cc` and a
+  `subc` after `add.cc` do not give what the formulas give (`docs/deviations.md`, D15).
+  By the rule for such forms they are not defined: the read of a flag of the other kind
+  is `unsupported`. Within a kind the model follows the formulas, which the device does
+  too. One field with a kind, and not two flags: a write of either kind replaces the
+  flag, as on the device. The alternative, a bit the oracle chooses once and the thread then keeps,
+  would describe those programs too; it is not built because nothing wants to read a
+  flag it did not set. It needs no probe, because it removes a promise.
+- **The aligned instructions a thread has passed** (`Thread.passed`, 2026-12-02): the
+  function and position of each aligned collective instruction the thread went past
+  because its guard failed. It is what tells the visits of such an instruction apart
+  (8.5). No effect reads or writes it: the kernel writes it when a thread passes such an
+  instruction, and reads it when it decides whether the threads of a warp are at the
+  same place. It is state a device does not have; it stands for the order in which a
+  warp on a device comes to an instruction, which the model's schedules do not keep.
 - **Laws** (`Thread/Lemmas.lean`): a component or register that was written holds that
   value and no other changes; a register is its components; a call begins with a frame
   whose registers have no value, and leaves the callers' frames and what their local
@@ -1159,15 +1182,17 @@ program built from the primitives.
 | `readComp r i`, `writeComp r i v` | a component of a register | `i` is below the number of components, by its type | yes |
 | `sreg r` | `BitVec r.type.width` | the kernel computes it, looks it up or asks the oracle | yes |
 | `exactOf r i`, `keepExact r i c` | the exact values a register component holds besides its bits, one for each element of a packed type, or none | for multiply-add fusion (8.6); every write of the component drops them | yes |
+| `carry k`, `setCarry k c` | the carry flag of the thread, as an instruction of the kind `k` (addition or subtraction); a flag of the other kind cannot be read (`unsupported`, D15) | reading it has no meaning in the model while it has no value (reported as undefined; the spec only withholds the value): before one of the instructions of 9.7.2 wrote it, and after a call began or returned | yes |
 | `choices` | a list of numbers | what the launch lists for the position of the instruction (`Launch.choices`), nothing if it lists nothing: the choices the assembler may make there. `Sem.choice` is the one made this time: the one listed, 0 if none is, or the one the oracle names among several | yes |
+| `accuracy name` | a rational bound, or none | what the launch lists about the device under the name (`Launch.accuracy`), nothing if it lists none; for a result the spec leaves open (8.6). Asks nothing of the oracle | yes |
 | `addrOf v` | state space and offset | undefined for a variable without storage | yes |
 | `choose c ok` | a value of the coded type `c` | the oracle's answer must satisfy `ok`: a condition on the run, not a test in the handler (`Eff.admits`) | yes |
 | `fail f` | empty type | undefined or unsupported; the program cannot continue | yes |
-| `load acc addr n` | `BitVec (8·n)` | `acc` is the access descriptor: so far the state space the instruction names, or none for a generic address, the variable the access must stay inside, and for a vector the size of an element; semantics, scope and proxy to come. Undefined if the access faults. The address must be a multiple of `n`, which for a vector is the size of the whole vector | yes |
+| `load acc addr n` | `BitVec (8·n)` | `acc` is the access descriptor: so far the state space the instruction names, or none for a generic address, the variable the access must stay inside, and for a vector the size of an element, and for the two accesses of an atomic operation its `.sem` and `.scope` (`Access.atomic`); the synchronization of a plain load or store, and the proxy, to come. Undefined if the access faults. The address must be a multiple of `n`, which for a vector is the size of the whole vector | yes |
 | `store acc addr n v` | nothing | undefined if the access faults | yes |
 
-Not yet placed: the carry flag, stack allocation, register access for the other
-participants of a group step, barrier state, in-flight operations, synchronization events.
+Not yet placed: stack allocation, barrier state, in-flight operations, synchronization
+events.
 
 - **An instruction asks; it does not compute what the kernel knows** (decided 2026-11-24).
   The first plan had one context record with the launch data, and special registers and
@@ -1259,6 +1284,11 @@ participants of a group step, barrier state, in-flight operations, synchronizati
   written as a number (`Code.toNat`, `Code.ofNat?`).
 - **No atomic-update primitive.** A load and a store in one instruction are already atomic
   (section 8.5); the access descriptor marks them as one read-modify-write for the trace.
+  Built with `atom.add` (2026-12-01, `Instructions/Atom.lean`): its program is a `load`
+  and a `store` with the same descriptor, which says that the two are the halves of one
+  atomic operation and gives its `.sem` and `.scope` (`Access.atomic`). The kernel does
+  not look at the mark. An effect of its own would have been a second way to change
+  memory, with its own laws, for nothing the two do not already say.
 - Not effects: bit and float computation, address resolution and special registers (pure
   functions of the context), the width rules, lane access.
 
@@ -1409,7 +1439,7 @@ another thread's registers: it gets what the others offered.
   says that the form is one the whole warp executes at one place. Its group is the 32
   lanes of the warp, its mask is not used, and where the threads stand and what their
   guards say is part of the meeting (8.5). It is a field of the form and not of its
-  terms, because the kernel has to know it before it reads a guard or an operand.
+  terms, because the kernel has to know it before it reads an operand.
 
 To come with the first instruction that waits: how a form says what it does in each
 phase (8.5). A program can return `phase k`, but `exec` gets only the form and no effect
@@ -1702,7 +1732,7 @@ What is built:
 To come: environment steps, and waiting in a later phase. Which thread steps next is in
 `Run` (8.6).
 
-**A step of a group** (2026-12-01; `Step.group`, `Step.step`, `Step/Group.lean`). At a
+**A step of a group** (2026-12-01; `Step.step`, `Step.step`, `Step/Group.lean`). At a
 collective instruction whose guard holds, the step is that of the group the thread meets:
 
 1. The thread's terms are read. They name lanes by a mask; if they do not name its own,
@@ -1735,33 +1765,69 @@ It is one transition, and a schedule names it by any one of its members.
 - *A lane that brings nothing* (not named, no thread, or exited) is for the instruction to
   deal with: `shfl.sync` takes bits from the oracle, because the spec calls the result
   unpredictable and not the behaviour undefined. The device gives 0.
-- *An aligned instruction is met at one place, by the whole warp* (2026-12-01, with
-  `mma.sync`, after a review; `Step.alignedAt`). The rule above lets two instructions of
-  the same text in two branches meet, which is right for `shfl.sync` and wrong for
+- *An aligned instruction is executed at one place, by the whole warp* (2026-12-01, with
+  `mma.sync`, after two reviews; `Step.alignedAt`). The rule above lets two instructions
+  of the same text in two branches meet, which is right for `shfl.sync` and wrong for
   `mma.sync`: "all threads in the warp must execute the same `mma` instruction", under a
   condition that "all threads in the warp evaluate [...] identically, otherwise behavior
-  is undefined", and undefined "if any thread in the warp has exited". For a form that
-  is `aligned`:
+  is undefined", and undefined "if all threads in the same warp do not use the same
+  qualifiers, or if any thread in the warp has exited". This is read at the time the
+  instruction is executed. A thread executes an aligned instruction when it is at it and
+  its guard holds. For such a thread:
   - the members are the 32 lanes of the warp. A lane the launch gave no thread stops the
     step as something the model has no meaning for (`unsupported`): the spec speaks of
     all threads of the warp and does not say what a warp of fewer does. A thread that
     has exited makes the behaviour undefined. These are two cases, kept apart;
   - a thread has arrived when it is at the same place: the same function, position and
-    phase (`Step.position?`). A thread that is somewhere else is waited for, also one
-    that is at another aligned instruction. Two such instructions never meet, the launch
-    does not end, and that is what the device does (`scripts/probes/mma.py`,
-    `two-sites`: the kernel hangs);
-  - the guard is part of the meeting. If it holds for all, they meet. If it holds for
-    none, they meet to skip: one step takes all 32 past the instruction. If it holds for
-    some, the behaviour is undefined. So a thread whose guard fails does not go on alone
-    here, as it does at `shfl.sync`: it could come to the instruction again, in the next
-    round of a loop, and meet threads that still wait there from the round before, and
-    the model would give a result where the spec gives none. The cost: a warp whose
-    guards all fail still waits for its last thread before it skips, which a device need
-    not do;
-  - a guard or terms that cannot be read is a failure of the step, since all are at the
-    instruction and it is the instruction of each that fails; terms that differ are
-    undefined.
+    phase, on the same visit (`Step.position?`; visits are the next point). A thread
+    that executes another aligned instruction makes the behaviour undefined: neither
+    could ever go on, and on the device such a kernel hangs (`scripts/probes/mma.py`,
+    `two-sites`, `two-types`). A thread that is somewhere else is waited for;
+  - with all at the place, they meet if the guard holds for all. If it fails for one,
+    the behaviour is undefined, and so it is if their terms differ. A guard or terms
+    that cannot be read is a failure of the step.
+
+  A thread whose guard fails does not execute the instruction and goes on alone, as at
+  any instruction; its step is undefined if a thread of its warp is at the place, on the
+  same visit, with a guard that holds (`Step.alignedMixed`). So a condition that is not
+  evaluated identically is undefined whichever of the two threads steps.
+  - *Which evaluations of the condition are compared: visits* (2026-12-02, after a
+    review). The threads of a warp come to the instruction one by one in the model, and
+    in a loop one can be a round ahead of another. The rule above compared any two
+    threads at the place, and so called this kernel undefined under the schedule that
+    lets lane 0 run ahead: two rounds, the guard of the `mma.sync` false for every lane
+    in the first and true for every lane in the second. Lane 0, in its second round with
+    a guard that holds, stood beside a lane still in its first with a guard that fails.
+    The kernel is valid, and runs on the device (`mma.py`, `rounds`). So "evaluate the
+    condition identically" is read by visits: what a thread finds the `n`-th time it
+    comes to the instruction is compared with what the others find their `n`-th time. A
+    meeting moves all 32 at once, so all have executed the instruction equally often,
+    and the visit is told by how often a thread has passed the instruction without
+    executing it. Each thread keeps that (`Thread.passed`, written by `Step.pass` when a
+    thread passes an aligned instruction; nothing a program does reads it), and a place
+    includes it. Then:
+    - threads at the instruction on different visits are not compared: the one behind
+      has a guard that fails and goes on, or one that holds, and then it executes the
+      instruction on a visit on which the other passed it, which is undefined;
+    - a thread that has passed the instruction more often than the one that executes it
+      makes the behaviour undefined wherever it is now (`Step.ahead`): its guard failed
+      on that visit. Before, the other waited until the first exited;
+    - guards that agree on every visit give no undefined behaviour under any schedule,
+      which is what the spec asks for. Guards that differ on a visit are undefined
+      under every schedule that brings both threads to that visit.
+
+    Strict on purpose: a thread that passes the instruction in code the others do not
+    come to, and later executes it with them, is undefined here, because its visits are
+    counted differently. The spec asks that the condition be evaluated identically "in
+    conditionally executed code", and that thread evaluated it once more.
+  - *Rejected, after a review: the guard as part of the meeting.* In the first version a
+    warp whose guards all failed met to skip the instruction in one step, so that a
+    thread could not skip alone, come round a loop and meet threads that still waited
+    from the round before. But then a warp of which some threads never come to the
+    instruction (they branch around it) waits for ever where no thread executes it: on
+    the device, and by the spec, such a kernel goes on (`skip-then-shfl`). The rounds
+    of a loop are told apart by visits instead (above); the note here once said that the
+    worry about them misread the spec, and the kernel with two rounds showed it did not.
 
   That every member finds the same meeting, and so that the step is the same whoever
   names it, is proved for these too (`Step.meeting?_eq_of_mem`, by
@@ -1843,8 +1909,44 @@ It is one transition, and a schedule names it by any one of its members.
   not collective `Step.step` is `Step.thread` (`Step.step_of_plain`), and a module
   without a collective instruction is `Step.Plain`, an instance a proof about such a
   kernel declares once (`Kernels/Dot/Proof.lean`).
-- *Not done:* the laws of a step of an aligned warp, and with them the exact statement
-  for integer `mma.sync`; the law of `shfl.sync` for a form with a second destination; a
+- *Laws for a step of an aligned warp* (2026-12-01; `Logic/Group.lean`,
+  `Instructions/Steps.lean`).
+  - `Step.meeting?_aligned_eq`: the meeting from facts about the threads of the warp:
+    each is running and at the place of the thread that names the step, its guard holds,
+    it has the same terms, and its offer reads as given. `Step.brought_warpOf` is what
+    they brought as a table by lanes. With `Step.takes_group` the step has exactly one
+    outcome, as for a group named by a mask.
+  - `Step.InCall.step_setDests`: a step of a thread that sets several registers, with the
+    frame afterwards written out (`Step.writeRegs`); `Step.Operands` for a list of
+    operands described by the frame.
+  - `Mma.step_group`: for integer `mma.sync`, with the 32 threads at the same statement
+    and place, each with its seven sources in its frame: exactly one outcome, in which
+    every lane has its four elements of D (`Mma.element`, from what all lanes brought)
+    in its destinations and is one statement further. Nothing is asked of the
+    destinations but that they are declared registers of 32 bits: they may be the
+    accumulators.
+  - `Mma.element_of_holds`: if the lanes hold the fragments of matrices A and B as the
+    spec lays them out (`Mma.Holds`), the element of a thread is the sum of the products
+    of its row of A and its column of B, plus its own element of C, wrapped or limited.
+  - *Applied* (`Tests/Instructions/MmaLaw.lean`, `matmul_in_place`): 32 lanes with the
+    fragments of any integer matrices A, B and C in their registers, and the accumulators
+    as destinations; after the step every lane holds its fragment of `A B + C`, named by
+    any of the 32 threads. The state is not computed.
+  - *After a review of these laws:* a destination twice is undefined behaviour (6.4.3),
+    as for a vector load, so `Mma.Member` asks for different registers, and what a
+    destination holds afterwards is a law of its own (`Mma.readReg_result`,
+    `Step.readReg_writeRegs`). And a law said nothing of the local memory and the carry
+    flag of a thread that took the step, which are not in its frames: `Step.Kept` and
+    `Step.KeptAll` now say that a thread that still runs has both as they were
+    (`Step.Own`), for every law of a step.
+  - `Step.InCall.takes_pass` (2026-12-02): a step of a thread whose guard fails at an
+    aligned instruction, with no thread of its warp at the place on the same visit whose
+    guard holds: exactly one outcome, the thread one statement further, and what `Kept`
+    lists as it was in the state with the pass recorded (`Step.pass`), as a step that
+    writes the carry is said relative to the state with the new carry. The laws of a
+    step of the warp ask that the 32 threads have passed the instruction equally often
+    (`Step.passes`); a step of any other instruction keeps that number (`Step.Own`).
+- *Not done:* laws for the undefined cases of an aligned warp; the law of `shfl.sync` for a form with a second destination; a
   whole launch of a kernel with `shfl.sync`, which needs the part of `Run`
   about steps of several threads in any order; groups other than lanes of a warp.
 
@@ -1874,6 +1976,48 @@ One transition is one of:
 - Accepted consequences: weak accesses appear atomic, although the spec guarantees
   whole-value atomicity only for strong operations (8.10.3), which only a racy program could
   observe; waiting instructions are written as small state machines.
+- *The first instruction that rests on it* (2026-12-01): `atom.add` loads, adds and
+  stores in one step, and that is all that makes it atomic. What follows from it is a
+  theorem about every schedule (`counter`, `Tests/Instructions/AtomLaw.lean`): threads
+  that each add a number to one word with one `atom.add` never fail, and when they have
+  all exited the word holds the sum, whatever the order of their steps; and there is a
+  schedule under which they all exit. It is the first statement about a launch of
+  several threads that quantifies over the schedule. Its proof is an invariant of the
+  reachable states, kept by every step of a running thread (`Atom.step_global`,
+  `Ret.step`); for that the core has that global memory stays apart from the windows
+  after a store (`GlobalApart.store`), that a place that was stored to can be stored to
+  again (`Mem.store_after_store`), and that a machine in which no thread runs is done
+  (`Machine.done_of_not_running`). On an RTX 5090 up to 1024 threads add to one word, and
+  what they get back and what the word holds are what one order of the additions gives
+  (`scripts/probes/atom.py`).
+- *The same from a launch* (2026-12-02, after a review; `Kernels/Counter`). `counter` is
+  about threads that stand at the `atom.add` with their registers set, and no launch of
+  its module reaches such a state: a thread begins with nothing in its registers. The
+  kernel of `Kernels/Counter` loads the address from its parameter, reads `%tid.x`, adds
+  one, and then adds to the word. `Counter.counts` is about every launch of it, of any
+  grid and block: with the address of a word of global memory that can be read and
+  written as the argument, no behaviour fails under any schedule; whenever all threads
+  have exited the word holds the start value plus the sum of `%tid.x + 1` over the
+  threads of the launch; and some schedule ends. The invariant says of each thread that
+  has not added at which of four stages it is and what its registers hold by then
+  (`Stage`), so a thread may be anywhere in its setup while others add; a step of the
+  setup moves one thread a stage on and changes nothing the others see (`Inv.kept`, from
+  `Step.Kept`). The start is what `Machine.init` gives (`start`): every thread of the
+  launch in a call of the kernel at its first instruction, and parameter memory with the
+  argument. It is the first theorem here about a launch of many threads from its
+  beginning, and it uses nothing of the core that the dot product and `counter` did not,
+  except that whether a place can be stored to does not depend on the value
+  (`Mem.store_any`).
+- *One step is too much for a narrow scope.* "Two atomic operations (`atom` or `red`) are
+  performed atomically with respect to each other only if each operation specifies a
+  scope that includes the other. When this condition is not met, each operation observes
+  the other operation being performed as if it were split into a read followed by a
+  dependent write" (9.7.15.5). A launch is on one GPU, so `.gpu` and `.sys` include every
+  thread and one step is what the spec says. With `.cta` or `.cluster` two threads of
+  different CTAs or clusters may lose an addition, and a model in which the instruction
+  is one step would prove that they do not. Those scopes are not defined
+  (`Instructions/Atom.lean`). Defining them needs the split as a second way to execute the
+  instruction, in two phases, chosen by who else is at the location; that is for later.
 - Which enabled transition runs next is given with the run, as a schedule (8.6). It was
   first planned as a question to the oracle.
 - Each thread has its own pc and call stack, as on `sm_70` and later (3.2).
@@ -2083,6 +2227,88 @@ may be optimized to use fused-multiply-add instructions on the target device" (9
   and `sub` uses it. A statement about every choice of the assembler is one about a launch
   that lists the three choices, for every oracle; with `Run` it is a statement about the
   behaviours of a module.
+
+**What is taken of the device** (2026-12-01; `Launch.accuracy`, `Sem.accuracy`). For a
+floating-point `mma.sync` the spec fixes no number: "the accumulation order, rounding and
+handling of subnormal inputs are unspecified". A bound on its error is therefore not a
+fact of PTX. It is an assumption about a device, and the model keeps it where it keeps
+what else is fixed for a launch and not decided by the program: in the launch record.
+
+- The launch lists bounds by name (`accuracy : List (String × Rat)`), the name and the
+  meaning of the number being the instruction set's. An instruction reads what is listed
+  (`Sem.accuracy`, an effect that changes nothing and asks nothing of the oracle) and
+  holds the oracle's answer to it; with nothing listed it holds the answer to nothing
+  more than the spec says. So a launch without a listing is the reading from the spec
+  alone, and a law about such an instruction takes "the launch lists this bound" as a
+  hypothesis, which every step keeps, because no step changes the launch record
+  (`Step.step_launch`).
+- *Why not a hypothesis about the oracle's answers.* The instruction could leave the
+  result open always, and a theorem could assume that the answers were accurate. For one
+  step that is the same. For a kernel the assumption has to say that every answer given
+  to such an instruction was accurate for the operands it had then, which needs the
+  record of the run to be stated. With the bound in the launch, `Run.Behaves` already
+  holds the oracle to what each instruction asked.
+- A bound that is listed is not proved, for any device. It is listed on evidence
+  (`scripts/probes/`), and belongs to what a theorem about a kernel has to trust
+  (section 10, the trusted base). A theorem holds for whatever bound is listed.
+- Measured on an RTX 5090 for `mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32`, on
+  12800 elements of several kinds: the error is at most `2^-22.2` of the sum of the
+  magnitudes of the sixteen products and the accumulator. Relative to the largest of
+  them it varies with the inputs, from `2^-22.2` to `2^-19.6`, so the sum of the
+  magnitudes is the scale a bound should have.
+- The field, the effect and its laws: `Interp.run_accuracy`,
+  `Interp.behaves_accuracy_bind`, `Step.enters_accuracy`.
+- *The first instruction that reads it* (2026-12-01, `Instructions/MmaFloat.lean`):
+  `mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32`, an aligned collective form as the
+  integer one, with fragments of its own (four registers of A and two of B to a lane).
+  Each thread asks what the launch lists under `MmaFloat.contract`, and the oracle
+  chooses its four elements of D, each held to `MmaFloat.allowed`:
+  - with a bound `β` listed, for an element whose sixteen products and accumulator are
+    numbers that are not subnormal, with `S` the sum of their magnitudes and `S (1 + β)`
+    within the format: a number at most `β S` from the exact sum (`within`). The products
+    are exact rationals: two half-precision numbers multiply without error in any format
+    of single precision or more;
+  - otherwise anything: nothing listed; a NaN, an infinity or a subnormal number among
+    the inputs ("handling of subnormal inputs [is] unspecified"); or a sum that could
+    leave the format.
+
+  The model does not compute what a device gives, so the comparison with the device is
+  the other way round: for a kernel both compute, the 128 results of an RTX 5090 are
+  results the model allows with `2^-21` listed, and not all of them with `2^-26`
+  (`Tests/Instructions/MmaFloat.lean`). On the device the layout was checked with
+  matrices of one element each whose product is exact, and the bound on matrices of five
+  kinds (`scripts/probes/mma.py`, `float-layout`, `float-bound`).
+- *Laws* (2026-12-01). `MmaFloat.step_group` (`Instructions/Steps.lean`): the 32 threads
+  at the instruction, the launch listing a bound or nothing, and the oracle beginning
+  with four values for each lane, in the order of the lanes, each one that
+  `MmaFloat.allowed` allows: the step has exactly one outcome, every lane has its four
+  values in its destinations, and the oracle has what came after them. It rests on
+  `behaves_results_bind` for the questions to the oracle and on
+  `Step.InCall.step_setDests_with` in the core. What an allowed value is, as a number:
+  `MmaFloat.allowed_bound` in exact rationals, for inputs that stand for numbers `a k`,
+  `b k` and `c`; and over the reals, with sums, `MmaFloat.allowed_bound_real`
+  (`PTXLean/Reals/Mma.lean`):
+  `|d - (Σ a k * b k + c)| ≤ β * (Σ |a k * b k| + |c|)`.
+  *Applied* (`Tests/Instructions/MmaFloatLaw.lean`): a symbolic step of a warp of 32 with
+  any source registers and any allowed answers (`float_step`), and the bound for an
+  element in terms of matrices of numbers (`element_within`).
+- *The other direction: every step that is taken* (2026-12-02, after a review). The law
+  above begins from answers that are allowed, and the bound from an allowed value: a
+  proof about a kernel had to supply the answers first. What it needs is the converse:
+  of any step that `Step.Takes` admits, with nothing assumed about the oracle.
+  `MmaFloat.step_group_inv` says that such a step was given, for each lane, four values
+  the bound allows, so that `step_group` applies to it. It rests on
+  `Interp.behaves_choose_bind_inv` in the core (a behaviour of a program that begins
+  with a question is a behaviour of what follows with an answer the question permits;
+  the oracle answers or has no answer, it does not fail) and on `behaves_results_inv`
+  and `behaves_accept_inv` for the form. So a step with an answer the bound does not
+  allow has no outcome, and neither has one for which the oracle has too few answers.
+  *Applied* (`float_step_within`): if the registers hold fragments of matrices of numbers
+  and the launch lists `β`, a step of the warp that is taken does not fail, and every
+  element of every lane afterwards is a number within `β` times the sum of the
+  magnitudes of its terms of its element of `A B + C`.
+- *Not done:* the other floating-point forms; an entry for a device other than this RTX
+  5090; the same converse for a `shfl.sync` that asks.
 
 ## 9. Layer 4: reasoning
 
@@ -2505,8 +2731,9 @@ is given a second time for the real number a value stands for.
 
 ### 9.4 `Kernels`: theorems about programs
 
-Status: begun (2026-11-30). One kernel, with its statement, the proof of it, and the
-bound against the exact result.
+Status: begun (2026-11-30). Two kernels: one of one thread, with its statement, the proof
+of it, and the bound against the exact result; and one of every thread of a launch, with
+a theorem about every schedule (2026-12-02).
 
 A kernel with a theorem about it is neither core nor instruction nor test. Each has a
 directory in `Kernels/`, outside `PTXLean/` and free of Mathlib (2.1).
@@ -2606,6 +2833,22 @@ inputs.
   The kernel with `mul` and `add` without rounding modifiers, and the kernel on many
   threads (`TODO.md`).
 
+**A counter, every thread of a launch** (`Kernels/Counter`, 2026-12-02). Five
+instructions: load the address of a word from the parameter, read `%tid.x`, add one, add
+the result to the word with `atom.global.add.u32`, return. `Counter.counts` is the
+theorem of 8.5 from the launch: for any grid and block and any layout, no behaviour fails
+under any schedule, the word holds the start value plus the sum of what the threads add
+whenever all have exited, and some schedule ends. It is stated directly as a theorem and
+not first as a definition: the statement is the one `counter` had
+(`Tests/Instructions/AtomLaw.lean`), with the launch in place of the prepared state.
+`Tests/Kernels/Counter.lean` runs launches of 1, 6 and 64 threads under several
+schedules and applies the theorem to one. The module, printed (`PTX.Print.module`) and
+assembled with `ptxas -O0`, was run once by hand on an RTX 5090 (2026-12-02): from 7, 16
+CTAs of 64 threads gave 33287 and one CTA of 1024 threads gave 524807, the sums. Not
+done: a harness that does this, as `dotcheck` does for the dot product; the hand-written
+kernel of `scripts/probes/atom.py`, which is run with the other probes, has the same five
+instructions and two more that store what each thread got back.
+
 ## 10. Open questions
 
 1. **The effect set.** The list of section 8.2 has unplaced items. The split between
@@ -2628,7 +2871,10 @@ inputs.
    definitions, the instruction definitions and the syntax tree as input; the parser is only tested.
 8. **`Synchronized` and atomics.** In its strict form the predicate excludes concurrent
    `atom`/`red` updates to one location, which the Atomicity axiom (8.10.3) allows. Relaxing
-   it needs a further argument.
+   it needs a further argument. The accesses of an `atom` carry a mark for that
+   (`Access.atomic`, 8.2), and the theorem about a counter (8.5) is stated of all schedules
+   without the predicate; what the predicate says of such accesses is to be decided with
+   `Trace`.
 
 ## 11. Conditions for locking the core
 
@@ -3009,7 +3255,13 @@ All on 2026-11-16.
 | An instruction of a packed type takes its operands apart, computes each element with the value function of the scalar instruction, and writes the results as one value; a NaN in an element is one question to the oracle for the whole value, which fixes the other elements (2026-12-01) | 9.2 |
 | The assembler's choice at an `add` without a rounding modifier is made each time the instruction runs: the launch lists the choices the assembler may make, and the oracle says which where there are several; one choice listed, or none, asks nothing. It was one choice for an instruction until a loop showed that `ptxas` fuses some executions of an instruction and not others (2026-12-01, after a review) | 8.6 |
 | A collective instruction is two programs for each thread, an offer and an accept; the kernel makes the threads its mask names meet and advances them in one step, named in a schedule by any member. A guard that fails skips the instruction for that thread alone, and the others wait. A thread that waits cannot be scheduled. `Run` says which threads a step advances (2026-12-01, with `shfl.sync`, after a review) | 8.3, 8.5, 8.6 |
-| An aligned collective instruction (`mma.sync`) is met by the 32 lanes of the warp at one place, with the guard part of the meeting: all hold, all fail and the warp skips together, or the behaviour is undefined. A warp of fewer threads has no meaning in the model; an exited thread makes it undefined. A floating-point `mma.sync` will have its result open, with what is known of it a named accuracy contract that laws take as a hypothesis, not a bound built into the instruction (2026-12-01, after a review) | 8.3, 8.5 |
+| An aligned collective instruction (`mma.sync`) is executed by the 32 lanes of the warp at one place: a thread executes it when it is there and its guard holds; a thread whose guard fails goes on alone. Undefined: a thread at the place whose guard fails while another's holds, a thread that executes another aligned instruction, a thread that has exited. A warp of fewer threads has no meaning in the model. A floating-point `mma.sync` will have its result open, with what is known of it a named accuracy contract that laws take as a hypothesis, not a bound built into the instruction (2026-12-01, after two reviews) | 8.3, 8.5 |
+| The condition of an aligned instruction is compared by visits: a thread records the aligned instructions it passes without executing (`Thread.passed`), a place includes how often it passed the instruction there, and only threads on the same visit are compared; a thread that has passed more often than one that executes is undefined. Before, any two threads at the place were compared, which called a loop undefined whose guard is false for all in one round and true for all in the next (2026-12-02, after a review) | 8.5 |
+| The carry flag has the kind of instruction that wrote it, an addition or a subtraction (`FlagKind`); the effects that read and write it name their kind, and a read of the other kind is `unsupported`, because the device keeps the flag of a subtraction the other way round (D15). `sub.cc` and `subc` are defined with it (2026-12-02) | 7.1, 8.2 |
+| The carry flag is read and written by two effects; it has no value until it is written and after a call, and the model gives a read of it then no meaning, reported as undefined behaviour (a restriction of the model: the spec only says the flag is not preserved, and the device reads 0 before, and keeps it across a call). A step that writes it is said relative to the state with the new carry (`Step.carried`), as a store to global memory is said relative to the state with the new memory; a step that does not write it keeps it, through `Step.Own` (2026-12-01, with `add.cc` and `addc`) | 8.2, 9.2 |
+| What a device is taken to do where the spec leaves a result open is a bound listed in the launch record under a name (`Launch.accuracy`), read by an effect; an instruction holds the oracle's answer to it, and to nothing more than the spec where none is listed. Not a hypothesis about the oracle's answers, which would need the record of a run to be stated (2026-12-01) | 8.2, 8.6 |
+| `atom` is a `load` and a `store` in one program, marked as the two halves of one atomic operation with its `.sem` and `.scope` (`Access.atomic`); no effect of its own. It is atomic because an instruction is one step. Defined: `.add` on global memory with `.u32`, `.s32` and `.u64`, with the scopes `.gpu` and `.sys`, which include every thread of a launch; with `.cta` and `.cluster` the spec has two operations of threads outside each other's scope split into a read and a dependent write, which one step would deny, so they are not defined. That no addition is lost is a theorem about every schedule (2026-12-01) | 8.2, 8.5 |
+| What a step leaves as it was includes, for a thread that still runs, its own local memory and carry flag (`Step.Own`, in `Step.Kept` and `Step.KeptAll`); a vector destination with a register twice is undefined behaviour in every instruction that has one (2026-12-01, after a review) | 8.6, 9.2 |
 | The exact values of a register component are a list, one for each element of a packed type; their mark names the type of the instruction and not its width; a packed `add` has one choice of the assembler for all its elements (2026-12-01, from the pilot on packed types and a review) | 8.6 |
 | The model is of a module assembled without the optimizer (`ptxas -O0`): with it on, the assembler rewrites instructions from what it knows of their operands, not always as the device computes them, and a decoder cannot see what it knows. The cases found are recorded as deviations and defined as the spec has them (2026-11-29) | 9.1 |
 | A run is a schedule of thread steps, given with the run and not asked of the oracle; `Run.exec` is the run as executed and `Run.Behaves` what a launch can do: every step a behaviour of a running thread, a failing step the last. What a kernel computes is stated of launches that end, with that they end (2026-11-30, after a review) | 8.6 |

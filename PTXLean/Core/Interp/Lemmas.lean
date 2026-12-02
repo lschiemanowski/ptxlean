@@ -135,6 +135,38 @@ theorem run_choices {s : Exec} {t : Thread} (ht : thread id s = .ok t) :
       .ok (((t.top?.bind fun f => s.machine.launch.choices.lookup (f.func, f.pc)).getD []), s) := by
   rw [Sem.choices, run_perform]; simp only [handle, ht]; rfl
 
+/-- The carry flag of a thread that has one, read by an instruction of the kind that
+wrote it. -/
+theorem run_carry {s : Exec} {t : Thread} {k : FlagKind} {c : Bool} (ht : thread id s = .ok t)
+    (hc : t.carry = some (k, c)) : run d id (Sem.carry k) s = .ok (c, s) := by
+  rw [Sem.carry, run_perform]; simp only [handle, ht, Except.bind, hc, ↓reduceIte]
+
+/-- Reading a carry flag that has no value is undefined behaviour. -/
+theorem run_carry_none {s : Exec} {t : Thread} (k : FlagKind) (ht : thread id s = .ok t)
+    (hc : t.carry = none) :
+    run d id (Sem.carry k) s = .error (.failed (.undefined .noCarry)) := by
+  rw [Sem.carry, run_perform]; simp only [handle, ht, Except.bind, hc]; rfl
+
+/-- A carry flag that an instruction of the other kind wrote has no meaning for this
+one (`FlagKind`). -/
+theorem run_carry_other {s : Exec} {t : Thread} {k k' : FlagKind} {c : Bool}
+    (ht : thread id s = .ok t) (hc : t.carry = some (k', c)) (hne : k' ≠ k) :
+    run d id (Sem.carry k) s = .error (.failed (.unsupported
+      "a carry flag that an addition wrote and a subtraction reads, or the other way round")) := by
+  rw [Sem.carry, run_perform]; simp only [handle, ht, Except.bind, hc, if_neg hne]; rfl
+
+/-- Setting the carry flag changes the thread, and nothing else. -/
+theorem run_setCarry (k : FlagKind) (c : Bool) {s : Exec} {t : Thread}
+    (ht : thread id s = .ok t) :
+    run d id (Sem.setCarry k c) s =
+      .ok ((), setThread id { t with carry := some (k, c) } s) := by
+  rw [Sem.setCarry, run_perform]; simp only [handle, ht]; rfl
+
+/-- What the launch lists about the device under a name. -/
+theorem run_accuracy (name : String) (s : Exec) :
+    run d id (Sem.accuracy name) s = .ok (s.machine.launch.accuracy.lookup name, s) := by
+  rw [Sem.accuracy, run_perform]; rfl
+
 /-- A register that is not declared where the instruction stands, or not with this type,
 is not read. -/
 theorem run_readReg_of_not_hasReg (r : RegRef) (s : Exec) (hr : d.hasReg r = false) :
@@ -304,6 +336,24 @@ theorem handle_ok {ι : Type} (e : Eff ι) {s s' : Exec} {x : ι}
     cases ht : thread id s with
     | error err => rw [ht] at h; cases h
     | ok t => rw [ht] at h; cases h; exact same rfl
+  | accuracy name => simp only [handle] at h; cases h; exact same rfl
+  | carry k =>
+    simp only [handle] at h
+    cases ht : thread id s with
+    | error err => rw [ht] at h; cases h
+    | ok t =>
+      rw [ht] at h
+      simp only [Except.bind] at h
+      split at h
+      · split at h
+        · cases h; exact same rfl
+        · cases h
+      · cases h
+  | setCarry k c =>
+    simp only [handle] at h
+    cases ht : thread id s with
+    | error err => rw [ht] at h; cases h
+    | ok t => rw [ht] at h; cases h; exact ⟨.inr (.inl ⟨_, rfl⟩), [], rfl⟩
   | sreg r =>
     simp only [handle] at h
     cases ht : thread id s with
@@ -503,6 +553,17 @@ theorem admitted_choose (c : Code) (ok : c.type → Prop) (s : Exec) :
 
 @[simp] theorem admitted_choices (s : Exec) : Admitted d id Sem.choices s :=
   (admitted_perform .choices s).mpr fun _ _ _ => trivial
+
+@[simp] theorem admitted_carry (k : FlagKind) (s : Exec) : Admitted d id (Sem.carry k) s :=
+  (admitted_perform (.carry k) s).mpr fun _ _ _ => trivial
+
+@[simp] theorem admitted_setCarry (k : FlagKind) (c : Bool) (s : Exec) :
+    Admitted d id (Sem.setCarry k c) s :=
+  (admitted_perform (.setCarry k c) s).mpr fun _ _ _ => trivial
+
+@[simp] theorem admitted_accuracy (name : String) (s : Exec) :
+    Admitted d id (Sem.accuracy name) s :=
+  (admitted_perform (.accuracy name) s).mpr fun _ _ _ => trivial
 
 /-- The assembler's choice asks nothing the oracle could answer wrongly: every one of the
 choices listed is permitted. -/
