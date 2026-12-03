@@ -125,7 +125,7 @@ The last column of each table:
 | `red.async` | as `st.async` | ? 1 |
 | `vote.sync` (pilot), `match.sync`, `redux.sync`; `vote` (removed, decoded) | G | fits |
 | `elect.sync` | G; "Election of a leader thread happens deterministically", and which thread it is is not said | fits (a probe, or a number the launch lists) |
-| `activemask` | which threads of the warp are "active" at the instruction | ? 4 |
+| `activemask` (pilot, 2026-12-03) | an answer of the oracle, held to the thread itself and the threads of the warp that have not exited (`Eff.activemask`) | fits |
 | `griddepcontrol.launch_dependents`, `.wait` | other grids of the same process | ? 6 |
 | `mbarrier.init`, `.inval`, `.expect_tx`, `.complete_tx`, `.arrive`, `.arrive_drop`, `.test_wait`, `.try_wait`, `.pending_count`, `.check_layout`, `cp.async.mbarrier.arrive` | an object in shared memory with phases and counts; arrivals and completions the system performs later | ? 1 |
 | `tensormap.cp_fenceproxy` | M, and an event for the trace | + 1 |
@@ -282,10 +282,10 @@ instructions are behind it, and what is proposed.
    Proposed: decide before the lock, because the answer may be a field of the step. The
    candidates: `activemask` as an answer of the oracle that contains the thread itself and
    no thread that has exited; the promise of `.uni` as a condition on the trace, like
-   `Uniform`, and no change of a step. **Confirmed on 2026-12-03. Not built:** the answer
-   for `activemask` has to be held to the threads of the warp that have not exited, which
-   an instruction cannot see, so it needs an effect of its own; that is one more small
-   addition to the core before the lock.
+   `Uniform`, and no change of a step. **Confirmed on 2026-12-03.** The answer for
+   `activemask` has to be held to the threads of the warp that have not exited, which an
+   instruction cannot see, so it is an effect of its own (built on 2026-12-03,
+   `Eff.activemask`, `Interp.activeOk`). The promise of `.uni` is not built.
 
 5. **The scope of an atomic operation.** With `.cta` or `.cluster` two operations of
    threads outside each other's scope are not atomic to each other (already listed for
@@ -328,8 +328,8 @@ instructions are behind it, and what is proposed.
 * State on 2026-12-03: decision 1 is built in its main part, 2 to 6 are confirmed, and
   the five additions are built. The minimal part of clusters is built too: the shared
   memory of another CTA of the cluster (`ld` and `st` with `.shared::cluster`, and a
-  generic address) and the barrier of the cluster. Left of all this: the effect for
-  `activemask` (decision 4) and what is listed for `mbarrier`. The full list is
+  generic address) and the barrier of the cluster. The effect for `activemask` (decision 4) is built. Left of all this: what is listed
+  for `mbarrier`. The full list is
   in `TODO.md`, "Left of the coverage pass before the lock".
 
 ## 7. Which targets `ptxas` takes the families on

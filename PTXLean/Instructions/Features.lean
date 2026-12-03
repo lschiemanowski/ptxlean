@@ -112,6 +112,7 @@ def named : List (Feature × Availability) :=
    (Mbarrier.txFeature, [since 8 0 (.atLeast 90)]),
    (Discard.feature, [since 7 4 (.atLeast 80)]),
    (Stack.feature, [since 7 3 (.atLeast 52)]),
+   (Activemask.feature, [since 6 2 (.atLeast 30)]),
    (Fence.membarFeature, [since 1 4]),
    (Fence.membarSysFeature, [since 2 0 (.atLeast 20)]),
    (Fence.feature, [since 6 0 (.atLeast 70)]),

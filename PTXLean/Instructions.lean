@@ -16,6 +16,7 @@ public import PTXLean.Instructions.Fence
 public import PTXLean.Instructions.Trap
 public import PTXLean.Instructions.Discard
 public import PTXLean.Instructions.Stack
+public import PTXLean.Instructions.Activemask
 public import PTXLean.Instructions.AddFloat
 public import PTXLean.Instructions.AddHalf
 public import PTXLean.Instructions.AddMixed
@@ -47,7 +48,7 @@ Instruction definitions, written against the interface in `PTXLean.Core`. See
 `docs/design.md`, 8.3.
 
 * One file for each instruction or family of instructions: `Instructions/Mov.lean`,
-  `Add.lean`, `Addc.lean`, `Subc.lean`, `Cvt.lean`, `Szext.lean`, `Atom.lean`, `CpAsync.lean`, `Mbarrier.lean`, `Fence.lean`, `Trap.lean`, `Discard.lean`, `Stack.lean`, `Bar.lean`, `AddFloat.lean`, `AddHalf.lean`, `AddMixed.lean`, `Ld.lean`, `St.lean`, `Ret.lean`,
+  `Add.lean`, `Addc.lean`, `Subc.lean`, `Cvt.lean`, `Szext.lean`, `Atom.lean`, `CpAsync.lean`, `Mbarrier.lean`, `Fence.lean`, `Trap.lean`, `Discard.lean`, `Stack.lean`, `Activemask.lean`, `Bar.lean`, `AddFloat.lean`, `AddHalf.lean`, `AddMixed.lean`, `Ld.lean`, `St.lean`, `Ret.lean`,
   `Bra.lean`, `Setp.lean`, `Call.lean`, `Fma.lean`, `Rcp.lean`, `Mul.lean`, `MulHalf.lean`,
   `Shfl.lean`, `Vote.lean`, `Mma.lean`, `MmaFloat.lean`. The header of each says which part of
   the instruction it defines and how it was checked. An instruction is one of the spec's:

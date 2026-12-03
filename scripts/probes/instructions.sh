@@ -3703,5 +3703,31 @@ probe ld-cluster-narrow-register           ok  'ld.shared::cluster.u32 %r, [%r2]
 # PART: an address register of 32 bits, which `ptxas` takes for shared memory
 probe st-cluster-narrow-register           ok  'st.shared::cluster.u32 [%r2], %r;'
 
+## activemask (9.7.15.12); examples in Tests/Instructions/Activemask.lean
+probe activemask                           ok  'activemask.b32 %br;'
+probe activemask-u32-register              ok  'activemask.b32 %r;'
+probe activemask-s32-register              ok  'activemask.b32 %s;'
+probe activemask-f32-register              ok  'activemask.b32 %f;'
+probe activemask-u64-register              err 'activemask.b32 %d;'
+probe activemask-b64-register              err 'activemask.b32 %bd;'
+probe activemask-u16-register              err 'activemask.b32 %h;'
+probe activemask-predicate                 err 'activemask.b32 %p;'
+probe activemask-u32                       err 'activemask.u32 %r;'
+probe activemask-b64                       err 'activemask.b64 %bd;'
+probe activemask-no-type                   err 'activemask %br;'
+probe activemask-bucket                    err 'activemask.b32 _;'
+probe activemask-component                 ok  'activemask.b32 %vb.x;'
+probe activemask-vector                    err 'activemask.b32 %vb;'
+probe activemask-constant                  err 'activemask.b32 0;'
+probe activemask-two                       err 'activemask.b32 %br, %br;'
+probe activemask-none                      err 'activemask.b32;'
+probe activemask-guard                     ok  '@%p activemask.b32 %br;'
+probe activemask-guard-not                 ok  '@!%p activemask.b32 %br;'
+# PART: a component of a vector register as destination, under a guard
+probe activemask-guard-component           ok  '@%p activemask.b32 %vb.x;'
+probe activemask-sync                      err 'activemask.sync.b32 %br;'
+probe activemask-type-twice                err 'activemask.b32.b32 %br;'
+probe activemask-special-register          err 'activemask.b32 %tid;'
+
 rm -rf "$dir"
 exit $fail

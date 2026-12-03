@@ -55,6 +55,7 @@ What each effect does:
 | `choices` | what the launch lists for the position of the instruction (`Launch.choices`), nothing if it lists nothing; `Sem.choice` takes the one that is listed, or asks the oracle which of several |
 | `accuracy` | the bound the launch lists under the name (`Launch.accuracy`), nothing if it lists none |
 | `sreg` | the value the launch and the position give (`Launch.sreg?`); for a register that changes while the launch runs, the next answer of the oracle; `unsupported` for a register the environment sets and the launch record does not list |
+| `activemask` | the next answer of the oracle, a mask of the lanes of the warp, held to what the model knows: the bit of the thread itself, and no bit of a thread that has exited or is not there (`activeOk`) |
 | `addrOf` | where the variable is for this thread (`Machine.addr?`); undefined if it has no storage |
 | `load`, `store` | the bytes in the memory the address is in for this thread (`Interp.locate`, `Machine.mem?`): its own local memory, the shared memory of its CTA, global, constant or parameter memory; or, for a generic or `.shared::cluster` address in the slice of another CTA of its cluster, the shared memory of that CTA if it is there (`Interp.home`); undefined if the access faults |
 | `choose` | the next answer of the oracle |
@@ -311,6 +312,19 @@ def clustered (id : ThreadId) (wait aligned : Bool) (t : Thread) (M : Machine) :
       .ok { t with cluster :=
         { t.cluster with arrived := t.cluster.arrived + 1,
                          stop := some ⟨false, aligned, (fr.func, fr.pc)⟩ } }
+
+/-- **A mask of the lanes of a warp can be what `activemask` gives thread `id`**: it has
+the bit of the thread, and every bit it has is of a thread of the warp that has not
+exited. "An active thread will contribute 1 for its entry in the result and exited or
+inactive or predicated-off thread will contribute 0" (9.7.15.12); the thread that
+executes the instruction is active, and its guard holds. Which of the other threads are
+active with it the model does not say: they take their steps one by one, and a thread
+that executes the instruction together with this one on the device may be before it or
+past it here. -/
+def activeOk (M : Machine) (id : ThreadId) (v : BitVec 32) : Bool :=
+  v.getLsbD (Launch.lane id.thread) &&
+    (List.range warpSize).all fun i =>
+      !v.getLsbD i || M.running ⟨id.cta, Launch.warp id.thread * warpSize + i⟩
 
 /-- The thread with what it brings recorded in the arrival it has just made. -/
 def brought (b : Brought) (t : Thread) : Thread :=
@@ -615,6 +629,12 @@ def handle (d : Decls) (id : ThreadId) : {ι : Type} → Eff ι → M ι
       | none   =>
         if r.source == .varying then askBits r.type.width s
         else unsupported "a special register the launch record does not list"
+  | _, .activemask => fun s =>
+    (thread id s).bind fun _ =>
+      (askBits 32 s).bind fun (v, s') =>
+        -- an answer that names a thread which has exited, or not the thread itself, is
+        -- none the device gives: under this oracle there is no run
+        if activeOk s.machine id v then .ok (v, s') else .error .noAnswer
   | _, .addrOf v => fun s =>
     if d.hasVar v then
       (thread id s).bind fun _ =>

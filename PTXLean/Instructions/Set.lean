@@ -14,6 +14,7 @@ public import PTXLean.Instructions.Fence
 public import PTXLean.Instructions.Trap
 public import PTXLean.Instructions.Discard
 public import PTXLean.Instructions.Stack
+public import PTXLean.Instructions.Activemask
 public import PTXLean.Instructions.AddFloat
 public import PTXLean.Instructions.AddHalf
 public import PTXLean.Instructions.AddMixed
@@ -87,6 +88,7 @@ inductive Form where
   | trap (f : Trap.Form)
   | discard (f : Discard.Form)
   | stack (f : Stack.Form)
+  | activemask (f : Activemask.Form)
   | atom (f : Atom.Form)
   | ld (f : Ld.Form)
   | ldVec (f : Ld.VecForm)
@@ -138,6 +140,7 @@ def decodeRest (cfg : Config) (i : LInstr) : Except DecodeError Form :=
   else if Trap.claims i then (Trap.decode i).map .trap
   else if i.opcode == "discard" then (Discard.decode cfg i).map .discard
   else if Stack.claims i then (Stack.decode cfg i).map .stack
+  else if i.opcode == "activemask" then (Activemask.decode i).map .activemask
   else if i.opcode == "szext" then (Szext.decode i).map .szext
   else if i.opcode == "vote" then (Vote.decode i).map .vote
   else decodeMore i
@@ -186,6 +189,7 @@ def features : Form → List Feature
   | .trap f => Trap.features f
   | .discard f => Discard.features f
   | .stack f => Stack.features f
+  | .activemask f => Activemask.features f
   | .atom f => Atom.features f
   | .ld f  => Ld.features f
   | .ldVec f => Ld.featuresVec f
@@ -228,6 +232,7 @@ def exec : Form → Prog Eff Control
   | .trap f => Trap.exec f
   | .discard f => Discard.exec f
   | .stack f => Stack.exec f
+  | .activemask f => Activemask.exec f
   | .atom f => Atom.exec f
   | .ld f  => Ld.exec f
   | .ldVec f => Ld.execVec f
@@ -306,6 +311,7 @@ def Form.typed : Form → Bool
   | .trap f => f.typed
   | .discard f => f.typed
   | .stack f => f.typed
+  | .activemask f => f.typed
   | .atom f => f.typed
   | .ld f  => f.typed
   | .ldVec f => f.typed
@@ -405,6 +411,10 @@ theorem typed_of_decodeRest {cfg : Config} {i : LInstr} {f : Form}
   · cases hc : Stack.decode cfg i with
     | error e => rw [hc] at h; cases h
     | ok g => rw [hc] at h; cases h; exact Stack.typed_of_decode hc
+  split at h
+  · cases hc : Activemask.decode i with
+    | error e => rw [hc] at h; cases h
+    | ok g => rw [hc] at h; cases h; exact Activemask.typed_of_decode hc
   · split at h
     · cases hz : Szext.decode i with
       | error e => rw [hz] at h; cases h

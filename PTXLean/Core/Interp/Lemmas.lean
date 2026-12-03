@@ -186,6 +186,35 @@ theorem run_sreg (r : SpecialReg) {s : Exec} {t : Thread} {v : BitVec r.type.wid
     run d id (Sem.sreg r) s = .ok (v, s) := by
   rw [Sem.sreg, run_perform]; simp only [handle, ht, hv]; rfl
 
+/-- **What `activemask` gives**, if it gives something: a mask with the bit of the thread
+and no bit of a thread that has exited or is not there (`activeOk`), in a state that
+differs by the answer of the oracle that was used. Nothing else is known of it. -/
+theorem run_activemask_ok {s s' : Exec} {v : BitVec 32}
+    (h : run d id Sem.activemask s = .ok (v, s')) :
+    activeOk s.machine id v = true ∧ askBits 32 s = .ok (v, s') := by
+  rw [Sem.activemask, run_perform] at h
+  simp only [handle] at h
+  cases ht : thread id s with
+  | error err => rw [ht] at h; cases h
+  | ok t =>
+    rw [ht] at h
+    simp only [Except.bind] at h
+    cases ho : askBits 32 s with
+    | error err => rw [ho] at h; cases h
+    | ok r =>
+      rw [ho] at h
+      simp only at h
+      split at h
+      · next hok => cases h; exact ⟨hok, rfl⟩
+      · cases h
+
+/-- A mask the oracle gives that fits is what `activemask` gives. -/
+theorem run_activemask {s s' : Exec} {t : Thread} {v : BitVec 32} (ht : thread id s = .ok t)
+    (ho : askBits 32 s = .ok (v, s')) (hok : activeOk s.machine id v = true) :
+    run d id Sem.activemask s = .ok (v, s') := by
+  rw [Sem.activemask, run_perform]
+  simp only [handle, ht, Except.bind, ho, hok, ↓reduceIte]
+
 theorem run_addrOf (v : VarRef) {s : Exec} {t : Thread} (hv : d.hasVar v = true)
     (ht : thread id s = .ok t) :
     run d id (Sem.addrOf v) s =
@@ -751,6 +780,21 @@ theorem handle_ok {ι : Type} (e : Eff ι) {s s' : Exec} {x : ι}
       · by_cases hv : (r.source == SpecialReg.Source.varying) = true
         · simp only [hv, ↓reduceIte] at h; exact asked (c := .bits r.type.width) h
         · simp only [hv] at h; cases h
+  | activemask =>
+    simp only [handle] at h
+    cases ht : thread id s with
+    | error err => rw [ht] at h; cases h
+    | ok t =>
+      rw [ht] at h
+      simp only [Except.bind] at h
+      cases ho : askBits 32 s with
+      | error err => rw [ho] at h; cases h
+      | ok r =>
+        rw [ho] at h
+        simp only at h
+        split at h
+        · cases h; exact asked (c := .bits 32) ho
+        · cases h
   | addrOf v =>
     simp only [handle] at h
     by_cases hd : d.hasVar v = true
@@ -1012,6 +1056,9 @@ theorem admitted_choose (c : Code) (ok : c.type → Prop) (s : Exec) :
 @[simp] theorem admitted_cluster (wait aligned sync : Bool) (s : Exec) :
     Admitted d id (Sem.cluster wait aligned sync) s :=
   (admitted_perform (.cluster wait aligned sync) s).mpr fun _ _ _ => trivial
+
+@[simp] theorem admitted_activemask (s : Exec) : Admitted d id Sem.activemask s :=
+  (admitted_perform .activemask s).mpr fun _ _ _ => trivial
 
 @[simp] theorem admitted_setCarry (k : FlagKind) (c : Bool) (s : Exec) :
     Admitted d id (Sem.setCarry k c) s :=

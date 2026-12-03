@@ -1328,10 +1328,23 @@ Outside the core:
         (`Step.participants`). (2) A warp of which some threads exited without arriving
         does not count at a barrier with a thread count (`Step.broken`), where the
         device takes the rest of the warp (`half warps` of `bar.py`).
+- [x] `activemask` (2026-12-03; decision 4 of the coverage pass). The effect
+      `activemask` asks the oracle for the mask, and the kernel holds the answer to the
+      bit of the executing thread and to the threads of the warp that have not exited
+      (`Interp.activeOk`); with another answer there is no run. `Instructions/Activemask.lean`:
+      `activemask.b32 d`, the destination a register of 32 bits or a component of one.
+      - Checked: 8 kernels on an RTX 5090 (`scripts/probes/activemask.py`): the mask is
+        of the threads that are there, without those that exited or whose guard
+        fails; two halves of a warp on two ways get the mask of their half; a warp of
+        which a half comes later gets the full mask. The same kernels in the model
+        with those masks as the answers (`Tests/Instructions/Activemask.lean`, 37
+        examples), and answers that do not fit; 23 forms against `ptxas`; a row of the
+        grid (60 instructions, 9720 cases).
+      - What the model does not say, by design: which other threads are in the mask.
+        The mask of the thread alone is an answer everywhere, and under a guard the
+        mask of all is one, where the device gives the threads whose guard holds.
 - [ ] Left of the coverage pass before the lock (with Astra's review of the five
       additions, 2026-12-03):
-      - an effect for `activemask` (decision 4): the oracle's answer has to be held to
-        the threads of the warp that have not exited, which an instruction cannot see;
       - of clusters, after the minimal part: the scope `.cluster`, `.multicast`, and
         the address instructions (`mapa`, `cvta`);
       - `ld` and `st` that name a synchronization (instruction work: the field is there);

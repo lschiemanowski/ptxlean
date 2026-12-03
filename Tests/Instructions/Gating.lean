@@ -11,7 +11,7 @@ The check of a module with the feature table of the instruction library
 (`Instructions.checkModule`, `PTXLean/Instructions/Features.lean`), on kernels of one
 instruction, under twelve PTX versions and six targets. It is a part of the grid on which
 the check was compared with `ptxas` (`scripts/probes/gating.py`, under the same names:
-eighteen versions and nine targets, 9558 cases, all in agreement but the four noted
+eighteen versions and nine targets, 9720 cases, all in agreement but the four noted
 there; `gating.py --model` repeats the comparison on all of them).
 
 Each example gives, for the versions 6.3, 6.4, 7.0, 7.5, 7.6, 7.8, 8.0, 8.1, 8.3, 8.6, 8.8
@@ -229,6 +229,9 @@ example : rows (ins "barrier" ["cluster", "arrive", "release"] [])
 -- barrier-cluster-acquire: `barrier.cluster.wait.acquire;`
 example : rows (ins "barrier" ["cluster", "wait", "acquire"] [])
     = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b001000, 0b001000, 0b001000, 0b001100, 0b001111, 0b001111] := by decide +kernel
+-- activemask: `activemask.b32 %br;`
+example : rows (ins "activemask" ["b32"] [.atom (.ident "%br")])
+    = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
 -- ld-cluster: `ld.shared::cluster.u32 %r, [%d];`
 example : rows (ins "ld" ["shared::cluster", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%d")]])
     = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b001000, 0b001000, 0b001000, 0b001000, 0b001100, 0b001111, 0b001111] := by decide +kernel

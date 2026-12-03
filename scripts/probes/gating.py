@@ -4,7 +4,7 @@ the model say the same?
 
 The feature table of the instruction library (`PTXLean/Instructions/Features.lean`) says
 when each feature is there. This assembles one-instruction kernels under 18 versions and
-9 targets, 9558 cases, and compares whether `ptxas` takes each with what was recorded on
+9 targets, 9720 cases, and compares whether `ptxas` takes each with what was recorded on
 2026-12-02 (CUDA 13.2). With `--model` it also computes the check of the model
 (`Instructions.checkModule`) for every case and compares it with what `ptxas` answers
 now: they agree on all cases but those of `KNOWN`.
@@ -128,6 +128,8 @@ CASES = [
    'ins "barrier" ["cluster", "arrive", "release"] []'),
   ('barrier-cluster-acquire', 'barrier.cluster.wait.acquire;',
    'ins "barrier" ["cluster", "wait", "acquire"] []'),
+  ('activemask', 'activemask.b32 %br;',
+   'ins "activemask" ["b32"] [.atom (.ident "%br")]'),
   ('ld-cluster', 'ld.shared::cluster.u32 %r, [%d];',
    'ins "ld" ["shared::cluster", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%d")]]'),
   ('st-cluster', 'st.shared::cluster.u32 [%d], %r;',
@@ -232,6 +234,7 @@ EXPECTED = {
   'barrier-cluster-wait': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
   'barrier-cluster-release': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
   'barrier-cluster-acquire': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
+  'activemask': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
   'ld-cluster': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
   'st-cluster': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
   'atom': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],

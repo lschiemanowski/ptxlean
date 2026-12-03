@@ -288,8 +288,8 @@ abbrev FeatureTable := Feature → Option Availability       -- supplied by PTXL
   the instructions that take it ask for that) and `.f64` (`sm_13`). The names of the other types are gated by nothing: they "cannot be used as
   fundamental types" and belong to the instructions that take them, each of which has a
   feature.
-- *Compared with `ptxas`* (`scripts/probes/gating.py`): 59 kernels of one instruction
-  under 18 versions from 6.3 to 9.2 and 9 targets from `sm_75` to `sm_120a`, 9558 cases.
+- *Compared with `ptxas`* (`scripts/probes/gating.py`): 60 kernels of one instruction
+  under 18 versions from 6.3 to 9.2 and 9 targets from `sm_75` to `sm_120a`, 9720 cases.
   `gating.py` compares `ptxas` with what was recorded, and `gating.py --model` computes
   the check of the model on every case and compares the two.
   The check of the model agrees on all but four, where `ptxas` takes `cp.async` with
@@ -1372,6 +1372,7 @@ program built from the primitives.
 | `readReg r` | `BitVec r.type.width` | undefined if a component was never written; predicates are width-1 registers | yes |
 | `writeReg r v` | nothing | | yes |
 | `readComp r i`, `writeComp r i v` | a component of a register | `i` is below the number of components, by its type | yes |
+| `activemask` | `BitVec 32` | the threads of the warp that are active with the thread, as the oracle says, with the bit of the thread and no bit of a thread that has exited or is not there; no run with another answer | yes |
 | `sreg r` | `BitVec r.type.width` | the kernel computes it, looks it up or asks the oracle | yes |
 | `exactOf r i`, `keepExact r i c` | the exact values a register component holds besides its bits, one for each element of a packed type, or none | for multiply-add fusion (8.6); every write of the component drops them | yes |
 | `carry k`, `setCarry k c` | the carry flag of the thread, as an instruction of the kind `k` (addition or subtraction); a flag of the other kind cannot be read (`unsupported`, D15) | reading it has no meaning in the model while it has no value (reported as undefined; the spec only withholds the value): before one of the instructions of 9.7.2 wrote it, and after a call began or returned | yes |
@@ -1399,8 +1400,31 @@ program built from the primitives.
 | `store acc addr n v` | nothing | undefined if the access faults. The bytes have a value afterwards | yes |
 
 Not yet placed: of the operations in flight that an `mbarrier` tracks, the arrive-on the
-system performs for `cp.async.mbarrier.arrive` (the complete-tx of a bulk copy is there);
-an effect for `activemask`.
+system performs for `cp.async.mbarrier.arrive` (the complete-tx of a bulk copy is there).
+
+- **`activemask` is an answer of the oracle, held to what the model knows** (2026-12-03;
+  decision 4 of the coverage pass). Which threads of a warp execute an instruction
+  together is not in the model: a thread takes its steps alone, and a schedule orders
+  them. A thread that is active with this one on the device may be before the
+  instruction or past it in a schedule of the model, so the place of another thread says
+  nothing about its bit. The effect `activemask` asks the oracle for the mask, and the
+  kernel accepts it if it has the bit of the executing thread and no bit of a lane whose
+  thread has exited or is not there (`Interp.activeOk`); with another answer there is no
+  run under that oracle, as for an allocation that does not fit. It is an effect because
+  an instruction cannot see which threads have exited. The check excludes no mask of
+  the device, in this sense: in a schedule that takes the steps of the threads which
+  execute the instruction together before any of them exits, as the device does, every
+  thread of the mask is running when one of them asks. (That the runs of a device are
+  runs of the model at all rests on everything else, 9.1; this says only that the check
+  does not take one away.) A statement about a kernel that uses the mask is about
+  `Run.Behaves` or `Run.Completes`, and so about every mask of this kind: an oracle
+  whose answer does not fit gives no behaviour, also at the last step of a schedule,
+  and that a launch can end needs an oracle that is shown to exist. This is weaker than
+  the device in two ways: a warp that comes to the instruction together gets the full
+  mask there, and under a guard the mask of the threads whose guard holds; and the
+  threads that execute it together get the same mask on the device, where the oracle
+  answers each of them by itself. *Rejected: computing the mask from where the threads are*, which
+  is the device's lockstep and not a fact of an interleaving.
 
 - **Five small additions from the coverage pass** (2026-12-03; `docs/coverage.md`, section
   3). Each is a field or a case, with a first instruction that uses it.
@@ -4057,3 +4081,4 @@ All on 2026-11-16.
 | The five small additions of the coverage pass: a launch a program stops is a failure of a third kind; an access says its synchronization and its proxy; an arrival can bring a predicate, reduced when the barrier completes, and arrivals are events of the trace; bytes can be without a value, and a load of them asks the oracle; a call has a stack. Decisions 2 to 6 of the pass confirmed (2026-12-03) | 7.2, 7.3, 8.2, 8.5; `docs/coverage.md` |
 | The minimal part of clusters: a generic or `.shared::cluster` access to an address in the slice of another CTA of the cluster is to that CTA's shared memory, if it is there (`Interp.home`); the barrier of a cluster is the arrival counts of its threads, with no record of its own, and a thread stands at `barrier.cluster.arrive` and `.wait` until its warp has come and, at a wait, the barrier has completed; an arrival with release semantics is before the waits for its completion in the trace (2026-12-03) | 7.3, 8.2, 8.5 |
 | An arrival at a barrier stays in the record of its thread when the thread exits, and is taken only by the completion of the barrier: a warp that arrived with `bar.arrive` and returned counts, as on the device; a completion can change a thread that has exited, which stays exited (2026-12-03) | 7.1, 8.5 |
+| `activemask` gives a mask the oracle says, held by the kernel to the bit of the thread itself and to the threads of the warp that have not exited; which threads are active together is not in the model (2026-12-03) | 8.2 |

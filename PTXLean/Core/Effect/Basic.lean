@@ -410,6 +410,13 @@ inductive Eff : Type → Type where
   | accuracy (name : String) : Eff (Option Rat)
   /-- Read a special register (chapter 10). -/
   | sreg (r : SpecialReg) : Eff (BitVec r.type.width)
+  /-- **The threads of the warp that are active with the thread** (`activemask`,
+  9.7.15.12): a mask with a bit for each lane. Which threads of a warp execute an
+  instruction together is not in the model, where a thread takes its steps alone: the
+  oracle says. The kernel holds its answer to what the model knows: the bit of the
+  executing thread is set, and no bit of a lane whose thread has exited or is not there
+  ("exited or inactive or predicated-off thread will contribute 0"). -/
+  | activemask : Eff (BitVec 32)
   /-- Where a variable is: the state space whose memory holds it and its offset there.
   Undefined if it has no storage. -/
   | addrOf (v : VarRef) : Eff (StateSpace × Nat)
@@ -486,6 +493,7 @@ def restore (p : Nat) : Prog Eff Unit := .perform (.restore p)
 def choices : Prog Eff (List Nat) := .perform .choices
 def accuracy (name : String) : Prog Eff (Option Rat) := .perform (.accuracy name)
 def sreg (r : SpecialReg) : Prog Eff (BitVec r.type.width) := .perform (.sreg r)
+def activemask : Prog Eff (BitVec 32) := .perform .activemask
 def addrOf (v : VarRef) : Prog Eff (StateSpace × Nat) := .perform (.addrOf v)
 def choose (c : Code) (ok : c.type → Prop := fun _ => True) : Prog Eff c.type :=
   .perform (.choose c ok)
