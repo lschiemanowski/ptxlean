@@ -1244,8 +1244,9 @@ is below; what was built:
   thread that starts it is after it by a way with a fence. This is how the fence is
   used: every thread that read a buffer executes the fence and they meet at a barrier,
   and one of them starts the copy that fills it again. The fence covers all memory
-  without a state space, global memory with `.global`, and the shared memory of the CTA
-  of the thread with `.shared::cta` or `.shared::cluster`. In the other direction
+  without a state space, global memory with `.global`, the shared memory of the CTA of
+  the thread with `.shared::cta`, and that of every CTA of its cluster with
+  `.shared::cluster`. In the other direction
   nothing is added: what is after an operation of the asynchronous proxy is after it
   through its completion, which is a fence already. *Rejected: the fence orders only for
   the thread that executes it and starts the copy.* Fewer edges, and safe; but then the
@@ -1263,18 +1264,72 @@ is below; what was built:
   issuing thread did not wait for itself, where that thread then arrives at the same
   object in a later phase. To add with care: the same sentence, read without the
   completion, would order a copy that is still in flight.
-  A memory fence (`membar`, `fence.sc`, `fence.acq_rel`, with `.acquire` or `.release`)
-  and `fence.proxy.alias` are events that order nothing: the Fence-SC order and the
-  acquire and release patterns of 8.8 are not in the model, and no location has two
-  addresses. Tried in `Tests/Instructions/Fence.lean` on traces written by hand, one for
+  `fence.proxy.alias` is an event that orders nothing: no location has two addresses.
+- *Memory fences, and the patterns of strong loads and stores* (2026-12-03;
+  `Trace.carryFence`, `Trace.carryOp`). What was missing of 8.8 and 8.9:
+  - *The Fence-SC order* is the order of the trace: `fence.sc` operations (and `membar`)
+    that are morally strong relative to each other, each with a scope that includes the
+    thread of the other, are ordered as they come. The spec asks of that order that it
+    is acyclic, relates every such pair and does not contradict the causality order
+    (8.9.3, 8.10.2), which the order of a run does. It is transitive through a fence.
+  - *Release and acquire patterns.* The trace remembers which bytes hold the write of a
+    release pattern that carries what is after (`Mark.holds`: a release operation of a
+    thread that is after; a strong write after a release fence of it; a strong write to
+    bytes that hold such a pattern of the same thread), and takes it away with the next
+    write to any of the bytes. A strong read of exactly those bytes that is morally
+    strong relative to the write observes it (8.9.2); with `.acquire` it completes the
+    pattern, and otherwise it is remembered (`Mark.seen`) for an acquire fence or an
+    acquire operation on the same bytes. The thread is then after if the first
+    operation of the one pattern and the last of the other are morally strong (8.9.4).
+    Before and after are of instructions (after a review, which had three cases against
+    the first version): a release pattern carries what came before the first
+    *instruction* of it, so not the other elements of a vector store with `.release`,
+    not the load of an atomic operation that releases, and not the release store itself
+    when a second store follows; an acquire pattern is for what comes after its last
+    instruction, so not for the store of an `atom.acquire`. The trace knows where a
+    thread begins an instruction (the event `at`; `Mark.busy`, `Mark.due`). One
+    operation that is the last of an acquire pattern and the first of a release pattern
+    passes on what it acquired: an `atom.acq_rel`, and a `fence.acq_rel`. A release
+    fence begins a pattern with every later strong write of its thread, and a release
+    operation with every later strong write to the same bytes (`Mark.released`,
+    `Mark.anchor`); each of several is kept, with its scope.
+  - *Not built: a write that is observed without a pattern.* "An operation X precedes an
+    operation Y in causality order if [...] for some operation Z, X precedes Z in
+    observation order, and Z precedes Y in proxy-preserved base causality order" (8.9.5):
+    a strong write that a morally strong read of another thread reads is before what
+    that thread does afterwards *to the same address through the generic proxy*. It was
+    built and taken out again after a review: carried along as "the thread is after" it
+    ordered operations at other addresses that overlap, and it let an atomic operation
+    that only observed a write pass it on as a release. It needs a condition at the far
+    end of the path, which the marks do not have. Fewer edges: a release store is not
+    ordered with a weak store of the thread that acquired from it.
+  - *The scope `.cluster`* is exact: an operation and a fence say which cluster their
+    thread is in (`Op.cluster`). *A proxy fence with `.shared::cluster`* covers the
+    shared memory of every CTA of the cluster (`Fence.asyncCluster`). *A vector access*
+    is an operation for each element (8.2.4, `Trace.pieces`).
+  - *Left out, each of them fewer edges:* the observation order through an atomic
+    operation of a third thread; the patterns of asynchronous operations.
+  - *To come with `red`, and then needed:* "atomic reductions conceptually perform a
+    strong read", which "does not form an acquire pattern" (8.11.1). A reduction that is
+    two accesses marked atomic, as `atom` is, would be taken for one that does: the
+    access has to say that it is a reduction.
+  - *Not built, and why:* the promise of `.uni`, "all active threads in a warp that are
+    currently executing this instruction have identical values for the guard predicate
+    and branch target". Which threads execute an instruction together is not in the
+    model (as for `activemask`), so a condition on the trace would have to say it of
+    threads that could: comparing the threads that came the same way misses threads
+    that came apart and together again, and comparing all that ever execute the
+    instruction rejects a loop. The forms under a guard stay `unsupported`, and the core
+    is locked without them (decided 2026-12-03): what a compiler writes, `bra.uni`
+    without a guard and a direct `call.uni`, is defined. Tried in `Tests/Instructions/Fence.lean` on traces written by hand, one for
   each rule, and in `Tests/Instructions/Mbarrier.lean` on a kernel of two threads that
   read a buffer which is filled twice (`read and refill` of `mbarrier.py`, with the
   result of an RTX 5090): synchronized with the fence, under three rules for who is next
   and two oracles, and not without it, with a fence for global memory, or with the
   fence of thread 0 before the barrier.
 - *Not built:* a proof of one of the properties for every schedule of a kernel (the
-  exchange kernel is the first to do it for); the other acquire and release patterns,
-  the Fence-SC order, and the proxies but for the above.
+  exchange kernel is the first to do it for); the proxies but for the above; what is
+  listed as left out above.
 
 Before (2026-11-25 to 2026-11-28): decided that events keep their qualifiers.
 Decided on 2026-11-25 that memory events are not produced apart: they are read off the
@@ -2979,20 +3034,32 @@ cannot check. Each is a named predicate, and theorems carry them as hypotheses.
 1. **`Synchronized trace`** (`Trace.Synchronized`, built 2026-12-02; 7.3): any two
    memory operations of different agents that overlap, at least one a store, are
    ordered by *happens-before*, computed from the trace: the order of an agent's own
-   operations, the completion of a barrier, and the initiation and the observed
-   completion of an asynchronous copy. (Planned first with more edges: a release
-   observed by an acquire, and thread start and end. They are not there; fewer edges
-   make the premise harder to have.)
+   operations, the completion of a barrier, the initiation and the observed completion
+   of an asynchronous copy, the phases of an `mbarrier`, the barrier of a cluster, and
+   (2026-12-03) the Fence-SC order, the release and acquire patterns of strong loads
+   and stores, and a strong write that is observed (7.3). Thread start and end are not
+   edges; fewer edges make the premise harder to have.
+   - *What the new edges ask of A1* (stated after a review). The Fence-SC order and
+     which write a read observes are taken from the run of the model: the order of its
+     trace, and the last write before the read. A statement about every schedule of
+     the model covers the device only if every execution of the device is one of them
+     with *its* Fence-SC order and *its* observations. That is part of what A1 assumes,
+     under its premise `Synchronized` and not under race freedom: strong operations
+     that are not ordered can behave as no interleaving does (the store-buffering
+     example of 8.10.6 with `fence.acq_rel`, where both loads return zero). It is as
+     unproved as the rest of A1.
    - *What the check is about* (stated after a review). The memories of the model: byte
      arrays that do not alias, one address for a byte. Two mappings of one allocation
      at different addresses would pass as disjoint; the model has none, and a launch
-     whose host memory has them is outside it. All operations are in the generic proxy.
-     Operations are compared by their bytes: a vector access is one operation on all its
-     bytes, and operations of different widths conflict when they share a byte.
+     whose host memory has them is outside it. Operations are in the generic proxy but for
+     those of a tracked bulk copy, which are in the asynchronous proxy (7.3).
+     Operations are compared by their bytes: a vector access is one operation for each
+     element (8.2.4; one on all its bytes until 2026-12-03), and operations of different
+     widths conflict when they share a byte.
    - *`RaceFree`* (`Trace.RaceFree`) is the spec's own notion (8.7.1): conflicting
-     operations are ordered, or morally strong relative to each other, which here means
-     both part of an atomic operation whose scope includes the other thread, on the
-     same bytes. A synchronized trace is race free (`Trace.raceFree_of_synchronized`).
+     operations are ordered, or morally strong relative to each other: both strong, an
+     atomic operation or a load or store that names a synchronization, each with a scope
+     that includes the thread of the other, through the same proxy, on the same bytes. A synchronized trace is race free (`Trace.raceFree_of_synchronized`).
      The counter (`Kernels/Counter`) is race free and not synchronized; its theorem is
      about the model under every schedule and does not rest on A1.
    - *Asynchronous copies.* The model performs a copy when it is initiated (8.5). A1 is
@@ -4082,3 +4149,4 @@ All on 2026-11-16.
 | The minimal part of clusters: a generic or `.shared::cluster` access to an address in the slice of another CTA of the cluster is to that CTA's shared memory, if it is there (`Interp.home`); the barrier of a cluster is the arrival counts of its threads, with no record of its own, and a thread stands at `barrier.cluster.arrive` and `.wait` until its warp has come and, at a wait, the barrier has completed; an arrival with release semantics is before the waits for its completion in the trace (2026-12-03) | 7.3, 8.2, 8.5 |
 | An arrival at a barrier stays in the record of its thread when the thread exits, and is taken only by the completion of the barrier: a warp that arrived with `bar.arrive` and returned counts, as on the device; a completion can change a thread that has exited, which stays exited (2026-12-03) | 7.1, 8.5 |
 | `activemask` gives a mask the oracle says, held by the kernel to the bit of the thread itself and to the threads of the warp that have not exited; which threads are active together is not in the model (2026-12-03) | 8.2 |
+| The trace has the Fence-SC order (the order of the run, between `fence.sc` operations that are morally strong), the release and acquire patterns of strong loads and stores and of fences (which bytes hold the write of a pattern, and which thread has read them), the scope `.cluster` exactly, a proxy fence for the shared memory of a cluster, and a vector access as one operation for each element. The promise of `.uni` is not built: which threads execute together is not in the model (2026-12-03) | 7.3 |

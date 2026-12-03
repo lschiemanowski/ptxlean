@@ -26,16 +26,18 @@ run has an event for it (`Core/Trace`).
 * **A memory fence**, with its semantics and its scope. "If the optional `.sem` qualifier
   is absent, `.acq_rel` is assumed by default." "On `sm_70` and higher `membar` is a
   synonym for `fence.sc`, and the `membar` levels `cta`, `gl` and `sys` are synonymous
-  with the `fence` scopes `cta`, `gpu` and `sys` respectively." The trace has the event
-  and orders nothing by it: the Fence-SC order, and the acquire and release patterns a
-  fence is part of (8.8), are not in the model.
+  with the `fence` scopes `cta`, `gpu` and `sys` respectively." The trace has the event,
+  and orders by it (`Trace.carryFence`): `fence.sc` operations that are morally strong are
+  ordered as the trace has them (the Fence-SC order, 8.9.3), and a fence with release or
+  acquire semantics is the first or the last operation of a release or an acquire
+  pattern (8.8), with the strong loads and stores of its thread.
 * **`fence.proxy.async`**: "the memory ordering is established between the async proxy
   and the generic proxy", "limited only to operations performed on objects in the state
   space specified. If no state space is specified, then the memory ordering applies on
   all state spaces." This one orders: what a thread did in the generic proxy before the
   fence is before a copy of the asynchronous proxy that is started after it
-  (`cp.async.bulk`; `Trace.step`). `.shared::cluster` is taken as the shared memory of
-  the CTA of the thread, which is the part of it the model has.
+  (`cp.async.bulk`; `Trace.step`). `.shared::cta` is the shared memory of the CTA of the
+  thread, and `.shared::cluster` that of every CTA of its cluster (`Fence.asyncCluster`).
 * **`fence.proxy.alias`**, for "memory accesses performed using virtually aliased
   addresses to the same memory location". The model has no such addresses: every
   location has one address in a memory. The event is there and orders nothing.
@@ -180,7 +182,7 @@ def parse (i : LInstr) : Except DecodeError Form :=
       | ["proxy", "async"]                    => .ok ⟨.async none, [asyncFeature]⟩
       | ["proxy", "async", "global"]          => .ok ⟨.async (some .global), [asyncFeature]⟩
       | ["proxy", "async", "shared::cta"]     => .ok ⟨.async (some .shared), [asyncFeature]⟩
-      | ["proxy", "async", "shared::cluster"] => .ok ⟨.async (some .shared), [asyncFeature]⟩
+      | ["proxy", "async", "shared::cluster"] => .ok ⟨.asyncCluster, [asyncFeature]⟩
       | [s] =>
         match scope? s with
         | some sc => .ok (memory .acqRel sc)

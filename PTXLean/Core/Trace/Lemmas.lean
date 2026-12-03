@@ -160,28 +160,29 @@ theorem id_of_mem_recorded {α : Type} {id : ThreadId} {p : Prog Eff α} {s : Ex
   · obtain ⟨q, _, hq⟩ := List.mem_flatMap.mp h
     rcases List.mem_append.mp hq with hq | hq
     · exact absurd hq (op_not_mem_deliveries q)
-    · have hq : ofPerformed id s q = some (.op o) := by simpa using hq
-      unfold ofPerformed at hq
+    · unfold ofPerformed at hq
       split at hq
-      · cases hq; rfl
-      · cases hq; rfl
-      · cases hq; rfl
-      · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp hq
+      · obtain ⟨_, _, e⟩ := List.mem_map.mp hq
+        cases e; rfl
+      · obtain ⟨_, _, e⟩ := List.mem_map.mp hq
+        cases e; rfl
+      · cases List.mem_singleton.mp hq; rfl
+      · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp (Option.mem_toList.mp hq)
         cases e
-      · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp hq
+      · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp (Option.mem_toList.mp hq)
         cases e
-      · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp hq
+      · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp (Option.mem_toList.mp hq)
         cases e
-      · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp hq
+      · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp (Option.mem_toList.mp hq)
         cases e
-      · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp hq
+      · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp (Option.mem_toList.mp hq)
         cases e
-      · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp hq
+      · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp (Option.mem_toList.mp hq)
         cases e
-      · obtain ⟨_, _, e⟩ := Option.bind_eq_some_iff.mp hq
+      · obtain ⟨_, _, e⟩ := Option.bind_eq_some_iff.mp (Option.mem_toList.mp hq)
         obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp e
         cases e
-      · exact id_of_ofMbar _ _ hq
+      · exact id_of_ofMbar _ _ (Option.mem_toList.mp hq)
       · cases hq
   · cases h
 
@@ -211,10 +212,12 @@ theorem scan_mono {bad bad' : Op → Op → Bool} (hb : ∀ x y, bad' x y = true
     scan bad x A tr = true → scan bad' x A tr = true
   | [], _, _ => rfl
   | .op y :: r, A, h => by
-    have h' : ((!bad x y || A.base.contains (.agent y.agent)) && scan bad x A r) = true := h
-    show ((!bad' x y || A.base.contains (.agent y.agent)) && scan bad' x A r) = true
+    have h' : ((!bad x y || A.base.contains (.agent y.agent)) &&
+        scan bad x (step x A (.op y)) r) = true := h
+    show ((!bad' x y || A.base.contains (.agent y.agent)) &&
+        scan bad' x (step x A (.op y)) r) = true
     rw [Bool.and_eq_true] at h' ⊢
-    refine ⟨?_, scan_mono hb x r A h'.2⟩
+    refine ⟨?_, scan_mono hb x r _ h'.2⟩
     cases hbad : bad' x y with
     | false => rfl
     | true =>
@@ -231,7 +234,7 @@ theorem scan_mono {bad bad' : Op → Op → Bool} (hb : ∀ x y, bad' x y = true
   | .acquire _ _ :: r, A, h => scan_mono hb x r _ h
   | .issue _ _ :: r, A, h => scan_mono hb x r _ h
   | .deliver _ _ _ :: r, A, h => scan_mono hb x r _ h
-  | .fence _ _ :: r, A, h => scan_mono hb x r _ h
+  | .fence _ _ _ :: r, A, h => scan_mono hb x r _ h
   | .clusterCome _ _ _ _ _ :: r, A, h => scan_mono hb x r _ h
   | .clusterGo _ _ _ _ _ _ :: r, A, h => scan_mono hb x r _ h
   | .exit _ :: r, A, h => scan_mono hb x r _ h
@@ -240,8 +243,8 @@ theorem checkFrom_mono {bad bad' : Op → Op → Bool} (hb : ∀ x y, bad' x y =
     ∀ (tr : List Event), checkFrom bad tr = true → checkFrom bad' tr = true
   | [], _ => rfl
   | .op x :: r, h => by
-    have h' : (scan bad x ⟨[.agent x.agent], []⟩ r && checkFrom bad r) = true := h
-    show (scan bad' x ⟨[.agent x.agent], []⟩ r && checkFrom bad' r) = true
+    have h' : (scan bad x ⟨seed x, []⟩ r && checkFrom bad r) = true := h
+    show (scan bad' x ⟨seed x, []⟩ r && checkFrom bad' r) = true
     rw [Bool.and_eq_true] at h' ⊢
     exact ⟨scan_mono hb x r _ h'.1, checkFrom_mono hb r h'.2⟩
   | .issue _ _ :: r, h => checkFrom_mono hb r h
@@ -254,7 +257,7 @@ theorem checkFrom_mono {bad bad' : Op → Op → Bool} (hb : ∀ x y, bad' x y =
   | .release _ _ :: r, h => checkFrom_mono hb r h
   | .acquire _ _ :: r, h => checkFrom_mono hb r h
   | .deliver _ _ _ :: r, h => checkFrom_mono hb r h
-  | .fence _ _ :: r, h => checkFrom_mono hb r h
+  | .fence _ _ _ :: r, h => checkFrom_mono hb r h
   | .clusterCome _ _ _ _ _ :: r, h => checkFrom_mono hb r h
   | .clusterGo _ _ _ _ _ _ :: r, h => checkFrom_mono hb r h
   | .exit _ :: r, h => checkFrom_mono hb r h

@@ -133,12 +133,12 @@ def shows (tr : Option (List Trace.Event)) : Option (Bool × Bool × Bool) :=
 -- word, the barrier that completes for it alone, the load of the word behind its record,
 -- the store of its second word, and its exit.
 example : trace 1 (each 8 [0] ++ each 1 [0] ++ each 3 [0])
-    = some [.at ⟨0, 0⟩ 0 0, .op ⟨⟨0, 0⟩, false, .param, 0, 8, none, none, none, .generic⟩, .at ⟨0, 0⟩ 0 1,
+    = some [.at ⟨0, 0⟩ 0 0, .op ⟨⟨0, 0⟩, false, .param, 0, 8, none, none, none, .generic, 0⟩, .at ⟨0, 0⟩ 0 1,
         .at ⟨0, 0⟩ 0 2, .at ⟨0, 0⟩ 0 3, .at ⟨0, 0⟩ 0 4, .at ⟨0, 0⟩ 0 5, .at ⟨0, 0⟩ 0 6,
-        .op ⟨⟨0, 0⟩, true, .global, 0x200000, 4, none, none, none, .generic⟩, .at ⟨0, 0⟩ 0 7,
+        .op ⟨⟨0, 0⟩, true, .global, 0x200000, 4, none, none, none, .generic, 0⟩, .at ⟨0, 0⟩ 0 7,
         .arrive ⟨0, 0⟩ 0, .barrier 0 0 [⟨0, 0⟩] true [⟨0, 0⟩], .at ⟨0, 0⟩ 0 8,
-        .op ⟨⟨0, 0⟩, false, .global, 0x200008, 4, none, none, none, .generic⟩, .at ⟨0, 0⟩ 0 9,
-        .op ⟨⟨0, 0⟩, true, .global, 0x200004, 4, none, none, none, .generic⟩, .at ⟨0, 0⟩ 0 10, .exit ⟨0, 0⟩] := by
+        .op ⟨⟨0, 0⟩, false, .global, 0x200008, 4, none, none, none, .generic, 0⟩, .at ⟨0, 0⟩ 0 9,
+        .op ⟨⟨0, 0⟩, true, .global, 0x200004, 4, none, none, none, .generic, 0⟩, .at ⟨0, 0⟩ 0 10, .exit ⟨0, 0⟩] := by
   decide +kernel
 -- Three threads, under the schedules above and one that stops on the way: synchronized,
 -- without a data race, and uniform.

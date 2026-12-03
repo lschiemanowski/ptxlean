@@ -294,8 +294,12 @@ inductive Fence where
   | alias
   /-- A proxy fence between the generic proxy and the asynchronous proxy
   (`fence.proxy.async`), in both directions: for the operations "on objects in the state
-  space specified", `.global` or `.shared`, and with none "on all state spaces". -/
+  space specified", `.global` or `.shared`, and with none "on all state spaces". `.shared`
+  is the shared memory of the CTA of the thread (`.shared::cta`). -/
   | async (space : Option StateSpace)
+  /-- The same for the shared memory of the cluster of the thread
+  (`fence.proxy.async.shared::cluster`): that of every CTA of the cluster. -/
+  | asyncCluster
 deriving DecidableEq, Repr
 
 /-- What happens after an instruction: the result of its program. -/

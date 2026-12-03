@@ -13,9 +13,10 @@ What a run did, as a list of events, and three properties of such a list
 * `at`: a thread executes the instruction at a place, a function and a position. One for
   each step a thread takes at an instruction, alone or with its group. The events of a
   thread, in order, are the way it took through the program.
-* `op`: a memory operation, a load or a store: the thread, the memory (`Place`), the
-  address in it, the number of bytes, and what an atomic operation says of itself
-  (`Access.atomic`).
+* `op`: a memory operation, a load or a store: the thread and its cluster, the memory
+  (`Place`), the address in it, the number of bytes, what an atomic operation says of
+  itself (`Access.atomic`), the synchronization a load or a store names, and the proxy.
+  An access to a vector is an operation for each element.
 * `arrive`: a thread signals its arrival at a barrier of its CTA.
 * `barrier`: a barrier of a CTA completes for these threads, whether one of them
   arrived by an aligned instruction, and which of them waited there.
@@ -28,7 +29,8 @@ What a run did, as a list of events, and three properties of such a list
   the object it is about (`Phase`).
 * `deliver`: an operation in flight that an `mbarrier` object tracks has completed: its
   signal was delivered to the object, in a phase.
-* `fence`: a thread executes a fence (`membar`, `fence`), with what it is about.
+* `fence`: a thread executes a fence (`membar`, `fence`), with what it is about and the
+  cluster of the thread.
 * `exit`: a thread has returned from its kernel.
 
 **Where they come from.** The trace is read off the run and is no part of it: `ofRun`
@@ -41,9 +43,11 @@ puts them); the events of a barrier and of a group are the kernel's, from what
 
 **Properties** (each a check on the list, and the proposition that it holds).
 
-* `Synchronized`: every two memory operations of different threads that overlap, one of
-  them a store, are ordered: the later one is by a thread that is after the earlier one
-  through its own order and barriers that completed (`later`). This is the premise of
+* `Synchronized`: every two memory operations of different agents (threads, and their
+  asynchronous copies) that overlap, one of them a store, are ordered: the later one is
+  by an agent that is after the earlier one, through its own order and what synchronizes
+  (`later`): barriers, copies and their completion, the phases of an `mbarrier`, the
+  Fence-SC order, and release and acquire patterns. This is the premise of
   assumption A1 (`docs/design.md`, 9.1), atomic operations included.
 * `RaceFree`: the same, except for two operations that are morally strong relative to
   each other (PTX ISA 8.7): both strong, each an atomic operation or a load or a store
@@ -142,7 +146,8 @@ fence, and the thread that starts the copy is after that fence, as the thread it
 through what orders threads. So every thread that has read a buffer can execute the fence
 and come to a barrier, and one of them fills the buffer again after it. The fence has to
 cover the memory: without a state space it covers all, with `.global` global memory, with
-`.shared::cta` or `.shared::cluster` the shared memory of the CTA of the thread. In the
+`.shared::cta` the shared memory of the CTA of the thread, and with `.shared::cluster`
+that of every CTA of its cluster. In the
 other direction nothing is added: what is after an operation of the asynchronous proxy
 is after it through its completion, which is a fence already.
 
@@ -151,10 +156,36 @@ or loads or stores the destination, with an instruction of its own before a copy
 executes the fence between, or one that is after it does.
 
 **A memory fence** (`membar`, `fence.sc`, `fence.acq_rel`, with `.acquire`, `.release`)
-is an event and orders nothing here: fewer edges, the safe side.
+orders in two ways (`carryFence`). `fence.sc` operations that are morally strong relative
+to each other are ordered as the trace has them: that is a Fence-SC order (8.9.3), acyclic
+and not against the causality order. And a fence with release or acquire semantics is the
+first or the last operation of a pattern, with the strong loads and stores of its thread.
 
-Not here: the other acquire and release patterns, the Fence-SC order, the proxies but
-for what is said of a tracked copy, and the scope `.cluster`, which is taken as `.cta`.
+**Release and acquire patterns** (8.8; `carryOp`, `carryFence`). A release pattern is a
+release operation, or a release fence or operation followed by a strong write; an acquire
+pattern is an acquire operation, or a strong read followed by an acquire fence or an
+acquire operation on the same bytes. "A release pattern X synchronizes with an acquire
+pattern Y, if a write operation in X precedes a read operation in Y in observation order,
+and the first operation in X and the last operation in Y are morally strong" (8.9.4); a
+write precedes a read in observation order if they are morally strong and the read reads
+what the write wrote (8.9.2), which in a run is the last write to those bytes before the
+read. So the trace remembers which bytes hold the write of a pattern (`Mark.holds`) and
+which thread has read such bytes with a strong load (`Mark.seen`), and what a thread did
+before the first operation of its release pattern is before what the other does after
+the last of its acquire pattern. Before and after are of instructions: the other
+operations of the instruction of a release operation are not before it, and the other
+half of an atomic operation that acquires is not after (`Mark.busy`, `Mark.due`, with
+the event `at` as the beginning of an instruction; the events a member of a group has
+for what it brings come before its `at`, and no collective form has a memory operation
+there).
+
+**Scopes.** An operation and a fence say which cluster their thread is in, so the scope
+`.cluster` is that of the threads of the cluster (8.5). A vector access is an operation
+for each element (8.2.4, `pieces`).
+
+Not here: the observation order through an atomic operation of a third thread; the
+patterns of asynchronous operations; the proxies but for what is said of a tracked copy
+(aliases, the tensormap, fabric and readonly proxies); the promise of `.uni`.
 And one edge the spec has for a tracked copy: a wait with acquire semantics makes visible
 "all `cp.async.bulk` asynchronous operations using the same `mbarrier` object requested
 prior, in program order, to `mbarrier.arrive` having release semantics during the
@@ -209,6 +240,10 @@ structure Op where
   sync   : Option Sync := none
   /-- The proxy the operation is made through (`Access.proxy`). -/
   proxy  : Proxy := .generic
+  /-- The cluster of the thread, as its number in the grid (`Launch.clusterIndex`): what
+  the scope `.cluster` of a strong operation is about. The shared memory an operation is
+  to is that of a CTA of this cluster. -/
+  cluster : Nat := 0
 deriving DecidableEq, Repr
 
 /-- Who performs an operation: a thread, or one of its asynchronous copies. -/
@@ -256,8 +291,8 @@ inductive Event where
   /-- The operation number `k` of thread `id`, which an `mbarrier` object tracks, has
   completed: its signal was delivered to the object in this phase. -/
   | deliver (id : ThreadId) (k : Nat) (p : Phase)
-  /-- Thread `id` executes a fence. -/
-  | fence (id : ThreadId) (f : Fence)
+  /-- Thread `id` executes a fence; `cluster` is the number of its cluster in the grid. -/
+  | fence (id : ThreadId) (f : Fence) (cluster : Nat)
   /-- Thread `id` comes to a `barrier.cluster` instruction: its `k`-th arrival (`wait`
   false), or the wait for its `k`-th arrival. `cluster` is the number of the cluster in
   the grid (`Launch.clusterIndex`); `sync` says that the instruction synchronizes memory
@@ -279,7 +314,7 @@ deriving DecidableEq, Repr
 initialization and an invalidation are beside the other operations on those bytes. -/
 def slot (id : ThreadId) (s : Exec) (space : Option StateSpace) (addr : Nat) : Op :=
   ⟨id, true, .of id .shared, (Interp.locate { space } addr s).2, Mbar.size, none, none, none,
-    .generic⟩
+    .generic, s.machine.launch.clusterIndex id.cta⟩
 
 /-- The event an operation of thread `id` on an `mbarrier` object is, with its answer: an
 arrival with release semantics, in the phase the object is in when it arrives; a wait with
@@ -323,38 +358,51 @@ def deliveries (id : ThreadId) (s : Exec) : Prog.Performed Eff → List Event
   | ⟨.track space addr _ _, ans⟩ => (ans.map (landed id s space addr)).getD []
   | _ => []
 
-/-- The event an effect of thread `id` is, if it is one: a memory operation, the
+/-- The parts of an access of `n` bytes at `addr` that are operations of their own: for a
+vector, its elements. "Memory operations with a vector data type are modeled as a set of
+equivalent memory operations with a scalar data type, executed in an unspecified order
+on the elements in the vector" (8.2.4). So an element of a vector access overlaps a scalar
+operation on it completely, and the two can be morally strong. -/
+def pieces (addr n : Nat) : Option Nat → List (Nat × Nat)
+  | some e =>
+    if e == 0 || n % e != 0 then [(addr, n)]
+    else (List.range (n / e)).map fun i => (addr + i * e, e)
+  | none   => [(addr, n)]
+
+/-- The memory operations an access of thread `id` is: one, or one for each element of a
+vector. -/
+def opsOf (id : ThreadId) (s : Exec) (write : Bool) (acc : Access) (addr n : Nat) :
+    List Event :=
+  (pieces (Interp.locate acc addr s).2 n acc.elem).map fun p =>
+    .op ⟨id, write, .of (Interp.home acc addr id s) (Interp.locate acc addr s).1, p.1, p.2,
+      acc.atomic, acc.copy, acc.sync, acc.proxy, s.machine.launch.clusterIndex id.cta⟩
+
+/-- The events an effect of thread `id` is: the memory operations of an access, the
 initiation of an asynchronous copy, a wait that saw copies complete, an arrival at an
 `mbarrier` with release semantics, or a wait at one with acquire semantics that was
-answered yes. `s` is the state the instruction begins in, for where an address is; which
-object an operation was on and the phase it was in is in the answer of the effect
-(`Mbar.Seen`). -/
-def ofPerformed (id : ThreadId) (s : Exec) : Prog.Performed Eff → Option Event
-  | ⟨.load acc addr n, _⟩    =>
-    some (.op ⟨id, false, .of (Interp.home acc addr id s) (Interp.locate acc addr s).1,
-      (Interp.locate acc addr s).2, n,
-      acc.atomic, acc.copy, acc.sync, acc.proxy⟩)
-  | ⟨.store acc addr n _, _⟩ =>
-    some (.op ⟨id, true, .of (Interp.home acc addr id s) (Interp.locate acc addr s).1,
-      (Interp.locate acc addr s).2, n,
-      acc.atomic, acc.copy, acc.sync, acc.proxy⟩)
+answered yes; none for most effects. `s` is the state the instruction begins in, for
+where an address is; which object an operation was on and the phase it was in is in the
+answer of the effect (`Mbar.Seen`). -/
+def ofPerformed (id : ThreadId) (s : Exec) : Prog.Performed Eff → List Event
+  | ⟨.load acc addr n, _⟩    => opsOf id s false acc addr n
+  | ⟨.store acc addr n _, _⟩ => opsOf id s true acc addr n
   -- "a weak write of an unstable indeterminate value" (9.7.10.20)
   | ⟨.discard acc addr n, _⟩ =>
-    some (.op ⟨id, true, .of id (Interp.locate acc addr s).1, (Interp.locate acc addr s).2, n,
-      none, acc.copy, acc.sync, acc.proxy⟩)
-  | ⟨.arrive a _ _ _, ans⟩   => ans.map fun _ => .arrive id a
-  | ⟨.bring a _ _ _, ans⟩    => ans.map fun _ => .arrive id a
-  | ⟨.initiate _ _, k⟩       => k.map (.initiate id)
-  | ⟨.await _, ks⟩           => ks.map (.observe id)
-  | ⟨.issue, k⟩              => k.map (.issue id)
-  | ⟨.fence f, ans⟩          => ans.map fun _ => .fence id f
-  -- an arrival that synchronizes: the next of the thread
+    [.op ⟨id, true, .of id (Interp.locate acc addr s).1, (Interp.locate acc addr s).2, n,
+      none, acc.copy, acc.sync, acc.proxy, s.machine.launch.clusterIndex id.cta⟩]
+  | ⟨.arrive a _ _ _, ans⟩   => (ans.map fun _ => .arrive id a).toList
+  | ⟨.bring a _ _ _, ans⟩    => (ans.map fun _ => .arrive id a).toList
+  | ⟨.initiate _ _, k⟩       => (k.map (.initiate id)).toList
+  | ⟨.await _, ks⟩           => (ks.map (.observe id)).toList
+  | ⟨.issue, k⟩              => (k.map (.issue id)).toList
+  | ⟨.fence f, ans⟩          =>
+    (ans.map fun _ => .fence id f (s.machine.launch.clusterIndex id.cta)).toList
   | ⟨.cluster wait _ sync, ans⟩ =>
-    ans.bind fun _ => (s.machine.thread? id).map fun th =>
+    (ans.bind fun _ => (s.machine.thread? id).map fun th =>
       .clusterCome id (s.machine.launch.clusterIndex id.cta) wait
-        (if wait then th.cluster.arrived else th.cluster.arrived + 1) sync
-  | ⟨.mbar space addr op, ans⟩ => ofMbar id s space addr op ans
-  | _ => none
+        (if wait then th.cluster.arrived else th.cluster.arrived + 1) sync).toList
+  | ⟨.mbar space addr op, ans⟩ => (ofMbar id s space addr op ans).toList
+  | _ => []
 
 variable {Form : Type u}
 
@@ -364,7 +412,7 @@ def recorded {α : Type} (m : LModule Form) (id : ThreadId) (p : Prog Eff α) (s
     List Event :=
   match Interp.decls? m s.machine id with
   | some d =>
-    (Interp.record d id p s).flatMap fun e => deliveries id s e ++ (ofPerformed id s e).toList
+    (Interp.record d id p s).flatMap fun e => deliveries id s e ++ ofPerformed id s e
   | none   => []
 
 /-- Where thread `id` is: a function and a position. -/
@@ -468,12 +516,13 @@ initiated it. -/
 def conflicts (x y : Op) : Bool :=
   x.agent != y.agent && x.overlaps y && (x.write || y.write)
 
-/-- The scope of a strong operation of thread `x` includes thread `y`. `.cluster` is
-taken as `.cta`, which is the narrower of the two. -/
-def includes (a : Sync) (x y : ThreadId) : Bool :=
-  match a.scope with
-  | .cta | .cluster => x.cta == y.cta
-  | .gpu | .sys     => true
+/-- The scope `σ` of a strong operation of thread `x`, of the cluster `cx`, includes
+thread `y` of the cluster `cy` (8.5). -/
+def reaches (σ : MemScope) (x : ThreadId) (cx : Nat) (y : ThreadId) (cy : Nat) : Bool :=
+  match σ with
+  | .cta        => x.cta == y.cta
+  | .cluster    => cx == cy
+  | .gpu | .sys => true
 
 /-- What the operation says of itself as a strong operation (8.4): what the atomic
 operation it is part of names, or what the load or the store names. None for a weak
@@ -490,8 +539,8 @@ executing the other operation", "both operations are performed via the same prox
 def morallyStrong (x y : Op) : Bool :=
   match x.strength, y.strength with
   | some a, some b =>
-    includes a x.id y.id && includes b y.id x.id && x.proxy == y.proxy && x.place == y.place &&
-      x.addr == y.addr && x.size == y.size
+    reaches a.scope x.id x.cluster y.id y.cluster && reaches b.scope y.id y.cluster x.id x.cluster &&
+      x.proxy == y.proxy && x.place == y.place && x.addr == y.addr && x.size == y.size
   | _, _ => false
 
 end Op
@@ -507,6 +556,35 @@ inductive Mark where
   | phase (p : Phase)
   | arrival (id : ThreadId) (a : Nat)
   | round (cluster k : Nat)
+  /-- A `fence.sc` of thread `id`, of the cluster `cluster`, with this scope: every
+  `fence.sc` after it in the Fence-SC order that is morally strong relative to it. -/
+  | sc (id : ThreadId) (cluster : Nat) (scope : MemScope)
+  /-- A release fence of thread `id` with this scope (`fence.release`, `fence.acq_rel`):
+  every strong write of the thread from then on is a release pattern with it. -/
+  | released (id : ThreadId) (cluster : Nat) (scope : MemScope)
+  /-- The bytes hold, now, what a release pattern wrote, through this proxy: a pattern of
+  thread `id`, whose first operation has the scope `first` and whose write has the scope
+  `write`. The next write to one of the bytes takes the mark away. A strong read of exactly these bytes that is morally strong relative to the
+  write observes it. -/
+  | holds (place : Place) (addr size : Nat) (proxy : Proxy) (id : ThreadId) (cluster : Nat)
+      (first write : MemScope)
+  /-- Thread `id` has made a strong read of these bytes that observed the write of a
+  release pattern of thread `by`, whose first operation has the scope `first`: an acquire
+  fence of the thread, or an acquire operation of it on these bytes, completes an acquire
+  pattern. -/
+  | seen (id : ThreadId) (place : Place) (addr size : Nat) («by» : ThreadId) (cluster : Nat)
+      (first : MemScope)
+  /-- An earlier release operation of thread `id` on these bytes, with this scope, that
+  carries what is after: every strong write of the thread to the same bytes from then on
+  is a release pattern with it. It says nothing of what the bytes hold, and stays when
+  they are written. -/
+  | anchor (id : ThreadId) (place : Place) (addr size : Nat) (scope : MemScope)
+  /-- Thread `id` is still in the instruction the operation is one of: what it does there
+  is not after the operation in the order of the program. -/
+  | busy (id : ThreadId)
+  /-- Thread `id` is after from its next instruction on: it has completed an acquire
+  pattern in the instruction it is in. -/
+  | due (id : ThreadId)
 deriving DecidableEq, Repr
 
 /-- **What is after an operation**: the agents everything of which from now on is after
@@ -519,15 +597,154 @@ structure After where
   fenced : List Mark := []
 deriving DecidableEq, Repr
 
-/-- The fence, executed by thread `j`, is a proxy fence between the generic and the
-asynchronous proxy that covers the memory `place`: one without a state space covers every
-memory, one with `.global` global memory, one with `.shared` the shared memory of the CTA
-of the thread. -/
-def covers (j : ThreadId) (place : Place) : Fence → Bool
+/-- The fence, executed by thread `j` of the cluster `cj`, is a proxy fence between the
+generic and the asynchronous proxy that covers the memory of the operation `x`: one
+without a state space covers every memory, one with `.global` global memory, one with
+`.shared::cta` the shared memory of the CTA of the thread, and one with
+`.shared::cluster` the shared memory of every CTA of its cluster (an operation on shared
+memory is by a thread of the cluster the memory belongs to). -/
+def covers (j : ThreadId) (cj : Nat) (x : Op) : Fence → Bool
   | .async none           => true
-  | .async (some .global) => place == .global
-  | .async (some .shared) => place == .shared j.cta
+  | .async (some .global) => x.place == .global
+  | .async (some .shared) => x.place == .shared j.cta
+  | .asyncCluster         =>
+    (match x.place with
+     | .shared _ => true
+     | _         => false) && x.cluster == cj
   | _                     => false
+
+/-- The two ranges of bytes of a memory have a byte in common. -/
+def meet (p : Place) (a n : Nat) (q : Place) (b k : Nat) : Bool :=
+  p == q && decide (a < b + k) && decide (b < a + n)
+
+/-- **What a memory fence carries along** (8.9.3, 8.9.4, 8.8), for thread `j` of the
+cluster `cj`.
+
+* `fence.sc` (and `membar`): "a `fence.sc` operation X synchronizes with a `fence.sc`
+  operation Y if X precedes Y in the Fence-SC order", which "relates every pair of
+  morally strong `fence.sc` operations". The order of a run is such an order: it is
+  acyclic, and it does not contradict the causality order, which is what the axiom asks
+  of it (8.10.2). So the thread is after if a `fence.sc` that is after came before in the
+  trace and the two are morally strong: each has a scope that includes the thread of the
+  other. And its own `fence.sc` is after if the thread is, also by this very fence: a
+  fence is one operation, and the order is transitive.
+* A fence with `.acquire` or `.acq_rel` after a strong read that observed the write of a
+  release pattern completes an acquire pattern: "a strong read on M followed by an acquire
+  memory fence in program order". The pattern synchronizes if "the first operation in X
+  and the last operation in Y are morally strong": the first of the release pattern and
+  this fence. The thread is after, from here on.
+* A fence with `.release` or `.acq_rel` of a thread that is after begins a release
+  pattern with every strong write of the thread that follows: "a release or
+  acquire-release memory fence followed by a strong write on M in program order", at any
+  distance. A `fence.acq_rel` that completes an acquire pattern begins one with what that
+  pattern brought: the fence is one operation, the last of the one pattern and the first
+  of the other, and the base causality order is transitive (8.9.5). -/
+def carryFence (S : List Mark) (j : ThreadId) (cj : Nat) (order : FenceOrder) (σ : MemScope) :
+    List Mark :=
+  let agent : Mark := .agent (j, none)
+  let bySc : Bool := order == .sc && S.any fun
+    | .sc i ci τ => Op.reaches τ i ci j cj && Op.reaches σ j cj i ci
+    | _          => false
+  let byPattern : Bool := (order == .acquire || order == .acqRel) && S.any fun
+    | .seen k _ _ _ i ci τ => k == j && Op.reaches τ i ci j cj && Op.reaches σ j cj i ci
+    | _                    => false
+  let S1 := if bySc || byPattern then agent :: S else S
+  let S2 := if order == .sc && (bySc || S.contains agent) then .sc j cj σ :: S1 else S1
+  if (order == .release || order == .acqRel) && (byPattern || S.contains agent) then
+    .released j cj σ :: S2
+  else S2
+
+/-- **What a memory operation carries along** (8.8, 8.9.2, 8.9.4, 8.9.5): the release and
+acquire patterns of loads and stores, and a write that is observed.
+
+A write takes away what was known of the bytes it writes (`holds`): a read of them now
+observes this write. A strong write `W` of a thread, not one of an asynchronous copy,
+is the write of a release pattern that carries what is after, once for each of these:
+
+* it is a release operation (`.release`, `.acq_rel`), and its thread is after and not in
+  the instruction of the operation still (`busy`), or will be after from its next
+  instruction on by this very instruction (`due`: an `atom.acq_rel`, which is one
+  operation, the last of the acquire pattern and the first of the release pattern). Such
+  an operation is remembered for the bytes (`anchor`);
+* a release fence of the thread is after (`released`);
+* a release operation of the thread on the same bytes is (`anchor`): "a release or
+  acquire-release operation on M followed by a strong write on M in program order".
+
+"Any memory synchronization established by a release pattern only affects operations
+occurring in program order before the first instruction in that pattern": so not the
+other operations of the instruction of a release operation, the elements of a vector
+store or the load of an atomic operation, and not the release operation itself.
+
+A strong read `R` of exactly the bytes a release pattern wrote, through the same proxy,
+that is morally strong relative to the write observes it: "a write W precedes a read R in
+observation order if R and W are morally strong and R reads the value written by W". If
+`R` is an acquire operation (`.acquire`, `.acq_rel`) the acquire pattern is complete, and
+synchronizes if the first operation of the release pattern and `R` are morally strong.
+Otherwise the read is remembered (`seen`), for an acquire fence, or for an acquire
+operation on the same bytes, which is checked here too: "a strong read on M followed by
+an acquire operation on M in program order". The thread is after from its next
+instruction on (`due`): "only affects operations occurring in program order after the
+last instruction in that pattern", which the other half of an atomic operation is not.
+
+Not here (fewer edges): the observation order through an atomic operation of a third
+thread ("for some atomic operation Z, W precedes Z and Z precedes R"); the patterns of an
+asynchronous operation; and the second way of the causality order, through a write that
+is observed without a pattern ("for some operation Z, X precedes Z in observation order,
+and Z precedes Y in proxy-preserved base causality order", 8.9.5), which holds only for a
+later operation to the same address through the generic proxy: a condition at the far
+end of the path, which this way of carrying "after" along does not have. A read that
+completes an acquire pattern is remembered as well (`seen`), which adds nothing. To come with `red`: "atomic reductions conceptually perform
+a strong read", which "does not form an acquire pattern" (8.11.1); the access will have
+to say that it is one, or this rule would order what the spec does not. -/
+def carryOp (S : List Mark) (o : Op) : List Mark :=
+  let cleared :=
+    if o.write then S.filter fun
+      | .holds p a n _ _ _ _ _ => !meet p a n o.place o.addr o.size
+      | _                      => true
+    else S
+  match o.strength with
+  | none    => cleared
+  | some sy =>
+    if o.copy.isSome then cleared
+    else if o.write then
+      let carries : Bool := (sy.order == .release || sy.order == .acqRel) &&
+        ((S.contains (.agent (o.id, none)) && !S.contains (.busy o.id)) || S.contains (.due o.id))
+      let firsts : List MemScope :=
+        (if carries then [sy.scope] else []) ++ S.filterMap fun
+          | .released j _ σ   => if j == o.id then some σ else none
+          | .anchor j p a n σ =>
+            if j == o.id && p == o.place && a == o.addr && n == o.size then some σ else none
+          | _                 => none
+      (if carries then [Mark.anchor o.id o.place o.addr o.size sy.scope] else []) ++
+        firsts.map (fun σ => .holds o.place o.addr o.size o.proxy o.id o.cluster σ sy.scope) ++
+        cleared
+    else
+      -- the two are morally strong: the scope `τ` of thread `j`, and that of this read
+      let strong (j : ThreadId) (cj : Nat) (τ : MemScope) : Bool :=
+        Op.reaches τ j cj o.id o.cluster && Op.reaches sy.scope o.id o.cluster j cj
+      let acquires : Bool := sy.order == .acquire || sy.order == .acqRel
+      -- the release patterns whose write this read observes: the thread, and the scope
+      -- of the first operation
+      let observed : List (ThreadId × Nat × MemScope) := S.filterMap fun
+        | .holds p a n px j cj σ τ =>
+          if p == o.place && a == o.addr && n == o.size && px == o.proxy && strong j cj τ then
+            some (j, cj, σ)
+          else none
+        | _ => none
+      let before : Bool := S.any fun
+        | .seen k p a n j cj σ =>
+          k == o.id && p == o.place && a == o.addr && n == o.size && strong j cj σ
+        | _ => false
+      let now : Bool := observed.any fun y => strong y.1 y.2.1 y.2.2
+      let seen : List Mark :=
+        observed.map fun y => .seen o.id o.place o.addr o.size y.1 y.2.1 y.2.2
+      if acquires && (now || before) then .due o.id :: (seen ++ S) else seen ++ S
+
+/-- What is after an operation to begin with: its agent, with everything it does from now
+on. For an operation of a thread, the thread is still in the instruction of the operation
+(`busy`). -/
+def seed (x : Op) : List Mark :=
+  .agent x.agent :: (if x.copy.isSome then [] else [.busy x.id])
 
 /-- **What carries "after" along**, in the generic proxy: given the agents and the phases
 that are after some operation, those that are after it when one more event has happened.
@@ -566,6 +783,12 @@ def carry (S : List Mark) : Event → List Mark
     if !wait && sync && S.contains (.agent (j, none)) then .round c k :: S else S
   | .clusterGo j c wait k _ _ =>
     if wait && S.contains (.round c k) then .agent (j, none) :: S else S
+  | .fence j (.memory order σ) cj => carryFence S j cj order σ
+  | .op o => carryOp S o
+  -- A thread begins its next instruction: it is in the instruction of the operation no
+  -- more, and after if it was to be.
+  | .at j _ _ =>
+    (S.filter (· != .busy j)).map fun m => if m == .due j then .agent (j, none) else m
   | _ => S
 
 /-- **What is after the operation `x`**, when one more event has happened. What `carry`
@@ -589,10 +812,10 @@ says, for what is after and for what is after by a way with a fence alike, and:
   `x` of the generic proxy if the thread is after by a way with a fence. -/
 def step (x : Op) (A : After) : Event → After
   | .deliver j k p => if x.agent == (j, some k) then { A with base := .phase p :: A.base } else A
-  | .fence j f =>
-    if covers j x.place f && A.base.contains (.agent (j, none)) then
+  | .fence j f cj =>
+    if covers j cj x f && A.base.contains (.agent (j, none)) then
       { A with fenced := .agent (j, none) :: A.fenced }
-    else A
+    else ⟨carry A.base (.fence j f cj), carry A.fenced (.fence j f cj)⟩
   | .issue j k =>
     if (if x.proxy == .async then A.base else A.fenced).contains (.agent (j, none)) then
       { A with base := .agent (j, some k) :: A.base }
@@ -605,16 +828,19 @@ def later (x : Op) : List Event → After → After
   | e :: r, A => later x r (step x A e)
 
 /-- Every later operation that is `bad` beside `x` is by an agent that is after `x`; `A`
-is what is after it so far. -/
+is what is after it so far. An operation is looked at with what is after before it, and
+then carries along (`carryOp`). -/
 def scan (bad : Op → Op → Bool) (x : Op) : After → List Event → Bool
   | _, []         => true
-  | A, .op y :: r => (!bad x y || A.base.contains (.agent y.agent)) && scan bad x A r
+  | A, .op y :: r =>
+    (!bad x y || A.base.contains (.agent y.agent)) && scan bad x (step x A (.op y)) r
   | A, e :: r     => scan bad x (step x A e) r
 
-/-- Every two operations that are `bad` beside each other are ordered, from here on. -/
+/-- Every two operations that are `bad` beside each other are ordered, from here on. What
+is after an operation begins with `seed`. -/
 def checkFrom (bad : Op → Op → Bool) : List Event → Bool
   | []          => true
-  | .op x :: r  => scan bad x ⟨[.agent x.agent], []⟩ r && checkFrom bad r
+  | .op x :: r  => scan bad x ⟨seed x, []⟩ r && checkFrom bad r
   | _ :: r      => checkFrom bad r
 
 /-- Every two operations that are `bad` beside each other are ordered. -/

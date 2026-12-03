@@ -1306,7 +1306,7 @@ def fences (order : List Nat) : Option (List (Nat × PTX.Fence)) :=
     | .ok (_, ids) =>
       some ((Trace.ofRun PTX.Instructions.semantics m ids ⟨M, prompt⟩).filterMap fun e =>
         match e with
-        | .fence j x => some (j.thread, x)
+        | .fence j x _ => some (j.thread, x)
         | _          => none)
 
 example : fences [0, 1] = some [(1, .async (some .shared)), (0, .async (some .shared))] := by

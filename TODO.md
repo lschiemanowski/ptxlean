@@ -1125,9 +1125,8 @@ Outside the core:
         defined; `ptxas` rejects it, and the model follows `ptxas` where it is narrower.
       - `Fence.step` (`Instructions/Steps.lean`): a step of a fence goes on and changes
         nothing.
-      - Not built: the Fence-SC order (`fence.sc` and `membar` of two threads
-        synchronize in the order they are executed); the acquire and release patterns a
-        fence is part of (8.8).
+      - Built since (2026-12-03, the entry "The missing rules of the trace"): the
+        Fence-SC order, and the acquire and release patterns a fence is part of (8.8).
 - [ ] `mbarrier`, what is left:
       - the edge from a tracked copy to a waiter through a release arrival of its
         issuer (9.7.15.16.19, third point), where the completion landed in an earlier
@@ -1294,8 +1293,8 @@ Outside the core:
         order through such a fence to an operation on a peer's shared memory is not
         seen (the check says less, not more); an address register of 32 bits, which
         `ptxas` takes for shared memory, is not defined (for no state space).
-      - Not done: the scope `.cluster` of a strong operation (taken as `.cta` in the
-        trace); `mapa`, `cvta`, `mov` of the address of a variable; `.shared::cluster`
+      - Not done (the scope `.cluster` and the proxy fence for a cluster are done
+        since, 2026-12-03): `mapa`, `cvta`, `mov` of the address of a variable; `.shared::cluster`
         on vector accesses, `atom`, `cp.async.bulk`, `mbarrier`; laws for these steps;
         `.multicast`.
 - [x] An arrival stays when its thread exits (2026-12-03). `Thread.halt` keeps the
@@ -1343,6 +1342,58 @@ Outside the core:
       - What the model does not say, by design: which other threads are in the mask.
         The mask of the thread alone is an answer everywhere, and under a guard the
         mask of all is one, where the device gives the threads whose guard holds.
+- [x] The missing rules of the trace (2026-12-03), `Core/Trace/Basic.lean`:
+      - the Fence-SC order (`carryFence`, `Mark.sc`): `fence.sc` operations that are
+        morally strong are ordered as the trace has them;
+      - release and acquire patterns (8.8; `carryOp`, `Mark.released`, `Mark.holds`,
+        `Mark.seen`): a release operation, or a release fence or operation and a strong
+        write; an acquire operation, or a strong read and an acquire fence or operation;
+        the read has to observe the write, and the first and the last operation of the
+        two patterns have to be morally strong;
+      - the scope `.cluster` exactly (`Op.cluster`, `Op.reaches`; the event of a fence
+        has the cluster of its thread);
+      - `fence.proxy.async.shared::cluster` covers the shared memory of every CTA of
+        the cluster (`Fence.asyncCluster`);
+      - a vector access is an operation for each element (`Trace.pieces`), and
+        `ofPerformed` gives a list of events.
+      - Checked on traces written by hand, each rule with the cases in which it must
+        not order (`Tests/Instructions/Fence.lean`). No instruction makes
+        a strong load or store yet (`ld` and `st` with `.relaxed`, `.acquire`,
+        `.release` are instruction work), so no kernel exercises the patterns but
+        through `atom`.
+      - Left out, fewer edges each: the observation order through an atomic operation
+        of a third thread; the patterns of asynchronous operations.
+      - To do with `red`, or the trace orders what the spec does not: the strong read
+        of a reduction "does not form an acquire pattern" (8.11.1); the access has to
+        say that it is a reduction.
+      - Astra's review (2026-12-03) had three cases against the first version, all of
+        one kind: something inside an instruction taken as before or after it (the
+        elements of a vector store with `.release`; the store of an `atom.acquire`; a
+        release store followed by a second store). The rules are about instructions
+        now: the trace knows where a thread begins one (`Mark.busy`, `Mark.due`).
+        Also from the review: every release fence and every release operation that
+        can begin a pattern is kept (`Mark.anchor`); a `fence.acq_rel` passes on what
+        it acquired; and what the new edges ask of assumption A1 is written down
+        (`docs/design.md`, 9.1).
+      - Built and taken out again after the second review: a strong write that a
+        morally strong read observes orders by itself, without a pattern (8.9.5, second
+        way of the causality order). It holds for a later operation to the same address
+        through the generic proxy only, a condition at the far end of the path, which
+        the marks do not have; as "the thread is after" it ordered too much. Fewer
+        edges without it.
+      - Noted from the second review: the events a member of a group has for what it
+        brings (`meets`, `offer`) come before its `at`. No collective form has a memory
+        operation there; one that gets one needs the `at` first.
+      - Not built: the promise of `.uni` (`bra.uni`, `call.uni` under a guard,
+        `ret.uni`). Which threads execute an instruction together is not in the model,
+        and no condition on the trace was found that is neither unsound (threads that
+        came the same way: misses threads that came apart and together again) nor
+        useless (all executions of the instruction: rejects a loop). The forms stay
+        `unsupported`. Decided on 2026-12-03: the core is locked without it, and
+        without an event kept ready for it. Compilers write `.uni` where it holds
+        trivially (an unconditional `bra.uni`, a direct `call.uni`), which is defined.
+        If it is ever to be built, the trace needs an event for the outcome of such a
+        branch: one event and one effect.
 - [ ] Left of the coverage pass before the lock (with Astra's review of the five
       additions, 2026-12-03):
       - of clusters, after the minimal part: the scope `.cluster`, `.multicast`, and
@@ -1370,9 +1421,5 @@ Outside the core:
         addresses of a freed region off the list, which is right while no other memory
         has such bytes; to change with the first that has (`.ignore_oob` of a bulk copy
         leaves bytes of shared memory "indeterminate");
-      - the trace does not split a vector access into its elements (`Access.elem` is
-        not in `Trace.Op`): to do before a vector load or store that names a
-        synchronization is defined, since such an element can be morally strong beside
-        a scalar operation on it (8.2.4);
       - laws for the steps of the new instructions.
 - [ ] Review, then lock: CI rejects changes under `PTXLean/Core`

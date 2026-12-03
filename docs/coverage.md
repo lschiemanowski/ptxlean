@@ -285,7 +285,8 @@ instructions are behind it, and what is proposed.
    `Uniform`, and no change of a step. **Confirmed on 2026-12-03.** The answer for
    `activemask` has to be held to the threads of the warp that have not exited, which an
    instruction cannot see, so it is an effect of its own (built on 2026-12-03,
-   `Eff.activemask`, `Interp.activeOk`). The promise of `.uni` is not built.
+   `Eff.activemask`, `Interp.activeOk`). The promise of `.uni` is not built, and the core
+   is locked without it (decided 2026-12-03; `docs/design.md`, 7.3).
 
 5. **The scope of an atomic operation.** With `.cta` or `.cluster` two operations of
    threads outside each other's scope are not atomic to each other (already listed for

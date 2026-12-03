@@ -1061,7 +1061,7 @@ arrival is not before anything by the barrier, and it is not after anything by i
 open Trace in
 /-- A store or a load of thread `j` of the word. -/
 def acc (j : Nat) (write : Bool) : Trace.Event :=
-  .op ⟨⟨0, j⟩, write, .global, 64, 4, none, none, none, .generic⟩
+  .op ⟨⟨0, j⟩, write, .global, 64, 4, none, none, none, .generic, 0⟩
 
 open Trace in
 /-- Threads 0 and 1 arrive at barrier 0, thread 0 to wait, and the barrier completes. -/
