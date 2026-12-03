@@ -376,6 +376,18 @@ example : run ([put] ++ meet ++
     some (.inl (.failed (.undefined (.fault .shared (.unmapped 16778240 8))))) := by
   decide +kernel
 
+-- Without a state space such an address is a generic one, of the shared memory of the
+-- other CTA, which the access to the variable's own memory is not: the form is not
+-- defined (`Addr.eval`, `Windows.keeps`). Not probed on the device.
+example : run ([put] ++ meet ++
+      [ins "ld" ["u64"] [r "%y", .brackets [.atom (.sum "s" (.int 16777216))]] (gd "%p"),
+       ins "ld" ["u64"]
+        [r "%y", .brackets [.atom (.sum "s" (.un .neg (.int 16777216)))]] (gd "%p" true)] ++
+      out ++ meet) 1 [c0, c1] =
+    some (.inl (.failed (.unsupported
+      "an address without a state space, formed from a variable, that leaves the memory of the variable"))) := by
+  decide +kernel
+
 /-! The other CTA has to be there. Without a meeting, which of these happens is a matter
 of the schedule, so a kernel that reaches into its peer without making sure of it has a
 behaviour that is undefined. (`put` is at position 12, the load at 13.) -/

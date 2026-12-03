@@ -715,7 +715,7 @@ theorem ldX (h : Step.InCall s id fr rest) (pre : Pre fr 0)
       Pre fr' 1 ∧ Step.Kept id s s' ∧ fr'.readReg rPx = some x := by
   have hat : Step.At linked id s st0 (declsAt st0) := at_ h pre.func pre.pc pre.phase _
   obtain ⟨s1, hb, h1, k1⟩ := PTX.Instructions.Ld.step_param fLdX (r := rPx) (v := vX)
-    (place := p0) (bytes := arg 8 x) h hat (Step.guardHolds_of_none guard0 s) form0 rfl rfl
+    (place := p0) (bytes := arg 8 x) h hat (Step.guardHolds_of_none guard0 s) form0 rfl rfl rfl
     hasVar0 rfl rfl (pre.func.trans P.entry.symm) (pre.noAddr 0 (by decide)) P.place0
     (by rw [P.regions]; simp) P.wf P.pos (arg_size 8 x) P.al0 P.lt0 P.b0
     (h.writes_reg (fit := .wide) (r := rPx) rfl (by decide) (hasReg _ _ (by decide +kernel)))
@@ -729,7 +729,7 @@ theorem ldY (h : Step.InCall s id fr rest) (pre : Pre fr 1)
       Pre fr' 2 ∧ Step.Kept id s s' ∧ fr'.readReg rPx = some x' ∧ fr'.readReg rPy = some y := by
   have hat : Step.At linked id s st1 (declsAt st1) := at_ h pre.func pre.pc pre.phase _
   obtain ⟨s1, hb, h1, k1⟩ := PTX.Instructions.Ld.step_param fLdY (r := rPy) (v := vY)
-    (place := p1) (bytes := arg 8 y) h hat (Step.guardHolds_of_none guard1 s) form1 rfl rfl
+    (place := p1) (bytes := arg 8 y) h hat (Step.guardHolds_of_none guard1 s) form1 rfl rfl rfl
     hasVar1 rfl rfl (pre.func.trans P.entry.symm) (pre.noAddr 1 (by decide)) P.place1
     (by rw [P.regions]; simp) P.wf P.pos (arg_size 8 y) P.al1 P.lt1 P.b1
     (h.writes_reg (fit := .wide) (r := rPy) rfl (by decide) (hasReg _ _ (by decide +kernel)))
@@ -745,7 +745,7 @@ theorem ldOut (h : Step.InCall s id fr rest) (pre : Pre fr 2)
       fr'.readReg rPo = some out := by
   have hat : Step.At linked id s st2 (declsAt st2) := at_ h pre.func pre.pc pre.phase _
   obtain ⟨s1, hb, h1, k1⟩ := PTX.Instructions.Ld.step_param fLdOut (r := rPo) (v := vOut)
-    (place := p2) (bytes := arg 8 out) h hat (Step.guardHolds_of_none guard2 s) form2 rfl rfl
+    (place := p2) (bytes := arg 8 out) h hat (Step.guardHolds_of_none guard2 s) form2 rfl rfl rfl
     hasVar2 rfl rfl (pre.func.trans P.entry.symm) (pre.noAddr 2 (by decide)) P.place2
     (by rw [P.regions]; simp) P.wf P.pos (arg_size 8 out) P.al2 P.lt2 P.b2
     (h.writes_reg (fit := .wide) (r := rPo) rfl (by decide) (hasReg _ _ (by decide +kernel)))
@@ -762,7 +762,7 @@ theorem ldN (h : Step.InCall s id fr rest) (pre : Pre fr 3)
       fr'.readReg rPo = some o' ∧ fr'.readReg rN = some n := by
   have hat : Step.At linked id s st3 (declsAt st3) := at_ h pre.func pre.pc pre.phase _
   obtain ⟨s1, hb, h1, k1⟩ := PTX.Instructions.Ld.step_param fLdN (r := rN) (v := vN)
-    (place := p3) (bytes := arg 4 n) h hat (Step.guardHolds_of_none guard3 s) form3 rfl rfl
+    (place := p3) (bytes := arg 4 n) h hat (Step.guardHolds_of_none guard3 s) form3 rfl rfl rfl
     hasVar3 rfl rfl (pre.func.trans P.entry.symm) (pre.noAddr 3 (by decide)) P.place3
     (by rw [P.regions]; simp) P.wf P.pos (arg_size 4 n) P.al3 P.lt3 P.b3
     (h.writes_reg (fit := .wide) (r := rN) rfl (by decide) (hasReg _ _ (by decide +kernel)))

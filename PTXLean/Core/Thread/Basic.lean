@@ -290,8 +290,8 @@ the commit operation", and a wait is for "only N or fewer of the most recent
 cp.async-groups" to be pending.
 
 The copies of a thread are numbered in the order it initiates them. Kept here is which of
-them are in no group yet, and the groups that no wait has seen complete. The bytes are
-not kept: a copy is performed when it is initiated (`Instructions/CpAsync.lean` says why
+them are in no group yet, the groups that no wait has seen complete, and the copies of
+the groups a wait has seen complete. The bytes are not kept: a copy is performed when it is initiated (`Instructions/CpAsync.lean` says why
 that is enough), and what is in flight shows in the trace of a run
 (`Core/Trace/Basic.lean`). -/
 structure Copies where
@@ -303,9 +303,16 @@ structure Copies where
   /-- The groups that no wait has seen complete, the oldest first: the numbers of the
   copies of each. -/
   groups : List (List Nat) := []
+  /-- The copies of the groups that a wait has seen complete. An arrival of the system for
+  the copies of the thread comes after these too (`cp.async.mbarrier.arrive`). -/
+  past   : List Nat := []
 deriving DecidableEq, Repr
 
 namespace Copies
+
+/-- The copies the thread has initiated: those in no group, those of the groups no wait
+has seen complete, and those of the groups a wait has. -/
+def all (c : Copies) : List Nat := c.fresh.map (·.1) ++ c.groups.flatten ++ c.past
 
 /-- A copy to `n` bytes at `dst` is initiated. -/
 def initiate (c : Copies) (dst n : Nat) : Copies :=
@@ -328,9 +335,10 @@ def commit (c : Copies) : Copies :=
 /-- The copies a wait for all but the `n` most recent groups sees complete. -/
 def seen (c : Copies) (n : Nat) : List Nat := (c.groups.take (c.groups.length - n)).flatten
 
-/-- After that wait: the `n` most recent groups, or fewer, are left. -/
+/-- After that wait: the `n` most recent groups, or fewer, are left, and the copies it saw
+complete are remembered as such. -/
 def await (c : Copies) (n : Nat) : Copies :=
-  { c with groups := c.groups.drop (c.groups.length - n) }
+  { c with groups := c.groups.drop (c.groups.length - n), past := c.past ++ c.seen n }
 
 end Copies
 

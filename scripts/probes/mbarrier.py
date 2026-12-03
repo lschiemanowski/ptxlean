@@ -54,7 +54,17 @@ refill`.
   again from another place, and both wait for the next phase and load. Both get the word
   of the first copy and then that of the second. The fence is what orders the loads
   before the second copy (`PTXLean/Core/Trace/Basic.lean`); what it does on the device
-  cannot be seen in a result.
+  cannot be seen in a result;
+* `copy and arrive`: a copy of `cp.async` of 16 bytes to `buf`, and
+  `cp.async.mbarrier.arrive`: the system arrives at `mb` when the copy is complete. The
+  object is for one arrival, the thread's own; without `.noinc` the instruction adds one
+  to the pending count for the system's. The thread arrives, waits, and loads the two
+  words copied. `two copies and arrive`: the same after two copies;
+* `copy and arrive, noinc`: with `.noinc` the object is initialized for two;
+* `noinc alone`: an object for one arrival, which is the system's: the phase completes
+  without an arrival of the thread;
+* `arrive without a copy`: `cp.async.mbarrier.arrive` with no copy before it: the phase
+  completes with the arrival of the thread.
 
 **The states.** On this device the state of an arrival has the parity of the phase in bit
 63, the pending count before the arrival, negated, in the twenty bits below, and 1 in bit
@@ -110,6 +120,8 @@ def BULK(dst, src, size):
 def FILL(src):
     return (" @%z cp.async.bulk.shared::cta.global.mbarrier::complete_tx::bytes [buf], "
             f"[%buf+{src}], 16, [mb];\n @%z mbarrier.arrive.expect_tx.shared.b64 _, [mb], 16;\n")
+def COPY(dst, src): return f" cp.async.ca.shared.global [buf+{dst}], [%buf+{src}], 16;\n"
+def CARR(mods=""): return f" cp.async.mbarrier.arrive{mods}.shared.b64 [mb];\n"
 def GET(k):
     return (f" ld.shared.u64 %x, [buf];\n @%z st.global.u64 [%buf+{8*k}], %x;\n"
             f" @!%z st.global.u64 [%buf+{8*k+8}], %x;\n")
@@ -199,6 +211,26 @@ TESTS = {
            FILL(64) + wait("a0", "mbarrier.try_wait.parity.shared.b64 %p, [mb], 0;") + GET(0) +
            " fence.proxy.async.shared::cta;\n bar.sync 0;\n" +
            FILL(80) + wait("a1", "mbarrier.try_wait.parity.shared.b64 %p, [mb], 1;") + GET(2)),
+  # copies of `cp.async` from the buffer of the launch to `buf`, and the arrival the system
+  # performs when they are complete (`cp.async.mbarrier.arrive`)
+  "copy and arrive": (1, 2, " mbarrier.init.shared.b64 [mb], 1;\n" + COPY(0, 64) + CARR() +
+           " mbarrier.arrive.shared.b64 %s0, [mb];\n" +
+           wait("c0", "mbarrier.try_wait.shared.b64 %p, [mb], %s0;") +
+           " ld.shared.u64 %x, [buf];\n" + out(0, "%x") + " ld.shared.u64 %x, [buf+8];\n" + out(1, "%x")),
+  "two copies and arrive": (1, 2, " mbarrier.init.shared.b64 [mb], 1;\n" + COPY(0, 64) + COPY(16, 96) + CARR() +
+           " mbarrier.arrive.shared.b64 %s0, [mb];\n" +
+           wait("c1", "mbarrier.try_wait.shared.b64 %p, [mb], %s0;") +
+           " ld.shared.u64 %x, [buf];\n" + out(0, "%x") + " ld.shared.u64 %x, [buf+16];\n" + out(1, "%x")),
+  "copy and arrive, noinc": (1, 2, " mbarrier.init.shared.b64 [mb], 2;\n" + COPY(0, 64) + CARR(".noinc") +
+           " mbarrier.arrive.shared.b64 %s0, [mb];\n" +
+           wait("c2", "mbarrier.try_wait.shared.b64 %p, [mb], %s0;") +
+           " ld.shared.u64 %x, [buf];\n" + out(0, "%x") + " ld.shared.u64 %x, [buf+8];\n" + out(1, "%x")),
+  "noinc alone": (1, 1, " mbarrier.init.shared.b64 [mb], 1;\n" + COPY(0, 64) + CARR(".noinc") +
+           wait("c3", "mbarrier.try_wait.parity.shared.b64 %p, [mb], 0;") +
+           " ld.shared.u64 %x, [buf];\n" + out(0, "%x")),
+  "arrive without a copy": (1, 1, " mbarrier.init.shared.b64 [mb], 1;\n" + CARR() +
+           " mbarrier.arrive.shared.b64 %s0, [mb];\n" +
+           wait("c4", "mbarrier.try_wait.shared.b64 %p, [mb], %s0;") + pred(0)),
 }
 def run(name):
     threads, words, body = TESTS[name]
@@ -232,6 +264,11 @@ EXPECTED = {
   'two bulk copies': [0x5555555555555555, 0x1111111111111111, 0x2222222222222222],
   'handoff': [0x6f, 0xde],
   'read and refill': [0x1111111111111111, 0x1111111111111111, 0x3333333333333333, 0x3333333333333333],
+  'copy and arrive': [0x1111111111111111, 0x2222222222222222],
+  'two copies and arrive': [0x1111111111111111, 0x5555555555555555],
+  'copy and arrive, noinc': [0x1111111111111111, 0x2222222222222222],
+  'noinc alone': [0x1111111111111111],
+  'arrive without a copy': [0x1],
 }
 
 def timing_ptx(size, first):

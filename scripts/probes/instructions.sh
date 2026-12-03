@@ -3446,10 +3446,36 @@ probe mbar-complete-relaxed-cta              ok  'mbarrier.complete_tx.relaxed.c
 probe mbar-check-layout                      err 'mbarrier.check_layout.layout::v0.shared::cta.b64 %p, [s];'
 probe mbar-no-operation                      err 'mbarrier.shared.b64 [s];'
 probe mbar-unknown                           err 'mbarrier.wait.shared.b64 %p, [s], %bd;'
-# PART: `cp.async.mbarrier.arrive` is not defined yet
 probe mbar-cp-arrive                         ok  'cp.async.mbarrier.arrive.shared.b64 [s];'
-# PART: `cp.async.mbarrier.arrive` is not defined yet
 probe mbar-cp-arrive-noinc                   ok  'cp.async.mbarrier.arrive.noinc.shared.b64 [s];'
+probe cp-async-mbarrier-arrive-cta         ok  'cp.async.mbarrier.arrive.shared::cta.b64 [s];'
+probe cp-async-mbarrier-arrive-noinc-cta   ok  'cp.async.mbarrier.arrive.noinc.shared::cta.b64 [s];'
+probe cp-async-mbarrier-arrive-generic     ok  'cp.async.mbarrier.arrive.b64 [%d];'
+probe cp-async-mbarrier-arrive-noinc-generic ok  'cp.async.mbarrier.arrive.noinc.b64 [%d];'
+probe cp-async-mbarrier-arrive-variable    ok  'cp.async.mbarrier.arrive.b64 [s];'
+probe cp-async-mbarrier-arrive-register    ok  'cp.async.mbarrier.arrive.shared.b64 [%d];'
+probe cp-async-mbarrier-arrive-offset      ok  'cp.async.mbarrier.arrive.shared.b64 [s+8];'
+# STRICTER: `.noinc` comes before the state space (9.7.15.16.18)
+probe cp-async-mbarrier-arrive-noinc-last  ok  'cp.async.mbarrier.arrive.shared.noinc.b64 [s];'
+probe cp-async-mbarrier-arrive-cluster     err 'cp.async.mbarrier.arrive.shared::cluster.b64 [s];'
+probe cp-async-mbarrier-arrive-global      err 'cp.async.mbarrier.arrive.global.b64 [g];'
+probe cp-async-mbarrier-arrive-global-variable err 'cp.async.mbarrier.arrive.shared.b64 [g];'
+probe cp-async-mbarrier-arrive-generic-global ok  'cp.async.mbarrier.arrive.b64 [g];'
+probe cp-async-mbarrier-arrive-generic-local ok  'cp.async.mbarrier.arrive.noinc.b64 [l];'
+probe cp-async-mbarrier-arrive-generic-const err 'cp.async.mbarrier.arrive.b64 [c];'
+probe cp-async-mbarrier-arrive-generic-param err 'cp.async.mbarrier.arrive.b64 [pbuf];'
+probe cp-async-mbarrier-arrive-local-variable err 'cp.async.mbarrier.arrive.shared.b64 [l];'
+probe cp-async-mbarrier-arrive-u64         err 'cp.async.mbarrier.arrive.shared.u64 [s];'
+probe cp-async-mbarrier-arrive-no-type     err 'cp.async.mbarrier.arrive.shared [s];'
+probe cp-async-mbarrier-arrive-count       err 'cp.async.mbarrier.arrive.shared.b64 [s], 1;'
+probe cp-async-mbarrier-arrive-no-operand  err 'cp.async.mbarrier.arrive.shared.b64;'
+probe cp-async-mbarrier-arrive-no-brackets err 'cp.async.mbarrier.arrive.shared.b64 %d;'
+probe cp-async-mbarrier-arrive-noinc-twice err 'cp.async.mbarrier.arrive.noinc.noinc.shared.b64 [s];'
+probe cp-async-mbarrier-arrive-sem         err 'cp.async.mbarrier.arrive.release.cta.shared.b64 [s];'
+probe cp-async-mbarrier-arrive-guard       ok  '@%p cp.async.mbarrier.arrive.shared.b64 [s];'
+# PART: an address register of 32 bits, which `ptxas` takes for shared memory
+probe cp-async-mbarrier-arrive-narrow-register ok  'cp.async.mbarrier.arrive.shared.b64 [%r];'
+probe cp-async-mbarrier-other              err 'cp.async.mbarrier.init.shared.b64 [s];'
 
 ## membar, fence (9.7.15.4); examples in Tests/Instructions/Fence.lean
 probe membar-cta                           ok  'membar.cta;'

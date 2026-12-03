@@ -612,7 +612,7 @@ theorem raw_load (h : Inv l n buf x p0 s) (hin : Step.InCall s ⟨0, k⟩ fr [])
   have P := h.params
   have hat : Step.At linked ⟨0, k⟩ s st0 (declsAt st0) := at_ hin hf hpc hph _
   obtain ⟨s1, hb, h1, k1⟩ := PTX.Instructions.Ld.step_param fLd (r := rP) (v := vBuf)
-    (place := p0) (bytes := arg 8 buf) hin hat (Step.guardHolds_of_none guard0 s) form0 rfl rfl
+    (place := p0) (bytes := arg 8 buf) hin hat (Step.guardHolds_of_none guard0 s) form0 rfl rfl rfl
     hasVar0 rfl rfl (hf.trans P.entry.symm) hno P.place
     (by rw [P.regions]; simp) P.wf P.pos (arg_size 8 buf) P.al P.lt P.b
     (hin.writes_reg (fit := .wide) (r := rP) rfl (by decide) (hasReg _ _ (by decide +kernel)))

@@ -389,6 +389,11 @@ inductive Eff : Type → Type where
   from now on: when the operation completes, a complete-tx of `bytes` is performed on the
   object (`Mbar.Signal`). Undefined where no object is. -/
   | track (space : Option StateSpace) (addr : Nat) (op bytes : Nat) : Eff Mbar.Seen
+  /-- The system will arrive at the `mbarrier` object at an address when the copies the
+  thread has initiated so far are complete
+  (`cp.async.mbarrier.arrive`; `Mbar.Signal` with `arrive`). Without `noinc` the pending
+  count of the object is incremented first. Undefined where no object is. -/
+  | arriveAsync (space : Option StateSpace) (addr : Nat) (noinc : Bool) : Eff Mbar.Seen
   /-- The pending count a state has that an arrival with `.noComplete` returned, at any
   object of the launch (`mbarrier.pending_count`). Undefined for other bits. -/
   | pendingOf (state : BitVec 64) : Eff Nat
@@ -496,6 +501,8 @@ def mbar (space : Option StateSpace) (addr : Nat) (op : MbarOp) : Prog Eff op.re
 def issue : Prog Eff Nat := .perform .issue
 def track (space : Option StateSpace) (addr : Nat) (op bytes : Nat) : Prog Eff Unit :=
   (Prog.perform (.track space addr op bytes)).bind fun _ => .pure ()
+def arriveAsync (space : Option StateSpace) (addr : Nat) (noinc : Bool) : Prog Eff Unit :=
+  (Prog.perform (.arriveAsync space addr noinc)).bind fun _ => .pure ()
 def pendingOf (state : BitVec 64) : Prog Eff Nat := .perform (.pendingOf state)
 def discard (acc : Access) (addr n : Nat) : Prog Eff Unit := .perform (.discard acc addr n)
 def forget (acc : Access) (addr n : Nat) : Prog Eff Unit := .perform (.forget acc addr n)

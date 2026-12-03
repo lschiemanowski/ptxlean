@@ -135,6 +135,21 @@ def resolve (w : Windows) (addr : Nat) : StateSpace × Nat :=
   else if w.param.contains addr then (.param, addr - w.param.base)
   else (.global, addr)
 
+/-- Whether the generic address formed from a variable of a state space, which is at
+`base`, and an offset is an address of the same memory, at `addr`: then the access without
+a state space is the access to that space at `addr`.
+
+* In a state space with a window: `addr` is inside the window; past it the generic
+  address is an address of something else, or of nothing. In the shared window it is in
+  the slice of the same CTA as the variable: in another slice it is the shared memory of
+  another CTA of the cluster.
+* In global memory, which has no window and where an offset is the generic address: the
+  address is in no window. -/
+def keeps (w : Windows) (space : StateSpace) (base addr : Nat) : Bool :=
+  match w.window? space with
+  | some v => decide (addr < v.size) && (space != .shared || w.owner addr == w.owner base)
+  | none   => (w.resolve addr).1 == space
+
 /-- The generic address of an offset in an addressable state space. -/
 def generic? (w : Windows) (space : StateSpace) (offset : Nat) : Option Nat :=
   match space with

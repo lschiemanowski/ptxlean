@@ -13,10 +13,10 @@ operation an instruction performs is the instruction's.
 
 **Status: in part.** The operations a thread performs: initialize, invalidate,
 expect-tx, complete-tx, arrive-on and the test of a wait, for the layout `.layout::v0`;
-and the complete-tx the system performs later for an asynchronous operation the object
-tracks (`Signal`). Not here yet: an arrive-on the system performs
-(`cp.async.mbarrier.arrive`), the report of `.layout::v1`, and objects in the shared
-memory of another CTA of the cluster.
+and what the system performs later (`Signal`): the complete-tx for an asynchronous
+operation the object tracks, and the arrive-on for the copies of a thread
+(`cp.async.mbarrier.arrive`). Not here yet: the report of `.layout::v1`, and objects in
+the shared memory of another CTA of the cluster.
 
 ## What the object is
 
@@ -116,14 +116,24 @@ structure Mbar.Token where
   noComplete : Bool
 deriving DecidableEq, Repr
 
-/-- **A signal to an object that is pending**: an operation in flight that the object
-tracks, the operation number `op` of thread `thread` of CTA `cta`, will perform a
-complete-tx of `bytes` on it when it completes. -/
+/-- **A signal to an object that is pending**: something the system will perform on it
+later.
+
+* An operation in flight that the object tracks, the operation number `op` of thread
+  `thread` of CTA `cta`, will perform a complete-tx of `bytes` on it when it completes
+  (`cp.async.bulk`).
+* With `arrive`: the system will perform an arrive-on when the copies `also` of that
+  thread are complete (`cp.async.mbarrier.arrive`: "causes an arrive-on operation to be
+  triggered by the system on the `mbarrier` object upon the completion of all prior
+  `cp.async` operations initiated by the executing thread"). `op` and `bytes` say
+  nothing then. -/
 structure Mbar.Signal where
   cta    : Nat
   thread : Nat
   op     : Nat
   bytes  : Nat
+  arrive : Bool := false
+  also   : List Nat := []
 deriving DecidableEq, Repr
 
 /-- An `mbarrier` object. -/
@@ -220,12 +230,27 @@ def arrive (o : Mbar) (count : Nat) (drop noComplete : Bool) : Except Refused Mb
 /-- An operation in flight that the object tracks from now on. -/
 def attach (o : Mbar) (sig : Signal) : Mbar := { o with signals := o.signals ++ [sig] }
 
-/-- **The pending signal at place `i` is delivered**: it is pending no more, and its
-complete-tx is performed. With the object, the signal. -/
+/-- **The object will get an arrival from the system** (`cp.async.mbarrier.arrive`).
+Without `.noinc` "the pending count of the `mbarrier` object is incremented by 1 prior to
+the asynchronous arrive-on operation", which "results in a zero-net change for the
+pending count"; it "should not exceed the limit [...]. Otherwise, the behavior is
+undefined." With `.noinc` the arrival "must be accounted for in the initialization of
+the `mbarrier` object". -/
+def awaitArrival (o : Mbar) (noinc : Bool) : Except Refused Mbar :=
+  if noinc then .ok o
+  else if limit < o.pending + 1 then
+    .error (.undefined "cp.async.mbarrier.arrive: a pending count beyond 2^20 - 1")
+  else .ok { o with pending := o.pending + 1 }
+
+/-- **The pending signal at place `i` is delivered**: it is pending no more, and what it
+stands for is performed, a complete-tx or an arrive-on with the count 1. With the object,
+the signal. -/
 def land (o : Mbar) (i : Nat) : Except Refused (Mbar × Signal) :=
   match o.signals[i]? with
   | none     => .error (.unsupported "mbarrier: a signal that is not pending")
-  | some sig => (({ o with signals := o.signals.eraseIdx i }).completeTx sig.bytes).map (·, sig)
+  | some sig =>
+    (if sig.arrive then ({ o with signals := o.signals.eraseIdx i }).arrive 1 false false
+     else ({ o with signals := o.signals.eraseIdx i }).completeTx sig.bytes).map (·, sig)
 
 /-- The pending signals at these places delivered, one after the other; a place is among
 those that are pending when its turn comes. -/

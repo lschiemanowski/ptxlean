@@ -537,7 +537,26 @@ def track (id : ThreadId) (space : Option StateSpace) (addr : Nat) (op bytes : N
     M Mbar.Seen := fun s =>
   (mbarLive id space addr s).bind fun (y, s1) =>
     .ok (y.2.2.2, setMbars id
-      (y.2.1.mbars.set y.1 (y.2.2.1.attach ⟨id.cta, id.thread, op, bytes⟩)) s1)
+      (y.2.1.mbars.set y.1
+        (y.2.2.1.attach { cta := id.cta, thread := id.thread, op, bytes })) s1)
+
+/-- **The system will arrive at the object for the copies of thread `id`**
+(`cp.async.mbarrier.arrive`): "all prior `cp.async` operations initiated by the executing
+thread", which are the copies the thread has initiated so far (`Copies.all`), also those a
+wait of it has seen complete. The arrival is a signal that is pending, delivered when the
+oracle says (`deliver`): the copies are performed when they are initiated, and that they
+are in flight is in the record of a run alone. -/
+def arriveAsync (id : ThreadId) (space : Option StateSpace) (addr : Nat) (noinc : Bool) :
+    M Mbar.Seen := fun s =>
+  (thread id s).bind fun t =>
+    (mbarLive id space addr s).bind fun (y, s1) =>
+      match y.2.2.1.awaitArrival noinc with
+      | .error e => refused e
+      | .ok o    =>
+        .ok (y.2.2.2, setMbars id
+          (y.2.1.mbars.set y.1
+            (o.attach { cta := id.cta, thread := id.thread, op := 0, bytes := 0, arrive := true,
+                        also := t.copies.all })) s1)
 
 /-- What an effect does when thread `id` performs it, under the declarations `d`. The thread is taken to be at that instruction (`Interp.exec`). -/
 def handle (d : Decls) (id : ThreadId) : {ι : Type} → Eff ι → M ι
@@ -610,6 +629,7 @@ def handle (d : Decls) (id : ThreadId) : {ι : Type} → Eff ι → M ι
       .ok (t.copies.next, setThread id { t with copies := t.copies.issue } s)
   | _, .track space addr op bytes => fun s =>
     (thread id s).bind fun _ => track id space addr op bytes s
+  | _, .arriveAsync space addr noinc => arriveAsync id space addr noinc
   | _, .pendingOf state => fun s =>
     (thread id s).bind fun _ =>
       match Mbars.pendingOf? s.machine.mbarTokens state with

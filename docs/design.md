@@ -288,8 +288,8 @@ abbrev FeatureTable := Feature → Option Availability       -- supplied by PTXL
   the instructions that take it ask for that) and `.f64` (`sm_13`). The names of the other types are gated by nothing: they "cannot be used as
   fundamental types" and belong to the instructions that take them, each of which has a
   feature.
-- *Compared with `ptxas`* (`scripts/probes/gating.py`): 60 kernels of one instruction
-  under 18 versions from 6.3 to 9.2 and 9 targets from `sm_75` to `sm_120a`, 9720 cases.
+- *Compared with `ptxas`* (`scripts/probes/gating.py`): 62 kernels of one instruction
+  under 18 versions from 6.3 to 9.2 and 9 targets from `sm_75` to `sm_120a`, 10044 cases.
   `gating.py` compares `ptxas` with what was recorded, and `gating.py --model` computes
   the check of the model on every case and compares the two.
   The check of the model agrees on all but four, where `ptxas` takes `cp.async` with
@@ -816,8 +816,8 @@ What `Thread` contains and why:
   and its place in the order of arrivals. The state of a barrier is what the threads of
   the CTA have here (8.5).
 - **The asynchronous copies of a thread** (`Thread.copies`, 2026-12-02): how many it has
-  initiated, those that are in no group yet with their destinations, and the groups no
-  wait has seen complete. Bookkeeping only: the bytes are copied when the copy is
+  initiated, those that are in no group yet with their destinations, the groups no
+  wait has seen complete, and the copies of the groups a wait has. Bookkeeping only: the bytes are copied when the copy is
   initiated (8.5).
 - **Laws** (`Thread/Lemmas.lean`): a component or register that was written holds that
   value and no other changes; a register is its components; a call begins with a frame
@@ -1002,8 +1002,8 @@ What `Machine` contains and why:
 
 The state of a barrier is with the threads (`Thread.arrivals`, 2026-12-02, with `bar.sync`;
 8.5). So is what a thread keeps of its asynchronous copies (`Thread.copies`, 2026-12-02,
-with `cp.async`; 8.5): which of them are in no group yet, and the groups no wait has seen
-complete. The bytes of a copy are not kept, because a copy is performed when it is
+with `cp.async`; 8.5): which of them are in no group yet, the groups no wait has seen
+complete, and the copies of the groups a wait has. The bytes of a copy are not kept, because a copy is performed when it is
 initiated; that it is in flight shows in the trace. The trace is no part of the machine
 either: it is read off a run (7.3). Further kinds of operations in flight (bulk copies,
 `mbarrier` objects) come with their instructions. Which further kinds of state the core carries before the lock (for
@@ -1433,9 +1433,10 @@ program built from the primitives.
 | `carry k`, `setCarry k c` | the carry flag of the thread, as an instruction of the kind `k` (addition or subtraction); a flag of the other kind cannot be read (`unsupported`, D15) | reading it has no meaning in the model while it has no value (reported as undefined; the spec only withholds the value): before one of the instructions of 9.7.2 wrote it, and after a call began or returned | yes |
 | `initiate dst n` | the number of the copy | the thread initiates an asynchronous copy to `n` bytes at `dst` of the shared memory of its CTA (`Thread.copies`); undefined if a copy of the thread that is in no group yet writes one of those bytes |
 | `commit` | nothing | the copies of the thread that are in no group become a group |
-| `await n` | the copies seen complete | all but the `n` most recent groups of the thread are seen complete, and are forgotten |
+| `await n` | the copies seen complete | all but the `n` most recent groups of the thread are seen complete, and their copies are remembered as complete (`Copies.past`) |
 | `mbar space addr op` | what the operation answers: the state of an arrival, yes or no of a wait, nothing | an operation on the `mbarrier` object at an address (`MbarOp`: `init`, `inval`, `expect`, `complete`, `arrive`, `test`); what it does to the object is the kernel's (`Memory/Mbarrier.lean`, `Interp.mbar`). Undefined if the address is not in the shared memory of the CTA, and for every operation but `init` where no object is. An arrival asks the oracle for the bits of its state, an invalidation for the bytes it leaves | yes (2026-12-02) |
 | `issue` | a number | the thread starts an operation in flight that is in no async-group: its number among the operations of the thread | yes (2026-12-02) |
+| `arriveAsync space addr noinc` | what the object is told (`Mbar.Seen`) | the system will arrive at the `mbarrier` object at the address when the copies the thread has initiated so far are complete (`cp.async.mbarrier.arrive`): a pending signal of the object. Without `noinc` the pending count is incremented first; undefined beyond its limit, and where no object is | yes |
 | `track space addr op bytes` | what the object is told (`Mbar.Seen`) | the `mbarrier` object at an address tracks operation `op` of the thread from now on: a complete-tx of `bytes` is pending (`Mbar.Signal`), and the kernel delivers it before a later operation on the object, when the oracle says so | yes (2026-12-02) |
 | `pendingOf state` | a count | the pending count a state has that an arrival with `.noComplete` returned; undefined for other bits | yes (2026-12-02) |
 | `bring a count aligned b` | nothing | the thread arrives at barrier `a` to wait, as `arrive` has it, and brings a predicate to be reduced (`Brought`: the reduction, the predicate, the register for the result); the kernel writes the result when the barrier completes | yes (2026-12-03) |
@@ -1455,8 +1456,28 @@ program built from the primitives.
 | `load acc addr n` | `BitVec (8·n)` | `acc` is the access descriptor: the state space the instruction names, or none for a generic address, the variable the access must stay inside, for a vector the size of an element, for the two accesses of an atomic operation its `.sem` and `.scope` (`Access.atomic`), the synchronization a load or a store names (`Access.sync`), the proxy (`Access.proxy`), and whether the instruction says `.shared::cluster` (`Access.cluster`); the kernel looks at the first two and the last. The memory is the thread's own, or the shared memory of another CTA of its cluster for a generic or `.shared::cluster` address in that CTA's slice (`Interp.home`). Undefined if the access faults. Bytes that have no value (`discard`) are what the oracle says, each time. The address must be a multiple of `n`, which for a vector is the size of the whole vector | yes |
 | `store acc addr n v` | nothing | undefined if the access faults. The bytes have a value afterwards | yes |
 
-Not yet placed: of the operations in flight that an `mbarrier` tracks, the arrive-on the
-system performs for `cp.async.mbarrier.arrive` (the complete-tx of a bulk copy is there).
+- **The arrival the system performs** (`cp.async.mbarrier.arrive`, 2026-12-03): "causes
+  an arrive-on operation to be triggered by the system on the `mbarrier` object upon the
+  completion of all prior `cp.async` operations initiated by the executing thread". It
+  is the second kind of pending signal of an object (`Mbar.Signal` with `arrive`), beside
+  the complete-tx of a bulk copy: the instruction attaches it (the effect
+  `arriveAsync`), after adding one to the pending count unless it says `.noinc`, and the
+  oracle says when it is delivered, before a later operation on the object, as for the
+  other kind. Delivered, it is an arrive-on with the count 1. In the trace the delivery
+  is a `deliver` event for each copy it was for, so each of those copies is before what
+  a thread does after a wait with acquire semantics that is answered yes for the phase
+  the arrival landed in ("all `cp.async` operations requested prior, in program order,
+  to `cp.async.mbarrier.arrive` during the completed phase [...] are performed and made
+  visible to the executing thread"). The delivery adds edges from those copies alone
+  ("ordered with respect to the memory operations performed by all prior `cp.async`
+  operations initiated by the same thread, but not to those of any other instruction",
+  8.9.1.1); what else is before the waiter is by other synchronization. The copies are all the thread has initiated so far, also those
+  of a group that a group wait of its own (`cp.async.wait_group`, `cp.async.wait_all`)
+  has seen complete (`Copies.all`, `Copies.past`): another thread that waits at the
+  object is after them too. On an RTX 5090
+  (`mbarrier.py`): the phase completes with the thread's arrival and the system's, with
+  `.noinc` when the object was initialized for both, with the system's alone, and
+  without any copy.
 
 - **`activemask` is an answer of the oracle, held to what the model knows** (2026-12-03;
   decision 4 of the coverage pass). Which threads of a warp execute an instruction
@@ -4162,3 +4183,5 @@ All on 2026-11-16.
 | `activemask` gives a mask the oracle says, held by the kernel to the bit of the thread itself and to the threads of the warp that have not exited; which threads are active together is not in the model (2026-12-03) | 8.2 |
 | The trace has the Fence-SC order (the order of the run, between `fence.sc` operations that are morally strong), the release and acquire patterns of strong loads and stores and of fences (which bytes hold the write of a pattern, and which thread has read them), the scope `.cluster` exactly, a proxy fence for the shared memory of a cluster, and a vector access as one operation for each element. The promise of `.uni` is not built: which threads execute together is not in the model (2026-12-03) | 7.3 |
 | Bytes without a value can be in global memory and in the shared memory of a CTA (the effect `forget`), not in local memory, whose regions come and go (2026-12-03) | 7.2, 8.2 |
+| `cp.async.mbarrier.arrive` is a second kind of pending signal of an `mbarrier` object: an arrive-on the system performs when the oracle says, for the copies the thread has initiated so far, each of which is before what follows a successful wait with acquire semantics for the phase it landed in (2026-12-03) | 7.3, 8.2 |
+| An address without a state space that is formed from a variable is the access to the variable's state space as long as the sum is an address of the memory the variable is in (`Windows.keeps`: inside the window of the space, in the shared window inside the slice of the CTA, and from global memory in no window); otherwise the form is not defined, because the generic address is then an address of another memory or of nothing, while an address in a named space is cut to the width of the space or looked for in the variable's memory (2026-12-03, after two reviews) | 8.2 |

@@ -441,12 +441,90 @@ example : verdict (ins "mbarrier" ["shared", "b64"] [.brackets [.atom (.ident "s
 -- mbar-unknown
 example : verdict (ins "mbarrier" ["wait", "shared", "b64"] [.atom (.ident "%p"), .brackets [.atom (.ident "s")], .atom (.ident "%bd")])
     = .invalid := by decide +kernel
--- mbar-cp-arrive: PART: `cp.async.mbarrier.arrive` is not defined yet
+-- mbar-cp-arrive
 example : verdict (ins "cp" ["async", "mbarrier", "arrive", "shared", "b64"] [.brackets [.atom (.ident "s")]])
-    = .undefined := by decide +kernel
--- mbar-cp-arrive-noinc: PART: `cp.async.mbarrier.arrive` is not defined yet
+    = .accepted := by decide +kernel
+-- mbar-cp-arrive-noinc
 example : verdict (ins "cp" ["async", "mbarrier", "arrive", "noinc", "shared", "b64"] [.brackets [.atom (.ident "s")]])
+    = .accepted := by decide +kernel
+-- cp-async-mbarrier-arrive-cta
+example : verdict (ins "cp" ["async", "mbarrier", "arrive", "shared::cta", "b64"] [.brackets [.atom (.ident "s")]])
+    = .accepted := by decide +kernel
+-- cp-async-mbarrier-arrive-noinc-cta
+example : verdict (ins "cp" ["async", "mbarrier", "arrive", "noinc", "shared::cta", "b64"] [.brackets [.atom (.ident "s")]])
+    = .accepted := by decide +kernel
+-- cp-async-mbarrier-arrive-generic
+example : verdict (ins "cp" ["async", "mbarrier", "arrive", "b64"] [.brackets [.atom (.ident "%d")]])
+    = .accepted := by decide +kernel
+-- cp-async-mbarrier-arrive-noinc-generic
+example : verdict (ins "cp" ["async", "mbarrier", "arrive", "noinc", "b64"] [.brackets [.atom (.ident "%d")]])
+    = .accepted := by decide +kernel
+-- cp-async-mbarrier-arrive-variable
+example : verdict (ins "cp" ["async", "mbarrier", "arrive", "b64"] [.brackets [.atom (.ident "s")]])
+    = .accepted := by decide +kernel
+-- cp-async-mbarrier-arrive-register
+example : verdict (ins "cp" ["async", "mbarrier", "arrive", "shared", "b64"] [.brackets [.atom (.ident "%d")]])
+    = .accepted := by decide +kernel
+-- cp-async-mbarrier-arrive-offset
+example : verdict (ins "cp" ["async", "mbarrier", "arrive", "shared", "b64"] [.brackets [.atom (.sum "s" (.int 8))]])
+    = .accepted := by decide +kernel
+-- cp-async-mbarrier-arrive-noinc-last: STRICTER: `.noinc` comes before the state space (9.7.15.16.18)
+example : verdict (ins "cp" ["async", "mbarrier", "arrive", "shared", "noinc", "b64"] [.brackets [.atom (.ident "s")]])
+    = .invalid := by decide +kernel
+-- cp-async-mbarrier-arrive-cluster
+example : verdict (ins "cp" ["async", "mbarrier", "arrive", "shared::cluster", "b64"] [.brackets [.atom (.ident "s")]])
+    = .invalid := by decide +kernel
+-- cp-async-mbarrier-arrive-global
+example : verdict (ins "cp" ["async", "mbarrier", "arrive", "global", "b64"] [.brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- cp-async-mbarrier-arrive-global-variable
+example : verdict (ins "cp" ["async", "mbarrier", "arrive", "shared", "b64"] [.brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- cp-async-mbarrier-arrive-generic-global: without a state space the address is generic, and one of global memory is undefined when the instruction executes
+example : verdict (ins "cp" ["async", "mbarrier", "arrive", "b64"] [.brackets [.atom (.ident "g")]])
+    = .accepted := by decide +kernel
+-- cp-async-mbarrier-arrive-generic-local
+example : verdict (ins "cp" ["async", "mbarrier", "arrive", "noinc", "b64"] [.brackets [.atom (.ident "l")]])
+    = .accepted := by decide +kernel
+-- cp-async-mbarrier-arrive-generic-const
+example : verdict (ins "cp" ["async", "mbarrier", "arrive", "b64"] [.brackets [.atom (.ident "c")]])
+    = .invalid := by decide +kernel
+-- cp-async-mbarrier-arrive-generic-param
+example : verdict (ins "cp" ["async", "mbarrier", "arrive", "b64"] [.brackets [.atom (.ident "pbuf")]])
+    = .invalid := by decide +kernel
+-- cp-async-mbarrier-arrive-local-variable
+example : verdict (ins "cp" ["async", "mbarrier", "arrive", "shared", "b64"] [.brackets [.atom (.ident "l")]])
+    = .invalid := by decide +kernel
+-- cp-async-mbarrier-arrive-u64
+example : verdict (ins "cp" ["async", "mbarrier", "arrive", "shared", "u64"] [.brackets [.atom (.ident "s")]])
+    = .invalid := by decide +kernel
+-- cp-async-mbarrier-arrive-no-type
+example : verdict (ins "cp" ["async", "mbarrier", "arrive", "shared"] [.brackets [.atom (.ident "s")]])
+    = .invalid := by decide +kernel
+-- cp-async-mbarrier-arrive-count
+example : verdict (ins "cp" ["async", "mbarrier", "arrive", "shared", "b64"] [.brackets [.atom (.ident "s")], .atom (.imm (.int 1))])
+    = .invalid := by decide +kernel
+-- cp-async-mbarrier-arrive-no-operand
+example : verdict (ins "cp" ["async", "mbarrier", "arrive", "shared", "b64"] [])
+    = .invalid := by decide +kernel
+-- cp-async-mbarrier-arrive-no-brackets
+example : verdict (ins "cp" ["async", "mbarrier", "arrive", "shared", "b64"] [.atom (.ident "%d")])
+    = .invalid := by decide +kernel
+-- cp-async-mbarrier-arrive-noinc-twice
+example : verdict (ins "cp" ["async", "mbarrier", "arrive", "noinc", "noinc", "shared", "b64"] [.brackets [.atom (.ident "s")]])
+    = .invalid := by decide +kernel
+-- cp-async-mbarrier-arrive-sem
+example : verdict (ins "cp" ["async", "mbarrier", "arrive", "release", "cta", "shared", "b64"] [.brackets [.atom (.ident "s")]])
+    = .invalid := by decide +kernel
+-- cp-async-mbarrier-arrive-guard
+example : verdict (ins "cp" ["async", "mbarrier", "arrive", "shared", "b64"] [.brackets [.atom (.ident "s")]] (gd "%p"))
+    = .accepted := by decide +kernel
+-- cp-async-mbarrier-arrive-narrow-register: PART: an address register of 32 bits, which `ptxas` takes for shared memory
+example : verdict (ins "cp" ["async", "mbarrier", "arrive", "shared", "b64"] [.brackets [.atom (.ident "%r")]])
     = .undefined := by decide +kernel
+-- cp-async-mbarrier-other
+example : verdict (ins "cp" ["async", "mbarrier", "init", "shared", "b64"] [.brackets [.atom (.ident "s")]])
+    = .invalid := by decide +kernel
 
 /-! ### The features -/
 
@@ -1114,6 +1192,182 @@ example : tracked 3 twoCopies [1, 1, state]
     = some (true, [some 0x5555555555555555, some 0x1111111111111111, some 0x2222222222222222],
         15, true, true) := by decide +kernel
 
+/-! #### `cp.async.mbarrier.arrive`
+
+`copy and arrive`, `two copies and arrive`, `copy and arrive, noinc`, `noinc alone` and
+`arrive without a copy` of the probe: copies of `cp.async` from `g` to `buf`, and the
+arrival the system performs at `mb` when they are complete. The arrival is a signal that
+is pending, as the completion of a bulk copy is, and the oracle says when it is
+delivered. -/
+
+/-- `cp.async.ca.shared.global [buf+d], [g+a], 16` -/
+def copy (d a : Nat) : Stmt :=
+  ins "cp" ["async", "ca", "shared", "global"] [at_ "buf" d, at_ "g" a, n 16]
+
+/-- `cp.async.mbarrier.arrive{.mods}.shared.b64 [mb]` -/
+def systemArrives (mods : List String := []) : Stmt :=
+  ins "cp" (["async", "mbarrier", "arrive"] ++ mods ++ ["shared", "b64"]) [at_ "mb"]
+
+/-- The state of an arrival while two are pending, as the device gives it. -/
+def state2 : Nat := 0x7ffff00000000000
+
+/-- `copy and arrive` of the probe. -/
+def copyArrive : List Stmt :=
+  [init "mb" 1, copy 0 64, systemArrives, arrive (r "%s0") "mb"] ++ poll "c0" ++ load 0 0 ++
+    load 1 8
+
+-- `copy and arrive`: the object is for one arrival, and the instruction adds one for the
+-- system's. Whether the system arrives before the thread or after, the thread gets what
+-- the device gave, the trace is synchronized (the copy is before the load of the thread
+-- through the phase its arrival landed in), and no signal is pending at the end.
+example : tracked 2 copyArrive [1, state]
+    = some (true, [some 0x1111111111111111, some 0x2222222222222222], 13, true, true) := by
+  decide +kernel
+example : tracked 2 copyArrive [0, state2, 1]
+    = some (true, [some 0x1111111111111111, some 0x2222222222222222], 13, true, true) := by
+  decide +kernel
+-- Delivered before the third wait: two waits answer no.
+example : tracked 2 copyArrive [0, state2, 0, 0, 1]
+    = some (true, [some 0x1111111111111111, some 0x2222222222222222], 17, true, true) := by
+  decide +kernel
+example : trackedStop copyArrive [0, state2, 0, 0] = some .noAnswer := by decide +kernel
+-- `two copies and arrive`: the arrival is for both.
+example : tracked 2 ([init "mb" 1, copy 0 64, copy 16 96, systemArrives, arrive (r "%s0") "mb"] ++
+      poll "c1" ++ load 0 0 ++ load 1 16) [0, state2, 1]
+    = some (true, [some 0x1111111111111111, some 0x5555555555555555], 14, true, true) := by
+  decide +kernel
+-- `copy and arrive, noinc`: the object is initialized for two.
+example : tracked 2 ([init "mb" 2, copy 0 64, systemArrives ["noinc"], arrive (r "%s0") "mb"] ++
+      poll "c2" ++ load 0 0 ++ load 1 8) [1, state]
+    = some (true, [some 0x1111111111111111, some 0x2222222222222222], 13, true, true) := by
+  decide +kernel
+-- `noinc alone`: the one arrival the object is for is the system's.
+example : tracked 1 ([init "mb" 1, copy 0 64, systemArrives ["noinc"]] ++ await "c3" "mb" 0 ++
+      load 0 0) [1]
+    = some (true, [some 0x1111111111111111], 10, true, true) := by decide +kernel
+example : tracked 1 ([init "mb" 1, copy 0 64, systemArrives ["noinc"]] ++ await "c3" "mb" 0 ++
+      load 0 0) [0, 0, 1]
+    = some (true, [some 0x1111111111111111], 14, true, true) := by decide +kernel
+-- `arrive without a copy`: the system arrives all the same.
+example : tracked 1 ([init "mb" 1, systemArrives, arrive (r "%s0") "mb"] ++ poll "c4" ++ pred 0)
+      [0, state2, 1] = some (true, [some 1], 11, true, true) := by decide +kernel
+-- The arrival is for the copies before the instruction ("all prior `cp.async`
+-- operations"): a copy after it is not ordered with the load by the wait, and the trace
+-- is not synchronized.
+example : tracked 2 ([init "mb" 1, systemArrives, copy 0 64, arrive (r "%s0") "mb"] ++
+      poll "c5" ++ load 0 0 ++ load 1 8) [1, state]
+    = some (true, [some 0x1111111111111111, some 0x2222222222222222], 13, false, true) := by
+  decide +kernel
+-- Where no object is, where the pending count would pass its limit, and an invalidation
+-- while the arrival is pending.
+example : [trackedStop [systemArrives] [], trackedStop [init "mb" 1048575, systemArrives] [],
+    trackedStop [init "mb" 1, copy 0 64, systemArrives, inval "mb"] [0]]
+    = [some (.failed (.undefined (.violated "an mbarrier operation where no mbarrier object is"))),
+       some (.failed (.undefined (.violated
+         "cp.async.mbarrier.arrive: a pending count beyond 2^20 - 1"))),
+       some (.failed (.undefined (.violated
+         "mbarrier.inval of an object while an operation it tracks is in flight")))] := by
+  decide +kernel
+
+-- Without a state space the address is a generic one. That of `mb` is the object, also
+-- as `mb2` less eight. A variable of global memory is not in the shared memory of the
+-- CTA. And where the sum leaves the window of shared memory the form is not defined: the
+-- generic address is an address of something else, while with `.shared` it is an address
+-- of shared memory at which no object is.
+def systemArrivesAt (obj : Operand) (mods : List String := []) : Stmt :=
+  ins "cp" (["async", "mbarrier", "arrive"] ++ mods ++ ["b64"]) [obj]
+def below (name : String) (k : Nat) : Operand := .brackets [.atom (.sum name (.un .neg (.int k)))]
+
+example : tracked 1 ([init "mb" 1, copy 0 64, systemArrivesAt (at_ "mb") ["noinc"]] ++
+      await "c6" "mb" 0 ++ load 0 0) [1]
+    = some (true, [some 0x1111111111111111], 10, true, true) := by decide +kernel
+example : tracked 1 ([init "mb" 1, copy 0 64, systemArrivesAt (below "mb2" 8) ["noinc"]] ++
+      await "c7" "mb" 0 ++ load 0 0) [1]
+    = some (true, [some 0x1111111111111111], 10, true, true) := by decide +kernel
+example : [trackedStop [init "mb" 1, systemArrivesAt (at_ "g")] [],
+    trackedStop [init "mb" 1, systemArrivesAt (at_ "mb" 0x10000)] [],
+    trackedStop [init "mb" 1, systemArrivesAt (below "mb" 8)] [],
+    trackedStop [init "mb" 1,
+      ins "cp" ["async", "mbarrier", "arrive", "shared", "b64"] [at_ "mb" 0x10000]] []]
+    = [some (.failed (.undefined (.violated
+         "an mbarrier that is not in the shared memory of the CTA"))),
+       some (.failed (.unsupported
+         "an address without a state space, formed from a variable, that leaves the memory of the variable")),
+       some (.failed (.unsupported
+         "an address without a state space, formed from a variable, that leaves the memory of the variable")),
+       some (.failed (.undefined (.violated "an mbarrier operation where no mbarrier object is")))] := by
+  decide +kernel
+
+-- The rule is that of every address operand, so of `ld` and `st`: inside the window the
+-- access without a state space is the access to the variable's space; past the window it
+-- is not defined, where with `.shared` it is a fault of shared memory. Global memory has
+-- no window: there the address must not be in one.
+example : tracked 1 [ins "mov" ["u64"] [r "%x", n 7], ins "st" ["u64"] [at_ "buf" 8, r "%x"],
+      ins "mov" ["u64"] [r "%x", n 0], ins "ld" ["u64"] [r "%x", at_ "buf" 8], out 0 "%x"] []
+    = some (true, [some 7], 8, true, true) := by decide +kernel
+example : [trackedStop [ins "ld" ["u64"] [r "%x", at_ "buf" 0x10000]] [],
+    trackedStop [ins "ld" ["shared", "u64"] [r "%x", at_ "buf" 0x10000]] [],
+    trackedStop [ins "ld" ["u64"] [r "%x", at_ "g" 0x10000]] [],
+    -- from `g` at 0x100000 into the shared window, which begins at 0x30000
+    trackedStop [ins "ld" ["u64"] [r "%x", below "g" 0xd0000]] [],
+    trackedStop [ins "ld" ["global", "u64"] [r "%x", below "g" 0xd0000]] []]
+    = [some (.failed (.unsupported
+         "an address without a state space, formed from a variable, that leaves the memory of the variable")),
+       some (.failed (.undefined (.fault .shared (.unmapped 65568 8)))),
+       some (.failed (.undefined (.fault .global (.unmapped 1114112 8)))),
+       some (.failed (.unsupported
+         "an address without a state space, formed from a variable, that leaves the memory of the variable")),
+       some (.failed (.undefined (.fault .global (.unmapped 196608 8))))] := by decide +kernel
+
+/-! #### The arrival is for the copies the thread has waited for, too
+
+Thread 0 copies to `buf`, waits for the copy itself, and has the system arrive at `mb`,
+which is for that one arrival. Both threads wait for the phase and load the first word:
+
+```
+both       @%z mbarrier.init [mb], 1
+           bar.sync 0
+thread 0   cp.async [buf], [g+64], 16;  cp.async.wait_all
+           cp.async.mbarrier.arrive.noinc [mb]
+both       wait for phase 0 of mb;  ld.shared.u64 %x, [buf]    -> word 0 or 1 of g
+```
+
+"All prior `cp.async` operations initiated by the executing thread" are complete when the
+system arrives, so the copy is before the load of thread 1 as well, which has nothing
+else to order it. -/
+
+def waitedCopy : List Stmt :=
+  [init "mb" 1 (gd "%z"), ins "bar" ["sync"] [n 0],
+   ins "cp" ["async", "ca", "shared", "global"] [at_ "buf", at_ "g" 64, n 16] (gd "%z"),
+   ins "cp" ["async", "wait_all"] [] (gd "%z"),
+   ins "cp" ["async", "mbarrier", "arrive", "noinc", "shared", "b64"] [at_ "mb"] (gd "%z")] ++
+  await "v0" "mb" 0 ++
+  [ins "ld" ["shared", "u64"] [r "%x", at_ "buf"],
+   ins "st" ["global", "u64"] [at_ "g", r "%x"] (gd "%z"),
+   ins "st" ["global", "u64"] [at_ "g" 8, r "%x"] (gd "%z" true)]
+
+/-- What a run of that kernel by two threads under a rule gives: whether both have
+returned, the two words, whether the trace is synchronized, and whether no signal is
+pending at the end. -/
+def waitedRun (order oracle : List Nat) : Option (Bool × List (Option Nat) × Bool × Bool) :=
+  (world waitedCopy 2).bind fun (m, M) =>
+    match drive m order 400 0 ⟨M, oracle⟩ [] with
+    | .error _     => none
+    | .ok (s, ids) =>
+      some (s.machine.done, words 2 s,
+        Trace.synchronized (Trace.ofRun PTX.Instructions.semantics m ids ⟨M, oracle⟩),
+        ((s.machine.mbars? 0).map (·.quiet)).getD false)
+
+example : waitedRun [0, 1] [1]
+    = some (true, [some 0x1111111111111111, some 0x1111111111111111], true, true) := by
+  decide +kernel
+example : waitedRun [1, 0] [0, 0, 1]
+    = some (true, [some 0x1111111111111111, some 0x1111111111111111], true, true) := by
+  decide +kernel
+example : waitedRun [1, 1, 1, 0] [0, 1]
+    = some (true, [some 0x1111111111111111, some 0x1111111111111111], true, true) := by
+  decide +kernel
+
 /-! #### What the trace says, and what has no meaning -/
 
 -- A load of the destination before the wait gets the copied bytes in the model, and the
@@ -1329,9 +1583,9 @@ def arrives (o : Mbar) : Except Mbar.Refused (Mbar × Option Bool) :=
 
 example : ((fresh 1).map fun o =>
       ((Mbar.anytime [.act arrives, .act (waits 7), .deliver 0, .act (waits 7)]
-          (o.attach ⟨0, 0, 0, 32⟩)).toOption.map (·.2),
+          (o.attach ⟨0, 0, 0, 32, false, []⟩)).toOption.map (·.2),
        (Mbar.atOps [([], arrives), ([], waits 7), ([0], waits 7)]
-          (o.attach ⟨0, 0, 0, 32⟩)).toOption.map (·.2)))
+          (o.attach ⟨0, 0, 0, 32, false, []⟩)).toOption.map (·.2)))
     = some (some [none, some false, some true], some [none, some false, some true]) := by
   decide +kernel
 

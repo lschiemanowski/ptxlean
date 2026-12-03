@@ -419,7 +419,7 @@ theorem step_load (h : Inv l all w v0 p0 past gone s) (hj : j ∈ all) (hp : j �
   have P := h.params
   have hat : Step.At linked j s st0 (declsAt st0) := at_ hin hf hpc hph _
   obtain ⟨s1, hb, h1, k1⟩ := PTX.Instructions.Ld.step_param fLd (r := rP) (v := vW)
-    (place := p0) (bytes := arg 8 w) hin hat (Step.guardHolds_of_none guard0 s) form0 rfl rfl
+    (place := p0) (bytes := arg 8 w) hin hat (Step.guardHolds_of_none guard0 s) form0 rfl rfl rfl
     hasVar0 rfl rfl (hf.trans P.entry.symm) hno P.place
     (by rw [P.regions]; simp) P.wf P.pos (arg_size 8 w) P.al P.lt P.b
     (hin.writes_reg (fit := .wide) (r := rP) rfl (by decide) (hasReg _ _ (by decide +kernel)))

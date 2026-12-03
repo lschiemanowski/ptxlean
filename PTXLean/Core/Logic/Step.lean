@@ -241,6 +241,10 @@ theorem enters_fail (f : Failure) (s : Exec) : Enters d id id' (Sem.fail f : Pro
   unfold Enters
   rw [Interp.run_fail, Interp.run_fail]; rfl
 
+theorem enters_ctx (s : Exec) : Enters d id id' Sem.ctx s := by
+  unfold Enters
+  rw [Interp.run_ctx, Interp.run_ctx]; rfl
+
 @[simp] theorem locate_enter (acc : Access) (addr : Nat) (s : Exec) :
     Interp.locate acc addr (enter id' s) = Interp.locate acc addr s := rfl
 

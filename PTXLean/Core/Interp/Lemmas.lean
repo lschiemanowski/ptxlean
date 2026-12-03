@@ -625,6 +625,27 @@ theorem track_ok {space : Option StateSpace} {addr op bytes : Nat} {s s' : Exec}
     cases h
     exact ⟨.inr (.inr (.inr (.inl ⟨_, by rw [← hm1]; rfl⟩))), u1, hu1⟩
 
+theorem arriveAsync_ok {space : Option StateSpace} {addr : Nat} {noinc : Bool} {s s' : Exec}
+    {x : Mbar.Seen} (h : arriveAsync id space addr noinc s = .ok (x, s')) :
+    Touched id s.machine s'.machine ∧ ∃ used, s.oracle = used ++ s'.oracle := by
+  simp only [arriveAsync] at h
+  cases ht : thread id s with
+  | error e => rw [ht] at h; cases h
+  | ok t =>
+    rw [ht] at h
+    simp only [Except.bind] at h
+    cases hl : mbarLive id space addr s with
+    | error e => rw [hl] at h; cases h
+    | ok z =>
+      obtain ⟨y, s1⟩ := z
+      rw [hl] at h
+      simp only at h
+      obtain ⟨hm1, u1, hu1⟩ := mbarLive_ok hl
+      split at h
+      · next e _ => cases e <;> cases h
+      · cases h
+        exact ⟨.inr (.inr (.inr (.inl ⟨_, by rw [← hm1]; rfl⟩))), u1, hu1⟩
+
 /-- What one effect can change: nothing, the state of the thread that performs it, memory
 as that thread sees it, or the `mbarrier` objects of its CTA; and it uses up the oracle
 from the front. -/
@@ -889,6 +910,7 @@ theorem handle_ok {ι : Type} (e : Eff ι) {s s' : Exec} {x : ι}
     cases ht : thread id s with
     | error err => rw [ht] at h; cases h
     | ok t => rw [ht] at h; exact track_ok h
+  | arriveAsync space addr noinc => simp only [handle] at h; exact arriveAsync_ok h
   | pendingOf state =>
     simp only [handle] at h
     cases ht : thread id s with
@@ -1076,6 +1098,12 @@ theorem admitted_choose (c : Code) (ok : c.type → Prop) (s : Exec) :
 
 @[simp] theorem admitted_activemask (s : Exec) : Admitted d id Sem.activemask s :=
   (admitted_perform .activemask s).mpr fun _ _ _ => trivial
+
+@[simp] theorem admitted_arriveAsync (space : Option StateSpace) (addr : Nat) (noinc : Bool)
+    (s : Exec) : Admitted d id (Sem.arriveAsync space addr noinc) s := by
+  unfold Sem.arriveAsync
+  rw [admitted_bind]
+  exact ⟨(admitted_perform _ s).mpr fun _ _ _ => trivial, fun _ _ _ => admitted_pure _ _⟩
 
 @[simp] theorem admitted_setCarry (k : FlagKind) (c : Bool) (s : Exec) :
     Admitted d id (Sem.setCarry k c) s :=

@@ -127,7 +127,7 @@ The last column of each table:
 | `elect.sync` | G; "Election of a leader thread happens deterministically", and which thread it is is not said | fits (a probe, or a number the launch lists) |
 | `activemask` (pilot, 2026-12-03) | an answer of the oracle, held to the thread itself and the threads of the warp that have not exited (`Eff.activemask`) | fits |
 | `griddepcontrol.launch_dependents`, `.wait` | other grids of the same process | ? 6 |
-| `mbarrier.init`, `.inval`, `.expect_tx`, `.complete_tx`, `.arrive`, `.arrive_drop`, `.test_wait`, `.try_wait`, `.pending_count`, `.check_layout`, `cp.async.mbarrier.arrive` | an object in shared memory with phases and counts; arrivals and completions the system performs later | ? 1 |
+| `mbarrier.init`, `.inval`, `.expect_tx`, `.complete_tx`, `.arrive`, `.arrive_drop`, `.test_wait`, `.try_wait`, `.pending_count`, `.check_layout`, `cp.async.mbarrier.arrive` | an object in shared memory with phases and counts; arrivals and completions the system performs later (pilots, 2026-12-02 and 2026-12-03: `Mbar`, `Mbar.Signal`) | fits |
 | `tensormap.cp_fenceproxy` | M, and an event for the trace | + 1 |
 | `clusterlaunchcontrol.try_cancel`, `.query_cancel` | clusters of the grid that have not started, and may never start; completion through an `mbarrier` | ? 1, ? 6 |
 

@@ -1131,11 +1131,15 @@ Outside the core:
       - the edge from a tracked copy to a waiter through a release arrival of its
         issuer (9.7.15.16.19, third point), where the completion landed in an earlier
         phase;
-      - a premise weaker than `Mbars.quiet` for the end of a kernel: that the count of
-        transactions stays in range when everything pending is delivered, with the
-        lemma that every order of deliveries then has a meaning (Astra);
-      - `cp.async.mbarrier.arrive`: an arrive-on the system performs, the second kind of
-        signal;
+      - a premise weaker than `Mbars.quiet` for the end of a kernel: that every
+        delivery of what is pending is a legal one, in every order. For a complete-tx
+        that is a count of transactions that stays in range; for an arrival of the
+        system (`cp.async.mbarrier.arrive`) it is what an arrive-on needs: that a
+        wait has answered yes for the phase before (`Mbar.waited`), and a pending
+        count above zero. So counts of transactions in range are not enough. With
+        the lemma that every order of
+        deliveries then has a meaning (Astra);
+      - `cp.async.mbarrier.arrive`: done on 2026-12-03 (the entry below);
       - a statement for the whole machine against deliveries as steps of their own
         (`Mbar.anytime_eq` is about one object; `Interp.deliver_landAll` ties the
         handler to it);
@@ -1394,6 +1398,32 @@ Outside the core:
         trivially (an unconditional `bra.uni`, a direct `call.uni`), which is defined.
         If it is ever to be built, the trace needs an event for the outcome of such a
         branch: one event and one effect.
+- [x] `cp.async.mbarrier.arrive` (2026-12-03): the arrival the system performs at an
+      `mbarrier` object when the copies of a thread are complete. `Mbar.Signal` has a
+      second kind (`arrive`, with the copies it is for), `Mbar.awaitArrival` adds one to
+      the pending count unless the instruction says `.noinc`, `Mbar.land` performs an
+      arrive-on with the count 1 for it; the effect `arriveAsync`; the form
+      `CpAsync.Form.arrive`. In the trace a delivery is a `deliver` event for each copy.
+      - Checked: five kernels on an RTX 5090 (`mbarrier.py`, 20 now), the same in the
+        model under oracles that deliver the arrival early and late
+        (`Tests/Instructions/Mbarrier.lean`); 23 forms against `ptxas`; two rows of the
+        grid (62 instructions, 10044 cases).
+      - After Astra's review (2026-12-03): the arrival is for all copies the thread
+        has initiated so far, also those a group wait of its own has seen complete
+        (`Copies.past`, `Copies.all`), with a test of two threads; without a state
+        space a `.global` or `.local` variable is an operand, as for `ptxas`, and the
+        instruction is undefined when it executes (five more forms, 28).
+      - With it, for every instruction: an address without a state space that is
+        formed from a variable is not defined where the sum is not an address of the
+        memory the variable is in (`Addr.eval`, `Windows.keeps`): past the window of
+        the state space, in another CTA's slice of the shared window, or from a
+        variable of global memory inside a window. Before, it was cut to the address
+        width of the space as an address in a named space is, and could come back to
+        the variable, or was a fault of the variable's memory. Not built: the generic
+        address it is on the device (another memory, or nothing). Not probed on the
+        device: `ld [s+16777216]` in a cluster (the probe there names
+        `.shared::cluster`).
+      - Not defined: an address register of 32 bits.
 - [ ] Left of the coverage pass before the lock (with Astra's review of the five
       additions, 2026-12-03):
       - of clusters, after the minimal part: the scope `.cluster`, `.multicast`, and

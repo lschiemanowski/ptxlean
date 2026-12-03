@@ -97,6 +97,7 @@ def handle {ι : Type} : Eff ι → M ι
   | .alloca _ _ => pure 0
   | .restore _ => pure ()
   | .track _ _ _ _ => throw (.unsupported "not in the test handler")
+  | .arriveAsync _ _ _ => throw (.unsupported "not in the test handler")
   | .sreg r => pure (BitVec.ofNat _ (sregValue r))
   | .addrOf v => if v.idx == 0 then pure (.global, 0x1000) else throw (.undefined (.noStorage v))
   | .load _ _ _ => throw (.unsupported "not in the test handler")
@@ -316,6 +317,7 @@ def describe : Prog.Performed Eff → String × Nat × Nat
   | ⟨.alloca k _, _⟩      => ("alloca", k, 0)
   | ⟨.restore p, _⟩       => ("restore", p, 0)
   | ⟨.track _ a k _, _⟩   => ("track", a, k)
+  | ⟨.arriveAsync _ a _, _⟩ => ("arriveAsync", a, 0)
   | ⟨.sreg _, _⟩          => ("sreg", 0, 0)
   | ⟨.ctx, _⟩             => ("ctx", 0, 0)
   | ⟨.addrOf _, _⟩        => ("addrOf", 0, 0)

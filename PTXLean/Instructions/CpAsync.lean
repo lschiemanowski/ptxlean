@@ -10,7 +10,8 @@ public import PTXLean.Instructions.Address
 | Defined | Not defined (decodes as `unsupported`) |
 |---|---|
 | `cp.async.ca.shared{::cta}.global [dst], [src], n` with `n` 4, 8 or 16, and `.cg` with 16; `cp.async.commit_group`; `cp.async.wait_group N`; `cp.async.wait_all` | a source size or a predicate that the source is ignored; the cache hints `.L2::cache_hint`, `.L2::64B`, `.L2::128B`, `.L2::256B` and a cache policy; 32-bit addressing; what `Instructions/Address.lean` does not define of an address |
-| `cp.async.bulk.shared::cta.global.mbarrier::complete_tx::bytes [dst], [src], size, [mbar]` | every other form of `cp.async.bulk` (to `.shared::cluster`, from shared memory, with `.bulk_group`, `.ignore_oob`, a cache hint, `.sem`, a report mechanism, `.multicast`); `cp.reduce.async.bulk`; the tensor copies; `cp.async.mbarrier.arrive` |
+| `cp.async.bulk.shared::cta.global.mbarrier::complete_tx::bytes [dst], [src], size, [mbar]` | every other form of `cp.async.bulk` (to `.shared::cluster`, from shared memory, with `.bulk_group`, `.ignore_oob`, a cache hint, `.sem`, a report mechanism, `.multicast`); `cp.reduce.async.bulk`; the tensor copies |
+| `cp.async.mbarrier.arrive{.noinc}{.shared{::cta}}.b64 [addr]` | through an address register of 32 bits |
 
 "`cp.async` is a non-blocking instruction which initiates an asynchronous copy operation
 of data from the location specified by source address operand `src` to the location
@@ -81,13 +82,46 @@ bytes were not expected in can complete before the copy does.
 Both addresses are multiples of 16 and both ranges stay in their memory space, also for a
 size of 0, or the behaviour is undefined.
 
-What was said of `cp.async` holds here with a wait at the `mbarrier` in the place of the
-wait for a group: a statement about such a kernel holds of the device only with
-`Trace.Synchronized`, and there the copy is before what a thread does after a wait with
-acquire semantics that was answered yes for the phase its completion landed in. The copy
-is in the asynchronous proxy, so what its thread did before is not before it
-(`Core/Trace/Basic.lean`): a kernel whose threads touch the source or the destination
-before the copy is not synchronized here.
+What was said of `cp.async` holds of a bulk copy with a wait at the `mbarrier` in the
+place of the wait for a group: a statement about such a kernel holds of the device only
+with `Trace.Synchronized`, and there the copy is before what a thread does after a wait
+with acquire semantics that was answered yes for the phase its completion landed in. The
+bulk copy is in the asynchronous proxy, so what its thread did before is not before it by
+the order of the program (`Core/Trace/Basic.lean`): an access to the source or the
+destination before the copy that conflicts with it is ordered with it only by something
+else, such as a `fence.proxy.async` between the two, and without that the kernel is not
+synchronized here.
+
+## `cp.async.mbarrier.arrive` (9.7.15.16.18)
+
+"Causes an arrive-on operation to be triggered by the system on the `mbarrier` object upon
+the completion of all prior `cp.async` operations initiated by the executing thread. [...]
+The arrive-on operation is asynchronous to execution of `cp.async.mbarrier.arrive`." So a
+thread need not wait for its copies itself: whoever waits at the object does.
+
+The instruction leaves a signal with the object (`Eff.arriveAsync`, `Mbar.Signal`), as a
+bulk copy does, and the kernel delivers the arrival before a later operation on the
+object, when the oracle says so. "When `.noinc` modifier is not specified, the pending
+count of the `mbarrier` object is incremented by 1 prior to the asynchronous arrive-on
+operation", so the object is initialized for the arrivals of the threads alone; with
+`.noinc` the system's arrival "must be accounted for in the initialization". A pending
+count beyond its limit is undefined.
+
+The arrival is for the copies the thread has initiated so far, also those a wait of its
+own has seen complete (`Copies.all`). In the trace each of them is before what a thread
+does after a wait with acquire semantics that is answered yes for the phase the arrival
+landed in; a copy the thread initiates after the instruction is not. The delivery adds
+these edges and no others: what else of the thread is before the waiter is by other
+synchronization.
+
+Without a state space the address is generic, and one outside the shared memory of the
+CTA is undefined: "if the address specified by `addr` doesn't fall within the address
+window of `.shared::cta` state space then the behavior is undefined". So a `.global` or
+`.local` variable is an operand without a state space, as for `ptxas`, and the instruction
+is undefined when it executes; with `.shared` the variable is a `.shared` one. Follows the spec where `ptxas` takes more (STRICTER): `.noinc` comes
+before the state space. On an RTX 5090 (`scripts/probes/mbarrier.py`): the phase
+completes with the thread's arrival and the system's; with `.noinc` when the object was
+initialized for both; with the system's alone; and without any copy before it.
 
 ## What is undefined in the step
 
@@ -128,6 +162,9 @@ inductive Form where
   /-- `cp.async.bulk.shared::cta.global.mbarrier::complete_tx::bytes [dst], [src], size,
   [mbar]` -/
   | bulk (size : LAtom) (dst src mbar : Addr)
+  /-- `cp.async.mbarrier.arrive{.noinc}{.shared{::cta}}.b64 [addr]`: the state space the
+  instruction names, if it names one, and the address of the object. -/
+  | arrive (noinc : Bool) (space : Option StateSpace) (mbar : Addr) (needs : List Feature)
 deriving DecidableEq, Repr
 
 /-- The addresses can be computed. -/
@@ -135,6 +172,7 @@ def Form.typed : Form → Bool
   | .copy _ dst src _ => dst.typed && src.typed
   | .bulk size dst src mbar =>
     dst.typed && src.typed && mbar.typed && Sem.canRead .u32 size
+  | .arrive _ _ mbar _ => mbar.typed
   | _                 => true
 
 /-- "Introduced in PTX ISA version 7.0", "requires `sm_80` or higher". -/
@@ -186,7 +224,36 @@ def isExtra : LOperand → Bool
 def parse (cfg : Config) (i : LInstr) : Except DecodeError Form :=
   match i.mods with
   | "async" :: rest =>
-    if rest.head? == some "mbarrier" then unsupported "cp.async.mbarrier.arrive: not defined yet"
+    if rest.head? == some "mbarrier" then
+      match rest with
+      | "mbarrier" :: "arrive" :: more =>
+        let noinc := more.head? == some "noinc"
+        let m1 := if noinc then more.drop 1 else more
+        let named := m1.head?.filter fun sp => sp == "shared" || sp == "shared::cta"
+        let m2 := if named.isSome then m1.drop 1 else m1
+        if m2 != ["b64"] then
+          invalid "cp.async.mbarrier.arrive: .noinc, .shared or .shared::cta, and the type \
+            .b64 are expected, in this order"
+        else
+          match i.operands with
+          | [a] =>
+            (Addr.of a).bind fun p =>
+              -- Without a state space the address is a generic one, and a `.global` or
+              -- `.local` variable is an operand too (`ptxas` takes it): the address it
+              -- gives is not one of the shared memory, which is undefined behaviour when
+              -- the instruction executes.
+              if !p.goesWith (named.map fun _ => .shared) then
+                invalid "cp.async.mbarrier.arrive: the address is a register or a variable, \
+                  which with a state space is a .shared one and without is not a .const \
+                  or .param one"
+              else if cfg.addressSize != .a64 then
+                unsupported "cp.async.mbarrier.arrive: 32-bit addressing"
+              else
+                p.get.map fun addr =>
+                  .arrive noinc (named.map fun _ => .shared) addr
+                    (if named == some "shared::cta" then [ctaFeature] else [])
+          | _ => invalid "cp.async.mbarrier.arrive: the address of an object is expected"
+      | _ => invalid "cp.async.mbarrier: .arrive is expected"
     else if rest == ["bulk", "shared::cta", "global", "mbarrier::complete_tx::bytes"] then
       match i.operands with
       | [d, s, .atom size, mb] =>
@@ -270,6 +337,7 @@ def decode (cfg : Config) (i : LInstr) : Except DecodeError Form :=
 def features : Form → List Feature
   | .copy _ _ _ needs => feature :: needs
   | .bulk _ _ _ _     => [bulkFeature, bulkCtaFeature]
+  | .arrive _ _ _ needs => feature :: needs
   | _                 => [feature]
 
 /-- Copy `k` times sixteen bytes, from `a` on to `d` on. -/
@@ -291,7 +359,10 @@ as operations of that copy (`Access.copy`).
 
 `cp.async.commit_group`: the copies of the thread that are in no group become one.
 `cp.async.wait_group n`: the thread has seen all but its `n` most recent groups complete.
-`cp.async.wait_all`: both, with 0. -/
+`cp.async.wait_all`: both, with 0.
+
+`cp.async.mbarrier.arrive`: the address of the object is computed, and the system will
+arrive at the object for the copies of the thread (`Eff.arriveAsync`). -/
 def exec : Form → Prog Eff Control
   | .bulk size dst src mbar =>
     (dst.eval (some .shared)).bind fun d =>
@@ -323,6 +394,9 @@ def exec : Form → Prog Eff Control
   | .commit  => Sem.commit.bind fun _ => .pure .next
   | .wait n  => (Sem.await n).bind fun _ => .pure .next
   | .waitAll => Sem.commit.bind fun _ => (Sem.await 0).bind fun _ => .pure .next
+  | .arrive noinc space mbar _ =>
+    (mbar.eval space).bind fun m =>
+      (Sem.arriveAsync m.1.space m.2 noinc).bind fun _ => .pure .next
 
 /-- What the decoder accepts is well typed. -/
 theorem typed_of_decode {cfg : Config} {i : LInstr} {f : Form} (h : decode cfg i = .ok f) :

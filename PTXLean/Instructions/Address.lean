@@ -184,16 +184,31 @@ that leaves the variable is undefined behaviour, whatever the frame holds next t
 
 With `entry` the instruction says `.param::entry`: the variable must be a parameter of the
 kernel, which is the one kind of variable in parameter memory; for any other the
-behaviour is undefined (9.7.10.8). -/
+behaviour is undefined (9.7.10.8).
+
+**A variable where the instruction names no state space.** The address is then a generic
+address (6.4.1), formed from the address of the variable and the offset. As long as that
+is an address of the memory the variable is in (`Windows.keeps`), it is the same as the
+access to the variable's state space at that offset, and this is what is defined. It is
+not where the sum leaves the window of the state space, or the slice of the CTA in the
+shared window of a cluster, or, from a variable of global memory, enters a window: the
+generic address is then an address of another memory, or of nothing, while the address in
+a named space would be cut to the address width of the space or looked for in the memory
+of the variable. That form is not defined (`unsupported`). -/
 def eval (space : Option StateSpace) (entry : Bool := false) : Addr → Prog Eff (Access × Nat)
-  | .var v off => do
-    let (s, base) ← Sem.addrOf v
-    if entry && s != .param then
-      Sem.undefined (.violated "ld.param::entry of an address that is not a kernel parameter")
-    else
-      -- An access to a `.param` variable by its name must stay inside the variable.
-      pure ({ space := some s, var := if v.space == .param then some v else none },
-            (base + off.toNat) % 2 ^ 64)
+  | .var v off =>
+    (Sem.addrOf v).bind fun r =>
+      if entry && r.1 != .param then
+        Sem.undefined (.violated "ld.param::entry of an address that is not a kernel parameter")
+      else
+        Sem.ctx.bind fun c =>
+          if space.isNone && !c.windows.keeps r.1 r.2 ((r.2 + off.toNat) % 2 ^ 64) then
+            Sem.unsupported
+              "an address without a state space, formed from a variable, that leaves the memory of the variable"
+          else
+            -- An access to a `.param` variable by its name must stay inside the variable.
+            Prog.pure (({ space := some r.1, var := if v.space == .param then some v else none } : Access),
+              (r.2 + off.toNat) % 2 ^ 64)
   | .reg r off => do
     let a ← Sem.read .b64 (.reg r)
     pure ({ space }, (a.toNat + off.toNat) % 2 ^ 64)
@@ -385,16 +400,16 @@ theorem EvalsTo.behaves {space : Option StateSpace} {entry : Bool} {a : Addr} {s
   refine ⟨?_, h⟩
   cases a with
   | var v off =>
-    show Interp.Admitted d id ((Sem.addrOf v).bind fun r =>
-      if entry && r.1 != .param then
-        Sem.undefined (.violated "ld.param::entry of an address that is not a kernel parameter")
-      else Prog.pure (({ space := some r.1, var := if v.space == .param then some v else none } : Access),
-        (r.2 + off.toNat) % 2 ^ 64)) s
+    unfold eval
     rw [Interp.admitted_bind]
     refine ⟨Interp.admitted_addrOf _ _, fun r s' _ => ?_⟩
     split
     · exact Interp.admitted_fail _ _
-    · exact Interp.admitted_pure _ _
+    · rw [Interp.admitted_bind]
+      refine ⟨Interp.admitted_ctx _, fun c s'' _ => ?_⟩
+      split
+      · exact Interp.admitted_fail _ _
+      · exact Interp.admitted_pure _ _
   | reg r off =>
     show Interp.Admitted d id ((Sem.read .b64 (.reg r)).bind fun a =>
       Prog.pure (({ space } : Access), (a.toNat + off.toNat) % 2 ^ 64)) s
@@ -411,22 +426,24 @@ theorem EvalsTo.behaves_bind {space : Option StateSpace} {entry : Bool} {a : Add
   Interp.behaves_bind_of_ok h.behaves f out
 
 /-- A variable that has a place evaluates to that place plus the offset. With `entry` the
-place must be in parameter memory. -/
+place must be in parameter memory. Where the instruction names no state space, the sum
+must be an address of the memory the variable is in (`Windows.keeps`). -/
 theorem evalsTo_var {space : Option StateSpace} {entry : Bool} {v : VarRef} {off : BitVec 64}
     {s : Exec} {th : Thread} {sp : StateSpace} {base : Nat} (hv : d.hasVar v = true)
     (ht : Interp.thread id s = .ok th) (ha : s.machine.addr? id v = some (sp, base))
-    (he : (entry && sp != .param) = false) :
+    (he : (entry && sp != .param) = false)
+    (hk : (space.isNone &&
+      !s.machine.launch.layout.windows.keeps sp base ((base + off.toNat) % 2 ^ 64)) = false) :
     EvalsTo d id space entry (.var v off) s
       { space := some sp, var := if v.space == .param then some v else none }
       ((base + off.toNat) % 2 ^ 64) := by
-  show Interp.run d id ((Sem.addrOf v).bind fun r =>
-      if entry && r.1 != .param then
-        Sem.undefined (.violated "ld.param::entry of an address that is not a kernel parameter")
-      else Prog.pure (({ space := some r.1, var := if v.space == .param then some v else none } : Access),
-        (r.2 + off.toNat) % 2 ^ 64)) s = _
+  unfold EvalsTo eval
   rw [Interp.run_bind_of_ok _ _ (a := (sp, base)) (s' := s)
     (by rw [Interp.run_addrOf v hv ht, ha])]
-  simp [he]
+  simp only [he, Bool.false_eq_true, ↓reduceIte]
+  rw [Interp.run_bind_of_ok _ _ (Interp.run_ctx s)]
+  simp only [hk, Bool.false_eq_true, ↓reduceIte]
+  rfl
 
 /-- A register that reads as an address evaluates to it plus the offset, in the space the
 instruction names. -/
@@ -445,15 +462,14 @@ theorem EvalsTo.enter {space : Option StateSpace} {entry : Bool} {a : Addr} {s :
   have he : Step.Enters d id id' (a.eval space entry) s := by
     cases a with
     | var v off =>
-      show Step.Enters d id id' ((Sem.addrOf v).bind fun r =>
-        if entry && r.1 != .param then
-          Sem.undefined (.violated "ld.param::entry of an address that is not a kernel parameter")
-        else Prog.pure (({ space := some r.1, var := if v.space == .param then some v else none } : Access),
-          (r.2 + off.toNat) % 2 ^ 64)) s
+      unfold eval
       refine Step.enters_bind (Step.enters_addrOf _ _) fun r s' _ => ?_
       split
       · exact Step.enters_fail _ _
-      · exact Step.enters_pure _ _
+      · refine Step.enters_bind (Step.enters_ctx _) fun c s'' _ => ?_
+        split
+        · exact Step.enters_fail _ _
+        · exact Step.enters_pure _ _
     | reg r off =>
       show Step.Enters d id id' ((Sem.read .b64 (.reg r)).bind fun a =>
         Prog.pure (({ space } : Access), (a.toNat + off.toNat) % 2 ^ 64)) s

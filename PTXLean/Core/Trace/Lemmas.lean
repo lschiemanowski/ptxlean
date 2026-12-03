@@ -138,10 +138,15 @@ theorem op_not_mem_deliveries {id : ThreadId} {s : Exec} (e : Prog.Performed Eff
   intro h
   have hl : ∀ (space : Option StateSpace) (addr : Nat) (seen : Mbar.Seen),
       Event.op o ∉ landed id s space addr seen := fun space addr seen hm => by
-    obtain ⟨_, _, e⟩ := List.mem_map.mp hm
+    obtain ⟨_, _, hx⟩ := List.mem_flatMap.mp hm
+    obtain ⟨_, _, e⟩ := List.mem_map.mp hx
     cases e
   unfold deliveries at h
   split at h
+  · next ans =>
+    cases ans with
+    | none => cases h
+    | some x => exact hl _ _ _ h
   · next ans =>
     cases ans with
     | none => cases h

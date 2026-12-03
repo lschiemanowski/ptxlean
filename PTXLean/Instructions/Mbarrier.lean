@@ -18,10 +18,10 @@ the object and what the operations do to it are in the core
 | `mbarrier.expect_tx` and `mbarrier.complete_tx`, with `.relaxed.cta` | an object in `.shared::cluster`; the scope `.cluster`; `.multicast` |
 | `mbarrier.pending_count.b64 count, state` | `.layout::v0`; `mbarrier.check_layout` |
 
-Not defined either: `cp.async.mbarrier.arrive` (`Instructions/CpAsync.lean`), and every
-asynchronous operation an `mbarrier` tracks. So the tx-count changes only by
-`mbarrier.expect_tx`, `.complete_tx` and `.arrive.expect_tx` here, and nothing completes
-later than the instruction that causes it.
+The asynchronous operations that act on an `mbarrier` object are in
+`Instructions/CpAsync.lean`: a bulk copy the object tracks, whose completion is a
+complete-tx the system performs later, and `cp.async.mbarrier.arrive`, an arrive-on it
+performs later.
 
 ## The operations
 

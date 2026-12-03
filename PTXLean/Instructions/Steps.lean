@@ -257,11 +257,12 @@ theorem Ld.step (f : Ld.Form) {r : RegRef} {acc : Access} {a : Nat} {v : BitVec 
 The variable is a `.param` variable of the kernel without a region in the frame; the
 launch placed it; and parameter memory has a region at that place with the bytes of the
 argument (`Start.paramRegions_get` and `Launch.paramsOk_get` give these at the start, and
-steps that keep parameter memory keep them). -/
+steps that keep parameter memory keep them). The instruction names the state space, as
+the decoder requires for a `.param` variable. -/
 theorem Ld.step_param (f : Ld.Form) {r : RegRef} {v : VarRef} {place : Placement}
     {bytes : Array (BitVec 8)} (h : Step.InCall s id fr rest) (hat : Step.At m id s st d)
     (hg : Step.GuardHolds d id st.guard s) (hform : st.form = Instructions.Form.ld f)
-    (hdst : f.dst = .reg r none) (haddr : f.addr = .var v 0)
+    (hdst : f.dst = .reg r none) (haddr : f.addr = .var v 0) (hnamed : f.space.isSome = true)
     (hv : d.hasVar v = true) (hsp : v.space = .param) (hsc : v.scope = .function)
     (hfunc : fr.func = s.machine.launch.entry) (hfr : fr.addr? v.idx = none)
     (hpl : s.machine.launch.params[v.idx]? = some (some place))
@@ -278,7 +279,7 @@ theorem Ld.step_param (f : Ld.Form) {r : RegRef} {v : VarRef} {place : Placement
   have hadr := h.addr?_param hsp hsc hfunc hfr hpl
   obtain ⟨th, hth, _⟩ := h.thread
   have he := Addr.evalsTo_var (d := d) (space := f.space) (entry := f.entry) (off := 0) hv hth
-    hadr (by simp)
+    hadr (by simp) (by cases hf : f.space <;> simp [hf] at hnamed ⊢)
   have e1 : (if v.space == .param then some v else none) = some v := by simp [hsp]
   have e2 : (place.offset + (0 : BitVec 64).toNat) % 2 ^ 64 = place.offset := by
     simpa using Nat.mod_eq_of_lt hlt64

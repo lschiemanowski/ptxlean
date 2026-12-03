@@ -346,9 +346,11 @@ def ofMbar (id : ThreadId) (s : Exec) (space : Option StateSpace) (addr : Nat) :
 is of the operation in flight it was for, in the phase it landed in. -/
 def landed (id : ThreadId) (s : Exec) (space : Option StateSpace) (addr : Nat)
     (seen : Mbar.Seen) : List Event :=
-  seen.delivered.map fun x =>
-    .deliver ⟨x.1.cta, x.1.thread⟩ x.1.op
-      ⟨id.cta, (Interp.locate { space } addr s).2, seen.life, x.2⟩
+  seen.delivered.flatMap fun x =>
+    -- an arrival of the system is for the copies of the thread it was asked for
+    (if x.1.arrive then x.1.also else [x.1.op]).map fun k =>
+      .deliver ⟨x.1.cta, x.1.thread⟩ k
+        ⟨id.cta, (Interp.locate { space } addr s).2, seen.life, x.2⟩
 
 /-- The deliveries an effect of thread `id` found: those before an operation on an
 `mbarrier` object, and before an object begins to track an operation. They come before
@@ -356,6 +358,7 @@ the event of the effect itself. -/
 def deliveries (id : ThreadId) (s : Exec) : Prog.Performed Eff → List Event
   | ⟨.mbar space addr _, ans⟩    => (ans.map fun x => landed id s space addr x.1).getD []
   | ⟨.track space addr _ _, ans⟩ => (ans.map (landed id s space addr)).getD []
+  | ⟨.arriveAsync space addr _, ans⟩ => (ans.map (landed id s space addr)).getD []
   | _ => []
 
 /-- The parts of an access of `n` bytes at `addr` that are operations of their own: for a
