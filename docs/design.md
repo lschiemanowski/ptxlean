@@ -1439,6 +1439,7 @@ program built from the primitives.
 | `track space addr op bytes` | what the object is told (`Mbar.Seen`) | the `mbarrier` object at an address tracks operation `op` of the thread from now on: a complete-tx of `bytes` is pending (`Mbar.Signal`), and the kernel delivers it before a later operation on the object, when the oracle says so | yes (2026-12-02) |
 | `pendingOf state` | a count | the pending count a state has that an arrival with `.noComplete` returned; undefined for other bits | yes (2026-12-02) |
 | `bring a count aligned b` | nothing | the thread arrives at barrier `a` to wait, as `arrive` has it, and brings a predicate to be reduced (`Brought`: the reduction, the predicate, the register for the result); the kernel writes the result when the barrier completes | yes (2026-12-03) |
+| `forget acc addr n` | nothing | the `n` bytes at the address lose their value, in global memory or the shared memory of the CTA of the thread: what an operation leaves "indeterminate" (a bulk copy with `.ignore_oob`). A load of one asks the oracle, each time, until it is written (the addresses go to `Mem.vague`, as for `discard`). Undefined if they are not bytes of one writable region or are bytes of an `mbarrier` object; `unsupported` for another memory; nothing for no bytes. No instruction uses it yet | yes |
 | `discard acc addr n` | nothing | the `n` bytes of global memory at the address lose their value: a load of one asks the oracle, each time, until it is written. Undefined outside global memory, and where the bytes are not bytes of one region that can be written | yes (2026-12-03) |
 | `stackptr` | an address | the stack pointer of the current call; at the first use of the stack in a call the oracle says where its top is | yes (2026-12-03) |
 | `alloca n align` | an address | `n` bytes on the stack of the current call, where the oracle says, holding what it says; freed by the return of the call or by `restore` | yes (2026-12-03) |
@@ -1522,7 +1523,17 @@ system performs for `cp.async.mbarrier.arrive` (the complete-tx of a bulk copy i
     own kind that the kernel answers by asking the oracle, each time
     (`Mem.loadWith`). So a fact "this load gives v" still says everything a proof needs,
     and the laws of the memory hold as before; the bytes of a read-only region always have
-    a value. *Rejected: a flag in the machine beside the memories*, which every proof
+    a value. Bytes can be without a value in global memory and in the shared memory of a
+    CTA (the effect `forget`, 2026-12-03: what `cp.async.bulk` with `.ignore_oob` leaves
+    of its destination, "indeterminate"; `discard` is the same for global memory, with an
+    address elsewhere undefined). Not in local memory: its regions come and go with
+    calls, and a region that comes where one was would find the bytes of the old one
+    without a value, since freeing a region does not look at the list. The spec's
+    "indeterminate" is taken as its "unstable indeterminate": the behaviours with a value
+    that may differ from load to load include those with one that does not, each under
+    an oracle that gives the same bytes again (so a statement about every oracle that is
+    admitted covers them). An `mbarrier` object can be initialized on such bytes: the
+    initialization asks that the bytes are there, not what they hold (after a review). *Rejected: a flag in the machine beside the memories*, which every proof
     that loads would have had to carry.
   - *The stack of a call* (`Frame.stack`): where its top is the oracle says when the call
     first uses it, and each `alloca` is where the oracle says, below the stack pointer, at
@@ -4150,3 +4161,4 @@ All on 2026-11-16.
 | An arrival at a barrier stays in the record of its thread when the thread exits, and is taken only by the completion of the barrier: a warp that arrived with `bar.arrive` and returned counts, as on the device; a completion can change a thread that has exited, which stays exited (2026-12-03) | 7.1, 8.5 |
 | `activemask` gives a mask the oracle says, held by the kernel to the bit of the thread itself and to the threads of the warp that have not exited; which threads are active together is not in the model (2026-12-03) | 8.2 |
 | The trace has the Fence-SC order (the order of the run, between `fence.sc` operations that are morally strong), the release and acquire patterns of strong loads and stores and of fences (which bytes hold the write of a pattern, and which thread has read them), the scope `.cluster` exactly, a proxy fence for the shared memory of a cluster, and a vector access as one operation for each element. The promise of `.uni` is not built: which threads execute together is not in the model (2026-12-03) | 7.3 |
+| Bytes without a value can be in global memory and in the shared memory of a CTA (the effect `forget`), not in local memory, whose regions come and go (2026-12-03) | 7.2, 8.2 |

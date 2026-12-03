@@ -857,6 +857,23 @@ theorem handle_ok {ι : Type} (e : Eff ι) {s s' : Exec} {x : ι}
         · cases h
         · split at h <;> cases h
           exact ⟨.inr (.inr (.inl ⟨.global, _, rfl⟩)), [], rfl⟩
+  | forget acc addr n =>
+    simp only [handle] at h
+    cases ht : thread id s with
+    | error err => rw [ht] at h; cases h
+    | ok t =>
+      rw [ht] at h
+      simp only [Except.bind] at h
+      split at h
+      · cases h; exact same rfl
+      · split at h
+        · cases h
+        · split at h
+          · exact absurd h (noMemory_ne_ok _ _ _ _)
+          · split at h
+            · split at h <;> cases h
+              exact ⟨.inr (.inr (.inl ⟨_, _, rfl⟩)), [], rfl⟩
+            · cases h
   | mbar space addr op =>
     simp only [handle] at h
     cases ht : thread id s with
@@ -1103,6 +1120,10 @@ theorem admitted_choose (c : Code) (ok : c.type → Prop) (s : Exec) :
 
 @[simp] theorem admitted_fence (f : Fence) (s : Exec) : Admitted d id (Sem.fence f) s :=
   (admitted_perform (.fence f) s).mpr fun _ _ _ => trivial
+
+@[simp] theorem admitted_forget (acc : Access) (addr n : Nat) (s : Exec) :
+    Admitted d id (Sem.forget acc addr n) s :=
+  (admitted_perform (.forget acc addr n) s).mpr fun _ _ _ => trivial
 
 @[simp] theorem admitted_discard (acc : Access) (addr n : Nat) (s : Exec) :
     Admitted d id (Sem.discard acc addr n) s :=

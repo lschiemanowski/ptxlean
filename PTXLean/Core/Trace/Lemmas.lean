@@ -167,6 +167,9 @@ theorem id_of_mem_recorded {α : Type} {id : ThreadId} {p : Prog Eff α} {s : Ex
       · obtain ⟨_, _, e⟩ := List.mem_map.mp hq
         cases e; rfl
       · cases List.mem_singleton.mp hq; rfl
+      · split at hq
+        · cases hq
+        · cases List.mem_singleton.mp hq; rfl
       · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp (Option.mem_toList.mp hq)
         cases e
       · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp (Option.mem_toList.mp hq)

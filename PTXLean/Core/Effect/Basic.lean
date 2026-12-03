@@ -436,6 +436,14 @@ inductive Eff : Type → Type where
   time, until the byte is written again. Undefined if the address is not in global memory,
   or the bytes are not bytes of one region that can be written. -/
   | discard (acc : Access) (addr n : Nat) : Eff Unit
+  /-- The `n` bytes at the address lose their value, in global memory or in the shared
+  memory of the CTA of the thread: what an operation leaves that the spec calls
+  "indeterminate" (a bulk copy with `.ignore_oob`, for the bytes of the destination it
+  does not fill, 9.7.10.28.4.1). A load of such a byte asks the oracle, each time, until
+  the byte is written. Undefined if the bytes are not bytes of one region that can be
+  written; without a meaning for another memory; nothing for no bytes. (`discard` is this for global memory only, where an
+  address elsewhere is undefined, as the instruction has it.) -/
+  | forget (acc : Access) (addr n : Nat) : Eff Unit
   /-- Ask the oracle for a value of a coded type that satisfies `ok`. -/
   | choose (c : Code) (ok : c.type → Prop) : Eff c.type
   /-- Stop: the program cannot continue. -/
@@ -490,6 +498,7 @@ def track (space : Option StateSpace) (addr : Nat) (op bytes : Nat) : Prog Eff U
   (Prog.perform (.track space addr op bytes)).bind fun _ => .pure ()
 def pendingOf (state : BitVec 64) : Prog Eff Nat := .perform (.pendingOf state)
 def discard (acc : Access) (addr n : Nat) : Prog Eff Unit := .perform (.discard acc addr n)
+def forget (acc : Access) (addr n : Nat) : Prog Eff Unit := .perform (.forget acc addr n)
 def fence (f : Fence) : Prog Eff Unit := .perform (.fence f)
 def stackptr : Prog Eff Nat := .perform .stackptr
 def alloca (n align : Nat) : Prog Eff Nat := .perform (.alloca n align)

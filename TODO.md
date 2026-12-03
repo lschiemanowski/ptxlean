@@ -1417,9 +1417,15 @@ Outside the core:
         and `alloca`;
       - `discard` of 128 bytes that lie in two regions next to each other is a fault
         here, as every access across two regions is (`Memory/Basic.lean`);
-      - bytes without a value exist in global memory only. `Mem.free` does not take the
-        addresses of a freed region off the list, which is right while no other memory
-        has such bytes; to change with the first that has (`.ignore_oob` of a bulk copy
-        leaves bytes of shared memory "indeterminate");
+      - bytes without a value: done for shared memory on 2026-12-03 (the effect
+        `forget`, for what `.ignore_oob` of a bulk copy leaves "indeterminate"; no
+        instruction uses it yet). Local memory cannot have them: `Mem.free` does not
+        take the addresses of a freed region off the list, and the effect refuses a
+        memory whose regions come and go;
+        Astra's review found that `mbarrier.init` could then not be executed on such
+        bytes (it looked at them with a load): it asks only that they are there now. An
+        empty span is nothing. Noted for the instruction: `.ignore_oob` also goes with
+        `.relaxed` and `.b128`, where the trace needs the strong operation of 16 bytes
+        kept beside the bytes that are indeterminate;
       - laws for the steps of the new instructions.
 - [ ] Review, then lock: CI rejects changes under `PTXLean/Core`

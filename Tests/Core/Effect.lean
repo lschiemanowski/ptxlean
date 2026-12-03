@@ -92,6 +92,7 @@ def handle {ι : Type} : Eff ι → M ι
   | .issue => pure 0
   | .fence _ => pure ()
   | .discard _ _ _ => pure ()
+  | .forget _ _ _ => pure ()
   | .stackptr => pure 0
   | .alloca _ _ => pure 0
   | .restore _ => pure ()
@@ -310,6 +311,7 @@ def describe : Prog.Performed Eff → String × Nat × Nat
   | ⟨.issue, _⟩           => ("issue", 0, 0)
   | ⟨.fence _, _⟩         => ("fence", 0, 0)
   | ⟨.discard _ a _, _⟩   => ("discard", a, 0)
+  | ⟨.forget _ a _, _⟩    => ("forget", a, 0)
   | ⟨.stackptr, _⟩        => ("stackptr", 0, 0)
   | ⟨.alloca k _, _⟩      => ("alloca", k, 0)
   | ⟨.restore p, _⟩       => ("restore", p, 0)

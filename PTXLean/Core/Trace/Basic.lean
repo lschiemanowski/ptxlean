@@ -390,6 +390,12 @@ def ofPerformed (id : ThreadId) (s : Exec) : Prog.Performed Eff → List Event
   | ⟨.discard acc addr n, _⟩ =>
     [.op ⟨id, true, .of id (Interp.locate acc addr s).1, (Interp.locate acc addr s).2, n,
       none, acc.copy, acc.sync, acc.proxy, s.machine.launch.clusterIndex id.cta⟩]
+  -- bytes an operation leaves "indeterminate": a weak write as well
+  | ⟨.forget acc addr n, _⟩ =>
+    if n == 0 then []
+    else
+      [.op ⟨id, true, .of id (Interp.locate acc addr s).1, (Interp.locate acc addr s).2, n,
+        none, acc.copy, acc.sync, acc.proxy, s.machine.launch.clusterIndex id.cta⟩]
   | ⟨.arrive a _ _ _, ans⟩   => (ans.map fun _ => .arrive id a).toList
   | ⟨.bring a _ _ _, ans⟩    => (ans.map fun _ => .arrive id a).toList
   | ⟨.initiate _ _, k⟩       => (k.map (.initiate id)).toList

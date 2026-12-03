@@ -58,6 +58,7 @@ What each effect does:
 | `activemask` | the next answer of the oracle, a mask of the lanes of the warp, held to what the model knows: the bit of the thread itself, and no bit of a thread that has exited or is not there (`activeOk`) |
 | `addrOf` | where the variable is for this thread (`Machine.addr?`); undefined if it has no storage |
 | `load`, `store` | the bytes in the memory the address is in for this thread (`Interp.locate`, `Machine.mem?`): its own local memory, the shared memory of its CTA, global, constant or parameter memory; or, for a generic or `.shared::cluster` address in the slice of another CTA of its cluster, the shared memory of that CTA if it is there (`Interp.home`); undefined if the access faults |
+| `forget` | the bytes lose their value, in global memory or the shared memory of the CTA of the thread; undefined if they are not bytes of one writable region, or bytes of an `mbarrier` object; not for another memory |
 | `choose` | the next answer of the oracle |
 | `fail` | the run stops with that failure |
 
@@ -479,7 +480,9 @@ def mbar (id : ThreadId) (space : Option StateSpace) (addr : Nat) :
       if !c.mbars.free off Mbar.size then
         undefined (.violated "mbarrier.init where an mbarrier object is")
       else
-        match c.shared.load off Mbar.size with
+        -- The bytes are there, at a multiple of 8. What they hold does not matter, nor
+        -- whether they hold anything (`Mem.loadWith`, with no answer of the oracle).
+        match c.shared.loadWith off Mbar.size 0 with
         | .error f => undefined (.fault .shared f)
         | .ok _    =>
           match Mbar.init c.mbars.next count with
@@ -683,6 +686,25 @@ def handle (d : Decls) (id : ThreadId) : {ι : Type} → Eff ι → M ι
           match mem.forget (locate acc addr s).2 n with
           | .ok mem' => .ok ((), { s with machine := s.machine.setMem id .global mem' })
           | .error f => undefined (.fault .global f)
+  | _, .forget acc addr n => fun s =>
+    (thread id s).bind fun _ =>
+      -- No bytes: nothing happens ("ignoreBytesLeft" of a bulk copy can be 0).
+      if n == 0 then .ok ((), s)
+      -- Global memory and the shared memory of the CTA are there for the whole launch.
+      -- Local memory is not: its regions come and go with calls, and a region that
+      -- comes where one was must not find bytes without a value (`Mem.free`).
+      else if (locate acc addr s).1 != .global && (locate acc addr s).1 != .shared then
+        unsupported "bytes without a value in a memory other than global and shared memory"
+      else
+        match s.machine.mem? id (locate acc addr s).1 with
+        | none     => noMemory (locate acc addr s).1 (locate acc addr s).2 n
+        | some mem =>
+          if within acc id s (locate acc addr s).1 mem (locate acc addr s).2 n then
+            match mem.forget (locate acc addr s).2 n with
+            | .ok mem' =>
+              .ok ((), { s with machine := s.machine.setMem id (locate acc addr s).1 mem' })
+            | .error f => undefined (.fault (locate acc addr s).1 f)
+          else undefined (.fault (locate acc addr s).1 (.unmapped (locate acc addr s).2 n))
   | _, .choose c _ => ask c
   | _, .fail f => fun _ => .error (.failed f)
 

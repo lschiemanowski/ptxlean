@@ -268,6 +268,70 @@ example : value (Sem.load shar u32 0x2004)
 example : value (Sem.load { space := some .reg } u32 0)
     = some (unsupported "an access to a state space a thread has no memory of") := by
   decide +kernel
+/-! ### Bytes without a value
+
+`Sem.forget`: the bytes lose their value, in global memory or in the shared memory of the
+CTA of the thread. A load of them asks the oracle, each time, until they are written. -/
+
+/-- What a program gives with these answers of the oracle, as a number. -/
+def asked (p : Prog Eff (BitVec 32)) (oracle : List Nat) : Option (Res Nat) :=
+  exec p (fun v _ => v.toNat) oracle
+
+-- Two loads of the word after it has lost its value: what the oracle says, each time.
+example : asked (do
+      Sem.store shar u32 0x3004 0xABCD1234
+      Sem.forget shar 0x3004 4
+      let a ← Sem.load shar u32 0x3004
+      let b ← Sem.load shar u32 0x3004
+      pure (a + b)) [5, 9] = some (.ok 14) := by decide +kernel
+-- Only the bytes that were named: the word before it is as it was.
+example : asked (do
+      Sem.store shar u32 0x3000 0x11223344
+      Sem.forget shar 0x3004 4
+      Sem.load shar u32 0x3000) [] = some (.ok 0x11223344) := by decide +kernel
+-- A store gives the bytes a value again, and no answer is asked for.
+example : asked (do
+      Sem.forget shar 0x3004 4
+      Sem.store shar u32 0x3004 77
+      Sem.load shar u32 0x3004) [] = some (.ok 77) := by decide +kernel
+-- Without an answer there is no run.
+example : asked (do Sem.forget shar 0x3004 4; Sem.load shar u32 0x3004) []
+    = some (.stopped .noAnswer) := by decide +kernel
+-- The same in global memory, and through a generic address.
+example : asked (do Sem.forget glob 0x100000 4; Sem.load glob u32 0x100000) [3]
+    = some (.ok 3) := by decide +kernel
+example : asked (do Sem.forget generic 0x33004 4; Sem.load shar u32 0x3004) [3]
+    = some (.ok 3) := by decide +kernel
+-- Bytes that are in no region, as for a store.
+example : exec (Sem.forget shar 0x2004 4) (fun _ _ => ())
+    = some (undefined (.fault .shared (.unmapped 0x2004 4))) := by decide +kernel
+-- Not in local memory, whose regions come and go with the calls of the thread, and not
+-- in parameter memory.
+example : (exec (Sem.forget { space := some .local } 0x100 4) (fun _ _ => ()),
+    exec (Sem.forget { space := some .param } 8 4) (fun _ _ => ()))
+    = (some (unsupported
+        "bytes without a value in a memory other than global and shared memory"),
+       some (unsupported
+        "bytes without a value in a memory other than global and shared memory")) := by
+  decide +kernel
+-- No bytes: nothing happens, also where the address is in no region.
+example : exec (Sem.forget shar 0x2004 0) (fun _ s => s.oracle) [1, 2]
+    = some (.ok [1, 2]) := by decide +kernel
+-- An `mbarrier` object can be initialized where the bytes have no value: what they hold
+-- is of no matter to it (found in a review: the initialization looked at the bytes with
+-- a load). After the invalidation the bytes hold what the oracle said then, and a load
+-- asks nothing.
+example : asked (do
+      Sem.forget shar 0x3000 8
+      Sem.mbar (some .shared) 0x3000 (.init 1)
+      Sem.mbar (some .shared) 0x3000 .inval
+      Sem.load shar u32 0x3000) [0x1122334455667788]
+    = some (.ok 0x55667788) := by decide +kernel
+-- `Sem.discard` is for global memory only: elsewhere it is undefined.
+example : exec (Sem.discard shar 0x3004 4) (fun _ _ => ())
+    = some (undefined (.violated "discard of an address that is not in global memory")) := by
+  decide +kernel
+
 /-! ### Threads -/
 
 -- A thread that does not exist executes nothing, whatever the program: not a register
