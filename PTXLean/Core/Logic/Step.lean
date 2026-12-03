@@ -244,6 +244,19 @@ theorem enters_fail (f : Failure) (s : Exec) : Enters d id id' (Sem.fail f : Pro
 @[simp] theorem locate_enter (acc : Access) (addr : Nat) (s : Exec) :
     Interp.locate acc addr (enter id' s) = Interp.locate acc addr s := rfl
 
+/-- Whose memory an access is to is the same where the step of the thread begins: which
+other CTAs of the cluster are there does not depend on its own having started. -/
+@[simp] theorem home_enter (acc : Access) (addr : Nat) (s : Exec) :
+    Interp.home acc addr id (enter id s) = Interp.home acc addr id s := by
+  have hl : (enter id s).machine.launch = s.machine.launch := rfl
+  have ho : ∀ off, (enter id s).machine.sharedOwner? id.cta off =
+      s.machine.sharedOwner? id.cta off := fun off =>
+    Machine.sharedOwner?_markStarted_self _ _ _
+  have hn : (enter id s).machine.ctas.length = s.machine.ctas.length := by
+    simp [enter, Machine.markStarted]
+  unfold Interp.home
+  rw [locate_enter, hl, ho, hn]
+
 @[simp] theorem mem?_enter (s : Exec) (sp : StateSpace) :
     (enter id' s).machine.mem? id sp = s.machine.mem? id sp :=
   Machine.mem?_markStarted _ _ _ _
@@ -253,8 +266,9 @@ theorem enters_fail (f : Failure) (s : Exec) : Enters d id id' (Sem.fail f : Pro
   Machine.addr?_markStarted _ _ _ _
 
 @[simp] theorem within_enter (acc : Access) (s : Exec) (sp : StateSpace) (mem : Mem)
-    (off n : Nat) :
-    Interp.within acc id (enter id' s) sp mem off n = Interp.within acc id s sp mem off n := by
+    (off n : Nat) (owner : ThreadId) :
+    Interp.within acc id (enter id' s) sp mem off n owner =
+      Interp.within acc id s sp mem off n owner := by
   simp [Interp.within, enter]
 
 theorem enters_addrOf (v : VarRef) (s : Exec) : Enters d id id' (Sem.addrOf v) s := by
@@ -271,21 +285,21 @@ theorem enters_addrOf (v : VarRef) (s : Exec) : Enters d id id' (Sem.addrOf v) s
 
 /-- A load gives the same from the state in which the thread that loads has entered its
 step. Stated for the thread itself: what a thread sees of the shared memory of another
-CTA of its cluster depends on whether that CTA has started, so once such accesses are
-defined the entry of a thread of another CTA can change the outcome. -/
+CTA of its cluster depends on whether that CTA has started (`Interp.home`), so the entry
+of a thread of another CTA can change the outcome. -/
 theorem enters_load (acc : Access) (t : DataType) (addr : Nat) (s : Exec) :
     Enters d id id (Sem.load acc t addr) s := by
   unfold Sem.load
   refine enters_bind_pure _ ?_
   unfold Enters
   rw [Interp.run_perform, Interp.run_perform]
-  simp only [Interp.handle, thread_enter, locate_enter, within_enter]
+  simp only [Interp.handle, thread_enter, locate_enter, home_enter, within_enter]
   cases Interp.thread id s with
   | error e => rfl
   | ok th =>
     simp only [Except.bind, enter, Machine.mem?_markStarted]
     split
-    · rfl
+    · exact (Interp.noMemory_map _ _ _ _).symm
     · split
       · split
         · rfl
@@ -309,13 +323,13 @@ theorem enters_loadVec (acc : Access) (t : DataType) (n addr : Nat) (s : Exec) :
   refine enters_bind_pure _ ?_
   unfold Enters
   rw [Interp.run_perform, Interp.run_perform]
-  simp only [Interp.handle, thread_enter, locate_enter, within_enter]
+  simp only [Interp.handle, thread_enter, locate_enter, home_enter, within_enter]
   cases Interp.thread id s with
   | error e => rfl
   | ok th =>
     simp only [Except.bind, enter, Machine.mem?_markStarted]
     split
-    · rfl
+    · exact (Interp.noMemory_map _ _ _ _).symm
     · split
       · split
         · rfl
@@ -337,13 +351,13 @@ theorem enters_storeBytes (acc : Access) (addr n : Nat) (v : BitVec (8 * n)) (s 
     Enters d id id (Prog.perform (.store acc addr n v)) s := by
   unfold Enters
   rw [Interp.run_perform, Interp.run_perform]
-  simp only [Interp.handle, thread_enter, locate_enter, within_enter]
+  simp only [Interp.handle, thread_enter, locate_enter, home_enter, within_enter]
   cases Interp.thread id s with
   | error e => rfl
   | ok th =>
     simp only [Except.bind, enter, Machine.mem?_markStarted]
     split
-    · rfl
+    · exact (Interp.noMemory_map _ _ _ _).symm
     · split
       · split
         · simp [Except.map, Machine.markStarted_setMem]
@@ -362,16 +376,16 @@ theorem storeBytesAt_enter (acc : Access) (addr n : Nat) (v : BitVec (8 * n)) (s
     Interp.storeBytesAt id acc addr n v (enter id s) =
       enter id (Interp.storeBytesAt id acc addr n v s) := by
   unfold Interp.storeBytesAt
-  simp only [thread_enter, locate_enter, mem?_enter, within_enter]
+  simp only [thread_enter, locate_enter, home_enter, mem?_enter, within_enter]
   cases Interp.thread id s with
   | error e => rfl
   | ok th =>
-    cases s.machine.mem? id (Interp.locate acc addr s).1 with
+    cases s.machine.mem? (Interp.home acc addr id s) (Interp.locate acc addr s).1 with
     | none => rfl
     | some mem =>
       simp only
       by_cases hw : Interp.within acc id s (Interp.locate acc addr s).1 mem
-          (Interp.locate acc addr s).2 n = true
+          (Interp.locate acc addr s).2 n (Interp.home acc addr id s) = true
       · simp only [hw, ↓reduceIte]
         cases mem.store (Interp.locate acc addr s).2 n v with
         | error e => rfl

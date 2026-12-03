@@ -238,15 +238,17 @@ theorem thread_ok_iff {s s' : Exec} :
     simp only [Except.bind, ht, hc, Except.map]
 
 /-- A relation between machines that marking a CTA as started, replacing the state of the
-executing thread and replacing the memory it sees respect holds across a step. -/
+executing thread, replacing the memory it sees and replacing the shared memory of a CTA
+respect holds across a step. -/
 theorem thread_machine (R : Machine → Machine → Prop) (refl : ∀ M, R M M)
     (trans : ∀ {a b c}, R a b → R b c → R a c) (set : ∀ M t, R M (M.setThread id t))
     (mem : ∀ M space m, R M (M.setMem id space m))
     (mbars : ∀ M ms, R M (M.setMbars id.cta ms))
+    (shared : ∀ M c m, R M (M.setShared c m))
     (mark : ∀ M, R M (M.markStarted id.cta)) {s s' : Exec}
     (h : thread sem m id s = .ok s') : R s.machine s'.machine := by
   obtain ⟨st, d, c, s1, t, t', o, _, _, _, hr, _, _, hs⟩ := thread_ok_iff.mp h
-  have h1 := Interp.run_machine R refl trans set mem mbars _ hr
+  have h1 := Interp.run_machine R refl trans set mem mbars shared _ hr
   subst hs
   exact trans (mark _) (trans h1 (set _ _))
 
@@ -256,6 +258,7 @@ theorem thread_launch {s s' : Exec} (h : thread sem m id s = .ok s') :
   thread_machine (fun M M' => M'.launch = M.launch) (fun _ => rfl)
     (fun h1 h2 => h2.trans h1) (fun _ _ => Machine.launch_setThread _ _ _)
     (fun _ _ _ => Machine.launch_setMem _ _ _ _) (fun _ _ => rfl)
+    (fun _ _ _ => Machine.launch_setShared _ _ _)
     (fun _ => Machine.launch_markStarted _ _) h
 
 /-- The state of every other thread does not change. -/
@@ -265,6 +268,7 @@ theorem thread_thread_of_ne {s s' : Exec} {id' : ThreadId} (hne : id ≠ id')
     (fun h1 h2 => h2.trans h1) (fun _ t => Machine.thread?_setThread_of_ne _ t hne)
     (fun _ space m => Machine.thread?_setMem_of_ne _ space m hne)
     (fun _ _ => Machine.thread?_setMbars _ _ _ _)
+    (fun _ _ _ => Machine.thread?_setShared _ _ _ _)
     (fun _ => Machine.thread?_markStarted _ _ _) h
 
 /-- The oracle is only used up, from the front. -/
@@ -288,7 +292,8 @@ theorem thread_started {s s' : Exec} (h : thread sem m id s = .ok s') :
       (fun _ h => h) (fun h1 h2 h => h2 (h1 h))
       (fun M t h => by rw [Machine.ctaStarted_setThread]; exact h)
       (fun M space m h => by rw [Machine.ctaStarted_setMem]; exact h)
-      (fun M ms h => by rw [Machine.ctaStarted_setMbars]; exact h) _ hr
+      (fun M ms h => by rw [Machine.ctaStarted_setMbars]; exact h)
+      (fun M c m h => by rw [Machine.ctaStarted_setShared]; exact h) _ hr
     apply hk
     have hlt : id.cta < s.machine.ctas.length := by
       unfold stmt? Machine.thread? at hst

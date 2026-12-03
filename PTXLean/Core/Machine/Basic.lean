@@ -297,6 +297,23 @@ def markStarted (M : Machine) (cta : Nat) : Machine :=
 of its cluster (2.2.2). -/
 def ctaLive (M : Machine) (cta : Nat) : Bool := M.ctaStarted cta && !M.ctaDone cta
 
+/-- The CTAs of the cluster of a CTA. A launch without clusters has clusters of one
+CTA. -/
+def clusterCtas (M : Machine) (cta : Nat) : List Nat :=
+  (List.range M.launch.nctarank).map (M.launch.ctaOfRank cta)
+
+/-- **The barrier of the cluster of CTA `cta` has completed `k` times**: every thread of
+the cluster that has not exited has arrived at it `k` times or more. "When all non-exited
+threads in the cluster have executed `barrier.cluster.arrive`, the barrier completes and
+is automatically reinitialized" (9.7.15.3). A thread only arrives or exits, so once this
+holds it holds from then on. (While a thread of the cluster has not exited, the arrivals
+of the others are as many as the fewest or one more, so this is the number of
+completions; when all have exited it holds of every `k`, and nobody asks.) -/
+def clusterDone (M : Machine) (cta k : Nat) : Bool :=
+  (M.clusterCtas cta).all fun c =>
+    (List.range M.launch.block.count).all fun t =>
+      (M.thread? ⟨c, t⟩).all fun th => th.done || decide (k ≤ th.cluster.arrived)
+
 /-! ## Memory as a thread sees it -/
 
 /-- The memory of a state space for a thread: global, constant and parameter memory are

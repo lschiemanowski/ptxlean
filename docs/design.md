@@ -288,8 +288,8 @@ abbrev FeatureTable := Feature → Option Availability       -- supplied by PTXL
   the instructions that take it ask for that) and `.f64` (`sm_13`). The names of the other types are gated by nothing: they "cannot be used as
   fundamental types" and belong to the instructions that take them, each of which has a
   feature.
-- *Compared with `ptxas`* (`scripts/probes/gating.py`): 53 kernels of one instruction
-  under 18 versions from 6.3 to 9.2 and 9 targets from `sm_75` to `sm_120a`, 8586 cases.
+- *Compared with `ptxas`* (`scripts/probes/gating.py`): 59 kernels of one instruction
+  under 18 versions from 6.3 to 9.2 and 9 targets from `sm_75` to `sm_120a`, 9558 cases.
   `gating.py` compares `ptxas` with what was recorded, and `gating.py --model` computes
   the check of the model on every case and compares the two.
   The check of the model agrees on all but four, where `ptxas` takes `cp.async` with
@@ -1388,13 +1388,14 @@ program built from the primitives.
 | `alloca n align` | an address | `n` bytes on the stack of the current call, where the oracle says, holding what it says; freed by the return of the call or by `restore` | yes (2026-12-03) |
 | `restore p` | nothing | the stack pointer of the current call becomes `p`, a value it had; what was allocated since is freed. Undefined for another value | yes (2026-12-03) |
 | `fence f` | nothing | the thread executes a fence (`Fence`: a memory fence with its semantics and scope, a proxy fence for aliases, or one between the generic and the asynchronous proxy, for a state space or for all). Nothing of the machine changes; it is in the record of the run, for the order of the trace | yes (2026-12-03) |
+| `cluster wait aligned sync` | nothing | the thread has come to a `barrier.cluster` instruction, the arrival or the wait (`Thread.cluster`); undefined for a second arrival before the barrier of the cluster has completed, and for threads of a warp at different such instructions, one of them aligned; `sync` is for the record of a run | yes |
 | `arrive a count aligned waits` | nothing | the thread has arrived at barrier `a` of its CTA (`Thread.arrivals`); undefined for a barrier that is not one of the sixteen, a count that is not a multiple of the warp size, and threads of a warp at different aligned instructions; without a meaning for a count of 0, a second arrival before the barrier completes, and two counts at one barrier | yes |
 | `choices` | a list of numbers | what the launch lists for the position of the instruction (`Launch.choices`), nothing if it lists nothing: the choices the assembler may make there. `Sem.choice` is the one made this time: the one listed, 0 if none is, or the one the oracle names among several | yes |
 | `accuracy name` | a rational bound, or none | what the launch lists about the device under the name (`Launch.accuracy`), nothing if it lists none; for a result the spec leaves open (8.6). Asks nothing of the oracle | yes |
 | `addrOf v` | state space and offset | undefined for a variable without storage | yes |
 | `choose c ok` | a value of the coded type `c` | the oracle's answer must satisfy `ok`: a condition on the run, not a test in the handler (`Eff.admits`) | yes |
 | `fail f` | empty type | undefined, unsupported, or aborted (the program stopped the launch, `trap`); the program cannot continue | yes |
-| `load acc addr n` | `BitVec (8·n)` | `acc` is the access descriptor: the state space the instruction names, or none for a generic address, the variable the access must stay inside, for a vector the size of an element, for the two accesses of an atomic operation its `.sem` and `.scope` (`Access.atomic`), the synchronization a load or a store names (`Access.sync`), and the proxy (`Access.proxy`); the kernel looks at the first two. Undefined if the access faults. Bytes that have no value (`discard`) are what the oracle says, each time. The address must be a multiple of `n`, which for a vector is the size of the whole vector | yes |
+| `load acc addr n` | `BitVec (8·n)` | `acc` is the access descriptor: the state space the instruction names, or none for a generic address, the variable the access must stay inside, for a vector the size of an element, for the two accesses of an atomic operation its `.sem` and `.scope` (`Access.atomic`), the synchronization a load or a store names (`Access.sync`), the proxy (`Access.proxy`), and whether the instruction says `.shared::cluster` (`Access.cluster`); the kernel looks at the first two and the last. The memory is the thread's own, or the shared memory of another CTA of its cluster for a generic or `.shared::cluster` address in that CTA's slice (`Interp.home`). Undefined if the access faults. Bytes that have no value (`discard`) are what the oracle says, each time. The address must be a multiple of `n`, which for a vector is the size of the whole vector | yes |
 | `store acc addr n v` | nothing | undefined if the access faults. The bytes have a value afterwards | yes |
 
 Not yet placed: of the operations in flight that an `mbarrier` tracks, the arrive-on the
@@ -1451,6 +1452,72 @@ an effect for `activemask`.
     what was allocated since the pointer it is given was the stack pointer; any other
     value is undefined behaviour. An allocation that has no room has no answer that
     fits, as a call that has none (9.1, point 6).
+
+- **The CTAs of a cluster: the shared memory of another CTA, and the barrier of the
+  cluster** (2026-12-03; the minimal part of clusters, built before the lock because both
+  touch what the kernel does for every load and store, and what a thread is). The launch
+  had clusters already: the dimensions, the rank of a CTA, the slices of the shared
+  window, and whether a CTA is there for its peers (7.1, 7.2).
+  - *Whose memory an access is to* (`Interp.home`). The handler of `load` and `store`
+    finds the memory of the access for the thread, as before, with one exception: an
+    address in the shared memory of another CTA of the cluster, for an access without a
+    state space (a generic address) or one that says `.shared::cluster`
+    (`Access.cluster`). Then the memory is that of the CTA whose slice the address is in,
+    if that CTA has started and has not exited (2.2.2); if it has not, or no CTA of the
+    cluster owns the slice, the access is undefined. An access that names `.shared` is to
+    the thread's own CTA, and so is one whose address is formed from the name of a
+    variable, with `.shared::cluster` too. On an RTX 5090 a load of the other CTA's
+    variable works with `.shared::cluster` and with a generic address, from a register;
+    with `.shared`, or from `[s+16777216]`, the launch fails (`cluster.py`). What the
+    lemmas of memory say they say for an access to the thread's own memory
+    (`home acc addr id s = id`), which holds for every access that names a state space
+    other than through `.shared::cluster` (`home_of_space`) and for every access that is
+    not to shared memory (`home_of_not_shared`); a step can now also replace the shared
+    memory of another CTA (`Touched`). *Rejected: a state space of its own for the
+    cluster* (it is a way of naming shared memory, and `StateSpace` is a type of the
+    syntax); *turning the address into a generic one in the instruction* (the instruction
+    does not know the windows, and the trace would lose that the access named shared
+    memory).
+  - *The barrier of a cluster has no record* (`Thread.cluster`, `Machine.clusterDone`).
+    A thread counts its arrivals. The barrier has completed `k` times once every thread
+    of the cluster that has not exited has arrived `k` times; threads only arrive or
+    exit, so that stays true and no step has to perform a completion. An arrival by a
+    thread that has arrived more often than the barrier has completed is undefined
+    ("each thread must arrive at the barrier only once before the barrier completes"),
+    and a wait is for the completion that goes with the latest arrival of its thread; a
+    wait with no arrival since the last has no meaning here. *Rejected: a record of the
+    barrier with the cluster*, which the machine has no place for and which a step of
+    one thread would have had to complete for the others.
+  - *A thread stands at the instruction* (`ClusterBar.stop`, `Step.clusterGoes`): both
+    instructions "cause the executing thread to wait for all non-exited threads from its
+    warp". The thread is parked, as at a barrier of the CTA, until every thread of its
+    warp that has not exited has come to the instruction too, and at a wait until the
+    barrier has completed for its arrival; its step then moves it on alone. The step of a
+    parked thread (`Step.resume`) looks at the barriers of the CTA first, as before, and
+    at this only for a thread that waits at none, so what was proved of `bar.sync` is as
+    it was (`resume_ok` has a fourth outcome).
+  - *Aligned*: threads of a warp that come to different `barrier.cluster` instructions
+    for the same meeting (the arrival with the same number, or the wait for it), one of
+    them aligned, are undefined when the second comes to its instruction; and a thread
+    that stands at an aligned one which a thread of its warp exited without coming to
+    can step, and its step is undefined. The device ends such a kernel; the model is
+    stricter, as for the barriers of a CTA. (The first version compared a thread with
+    any thread of its warp that stood at another instruction, and so called a thread
+    undefined that went on to the wait while another still stood at the arrival; found
+    in review.)
+  - *The trace*: that a thread comes to either instruction and that it goes on are
+    events (`clusterCome`, `clusterGo`), with the number of the cluster and of the
+    meeting. An arrival with release semantics is before every going on from a wait for
+    the completion it belongs to (8.9.4); an arrival with `.relaxed` carries nothing.
+    `Uniform` asks that the threads of a warp took the same way to an aligned
+    instruction, each time one of them goes on from it (after the review: a step does
+    not tell two rounds of a loop apart).
+  - Not done: the scope `.cluster` of a strong operation, which the trace takes as
+    `.cta` (the narrower one); `mapa`, `cvta` and `mov` of the address of a variable, so
+    a kernel of the model has the address of the other CTA's variable as a number;
+    `.shared::cluster` on vector accesses, `atom`, `cp.async.bulk` and `mbarrier`; a
+    proxy fence with `.shared::cluster`, which covers the thread's own CTA only; laws
+    for the steps.
 
 - **An `mbarrier` object is state of the CTA, beside its shared memory** (2026-12-02;
   `Cta.mbars`, `Memory/Mbarrier.lean`). The spec calls the object opaque and does not
@@ -3969,3 +4036,4 @@ All on 2026-11-16.
 | A function matches a prototype, and the functions of a list match each other, as signatures and not through the operands of a call; the call site of a call through a prototype names the prototype; an indirect `call.uni` is not defined (2026-11-27, after a review) | 8.5 |
 | A proxy fence orders an operation of the generic proxy before a tracked copy when it is on the way from one to the other, as the spec says of the alias fence; the completion of a copy carries the operations of that copy only; a memory fence is an event that orders nothing (2026-12-03) | 7.3 |
 | The five small additions of the coverage pass: a launch a program stops is a failure of a third kind; an access says its synchronization and its proxy; an arrival can bring a predicate, reduced when the barrier completes, and arrivals are events of the trace; bytes can be without a value, and a load of them asks the oracle; a call has a stack. Decisions 2 to 6 of the pass confirmed (2026-12-03) | 7.2, 7.3, 8.2, 8.5; `docs/coverage.md` |
+| The minimal part of clusters: a generic or `.shared::cluster` access to an address in the slice of another CTA of the cluster is to that CTA's shared memory, if it is there (`Interp.home`); the barrier of a cluster is the arrival counts of its threads, with no record of its own, and a thread stands at `barrier.cluster.arrive` and `.wait` until its warp has come and, at a wait, the barrier has completed; an arrival with release semantics is before the waits for its completion in the trace (2026-12-03) | 7.3, 8.2, 8.5 |

@@ -1241,13 +1241,70 @@ Outside the core:
         (`arrive and return` of the probe, which the device completes). To keep what a
         warp has signalled apart from its threads is a change of the barrier state.
       - Not built: laws for these steps.
+- [x] The minimal part of clusters (2026-12-03): the shared memory of another CTA of the
+      cluster, and the barrier of the cluster. The launch had clusters; no thread could
+      act on another CTA of its cluster.
+      - `Interp.home`: a `load` or `store` without a state space (a generic address), or
+        with `.shared::cluster` (`Access.cluster`), at an address in the slice of
+        another CTA of the cluster is to the shared memory of that CTA, if it has
+        started and has not exited; otherwise undefined (`Interp.noMemory`). An access
+        that names `.shared`, or whose address is formed from the name of a variable,
+        is to the thread's own CTA. `ld` and `st` with `.shared::cluster` are forms of
+        the instruction set (`ldCluster`, `stCluster`; scalar).
+      - The lemmas of memory are for an access to the thread's own memory
+        (`home acc addr id s = id`; `home_of_space`, `home_of_not_shared`,
+        `home_enter`); `Touched` and `run_machine` have the shared memory of another
+        CTA; the laws of shared memory ask that the access is not a cluster one.
+      - `barrier.cluster.arrive{.sem}{.aligned}` and `.wait{.acquire}{.aligned}`
+        (`Bar.More.cluster`, the effect `cluster`, `Thread.cluster`,
+        `Machine.clusterDone`, `Step.clusterStop?`, `clusterGoes`, `clusterMissing`,
+        `clusterPassed`): the barrier is the arrival counts of the threads; a thread
+        stands at either instruction until its warp has come to it, and at a wait until
+        the barrier has completed for its arrival; `resume_ok` has a fourth outcome,
+        and what was proved of the barriers of a CTA is as it was.
+      - The trace: `clusterCome` and `clusterGo`, with `Mark.round`; a load or a
+        store is at the memory it went to (`Place.of` with `Interp.home`).
+      - The grid of versions and targets has 59 instructions now, 9558 cases, all in
+        agreement but the four known.
+      - Checked: 18 kernels on an RTX 5090 with two CTAs in a cluster
+        (`scripts/probes/cluster.py`), the same in the model
+        (`Tests/Instructions/Cluster.lean`, 97 examples) under several schedules; 48
+        forms against `ptxas`. The device corrected one assumption on the way: a
+        variable is not at the start of the slice of its CTA (0x400 on this device),
+        and an address formed from the name of a variable does not leave the CTA's own
+        shared memory, with `.shared::cluster` either.
+      - Stricter than the device: an aligned form in a warp of which a thread has
+        exited without coming to that instruction is undefined (the device ends).
+        Without a meaning, where the device ends: a wait without an arrival since the
+        last wait.
+      - Astra's review (2026-12-03) found two faults in the first version of the
+        aligned rule. A thread that went on from an aligned arrival and came to the
+        aligned wait was compared with a thread of its warp that still stood at the
+        arrival, and called undefined: now threads are compared only if they have come
+        to instructions for the same meeting (`Interp.clustered`). And threads that come
+        to the same aligned instruction by different ways were found by nothing: the
+        trace now has `clusterCome` and `clusterGo`, and `Uniform` compares the ways
+        of the threads of the warp to an aligned `barrier.cluster` instruction. Also
+        taken: a thread that stands at an aligned instruction which a thread of its
+        warp exited without coming to can step, and its step is undefined, whether or
+        not it could go on otherwise (`Step.clusterMissing` before `clusterGoes`);
+        the variable an access names is the issuing thread's, and the `mbarrier`
+        objects are the owner's (`Interp.within` with `owner`).
+      - Recorded from the review, not done: `fence.proxy.async.shared::cluster`
+        covers the shared memory of the thread's own CTA only (`Trace.covers`), so an
+        order through such a fence to an operation on a peer's shared memory is not
+        seen (the check says less, not more); an address register of 32 bits, which
+        `ptxas` takes for shared memory, is not defined (for no state space).
+      - Not done: the scope `.cluster` of a strong operation (taken as `.cta` in the
+        trace); `mapa`, `cvta`, `mov` of the address of a variable; `.shared::cluster`
+        on vector accesses, `atom`, `cp.async.bulk`, `mbarrier`; laws for these steps;
+        `.multicast`.
 - [ ] Left of the coverage pass before the lock (with Astra's review of the five
       additions, 2026-12-03):
       - an effect for `activemask` (decision 4): the oracle's answer has to be held to
         the threads of the warp that have not exited, which an instruction cannot see;
-      - the barrier of a cluster (`barrier.cluster`), which needs the cluster in the
-        launch: to decide whether clusters are in scope before the lock at all (shared
-        memory of a cluster, the scope `.cluster`, `.multicast` are waiting on the same);
+      - of clusters, after the minimal part: the scope `.cluster`, `.multicast`, and
+        the address instructions (`mapa`, `cvta`);
       - `ld` and `st` that name a synchronization (instruction work: the field is there);
       - a thread that arrived with `bar.arrive` and returns before the barrier
         completes: the device completes the barrier, the model stops as not defined;

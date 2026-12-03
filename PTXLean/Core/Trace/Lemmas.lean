@@ -92,13 +92,14 @@ theorem ofStep_parked_missing {id : ThreadId} {s : Exec} {a : Nat} {ps : List (N
   simp only [hp, ↓reduceIte, hc, hal]
 
 /-- A parked thread whose barrier is not complete, and which is not one that only meets
-its warp there, has no events: its step, if a schedule names it, stops. -/
+its warp there or stands at a `barrier.cluster` instruction, has no events: its step, if
+a schedule names it, stops. -/
 theorem ofStep_waiting {id : ThreadId} {s : Exec}
     (hp : Step.parked sem m s.machine id = true) (hc : Step.completes? s.machine id = none)
-    (hq : Step.passes? s.machine id = none) :
+    (hq : Step.passes? s.machine id = none) (hcl : Step.clusterStop? s.machine id = none) :
     ofStep sem m id s = [] := by
   unfold ofStep
-  simp only [hp, ↓reduceIte, hc, hq]
+  simp only [hp, ↓reduceIte, hc, hq, hcl]
 
 /-- **At an ordinary instruction the events of a step are those of the thread's own
 step.** -/
@@ -176,6 +177,9 @@ theorem id_of_mem_recorded {α : Type} {id : ThreadId} {p : Prog Eff α} {s : Ex
         cases e
       · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp hq
         cases e
+      · obtain ⟨_, _, e⟩ := Option.bind_eq_some_iff.mp hq
+        obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp e
+        cases e
       · exact id_of_ofMbar _ _ hq
       · cases hq
   · cases h
@@ -227,6 +231,8 @@ theorem scan_mono {bad bad' : Op → Op → Bool} (hb : ∀ x y, bad' x y = true
   | .issue _ _ :: r, A, h => scan_mono hb x r _ h
   | .deliver _ _ _ :: r, A, h => scan_mono hb x r _ h
   | .fence _ _ :: r, A, h => scan_mono hb x r _ h
+  | .clusterCome _ _ _ _ _ :: r, A, h => scan_mono hb x r _ h
+  | .clusterGo _ _ _ _ _ _ :: r, A, h => scan_mono hb x r _ h
   | .exit _ :: r, A, h => scan_mono hb x r _ h
 
 theorem checkFrom_mono {bad bad' : Op → Op → Bool} (hb : ∀ x y, bad' x y = true → bad x y = true) :
@@ -248,6 +254,8 @@ theorem checkFrom_mono {bad bad' : Op → Op → Bool} (hb : ∀ x y, bad' x y =
   | .acquire _ _ :: r, h => checkFrom_mono hb r h
   | .deliver _ _ _ :: r, h => checkFrom_mono hb r h
   | .fence _ _ :: r, h => checkFrom_mono hb r h
+  | .clusterCome _ _ _ _ _ :: r, h => checkFrom_mono hb r h
+  | .clusterGo _ _ _ _ _ _ :: r, h => checkFrom_mono hb r h
   | .exit _ :: r, h => checkFrom_mono hb r h
 
 theorem check_mono {bad bad' : Op → Op → Bool} (hb : ∀ x y, bad' x y = true → bad x y = true)

@@ -918,6 +918,33 @@ theorem ctaStarted_markStarted_of_ne (M : Machine) {c c' : Nat} (h : c ≠ c') :
   simp only
   rw [getElem?_modifyAt_of_ne _ _ h]
 
+/-- Marking a CTA does not make one exit. -/
+@[simp] theorem ctaDone_markStarted (M : Machine) (c c' : Nat) :
+    (M.markStarted c).ctaDone c' = M.ctaDone c' := by
+  unfold ctaDone markStarted
+  simp only
+  by_cases hc : c = c'
+  · subst hc
+    rw [getElem?_modifyAt_same]
+    cases M.ctas[c]? <;> rfl
+  · rw [getElem?_modifyAt_of_ne _ _ hc]
+
+/-- Marking a CTA leaves what its own threads see of the shared memory of the cluster:
+which of the others are there does not depend on it. -/
+@[simp] theorem sharedOwner?_markStarted_self (M : Machine) (c off : Nat) :
+    (M.markStarted c).sharedOwner? c off = M.sharedOwner? c off := by
+  have hl : (M.markStarted c).launch = M.launch := rfl
+  unfold sharedOwner?
+  simp only [hl]
+  by_cases hc : M.launch.ctaOfRank c (M.launch.layout.windows.owner off) = c
+  · simp [hc]
+  · have h : (M.markStarted c).ctaLive
+          (M.launch.ctaOfRank c (M.launch.layout.windows.owner off)) =
+        M.ctaLive (M.launch.ctaOfRank c (M.launch.layout.windows.owner off)) := by
+      unfold ctaLive
+      rw [ctaStarted_markStarted_of_ne M (fun e => hc e.symm), ctaDone_markStarted]
+    rw [h]
+
 /-- Marking a CTA changes no thread and no memory. -/
 @[simp] theorem thread?_markStarted (M : Machine) (c : Nat) (id : ThreadId) :
     (M.markStarted c).thread? id = M.thread? id := by

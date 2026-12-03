@@ -180,6 +180,7 @@ def parseVec (cfg : Config) (q : Quals) (n : Nat) (d : LOperand) (p : Addr.Parse
   else
     (vecDests q.type n false d).bind fun dsts =>
       if let some why := q.other then unsupported ("ld: " ++ why)
+      else if q.cluster then unsupported "ld: a vector with .shared::cluster"
       else if cfg.addressSize != .a64 then unsupported "ld: 32-bit addressing"
       else if q.space == some .param && !p.named then
         unsupported "ld.param through a register"
@@ -234,6 +235,19 @@ def featuresVec (f : VecForm) : List Feature := f.t.feature?.toList ++ f.needs
 def exec (f : Form) : Prog Eff Control := do
   let (acc, a) ← f.addr.eval f.space f.entry
   let v ← Sem.load acc f.t a
+  Sem.write f.t f.dst v .wide
+  pure .next
+
+/-- `ld.shared::cluster`: the same, and for an address in a register the access says that
+it is in the shared memory of the cluster (`Access.cluster`), so that it can be to the
+shared memory of another CTA of the cluster: "an address in shared memory can be read and
+written by any thread in a CTA cluster" (5.1.7). An address formed from the name of a
+variable is in the shared memory of the CTA itself (`Addr.inReg`). The instruction set
+executes a scalar form with this when the instruction says `.shared::cluster`
+(`clusters`); the form is the same. -/
+def execCluster (f : Form) : Prog Eff Control := do
+  let (acc, a) ← f.addr.eval f.space f.entry
+  let v ← Sem.load { acc with cluster := f.addr.inReg } f.t a
   Sem.write f.t f.dst v .wide
   pure .next
 
@@ -302,6 +316,19 @@ theorem behaves_exec {s : Exec} (f : Form) {acc : Access} {a : Nat} {v : BitVec 
   show Interp.Behaves d id ((f.addr.eval f.space f.entry).bind fun r =>
     (Sem.load r.1 f.t r.2).bind fun v => (Sem.write f.t f.dst v .wide).bind fun _ =>
       Prog.pure Control.next) s _
+  rw [he.behaves_bind, hl.behaves_bind, hw.behaves_bind]
+  exact Interp.behaves_pure _ _
+
+/-- **What `ld.shared::cluster` does**: as `ld`, with the load one of the shared memory of
+the cluster. -/
+theorem behaves_execCluster {s : Exec} (f : Form) {acc : Access} {a : Nat} {v : BitVec f.t.width}
+    (he : Addr.EvalsTo d id f.space f.entry f.addr s acc a)
+    (hl : Interp.Loads d id { acc with cluster := f.addr.inReg } f.t a s v)
+    (hw : Interp.Writes d id f.t f.dst s .wide) :
+    Interp.Behaves d id (execCluster f) s (.ok (.next, Interp.setDest id f.t f.dst v s)) := by
+  show Interp.Behaves d id ((f.addr.eval f.space f.entry).bind fun r =>
+    (Sem.load { r.1 with cluster := f.addr.inReg } f.t r.2).bind fun v =>
+      (Sem.write f.t f.dst v .wide).bind fun _ => Prog.pure Control.next) s _
   rw [he.behaves_bind, hl.behaves_bind, hw.behaves_bind]
   exact Interp.behaves_pure _ _
 

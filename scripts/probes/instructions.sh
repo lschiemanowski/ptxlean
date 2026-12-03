@@ -578,7 +578,6 @@ probe ld-relaxed                     ok  'ld.relaxed.gpu.global.u32 %r, [g];'
 probe ld-cache-operator              ok  'ld.global.ca.u32 %r, [g];'
 # PART
 probe ld-cache-hint                  ok  'ld.global.L1::evict_last.u32 %r, [g];'
-# PART
 probe ld-cluster                     ok  'ld.shared::cluster.u32 %r, [s];'
 probe ld-weak-volatile               err 'ld.weak.volatile.global.u32 %r, [g];'
 probe ld-weak-twice                  err 'ld.weak.weak.global.u32 %r, [g];'
@@ -1881,9 +1880,7 @@ probe barrier-red-or                       ok  'barrier.red.or.pred %p2, 0, 32, 
 probe bar-sync-arrive                      err 'bar.sync.arrive 0, 32;'
 # PART: `bar.warp.sync` (9.7.15.2) is not defined yet
 probe bar-warp-sync                        ok  'bar.warp.sync 0xffffffff;'
-# COARSE: `barrier.cluster` (9.7.15.3) is not defined yet; this form of it is not valid
 probe barrier-cluster-sync                 err 'barrier.cluster.sync;'
-# PART: `barrier.cluster` (9.7.15.3) is not defined yet
 probe barrier-cluster-arrive               ok  'barrier.cluster.arrive;'
 
 ## shfl.sync (9.7.10.6); examples in Tests/Instructions/Shfl.lean
@@ -3645,6 +3642,66 @@ probe alloca-no-size                       err 'alloca.u64 %d;'
 probe alloca-four                          err 'alloca.u64 %d, 16, 8, 1;'
 probe alloca-guard                         ok  '@%p alloca.u64 %d, 16;'
 probe alloca-negative                      ok  'alloca.u64 %d, -16;'
+
+## barrier.cluster (9.7.15.3), ld and st with .shared::cluster; examples in Tests/Instructions/Cluster.lean
+probe barrier-cluster-wait                 ok  'barrier.cluster.wait;'
+probe barrier-cluster-arrive-aligned       ok  'barrier.cluster.arrive.aligned;'
+probe barrier-cluster-wait-aligned         ok  'barrier.cluster.wait.aligned;'
+probe barrier-cluster-arrive-release       ok  'barrier.cluster.arrive.release;'
+probe barrier-cluster-arrive-relaxed       ok  'barrier.cluster.arrive.relaxed;'
+probe barrier-cluster-arrive-release-aligned ok  'barrier.cluster.arrive.release.aligned;'
+probe barrier-cluster-arrive-relaxed-aligned ok  'barrier.cluster.arrive.relaxed.aligned;'
+# STRICTER: `.aligned` comes after the synchronization (9.7.15.3)
+probe barrier-cluster-arrive-aligned-release ok  'barrier.cluster.arrive.aligned.release;'
+probe barrier-cluster-arrive-acquire       err 'barrier.cluster.arrive.acquire;'
+probe barrier-cluster-wait-acquire         ok  'barrier.cluster.wait.acquire;'
+probe barrier-cluster-wait-acquire-aligned ok  'barrier.cluster.wait.acquire.aligned;'
+# STRICTER: `.aligned` comes after the synchronization (9.7.15.3)
+probe barrier-cluster-wait-aligned-acquire ok  'barrier.cluster.wait.aligned.acquire;'
+probe barrier-cluster-wait-release         err 'barrier.cluster.wait.release;'
+probe barrier-cluster-wait-relaxed         err 'barrier.cluster.wait.relaxed;'
+probe barrier-cluster-red                  err 'barrier.cluster.red.popc.u32 %r, 0, %p;'
+probe bar-cluster-arrive                   err 'bar.cluster.arrive;'
+probe bar-cluster-wait                     err 'bar.cluster.wait;'
+probe barrier-arrive-cluster               err 'barrier.arrive.cluster;'
+probe barrier-cluster-arrive-operand       err 'barrier.cluster.arrive 0;'
+probe barrier-cluster-wait-operand         err 'barrier.cluster.wait 0;'
+probe barrier-cluster-arrive-count         err 'barrier.cluster.arrive 0, 32;'
+probe barrier-cluster-alone                err 'barrier.cluster;'
+probe barrier-cluster-cta-arrive           err 'barrier.cluster.cta.arrive;'
+probe barrier-cta-cluster-arrive           err 'barrier.cta.cluster.arrive;'
+probe barrier-cluster-arrive-wait          err 'barrier.cluster.arrive.wait;'
+probe barrier-cluster-arrive-twice         err 'barrier.cluster.arrive.arrive;'
+probe barrier-cluster-aligned-twice        err 'barrier.cluster.arrive.aligned.aligned;'
+probe barrier-cluster-twice                err 'barrier.cluster.cluster.arrive;'
+probe barrier-cluster-arrive-guard         ok  '@%p barrier.cluster.arrive;'
+# PART: an aligned barrier under a guard
+probe barrier-cluster-arrive-aligned-guard ok  '@%p barrier.cluster.arrive.aligned;'
+probe barrier-cluster-wait-guard           ok  '@%p barrier.cluster.wait;'
+# PART: an aligned barrier under a guard
+probe barrier-cluster-wait-aligned-guard   ok  '@%p barrier.cluster.wait.aligned;'
+probe barrier-cluster-arrive-uni           err 'barrier.cluster.arrive.uni;'
+# COARSE: `bar.warp.sync` (9.7.15.2) is not defined yet; this form of it is not valid
+probe barrier-cluster-warp                 err 'barrier.cluster.warp.arrive;'
+probe ld-cluster-register                  ok  'ld.shared::cluster.u32 %r, [%d];'
+probe ld-cluster-offset                    ok  'ld.shared::cluster.u32 %r, [s+16777216];'
+# PART: a vector with `.shared::cluster`
+probe ld-cluster-vector                    ok  'ld.shared::cluster.v2.u32 %w, [s];'
+probe ld-cluster-global                    err 'ld.shared::cluster.u32 %r, [g];'
+probe ld-cluster-weak                      ok  'ld.weak.shared::cluster.u32 %r, [s];'
+# PART: an access with a synchronization other than `.weak`
+probe ld-cluster-relaxed                   ok  'ld.relaxed.cluster.shared::cluster.u32 %r, [s];'
+probe ld-cluster-and-shared                err 'ld.shared::cluster.shared.u32 %r, [s];'
+probe ld-cluster-guard                     ok  '@%p ld.shared::cluster.u32 %r, [s];'
+probe st-cluster                           ok  'st.shared::cluster.u32 [s], %r;'
+probe st-cluster-register                  ok  'st.shared::cluster.u32 [%d], %r;'
+# PART: a vector with `.shared::cluster`
+probe st-cluster-vector                    ok  'st.shared::cluster.v2.u32 [s], %w;'
+probe st-cluster-guard                     ok  '@%p st.shared::cluster.u32 [%d], %r;'
+# PART: an address register of 32 bits, which `ptxas` takes for shared memory
+probe ld-cluster-narrow-register           ok  'ld.shared::cluster.u32 %r, [%r2];'
+# PART: an address register of 32 bits, which `ptxas` takes for shared memory
+probe st-cluster-narrow-register           ok  'st.shared::cluster.u32 [%r2], %r;'
 
 rm -rf "$dir"
 exit $fail

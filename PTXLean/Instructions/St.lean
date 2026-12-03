@@ -190,6 +190,7 @@ def parseVec (cfg : Config) (q : Quals) (n : Nat) (p : Addr.Parsed) (b : LOperan
   else
     (vecSrcs q.type n false b).bind fun srcs =>
       if let some why := q.other then unsupported ("st: " ++ why)
+      else if q.cluster then unsupported "st: a vector with .shared::cluster"
       else if q.space == some .param && !p.named then
         unsupported "st.param through a register"
       else if q.space == some .param && srcs.any (wider q.type) then
@@ -251,6 +252,14 @@ def exec (f : Form) : Prog Eff Control := do
   let v ← Sem.read f.t f.src .wide
   let (acc, a) ← f.addr.eval f.space
   Sem.store acc f.t a v
+  pure .next
+
+/-- `st.shared::cluster`: the same, and for an address in a register the access says that
+it is in the shared memory of the cluster (`Access.cluster`, `Ld.execCluster`). -/
+def execCluster (f : Form) : Prog Eff Control := do
+  let v ← Sem.read f.t f.src .wide
+  let (acc, a) ← f.addr.eval f.space
+  Sem.store { acc with cluster := f.addr.inReg } f.t a v
   pure .next
 
 /-- Read the sources and store them as one vector. -/
@@ -316,6 +325,21 @@ theorem behaves_exec {s : Exec} (f : Form) {acc : Access} {a : Nat} {v : BitVec 
   show Interp.Behaves d id ((Sem.read f.t f.src .wide).bind fun v =>
     (f.addr.eval f.space).bind fun r => (Sem.store r.1 f.t r.2 v).bind fun _ =>
       Prog.pure Control.next) s _
+  rw [hr.behaves_bind, he.behaves_bind, hs.behaves_bind]
+  exact Interp.behaves_pure _ _
+
+/-- **What `st.shared::cluster` does**: as `st`, with the store one to the shared memory of
+the cluster. -/
+theorem behaves_execCluster {s : Exec} (f : Form) {acc : Access} {a : Nat} {v : BitVec f.t.width}
+    (hr : Interp.Reads d id f.t f.src s v .wide)
+    (he : Addr.EvalsTo d id f.space false f.addr s acc a)
+    (hs : Interp.Stores d id { acc with cluster := f.addr.inReg } f.t a s) :
+    Interp.Behaves d id (execCluster f) s
+      (.ok (.next, Interp.storeAt id { acc with cluster := f.addr.inReg } f.t a v s)) := by
+  show Interp.Behaves d id ((Sem.read f.t f.src .wide).bind fun v =>
+    (f.addr.eval f.space).bind fun r =>
+      (Sem.store { r.1 with cluster := f.addr.inReg } f.t r.2 v).bind fun _ =>
+        Prog.pure Control.next) s _
   rw [hr.behaves_bind, he.behaves_bind, hs.behaves_bind]
   exact Interp.behaves_pure _ _
 

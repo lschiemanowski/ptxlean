@@ -180,9 +180,9 @@ example : verdict (ins "ld" ["global", "ca", "u32"] [r "%r", .brackets [.atom (.
 -- ld-cache-hint: PART
 example : verdict (ins "ld" ["global", "L1::evict_last", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
     = .undefined := by decide +kernel
--- ld-cluster: PART
+-- ld-cluster (more in `Tests/Instructions/Cluster.lean`)
 example : verdict (ins "ld" ["shared::cluster", "u32"] [r "%r", .brackets [.atom (.ident "s")]])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- ld-weak-volatile
 example : verdict (ins "ld" ["weak", "volatile", "global", "u32"] [r "%r", .brackets [.atom (.ident "g")]])
     = .invalid := by decide +kernel

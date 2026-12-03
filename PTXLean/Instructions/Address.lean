@@ -15,7 +15,8 @@ otherwise an offset in the space it names. Offsets are added modulo `2^64`.
 Not defined: a constant address, which goes with `.local` only, as `ptxas` has it; an
 array element `var[i]` (6.4.2), with an integer or a register as index; 32-bit addressing;
 and an address register of less than 64 bits (the spec extends a narrower one with zeros;
-`ptxas` rejects a 32-bit register under 64-bit addressing). A register of more than 64
+`ptxas` rejects a 32-bit register under 64-bit addressing for global memory and for a
+generic address, and takes it for the other state spaces). A register of more than 64
 bits is not an address. An operand that is not defined does not hide an instruction that
 is not PTX: `Addr.of` says what the operand names (`Parsed.target`), the instruction
 tests with that everything that makes it invalid, and asks for the address last
@@ -31,8 +32,9 @@ decoder follows the spec.
 **Qualifiers.** Defined are the plain accesses: `.weak` or nothing, one state space or
 none, a vector size or none, and a type. Valid but not defined: the other synchronizations
 (`.volatile`, `.relaxed`, `.acquire`, `.release`, `.mmio`) with their scopes, cache
-operators and hints, `.shared::cluster`, and `.param::func`. Which vector forms are
-defined is for the instruction to say. `Quals.of` first says
+operators and hints, and `.param::func`. `.shared::cluster` is recorded (`Quals.cluster`):
+a scalar `ld` and `st` with it are defined, and it is for the instruction to say what
+else is. Which vector forms are defined is for the instruction to say. `Quals.of` first says
 whether the modifiers are PTX at all (a `.release` on a load is not), and only then
 whether the form is defined.
 
@@ -158,6 +160,15 @@ def of (o : LOperand) : Except DecodeError Parsed :=
   | .index _ _                        => invalid "an array element: a variable is expected"
   | _                                 => invalid "an address in brackets is expected"
 
+/-- The address is in a register. An address formed from the name of a variable is in the
+shared memory of the CTA of the thread, also for an instruction with `.shared::cluster`:
+on an RTX 5090 `ld.shared::cluster` from `[s+16777216]`, where `s` of the other CTA is,
+fails the launch, and from a register with that address it reads the other's `s`
+(`scripts/probes/cluster.py`). -/
+def inReg : Addr → Bool
+  | .var _ _ => false
+  | .reg _ _ => true
+
 /-- The address can be computed: a register is read as 64 bits. -/
 def typed : Addr → Bool
   | .var _ _ => true
@@ -253,7 +264,13 @@ structure Quals where
   other  : Option String
   /-- `.L2::cache_hint` is written: the instruction has a cache policy as third operand. -/
   policy : Bool := false
+  /-- The space is named as `.shared::cluster`: the address is in the shared memory of the
+  cluster, which can be that of another CTA (5.1.7). -/
+  cluster : Bool := false
 deriving DecidableEq, Repr
+
+/-- The instruction says `.shared::cluster`. -/
+def clusters (i : LInstr) : Bool := i.mods.contains "shared::cluster"
 
 /-- A cache policy, the third operand of an access with `.L2::cache_hint`: "the 64-bit
 operand `cache_policy`", a register of integer or bit type, or an integer constant. -/
@@ -340,7 +357,6 @@ def Quals.of (store : Bool) (mods : List String) : Except DecodeError Quals :=
           let other : Option String :=
             if !order.isEmpty then some "an access with a synchronization other than .weak"
             else if !cops.isEmpty || nc || hinted then some "cache operators and hints"
-            else if named.contains "shared::cluster" then some ".shared::cluster"
             else if named.contains "param::func" then some ".param::func"
             else none
           .ok { space, entry := named.contains "param::entry", type := t,
@@ -348,7 +364,7 @@ def Quals.of (store : Bool) (mods : List String) : Except DecodeError Quals :=
                   (if weak.isEmpty then [] else [weakFeature]) ++
                   (if named.isEmpty then [genericFeature] else []),
                 vec := vec.head?.map fun v => if v == "v2" then 2 else if v == "v4" then 4 else 8,
-                other, policy }
+                other, policy, cluster := named.contains "shared::cluster" }
     | _ => invalid "one type is expected"
 
 /-! ## What evaluating an address does -/

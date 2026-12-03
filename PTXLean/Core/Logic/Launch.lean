@@ -150,7 +150,8 @@ theorem loads_global_of (h : InCall s id fr rest) (ha : GlobalApart s) {acc : Ac
   obtain ⟨th, hth, _⟩ := h.thread
   obtain ⟨_, r, hr, hc, _⟩ := Mem.load_inv hl
   have hloc := ha.locate_of hs hr hc hn
-  exact Interp.loads_of_mem hth (mem := s.machine.global) (by rw [hloc]; rfl)
+  exact Interp.loads_of_mem (Interp.home_of_not_shared (by rw [hloc]; exact fun e => nomatch e)) hth
+    (mem := s.machine.global) (by rw [hloc]; rfl)
     (by rw [hloc]; simp [Interp.within, hv]) (by rw [hloc]; exact hl)
 
 /-- **A store to global memory**, by such an access. -/
@@ -162,7 +163,8 @@ theorem stores_global_of (h : InCall s id fr rest) (ha : GlobalApart s) {acc : A
   obtain ⟨th, hth, _⟩ := h.thread
   obtain ⟨hal, r, hreg, hr, hc, hw⟩ := Mem.store_inv hst
   have hloc := ha.locate_of hs hr hc hn
-  exact Interp.stores_of_mem hth (mem := s.machine.global) (by rw [hloc]; rfl)
+  exact Interp.stores_of_mem (Interp.home_of_not_shared (by rw [hloc]; exact fun e => nomatch e)) hth
+    (mem := s.machine.global) (by rw [hloc]; rfl)
     (by rw [hloc]; simp [Interp.within, hv]) (by rw [hloc]; exact hal)
     (by rw [hloc]; exact hreg) hw
 
@@ -175,8 +177,10 @@ theorem storeAt_global_of (h : InCall s id fr rest) (ha : GlobalApart s) {acc : 
   obtain ⟨th, hth, _⟩ := h.thread
   obtain ⟨_, r, _, hr, hc, _⟩ := Mem.store_inv hst
   have hloc := ha.locate_of hs hr hc hn
+  have hh : Interp.home acc a id s = id :=
+    Interp.home_of_not_shared (by rw [hloc]; exact fun e => nomatch e)
   unfold Interp.storeAt Interp.storeBytesAt
-  rw [hloc]
+  rw [hh, hloc]
   have hm : s.machine.mem? id .global = some s.machine.global := rfl
   simp only [hth, hm, Interp.within, Machine.mbarFree_global, Bool.true_and, hv, hst,
     ↓reduceIte]
@@ -190,7 +194,8 @@ theorem loads_global (h : InCall s id fr rest) (ha : GlobalApart s) {t : DataTyp
   obtain ⟨th, hth, _⟩ := h.thread
   obtain ⟨_, r, hr, hc, _⟩ := Mem.load_inv hl
   have hloc := ha.locate hr hc hn
-  exact Interp.loads_of_mem hth (mem := s.machine.global) (by rw [hloc]; rfl)
+  exact Interp.loads_of_mem (Interp.home_of_not_shared (by rw [hloc]; exact fun e => nomatch e)) hth
+    (mem := s.machine.global) (by rw [hloc]; rfl)
     (by rw [hloc]; simp [Interp.within]) (by rw [hloc]; exact hl)
 
 /-- **A store to global memory that the memory allows ends.** -/
@@ -201,7 +206,8 @@ theorem stores_global (h : InCall s id fr rest) (ha : GlobalApart s) {t : DataTy
   obtain ⟨th, hth, _⟩ := h.thread
   obtain ⟨hal, r, hreg, hr, hc, hw⟩ := Mem.store_inv hst
   have hloc := ha.locate hr hc hn
-  exact Interp.stores_of_mem hth (mem := s.machine.global) (by rw [hloc]; rfl)
+  exact Interp.stores_of_mem (Interp.home_of_not_shared (by rw [hloc]; exact fun e => nomatch e)) hth
+    (mem := s.machine.global) (by rw [hloc]; rfl)
     (by rw [hloc]; simp [Interp.within]) (by rw [hloc]; exact hal)
     (by rw [hloc]; exact hreg) hw
 
@@ -214,8 +220,10 @@ theorem storeAt_global (h : InCall s id fr rest) (ha : GlobalApart s) {t : DataT
   obtain ⟨th, hth, _⟩ := h.thread
   obtain ⟨_, r, _, hr, hc, _⟩ := Mem.store_inv hst
   have hloc := ha.locate hr hc hn
+  have hh : Interp.home { space := some .global } a id s = id :=
+    Interp.home_of_not_shared (by rw [hloc]; exact fun e => nomatch e)
   unfold Interp.storeAt Interp.storeBytesAt
-  rw [hloc]
+  rw [hh, hloc]
   have hm : s.machine.mem? id .global = some s.machine.global := rfl
   simp only [hth, hm, Interp.within, Machine.mbarFree_global, Bool.true_and, hst, ↓reduceIte]
   rfl
@@ -318,7 +326,8 @@ theorem loads_param (h : InCall s id fr rest) {v : VarRef} {place : Placement}
       place.offset (t.width / 8) = true := by
     simp [Region.covers, Region.size, hsize]
   have hfind := Mem.find?_base_of_mem hwf hpos hreg
-  refine Interp.loads_of_mem hth (mem := s.machine.param) (by rw [hloc]; rfl) ?_ ?_
+  refine Interp.loads_of_mem (Interp.home_of_space rfl rfl _ _) hth (mem := s.machine.param)
+    (by rw [hloc]; rfl) ?_ ?_
   · rw [hloc]
     simp only [Interp.within, Machine.mbarFree_param, Bool.true_and, haddr]
     simp only at hfind

@@ -90,8 +90,12 @@ inductive Form where
   | atom (f : Atom.Form)
   | ld (f : Ld.Form)
   | ldVec (f : Ld.VecForm)
+  /-- `ld.shared::cluster`: a scalar load from the shared memory of the cluster. -/
+  | ldCluster (f : Ld.Form)
   | st (f : St.Form)
   | stVec (f : St.VecForm)
+  /-- `st.shared::cluster`: a scalar store to the shared memory of the cluster. -/
+  | stCluster (f : St.Form)
   | ret (f : Ret.Form)
   | bra (f : Bra.Form)
   | setp (f : Setp.Form)
@@ -148,11 +152,11 @@ def decode (cfg : Config) (i : LInstr) : Except DecodeError Form :=
     else (Add.decode i).map .add
   else if i.opcode == "ld" then
     (Ld.decode cfg i).map fun
-      | .inl f => .ld f
+      | .inl f => if clusters i then .ldCluster f else .ld f
       | .inr f => .ldVec f
   else if i.opcode == "st" then
     (St.decode cfg i).map fun
-      | .inl f => .st f
+      | .inl f => if clusters i then .stCluster f else .st f
       | .inr f => .stVec f
   else if i.opcode == "ret" then (Ret.decode i).map .ret
   else if i.opcode == "bra" then (Bra.decode i).map .bra
@@ -185,8 +189,10 @@ def features : Form → List Feature
   | .atom f => Atom.features f
   | .ld f  => Ld.features f
   | .ldVec f => Ld.featuresVec f
+  | .ldCluster f => Ld.features f
   | .st f  => St.features f
   | .stVec f => St.featuresVec f
+  | .stCluster f => St.features f
   | .ret f => Ret.features f
   | .bra f => Bra.features f
   | .setp f => Setp.features f
@@ -225,8 +231,10 @@ def exec : Form → Prog Eff Control
   | .atom f => Atom.exec f
   | .ld f  => Ld.exec f
   | .ldVec f => Ld.execVec f
+  | .ldCluster f => Ld.execCluster f
   | .st f  => St.exec f
   | .stVec f => St.execVec f
+  | .stCluster f => St.execCluster f
   | .ret f => Ret.exec f
   | .bra f => Bra.exec f
   | .setp f => Setp.exec f
@@ -301,8 +309,10 @@ def Form.typed : Form → Bool
   | .atom f => f.typed
   | .ld f  => f.typed
   | .ldVec f => f.typed
+  | .ldCluster f => f.typed
   | .st f  => f.typed
   | .stVec f => f.typed
+  | .stCluster f => f.typed
   | .ret _ => true
   | .bra _ => true
   | .setp f => f.typed
@@ -438,7 +448,7 @@ theorem typed_of_decode {cfg : Config} {i : LInstr} {f : Form} (h : decode cfg i
         | ok g =>
           rw [hl] at h
           cases g with
-          | inl g => cases h; exact Ld.typed_of_decode hl
+          | inl g => cases h; split <;> exact Ld.typed_of_decode hl
           | inr g => cases h; exact Ld.typed_of_decode_vec hl
       · split at h
         · cases hs : St.decode cfg i with
@@ -446,7 +456,7 @@ theorem typed_of_decode {cfg : Config} {i : LInstr} {f : Form} (h : decode cfg i
           | ok g =>
             rw [hs] at h
             cases g with
-            | inl g => cases h; exact St.typed_of_decode hs
+            | inl g => cases h; split <;> exact St.typed_of_decode hs
             | inr g => cases h; exact St.typed_of_decode_vec hs
         · split at h
           · cases hr : Ret.decode i with

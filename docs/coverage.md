@@ -119,7 +119,7 @@ The last column of each table:
 | `bar.arrive`, `barrier.arrive` (pilot, 2026-12-03) | B with an arrival that does not wait (`Arrival.waits`); the arrival as an event of the trace | fits |
 | `bar.red`, `barrier.red` (pilot, 2026-12-03) | B, and a predicate each arriving thread brings (`Arrival.brings`), reduced when the barrier completes | fits |
 | `bar.warp.sync` | G, bringing nothing | fits |
-| `barrier.cluster.arrive`, `barrier.cluster.wait` | a barrier of the cluster: arrivals of the threads of all its CTAs | + 3 |
+| `barrier.cluster.arrive`, `barrier.cluster.wait` (pilot, 2026-12-03) | the barrier of the cluster: how often each thread of its CTAs has arrived (`Thread.cluster`), and a thread that stands at the instruction (`Step.clusterGoes`) | fits |
 | `membar`, `fence` (pilot, 2026-12-03) | no state in a sequentially consistent memory; an event for the order of the trace (`Eff.fence`, the event `fence`). With `.proxy.async`: the same, and it orders what the generic proxy did before a tracked copy | fits |
 | `atom` (pilot for `.add`), `red` | M, atomic because an instruction is one step. With `.cta` or `.cluster` as scope one step is not the meaning | ? 5 |
 | `red.async` | as `st.async` | ? 1 |
@@ -326,8 +326,10 @@ instructions are behind it, and what is proposed.
   additions of section 3, of which 1 and 3 touch `Trace` and should come before
   agents write the instructions that use them.
 * State on 2026-12-03: decision 1 is built in its main part, 2 to 6 are confirmed, and
-  the five additions are built. Left of all this: the effect for `activemask` (decision 4), the barrier of a cluster (which
-  needs the cluster in the launch), and what is listed for `mbarrier`. The full list is
+  the five additions are built. The minimal part of clusters is built too: the shared
+  memory of another CTA of the cluster (`ld` and `st` with `.shared::cluster`, and a
+  generic address) and the barrier of the cluster. Left of all this: the effect for
+  `activemask` (decision 4) and what is listed for `mbarrier`. The full list is
   in `TODO.md`, "Left of the coverage pass before the lock".
 
 ## 7. Which targets `ptxas` takes the families on

@@ -1202,7 +1202,7 @@ theorem Ld.step_shared (f : Ld.Form) {r : RegRef} {acc : Access} {a : Nat} {mem 
     (hg : Step.GuardHolds d id st.guard s) (hform : st.form = Instructions.Form.ld f)
     (hdst : f.dst = .reg r none)
     (he : Addr.EvalsTo d id f.space f.entry f.addr s acc a)
-    (hs : acc.space = some .shared) (hv : acc.var = none)
+    (hs : acc.space = some .shared) (hc : acc.cluster = false) (hv : acc.var = none)
     (hm : s.machine.shared? id.cta = some mem)
     (hlt : a < 2 ^ s.machine.launch.layout.windows.spaceBits)
     (hf : s.machine.mbarFree id .shared a (f.t.width / 8) = true)
@@ -1210,7 +1210,7 @@ theorem Ld.step_shared (f : Ld.Form) {r : RegRef} {acc : Access} {a : Nat} {mem 
     ∃ s', Step.Behaves semantics m id s (.ok s') ∧
       Step.InCall s' id ((fr.writeReg r (f.t.widen _ (v.setWidth f.t.width))).advance) rest ∧
       Step.Kept id s s' :=
-  Ld.step f h hat hg hform hdst he (h.loads_shared hs hv hm hlt hf hl) hw
+  Ld.step f h hat hg hform hdst he (h.loads_shared hs hc hv hm hlt hf hl) hw
 
 /-- **A step of `st` to shared memory**: the shared memory of the CTA is the memory with
 the value stored, and the rest of what `Step.Kept` lists is as it was. -/
@@ -1219,17 +1219,17 @@ theorem St.step_shared (f : St.Form) {acc : Access} {a : Nat} {v : BitVec f.t.wi
     (hg : Step.GuardHolds d id st.guard s) (hform : st.form = Instructions.Form.st f)
     (hr : Interp.Reads d id f.t f.src s v .wide)
     (he : Addr.EvalsTo d id f.space false f.addr s acc a)
-    (hs : acc.space = some .shared) (hv : acc.var = none)
+    (hs : acc.space = some .shared) (hc : acc.cluster = false) (hv : acc.var = none)
     (hm : s.machine.shared? id.cta = some mem)
     (hlt : a < 2 ^ s.machine.launch.layout.windows.spaceBits)
     (hf : s.machine.mbarFree id .shared a (f.t.width / 8) = true)
     (hst : mem.store a (f.t.width / 8) (v.setWidth _) = .ok mem') :
     ∃ s', Step.Behaves semantics m id s (.ok s') ∧ Step.InCall s' id fr.advance rest ∧
       s'.machine.shared? id.cta = some mem' ∧ Step.Kept id (Step.withShared id mem' s) s' := by
-  refine h.step_store_shared hat hs hv hm hlt hf hst ?_
+  refine h.step_store_shared hat hs hc hv hm hlt hf hst ?_
   rw [Step.behaves_program_iff hg.enter, hform]
   exact St.behaves_exec (s := Step.enter id s) f hr.enter he.enter
-    ((h.enter (id' := id)).stores_shared hs hv (by rw [Step.shared?_enter]; exact hm) hlt
+    ((h.enter (id' := id)).stores_shared hs hc hv (by rw [Step.shared?_enter]; exact hm) hlt
       (by simp only [Step.enter, Machine.mbarFree_markStarted]; exact hf) hst)
 
 /-- **A step of `bar.sync`: the thread arrives at the barrier and waits.** The barrier

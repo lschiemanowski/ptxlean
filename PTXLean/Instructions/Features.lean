@@ -127,6 +127,8 @@ def named : List (Feature × Availability) :=
    (Bar.countFeature, [since 2 0 (.atLeast 20)]),
    (Bar.barrierFeature, [since 6 0 (.atLeast 30)]),
    (Bar.ctaFeature, [since 7 8]),
+   (Bar.clusterFeature, [since 7 8 (.atLeast 90)]),
+   (Bar.clusterSemFeature, [since 8 0 (.atLeast 90)]),
    (Shfl.feature, [since 6 0 (.atLeast 30)]),
    (Shfl.removedFeature,
      [{ since := ⟨3, 0⟩, rule := .atLeast 30, «until» := some ⟨6, 4⟩ },

@@ -307,6 +307,17 @@ theorem thread?_advanced_of_ne (M : Machine) {id id' : ThreadId} (h : id ≠ id'
   · exact Machine.thread?_setThread_of_ne _ _ h
   · rfl
 
+theorem launch_clusterPassed (M : Machine) (id : ThreadId) :
+    (clusterPassed M id).launch = M.launch := by
+  unfold clusterPassed; split <;> rfl
+
+theorem thread?_clusterPassed_of_ne (M : Machine) {id id' : ThreadId} (h : id ≠ id') :
+    (clusterPassed M id).thread? id' = M.thread? id' := by
+  unfold clusterPassed
+  split
+  · exact Machine.thread?_setThread_of_ne _ _ h
+  · rfl
+
 theorem launch_passed (M : Machine) (id : ThreadId) (a : Nat) (ps : List (Nat × Arrival)) :
     (passed M id a ps).launch = M.launch := by
   unfold passed
@@ -319,14 +330,16 @@ theorem launch_passed (M : Machine) (id : ThreadId) (a : Nat) (ps : List (Nat ×
 by the step of a thread that waited there for the other warps, or of one that did not
 (`passed`: for whichever threads the barrier is complete, which may wait there); or a
 thread that did not wait goes on from a barrier that is not complete, its warp having
-arrived. -/
+arrived; or the thread goes on from the `barrier.cluster` instruction it stood at. -/
 theorem resume_ok {s s' : Exec} (h : resume id s = .ok s') :
     (∃ a ps, completes? s.machine id = some (a, ps) ∧
       s' = { s with machine := release (reduce s.machine id.cta ps) id.cta a ps }) ∨
     (∃ a ps, completes? s.machine id = none ∧ passes? s.machine id = some (a, some ps) ∧
       s' = { s with machine := passed s.machine id a ps }) ∨
     (∃ a, completes? s.machine id = none ∧ passes? s.machine id = some (a, none) ∧
-      s' = { s with machine := advanced s.machine id }) := by
+      s' = { s with machine := advanced s.machine id }) ∨
+    (completes? s.machine id = none ∧ passes? s.machine id = none ∧
+      s' = { s with machine := clusterPassed s.machine id }) := by
   unfold resume at h
   split at h
   · next a ps hc =>
@@ -343,8 +356,15 @@ theorem resume_ok {s s' : Exec} (h : resume id s = .ok s') :
       · split at h
         · cases h
         · cases h; exact .inr (.inl ⟨a, ps, hc, hp, rfl⟩)
-    · next a hp => cases h; exact .inr (.inr ⟨a, hc, hp, rfl⟩)
-    · split at h <;> cases h
+    · next a hp => cases h; exact .inr (.inr (.inl ⟨a, hc, hp, rfl⟩))
+    · next hp =>
+      split at h
+      · split at h
+        · cases h
+        · split at h
+          · cases h
+          · cases h; exact .inr (.inr (.inr ⟨hc, hp, rfl⟩))
+      · split at h <;> cases h
 
 /-! ## The step a thread takes alone -/
 
@@ -642,6 +662,13 @@ theorem movers_of_goes {s : Exec} (hp : parked sem m s.machine id = true) {a : N
   unfold movers
   rw [if_pos hp, hc, hq]
 
+/-- A thread that goes on from a `barrier.cluster` instruction advances itself. -/
+theorem movers_of_cluster {s : Exec} (hp : parked sem m s.machine id = true)
+    (hc : completes? s.machine id = none) (hq : passes? s.machine id = none) :
+    movers sem m id s = [id] := by
+  unfold movers
+  rw [if_pos hp, hc, hq]
+
 /-- The launch record does not change. -/
 theorem step_launch {s s' : Exec} (h : step sem m id s = .ok s') :
     s'.machine.launch = s.machine.launch := by
@@ -649,10 +676,11 @@ theorem step_launch {s s' : Exec} (h : step sem m id s = .ok s') :
   | false => exact step_launch_of_running hp h
   | true =>
     rw [step_of_parked hp] at h
-    rcases resume_ok h with ⟨a, ps, _, rfl⟩ | ⟨a, ps, _, _, rfl⟩ | ⟨a, _, _, rfl⟩
+    rcases resume_ok h with ⟨a, ps, _, rfl⟩ | ⟨a, ps, _, _, rfl⟩ | ⟨a, _, _, rfl⟩ | ⟨_, _, rfl⟩
     · exact (launch_release _ _ _ _).trans (launch_reduce _ _ _)
     · exact launch_passed _ _ _ _
     · exact launch_advanced _ _
+    · exact launch_clusterPassed _ _
 
 /-- A thread that is not among those the step advances is as it was. -/
 theorem step_thread_of_not_mem {s s' : Exec} {id' : ThreadId}
@@ -662,7 +690,8 @@ theorem step_thread_of_not_mem {s s' : Exec} {id' : ThreadId}
   | false => exact step_thread_of_not_mem_of_running hp hn h
   | true =>
     rw [step_of_parked hp] at h
-    rcases resume_ok h with ⟨a, ps, hc, rfl⟩ | ⟨a, ps, hc, hq, rfl⟩ | ⟨a, hc, hq, rfl⟩
+    rcases resume_ok h with ⟨a, ps, hc, rfl⟩ | ⟨a, ps, hc, hq, rfl⟩ | ⟨a, hc, hq, rfl⟩ |
+      ⟨hc, hq, rfl⟩
     · rw [movers_of_parked hp hc] at hn
       exact (thread?_release_of_not_mem _ _ _ _ hn).trans (thread?_reduce_of_not_mem _ _ _ hn)
     · rw [movers_of_passes hp hc hq, List.mem_append, not_or] at hn
@@ -679,6 +708,9 @@ theorem step_thread_of_not_mem {s s' : Exec} {id' : ThreadId}
         exact hrel
     · rw [movers_of_goes hp hc hq] at hn
       exact thread?_advanced_of_ne _ (fun e => hn (by rw [e]; exact List.mem_singleton.mpr rfl))
+    · rw [movers_of_cluster hp hc hq] at hn
+      exact thread?_clusterPassed_of_ne _
+        (fun e => hn (by rw [e]; exact List.mem_singleton.mpr rfl))
 
 /-- The oracle is only used up, from the front. -/
 theorem step_oracle {s s' : Exec} (h : step sem m id s = .ok s') :
@@ -687,7 +719,8 @@ theorem step_oracle {s s' : Exec} (h : step sem m id s = .ok s') :
   | false => exact step_oracle_of_running hp h
   | true =>
     rw [step_of_parked hp] at h
-    rcases resume_ok h with ⟨a, ps, _, rfl⟩ | ⟨a, ps, _, _, rfl⟩ | ⟨a, _, _, rfl⟩ <;>
+    rcases resume_ok h with ⟨a, ps, _, rfl⟩ | ⟨a, ps, _, _, rfl⟩ | ⟨a, _, _, rfl⟩ |
+        ⟨_, _, rfl⟩ <;>
       exact ⟨[], rfl⟩
 
 /-! ## Who a step advances -/

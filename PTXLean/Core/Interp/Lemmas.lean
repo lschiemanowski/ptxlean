@@ -203,24 +203,26 @@ theorem within_of_var_none (acc : Access) (s : Exec) (space : StateSpace) (mem :
   unfold within; rw [h, hf]; rfl
 
 theorem run_load (acc : Access) (addr n : Nat) {s : Exec} {t : Thread} {mem : Mem}
+    (hh : home acc addr id s = id)
     (ht : thread id s = .ok t) (hm : s.machine.mem? id (locate acc addr s).1 = some mem)
     (hw : within acc id s (locate acc addr s).1 mem (locate acc addr s).2 n = true)
     {v : BitVec (8 * n)} (hl : mem.load (locate acc addr s).2 n = .ok v) :
     run d id (Prog.perform (.load acc addr n)) s = .ok (v, s) := by
-  rw [run_perform]; simp only [handle, ht, hm, hw, ↓reduceIte, hl]; rfl
+  rw [run_perform]; simp only [handle, hh, ht, hm, hw, ↓reduceIte, hl]; rfl
 
 /-- A load that says it is to a variable and leaves it is undefined behaviour. -/
 theorem run_load_outside (acc : Access) (addr n : Nat) {s : Exec} {t : Thread} {mem : Mem}
+    (hh : home acc addr id s = id)
     (ht : thread id s = .ok t) (hm : s.machine.mem? id (locate acc addr s).1 = some mem)
     (hw : within acc id s (locate acc addr s).1 mem (locate acc addr s).2 n = false) :
     run d id (Prog.perform (.load acc addr n)) s =
       undefined (.fault (locate acc addr s).1 (.unmapped (locate acc addr s).2 n)) := by
-  rw [run_perform]; simp only [handle, ht, hm, hw]; rfl
+  rw [run_perform]; simp only [handle, hh, ht, hm, hw]; rfl
 
 /-- A store, for a thread that is running: the memory with the bytes written, or the
 fault. -/
 theorem run_store (acc : Access) (addr n : Nat) (v : BitVec (8 * n)) {s : Exec} {t : Thread}
-    {mem : Mem} (ht : thread id s = .ok t)
+    {mem : Mem} (hh : home acc addr id s = id) (ht : thread id s = .ok t)
     (hm : s.machine.mem? id (locate acc addr s).1 = some mem)
     (hw : within acc id s (locate acc addr s).1 mem (locate acc addr s).2 n = true) :
     run d id (Prog.perform (.store acc addr n v)) s =
@@ -228,7 +230,55 @@ theorem run_store (acc : Access) (addr n : Nat) (v : BitVec (8 * n)) {s : Exec} 
       | .ok mem' =>
         .ok ((), { s with machine := s.machine.setMem id (locate acc addr s).1 mem' })
       | .error f => undefined (.fault (locate acc addr s).1 f) := by
-  rw [run_perform]; simp only [handle, ht, hm, hw, ↓reduceIte]; rfl
+  rw [run_perform]; simp only [handle, hh, ht, hm, hw, ↓reduceIte]; rfl
+
+/-- An access that finds no memory does not end. -/
+theorem noMemory_ne_ok (space : StateSpace) (off n : Nat) (x : α) :
+    (noMemory space off n : Except Stop α) ≠ .ok x := by
+  unfold noMemory; split <;> exact fun h => nomatch h
+
+/-- An access that finds no memory stops. -/
+theorem noMemory_error (space : StateSpace) (off n : Nat) :
+    ∃ e, (noMemory space off n : Except Stop α) = .error e := by
+  unfold noMemory; split <;> exact ⟨_, rfl⟩
+
+/-- An access that finds no memory stops with the same, whatever is done with a result. -/
+theorem noMemory_map {β : Type} (f : α → β) (space : StateSpace) (off n : Nat) :
+    Except.map f (noMemory space off n : Except Stop α) = noMemory space off n := by
+  unfold noMemory; split <;> rfl
+
+/-- An access that names its state space, and not `.shared::cluster`, is to the memory of
+the thread itself. -/
+theorem home_of_space {acc : Access} {sp : StateSpace} (h : acc.space = some sp)
+    (hc : acc.cluster = false) (addr : Nat) (s : Exec) : home acc addr id s = id := by
+  unfold home
+  rw [h, hc]
+  rfl
+
+/-- An access to memory that is not shared memory is to the memory of the thread itself. -/
+theorem home_of_not_shared {acc : Access} {addr : Nat} {s : Exec}
+    (h : (locate acc addr s).1 ≠ .shared) : home acc addr id s = id := by
+  unfold home
+  split
+  · next hc =>
+    simp only [Bool.and_eq_true, beq_iff_eq] at hc
+    exact absurd hc.1.2 h
+  · rfl
+
+/-- A store to the memory an access is to replaces a memory the thread sees, or the shared
+memory of a CTA. -/
+theorem setMem_home (acc : Access) (addr : Nat) (s : Exec) (M : Machine) (mem : Mem) :
+    (∃ space m, M.setMem (home acc addr id s) (locate acc addr s).1 mem = M.setMem id space m) ∨
+      ∃ c m, M.setMem (home acc addr id s) (locate acc addr s).1 mem = M.setShared c m := by
+  unfold home
+  split
+  · next h =>
+    have hsp : (locate acc addr s).1 = .shared := by
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      exact h.1.2
+    rw [hsp]
+    exact .inr ⟨_, mem, rfl⟩
+  · exact .inl ⟨_, mem, rfl⟩
 
 theorem run_choose (c : Code) (ok : c.type → Prop) (s : Exec) :
     run d id (Sem.choose c ok) s = ask c s := by
@@ -258,12 +308,14 @@ theorem ask_ok {c : Code} {s s' : Exec} {x : c.type} (h : ask c s = .ok (x, s'))
     · cases h
 
 /-- What one effect can do to the machine: nothing, replace the state of the thread that
-performs it, replace the memory of a state space as that thread sees it, or replace the
-`mbarrier` objects of its CTA, with the shared memory or without. -/
+performs it, replace the memory of a state space as that thread sees it, replace the
+`mbarrier` objects of its CTA, with the shared memory or without, or replace the shared
+memory of a CTA (a store to the shared memory of another CTA of the cluster). -/
 def Touched (id : ThreadId) (M M' : Machine) : Prop :=
   M' = M ∨ (∃ t, M' = M.setThread id t) ∨ (∃ space mem, M' = M.setMem id space mem) ∨
     (∃ ms, M' = M.setMbars id.cta ms) ∨
-    ∃ mem ms, M' = (M.setMem id .shared mem).setMbars id.cta ms
+    (∃ mem ms, M' = (M.setMem id .shared mem).setMbars id.cta ms) ∨
+    ∃ c mem, M' = M.setShared c mem
 
 /-- Asking for the stack of a call changes nothing of the machine, and uses up the oracle
 from the front. -/
@@ -464,7 +516,7 @@ theorem mbar_ok {space : Option StateSpace} {addr : Nat} {op : MbarOp} {s s' : E
           · cases h
           · next mem _ =>
             cases h
-            refine ⟨.inr (.inr (.inr (.inr ⟨mem, y.2.1.mbars.remove y.1, ?_⟩))), u1 ++ [n], ?_⟩
+            refine ⟨.inr (.inr (.inr (.inr (.inl ⟨mem, y.2.1.mbars.remove y.1, ?_⟩)))), u1 ++ [n], ?_⟩
             · show (s2.machine.setMem id .shared mem).setMbars id.cta _ = _
               rw [hm, hm1]
             · rw [hu1, hn, List.append_assoc]; rfl
@@ -647,6 +699,16 @@ theorem handle_ok {ι : Type} (e : Eff ι) {s s' : Exec} {x : ι}
       cases ha : arrived id a count aligned waits t s.machine with
       | error err => rw [ha] at h; cases h
       | ok t' => rw [ha] at h; cases h; exact ⟨.inr (.inl ⟨_, rfl⟩), [], rfl⟩
+  | cluster wait aligned sync =>
+    simp only [handle] at h
+    cases ht : thread id s with
+    | error err => rw [ht] at h; cases h
+    | ok t =>
+      rw [ht] at h
+      simp only [Except.bind] at h
+      cases ha : clustered id wait aligned t s.machine with
+      | error err => rw [ha] at h; cases h
+      | ok t' => rw [ha] at h; cases h; exact ⟨.inr (.inl ⟨_, rfl⟩), [], rfl⟩
   | bring a count aligned b =>
     simp only [handle] at h
     cases ht : thread id s with
@@ -709,7 +771,7 @@ theorem handle_ok {ι : Type} (e : Eff ι) {s s' : Exec} {x : ι}
       rw [ht] at h
       simp only [Except.bind] at h
       split at h
-      · cases h
+      · exact absurd h (noMemory_ne_ok _ _ _ _)
       · split at h
         · split at h
           · cases h; exact same rfl
@@ -731,10 +793,12 @@ theorem handle_ok {ι : Type} (e : Eff ι) {s s' : Exec} {x : ι}
       rw [ht] at h
       simp only [Except.bind] at h
       split at h
-      · cases h
+      · exact absurd h (noMemory_ne_ok _ _ _ _)
       · split at h
         · split at h <;> cases h
-          exact ⟨.inr (.inr (.inl ⟨_, _, rfl⟩)), [], rfl⟩
+          rcases setMem_home (id := id) acc addr s s.machine _ with ⟨sp, m, e⟩ | ⟨c, m, e⟩
+          · exact ⟨.inr (.inr (.inl ⟨sp, m, e⟩)), [], rfl⟩
+          · exact ⟨.inr (.inr (.inr (.inr (.inr ⟨c, m, e⟩)))), [], rfl⟩
         · cases h
   | discard acc addr n =>
     simp only [handle] at h
@@ -786,23 +850,27 @@ theorem handle_ok {ι : Type} (e : Eff ι) {s s' : Exec} {x : ι}
 
 /-- A relation between machines that every machine has to itself, that is transitive, and
 that holds from a machine to the one where the state of the executing thread, the memory
-it sees or the `mbarrier` objects of its CTA are replaced, holds from the start of a run
-to its end. -/
+it sees, the `mbarrier` objects of its CTA or the shared memory of a CTA are replaced
+(a store can be to the shared memory of another CTA of the cluster, `home`), holds from
+the start of a run to its end. -/
 theorem run_machine (R : Machine → Machine → Prop) (refl : ∀ M, R M M)
     (trans : ∀ {a b c}, R a b → R b c → R a c) (set : ∀ M t, R M (M.setThread id t))
     (mem : ∀ M space m, R M (M.setMem id space m))
     (mbars : ∀ M ms, R M (M.setMbars id.cta ms))
+    (shared : ∀ M c m, R M (M.setShared c m))
     (p : Prog Eff α) {s s' : Exec} {a : α} (h : run d id p s = .ok (a, s')) :
     R s.machine s'.machine :=
   Prog.run_rel (handle d id) (fun s s' => R s.machine s'.machine)
     (fun _ => refl _) trans
     (fun e _ _ _ he => by
-      rcases (handle_ok e he).1 with h | ⟨t, h⟩ | ⟨space, m, h⟩ | ⟨ms, h⟩ | ⟨m, ms, h⟩ <;> rw [h]
+      rcases (handle_ok e he).1 with h | ⟨t, h⟩ | ⟨space, m, h⟩ | ⟨ms, h⟩ | ⟨m, ms, h⟩ | ⟨c, m, h⟩ <;>
+        rw [h]
       · exact refl _
       · exact set _ t
       · exact mem _ space m
       · exact mbars _ ms
-      · exact trans (mem _ _ m) (mbars _ ms))
+      · exact trans (mem _ _ m) (mbars _ ms)
+      · exact shared _ c m)
     p h
 
 /-- The launch record does not change. -/
@@ -810,7 +878,7 @@ theorem run_launch (p : Prog Eff α) {s s' : Exec} {a : α} (h : run d id p s = 
     s'.machine.launch = s.machine.launch :=
   run_machine (fun M M' => M'.launch = M.launch) (fun _ => rfl) (fun h1 h2 => h2.trans h1)
     (fun _ _ => Machine.launch_setThread _ _ _) (fun _ _ _ => Machine.launch_setMem _ _ _ _)
-    (fun _ _ => rfl) p h
+    (fun _ _ => rfl) (fun _ _ _ => Machine.launch_setShared _ _ _) p h
 
 /-- The state of every other thread does not change: its calls, its registers and its
 local memory. -/
@@ -820,7 +888,8 @@ theorem run_thread_of_ne (p : Prog Eff α) {s s' : Exec} {a : α} {id' : ThreadI
   run_machine (fun M M' => M'.thread? id' = M.thread? id') (fun _ => rfl)
     (fun h1 h2 => h2.trans h1) (fun _ t => Machine.thread?_setThread_of_ne _ t hne)
     (fun _ space m => Machine.thread?_setMem_of_ne _ space m hne)
-    (fun _ _ => Machine.thread?_setMbars _ _ _ _) p h
+    (fun _ _ => Machine.thread?_setMbars _ _ _ _)
+    (fun _ _ _ => Machine.thread?_setShared _ _ _ _) p h
 
 /-- The oracle is only used up, from the front. -/
 theorem run_oracle (p : Prog Eff α) {s s' : Exec} {a : α} (h : run d id p s = .ok (a, s')) :
@@ -939,6 +1008,10 @@ theorem admitted_choose (c : Code) (ok : c.type → Prop) (s : Exec) :
 
 @[simp] theorem admitted_carry (k : FlagKind) (s : Exec) : Admitted d id (Sem.carry k) s :=
   (admitted_perform (.carry k) s).mpr fun _ _ _ => trivial
+
+@[simp] theorem admitted_cluster (wait aligned sync : Bool) (s : Exec) :
+    Admitted d id (Sem.cluster wait aligned sync) s :=
+  (admitted_perform (.cluster wait aligned sync) s).mpr fun _ _ _ => trivial
 
 @[simp] theorem admitted_setCarry (k : FlagKind) (c : Bool) (s : Exec) :
     Admitted d id (Sem.setCarry k c) s :=

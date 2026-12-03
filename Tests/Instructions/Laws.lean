@@ -579,7 +579,8 @@ theorem mstep1 (out : Except Failure Exec) :
     PTX.Instructions.Addr.evalsTo_var (v := vBuf) (off := 4) (sp := .local) (base := 0)
       (by decide +kernel) hth (by decide +kernel) rfl
   have hs : Interp.Stores vd1 id0 accL u32 4 v1 :=
-    Interp.stores_of_mem (mem := vmem1) (r := vreg1) hth (Option.some_get _).symm
+    Interp.stores_of_mem (mem := vmem1) (r := vreg1) (Interp.home_of_space rfl rfl _ _) hth
+      (Option.some_get _).symm
       (by decide +kernel) (by decide +kernel) (Option.some_get _).symm (by decide +kernel)
   have hform : vst1.form = .st fst1 := by decide +kernel
   have hguard : vst1.guard = none := by decide +kernel
@@ -628,7 +629,8 @@ theorem mstep2 (out : Except Failure Exec) :
   have hbytes : vbytes2.setWidth u32.width = (7 : BitVec u32.width) := by decide +kernel
   have hl : Interp.Loads vd2 id0 accL u32 4 v2 (7 : BitVec u32.width) := by
     rw [← hbytes]
-    exact Interp.loads_of_mem (mem := vmem2) hth (Option.some_get _).symm (by decide +kernel)
+    exact Interp.loads_of_mem (mem := vmem2) (Interp.home_of_space rfl rfl _ _) hth
+      (Option.some_get _).symm (by decide +kernel)
       (ok_of_toOption (Option.some_get _).symm)
   have hw : Interp.Writes vd2 id0 fld2.t fld2.dst v2 .wide :=
     Interp.writes_reg (by decide) (by decide) (by decide +kernel) hth
@@ -1119,7 +1121,8 @@ theorem wstep0 (out : Except Failure Exec) :
   have hvals : Sem.elems u8 4 wbytes0 = wvals := by decide +kernel
   have hl : Interp.LoadsVec wd0 id0 accG u8 4 0x100000 w0 wvals := by
     rw [← hvals]
-    exact Interp.loadsVec_of_mem (mem := wmem0) hth (Option.some_get _).symm (by decide +kernel)
+    exact Interp.loadsVec_of_mem (mem := wmem0) (Interp.home_of_space rfl rfl _ _) hth
+      (Option.some_get _).symm (by decide +kernel)
       (ok_of_toOption (Option.some_get _).symm)
   have hreg : wd0.hasReg wV = true := by decide +kernel
   have hw : ∀ dst ∈ fv0.dsts, Interp.Writes wd0 id0 fv0.t dst w0 .wide := by
@@ -1287,7 +1290,8 @@ theorem sstep5 (out : Except Failure Exec) :
     PTX.Instructions.Addr.evalsTo_var (v := vG) (off := 8) (sp := .global) (base := 0x100000)
       (by decide +kernel) hth (by decide +kernel) rfl
   have hs : Interp.StoresVec sd5 id0 accG u32 2 0x100008 s5 :=
-    Interp.storesVec_of_mem (mem := smem5) (r := sreg5) hth (Option.some_get _).symm
+    Interp.storesVec_of_mem (mem := smem5) (r := sreg5) (Interp.home_of_space rfl rfl _ _) hth
+      (Option.some_get _).symm
       (by decide +kernel) (by decide +kernel) (Option.some_get _).symm (by decide +kernel)
   have hform : sst5.form = .stVec fs5 := by decide +kernel
   have hp : Interp.Behaves sd5 id0 (Step.program semantics sst5) (Step.enter id0 s5)

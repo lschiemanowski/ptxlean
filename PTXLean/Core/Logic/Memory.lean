@@ -10,9 +10,10 @@ of `Logic/Operand.lean`.
 
 * `Interp.Loads d id acc t addr s v`: thread `id` loads the value `v` of type `t` from the
   address `addr`, with the access `acc` (the state space the instruction names, and the
-  variable if it names one). `loads_of_mem` gives it from the memory: the thread has
-  memory for the state space the address is in, the bytes lie inside the variable if the
-  access names one, and the memory has them.
+  variable if it names one). `loads_of_mem` gives it from the memory: the access is to
+  memory of the thread itself (`Interp.home`; not to the shared memory of another CTA of
+  its cluster), the thread has memory for the state space the address is in, the bytes
+  lie inside the variable if the access names one, and the memory has them.
 * `Interp.Stores d id acc t addr s` and `Interp.storeAt id acc t addr v s`: the store is
   possible, and the state afterwards. `stores_of_mem` gives it from the memory: the
   address is aligned and in a writable region. `storeAt` makes the checks of the
@@ -60,13 +61,14 @@ theorem Loads.behaves_bind {acc : Access} {t : DataType} {addr : Nat} {s : Exec}
 /-- A load from memory the thread has, inside the variable the access names if it names
 one: the bytes there, as a value of the type. -/
 theorem loads_of_mem {acc : Access} {t : DataType} {addr : Nat} {s : Exec} {th : Thread}
-    {mem : Mem} {bytes : BitVec (8 * (t.width / 8))} (ht : thread id s = .ok th)
+    {mem : Mem} {bytes : BitVec (8 * (t.width / 8))} (hh : home acc addr id s = id)
+    (ht : thread id s = .ok th)
     (hm : s.machine.mem? id (locate acc addr s).1 = some mem)
     (hw : within acc id s (locate acc addr s).1 mem (locate acc addr s).2 (t.width / 8) = true)
     (hl : mem.load (locate acc addr s).2 (t.width / 8) = .ok bytes) :
     Loads d id acc t addr s (bytes.setWidth t.width) := by
   unfold Loads Sem.load
-  rw [run_bind_of_ok _ _ (a := bytes) (s' := s) (run_load acc addr _ ht hm hw hl)]
+  rw [run_bind_of_ok _ _ (a := bytes) (s' := s) (run_load acc addr _ hh ht hm hw hl)]
   rfl
 
 /-! ## Loading a vector -/
@@ -105,14 +107,16 @@ theorem LoadsVec.behaves_bind {acc : Access} {t : DataType} {n addr : Nat} {s : 
     locate (Sem.vecAccess acc t) addr s = locate acc addr s := rfl
 
 @[simp] theorem within_vecAccess (acc : Access) (t : DataType) (s : Exec) (sp : StateSpace)
-    (mem : Mem) (off n : Nat) :
-    within (Sem.vecAccess acc t) id s sp mem off n = within acc id s sp mem off n := rfl
+    (mem : Mem) (off n : Nat) (owner : ThreadId) :
+    within (Sem.vecAccess acc t) id s sp mem off n owner = within acc id s sp mem off n owner :=
+  rfl
 
 /-- A load of a vector from memory the thread has, inside the variable the access names
 if it names one: the bytes there, as the elements. The memory gives the bytes only at an
 address that is a multiple of the size of the whole vector (`Mem.load`). -/
 theorem loadsVec_of_mem {acc : Access} {t : DataType} {n addr : Nat} {s : Exec} {th : Thread}
-    {mem : Mem} {bytes : BitVec (8 * (n * (t.width / 8)))} (ht : thread id s = .ok th)
+    {mem : Mem} {bytes : BitVec (8 * (n * (t.width / 8)))} (hh : home acc addr id s = id)
+    (ht : thread id s = .ok th)
     (hm : s.machine.mem? id (locate acc addr s).1 = some mem)
     (hw : within acc id s (locate acc addr s).1 mem (locate acc addr s).2 (n * (t.width / 8))
       = true)
@@ -120,7 +124,7 @@ theorem loadsVec_of_mem {acc : Access} {t : DataType} {n addr : Nat} {s : Exec} 
     LoadsVec d id acc t n addr s (Sem.elems t n bytes) := by
   unfold LoadsVec Sem.loadVec
   rw [run_bind_of_ok _ _ (a := bytes) (s' := s)
-    (run_load (Sem.vecAccess acc t) addr _ ht hm hw hl)]
+    (run_load (Sem.vecAccess acc t) addr _ hh ht hm hw hl)]
   rfl
 
 /-! ## Storing -/
@@ -128,14 +132,16 @@ theorem loadsVec_of_mem {acc : Access} {t : DataType} {n addr : Nat} {s : Exec} 
 /-- **The state after thread `id` wrote the `n` bytes `v`** at the address `addr`. It is the
 state the handler gives when the store ends, and the state as it is whenever the handler
 stops: the thread is not running, it has no memory for the state space, the access leaves
-the variable it names, or the memory refuses the store (`run_storeBytes_eq`). -/
+the variable it names, or the memory refuses the store (`run_storeBytes_eq`). The memory
+is that of the thread, or the shared memory of another CTA of its cluster (`home`). -/
 def storeBytesAt (id : ThreadId) (acc : Access) (addr n : Nat) (v : BitVec (8 * n)) (s : Exec) :
     Exec :=
-  match thread id s, s.machine.mem? id (locate acc addr s).1 with
+  match thread id s, s.machine.mem? (home acc addr id s) (locate acc addr s).1 with
   | .ok _, some mem =>
-    if within acc id s (locate acc addr s).1 mem (locate acc addr s).2 n then
+    if within acc id s (locate acc addr s).1 mem (locate acc addr s).2 n (home acc addr id s) then
       match mem.store (locate acc addr s).2 n v with
-      | .ok mem' => { s with machine := s.machine.setMem id (locate acc addr s).1 mem' }
+      | .ok mem' =>
+        { s with machine := s.machine.setMem (home acc addr id s) (locate acc addr s).1 mem' }
       | .error _ => s
     else s
   | _, _ => s
@@ -153,11 +159,14 @@ theorem run_storeBytes_eq (acc : Access) (addr n : Nat) (v : BitVec (8 * n)) (s 
   | error e => exact .inr ⟨e, rfl, rfl⟩
   | ok th =>
     simp only [Except.bind]
-    cases s.machine.mem? id (locate acc addr s).1 with
-    | none => exact .inr ⟨_, rfl, rfl⟩
+    cases s.machine.mem? (home acc addr id s) (locate acc addr s).1 with
+    | none =>
+      obtain ⟨e, he⟩ := noMemory_error (α := Unit × Exec) (locate acc addr s).1 (locate acc addr s).2 n
+      exact .inr ⟨e, he, rfl⟩
     | some mem =>
       simp only
-      by_cases hw : within acc id s (locate acc addr s).1 mem (locate acc addr s).2 n = true
+      by_cases hw : within acc id s (locate acc addr s).1 mem (locate acc addr s).2 n
+          (home acc addr id s) = true
       · simp only [hw, ↓reduceIte]
         cases mem.store (locate acc addr s).2 n v with
         | ok mem' => exact .inl rfl
@@ -168,7 +177,7 @@ theorem run_storeBytes_eq (acc : Access) (addr n : Nat) (v : BitVec (8 * n)) (s 
 /-- A store of bytes to an aligned address in a writable region of memory the thread has,
 inside the variable the access names if it names one, ends. -/
 theorem run_storeBytes_of_mem {acc : Access} {addr n : Nat} {s : Exec} {th : Thread}
-    {mem : Mem} {r : Region} (ht : thread id s = .ok th)
+    {mem : Mem} {r : Region} (hh : home acc addr id s = id) (ht : thread id s = .ok th)
     (hm : s.machine.mem? id (locate acc addr s).1 = some mem)
     (hw : within acc id s (locate acc addr s).1 mem (locate acc addr s).2 n = true)
     (hal : Mem.aligned (locate acc addr s).2 n = true)
@@ -179,8 +188,8 @@ theorem run_storeBytes_of_mem {acc : Access} {addr n : Nat} {s : Exec} {th : Thr
     simp [Mem.store, hal, Mem.writeBytes, hr, hwr]
   obtain ⟨mem', hst⟩ := hst
   unfold storeBytesAt
-  rw [run_store acc addr _ _ ht hm hw]
-  simp only [ht, hm, hw, hst, ↓reduceIte]
+  rw [run_store acc addr _ _ hh ht hm hw]
+  simp only [hh, ht, hm, hw, hst, ↓reduceIte]
 
 @[simp] theorem oracle_storeBytesAt (acc : Access) (addr n : Nat) (v : BitVec (8 * n))
     (s : Exec) : (storeBytesAt id acc addr n v s).oracle = s.oracle := by
@@ -210,7 +219,11 @@ theorem thread_storeBytesAt (acc : Access) (addr n : Nat) (v : BitVec (8 * n))
   split
   · split
     · split
-      · exact thread_setMem ht _ _
+      · rcases setMem_home (id := id) acc addr s s.machine _ with ⟨sp, m, e⟩ | ⟨c, m, e⟩
+        · rw [e]; exact thread_setMem ht _ _
+        · rw [e]
+          obtain ⟨h1, h2⟩ := thread?_of_thread ht
+          exact ⟨th, thread_of_thread? (by simpa using h1) h2⟩
       · exact ⟨th, ht⟩
     · exact ⟨th, ht⟩
   · exact ⟨th, ht⟩
@@ -254,13 +267,13 @@ theorem Stores.behaves_bind {acc : Access} {t : DataType} {addr : Nat} {s : Exec
 /-- A store to an aligned address in a writable region of memory the thread has, inside
 the variable the access names if it names one. -/
 theorem stores_of_mem {acc : Access} {t : DataType} {addr : Nat} {s : Exec} {th : Thread}
-    {mem : Mem} {r : Region} (ht : thread id s = .ok th)
+    {mem : Mem} {r : Region} (hh : home acc addr id s = id) (ht : thread id s = .ok th)
     (hm : s.machine.mem? id (locate acc addr s).1 = some mem)
     (hw : within acc id s (locate acc addr s).1 mem (locate acc addr s).2 (t.width / 8) = true)
     (hal : Mem.aligned (locate acc addr s).2 (t.width / 8) = true)
     (hr : mem.region? (locate acc addr s).2 (t.width / 8) = some r)
     (hwr : r.writable = true) : Stores d id acc t addr s :=
-  fun v => run_storeBytes_of_mem ht hm hw hal hr hwr _
+  fun v => run_storeBytes_of_mem hh ht hm hw hal hr hwr _
 
 @[simp] theorem oracle_storeAt (acc : Access) (t : DataType) (addr : Nat) (v : BitVec t.width)
     (s : Exec) : (storeAt id acc t addr v s).oracle = s.oracle :=
@@ -312,14 +325,14 @@ theorem StoresVec.behaves_bind {acc : Access} {t : DataType} {n addr : Nat} {s :
 is a multiple of the size of the whole vector, inside the variable the access names if it
 names one. -/
 theorem storesVec_of_mem {acc : Access} {t : DataType} {n addr : Nat} {s : Exec} {th : Thread}
-    {mem : Mem} {r : Region} (ht : thread id s = .ok th)
+    {mem : Mem} {r : Region} (hh : home acc addr id s = id) (ht : thread id s = .ok th)
     (hm : s.machine.mem? id (locate acc addr s).1 = some mem)
     (hw : within acc id s (locate acc addr s).1 mem (locate acc addr s).2 (n * (t.width / 8))
       = true)
     (hal : Mem.aligned (locate acc addr s).2 (n * (t.width / 8)) = true)
     (hr : mem.region? (locate acc addr s).2 (n * (t.width / 8)) = some r)
     (hwr : r.writable = true) : StoresVec d id acc t n addr s :=
-  fun vs => run_storeBytes_of_mem (acc := Sem.vecAccess acc t) ht hm hw hal hr hwr _
+  fun vs => run_storeBytes_of_mem (acc := Sem.vecAccess acc t) hh ht hm hw hal hr hwr _
 
 @[simp] theorem oracle_storeVecAt (acc : Access) (t : DataType) (n addr : Nat)
     (vs : List (BitVec t.width)) (s : Exec) :

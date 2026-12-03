@@ -190,8 +190,8 @@ the instruction says of the access.
 
 It says which state space the instruction names, which variable the access is to if it
 must stay inside one, for a vector access how large an element is, whether the access is
-part of an atomic operation, the synchronization a load or a store names, and the proxy.
-To come with the instructions that need it: `.shared::cluster`. -/
+part of an atomic operation, the synchronization a load or a store names, the proxy, and
+whether the instruction says `.shared::cluster`. -/
 structure Access where
   /-- The state space the address is in, as the instruction names it; `none` for a generic
   address (6.4.1.1). -/
@@ -235,6 +235,12 @@ structure Access where
   does not look at this field; it is in the record of a run, where the operation counts as
   one of the copy (`Trace.Op.copy`). -/
   copy   : Option Nat := none
+  /-- The instruction says `.shared::cluster`: the address is in the shared memory of the
+  cluster, which is that of the thread's CTA or of another CTA of its cluster
+  (`Interp.home`). Without it an access that names `.shared` is to the thread's own CTA:
+  "if no sub-qualifier is specified with the `.shared` state space, then it defaults to
+  `::cta`". -/
+  cluster : Bool := false
 deriving DecidableEq, Repr
 
 /-- **An operation of a thread on an `mbarrier` object** (9.7.15.16), as the spec names
@@ -348,6 +354,13 @@ inductive Eff : Type → Type where
   writes the result of the reduction over what the threads brought to the register each
   of them named (`Step.reduce`). -/
   | bring (a : Nat) (count : Option Nat) (aligned : Bool) (b : Brought) : Eff Unit
+  /-- The thread comes to a `barrier.cluster` instruction (9.7.15.3): the arrival
+  (`wait` false) or the wait, as an aligned instruction or not. The kernel records it
+  with the thread (`Thread.cluster`); when the thread goes on is the kernel's
+  (`Step.clusterGoes`). `sync` says that the instruction synchronizes memory: an arrival
+  with `.release` semantics, which is the default, and every wait. The kernel does not
+  look at it; it is in the record of a run (`Trace.Event.clusterCome`). -/
+  | cluster (wait aligned sync : Bool) : Eff Unit
   /-- The thread initiates an asynchronous copy to `n` bytes at `dst` of the shared memory
   of its CTA: the number of the copy among those of the thread (`Thread.copies`).
   Undefined if a copy of the thread that is in no group yet writes one of those bytes. -/
@@ -455,6 +468,7 @@ def arrive (a : Nat) (count : Option Nat) (aligned waits : Bool) : Prog Eff Unit
   .perform (.arrive a count aligned waits)
 def bring (a : Nat) (count : Option Nat) (aligned : Bool) (b : Brought) : Prog Eff Unit :=
   .perform (.bring a count aligned b)
+def cluster (wait aligned sync : Bool) : Prog Eff Unit := .perform (.cluster wait aligned sync)
 def initiate (dst n : Nat) : Prog Eff Nat := .perform (.initiate dst n)
 def commit : Prog Eff Unit := .perform .commit
 def await (n : Nat) : Prog Eff (List Nat) := .perform (.await n)

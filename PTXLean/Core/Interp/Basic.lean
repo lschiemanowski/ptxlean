@@ -50,12 +50,13 @@ What each effect does:
 | `writeReg`, `writeComp` | changes that register and nothing else |
 | `exactOf`, `keepExact` | the exact value a register component of the current call holds besides its bits; a write of the component drops it |
 | `carry`, `setCarry` | the carry flag of the thread, with the kind of instruction that wrote it; reading it is undefined while it has no value: before it was written, and after a call began or returned; and has no meaning in the model for an instruction of the other kind |
+| `cluster` | the thread has come to a `barrier.cluster` instruction (`clustered`): recorded with the thread; undefined for a second arrival before the barrier has completed and for threads of a warp at different instructions, one of them aligned |
 | `arrive` | the thread has arrived at a barrier of its CTA (`arrived`): the arrival is recorded with the thread; undefined or without a meaning where the arrival is not one the spec describes |
 | `choices` | what the launch lists for the position of the instruction (`Launch.choices`), nothing if it lists nothing; `Sem.choice` takes the one that is listed, or asks the oracle which of several |
 | `accuracy` | the bound the launch lists under the name (`Launch.accuracy`), nothing if it lists none |
 | `sreg` | the value the launch and the position give (`Launch.sreg?`); for a register that changes while the launch runs, the next answer of the oracle; `unsupported` for a register the environment sets and the launch record does not list |
 | `addrOf` | where the variable is for this thread (`Machine.addr?`); undefined if it has no storage |
-| `load`, `store` | the bytes in the memory the address is in for this thread (`Interp.locate`, `Machine.mem?`): its own local memory, the shared memory of its CTA, global, constant or parameter memory; undefined if the access faults |
+| `load`, `store` | the bytes in the memory the address is in for this thread (`Interp.locate`, `Machine.mem?`): its own local memory, the shared memory of its CTA, global, constant or parameter memory; or, for a generic or `.shared::cluster` address in the slice of another CTA of its cluster, the shared memory of that CTA if it is there (`Interp.home`); undefined if the access faults |
 | `choose` | the next answer of the oracle |
 | `fail` | the run stops with that failure |
 
@@ -63,9 +64,8 @@ What each effect does:
 with its address and value, and `Interp.locate` says where the bytes are. A trace of a run
 of several threads is read off the records of its steps.
 
-Not here yet: the effects that are not built (`Effect/Basic.lean`); for memory, the
-shared memory of the other CTAs of a cluster, and the rule that an access to the
-reserved shared memory is undefined (10.29).
+Not here yet: the effects that are not built (`Effect/Basic.lean`); for memory, the rule
+that an access to the reserved shared memory is undefined (10.29).
 -/
 
 @[expose] public section
@@ -172,15 +172,49 @@ def locate (acc : Access) (addr : Nat) (s : Exec) : StateSpace × Nat :=
   | none       => s.machine.launch.layout.windows.resolve addr
   | some space => s.machine.launch.layout.windows.route space addr
 
+/-- **Whose memory an access is to.** The thread's own, as `Machine.mem?` has it for the
+thread, with one exception: a generic address in the shared memory of another CTA of its
+cluster. "An address in shared memory can be read and written by any thread in a CTA
+cluster" (5.1.7); the shared window is that of the cluster, cut into slices, and an
+address says whose shared memory it is in (`Memory/Address.lean`). Then a thread of that
+CTA stands for the access, if the CTA is there: it has started and has not exited
+(`Machine.sharedOwner?`; 2.2.2: the shared memory of a block is visible "to all active
+blocks in the cluster"). If it is not there, a thread of no CTA stands for it, which has
+no memory.
+
+An access that names `.shared` is to the thread's own CTA: "if no sub-qualifier is
+specified with the `.shared` state space, then it defaults to `::cta`"; so the exception
+is for a generic address and for an instruction that says `.shared::cluster`
+(`Access.cluster`). On an RTX 5090 a load with `.shared::cluster` and one with a generic
+address read the shared memory of the other CTA of a cluster, and a load with `.shared`
+of such an address fails the launch (`scripts/probes/cluster.py`). -/
+def home (acc : Access) (addr : Nat) (id : ThreadId) (s : Exec) : ThreadId :=
+  if (acc.space.isNone || acc.cluster) && (locate acc addr s).1 == .shared &&
+      s.machine.launch.layout.windows.owner (locate acc addr s).2 !=
+        s.machine.launch.ctarank id.cta then
+    ⟨(s.machine.sharedOwner? id.cta (locate acc addr s).2).getD s.machine.ctas.length, id.thread⟩
+  else id
+
+/-- An access that finds no memory. For shared memory that is an access to the shared
+memory of a CTA that is not there (`home`): a slice of the window no CTA of the cluster
+owns, or a peer that has not started or has exited. The thread "has to make sure that the
+shared memory of the peer CTA exists" (2.2.2), so the behaviour is undefined. For the
+state spaces that have no memory in the model nothing is said. -/
+def noMemory {α : Type} (space : StateSpace) (off n : Nat) : Except Stop α :=
+  if space == .shared then undefined (.fault .shared (.unmapped off n))
+  else unsupported "an access to a state space a thread has no memory of"
+
 /-- The `n` bytes at `off` of the memory of `space` are memory the access can be to. None
 of them is a byte of an `mbarrier` object: "performing any non-`mbarrier` [...] operations
 on an initialized `mbarrier` object results in undefined behavior" (9.7.15.16). And they
 lie inside the variable the access says it is to, if it names one: inside the region that
 starts where the variable is. Each variable is a region of its own
-(`Memory/Basic.lean`). -/
+(`Memory/Basic.lean`). The `mbarrier` objects are those of the CTA whose memory the
+access is to (`owner`, `home`); the variable is the thread's own, so an access that says it
+is to a variable and lands in the shared memory of another CTA has left it. -/
 def within (acc : Access) (id : ThreadId) (s : Exec) (space : StateSpace) (mem : Mem)
-    (off n : Nat) : Bool :=
-  s.machine.mbarFree id space off n &&
+    (off n : Nat) (owner : ThreadId := id) : Bool :=
+  s.machine.mbarFree owner space off n &&
   match acc.var with
   | none   => true
   | some v =>
@@ -227,6 +261,57 @@ def arrived (id : ThreadId) (a : Nat) (count : Option Nat) (aligned waits : Bool
     else if !elsewhere.isEmpty then
       unsupported "threads of two warps at different barrier instructions, one of them aligned"
     else .ok { t with arrivals := x :: t.arrivals }
+
+/-- **The thread when it has come to a `barrier.cluster` instruction** (9.7.15.3), if that
+has a meaning.
+
+* An arrival: "each thread must arrive at the barrier only once before the barrier
+  completes". The barrier has completed as often as every thread of the cluster that has
+  not exited has arrived (`Machine.clusterDone`); a thread that arrives when it has
+  arrived more often than that arrives a second time, which is undefined.
+* A wait is for the latest arrival of the thread. A wait of a thread that has not arrived
+  since its last wait has no meaning here: the spec describes the wait only "after"
+  an arrival.
+* `.aligned` "indicates that all threads in the warp must execute the same
+  `barrier.cluster` instruction". A thread of the warp that has come to another
+  `barrier.cluster` instruction for the same meeting (the arrival with the same number,
+  or the wait for it), one of the two aligned, makes it undefined. Each thread stays at
+  its instruction until the others of its warp have come (`Step.clusterGoes`), so the
+  first of two threads that go different ways still stands there when the second comes.
+  A thread that still stands at the instruction before, its warp having met there, is
+  only later in going on, and is not compared (found in a review: two lanes at an
+  aligned arrival, of which one goes on to the aligned wait first).
+
+The thread then stands at the instruction (`ClusterBar.stop`). -/
+def clustered (id : ThreadId) (wait aligned : Bool) (t : Thread) (M : Machine) :
+    Except Stop Thread :=
+  match t.top? with
+  | none    => unsupported "a thread that is not at an instruction"
+  | some fr =>
+    let elsewhere := (M.launch.warpThreads (Launch.warp id.thread)).any fun k =>
+      (M.thread? ⟨id.cta, k⟩).any fun th =>
+        !th.done && th.cluster.stop.any fun p =>
+          p.wait == wait &&
+            (if wait then th.cluster.waited == t.cluster.arrived
+             else th.cluster.arrived == t.cluster.arrived + 1) &&
+            p.site != (fr.func, fr.pc) && (aligned || p.aligned)
+    if elsewhere then
+      undefined (.violated
+        "threads of a warp that execute different barrier.cluster instructions, one of them aligned")
+    else if wait then
+      if t.cluster.waited == t.cluster.arrived then
+        unsupported "barrier.cluster.wait by a thread that has not arrived since its last wait"
+      else
+        .ok { t with cluster :=
+          { t.cluster with waited := t.cluster.arrived,
+                           stop := some ⟨true, aligned, (fr.func, fr.pc)⟩ } }
+    else if !M.clusterDone id.cta t.cluster.arrived then
+      undefined (.violated
+        "a thread that arrives at the barrier of its cluster again before the barrier has completed")
+    else
+      .ok { t with cluster :=
+        { t.cluster with arrived := t.cluster.arrived + 1,
+                         stop := some ⟨false, aligned, (fr.func, fr.pc)⟩ } }
 
 /-- The thread with what it brings recorded in the arrival it has just made. -/
 def brought (b : Brought) (t : Thread) : Thread :=
@@ -490,6 +575,9 @@ def handle (d : Decls) (id : ThreadId) : {ι : Type} → Eff ι → M ι
     (thread id s).bind fun t =>
       (arrived id a count aligned true t s.machine).map fun t' =>
         ((), setThread id (brought b t') s)
+  | _, .cluster wait aligned _ => fun s =>
+    (thread id s).bind fun t =>
+      (clustered id wait aligned t s.machine).map fun t' => ((), setThread id t' s)
   | _, .initiate dst n => fun s =>
     (thread id s).bind fun t =>
       if t.copies.clashes dst n then
@@ -537,10 +625,11 @@ def handle (d : Decls) (id : ThreadId) : {ι : Type} → Eff ι → M ι
     else unsupported "a variable that is not declared"
   | _, .load acc addr n => fun s =>
     (thread id s).bind fun _ =>
-      match s.machine.mem? id (locate acc addr s).1 with
-      | none     => unsupported "an access to a state space a thread has no memory of"
+      match s.machine.mem? (home acc addr id s) (locate acc addr s).1 with
+      | none     => noMemory (locate acc addr s).1 (locate acc addr s).2 n
       | some mem =>
-        if within acc id s (locate acc addr s).1 mem (locate acc addr s).2 n then
+        if within acc id s (locate acc addr s).1 mem (locate acc addr s).2 n
+            (home acc addr id s) then
           match mem.load (locate acc addr s).2 n with
           | .ok v    => .ok (v, s)
           | .error (.indeterminate _ _) =>
@@ -553,13 +642,15 @@ def handle (d : Decls) (id : ThreadId) : {ι : Type} → Eff ι → M ι
         else undefined (.fault (locate acc addr s).1 (.unmapped (locate acc addr s).2 n))
   | _, .store acc addr n v => fun s =>
     (thread id s).bind fun _ =>
-      match s.machine.mem? id (locate acc addr s).1 with
-      | none     => unsupported "an access to a state space a thread has no memory of"
+      match s.machine.mem? (home acc addr id s) (locate acc addr s).1 with
+      | none     => noMemory (locate acc addr s).1 (locate acc addr s).2 n
       | some mem =>
-        if within acc id s (locate acc addr s).1 mem (locate acc addr s).2 n then
+        if within acc id s (locate acc addr s).1 mem (locate acc addr s).2 n
+            (home acc addr id s) then
           match mem.store (locate acc addr s).2 n v with
           | .ok mem' =>
-            .ok ((), { s with machine := s.machine.setMem id (locate acc addr s).1 mem' })
+            .ok ((), { s with machine :=
+              s.machine.setMem (home acc addr id s) (locate acc addr s).1 mem' })
           | .error f => undefined (.fault (locate acc addr s).1 f)
         else undefined (.fault (locate acc addr s).1 (.unmapped (locate acc addr s).2 n))
   | _, .discard acc addr n => fun s =>

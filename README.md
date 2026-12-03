@@ -9,12 +9,12 @@ Work in progress.
 
 - The core semantics (modules, memory, threads, launches, floating point) is built but
   not yet frozen.
-- Thirty-three instructions are defined so far, each in part: `mov`, `add` (integer,
+- Thirty-four instructions are defined so far, each in part: `mov`, `add` (integer,
   floating-point, half-precision and mixed-precision), `mul` (floating-point and
   half-precision), `add.cc` with `addc`, `sub.cc` with `subc`, `cvt` (between integer
   types), `szext`, `fma`, `rcp`, `ld`, `st`, `bra`, `setp`, `call`, `ret`, `atom` (`.add`
   on global memory), `bar.sync`, `cp.async` with its groups, `cp.async.bulk` tracked by an `mbarrier`,
-  `mbarrier`, `membar` and `fence`, `bar.arrive` and `bar.red`, `discard`, `stacksave`,
+  `mbarrier`, `membar` and `fence`, `bar.arrive` and `bar.red`, `barrier.cluster`, `discard`, `stacksave`,
   `stackrestore` and `alloca`, `trap` and `exit`,
   `shfl.sync`, `vote.sync` and
   `mma.sync` (integer, and half-precision with a result held to a bound the launch

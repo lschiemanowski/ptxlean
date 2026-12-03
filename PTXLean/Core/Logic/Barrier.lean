@@ -536,8 +536,15 @@ theorem not_ready_of_fresh {s : Exec} (hp : parked sem m s.machine id = true) {a
     simp only [Option.bind_some]
     rw [participants_none_of_fresh hk hrun hno hcount]
     rfl
+  have hcl : clusterStop? s.machine id = none := by
+    unfold clusterStop?
+    rw [hth]
+    have hany : th.arrivals.any (·.waits) = true := by
+      rw [List.any_eq_true]
+      exact ⟨x, List.mem_of_find?_eq_some hwait, List.find?_some hwait⟩
+    simp only [Option.bind_some, hany, ↓reduceIte]
   unfold ready
-  rw [if_pos hp, hcomp, passes?_of_waits hth hwait, broken_of_uncounted hth hwait hc]
+  rw [if_pos hp, hcomp, passes?_of_waits hth hwait, hcl, broken_of_uncounted hth hwait hc]
   rfl
 
 /-- **The step of a parked thread whose barrier is complete for it has exactly one

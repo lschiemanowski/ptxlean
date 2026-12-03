@@ -182,7 +182,9 @@ inductive Place where
   | none
 deriving DecidableEq, Repr
 
-/-- The memory an access of thread `id` to a state space is in (`Machine.mem?`). -/
+/-- The memory an access of thread `id` to a state space is in (`Machine.mem?`). For an
+access to the shared memory of another CTA of the cluster, `id` is a thread of that CTA
+(`Interp.home`). -/
 def Place.of (id : ThreadId) : StateSpace → Place
   | .global => .global
   | .const  => .const
@@ -256,6 +258,17 @@ inductive Event where
   | deliver (id : ThreadId) (k : Nat) (p : Phase)
   /-- Thread `id` executes a fence. -/
   | fence (id : ThreadId) (f : Fence)
+  /-- Thread `id` comes to a `barrier.cluster` instruction: its `k`-th arrival (`wait`
+  false), or the wait for its `k`-th arrival. `cluster` is the number of the cluster in
+  the grid (`Launch.clusterIndex`); `sync` says that the instruction synchronizes memory
+  (an arrival with release semantics, and every wait). -/
+  | clusterCome (id : ThreadId) (cluster : Nat) (wait : Bool) (k : Nat) (sync : Bool)
+  /-- Thread `id` goes on from the `barrier.cluster` instruction it came to: the threads
+  `ids` of its warp, which are those that have not exited, have all come to it, and at a
+  wait the barrier has completed `k` times. `aligned` says that the instruction is an
+  aligned one. -/
+  | clusterGo (id : ThreadId) (cluster : Nat) (wait : Bool) (k : Nat) (aligned : Bool)
+      (ids : List ThreadId)
   /-- Thread `id` has returned from its kernel. -/
   | exit (id : ThreadId)
 deriving DecidableEq, Repr
@@ -318,10 +331,12 @@ object an operation was on and the phase it was in is in the answer of the effec
 (`Mbar.Seen`). -/
 def ofPerformed (id : ThreadId) (s : Exec) : Prog.Performed Eff → Option Event
   | ⟨.load acc addr n, _⟩    =>
-    some (.op ⟨id, false, .of id (Interp.locate acc addr s).1, (Interp.locate acc addr s).2, n,
+    some (.op ⟨id, false, .of (Interp.home acc addr id s) (Interp.locate acc addr s).1,
+      (Interp.locate acc addr s).2, n,
       acc.atomic, acc.copy, acc.sync, acc.proxy⟩)
   | ⟨.store acc addr n _, _⟩ =>
-    some (.op ⟨id, true, .of id (Interp.locate acc addr s).1, (Interp.locate acc addr s).2, n,
+    some (.op ⟨id, true, .of (Interp.home acc addr id s) (Interp.locate acc addr s).1,
+      (Interp.locate acc addr s).2, n,
       acc.atomic, acc.copy, acc.sync, acc.proxy⟩)
   -- "a weak write of an unstable indeterminate value" (9.7.10.20)
   | ⟨.discard acc addr n, _⟩ =>
@@ -333,6 +348,11 @@ def ofPerformed (id : ThreadId) (s : Exec) : Prog.Performed Eff → Option Event
   | ⟨.await _, ks⟩           => ks.map (.observe id)
   | ⟨.issue, k⟩              => k.map (.issue id)
   | ⟨.fence f, ans⟩          => ans.map fun _ => .fence id f
+  -- an arrival that synchronizes: the next of the thread
+  | ⟨.cluster wait _ sync, ans⟩ =>
+    ans.bind fun _ => (s.machine.thread? id).map fun th =>
+      .clusterCome id (s.machine.launch.clusterIndex id.cta) wait
+        (if wait then th.cluster.arrived else th.cluster.arrived + 1) sync
   | ⟨.mbar space addr op, ans⟩ => ofMbar id s space addr op ans
   | _ => none
 
@@ -401,7 +421,19 @@ def ofStep (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (s : Exec) 
         else if Step.mixed ps then []
         else [.barrier id.cta a (ps.map fun y => ⟨id.cta, y.1⟩) (ps.any (·.2.aligned))
           ((ps.filter (·.2.waits)).map fun y => ⟨id.cta, y.1⟩)]
-      | _                 => []
+      | some (_, none)    => []
+      | none              =>
+        -- A thread that goes on from a `barrier.cluster` instruction, as `Step.resume`:
+        -- its warp has come to it, and at a wait the barrier has completed.
+        match Step.clusterStop? s.machine id, s.machine.thread? id with
+        | some p, some th =>
+          if Step.clusterGoes s.machine id p && !Step.clusterMissing s.machine id p then
+            [.clusterGo id (s.machine.launch.clusterIndex id.cta) p.wait
+              (if p.wait then th.cluster.waited else th.cluster.arrived) p.aligned
+              (((s.machine.launch.warpThreads (Launch.warp id.thread)).filter fun k =>
+                s.machine.running ⟨id.cta, k⟩).map fun k => ⟨id.cta, k⟩)]
+          else []
+        | _, _            => []
   else match Step.meeting? sem m id s with
   | some (.ok (some ms)) =>
     ms.flatMap (fun x =>
@@ -466,12 +498,15 @@ end Op
 
 /-- What can be after an operation: an agent, with everything it does from now on; a
 phase of an `mbarrier` object, with everything a thread does after a wait with acquire
-semantics that is answered yes for it; or the arrival of a thread at a barrier, with
-everything a thread that waits there does after the barrier has completed. -/
+semantics that is answered yes for it; the arrival of a thread at a barrier, with
+everything a thread that waits there does after the barrier has completed; or a
+completion of the barrier of a cluster, the `k`-th, with everything a thread does after
+its wait for it. -/
 inductive Mark where
   | agent (a : Agent)
   | phase (p : Phase)
   | arrival (id : ThreadId) (a : Nat)
+  | round (cluster k : Nat)
 deriving DecidableEq, Repr
 
 /-- **What is after an operation**: the agents everything of which from now on is after
@@ -507,7 +542,15 @@ that are after some operation, those that are after it when one more event has h
   steps, and not a barrier while the thread has not waited.
 * A phase in which a thread that is after arrives with release semantics is after.
 * A thread whose wait with acquire semantics is answered yes for a phase that is after is
-  after. -/
+  after.
+* A completion of the barrier of a cluster for which a thread that is after arrives with
+  release semantics is after, and so is a thread that goes on from its wait for a
+  completion that is after: "a `barrier.cluster.arrive` operation synchronizes with a
+  `barrier.cluster.wait` operation" (8.9.4), and the wait "guarantees that when it
+  completes the execution, memory accesses [...] requested, in program order, prior to
+  the preceding `barrier.cluster.arrive` by all threads in the cluster are complete and
+  visible to the executing thread" (9.7.15.3). An arrival with `.relaxed` carries nothing:
+  "there are no memory ordering and visibility guarantees". -/
 def carry (S : List Mark) : Event → List Mark
   | .arrive j a => if S.contains (.agent (j, none)) then .arrival j a :: S else S
   | .barrier _ a ids _ waiters =>
@@ -519,6 +562,10 @@ def carry (S : List Mark) : Event → List Mark
     if ks.any (fun k => S.contains (.agent (j, some k))) then .agent (j, none) :: S else S
   | .release j p => if S.contains (.agent (j, none)) then .phase p :: S else S
   | .acquire j p => if S.contains (.phase p) then .agent (j, none) :: S else S
+  | .clusterCome j c wait k sync =>
+    if !wait && sync && S.contains (.agent (j, none)) then .round c k :: S else S
+  | .clusterGo j c wait k _ _ =>
+    if wait && S.contains (.round c k) then .agent (j, none) :: S else S
   | _ => S
 
 /-- **What is after the operation `x`**, when one more event has happened. What `carry`
@@ -603,6 +650,20 @@ def alikeTo (a : Nat) (seen : List Event) : List ThreadId → Bool
   | []      => true
   | j :: js => js.all fun k => pathTo k a seen == pathTo j a seen
 
+/-- The way thread `id` took to the `barrier.cluster` instruction it came to for the
+meeting `k` (its `k`-th arrival, or the wait for it), from events latest first. A thread
+of the warp may have gone on from there already when another goes on. -/
+def pathToCluster (id : ThreadId) (wait : Bool) (k : Nat) (seen : List Event) :
+    List (Nat × Nat) :=
+  pathOf id (seen.dropWhile fun
+    | .clusterCome j _ w n _ => !(j == id && w == wait && n == k)
+    | _                      => true)
+
+/-- The threads took the same way to that instruction. -/
+def alikeToCluster (wait : Bool) (k : Nat) (seen : List Event) : List ThreadId → Bool
+  | []      => true
+  | j :: js => js.all fun i => pathToCluster i wait k seen == pathToCluster j wait k seen
+
 /-- The way thread `id` takes in the whole trace: the places of its steps, in order. -/
 def way (id : ThreadId) (tr : List Event) : List (Nat × Nat) :=
   tr.filterMap fun
@@ -617,7 +678,8 @@ def goes (tr : List Event) (P : List (Nat × Nat)) (u : ThreadId) : Bool :=
 /-- From here on, with the events `seen` before (latest first), in the trace `tr` of the
 threads `threads`: the threads of every aligned barrier completion took the same way to
 it, and every thread of the CTA goes that way; the threads of every aligned group took
-the same way. -/
+the same way; and the threads of a warp that came to an aligned `barrier.cluster`
+instruction took the same way to it. -/
 def uniformFrom (threads : List ThreadId) (tr : List Event) (seen : List Event) :
     List Event → Bool
   | []     => true
@@ -629,6 +691,7 @@ def uniformFrom (threads : List ThreadId) (tr : List Event) (seen : List Event) 
             | []     => true
             | j :: _ => (threads.filter (·.cta == c)).all (goes tr (pathTo j a seen).reverse))
       | .group ids true       => alike seen ids
+      | .clusterGo _ _ wait k true ids => alikeToCluster wait k seen ids
       | _                     => true) && uniformFrom threads tr (e :: seen) r
 
 /-- The check of `Uniform`, for the trace of a launch with the threads `threads`. -/
@@ -646,7 +709,13 @@ def RaceFree (tr : List Event) : Prop := raceFree tr = true
 launch with the threads `threads`: those a barrier completes for by an aligned
 instruction took the same way to it, and every thread of their CTA goes that way too,
 whether the barrier completes for it then, did before, or will; those of an aligned group
-took the same way. -/
+took the same way; and so did the threads of a warp to an aligned `barrier.cluster`
+instruction, the arrival or the wait, each time one of them goes on from it. (A thread of
+the warp that exited without coming to it is undefined in the step, `Step.clusterMissing`;
+one that never comes keeps the others there.) The ways are compared when a thread goes
+on, as those to a barrier of the CTA are when it completes: threads that stand at an
+instruction which none of them has gone on from, in a trace that ends there, have not
+been compared. -/
 def Uniform (threads : List ThreadId) (tr : List Event) : Prop := uniform threads tr = true
 
 end Trace

@@ -332,12 +332,12 @@ example : verdict (ins "bar" ["sync", "arrive"] [.atom (.imm (.int 0)), .atom (.
 -- bar-warp-sync: PART: `bar.warp.sync` (9.7.15.2) is not defined yet
 example : verdict (ins "bar" ["warp", "sync"] [.atom (.imm (.int 4294967295))])
     = .undefined := by decide +kernel
--- barrier-cluster-sync: COARSE: `barrier.cluster` (9.7.15.3) is not defined yet; this form of it is not valid
+-- barrier-cluster-sync
 example : verdict (ins "barrier" ["cluster", "sync"] [])
-    = .undefined := by decide +kernel
--- barrier-cluster-arrive: PART: `barrier.cluster` (9.7.15.3) is not defined yet
+    = .invalid := by decide +kernel
+-- barrier-cluster-arrive (more in `Tests/Instructions/Cluster.lean`)
 example : verdict (ins "barrier" ["cluster", "arrive"] [])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 
 /-! ### The instruction is a feature
 

@@ -29,10 +29,12 @@ instruction is entered: it is read when the thread comes to the instruction, not
 while the instruction is in progress.
 
 **Phases.** An instruction that waits stays where it is, in a later phase (`phase k`).
-How a form says what it does in a later phase is not settled (`InstrDef.lean`), so a
-thread that is in a later phase takes no step: it stops as `unsupported`. Running the
-program of the instruction again would be wrong twice over: it is the program of the
-first phase, and it would read the guard again.
+A form does not say what it does in a later phase (`InstrDef.lean`): what moves such a
+thread on is the kernel's, for the forms that wait (`Semantics.waits`): the barriers of a
+CTA and the barrier of a cluster (`resume`, below). A thread in a later phase of any
+other form takes no step: it stops as `unsupported`. Running the program of the
+instruction again would be wrong twice over: it is the program of the first phase, and
+it would read the guard again.
 
 **Behaviours.** `Step.thread` is the step as executed: it takes whatever the oracle says.
 `Step.Behaves` is what a step can do: the oracle respected what the instruction asked of
@@ -69,8 +71,7 @@ thread never sees a register another thread has already written in the same step
 step is named by any one of its members. Until all of them have arrived it cannot be
 taken (`ready`). `movers` are the threads a step advances.
 
-Not here yet: steps of the environment, waiting in a later phase, and groups other than
-the lanes of a warp.
+Not here yet: steps of the environment, and groups other than the lanes of a warp.
 -/
 
 @[expose] public section
@@ -678,6 +679,80 @@ def passed (M : Machine) (id : ThreadId) (a : Nat) (ps : List (Nat × Arrival)) 
     release (reduce M id.cta ps) id.cta a ps
   else advanced (release (reduce M id.cta ps) id.cta a ps) id
 
+/-! ## The barrier of a cluster
+
+`barrier.cluster` (9.7.15.3): one barrier for each cluster, which all threads of the
+cluster that have not exited take part in. A thread arrives (`barrier.cluster.arrive`)
+and later waits (`barrier.cluster.wait`) "for all non-exited threads of the cluster to
+perform `barrier.cluster.arrive`". "When all non-exited threads in the cluster have
+executed `barrier.cluster.arrive`, the barrier completes and is automatically
+reinitialized."
+
+**No record of the barrier.** Each thread counts its arrivals (`Thread.cluster`). The
+barrier has completed `k` times once every thread of the cluster that has not exited has
+arrived `k` times (`Machine.clusterDone`), and a wait is for the completion that goes with
+the latest arrival of its thread. A thread only arrives or exits, so a completion is not
+undone, and no step has to perform it.
+
+**Standing at the instruction** (`clusterStop?`, `clusterGoes`). "In addition,
+`barrier.cluster` instructions cause the executing thread to wait for all non-exited
+threads from its warp." So a thread that comes to either instruction stays there, in a
+later phase, until every thread of its warp that has not exited has come to it: has
+arrived as often, or has come to a wait for an arrival as late. At a wait it also stays
+until the barrier has completed for its arrival. Its step then moves it on, and no other
+thread.
+
+**Aligned** (`clusterMissing`, `Interp.clustered`). ".aligned [...] indicates that all
+threads in the warp must execute the same `barrier.cluster` instruction". Threads of a
+warp that come to different such instructions for the same meeting, one of them aligned,
+are undefined when the second comes to its instruction. A thread that stands at an
+aligned one while a thread of its warp has exited without coming to it is undefined too:
+its step says so, whether or not it could go on otherwise (so that a thread that waits
+for another warp for ever does not hide it). A thread that came to the instruction, went
+on and exited is not one of these.
+
+What this does not find is as for the barriers of a CTA: a thread that is alive and never
+comes to the instruction, for which the others wait; and threads at the same aligned
+instruction that came to it by different ways, which is left to `Uniform` (the trace has
+the events for it, `Trace.Event.clusterCome`, `clusterGo`). -/
+
+/-- The `barrier.cluster` instruction thread `id` stands at, if it stands at one. A thread
+that waits at a barrier of its CTA stands at that instruction, and at no other. -/
+def clusterStop? (M : Machine) (id : ThreadId) : Option ClusterStop :=
+  (M.thread? id).bind fun th => if th.arrivals.any (·.waits) then none else th.cluster.stop
+
+/-- **Thread `id`, which stands at a `barrier.cluster` instruction, can go on**: every
+thread of its warp that has not exited has come to the instruction, and at a wait the
+barrier has completed for the arrival the wait is for. -/
+def clusterGoes (M : Machine) (id : ThreadId) (p : ClusterStop) : Bool :=
+  (M.thread? id).any fun th =>
+    ((M.launch.warpThreads (Launch.warp id.thread)).all fun k =>
+      (M.thread? ⟨id.cta, k⟩).all fun o =>
+        o.done ||
+          (if p.wait then decide (th.cluster.waited ≤ o.cluster.waited)
+           else decide (th.cluster.arrived ≤ o.cluster.arrived))) &&
+    (!p.wait || M.clusterDone id.cta th.cluster.waited)
+
+/-- The instruction thread `id` stands at is an aligned one, and a thread of its warp has
+exited without coming to it: with fewer arrivals, or without a wait for an arrival as
+late. Once true it stays true. -/
+def clusterMissing (M : Machine) (id : ThreadId) (p : ClusterStop) : Bool :=
+  p.aligned && (M.thread? id).any fun th =>
+    (M.launch.warpThreads (Launch.warp id.thread)).any fun k =>
+      (M.thread? ⟨id.cta, k⟩).any fun o =>
+        o.done &&
+          (if p.wait then decide (o.cluster.waited < th.cluster.waited)
+           else decide (o.cluster.arrived < th.cluster.arrived))
+
+/-- The machine with thread `id` gone on from the `barrier.cluster` instruction it stood
+at. -/
+def clusterPassed (M : Machine) (id : ThreadId) : Machine :=
+  match M.thread? id with
+  | some th =>
+    M.setThread id
+      { th.modifyTop (·.advance) with cluster := { th.cluster with stop := none } }
+  | none    => M
+
 /-- Thread `id` is parked: at an instruction of a form that waits, in a phase after the
 first. -/
 def parked (sem : Semantics Form) (m : LModule Form) (M : Machine) (id : ThreadId) : Bool :=
@@ -693,7 +768,8 @@ def broken (M : Machine) (id : ThreadId) : Bool :=
         (M.launch.warpThreads (Launch.warp id.thread)).any fun t => !M.running ⟨id.cta, t⟩
 
 /-- The step of a parked thread: the barrier it waits at completes, if it is complete for
-it. Where one of the arrivals is by an aligned instruction and a thread that was asked
+it; or it goes on from the `barrier.cluster` instruction it stands at, if it can
+(`clusterGoes`). Where one of the arrivals is by an aligned instruction and a thread that was asked
 for has exited, the behaviour is undefined: "all threads in CTA will execute the same
 `barrier{.cta}` instruction", and "in conditionally executed code, an aligned
 `barrier{.cta}` instruction should only be used if it is known that all threads in CTA
@@ -723,9 +799,19 @@ def resume (id : ThreadId) (s : Exec) : Except Stop Exec :=
       else .ok { s with machine := passed s.machine id a ps }
     | some (_, none)    => .ok { s with machine := advanced s.machine id }
     | none              =>
-      if broken s.machine id then
-        Interp.unsupported "a barrier with a thread count, in a warp of which a thread has exited"
-      else Interp.unsupported "a thread that waits at a barrier that is not complete"
+      match clusterStop? s.machine id with
+      -- A thread that stands at a `barrier.cluster` instruction goes on, alone.
+      | some p =>
+        if clusterMissing s.machine id p then
+          .error (.failed (.undefined (.violated
+            "an aligned barrier.cluster instruction that a thread of the warp exited without coming to")))
+        else if !clusterGoes s.machine id p then
+          Interp.unsupported "a thread that waits at the barrier of its cluster"
+        else .ok { s with machine := clusterPassed s.machine id }
+      | none   =>
+        if broken s.machine id then
+          Interp.unsupported "a barrier with a thread count, in a warp of which a thread has exited"
+        else Interp.unsupported "a thread that waits at a barrier that is not complete"
 
 /-- The aligned instruction thread `id` is at, as a function and a position, if it is at
 one. -/
@@ -763,14 +849,18 @@ def step (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (s : Exec) :
 instruction for a thread it names. A step that fails is a step. -/
 def ready (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (s : Exec) : Bool :=
   if parked sem m s.machine id then
-    (completes? s.machine id).isSome || (passes? s.machine id).isSome || broken s.machine id
+    (completes? s.machine id).isSome || (passes? s.machine id).isSome ||
+      match clusterStop? s.machine id with
+      | some p => clusterMissing s.machine id p || clusterGoes s.machine id p
+      | none   => broken s.machine id
   else match meeting? sem m id s with
   | some (.ok none) => false
   | _               => true
 
 /-- **The threads a step of thread `id` can change**: itself, or the members of its
 meeting; for a barrier that completes, the threads it completes for, of which those that
-were parked at it go on and the others only lose their arrival. -/
+were parked at it go on and the others only lose their arrival. A thread that goes on
+from a `barrier.cluster` instruction advances itself. -/
 def movers (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (s : Exec) :
     List ThreadId :=
   if parked sem m s.machine id then

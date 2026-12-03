@@ -82,6 +82,7 @@ def handle {ι : Type} : Eff ι → M ι
   | .setCarry _ _ => pure ()
   | .arrive _ _ _ _ => pure ()
   | .bring _ _ _ _ => pure ()
+  | .cluster _ _ _ => pure ()
   | .initiate _ _ => pure 0
   | .commit => pure ()
   | .await _ => pure []
@@ -298,6 +299,7 @@ def describe : Prog.Performed Eff → String × Nat × Nat
   | ⟨.setCarry _ _, _⟩    => ("set carry", 0, 0)
   | ⟨.arrive a _ _ _, _⟩  => ("arrive", a, 0)
   | ⟨.bring a _ _ _, _⟩   => ("bring", a, 0)
+  | ⟨.cluster _ _ _, _⟩   => ("cluster", 0, 0)
   | ⟨.initiate a _, _⟩    => ("initiate", a, 0)
   | ⟨.commit, _⟩          => ("commit", 0, 0)
   | ⟨.await k, _⟩         => ("await", k, 0)

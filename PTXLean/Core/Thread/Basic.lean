@@ -334,6 +334,32 @@ def await (c : Copies) (n : Nat) : Copies :=
 
 end Copies
 
+/-- **A `barrier.cluster` instruction a thread has come to and not passed** (9.7.15.3):
+whether it is the wait, whether the instruction is an aligned one, and where it stands,
+as a function and a position. -/
+structure ClusterStop where
+  wait    : Bool
+  aligned : Bool
+  site    : Nat × Nat
+deriving DecidableEq, Repr
+
+/-- **What a thread has done at the barrier of its cluster** (`barrier.cluster`, 9.7.15.3).
+A cluster has one barrier, which "completes and is automatically reinitialized" when
+"all non-exited threads in the cluster have executed `barrier.cluster.arrive`". So the
+state of the barrier is what the threads of the cluster have here: the barrier has
+completed `k` times once every thread of the cluster that has not exited has arrived `k`
+times, and that stays so. There is no other record of it. -/
+structure ClusterBar where
+  /-- How often the thread has arrived. -/
+  arrived : Nat := 0
+  /-- The arrival its latest wait is for, or was: how often it had arrived when it came
+  to that wait. -/
+  waited  : Nat := 0
+  /-- The `barrier.cluster` instruction the thread is at, from when it comes to it until
+  it goes on. -/
+  stop    : Option ClusterStop := none
+deriving DecidableEq, Repr
+
 /-- The state one thread owns. -/
 structure Thread where
   /-- The calls in progress, innermost first. A thread without one has exited. -/
@@ -361,6 +387,10 @@ structure Thread where
   arrivals : List Arrival := []
   /-- The asynchronous copies the thread has initiated, and their groups (`Copies`). -/
   copies : Copies := {}
+  /-- What the thread has done at the barrier of its cluster (`ClusterBar`). A thread that
+  has exited keeps it: it says whether the thread came to an instruction the others of
+  its warp are at. -/
+  cluster : ClusterBar := {}
 deriving DecidableEq, Repr
 
 namespace Thread

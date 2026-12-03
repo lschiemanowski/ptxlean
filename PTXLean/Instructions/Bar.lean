@@ -3,7 +3,7 @@ module
 public import PTXLean.Instructions.Common
 
 /-!
-# `bar.sync` and `barrier.sync`: wait at a barrier of the CTA (PTX ISA 9.7.15.1)
+# `bar.sync` and `barrier.sync`: wait at a barrier of the CTA (PTX ISA 9.7.15.1), and the barrier of a cluster (9.7.15.3)
 
 ```
 barrier{.cta}.sync{.aligned}      a{, b};
@@ -102,6 +102,39 @@ operand is a predicate register, its complement, or an integer constant ("intege
 constants may be used as predicates", 4.5.3). Not defined: a component of a vector
 register as destination, and an aligned form under a guard.
 
+## `barrier.cluster` (9.7.15.3)
+
+```
+barrier.cluster.arrive{.sem}{.aligned};      .sem = {.release, .relaxed}
+barrier.cluster.wait{.acquire}{.aligned};
+```
+
+"Performs barrier synchronization and communication within a cluster." One barrier for
+each cluster, and no operands. `barrier.cluster.arrive` "marks warps' arrival at barrier
+without causing executing thread to wait for threads of other participating warps";
+`barrier.cluster.wait` "causes the executing thread to wait for all non-exited threads of
+the cluster to perform `barrier.cluster.arrive`"; and both "cause the executing thread to
+wait for all non-exited threads from its warp". "When all non-exited threads in the
+cluster have executed `barrier.cluster.arrive`, the barrier completes and is
+automatically reinitialized", and "each thread must arrive at the barrier only once
+before the barrier completes".
+
+A form of `More` too. The thread comes to the instruction (the effect `cluster`) and
+stays at it in a later phase; when it goes on is the kernel's (`Step.clusterGoes`,
+`Interp.clustered`, where the rules are). A wait of a thread that has not arrived since
+its last wait is not defined: the spec describes the wait after an arrival.
+
+Memory: "a `barrier.cluster.arrive` operation synchronizes with a `barrier.cluster.wait`
+operation" (8.9.4). An arrival has `.release` semantics unless it says `.relaxed`, which
+"specifies that there are no memory ordering and visibility guarantees"; a wait has
+`.acquire` semantics, written or not. In the trace of a run an arrival that synchronizes
+is before every wait for the completion it belongs to, and the threads of a warp are
+asked to have come to an aligned form the same way (`Core/Trace`, `Uniform`).
+
+Follows the spec where `ptxas` takes more (STRICTER): `.aligned` comes after the
+synchronization. Not defined: an aligned form under a guard, as for the other barriers.
+It is `barrier`, not `bar`, and it has no `.cta`.
+
 ## Evidence
 
 From the spec. The forms are compared with `ptxas` (`scripts/probes/instructions.sh`),
@@ -157,7 +190,7 @@ def others : List String := ["cta", "aligned", "popc", "and", "or", "u32", "pred
 def parse (cfg : Config) (i : LInstr) : Except DecodeError Form :=
   let count (name : String) : Nat := (i.mods.filter (· == name)).length
   if i.mods.contains "warp" then unsupported "bar.warp.sync: not defined yet"
-  else if i.mods.contains "cluster" then unsupported "barrier.cluster: not defined yet"
+  else if i.mods.contains "cluster" then unsupported "barrier.cluster: decoded as a form of its own"
   else if i.mods.any fun m => !(kinds ++ others).contains m then
     invalid "bar: a modifier the instruction does not have"
   else if (kinds ++ ["cta", "aligned"]).any fun k => count k > 1 then
@@ -286,12 +319,45 @@ inductive More where
   to, the barrier, the thread count if one is given, and the predicate. -/
   | red (op : RedOp) (dst : RegRef) (a : LAtom) (b : Option LAtom) (c : LAtom) (aligned : Bool)
       (needs : List Feature)
+  /-- `barrier.cluster.arrive{.sem}{.aligned}` (`wait` false) or
+  `barrier.cluster.wait{.acquire}{.aligned}`; `sync` says that it synchronizes memory,
+  which an arrival with `.relaxed` does not. -/
+  | cluster (wait aligned sync : Bool) (needs : List Feature)
 deriving DecidableEq, Repr
 
-/-- The instruction is `bar.arrive` or `bar.red`. -/
+/-- "Introduced in PTX ISA version 7.8", and "requires `sm_90` or higher" (9.7.15.3). -/
+def clusterFeature : Feature := ⟨"barrier.cluster"⟩
+
+/-- "Support for `.acquire`, `.relaxed`, `.release` qualifiers introduced in PTX ISA version
+8.0" (9.7.15.3). -/
+def clusterSemFeature : Feature := ⟨"barrier.cluster with a synchronization"⟩
+
+/-- The instruction is `bar.arrive`, `bar.red` or `barrier.cluster`. -/
 def more (i : LInstr) : Bool :=
-  claims i && (i.mods.contains "arrive" || i.mods.contains "red") && !i.mods.contains "sync" &&
-    !i.mods.contains "cluster" && !i.mods.contains "warp"
+  claims i && !i.mods.contains "warp" &&
+    (i.mods.contains "cluster" ||
+      ((i.mods.contains "arrive" || i.mods.contains "red") && !i.mods.contains "sync"))
+
+/-- Which form a `barrier.cluster` is. The spelling is that of the syntax: `.cluster`,
+`.arrive` or `.wait`, the synchronization, `.aligned`; `ptxas` also takes `.aligned`
+before the synchronization (STRICTER). It has no operands. -/
+def parseCluster (i : LInstr) : Except DecodeError More :=
+  let al := i.mods.contains "aligned"
+  let tail := if al then ["aligned"] else []
+  let form (wait sync named : Bool) : Except DecodeError More :=
+    if !i.operands.isEmpty then invalid "barrier.cluster: no operands are expected"
+    else if i.guarded && al then unsupported "barrier.cluster: an aligned barrier under a guard"
+    else
+      .ok (.cluster wait al sync
+        (clusterFeature :: (if named then [clusterSemFeature] else [])))
+  if i.opcode != "barrier" then invalid "bar: .cluster is written with barrier"
+  else if i.mods == ["cluster", "arrive"] ++ tail then form false true false
+  else if i.mods == ["cluster", "arrive", "release"] ++ tail then form false true true
+  else if i.mods == ["cluster", "arrive", "relaxed"] ++ tail then form false false true
+  else if i.mods == ["cluster", "wait"] ++ tail then form true true false
+  else if i.mods == ["cluster", "wait", "acquire"] ++ tail then form true true true
+  else invalid "barrier.cluster: .arrive with .release or .relaxed, or .wait with .acquire, and \
+    .aligned, in this order"
 
 /-- A barrier or a thread count: a register of 32 bits or a constant; a constant is
 checked where it is written, as `ptxas` does. -/
@@ -308,8 +374,9 @@ def parseMore (cfg : Config) (i : LInstr) : Except DecodeError More :=
   let aligned := i.opcode == "bar" || al || cfg.arch.num < 70
   let needs := (if i.opcode == "barrier" then [barrierFeature] else []) ++
     (if cta then [ctaFeature] else []) ++ [countFeature]
-  if i.opcode == "bar" && al then invalid "bar: .aligned is written with barrier"
-  else if i.mods.contains "warp" || i.mods.contains "cluster" then
+  if i.mods.contains "cluster" then parseCluster i
+  else if i.opcode == "bar" && al then invalid "bar: .aligned is written with barrier"
+  else if i.mods.contains "warp" then
     invalid "bar: a modifier the instruction does not have"
   else if i.mods.contains "arrive" then
     if i.mods != (if cta then ["cta"] else []) ++ ["arrive"] ++ (if al then ["aligned"] else [])
@@ -376,24 +443,29 @@ def More.typed : More → Bool
   | .red op dst a b c _ _ =>
     Sem.canWrite (if op == .popc then DataType.u32 else .pred) (.reg dst) && Sem.canRead .u32 a &&
       b.all (Sem.canRead .u32) && Sem.canRead .pred c
+  | .cluster .. => true
 
 def decodeMore (cfg : Config) (i : LInstr) : Except DecodeError More :=
   (parseMore cfg i).bind (checked More.typed)
 
 def featuresMore : More → List Feature
   | .arrive _ _ _ needs | .red _ _ _ _ _ _ needs => feature :: needs
+  | .cluster _ _ _ needs => needs
 
-/-- A thread waits at both: at `bar.red` for the barrier to complete, at `bar.arrive` for
-the threads of its own warp. -/
+/-- A thread waits at each: at `bar.red` for the barrier to complete, at `bar.arrive` for
+the threads of its own warp, at `barrier.cluster.arrive` for those too, and at
+`barrier.cluster.wait` for them and for the barrier of the cluster. -/
 def More.waits : More → Bool
-  | .arrive .. => true
-  | .red ..    => true
+  | .arrive ..  => true
+  | .red ..     => true
+  | .cluster .. => true
 
 /-- What the two do. `bar.arrive`: the thread signals its arrival as one that does not
 wait for the other warps, and stays at the instruction until the threads of its own warp
 have arrived (`Step.meets?`). `bar.red`: it reads its predicate, signals its arrival with
 it, and stays at the instruction until the barrier completes; the result is written then,
-by the kernel. -/
+by the kernel. `barrier.cluster`: the thread comes to the instruction (`Eff.cluster`) and
+stays there until the kernel lets it go on (`Step.clusterGoes`). -/
 def execMore : More → Prog Eff Control
   | .arrive a b aligned _ =>
     (Sem.read .u32 a).bind fun x =>
@@ -408,6 +480,8 @@ def execMore : More → Prog Eff Control
         (Sem.read .pred c).bind fun v =>
           (Sem.bring x.toNat count aligned ⟨op, v != 0, dst⟩).bind fun _ =>
             Prog.pure (Control.phase 1)
+  | .cluster wait aligned sync _ =>
+    (Sem.cluster wait aligned sync).bind fun _ => Prog.pure (Control.phase 1)
 
 /-- What the decoder accepts is well typed. -/
 theorem typed_of_decodeMore {cfg : Config} {i : LInstr} {f : More}
