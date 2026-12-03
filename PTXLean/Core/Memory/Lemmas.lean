@@ -254,6 +254,57 @@ theorem ofBytes_toBytes (n : Nat) (v : BitVec (8 * n)) : ofBytes n (toBytes n v)
     have : i < n := by omega
     simp [toBytes, this]
 
+/-- The bytes without a value after a write: those of before that were not written. -/
+theorem vague_writeBytes {m m' : Mem} {a : Nat} {bs : List (BitVec 8)}
+    (h : m.writeBytes a bs = .ok m') :
+    m'.vague = m.vague.filter fun x => !within a bs.length x := by
+  unfold writeBytes at h
+  split at h
+  · cases h
+  · split at h
+    · cases h; rfl
+    · cases h
+
+/-- The bytes that were written have a value. -/
+theorem determinate_writeBytes_same {m m' : Mem} {a : Nat} {bs : List (BitVec 8)}
+    (h : m.writeBytes a bs = .ok m') : m'.determinate a bs.length = true := by
+  unfold determinate
+  rw [vague_writeBytes h, List.all_eq_true]
+  intro x hx
+  exact (List.mem_filter.mp hx).2
+
+/-- Whether bytes have a value does not change by a write elsewhere. -/
+theorem determinate_writeBytes_disjoint {m m' : Mem} {a b k : Nat} {bs : List (BitVec 8)}
+    (h : m.writeBytes a bs = .ok m') (hd : b + k ≤ a ∨ a + bs.length ≤ b) :
+    m'.determinate b k = m.determinate b k := by
+  unfold determinate
+  rw [vague_writeBytes h, List.all_filter]
+  congr 1
+  funext x
+  by_cases hx : within a bs.length x = true
+  · have : within b k x = false := by
+      simp only [within, Bool.and_eq_true, decide_eq_true_eq] at hx
+      simp only [within, Bool.and_eq_false_iff, decide_eq_false_iff_not]
+      omega
+    simp [hx, this]
+  · simp [hx]
+
+/-- Whether bytes have a value does not change by a write elsewhere. -/
+theorem known_writeBytes_disjoint {m m' : Mem} {a b k : Nat} {bs : List (BitVec 8)}
+    (h : m.writeBytes a bs = .ok m') (hd : b + k ≤ a ∨ a + bs.length ≤ b) :
+    m'.known b k = m.known b k := by
+  unfold known
+  rw [determinate_writeBytes_disjoint h hd]
+  congr 1
+  obtain ⟨r, _, hm⟩ := writeBytes_ok h
+  have hmap := find?_update_map a bs.length b k (·.write a bs) (fun r => !r.writable)
+    (fun r x j => Region.covers_write r a bs x j) (fun r _ => by simp) m.regions
+  unfold region?
+  rw [hm]
+  cases h1 : (update a bs.length (·.write a bs) m.regions).find? (·.covers b k) <;>
+    cases h2 : m.regions.find? (·.covers b k) <;> simp [h1, h2] at hmap ⊢
+  exact hmap
+
 /-- A value that was stored is the value loaded from the same place. -/
 theorem load_store_same {m m' : Mem} {a n : Nat} {v : BitVec (8 * n)}
     (h : m.store a n v = .ok m') : m'.load a n = .ok v := by
@@ -262,9 +313,10 @@ theorem load_store_same {m m' : Mem} {a n : Nat} {v : BitVec (8 * n)}
   by_cases hal : aligned a n = true
   · simp only [hal, ↓reduceIte] at h ⊢
     have := readBytes_writeBytes_same h
-    rw [length_toBytes] at this
+    have hdet := determinate_writeBytes_same h
+    rw [length_toBytes] at this hdet
     rw [this]
-    simp only [Except.map]
+    simp only [known, hdet, Bool.true_or, Except.map, ↓reduceIte]
     rw [ofBytes_toBytes]
   · simp [hal] at h
 
@@ -275,7 +327,8 @@ theorem load_store_disjoint {m m' : Mem} {a n b k : Nat} {v : BitVec (8 * n)}
   by_cases hal : aligned a n = true
   · simp only [hal, ↓reduceIte] at h
     unfold load
-    rw [readBytes_writeBytes_disjoint h (by simpa using hd)]
+    rw [readBytes_writeBytes_disjoint h (by simpa using hd),
+      known_writeBytes_disjoint h (by simpa using hd)]
   · simp [hal] at h
 
 /-- A store keeps the regions apart. -/

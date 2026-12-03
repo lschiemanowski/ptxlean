@@ -74,10 +74,12 @@ the step moves on (`Step.movers`). -/
 theorem ofStep_parked {id : ThreadId} {s : Exec} {a : Nat} {ps : List (Nat × Arrival)}
     (hp : Step.parked sem m s.machine id = true)
     (hc : Step.completes? s.machine id = some (a, ps))
-    (hal : (ps.any (·.2.aligned) && Step.missing s.machine id.cta ps) = false) :
-    ofStep sem m id s = [.barrier id.cta a (Step.movers sem m id s) (ps.any (·.2.aligned))] := by
+    (hal : (ps.any (·.2.aligned) && Step.missing s.machine id.cta ps) = false)
+    (hm : Step.mixed ps = false) :
+    ofStep sem m id s = [.barrier id.cta a (Step.movers sem m id s) (ps.any (·.2.aligned))
+      ((ps.filter (·.2.waits)).map fun y => ⟨id.cta, y.1⟩)] := by
   unfold ofStep Step.movers
-  simp only [hp, ↓reduceIte, hc, hal, Bool.false_eq_true]
+  simp only [hp, ↓reduceIte, hc, hal, hm, Bool.false_eq_true]
 
 /-- The step that would complete a barrier and fails, because a thread an aligned
 instruction asks for has exited, has no events. -/
@@ -89,12 +91,14 @@ theorem ofStep_parked_missing {id : ThreadId} {s : Exec} {a : Nat} {ps : List (N
   unfold ofStep
   simp only [hp, ↓reduceIte, hc, hal]
 
-/-- A parked thread whose barrier is not complete has no step, and no events. -/
+/-- A parked thread whose barrier is not complete, and which is not one that only meets
+its warp there, has no events: its step, if a schedule names it, stops. -/
 theorem ofStep_waiting {id : ThreadId} {s : Exec}
-    (hp : Step.parked sem m s.machine id = true) (hc : Step.completes? s.machine id = none) :
+    (hp : Step.parked sem m s.machine id = true) (hc : Step.completes? s.machine id = none)
+    (hq : Step.passes? s.machine id = none) :
     ofStep sem m id s = [] := by
   unfold ofStep
-  simp only [hp, ↓reduceIte, hc]
+  simp only [hp, ↓reduceIte, hc, hq]
 
 /-- **At an ordinary instruction the events of a step are those of the thread's own
 step.** -/
@@ -104,21 +108,76 @@ theorem ofStep_alone {id : ThreadId} {s : Exec}
   unfold ofStep
   simp only [hp, Bool.false_eq_true, ↓reduceIte, hm]
 
+/-- The memory operation of an operation on an `mbarrier` object is by its thread. -/
+theorem id_of_ofMbar {id : ThreadId} {s : Exec} {space : Option StateSpace} {addr : Nat}
+    (op : MbarOp) (ans : Option (Mbar.Seen × op.result)) {o : Op}
+    (h : ofMbar id s space addr op ans = some (.op o)) : o.id = id := by
+  cases op with
+  | arrive count drop noComplete sync =>
+    simp only [ofMbar] at h
+    split at h
+    · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp h
+      cases e
+    · cases h
+  | test probe sync =>
+    simp only [ofMbar] at h
+    split at h
+    · obtain ⟨x, _, e⟩ := Option.bind_eq_some_iff.mp h
+      split at e <;> cases e
+    · cases h
+  | init count => cases h; rfl
+  | inval => cases h; rfl
+  | expect n => cases h
+  | complete n => cases h
+
+/-- A delivery is no memory operation. -/
+theorem op_not_mem_deliveries {id : ThreadId} {s : Exec} (e : Prog.Performed Eff) {o : Op} :
+    Event.op o ∉ deliveries id s e := by
+  intro h
+  have hl : ∀ (space : Option StateSpace) (addr : Nat) (seen : Mbar.Seen),
+      Event.op o ∉ landed id s space addr seen := fun space addr seen hm => by
+    obtain ⟨_, _, e⟩ := List.mem_map.mp hm
+    cases e
+  unfold deliveries at h
+  split at h
+  · next ans =>
+    cases ans with
+    | none => cases h
+    | some x => exact hl _ _ _ h
+  · next ans =>
+    cases ans with
+    | none => cases h
+    | some x => exact hl _ _ _ h
+  · cases h
+
 /-- The memory operations of a program a thread runs are by that thread. -/
 theorem id_of_mem_recorded {α : Type} {id : ThreadId} {p : Prog Eff α} {s : Exec} {o : Op}
     (h : Event.op o ∈ recorded m id p s) : o.id = id := by
   unfold recorded at h
   split at h
-  · obtain ⟨q, _, hq⟩ := List.mem_filterMap.mp h
-    unfold ofPerformed at hq
-    split at hq
-    · cases hq; rfl
-    · cases hq; rfl
-    · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp hq
-      cases e
-    · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp hq
-      cases e
-    · cases hq
+  · obtain ⟨q, _, hq⟩ := List.mem_flatMap.mp h
+    rcases List.mem_append.mp hq with hq | hq
+    · exact absurd hq (op_not_mem_deliveries q)
+    · have hq : ofPerformed id s q = some (.op o) := by simpa using hq
+      unfold ofPerformed at hq
+      split at hq
+      · cases hq; rfl
+      · cases hq; rfl
+      · cases hq; rfl
+      · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp hq
+        cases e
+      · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp hq
+        cases e
+      · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp hq
+        cases e
+      · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp hq
+        cases e
+      · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp hq
+        cases e
+      · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp hq
+        cases e
+      · exact id_of_ofMbar _ _ hq
+      · cases hq
   · cases h
 
 /-- **The memory operations of the step of a thread are by that thread.** -/
@@ -143,41 +202,57 @@ theorem id_of_mem_ofThread {id : ThreadId} {s : Exec} {o : Op}
 
 /-- A check that asks less passes where one that asks more does. -/
 theorem scan_mono {bad bad' : Op → Op → Bool} (hb : ∀ x y, bad' x y = true → bad x y = true)
-    (x : Op) : ∀ (tr : List Event) (S : List Agent), scan bad x S tr = true →
-    scan bad' x S tr = true
+    (x : Op) : ∀ (tr : List Event) (A : After),
+    scan bad x A tr = true → scan bad' x A tr = true
   | [], _, _ => rfl
-  | .op y :: r, S, h => by
-    have h' : ((!bad x y || S.contains y.agent) && scan bad x S r) = true := h
-    show ((!bad' x y || S.contains y.agent) && scan bad' x S r) = true
+  | .op y :: r, A, h => by
+    have h' : ((!bad x y || A.base.contains (.agent y.agent)) && scan bad x A r) = true := h
+    show ((!bad' x y || A.base.contains (.agent y.agent)) && scan bad' x A r) = true
     rw [Bool.and_eq_true] at h' ⊢
-    refine ⟨?_, scan_mono hb x r S h'.2⟩
+    refine ⟨?_, scan_mono hb x r A h'.2⟩
     cases hbad : bad' x y with
     | false => rfl
     | true =>
       have := h'.1
       rw [hb x y hbad] at this
       exact this
-  | .barrier _ _ _ _ :: r, S, h => scan_mono hb x r _ h
-  | .initiate _ _ :: r, S, h => scan_mono hb x r _ h
-  | .observe _ _ :: r, S, h => scan_mono hb x r _ h
-  | .at _ _ _ :: r, S, h => scan_mono hb x r _ h
-  | .group _ _ :: r, S, h => scan_mono hb x r _ h
-  | .exit _ :: r, S, h => scan_mono hb x r _ h
+  | .barrier _ _ _ _ _ :: r, A, h => scan_mono hb x r _ h
+  | .arrive _ _ :: r, A, h => scan_mono hb x r _ h
+  | .initiate _ _ :: r, A, h => scan_mono hb x r _ h
+  | .observe _ _ :: r, A, h => scan_mono hb x r _ h
+  | .at _ _ _ :: r, A, h => scan_mono hb x r _ h
+  | .group _ _ :: r, A, h => scan_mono hb x r _ h
+  | .release _ _ :: r, A, h => scan_mono hb x r _ h
+  | .acquire _ _ :: r, A, h => scan_mono hb x r _ h
+  | .issue _ _ :: r, A, h => scan_mono hb x r _ h
+  | .deliver _ _ _ :: r, A, h => scan_mono hb x r _ h
+  | .fence _ _ :: r, A, h => scan_mono hb x r _ h
+  | .exit _ :: r, A, h => scan_mono hb x r _ h
 
-theorem check_mono {bad bad' : Op → Op → Bool} (hb : ∀ x y, bad' x y = true → bad x y = true) :
-    ∀ tr : List Event, check bad tr = true → check bad' tr = true
+theorem checkFrom_mono {bad bad' : Op → Op → Bool} (hb : ∀ x y, bad' x y = true → bad x y = true) :
+    ∀ (tr : List Event), checkFrom bad tr = true → checkFrom bad' tr = true
   | [], _ => rfl
   | .op x :: r, h => by
-    have h' : (scan bad x [x.agent] r && check bad r) = true := h
-    show (scan bad' x [x.agent] r && check bad' r) = true
+    have h' : (scan bad x ⟨[.agent x.agent], []⟩ r && checkFrom bad r) = true := h
+    show (scan bad' x ⟨[.agent x.agent], []⟩ r && checkFrom bad' r) = true
     rw [Bool.and_eq_true] at h' ⊢
-    exact ⟨scan_mono hb x r _ h'.1, check_mono hb r h'.2⟩
-  | .at _ _ _ :: r, h => check_mono hb r h
-  | .barrier _ _ _ _ :: r, h => check_mono hb r h
-  | .initiate _ _ :: r, h => check_mono hb r h
-  | .observe _ _ :: r, h => check_mono hb r h
-  | .group _ _ :: r, h => check_mono hb r h
-  | .exit _ :: r, h => check_mono hb r h
+    exact ⟨scan_mono hb x r _ h'.1, checkFrom_mono hb r h'.2⟩
+  | .issue _ _ :: r, h => checkFrom_mono hb r h
+  | .at _ _ _ :: r, h => checkFrom_mono hb r h
+  | .barrier _ _ _ _ _ :: r, h => checkFrom_mono hb r h
+  | .arrive _ _ :: r, h => checkFrom_mono hb r h
+  | .initiate _ _ :: r, h => checkFrom_mono hb r h
+  | .observe _ _ :: r, h => checkFrom_mono hb r h
+  | .group _ _ :: r, h => checkFrom_mono hb r h
+  | .release _ _ :: r, h => checkFrom_mono hb r h
+  | .acquire _ _ :: r, h => checkFrom_mono hb r h
+  | .deliver _ _ _ :: r, h => checkFrom_mono hb r h
+  | .fence _ _ :: r, h => checkFrom_mono hb r h
+  | .exit _ :: r, h => checkFrom_mono hb r h
+
+theorem check_mono {bad bad' : Op → Op → Bool} (hb : ∀ x y, bad' x y = true → bad x y = true)
+    (tr : List Event) (h : check bad tr = true) : check bad' tr = true :=
+  checkFrom_mono hb tr h
 
 /-- **A synchronized trace has no data race.** -/
 theorem raceFree_of_synchronized {tr : List Event} (h : Synchronized tr) : RaceFree tr :=

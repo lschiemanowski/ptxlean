@@ -287,7 +287,18 @@ theorem enters_load (acc : Access) (t : DataType) (addr : Nat) (s : Exec) :
     split
     · rfl
     · split
-      · split <;> rfl
+      · split
+        · rfl
+        · -- bytes without a value: the oracle is asked, and it is the same oracle
+          simp only [Interp.askBits, Interp.ask]
+          cases s.oracle with
+          | nil => rfl
+          | cons x rest =>
+            simp only
+            cases (Code.bits _).ofNat? x with
+            | none => rfl
+            | some v => simp only; split <;> rfl
+        · rfl
       · rfl
 
 /-- A load of a vector gives the same from the state in which the thread that loads has
@@ -306,7 +317,18 @@ theorem enters_loadVec (acc : Access) (t : DataType) (n addr : Nat) (s : Exec) :
     split
     · rfl
     · split
-      · split <;> rfl
+      · split
+        · rfl
+        · -- bytes without a value: the oracle is asked, and it is the same oracle
+          simp only [Interp.askBits, Interp.ask]
+          cases s.oracle with
+          | nil => rfl
+          | cons x rest =>
+            simp only
+            cases (Code.bits _).ofNat? x with
+            | none => rfl
+            | some v => simp only; split <;> rfl
+        · rfl
       · rfl
 
 /-- A store does the same from the state in which the thread that stores has entered its

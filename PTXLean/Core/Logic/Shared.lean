@@ -82,24 +82,27 @@ theorem loads_shared (h : InCall s id fr rest) {acc : Access} (hs : acc.space = 
     (hv : acc.var = none) {t : DataType} {a : Nat} {mem : Mem}
     {v : BitVec (8 * (t.width / 8))} (hm : s.machine.shared? id.cta = some mem)
     (hlt : a < 2 ^ s.machine.launch.layout.windows.spaceBits)
+    (hf : s.machine.mbarFree id .shared a (t.width / 8) = true)
     (hl : mem.load a (t.width / 8) = .ok v) :
     Interp.Loads d id acc t a s (v.setWidth t.width) := by
   obtain ⟨th, hth, _⟩ := h.thread
   have hloc := locate_shared hs hlt
   exact Interp.loads_of_mem hth (mem := mem) (by rw [hloc]; exact hm)
-    (by simp [Interp.within, hv]) (by rw [hloc]; exact hl)
+    (by rw [hloc]; simp [Interp.within, hv, hf]) (by rw [hloc]; exact hl)
 
 /-- **A store to shared memory**, by such an access, ends if the memory allows it. -/
 theorem stores_shared (h : InCall s id fr rest) {acc : Access} (hs : acc.space = some .shared)
     (hv : acc.var = none) {t : DataType} {a : Nat} {mem mem' : Mem}
     {w : BitVec (8 * (t.width / 8))} (hm : s.machine.shared? id.cta = some mem)
     (hlt : a < 2 ^ s.machine.launch.layout.windows.spaceBits)
+    (hf : s.machine.mbarFree id .shared a (t.width / 8) = true)
     (hst : mem.store a (t.width / 8) w = .ok mem') : Interp.Stores d id acc t a s := by
   obtain ⟨th, hth, _⟩ := h.thread
   obtain ⟨hal, r, hreg, _, _, hw⟩ := Mem.store_inv hst
   have hloc := locate_shared hs hlt
   exact Interp.stores_of_mem hth (mem := mem) (by rw [hloc]; exact hm)
-    (by simp [Interp.within, hv]) (by rw [hloc]; exact hal) (by rw [hloc]; exact hreg) hw
+    (by rw [hloc]; simp [Interp.within, hv, hf]) (by rw [hloc]; exact hal)
+    (by rw [hloc]; exact hreg) hw
 
 /-- The state after such a store: the shared memory of the CTA is the memory with the
 value stored. -/
@@ -107,6 +110,7 @@ theorem storeAt_shared (h : InCall s id fr rest) {acc : Access} (hs : acc.space 
     (hv : acc.var = none) {t : DataType} {a : Nat} {v : BitVec t.width} {mem mem' : Mem}
     (hm : s.machine.shared? id.cta = some mem)
     (hlt : a < 2 ^ s.machine.launch.layout.windows.spaceBits)
+    (hf : s.machine.mbarFree id .shared a (t.width / 8) = true)
     (hst : mem.store a (t.width / 8) (v.setWidth _) = .ok mem') :
     Interp.storeAt id acc t a v s = Step.withShared id mem' s := by
   obtain ⟨th, hth, _⟩ := h.thread
@@ -114,7 +118,7 @@ theorem storeAt_shared (h : InCall s id fr rest) {acc : Access} (hs : acc.space 
   unfold Interp.storeAt Interp.storeBytesAt
   rw [hloc]
   have hm' : s.machine.mem? id .shared = some mem := hm
-  simp only [hth, hm', Interp.within, hv, hst, ↓reduceIte]
+  simp only [hth, hm', Interp.within, hf, Bool.true_and, hv, hst, ↓reduceIte]
   rfl
 
 variable {st : LStmt Form}
@@ -126,6 +130,7 @@ theorem step_store_shared (h : InCall s id fr rest) (hat : At m id s st d) {acc 
     (hs : acc.space = some .shared) (hv : acc.var = none) {t : DataType} {a : Nat}
     {v : BitVec t.width} {mem mem' : Mem} (hm : s.machine.shared? id.cta = some mem)
     (hlt : a < 2 ^ s.machine.launch.layout.windows.spaceBits)
+    (hf : s.machine.mbarFree id .shared a (t.width / 8) = true)
     (hst : mem.store a (t.width / 8) (v.setWidth _) = .ok mem')
     (hp : Interp.Behaves d id (program sem st) (Step.enter id s)
       (.ok (.next, Interp.storeAt id acc t a v (Step.enter id s)))) :
@@ -136,7 +141,8 @@ theorem step_store_shared (h : InCall s id fr rest) (hat : At m id s st d) {acc 
   have he : Interp.storeAt id acc t a v (Step.enter id s) =
       Step.enter id (Step.withShared id mem' s) := by
     rw [enter_withShared]
-    exact (h.enter (id' := id)).storeAt_shared hs hv hm0 hlt hst
+    exact (h.enter (id' := id)).storeAt_shared hs hv hm0 hlt
+      (by simp only [Step.enter, Machine.mbarFree_markStarted]; exact hf) hst
   refine ⟨_, (behaves_goNext_storeAt hat hp _).mpr rfl, ?_, ?_, ?_⟩
   · rw [he]; exact ((h.withShared mem').enter).goNext
   · rw [he, goNext_eq, shared?_onThread, shared?_enter]

@@ -771,7 +771,7 @@ theorem raw_bar (h : Inv l n buf x p0 s) (hA : PhaseA buf n s)
           exact ⟨rfl, rfl⟩
       · have := h.outside ⟨0, k'⟩ (fun hc => hk' hc.2)
         simp [Machine.running, hth', hd'] at this)
-  have hx : (⟨0, none, true, true, (fr.func, fr.pc), stamp⟩ : Arrival) = arrival stamp := by
+  have hx : (⟨0, none, true, true, (fr.func, fr.pc), stamp, none⟩ : Arrival) = arrival stamp := by
     rw [hf, hpc]
     rfl
   rw [hx] at hok
@@ -1063,7 +1063,16 @@ theorem release_step (sh : Shape l n buf) (h : Inv l n buf x p0 s)
   have hl' : s'.machine.launch = s.machine.launch := by rw [← hs']; exact hl
   have hg' : s'.machine.global = s.machine.global := by rw [← hs']; exact hg
   have hpar' : s'.machine.param = s.machine.param := by rw [← hs']; exact hpar
-  refine ⟨s', (Step.takes_release hpark hc hmiss _).mpr (by rw [hs']), ?_⟩
+  have hbring : ∀ y ∈ Step.arrivals s.machine 0 0, y.2.brings = none := by
+    intro y hy
+    obtain ⟨hlt, th, hth, _, hfd⟩ := Step.mem_arrivals.mp hy
+    obtain ⟨_, stamp, th', hth', _, _, _, _, ha, _, _⟩ := known y.1 (hn ▸ hlt)
+    rw [hth] at hth'
+    cases hth'
+    rw [ha, hfind] at hfd
+    rw [← Option.some.inj hfd]
+    rfl
+  refine ⟨s', (Step.takes_release hpark hc hmiss hbring _).mpr (by rw [hs']), ?_⟩
   have after : ∀ k', k' < n → ∃ fr', Step.InCall s' ⟨0, k'⟩ fr' [] ∧ fr'.func = 0 ∧
       fr'.phase = 0 ∧ fr'.pc = 8 ∧
       fr'.readReg rQ = some (buf + BitVec.ofNat 64 (8 * k')) := by

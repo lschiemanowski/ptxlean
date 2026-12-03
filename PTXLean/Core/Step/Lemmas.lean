@@ -242,10 +242,11 @@ executing thread and replacing the memory it sees respect holds across a step. -
 theorem thread_machine (R : Machine → Machine → Prop) (refl : ∀ M, R M M)
     (trans : ∀ {a b c}, R a b → R b c → R a c) (set : ∀ M t, R M (M.setThread id t))
     (mem : ∀ M space m, R M (M.setMem id space m))
+    (mbars : ∀ M ms, R M (M.setMbars id.cta ms))
     (mark : ∀ M, R M (M.markStarted id.cta)) {s s' : Exec}
     (h : thread sem m id s = .ok s') : R s.machine s'.machine := by
   obtain ⟨st, d, c, s1, t, t', o, _, _, _, hr, _, _, hs⟩ := thread_ok_iff.mp h
-  have h1 := Interp.run_machine R refl trans set mem _ hr
+  have h1 := Interp.run_machine R refl trans set mem mbars _ hr
   subst hs
   exact trans (mark _) (trans h1 (set _ _))
 
@@ -254,7 +255,8 @@ theorem thread_launch {s s' : Exec} (h : thread sem m id s = .ok s') :
     s'.machine.launch = s.machine.launch :=
   thread_machine (fun M M' => M'.launch = M.launch) (fun _ => rfl)
     (fun h1 h2 => h2.trans h1) (fun _ _ => Machine.launch_setThread _ _ _)
-    (fun _ _ _ => Machine.launch_setMem _ _ _ _) (fun _ => Machine.launch_markStarted _ _) h
+    (fun _ _ _ => Machine.launch_setMem _ _ _ _) (fun _ _ => rfl)
+    (fun _ => Machine.launch_markStarted _ _) h
 
 /-- The state of every other thread does not change. -/
 theorem thread_thread_of_ne {s s' : Exec} {id' : ThreadId} (hne : id ≠ id')
@@ -262,6 +264,7 @@ theorem thread_thread_of_ne {s s' : Exec} {id' : ThreadId} (hne : id ≠ id')
   thread_machine (fun M M' => M'.thread? id' = M.thread? id') (fun _ => rfl)
     (fun h1 h2 => h2.trans h1) (fun _ t => Machine.thread?_setThread_of_ne _ t hne)
     (fun _ space m => Machine.thread?_setMem_of_ne _ space m hne)
+    (fun _ _ => Machine.thread?_setMbars _ _ _ _)
     (fun _ => Machine.thread?_markStarted _ _ _) h
 
 /-- The oracle is only used up, from the front. -/
@@ -284,7 +287,8 @@ theorem thread_started {s s' : Exec} (h : thread sem m id s = .ok s') :
       (fun M M' => M.ctaStarted id.cta = true → M'.ctaStarted id.cta = true)
       (fun _ h => h) (fun h1 h2 h => h2 (h1 h))
       (fun M t h => by rw [Machine.ctaStarted_setThread]; exact h)
-      (fun M space m h => by rw [Machine.ctaStarted_setMem]; exact h) _ hr
+      (fun M space m h => by rw [Machine.ctaStarted_setMem]; exact h)
+      (fun M ms h => by rw [Machine.ctaStarted_setMbars]; exact h) _ hr
     apply hk
     have hlt : id.cta < s.machine.ctas.length := by
       unfold stmt? Machine.thread? at hst

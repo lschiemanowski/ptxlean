@@ -41,6 +41,39 @@ an aligned barrier undefined behaviour; it has them as here for `barrier.sync` w
 `.aligned` (`Tests/Instructions/Bar.lean`). `half warps` has no meaning in the model in
 either form: with a count, a warp of which a thread has exited does not count there.
 
+**`bar.red` and `bar.arrive`** (2026-12-03). `%p` is true for the threads 0 to 4.
+
+* `red popc`, `red popc, complement`, `red and`, `red or`, `red and, complement of none`:
+  every thread gets the number of threads whose predicate (or its complement) is true, or
+  whether all or any of them have one: 5, 59, 0, 1, 1; `red popc, constant` has the
+  constant 1 as the predicate, which is true: 64;
+* `red, count 32`: with a thread count of one warp each warp has its own reduction: 5
+  for the first and 0 for the second;
+* `red, exited`: the second warp exits, and the first reduces among its own threads
+  (`barrier.red`, the form that is not aligned);
+* `red and sync`, `two reductions`, `red and arrive`: one warp at `barrier.red.popc` and
+  the other at `barrier.sync`; `barrier.red.or` beside `barrier.red.and`; `barrier.red`
+  beside `barrier.arrive`. The launch fails: the host is told "an illegal instruction was
+  encountered". "`barrier{.cta}.red` should not be intermixed with `barrier{.cta}.sync`
+  or `barrier{.cta}.arrive` using the same active barrier. Execution in this case is
+  unpredictable"; the model has undefined behaviour for all three;
+* `arrive`: the second warp stores, arrives with `barrier.arrive 0, 64` and goes on; the
+  first waits at `barrier.sync 0, 64` and reads what the second stored;
+* `arrive meets its warp`: lane 0 of each warp is late and stores 55; the other lanes
+  come to `barrier.arrive 0, 32` first and load its word afterwards: 55, for every
+  thread. A thread at `bar.arrive` waits for the threads of its own warp ("causes
+  executing thread to wait for all non-exited threads from its warp");
+* `arrive twice`: `barrier.arrive 0, 32` twice in a row: the barrier completes with no
+  thread waiting at it, and the warp can come to it again;
+* `sync, and arrive twice`: the first warp waits at `barrier.sync 0, 32` and the second
+  comes to `barrier.arrive 0, 32` twice: with a count of one warp the barrier completes
+  for each warp that arrives, and every thread gets to its end; `sync, and a lane
+  arrives twice` is the same with 33 threads, the second warp being one thread;
+* `arrive and return`: the same with the second warp returning right after its arrival.
+  The device completes the barrier. The model has no meaning for a barrier with a thread
+  count in a warp of which a thread has exited, so it has one for this kernel only under
+  a schedule in which the first warp is released before a thread of the second returns.
+
 * `neighbours`: the kernel of `Kernels/Exchange` (the text is what `Harness/Print.lean`
   prints for `Kernels.Exchange.module`): a row of `n` threads; thread `t` writes `8 t` to
   the first word of its record at `8 t`, waits at barrier 0, and writes the first word of
@@ -85,6 +118,9 @@ STORE = " add.u32 %v, %t, 1;\n st.global.u32 [%in], %v;\n"
 READ = " ld.global.u32 %v, [%nb];\n st.global.u32 [%out], %v;\n"
 MARK = " mov.u32 %v, 7;\n st.global.u32 [%out], %v;\n"
 SLOW1 = " @!%w1 bra go;\n" + spin(300000, "s1") + "go:\n"
+FIVE = " setp.lt.u32 %p, %t, 5;\n"
+OUT = " st.global.u32 [%out], %v;\n"
+FLAG = " mov.u32 %v, 0;\n @%hi mov.u32 %v, 1;\n" + OUT
 
 # name -> (threads, body)
 TESTS = {
@@ -100,6 +136,34 @@ TESTS = {
   "partial warp": (48, STORE + " bar.sync 5;\n" + MARK),
   "two instructions": (64, SLOW1 + STORE + " @%w1 bra other;\n bar.sync 0;\n bra done;\nother:\n bar.sync 0;\ndone:\n" + READ),
   "register": (64, SLOW1 + STORE + " mov.u32 %a, 3;\n mov.u32 %b, 64;\n bar.sync %a, %b;\n" + READ),
+  # `bar.red`: %p is true for the threads 0 to 4
+  "red popc": (64, FIVE + " bar.red.popc.u32 %v, 0, %p;\n" + OUT),
+  "red popc, complement": (64, FIVE + " bar.red.popc.u32 %v, 0, !%p;\n" + OUT),
+  "red popc, constant": (64, " bar.red.popc.u32 %v, 0, 1;\n" + OUT),
+  "red and": (64, FIVE + " bar.red.and.pred %hi, 0, %p;\n" + FLAG),
+  "red or": (64, FIVE + " bar.red.or.pred %hi, 0, %p;\n" + FLAG),
+  "red and, complement of none": (64, " setp.gt.u32 %p, %t, 99;\n bar.red.and.pred %hi, 0, !%p;\n" + FLAG),
+  "red, count 32": (64, FIVE + " bar.red.popc.u32 %v, 0, 32, %p;\n" + OUT),
+  "red, exited": (64, FIVE + " @%w1 exit;\n barrier.red.popc.u32 %v, 0, %p;\n" + OUT),
+  "red and sync": (64, FIVE + " @%w1 bra other;\n barrier.red.popc.u32 %v, 0, %p;\n bra done;\nother:\n barrier.sync 0;\ndone:\n" + OUT),
+  "two reductions": (64, FIVE + " @%w1 bra other;\n barrier.red.or.pred %hi, 0, %p;\n bra done;\nother:\n barrier.red.and.pred %hi, 0, %p;\ndone:\n" + FLAG),
+  "red and arrive": (64, FIVE + " @%w1 bra other;\n barrier.red.popc.u32 %v, 0, 64, %p;\n bra done;\nother:\n barrier.arrive 0, 64;\ndone:\n" + OUT),
+  # `bar.arrive`: the second warp stores, arrives and goes on; the first waits and reads
+  "arrive": (64, " @!%w1 bra wait;\n" + spin(300000, "s4") + STORE + " barrier.arrive 0, 64;\n" + spin(300000, "s5") +
+             " ret;\nwait:\n barrier.sync 0, 64;\n" + READ),
+  # lane 0 of each warp is late and stores 55; the others read its word after `barrier.arrive`
+  "arrive meets its warp": (64, " setp.eq.u32 %p, %l, 0;\n @!%p bra met;\n" + spin(300000, "s7") +
+             " mov.u32 %v, 55;\n st.global.u32 [%in], %v;\nmet:\n barrier.arrive 0, 32;\n" +
+             " cvt.u64.u32 %nb, %l;\n shl.b64 %nb, %nb, 2;\n sub.u64 %nb, %in, %nb;\n" + READ),
+  # a barrier at which no thread waits completes: a warp comes to it twice
+  "arrive twice": (64, " barrier.arrive 0, 32;\n barrier.arrive 0, 32;\n" + MARK),
+  # the first warp waits with a count of one warp, the second arrives twice
+  "sync, and arrive twice": (64, " @!%w1 bra wait;\n barrier.arrive 0, 32;\n barrier.arrive 0, 32;\n" + MARK +
+             " ret;\nwait:\n barrier.sync 0, 32;\n" + MARK),
+  "sync, and a lane arrives twice": (33, " @!%w1 bra wait;\n barrier.arrive 0, 32;\n barrier.arrive 0, 32;\n" + MARK +
+             " ret;\nwait:\n barrier.sync 0, 32;\n" + MARK),
+  "arrive and return": (64, " @!%w1 bra wait;\n" + spin(300000, "s6") + STORE + " barrier.arrive 0, 64;\n ret;\nwait:\n" +
+             " barrier.sync 0, 64;\n" + READ),
 }
 
 def run(name):
@@ -110,17 +174,22 @@ def run(name):
     subprocess.run([f"{CUDA}/bin/ptxas", "-O0", "-arch=sm_120", "-o", image, src], check=True)
     init = b"\0" * 1024 + struct.pack("<I", 0xdead) * 256
     try:
-        out = subprocess.run([RUN, image, "k", init.hex(), str(2048), "1", "1", "1", str(threads), "1", "1"],
-                             capture_output=True, text=True, timeout=20, check=True).stdout
+        r = subprocess.run([RUN, image, "k", init.hex(), str(2048), "1", "1", "1", str(threads), "1", "1"],
+                           capture_output=True, text=True, timeout=20)
     except subprocess.TimeoutExpired:
         return None
+    if r.returncode:
+        # a launch the device reports as failed; anything else is a failure of the probe
+        if "cuCtxSynchronize" in r.stderr and "illegal instruction" in r.stderr: return "failed"
+        raise RuntimeError(r.stderr.strip()[:300])
+    out = r.stdout
     data = bytes(int(x, 16) for x in out.split())
     return [struct.unpack_from("<I", data, 1024 + 4 * t)[0] for t in range(threads)]
 
 def summary(got):
     """The words, shortened to runs: (first thread, last thread, word of the first, step),
     the words of a run going up by the step, 0 or 1, from thread to thread."""
-    if got is None: return None
+    if got is None or got == "failed": return got
     out, t = [], 0
     while t < len(got):
         best = (t, 0)
@@ -144,6 +213,23 @@ EXPECTED = {
   'partial warp': [(0, 47, 7, 0)],
   'two instructions': [(0, 31, 33, 1), (32, 63, 1, 1)],
   'register': [(0, 31, 33, 1), (32, 63, 1, 1)],
+  'red popc': [(0, 63, 5, 0)],
+  'red popc, complement': [(0, 63, 59, 0)],
+  'red popc, constant': [(0, 63, 64, 0)],
+  'red and': [(0, 63, 0, 0)],
+  'red or': [(0, 63, 1, 0)],
+  'red and, complement of none': [(0, 63, 1, 0)],
+  'red, count 32': [(0, 31, 5, 0), (32, 63, 0, 0)],
+  'red, exited': [(0, 31, 5, 0), (32, 63, 57005, 0)],
+  'red and sync': 'failed',
+  'two reductions': 'failed',
+  'red and arrive': 'failed',
+  'arrive': [(0, 31, 33, 1), (32, 63, 57005, 0)],
+  'arrive meets its warp': [(0, 63, 55, 0)],
+  'arrive twice': [(0, 63, 7, 0)],
+  'sync, and arrive twice': [(0, 63, 7, 0)],
+  'sync, and a lane arrives twice': [(0, 32, 7, 0)],
+  'arrive and return': [(0, 31, 33, 1), (32, 63, 57005, 0)],
 }
 
 NEIGHBOURS = """.version 7.0

@@ -11,6 +11,11 @@ public import PTXLean.Instructions.Szext
 public import PTXLean.Instructions.Bar
 public import PTXLean.Instructions.Atom
 public import PTXLean.Instructions.CpAsync
+public import PTXLean.Instructions.Mbarrier
+public import PTXLean.Instructions.Fence
+public import PTXLean.Instructions.Trap
+public import PTXLean.Instructions.Discard
+public import PTXLean.Instructions.Stack
 public import PTXLean.Instructions.AddFloat
 public import PTXLean.Instructions.AddHalf
 public import PTXLean.Instructions.AddMixed
@@ -42,7 +47,7 @@ Instruction definitions, written against the interface in `PTXLean.Core`. See
 `docs/design.md`, 8.3.
 
 * One file for each instruction or family of instructions: `Instructions/Mov.lean`,
-  `Add.lean`, `Addc.lean`, `Subc.lean`, `Cvt.lean`, `Szext.lean`, `Atom.lean`, `CpAsync.lean`, `Bar.lean`, `AddFloat.lean`, `AddHalf.lean`, `AddMixed.lean`, `Ld.lean`, `St.lean`, `Ret.lean`,
+  `Add.lean`, `Addc.lean`, `Subc.lean`, `Cvt.lean`, `Szext.lean`, `Atom.lean`, `CpAsync.lean`, `Mbarrier.lean`, `Fence.lean`, `Trap.lean`, `Discard.lean`, `Stack.lean`, `Bar.lean`, `AddFloat.lean`, `AddHalf.lean`, `AddMixed.lean`, `Ld.lean`, `St.lean`, `Ret.lean`,
   `Bra.lean`, `Setp.lean`, `Call.lean`, `Fma.lean`, `Rcp.lean`, `Mul.lean`, `MulHalf.lean`,
   `Shfl.lean`, `Vote.lean`, `Mma.lean`, `MmaFloat.lean`. The header of each says which part of
   the instruction it defines and how it was checked. An instruction is one of the spec's:
@@ -63,8 +68,8 @@ Instruction definitions, written against the interface in `PTXLean.Core`. See
 * `Instructions/Steps.lean`: the laws of the instructions as steps of a thread in a call,
   for a proof that goes through a kernel step by step.
 
-The eighteen instructions so far are pilots, each defined in part. The feature availability
-table is not written yet.
+The instructions so far are pilots, each defined in part. When each of their features is
+there is in `Instructions/Features.lean`.
 
 Files under `PTXLean/Instructions` may import only `PTXLean.Core.*`,
 `PTXLean.Instructions.*` and Lean's own libraries; they must not import Mathlib.

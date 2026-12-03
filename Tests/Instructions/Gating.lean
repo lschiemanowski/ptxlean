@@ -11,7 +11,7 @@ The check of a module with the feature table of the instruction library
 (`Instructions.checkModule`, `PTXLean/Instructions/Features.lean`), on kernels of one
 instruction, under twelve PTX versions and six targets. It is a part of the grid on which
 the check was compared with `ptxas` (`scripts/probes/gating.py`, under the same names:
-eighteen versions and nine targets, 4698 cases, all in agreement but the four noted
+eighteen versions and nine targets, 8586 cases, all in agreement but the four noted
 there; `gating.py --model` repeats the comparison on all of them).
 
 Each example gives, for the versions 6.3, 6.4, 7.0, 7.5, 7.6, 7.8, 8.0, 8.1, 8.3, 8.6, 8.8
@@ -133,6 +133,78 @@ example : rows (ins "vote" ["sync", "all", "pred"] [.atom (.ident "%p"), .atom (
 -- shfl: `shfl.up.b32 %br, %br, %br, %br;`
 example : rows (ins "shfl" ["up", "b32"] [.atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br")])
     = [0b100000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000] := by decide +kernel
+-- mbarrier-init: `mbarrier.init.shared.b64 [s], 1;`
+example : rows (ins "mbarrier" ["init", "shared", "b64"] [.brackets [.atom (.ident "s")], .atom (.imm (.int 1))])
+    = [0b000000, 0b000000, 0b010000, 0b010000, 0b010000, 0b011000, 0b011000, 0b011000, 0b011000, 0b011100, 0b011111, 0b011111] := by decide +kernel
+-- mbarrier-init-cta: `mbarrier.init.shared::cta.b64 [s], 1;`
+example : rows (ins "mbarrier" ["init", "shared::cta", "b64"] [.brackets [.atom (.ident "s")], .atom (.imm (.int 1))])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b011000, 0b011000, 0b011000, 0b011000, 0b011100, 0b011111, 0b011111] := by decide +kernel
+-- mbarrier-arrive-sink: `mbarrier.arrive.shared.b64 _, [s];`
+example : rows (ins "mbarrier" ["arrive", "shared", "b64"] [.atom (.bucket), .brackets [.atom (.ident "s")]])
+    = [0b000000, 0b000000, 0b000000, 0b010000, 0b010000, 0b011000, 0b011000, 0b011000, 0b011000, 0b011100, 0b011111, 0b011111] := by decide +kernel
+-- mbarrier-arrive-count: `mbarrier.arrive.shared.b64 %d, [s], 2;`
+example : rows (ins "mbarrier" ["arrive", "shared", "b64"] [.atom (.ident "%d"), .brackets [.atom (.ident "s")], .atom (.imm (.int 2))])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b001000, 0b001000, 0b001000, 0b001000, 0b001100, 0b001111, 0b001111] := by decide +kernel
+-- mbarrier-arrive-release: `mbarrier.arrive.release.cta.shared.b64 %d, [s];`
+example : rows (ins "mbarrier" ["arrive", "release", "cta", "shared", "b64"] [.atom (.ident "%d"), .brackets [.atom (.ident "s")]])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b011000, 0b011000, 0b011000, 0b011100, 0b011111, 0b011111] := by decide +kernel
+-- mbarrier-test-parity: `mbarrier.test_wait.parity.shared.b64 %p, [s], %r;`
+example : rows (ins "mbarrier" ["test_wait", "parity", "shared", "b64"] [.atom (.ident "%p"), .brackets [.atom (.ident "s")], .atom (.ident "%r")])
+    = [0b000000, 0b000000, 0b000000, 0b010000, 0b010000, 0b011000, 0b011000, 0b011000, 0b011000, 0b011100, 0b011111, 0b011111] := by decide +kernel
+-- mbarrier-test-relaxed: `mbarrier.test_wait.relaxed.cta.shared.b64 %p, [s], %d;`
+example : rows (ins "mbarrier" ["test_wait", "relaxed", "cta", "shared", "b64"] [.atom (.ident "%p"), .brackets [.atom (.ident "s")], .atom (.ident "%d")])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b001100, 0b001111, 0b001111] := by decide +kernel
+-- mbarrier-try-wait: `mbarrier.try_wait.shared.b64 %p, [s], %d;`
+example : rows (ins "mbarrier" ["try_wait", "shared", "b64"] [.atom (.ident "%p"), .brackets [.atom (.ident "s")], .atom (.ident "%d")])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b001000, 0b001000, 0b001000, 0b001000, 0b001100, 0b001111, 0b001111] := by decide +kernel
+-- mbarrier-expect-tx: `mbarrier.expect_tx.shared.b64 [s], 16;`
+example : rows (ins "mbarrier" ["expect_tx", "shared", "b64"] [.brackets [.atom (.ident "s")], .atom (.imm (.int 16))])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b001000, 0b001000, 0b001000, 0b001100, 0b001111, 0b001111] := by decide +kernel
+-- cp-async-bulk: `cp.async.bulk.shared::cta.global.mbarrier::complete_tx::bytes [s], [g], 16, [s+48];`
+example : rows (ins "cp" ["async", "bulk", "shared::cta", "global", "mbarrier::complete_tx::bytes"] [.brackets [.atom (.ident "s")], .brackets [.atom (.ident "g")], .atom (.imm (.int 16)), .brackets [.atom (.sum "s" (.int 48))]])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b001100, 0b001111, 0b001111] := by decide +kernel
+-- membar: `membar.gl;`
+example : rows (ins "membar" ["gl"] [])
+    = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- membar-proxy-alias: `membar.proxy.alias;`
+example : rows (ins "membar" ["proxy", "alias"] [])
+    = [0b000000, 0b000000, 0b000000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- fence: `fence.sc.cta;`
+example : rows (ins "fence" ["sc", "cta"] [])
+    = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- fence-cluster: `fence.acq_rel.cluster;`
+example : rows (ins "fence" ["acq_rel", "cluster"] [])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b001000, 0b001000, 0b001000, 0b001000, 0b001100, 0b001111, 0b001111] := by decide +kernel
+-- fence-acquire: `fence.acquire.gpu;`
+example : rows (ins "fence" ["acquire", "gpu"] [])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b001100, 0b001111, 0b001111] := by decide +kernel
+-- fence-proxy-alias: `fence.proxy.alias;`
+example : rows (ins "fence" ["proxy", "alias"] [])
+    = [0b000000, 0b000000, 0b000000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- fence-proxy-async: `fence.proxy.async.shared::cta;`
+example : rows (ins "fence" ["proxy", "async", "shared::cta"] [])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b001000, 0b001000, 0b001000, 0b001100, 0b001111, 0b001111] := by decide +kernel
+-- discard: `discard.global.L2 [g], 128;`
+example : rows (ins "discard" ["global", "L2"] [.brackets [.atom (.ident "g")], .atom (.imm (.int 128))])
+    = [0b000000, 0b000000, 0b000000, 0b010000, 0b010000, 0b011000, 0b011000, 0b011000, 0b011000, 0b011100, 0b011111, 0b011111] := by decide +kernel
+-- bar-red: `bar.red.popc.u32 %r, 0, %p;`
+example : rows (ins "bar" ["red", "popc", "u32"] [.atom (.ident "%r"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- barrier-arrive: `barrier.arrive 0, 32;`
+example : rows (ins "barrier" ["arrive"] [.atom (.imm (.int 0)), .atom (.imm (.int 32))])
+    = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- trap: `trap;`
+example : rows (ins "trap" [] [])
+    = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- exit: `exit;`
+example : rows (ins "exit" [] [])
+    = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- alloca: `alloca.u64 %d, 16;`
+example : rows (ins "alloca" ["u64"] [.atom (.ident "%d"), .atom (.imm (.int 16))])
+    = [0b000000, 0b000000, 0b000000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- stacksave: `stacksave.u64 %d;`
+example : rows (ins "stacksave" ["u64"] [.atom (.ident "%d")])
+    = [0b000000, 0b000000, 0b000000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
 -- shfl-sync: `shfl.sync.up.b32 %br, %br, %br, %br, 0xffffffff;`
 example : rows (ins "shfl" ["sync", "up", "b32"] [.atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br"), .atom (.imm (.int 4294967295))])
     = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel

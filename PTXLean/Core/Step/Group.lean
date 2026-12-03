@@ -161,6 +161,75 @@ theorem thread?_release_of_not_mem (M : Machine) (c a : Nat) (ps : List (Nat × 
     (release M c a ps).thread? id' = M.thread? id' :=
   thread?_foldl_releaseOne c a ps M h
 
+/-! ### The reduction of a barrier that completes -/
+
+theorem launch_reduceOne (c : Nat) (vs : List Bool) (M : Machine) (y : Nat × Arrival) :
+    (reduceOne c vs M y).launch = M.launch := by
+  unfold reduceOne; split <;> rfl
+
+theorem thread?_reduceOne_of_ne (c : Nat) (vs : List Bool) (M : Machine) (y : Nat × Arrival)
+    {id' : ThreadId} (h : (⟨c, y.1⟩ : ThreadId) ≠ id') :
+    (reduceOne c vs M y).thread? id' = M.thread? id' := by
+  unfold reduceOne
+  split
+  · exact Machine.thread?_setThread_of_ne _ _ h
+  · rfl
+
+theorem launch_foldl_reduceOne (c : Nat) (vs : List Bool) :
+    ∀ (l : List (Nat × Arrival)) (M : Machine), (l.foldl (reduceOne c vs) M).launch = M.launch
+  | [], _ => rfl
+  | y :: l, M => by
+    rw [List.foldl_cons, launch_foldl_reduceOne c vs l, launch_reduceOne]
+
+theorem thread?_foldl_reduceOne (c : Nat) (vs : List Bool) {id' : ThreadId} :
+    ∀ (l : List (Nat × Arrival)) (M : Machine), id' ∉ l.map (fun y => (⟨c, y.1⟩ : ThreadId)) →
+      (l.foldl (reduceOne c vs) M).thread? id' = M.thread? id'
+  | [], _, _ => rfl
+  | y :: l, M, h => by
+    rw [List.map_cons, List.mem_cons, not_or] at h
+    rw [List.foldl_cons, thread?_foldl_reduceOne c vs l _ h.2,
+      thread?_reduceOne_of_ne c vs M y (Ne.symm h.1)]
+
+/-- The reduction leaves the launch record as it is. -/
+theorem launch_reduce (M : Machine) (c : Nat) (ps : List (Nat × Arrival)) :
+    (reduce M c ps).launch = M.launch :=
+  launch_foldl_reduceOne c _ ps M
+
+/-- And every thread the barrier does not complete for. -/
+theorem thread?_reduce_of_not_mem (M : Machine) (c : Nat) (ps : List (Nat × Arrival))
+    {id' : ThreadId} (h : id' ∉ ps.map (fun y => (⟨c, y.1⟩ : ThreadId))) :
+    (reduce M c ps).thread? id' = M.thread? id' :=
+  thread?_foldl_reduceOne c _ ps M h
+
+theorem foldl_reduceOne_of_none (c : Nat) (vs : List Bool) :
+    ∀ (l : List (Nat × Arrival)) (M : Machine), (∀ y ∈ l, y.2.brings = none) →
+      l.foldl (reduceOne c vs) M = M
+  | [], _, _ => rfl
+  | y :: l, M, h => by
+    have hy : reduceOne c vs M y = M := by
+      unfold reduceOne
+      rw [h y List.mem_cons_self]
+    rw [List.foldl_cons, hy]
+    exact foldl_reduceOne_of_none c vs l M fun z hz => h z (List.mem_cons_of_mem _ hz)
+
+/-- **Where no arrival brings anything, the reduction changes nothing**: the barriers of
+`bar.sync` and `bar.arrive`. -/
+theorem reduce_of_none (M : Machine) (c : Nat) {ps : List (Nat × Arrival)}
+    (h : ∀ y ∈ ps, y.2.brings = none) : reduce M c ps = M :=
+  foldl_reduceOne_of_none c _ ps M h
+
+/-- Such arrivals are of one kind. -/
+theorem mixed_of_none {ps : List (Nat × Arrival)} (h : ∀ y ∈ ps, y.2.brings = none) :
+    mixed ps = false := by
+  unfold mixed
+  cases ps with
+  | nil => rfl
+  | cons y r =>
+    rw [List.any_eq_false]
+    intro z hz
+    rw [h y List.mem_cons_self, h z (List.mem_cons_of_mem _ hz)]
+    simp
+
 /-- The threads a barrier completes for have arrived at it. -/
 theorem mem_arrivals_of_participants {M : Machine} {c a : Nat} {ps : List (Nat × Arrival)}
     (h : participants M c a = some ps) {y : Nat × Arrival} (hy : y ∈ ps) : y ∈ arrivals M c a := by
@@ -217,17 +286,65 @@ theorem running_of_mem_arrivals {M : Machine} {c a : Nat} {y : Nat × Arrival}
       cases hx
       simp [hth, hd]
 
-/-- What the step of a parked thread is, if it does not stop. -/
+/-- A barrier that a thread which did not wait completes is complete for those threads. -/
+theorem passes?_some {M : Machine} {a : Nat} {ps : List (Nat × Arrival)}
+    (h : passes? M id = some (a, some ps)) : participants M id.cta a = some ps := by
+  unfold passes? at h
+  cases hm : meets? M id with
+  | none => rw [hm] at h; cases h
+  | some b =>
+    rw [hm] at h
+    simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
+    exact h.1 ▸ h.2
+
+theorem launch_advanced (M : Machine) (id : ThreadId) : (advanced M id).launch = M.launch := by
+  unfold advanced; split <;> rfl
+
+theorem thread?_advanced_of_ne (M : Machine) {id id' : ThreadId} (h : id ≠ id') :
+    (advanced M id).thread? id' = M.thread? id' := by
+  unfold advanced
+  split
+  · exact Machine.thread?_setThread_of_ne _ _ h
+  · rfl
+
+theorem launch_passed (M : Machine) (id : ThreadId) (a : Nat) (ps : List (Nat × Arrival)) :
+    (passed M id a ps).launch = M.launch := by
+  unfold passed
+  split
+  · exact (launch_release _ _ _ _).trans (launch_reduce _ _ _)
+  · rw [launch_advanced]
+    exact (launch_release _ _ _ _).trans (launch_reduce _ _ _)
+
+/-- **What the step of a parked thread is, if it does not stop**: its barrier completes,
+by the step of a thread that waited there for the other warps, or of one that did not
+(`passed`: for whichever threads the barrier is complete, which may wait there); or a
+thread that did not wait goes on from a barrier that is not complete, its warp having
+arrived. -/
 theorem resume_ok {s s' : Exec} (h : resume id s = .ok s') :
-    ∃ a ps, completes? s.machine id = some (a, ps) ∧
-      s' = { s with machine := release s.machine id.cta a ps } := by
+    (∃ a ps, completes? s.machine id = some (a, ps) ∧
+      s' = { s with machine := release (reduce s.machine id.cta ps) id.cta a ps }) ∨
+    (∃ a ps, completes? s.machine id = none ∧ passes? s.machine id = some (a, some ps) ∧
+      s' = { s with machine := passed s.machine id a ps }) ∨
+    (∃ a, completes? s.machine id = none ∧ passes? s.machine id = some (a, none) ∧
+      s' = { s with machine := advanced s.machine id }) := by
   unfold resume at h
   split at h
   · next a ps hc =>
     split at h
     · cases h
-    · cases h; exact ⟨a, ps, hc, rfl⟩
-  · split at h <;> cases h
+    · split at h
+      · cases h
+      · cases h; exact .inl ⟨a, ps, hc, rfl⟩
+  · next hc =>
+    split at h
+    · next a ps hp =>
+      split at h
+      · cases h
+      · split at h
+        · cases h
+        · cases h; exact .inr (.inl ⟨a, ps, hc, hp, rfl⟩)
+    · next a hp => cases h; exact .inr (.inr ⟨a, hc, hp, rfl⟩)
+    · split at h <;> cases h
 
 /-! ## The step a thread takes alone -/
 
@@ -509,6 +626,22 @@ theorem movers_of_parked {s : Exec} (hp : parked sem m s.machine id = true) {a :
   unfold movers
   rw [if_pos hp, hc]
 
+/-- The same for a barrier that a thread which did not wait completes. -/
+theorem movers_of_passes {s : Exec} (hp : parked sem m s.machine id = true) {a : Nat}
+    {ps : List (Nat × Arrival)} (hc : completes? s.machine id = none)
+    (hq : passes? s.machine id = some (a, some ps)) :
+    movers sem m id s =
+      (if ps.any (·.1 == id.thread) then [] else [id]) ++ ps.map fun y => ⟨id.cta, y.1⟩ := by
+  unfold movers
+  rw [if_pos hp, hc, hq]
+
+/-- A thread that goes on from a barrier it did not wait at advances itself. -/
+theorem movers_of_goes {s : Exec} (hp : parked sem m s.machine id = true) {a : Nat}
+    (hc : completes? s.machine id = none) (hq : passes? s.machine id = some (a, none)) :
+    movers sem m id s = [id] := by
+  unfold movers
+  rw [if_pos hp, hc, hq]
+
 /-- The launch record does not change. -/
 theorem step_launch {s s' : Exec} (h : step sem m id s = .ok s') :
     s'.machine.launch = s.machine.launch := by
@@ -516,8 +649,10 @@ theorem step_launch {s s' : Exec} (h : step sem m id s = .ok s') :
   | false => exact step_launch_of_running hp h
   | true =>
     rw [step_of_parked hp] at h
-    obtain ⟨a, ps, _, rfl⟩ := resume_ok h
-    exact launch_release _ _ _ _
+    rcases resume_ok h with ⟨a, ps, _, rfl⟩ | ⟨a, ps, _, _, rfl⟩ | ⟨a, _, _, rfl⟩
+    · exact (launch_release _ _ _ _).trans (launch_reduce _ _ _)
+    · exact launch_passed _ _ _ _
+    · exact launch_advanced _ _
 
 /-- A thread that is not among those the step advances is as it was. -/
 theorem step_thread_of_not_mem {s s' : Exec} {id' : ThreadId}
@@ -527,9 +662,23 @@ theorem step_thread_of_not_mem {s s' : Exec} {id' : ThreadId}
   | false => exact step_thread_of_not_mem_of_running hp hn h
   | true =>
     rw [step_of_parked hp] at h
-    obtain ⟨a, ps, hc, rfl⟩ := resume_ok h
-    rw [movers_of_parked hp hc] at hn
-    exact thread?_release_of_not_mem _ _ _ _ hn
+    rcases resume_ok h with ⟨a, ps, hc, rfl⟩ | ⟨a, ps, hc, hq, rfl⟩ | ⟨a, hc, hq, rfl⟩
+    · rw [movers_of_parked hp hc] at hn
+      exact (thread?_release_of_not_mem _ _ _ _ hn).trans (thread?_reduce_of_not_mem _ _ _ hn)
+    · rw [movers_of_passes hp hc hq, List.mem_append, not_or] at hn
+      have hrel := (thread?_release_of_not_mem (reduce s.machine id.cta ps) id.cta a ps hn.2).trans
+        (thread?_reduce_of_not_mem _ _ _ hn.2)
+      show (passed s.machine id a ps).thread? id' = _
+      unfold passed
+      split
+      · exact hrel
+      · next hor =>
+        have hmem : ¬ (ps.any (·.1 == id.thread) = true) := fun h => hor (by rw [h]; rfl)
+        have hne : id ≠ id' := fun e => hn.1 (by rw [if_neg hmem]; exact List.mem_singleton.mpr e.symm)
+        rw [thread?_advanced_of_ne _ hne]
+        exact hrel
+    · rw [movers_of_goes hp hc hq] at hn
+      exact thread?_advanced_of_ne _ (fun e => hn (by rw [e]; exact List.mem_singleton.mpr rfl))
 
 /-- The oracle is only used up, from the front. -/
 theorem step_oracle {s s' : Exec} (h : step sem m id s = .ok s') :
@@ -538,8 +687,8 @@ theorem step_oracle {s s' : Exec} (h : step sem m id s = .ok s') :
   | false => exact step_oracle_of_running hp h
   | true =>
     rw [step_of_parked hp] at h
-    obtain ⟨a, ps, _, rfl⟩ := resume_ok h
-    exact ⟨[], rfl⟩
+    rcases resume_ok h with ⟨a, ps, _, rfl⟩ | ⟨a, ps, _, _, rfl⟩ | ⟨a, _, _, rfl⟩ <;>
+      exact ⟨[], rfl⟩
 
 /-! ## Who a step advances -/
 
@@ -792,7 +941,16 @@ theorem running_of_mem_movers {s : Exec} {id' : ThreadId} (h : id' ∈ movers se
       obtain ⟨y, hy, rfl⟩ := List.mem_map.mp h
       exact .inr (running_of_mem_arrivals
         (mem_arrivals_of_participants (completes?_some hc).2 hy))
-    · exact .inl (by simpa using h)
+    · split at h
+      · next a ps hq =>
+        rcases List.mem_append.mp h with h | h
+        · split at h
+          · cases h
+          · exact .inl (List.mem_singleton.mp h)
+        · obtain ⟨y, hy, rfl⟩ := List.mem_map.mp h
+          exact .inr (running_of_mem_arrivals
+            (mem_arrivals_of_participants (passes?_some hq) hy))
+      · exact .inl (by simpa using h)
 
 end Step
 

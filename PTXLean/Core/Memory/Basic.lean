@@ -22,8 +22,18 @@ computed from, so an address that started in one variable and was moved wholly i
 another is a valid access to that other variable. A proof that pointer arithmetic stays
 inside its object has to say so in its hypotheses; the memory does not check it.
 
-Bytes are concrete; there is no "undefined byte". Memory the spec leaves uninitialized
-(8.2.6: "an unknown but constant value") gets its bytes from whoever allocates the region.
+Bytes are concrete. Memory the spec leaves uninitialized (8.2.6: "an unknown but constant
+value") gets its bytes from whoever allocates the region.
+
+**Bytes without a value.** One instruction takes the value of bytes away: `discard`
+"behaves like a weak write of an unstable indeterminate value: reads of memory locations
+with unstable indeterminate values may return different bit patterns each time until the
+memory is overwritten" (9.7.10.20). A memory lists the addresses of such bytes (`vague`).
+`load` of a range with one of them is a fault of its own kind, `indeterminate`, which the
+kernel does not turn into undefined behaviour: it asks the oracle for the bytes, each time
+(`loadWith`). A store gives the bytes it writes a value again. So a fact `m.load a n =
+.ok v` says that the bytes have a value, and the laws of `Memory/Lemmas.lean` are as they
+would be without this.
 
 Multi-byte values are little-endian: byte `i` of a value is at the address plus `i`. The
 spec does not say; `scripts/probes/run.sh` confirms it on the GPU.
@@ -44,6 +54,9 @@ inductive Fault where
   | readOnly (addr size : Nat)
   /-- The address is not a multiple of the access size. -/
   | misaligned (addr size : Nat)
+  /-- One of the bytes has no value (`Mem.vague`). Not undefined behaviour: the kernel
+  asks the oracle for such bytes. -/
+  | indeterminate (addr size : Nat)
 deriving DecidableEq, Repr
 
 /-- An allocated range of addresses with its contents: `bytes[i]` is at address `base + i`. -/
@@ -89,6 +102,8 @@ end Region
 /-- The memory of one state space: its allocated regions. -/
 structure Mem where
   regions : List Region := []
+  /-- The addresses of the bytes that have no value. -/
+  vague   : List Nat := []
 deriving DecidableEq, Repr
 
 namespace Mem
@@ -108,13 +123,13 @@ def update (addr n : Nat) (f : Region → Region) : List Region → List Region
 
 /-- Add a region, if it overlaps none that is there. -/
 def alloc (m : Mem) (r : Region) : Option Mem :=
-  if m.regions.any (·.overlaps r) then none else some { regions := m.regions ++ [r] }
+  if m.regions.any (·.overlaps r) then none else some { m with regions := m.regions ++ [r] }
 
 /-- Add several regions. -/
 def allocAll (m : Mem) (rs : List Region) : Option Mem := rs.foldlM alloc m
 
 /-- Remove the region that starts at `base`. -/
-def free (m : Mem) (base : Nat) : Mem := { regions := m.regions.filter (·.base != base) }
+def free (m : Mem) (base : Nat) : Mem := { m with regions := m.regions.filter (·.base != base) }
 
 /-- The bytes of an access, lowest address first. -/
 def readBytes (m : Mem) (addr n : Nat) : Except Fault (List (BitVec 8)) :=
@@ -122,13 +137,38 @@ def readBytes (m : Mem) (addr n : Nat) : Except Fault (List (BitVec 8)) :=
   | some r => .ok (r.read addr n)
   | none   => .error (.unmapped addr n)
 
-/-- Replace the bytes from `addr` on. -/
+/-- The address is one of the `n` from `addr` on. -/
+def within (addr n x : Nat) : Bool := decide (addr ≤ x) && decide (x < addr + n)
+
+/-- None of the `n` bytes at `addr` is listed as one without a value. -/
+def determinate (m : Mem) (addr n : Nat) : Bool := m.vague.all fun x => !within addr n x
+
+/-- **Every one of the `n` bytes at `addr` has a value**: none is listed as one without,
+or the region is read-only. The value of bytes is only taken away in a region that can be
+written (`forget`), so the bytes of a read-only region always have one. -/
+def known (m : Mem) (addr n : Nat) : Bool :=
+  m.determinate addr n || (m.region? addr n).any (!·.writable)
+
+/-- Replace the bytes from `addr` on. They have a value afterwards. -/
 def writeBytes (m : Mem) (addr : Nat) (bs : List (BitVec 8)) : Except Fault Mem :=
   match m.region? addr bs.length with
   | none => .error (.unmapped addr bs.length)
   | some r =>
-    if r.writable then .ok { regions := update addr bs.length (·.write addr bs) m.regions }
+    if r.writable then
+      .ok { regions := update addr bs.length (·.write addr bs) m.regions,
+            vague := m.vague.filter fun x => !within addr bs.length x }
     else .error (.readOnly addr bs.length)
+
+/-- **Take the value of the `n` bytes at `addr` away** (`discard`): they are bytes of one
+region that may be written. The bytes the region holds stay as they are, and no load
+returns them. -/
+def forget (m : Mem) (addr n : Nat) : Except Fault Mem :=
+  match m.region? addr n with
+  | none => .error (.unmapped addr n)
+  | some r =>
+    if r.writable then
+      .ok { m with vague := (List.range n).map (addr + ·) ++ m.vague.filter fun x => !within addr n x }
+    else .error (.readOnly addr n)
 
 /-- The bytes of a value of `n` bytes, least significant first. -/
 def toBytes (n : Nat) (v : BitVec (8 * n)) : List (BitVec 8) :=
@@ -141,9 +181,21 @@ def ofBytes (n : Nat) (bs : List (BitVec 8)) : BitVec (8 * n) :=
 /-- The address is a multiple of the access size (6.4.1). -/
 def aligned (addr n : Nat) : Bool := addr % n == 0
 
-/-- Read a value of `n` bytes. -/
+/-- Read a value of `n` bytes, all of which have a value. -/
 def load (m : Mem) (addr n : Nat) : Except Fault (BitVec (8 * n)) :=
-  if aligned addr n then (m.readBytes addr n).map (ofBytes n) else .error (.misaligned addr n)
+  if aligned addr n then
+    if m.known addr n then (m.readBytes addr n).map (ofBytes n)
+    else .error (.indeterminate addr n)
+  else .error (.misaligned addr n)
+
+/-- **Read a value of `n` bytes of which some have no value**: those are taken from `o`,
+byte for byte, and the others from the memory. -/
+def loadWith (m : Mem) (addr n : Nat) (o : BitVec (8 * n)) : Except Fault (BitVec (8 * n)) :=
+  if aligned addr n then
+    (m.readBytes addr n).map fun bs =>
+      ofBytes n ((List.range n).map fun i =>
+        if m.vague.contains (addr + i) then Bits.lane 8 8 o i else bs.getD i 0)
+  else .error (.misaligned addr n)
 
 /-- Write a value of `n` bytes. -/
 def store (m : Mem) (addr n : Nat) (v : BitVec (8 * n)) : Except Fault Mem :=

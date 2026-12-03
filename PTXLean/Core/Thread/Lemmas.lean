@@ -558,6 +558,16 @@ theorem passed_pop {t t' : Thread} (h : t.pop = some t') : t'.passed = t.passed 
   · cases h
   · cases h; rfl
 
+theorem vague_freeAll (bs : List Nat) : ∀ (m : Mem), (freeAll m bs).vague = m.vague := by
+  induction bs with
+  | nil => intro m; rfl
+  | cons b bs ih =>
+    intro m
+    have := ih (m.free b)
+    simp only [freeAll, List.foldl_cons] at this ⊢
+    rw [this]
+    rfl
+
 /-- A call begins with a new frame. -/
 theorem top?_push {t t' : Thread} {m : LModule Form} {fn : Nat} {w : Windows}
     {rs : List (Option Region)} (h : t.push m fn w rs = some t') :
@@ -593,7 +603,7 @@ theorem readBytes_push {t t' : Thread} {m : LModule Form} {fn : Nat} {w : Window
 
 private theorem bases_new (fn : Nat) (rs : List (Option Region)) :
     (Frame.new fn rs).bases = (rs.filterMap id).map (·.base) := by
-  simp only [Frame.bases, Frame.new]
+  simp only [Frame.bases, Frame.new, Option.map_none, Option.getD_none, List.append_nil]
   induction rs with
   | nil => rfl
   | cons r rs ih => cases r <;> simp_all
@@ -631,6 +641,9 @@ theorem pop_push {t t' : Thread} {m : LModule Form} {fn : Nat} {w : Windows}
           List.mem_map]
         exact ⟨r, hr, rfl⟩
       rw [h1, h2, List.append_nil]
+    have hvg : (freeAll t'.local (Frame.new fn rs).bases).vague = t.local.vague := by
+      rw [vague_freeAll]
+      exact Mem.vague_allocAll (push_eq h).2.2.1
     cases hm : freeAll t'.local (Frame.new fn rs).bases
     cases hl : t.local
     simp_all

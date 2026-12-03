@@ -194,20 +194,20 @@ theorem run_addrOf (v : VarRef) {s : Exec} {t : Thread} (hv : d.hasVar v = true)
       | none   => undefined (.noStorage v) := by
   rw [Sem.addrOf, run_perform]; simp only [handle, hv, ht, ↓reduceIte]; rfl
 
-/-- A load, for a thread that is running: the bytes at the place `locate` gives, in the
-memory the thread has for that state space, or the fault. -/
+/-- A load of bytes that have a value, for a thread that is running: the bytes at the
+place `locate` gives, in the memory the thread has for that state space. (Bytes without
+one are what the oracle says, `Mem.loadWith`.) -/
 theorem within_of_var_none (acc : Access) (s : Exec) (space : StateSpace) (mem : Mem)
-    (off n : Nat) (h : acc.var = none) : within acc id s space mem off n = true := by
-  unfold within; rw [h]
+    (off n : Nat) (h : acc.var = none) (hf : s.machine.mbarFree id space off n = true) :
+    within acc id s space mem off n = true := by
+  unfold within; rw [h, hf]; rfl
 
 theorem run_load (acc : Access) (addr n : Nat) {s : Exec} {t : Thread} {mem : Mem}
     (ht : thread id s = .ok t) (hm : s.machine.mem? id (locate acc addr s).1 = some mem)
-    (hw : within acc id s (locate acc addr s).1 mem (locate acc addr s).2 n = true) :
-    run d id (Prog.perform (.load acc addr n)) s =
-      match mem.load (locate acc addr s).2 n with
-      | .ok v    => .ok (v, s)
-      | .error f => undefined (.fault (locate acc addr s).1 f) := by
-  rw [run_perform]; simp only [handle, ht, hm, hw, ↓reduceIte]; rfl
+    (hw : within acc id s (locate acc addr s).1 mem (locate acc addr s).2 n = true)
+    {v : BitVec (8 * n)} (hl : mem.load (locate acc addr s).2 n = .ok v) :
+    run d id (Prog.perform (.load acc addr n)) s = .ok (v, s) := by
+  rw [run_perform]; simp only [handle, ht, hm, hw, ↓reduceIte, hl]; rfl
 
 /-- A load that says it is to a variable and leaves it is undefined behaviour. -/
 theorem run_load_outside (acc : Access) (addr n : Nat) {s : Exec} {t : Thread} {mem : Mem}
@@ -258,12 +258,295 @@ theorem ask_ok {c : Code} {s s' : Exec} {x : c.type} (h : ask c s = .ok (x, s'))
     · cases h
 
 /-- What one effect can do to the machine: nothing, replace the state of the thread that
-performs it, or replace the memory of a state space as that thread sees it. -/
+performs it, replace the memory of a state space as that thread sees it, or replace the
+`mbarrier` objects of its CTA, with the shared memory or without. -/
 def Touched (id : ThreadId) (M M' : Machine) : Prop :=
-  M' = M ∨ (∃ t, M' = M.setThread id t) ∨ ∃ space mem, M' = M.setMem id space mem
+  M' = M ∨ (∃ t, M' = M.setThread id t) ∨ (∃ space mem, M' = M.setMem id space mem) ∨
+    (∃ ms, M' = M.setMbars id.cta ms) ∨
+    ∃ mem ms, M' = (M.setMem id .shared mem).setMbars id.cta ms
 
-/-- What one effect can change: nothing, the state of the thread that performs it, or
-memory as that thread sees it; and it uses up the oracle from the front. -/
+/-- Asking for the stack of a call changes nothing of the machine, and uses up the oracle
+from the front. -/
+theorem stackOf_ok {s s' : Exec} {x : Thread × Stack} (h : stackOf id s = .ok (x, s')) :
+    s'.machine = s.machine ∧ ∃ used, s.oracle = used ++ s'.oracle := by
+  unfold stackOf at h
+  cases ht : thread id s with
+  | error e => rw [ht] at h; cases h
+  | ok t =>
+    rw [ht] at h
+    simp only [Except.bind] at h
+    split at h
+    · cases h
+    · split at h
+      · cases h; exact ⟨rfl, [], rfl⟩
+      · cases ha : ask (.below (s.machine.launch.layout.windows.local.size + 1)) s with
+        | error e => rw [ha] at h; cases h
+        | ok r =>
+          rw [ha] at h
+          simp only at h
+          split at h
+          · cases h
+          · cases h
+            obtain ⟨hm, n, hn⟩ := ask_ok ha
+            exact ⟨hm, [n], hn⟩
+
+/-- `stacksave` changes the thread that executes it, at most. -/
+theorem stackptr_ok {s s' : Exec} {x : Nat} (h : stackptr id s = .ok (x, s')) :
+    Touched id s.machine s'.machine ∧ ∃ used, s.oracle = used ++ s'.oracle := by
+  unfold stackptr at h
+  cases hs : stackOf id s with
+  | error e => rw [hs] at h; cases h
+  | ok r =>
+    rw [hs] at h
+    cases h
+    obtain ⟨hm, used, hu⟩ := stackOf_ok hs
+    exact ⟨.inr (.inl ⟨_, congrArg (fun M : Machine => M.setThread id _) hm⟩), used, hu⟩
+
+/-- `alloca` changes the thread that executes it. -/
+theorem alloca_ok {n align : Nat} {s s' : Exec} {x : Nat} (h : alloca id n align s = .ok (x, s')) :
+    Touched id s.machine s'.machine ∧ ∃ used, s.oracle = used ++ s'.oracle := by
+  unfold alloca at h
+  split at h
+  · cases h
+  · cases hs : stackOf id s with
+    | error e => rw [hs] at h; cases h
+    | ok r =>
+      rw [hs] at h
+      simp only [Except.bind] at h
+      obtain ⟨hm, u0, hu0⟩ := stackOf_ok hs
+      cases ha : ask (.below (r.2.machine.launch.layout.windows.local.size + 1)) r.2 with
+      | error e => rw [ha] at h; cases h
+      | ok b =>
+        rw [ha] at h
+        simp only at h
+        obtain ⟨hm1, n1, hn1⟩ := ask_ok ha
+        cases hv : askBits (8 * n) b.2 with
+        | error e => rw [hv] at h; cases h
+        | ok v =>
+          rw [hv] at h
+          simp only at h
+          obtain ⟨hm2, n2, hn2⟩ := ask_ok hv
+          split at h
+          · cases h
+          · split at h
+            · cases h
+            · cases h
+              refine ⟨.inr (.inl ⟨_, congrArg (fun M : Machine => M.setThread id _)
+                (hm2.trans (hm1.trans hm))⟩), u0 ++ [n1, n2], ?_⟩
+              show s.oracle = (u0 ++ [n1, n2]) ++ v.2.oracle
+              rw [hu0, hn1, hn2]
+              simp
+
+/-- `stackrestore` changes the thread that executes it. -/
+theorem restore_ok {p : Nat} {s s' : Exec} {x : Unit} (h : restore id p s = .ok (x, s')) :
+    Touched id s.machine s'.machine ∧ ∃ used, s.oracle = used ++ s'.oracle := by
+  unfold restore at h
+  cases ht : thread id s with
+  | error e => rw [ht] at h; cases h
+  | ok t =>
+    rw [ht] at h
+    simp only [Except.bind] at h
+    split at h
+    · cases h
+    · split at h
+      · cases h; exact ⟨.inr (.inl ⟨_, rfl⟩), [], rfl⟩
+      · cases h
+
+/-- Delivering signals changes nothing of the machine, and uses up the oracle from the
+front. -/
+theorem deliver_ok : ∀ (fuel : Nat) (o : Mbar) (acc : List (Mbar.Signal × Nat)) {s s' : Exec}
+    {x : Mbar × List (Mbar.Signal × Nat)}, deliver fuel o acc s = .ok (x, s') →
+    s'.machine = s.machine ∧ ∃ used, s.oracle = used ++ s'.oracle
+  | 0, o, acc, s, s', x, h => by cases h; exact ⟨rfl, [], rfl⟩
+  | fuel + 1, o, acc, s, s', x, h => by
+    simp only [deliver] at h
+    split at h
+    · cases h; exact ⟨rfl, [], rfl⟩
+    · cases hq : ask (.below (o.signals.length + 1)) s with
+      | error e => rw [hq] at h; cases h
+      | ok z =>
+        obtain ⟨i, s1⟩ := z
+        rw [hq] at h
+        simp only [Except.bind] at h
+        obtain ⟨hm, n, hn⟩ := ask_ok hq
+        split at h
+        · cases h; exact ⟨hm, [n], hn⟩
+        · split at h
+          · next e _ => cases e <;> cases h
+          · obtain ⟨hm2, u, hu⟩ := deliver_ok fuel _ _ h
+            exact ⟨hm2.trans hm, n :: u, by rw [hn, hu]; rfl⟩
+
+/-- **What the kernel delivers is deliveries of signals at places, one after the other**
+(`Mbar.landAll`): the object the handler goes on with is the object with the pending
+signals at some places delivered in turn. So an operation of the handler on an object is
+one of `Mbar.atOps`, with these places. -/
+theorem deliver_landAll : ∀ (fuel : Nat) (o : Mbar) (acc : List (Mbar.Signal × Nat))
+    {s s' : Exec} {x : Mbar × List (Mbar.Signal × Nat)}, deliver fuel o acc s = .ok (x, s') →
+    ∃ is, Mbar.landAll is o = .ok x.1
+  | 0, o, acc, s, s', x, h => by cases h; exact ⟨[], rfl⟩
+  | fuel + 1, o, acc, s, s', x, h => by
+    simp only [deliver] at h
+    split at h
+    · cases h; exact ⟨[], rfl⟩
+    · cases hq : ask (.below (o.signals.length + 1)) s with
+      | error e => rw [hq] at h; cases h
+      | ok z =>
+        obtain ⟨i, s1⟩ := z
+        rw [hq] at h
+        simp only [Except.bind] at h
+        split at h
+        · cases h; exact ⟨[], rfl⟩
+        · next j _ =>
+          split at h
+          · next e _ => cases e <;> cases h
+          · next y hy =>
+            obtain ⟨is, his⟩ := deliver_landAll fuel _ _ h
+            exact ⟨j :: is, by simp only [Mbar.landAll, hy, Except.bind]; exact his⟩
+
+/-- Finding the object an operation is on, with its signals delivered, changes nothing of
+the machine. -/
+theorem mbarLive_ok {space : Option StateSpace} {addr : Nat} {s s' : Exec}
+    {y : Nat × Cta × Mbar × Mbar.Seen} (h : mbarLive id space addr s = .ok (y, s')) :
+    s'.machine = s.machine ∧ ∃ used, s.oracle = used ++ s'.oracle := by
+  simp only [mbarLive] at h
+  cases hob : mbarObj id space addr s with
+  | error e => rw [hob] at h; cases h
+  | ok z =>
+    rw [hob] at h
+    simp only [Except.bind] at h
+    cases hd : deliver z.2.2.signals.length z.2.2 [] s with
+    | error e => rw [hd] at h; cases h
+    | ok w =>
+      obtain ⟨x, s1⟩ := w
+      rw [hd] at h
+      cases h
+      exact deliver_ok _ _ _ hd
+
+/-- What an operation on an `mbarrier` object can change: the objects of the CTA, and with
+`inval` its shared memory; and it uses up the oracle from the front. -/
+theorem mbar_ok {space : Option StateSpace} {addr : Nat} {op : MbarOp} {s s' : Exec}
+    {x : Mbar.Seen × op.result} (h : mbar id space addr op s = .ok (x, s')) :
+    Touched id s.machine s'.machine ∧ ∃ used, s.oracle = used ++ s'.oracle := by
+  cases op with
+  | init count =>
+    simp only [mbar] at h
+    cases hat : mbarAt id space addr s with
+    | error e => rw [hat] at h; cases h
+    | ok y =>
+      rw [hat] at h
+      simp only [Except.bind] at h
+      split at h
+      · cases h
+      · split at h
+        · cases h
+        · split at h
+          · next e _ => cases e <;> cases h
+          · cases h; exact ⟨.inr (.inr (.inr (.inl ⟨_, rfl⟩))), [], rfl⟩
+  | inval =>
+    simp only [mbar] at h
+    cases hl : mbarLive id space addr s with
+    | error e => rw [hl] at h; cases h
+    | ok z =>
+      obtain ⟨y, s1⟩ := z
+      rw [hl] at h
+      simp only [Except.bind] at h
+      obtain ⟨hm1, u1, hu1⟩ := mbarLive_ok hl
+      split at h
+      · cases h
+      · cases hq : askBits (8 * Mbar.size) s1 with
+        | error e => rw [hq] at h; cases h
+        | ok w =>
+          obtain ⟨b, s2⟩ := w
+          rw [hq] at h
+          simp only at h
+          obtain ⟨hm, n, hn⟩ := ask_ok hq
+          split at h
+          · cases h
+          · next mem _ =>
+            cases h
+            refine ⟨.inr (.inr (.inr (.inr ⟨mem, y.2.1.mbars.remove y.1, ?_⟩))), u1 ++ [n], ?_⟩
+            · show (s2.machine.setMem id .shared mem).setMbars id.cta _ = _
+              rw [hm, hm1]
+            · rw [hu1, hn, List.append_assoc]; rfl
+  | expect n =>
+    simp only [mbar] at h
+    cases hl : mbarLive id space addr s with
+    | error e => rw [hl] at h; cases h
+    | ok z =>
+      obtain ⟨y, s1⟩ := z
+      rw [hl] at h
+      simp only [Except.bind] at h
+      obtain ⟨hm1, u1, hu1⟩ := mbarLive_ok hl
+      split at h
+      · next e _ => cases e <;> cases h
+      · cases h; exact ⟨.inr (.inr (.inr (.inl ⟨_, by rw [← hm1]; rfl⟩))), u1, hu1⟩
+  | complete n =>
+    simp only [mbar] at h
+    cases hl : mbarLive id space addr s with
+    | error e => rw [hl] at h; cases h
+    | ok z =>
+      obtain ⟨y, s1⟩ := z
+      rw [hl] at h
+      simp only [Except.bind] at h
+      obtain ⟨hm1, u1, hu1⟩ := mbarLive_ok hl
+      split at h
+      · next e _ => cases e <;> cases h
+      · cases h; exact ⟨.inr (.inr (.inr (.inl ⟨_, by rw [← hm1]; rfl⟩))), u1, hu1⟩
+  | arrive count drop noComplete sync =>
+    simp only [mbar] at h
+    cases hl : mbarLive id space addr s with
+    | error e => rw [hl] at h; cases h
+    | ok z =>
+      obtain ⟨y, s1⟩ := z
+      rw [hl] at h
+      simp only [Except.bind] at h
+      obtain ⟨hm1, u1, hu1⟩ := mbarLive_ok hl
+      split at h
+      · next e _ => cases e <;> cases h
+      · cases hq : askBits 64 s1 with
+        | error e => rw [hq] at h; cases h
+        | ok w =>
+          obtain ⟨b, s2⟩ := w
+          rw [hq] at h
+          simp only at h
+          obtain ⟨hm, n, hn⟩ := ask_ok hq
+          split at h
+          · cases h
+            exact ⟨.inr (.inr (.inr (.inl ⟨_, by rw [← hm1, ← hm]; rfl⟩))), u1 ++ [n],
+              by rw [hu1, hn, List.append_assoc]; rfl⟩
+          · cases h
+  | test probe sync =>
+    simp only [mbar] at h
+    cases hl : mbarLive id space addr s with
+    | error e => rw [hl] at h; cases h
+    | ok z =>
+      obtain ⟨y, s1⟩ := z
+      rw [hl] at h
+      simp only [Except.bind] at h
+      obtain ⟨hm1, u1, hu1⟩ := mbarLive_ok hl
+      split at h
+      · cases h
+      · cases h; exact ⟨.inr (.inr (.inr (.inl ⟨_, by rw [← hm1]; rfl⟩))), u1, hu1⟩
+      · cases h; exact ⟨.inr (.inr (.inr (.inl ⟨_, by rw [← hm1]; rfl⟩))), u1, hu1⟩
+
+/-- What attaching a signal to an object can change: the objects of the CTA. -/
+theorem track_ok {space : Option StateSpace} {addr op bytes : Nat} {s s' : Exec}
+    {x : Mbar.Seen} (h : track id space addr op bytes s = .ok (x, s')) :
+    Touched id s.machine s'.machine ∧ ∃ used, s.oracle = used ++ s'.oracle := by
+  simp only [track] at h
+  cases hl : mbarLive id space addr s with
+  | error e => rw [hl] at h; cases h
+  | ok z =>
+    obtain ⟨y, s1⟩ := z
+    rw [hl] at h
+    simp only [Except.bind] at h
+    obtain ⟨hm1, u1, hu1⟩ := mbarLive_ok hl
+    cases h
+    exact ⟨.inr (.inr (.inr (.inl ⟨_, by rw [← hm1]; rfl⟩))), u1, hu1⟩
+
+/-- What one effect can change: nothing, the state of the thread that performs it, memory
+as that thread sees it, or the `mbarrier` objects of its CTA; and it uses up the oracle
+from the front. -/
 theorem handle_ok {ι : Type} (e : Eff ι) {s s' : Exec} {x : ι}
     (h : handle d id e s = .ok (x, s')) :
     Touched id s.machine s'.machine ∧ ∃ used, s.oracle = used ++ s'.oracle := by
@@ -364,6 +647,16 @@ theorem handle_ok {ι : Type} (e : Eff ι) {s s' : Exec} {x : ι}
       cases ha : arrived id a count aligned waits t s.machine with
       | error err => rw [ha] at h; cases h
       | ok t' => rw [ha] at h; cases h; exact ⟨.inr (.inl ⟨_, rfl⟩), [], rfl⟩
+  | bring a count aligned b =>
+    simp only [handle] at h
+    cases ht : thread id s with
+    | error err => rw [ht] at h; cases h
+    | ok t =>
+      rw [ht] at h
+      simp only [Except.bind] at h
+      cases ha : arrived id a count aligned true t s.machine with
+      | error err => rw [ha] at h; cases h
+      | ok t' => rw [ha] at h; cases h; exact ⟨.inr (.inl ⟨_, rfl⟩), [], rfl⟩
   | initiate dst n =>
     simp only [handle] at h
     cases ht : thread id s with
@@ -418,8 +711,17 @@ theorem handle_ok {ι : Type} (e : Eff ι) {s s' : Exec} {x : ι}
       split at h
       · cases h
       · split at h
-        · split at h <;> cases h
-          exact same rfl
+        · split at h
+          · cases h; exact same rfl
+          · cases ho : askBits (8 * n) s with
+            | error err => rw [ho] at h; cases h
+            | ok r =>
+              rw [ho] at h
+              simp only at h
+              split at h
+              · cases h; exact asked (c := .bits (8 * n)) ho
+              · cases h
+          · cases h
         · cases h
   | store acc addr n v =>
     simp only [handle] at h
@@ -432,33 +734,83 @@ theorem handle_ok {ι : Type} (e : Eff ι) {s s' : Exec} {x : ι}
       · cases h
       · split at h
         · split at h <;> cases h
-          exact ⟨.inr (.inr ⟨_, _, rfl⟩), [], rfl⟩
+          exact ⟨.inr (.inr (.inl ⟨_, _, rfl⟩)), [], rfl⟩
         · cases h
+  | discard acc addr n =>
+    simp only [handle] at h
+    cases ht : thread id s with
+    | error err => rw [ht] at h; cases h
+    | ok t =>
+      rw [ht] at h
+      simp only [Except.bind] at h
+      split at h
+      · cases h
+      · split at h
+        · cases h
+        · split at h <;> cases h
+          exact ⟨.inr (.inr (.inl ⟨.global, _, rfl⟩)), [], rfl⟩
+  | mbar space addr op =>
+    simp only [handle] at h
+    cases ht : thread id s with
+    | error err => rw [ht] at h; cases h
+    | ok t => rw [ht] at h; exact mbar_ok h
+  | issue =>
+    simp only [handle] at h
+    cases ht : thread id s with
+    | error err => rw [ht] at h; cases h
+    | ok t => rw [ht] at h; cases h; exact ⟨.inr (.inl ⟨_, rfl⟩), [], rfl⟩
+  | track space addr op bytes =>
+    simp only [handle] at h
+    cases ht : thread id s with
+    | error err => rw [ht] at h; cases h
+    | ok t => rw [ht] at h; exact track_ok h
+  | pendingOf state =>
+    simp only [handle] at h
+    cases ht : thread id s with
+    | error err => rw [ht] at h; cases h
+    | ok t =>
+      rw [ht] at h
+      simp only [Except.bind] at h
+      split at h <;> cases h
+      exact same rfl
+  | fence f =>
+    simp only [handle] at h
+    cases ht : thread id s with
+    | error err => rw [ht] at h; cases h
+    | ok t => rw [ht] at h; cases h; exact same rfl
+  | stackptr => exact stackptr_ok h
+  | alloca n align => exact alloca_ok h
+  | restore p => exact restore_ok h
   | choose c ok => exact asked h
   | fail f => cases h
 
 /-- A relation between machines that every machine has to itself, that is transitive, and
-that holds from a machine to the one where the state of the executing thread or the memory
-it sees is replaced, holds from the start of a run to its end. -/
+that holds from a machine to the one where the state of the executing thread, the memory
+it sees or the `mbarrier` objects of its CTA are replaced, holds from the start of a run
+to its end. -/
 theorem run_machine (R : Machine → Machine → Prop) (refl : ∀ M, R M M)
     (trans : ∀ {a b c}, R a b → R b c → R a c) (set : ∀ M t, R M (M.setThread id t))
     (mem : ∀ M space m, R M (M.setMem id space m))
+    (mbars : ∀ M ms, R M (M.setMbars id.cta ms))
     (p : Prog Eff α) {s s' : Exec} {a : α} (h : run d id p s = .ok (a, s')) :
     R s.machine s'.machine :=
   Prog.run_rel (handle d id) (fun s s' => R s.machine s'.machine)
     (fun _ => refl _) trans
     (fun e _ _ _ he => by
-      rcases (handle_ok e he).1 with h | ⟨t, h⟩ | ⟨space, m, h⟩ <;> rw [h]
+      rcases (handle_ok e he).1 with h | ⟨t, h⟩ | ⟨space, m, h⟩ | ⟨ms, h⟩ | ⟨m, ms, h⟩ <;> rw [h]
       · exact refl _
       · exact set _ t
-      · exact mem _ space m)
+      · exact mem _ space m
+      · exact mbars _ ms
+      · exact trans (mem _ _ m) (mbars _ ms))
     p h
 
 /-- The launch record does not change. -/
 theorem run_launch (p : Prog Eff α) {s s' : Exec} {a : α} (h : run d id p s = .ok (a, s')) :
     s'.machine.launch = s.machine.launch :=
   run_machine (fun M M' => M'.launch = M.launch) (fun _ => rfl) (fun h1 h2 => h2.trans h1)
-    (fun _ _ => Machine.launch_setThread _ _ _) (fun _ _ _ => Machine.launch_setMem _ _ _ _) p h
+    (fun _ _ => Machine.launch_setThread _ _ _) (fun _ _ _ => Machine.launch_setMem _ _ _ _)
+    (fun _ _ => rfl) p h
 
 /-- The state of every other thread does not change: its calls, its registers and its
 local memory. -/
@@ -467,7 +819,8 @@ theorem run_thread_of_ne (p : Prog Eff α) {s s' : Exec} {a : α} {id' : ThreadI
     s'.machine.thread? id' = s.machine.thread? id' :=
   run_machine (fun M M' => M'.thread? id' = M.thread? id') (fun _ => rfl)
     (fun h1 h2 => h2.trans h1) (fun _ t => Machine.thread?_setThread_of_ne _ t hne)
-    (fun _ space m => Machine.thread?_setMem_of_ne _ space m hne) p h
+    (fun _ space m => Machine.thread?_setMem_of_ne _ space m hne)
+    (fun _ _ => Machine.thread?_setMbars _ _ _ _) p h
 
 /-- The oracle is only used up, from the front. -/
 theorem run_oracle (p : Prog Eff α) {s s' : Exec} {a : α} (h : run d id p s = .ok (a, s')) :
@@ -595,6 +948,10 @@ theorem admitted_choose (c : Code) (ok : c.type → Prop) (s : Exec) :
     Admitted d id (Sem.arrive a count aligned waits) s :=
   (admitted_perform (.arrive a count aligned waits) s).mpr fun _ _ _ => trivial
 
+@[simp] theorem admitted_bring (a : Nat) (count : Option Nat) (aligned : Bool) (b : Brought)
+    (s : Exec) : Admitted d id (Sem.bring a count aligned b) s :=
+  (admitted_perform (.bring a count aligned b) s).mpr fun _ _ _ => trivial
+
 @[simp] theorem admitted_initiate (dst n : Nat) (s : Exec) :
     Admitted d id (Sem.initiate dst n) s :=
   (admitted_perform (.initiate dst n) s).mpr fun _ _ _ => trivial
@@ -604,6 +961,42 @@ theorem admitted_choose (c : Code) (ok : c.type → Prop) (s : Exec) :
 
 @[simp] theorem admitted_await (n : Nat) (s : Exec) : Admitted d id (Sem.await n) s :=
   (admitted_perform (.await n) s).mpr fun _ _ _ => trivial
+
+@[simp] theorem admitted_mbar (space : Option StateSpace) (addr : Nat) (op : MbarOp) (s : Exec) :
+    Admitted d id (Sem.mbar space addr op) s := by
+  unfold Sem.mbar
+  rw [admitted_bind]
+  exact ⟨(admitted_perform _ s).mpr fun _ _ _ => trivial, fun _ _ _ => admitted_pure _ _⟩
+
+@[simp] theorem admitted_issue (s : Exec) : Admitted d id Sem.issue s :=
+  (admitted_perform .issue s).mpr fun _ _ _ => trivial
+
+@[simp] theorem admitted_track (space : Option StateSpace) (addr op bytes : Nat) (s : Exec) :
+    Admitted d id (Sem.track space addr op bytes) s := by
+  unfold Sem.track
+  rw [admitted_bind]
+  exact ⟨(admitted_perform _ s).mpr fun _ _ _ => trivial, fun _ _ _ => admitted_pure _ _⟩
+
+@[simp] theorem admitted_pendingOf (state : BitVec 64) (s : Exec) :
+    Admitted d id (Sem.pendingOf state) s :=
+  (admitted_perform (.pendingOf state) s).mpr fun _ _ _ => trivial
+
+@[simp] theorem admitted_fence (f : Fence) (s : Exec) : Admitted d id (Sem.fence f) s :=
+  (admitted_perform (.fence f) s).mpr fun _ _ _ => trivial
+
+@[simp] theorem admitted_discard (acc : Access) (addr n : Nat) (s : Exec) :
+    Admitted d id (Sem.discard acc addr n) s :=
+  (admitted_perform (.discard acc addr n) s).mpr fun _ _ _ => trivial
+
+@[simp] theorem admitted_stackptr (s : Exec) : Admitted d id Sem.stackptr s :=
+  (admitted_perform .stackptr s).mpr fun _ _ _ => trivial
+
+@[simp] theorem admitted_alloca (n align : Nat) (s : Exec) :
+    Admitted d id (Sem.alloca n align) s :=
+  (admitted_perform (.alloca n align) s).mpr fun _ _ _ => trivial
+
+@[simp] theorem admitted_restore (p : Nat) (s : Exec) : Admitted d id (Sem.restore p) s :=
+  (admitted_perform (.restore p) s).mpr fun _ _ _ => trivial
 
 @[simp] theorem admitted_accuracy (name : String) (s : Exec) :
     Admitted d id (Sem.accuracy name) s :=

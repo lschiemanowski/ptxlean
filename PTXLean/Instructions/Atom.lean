@@ -72,7 +72,7 @@ namespace Atom
 /-- `atom{.sem}{.scope}.global.add.t dst, [addr], src`. -/
 structure Form where
   /-- The `.sem` and the `.scope` of the operation. -/
-  atomic : Atomic
+  atomic : Sync
   t      : DataType
   dst    : LAtom
   addr   : Addr

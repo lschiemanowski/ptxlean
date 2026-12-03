@@ -83,7 +83,7 @@ The last column of each table:
 | `ld.global.nc` | M. The "non-coherent read-only cache" may hold what the memory held before a store of the same launch | ? 6 |
 | `ldu` | M, with the promise that "the address is guaranteed to be the same across all threads in the warp" | ? 4 |
 | `st.bulk` | M: zeros to shared memory | fits |
-| `discard` | M: "a weak write of an unstable indeterminate value: reads [...] may return different bit patterns each time" | + 2 |
+| `discard` (pilot, 2026-12-03) | M with bytes that have no value (`Mem.vague`): "a weak write of an unstable indeterminate value: reads [...] may return different bit patterns each time" | fits |
 | `isspacep`, `cvta`, `mapa`, `getctarank` | R, the windows of the layout and the slices of a cluster (`ctx`) | fits |
 | `cp.async`, `cp.async.commit_group`, `cp.async.wait_group`, `cp.async.wait_all` (pilots) | M, A | fits |
 | `cp.async.bulk`, `cp.reduce.async.bulk`, `cp.async.bulk.tensor`, `cp.reduce.async.bulk.tensor`, `cp.async.bulk.commit_group`, `cp.async.bulk.wait_group`, `st.async` | M, A with groups of their own for bulk copies; completion through an `mbarrier`; the shared memory of another CTA of the cluster as destination; a tensor map read from memory | ? 1, + 1 |
@@ -116,11 +116,11 @@ The last column of each table:
 | Instructions | Needs | |
 |---|---|---|
 | `bar.sync`, `barrier.sync` (pilots) | B | fits |
-| `bar.arrive`, `barrier.arrive` | B with an arrival that does not wait (`Arrival.waits`, which is there); the arrival as an event of the trace | + 3 |
-| `bar.red`, `barrier.red` | B, and a predicate each arriving thread brings, reduced when the barrier completes | + 3 |
+| `bar.arrive`, `barrier.arrive` (pilot, 2026-12-03) | B with an arrival that does not wait (`Arrival.waits`); the arrival as an event of the trace | fits |
+| `bar.red`, `barrier.red` (pilot, 2026-12-03) | B, and a predicate each arriving thread brings (`Arrival.brings`), reduced when the barrier completes | fits |
 | `bar.warp.sync` | G, bringing nothing | fits |
 | `barrier.cluster.arrive`, `barrier.cluster.wait` | a barrier of the cluster: arrivals of the threads of all its CTAs | + 3 |
-| `membar`, `fence` | no state in a sequentially consistent memory; an event for the order of the trace. With `.proxy`: the same | + 1 |
+| `membar`, `fence` (pilot, 2026-12-03) | no state in a sequentially consistent memory; an event for the order of the trace (`Eff.fence`, the event `fence`). With `.proxy.async`: the same, and it orders what the generic proxy did before a tracked copy | fits |
 | `atom` (pilot for `.add`), `red` | M, atomic because an instruction is one step. With `.cta` or `.cluster` as scope one step is not the meaning | ? 5 |
 | `red.async` | as `st.async` | ? 1 |
 | `vote.sync` (pilot), `match.sync`, `redux.sync`; `vote` (removed, decoded) | G | fits |
@@ -156,7 +156,7 @@ The last column of each table:
 
 | Instructions | Needs | |
 |---|---|---|
-| `alloca`, `stacksave`, `stackrestore` | local memory a call allocates while it runs, and a stack pointer in its frame | + 4 |
+| `alloca`, `stacksave`, `stackrestore` (pilots, 2026-12-03) | local memory a call allocates while it runs, and a stack pointer in its frame (`Frame.stack`) | fits |
 
 ### 9.7.20 Video instructions
 
@@ -169,20 +169,32 @@ The last column of each table:
 | Instructions | Needs | |
 |---|---|---|
 | `nanosleep`, `pmevent`, `trace.mark` | nothing a program can see: time, and counters of the profiler | fits (no effect) |
-| `trap`, `brkpt` | the launch stops, or is suspended for a debugger | + 5 |
+| `trap` (pilot, 2026-12-03), `brkpt` | the launch stops (`Failure.aborted`), or is suspended for a debugger | fits; `brkpt` stays outside |
 | `setmaxnreg` | "a hint"; `.inc` "blocks the execution until enough registers are available" in a pool of the CTA | ? 3 |
 
 ## 3. Additions that are small and named
 
-Each is a field or a case in a structure the core has, with no new mechanism. None is
-built.
+Each is a field or a case in a structure the core has, with no new mechanism. **Built on
+2026-12-03**, each with a first instruction that uses it, except where said: the cluster
+barrier of point 3 is not, and of point 1 the loads and stores that name a
+synchronization are not decoded as defined yet (the field is there, and the trace reads
+it).
+
+| | What the core has now | First use |
+|---|---|---|
+| 1 | `Access.sync` and `Access.proxy`, the same in `Trace.Op`; two operations are morally strong if both are strong (atomic, or a load or a store that names a synchronization), each with a scope that includes the thread of the other, through the same proxy, on the same bytes (8.7) | the chunks of `cp.async.bulk` are of the asynchronous proxy; the trace reads the proxy from the operation |
+| 2 | `Mem.vague`, the fault `indeterminate`, `Mem.loadWith`; the effect `discard`; a load of such bytes asks the oracle | `discard` |
+| 3 | `Arrival.brings`, the effect `bring`, `Step.reduce` when a barrier completes; the events `arrive` and who waited, in the trace | `bar.red`, `bar.arrive` |
+| 4 | `Frame.stack`, the effects `stackptr`, `alloca`, `restore` | `stacksave`, `alloca`, `stackrestore` |
+| 5 | `Failure.aborted` | `trap` (and `exit`, which needed nothing new) |
 
 1. **The synchronization of a plain access, and fences, for the trace.** `Access` says of
    an atomic operation its `.sem` and scope, and the comment of the structure lists as to
    come "the synchronization of a load or a store (`.volatile`, `.relaxed`, `.acquire`,
    `.release`, `.mmio`) with its scope, and `.shared::cluster`". The memory of the model
    is sequentially consistent, so none of them changes a step. They change which pairs of
-   operations are morally strong, so `Trace.Op` needs them, and a `fence` needs an event.
+   operations are morally strong, so `Trace.Op` needs them, and a `fence` needs an event
+   (the event is built, 2026-12-03, with `membar` and `fence`; the rest is not).
    Also here: the proxy of an access (generic, async, tensormap), which is a field of the
    same kind.
 2. **Indeterminate bytes** (`discard`, and the bytes `cp.async.bulk` with `.ignore_oob`
@@ -225,7 +237,20 @@ instructions are behind it, and what is proposed.
    last". The second keeps `Step` as it is and puts the condition on the oracle; it needs
    fairness in `Run` to prove that a loop around `try_wait` ends.
 
-   Proposed: build it before the lock. `ptxas` takes `mbarrier` from `sm_80` and bulk
+   On an RTX 5090 (`scripts/probes/mbarrier.py`, 2026-12-02): a thread that starts a
+   bulk copy tracked by an `mbarrier` and asks at once with `test_wait` was answered no
+   in all of 240 launches, and `try_wait` answered yes after 1 to 7 rounds, more for
+   larger copies.
+
+   Decided on 2026-12-02 (`docs/design.md`, section 10, point 4), and begun: the object
+   and the operations of a thread are built (`PTXLean/Core/Memory/Mbarrier.lean`,
+   `PTXLean/Instructions/Mbarrier.lean`), with the ordering a release arrival and an
+   acquire wait give in the trace; and the signals of tracked operations, delivered
+   through the oracle before the next operation on the object, with `cp.async.bulk` from
+   global memory to the shared memory of the CTA as the first source, and the theorem
+   that this has the answers of a delivery at any time (`Mbar.anytime_eq`).
+
+   As proposed: build it before the lock. `ptxas` takes `mbarrier` from `sm_80` and bulk
    copies from `sm_90`, the RTX 5090 has both, and a kernel of an inference engine written
    for this hardware uses them. This is the one family that is in scope, on the test
    device, and not covered.
@@ -238,7 +263,7 @@ instructions are behind it, and what is proposed.
 
    Proposed: not before the lock. `ptxas` takes `wgmma` for `sm_90a` only, so nothing of
    it can be run on either test device. Begin as `unsupported`, and reopen the core for
-   it if a Hopper device is ever a target.
+   it if a Hopper device is ever a target. **Confirmed on 2026-12-03.**
 
 3. **Tensor Memory, and instructions that block on a pool** (`tcgen05`; `setmaxnreg`).
    A third memory of a CTA with an allocator, and instructions that wait until a
@@ -246,6 +271,7 @@ instructions are behind it, and what is proposed.
 
    Proposed: not before the lock, for the same reason: `ptxas` takes `tcgen05` for
    `sm_100a` and not for `sm_120` (`setmaxnreg`: the `a` and `f` targets only). Begin as `unsupported`.
+   **Confirmed on 2026-12-03.**
 
 4. **What the threads of a warp do together when no instruction says so**
    (`activemask`; the promises of `.uni` and `ldu`). The model schedules threads one by
@@ -256,13 +282,18 @@ instructions are behind it, and what is proposed.
    Proposed: decide before the lock, because the answer may be a field of the step. The
    candidates: `activemask` as an answer of the oracle that contains the thread itself and
    no thread that has exited; the promise of `.uni` as a condition on the trace, like
-   `Uniform`, and no change of a step.
+   `Uniform`, and no change of a step. **Confirmed on 2026-12-03. Not built:** the answer
+   for `activemask` has to be held to the threads of the warp that have not exited, which
+   an instruction cannot see, so it needs an effect of its own; that is one more small
+   addition to the core before the lock.
 
 5. **The scope of an atomic operation.** With `.cta` or `.cluster` two operations of
    threads outside each other's scope are not atomic to each other (already listed for
    pilot 8). Proposed: a condition on the trace (the operations on a word all have a
    scope that contains the threads that perform them), and no change of a step. To
-   confirm with addition 1, which carries the scope.
+   confirm with addition 1, which carries the scope. **Confirmed on 2026-12-03**, and the
+   condition is one the trace has: `RaceFree` asks of two conflicting operations that are
+   not ordered that each is strong with a scope that includes the thread of the other.
 
 6. **What happens outside the launch** (`griddepcontrol`, `clusterlaunchcontrol`,
    `ld.global.nc`). The machine is one launch with the
@@ -274,7 +305,7 @@ instructions are behind it, and what is proposed.
    does. Then `griddepcontrol` has no effect; `ld.global.nc` is a load from memory no
    thread of the launch writes, else undefined; `clusterlaunchcontrol.try_cancel` stays
    `unsupported`, because with it a launch does not consist of the threads the core
-   starts.
+   starts. **Confirmed on 2026-12-03**; to be written down with `Trust`.
 
 ## 5. Proposed to stay outside
 
@@ -294,6 +325,10 @@ instructions are behind it, and what is proposed.
 * So the lock waits on decision 1, on the confirmation of 4 to 6, and on the five
   additions of section 3, of which 1 and 3 touch `Trace` and should come before
   agents write the instructions that use them.
+* State on 2026-12-03: decision 1 is built in its main part, 2 to 6 are confirmed, and
+  the five additions are built. Left of all this: the effect for `activemask` (decision 4), the barrier of a cluster (which
+  needs the cluster in the launch), and what is listed for `mbarrier`. The full list is
+  in `TODO.md`, "Left of the coverage pass before the lock".
 
 ## 7. Which targets `ptxas` takes the families on
 

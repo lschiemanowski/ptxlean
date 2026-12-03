@@ -501,6 +501,18 @@ theorem broken_of_uncounted {M : Machine} {th : Thread} {x : Arrival}
   unfold broken
   simp [hth, hwait, hc]
 
+/-- A thread that waits at a barrier for the other warps is not one that only meets its
+own warp there. -/
+theorem passes?_of_waits {M : Machine} {th : Thread} {x : Arrival}
+    (hth : M.thread? id = some th) (hwait : th.arrivals.find? (·.waits) = some x) :
+    passes? M id = none := by
+  have hany : th.arrivals.any (·.waits) = true := by
+    rw [List.any_eq_true]
+    exact ⟨x, List.mem_of_find?_eq_some hwait, List.find?_some hwait⟩
+  unfold passes? meets?
+  rw [hth]
+  simp only [Option.bind_some, hany, ↓reduceIte, Option.map_none]
+
 /-- **While a thread of the CTA that has not exited has not arrived, a thread that waits
 at a barrier without a count cannot step.** With the laws of an arrival and of the step
 that completes, this is what an induction over the schedules of a kernel needs: a thread
@@ -525,22 +537,24 @@ theorem not_ready_of_fresh {s : Exec} (hp : parked sem m s.machine id = true) {a
     rw [participants_none_of_fresh hk hrun hno hcount]
     rfl
   unfold ready
-  rw [if_pos hp, hcomp, broken_of_uncounted hth hwait hc]
+  rw [if_pos hp, hcomp, passes?_of_waits hth hwait, broken_of_uncounted hth hwait hc]
   rfl
 
 /-- **The step of a parked thread whose barrier is complete for it has exactly one
 outcome**: the state with the barrier completed. With an aligned arrival among them, no
-thread that was asked for may have exited. -/
+thread that was asked for may have exited. The arrivals are of `bar.sync` and
+`bar.arrive`: none brings a predicate to be reduced. -/
 theorem takes_release {s : Exec} (hp : parked sem m s.machine id = true) {a : Nat}
     {ps : List (Nat × Arrival)} (hc : completes? s.machine id = some (a, ps))
     (hal : (ps.any (·.2.aligned) && missing s.machine id.cta ps) = false)
+    (hb : ∀ y ∈ ps, y.2.brings = none)
     (out : Except Failure Exec) :
     Takes sem m id s out ↔ out = .ok { s with machine := release s.machine id.cta a ps } := by
   have hstep : step sem m id s = .ok { s with machine := release s.machine id.cta a ps } := by
     rw [step_of_parked hp]
     unfold resume
     rw [hc]
-    simp only [hal, Bool.false_eq_true, ↓reduceIte]
+    simp only [hal, mixed_of_none hb, reduce_of_none _ _ hb, Bool.false_eq_true, ↓reduceIte]
   have hready : ready sem m id s = true := by
     unfold ready
     rw [if_pos hp, hc]

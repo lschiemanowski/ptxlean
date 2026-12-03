@@ -73,6 +73,14 @@ variable {Form : Type u} {sem : Semantics Form} {m : LModule Form} {id id' : Thr
     (enter id s).machine.shared? c = s.machine.shared? c :=
   Machine.shared?_markStarted _ _ _
 
+@[simp] theorem mbars?_enter (s : Exec) (c : Nat) :
+    (enter id s).machine.mbars? c = s.machine.mbars? c :=
+  Machine.mbars?_markStarted _ _ _
+
+@[simp] theorem mbars?_setDest (t : DataType) (a : LAtom) (v : BitVec t.width) (s : Exec)
+    (c : Nat) : (Interp.setDest id t a v s).machine.mbars? c = s.machine.mbars? c := by
+  unfold Interp.setDest; split <;> simp [Interp.setThread]
+
 @[simp] theorem global_setDest (t : DataType) (a : LAtom) (v : BitVec t.width) (s : Exec) :
     (Interp.setDest id t a v s).machine.global = s.machine.global := by
   unfold Interp.setDest; split <;> simp [Interp.setThread]
@@ -138,6 +146,10 @@ theorem thread?_onThread_of_ne (g : Thread → Thread) (s : Exec) (h : id ≠ id
 
 @[simp] theorem shared?_onThread (g : Thread → Thread) (s : Exec) (c : Nat) :
     (onThread id g s).machine.shared? c = s.machine.shared? c := by
+  unfold onThread; split <;> simp [Interp.setThread]
+
+@[simp] theorem mbars?_onThread (g : Thread → Thread) (s : Exec) (c : Nat) :
+    (onThread id g s).machine.mbars? c = s.machine.mbars? c := by
   unfold onThread; split <;> simp [Interp.setThread]
 
 @[simp] theorem launch_onThread (g : Thread → Thread) (s : Exec) :
@@ -238,7 +250,8 @@ theorem own_setDest (t : DataType) (a : LAtom) (v : BitVec t.width) (s : Exec) :
     · exact Own.refl _ _
 
 /-- **What a step of thread `id` from `s` to `s'` left as it was**: global, constant and
-parameter memory, the shared memory of every CTA, the launch record, the answers of the
+parameter memory, the shared memory and the `mbarrier` objects of every CTA, the launch
+record, the answers of the
 oracle, and every other thread; and of the thread itself, if it still runs, its local
 memory and its carry flag (`Own`). These and no more: whether a CTA has started is not
 among them, and a step sets that for the CTA of its thread (`Step.thread_started`). -/
@@ -247,17 +260,19 @@ structure Kept (id : ThreadId) (s s' : Exec) : Prop where
   const  : s'.machine.const = s.machine.const
   param  : s'.machine.param = s.machine.param
   shared : ∀ c, s'.machine.shared? c = s.machine.shared? c
+  mbars  : ∀ c, s'.machine.mbars? c = s.machine.mbars? c
   launch : s'.machine.launch = s.machine.launch
   oracle : s'.oracle = s.oracle
   others : ∀ id', id ≠ id' → s'.machine.thread? id' = s.machine.thread? id'
   own    : Own id s s'
 
 theorem Kept.refl (id : ThreadId) (s : Exec) : Kept id s s :=
-  ⟨rfl, rfl, rfl, fun _ => rfl, rfl, rfl, fun _ _ => rfl, Own.refl _ _⟩
+  ⟨rfl, rfl, rfl, fun _ => rfl, fun _ => rfl, rfl, rfl, fun _ _ => rfl, Own.refl _ _⟩
 
 theorem Kept.trans {s s1 s2 : Exec} (h1 : Kept id s s1) (h2 : Kept id s1 s2) : Kept id s s2 :=
   ⟨h2.global.trans h1.global, h2.const.trans h1.const, h2.param.trans h1.param,
-   fun c => (h2.shared c).trans (h1.shared c), h2.launch.trans h1.launch,
+   fun c => (h2.shared c).trans (h1.shared c), fun c => (h2.mbars c).trans (h1.mbars c),
+   h2.launch.trans h1.launch,
    h2.oracle.trans h1.oracle, fun id' hne => (h2.others id' hne).trans (h1.others id' hne),
    h1.own.trans h2.own⟩
 
@@ -269,13 +284,15 @@ theorem Kept.sole {s s' : Exec} (h : Kept id s s') (hs : Run.Sole s.machine id) 
 
 /-- The entry of a step, of any thread, keeps everything. -/
 theorem kept_enter (s : Exec) : Kept id s (enter id' s) :=
-  ⟨rfl, rfl, rfl, fun _ => shared?_enter _ _, rfl, rfl, fun _ _ => thread?_enter _ _,
+  ⟨rfl, rfl, rfl, fun _ => shared?_enter _ _, fun _ => mbars?_enter _ _, rfl, rfl,
+   fun _ _ => thread?_enter _ _,
    Own.of_thread? (thread?_enter _ _)⟩
 
 theorem kept_setDest (t : DataType) (a : LAtom) (v : BitVec t.width) (s : Exec) :
     Kept id s (Interp.setDest id t a v s) :=
   ⟨global_setDest _ _ _ _, const_setDest _ _ _ _, param_setDest _ _ _ _,
-   fun _ => shared?_setDest _ _ _ _ _, Interp.launch_setDest _ _ _ _, Interp.oracle_setDest _ _ _ _,
+   fun _ => shared?_setDest _ _ _ _ _, fun _ => mbars?_setDest _ _ _ _ _,
+   Interp.launch_setDest _ _ _ _, Interp.oracle_setDest _ _ _ _,
    fun _ hne => Interp.thread?_setDest_of_ne _ _ _ _ hne, own_setDest _ _ _ _⟩
 
 theorem kept_setDests (t : DataType) :
@@ -291,7 +308,7 @@ theorem kept_onThread (g : Thread → Thread) (s : Exec)
         (g th).passed = th.passed ∧ (g th).arrivals = th.arrivals) :
     Kept id s (onThread id g s) :=
   ⟨global_onThread _ _, const_onThread _ _, param_onThread _ _, fun _ => shared?_onThread _ _ _,
-   launch_onThread _ _, oracle_onThread _ _, fun _ hne => thread?_onThread_of_ne _ _ hne,
+   fun _ => mbars?_onThread _ _ _, launch_onThread _ _, oracle_onThread _ _, fun _ hne => thread?_onThread_of_ne _ _ hne,
    own_onThread g s hg⟩
 
 theorem kept_modifyTop (g : Frame → Frame) (s : Exec) :
@@ -643,6 +660,20 @@ theorem run_setCarry (h : InCall s id fr rest) (k : FlagKind) (c : Bool) :
   unfold Step.carried onThread
   rw [(Interp.thread?_of_thread hth).1]
 
+/-- **A thread in a call executes a fence**: nothing changes. -/
+theorem run_fence (h : InCall s id fr rest) (f : Fence) :
+    Interp.run d id (Sem.fence f) s = .ok ((), s) := by
+  obtain ⟨th, hth, _⟩ := h.thread
+  unfold Sem.fence
+  rw [Interp.run_perform]
+  simp only [Interp.handle, hth]
+  rfl
+
+theorem behaves_fence_bind {β : Type} (h : InCall s id fr rest) (f : Fence)
+    (g : Unit → Prog Eff β) (out : Except Failure (β × Exec)) :
+    Interp.Behaves d id ((Sem.fence f).bind g) s out ↔ Interp.Behaves d id (g ()) s out :=
+  Interp.behaves_bind_of_ok ⟨Interp.admitted_fence f s, h.run_fence f⟩ g out
+
 theorem behaves_setCarry_bind {β : Type} (h : InCall s id fr rest) (k : FlagKind) (c : Bool)
     (f : Unit → Prog Eff β) (out : Except Failure (β × Exec)) :
     Interp.Behaves d id ((Sem.setCarry k c).bind f) s out ↔
@@ -677,7 +708,7 @@ theorem step_setDest_carry (h : InCall s id fr rest) (hat : At m id s st d) {t :
     refine ⟨th.modifyTop (·.advance), ?_, (modifyTop_own th _).2.2.1.trans hcar⟩
     rw [thread?_goNext, e]
     rfl
-  · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · exact (K4.global.trans ((global_onThread _ _).trans K12.global)).trans
         (global_onThread _ _).symm
     · exact (K4.const.trans ((const_onThread _ _).trans K12.const)).trans
@@ -686,6 +717,8 @@ theorem step_setDest_carry (h : InCall s id fr rest) (hat : At m id s st d) {t :
         (param_onThread _ _).symm
     · exact fun k => ((K4.shared k).trans ((shared?_onThread _ _ k).trans (K12.shared k))).trans
         (shared?_onThread _ _ k).symm
+    · exact fun k => ((K4.mbars k).trans ((mbars?_onThread _ _ k).trans (K12.mbars k))).trans
+        (mbars?_onThread _ _ k).symm
     · exact (K4.launch.trans ((launch_onThread _ _).trans K12.launch)).trans
         (launch_onThread _ _).symm
     · exact (K4.oracle.trans ((oracle_onThread _ _).trans K12.oracle)).trans

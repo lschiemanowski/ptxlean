@@ -88,6 +88,20 @@ end RegFile
 
 /-! ## Call frames -/
 
+/-- **The stack of a call** (`alloca`, 9.7.19): memory "on the stack frame of the current
+function" that the call allocates as it goes. "The stack grows down", and the stack
+pointer is "the lowest address of the memory allocated" last. -/
+structure Stack where
+  /-- The stack pointer of the call while nothing is allocated. -/
+  top    : Nat
+  /-- The allocations that live, the latest first: where each begins in local memory, and
+  its size. The latest is the lowest. -/
+  allocs : List (Nat × Nat) := []
+deriving DecidableEq, Repr
+
+/-- The stack pointer. -/
+def Stack.sp (s : Stack) : Nat := (s.allocs.head?.map (·.1)).getD s.top
+
 /-- One call in progress. -/
 structure Frame where
   /-- The function, as an index into the module's functions. -/
@@ -111,6 +125,10 @@ structure Frame where
   /-- For a call that waits for a callee: where its `call` instruction wants the return
   values. The return of the callee puts them there (`Step.ret`). -/
   rets   : List RetDest := []
+  /-- The stack of the call, once it has used it (`stacksave`, `alloca`): where its top
+  is, is asked of the oracle then. What it allocated is freed when the call returns, as
+  its frame variables are, "automatically deallocated when the function exits". -/
+  stack  : Option Stack := none
 deriving DecidableEq, Repr
 
 namespace Frame
@@ -150,8 +168,11 @@ def advance (f : Frame) : Frame := f.jump (f.pc + 1)
 frame. -/
 def addr? (f : Frame) (idx : Nat) : Option Nat := (f.places[idx]?.bind id).map (·.offset)
 
-/-- Where the regions of the frame start. -/
-def bases (f : Frame) : List Nat := f.places.filterMap fun p => p.map (·.offset)
+/-- Where the regions of the frame start: those of its frame variables, and what it
+allocated on its stack. -/
+def bases (f : Frame) : List Nat :=
+  (f.places.filterMap fun p => p.map (·.offset)) ++
+    ((f.stack.map fun st => st.allocs.map (·.1)).getD [])
 
 end Frame
 
@@ -221,6 +242,29 @@ end Frame
 
 /-! ## Threads -/
 
+/-- The reductions of `bar.red` (9.7.15.1): "population-count (`.popc`),
+all-threads-True (`.and`), and any-thread-True (`.or`)". -/
+inductive RedOp where
+  | popc | and | or
+deriving DecidableEq, Repr
+
+/-- The result of a reduction over the predicates that were brought: "the result of
+`.popc` is the number of threads with a True predicate, while `.and` and `.or` indicate if
+all the threads had a True predicate or if any of the threads had a True predicate". -/
+def RedOp.result : RedOp → List Bool → Nat
+  | .popc, vs => (vs.filter id).length
+  | .and, vs  => (vs.all id).toNat
+  | .or, vs   => (vs.any id).toNat
+
+/-- **What a thread brings to a barrier to be reduced** (`bar.red`): the reduction, its
+predicate ("or its complement": the instruction has said which), and the register the
+result goes to when the barrier completes. -/
+structure Brought where
+  op    : RedOp
+  value : Bool
+  dst   : RegRef
+deriving DecidableEq, Repr
+
 /-- **An arrival at a barrier of the CTA** (9.7.15.1): which of the sixteen barriers, the
 thread count the instruction named (none: all threads of the CTA), whether the thread
 waits there for the others (`.sync`) or goes on (`.arrive`), whether the instruction was
@@ -235,6 +279,8 @@ structure Arrival where
   /-- Its place among the arrivals at the barrier since the barrier last completed: later
   arrivals have larger numbers. It says which warps arrived first. -/
   stamp   : Nat := 0
+  /-- What the thread brings to be reduced, if its instruction is `bar.red`. -/
+  brings  : Option Brought := none
 deriving DecidableEq, Repr
 
 /-- **The asynchronous copies of a thread** (`cp.async`, 9.7.10.28.1.1). "A commit
@@ -264,6 +310,10 @@ namespace Copies
 /-- A copy to `n` bytes at `dst` is initiated. -/
 def initiate (c : Copies) (dst n : Nat) : Copies :=
   { c with next := c.next + 1, fresh := (c.next, dst, n) :: c.fresh }
+
+/-- An operation in flight that is in no group gets the next number: one whose completion
+an `mbarrier` object tracks. -/
+def issue (c : Copies) : Copies := { c with next := c.next + 1 }
 
 /-- A copy to `n` bytes at `dst` would write a byte that a copy of the group being made
 writes: "two or more `cp.async` operations within a `cp.async`-group copying data to the

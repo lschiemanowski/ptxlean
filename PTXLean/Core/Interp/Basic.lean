@@ -172,11 +172,15 @@ def locate (acc : Access) (addr : Nat) (s : Exec) : StateSpace × Nat :=
   | none       => s.machine.launch.layout.windows.resolve addr
   | some space => s.machine.launch.layout.windows.route space addr
 
-/-- The `n` bytes at `off` of the memory of `space` lie inside the variable the access
-says it is to, if it names one: inside the region that starts where the variable is. Each
-variable is a region of its own (`Memory/Basic.lean`). -/
+/-- The `n` bytes at `off` of the memory of `space` are memory the access can be to. None
+of them is a byte of an `mbarrier` object: "performing any non-`mbarrier` [...] operations
+on an initialized `mbarrier` object results in undefined behavior" (9.7.15.16). And they
+lie inside the variable the access says it is to, if it names one: inside the region that
+starts where the variable is. Each variable is a region of its own
+(`Memory/Basic.lean`). -/
 def within (acc : Access) (id : ThreadId) (s : Exec) (space : StateSpace) (mem : Mem)
     (off n : Nat) : Bool :=
+  s.machine.mbarFree id space off n &&
   match acc.var with
   | none   => true
   | some v =>
@@ -223,6 +227,216 @@ def arrived (id : ThreadId) (a : Nat) (count : Option Nat) (aligned waits : Bool
     else if !elsewhere.isEmpty then
       unsupported "threads of two warps at different barrier instructions, one of them aligned"
     else .ok { t with arrivals := x :: t.arrivals }
+
+/-- The thread with what it brings recorded in the arrival it has just made. -/
+def brought (b : Brought) (t : Thread) : Thread :=
+  match t.arrivals with
+  | x :: r => { t with arrivals := { x with brings := some b } :: r }
+  | []     => t
+
+/-! ### The stack of a call -/
+
+/-- **The stack of the current call of the thread.** A call that has not used its stack
+has none yet: the oracle then says where its top is, an address of the local window that
+is a multiple of 8, "the minimum guaranteed alignment". -/
+def stackOf (id : ThreadId) : M (Thread × Stack) := fun s =>
+  (thread id s).bind fun t =>
+    match t.top? with
+    | none    => unsupported "a thread that is not at an instruction"
+    | some fr =>
+      match fr.stack with
+      | some st => .ok ((t, st), s)
+      | none    =>
+        (ask (.below (s.machine.launch.layout.windows.local.size + 1)) s).bind fun x =>
+          if x.1.val % 8 != 0 then .error .noAnswer else .ok ((t, ⟨x.1.val, []⟩), x.2)
+
+/-- The thread with `st` as the stack of its current call. -/
+def withStack (t : Thread) (st : Stack) : Thread :=
+  t.modifyTop fun f => { f with stack := some st }
+
+/-- `stacksave`: the stack pointer. -/
+def stackptr (id : ThreadId) : M Nat := fun s =>
+  (stackOf id s).bind fun x => .ok (x.1.2.sp, setThread id (withStack x.1.1 x.1.2) x.2)
+
+/-- **`alloca`**: "dynamically allocates memory on the stack frame of the current function
+and updates the stack pointer accordingly". The oracle says where the `n` bytes begin and
+what they hold: at a multiple of the alignment, which is at least 8, below the stack
+pointer, and where nothing is allocated. If there is no such place there is no answer
+that fits, and no run: "if sufficient memory is unavailable for allocation on the stack,
+then execution of `alloca` may result in stack overflow", and "attempting to access the
+allocated memory [...] will result in undefined program behavior". "`size = 0` may not
+lead to a valid memory allocation": not defined. -/
+def alloca (id : ThreadId) (n align : Nat) : M Nat := fun s =>
+  if n == 0 then unsupported "alloca of no bytes"
+  else
+    (stackOf id s).bind fun x =>
+      (ask (.below (x.2.machine.launch.layout.windows.local.size + 1)) x.2).bind fun b =>
+        (askBits (8 * n) b.2).bind fun v =>
+          if b.1.val % (max align 8) != 0 || x.1.2.sp < b.1.val + n then .error .noAnswer
+          else
+            match x.1.1.local.alloc ⟨b.1.val, (Mem.toBytes n v.1).toArray, true⟩ with
+            | none     => .error .noAnswer
+            | some mem =>
+              .ok (b.1.val, setThread id
+                (withStack { x.1.1 with «local» := mem }
+                  { x.1.2 with allocs := (b.1.val, n) :: x.1.2.allocs }) v.2)
+
+/-- **`stackrestore`**: "sets the current stack pointer". The value is one the stack
+pointer of the call had and that is still good: its top, or where an allocation that
+lives begins. What was allocated below it is freed: "accessing deallocated memory after
+executing `stackrestore` results in undefined behavior", which the memory says by having
+no region there. With "an arbitrary value" the instruction "may cause corruption of
+stack pointer": undefined behaviour. -/
+def restore (id : ThreadId) (p : Nat) : M Unit := fun s =>
+  (thread id s).bind fun t =>
+    match t.top?.bind (·.stack) with
+    | none    =>
+      undefined (.violated "stackrestore of a value that is not a stack pointer of the call")
+    | some st =>
+      if p == st.top || st.allocs.any (·.1 == p) then
+        .ok ((), setThread id
+          (withStack
+            { t with «local» :=
+                Thread.freeAll t.local ((st.allocs.filter fun a => decide (a.1 < p)).map (·.1)) }
+            { st with allocs := st.allocs.filter fun a => decide (p ≤ a.1) }) s)
+      else
+        undefined (.violated "stackrestore of a value that is not a stack pointer of the call")
+
+/-- Stop as an operation on an `mbarrier` object says. -/
+def refused : Mbar.Refused → Except Stop α
+  | .undefined what   => undefined (.violated what)
+  | .unsupported what => unsupported what
+
+/-- Where an `mbarrier` operation of thread `id` is: the offset in the shared memory of
+its CTA, and the CTA. "If the address specified by `addr` does not fall within the
+address window of `.shared::cta` state space then the behavior is undefined." -/
+def mbarAt (id : ThreadId) (space : Option StateSpace) (addr : Nat) (s : Exec) :
+    Except Stop (Nat × Cta) :=
+  match s.machine.cta? id.cta with
+  | none   => unsupported "a CTA that does not exist"
+  | some c =>
+    if (locate { space } addr s).1 == .shared then .ok ((locate { space } addr s).2, c)
+    else undefined (.violated "an mbarrier that is not in the shared memory of the CTA")
+
+/-- The object an `mbarrier` operation of thread `id` is on. "Performing any `mbarrier`
+operation except `mbarrier.init` on an uninitialized `mbarrier` object results in
+undefined behavior." -/
+def mbarObj (id : ThreadId) (space : Option StateSpace) (addr : Nat) (s : Exec) :
+    Except Stop (Nat × Cta × Mbar) :=
+  (mbarAt id space addr s).bind fun (off, c) =>
+    match c.mbars.find? off with
+    | some o => .ok (off, c, o)
+    | none   => undefined (.violated "an mbarrier operation where no mbarrier object is")
+
+/-- The state with the objects of the CTA of thread `id` replaced. -/
+def setMbars (id : ThreadId) (ms : Mbars) (s : Exec) : Exec :=
+  { s with machine := s.machine.setMbars id.cta ms }
+
+/-- **The pending signals of an object that have been delivered by now**, as the oracle
+says: asked for a number, it answers 0 for no more, or `i + 1` for the pending signal at
+place `i`, and is asked again. The object with those signals delivered, and the signals,
+each with the phase it landed in. Nothing is asked where no signal is pending.
+
+A delivery that has no meaning (a count of transactions out of range) is undefined
+behaviour of the program: the system would perform it. -/
+def deliver : Nat → Mbar → List (Mbar.Signal × Nat) → M (Mbar × List (Mbar.Signal × Nat))
+  | 0, o, acc        => fun s => .ok ((o, acc.reverse), s)
+  | fuel + 1, o, acc => fun s =>
+    if o.signals.isEmpty then .ok ((o, acc.reverse), s)
+    else
+      (ask (.below (o.signals.length + 1)) s).bind fun (i, s') =>
+        match (i : Fin (o.signals.length + 1)).val with
+        | 0     => .ok ((o, acc.reverse), s')
+        | j + 1 =>
+          match o.land j with
+          | .error e => refused e
+          | .ok x    => deliver fuel x.1 ((x.2, o.phase) :: acc) s'
+
+/-- The object an operation is on, as the operation finds it: with the signals delivered
+that the oracle says have been. -/
+def mbarLive (id : ThreadId) (space : Option StateSpace) (addr : Nat) :
+    M (Nat × Cta × Mbar × Mbar.Seen) := fun s =>
+  (mbarObj id space addr s).bind fun (off, c, o) =>
+    (deliver o.signals.length o [] s).bind fun (x, s') =>
+      .ok ((off, c, x.1, ⟨x.1.life, x.1.phase, x.2⟩), s')
+
+/-- **An operation of thread `id` on an `mbarrier` object** (`Memory/Mbarrier.lean`).
+
+Every operation but `init` is on the object with the signals delivered that the oracle
+says have been (`deliver`).
+
+* `init`: the eight bytes are bytes of the shared memory, at an address that is a multiple
+  of 8, and none of them is of an object: "the behavior of performing an `mbarrier.init`
+  operation on a memory location containing a valid `mbarrier` object is undefined".
+* `inval`: the object is gone, and the eight bytes are memory again. What they hold is
+  not said, so the oracle is asked for it. An object with a signal pending cannot be
+  invalidated.
+* `arrive`: the oracle is asked for the bits of the state. Bits the device cannot have
+  given (`Mbar.admits`) are no answer: under such an oracle there is no run.
+* `test`: a wait that answers yes is remembered by the object (`Mbar.waited`). -/
+def mbar (id : ThreadId) (space : Option StateSpace) (addr : Nat) :
+    (op : MbarOp) → M (Mbar.Seen × op.result)
+  | .init count => fun s =>
+    (mbarAt id space addr s).bind fun (off, c) =>
+      if !c.mbars.free off Mbar.size then
+        undefined (.violated "mbarrier.init where an mbarrier object is")
+      else
+        match c.shared.load off Mbar.size with
+        | .error f => undefined (.fault .shared f)
+        | .ok _    =>
+          match Mbar.init c.mbars.next count with
+          | .error e => refused e
+          | .ok o    => .ok ((⟨o.life, o.phase, []⟩, ()), setMbars id (c.mbars.add off o) s)
+  | .inval => fun s =>
+    (mbarLive id space addr s).bind fun (y, s1) =>
+      if !y.2.2.1.signals.isEmpty then
+        undefined (.violated
+          "mbarrier.inval of an object while an operation it tracks is in flight")
+      else
+        (askBits (8 * Mbar.size) s1).bind fun (b, s') =>
+          match y.2.1.shared.store y.1 Mbar.size b with
+          | .error f => undefined (.fault .shared f)
+          | .ok mem  =>
+            .ok ((y.2.2.2, ()), setMbars id (y.2.1.mbars.remove y.1)
+              { s' with machine := s'.machine.setMem id .shared mem })
+  | .expect n => fun s =>
+    (mbarLive id space addr s).bind fun (y, s1) =>
+      match y.2.2.1.expect n with
+      | .error e => refused e
+      | .ok o'   => .ok ((y.2.2.2, ()), setMbars id (y.2.1.mbars.set y.1 o') s1)
+  | .complete n => fun s =>
+    (mbarLive id space addr s).bind fun (y, s1) =>
+      match y.2.2.1.completeTx n with
+      | .error e => refused e
+      | .ok o'   => .ok ((y.2.2.2, ()), setMbars id (y.2.1.mbars.set y.1 o') s1)
+  | .arrive count drop noComplete _ => fun s =>
+    (mbarLive id space addr s).bind fun (y, s1) =>
+      match y.2.2.1.arrive count drop noComplete with
+      | .error e => refused e
+      | .ok o'   =>
+        (askBits 64 s1).bind fun (b, s') =>
+          if y.2.2.1.admits s.machine.mbarTokens (y.2.2.1.token b noComplete) then
+            .ok ((y.2.2.2, b), setMbars id (y.2.1.mbars.set y.1
+              { o' with tokens := y.2.2.1.token b noComplete :: o'.tokens }) s')
+          else .error .noAnswer
+  | .test probe _ => fun s =>
+    (mbarLive id space addr s).bind fun (y, s1) =>
+      match y.2.2.1.names probe with
+      | none       =>
+        undefined (.violated
+          "mbarrier: a wait for a phase that is neither the current one nor the one before")
+      | some false => .ok ((y.2.2.2, false), setMbars id (y.2.1.mbars.set y.1 y.2.2.1) s1)
+      | some true  =>
+        .ok ((y.2.2.2, true),
+          setMbars id (y.2.1.mbars.set y.1 { y.2.2.1 with waited := true }) s1)
+
+/-- The object at an address tracks the operation number `op` of thread `id` from now
+on. -/
+def track (id : ThreadId) (space : Option StateSpace) (addr : Nat) (op bytes : Nat) :
+    M Mbar.Seen := fun s =>
+  (mbarLive id space addr s).bind fun (y, s1) =>
+    .ok (y.2.2.2, setMbars id
+      (y.2.1.mbars.set y.1 (y.2.2.1.attach ⟨id.cta, id.thread, op, bytes⟩)) s1)
 
 /-- What an effect does when thread `id` performs it, under the declarations `d`. The thread is taken to be at that instruction (`Interp.exec`). -/
 def handle (d : Decls) (id : ThreadId) : {ι : Type} → Eff ι → M ι
@@ -272,6 +486,10 @@ def handle (d : Decls) (id : ThreadId) : {ι : Type} → Eff ι → M ι
   | _, .arrive a count aligned waits => fun s =>
     (thread id s).bind fun t =>
       (arrived id a count aligned waits t s.machine).map fun t' => ((), setThread id t' s)
+  | _, .bring a count aligned b => fun s =>
+    (thread id s).bind fun t =>
+      (arrived id a count aligned true t s.machine).map fun t' =>
+        ((), setThread id (brought b t') s)
   | _, .initiate dst n => fun s =>
     (thread id s).bind fun t =>
       if t.copies.clashes dst n then
@@ -282,6 +500,23 @@ def handle (d : Decls) (id : ThreadId) : {ι : Type} → Eff ι → M ι
   | _, .await n => fun s =>
     (thread id s).bind fun t =>
       .ok (t.copies.seen n, setThread id { t with copies := t.copies.await n } s)
+  | _, .mbar space addr op => fun s => (thread id s).bind fun _ => mbar id space addr op s
+  | _, .issue => fun s =>
+    (thread id s).bind fun t =>
+      .ok (t.copies.next, setThread id { t with copies := t.copies.issue } s)
+  | _, .track space addr op bytes => fun s =>
+    (thread id s).bind fun _ => track id space addr op bytes s
+  | _, .pendingOf state => fun s =>
+    (thread id s).bind fun _ =>
+      match Mbars.pendingOf? s.machine.mbarTokens state with
+      | some n => .ok (n, s)
+      | none   =>
+        undefined (.violated
+          "mbarrier.pending_count: a state that no arrival with .noComplete returned")
+  | _, .fence _ => fun s => (thread id s).bind fun _ => .ok ((), s)
+  | _, .stackptr => stackptr id
+  | _, .alloca n align => alloca id n align
+  | _, .restore p => restore id p
   | _, .choices => fun s =>
     (thread id s).bind fun t =>
       .ok (((t.top?.bind fun f => s.machine.launch.choices.lookup (f.func, f.pc)).getD []), s)
@@ -308,6 +543,12 @@ def handle (d : Decls) (id : ThreadId) : {ι : Type} → Eff ι → M ι
         if within acc id s (locate acc addr s).1 mem (locate acc addr s).2 n then
           match mem.load (locate acc addr s).2 n with
           | .ok v    => .ok (v, s)
+          | .error (.indeterminate _ _) =>
+            -- Bytes without a value: the oracle says what they read as, this time.
+            (askBits (8 * n) s).bind fun (o, s') =>
+              match mem.loadWith (locate acc addr s).2 n o with
+              | .ok v    => .ok (v, s')
+              | .error f => undefined (.fault (locate acc addr s).1 f)
           | .error f => undefined (.fault (locate acc addr s).1 f)
         else undefined (.fault (locate acc addr s).1 (.unmapped (locate acc addr s).2 n))
   | _, .store acc addr n v => fun s =>
@@ -321,6 +562,17 @@ def handle (d : Decls) (id : ThreadId) : {ι : Type} → Eff ι → M ι
             .ok ((), { s with machine := s.machine.setMem id (locate acc addr s).1 mem' })
           | .error f => undefined (.fault (locate acc addr s).1 f)
         else undefined (.fault (locate acc addr s).1 (.unmapped (locate acc addr s).2 n))
+  | _, .discard acc addr n => fun s =>
+    (thread id s).bind fun _ =>
+      if (locate acc addr s).1 != .global then
+        undefined (.violated "discard of an address that is not in global memory")
+      else
+        match s.machine.mem? id .global with
+        | none     => unsupported "an access to a state space a thread has no memory of"
+        | some mem =>
+          match mem.forget (locate acc addr s).2 n with
+          | .ok mem' => .ok ((), { s with machine := s.machine.setMem id .global mem' })
+          | .error f => undefined (.fault .global f)
   | _, .choose c _ => ask c
   | _, .fail f => fun _ => .error (.failed f)
 

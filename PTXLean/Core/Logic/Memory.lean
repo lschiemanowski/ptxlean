@@ -66,7 +66,7 @@ theorem loads_of_mem {acc : Access} {t : DataType} {addr : Nat} {s : Exec} {th :
     (hl : mem.load (locate acc addr s).2 (t.width / 8) = .ok bytes) :
     Loads d id acc t addr s (bytes.setWidth t.width) := by
   unfold Loads Sem.load
-  rw [run_bind_of_ok _ _ (a := bytes) (s' := s) (by rw [run_load acc addr _ ht hm hw, hl])]
+  rw [run_bind_of_ok _ _ (a := bytes) (s' := s) (run_load acc addr _ ht hm hw hl)]
   rfl
 
 /-! ## Loading a vector -/
@@ -120,7 +120,7 @@ theorem loadsVec_of_mem {acc : Access} {t : DataType} {n addr : Nat} {s : Exec} 
     LoadsVec d id acc t n addr s (Sem.elems t n bytes) := by
   unfold LoadsVec Sem.loadVec
   rw [run_bind_of_ok _ _ (a := bytes) (s' := s)
-    (by rw [run_load (Sem.vecAccess acc t) addr _ ht hm hw, locate_vecAccess, hl])]
+    (run_load (Sem.vecAccess acc t) addr _ ht hm hw hl)]
   rfl
 
 /-! ## Storing -/

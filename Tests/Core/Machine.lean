@@ -369,7 +369,7 @@ def machine : Option Machine :=
   linked.bind fun m => Machine.init m (launch m) (start m (launch m))
 
 /-- A memory with one more region, whether it fits or not. -/
-def also (mem : Mem) (r : Region) : Mem := ⟨mem.regions ++ [r]⟩
+def also (mem : Mem) (r : Region) : Mem := { mem with regions := mem.regions ++ [r] }
 
 /-- The regions of a CTA's shared memory with the dynamic one changed. -/
 def dynamic (f : Region → Region) (rs : List Region) : List Region :=
@@ -398,22 +398,22 @@ example : starts (alter := fun s => { s with global := also s.global (Region.zer
     = some false := by decide +kernel
 -- The variable `g` of the module is missing, read-only, or of another size.
 example : starts (alter := fun s => { s with global := {} }) = some false := by decide +kernel
-example : starts (alter := fun s => { s with global := ⟨[Region.zeros 0x100000 4 false]⟩ })
+example : starts (alter := fun s => { s with global := { regions := [Region.zeros 0x100000 4 false] } })
     = some false := by decide +kernel
-example : starts (alter := fun s => { s with global := ⟨[Region.zeros 0x100000 8]⟩ })
+example : starts (alter := fun s => { s with global := { regions := [Region.zeros 0x100000 8] } })
     = some false := by decide +kernel
 -- What `g` holds is free: a second launch begins with what the first left
 -- (`global-persist.ptx`).
-example : starts (alter := fun s => { s with global := ⟨[Region.zeros 0x100000 4]⟩ })
+example : starts (alter := fun s => { s with global := { regions := [Region.zeros 0x100000 4] } })
     = some true := by decide +kernel
 example : (linked.bind fun m =>
     ((start m (launch m)).global.store 0x100000 4 8).toOption.bind fun g =>
       (Machine.init m (launch m) { start m (launch m) with global := g }).map fun M =>
         (M.global.load 0x100000 4).toOption) = some (some 8) := by decide +kernel
 -- Constant memory is read-only.
-example : starts (alter := fun s => { s with const := ⟨[Region.zeros 0x100 16 false]⟩ })
+example : starts (alter := fun s => { s with const := { regions := [Region.zeros 0x100 16 false] } })
     = some true := by decide +kernel
-example : starts (alter := fun s => { s with const := ⟨[Region.zeros 0x100 16]⟩ })
+example : starts (alter := fun s => { s with const := { regions := [Region.zeros 0x100 16] } })
     = some false := by decide +kernel
 -- Shared memory: every CTA in the slice of rank 0; no dynamic region; a dynamic region
 -- that is not where `dyn` is; one of the wrong size.

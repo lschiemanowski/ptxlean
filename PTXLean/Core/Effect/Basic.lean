@@ -3,6 +3,7 @@ module
 public import PTXLean.Core.Prog
 public import PTXLean.Core.Linked
 public import PTXLean.Core.Memory
+public import PTXLean.Core.Thread.Basic
 
 /-!
 # Effects: definitions
@@ -25,10 +26,11 @@ once, and an instruction cannot get them wrong. Only plain constants come as a r
 (`Ctx`).
 
 **Failure.** `fail` ends the program: it has no answer (`Empty`), so there is no
-continuation to run. There are two kinds (`Failure`). `undefined` is for behaviour the
+continuation to run. There are three kinds (`Failure`). `undefined` is for behaviour the
 spec gives no meaning, raised by the kernel (a register that was never written) or by an
 instruction (a precondition the spec states). `unsupported` is for what the model has no
-semantics for; it is never a claim about the spec. These are all an instruction can
+semantics for; it is never a claim about the spec. `aborted` is a behaviour the spec
+defines: the program stopped the launch (`trap`). These are all an instruction can
 raise. That a run has no oracle to go with is the kernel's to say (`Stop.noAnswer` in
 `Interp`), and an instruction has no way to say it.
 
@@ -61,8 +63,8 @@ control decision per instruction.
 (`Access`). The kernel finds the memory that holds the bytes, so an instruction cannot
 resolve an address wrongly. A fault is undefined behaviour, with the fault as the reason.
 
-Not here yet, each to come with the instructions that need it: barrier state, operations
-in flight; and of the control results, `trap`.
+A launch that a program stops (`trap`) is a failure of the third kind, and not a control
+result: nothing of the thread is left to apply one to.
 -/
 
 @[expose] public section
@@ -97,6 +99,12 @@ inductive Failure where
   | undefined (why : UBReason)
   /-- The model has no semantics for this. -/
   | unsupported (what : String)
+  /-- The program stopped the launch: "abort execution and generate an interrupt to the
+  host CPU" (`trap`, 9.7.21.4). Neither of the two above: the spec gives it this meaning,
+  and the model has it. The launch ends with the step that does it, and no state is left
+  to speak of: on the device the host is told that the launch failed, and cannot read
+  what it wrote. -/
+  | aborted
 deriving DecidableEq, Repr
 
 /-! ## What the oracle can be asked -/
@@ -159,21 +167,31 @@ inductive MemScope where
   | cta | cluster | gpu | sys
 deriving DecidableEq, Repr
 
-/-- What an atomic operation says of itself: its `.sem` and its `.scope`, with the defaults
-of the spec, `.relaxed` and `.gpu`. -/
-structure Atomic where
+/-- The synchronization a memory operation names: its `.sem` and its `.scope`. The
+defaults are those of an atomic operation, `.relaxed` and `.gpu`. An operation that names
+one is a strong operation (8.4). -/
+structure Sync where
   order : MemOrder := .relaxed
   scope : MemScope := .gpu
+deriving DecidableEq, Repr
+
+/-- **The method of a memory access** (a proxy, 8.6): "when two memory operations use
+distinct methods of memory access, they are said to be different proxies". The generic
+one, which every instruction uses that says nothing else, or the asynchronous one, of the
+`.async.bulk` operations. The other proxies of the spec (tensormap, fabric, readonly,
+and aliases as a proxy) are of instructions that are not defined. -/
+inductive Proxy where
+  | generic
+  | async
 deriving DecidableEq, Repr
 
 /-- How an instruction accesses memory: what the kernel needs to find the bytes, and what
 the instruction says of the access.
 
 It says which state space the instruction names, which variable the access is to if it
-must stay inside one, for a vector access how large an element is, and whether the access
-is part of an atomic operation. To come with the instructions that need them: the
-synchronization of a load or a store (`.volatile`, `.relaxed`, `.acquire`, `.release`,
-`.mmio`) with its scope, and `.shared::cluster`. -/
+must stay inside one, for a vector access how large an element is, whether the access is
+part of an atomic operation, the synchronization a load or a store names, and the proxy.
+To come with the instructions that need it: `.shared::cluster`. -/
 structure Access where
   /-- The state space the address is in, as the instruction names it; `none` for a generic
   address (6.4.1.1). -/
@@ -197,7 +215,19 @@ structure Access where
   between them. In the model that is so because an instruction is one step. The kernel
   does not look at this field; it is in the record of a run, for whatever relates the
   memory operations of an execution to each other (8.4). -/
-  atomic : Option Atomic := none
+  atomic : Option Sync := none
+  /-- The synchronization a load or a store names, with its scope: `.relaxed`, `.acquire`
+  (a load) or `.release` (a store). `.volatile` is `.relaxed` with the scope `.sys`: "the
+  semantics of volatile operations are equivalent to a relaxed memory operation with
+  system-scope" (8.4.2). None for a weak access, which is one that names none. The memory
+  of the model is the same for all of them: every operation is performed when its
+  instruction is executed. The kernel does not look at this field; it is in the record of
+  a run, where it says which operations are strong (`Trace.Op.morallyStrong`). -/
+  sync   : Option Sync := none
+  /-- The proxy the access is made through. The kernel does not look at this field; it is
+  in the record of a run, where operations of different proxies are ordered only through
+  a proxy fence (`Trace.step`). -/
+  proxy  : Proxy := .generic
   /-- The access is made by an asynchronous copy the thread initiated, the one with this
   number (`cp.async`, `Eff.initiate`), and not by the thread at this point of its program:
   "the `cp` instruction will initiate the memory copy operation asynchronously and control
@@ -205,6 +235,61 @@ structure Access where
   does not look at this field; it is in the record of a run, where the operation counts as
   one of the copy (`Trace.Op.copy`). -/
   copy   : Option Nat := none
+deriving DecidableEq, Repr
+
+/-- **An operation of a thread on an `mbarrier` object** (9.7.15.16), as the spec names
+them. What each does to the object is the kernel's (`Memory/Mbarrier.lean`,
+`Interp.mbar`).
+
+An arrival and a wait say whether they synchronize memory: `sync` is the scope of an
+arrival with release semantics, or of a wait with acquire semantics, and nothing for one
+with `.relaxed`, which "does not provide any memory ordering semantics and visibility
+guarantees". The kernel does not look at it; it is in the record of a run, for the order
+of the memory operations of an execution (`Trace`). -/
+inductive MbarOp where
+  /-- `mbarrier.init`, with the count of expected arrivals. -/
+  | init (count : Nat)
+  /-- `mbarrier.inval`. -/
+  | inval
+  /-- The expect-tx operation. -/
+  | expect (n : Nat)
+  /-- The complete-tx operation. -/
+  | complete (n : Nat)
+  /-- The arrive-on operation with a count; as `mbarrier.arrive_drop` has it with `drop`;
+  with `.noComplete`. The answer is the state it returns. -/
+  | arrive (count : Nat) (drop noComplete : Bool) (sync : Option MemScope)
+  /-- The test of `mbarrier.test_wait` and `mbarrier.try_wait`: whether the phase the
+  probe names is complete. -/
+  | test (probe : Mbar.Probe) (sync : Option MemScope)
+deriving DecidableEq, Repr
+
+/-- What an operation on an `mbarrier` object gives the instruction: the state of an
+arrival, yes or no of a wait, or nothing. -/
+def MbarOp.result : MbarOp → Type
+  | .arrive _ _ _ _ => BitVec 64
+  | .test _ _       => Bool
+  | _               => Unit
+
+/-- The semantics a memory fence names (`.sem` of `fence`, 9.7.15.4): `fence.sc`, which
+`membar` is a synonym of, or `.acq_rel`, the default, `.acquire`, `.release`. -/
+inductive FenceOrder where
+  | sc | acqRel | acquire | release
+deriving DecidableEq, Repr
+
+/-- **What a fence is about** (`membar`, `fence`, 9.7.15.4). A fence changes nothing of the
+machine: in a memory where every operation is performed when its instruction is executed
+there is nothing to do. It is in the record of a run, for the order of the memory
+operations of an execution (`Trace`). -/
+inductive Fence where
+  /-- A memory fence, of the thread: its semantics and its scope. -/
+  | memory (order : FenceOrder) (scope : MemScope)
+  /-- A proxy fence for accesses "using virtually aliased addresses to the same memory
+  location" (`fence.proxy.alias`). -/
+  | alias
+  /-- A proxy fence between the generic proxy and the asynchronous proxy
+  (`fence.proxy.async`), in both directions: for the operations "on objects in the state
+  space specified", `.global` or `.shared`, and with none "on all state spaces". -/
+  | async (space : Option StateSpace)
 deriving DecidableEq, Repr
 
 /-- What happens after an instruction: the result of its program. -/
@@ -258,6 +343,11 @@ inductive Eff : Type → Type where
   or not (9.7.15.1). The kernel records it with the thread (`Thread.arrivals`); what a
   barrier is waiting for and when it completes is the kernel's (`Step.barrierOpen`). -/
   | arrive (a : Nat) (count : Option Nat) (aligned waits : Bool) : Eff Unit
+  /-- Signal the arrival of the thread at barrier `a` to wait there, as `arrive` does, and
+  bring a predicate to be reduced (`bar.red`): when the barrier completes, the kernel
+  writes the result of the reduction over what the threads brought to the register each
+  of them named (`Step.reduce`). -/
+  | bring (a : Nat) (count : Option Nat) (aligned : Bool) (b : Brought) : Eff Unit
   /-- The thread initiates an asynchronous copy to `n` bytes at `dst` of the shared memory
   of its CTA: the number of the copy among those of the thread (`Thread.copies`).
   Undefined if a copy of the thread that is in no group yet writes one of those bytes. -/
@@ -268,6 +358,35 @@ inductive Eff : Type → Type where
   /-- The thread waits until at most the `n` most recent of its groups are pending
   (`cp.async.wait_group`): the numbers of the copies it has seen complete by that. -/
   | await (n : Nat) : Eff (List Nat)
+  /-- An operation on the `mbarrier` object at an address: in the state space the
+  instruction names, or a generic address. Undefined if the address is not in the shared
+  memory of the CTA of the thread, and for every operation but `init` if there is no
+  object. Before the operation the kernel delivers the pending signals of the object
+  that the oracle says have been delivered. The answer is what the operation gives, and
+  what the record of the run needs of the object (`Mbar.Seen`). -/
+  | mbar (space : Option StateSpace) (addr : Nat) (op : MbarOp) : Eff (Mbar.Seen × op.result)
+  /-- The thread starts an operation in flight that is in no async-group: its number
+  among the operations of the thread (`Copies.issue`). -/
+  | issue : Eff Nat
+  /-- The `mbarrier` object at an address tracks the operation number `op` of the thread
+  from now on: when the operation completes, a complete-tx of `bytes` is performed on the
+  object (`Mbar.Signal`). Undefined where no object is. -/
+  | track (space : Option StateSpace) (addr : Nat) (op bytes : Nat) : Eff Mbar.Seen
+  /-- The pending count a state has that an arrival with `.noComplete` returned, at any
+  object of the launch (`mbarrier.pending_count`). Undefined for other bits. -/
+  | pendingOf (state : BitVec 64) : Eff Nat
+  /-- The thread executes a fence. Nothing changes; it is in the record of the run. -/
+  | fence (f : Fence) : Eff Unit
+  /-- The stack pointer of the current call (`stacksave`). At the first use of the stack
+  in a call the oracle says where its top is. -/
+  | stackptr : Eff Nat
+  /-- Allocate `n` bytes on the stack of the current call, at a multiple of `align`: where
+  they begin in local memory (`alloca`). The oracle says where, below the stack pointer,
+  and what the bytes hold at first. The call's return frees them. -/
+  | alloca (n align : Nat) : Eff Nat
+  /-- Set the stack pointer of the current call to a value it had (`stackrestore`): what
+  was allocated since is freed. Undefined for any other value. -/
+  | restore (p : Nat) : Eff Unit
   /-- What the assembler may choose for the instruction, where it has a choice: the numbers
   the launch lists for the position of the instruction, none where it lists nothing. They
   are the same for every execution of the instruction in a launch. -/
@@ -283,10 +402,16 @@ inductive Eff : Type → Type where
   | addrOf (v : VarRef) : Eff (StateSpace × Nat)
   /-- Read `n` bytes of memory at an address, lowest address in the low bits. The kernel
   finds the memory that holds them: the thread's local memory, the shared memory of its
-  CTA, global, constant or parameter memory. Undefined if the access faults. -/
+  CTA, global, constant or parameter memory. Undefined if the access faults. Bytes that
+  have no value (`discard`) are what the oracle says, this time. -/
   | load (acc : Access) (addr n : Nat) : Eff (BitVec (8 * n))
   /-- Write `n` bytes of memory at an address. Undefined if the access faults. -/
   | store (acc : Access) (addr n : Nat) (v : BitVec (8 * n)) : Eff Unit
+  /-- Take the value of `n` bytes of global memory at an address away (`discard`): "a weak
+  write of an unstable indeterminate value". A load of such a byte asks the oracle, each
+  time, until the byte is written again. Undefined if the address is not in global memory,
+  or the bytes are not bytes of one region that can be written. -/
+  | discard (acc : Access) (addr n : Nat) : Eff Unit
   /-- Ask the oracle for a value of a coded type that satisfies `ok`. -/
   | choose (c : Code) (ok : c.type → Prop) : Eff c.type
   /-- Stop: the program cannot continue. -/
@@ -328,9 +453,22 @@ def carry (k : FlagKind) : Prog Eff Bool := .perform (.carry k)
 def setCarry (k : FlagKind) (c : Bool) : Prog Eff Unit := .perform (.setCarry k c)
 def arrive (a : Nat) (count : Option Nat) (aligned waits : Bool) : Prog Eff Unit :=
   .perform (.arrive a count aligned waits)
+def bring (a : Nat) (count : Option Nat) (aligned : Bool) (b : Brought) : Prog Eff Unit :=
+  .perform (.bring a count aligned b)
 def initiate (dst n : Nat) : Prog Eff Nat := .perform (.initiate dst n)
 def commit : Prog Eff Unit := .perform .commit
 def await (n : Nat) : Prog Eff (List Nat) := .perform (.await n)
+def mbar (space : Option StateSpace) (addr : Nat) (op : MbarOp) : Prog Eff op.result :=
+  (Prog.perform (.mbar space addr op)).bind fun x => .pure x.2
+def issue : Prog Eff Nat := .perform .issue
+def track (space : Option StateSpace) (addr : Nat) (op bytes : Nat) : Prog Eff Unit :=
+  (Prog.perform (.track space addr op bytes)).bind fun _ => .pure ()
+def pendingOf (state : BitVec 64) : Prog Eff Nat := .perform (.pendingOf state)
+def discard (acc : Access) (addr n : Nat) : Prog Eff Unit := .perform (.discard acc addr n)
+def fence (f : Fence) : Prog Eff Unit := .perform (.fence f)
+def stackptr : Prog Eff Nat := .perform .stackptr
+def alloca (n align : Nat) : Prog Eff Nat := .perform (.alloca n align)
+def restore (p : Nat) : Prog Eff Unit := .perform (.restore p)
 def choices : Prog Eff (List Nat) := .perform .choices
 def accuracy (name : String) : Prog Eff (Option Rat) := .perform (.accuracy name)
 def sreg (r : SpecialReg) : Prog Eff (BitVec r.type.width) := .perform (.sreg r)
@@ -405,6 +543,9 @@ def undefined (why : UBReason) : Prog Eff α := fail (.undefined why)
 
 /-- Stop: the model has no semantics for this. -/
 def unsupported (what : String) : Prog Eff α := fail (.unsupported what)
+
+/-- Stop the launch (`trap`). -/
+def abort : Prog Eff α := fail .aborted
 
 end Sem
 

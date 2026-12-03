@@ -14,6 +14,7 @@ Machine
 ├─ global, const, param    one memory each
 └─ CTAs
    ├─ shared memory
+   ├─ mbarrier objects     each at an offset of the shared memory
    └─ threads              each a `Thread`
 ```
 
@@ -99,6 +100,9 @@ structure Cta where
   /-- One of its threads has taken a step. From then on, until it exits, its shared memory
   is there for the other CTAs of its cluster. -/
   started : Bool := false
+  /-- Its `mbarrier` objects, each at an offset of its shared memory
+  (`Memory/Mbarrier.lean`). While an object lives its eight bytes are no memory. -/
+  mbars   : Mbars := {}
 deriving DecidableEq, Repr
 
 /-- The state of one launch. -/
@@ -246,6 +250,22 @@ def shared? (M : Machine) (cta : Nat) : Option Mem := (M.ctas[cta]?).map (·.sha
 
 def setShared (M : Machine) (cta : Nat) (mem : Mem) : Machine :=
   { M with ctas := modifyAt M.ctas cta fun c => { c with shared := mem } }
+
+/-- The `mbarrier` objects of a CTA. -/
+def mbars? (M : Machine) (cta : Nat) : Option Mbars := (M.ctas[cta]?).map (·.mbars)
+
+def setMbars (M : Machine) (cta : Nat) (ms : Mbars) : Machine :=
+  { M with ctas := modifyAt M.ctas cta fun c => { c with mbars := ms } }
+
+/-- The states the arrivals at the `mbarrier` objects of the launch returned, in every
+CTA. -/
+def mbarTokens (M : Machine) : List Mbar.Token := M.ctas.flatMap (·.mbars.tokens)
+
+/-- **The bytes are memory an instruction can load and store**: no `mbarrier` object of
+the CTA of thread `id` has one of the `n` bytes at `off` of the memory of `space`. The
+objects are in shared memory, so of any other memory this holds. -/
+def mbarFree (M : Machine) (id : ThreadId) (space : StateSpace) (off n : Nat) : Bool :=
+  space != .shared || ((M.mbars? id.cta).map (·.free off n)).getD true
 
 /-- Every thread of the CTA has exited. -/
 def ctaDone (M : Machine) (cta : Nat) : Bool :=

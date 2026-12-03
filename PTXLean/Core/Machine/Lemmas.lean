@@ -808,6 +808,100 @@ theorem _root_.PTX.Launch.paramsOk_get {l : Launch} {f : LFunction Form}
     cases M.ctas[c']? <;> rfl
   · rw [getElem?_modifyAt_of_ne _ _ hc]
 
+/-! ### The `mbarrier` objects of a CTA
+
+Replacing them leaves everything else of the machine as it is. -/
+
+@[simp] theorem launch_setMbars (M : Machine) (c : Nat) (ms : Mbars) :
+    (M.setMbars c ms).launch = M.launch := rfl
+@[simp] theorem global_setMbars (M : Machine) (c : Nat) (ms : Mbars) :
+    (M.setMbars c ms).global = M.global := rfl
+@[simp] theorem const_setMbars (M : Machine) (c : Nat) (ms : Mbars) :
+    (M.setMbars c ms).const = M.const := rfl
+@[simp] theorem param_setMbars (M : Machine) (c : Nat) (ms : Mbars) :
+    (M.setMbars c ms).param = M.param := rfl
+
+@[simp] theorem thread?_setMbars (M : Machine) (c : Nat) (ms : Mbars) (id : ThreadId) :
+    (M.setMbars c ms).thread? id = M.thread? id := by
+  unfold thread?
+  simp only [setMbars]
+  by_cases hc : c = id.cta
+  · subst hc
+    rw [getElem?_modifyAt_same]
+    cases M.ctas[id.cta]? <;> rfl
+  · rw [getElem?_modifyAt_of_ne _ _ hc]
+
+@[simp] theorem shared?_setMbars (M : Machine) (c : Nat) (ms : Mbars) (c' : Nat) :
+    (M.setMbars c ms).shared? c' = M.shared? c' := by
+  unfold shared?
+  simp only [setMbars]
+  by_cases hc : c = c'
+  · subst hc
+    rw [getElem?_modifyAt_same]
+    cases M.ctas[c]? <;> rfl
+  · rw [getElem?_modifyAt_of_ne _ _ hc]
+
+@[simp] theorem mem?_setMbars (M : Machine) (c : Nat) (ms : Mbars) (id : ThreadId)
+    (space : StateSpace) : (M.setMbars c ms).mem? id space = M.mem? id space := by
+  cases space <;> simp only [mem?, shared?_setMbars, thread?_setMbars] <;> rfl
+
+@[simp] theorem ctaStarted_setMbars (M : Machine) (c' : Nat) (ms : Mbars) (c : Nat) :
+    (M.setMbars c' ms).ctaStarted c = M.ctaStarted c := by
+  unfold ctaStarted
+  simp only [setMbars]
+  by_cases hc : c' = c
+  · subst hc
+    rw [getElem?_modifyAt_same]
+    cases M.ctas[c']? <;> rfl
+  · rw [getElem?_modifyAt_of_ne _ _ hc]
+
+/-- Replacing the state of a thread leaves the objects of every CTA as they are. -/
+@[simp] theorem mbars?_setThread (M : Machine) (id : ThreadId) (t : Thread) (c : Nat) :
+    (M.setThread id t).mbars? c = M.mbars? c := by
+  unfold mbars?
+  simp only [setThread]
+  by_cases hc : id.cta = c
+  · subst hc
+    rw [getElem?_modifyAt_same]
+    cases M.ctas[id.cta]? <;> rfl
+  · rw [getElem?_modifyAt_of_ne _ _ hc]
+
+/-- Replacing the shared memory of a CTA leaves the objects of every CTA as they are. -/
+@[simp] theorem mbars?_setShared (M : Machine) (c' : Nat) (mem : Mem) (c : Nat) :
+    (M.setShared c' mem).mbars? c = M.mbars? c := by
+  unfold mbars?
+  simp only [setShared]
+  by_cases hc : c' = c
+  · subst hc
+    rw [getElem?_modifyAt_same]
+    cases M.ctas[c']? <;> rfl
+  · rw [getElem?_modifyAt_of_ne _ _ hc]
+
+/-- An access to a memory other than shared memory touches no `mbarrier` object. -/
+theorem mbarFree_of_ne_shared (M : Machine) (id : ThreadId) {space : StateSpace} (off n : Nat)
+    (h : space ≠ .shared) : M.mbarFree id space off n = true := by
+  cases space <;> first | rfl | exact absurd rfl h
+
+@[simp] theorem mbarFree_global (M : Machine) (id : ThreadId) (off n : Nat) :
+    M.mbarFree id .global off n = true := rfl
+@[simp] theorem mbarFree_const (M : Machine) (id : ThreadId) (off n : Nat) :
+    M.mbarFree id .const off n = true := rfl
+@[simp] theorem mbarFree_param (M : Machine) (id : ThreadId) (off n : Nat) :
+    M.mbarFree id .param off n = true := rfl
+@[simp] theorem mbarFree_local (M : Machine) (id : ThreadId) (off n : Nat) :
+    M.mbarFree id .local off n = true := rfl
+
+/-- In a CTA without `mbarrier` objects every byte of shared memory is memory. -/
+theorem mbarFree_of_empty (M : Machine) (id : ThreadId) (space : StateSpace) (off n : Nat)
+    (h : M.mbars? id.cta = some {}) : M.mbarFree id space off n = true := by
+  unfold mbarFree; rw [h]; cases space <;> rfl
+
+/-- Replacing the state of a thread does not change which bytes are memory. -/
+@[simp] theorem mbarFree_setThread (M : Machine) (id' : ThreadId) (t : Thread) (id : ThreadId)
+    (space : StateSpace) (off n : Nat) :
+    (M.setThread id' t).mbarFree id space off n = M.mbarFree id space off n := by
+  unfold mbarFree; rw [mbars?_setThread]
+
 /-- A CTA of the machine that was marked has started. -/
 theorem ctaStarted_markStarted_same (M : Machine) (c : Nat) (h : c < M.ctas.length) :
     (M.markStarted c).ctaStarted c = true := by
@@ -844,6 +938,21 @@ theorem ctaStarted_markStarted_of_ne (M : Machine) {c c' : Nat} (h : c ≠ c') :
     rw [getElem?_modifyAt_same]
     cases M.ctas[c]? <;> rfl
   · rw [getElem?_modifyAt_of_ne _ _ hc]
+
+@[simp] theorem mbars?_markStarted (M : Machine) (c c' : Nat) :
+    (M.markStarted c).mbars? c' = M.mbars? c' := by
+  unfold mbars?
+  simp only [markStarted]
+  by_cases hc : c = c'
+  · subst hc
+    rw [getElem?_modifyAt_same]
+    cases M.ctas[c]? <;> rfl
+  · rw [getElem?_modifyAt_of_ne _ _ hc]
+
+@[simp] theorem mbarFree_markStarted (M : Machine) (c : Nat) (id : ThreadId)
+    (space : StateSpace) (off n : Nat) :
+    (M.markStarted c).mbarFree id space off n = M.mbarFree id space off n := by
+  unfold mbarFree; rw [mbars?_markStarted]
 
 @[simp] theorem global_markStarted (M : Machine) (c : Nat) :
     (M.markStarted c).global = M.global := rfl

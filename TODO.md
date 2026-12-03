@@ -826,9 +826,9 @@ Outside the core:
         each with a feature the table gates by two clauses, and no program. For them
         the target rule `TargetRule.between`.
       - The feature table (above), and the check of a module with it compared with
-        `ptxas` on 29 instructions under 18 versions and 9 targets
+        `ptxas` on 39 instructions (nine of them `mbarrier` and one `cp.async.bulk`, added with them) under 18 versions and 9 targets
         (`scripts/probes/gating.py`, and `gating.py --model` for the model's side of
-        every case): 4698 cases, all in agreement but four, where `ptxas` takes
+        every case): 6318 cases, all in agreement but four, where `ptxas` takes
         `cp.async` with `.shared::cta` before PTX 7.8 and the model follows the spec.
         A part of the grid, and the boundaries below `sm_75`, are computed by the
         kernel of Lean in `Tests/Instructions/Gating.lean`.
@@ -1024,17 +1024,258 @@ Outside the core:
       Six things need a decision, in the next entry. Not looked at by the pass: the
       directives and chapters other than 9.7 (per-CTA global memory, 9.4, which the
       start of a launch does not have to supply, is still open)
-- [ ] Decisions from the coverage pass (`docs/coverage.md`, section 4), before the lock:
-      1. completion a program can ask about (`mbarrier`, bulk and tensor copies,
-         `st.async`, `red.async`): proposed to build before the lock; it is in scope
-         and on the RTX 5090, and the eager copy of `cp.async` does not carry to it;
-      2. operations in flight that write registers, and four warps together (`wgmma`,
-         `sm_90a` only): proposed to begin as `unsupported`;
-      3. Tensor Memory and instructions that block on a pool (`tcgen05`, `sm_100a`;
-         `setmaxnreg`): proposed to begin as `unsupported`;
-      4. `activemask` and the promises of `.uni` and `ldu`: to decide; proposed as an
-         answer of the oracle and as conditions on the trace;
-      5. the scope of an atomic operation: proposed as a condition on the trace;
-      6. what happens outside the launch (`griddepcontrol`, `clusterlaunchcontrol`,
-         `ld.global.nc`): proposed as an assumption in `Trust`
+- [x] `mbarrier`, first part (2026-12-02): the object and the operations of a thread.
+      - Core: `Mbar` and `Mbars` (`Core/Memory/Mbarrier.lean`), the objects of a CTA
+        beside its shared memory (`Cta.mbars`); the effects `mbar` and `pendingOf` with
+        `Interp.mbar`; the bytes of a live object are no memory (`Machine.mbarFree` in
+        `Interp.within`); `Step.Kept.mbars`; the trace events `release` and `acquire`
+        with a phase of an object as something that can be after an operation
+        (`Trace.Mark`).
+      - `Instructions/Mbarrier.lean`: `init`, `inval`, `arrive` and `arrive_drop` (with
+        `.noComplete`, `.expect_tx`, a count, `.release.cta` or `.relaxed.cta`),
+        `test_wait` and `try_wait` (by a state or by parity), `expect_tx`,
+        `complete_tx`, `pending_count`; nine features in the table.
+      - Checked: 141 probes of the forms against `ptxas` (two stricter by the spec:
+        the order of the modifiers; five of PTX 9.3 that this `ptxas` does not know);
+        the features on a grid of versions and targets; eleven kernels on an RTX 5090
+        (`scripts/probes/mbarrier.py`) and the same in the model with the states the
+        device returned; a handoff of two threads through two objects, under four
+        rules for who is next, with a synchronized trace; and with the store after the
+        arrival, or a relaxed arrival, a trace that is not
+        (`Tests/Instructions/Mbarrier.lean`).
+      - Found on the way: `ld` and `st` laws for shared memory take the condition that
+        the bytes are of no object; `mbarrier.test_wait` right after a bulk copy was
+        started answers no on the device (`mbarrier.py --timing`).
+      - Astra's review (asked through `codex`), taken: the pending count of a state is
+        kept when its object is invalidated, and looked up in the whole launch; the
+        count is asked only of the states of arrivals with `.noComplete`; an
+        `arrive_drop` that leaves no expected arrival is undefined, as the spec says
+        (it was "not defined"); a variable that is not `.shared` is no address also
+        without a state space; `_` at `arrive_drop` is as old as the instruction; an
+        initialization and an invalidation are stores to the bytes in the trace, so a
+        copy into the slot has to be seen complete first; that the device repeats the
+        bits of a state two phases apart is now recorded (`three phases`), not
+        inferred.
+- [x] `mbarrier`, second part (2026-12-02): operations in flight.
+      - Core: `Mbar.Signal` and the signals of an object; `Mbar.land`; the oracle is
+        asked before every operation on an object which pending signals have been
+        delivered (`Interp.deliver`); the effects `issue` and `track`; the answer of an
+        operation says which object it was on, its phase and what was delivered
+        (`Mbar.Seen`); an object with a signal pending cannot be invalidated;
+        `Mbars.quiet`.
+      - `Mbar.anytime_eq`: deliveries at any time are deliveries before the next
+        operation, with the same answers; what is left out is deliveries after the
+        last operation.
+      - `cp.async.bulk.shared::cta.global.mbarrier::complete_tx::bytes`
+        (`Instructions/CpAsync.lean`): the bytes are copied when the copy is initiated,
+        sixteen at a time, as operations of an agent of its own, and the object tracks
+        the copy.
+      - Trace: the events `issue` and `deliver`; a copy the object tracks is before
+        what a thread does after an acquire wait answered yes for the phase the
+        completion landed in; before such a copy is only what the asynchronous proxy
+        did before, for a thread that has seen it complete (no fence is in the model).
+      - Astra's review, taken: both addresses and both ranges of a bulk copy are
+        checked once, also for a size of 0; a constant size is from 0 to `2^20 - 16`;
+        two copies of the asynchronous proxy are ordered through their thread; the
+        claim about a wait that answers no is for a phase the bytes were expected in;
+        `Interp.deliver_landAll` ties the handler to the theorem, which is said to be
+        about one object. Not taken: a bound on the count of transactions as a check
+        at the end (a predicate without its lemma; `Mbars.quiet` is the premise).
+      - Checked: 31 probes of the forms against `ptxas`; the feature on the grid; three
+        kernels on an RTX 5090 (`mbarrier.py`: `bulk`, `bulk, expected first`, `two bulk
+        copies`) and the same in the model under several oracles, where the oracle
+        decides at which wait the answer is yes; a load before the wait and a store to
+        the buffer before the copy are not synchronized; an oracle that says no and
+        ends gives no run.
+- [x] `membar`, `fence` (2026-12-03): the proxy fence, so that a buffer that is read and
+      filled again is synchronized.
+      - Core: the effect `fence` (`Fence`: a memory fence with its semantics and scope,
+        a proxy fence for aliases, one between the generic and the asynchronous proxy
+        for a state space or for all), which changes nothing and is in the record; the
+        event `fence` of the trace.
+      - The order of the trace (`Trace.After`, `step`): beside what is after an
+        operation, what is after it by a way on which a thread executed a proxy fence
+        that covers its memory. A tracked copy is after an operation of the generic
+        proxy if its thread is after it by such a way: the rule the spec has for the
+        alias fence ("along the base causality path", 8.9.5), taken for this kind.
+        A memory fence and the alias fence order nothing.
+      - Changed with it: the completion of a tracked copy carries the operations of
+        that copy only (8.9.1.1: the complete-tx "does not transitively establish
+        ordering with respect to prior instructions from the issuing thread"). Before,
+        the delivery of any copy that was after an operation carried it on.
+      - `Instructions/Fence.lean`: `membar.cta`, `.gl`, `.sys`; `fence` with `.sc`,
+        `.acq_rel`, `.acquire`, `.release` and the four scopes; `fence.proxy.alias`,
+        `membar.proxy.alias`; `fence.proxy.async` with `.global`, `.shared::cta`,
+        `.shared::cluster` or none. Not defined: `.op_restrict`, `.sync_restrict`, the
+        fences in one direction (`tensormap::generic`, `async::generic`, the fabric
+        proxy), an alias fence with semantics.
+      - Checked: 91 probes of the forms against `ptxas` (two STRICTER, five from the
+        spec alone because they are of PTX 9.3 and later); seven more rows on the grid,
+        now 46 instructions under 18 versions and 9 targets, 7452 cases, all in
+        agreement but the four known; `read and refill` on an RTX 5090 (`mbarrier.py`)
+        and in the model under three rules for who is next and two oracles; the rules
+        of the order on traces written by hand (`Tests/Instructions/Fence.lean`).
+      - Astra's review: no finding on the rules. Taken: the reason for the rule names
+        the pattern NVIDIA documents (CUDA Programming Guide, 4.13.2) and no longer an
+        argument from the sentence about composition, which did not hold; the comment of
+        the kernel test speaks of the runs shown. Recorded and not built: the edge of
+        9.7.15.16.19, third point, for a copy that completed in an earlier phase its
+        issuer did not wait for, where the issuer arrives at the same object later (the
+        model is stricter there). Not taken: `membar.proxy.async` as valid and not
+        defined; `ptxas` rejects it, and the model follows `ptxas` where it is narrower.
+      - `Fence.step` (`Instructions/Steps.lean`): a step of a fence goes on and changes
+        nothing.
+      - Not built: the Fence-SC order (`fence.sc` and `membar` of two threads
+        synchronize in the order they are executed); the acquire and release patterns a
+        fence is part of (8.8).
+- [ ] `mbarrier`, what is left:
+      - the edge from a tracked copy to a waiter through a release arrival of its
+        issuer (9.7.15.16.19, third point), where the completion landed in an earlier
+        phase;
+      - a premise weaker than `Mbars.quiet` for the end of a kernel: that the count of
+        transactions stays in range when everything pending is delivered, with the
+        lemma that every order of deliveries then has a meaning (Astra);
+      - `cp.async.mbarrier.arrive`: an arrive-on the system performs, the second kind of
+        signal;
+      - a statement for the whole machine against deliveries as steps of their own
+        (`Mbar.anytime_eq` is about one object; `Interp.deliver_landAll` ties the
+        handler to it);
+      - the statement of progress for a kernel that asks in a loop: safety for every
+        prefix, and that every prefix can be finished under a longer oracle (the form
+        of `Exchange.exchanges` does not hold when the oracle left says no and ends);
+        with no signal pending at the end (`Mbars.quiet`);
+      - laws for the steps (none yet), and a kernel with a theorem;
+      - the other bulk copies (to `.shared::cluster`, from shared memory with
+        `.bulk_group`, `.ignore_oob`, the tensor copies), `st.async`, `red.async`;
+      - `.layout::v1` with the report, `.phase_type`, `mbarrier.check_layout` (PTX 9.3,
+        which this `ptxas` does not know); objects in `.shared::cluster`, the scope
+        `.cluster`, `.multicast`;
+      - `mov` of the address of a shared variable, without which an object is only
+        reached by its name or by an address that came from outside;
+      - a wait by parity in phase 0 for the phase before is not defined: to ask the
+        device
+- [x] Decisions from the coverage pass (`docs/coverage.md`, section 4): 1 built in its
+      main part (`mbarrier`, above); 2 to 6 confirmed as proposed on 2026-12-03: `wgmma`,
+      `tcgen05` and `setmaxnreg` begin as `unsupported`; `activemask` as an answer of the
+      oracle and the promise of `.uni` as a condition on the trace; the scope of an atomic
+      operation as a condition on the trace, which `RaceFree` is; what happens outside
+      the launch as an assumption in `Trust`.
+- [x] The five small additions of the coverage pass (2026-12-03; `docs/coverage.md`,
+      section 3), each with a first instruction:
+      - A launch a program stops: `Failure.aborted`; `trap`, and `exit`
+        (`Instructions/Trap.lean`). On an RTX 5090 one thread of 32 that executes `trap`
+        fails the launch (`scripts/probes/trap.py`, 6 kernels).
+      - `Access.sync` and `Access.proxy`, the same in `Trace.Op`; `morallyStrong` is of
+        two strong operations, atomic or not, of one proxy; the trace reads the proxy
+        from the operation and no longer keeps a list of copies. Not done: `ld` and `st`
+        with `.relaxed`, `.acquire`, `.release`, `.volatile` still decode as not defined.
+      - What an arrival brings: `Arrival.brings`, the effect `bring`, `Step.reduce`;
+        `bar.red` and `bar.arrive` (`Instructions/Bar.lean`, `More`). Arrivals are events
+        of the trace, and a barrier event says who waited: what a thread did before it
+        arrived is before what a thread that waited does afterwards. Mixing kinds at one
+        barrier is undefined (the device: "illegal instruction"). 64 probes of the
+        forms, 13 kernels on the device (`bar.py`). `Step.takes_release` asks that no
+        arrival brings anything; the exchange kernel and the law of `bar.sync` say so.
+      - Bytes without a value: `Mem.vague`, `Fault.indeterminate`, `Mem.loadWith`, the
+        effect `discard`; `discard` (`Instructions/Discard.lean`). The laws of the memory
+        are as they were. 24 probes of the forms; what the device returns for such bytes
+        is not compared (`scripts/probes/discard.py`).
+      - The stack of a call: `Frame.stack`, the effects `stackptr`, `alloca`, `restore`;
+        `stacksave`, `alloca`, `stackrestore` (`Instructions/Stack.lean`). 39 probes of
+        the forms, 5 kernels on the device (`scripts/probes/stack.py`).
+      - The grid of versions and targets has 53 instructions now, 8586 cases, all in
+        agreement but the four known.
+      - Astra's review (2026-12-03): no finding on the trace rule for arrivals, on
+        the load and store paths of bytes without a value, on the cleanup of the stack,
+        on `trap`, or on the feature rows. Taken: an integer constant is a predicate
+        (4.5.3), so `bar.red.popc.u32 d, 0, 1` is accepted and not called stricter; the
+        tables of the design note name the third failure and what a load does with
+        bytes without a value. Recorded in the list below and not built: how
+        `bar.arrive` treats the warp of its thread (its P1), and seven smaller points.
+- [x] `bar.arrive` waits for the warp of its thread (2026-12-03; Astra's P1 on the five
+      additions). "`barrier{.cta}` instruction causes executing thread to wait for all
+      non-exited threads from its warp and marks warps' arrival at barrier"; only
+      "threads of other participating warps" are not waited for.
+      - `Step.meets?`: a thread that arrived without waiting for the other warps is
+        parked until every thread of its warp has arrived at the barrier.
+        `Step.passes?`: its step then moves it on alone, with its arrival kept; or,
+        where the barrier is complete then, completes it, for whichever threads it is
+        complete for (the warps that arrived first, with a thread count), and the
+        thread goes on. `Step.released` moves on every thread that is still parked at a
+        barrier that completes (`parkedAt`: at the instruction of its latest arrival).
+      - Astra's second review found the first version wanting: it completed only a
+        barrier that was complete for the thread itself with no thread waiting, which
+        left a barrier complete and never reset when the first warp waits and a later
+        one only arrives. Taken as above. Also taken: the parking is explicit
+        (`parkedAt`); a thread at `bar.arrive` in a warp of which a thread has exited
+        stops as not defined (`broken`), where it went on with an arrival that could
+        never count; the comment of `movers`.
+      - Its third review had a counterexample to the second version, with a second warp
+        of one thread (33 threads): the thread completed the barrier for the first warp
+        and went on, and the barrier was complete for its own warp with no thread at
+        it. Taken: a thread that completes the barrier for other threads stays at it
+        while the barrier is complete again (`Step.passed`); so a thread goes on, with
+        its arrival kept, only from a barrier that is not complete. Also taken:
+        `Uniform` compares the ways of the threads as far as their arrivals at the
+        barrier (`Trace.pathTo`), since a thread at `bar.arrive` has gone on when the
+        barrier completes. Recorded: `Step.counted_stable` asks that the threads are as
+        they were, which a step law for a second barrier cannot give once a thread can
+        be past one barrier and wait at another; it should ask for their running
+        status and their arrivals at the barrier only.
+      - `resume_ok` says the three outcomes of the step of a parked thread; what was
+        proved of `bar.sync` is as it was (`passes?_of_waits`: a thread that waits for
+        the other warps is not one of these).
+      - The trace has the completion by such a step as a barrier event with no waiter;
+        that a thread has met its warp orders nothing.
+      - Checked: `arrive meets its warp`, `arrive twice`, `sync, and arrive twice` and
+        `sync, and a lane arrives twice` on an RTX 5090 (`bar.py`, 32 kernels now): the
+        lanes of a warp at `barrier.arrive` wait for a lane that comes late and read
+        what it stored; two warps come to `barrier.arrive 0, 32` twice; the same beside
+        a warp that waits; and the same with 33 threads. In the model: the first two
+        for one warp, the last two as on the device, under several schedules.
+      - That a complete barrier always has a thread at it whose step completes it is
+        argued in the comment of `Step.passes?` and not proved.
+      - Not done: an arrival is the thread's and goes with it when it exits. So a
+        thread that has gone on from `bar.arrive` and returns before the barrier is
+        complete takes its arrival along, and the barrier stops as not defined
+        (`arrive and return` of the probe, which the device completes). To keep what a
+        warp has signalled apart from its threads is a change of the barrier state.
+      - Not built: laws for these steps.
+- [ ] Left of the coverage pass before the lock (with Astra's review of the five
+      additions, 2026-12-03):
+      - an effect for `activemask` (decision 4): the oracle's answer has to be held to
+        the threads of the warp that have not exited, which an instruction cannot see;
+      - the barrier of a cluster (`barrier.cluster`), which needs the cluster in the
+        launch: to decide whether clusters are in scope before the lock at all (shared
+        memory of a cluster, the scope `.cluster`, `.multicast` are waiting on the same);
+      - `ld` and `st` that name a synchronization (instruction work: the field is there);
+      - a thread that arrived with `bar.arrive` and returns before the barrier
+        completes: the device completes the barrier, the model stops as not defined;
+      - `alloca` of 0 bytes (the device returns the stack pointer; not defined here);
+        the type `.u32` of the stack instructions;
+      - the stack of a callee can be anywhere in the local window, also above the
+        stack pointer of its caller, as the frame variables of a call can: the model
+        has more layouts than the device, which puts it below. A layout abstraction;
+        to say so in `Trust` with the placement of frames;
+      - known from before, and seen again with the new forms (Astra, P2): two warps at
+        `bar.arrive` and at `bar.sync` on one barrier, the spec's own example of a
+        producer and a consumer, have no meaning here because both are aligned forms at
+        different instructions (`Interp.arrived`); and an aligned barrier that a thread
+        exited without coming to is undefined behaviour here, where "barriers
+        exclusively waiting on arrivals from exited threads are always released"
+        (9.7.14.7). Both are for the unaligned `barrier` forms as the device has them;
+      - valid forms that decode as not defined: an aligned barrier under a guard, a
+        component of a vector register as destination of `bar.red.popc`, `stacksave`
+        and `alloca`;
+      - `discard` of 128 bytes that lie in two regions next to each other is a fault
+        here, as every access across two regions is (`Memory/Basic.lean`);
+      - bytes without a value exist in global memory only. `Mem.free` does not take the
+        addresses of a freed region off the list, which is right while no other memory
+        has such bytes; to change with the first that has (`.ignore_oob` of a bulk copy
+        leaves bytes of shared memory "indeterminate");
+      - the trace does not split a vector access into its elements (`Access.elem` is
+        not in `Trace.Op`): to do before a vector load or store that names a
+        synchronization is defined, since such an element can be morally strong beside
+        a scalar operation on it (8.2.4);
+      - laws for the steps of the new instructions.
 - [ ] Review, then lock: CI rejects changes under `PTXLean/Core`

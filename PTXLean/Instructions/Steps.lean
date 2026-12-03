@@ -216,6 +216,16 @@ theorem Bra.step (f : Bra.Form) {fn : LFunction Instructions.Form}
   rw [Step.behaves_program_iff hg.enter, hform]
   exact Bra.behaves_exec f _
 
+/-- **A step of `membar` or `fence`**: the thread goes on, and nothing else changes. What
+the fence is for is in the trace of the run, not in the state. -/
+theorem Fence.step (f : Fence.Form) (h : Step.InCall s id fr rest) (hat : Step.At m id s st d)
+    (hg : Step.GuardHolds d id st.guard s) (hform : st.form = Instructions.Form.fence f) :
+    ∃ s', Step.Behaves semantics m id s (.ok s') ∧ Step.InCall s' id fr.advance rest ∧
+      Step.Kept id s s' := by
+  refine h.step_next hat ?_
+  rw [Step.behaves_program_iff hg.enter, hform]
+  exact (h.enter.behaves_fence_bind f.what _ _).mpr (Interp.behaves_pure _ _)
+
 /-- **A step of `ret` in a kernel**: the thread ends. -/
 theorem Ret.step (f : Ret.Form) (h : Step.InCall s id fr []) (hat : Step.At m id s st d)
     (hg : Step.GuardHolds d id st.guard s) (hform : st.form = Instructions.Form.ret f) :
@@ -1195,11 +1205,12 @@ theorem Ld.step_shared (f : Ld.Form) {r : RegRef} {acc : Access} {a : Nat} {mem 
     (hs : acc.space = some .shared) (hv : acc.var = none)
     (hm : s.machine.shared? id.cta = some mem)
     (hlt : a < 2 ^ s.machine.launch.layout.windows.spaceBits)
+    (hf : s.machine.mbarFree id .shared a (f.t.width / 8) = true)
     (hl : mem.load a (f.t.width / 8) = .ok v) (hw : Interp.Writes d id f.t f.dst s .wide) :
     ∃ s', Step.Behaves semantics m id s (.ok s') ∧
       Step.InCall s' id ((fr.writeReg r (f.t.widen _ (v.setWidth f.t.width))).advance) rest ∧
       Step.Kept id s s' :=
-  Ld.step f h hat hg hform hdst he (h.loads_shared hs hv hm hlt hl) hw
+  Ld.step f h hat hg hform hdst he (h.loads_shared hs hv hm hlt hf hl) hw
 
 /-- **A step of `st` to shared memory**: the shared memory of the CTA is the memory with
 the value stored, and the rest of what `Step.Kept` lists is as it was. -/
@@ -1211,13 +1222,15 @@ theorem St.step_shared (f : St.Form) {acc : Access} {a : Nat} {v : BitVec f.t.wi
     (hs : acc.space = some .shared) (hv : acc.var = none)
     (hm : s.machine.shared? id.cta = some mem)
     (hlt : a < 2 ^ s.machine.launch.layout.windows.spaceBits)
+    (hf : s.machine.mbarFree id .shared a (f.t.width / 8) = true)
     (hst : mem.store a (f.t.width / 8) (v.setWidth _) = .ok mem') :
     ∃ s', Step.Behaves semantics m id s (.ok s') ∧ Step.InCall s' id fr.advance rest ∧
       s'.machine.shared? id.cta = some mem' ∧ Step.Kept id (Step.withShared id mem' s) s' := by
-  refine h.step_store_shared hat hs hv hm hlt hst ?_
+  refine h.step_store_shared hat hs hv hm hlt hf hst ?_
   rw [Step.behaves_program_iff hg.enter, hform]
   exact St.behaves_exec (s := Step.enter id s) f hr.enter he.enter
-    ((h.enter (id' := id)).stores_shared hs hv (by rw [Step.shared?_enter]; exact hm) hlt hst)
+    ((h.enter (id' := id)).stores_shared hs hv (by rw [Step.shared?_enter]; exact hm) hlt
+      (by simp only [Step.enter, Machine.mbarFree_markStarted]; exact hf) hst)
 
 /-- **A step of `bar.sync`: the thread arrives at the barrier and waits.** The barrier
 reads as `a` and the count is `count`, and the arrival has a meaning (`Interp.arrived_ok`

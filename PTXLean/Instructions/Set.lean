@@ -9,6 +9,11 @@ public import PTXLean.Instructions.Szext
 public import PTXLean.Instructions.Bar
 public import PTXLean.Instructions.Atom
 public import PTXLean.Instructions.CpAsync
+public import PTXLean.Instructions.Mbarrier
+public import PTXLean.Instructions.Fence
+public import PTXLean.Instructions.Trap
+public import PTXLean.Instructions.Discard
+public import PTXLean.Instructions.Stack
 public import PTXLean.Instructions.AddFloat
 public import PTXLean.Instructions.AddHalf
 public import PTXLean.Instructions.AddMixed
@@ -75,7 +80,13 @@ inductive Form where
   | cvt (f : Cvt.Form)
   | szext (f : Szext.Form)
   | bar (f : Bar.Form)
+  | barMore (f : Bar.More)
   | cp (f : CpAsync.Form)
+  | mbar (f : Mbarrier.Form)
+  | fence (f : Fence.Form)
+  | trap (f : Trap.Form)
+  | discard (f : Discard.Form)
+  | stack (f : Stack.Form)
   | atom (f : Atom.Form)
   | ld (f : Ld.Form)
   | ldVec (f : Ld.VecForm)
@@ -116,7 +127,13 @@ def decodeMore (i : LInstr) : Except DecodeError Form :=
 /-- The asynchronous copies, and then the second half. (A part of its own, again so that
 the proof below stays small.) -/
 def decodeRest (cfg : Config) (i : LInstr) : Except DecodeError Form :=
-  if CpAsync.claims i then (CpAsync.decode cfg i).map .cp
+  if Bar.more i then (Bar.decodeMore cfg i).map .barMore
+  else if CpAsync.claims i then (CpAsync.decode cfg i).map .cp
+  else if Mbarrier.claims i then (Mbarrier.decode cfg i).map .mbar
+  else if Fence.claims i then (Fence.decode i).map .fence
+  else if Trap.claims i then (Trap.decode i).map .trap
+  else if i.opcode == "discard" then (Discard.decode cfg i).map .discard
+  else if Stack.claims i then (Stack.decode cfg i).map .stack
   else if i.opcode == "szext" then (Szext.decode i).map .szext
   else if i.opcode == "vote" then (Vote.decode i).map .vote
   else decodeMore i
@@ -143,7 +160,7 @@ def decode (cfg : Config) (i : LInstr) : Except DecodeError Form :=
   else if i.opcode == "call" then (Call.decode i).map .call
   else if i.opcode == "atom" then (Atom.decode cfg i).map .atom
   else if Subc.claims i then (Subc.decode i).map .subc
-  else if Bar.claims i then (Bar.decode cfg i).map .bar
+  else if Bar.claims i && !Bar.more i then (Bar.decode cfg i).map .bar
   else decodeRest cfg i
 
 /-- What a form needs to be available. -/
@@ -158,7 +175,13 @@ def features : Form → List Feature
   | .cvt f => Cvt.features f
   | .szext f => Szext.features f
   | .bar f => Bar.features f
+  | .barMore f => Bar.featuresMore f
   | .cp f => CpAsync.features f
+  | .mbar f => Mbarrier.features f
+  | .fence f => Fence.features f
+  | .trap f => Trap.features f
+  | .discard f => Discard.features f
+  | .stack f => Stack.features f
   | .atom f => Atom.features f
   | .ld f  => Ld.features f
   | .ldVec f => Ld.featuresVec f
@@ -192,7 +215,13 @@ def exec : Form → Prog Eff Control
   | .cvt f => Cvt.exec f
   | .szext f => Szext.exec f
   | .bar f => Bar.exec f
+  | .barMore f => Bar.execMore f
   | .cp f => CpAsync.exec f
+  | .mbar f => Mbarrier.exec f
+  | .fence f => Fence.exec f
+  | .trap f => Trap.exec f
+  | .discard f => Discard.exec f
+  | .stack f => Stack.exec f
   | .atom f => Atom.exec f
   | .ld f  => Ld.exec f
   | .ldVec f => Ld.execVec f
@@ -224,8 +253,9 @@ def collective : Form → Option Collective
 
 /-- The forms a thread waits at (`Semantics.waits`): the barriers. -/
 def waits : Form → Bool
-  | .bar _ => true
-  | _      => false
+  | .bar _     => true
+  | .barMore f => f.waits
+  | _          => false
 
 def semantics : Semantics Form := { exec, collective, waits }
 
@@ -261,7 +291,13 @@ def Form.typed : Form → Bool
   | .cvt f => f.typed
   | .szext f => f.typed
   | .bar f => f.typed
+  | .barMore f => f.typed
   | .cp f => f.typed
+  | .mbar f => f.typed
+  | .fence f => f.typed
+  | .trap f => f.typed
+  | .discard f => f.typed
+  | .stack f => f.typed
   | .atom f => f.typed
   | .ld f  => f.typed
   | .ldVec f => f.typed
@@ -332,9 +368,33 @@ theorem typed_of_decodeRest {cfg : Config} {i : LInstr} {f : Form}
     (h : decodeRest cfg i = .ok f) : f.typed = true := by
   unfold decodeRest at h
   split at h
+  · cases hc : Bar.decodeMore cfg i with
+    | error e => rw [hc] at h; cases h
+    | ok g => rw [hc] at h; cases h; exact Bar.typed_of_decodeMore hc
+  split at h
   · cases hc : CpAsync.decode cfg i with
     | error e => rw [hc] at h; cases h
     | ok g => rw [hc] at h; cases h; exact CpAsync.typed_of_decode hc
+  split at h
+  · cases hc : Mbarrier.decode cfg i with
+    | error e => rw [hc] at h; cases h
+    | ok g => rw [hc] at h; cases h; exact Mbarrier.typed_of_decode hc
+  split at h
+  · cases hc : Fence.decode i with
+    | error e => rw [hc] at h; cases h
+    | ok g => rw [hc] at h; cases h; exact Fence.typed_of_decode hc
+  split at h
+  · cases hc : Trap.decode i with
+    | error e => rw [hc] at h; cases h
+    | ok g => rw [hc] at h; cases h; rfl
+  split at h
+  · cases hc : Discard.decode cfg i with
+    | error e => rw [hc] at h; cases h
+    | ok g => rw [hc] at h; cases h; exact Discard.typed_of_decode hc
+  split at h
+  · cases hc : Stack.decode cfg i with
+    | error e => rw [hc] at h; cases h
+    | ok g => rw [hc] at h; cases h; exact Stack.typed_of_decode hc
   · split at h
     · cases hz : Szext.decode i with
       | error e => rw [hz] at h; cases h

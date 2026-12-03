@@ -3,13 +3,14 @@ module
 public import PTXLean.Instructions.Address
 
 /-!
-# `cp.async`, `cp.async.commit_group`, `cp.async.wait_group`, `cp.async.wait_all` (9.7.10.28.3)
+# `cp.async` with its groups (9.7.10.28.3), and `cp.async.bulk` to an `mbarrier` (9.7.10.28.4.1)
 
 **Status: pilot, defined in part.**
 
 | Defined | Not defined (decodes as `unsupported`) |
 |---|---|
-| `cp.async.ca.shared{::cta}.global [dst], [src], n` with `n` 4, 8 or 16, and `.cg` with 16; `cp.async.commit_group`; `cp.async.wait_group N`; `cp.async.wait_all` | a source size or a predicate that the source is ignored; the cache hints `.L2::cache_hint`, `.L2::64B`, `.L2::128B`, `.L2::256B` and a cache policy; `cp.async.bulk` and `cp.reduce.async.bulk`; 32-bit addressing; what `Instructions/Address.lean` does not define of an address |
+| `cp.async.ca.shared{::cta}.global [dst], [src], n` with `n` 4, 8 or 16, and `.cg` with 16; `cp.async.commit_group`; `cp.async.wait_group N`; `cp.async.wait_all` | a source size or a predicate that the source is ignored; the cache hints `.L2::cache_hint`, `.L2::64B`, `.L2::128B`, `.L2::256B` and a cache policy; 32-bit addressing; what `Instructions/Address.lean` does not define of an address |
+| `cp.async.bulk.shared::cta.global.mbarrier::complete_tx::bytes [dst], [src], size, [mbar]` | every other form of `cp.async.bulk` (to `.shared::cluster`, from shared memory, with `.bulk_group`, `.ignore_oob`, a cache hint, `.sem`, a report mechanism, `.multicast`); `cp.reduce.async.bulk`; the tensor copies; `cp.async.mbarrier.arrive` |
 
 "`cp.async` is a non-blocking instruction which initiates an asynchronous copy operation
 of data from the location specified by source address operand `src` to the location
@@ -57,6 +58,37 @@ That a copy can be moved to the step that initiates it without changing what a
 synchronized execution loads, and its memory after the waits, is argued, not proved; it
 would be proved against a semantics in which a copy completes at a time of its own.
 
+## `cp.async.bulk`, tracked by an `mbarrier`
+
+"`cp.async.bulk` is a non-blocking instruction which initiates an asynchronous bulk-copy
+operation", here from global memory to the shared memory of the CTA. "The 32-bit operand
+`size` specifies the amount of memory to be copied, in terms of number of bytes. `size`
+must be a multiple of 16. If the value is not a multiple of 16, then the behavior is
+undefined", and "the addresses `dstMem` and `srcMem` must be aligned to 16 bytes". With
+`.mbarrier::complete_tx::bytes`, "the complete-tx operation, with `completeCount`
+argument equal to amount of data copied in bytes, will be performed on the `mbarrier`
+object specified by the operand `mbar`".
+
+The data is copied in the step that initiates the copy, as for `cp.async`, sixteen bytes
+at a time, as operations of an agent of its own (`Access.copy`). The completion is not
+performed then: the copy gets a number (`Sem.issue`) and the object tracks it
+(`Sem.track`), and the kernel delivers the complete-tx before a later operation on the
+object, when the oracle says so (`Core/Memory/Mbarrier.lean`). So a wait for a phase whose
+count of transactions has the bytes of the copy (they were expected) answers no while the
+copy is in flight, as on the device (`scripts/probes/mbarrier.py --timing`). A phase the
+bytes were not expected in can complete before the copy does.
+
+Both addresses are multiples of 16 and both ranges stay in their memory space, also for a
+size of 0, or the behaviour is undefined.
+
+What was said of `cp.async` holds here with a wait at the `mbarrier` in the place of the
+wait for a group: a statement about such a kernel holds of the device only with
+`Trace.Synchronized`, and there the copy is before what a thread does after a wait with
+acquire semantics that was answered yes for the phase its completion landed in. The copy
+is in the asynchronous proxy, so what its thread did before is not before it
+(`Core/Trace/Basic.lean`): a kernel whose threads touch the source or the destination
+before the copy is not synchronized here.
+
 ## What is undefined in the step
 
 * "Two or more `cp.async` operations within a `cp.async`-group copying data to the same
@@ -66,7 +98,9 @@ would be proved against a semantics in which a copy completes at a time of its o
   allocated.
 
 Follows `ptxas` where it is narrower than the text of the spec: `.cg` goes with a size of
-16 only.
+16 only, and a constant size of `cp.async.bulk` is a multiple of 16 from 0 to `2^20 - 16`
+(for a size in a register that is not a multiple of 16 the spec has undefined
+behaviour).
 
 Checked: the decoder against `ptxas` (`scripts/probes/instructions.sh`, with an example
 for each probe in `Tests/Instructions/CpAsync.lean`); kernels of one thread against an RTX
@@ -91,11 +125,16 @@ inductive Form where
   | wait (n : Nat)
   /-- `cp.async.wait_all` -/
   | waitAll
+  /-- `cp.async.bulk.shared::cta.global.mbarrier::complete_tx::bytes [dst], [src], size,
+  [mbar]` -/
+  | bulk (size : LAtom) (dst src mbar : Addr)
 deriving DecidableEq, Repr
 
 /-- The addresses can be computed. -/
 def Form.typed : Form → Bool
   | .copy _ dst src _ => dst.typed && src.typed
+  | .bulk size dst src mbar =>
+    dst.typed && src.typed && mbar.typed && Sem.canRead .u32 size
   | _                 => true
 
 /-- "Introduced in PTX ISA version 7.0", "requires `sm_80` or higher". -/
@@ -103,6 +142,34 @@ def feature : Feature := ⟨"cp.async"⟩
 
 /-- "Support for sub-qualifier `::cta` introduced in PTX ISA version 7.8." -/
 def ctaFeature : Feature := ⟨"cp.async with .shared::cta"⟩
+
+/-- `cp.async.bulk`: "introduced in PTX ISA version 8.0", "requires `sm_90` or higher". -/
+def bulkFeature : Feature := ⟨"cp.async.bulk"⟩
+
+/-- "Support for `.shared::cta` as destination state space is introduced in PTX ISA
+version 8.6." -/
+def bulkCtaFeature : Feature := ⟨"cp.async.bulk to .shared::cta"⟩
+
+/-- A constant that is no size of a bulk copy: not a multiple of 16, negative, or more
+than `2^20 - 16` (`ptxas`; the count of transactions of an `mbarrier` goes to
+`2^20 - 1`). -/
+def oddConstant : LAtom → Bool
+  | .imm c =>
+    ((c.int?.map fun x =>
+      x.1.toNat % 16 != 0 || (x.2 && decide (x.1.toInt < 0)) || decide (2 ^ 20 - 16 < x.1.toNat))).getD
+      false
+  | _      => false
+
+/-- The state spaces a bulk copy can name. -/
+def bulkSpaces : List String := ["shared", "shared::cta", "shared::cluster", "global"]
+
+/-- The directions of a bulk copy, each with its completion mechanism (9.7.10.28.4.1): a
+destination, a source, and how the completion is observed. -/
+def bulkWays : List (String × String × String) :=
+  [("shared::cta", "global", "mbarrier::complete_tx::bytes"),
+   ("shared::cluster", "global", "mbarrier::complete_tx::bytes"),
+   ("shared::cluster", "shared::cta", "mbarrier::complete_tx::bytes"),
+   ("global", "shared::cta", "bulk_group")]
 
 /-- The instruction is one of these: `cp` is the opcode of the asynchronous copies. -/
 def claims (i : LInstr) : Bool := i.opcode == "cp"
@@ -119,7 +186,33 @@ def isExtra : LOperand → Bool
 def parse (cfg : Config) (i : LInstr) : Except DecodeError Form :=
   match i.mods with
   | "async" :: rest =>
-    if rest.contains "bulk" then unsupported "cp.async.bulk: not defined yet"
+    if rest.head? == some "mbarrier" then unsupported "cp.async.mbarrier.arrive: not defined yet"
+    else if rest == ["bulk", "shared::cta", "global", "mbarrier::complete_tx::bytes"] then
+      match i.operands with
+      | [d, s, .atom size, mb] =>
+        (Addr.of d).bind fun pd => (Addr.of s).bind fun ps => (Addr.of mb).bind fun pm =>
+          if !(pd.goesWith (some .shared) && ps.goesWith (some .global) &&
+              pm.goesWith (some .shared)) then
+            invalid "cp.async.bulk: the state space does not go with the address"
+          else if !(isValue size && Sem.canRead .u32 size) then
+            invalid "cp.async.bulk: the size is a register of 32 bits or a constant"
+          else if oddConstant size then
+            invalid "cp.async.bulk: a constant size that is not a multiple of 16 from 0 to \
+              2^20 - 16"
+          else if cfg.addressSize != .a64 then unsupported "cp.async.bulk: 32-bit addressing"
+          else
+            pd.get.bind fun dst => ps.get.bind fun src => pm.get.map fun mbar =>
+              .bulk size dst src mbar
+      | _ =>
+        invalid "cp.async.bulk: a destination, a source, a size and an mbarrier are expected"
+    else if (match rest with
+        | "bulk" :: dst :: src :: more =>
+          bulkSpaces.contains dst && bulkSpaces.contains src &&
+            !(bulkWays.any fun w => w.1 == dst && w.2.1 == src && more.head? == some w.2.2)
+        | _ => false) then
+      invalid "cp.async.bulk: not a direction with its completion mechanism"
+    else if rest.contains "bulk" then
+      unsupported "cp.async.bulk: only from global memory to .shared::cta with an mbarrier"
     else
       match rest with
       | ["commit_group"] =>
@@ -176,9 +269,21 @@ def decode (cfg : Config) (i : LInstr) : Except DecodeError Form :=
 
 def features : Form → List Feature
   | .copy _ _ _ needs => feature :: needs
+  | .bulk _ _ _ _     => [bulkFeature, bulkCtaFeature]
   | _                 => [feature]
 
+/-- Copy `k` times sixteen bytes, from `a` on to `d` on. -/
+def chunks (src dst : Access) : Nat → Nat → Nat → Prog Eff Unit
+  | _, _, 0     => .pure ()
+  | a, d, k + 1 =>
+    (Prog.perform (.load src a 16)).bind fun v =>
+      (Prog.perform (.store dst d 16 v)).bind fun _ => chunks src dst (a + 16) (d + 16) k
+
 /-- What the instructions do.
+
+`cp.async.bulk`: the three addresses and the size are computed, the copy gets its number,
+the `mbarrier` object begins to track it, and the bytes are copied as operations of that
+copy.
 
 `cp.async`: the two addresses are computed, the copy is initiated and gets its number,
 and the bytes are loaded from global memory and stored to the shared memory of the CTA,
@@ -188,6 +293,26 @@ as operations of that copy (`Access.copy`).
 `cp.async.wait_group n`: the thread has seen all but its `n` most recent groups complete.
 `cp.async.wait_all`: both, with 0. -/
 def exec : Form → Prog Eff Control
+  | .bulk size dst src mbar =>
+    (dst.eval (some .shared)).bind fun d =>
+      (src.eval (some .global)).bind fun a =>
+        (mbar.eval (some .shared)).bind fun m =>
+          (Sem.read .u32 size).bind fun n => Sem.ctx.bind fun c =>
+            if n.toNat % 16 != 0 then
+              Sem.undefined (.violated "cp.async.bulk: a size that is not a multiple of 16")
+            else if d.2 % 16 != 0 || a.2 % 16 != 0 then
+              Sem.undefined (.violated "cp.async.bulk: an address that is not a multiple of 16")
+            -- "The memory range [...] must not overflow the destination memory space", nor
+            -- the source's.
+            else if 2 ^ c.windows.spaceBits < d.2 % 2 ^ c.windows.spaceBits + n.toNat ||
+                2 ^ 64 < a.2 + n.toNat then
+              Sem.undefined (.violated "cp.async.bulk: a range that leaves its memory space")
+            else
+              Sem.issue.bind fun k =>
+                (Sem.track m.1.space m.2 k n.toNat).bind fun _ =>
+                  (chunks { a.1 with copy := some k, proxy := .async }
+                    { d.1 with copy := some k, proxy := .async } a.2 d.2
+                    (n.toNat / 16)).bind fun _ => .pure .next
   | .copy size dst src _ =>
     (dst.eval (some .shared)).bind fun d =>
       (src.eval (some .global)).bind fun a =>

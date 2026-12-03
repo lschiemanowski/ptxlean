@@ -64,11 +64,43 @@ obligation of a theorem about the kernel (`Uniform`, `docs/design.md` 9.1).
 "The optional `.cta` qualifier simply indicates CTA-level applicability of the barrier
 and it doesn't change the semantics of the instruction."
 
-## What is not here
+## `bar.arrive` and `bar.red`
 
-`bar.arrive`, which signals and does not wait, and `bar.red`, which also combines a
-predicate of all threads. The state is made for the first: an arrival says whether its
-thread waits (`Arrival.waits`).
+Forms of their own (`More`), so that what is proved of `bar.sync` stays as it is.
+
+* **`bar.arrive a, b`**: every barrier instruction "causes executing thread to wait for
+  all non-exited threads from its warp and marks warps' arrival at barrier", and
+  `bar.arrive` "does not cause executing thread to wait for threads of other
+  participating warps". So the thread signals its arrival and stays at the instruction
+  until every thread of its warp that has not exited has arrived at the barrier; then it
+  goes on, and its arrival stays until the barrier completes (`Step.meets?`,
+  `Step.passes?`). "A non-zero thread count is required." What the thread did before is
+  ordered before what a thread that waits at the barrier does after it has completed;
+  what it does after its arrival is not (`Core/Trace`). A barrier that is complete while
+  no thread waits at it is completed by the step of a thread that arrived: "when a
+  barrier completes [...] the barrier is reinitialized so that it can be immediately
+  reused", so a warp can come to `bar.arrive 0, 32` twice in a row.
+* **`bar.red`** "performs a reduction operation across threads. The `c` predicate (or its
+  complement) from all threads in the CTA are combined using the specified reduction
+  operator. Once the barrier count is reached, the final value is written to the
+  destination register in all threads waiting at the barrier." The thread brings its
+  predicate with its arrival (`Eff.bring`), and the kernel writes the result when the
+  barrier completes (`Step.reduce`): the number of threads with a true predicate for
+  `.popc`, whether all had one for `.and`, whether any had one for `.or`, over the
+  threads the barrier completes for.
+* "`barrier{.cta}.red` should not be intermixed with `barrier{.cta}.sync` or
+  `barrier{.cta}.arrive` using the same active barrier. Execution in this case is
+  unpredictable." It is undefined here, and so are two reductions of different kinds at
+  one barrier, of which the spec says nothing: on an RTX 5090 the launch fails in each of
+  these cases ("an illegal instruction was encountered").
+
+Follows `ptxas` where it is narrower than the text: the destination of `.popc` is a
+register of 32 bits of an integer or bit type, and that of `.and` and `.or` a predicate
+register; the bit bucket is none. Follows the spec where `ptxas` takes more (STRICTER):
+the modifiers come in the order `.red`, the reduction, `.aligned`, the type. The last
+operand is a predicate register, its complement, or an integer constant ("integer
+constants may be used as predicates", 4.5.3). Not defined: a component of a vector
+register as destination, and an aligned form under a guard.
 
 ## Evidence
 
@@ -166,8 +198,9 @@ def parse (cfg : Config) (i : LInstr) : Except DecodeError Form :=
         | some [a]    => form a none
         | some [a, b] => form a (some b)
         | _           => invalid "bar.sync: a barrier, and a thread count if wanted, are expected"
-    | ["arrive"] => unsupported "bar.arrive: not defined yet"
-    | ["red"]    => unsupported "bar.red: not defined yet"
+    -- These two are forms of their own (`More`, `parseMore`).
+    | ["arrive"] => unsupported "bar.arrive: decoded as a form of its own"
+    | ["red"]    => unsupported "bar.red: decoded as a form of its own"
     | []         => invalid "bar: one of .sync, .arrive and .red is expected"
     | _          => invalid "bar: more than one of .sync, .arrive and .red"
 
@@ -242,6 +275,144 @@ theorem behaves_exec (f : Form) {a : BitVec DataType.u32.width} {count : Option 
     exact (h.behaves_arrive_bind hok _ _).mpr (Interp.behaves_pure _ _)
 
 end Laws
+
+/-! ## `bar.arrive` and `bar.red` -/
+
+/-- A decoded `bar.arrive` or `bar.red`. -/
+inductive More where
+  /-- `bar{.cta}.arrive a, b` or `barrier{.cta}.arrive{.aligned} a, b` -/
+  | arrive (a b : LAtom) (aligned : Bool) (needs : List Feature)
+  /-- `bar{.cta}.red.op.type d, a{, b}, {!}c`: the reduction, the register the result goes
+  to, the barrier, the thread count if one is given, and the predicate. -/
+  | red (op : RedOp) (dst : RegRef) (a : LAtom) (b : Option LAtom) (c : LAtom) (aligned : Bool)
+      (needs : List Feature)
+deriving DecidableEq, Repr
+
+/-- The instruction is `bar.arrive` or `bar.red`. -/
+def more (i : LInstr) : Bool :=
+  claims i && (i.mods.contains "arrive" || i.mods.contains "red") && !i.mods.contains "sync" &&
+    !i.mods.contains "cluster" && !i.mods.contains "warp"
+
+/-- A barrier or a thread count: a register of 32 bits or a constant; a constant is
+checked where it is written, as `ptxas` does. -/
+def number (x : LAtom) (p : Nat → Bool) : Bool :=
+  isValue x && Sem.canRead .u32 x &&
+    match x with
+    | .imm c => (c.toBits? .u32).any fun v => p v.toNat
+    | _      => true
+
+/-- Which form a `bar.arrive` or a `bar.red` is, if it is one that is defined. -/
+def parseMore (cfg : Config) (i : LInstr) : Except DecodeError More :=
+  let cta := i.mods.contains "cta"
+  let al := i.mods.contains "aligned"
+  let aligned := i.opcode == "bar" || al || cfg.arch.num < 70
+  let needs := (if i.opcode == "barrier" then [barrierFeature] else []) ++
+    (if cta then [ctaFeature] else []) ++ [countFeature]
+  if i.opcode == "bar" && al then invalid "bar: .aligned is written with barrier"
+  else if i.mods.contains "warp" || i.mods.contains "cluster" then
+    invalid "bar: a modifier the instruction does not have"
+  else if i.mods.contains "arrive" then
+    if i.mods != (if cta then ["cta"] else []) ++ ["arrive"] ++ (if al then ["aligned"] else [])
+    then invalid "bar.arrive: the modifiers are .cta, .arrive and .aligned, in this order"
+    else
+      match i.operands.mapM atom? with
+      | some [a, b] =>
+        if !(number a (· < 16)) then
+          invalid "bar.arrive: the barrier is a register of 32 bits or a constant from 0 to 15"
+        else if !(number b fun n => n != 0 && n % warpSize == 0) then
+          invalid "bar.arrive: the thread count is a register of 32 bits or a constant that is \
+            not 0 and a multiple of the warp size"
+        else if i.guarded && aligned then unsupported "bar.arrive: an aligned barrier under a guard"
+        else .ok (.arrive a b aligned needs)
+      | _ => invalid "bar.arrive: a barrier and a thread count are expected"
+  else
+    let form (op : RedOp) (d a : LAtom) (b : Option LAtom) (c : LAtom) : Except DecodeError More :=
+      let t : DataType := if op == .popc then .u32 else .pred
+      -- "Integer constants may be used as predicates" (4.5.3).
+      let source : Bool :=
+        match c with
+        | .reg r none => r.type == ⟨.pred, 1⟩
+        | .notReg _   => true
+        | .imm k      => k.int?.isSome
+        | _           => false
+      if !(number a (· < 16)) then
+        invalid "bar.red: the barrier is a register of 32 bits or a constant from 0 to 15"
+      else if !(b.all (number · (· % warpSize == 0))) then
+        invalid "bar.red: the thread count is a register of 32 bits or a constant that is a \
+          multiple of the warp size"
+      else if !source then
+        invalid "bar.red: the last operand is a predicate, its complement, or an integer constant"
+      else if !(isRegister d && Sem.canWrite t d) then
+        invalid "bar.red: the destination is a register of 32 bits for .popc, and a predicate \
+          register for .and and .or"
+      else
+        match d with
+        | .reg r none =>
+          if i.guarded && aligned then unsupported "bar.red: an aligned barrier under a guard"
+          else .ok (.red op r a b c aligned needs)
+        | _ => unsupported "bar.red: a component of a vector register as destination"
+    let ops : Option (RedOp × String) :=
+      if i.mods.contains "popc" then some (.popc, "popc")
+      else if i.mods.contains "and" then some (.and, "and")
+      else if i.mods.contains "or" then some (.or, "or")
+      else none
+    match ops with
+    | none => invalid "bar.red: a reduction is expected, .popc, .and or .or"
+    | some (op, name) =>
+      if i.mods != (if cta then ["cta"] else []) ++ ["red", name] ++
+          (if al then ["aligned"] else []) ++ [if op == .popc then "u32" else "pred"] then
+        invalid "bar.red: the modifiers are .cta, .red, the reduction, .aligned and the type, \
+          in this order; the type is .u32 for .popc and .pred for .and and .or"
+      else
+        match i.operands.mapM atom? with
+        | some [d, a, c]    => form op d a none c
+        | some [d, a, b, c] => form op d a (some b) c
+        | _ => invalid "bar.red: a destination, a barrier, a thread count if wanted, and a \
+            predicate are expected"
+
+/-- The operands of the form can be read and written. -/
+def More.typed : More → Bool
+  | .arrive a b _ _ => Sem.canRead .u32 a && Sem.canRead .u32 b
+  | .red op dst a b c _ _ =>
+    Sem.canWrite (if op == .popc then DataType.u32 else .pred) (.reg dst) && Sem.canRead .u32 a &&
+      b.all (Sem.canRead .u32) && Sem.canRead .pred c
+
+def decodeMore (cfg : Config) (i : LInstr) : Except DecodeError More :=
+  (parseMore cfg i).bind (checked More.typed)
+
+def featuresMore : More → List Feature
+  | .arrive _ _ _ needs | .red _ _ _ _ _ _ needs => feature :: needs
+
+/-- A thread waits at both: at `bar.red` for the barrier to complete, at `bar.arrive` for
+the threads of its own warp. -/
+def More.waits : More → Bool
+  | .arrive .. => true
+  | .red ..    => true
+
+/-- What the two do. `bar.arrive`: the thread signals its arrival as one that does not
+wait for the other warps, and stays at the instruction until the threads of its own warp
+have arrived (`Step.meets?`). `bar.red`: it reads its predicate, signals its arrival with
+it, and stays at the instruction until the barrier completes; the result is written then,
+by the kernel. -/
+def execMore : More → Prog Eff Control
+  | .arrive a b aligned _ =>
+    (Sem.read .u32 a).bind fun x =>
+      (Sem.read .u32 b).bind fun n =>
+        (Sem.arrive x.toNat (some n.toNat) aligned false).bind fun _ =>
+          Prog.pure (Control.phase 1)
+  | .red op dst a b c aligned _ =>
+    (Sem.read .u32 a).bind fun x =>
+      (match b with
+        | none   => Prog.pure none
+        | some b => (Sem.read .u32 b).bind fun n => Prog.pure (some n.toNat)).bind fun count =>
+        (Sem.read .pred c).bind fun v =>
+          (Sem.bring x.toNat count aligned ⟨op, v != 0, dst⟩).bind fun _ =>
+            Prog.pure (Control.phase 1)
+
+/-- What the decoder accepts is well typed. -/
+theorem typed_of_decodeMore {cfg : Config} {i : LInstr} {f : More}
+    (h : decodeMore cfg i = .ok f) : f.typed = true :=
+  typed_of_bind_checked h
 
 end Bar
 

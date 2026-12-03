@@ -89,6 +89,12 @@ theorem readBytes_of_mem {m : Mem} (hwf : m.WellFormed) {r : Region} (hr : r ∈
     m.readBytes a n = .ok (r.read a n) := by
   simp [readBytes, region?_of_mem hwf hr hc hn]
 
+/-- The bytes of a read-only region have a value. -/
+theorem known_of_mem {m : Mem} (hwf : m.WellFormed) {r : Region} (hr : r ∈ m.regions)
+    {a n : Nat} (hc : r.covers a n = true) (hn : 0 < n) (hw : r.writable = false) :
+    m.known a n = true := by
+  simp [known, region?_of_mem hwf hr hc hn, hw]
+
 /-- In well-formed memory without empty regions, the region that starts at an address is
 the one that is there. -/
 theorem find?_base_of_mem {m : Mem} (hwf : m.WellFormed) (hpos : ∀ y ∈ m.regions, 0 < y.size)
@@ -112,13 +118,25 @@ theorem load_inv {m : Mem} {a n : Nat} {v : BitVec (8 * n)} (h : m.load a n = .o
   split at h
   · rename_i hal
     refine ⟨hal, ?_⟩
-    unfold readBytes region? at h
-    cases hf : m.regions.find? (·.covers a n) with
-    | none => simp [hf, Except.map] at h
-    | some r =>
-      simp only [hf, Except.map, Except.ok.injEq] at h
-      have hc := List.find?_some (p := fun x : Region => x.covers a n) hf
-      exact ⟨r, List.mem_of_find?_eq_some hf, hc, h.symm⟩
+    split at h
+    · unfold readBytes region? at h
+      cases hf : m.regions.find? (·.covers a n) with
+      | none => simp [hf, Except.map] at h
+      | some r =>
+        simp only [hf, Except.map, Except.ok.injEq] at h
+        have hc := List.find?_some (p := fun x : Region => x.covers a n) hf
+        exact ⟨r, List.mem_of_find?_eq_some hf, hc, h.symm⟩
+    · cases h
+  · cases h
+
+/-- **A load that ends is of bytes that have a value.** -/
+theorem known_of_load {m : Mem} {a n : Nat} {v : BitVec (8 * n)} (h : m.load a n = .ok v) :
+    m.known a n = true := by
+  unfold load at h
+  split at h
+  · split at h
+    · assumption
+    · cases h
   · cases h
 
 /-- **A store that ends** is aligned and falls in a writable region. -/

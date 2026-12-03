@@ -151,7 +151,7 @@ theorem loads_global_of (h : InCall s id fr rest) (ha : GlobalApart s) {acc : Ac
   obtain ⟨_, r, hr, hc, _⟩ := Mem.load_inv hl
   have hloc := ha.locate_of hs hr hc hn
   exact Interp.loads_of_mem hth (mem := s.machine.global) (by rw [hloc]; rfl)
-    (by simp [Interp.within, hv]) (by rw [hloc]; exact hl)
+    (by rw [hloc]; simp [Interp.within, hv]) (by rw [hloc]; exact hl)
 
 /-- **A store to global memory**, by such an access. -/
 theorem stores_global_of (h : InCall s id fr rest) (ha : GlobalApart s) {acc : Access}
@@ -163,7 +163,8 @@ theorem stores_global_of (h : InCall s id fr rest) (ha : GlobalApart s) {acc : A
   obtain ⟨hal, r, hreg, hr, hc, hw⟩ := Mem.store_inv hst
   have hloc := ha.locate_of hs hr hc hn
   exact Interp.stores_of_mem hth (mem := s.machine.global) (by rw [hloc]; rfl)
-    (by simp [Interp.within, hv]) (by rw [hloc]; exact hal) (by rw [hloc]; exact hreg) hw
+    (by rw [hloc]; simp [Interp.within, hv]) (by rw [hloc]; exact hal)
+    (by rw [hloc]; exact hreg) hw
 
 /-- The state after such a store. -/
 theorem storeAt_global_of (h : InCall s id fr rest) (ha : GlobalApart s) {acc : Access}
@@ -177,7 +178,8 @@ theorem storeAt_global_of (h : InCall s id fr rest) (ha : GlobalApart s) {acc : 
   unfold Interp.storeAt Interp.storeBytesAt
   rw [hloc]
   have hm : s.machine.mem? id .global = some s.machine.global := rfl
-  simp only [hth, hm, Interp.within, hv, hst, ↓reduceIte]
+  simp only [hth, hm, Interp.within, Machine.mbarFree_global, Bool.true_and, hv, hst,
+    ↓reduceIte]
   rfl
 
 /-- **A load from global memory that the memory allows loads that value.** -/
@@ -189,7 +191,7 @@ theorem loads_global (h : InCall s id fr rest) (ha : GlobalApart s) {t : DataTyp
   obtain ⟨_, r, hr, hc, _⟩ := Mem.load_inv hl
   have hloc := ha.locate hr hc hn
   exact Interp.loads_of_mem hth (mem := s.machine.global) (by rw [hloc]; rfl)
-    (by simp [Interp.within]) (by rw [hloc]; exact hl)
+    (by rw [hloc]; simp [Interp.within]) (by rw [hloc]; exact hl)
 
 /-- **A store to global memory that the memory allows ends.** -/
 theorem stores_global (h : InCall s id fr rest) (ha : GlobalApart s) {t : DataType} {a : Nat}
@@ -200,7 +202,8 @@ theorem stores_global (h : InCall s id fr rest) (ha : GlobalApart s) {t : DataTy
   obtain ⟨hal, r, hreg, hr, hc, hw⟩ := Mem.store_inv hst
   have hloc := ha.locate hr hc hn
   exact Interp.stores_of_mem hth (mem := s.machine.global) (by rw [hloc]; rfl)
-    (by simp [Interp.within]) (by rw [hloc]; exact hal) (by rw [hloc]; exact hreg) hw
+    (by rw [hloc]; simp [Interp.within]) (by rw [hloc]; exact hal)
+    (by rw [hloc]; exact hreg) hw
 
 /-- The state after such a store: global memory is the memory with the value stored. -/
 theorem storeAt_global (h : InCall s id fr rest) (ha : GlobalApart s) {t : DataType} {a : Nat}
@@ -214,7 +217,7 @@ theorem storeAt_global (h : InCall s id fr rest) (ha : GlobalApart s) {t : DataT
   unfold Interp.storeAt Interp.storeBytesAt
   rw [hloc]
   have hm : s.machine.mem? id .global = some s.machine.global := rfl
-  simp only [hth, hm, Interp.within, hst, ↓reduceIte]
+  simp only [hth, hm, Interp.within, Machine.mbarFree_global, Bool.true_and, hst, ↓reduceIte]
   rfl
 
 end InCall
@@ -317,12 +320,12 @@ theorem loads_param (h : InCall s id fr rest) {v : VarRef} {place : Placement}
   have hfind := Mem.find?_base_of_mem hwf hpos hreg
   refine Interp.loads_of_mem hth (mem := s.machine.param) (by rw [hloc]; rfl) ?_ ?_
   · rw [hloc]
-    simp only [Interp.within, haddr]
+    simp only [Interp.within, Machine.mbarFree_param, Bool.true_and, haddr]
     simp only at hfind
     simp [hfind, hcov]
   · rw [hloc]
     simp only [Mem.load, Mem.aligned, hal, beq_self_eq_true, ↓reduceIte]
-    rw [Mem.readBytes_of_mem hwf hreg hcov hn]
+    rw [Mem.readBytes_of_mem hwf hreg hcov hn, Mem.known_of_mem hwf hreg hcov hn rfl]
     have := Region.read_all { base := place.offset, bytes, writable := false }
     simp only [Region.size, hsize] at this
     simp [Except.map, this]

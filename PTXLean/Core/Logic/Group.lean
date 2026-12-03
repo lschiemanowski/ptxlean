@@ -175,13 +175,14 @@ structure KeptAll (ids : List ThreadId) (s s' : Exec) : Prop where
   const  : s'.machine.const = s.machine.const
   param  : s'.machine.param = s.machine.param
   shared : ∀ c, s'.machine.shared? c = s.machine.shared? c
+  mbars  : ∀ c, s'.machine.mbars? c = s.machine.mbars? c
   launch : s'.machine.launch = s.machine.launch
   oracle : s'.oracle = s.oracle
   others : ∀ id', id' ∉ ids → s'.machine.thread? id' = s.machine.thread? id'
   own    : ∀ j, Own j s s'
 
 theorem KeptAll.refl (ids : List ThreadId) (s : Exec) : KeptAll ids s s :=
-  ⟨rfl, rfl, rfl, fun _ => rfl, rfl, rfl, fun _ _ => rfl, fun _ => Own.refl _ _⟩
+  ⟨rfl, rfl, rfl, fun _ => rfl, fun _ => rfl, rfl, rfl, fun _ _ => rfl, fun _ => Own.refl _ _⟩
 
 /-- What a step of thread `j` left of thread `k`'s own. -/
 theorem Kept.own_of {j k : ThreadId} {s s' : Exec} (h : Kept j s s') : Own k s s' := by
@@ -193,8 +194,8 @@ theorem Kept.own_of {j k : ThreadId} {s s' : Exec} (h : Kept j s s') : Own k s s
 theorem KeptAll.cons {j : ThreadId} {ids : List ThreadId} {s s1 s' : Exec} (h1 : Kept j s s1)
     (h2 : KeptAll ids s1 s') : KeptAll (j :: ids) s s' :=
   ⟨h2.global.trans h1.global, h2.const.trans h1.const, h2.param.trans h1.param,
-   fun c => (h2.shared c).trans (h1.shared c), h2.launch.trans h1.launch,
-   h2.oracle.trans h1.oracle, fun id' hn =>
+   fun c => (h2.shared c).trans (h1.shared c), fun c => (h2.mbars c).trans (h1.mbars c),
+   h2.launch.trans h1.launch, h2.oracle.trans h1.oracle, fun id' hn =>
      (h2.others id' fun hm => hn (List.mem_cons_of_mem _ hm)).trans
        (h1.others id' fun e => hn (by simp [e])),
    fun k => h1.own_of.trans (h2.own k)⟩
@@ -204,8 +205,8 @@ theorem KeptAll.after {id' : ThreadId} {ids : List ThreadId} {s s1 s' : Exec}
     (h1 : Kept id' s s1) (hsame : s1.machine.thread? id' = s.machine.thread? id')
     (h2 : KeptAll ids s1 s') : KeptAll ids s s' :=
   ⟨h2.global.trans h1.global, h2.const.trans h1.const, h2.param.trans h1.param,
-   fun c => (h2.shared c).trans (h1.shared c), h2.launch.trans h1.launch,
-   h2.oracle.trans h1.oracle, fun k hn => by
+   fun c => (h2.shared c).trans (h1.shared c), fun c => (h2.mbars c).trans (h1.mbars c),
+   h2.launch.trans h1.launch, h2.oracle.trans h1.oracle, fun k hn => by
      rw [h2.others k hn]
      by_cases e : id' = k
      · rw [← e]; exact hsame
@@ -218,7 +219,8 @@ theorem KeptAll.cons_with {j : ThreadId} {ids : List ThreadId} {s s1 s' : Exec}
     {o o' : List Nat} (h1 : Kept j { s with oracle := o } s1)
     (h2 : KeptAll ids { s1 with oracle := o' } s') : KeptAll (j :: ids) { s with oracle := o' } s' :=
   ⟨h2.global.trans h1.global, h2.const.trans h1.const, h2.param.trans h1.param,
-   fun c => (h2.shared c).trans (h1.shared c), h2.launch.trans h1.launch, h2.oracle,
+   fun c => (h2.shared c).trans (h1.shared c), fun c => (h2.mbars c).trans (h1.mbars c),
+   h2.launch.trans h1.launch, h2.oracle,
    fun id' hn =>
      (h2.others id' fun hm => hn (List.mem_cons_of_mem _ hm)).trans
        (h1.others id' fun e => hn (by simp [e])),
@@ -988,11 +990,12 @@ theorem passes_pass {s : Exec} {fr : Frame} {rest : List Frame} (h : InCall s id
 /-- What a step keeps, it keeps of the states with a pass recorded. -/
 theorem Kept.pass {s s' : Exec} (h : Kept id s s') (site : Nat × Nat) :
     Kept id (pass id site s) (pass id site s') := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [pass_eq, pass_eq, global_onThread, global_onThread]; exact h.global
   · rw [pass_eq, pass_eq, const_onThread, const_onThread]; exact h.const
   · rw [pass_eq, pass_eq, param_onThread, param_onThread]; exact h.param
   · intro c; rw [pass_eq, pass_eq, shared?_onThread, shared?_onThread]; exact h.shared c
+  · intro c; rw [pass_eq, pass_eq, mbars?_onThread, mbars?_onThread]; exact h.mbars c
   · rw [launch_pass, launch_pass]; exact h.launch
   · rw [oracle_pass, oracle_pass]; exact h.oracle
   · intro id' hne

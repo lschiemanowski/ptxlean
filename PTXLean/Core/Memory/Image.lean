@@ -66,6 +66,23 @@ theorem regions_allocAll {rs : List Region} : ∀ {m m' : Mem}, m.allocAll rs = 
     obtain ⟨m1, h1, h2⟩ := h
     rw [ih h2, regions_alloc h1, List.append_assoc]; rfl
 
+/-- Allocating gives no byte a value and takes none away. -/
+theorem vague_alloc {m m' : Mem} {r : Region} (h : m.alloc r = some m') : m'.vague = m.vague := by
+  unfold alloc at h
+  split at h
+  · cases h
+  · cases h; rfl
+
+theorem vague_allocAll {rs : List Region} : ∀ {m m' : Mem}, m.allocAll rs = some m' →
+    m'.vague = m.vague := by
+  induction rs with
+  | nil => intro m m' h; simp [allocAll] at h; simp [h]
+  | cons r rs ih =>
+    intro m m' h
+    simp only [allocAll, List.foldlM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+    obtain ⟨m1, h1, h2⟩ := h
+    rw [ih h2, vague_alloc h1]
+
 theorem wellFormed_allocAll {rs : List Region} : ∀ {m m' : Mem}, m.WellFormed →
     m.allocAll rs = some m' → m'.WellFormed := by
   induction rs with

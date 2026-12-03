@@ -288,8 +288,8 @@ abbrev FeatureTable := Feature → Option Availability       -- supplied by PTXL
   the instructions that take it ask for that) and `.f64` (`sm_13`). The names of the other types are gated by nothing: they "cannot be used as
   fundamental types" and belong to the instructions that take them, each of which has a
   feature.
-- *Compared with `ptxas`* (`scripts/probes/gating.py`): 29 kernels of one instruction
-  under 18 versions from 6.3 to 9.2 and 9 targets from `sm_75` to `sm_120a`, 4698 cases.
+- *Compared with `ptxas`* (`scripts/probes/gating.py`): 53 kernels of one instruction
+  under 18 versions from 6.3 to 9.2 and 9 targets from `sm_75` to `sm_120a`, 8586 cases.
   `gating.py` compares `ptxas` with what was recorded, and `gating.py --model` computes
   the check of the model on every case and compares the two.
   The check of the model agrees on all but four, where `ptxas` takes `cp.async` with
@@ -733,9 +733,10 @@ closed is decided; the rest is provisional.
 Machine
 ├─ launch: what is fixed while it runs
 ├─ global and const memory, kernel parameters
-├─ (in-flight operations, trace of events: not built)
+├─ (the trace of events is computed beside a run, 7.3)
 └─ CTAs (grouped into clusters by index)
    ├─ shared memory
+   ├─ mbarrier objects, each at an offset of the shared memory (2026-12-02)
    └─ threads (grouped into warps and warpgroups by index)
       ├─ call frames: function, pc, phase, registers, where its variables are
       ├─ local memory: the frame variables of the calls in progress
@@ -1191,9 +1192,89 @@ is below; what was built:
   under a schedule that gives the right result; the counter is race free and not
   synchronized; a kernel whose threads come to a barrier in different rounds of a loop
   is not uniform; a load of the destination of a copy before a wait is not synchronized.
+- *An `mbarrier` orders through its phases* (2026-12-02; `Trace.Phase`, the events
+  `release` and `acquire`). What a thread did before it arrived at an object with release
+  semantics, in a phase, is before what a thread does after a wait with acquire
+  semantics that was answered yes for that phase (9.7.15.16.19). So beside the agents, a
+  phase of an object can be after an operation (`Trace.Mark`). An arrival or a wait with
+  `.relaxed` is no event, and a wait that is answered no is none: "there is no ordering
+  and visibility guarantee for memory accesses requested by the thread after
+  `mbarrier.arrive` having release semantics and prior to `mbarrier.test_wait`". A phase
+  is of one object: the object at an address after an invalidation and a new
+  initialization is another (`Mbar.life`). Tried in `Tests/Instructions/Mbarrier.lean`:
+  two threads that hand a value over twice through two objects are synchronized under
+  four rules for who is next; with the store after the arrival, or with a relaxed
+  arrival, they are not, also where the result is right.
+- *A copy an `mbarrier` tracks* (2026-12-02; the event `deliver`). The copy is an agent
+  of its own, and it is in the asynchronous proxy: "a proxy fence is required to
+  synchronize memory operations across different proxies" (8.6), and the causality order
+  of the spec relates two operations of different proxies only through such a fence. So
+  what the thread did before is not before the copy, where for `cp.async` it is. Before
+  such a copy is what the asynchronous proxy did before, for a
+  thread that has seen it complete ("using the same proxy, and by the same thread block",
+  8.9.5; the event `issue`), and of the generic proxy only what a proxy fence orders
+  before it (the next point). What the copy did is
+  before what a thread does after a wait with acquire semantics that was answered yes
+  for the phase the completion landed in: "the completion of a `cp{.reduce}.async.bulk` operation is
+  followed by an implicit generic-async proxy fence" (9.7.10.28.2), and "when the current
+  phase of the `mbarrier` object is complete, it implies that all asynchronous operations
+  tracked by this phase are complete" (9.7.10.28.1.2). **The completion carries the
+  operations of its own copy and no others** (2026-12-03): the complete-tx "is ordered
+  only with respect to the memory operations performed by the same asynchronous
+  instruction, and in particular it does not transitively establish ordering with respect
+  to prior instructions from the issuing thread" (8.9.1.1). So a thread that waits for the
+  second of two copies to a buffer is not after the first by that; it is when it has
+  waited for the first too. (Until then the delivery of any copy that was after an
+  operation carried it on, which the sentence rules out.) Tried in
+  `Tests/Instructions/Mbarrier.lean`: a buffer filled once and read after the wait is
+  synchronized, and so is one filled twice without a read in between; a load before the
+  wait, a store to the buffer before the copy, and a load between two copies, are not.
+- *A proxy fence* (2026-12-03; the event `fence`, `Trace.After`). `fence.proxy.async`
+  "establishes an ordering between memory accesses that may happen through different
+  proxies", between the generic and the asynchronous one, in both directions
+  (9.7.15.4). Such fences "take effect within a single thread", and "their cross-proxy
+  synchronizing effect composes with other forms of synchronization according to the
+  rules of the Memory Consistency Model". Chapter 8 has a rule for one kind of proxy
+  fence, the one for aliases: "there is an alias proxy fence along the base causality
+  path from X to Y" (8.9.5). The same is taken for this kind. So beside what is after an
+  operation, the trace keeps what is after it *by a way with a fence*: a thread that is
+  after the operation and executes a fence that covers its memory is, from then on, and
+  so is whatever that thread is carried on to by a barrier, a phase of an `mbarrier`, or
+  a copy of `cp.async`. A tracked copy is after an operation of the generic proxy if the
+  thread that starts it is after it by a way with a fence. This is how the fence is
+  used: every thread that read a buffer executes the fence and they meet at a barrier,
+  and one of them starts the copy that fills it again. The fence covers all memory
+  without a state space, global memory with `.global`, and the shared memory of the CTA
+  of the thread with `.shared::cta` or `.shared::cluster`. In the other direction
+  nothing is added: what is after an operation of the asynchronous proxy is after it
+  through its completion, which is a fence already. *Rejected: the fence orders only for
+  the thread that executes it and starts the copy.* Fewer edges, and safe; but then the
+  pattern above would not be synchronized, and it is the one NVIDIA documents: in the
+  CUDA Programming Guide (4.13.2, "Using the Tensor Memory Accelerator") every thread
+  executes the fence, the block meets at `__syncthreads()`, and one elected thread starts
+  the copy. That the rule of the alias fence holds for this kind is still a reading: the
+  spec states it for aliases only.
+  *Stricter than the spec, known* (Astra, 2026-12-03): a wait with acquire semantics also
+  makes visible "all `cp.async.bulk` asynchronous operations using the same `mbarrier`
+  object requested prior, in program order, to `mbarrier.arrive` having release semantics
+  during the completed phase" (9.7.15.16.19). The model has the copy before the waiter
+  through the phase its completion landed in, which is that phase when the bytes were
+  expected in it. It has no edge for a copy that completed in an earlier phase which the
+  issuing thread did not wait for itself, where that thread then arrives at the same
+  object in a later phase. To add with care: the same sentence, read without the
+  completion, would order a copy that is still in flight.
+  A memory fence (`membar`, `fence.sc`, `fence.acq_rel`, with `.acquire` or `.release`)
+  and `fence.proxy.alias` are events that order nothing: the Fence-SC order and the
+  acquire and release patterns of 8.8 are not in the model, and no location has two
+  addresses. Tried in `Tests/Instructions/Fence.lean` on traces written by hand, one for
+  each rule, and in `Tests/Instructions/Mbarrier.lean` on a kernel of two threads that
+  read a buffer which is filled twice (`read and refill` of `mbarrier.py`, with the
+  result of an RTX 5090): synchronized with the fence, under three rules for who is next
+  and two oracles, and not without it, with a fence for global memory, or with the
+  fence of thread 0 before the barrier.
 - *Not built:* a proof of one of the properties for every schedule of a kernel (the
-  exchange kernel is the first to do it for); acquire and release patterns, fences,
-  proxies.
+  exchange kernel is the first to do it for); the other acquire and release patterns,
+  the Fence-SC order, and the proxies but for the above.
 
 Before (2026-11-25 to 2026-11-28): decided that events keep their qualifiers.
 Decided on 2026-11-25 that memory events are not produced apart: they are read off the
@@ -1297,16 +1378,148 @@ program built from the primitives.
 | `initiate dst n` | the number of the copy | the thread initiates an asynchronous copy to `n` bytes at `dst` of the shared memory of its CTA (`Thread.copies`); undefined if a copy of the thread that is in no group yet writes one of those bytes |
 | `commit` | nothing | the copies of the thread that are in no group become a group |
 | `await n` | the copies seen complete | all but the `n` most recent groups of the thread are seen complete, and are forgotten |
+| `mbar space addr op` | what the operation answers: the state of an arrival, yes or no of a wait, nothing | an operation on the `mbarrier` object at an address (`MbarOp`: `init`, `inval`, `expect`, `complete`, `arrive`, `test`); what it does to the object is the kernel's (`Memory/Mbarrier.lean`, `Interp.mbar`). Undefined if the address is not in the shared memory of the CTA, and for every operation but `init` where no object is. An arrival asks the oracle for the bits of its state, an invalidation for the bytes it leaves | yes (2026-12-02) |
+| `issue` | a number | the thread starts an operation in flight that is in no async-group: its number among the operations of the thread | yes (2026-12-02) |
+| `track space addr op bytes` | what the object is told (`Mbar.Seen`) | the `mbarrier` object at an address tracks operation `op` of the thread from now on: a complete-tx of `bytes` is pending (`Mbar.Signal`), and the kernel delivers it before a later operation on the object, when the oracle says so | yes (2026-12-02) |
+| `pendingOf state` | a count | the pending count a state has that an arrival with `.noComplete` returned; undefined for other bits | yes (2026-12-02) |
+| `bring a count aligned b` | nothing | the thread arrives at barrier `a` to wait, as `arrive` has it, and brings a predicate to be reduced (`Brought`: the reduction, the predicate, the register for the result); the kernel writes the result when the barrier completes | yes (2026-12-03) |
+| `discard acc addr n` | nothing | the `n` bytes of global memory at the address lose their value: a load of one asks the oracle, each time, until it is written. Undefined outside global memory, and where the bytes are not bytes of one region that can be written | yes (2026-12-03) |
+| `stackptr` | an address | the stack pointer of the current call; at the first use of the stack in a call the oracle says where its top is | yes (2026-12-03) |
+| `alloca n align` | an address | `n` bytes on the stack of the current call, where the oracle says, holding what it says; freed by the return of the call or by `restore` | yes (2026-12-03) |
+| `restore p` | nothing | the stack pointer of the current call becomes `p`, a value it had; what was allocated since is freed. Undefined for another value | yes (2026-12-03) |
+| `fence f` | nothing | the thread executes a fence (`Fence`: a memory fence with its semantics and scope, a proxy fence for aliases, or one between the generic and the asynchronous proxy, for a state space or for all). Nothing of the machine changes; it is in the record of the run, for the order of the trace | yes (2026-12-03) |
 | `arrive a count aligned waits` | nothing | the thread has arrived at barrier `a` of its CTA (`Thread.arrivals`); undefined for a barrier that is not one of the sixteen, a count that is not a multiple of the warp size, and threads of a warp at different aligned instructions; without a meaning for a count of 0, a second arrival before the barrier completes, and two counts at one barrier | yes |
 | `choices` | a list of numbers | what the launch lists for the position of the instruction (`Launch.choices`), nothing if it lists nothing: the choices the assembler may make there. `Sem.choice` is the one made this time: the one listed, 0 if none is, or the one the oracle names among several | yes |
 | `accuracy name` | a rational bound, or none | what the launch lists about the device under the name (`Launch.accuracy`), nothing if it lists none; for a result the spec leaves open (8.6). Asks nothing of the oracle | yes |
 | `addrOf v` | state space and offset | undefined for a variable without storage | yes |
 | `choose c ok` | a value of the coded type `c` | the oracle's answer must satisfy `ok`: a condition on the run, not a test in the handler (`Eff.admits`) | yes |
-| `fail f` | empty type | undefined or unsupported; the program cannot continue | yes |
-| `load acc addr n` | `BitVec (8·n)` | `acc` is the access descriptor: so far the state space the instruction names, or none for a generic address, the variable the access must stay inside, and for a vector the size of an element, and for the two accesses of an atomic operation its `.sem` and `.scope` (`Access.atomic`); the synchronization of a plain load or store, and the proxy, to come. Undefined if the access faults. The address must be a multiple of `n`, which for a vector is the size of the whole vector | yes |
-| `store acc addr n v` | nothing | undefined if the access faults | yes |
+| `fail f` | empty type | undefined, unsupported, or aborted (the program stopped the launch, `trap`); the program cannot continue | yes |
+| `load acc addr n` | `BitVec (8·n)` | `acc` is the access descriptor: the state space the instruction names, or none for a generic address, the variable the access must stay inside, for a vector the size of an element, for the two accesses of an atomic operation its `.sem` and `.scope` (`Access.atomic`), the synchronization a load or a store names (`Access.sync`), and the proxy (`Access.proxy`); the kernel looks at the first two. Undefined if the access faults. Bytes that have no value (`discard`) are what the oracle says, each time. The address must be a multiple of `n`, which for a vector is the size of the whole vector | yes |
+| `store acc addr n v` | nothing | undefined if the access faults. The bytes have a value afterwards | yes |
 
-Not yet placed: stack allocation, in-flight operations, synchronization events.
+Not yet placed: of the operations in flight that an `mbarrier` tracks, the arrive-on the
+system performs for `cp.async.mbarrier.arrive` (the complete-tx of a bulk copy is there);
+an effect for `activemask`.
+
+- **Five small additions from the coverage pass** (2026-12-03; `docs/coverage.md`, section
+  3). Each is a field or a case, with a first instruction that uses it.
+  - *A launch that a program stops* is a third kind of failure, `aborted` (`trap`): not a
+    control result as planned in 8.5, because nothing of the thread is left to apply one
+    to, and every statement "the launch does not fail" then covers it. On the device the
+    host is told that the launch failed and cannot read what it wrote; the model keeps no
+    state either.
+  - *What an access says of itself* has two more fields, the synchronization a load or a
+    store names (`Access.sync`) and the proxy (`Access.proxy`). The kernel looks at
+    neither; the trace does (7.3).
+  - *What a thread brings to a barrier* (`bring`, `Arrival.brings`): the predicate of
+    `bar.red`, its reduction and the register the result goes to. The kernel writes the
+    result when the barrier completes (`Step.reduce`, before `Step.release`), over the
+    threads it completes for. Arrivals of different kinds at one barrier are undefined
+    behaviour: the spec calls a reduction beside `bar.sync` or `bar.arrive`
+    "unpredictable", and the device reports an illegal instruction, also for two
+    different reductions. What was proved of barriers is as it was, for arrivals that
+    bring nothing (`Step.reduce_of_none`).
+  - *A thread at `bar.arrive` waits for its own warp* (`Step.meets?`, `Step.passes?`;
+    after a review). The first version let it go on at once, which the spec does not
+    say: every barrier instruction "causes executing thread to wait for all non-exited
+    threads from its warp". So the thread is parked until its warp has arrived; its step
+    then moves it on, or, where the barrier is complete then, completes it. A complete
+    barrier completes with the step of any thread that is parked at it, one that waits
+    for the other warps or one that does not, and whether the barrier is complete for
+    that thread or for warps that arrived before its own. This is what resets a barrier
+    at which every warp only signals its arrival, and what keeps a barrier from being
+    left complete with every thread it is complete for gone on: a thread that completes
+    the barrier for others stays at it while it is complete again, so a thread goes on,
+    with its arrival kept, only from a barrier that is not complete (argued in the
+    comment of `Step.passes?`, not proved; two versions before this one were refuted in
+    review, the second with a warp of one thread). *Rejected: completing a barrier as soon as its count is met, in the
+    step of the arrival* (proposed in the review): an effect of a thread changes that
+    thread and no other, which the lemmas of the handler rest on. On an RTX 5090 the
+    lanes at `barrier.arrive` wait for a lane that comes late, and a warp comes to
+    `barrier.arrive 0, 32` twice, also beside a warp that waits.
+  - *Bytes without a value* are a list of addresses in a memory (`Mem.vague`), which
+    `discard` adds to and a store takes from. `Mem.load` of such bytes is a fault of its
+    own kind that the kernel answers by asking the oracle, each time
+    (`Mem.loadWith`). So a fact "this load gives v" still says everything a proof needs,
+    and the laws of the memory hold as before; the bytes of a read-only region always have
+    a value. *Rejected: a flag in the machine beside the memories*, which every proof
+    that loads would have had to carry.
+  - *The stack of a call* (`Frame.stack`): where its top is the oracle says when the call
+    first uses it, and each `alloca` is where the oracle says, below the stack pointer, at
+    a multiple of its alignment, where nothing is allocated; the bytes hold what the
+    oracle says. A return frees them with the frame variables, and `stackrestore` frees
+    what was allocated since the pointer it is given was the stack pointer; any other
+    value is undefined behaviour. An allocation that has no room has no answer that
+    fits, as a call that has none (9.1, point 6).
+
+- **An `mbarrier` object is state of the CTA, beside its shared memory** (2026-12-02;
+  `Cta.mbars`, `Memory/Mbarrier.lean`). The spec calls the object opaque and does not
+  give its layout, and "performing any non-`mbarrier` or `mbarrier.init` operations on an
+  initialized `mbarrier` object results in undefined behavior". So the object is a
+  record found by its address, and its eight bytes are no memory while it lives: an
+  ordinary access to one of them has no meaning (`Machine.mbarFree`, in
+  `Interp.within`). An invalidation makes them memory again, with bytes the oracle
+  gives.
+  - *The kernel owns the transitions.* An instruction names an operation of the spec
+    and its arguments; the counts, the completion of a phase, and the rule that a wait
+    answers yes before an arrival in the next phase are in one place and locked with
+    the core.
+  - *The state an arrival returns is asked of the oracle.* Its contents are
+    "implementation specific", so a program that looks at the bits gets no answer the
+    model made up. The object remembers which bits it gave for which phase and pending
+    count. Two things are asked of the bits, because the device needs them to do what
+    the spec says: the states of two phases of an object next to each other differ (a
+    wait tells them apart), and the states of arrivals with `.noComplete` that have the
+    same bits have the same pending count, at whatever object of the launch, also one
+    that was invalidated since (`mbarrier.pending_count` has the count from such a state
+    alone). Bits that fail this are no answer of the oracle: there is no run. Nothing is
+    asked of the count of another arrival: a device may give a tag of the phase and no
+    more (both points were narrower before a review). The states of an RTX 5090 pass, and
+    repeat two phases apart (`scripts/probes/mbarrier.py`, `three phases`). With bits
+    that repeat, a state of an older phase is taken for the one that has those bits; a
+    statement for every oracle is not about a program that depends on that.
+  - *No thread waits at an `mbarrier`.* `test_wait` answers, and `try_wait` "may be
+    suspended" and then answers too; when is no matter of the model. So nothing of
+    `Step` or `Run` changed, and a kernel that asks in a loop has runs of any length.
+  - *What a proof keeps.* A step that performs no operation on an object leaves the
+    objects of every CTA as they were (`Step.Kept.mbars`), and an access to shared
+    memory asks that its bytes are of no object (`Machine.mbarFree`; true in a CTA
+    without objects, `Machine.mbarFree_of_empty`).
+  - *An initialization and an invalidation are stores to the eight bytes in the trace*
+    (after a review): the bytes become an object, or memory again, so an asynchronous
+    copy to them that was not seen complete is not ordered with it.
+  - *Operations in flight* (2026-12-02, second step; `Mbar.Signal`, `Interp.deliver`). A
+    copy the object tracks (`cp.async.bulk` with `.mbarrier::complete_tx::bytes`) leaves a
+    signal with the object. Before every operation on the object, and before the object
+    begins to track another operation, the kernel asks the oracle which of the pending
+    signals have been delivered: 0 for no more, `i + 1` for the one at place `i`, until
+    it says 0 or none is left. Each delivery is the complete-tx of the spec, and can
+    complete the phase. So a wait for a phase in which the bytes of a copy were expected
+    answers no while the copy is in flight, as on the device, and yes at the wait the
+    oracle picks. (A phase the bytes were not expected in can complete before the copy
+    does: its count of transactions is 0 without them.)
+    - *The theorem* (`Mbar.anytime_eq`): whatever happens to an object, deliveries of the
+      system and operations in any order, is the operations with the deliveries directly
+      before each, as the kernel has them, followed by the deliveries after the last
+      operation. The operations get the same answers. It is about the object alone and
+      needs nothing of `Run`. What the kernel's form leaves out is the deliveries after
+      the last operation: none is seen, and one can have no meaning (a count out of
+      range) without the model finding it. A statement about a kernel that tracks
+      operations should end with no signal pending (`Mbars.quiet`).
+    - *The handler and the theorem* (`Interp.deliver_landAll`): what the kernel delivers
+      before an operation is `Mbar.landAll` of some places, so each operation of the
+      handler on an object is one of `Mbar.atOps`. Not proved: a statement for the whole
+      machine against a semantics in which a delivery is a step of its own. The theorem
+      is about one object, and that is all that is claimed.
+    - *An object with a signal pending cannot be invalidated.*
+    - *The answer of an operation says which object it was on, the phase it found, and
+      what was delivered before it* (`Mbar.Seen`), so the trace has the phase at the
+      effect and not at the start of the instruction.
+  - *Restriction of the model:* a wait by parity in phase 0 for the phase before names
+    no phase.
+  - *Checked:* 141 probes of the forms against `ptxas`, and the features on the grid of
+    versions and targets (5.1); eleven kernels on an RTX 5090, the same in the model with
+    the states the device returned.
 
 - **An instruction asks; it does not compute what the kernel knows** (decided 2026-11-24).
   The first plan had one context record with the launch data, and special registers and
@@ -1388,9 +1601,10 @@ Not yet placed: stack allocation, in-flight operations, synchronization events.
   above (6.1).
 
 - **Control flow is the program's result, not an effect**: `next`, `jump`, `call`, `ret`,
-  `exit`, `trap`, or "go to phase k". There is exactly one control decision per instruction.
-  Built: `next`, `jump`, `phase`, `call`, `ret`, `exit`; `trap` comes with that
-  instruction.
+  `exit`, or "go to phase k". There is exactly one control decision per instruction.
+  Built: `next`, `jump`, `phase`, `call`, `ret`, `exit`. `trap` was planned as one more
+  and is a failure of a kind of its own instead (`Failure.aborted`, 2026-12-03): the
+  launch ends with it, and nothing of the thread is left to apply a control result to.
 - **Register widths are in the type**, so a width mismatch is a compile error. Decoding
   therefore needs the register declarations, which is one reason for `Linked`.
 - **`choose` asks for a coded type** (boolean, `w` bits, a bounded number; float values to
@@ -1600,6 +1814,7 @@ A run ends with a result and a state, or stops:
 |---|---|
 | `failed (undefined why)` | the spec gives the execution no meaning |
 | `failed (unsupported what)` | the model has no semantics for this; never a claim about the spec |
+| `failed aborted` | the program stopped the launch (`trap`): a behaviour the spec defines |
 | `noAnswer` | the oracle does not fit the run: under this oracle there is no run |
 
 | Kind of underspecification | Mechanism |
@@ -3301,9 +3516,20 @@ instructions and two more that store what each thread got back.
 4. **Completion of in-flight operations.** Whether the kernel defines what completing each
    kind of record does, or the instruction definition supplies a completion program.
    For `cp.async` neither (2026-12-02): the copy is performed when it is initiated, and
-   that it is in flight is a matter of the trace (8.5). Whether that carries to bulk
-   copies and to completion through an `mbarrier`, where another thread can observe the
-   completion, is open.
+   that it is in flight is a matter of the trace (8.5). That does not carry to completion
+   through an `mbarrier`: a wait there answers no while an operation is in flight, and
+   the device does (`scripts/probes/mbarrier.py --timing`). Decided (2026-12-02, with a
+   review): the object keeps the signals that are pending, and before each operation on
+   the object the oracle says which of them have been delivered, in which order; the
+   kernel checks that each is one that is pending, and computes the phase and the answer
+   of a wait itself. Nothing but an operation on the object can see its state, so this
+   has the runs a delivery at any time has; that is to be a theorem about the object
+   alone, against a relation that delivers one signal at a time, and not an assumption.
+   The data of a copy is performed when it is initiated, as for `cp.async`, with the
+   order in the trace. Built (8.2): the object, the operations of a thread, the signals
+   of `cp.async.bulk` with their delivery, and the theorem about one object
+   (`Mbar.anytime_eq`), which says the operations get the same answers; it is not a
+   statement about the runs of the machine.
 5. **Interpreters and how they relate.** Decided: one handler, a function of the machine and
    an oracle; the relational reading is "for some oracle" (8.1); the record of a run comes
    from `Prog.log` with that handler, and what the oracle must respect is stated on it
@@ -3724,6 +3950,7 @@ All on 2026-11-16.
 | `cp.async` performs its copy in the step that initiates it; the thread keeps only the numbers and groups of its copies; in the trace the operations of a copy are those of an agent of its own, so that an access the spec calls undefined in the window makes the trace not `Synchronized`. A theorem about a kernel with `cp.async` is meaningful only together with that. Not a schedule entry for the completion, and not a check in the memory handler (2026-12-02, after asking a review) | 8.5, 9.1 |
 | `Uniform` asks of every thread of the CTA that it goes the way the threads of an aligned barrier completion took, not only of those the barrier completes for (2026-12-02, after a review) | 7.3, 9.1 |
 | A barrier with a count that is complete stays complete for the same threads between two states in which the threads of the arrived warps are the same and later warps are later in the order (`Step.counted_stable`); the warps are listed from the warps of the CTA for it (2026-12-02, after a review) | 8.5 |
+| An `mbarrier` object is a record of the CTA beside its shared memory, found by its address, and its bytes are no memory while it lives; the kernel owns its transitions; the state an arrival returns is asked of the oracle, held to what the device needs of it; no thread waits at one. Operations the system performs later will be delivered through the oracle before the next operation on the object, which is to be proved equal to delivery at any time (2026-12-02, with a review) | 7.3, 8.2, 10 |
 | The instruction library has one feature table (`Instructions.table`), compared with `ptxas` on a grid of versions and targets. A form that was removed (`vote` and `shfl` without `.sync`) is decoded and gated by two clauses, the second with the new target rule `between`; it has no program. The floor of a launch is about the whole module, `LModule.inScope`: PTX 7.0 or later and all code for `sm_70` or higher, where before it was the target of the entry (2026-12-02, pilot 10, after two reviews) | 5.1 |
 | `vote.sync` is a collective form, as `shfl.sync`; the key the threads agree on begins with a number for the instruction, so that threads at different collective instructions never meet (2026-12-02) | 8.5 |
 | The carry flag has the kind of instruction that wrote it, an addition or a subtraction (`FlagKind`); the effects that read and write it name their kind, and a read of the other kind is `unsupported`, because the device keeps the flag of a subtraction the other way round (D15). `sub.cc` and `subc` are defined with it (2026-12-02) | 7.1, 8.2 |
@@ -3740,3 +3967,5 @@ All on 2026-11-16.
 | The error bound of a kernel is proved of the function its bits were shown to be, over the reals and with no machine in it; the condition is on the inputs, the bound in terms of the sum of the magnitudes; first: the dot product within `((1 + u)^n - 1) (Σ \|x_i y_i\| + 2^-126)` (2026-11-30) | 9.4 |
 | A vector load or store is one access to all its bytes, in one region; the access descriptor says how large an element is, and the model has no element order (2026-11-28) | 7.3, 8.2 |
 | A function matches a prototype, and the functions of a list match each other, as signatures and not through the operands of a call; the call site of a call through a prototype names the prototype; an indirect `call.uni` is not defined (2026-11-27, after a review) | 8.5 |
+| A proxy fence orders an operation of the generic proxy before a tracked copy when it is on the way from one to the other, as the spec says of the alias fence; the completion of a copy carries the operations of that copy only; a memory fence is an event that orders nothing (2026-12-03) | 7.3 |
+| The five small additions of the coverage pass: a launch a program stops is a failure of a third kind; an access says its synchronization and its proxy; an arrival can bring a predicate, reduced when the barrier completes, and arrivals are events of the trace; bytes can be without a value, and a load of them asks the oracle; a call has a stack. Decisions 2 to 6 of the pass confirmed (2026-12-03) | 7.2, 7.3, 8.2, 8.5; `docs/coverage.md` |

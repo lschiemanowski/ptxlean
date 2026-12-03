@@ -134,24 +134,198 @@ example : verdict (ins "bar" ["sync", "u32"] [.atom (.imm (.int 0))])
 -- bar-cta-twice
 example : verdict (ins "bar" ["cta", "cta", "sync"] [.atom (.imm (.int 0))])
     = .invalid := by decide +kernel
--- bar-arrive: PART: `bar.arrive` is not defined yet
+-- bar-arrive
 example : verdict (ins "bar" ["arrive"] [.atom (.imm (.int 0)), .atom (.imm (.int 32))])
-    = .undefined := by decide +kernel
--- bar-arrive-no-count: COARSE: `bar.arrive` is not defined yet; without a thread count it is not valid
+    = .accepted := by decide +kernel
+-- bar-arrive-no-count
 example : verdict (ins "bar" ["arrive"] [.atom (.imm (.int 0))])
-    = .undefined := by decide +kernel
--- bar-red-popc: PART: `bar.red` is not defined yet
-example : verdict (ins "bar" ["red", "popc", "u32"] [.atom (.ident "%r"), .atom (.imm (.int 0)), .atom (.ident "%p")])
-    = .undefined := by decide +kernel
--- bar-red-and: PART: `bar.red` is not defined yet
-example : verdict (ins "bar" ["red", "and", "pred"] [.atom (.ident "%p2"), .atom (.imm (.int 0)), .atom (.ident "%p")])
-    = .undefined := by decide +kernel
--- barrier-arrive: PART: `barrier.arrive` is not defined yet
+    = .invalid := by decide +kernel
+-- bar-arrive-zero
+example : verdict (ins "bar" ["arrive"] [.atom (.imm (.int 0)), .atom (.imm (.int 0))])
+    = .invalid := by decide +kernel
+-- bar-arrive-31
+example : verdict (ins "bar" ["arrive"] [.atom (.imm (.int 0)), .atom (.imm (.int 31))])
+    = .invalid := by decide +kernel
+-- bar-arrive-registers
+example : verdict (ins "bar" ["arrive"] [.atom (.ident "%r"), .atom (.ident "%r2")])
+    = .accepted := by decide +kernel
+-- bar-arrive-16
+example : verdict (ins "bar" ["arrive"] [.atom (.imm (.int 16)), .atom (.imm (.int 32))])
+    = .invalid := by decide +kernel
+-- bar-cta-arrive
+example : verdict (ins "bar" ["cta", "arrive"] [.atom (.imm (.int 0)), .atom (.imm (.int 32))])
+    = .accepted := by decide +kernel
+-- barrier-arrive
 example : verdict (ins "barrier" ["arrive"] [.atom (.imm (.int 0)), .atom (.imm (.int 32))])
+    = .accepted := by decide +kernel
+-- barrier-arrive-aligned
+example : verdict (ins "barrier" ["arrive", "aligned"] [.atom (.imm (.int 0)), .atom (.imm (.int 32))])
+    = .accepted := by decide +kernel
+-- barrier-cta-arrive-aligned
+example : verdict (ins "barrier" ["cta", "arrive", "aligned"] [.atom (.imm (.int 0)), .atom (.imm (.int 32))])
+    = .accepted := by decide +kernel
+-- bar-arrive-aligned
+example : verdict (ins "bar" ["arrive", "aligned"] [.atom (.imm (.int 0)), .atom (.imm (.int 32))])
+    = .invalid := by decide +kernel
+-- bar-arrive-guard: PART: an aligned barrier under a guard
+example : verdict (ins "bar" ["arrive"] [.atom (.imm (.int 0)), .atom (.imm (.int 32))] (gd "%p"))
     = .undefined := by decide +kernel
--- barrier-red-or: PART: `barrier.red` is not defined yet
+-- barrier-arrive-guard
+example : verdict (ins "barrier" ["arrive"] [.atom (.imm (.int 0)), .atom (.imm (.int 32))] (gd "%p"))
+    = .accepted := by decide +kernel
+-- bar-arrive-three
+example : verdict (ins "bar" ["arrive"] [.atom (.imm (.int 0)), .atom (.imm (.int 32)), .atom (.imm (.int 1))])
+    = .invalid := by decide +kernel
+-- bar-red-popc
+example : verdict (ins "bar" ["red", "popc", "u32"] [.atom (.ident "%r"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .accepted := by decide +kernel
+-- bar-red-popc-not
+example : verdict (ins "bar" ["red", "popc", "u32"] [.atom (.ident "%r"), .atom (.imm (.int 0)), .atom (.not "%p")])
+    = .accepted := by decide +kernel
+-- bar-red-popc-count
+example : verdict (ins "bar" ["red", "popc", "u32"] [.atom (.ident "%r"), .atom (.imm (.int 0)), .atom (.imm (.int 32)), .atom (.ident "%p")])
+    = .accepted := by decide +kernel
+-- bar-red-popc-registers
+example : verdict (ins "bar" ["red", "popc", "u32"] [.atom (.ident "%r"), .atom (.ident "%r2"), .atom (.ident "%r2"), .atom (.ident "%p")])
+    = .accepted := by decide +kernel
+-- bar-red-popc-u64-register
+example : verdict (ins "bar" ["red", "popc", "u32"] [.atom (.ident "%d"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .invalid := by decide +kernel
+-- bar-red-popc-s32-register
+example : verdict (ins "bar" ["red", "popc", "u32"] [.atom (.ident "%s"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .accepted := by decide +kernel
+-- bar-red-popc-b32-register
+example : verdict (ins "bar" ["red", "popc", "u32"] [.atom (.ident "%br"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .accepted := by decide +kernel
+-- bar-red-popc-u16-register
+example : verdict (ins "bar" ["red", "popc", "u32"] [.atom (.ident "%h"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .invalid := by decide +kernel
+-- bar-red-popc-f32-register
+example : verdict (ins "bar" ["red", "popc", "u32"] [.atom (.ident "%f"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .invalid := by decide +kernel
+-- bar-red-popc-component: PART: a component of a vector register as destination
+example : verdict (ins "bar" ["red", "popc", "u32"] [.atom (.ident "%v" (some 0)), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .undefined := by decide +kernel
+-- bar-red-popc-bucket
+example : verdict (ins "bar" ["red", "popc", "u32"] [.atom (.bucket), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .invalid := by decide +kernel
+-- bar-red-popc-u32-source
+example : verdict (ins "bar" ["red", "popc", "u32"] [.atom (.ident "%r"), .atom (.imm (.int 0)), .atom (.ident "%r2")])
+    = .invalid := by decide +kernel
+-- bar-red-popc-constant-source
+example : verdict (ins "bar" ["red", "popc", "u32"] [.atom (.ident "%r"), .atom (.imm (.int 0)), .atom (.imm (.int 1))])
+    = .accepted := by decide +kernel
+-- bar-red-popc-no-source
+example : verdict (ins "bar" ["red", "popc", "u32"] [.atom (.ident "%r"), .atom (.imm (.int 0))])
+    = .invalid := by decide +kernel
+-- bar-red-popc-16
+example : verdict (ins "bar" ["red", "popc", "u32"] [.atom (.ident "%r"), .atom (.imm (.int 16)), .atom (.ident "%p")])
+    = .invalid := by decide +kernel
+-- bar-red-popc-31
+example : verdict (ins "bar" ["red", "popc", "u32"] [.atom (.ident "%r"), .atom (.imm (.int 0)), .atom (.imm (.int 31)), .atom (.ident "%p")])
+    = .invalid := by decide +kernel
+-- bar-red-popc-zero
+example : verdict (ins "bar" ["red", "popc", "u32"] [.atom (.ident "%r"), .atom (.imm (.int 0)), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .accepted := by decide +kernel
+-- bar-red-popc-pred
+example : verdict (ins "bar" ["red", "popc", "pred"] [.atom (.ident "%p2"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .invalid := by decide +kernel
+-- bar-red-popc-s32
+example : verdict (ins "bar" ["red", "popc", "s32"] [.atom (.ident "%s"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .invalid := by decide +kernel
+-- bar-red-popc-no-type
+example : verdict (ins "bar" ["red", "popc"] [.atom (.ident "%r"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .invalid := by decide +kernel
+-- bar-red-type-first: STRICTER: the syntax of the spec has `.red.popc.u32`, in this order
+example : verdict (ins "bar" ["red", "u32", "popc"] [.atom (.ident "%r"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .invalid := by decide +kernel
+-- bar-cta-red-popc
+example : verdict (ins "bar" ["cta", "red", "popc", "u32"] [.atom (.ident "%r"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .accepted := by decide +kernel
+-- bar-red-cta-popc
+example : verdict (ins "bar" ["red", "cta", "popc", "u32"] [.atom (.ident "%r"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .invalid := by decide +kernel
+-- bar-red-and
+example : verdict (ins "bar" ["red", "and", "pred"] [.atom (.ident "%p2"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .accepted := by decide +kernel
+-- bar-red-or
+example : verdict (ins "bar" ["red", "or", "pred"] [.atom (.ident "%p2"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .accepted := by decide +kernel
+-- bar-red-and-not
+example : verdict (ins "bar" ["red", "and", "pred"] [.atom (.ident "%p2"), .atom (.imm (.int 0)), .atom (.not "%p")])
+    = .accepted := by decide +kernel
+-- bar-red-and-count
+example : verdict (ins "bar" ["red", "and", "pred"] [.atom (.ident "%p2"), .atom (.imm (.int 0)), .atom (.imm (.int 32)), .atom (.ident "%p")])
+    = .accepted := by decide +kernel
+-- bar-red-and-same
+example : verdict (ins "bar" ["red", "and", "pred"] [.atom (.ident "%p"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .accepted := by decide +kernel
+-- bar-red-and-u32-register
+example : verdict (ins "bar" ["red", "and", "pred"] [.atom (.ident "%r"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .invalid := by decide +kernel
+-- bar-red-and-bucket
+example : verdict (ins "bar" ["red", "and", "pred"] [.atom (.bucket), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .invalid := by decide +kernel
+-- bar-red-and-u32
+example : verdict (ins "bar" ["red", "and", "u32"] [.atom (.ident "%r"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .invalid := by decide +kernel
+-- bar-red-xor
+example : verdict (ins "bar" ["red", "xor", "pred"] [.atom (.ident "%p2"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .invalid := by decide +kernel
+-- bar-red-and-no-type
+example : verdict (ins "bar" ["red", "and"] [.atom (.ident "%p2"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .invalid := by decide +kernel
+-- bar-red-no-op
+example : verdict (ins "bar" ["red", "pred"] [.atom (.ident "%p2"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .invalid := by decide +kernel
+-- bar-red-and-five
+example : verdict (ins "bar" ["red", "and", "pred"] [.atom (.ident "%p2"), .atom (.imm (.int 0)), .atom (.ident "%p"), .atom (.imm (.int 1))])
+    = .invalid := by decide +kernel
+-- barrier-red-popc
+example : verdict (ins "barrier" ["red", "popc", "u32"] [.atom (.ident "%r"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .accepted := by decide +kernel
+-- barrier-red-popc-aligned
+example : verdict (ins "barrier" ["red", "popc", "aligned", "u32"] [.atom (.ident "%r"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .accepted := by decide +kernel
+-- barrier-red-aligned-popc: STRICTER: the syntax of the spec has `.red.popc{.aligned}.u32`, in this order
+example : verdict (ins "barrier" ["red", "aligned", "popc", "u32"] [.atom (.ident "%r"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .invalid := by decide +kernel
+-- barrier-red-popc-u32-aligned: STRICTER: the syntax of the spec has `.red.popc{.aligned}.u32`, in this order
+example : verdict (ins "barrier" ["red", "popc", "u32", "aligned"] [.atom (.ident "%r"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .invalid := by decide +kernel
+-- barrier-cta-red-popc-aligned
+example : verdict (ins "barrier" ["cta", "red", "popc", "aligned", "u32"] [.atom (.ident "%r"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .accepted := by decide +kernel
+-- barrier-red-and
+example : verdict (ins "barrier" ["red", "and", "pred"] [.atom (.ident "%p2"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .accepted := by decide +kernel
+-- barrier-red-or-aligned
+example : verdict (ins "barrier" ["red", "or", "aligned", "pred"] [.atom (.ident "%p2"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .accepted := by decide +kernel
+-- bar-red-popc-aligned
+example : verdict (ins "bar" ["red", "popc", "aligned", "u32"] [.atom (.ident "%r"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .invalid := by decide +kernel
+-- bar-red-guard: PART: an aligned barrier under a guard
+example : verdict (ins "bar" ["red", "popc", "u32"] [.atom (.ident "%r"), .atom (.imm (.int 0)), .atom (.ident "%p2")] (gd "%p"))
+    = .undefined := by decide +kernel
+-- barrier-red-guard
+example : verdict (ins "barrier" ["red", "popc", "u32"] [.atom (.ident "%r"), .atom (.imm (.int 0)), .atom (.ident "%p2")] (gd "%p"))
+    = .accepted := by decide +kernel
+-- barrier-red-aligned-guard: PART: an aligned barrier under a guard
+example : verdict (ins "barrier" ["red", "popc", "aligned", "u32"] [.atom (.ident "%r"), .atom (.imm (.int 0)), .atom (.ident "%p2")] (gd "%p"))
+    = .undefined := by decide +kernel
+-- bar-red-not-u32
+example : verdict (ins "bar" ["red", "popc", "u32"] [.atom (.ident "%r"), .atom (.imm (.int 0)), .atom (.not "%r2")])
+    = .unlinked := by decide +kernel
+-- bar-sync-red
+example : verdict (ins "bar" ["sync", "red", "popc", "u32"] [.atom (.ident "%r"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .invalid := by decide +kernel
+-- bar-arrive-red
+example : verdict (ins "bar" ["arrive", "red", "popc", "u32"] [.atom (.ident "%r"), .atom (.imm (.int 0)), .atom (.ident "%p")])
+    = .invalid := by decide +kernel
+-- barrier-red-or
 example : verdict (ins "barrier" ["red", "or", "pred"] [.atom (.ident "%p2"), .atom (.imm (.int 0)), .atom (.imm (.int 32)), .atom (.ident "%p")])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- bar-sync-arrive
 example : verdict (ins "bar" ["sync", "arrive"] [.atom (.imm (.int 0)), .atom (.imm (.int 32))])
     = .invalid := by decide +kernel
@@ -591,5 +765,302 @@ example : (stop [ins "mov" ["u32"] [r "%a", n 16], sync [r "%a"]] 32 (each 6 [0]
        some (.failed (.unsupported "a barrier with a thread count of 0")),
        some (.failed (.unsupported "arrivals at one barrier with different thread counts"))) := by
   decide +kernel
+
+/-! ### `bar.red`
+
+The kernels of `scripts/probes/bar.py` whose names begin with `red`. `%q` is true for the
+threads from 16 on, `%p` for those of the second warp. -/
+
+/-- `bar.red.op.type dst, 0{, count}, c`, or the same with `barrier`. -/
+def red (op type dst : String) (c : Operand) (count : Option Nat := none)
+    (opcode : String := "bar") (g : Option Guard := none) : Stmt :=
+  ins opcode ["red", op, type] ([r dst, n 0] ++ (count.map n).toList ++ [c]) g
+
+/-- Register `%p` of the threads `ts`. -/
+def preds (ts : List Nat) (s : Exec) : List (Option Nat) :=
+  ts.map fun t => (s.machine.thread? ⟨0, t⟩).bind fun th =>
+    (th.readReg ⟨5, ⟨pred, 1⟩⟩).map BitVec.toNat
+
+def notQ : Operand := .atom (.not "%q")
+
+
+-- `red popc`: the threads arrive and are parked, as at `bar.sync`; the step of any of
+-- them completes the barrier for all 64, and each has the number of threads whose
+-- predicate is true in its register: the 48 from thread 16 on.
+example : (see [red "popc" "u32" "%old" (r "%q")] 64 (each 5 both) (places [0, 63]),
+    can [red "popc" "u32" "%old" (r "%q")] 64 (each 5 both) [0, 63])
+    = (some [some (4, 1), some (4, 1)], some [(true, 64), (true, 64)]) := by decide +kernel
+example : see [red "popc" "u32" "%old" (r "%q")] 64 (each 5 both ++ [7])
+      (fun s => (places [0, 63] s, olds [0, 31, 63] s))
+    = some ([some (5, 0), some (5, 0)], [some 48, some 48, some 48]) := by decide +kernel
+-- `red popc, complement`: the other 16.
+example : see [red "popc" "u32" "%old" notQ] 64 (each 5 both ++ [7]) (olds [0, 31, 63])
+    = some [some 16, some 16, some 16] := by decide +kernel
+-- `red popc, constant`: an integer constant as the predicate, true for every thread
+-- (4.5.3).
+example : see [red "popc" "u32" "%old" (n 1)] 64 (each 5 both ++ [7]) (olds [0, 63])
+    = some [some 64, some 64] := by decide +kernel
+-- `red and`, `red or`: not all have a true predicate, and some have.
+example : (see [red "and" "pred" "%p" (r "%q")] 64 (each 5 both ++ [7]) (preds [0, 63]),
+    see [red "or" "pred" "%p" (r "%q")] 64 (each 5 both ++ [7]) (preds [0, 63]))
+    = (some [some 0, some 0], some [some 1, some 1]) := by decide +kernel
+-- Before the barrier completes the destination is as it was.
+example : see [red "and" "pred" "%p" (r "%q")] 64 (each 5 warp0) (preds [0, 63])
+    = some [some 0, none] := by decide +kernel
+-- `red, count 32`: each warp has its own reduction, the first when it has arrived.
+example : (see [red "popc" "u32" "%old" (r "%q") (some 32)] 64 (each 5 warp0 ++ [0])
+      (olds [0, 31, 32]),
+    see [red "popc" "u32" "%old" (r "%q") (some 32)] 64 (each 5 both ++ [0, 32])
+      (olds [0, 31, 32, 63]))
+    = (some [some 16, some 16, none], some [some 16, some 16, some 32, some 32]) := by
+  decide +kernel
+-- `red, exited`: the second warp exits, and the first reduces among its own threads,
+-- with `barrier.red`. With `bar.red`, which every thread of the CTA is to execute, the
+-- exit has no meaning.
+example : (see [ins "exit" [] [] (gd "%p"), red "popc" "u32" "%old" (r "%q") none "barrier"] 64
+      (each 5 warp1 ++ each 6 warp0 ++ [0]) (olds [0, 31]),
+    stop [ins "exit" [] [] (gd "%p"), red "popc" "u32" "%old" (r "%q")] 64
+      (each 5 warp1 ++ each 6 warp0 ++ [0]))
+    = (some [some 16, some 16],
+       some (.failed (.undefined (.violated
+         "an aligned barrier that a thread exited without coming to")))) := by decide +kernel
+
+/-- The first warp at `barrier.red` and the second at another barrier instruction. -/
+def twoKinds (first other : Stmt) : List Stmt :=
+  [ins "bra" [] [r "other"] (gd "%p"), first, ins "bra" [] [r "done"], L "other", other, L "done"]
+
+
+-- `red and sync`, `two reductions`, `red and arrive`: undefined behaviour, where the
+-- device reports an illegal instruction.
+example : [stop (twoKinds (red "popc" "u32" "%old" (r "%q") none "barrier") (sync [n 0] "barrier")) 64
+      (each 6 both ++ [0]),
+    stop (twoKinds (red "or" "pred" "%q" (r "%q") none "barrier")
+      (red "and" "pred" "%q" (r "%q") none "barrier")) 64 (each 6 both ++ [0]),
+    stop (twoKinds (red "popc" "u32" "%old" (r "%q") (some 64) "barrier")
+      (ins "barrier" ["arrive"] [n 0, n 64])) 64 (each 6 both ++ [0])]
+    = List.replicate 3 (some (.failed (.undefined (.violated
+        "barrier instructions of different kinds at one barrier, one of them a reduction")))) := by
+  decide +kernel
+
+/-! ### `bar.arrive`
+
+`arrive` of the probe, with `barrier.arrive` and `barrier.sync`, the forms that are not
+aligned: the threads of the second warp store 5 to `w`, arrive at barrier 0, meet there
+and go on; the threads of the first wait there and load `w`. With `late` the store comes after the
+arrival.
+
+```
+4   @!%p bra wait
+5   st.global.u32 [w], %v          // with `late`: 5 and 6 the other way round
+6   barrier.arrive 0, 64
+7   ret
+wait:
+8   barrier.sync 0, 64
+9   ld.global.u32 %old, [w]
+```
+-/
+def arrives (late : Bool) : List Stmt :=
+  let store := ins "st" ["global", "u32"] [.brackets [.atom (.ident "w")], r "%v"]
+  let arrive := ins "barrier" ["arrive"] [n 0, n 64]
+  [ins "bra" [] [r "wait"] (gd "%p" true)] ++ (if late then [arrive, store] else [store, arrive]) ++
+    [ret, L "wait", sync [n 0, n 64] "barrier",
+     ins "ld" ["global", "u32"] [r "%old", .brackets [.atom (.ident "w")]]]
+
+-- The first warp waits while the second has not arrived. The threads of the second
+-- arrive and stay at their instruction too. When all have arrived the barrier is
+-- complete, and the step of any thread that is parked at it completes it for all 64: of
+-- one that waits for the other warp, or of one that does not.
+example : (can (arrives false) 64 (each 6 warp0) [0, 32],
+    can (arrives false) 64 (each 6 warp0 ++ each 7 warp1) [0, 32],
+    see (arrives false) 64 (each 6 warp0 ++ each 7 warp1) (places [0, 32]))
+    = (some [(false, 1), (true, 1)], some [(true, 64), (true, 64)],
+       some [some (8, 1), some (6, 1)]) := by decide +kernel
+-- With the completion every thread is at its next instruction, and no thread has an
+-- arrival left.
+example : see (arrives false) 64 (each 6 warp0 ++ each 7 warp1 ++ [0]) (fun s =>
+      (places [0, 32] s, both.all fun t => (s.machine.thread? ⟨0, t⟩).all (·.arrivals.isEmpty)))
+    = some ([some (9, 0), some (7, 0)], true) := by decide +kernel
+-- The first warp loads what the second stored, and the launch ends.
+example : (see (arrives false) 64 (each 6 warp0 ++ each 7 warp1 ++ [0] ++ each 1 warp0)
+      (olds [0, 31]),
+    see (arrives false) 64 (each 6 warp0 ++ each 7 warp1 ++ [0] ++ each 2 warp0 ++ each 1 warp1)
+      (·.machine.done))
+    = (some [some 5, some 5], some true) := by decide +kernel
+-- The second warp first: its threads arrive, meet, and go on, each by a step of its
+-- own, while the first warp has not come. Their arrivals stay: the barrier is complete
+-- when the first warp has arrived, and its step completes it.
+example : (see (arrives false) 64 (each 7 warp1 ++ each 1 warp1 ++ each 6 warp0) (places [0, 32]),
+    can (arrives false) 64 (each 7 warp1 ++ each 1 warp1 ++ each 6 warp0) [0, 32],
+    see (arrives false) 64 (each 7 warp1 ++ each 1 warp1 ++ each 6 warp0 ++ [0] ++ each 1 warp0)
+      (olds [0, 31]))
+    = (some [some (8, 1), some (7, 0)], some [(true, 64), (true, 1)],
+       some [some 5, some 5]) := by decide +kernel
+-- With the store after the arrival the barrier can complete before it: the first warp
+-- loads what `w` held before.
+example : see (arrives true) 64 (each 6 warp1 ++ each 6 warp0 ++ [0] ++ each 1 warp0) (olds [0, 31])
+    = some [some 7, some 7] := by decide +kernel
+
+/-- `barrier.arrive 0, count` -/
+def arr (count : Nat := 32) : Stmt := ins "barrier" ["arrive"] [n 0, n count]
+
+/-- `arrive meets its warp` of the probe, for one warp: thread 0 stores 5 to `w`; all
+arrive at barrier 0 with `barrier.arrive 0, 32`; all load `w`.
+
+```
+4  setp.eq.u32 %q, %t, 0
+5  @%q st.global.u32 [w], %v
+6  barrier.arrive 0, 32
+7  ld.global.u32 %old, [w]
+```
+-/
+def meetsWarp : List Stmt :=
+  [ins "setp" ["eq", "u32"] [r "%q", r "%t", n 0],
+   ins "st" ["global", "u32"] [.brackets [.atom (.ident "w")], r "%v"] (gd "%q"), arr,
+   ins "ld" ["global", "u32"] [r "%old", .brackets [.atom (.ident "w")]]]
+
+/-- The threads 1 to 31. -/
+def others : List Nat := List.range' 1 31
+
+-- A thread at `bar.arrive` waits for the threads of its own warp: 31 threads have
+-- arrived and are parked, and none can step while thread 0 has not come.
+example : (see meetsWarp 32 (each 7 others) (places [0, 1, 31]),
+    can meetsWarp 32 (each 7 others) [0, 1, 31], stop meetsWarp 32 (each 7 others ++ [1]))
+    = (some [some (0, 0), some (6, 1), some (6, 1)], some [(true, 1), (false, 1), (false, 1)],
+       some (.failed (.unsupported "a thread that waits at a barrier that is not complete"))) := by
+  decide +kernel
+-- When thread 0 has stored and arrived, the warp has met. The barrier is complete for
+-- its 32 threads and none of them waits for another warp: the step of any of them
+-- completes it for all, and every thread loads what thread 0 stored, as on the device.
+example : can meetsWarp 32 (each 7 others ++ each 7 [0]) [0, 1, 31]
+    = some [(true, 32), (true, 32), (true, 32)] := by decide +kernel
+example : see meetsWarp 32 (each 7 others ++ each 7 [0] ++ [5]) (fun s =>
+      (places [0, 1, 31] s, warp0.all fun t => (s.machine.thread? ⟨0, t⟩).all (·.arrivals.isEmpty)))
+    = some ([some (7, 0), some (7, 0), some (7, 0)], true) := by decide +kernel
+example : see meetsWarp 32 (each 7 others ++ each 7 [0] ++ [5] ++ each 1 warp0) (olds [0, 1, 31])
+    = some [some 5, some 5, some 5] := by decide +kernel
+-- `arrive twice`: the barrier completes with no thread waiting at it and is as before,
+-- so the warp can come to it again.
+example : see [arr, arr] 32 (each 5 warp0 ++ [3] ++ each 1 warp0) (places [0, 31])
+    = some [some (5, 1), some (5, 1)] := by decide +kernel
+example : see [arr, arr] 32 (each 5 warp0 ++ [3] ++ each 1 warp0 ++ [9]) (fun s =>
+      (places [0, 31] s, warp0.all fun t => (s.machine.thread? ⟨0, t⟩).all (·.arrivals.isEmpty)))
+    = some ([some (6, 0), some (6, 0)], true) := by decide +kernel
+/-- The first warp waits at `barrier.sync 0, 32`; the second comes to
+`barrier.arrive 0, 32` twice. (Found in a review.)
+
+```
+4  @!%p bra wait
+5  barrier.arrive 0, 32
+6  barrier.arrive 0, 32
+7  ret
+wait:
+8  barrier.sync 0, 32
+```
+-/
+def syncThenArrive : List Stmt :=
+  [ins "bra" [] [r "wait"] (gd "%p" true), arr, arr, ret, L "wait", sync [n 0, n 32] "barrier"]
+
+-- With a count of one warp the barrier is complete for the first warp, which waits,
+-- while the second has arrived too. A thread of the second warp that takes its step
+-- completes the barrier for the first warp. It does not go on: the barrier is complete
+-- again, for its own warp, and it stays at it.
+example : (can syncThenArrive 64 (each 6 warp0 ++ each 6 warp1) [0, 32],
+    see syncThenArrive 64 (each 6 warp0 ++ each 6 warp1 ++ [32]) (places [0, 31, 32, 33]))
+    = (some [(true, 32), (true, 33)],
+       some [some (9, 0), some (9, 0), some (5, 1), some (5, 1)]) := by decide +kernel
+-- The next step of that thread, or of another of its warp, completes the barrier for
+-- the second warp, and no arrival is left. So the second warp can come to the barrier
+-- again, and it completes again.
+example : can syncThenArrive 64 (each 6 warp0 ++ each 6 warp1 ++ [32]) [32, 33]
+    = some [(true, 32), (true, 32)] := by decide +kernel
+example : see syncThenArrive 64 (each 6 warp0 ++ each 6 warp1 ++ [32, 32]) (fun s =>
+      (places [0, 32, 33, 63] s, both.all fun t => (s.machine.thread? ⟨0, t⟩).all (·.arrivals.isEmpty)))
+    = some ([some (9, 0), some (6, 0), some (6, 0), some (6, 0)], true) := by decide +kernel
+example : see syncThenArrive 64 (each 6 warp0 ++ each 6 warp1 ++ [32, 33]) (fun s =>
+      (places [0, 32, 33, 63] s, both.all fun t => (s.machine.thread? ⟨0, t⟩).all (·.arrivals.isEmpty)))
+    = some ([some (9, 0), some (6, 0), some (6, 0), some (6, 0)], true) := by decide +kernel
+example : see syncThenArrive 64 (each 6 warp0 ++ each 6 warp1 ++ [32, 32] ++ each 1 warp1 ++ [40])
+      (fun s => (places [32, 63] s,
+        both.all fun t => (s.machine.thread? ⟨0, t⟩).all (·.arrivals.isEmpty)))
+    = some ([some (7, 0), some (7, 0)], true) := by decide +kernel
+-- The same when a thread of the first warp takes its step first.
+example : see syncThenArrive 64 (each 6 warp0 ++ each 6 warp1 ++ [0, 33]) (fun s =>
+      (places [0, 32, 33, 63] s, both.all fun t => (s.machine.thread? ⟨0, t⟩).all (·.arrivals.isEmpty)))
+    = some ([some (9, 0), some (6, 0), some (6, 0), some (6, 0)], true) := by decide +kernel
+-- `sync, and a lane arrives twice`: 33 threads, so that the second warp is one thread.
+-- (Found in a second review: a thread that completed the barrier for the first warp and
+-- went on left the barrier complete for its own warp with no thread at it.) Thread 32
+-- completes the barrier for the first warp and stays; its next step completes it for
+-- itself; then it arrives again, completes again, and the launch ends.
+example : see syncThenArrive 33 (each 6 warp0 ++ each 6 [32] ++ [32]) (fun s =>
+      (places [0, 32] s, (s.machine.thread? ⟨0, 32⟩).map (·.arrivals.length)))
+    = some ([some (9, 0), some (5, 1)], some 1) := by decide +kernel
+example : see syncThenArrive 33 (each 6 warp0 ++ each 6 [32] ++ [32, 32]) (fun s =>
+      (places [0, 32] s, (s.machine.thread? ⟨0, 32⟩).map (·.arrivals.length)))
+    = some ([some (9, 0), some (6, 0)], some 0) := by decide +kernel
+example : see syncThenArrive 33 (each 6 warp0 ++ each 6 [32] ++ [32, 32, 32, 32]) (fun s =>
+      (places [0, 32] s, (s.machine.thread? ⟨0, 32⟩).map (·.arrivals.length)))
+    = some ([some (9, 0), some (7, 0)], some 0) := by decide +kernel
+example : see syncThenArrive 33 (each 6 warp0 ++ each 6 [32] ++ [32, 32, 32, 32, 32] ++ each 1 warp0)
+      (·.machine.done) = some true := by decide +kernel
+-- A warp of which a thread has exited is not one that arrives at a barrier with a thread
+-- count here: the step of a thread of it that has arrived says so.
+example : stop [ins "exit" [] [] (gd "%q"), arr] 32
+      (each 5 (List.range' 16 16) ++ each 6 (List.range 16) ++ [0])
+    = some (.failed (.unsupported
+        "a barrier with a thread count, in a warp of which a thread has exited")) := by
+  decide +kernel
+-- `arrive and return` of the probe: a thread of the second warp that returns before the
+-- barrier has completed takes its arrival with it, and the barrier has no meaning here
+-- then. A thread whose warp comes to a barrier of two warps again before the other warp
+-- has come has none either.
+example : (stop (arrives false) 64 (each 6 warp0 ++ each 9 warp1 ++ [0]),
+    stop [ins "bar" ["arrive"] [n 0, n 64], ins "bar" ["arrive"] [n 0, n 64]] 64
+      (each 5 warp0 ++ each 2 [0]))
+    = (some (.failed (.unsupported "a thread that waits at a barrier that is not complete")),
+       some (.failed (.unsupported
+         "a thread that arrives at a barrier again before the barrier has completed"))) := by
+  decide +kernel
+
+/-! #### What an arrival orders
+
+Traces written by hand, of three threads of one CTA and a word of global memory. What a
+thread did before it arrived is before what a thread that waited does after the barrier
+has completed. A thread that arrived without waiting has gone on: what it does after its
+arrival is not before anything by the barrier, and it is not after anything by it. -/
+
+open Trace in
+/-- A store or a load of thread `j` of the word. -/
+def acc (j : Nat) (write : Bool) : Trace.Event :=
+  .op ⟨⟨0, j⟩, write, .global, 64, 4, none, none, none, .generic⟩
+
+open Trace in
+/-- Threads 0 and 1 arrive at barrier 0, thread 0 to wait, and the barrier completes. -/
+def done01 : List Trace.Event := [.barrier 0 0 [⟨0, 0⟩, ⟨0, 1⟩] false [⟨0, 0⟩]]
+
+-- Thread 1 stores and arrives; thread 0 waits, and loads after the barrier.
+example : Trace.synchronized ([acc 1 true, .arrive ⟨0, 1⟩ 0, .arrive ⟨0, 0⟩ 0] ++ done01 ++
+    [acc 0 false]) = true := by decide +kernel
+-- The store after the arrival is not ordered with that load.
+example : Trace.synchronized ([.arrive ⟨0, 1⟩ 0, acc 1 true, .arrive ⟨0, 0⟩ 0] ++ done01 ++
+    [acc 0 false]) = false := by decide +kernel
+-- Nor is a store of thread 0 before the barrier with a load of thread 1 after it: thread
+-- 1 did not wait.
+example : Trace.synchronized ([acc 0 true, .arrive ⟨0, 0⟩ 0, .arrive ⟨0, 1⟩ 0] ++ done01 ++
+    [acc 1 false]) = false := by decide +kernel
+-- A barrier that completes for other threads orders nothing of thread 2.
+example : Trace.synchronized ([acc 2 true, .arrive ⟨0, 1⟩ 0, .arrive ⟨0, 0⟩ 0] ++ done01 ++
+    [acc 0 false]) = false := by decide +kernel
+
+-- Threads that come to an aligned barrier alike are compared as far as their arrivals:
+-- thread 0 arrives without waiting and has taken a step more when thread 1 arrives and
+-- the barrier completes. The trace is uniform. It is not if thread 1 came another way.
+example : (Trace.uniform [⟨0, 0⟩, ⟨0, 1⟩]
+      [.at ⟨0, 0⟩ 0 5, .arrive ⟨0, 0⟩ 0, .at ⟨0, 0⟩ 0 6, .at ⟨0, 1⟩ 0 5, .arrive ⟨0, 1⟩ 0,
+       .barrier 0 0 [⟨0, 0⟩, ⟨0, 1⟩] true []],
+    Trace.uniform [⟨0, 0⟩, ⟨0, 1⟩]
+      [.at ⟨0, 0⟩ 0 5, .arrive ⟨0, 0⟩ 0, .at ⟨0, 0⟩ 0 6, .at ⟨0, 1⟩ 0 4, .at ⟨0, 1⟩ 0 5,
+       .arrive ⟨0, 1⟩ 0, .barrier 0 0 [⟨0, 0⟩, ⟨0, 1⟩] true []])
+    = (true, false) := by decide +kernel
 
 end PTX.Tests.Instructions.Bar

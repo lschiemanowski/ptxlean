@@ -24,6 +24,11 @@ import Tests.Instructions.AddcLaw
 import Tests.Instructions.Subc
 import Tests.Instructions.Cvt
 import Tests.Instructions.CpAsync
+import Tests.Instructions.Mbarrier
+import Tests.Instructions.Fence
+import Tests.Instructions.Trap
+import Tests.Instructions.Discard
+import Tests.Instructions.Stack
 import Tests.Instructions.Szext
 import Tests.Instructions.Vote
 import Tests.Instructions.Gating

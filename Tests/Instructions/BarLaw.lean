@@ -119,7 +119,7 @@ theorem arrive (s : Exec) (n : Nat) (hn : s.machine.launch.block.count = n)
           exact ⟨rfl, rfl⟩
       · rw [hout k (by omega)] at hth'
         cases hth')
-  have hx : (⟨0, none, true, true, (fr.func, fr.pc), stamp⟩ : Arrival) = x0 stamp := by
+  have hx : (⟨0, none, true, true, (fr.func, fr.pc), stamp, none⟩ : Arrival) = x0 stamp := by
     rw [hfunc, hpc]
     rfl
   rw [hx] at hok
@@ -217,7 +217,16 @@ theorem meet (s : Exec) (n : Nat) (hn : s.machine.launch.block.count = n)
       rw [hrun k (hn ▸ List.mem_range.mp hk)]
       simp
     rw [this, Bool.and_false]
-  refine ⟨_, Step.takes_release hpark hc hmiss, fun l hl => ?_⟩
+  have hbring : ∀ y ∈ Step.arrivals s.machine 0 0, y.2.brings = none := by
+    intro y hy
+    obtain ⟨hlt, th, hth, _, hfd⟩ := Step.mem_arrivals.mp hy
+    obtain ⟨_, stamp, th', hth', _, _, _, _, ha⟩ := known y.1 (hn ▸ hlt)
+    rw [hth] at hth'
+    cases hth'
+    rw [ha, hfind] at hfd
+    rw [← Option.some.inj hfd]
+    rfl
+  refine ⟨_, Step.takes_release hpark hc hmiss hbring, fun l hl => ?_⟩
   obtain ⟨_, _, _, _, _, _, hrel⟩ :=
     Step.release_spec s.machine 0 0 (Step.nodup_arrivals s.machine 0 0)
   obtain ⟨fr, stamp, th, hth, hfr, _, hpc, _, ha⟩ := known l hl

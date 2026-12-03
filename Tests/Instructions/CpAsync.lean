@@ -147,9 +147,105 @@ example : verdict (ins "cp" ["async"] [])
 -- cp-no-async
 example : verdict (ins "cp" ["ca", "shared", "global"] [.brackets [.atom (.ident "s")], .brackets [.atom (.ident "g")], .atom (.imm (.int 4))])
     = .invalid := by decide +kernel
--- cp-async-bulk: PART: `cp.async.bulk`
+-- cp-async-bulk: PART: a bulk copy to `.shared::cluster` (more under cp.async.bulk below)
 example : verdict (ins "cp" ["async", "bulk", "shared::cluster", "global", "mbarrier::complete_tx::bytes"] [.brackets [.atom (.ident "s")], .brackets [.atom (.ident "g")], .atom (.imm (.int 16)), .brackets [.atom (.sum "s" (.int 16))]])
     = .undefined := by decide +kernel
+/-! ### `cp.async.bulk` -/
+
+-- cp-bulk
+example : verdict (ins "cp" ["async", "bulk", "shared::cta", "global", "mbarrier::complete_tx::bytes"] [.brackets [.atom (.ident "s")], .brackets [.atom (.ident "g")], .atom (.imm (.int 16)), .brackets [.atom (.sum "s" (.int 48))]])
+    = .accepted := by decide +kernel
+-- cp-bulk-size-register
+example : verdict (ins "cp" ["async", "bulk", "shared::cta", "global", "mbarrier::complete_tx::bytes"] [.brackets [.atom (.ident "s")], .brackets [.atom (.ident "g")], .atom (.ident "%r"), .brackets [.atom (.sum "s" (.int 48))]])
+    = .accepted := by decide +kernel
+-- cp-bulk-size-b32
+example : verdict (ins "cp" ["async", "bulk", "shared::cta", "global", "mbarrier::complete_tx::bytes"] [.brackets [.atom (.ident "s")], .brackets [.atom (.ident "g")], .atom (.ident "%br"), .brackets [.atom (.sum "s" (.int 48))]])
+    = .accepted := by decide +kernel
+-- cp-bulk-size-u64
+example : verdict (ins "cp" ["async", "bulk", "shared::cta", "global", "mbarrier::complete_tx::bytes"] [.brackets [.atom (.ident "s")], .brackets [.atom (.ident "g")], .atom (.ident "%d"), .brackets [.atom (.sum "s" (.int 48))]])
+    = .invalid := by decide +kernel
+-- cp-bulk-size-8
+example : verdict (ins "cp" ["async", "bulk", "shared::cta", "global", "mbarrier::complete_tx::bytes"] [.brackets [.atom (.ident "s")], .brackets [.atom (.ident "g")], .atom (.imm (.int 8)), .brackets [.atom (.sum "s" (.int 48))]])
+    = .invalid := by decide +kernel
+-- cp-bulk-size-max
+example : verdict (ins "cp" ["async", "bulk", "shared::cta", "global", "mbarrier::complete_tx::bytes"] [.brackets [.atom (.ident "s")], .brackets [.atom (.ident "g")], .atom (.imm (.int 1048560)), .brackets [.atom (.sum "s" (.int 48))]])
+    = .accepted := by decide +kernel
+-- cp-bulk-size-over
+example : verdict (ins "cp" ["async", "bulk", "shared::cta", "global", "mbarrier::complete_tx::bytes"] [.brackets [.atom (.ident "s")], .brackets [.atom (.ident "g")], .atom (.imm (.int 1048576)), .brackets [.atom (.sum "s" (.int 48))]])
+    = .invalid := by decide +kernel
+-- cp-bulk-size-negative
+example : verdict (ins "cp" ["async", "bulk", "shared::cta", "global", "mbarrier::complete_tx::bytes"] [.brackets [.atom (.ident "s")], .brackets [.atom (.ident "g")], .atom (.imm (.un .neg (.int 16))), .brackets [.atom (.sum "s" (.int 48))]])
+    = .invalid := by decide +kernel
+-- cp-bulk-size-0
+example : verdict (ins "cp" ["async", "bulk", "shared::cta", "global", "mbarrier::complete_tx::bytes"] [.brackets [.atom (.ident "s")], .brackets [.atom (.ident "g")], .atom (.imm (.int 0)), .brackets [.atom (.sum "s" (.int 48))]])
+    = .accepted := by decide +kernel
+-- cp-bulk-registers
+example : verdict (ins "cp" ["async", "bulk", "shared::cta", "global", "mbarrier::complete_tx::bytes"] [.brackets [.atom (.ident "%d")], .brackets [.atom (.sum "%d" (.int 16))], .atom (.ident "%r"), .brackets [.atom (.ident "%d")]])
+    = .accepted := by decide +kernel
+-- cp-bulk-offsets
+example : verdict (ins "cp" ["async", "bulk", "shared::cta", "global", "mbarrier::complete_tx::bytes"] [.brackets [.atom (.sum "s" (.int 16))], .brackets [.atom (.sum "g" (.int 32))], .atom (.imm (.int 32)), .brackets [.atom (.ident "s")]])
+    = .accepted := by decide +kernel
+-- cp-bulk-guard
+example : verdict (ins "cp" ["async", "bulk", "shared::cta", "global", "mbarrier::complete_tx::bytes"] [.brackets [.atom (.ident "s")], .brackets [.atom (.ident "g")], .atom (.imm (.int 16)), .brackets [.atom (.sum "s" (.int 48))]] (gd "%p"))
+    = .accepted := by decide +kernel
+-- cp-bulk-no-mbarrier
+example : verdict (ins "cp" ["async", "bulk", "shared::cta", "global", "mbarrier::complete_tx::bytes"] [.brackets [.atom (.ident "s")], .brackets [.atom (.ident "g")], .atom (.imm (.int 16))])
+    = .invalid := by decide +kernel
+-- cp-bulk-no-size
+example : verdict (ins "cp" ["async", "bulk", "shared::cta", "global", "mbarrier::complete_tx::bytes"] [.brackets [.atom (.ident "s")], .brackets [.atom (.ident "g")], .brackets [.atom (.sum "s" (.int 48))]])
+    = .invalid := by decide +kernel
+-- cp-bulk-five-operands
+example : verdict (ins "cp" ["async", "bulk", "shared::cta", "global", "mbarrier::complete_tx::bytes"] [.brackets [.atom (.ident "s")], .brackets [.atom (.ident "g")], .atom (.imm (.int 16)), .brackets [.atom (.sum "s" (.int 48))], .atom (.ident "%d")])
+    = .invalid := by decide +kernel
+-- cp-bulk-destination-global
+example : verdict (ins "cp" ["async", "bulk", "shared::cta", "global", "mbarrier::complete_tx::bytes"] [.brackets [.atom (.ident "g")], .brackets [.atom (.ident "g")], .atom (.imm (.int 16)), .brackets [.atom (.sum "s" (.int 48))]])
+    = .invalid := by decide +kernel
+-- cp-bulk-source-shared
+example : verdict (ins "cp" ["async", "bulk", "shared::cta", "global", "mbarrier::complete_tx::bytes"] [.brackets [.atom (.ident "s")], .brackets [.atom (.ident "s")], .atom (.imm (.int 16)), .brackets [.atom (.sum "s" (.int 48))]])
+    = .invalid := by decide +kernel
+-- cp-bulk-mbarrier-global
+example : verdict (ins "cp" ["async", "bulk", "shared::cta", "global", "mbarrier::complete_tx::bytes"] [.brackets [.atom (.ident "s")], .brackets [.atom (.ident "g")], .atom (.imm (.int 16)), .brackets [.atom (.ident "g")]])
+    = .invalid := by decide +kernel
+-- cp-bulk-no-completion
+example : verdict (ins "cp" ["async", "bulk", "shared::cta", "global"] [.brackets [.atom (.ident "s")], .brackets [.atom (.ident "g")], .atom (.imm (.int 16)), .brackets [.atom (.sum "s" (.int 48))]])
+    = .invalid := by decide +kernel
+-- cp-bulk-shared
+example : verdict (ins "cp" ["async", "bulk", "shared", "global", "mbarrier::complete_tx::bytes"] [.brackets [.atom (.ident "s")], .brackets [.atom (.ident "g")], .atom (.imm (.int 16)), .brackets [.atom (.sum "s" (.int 48))]])
+    = .invalid := by decide +kernel
+-- cp-bulk-cluster: PART: a bulk copy to `.shared::cluster`
+example : verdict (ins "cp" ["async", "bulk", "shared::cluster", "global", "mbarrier::complete_tx::bytes"] [.brackets [.atom (.ident "%d")], .brackets [.atom (.ident "g")], .atom (.imm (.int 16)), .brackets [.atom (.ident "%d")]])
+    = .undefined := by decide +kernel
+-- cp-bulk-cluster-variable: PART: a bulk copy to `.shared::cluster`
+example : verdict (ins "cp" ["async", "bulk", "shared::cluster", "global", "mbarrier::complete_tx::bytes"] [.brackets [.atom (.ident "s")], .brackets [.atom (.ident "g")], .atom (.imm (.int 16)), .brackets [.atom (.sum "s" (.int 48))]])
+    = .undefined := by decide +kernel
+-- cp-bulk-to-global: PART: the bulk async-groups
+example : verdict (ins "cp" ["async", "bulk", "global", "shared::cta", "bulk_group"] [.brackets [.atom (.ident "g")], .brackets [.atom (.ident "s")], .atom (.imm (.int 16))])
+    = .undefined := by decide +kernel
+-- cp-bulk-to-global-mbarrier
+example : verdict (ins "cp" ["async", "bulk", "global", "shared::cta", "mbarrier::complete_tx::bytes"] [.brackets [.atom (.ident "g")], .brackets [.atom (.ident "s")], .atom (.imm (.int 16)), .brackets [.atom (.sum "s" (.int 48))]])
+    = .invalid := by decide +kernel
+-- cp-bulk-group-to-shared
+example : verdict (ins "cp" ["async", "bulk", "shared::cta", "global", "bulk_group"] [.brackets [.atom (.ident "s")], .brackets [.atom (.ident "g")], .atom (.imm (.int 16))])
+    = .invalid := by decide +kernel
+-- cp-bulk-cache-hint: PART: a cache hint
+example : verdict (ins "cp" ["async", "bulk", "shared::cta", "global", "mbarrier::complete_tx::bytes", "L2::cache_hint"] [.brackets [.atom (.ident "s")], .brackets [.atom (.ident "g")], .atom (.imm (.int 16)), .brackets [.atom (.sum "s" (.int 48))], .atom (.ident "%d")])
+    = .undefined := by decide +kernel
+-- cp-bulk-ignore-oob: PART: `.ignore_oob`
+example : verdict (ins "cp" ["async", "bulk", "shared::cta", "global", "mbarrier::complete_tx::bytes", "ignore_oob"] [.brackets [.atom (.ident "s")], .brackets [.atom (.ident "g")], .atom (.imm (.int 16)), .atom (.imm (.int 1)), .atom (.imm (.int 2)), .brackets [.atom (.sum "s" (.int 48))]])
+    = .undefined := by decide +kernel
+-- cp-bulk-weak: PART: in the spec from PTX 9.3; the ptxas of CUDA 13.2 does not know it
+example : verdict (ins "cp" ["async", "bulk", "weak", "shared::cta", "global", "mbarrier::complete_tx::bytes"] [.brackets [.atom (.ident "s")], .brackets [.atom (.ident "g")], .atom (.imm (.int 16)), .brackets [.atom (.sum "s" (.int 48))]])
+    = .undefined := by decide +kernel
+-- cp-bulk-commit-group: PART: the bulk async-groups
+example : verdict (ins "cp" ["async", "bulk", "commit_group"] [])
+    = .undefined := by decide +kernel
+-- cp-bulk-wait-group: PART: the bulk async-groups
+example : verdict (ins "cp" ["async", "bulk", "wait_group"] [.atom (.imm (.int 0))])
+    = .undefined := by decide +kernel
+-- cp-reduce-bulk: PART: `cp.reduce.async.bulk`
+example : verdict (ins "cp" ["reduce", "async", "bulk", "shared::cluster", "shared::cta", "mbarrier::complete_tx::bytes", "add", "u32"] [.brackets [.atom (.ident "%d")], .brackets [.atom (.ident "s")], .atom (.imm (.int 16)), .brackets [.atom (.ident "%d")]])
+    = .undefined := by decide +kernel
+
 /-! ### The instruction is a feature -/
 
 example : (PTX.Instructions.CpAsync.features .commit,
@@ -326,10 +422,10 @@ def stG : Stmt := ins "st" ["global", "u32"] [at_ "g", r "%t"]
 -- of the CTA are its own; the wait sees it complete; then the thread loads.
 example : (traceOf [cp 0 0 4, waitAll, ldS] 1 (List.replicate 8 0)).map (·.drop 4)
     = some [.at ⟨0, 0⟩ 0 4, .initiate ⟨0, 0⟩ 0,
-        .op ⟨⟨0, 0⟩, false, .global, 0x100000, 4, none, some 0⟩,
-        .op ⟨⟨0, 0⟩, true, .shared 0, 0, 4, none, some 0⟩,
+        .op ⟨⟨0, 0⟩, false, .global, 0x100000, 4, none, some 0, none, .generic⟩,
+        .op ⟨⟨0, 0⟩, true, .shared 0, 0, 4, none, some 0, none, .generic⟩,
         .at ⟨0, 0⟩ 0 5, .observe ⟨0, 0⟩ [0],
-        .at ⟨0, 0⟩ 0 6, .op ⟨⟨0, 0⟩, false, .shared 0, 0, 4, none, none⟩,
+        .at ⟨0, 0⟩ 0 6, .op ⟨⟨0, 0⟩, false, .shared 0, 0, 4, none, none, none, .generic⟩,
         .at ⟨0, 0⟩ 0 7, .exit ⟨0, 0⟩] := by decide +kernel
 -- A load of the destination after the wait: synchronized. Before it, or with no wait:
 -- not. Bytes of `s` the copy does not write can be loaded at any time.
