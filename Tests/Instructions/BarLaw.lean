@@ -101,7 +101,7 @@ theorem arrive (s : Exec) (n : Nat) (hn : s.machine.launch.block.count = n)
   obtain ⟨stamp, hok⟩ := Interp.arrived_ok (id := ⟨0, j⟩) (a := 0) (count := none) (aligned := true)
     (waits := true) (M := s.machine) htop (by decide) (by simp) (fun b h => nomatch h)
     (fun y hy => by rw [harr0] at hy; cases hy)
-    (fun k th' y hth' hd' hy => by
+    (fun k th' y _ hth' hy => by
       by_cases hk : k < n
       · rcases hstate k hk with ⟨_, ⟨th1, e1, _⟩, _, _, _, ⟨th2, e2, ha2⟩⟩ |
           ⟨_, st, ⟨th1, e1, _⟩, _, _, _, ⟨th2, e2, ha2⟩⟩
@@ -160,7 +160,7 @@ theorem wait (s : Exec) (n : Nat) (hn : s.machine.launch.block.count = n)
       rw [haj]
       rfl)
     (fun y hy => ?_)) out
-  obtain ⟨hlt, thy, hthy, _, hfy⟩ := Step.mem_arrivals.mp hy
+  obtain ⟨hlt, thy, hthy, hfy⟩ := Step.mem_arrivals.mp hy
   rcases hstate y.1 (hn ▸ hlt) with ⟨_, _, _, _, _, ⟨t1, e1, a1⟩⟩ |
       ⟨_, st, _, _, _, _, ⟨t1, e1, a1⟩⟩
   · rw [hthy] at e1
@@ -208,6 +208,14 @@ theorem meet (s : Exec) (n : Nat) (hn : s.machine.launch.block.count = n)
       (fun k hk _ => by
         obtain ⟨_, stamp, th, hth, _, _, _, _, ha⟩ := known k (hn ▸ hk)
         exact ⟨th, x0 stamp, hth, by rw [ha]; exact hfind _, rfl⟩)
+      (fun y hy => by
+        obtain ⟨hlt, th, hth, hfd⟩ := Step.mem_arrivals.mp hy
+        obtain ⟨_, stamp, th', hth', _, _, _, _, ha⟩ := known y.1 (hn ▸ hlt)
+        rw [hth] at hth'
+        cases hth'
+        rw [ha, hfind] at hfd
+        rw [← Option.some.inj hfd]
+        rfl)
   have hmiss : ((Step.arrivals s.machine 0 0).any (·.2.aligned) &&
       Step.missing s.machine 0 (Step.arrivals s.machine 0 0)) = false := by
     have : Step.missing s.machine 0 (Step.arrivals s.machine 0 0) = false := by
@@ -219,7 +227,7 @@ theorem meet (s : Exec) (n : Nat) (hn : s.machine.launch.block.count = n)
     rw [this, Bool.and_false]
   have hbring : ∀ y ∈ Step.arrivals s.machine 0 0, y.2.brings = none := by
     intro y hy
-    obtain ⟨hlt, th, hth, _, hfd⟩ := Step.mem_arrivals.mp hy
+    obtain ⟨hlt, th, hth, hfd⟩ := Step.mem_arrivals.mp hy
     obtain ⟨_, stamp, th', hth', _, _, _, _, ha⟩ := known y.1 (hn ▸ hlt)
     rw [hth] at hth'
     cases hth'
@@ -231,8 +239,7 @@ theorem meet (s : Exec) (n : Nat) (hn : s.machine.launch.block.count = n)
     Step.release_spec s.machine 0 0 (Step.nodup_arrivals s.machine 0 0)
   obtain ⟨fr, stamp, th, hth, hfr, _, hpc, _, ha⟩ := known l hl
   have hmem : (l, x0 stamp) ∈ Step.arrivals s.machine 0 0 :=
-    Step.mem_arrivals.mpr ⟨by rw [hn]; exact hl, th, hth, by simp [Thread.done, hfr],
-      by rw [ha]; exact hfind _⟩
+    Step.mem_arrivals.mpr ⟨by rw [hn]; exact hl, th, hth, by rw [ha]; exact hfind _⟩
   have hthr := hrel (l, x0 stamp) hmem
   rw [hth] at hthr
   obtain ⟨hfr', harr', _⟩ := Step.released_of (a := 0) hfr (by rw [ha]; exact hfind stamp) rfl

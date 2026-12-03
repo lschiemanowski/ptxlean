@@ -383,7 +383,7 @@ structure Thread where
   passed  : List (Nat × Nat) := []
   /-- The barriers of the CTA the thread has arrived at and that have not completed since
   (`Arrival`). The state of a barrier is what the threads of the CTA have here: there is
-  no other record of it. -/
+  no other record of it. A thread that has exited keeps them (`halt`). -/
   arrivals : List Arrival := []
   /-- The asynchronous copies the thread has initiated, and their groups (`Copies`). -/
   copies : Copies := {}
@@ -464,9 +464,13 @@ def pop (t : Thread) : Option Thread :=
   | f :: rest =>
     some { t with frames := rest, «local» := freeAll t.local f.bases, carry := none }
 
-/-- End the thread: every call goes, and all local memory with them. -/
+/-- End the thread: every call goes, and all local memory with them. Its arrivals at
+barriers stay: an arrival is what the thread signalled to the barrier, "marks warps'
+arrival at barrier" (9.7.15.1), and it counts there until the barrier completes, whether
+or not the thread is still there then (a thread that has gone on from `bar.arrive` can
+return first). A thread that waits at a barrier does not exit. -/
 def halt (t : Thread) : Thread :=
-  { t with frames := [], «local» := {}, arrivals := [], copies := {} }
+  { t with frames := [], «local» := {}, copies := {} }
 
 end Thread
 

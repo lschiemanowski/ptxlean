@@ -241,8 +241,7 @@ def arrived (id : ThreadId) (a : Nat) (count : Option Nat) (aligned waits : Bool
   | none    => unsupported "a thread that is not at an instruction"
   | some fr =>
     let others := (List.range M.launch.block.count).filterMap fun k =>
-      (M.thread? ⟨id.cta, k⟩).bind fun th =>
-        if th.done then none else (th.arrivals.find? (·.barrier == a)).map (k, ·)
+      (M.thread? ⟨id.cta, k⟩).bind fun th => (th.arrivals.find? (·.barrier == a)).map (k, ·)
     let x : Arrival :=
       { barrier := a, count, waits, aligned, site := (fr.func, fr.pc),
         stamp := others.foldl (fun n y => max n (y.2.stamp + 1)) 0 }

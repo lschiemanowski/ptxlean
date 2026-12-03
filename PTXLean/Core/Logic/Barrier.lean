@@ -61,37 +61,32 @@ namespace Interp
 
 /-- **When an arrival has a meaning.** The thread is at an instruction; the barrier is one
 of the sixteen; a count is not 0 and is a multiple of the warp size; the thread has no
-arrival at the barrier; and every other thread of the CTA that has not exited and has
-arrived at it named the same count, at the same instruction. Then the arrival is
-recorded, with its place in the order. -/
+arrival at the barrier; and every other thread of the CTA that has an arrival at it
+named the same count, at the same instruction (a thread that has exited keeps an arrival
+it made without waiting). Then the arrival is recorded, with its place in the order. -/
 theorem arrived_ok {id : ThreadId} {a : Nat} {count : Option Nat} {aligned waits : Bool}
     {t : Thread} {M : Machine} {fr : Frame} (htop : t.top? = some fr) (ha : a < 16)
     (hc0 : count ≠ some 0) (hcm : ∀ b, count = some b → b % warpSize = 0)
     (hnone : ∀ y ∈ t.arrivals, y.barrier ≠ a)
-    (hothers : ∀ k th y, M.thread? ⟨id.cta, k⟩ = some th → th.done = false →
+    (hothers : ∀ k th y, k < M.launch.block.count → M.thread? ⟨id.cta, k⟩ = some th →
       th.arrivals.find? (·.barrier == a) = some y → y.count = count ∧ y.site = (fr.func, fr.pc)) :
     ∃ stamp, arrived id a count aligned waits t M =
       .ok { t with arrivals :=
         { barrier := a, count, waits, aligned, site := (fr.func, fr.pc), stamp } :: t.arrivals } := by
   have hmem : ∀ z ∈ (List.range M.launch.block.count).filterMap (fun k =>
-      (M.thread? ⟨id.cta, k⟩).bind fun th =>
-        if th.done then none else (th.arrivals.find? (·.barrier == a)).map (k, ·)),
+      (M.thread? ⟨id.cta, k⟩).bind fun th => (th.arrivals.find? (·.barrier == a)).map (k, ·)),
       z.2.count = count ∧ z.2.site = (fr.func, fr.pc) := by
     intro z hz
-    obtain ⟨k, _, hk⟩ := List.mem_filterMap.mp hz
+    obtain ⟨k, hlt, hk⟩ := List.mem_filterMap.mp hz
     cases hth : M.thread? ⟨id.cta, k⟩ with
     | none => rw [hth] at hk; cases hk
     | some th =>
       rw [hth] at hk
       simp only [Option.bind_some] at hk
-      split at hk
-      · cases hk
-      · next hd =>
-        obtain ⟨y, hy, rfl⟩ := Option.map_eq_some_iff.mp hk
-        exact hothers k th y hth (by simpa using hd) hy
+      obtain ⟨y, hy, rfl⟩ := Option.map_eq_some_iff.mp hk
+      exact hothers k th y (List.mem_range.mp hlt) hth hy
   refine ⟨((List.range M.launch.block.count).filterMap (fun k =>
-      (M.thread? ⟨id.cta, k⟩).bind fun th =>
-        if th.done then none else (th.arrivals.find? (·.barrier == a)).map (k, ·))).foldl
+      (M.thread? ⟨id.cta, k⟩).bind fun th => (th.arrivals.find? (·.barrier == a)).map (k, ·))).foldl
       (fun n y => max n (y.2.stamp + 1)) 0, ?_⟩
   unfold arrived
   rw [htop]
@@ -116,8 +111,7 @@ theorem arrived_ok {id : ThreadId} {a : Nat} {count : Option Nat} {aligned waits
     intro z hz
     simp [(hmem z hz).1])]
   have hnil : ((List.range M.launch.block.count).filterMap (fun k =>
-      (M.thread? ⟨id.cta, k⟩).bind fun th =>
-        if th.done then none else (th.arrivals.find? (·.barrier == a)).map (k, ·))).filter
+      (M.thread? ⟨id.cta, k⟩).bind fun th => (th.arrivals.find? (·.barrier == a)).map (k, ·))).filter
       (fun y => y.2.site != (fr.func, fr.pc) && (aligned || y.2.aligned)) = [] := by
     rw [List.filter_eq_nil_iff]
     intro z hz
@@ -138,7 +132,7 @@ theorem foldl_max_stamp : ∀ (l : List (Nat × Arrival)) (n : Nat),
     · exact h2 y hy
 
 /-- **An arrival takes its place after all that are there**: its stamp is above that of
-every arrival at the barrier of a thread of the CTA that has not exited. -/
+every arrival at the barrier of a thread of the CTA, also of one that has exited since. -/
 theorem arrived_stamp {id : ThreadId} {a : Nat} {count : Option Nat} {aligned waits : Bool}
     {t t' : Thread} {M : Machine} (h : arrived id a count aligned waits t M = .ok t') :
     ∃ x, t'.arrivals = x :: t.arrivals ∧ x.barrier = a ∧
@@ -346,11 +340,11 @@ theorem arrived_markStarted (id' : ThreadId) (a : Nat) (count : Option Nat) (ali
   simp only [Machine.thread?_markStarted]
   rfl
 
-/-- What the arrivals at a barrier are: for each thread of the CTA that has not exited
-and has an arrival there, that arrival. -/
+/-- What the arrivals at a barrier are: for each thread of the CTA that has an arrival
+there, that arrival. -/
 theorem mem_arrivals {M : Machine} {c a : Nat} {y : Nat × Arrival} :
     y ∈ arrivals M c a ↔ y.1 < M.launch.block.count ∧ ∃ th, M.thread? ⟨c, y.1⟩ = some th ∧
-      th.done = false ∧ th.arrivals.find? (·.barrier == a) = some y.2 := by
+      th.arrivals.find? (·.barrier == a) = some y.2 := by
   unfold arrivals
   rw [List.mem_filterMap]
   constructor
@@ -360,15 +354,12 @@ theorem mem_arrivals {M : Machine} {c a : Nat} {y : Nat × Arrival} :
     | some th =>
       rw [hth] at h
       simp only [Option.bind_some] at h
-      split at h
-      · cases h
-      · next hd =>
-        obtain ⟨x, hx, rfl⟩ := Option.map_eq_some_iff.mp h
-        exact ⟨List.mem_range.mp ht, th, hth, by simpa using hd, hx⟩
-  · rintro ⟨hlt, th, hth, hd, hx⟩
+      obtain ⟨x, hx, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact ⟨List.mem_range.mp ht, th, hth, hx⟩
+  · rintro ⟨hlt, th, hth, hx⟩
     refine ⟨y.1, List.mem_range.mpr hlt, ?_⟩
     rw [hth]
-    simp [hd, hx]
+    simp [hx]
 
 /-- Pairs made of the elements of a list without repetition, each with something, have
 different first parts. -/
@@ -404,14 +395,14 @@ theorem nodup_arrivals (M : Machine) (c a : Nat) : ((arrivals M c a).map (·.1))
   | some th =>
     rw [hth] at h
     simp only [Option.bind_some] at h
-    split at h
-    · cases h
-    · obtain ⟨x, _, rfl⟩ := Option.map_eq_some_iff.mp h
-      rfl
+    obtain ⟨x, _, rfl⟩ := Option.map_eq_some_iff.mp h
+    rfl
 
 /-- **A barrier without a count is complete for all the threads that have arrived, when
 every thread of the CTA that has not exited has**, and the step that completes it can be
-named by any of them that waits there. -/
+named by any of them that waits there. The arrivals there are all without a count, also
+those of threads that have exited since. This says for whom the barrier is complete
+(`completes?`); that the step then succeeds needs what `takes_release` asks besides. -/
 theorem completes?_of_all {M : Machine} {a : Nat} {x : Arrival} {th : Thread}
     (hth : M.thread? id = some th) (hd : th.done = false)
     (hlt : id.thread < M.launch.block.count)
@@ -419,7 +410,8 @@ theorem completes?_of_all {M : Machine} {a : Nat} {x : Arrival} {th : Thread}
     (hwait : th.arrivals.find? (·.waits) = some x)
     (hall : ∀ k, k < M.launch.block.count → M.running ⟨id.cta, k⟩ = true →
       ∃ th' y, M.thread? ⟨id.cta, k⟩ = some th' ∧
-        th'.arrivals.find? (·.barrier == a) = some y ∧ y.count = none) :
+        th'.arrivals.find? (·.barrier == a) = some y ∧ y.count = none)
+    (hcount : ∀ y ∈ arrivals M id.cta a, y.2.count = none) :
     completes? M id = some (a, arrivals M id.cta a) := by
   have hxa : x.barrier = a := by
     have := List.find?_some hx
@@ -429,22 +421,14 @@ theorem completes?_of_all {M : Machine} {a : Nat} {x : Arrival} {th : Thread}
     rw [hth]
     simp [hwait, hxa]
   have hself : (id.thread, x) ∈ arrivals M id.cta a :=
-    mem_arrivals.mpr ⟨hlt, th, hth, hd, hx⟩
+    mem_arrivals.mpr ⟨hlt, th, hth, hx⟩
   have hpart : participants M id.cta a = some (arrivals M id.cta a) := by
     unfold participants
     cases harr : arrivals M id.cta a with
     | nil => rw [harr] at hself; cases hself
     | cons y ys =>
       have hy : y ∈ arrivals M id.cta a := by rw [harr]; exact List.mem_cons_self
-      obtain ⟨hylt, thy, hthy, hdy, hfy⟩ := mem_arrivals.mp hy
-      have hrun : M.running ⟨id.cta, y.1⟩ = true := by
-        simp [Machine.running, hthy, hdy]
-      obtain ⟨th', y', hth', hfy', hcount⟩ := hall y.1 hylt hrun
-      rw [hthy] at hth'
-      cases hth'
-      rw [hfy] at hfy'
-      cases hfy'
-      simp only [hcount]
+      simp only [hcount y hy]
       rw [if_pos]
       rw [List.all_eq_true]
       intro k hk
@@ -452,12 +436,8 @@ theorem completes?_of_all {M : Machine} {a : Nat} {x : Arrival} {th : Thread}
       | false => rfl
       | true =>
         obtain ⟨thk, yk, hthk, hfk, _⟩ := hall k (List.mem_range.mp hk) hr
-        have hdk : thk.done = false := by
-          unfold Machine.running at hr
-          rw [hthk] at hr
-          simpa using hr
         have hmem : (k, yk) ∈ arrivals M id.cta a :=
-          mem_arrivals.mpr ⟨List.mem_range.mp hk, thk, hthk, hdk, hfk⟩
+          mem_arrivals.mpr ⟨List.mem_range.mp hk, thk, hthk, hfk⟩
         rw [harr] at hmem
         simp only [Bool.not_true, Bool.false_or]
         exact List.any_eq_true.mpr ⟨(k, yk), hmem, by simp⟩
@@ -488,7 +468,7 @@ theorem participants_none_of_fresh {M : Machine} {c a k : Nat}
     obtain ⟨z, hz, hzk⟩ := List.any_eq_true.mp h1
     have hzk' : z.1 = k := by simpa using hzk
     rw [← harr] at hz
-    obtain ⟨_, th, hth, _, hf⟩ := mem_arrivals.mp hz
+    obtain ⟨_, th, hth, hf⟩ := mem_arrivals.mp hz
     rw [hzk'] at hth
     rw [hno th hth] at hf
     cases hf
@@ -747,23 +727,43 @@ theorem warp_of_mem_warpThreads {l : Launch} {w t : Nat} (h : t ∈ l.warpThread
   have := (List.mem_filter.mp h).2
   simpa using this
 
-/-- A warp whose threads are the same has arrived in both states or in neither. -/
+/-- The arrival of thread `t` of CTA `c` at barrier `a`, if it has one. What a barrier
+with a thread count is waiting for depends on the threads through this alone. -/
+def arrivalAt? (M : Machine) (c a t : Nat) : Option Arrival :=
+  (M.thread? ⟨c, t⟩).bind fun th => th.arrivals.find? (·.barrier == a)
+
+theorem isSome_arrivalAt? (M : Machine) (c a t : Nat) :
+    ((M.thread? ⟨c, t⟩).any fun th => th.arrivals.any (·.barrier == a)) =
+      (arrivalAt? M c a t).isSome := by
+  unfold arrivalAt?
+  cases M.thread? ⟨c, t⟩ with
+  | none => rfl
+  | some th =>
+    simp only [Option.any_some, Option.bind_some]
+    rw [Bool.eq_iff_iff, List.any_eq_true, List.find?_isSome]
+
+theorem map_arrivalAt? (M : Machine) (c a t : Nat) :
+    ((M.thread? ⟨c, t⟩).bind fun th => (th.arrivals.find? (·.barrier == a)).map (t, ·)) =
+      (arrivalAt? M c a t).map (t, ·) := by
+  unfold arrivalAt?
+  cases M.thread? ⟨c, t⟩ <;> rfl
+
+/-- A warp whose threads have the same arrivals at the barrier has arrived in both states
+or in neither. -/
 theorem warpArrived_congr (hl : M'.launch = M.launch) {w : Nat}
-    (h : ∀ t, Launch.warp t = w → M'.thread? ⟨c, t⟩ = M.thread? ⟨c, t⟩) :
+    (h : ∀ t, Launch.warp t = w → arrivalAt? M' c a t = arrivalAt? M c a t) :
     warpArrived M' c a w = warpArrived M c a w := by
   unfold warpArrived
   rw [hl, Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]
   constructor
   · intro hh t ht
-    have e := h t (warp_of_mem_warpThreads ht)
     have := hh t ht
-    unfold Machine.running at this ⊢
-    rwa [e] at this
+    rw [isSome_arrivalAt?] at this ⊢
+    rwa [h t (warp_of_mem_warpThreads ht)] at this
   · intro hh t ht
-    have e := h t (warp_of_mem_warpThreads ht)
     have := hh t ht
-    unfold Machine.running at this ⊢
-    rwa [e]
+    rw [isSome_arrivalAt?] at this ⊢
+    rwa [h t (warp_of_mem_warpThreads ht)]
 
 theorem foldl_max_congr {g g' : Nat → Nat} : ∀ (l : List Nat) (n : Nat),
     (∀ t ∈ l, g' t = g t) →
@@ -775,11 +775,13 @@ theorem foldl_max_congr {g g' : Nat → Nat} : ∀ (l : List Nat) (n : Nat),
 
 /-- And it has the same place in the order of arrivals. -/
 theorem warpStamp_congr (hl : M'.launch = M.launch) {w : Nat}
-    (h : ∀ t, Launch.warp t = w → M'.thread? ⟨c, t⟩ = M.thread? ⟨c, t⟩) :
+    (h : ∀ t, Launch.warp t = w → arrivalAt? M' c a t = arrivalAt? M c a t) :
     warpStamp M' c a w = warpStamp M c a w := by
   unfold warpStamp
   rw [hl]
-  exact foldl_max_congr _ _ fun t ht => by rw [h t (warp_of_mem_warpThreads ht)]
+  refine foldl_max_congr _ _ fun t ht => ?_
+  show ((arrivalAt? M' c a t).map (·.stamp)).getD 0 = ((arrivalAt? M c a t).map (·.stamp)).getD 0
+  rw [h t (warp_of_mem_warpThreads ht)]
 
 theorem filter_filterMap_cons_drop {α : Type} (f : Nat → Option (Nat × α)) (q : Nat → Bool)
     (t : Nat) (ts : List Nat) (hf : ∀ y, f t = some y → y.1 = t) (hq : q t = false) :
@@ -790,21 +792,18 @@ theorem filter_filterMap_cons_drop {α : Type} (f : Nat → Option (Nat × α)) 
   | some y =>
     rw [List.filterMap_cons_some h, List.filter_cons_of_neg (by rw [hf y h, hq]; simp)]
 
-/-- The arrivals of the threads that are the same are the same. -/
+/-- The arrivals of the threads whose arrivals at the barrier are the same are the same. -/
 theorem filter_arrivals_congr (hl : M'.launch = M.launch) (q : Nat → Bool)
-    (h : ∀ t, q t = true → M'.thread? ⟨c, t⟩ = M.thread? ⟨c, t⟩) :
+    (h : ∀ t, q t = true → arrivalAt? M' c a t = arrivalAt? M c a t) :
     (arrivals M' c a).filter (fun z => q z.1) = (arrivals M c a).filter (fun z => q z.1) := by
   have hfst : ∀ (N : Machine) (t : Nat) (y : Nat × Arrival),
       ((N.thread? ⟨c, t⟩).bind fun (th : Thread) =>
-        if th.done then none
-        else (th.arrivals.find? fun x : Arrival => x.barrier == a).map (t, ·)) = some y →
+        (th.arrivals.find? fun x : Arrival => x.barrier == a).map (t, ·)) = some y →
       y.1 = t := by
     intro N t y hf
     obtain ⟨th, _, hth⟩ := Option.bind_eq_some_iff.mp hf
-    split at hth
-    · cases hth
-    · obtain ⟨x, _, rfl⟩ := Option.map_eq_some_iff.mp hth
-      rfl
+    obtain ⟨x, _, rfl⟩ := Option.map_eq_some_iff.mp hth
+    rfl
   unfold arrivals
   rw [hl]
   generalize List.range M.launch.block.count = ts
@@ -812,7 +811,12 @@ theorem filter_arrivals_congr (hl : M'.launch = M.launch) (q : Nat → Bool)
   | nil => rfl
   | cons t ts ih =>
     by_cases hq : q t = true
-    · rw [List.filterMap_cons, List.filterMap_cons, h t hq]
+    · have e : ((M'.thread? ⟨c, t⟩).bind fun (th : Thread) =>
+            (th.arrivals.find? fun x : Arrival => x.barrier == a).map (t, ·)) =
+          ((M.thread? ⟨c, t⟩).bind fun (th : Thread) =>
+            (th.arrivals.find? fun x : Arrival => x.barrier == a).map (t, ·)) := by
+        rw [map_arrivalAt? M', map_arrivalAt? M, h t hq]
+      rw [List.filterMap_cons, List.filterMap_cons, e]
       split
       · exact ih
       · rw [List.filter_cons, List.filter_cons, ih]
@@ -832,18 +836,21 @@ theorem warpArrived_of_mem_arrivedWarps {w : Nat} (h : w ∈ arrivedWarps M c a)
 Let the barrier be complete in `M` (`counted M c a b = some ps`), and let `M'` be a state
 of the same launch in which
 
-* the threads of the warps that had arrived are as they were, and
+* the threads of the warps that had arrived have the arrivals at the barrier they had
+  (whatever else they did: gone on from `bar.arrive`, waited at another barrier, exited),
+  and
 * a warp that has arrived now and had not is later in the order of arrivals than every
   warp that had.
 
 Then the barrier is complete in `M'`, for the same threads. What the threads of the other
 warps did between the two states does not matter: they may have arrived, exited, or gone
-on. The first condition holds across every step but the one that completes the barrier
-while the threads of the warps that have arrived wait there; the second because an
-arrival takes its place after all that are there (`Interp.arrived`). -/
+on. The first condition holds across every step but the one that completes the barrier:
+nothing else takes an arrival, and a thread does not arrive at a barrier it has an
+arrival at. The second holds because an arrival takes its place after all that are there
+(`Interp.arrived`). -/
 theorem counted_stable {b : Nat} {ps : List (Nat × Arrival)} (hl : M'.launch = M.launch)
     (hsame : ∀ t, warpArrived M c a (Launch.warp t) = true →
-      M'.thread? ⟨c, t⟩ = M.thread? ⟨c, t⟩)
+      arrivalAt? M' c a t = arrivalAt? M c a t)
     (hlater : ∀ w w', warpArrived M c a w = true → warpArrived M c a w' = false →
       warpArrived M' c a w' = true → warpStamp M c a w < warpStamp M' c a w')
     (h : counted M c a b = some ps) : counted M' c a b = some ps := by

@@ -70,7 +70,8 @@ theorem ofRun_append_of_error : ∀ (xs ys : Run.Schedule) {s : Exec} {e : Stop}
       rw [List.cons_append, ofRun_cons_ok hs, ofRun_cons_ok hs, ofRun_append_of_error xs ys h']
 
 /-- **The step that completes a barrier has one event, the completion**, for the threads
-the step moves on (`Step.movers`). -/
+whose arrivals it takes (`Step.movers`): those that are parked there go on, and one that
+has gone on before, or has exited, only loses its arrival. -/
 theorem ofStep_parked {id : ThreadId} {s : Exec} {a : Nat} {ps : List (Nat × Arrival)}
     (hp : Step.parked sem m s.machine id = true)
     (hc : Step.completes? s.machine id = some (a, ps))

@@ -1221,7 +1221,8 @@ Outside the core:
         barrier completes. Recorded: `Step.counted_stable` asks that the threads are as
         they were, which a step law for a second barrier cannot give once a thread can
         be past one barrier and wait at another; it should ask for their running
-        status and their arrivals at the barrier only.
+        status and their arrivals at the barrier only. (Done on 2026-12-03, with the
+        arrivals that stay: it asks for their arrivals at the barrier.)
       - `resume_ok` says the three outcomes of the step of a parked thread; what was
         proved of `bar.sync` is as it was (`passes?_of_waits`: a thread that waits for
         the other warps is not one of these).
@@ -1235,11 +1236,9 @@ Outside the core:
         for one warp, the last two as on the device, under several schedules.
       - That a complete barrier always has a thread at it whose step completes it is
         argued in the comment of `Step.passes?` and not proved.
-      - Not done: an arrival is the thread's and goes with it when it exits. So a
-        thread that has gone on from `bar.arrive` and returns before the barrier is
-        complete takes its arrival along, and the barrier stops as not defined
-        (`arrive and return` of the probe, which the device completes). To keep what a
-        warp has signalled apart from its threads is a change of the barrier state.
+      - Done since (2026-12-03, the entry "An arrival stays when its thread exits"
+        below): a thread that went on from `bar.arrive` and returned took its arrival
+        along.
       - Not built: laws for these steps.
 - [x] The minimal part of clusters (2026-12-03): the shared memory of another CTA of the
       cluster, and the barrier of the cluster. The launch had clusters; no thread could
@@ -1299,6 +1298,36 @@ Outside the core:
         trace); `mapa`, `cvta`, `mov` of the address of a variable; `.shared::cluster`
         on vector accesses, `atom`, `cp.async.bulk`, `mbarrier`; laws for these steps;
         `.multicast`.
+- [x] An arrival stays when its thread exits (2026-12-03). `Thread.halt` keeps the
+      arrivals; `Step.arrivals`, `warpArrived`, `meets?` and the others of
+      `Interp.arrived` no longer ask that the thread is running; `Step.missing` and
+      `Step.broken` are about a thread that exited without arriving. A warp that
+      arrived with `bar.arrive`, went on and returned counts, and the completion of the
+      barrier takes the arrivals of its threads.
+      - Lemmas: `mem_arrivals` and `arrived_ok` without "has not exited";
+        `completes?_of_all` asks that the arrivals at the barrier are all without a
+        count; `running_of_mem_movers` is gone (a completion can change a thread that
+        has exited) and `Step.running_resume`, `Step.step_not_running` say what
+        `Run.Sole.step` needs; `Step.counted_stable` asks only that the arrivals at the
+        barrier are as they were (`Step.arrivalAt?`), which was recorded as too strong
+        before. The exchange proof and `BarLaw` follow.
+      - Checked: `arrive and return` in the model as on the device
+        (`Tests/Instructions/Bar.lean`: the first warp reads what the second stored,
+        no arrival is left, the launch ends; the old example under that name stopped
+        earlier than it said, at a thread of the second warp that could not step).
+      - Astra's review (2026-12-03): no finding on the rule or the lemmas. Recorded
+        from it, both from before this change and both `unsupported`, not a wrong
+        result: (1) a barrier completes with the step of a thread that is parked at
+        it, not at the arrival that meets the count; a thread that comes to the same
+        barrier with another thread count between the two is refused ("arrivals at one
+        barrier with different thread counts"), where the device has reset the barrier
+        (its example: 65 threads, two warps at `barrier.arrive 0, 64`, and the last
+        thread at `barrier.sync 0, 32` before the completing step). To check an arrival
+        against the arrivals of the phase that is not complete only, `Interp.arrived`
+        would have to know for whom the barrier is complete, which is defined above it
+        (`Step.participants`). (2) A warp of which some threads exited without arriving
+        does not count at a barrier with a thread count (`Step.broken`), where the
+        device takes the rest of the warp (`half warps` of `bar.py`).
 - [ ] Left of the coverage pass before the lock (with Astra's review of the five
       additions, 2026-12-03):
       - an effect for `activemask` (decision 4): the oracle's answer has to be held to
@@ -1306,8 +1335,6 @@ Outside the core:
       - of clusters, after the minimal part: the scope `.cluster`, `.multicast`, and
         the address instructions (`mapa`, `cvta`);
       - `ld` and `st` that name a synchronization (instruction work: the field is there);
-      - a thread that arrived with `bar.arrive` and returns before the barrier
-        completes: the device completes the barrier, the model stops as not defined;
       - `alloca` of 0 bytes (the device returns the stack pointer; not defined here);
         the type `.u32` of the stack instructions;
       - the stack of a callee can be anywhere in the local window, also above the

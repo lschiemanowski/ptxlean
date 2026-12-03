@@ -1010,16 +1010,45 @@ example : stop [ins "exit" [] [] (gd "%q"), arr] 32
     = some (.failed (.unsupported
         "a barrier with a thread count, in a warp of which a thread has exited")) := by
   decide +kernel
--- `arrive and return` of the probe: a thread of the second warp that returns before the
--- barrier has completed takes its arrival with it, and the barrier has no meaning here
--- then. A thread whose warp comes to a barrier of two warps again before the other warp
--- has come has none either.
-example : (stop (arrives false) 64 (each 6 warp0 ++ each 9 warp1 ++ [0]),
-    stop [ins "bar" ["arrive"] [n 0, n 64], ins "bar" ["arrive"] [n 0, n 64]] 64
-      (each 5 warp0 ++ each 2 [0]))
-    = (some (.failed (.unsupported "a thread that waits at a barrier that is not complete")),
-       some (.failed (.unsupported
-         "a thread that arrives at a barrier again before the barrier has completed"))) := by
+-- `arrive and return` of the probe: the second warp stores, arrives, goes on and returns
+-- before the first has come to the barrier. An arrival stays when its thread exits
+-- ("marks warps' arrival at barrier"), so the barrier is complete when the first warp has
+-- arrived, for all 64 threads, and the step of a thread of the first warp completes it.
+-- The threads of the first warp read what the second stored, no arrival is left, and the
+-- launch ends. (Before, a thread that returned took its arrival along, and the first
+-- warp waited for ever.)
+/-- The second warp arrives, goes on and returns; then the first comes to the barrier. -/
+def returned : List Nat := each 7 warp1 ++ each 2 warp1 ++ each 6 warp0
+
+example : see (arrives false) 64 (each 7 warp1 ++ each 2 warp1) (fun s =>
+      (places [0, 32, 63] s, (s.machine.thread? ⟨0, 32⟩).map (·.arrivals.length)))
+    = some ([some (0, 0), none, none], some 1) := by decide +kernel
+example : can (arrives false) 64 returned [0, 31] = some [(true, 64), (true, 64)] := by
+  decide +kernel
+example : see (arrives false) 64 (returned ++ [0]) (fun s =>
+      (places [0, 31, 32] s, both.all fun t => (s.machine.thread? ⟨0, t⟩).all (·.arrivals.isEmpty)))
+    = some ([some (9, 0), some (9, 0), none], true) := by decide +kernel
+example : (see (arrives false) 64 (returned ++ [0] ++ each 1 warp0) (olds [0, 31]),
+    see (arrives false) 64 (returned ++ [0] ++ each 2 warp0) (·.machine.done))
+    = (some [some 5, some 5], some true) := by decide +kernel
+-- In the trace the barrier completes for all 64 threads, those that have returned among
+-- them, and the 32 of the first warp waited there: so what a thread of the second warp
+-- did before its arrival is before what the first warp does afterwards.
+example : (traceOf (arrives false) 64 (returned ++ [0])).map (fun tr => tr.filterMap fun
+      | .barrier _ _ ids _ waiters => some (ids.length, waiters.length)
+      | _                          => none)
+    = some [(64, 32)] := by decide +kernel
+-- A thread that went on from the arrival and returned while another of its warp still
+-- stands there: the other goes on too.
+example : (can (arrives false) 64 (each 7 warp1 ++ [32, 32]) [33, 63],
+    see (arrives false) 64 (each 7 warp1 ++ [32, 32, 33]) (places [32, 33]))
+    = (some [(true, 1), (true, 1)], some [none, some (7, 0)]) := by decide +kernel
+-- A thread whose warp comes to a barrier of two warps again before the other warp has
+-- come has no meaning here.
+example : stop [ins "bar" ["arrive"] [n 0, n 64], ins "bar" ["arrive"] [n 0, n 64]] 64
+      (each 5 warp0 ++ each 2 [0])
+    = some (.failed (.unsupported
+         "a thread that arrives at a barrier again before the barrier has completed")) := by
   decide +kernel
 
 /-! #### What an arrival orders

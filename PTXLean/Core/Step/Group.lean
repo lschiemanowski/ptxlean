@@ -28,8 +28,9 @@ What a step cannot do, alone or as a group:
 * `Step.step_thread_of_not_mem`: a thread that is not among the `movers` of the step is as
   it was.
 * `Step.step_oracle`: the oracle is only used up, from the front.
-* `Step.running_of_mem_movers`: the step advances the thread it is named by and threads
-  that are running, and no other.
+* `Step.step_not_running`: a thread that has exited is not brought back by a step of
+  another; `Step.running_resume`: the step of a parked thread leaves every thread
+  running or not as it was.
 * `Step.not_takes_of_not_ready`: a thread that waits takes no step, and so does not fail.
 -/
 
@@ -267,24 +268,6 @@ theorem completes?_some {M : Machine} {a : Nat} {ps : List (Nat × Arrival)}
       split at h
       · cases h; exact ⟨rfl, hp⟩
       · cases h
-
-/-- The threads that have arrived at a barrier are running. -/
-theorem running_of_mem_arrivals {M : Machine} {c a : Nat} {y : Nat × Arrival}
-    (h : y ∈ arrivals M c a) : M.running ⟨c, y.1⟩ = true := by
-  unfold arrivals at h
-  obtain ⟨t, _, ht⟩ := List.mem_filterMap.mp h
-  unfold Machine.running
-  cases hth : M.thread? ⟨c, t⟩ with
-  | none => rw [hth] at ht; cases ht
-  | some th =>
-    rw [hth] at ht
-    simp only [Option.bind_some] at ht
-    split at ht
-    · cases ht
-    · next hd =>
-      obtain ⟨x, _, hx⟩ := Option.map_eq_some_iff.mp ht
-      cases hx
-      simp [hth, hd]
 
 /-- A barrier that a thread which did not wait completes is complete for those threads. -/
 theorem passes?_some {M : Machine} {a : Nat} {ps : List (Nat × Arrival)}
@@ -961,29 +944,121 @@ theorem running_of_mem_movers_of_running {s : Exec} {id' : ThreadId}
           Machine.thread?_markStarted _ _ _] at hrun
         exact hrun
 
-/-- A step advances the thread it is named by, and threads that are running. -/
-theorem running_of_mem_movers {s : Exec} {id' : ThreadId} (h : id' ∈ movers sem m id s) :
-    id' = id ∨ s.machine.running id' = true := by
+/-! ## Who is running after a step of a parked thread
+
+A barrier that completes changes the threads it completes for, and one of them may have
+exited: a thread that went on from `bar.arrive` and returned still has its arrival, which
+the completion takes. It does not bring such a thread back, and it ends none. -/
+
+/-- Replacing a thread by one that has exited or not as it had leaves who is running. -/
+theorem running_setThread_of_done {M : Machine} {id : ThreadId} {th t : Thread}
+    (hth : M.thread? id = some th) (hd : t.done = th.done) (j : ThreadId) :
+    (M.setThread id t).running j = M.running j := by
+  unfold Machine.running
+  by_cases hj : id = j
+  · subst hj
+    rw [Machine.thread?_setThread_same _ _ _ (by rw [hth]; rfl), hth]
+    simp only [hd]
+  · rw [Machine.thread?_setThread_of_ne _ _ hj]
+
+theorem done_released (a : Nat) (th : Thread) : (released a th).done = th.done := by
+  unfold released
+  dsimp only
+  split
+  · rw [Thread.done_modifyTop]; rfl
+  · split
+    · rw [Thread.done_modifyTop]; rfl
+    · rfl
+
+theorem running_releaseOne (c a : Nat) (M : Machine) (y : Nat × Arrival) (j : ThreadId) :
+    (releaseOne c a M y).running j = M.running j := by
+  unfold releaseOne
+  split
+  · next th hth => exact running_setThread_of_done hth (done_released a th) j
+  · rfl
+
+theorem running_foldl_releaseOne (c a : Nat) (j : ThreadId) :
+    ∀ (l : List (Nat × Arrival)) (M : Machine),
+      (l.foldl (releaseOne c a) M).running j = M.running j
+  | [], _ => rfl
+  | y :: l, M => by
+    rw [List.foldl_cons, running_foldl_releaseOne c a j l, running_releaseOne]
+
+/-- A barrier that completes leaves every thread running or not as it was. -/
+theorem running_release (M : Machine) (c a : Nat) (ps : List (Nat × Arrival)) (j : ThreadId) :
+    (release M c a ps).running j = M.running j :=
+  running_foldl_releaseOne c a j ps M
+
+theorem running_reduceOne (c : Nat) (vs : List Bool) (M : Machine) (y : Nat × Arrival)
+    (j : ThreadId) : (reduceOne c vs M y).running j = M.running j := by
+  unfold reduceOne
+  split
+  · next b th _ hth => exact running_setThread_of_done hth (Thread.done_modifyTop _ _) j
+  · rfl
+
+theorem running_foldl_reduceOne (c : Nat) (vs : List Bool) (j : ThreadId) :
+    ∀ (l : List (Nat × Arrival)) (M : Machine),
+      (l.foldl (reduceOne c vs) M).running j = M.running j
+  | [], _ => rfl
+  | y :: l, M => by
+    rw [List.foldl_cons, running_foldl_reduceOne c vs j l, running_reduceOne]
+
+theorem running_reduce (M : Machine) (c : Nat) (ps : List (Nat × Arrival)) (j : ThreadId) :
+    (reduce M c ps).running j = M.running j :=
+  running_foldl_reduceOne c _ j ps M
+
+theorem running_advanced (M : Machine) (id j : ThreadId) :
+    (advanced M id).running j = M.running j := by
+  unfold advanced
+  split
+  · next th hth => exact running_setThread_of_done hth (Thread.done_modifyTop _ _) j
+  · rfl
+
+theorem running_clusterPassed (M : Machine) (id j : ThreadId) :
+    (clusterPassed M id).running j = M.running j := by
+  unfold clusterPassed
+  split
+  · next th hth =>
+    refine running_setThread_of_done hth ?_ j
+    show (th.modifyTop (·.advance)).done = th.done
+    exact Thread.done_modifyTop _ _
+  · rfl
+
+theorem running_passed (M : Machine) (id : ThreadId) (a : Nat) (ps : List (Nat × Arrival))
+    (j : ThreadId) : (passed M id a ps).running j = M.running j := by
+  unfold passed
+  split
+  · rw [running_release, running_reduce]
+  · rw [running_advanced, running_release, running_reduce]
+
+/-- **The step of a parked thread leaves every thread running or not as it was.** -/
+theorem running_resume {s s' : Exec} (h : resume id s = .ok s') (j : ThreadId) :
+    s'.machine.running j = s.machine.running j := by
+  rcases resume_ok h with ⟨a, ps, _, rfl⟩ | ⟨a, ps, _, _, rfl⟩ | ⟨a, _, _, rfl⟩ | ⟨_, _, rfl⟩
+  · show (release (reduce s.machine id.cta ps) id.cta a ps).running j = _
+    rw [running_release, running_reduce]
+  · exact running_passed _ _ _ _ _
+  · exact running_advanced _ _ _
+  · exact running_clusterPassed _ _ _
+
+/-- **A step brings no thread back that has exited**: a thread other than the one that
+names the step, which is not running, is not running afterwards. (It may have changed: a
+barrier that completes takes the arrival of a thread that has exited.) -/
+theorem step_not_running {s s' : Exec} {id' : ThreadId} (hne : id' ≠ id)
+    (hr : s.machine.running id' = false) (h : step sem m id s = .ok s') :
+    s'.machine.running id' = false := by
   cases hp : parked sem m s.machine id with
-  | false => exact running_of_mem_movers_of_running hp h
   | true =>
-    unfold movers at h
-    rw [if_pos hp] at h
-    split at h
-    · next a ps hc =>
-      obtain ⟨y, hy, rfl⟩ := List.mem_map.mp h
-      exact .inr (running_of_mem_arrivals
-        (mem_arrivals_of_participants (completes?_some hc).2 hy))
-    · split at h
-      · next a ps hq =>
-        rcases List.mem_append.mp h with h | h
-        · split at h
-          · cases h
-          · exact .inl (List.mem_singleton.mp h)
-        · obtain ⟨y, hy, rfl⟩ := List.mem_map.mp h
-          exact .inr (running_of_mem_arrivals
-            (mem_arrivals_of_participants (passes?_some hq) hy))
-      · exact .inl (by simpa using h)
+    rw [step_of_parked hp] at h
+    rw [running_resume h, hr]
+  | false =>
+    have hn : id' ∉ movers sem m id s := fun hm => by
+      rcases running_of_mem_movers_of_running hp hm with e | hrun
+      · exact hne e
+      · rw [hr] at hrun; cases hrun
+    unfold Machine.running
+    rw [step_thread_of_not_mem hn h]
+    exact hr
 
 end Step
 

@@ -327,12 +327,7 @@ theorem sole_of_init {l : Launch} {st : Start} {M : Machine} (h : Machine.init m
 /-- A step of the one thread leaves it the only one. -/
 theorem Sole.step {id : ThreadId} {s s1 : Exec} (hs : Sole s.machine id)
     (h : Step.step sem m id s = .ok s1) : Sole s1.machine id := fun id' hne => by
-  have hn : id' ∉ Step.movers sem m id s := fun hm => by
-    rcases Step.running_of_mem_movers hm with e | hr
-    · exact hne e
-    · rw [hs id' hne] at hr; cases hr
-  rw [Machine.running_congr (Step.step_thread_of_not_mem hn h)]
-  exact hs id' hne
+  exact Step.step_not_running hne (hs id' hne) h
 
 /-- With one thread, the schedule of a behaviour names that thread only: it is determined
 by its length. -/

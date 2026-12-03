@@ -2395,7 +2395,7 @@ One transition is one of:
     that was not there exits. With a count `b` it is complete when `b / 32` warps have
     arrived, and for the threads of the first so many that arrived; an arrival has its
     place in the order (`Arrival.stamp`). A warp has arrived when all its threads have
-    and none has exited (`Step.warpArrived`). On an RTX 5090 (`scripts/probes/bar.py`):
+    (`Step.warpArrived`); an arrival stays with a thread that has exited, see below. On an RTX 5090 (`scripts/probes/bar.py`):
     threads that exited, before or while others wait, are not waited for; one warp is a
     count of 32; a count of 64 with one of two warps exited is never reached; sixteen
     threads of a warp whose other sixteen exited are that warp (which the model does not
@@ -2438,6 +2438,25 @@ One transition is one of:
     arrival that waits is parked, a fact about an instruction set and not about a
     state. The barrier without a count is not touched: there, "non-exited threads"
     stays as the spec has it.
+  - *An arrival stays when its thread exits* (2026-12-03; `Thread.halt`). An arrival is
+    what the thread signalled to the barrier ("marks warps' arrival at barrier"), and it
+    is taken by the completion of the barrier and by nothing else. A thread that waits
+    does not exit, so this is about `bar.arrive`: a warp that arrived, went on and
+    returned before the other warps came has arrived all the same, the barrier
+    completes for its threads too when the count is met, and that takes their arrivals
+    (`arrive and return` of `bar.py`, which the device completes; before, the thread
+    took its arrival along and the others waited for ever). So an exit neither makes a
+    warp count nor stops it counting, and what a barrier with a count waits for
+    depends on the threads only through their arrivals at it: `Step.counted_stable`
+    asks no more than that these are as they were. A thread of a warp that exited
+    *without* arriving is as before (`Step.broken`), and for an aligned barrier a
+    thread is missing only if it exited without arriving (`Step.missing`). The threads
+    a completion changes can now include one that has exited; it stays exited
+    (`Step.running_resume`, `Step.step_not_running`, which replace the lemma that
+    every thread a step changes is running). *Rejected: a record of the warps'
+    arrivals with the CTA*, to which an exit would have had to move the arrival: the
+    record of a thread is there after its exit, and one place for an arrival is less
+    than two.
   - *Which threads are parked* (`Step.parked`): those in a later phase of a form the
     instruction set marks as one a thread waits at (`Semantics.waits`). A module without
     such a form, and without a collective one, has only ordinary steps (`Step.Plain`),
@@ -4037,3 +4056,4 @@ All on 2026-11-16.
 | A proxy fence orders an operation of the generic proxy before a tracked copy when it is on the way from one to the other, as the spec says of the alias fence; the completion of a copy carries the operations of that copy only; a memory fence is an event that orders nothing (2026-12-03) | 7.3 |
 | The five small additions of the coverage pass: a launch a program stops is a failure of a third kind; an access says its synchronization and its proxy; an arrival can bring a predicate, reduced when the barrier completes, and arrivals are events of the trace; bytes can be without a value, and a load of them asks the oracle; a call has a stack. Decisions 2 to 6 of the pass confirmed (2026-12-03) | 7.2, 7.3, 8.2, 8.5; `docs/coverage.md` |
 | The minimal part of clusters: a generic or `.shared::cluster` access to an address in the slice of another CTA of the cluster is to that CTA's shared memory, if it is there (`Interp.home`); the barrier of a cluster is the arrival counts of its threads, with no record of its own, and a thread stands at `barrier.cluster.arrive` and `.wait` until its warp has come and, at a wait, the barrier has completed; an arrival with release semantics is before the waits for its completion in the trace (2026-12-03) | 7.3, 8.2, 8.5 |
+| An arrival at a barrier stays in the record of its thread when the thread exits, and is taken only by the completion of the barrier: a warp that arrived with `bar.arrive` and returned counts, as on the device; a completion can change a thread that has exited, which stays exited (2026-12-03) | 7.1, 8.5 |

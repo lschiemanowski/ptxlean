@@ -434,12 +434,16 @@ arrives: such a barrier also becomes complete when the last thread that was not 
 exits. With a count `b`, it is complete when `b / 32` warps have arrived, and for the
 threads of the first so many that arrived (an arrival has its place in the order,
 `Arrival.stamp`): a thread whose warp has not arrived, or arrived when the count was
-reached already, goes on waiting. A warp counts when all its threads have arrived and
-none has exited, so that once enough warps have arrived, nothing but the step that
-completes the barrier changes which they are: a later arrival is later in the order, and
-an exit makes no warp count. A thread that waits at a barrier with a count while a thread
-of its warp has exited has no meaning here (`broken`): on a device the rest of the warp
-counts as the warp, but from when is not recorded. On an RTX 5090 (`scripts/probes/bar.py`) threads that
+reached already, goes on waiting. A warp counts when all its threads have arrived. An
+arrival stays with its thread until the barrier completes, also when the thread has
+exited meanwhile (`Thread.halt`): a thread that went on from `bar.arrive` and returned
+has signalled its arrival all the same, and the barrier completes for it too, which takes
+the arrival away. So once enough warps have arrived, nothing but the step that completes
+the barrier changes which they are: a later arrival is later in the order, and an exit
+neither makes a warp count nor stops it counting. A thread that waits at a barrier with a
+count while a thread of its warp has exited without arriving has no meaning here
+(`broken`): on a device the rest of the warp counts as the warp, but from when is not
+recorded. On an RTX 5090 (`scripts/probes/bar.py`) threads that
 exited, before or while others wait, are not waited for; one warp is a count of 32; and a
 count of 64 with one of two warps exited is never reached.
 
@@ -459,9 +463,10 @@ with the step of any thread that is parked at it. So a barrier at which every wa
 signals its arrival is completed too, and it is "reinitialized so that it can be
 immediately reused"; and with a thread count, a thread of a later warp completes the
 barrier for the warps that arrived first and goes on. A barrier that completes moves on
-the threads that are still parked at it, whichever way they arrived (`released`). A warp
-of which a thread has exited does not arrive at a barrier with a count, here as
-elsewhere (`broken`). On an RTX 5090 the lanes of a warp
+the threads that are still parked at it, whichever way they arrived (`released`), and
+takes the arrival from every thread it completes for, also from one that has gone on and
+exited since. A warp of which a thread has exited without arriving does not arrive at a
+barrier with a count, here as elsewhere (`broken`). On an RTX 5090 the lanes of a warp
 at `barrier.arrive` wait for a lane that comes late, and a warp can come to
 `barrier.arrive 0, 32` twice in a row (`scripts/probes/bar.py`).
 
@@ -476,22 +481,22 @@ by different ways (one in the first round of a loop, one in the second, each bra
 around it in the other). A state says where a thread is, not how it came there. That is
 left to a theorem about the kernel (`Uniform`, `docs/design.md` 9.1). -/
 
-/-- The threads of CTA `c` that have not exited and have arrived at barrier `a`, with
-their arrivals, in the order of their numbers. -/
+/-- The threads of CTA `c` that have arrived at barrier `a` since it last completed, with
+their arrivals, in the order of their numbers. A thread that arrived without waiting and
+has exited since is among them: its arrival stays (`Thread.halt`). -/
 def arrivals (M : Machine) (c a : Nat) : List (Nat × Arrival) :=
   (List.range M.launch.block.count).filterMap fun t =>
-    (M.thread? ⟨c, t⟩).bind fun th =>
-      if th.done then none else (th.arrivals.find? (·.barrier == a)).map (t, ·)
+    (M.thread? ⟨c, t⟩).bind fun th => (th.arrivals.find? (·.barrier == a)).map (t, ·)
 
 /-- Warp `w` of the CTA has arrived at a barrier with a thread count: every thread of it
-has, and none has exited. A warp of which a thread has exited does not count: when such a
+has. A thread that exits after its arrival leaves the arrival, so an exit does not change
+which warps have arrived, and so not which warps a barrier that is complete is complete
+for. A warp of which a thread has exited without arriving does not count: when such a
 warp would become one that has arrived depends on when the thread exited, which no state
-records, and an exit must not change which warps a barrier that is complete already is
-complete for (`broken` is what becomes of its threads). -/
+records (`broken` is what becomes of its threads). -/
 def warpArrived (M : Machine) (c a w : Nat) : Bool :=
   (M.launch.warpThreads w).all fun t =>
-    M.running ⟨c, t⟩ &&
-      ((M.thread? ⟨c, t⟩).any fun th => th.arrivals.any (·.barrier == a))
+    (M.thread? ⟨c, t⟩).any fun th => th.arrivals.any (·.barrier == a)
 
 /-- A warp with the place of its last arrival, put into a list that is in the order of
 those places. (By structural recursion, so that an example can be evaluated by the
@@ -547,11 +552,13 @@ def participants (M : Machine) (c a : Nat) : Option (List (Nat × Arrival)) :=
 def barrierOpen (M : Machine) (c a : Nat) : Bool := (participants M c a).isSome
 
 /-- A thread a completing barrier asked for is missing: one of the CTA, without a count,
-or one of a warp that takes part, has exited. For an aligned instruction that is a thread
-that did not execute the instruction the others execute. -/
+or one of a warp that takes part, has exited without arriving. For an aligned instruction
+that is a thread that did not execute the instruction the others execute. A thread that
+arrived and has exited since is one of those the barrier completes for, and is not
+missing. -/
 def missing (M : Machine) (c : Nat) (ps : List (Nat × Arrival)) : Bool :=
   (List.range M.launch.block.count).any fun k =>
-    !M.running ⟨c, k⟩ &&
+    !M.running ⟨c, k⟩ && !ps.any (·.1 == k) &&
       ps.any fun y => y.2.count.isNone || Launch.warp y.1 == Launch.warp k
 
 /-- The barrier thread `id` waits at, if it waits at one. -/
@@ -628,23 +635,24 @@ when its own warp has arrived** (`bar.arrive`). "`barrier{.cta}` instruction cau
 executing thread to wait for all non-exited threads from its warp and marks warps'
 arrival at barrier"; only "threads of other participating warps" are not waited for by
 `barrier{.cta}.arrive`. The thread waits nowhere for other warps and is still at the
-instruction of its latest arrival (`parkedAt`); every thread of its warp is running and
-has arrived at that barrier. A warp of which a thread has exited is not one that has
-arrived, as for a barrier with a thread count everywhere here (`warpArrived`, `broken`). -/
+instruction of its latest arrival (`parkedAt`); every thread of its warp has an arrival
+at that barrier (one of them may have gone on and exited since: its arrival stays). A warp of which a thread has exited without arriving is not one that has arrived,
+as for a barrier with a thread count everywhere here (`warpArrived`, `broken`). -/
 def meets? (M : Machine) (id : ThreadId) : Option Nat :=
   (M.thread? id).bind fun th =>
     if th.arrivals.any (·.waits) then none
     else th.arrivals.head?.bind fun x =>
       if parkedAt x.barrier th &&
           (M.launch.warpThreads (Launch.warp id.thread)).all fun t =>
-            M.running ⟨id.cta, t⟩ &&
-              (M.thread? ⟨id.cta, t⟩).any fun th' => th'.arrivals.any (·.barrier == x.barrier)
+            (M.thread? ⟨id.cta, t⟩).any fun th' => th'.arrivals.any (·.barrier == x.barrier)
       then some x.barrier else none
 
 /-- **What the step of such a thread does**: the barrier, and the threads the barrier
 completes for with that step, if it is complete. A barrier that is complete completes
-with the step of any thread that is parked at it: of one that waits there for the other
-warps (`completes?`), or of one that does not, whichever comes first. So a barrier at
+with the step of a thread that is parked at it: of one that waits there for the other
+warps and is one of the threads the barrier is complete for (`completes?`; a thread of a
+later warp that waits there does not complete it), or of one that does not wait for the
+other warps, whichever comes first. So a barrier at
 which every warp only signals its arrival is completed too, and can be reused: "when a
 barrier completes [...] the barrier is reinitialized so that it can be immediately
 reused". The thread itself need not be one of the threads the barrier is complete for:
@@ -759,13 +767,16 @@ def parked (sem : Semantics Form) (m : LModule Form) (M : Machine) (id : ThreadI
   phase M id != 0 && (stmt? m M id).any fun st => sem.waits st.form
 
 /-- Thread `id` waits at a barrier with a thread count, for the other warps or for its
-own (`bar.arrive`, where the arrival is its latest), and a thread of its warp has exited.
-That has no meaning here (`warpArrived`): the step of the thread says so. -/
+own (`bar.arrive`, where the arrival is its latest), and a thread of its warp has exited
+without arriving at that barrier. That has no meaning here (`warpArrived`): the step of
+the thread says so. -/
 def broken (M : Machine) (id : ThreadId) : Bool :=
   (M.thread? id).any fun th =>
     ((th.arrivals.find? (·.waits)).or th.arrivals.head?).any fun x =>
       x.count.isSome &&
-        (M.launch.warpThreads (Launch.warp id.thread)).any fun t => !M.running ⟨id.cta, t⟩
+        (M.launch.warpThreads (Launch.warp id.thread)).any fun t =>
+          !M.running ⟨id.cta, t⟩ &&
+            !((M.thread? ⟨id.cta, t⟩).any fun o => o.arrivals.any (·.barrier == x.barrier))
 
 /-- The step of a parked thread: the barrier it waits at completes, if it is complete for
 it; or it goes on from the `barrier.cluster` instruction it stands at, if it can

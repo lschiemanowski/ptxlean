@@ -736,7 +736,7 @@ theorem Pre.arrivals {k' : Nat} {fr' : Frame} (h : Pre buf s k' fr') :
   | wait st _ harr _ _ _ => exact .inr ⟨st, harr⟩
 
 /-- 7: `bar.sync 0`. The thread arrives at the barrier and waits. -/
-theorem raw_bar (h : Inv l n buf x p0 s) (hA : PhaseA buf n s)
+theorem raw_bar (sh : Shape l n buf) (h : Inv l n buf x p0 s) (hA : PhaseA buf n s)
     (hin : Step.InCall s ⟨0, k⟩ fr []) (hf : fr.func = 0) (hph : fr.phase = 0)
     (harr : Step.Arrivals s ⟨0, k⟩ []) (hpc : fr.pc = 7)
     (hQ : fr.readReg rQ = some (buf + BitVec.ofNat 64 (8 * k)))
@@ -753,7 +753,7 @@ theorem raw_bar (h : Inv l n buf x p0 s) (hA : PhaseA buf n s)
     (aligned := true) (waits := true) (M := s.machine) htop (by decide) (by simp)
     (fun b hb => nomatch hb)
     (fun y hy => by rw [harr0] at hy; cases hy)
-    (fun k' th' y hth' hd' hy => by
+    (fun k' th' y hlt' hth' hy => by
       by_cases hk' : k' < n
       · obtain ⟨fr', _, _, hp'⟩ := hA k' hk'
         rcases hp'.arrivals with ⟨t1, e1, a1⟩ | ⟨st, t1, e1, a1⟩
@@ -769,8 +769,7 @@ theorem raw_bar (h : Inv l n buf x p0 s) (hA : PhaseA buf n s)
             exact (Option.some.inj hy).symm
           rw [this, hf, hpc]
           exact ⟨rfl, rfl⟩
-      · have := h.outside ⟨0, k'⟩ (fun hc => hk' hc.2)
-        simp [Machine.running, hth', hd'] at this)
+      · exact absurd (count_eq sh h ▸ hlt') hk')
   have hx : (⟨0, none, true, true, (fr.func, fr.pc), stamp, none⟩ : Arrival) = arrival stamp := by
     rw [hf, hpc]
     rfl
@@ -806,7 +805,7 @@ theorem rawA (sh : Shape l n buf) (h : Inv l n buf x p0 s) (hA : PhaseA buf n s)
         (at_ hin hf hpc hph _ : Step.At linked ⟨0, k⟩ s st4 (declsAt st4)) form4 guard4 hP hA'
     · exact raw_sum h hin hf hph harr hpc hP hA'
   | give _ harr hpc hA' hQ => exact raw_give sh h hk hin hf hph harr hpc hA' hQ
-  | bar _ harr hpc hQ hmem => exact raw_bar h hA hin hf hph harr hpc hQ hmem
+  | bar _ harr hpc hQ hmem => exact raw_bar sh h hA hin hf hph harr hpc hQ hmem
   | wait st hph' _ _ _ _ => rw [hph] at hph'; cases hph'
 
 
@@ -999,7 +998,7 @@ theorem no_step_while_fresh (sh : Shape l n buf) (h : Inv l n buf x p0 s)
       rw [a]
       rfl)
     (fun y hy => ?_)) out
-  obtain ⟨hlt, thy, hthy, _, hfy⟩ := Step.mem_arrivals.mp hy
+  obtain ⟨hlt, thy, hthy, hfy⟩ := Step.mem_arrivals.mp hy
   obtain ⟨fr', _, _, hp'⟩ := hA y.1 (hn ▸ hlt)
   rcases hp'.arrivals with ⟨t1, e1, a1⟩ | ⟨st, t1, e1, a1⟩
   · rw [hthy] at e1
@@ -1047,6 +1046,14 @@ theorem release_step (sh : Shape l n buf) (h : Inv l n buf x p0 s)
       (fun k' hk' _ => by
         obtain ⟨_, stamp, th, hth, _, _, _, _, ha, _, _⟩ := known k' (hn ▸ hk')
         exact ⟨th, arrival stamp, hth, by rw [ha]; exact hfind _, rfl⟩)
+      (fun y hy => by
+        obtain ⟨hlt, th, hth, hfd⟩ := Step.mem_arrivals.mp hy
+        obtain ⟨_, stamp, th', hth', _, _, _, _, ha, _, _⟩ := known y.1 (hn ▸ hlt)
+        rw [hth] at hth'
+        cases hth'
+        rw [ha, hfind] at hfd
+        rw [← Option.some.inj hfd]
+        rfl)
   have hmiss : ((Step.arrivals s.machine 0 0).any (·.2.aligned) &&
       Step.missing s.machine 0 (Step.arrivals s.machine 0 0)) = false := by
     have : Step.missing s.machine 0 (Step.arrivals s.machine 0 0) = false := by
@@ -1065,7 +1072,7 @@ theorem release_step (sh : Shape l n buf) (h : Inv l n buf x p0 s)
   have hpar' : s'.machine.param = s.machine.param := by rw [← hs']; exact hpar
   have hbring : ∀ y ∈ Step.arrivals s.machine 0 0, y.2.brings = none := by
     intro y hy
-    obtain ⟨hlt, th, hth, _, hfd⟩ := Step.mem_arrivals.mp hy
+    obtain ⟨hlt, th, hth, hfd⟩ := Step.mem_arrivals.mp hy
     obtain ⟨_, stamp, th', hth', _, _, _, _, ha, _, _⟩ := known y.1 (hn ▸ hlt)
     rw [hth] at hth'
     cases hth'
@@ -1079,8 +1086,7 @@ theorem release_step (sh : Shape l n buf) (h : Inv l n buf x p0 s)
     intro k' hk'
     obtain ⟨fr, stamp, th, hth, hfr, hf, hpc, _, ha, hQ, _⟩ := known k' hk'
     have hmem : (k', arrival stamp) ∈ Step.arrivals s.machine 0 0 :=
-      Step.mem_arrivals.mpr ⟨by rw [hn]; exact hk', th, hth, by simp [Thread.done, hfr],
-        by rw [ha]; exact hfind _⟩
+      Step.mem_arrivals.mpr ⟨by rw [hn]; exact hk', th, hth, by rw [ha]; exact hfind _⟩
     have hthr := hrel (k', arrival stamp) hmem
     rw [hth] at hthr
     obtain ⟨hfr', _, _⟩ := Step.released_of (a := 0) hfr (by rw [ha]; exact hfind stamp) rfl

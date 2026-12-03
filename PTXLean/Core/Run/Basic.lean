@@ -33,8 +33,10 @@ is `Step.step` together with its condition.
 collective instruction the threads its mask names step together (`Step.step`), and the
 schedule names that step by any one of them: the step is the same. So a thread that is
 not in a schedule may have been advanced, by a step of its group that another member
-named. `Step.movers` are the threads a step advances, and a thread no step of a run
-advances is as it was (`Run.Unmoved`, `Run.exec_thread_of_unmoved`). In a module without
+named. `Step.movers` are the threads a step can change: those it advances, and for a
+barrier that completes also the threads whose arrival it takes without moving them, one
+that has gone on and one that has exited among them. A thread no step of a run changes is
+as it was (`Run.Unmoved`, `Run.exec_thread_of_unmoved`). In a module without
 a collective instruction every step advances the thread that names it and no other
 (`Step.Plain`).
 
@@ -124,8 +126,8 @@ def Reaches (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (k : Nat) 
     Prop :=
   Behaves sem m (List.replicate k id) s (.ok s')
 
-/-- No step of the run advances thread `id'`: it is not among the threads any step of the
-schedule advances. -/
+/-- No step of the run changes thread `id'`: it is not among the threads any step of the
+schedule can change (`Step.movers`). -/
 def Unmoved (sem : Semantics Form) (m : LModule Form) (id' : ThreadId) : Schedule → Exec → Prop
   | [], _        => True
   | id :: ids, s =>

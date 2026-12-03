@@ -70,9 +70,8 @@ either form: with a count, a warp of which a thread has exited does not count th
   for each warp that arrives, and every thread gets to its end; `sync, and a lane
   arrives twice` is the same with 33 threads, the second warp being one thread;
 * `arrive and return`: the same with the second warp returning right after its arrival.
-  The device completes the barrier. The model has no meaning for a barrier with a thread
-  count in a warp of which a thread has exited, so it has one for this kernel only under
-  a schedule in which the first warp is released before a thread of the second returns.
+  The device completes the barrier, and so does the model: an arrival stays when its
+  thread has exited, until the barrier completes.
 
 * `neighbours`: the kernel of `Kernels/Exchange` (the text is what `Harness/Print.lean`
   prints for `Kernels.Exchange.module`): a row of `n` threads; thread `t` writes `8 t` to
