@@ -2658,6 +2658,49 @@ One transition is one of:
     - *A kernel* (2026-12-02; `Kernels/Exchange`, 9.4): a row of threads that each
       write a word, wait at `bar.sync 0` and read their neighbour's word, proved under
       every schedule with these laws.
+    - *A barrier that is complete has a thread whose step completes it* (2026-12-03;
+      `Logic/Complete.lean`). A barrier has no record of its own and completes with the
+      step of a thread that is parked at it, so one that was complete with no thread at
+      it would stay complete, and a thread that came to it again would be refused. That
+      this does not happen was argued in a comment and is now proved, as an invariant
+      of the machine (`Step.Sound`): true at the start of a launch (`Sound.init`), kept
+      by every step (`Sound.step`, `Sound.exec`), and with it a complete barrier has a
+      thread that is parked and ready (`Sound.ready`), whose step completes the
+      barrier or reports the undefined behaviour of the barrier, an aligned barrier
+      that a thread exited without coming to or a reduction among arrivals of other
+      kinds (`Step.step_of_completer`).
+      - *The condition on the instruction set* (`Step.Orderly`). The kernel alone does
+        not give the invariant: a program may record an arrival and go on to the next
+        instruction. An instruction set is orderly if a step that records an arrival
+        records one and parks the thread at a form that waits; an arrival that does
+        not wait for the other warps names a thread count; the forms that record
+        arrivals are not those of `barrier.cluster`; and the part of a thread in a
+        group step records nothing.
+      - *What the invariant says.* Of each thread: one arrival at a barrier at most;
+        an arrival that waits is the latest, and the thread is still at its
+        instruction; an arrival that does not wait names a count. Of a CTA: the
+        arrivals at a barrier name one count; a thread that has gone on from an
+        arrival that does not wait, with the arrival kept, is of one of the warps the
+        barrier completes for next; and every complete barrier has its thread.
+      - *Why it holds.* A thread goes on with its arrival kept only from a barrier
+        that is not complete, so fewer warps than the count asks for have arrived
+        then, its own among them. A warp that arrives later is behind it in the order
+        (`arrivedWarps_grow`), so the completion that comes takes that warp. A
+        completion takes the arrival of every thread that had gone on. So if the
+        barrier is complete again right after it, no thread that has an arrival left
+        has gone on, and a thread of the first warp in the order is at it. (If it is
+        not complete again, the thread that completed it for others may go on now,
+        with its arrival kept, as from any barrier that is not complete.)
+      - *No exit is excluded*, where the comment had "while no thread exits". An exit does not make a barrier
+        with a count complete, since an arrival stays when its thread exits; and at a
+        barrier without a count every arrival waits, so a waiter is there.
+      - *Checked on runs* (`Tests/Instructions/Bar.lean`, `orphans`): in every state
+        of five runs, among them the two counterexamples of the reviews and two with
+        exits, no barrier is complete without a thread that is parked, ready, and
+        named by `completes?` or `passes?` for it; and no run stops.
+      - *Not proved:* that the PTX instruction set is orderly. It belongs with the
+        laws of the newer instructions; until then the theorem is about instruction
+        sets that are, and the runs are what is known of PTX.
   - *Not built:* `bar.arrive` (the arrival says whether its thread waits, so the state
     carries it; and its trace must record the arrival apart from the completion, so
     that what a producer does after it arrived is not put before the consumers) and
@@ -4185,3 +4228,4 @@ All on 2026-11-16.
 | Bytes without a value can be in global memory and in the shared memory of a CTA (the effect `forget`), not in local memory, whose regions come and go (2026-12-03) | 7.2, 8.2 |
 | `cp.async.mbarrier.arrive` is a second kind of pending signal of an `mbarrier` object: an arrive-on the system performs when the oracle says, for the copies the thread has initiated so far, each of which is before what follows a successful wait with acquire semantics for the phase it landed in (2026-12-03) | 7.3, 8.2 |
 | An address without a state space that is formed from a variable is the access to the variable's state space as long as the sum is an address of the memory the variable is in (`Windows.keeps`: inside the window of the space, in the shared window inside the slice of the CTA, and from global memory in no window); otherwise the form is not defined, because the generic address is then an address of another memory or of nothing, while an address in a named space is cut to the width of the space or looked for in the variable's memory (2026-12-03, after two reviews) | 8.2 |
+| That a complete barrier has a thread that can step and whose step completes it, or reports the undefined behaviour of the barrier, is an invariant of the machine, proved for instruction sets that park a thread with every arrival they record (`Step.Orderly`, `Step.Sound`); no exit is excluded, and that PTX is such an instruction set is left to the laws of its instructions (2026-12-03) | 8.5, 9.2 |

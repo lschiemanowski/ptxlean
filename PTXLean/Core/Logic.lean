@@ -11,6 +11,7 @@ public import PTXLean.Core.Logic.Launch
 public import PTXLean.Core.Logic.Group
 public import PTXLean.Core.Logic.Shared
 public import PTXLean.Core.Logic.Barrier
+public import PTXLean.Core.Logic.Complete
 
 /-!
 # Logic: what is derived
@@ -33,4 +34,9 @@ nothing to what must be trusted (`docs/design.md`, 9.2).
 * `Logic/Group.lean`: a step of a group: how its threads are found to meet, their parts as
   steps of threads, its one outcome, and that it is the same step whichever member names
   it.
+* `Logic/Shared.lean`: loads from and stores to the shared memory of a CTA.
+* `Logic/Barrier.lean`: the two steps of a thread at a barrier, and a barrier with a
+  thread count that stays complete for the same threads.
+* `Logic/Complete.lean`: an invariant of the machine by which a barrier that is complete
+  has a thread whose step completes it.
 -/

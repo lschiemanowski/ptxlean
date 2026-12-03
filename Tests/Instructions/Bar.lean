@@ -1051,6 +1051,58 @@ example : stop [ins "bar" ["arrive"] [n 0, n 64], ins "bar" ["arrive"] [n 0, n 6
          "a thread that arrives at a barrier again before the barrier has completed")) := by
   decide +kernel
 
+/-! #### A barrier that is complete has a thread whose step completes it
+
+`Step.Sound.ready` (`Core/Logic/Complete.lean`) proves it for an orderly instruction set.
+Here it is checked on the runs above, in every state from the first to the last: the
+runs of the reviews, in which a barrier was once left complete with no thread at it, and
+runs in which threads exit. -/
+
+/-- Barrier 0 or 1 of the CTA is complete, and no thread is parked and can step with a
+step that completes it. (The kernels here use barrier 0.) -/
+def orphaned (m : LModule IForm) (s : Exec) : Bool :=
+  (List.range 2).any fun a =>
+    match Step.participants s.machine 0 a with
+    | none    => false
+    | some ps =>
+      !(List.range s.machine.launch.block.count).any fun t =>
+        Step.parked PTX.Instructions.semantics m s.machine ⟨0, t⟩ &&
+          Step.ready PTX.Instructions.semantics m ⟨0, t⟩ s &&
+          (Step.completes? s.machine ⟨0, t⟩ == some (a, ps) ||
+            Step.passes? s.machine ⟨0, t⟩ == some (a, some ps))
+
+/-- Along a run: whether some state has such a barrier, in how many states barrier 0 is
+complete, and whether the run stopped before the end of the schedule. -/
+def along (m : LModule IForm) : List Nat → Exec → Bool × Nat × Bool
+  | [], s      =>
+    (orphaned m s, if (Step.participants s.machine 0 0).isSome then 1 else 0, false)
+  | t :: ts, s =>
+    let rest : Bool × Nat × Bool :=
+      match Step.step PTX.Instructions.semantics m ⟨0, t⟩ s with
+      | .ok s'   => along m ts s'
+      | .error _ => (false, 0, true)
+    (orphaned m s || rest.1,
+      (if (Step.participants s.machine 0 0).isSome then 1 else 0) + rest.2.1, rest.2.2)
+
+def orphans (body : List Stmt) (threads : Nat) (schedule : List Nat) :
+    Option (Bool × Nat × Bool) :=
+  (world body threads).map fun (m, M) => along m schedule ⟨M, []⟩
+
+-- The barrier is complete in some states of each run, and in none without such a thread;
+-- and no run stops.
+example : orphans syncThenArrive 33
+      (each 6 warp0 ++ each 6 [32] ++ [32, 32, 32, 32, 32] ++ each 1 warp0)
+    = some (false, 9, false) := by decide +kernel
+example : orphans syncThenArrive 64
+      (each 6 warp0 ++ each 6 warp1 ++ [32, 32] ++ each 1 warp1 ++ [40])
+    = some (false, 195, false) := by decide +kernel
+example : orphans [arr, arr] 32 (each 5 warp0 ++ [3] ++ each 1 warp0 ++ [9])
+    = some (false, 2, false) := by decide +kernel
+example : orphans (arrives false) 64 (returned ++ [0] ++ each 2 warp0)
+    = some (false, 1, false) := by decide +kernel
+example : orphans (leaves [n 0]) 64 (each 6 warp0 ++ each 6 warp1 ++ [0] ++ each 1 warp0)
+    = some (false, 1, false) := by decide +kernel
+
 /-! #### What an arrival orders
 
 Traces written by hand, of three threads of one CTA and a word of global memory. What a

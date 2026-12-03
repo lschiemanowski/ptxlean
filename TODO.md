@@ -1237,8 +1237,9 @@ Outside the core:
         what it stored; two warps come to `barrier.arrive 0, 32` twice; the same beside
         a warp that waits; and the same with 33 threads. In the model: the first two
         for one warp, the last two as on the device, under several schedules.
-      - That a complete barrier always has a thread at it whose step completes it is
-        argued in the comment of `Step.passes?` and not proved.
+      - That a complete barrier always has a thread at it whose step completes it was
+        argued in the comment of `Step.passes?`; proved on 2026-12-03 (the entry "A
+        complete barrier has a thread whose step completes it" below).
       - Done since (2026-12-03, the entry "An arrival stays when its thread exits"
         below): a thread that went on from `bar.arrive` and returned took its arrival
         along.
@@ -1424,6 +1425,42 @@ Outside the core:
         device: `ld [s+16777216]` in a cluster (the probe there names
         `.shared::cluster`).
       - Not defined: an address register of 32 bits.
+- [x] A complete barrier has a thread whose step completes it (2026-12-03;
+      `Core/Logic/Complete.lean`). The first of the proofs before the lock. The step
+      completes the barrier or reports its undefined behaviour (an aligned barrier a
+      thread exited without coming to; a reduction among arrivals of other kinds):
+      `Step.step_of_completer`.
+      - `Step.Orderly sem m arrives`: the condition on an instruction set. A step of a
+        thread is quiet (arrivals and `barrier.cluster` stop as they were), or records
+        one arrival and leaves the thread in a later phase of a form that waits and
+        records arrivals (`Step.Arrives`), or leaves it in a later phase of a form that
+        records none (`Step.Stops`); an arrival that does not wait names a count; the
+        part of a thread in a group step is quiet.
+      - `Step.Sound`: the invariant (`Step.Local` for each thread, `Step.Tidy` between
+        them, and `completer`). `Sound.init`, `Sound.step`, `Sound.exec`,
+        `Sound.ready`. By the kind of step: `Sound.same` (arrivals kept: an ordinary
+        instruction, an exit, a reduction, the record of a pass, a thread that goes on
+        from a barrier that is not complete or from a `barrier.cluster` instruction),
+        `Sound.arrive`, `Sound.of_release`.
+      - The comment had "while no thread exits". No exit is excluded: an exit does not
+        make a barrier with a count complete, and at a barrier without a count every
+        arrival waits.
+      - Why the condition has two of its clauses (by the argument; neither is of PTX,
+        and neither was run): an arrival that does not wait and names no count could
+        be left at a barrier that an exit makes complete; and a form that records an
+        arrival on one visit and brings the thread to a `barrier.cluster` instruction
+        on another could move a thread on from an arrival it is still at.
+      - Checked: `orphans` in `Tests/Instructions/Bar.lean`, every state of five runs
+        (the two counterexamples of the reviews, `arrive twice`, `arrive and return`,
+        and a warp that exits): the thread is parked and ready, and no run stops.
+      - Astra's review (2026-12-03): no finding on the statements, and by inspection
+        PTX can meet `Orderly`. Taken: the documents said "completes it" where the
+        step may report the barrier's undefined behaviour (now also a lemma); the test
+        did not ask that the thread is parked and ready and hid a schedule error; a
+        sentence of the explanation was too broad.
+      - Not done: `Orderly` for `PTX.Instructions.semantics`. Each form but the
+        barriers has to be shown to record no arrival; with the laws of the newer
+        instructions.
 - [ ] Left of the coverage pass before the lock (with Astra's review of the five
       additions, 2026-12-03):
       - of clusters, after the minimal part: the scope `.cluster`, `.multicast`, and

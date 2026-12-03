@@ -662,9 +662,10 @@ there, and get what a completion gives them. Where the barrier is not complete t
 goes on alone, and its arrival stays until it is.
 
 A thread goes on from a barrier, with its arrival kept, only when the barrier is not
-complete after its step. So while no thread exits, a barrier that is complete has a
-thread parked at it whose step completes it: it became complete by an arrival, and the
-thread that arrived last is parked there. -/
+complete after its step. So a barrier that is complete has a thread parked at it whose
+step completes it, whether or not threads exit: this is proved, for an instruction set
+that parks a thread with every arrival it records (`Step.Sound.ready`,
+`Logic/Complete.lean`). -/
 def passes? (M : Machine) (id : ThreadId) : Option (Nat × Option (List (Nat × Arrival))) :=
   (meets? M id).map fun a => (a, participants M id.cta a)
 
