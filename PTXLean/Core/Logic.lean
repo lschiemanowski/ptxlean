@@ -12,6 +12,7 @@ public import PTXLean.Core.Logic.Group
 public import PTXLean.Core.Logic.Shared
 public import PTXLean.Core.Logic.Barrier
 public import PTXLean.Core.Logic.Complete
+public import PTXLean.Core.Logic.Orderly
 
 /-!
 # Logic: what is derived
@@ -39,4 +40,7 @@ nothing to what must be trusted (`docs/design.md`, 9.2).
   thread count that stays complete for the same threads.
 * `Logic/Complete.lean`: an invariant of the machine by which a barrier that is complete
   has a thread whose step completes it.
+* `Logic/Orderly.lean`: the condition on the programs of an instruction set from which
+  the condition of that invariant on its steps follows, and the tactic that shows it of a
+  program.
 -/

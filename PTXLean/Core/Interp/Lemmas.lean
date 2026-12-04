@@ -336,20 +336,71 @@ theorem ask_ok {c : Code} {s s' : Exec} {x : c.type} (h : ask c s = .ok (x, s'))
     · cases h; exact ⟨rfl, n, hs⟩
     · cases h
 
+/-- **Where a thread stands**: its arrivals at the barriers of its CTA, its record at the
+barrier of its cluster, and the function, the position and the phase of the call it is
+executing. An effect other than an arrival leaves it as it is (`Eff.quiet`,
+`handle_ok`). -/
+def standing (t : Thread) : List Arrival × ClusterBar × Option (Nat × Nat × Nat) :=
+  (t.arrivals, t.cluster, t.top?.map fun f => (f.func, f.pc, f.phase))
+
+/-- A change of the frame of the current call that keeps the function, the position and
+the phase leaves the thread standing where it stands. -/
+theorem standing_modifyTop (t : Thread) (g : Frame → Frame)
+    (hg : ∀ f, (g f).func = f.func ∧ (g f).pc = f.pc ∧ (g f).phase = f.phase) :
+    standing (t.modifyTop g) = standing t := by
+  unfold standing Thread.modifyTop Thread.top?
+  cases h : t.frames with
+  | nil => simp [h]
+  | cons f rest => simp [(hg f).1, (hg f).2.1, (hg f).2.2]
+
+/-- **The effects that are not an arrival**: all but the arrival at a barrier of the CTA,
+with or without a predicate for its reduction, and the arrival or wait at the barrier of
+the cluster. -/
+def _root_.PTX.Eff.quiet {ι : Type} : Eff ι → Bool
+  | .arrive _ _ _ _ => false
+  | .bring _ _ _ _  => false
+  | .cluster _ _ _  => false
+  | _               => true
+
 /-- What one effect can do to the machine: nothing, replace the state of the thread that
 performs it, replace the memory of a state space as that thread sees it, replace the
 `mbarrier` objects of its CTA, with the shared memory or without, or replace the shared
-memory of a CTA (a store to the shared memory of another CTA of the cluster). -/
-def Touched (id : ThreadId) (M M' : Machine) : Prop :=
-  M' = M ∨ (∃ t, M' = M.setThread id t) ∨ (∃ space mem, M' = M.setMem id space mem) ∨
+memory of a CTA (a store to the shared memory of another CTA of the cluster). With
+`keeps`, the state the thread is replaced by stands where the thread stood
+(`standing`). -/
+def Touched (id : ThreadId) (M M' : Machine) (keeps : Bool := false) : Prop :=
+  M' = M ∨
+    (∃ t, M' = M.setThread id t ∧
+      (keeps = true → ∀ t0, M.thread? id = some t0 → standing t = standing t0)) ∨
+    (∃ space mem, M' = M.setMem id space mem) ∨
     (∃ ms, M' = M.setMbars id.cta ms) ∨
     (∃ mem ms, M' = (M.setMem id .shared mem).setMbars id.cta ms) ∨
     ∃ c mem, M' = M.setShared c mem
 
+theorem thread?_of_ok {s : Exec} {t : Thread} (h : thread id s = .ok t) :
+    s.machine.thread? id = some t := by
+  unfold thread at h
+  split at h
+  · cases h
+  · next t' ht =>
+    split at h
+    · cases h
+    · cases h; exact ht
+
+/-- The state of the thread replaced by one that stands where it stood. -/
+theorem touched_set {s : Exec} {t t' : Thread} (q : Bool) (ht : thread id s = .ok t)
+    (hs : q = true → standing t' = standing t) :
+    Touched id s.machine (setThread id t' s).machine q ∧
+      ∃ used, s.oracle = used ++ (setThread id t' s).oracle :=
+  ⟨.inr (.inl ⟨_, rfl, fun hq t0 h0 => by
+    rw [thread?_of_ok ht] at h0
+    cases h0
+    exact hs hq⟩), [], rfl⟩
+
 /-- Asking for the stack of a call changes nothing of the machine, and uses up the oracle
 from the front. -/
 theorem stackOf_ok {s s' : Exec} {x : Thread × Stack} (h : stackOf id s = .ok (x, s')) :
-    s'.machine = s.machine ∧ ∃ used, s.oracle = used ++ s'.oracle := by
+    s'.machine = s.machine ∧ thread id s = .ok x.1 ∧ ∃ used, s.oracle = used ++ s'.oracle := by
   unfold stackOf at h
   cases ht : thread id s with
   | error e => rw [ht] at h; cases h
@@ -359,7 +410,7 @@ theorem stackOf_ok {s s' : Exec} {x : Thread × Stack} (h : stackOf id s = .ok (
     split at h
     · cases h
     · split at h
-      · cases h; exact ⟨rfl, [], rfl⟩
+      · cases h; exact ⟨rfl, rfl, [], rfl⟩
       · cases ha : ask (.below (s.machine.launch.layout.windows.local.size + 1)) s with
         | error e => rw [ha] at h; cases h
         | ok r =>
@@ -369,23 +420,27 @@ theorem stackOf_ok {s s' : Exec} {x : Thread × Stack} (h : stackOf id s = .ok (
           · cases h
           · cases h
             obtain ⟨hm, n, hn⟩ := ask_ok ha
-            exact ⟨hm, [n], hn⟩
+            exact ⟨hm, rfl, [n], hn⟩
 
 /-- `stacksave` changes the thread that executes it, at most. -/
 theorem stackptr_ok {s s' : Exec} {x : Nat} (h : stackptr id s = .ok (x, s')) :
-    Touched id s.machine s'.machine ∧ ∃ used, s.oracle = used ++ s'.oracle := by
+    Touched id s.machine s'.machine true ∧ ∃ used, s.oracle = used ++ s'.oracle := by
   unfold stackptr at h
   cases hs : stackOf id s with
   | error e => rw [hs] at h; cases h
   | ok r =>
     rw [hs] at h
     cases h
-    obtain ⟨hm, used, hu⟩ := stackOf_ok hs
-    exact ⟨.inr (.inl ⟨_, congrArg (fun M : Machine => M.setThread id _) hm⟩), used, hu⟩
+    obtain ⟨hm, ht, used, hu⟩ := stackOf_ok hs
+    refine ⟨.inr (.inl ⟨_, congrArg (fun M : Machine => M.setThread id _) hm,
+      fun _ t0 h0 => ?_⟩), used, hu⟩
+    rw [thread?_of_ok ht] at h0
+    cases h0
+    exact standing_modifyTop _ _ fun f => ⟨rfl, rfl, rfl⟩
 
 /-- `alloca` changes the thread that executes it. -/
 theorem alloca_ok {n align : Nat} {s s' : Exec} {x : Nat} (h : alloca id n align s = .ok (x, s')) :
-    Touched id s.machine s'.machine ∧ ∃ used, s.oracle = used ++ s'.oracle := by
+    Touched id s.machine s'.machine true ∧ ∃ used, s.oracle = used ++ s'.oracle := by
   unfold alloca at h
   split at h
   · cases h
@@ -394,7 +449,7 @@ theorem alloca_ok {n align : Nat} {s s' : Exec} {x : Nat} (h : alloca id n align
     | ok r =>
       rw [hs] at h
       simp only [Except.bind] at h
-      obtain ⟨hm, u0, hu0⟩ := stackOf_ok hs
+      obtain ⟨hm, ht, u0, hu0⟩ := stackOf_ok hs
       cases ha : ask (.below (r.2.machine.launch.layout.windows.local.size + 1)) r.2 with
       | error e => rw [ha] at h; cases h
       | ok b =>
@@ -413,14 +468,17 @@ theorem alloca_ok {n align : Nat} {s s' : Exec} {x : Nat} (h : alloca id n align
             · cases h
             · cases h
               refine ⟨.inr (.inl ⟨_, congrArg (fun M : Machine => M.setThread id _)
-                (hm2.trans (hm1.trans hm))⟩), u0 ++ [n1, n2], ?_⟩
-              show s.oracle = (u0 ++ [n1, n2]) ++ v.2.oracle
-              rw [hu0, hn1, hn2]
-              simp
+                (hm2.trans (hm1.trans hm)), fun _ t0 h0 => ?_⟩), u0 ++ [n1, n2], ?_⟩
+              · rw [thread?_of_ok ht] at h0
+                cases h0
+                exact standing_modifyTop _ _ fun f => ⟨rfl, rfl, rfl⟩
+              · show s.oracle = (u0 ++ [n1, n2]) ++ v.2.oracle
+                rw [hu0, hn1, hn2]
+                simp
 
 /-- `stackrestore` changes the thread that executes it. -/
 theorem restore_ok {p : Nat} {s s' : Exec} {x : Unit} (h : restore id p s = .ok (x, s')) :
-    Touched id s.machine s'.machine ∧ ∃ used, s.oracle = used ++ s'.oracle := by
+    Touched id s.machine s'.machine true ∧ ∃ used, s.oracle = used ++ s'.oracle := by
   unfold restore at h
   cases ht : thread id s with
   | error e => rw [ht] at h; cases h
@@ -430,7 +488,8 @@ theorem restore_ok {p : Nat} {s s' : Exec} {x : Unit} (h : restore id p s = .ok 
     split at h
     · cases h
     · split at h
-      · cases h; exact ⟨.inr (.inl ⟨_, rfl⟩), [], rfl⟩
+      · cases h
+        exact touched_set true ht fun _ => standing_modifyTop _ _ fun f => ⟨rfl, rfl, rfl⟩
       · cases h
 
 /-- Delivering signals changes nothing of the machine, and uses up the oracle from the
@@ -505,9 +564,9 @@ theorem mbarLive_ok {space : Option StateSpace} {addr : Nat} {s s' : Exec}
 
 /-- What an operation on an `mbarrier` object can change: the objects of the CTA, and with
 `inval` its shared memory; and it uses up the oracle from the front. -/
-theorem mbar_ok {space : Option StateSpace} {addr : Nat} {op : MbarOp} {s s' : Exec}
+theorem mbar_ok {keeps : Bool} {space : Option StateSpace} {addr : Nat} {op : MbarOp} {s s' : Exec}
     {x : Mbar.Seen × op.result} (h : mbar id space addr op s = .ok (x, s')) :
-    Touched id s.machine s'.machine ∧ ∃ used, s.oracle = used ++ s'.oracle := by
+    Touched id s.machine s'.machine keeps ∧ ∃ used, s.oracle = used ++ s'.oracle := by
   cases op with
   | init count =>
     simp only [mbar] at h
@@ -611,9 +670,9 @@ theorem mbar_ok {space : Option StateSpace} {addr : Nat} {op : MbarOp} {s s' : E
       · cases h; exact ⟨.inr (.inr (.inr (.inl ⟨_, by rw [← hm1]; rfl⟩))), u1, hu1⟩
 
 /-- What attaching a signal to an object can change: the objects of the CTA. -/
-theorem track_ok {space : Option StateSpace} {addr op bytes : Nat} {s s' : Exec}
+theorem track_ok {keeps : Bool} {space : Option StateSpace} {addr op bytes : Nat} {s s' : Exec}
     {x : Mbar.Seen} (h : track id space addr op bytes s = .ok (x, s')) :
-    Touched id s.machine s'.machine ∧ ∃ used, s.oracle = used ++ s'.oracle := by
+    Touched id s.machine s'.machine keeps ∧ ∃ used, s.oracle = used ++ s'.oracle := by
   simp only [track] at h
   cases hl : mbarLive id space addr s with
   | error e => rw [hl] at h; cases h
@@ -625,9 +684,9 @@ theorem track_ok {space : Option StateSpace} {addr op bytes : Nat} {s s' : Exec}
     cases h
     exact ⟨.inr (.inr (.inr (.inl ⟨_, by rw [← hm1]; rfl⟩))), u1, hu1⟩
 
-theorem arriveAsync_ok {space : Option StateSpace} {addr : Nat} {noinc : Bool} {s s' : Exec}
+theorem arriveAsync_ok {keeps : Bool} {space : Option StateSpace} {addr : Nat} {noinc : Bool} {s s' : Exec}
     {x : Mbar.Seen} (h : arriveAsync id space addr noinc s = .ok (x, s')) :
-    Touched id s.machine s'.machine ∧ ∃ used, s.oracle = used ++ s'.oracle := by
+    Touched id s.machine s'.machine keeps ∧ ∃ used, s.oracle = used ++ s'.oracle := by
   simp only [arriveAsync] at h
   cases ht : thread id s with
   | error e => rw [ht] at h; cases h
@@ -651,12 +710,12 @@ as that thread sees it, or the `mbarrier` objects of its CTA; and it uses up the
 from the front. -/
 theorem handle_ok {ι : Type} (e : Eff ι) {s s' : Exec} {x : ι}
     (h : handle d id e s = .ok (x, s')) :
-    Touched id s.machine s'.machine ∧ ∃ used, s.oracle = used ++ s'.oracle := by
-  have same : ∀ {s s' : Exec}, s' = s →
-      Touched id s.machine s'.machine ∧ ∃ used, s.oracle = used ++ s'.oracle :=
+    Touched id s.machine s'.machine e.quiet ∧ ∃ used, s.oracle = used ++ s'.oracle := by
+  have same : ∀ {q : Bool} {s s' : Exec}, s' = s →
+      Touched id s.machine s'.machine q ∧ ∃ used, s.oracle = used ++ s'.oracle :=
     fun h => h ▸ ⟨.inl rfl, [], rfl⟩
-  have asked : ∀ {c : Code} {s s' : Exec} {x : c.type}, ask c s = .ok (x, s') →
-      Touched id s.machine s'.machine ∧ ∃ used, s.oracle = used ++ s'.oracle :=
+  have asked : ∀ {q : Bool} {c : Code} {s s' : Exec} {x : c.type}, ask c s = .ok (x, s') →
+      Touched id s.machine s'.machine q ∧ ∃ used, s.oracle = used ++ s'.oracle :=
     fun h => ⟨.inl (ask_ok h).1, (ask_ok h).2.elim fun n hn => ⟨[n], hn⟩⟩
   cases e with
   | ctx => simp only [handle] at h; cases h; exact same rfl
@@ -678,7 +737,8 @@ theorem handle_ok {ι : Type} (e : Eff ι) {s s' : Exec} {x : ι}
     · simp only [hd, ↓reduceIte] at h
       cases ht : thread id s with
       | error err => rw [ht] at h; cases h
-      | ok t => rw [ht] at h; cases h; exact ⟨.inr (.inl ⟨_, rfl⟩), [], rfl⟩
+      | ok t => rw [ht] at h; cases h; exact touched_set _ ht fun _ => standing_modifyTop _ _ fun f =>
+          ⟨Frame.func_writeReg _ _ _, Frame.pc_writeReg _ _ _, Frame.phase_writeReg _ _ _⟩
     · simp only [hd] at h; cases h
   | readComp r i =>
     simp only [handle] at h
@@ -698,7 +758,7 @@ theorem handle_ok {ι : Type} (e : Eff ι) {s s' : Exec} {x : ι}
     · simp only [hd, ↓reduceIte] at h
       cases ht : thread id s with
       | error err => rw [ht] at h; cases h
-      | ok t => rw [ht] at h; cases h; exact ⟨.inr (.inl ⟨_, rfl⟩), [], rfl⟩
+      | ok t => rw [ht] at h; cases h; exact touched_set _ ht fun _ => standing_modifyTop _ _ fun f => ⟨rfl, rfl, rfl⟩
     · simp only [hd] at h; cases h
   | exactOf r i =>
     simp only [handle] at h
@@ -714,7 +774,7 @@ theorem handle_ok {ι : Type} (e : Eff ι) {s s' : Exec} {x : ι}
     · simp only [hd, ↓reduceIte] at h
       cases ht : thread id s with
       | error err => rw [ht] at h; cases h
-      | ok t => rw [ht] at h; cases h; exact ⟨.inr (.inl ⟨_, rfl⟩), [], rfl⟩
+      | ok t => rw [ht] at h; cases h; exact touched_set _ ht fun _ => standing_modifyTop _ _ fun f => ⟨rfl, rfl, rfl⟩
     · simp only [hd] at h; cases h
   | choices =>
     simp only [handle] at h
@@ -738,7 +798,7 @@ theorem handle_ok {ι : Type} (e : Eff ι) {s s' : Exec} {x : ι}
     simp only [handle] at h
     cases ht : thread id s with
     | error err => rw [ht] at h; cases h
-    | ok t => rw [ht] at h; cases h; exact ⟨.inr (.inl ⟨_, rfl⟩), [], rfl⟩
+    | ok t => rw [ht] at h; cases h; exact touched_set _ ht fun _ => rfl
   | arrive a count aligned waits =>
     simp only [handle] at h
     cases ht : thread id s with
@@ -748,7 +808,7 @@ theorem handle_ok {ι : Type} (e : Eff ι) {s s' : Exec} {x : ι}
       simp only [Except.bind] at h
       cases ha : arrived id a count aligned waits t s.machine with
       | error err => rw [ha] at h; cases h
-      | ok t' => rw [ha] at h; cases h; exact ⟨.inr (.inl ⟨_, rfl⟩), [], rfl⟩
+      | ok t' => rw [ha] at h; cases h; exact touched_set _ ht fun hq => by simp [Eff.quiet] at hq
   | cluster wait aligned sync =>
     simp only [handle] at h
     cases ht : thread id s with
@@ -758,7 +818,7 @@ theorem handle_ok {ι : Type} (e : Eff ι) {s s' : Exec} {x : ι}
       simp only [Except.bind] at h
       cases ha : clustered id wait aligned t s.machine with
       | error err => rw [ha] at h; cases h
-      | ok t' => rw [ha] at h; cases h; exact ⟨.inr (.inl ⟨_, rfl⟩), [], rfl⟩
+      | ok t' => rw [ha] at h; cases h; exact touched_set _ ht fun hq => by simp [Eff.quiet] at hq
   | bring a count aligned b =>
     simp only [handle] at h
     cases ht : thread id s with
@@ -768,7 +828,7 @@ theorem handle_ok {ι : Type} (e : Eff ι) {s s' : Exec} {x : ι}
       simp only [Except.bind] at h
       cases ha : arrived id a count aligned true t s.machine with
       | error err => rw [ha] at h; cases h
-      | ok t' => rw [ha] at h; cases h; exact ⟨.inr (.inl ⟨_, rfl⟩), [], rfl⟩
+      | ok t' => rw [ha] at h; cases h; exact touched_set _ ht fun hq => by simp [Eff.quiet] at hq
   | initiate dst n =>
     simp only [handle] at h
     cases ht : thread id s with
@@ -778,17 +838,17 @@ theorem handle_ok {ι : Type} (e : Eff ι) {s s' : Exec} {x : ι}
       simp only [Except.bind] at h
       split at h
       · cases h
-      · cases h; exact ⟨.inr (.inl ⟨_, rfl⟩), [], rfl⟩
+      · cases h; exact touched_set _ ht fun _ => rfl
   | commit =>
     simp only [handle] at h
     cases ht : thread id s with
     | error err => rw [ht] at h; cases h
-    | ok t => rw [ht] at h; cases h; exact ⟨.inr (.inl ⟨_, rfl⟩), [], rfl⟩
+    | ok t => rw [ht] at h; cases h; exact touched_set _ ht fun _ => rfl
   | await n =>
     simp only [handle] at h
     cases ht : thread id s with
     | error err => rw [ht] at h; cases h
-    | ok t => rw [ht] at h; cases h; exact ⟨.inr (.inl ⟨_, rfl⟩), [], rfl⟩
+    | ok t => rw [ht] at h; cases h; exact touched_set _ ht fun _ => rfl
   | sreg r =>
     simp only [handle] at h
     cases ht : thread id s with
@@ -904,7 +964,7 @@ theorem handle_ok {ι : Type} (e : Eff ι) {s s' : Exec} {x : ι}
     simp only [handle] at h
     cases ht : thread id s with
     | error err => rw [ht] at h; cases h
-    | ok t => rw [ht] at h; cases h; exact ⟨.inr (.inl ⟨_, rfl⟩), [], rfl⟩
+    | ok t => rw [ht] at h; cases h; exact touched_set _ ht fun _ => rfl
   | track space addr op bytes =>
     simp only [handle] at h
     cases ht : thread id s with
@@ -946,7 +1006,7 @@ theorem run_machine (R : Machine → Machine → Prop) (refl : ∀ M, R M M)
   Prog.run_rel (handle d id) (fun s s' => R s.machine s'.machine)
     (fun _ => refl _) trans
     (fun e _ _ _ he => by
-      rcases (handle_ok e he).1 with h | ⟨t, h⟩ | ⟨space, m, h⟩ | ⟨ms, h⟩ | ⟨m, ms, h⟩ | ⟨c, m, h⟩ <;>
+      rcases (handle_ok e he).1 with h | ⟨t, h, _⟩ | ⟨space, m, h⟩ | ⟨ms, h⟩ | ⟨m, ms, h⟩ | ⟨c, m, h⟩ <;>
         rw [h]
       · exact refl _
       · exact set _ t
@@ -982,6 +1042,80 @@ theorem run_oracle (p : Prog Eff α) {s s' : Exec} {a : α} (h : run d id p s = 
     (fun ⟨u1, h1⟩ ⟨u2, h2⟩ => ⟨u1 ++ u2, by rw [h1, h2, List.append_assoc]⟩)
     (fun e _ _ _ he => (handle_ok e he).2)
     p h
+
+/-! ## Programs that perform no arrival -/
+
+/-- **A program that performs no arrival**: none of its effects, whatever the answers to
+them, is an arrival at a barrier (`Eff.quiet`). Every instruction but the barriers has
+such a program. -/
+inductive Calm {α : Type} : Prog Eff α → Prop
+  | pure (a : α) : Calm (.pure a)
+  | step {ι : Type} (e : Eff ι) (k : ι → Prog Eff α) :
+    e.quiet = true → (∀ x, Calm (k x)) → Calm (.step e k)
+
+theorem Calm.perform {ι : Type} (e : Eff ι) (h : e.quiet = true) : Calm (Prog.perform e) :=
+  .step e _ h fun x => .pure x
+
+theorem Calm.bind {p : Prog Eff α} {f : α → Prog Eff β} (hp : Calm p)
+    (hf : ∀ a, Calm (f a)) : Calm (p.bind f) := by
+  induction hp with
+  | pure a => exact hf a
+  | step e k hq _ ih => exact .step e _ hq fun x => ih x
+
+theorem Calm.fail (f : Failure) : Calm (Sem.fail f : Prog Eff α) :=
+  .step _ _ rfl fun x => nomatch x
+
+/-- A memory of a thread replaced: the thread stands where it stood. -/
+theorem setMem_stands (M : Machine) (space : StateSpace) (mem : Mem) {t0 : Thread}
+    (h0 : M.thread? id = some t0) :
+    ∃ t1, (M.setMem id space mem).thread? id = some t1 ∧ standing t1 = standing t0 := by
+  cases space <;> simp only [Machine.setMem] <;> first
+    | exact ⟨t0, h0, rfl⟩
+    | exact ⟨t0, by rw [Machine.thread?_setShared]; exact h0, rfl⟩
+    | (rw [h0]
+       exact ⟨_, Machine.thread?_setThread_same _ _ _ (by rw [h0]; rfl), rfl⟩)
+
+/-- **What an effect that is not an arrival touches leaves the thread standing where it
+stood.** -/
+theorem Touched.stands {M M' : Machine} (h : Touched id M M' true) {t0 : Thread}
+    (h0 : M.thread? id = some t0) :
+    ∃ t1, M'.thread? id = some t1 ∧ Interp.standing t1 = Interp.standing t0 := by
+  rcases h with h | ⟨t, h, hs⟩ | ⟨space, mem, h⟩ | ⟨ms, h⟩ | ⟨mem, ms, h⟩ | ⟨c, mem, h⟩ <;>
+    subst h
+  · exact ⟨t0, h0, rfl⟩
+  · exact ⟨t, Machine.thread?_setThread_same _ _ _ (by rw [h0]; rfl), hs rfl t0 h0⟩
+  · exact setMem_stands M space mem h0
+  · exact ⟨t0, by rw [Machine.thread?_setMbars]; exact h0, rfl⟩
+  · obtain ⟨t1, h1, e⟩ := setMem_stands M .shared mem h0
+    exact ⟨t1, by rw [Machine.thread?_setMbars]; exact h1, e⟩
+  · exact ⟨t0, by rw [Machine.thread?_setShared]; exact h0, rfl⟩
+
+/-- **A run of a program that performs no arrival leaves the thread standing where it
+stood**: with the arrivals it had, what it had done at the barrier of its cluster, and in
+the same function, at the same position, in the same phase. -/
+theorem Calm.run_stands {p : Prog Eff α} (hc : Calm p) : ∀ {s s' : Exec} {a : α} {t0 : Thread},
+    run d id p s = .ok (a, s') → s.machine.thread? id = some t0 →
+    ∃ t1, s'.machine.thread? id = some t1 ∧ standing t1 = standing t0 := by
+  induction hc with
+  | pure b =>
+    intro s s' a t0 h h0
+    have h2 : (Except.ok (b, s) : Except Stop (α × Exec)) = .ok (a, s') := h
+    cases h2
+    exact ⟨t0, h0, rfl⟩
+  | step e k hq _ ih =>
+    intro s s' a t0 h h0
+    unfold run at h
+    rw [Prog.run_step_apply] at h
+    cases hx : handle d id e s with
+    | error err => rw [hx] at h; cases h
+    | ok r =>
+      obtain ⟨x, s1⟩ := r
+      rw [hx] at h
+      have hT := (handle_ok e hx).1
+      rw [hq] at hT
+      obtain ⟨t1, h1, e1⟩ := hT.stands h0
+      obtain ⟨t2, h2, e2⟩ := ih x h h1
+      exact ⟨t2, h2, e2.trans e1⟩
 
 /-! ## The entry point -/
 

@@ -1532,9 +1532,10 @@ program built from the primitives.
     at which every warp only signals its arrival, and what keeps a barrier from being
     left complete with every thread it is complete for gone on: a thread that completes
     the barrier for others stays at it while it is complete again, so a thread goes on,
-    with its arrival kept, only from a barrier that is not complete (argued in the
-    comment of `Step.passes?`, not proved; two versions before this one were refuted in
-    review, the second with a warp of one thread). *Rejected: completing a barrier as soon as its count is met, in the
+    with its arrival kept, only from a barrier that is not complete (proved as an
+    invariant of the machine, `Step.Sound` in `Logic/Complete.lean`; two versions of the
+    argument before this one were refuted in review, the second with a warp of one
+    thread). *Rejected: completing a barrier as soon as its count is met, in the
     step of the arrival* (proposed in the review): an effect of a thread changes that
     thread and no other, which the lemmas of the handler rest on. On an RTX 5090 the
     lanes at `barrier.arrive` wait for a lane that comes late, and a warp comes to
@@ -2698,14 +2699,44 @@ One transition is one of:
         of five runs, among them the two counterexamples of the reviews and two with
         exits, no barrier is complete without a thread that is parked, ready, and
         named by `completes?` or `passes?` for it; and no run stops.
-      - *Not proved:* that the PTX instruction set is orderly. It belongs with the
-        laws of the newer instructions; until then the theorem is about instruction
-        sets that are, and the runs are what is known of PTX.
-  - *Not built:* `bar.arrive` (the arrival says whether its thread waits, so the state
-    carries it; and its trace must record the arrival apart from the completion, so
-    that what a producer does after it arrived is not put before the consumers) and
-    `bar.red`; laws for a barrier with a count and for the undefined cases; an applied law for a store to and a load from shared memory; a theorem about
-    a kernel under every schedule.
+      - *PTX is orderly* (2026-12-03; `Instructions/Orderly.lean`,
+        `Instructions.orderly`), so the theorem is about every state that a run of a
+        module of PTX reaches from the start of a launch
+        (`Instructions.complete_has_step`; a run is the steps of a schedule, steps of
+        groups and of parked threads among them, none of which stops; a schedule one
+        of whose steps stops has no state after it, and the states before are
+        covered). It is proved from the programs, without running them
+        (`Logic/Orderly.lean`, `Step.orderly_of_parks`). An arrival is here one at a
+        barrier of a CTA or at the barrier of the cluster (`Eff.arrive`, `Eff.bring`,
+        `Eff.cluster`, which is also the wait at `barrier.cluster.wait`); an arrive-on
+        at an `mbarrier` object is an operation on memory and not one of them.
+        - a program none of whose effects is such an arrival (`Interp.Calm`,
+          `Eff.quiet`) leaves the thread with its arrivals, what it has done at the
+          barrier of its cluster, and in the same function, position and phase
+          (`Calm.run_stands`); the control result of an instruction keeps the first
+          two also over a call, a return and an exit (`Step.control_kept`). This is
+          every program but those of the barriers, and what a thread does in a group
+          step;
+        - the program of a barrier has effects that are no arrivals and then one
+          arrival at most, as its last effect, after which it says that the thread
+          stays in a later phase (`Step.Parks`: a bound on what the program does, which
+          a program without an arrival meets too); `bar.arrive`, which does not wait
+          for the other warps, names a count. What the handler does at that arrival is
+          what `Step.Arrives` asks (`Interp.arrived_elim`);
+        - a thread waits at every form that records an arrival at a barrier of a CTA
+          (`Instructions.waits_of_arrives`).
+        A program is shown to be calm by the tactic `calm`: it follows the binds and
+        the case distinctions of the program, introducing what they bind, and closes
+        what is left with an assumption or a lemma it has been given (`calm_leaf`: a
+        rule for each program instructions are made of; a program that is a bind
+        underneath its name is also followed without a rule). It builds a proof the
+        kernel checks, so it can fail but not prove too much. An instruction that is
+        added needs a theorem of one line and a case in `Instructions.parks_exec`, and
+        one that is executed by a group a theorem for its `accept` and a case in
+        `Instructions.calm_accept`; a program that signalled an arrival and went on
+        would leave a goal that no rule closes.
+  - *Not built:* laws for the steps of `bar.arrive`, `bar.red` and `barrier.cluster`,
+    and for the undefined cases of a barrier.
 - **Asynchronous copies** (2026-12-02, pilot 9; `Instructions/CpAsync.lean`).
   `cp.async` "initiates an asynchronous copy operation" from global to shared memory and
   "control will return to the executing thread before the copy operation is complete";
@@ -4228,4 +4259,4 @@ All on 2026-11-16.
 | Bytes without a value can be in global memory and in the shared memory of a CTA (the effect `forget`), not in local memory, whose regions come and go (2026-12-03) | 7.2, 8.2 |
 | `cp.async.mbarrier.arrive` is a second kind of pending signal of an `mbarrier` object: an arrive-on the system performs when the oracle says, for the copies the thread has initiated so far, each of which is before what follows a successful wait with acquire semantics for the phase it landed in (2026-12-03) | 7.3, 8.2 |
 | An address without a state space that is formed from a variable is the access to the variable's state space as long as the sum is an address of the memory the variable is in (`Windows.keeps`: inside the window of the space, in the shared window inside the slice of the CTA, and from global memory in no window); otherwise the form is not defined, because the generic address is then an address of another memory or of nothing, while an address in a named space is cut to the width of the space or looked for in the variable's memory (2026-12-03, after two reviews) | 8.2 |
-| That a complete barrier has a thread that can step and whose step completes it, or reports the undefined behaviour of the barrier, is an invariant of the machine, proved for instruction sets that park a thread with every arrival they record (`Step.Orderly`, `Step.Sound`); no exit is excluded, and that PTX is such an instruction set is left to the laws of its instructions (2026-12-03) | 8.5, 9.2 |
+| That a complete barrier has a thread that can step and whose step completes it, or reports the undefined behaviour of the barrier, is an invariant of the machine, proved for instruction sets that park a thread with every arrival they record (`Step.Orderly`, `Step.Sound`); no exit is excluded; that PTX is such an instruction set is proved from its programs, of which none but a barrier's performs an arrival at a barrier of a CTA or of the cluster, and a barrier's performs one at most, as its last effect (`Instructions.orderly`) (2026-12-03) | 8.5, 9.2 |

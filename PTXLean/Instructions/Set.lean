@@ -270,6 +270,13 @@ def waits : Form → Bool
   | .barMore f => f.waits
   | _          => false
 
+/-- The forms that record an arrival at a barrier of a CTA (`Step.Orderly`): `bar.sync`,
+`bar.arrive` and `bar.red`. -/
+def arrives : Form → Bool
+  | .bar _     => true
+  | .barMore f => f.arrives
+  | _          => false
+
 def semantics : Semantics Form := { exec, collective, waits }
 
 /-- The instruction set. -/

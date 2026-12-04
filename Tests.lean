@@ -37,6 +37,7 @@ import Tests.Instructions.Gating
 import Tests.Instructions.SubcLaw
 import Tests.Instructions.Bar
 import Tests.Instructions.BarLaw
+import Tests.Instructions.OrderlyLaw
 import Tests.Instructions.Atom
 import Tests.Instructions.AtomLaw
 import Tests.Instructions.AddFloat

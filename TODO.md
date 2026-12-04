@@ -1458,9 +1458,39 @@ Outside the core:
         step may report the barrier's undefined behaviour (now also a lemma); the test
         did not ask that the thread is parked and ready and hid a schedule error; a
         sentence of the explanation was too broad.
-      - Not done: `Orderly` for `PTX.Instructions.semantics`. Each form but the
-        barriers has to be shown to record no arrival; with the laws of the newer
-        instructions.
+      - `Orderly` for the instruction set of PTX (2026-12-03;
+        `Core/Logic/Orderly.lean`, `Instructions/Orderly.lean`):
+        `Instructions.orderly`, and with it `Instructions.complete_has_step` for every
+        state a run of a module reaches from the start of a launch (a run whose steps
+        do not stop; the states before a step that stops are covered).
+        - Core: `Interp.Calm` (a program none of whose effects is an arrival at a
+          barrier of a CTA or of the cluster; an arrive-on at an `mbarrier` object is
+          not one) with
+          `Calm.run_stands`; for it `Interp.Touched` says, for an effect that is no
+          arrival, that a thread that is replaced stands where it stood
+          (`Interp.standing`). `Step.control_kept`, `Step.thread_calm`. `Step.Parks`
+          (effects that are no arrivals, then an end or one arrival and a later
+          phase: a bound, which a program without an arrival meets), `Parks.run`,
+          `Step.thread_parks`, `Step.orderly_of_parks`.
+        - The tactic `calm` and its lemmas (`calm_leaf`, extended by `macro_rules`):
+          the first tactic of the project. It introduces what a bind binds, splits
+          case distinctions, and closes a goal with an assumption or a lemma; a
+          program that is a bind underneath its name it follows without a rule. What
+          it cannot close it leaves as a goal.
+        - Instructions: a theorem for each of the 36 programs that are no barrier's
+          and the four of the group steps; `parks_bar`, `parks_barMore`;
+          `Instructions.arrives` (`bar.sync`, `bar.arrive`, `bar.red`).
+        - For an instruction that is added: a theorem `calm_…` of one line and a case
+          in `parks_exec`; for one a group executes, also a theorem for its `accept`
+          and a case in `calm_accept`.
+        - Astra's review (2026-12-03): no finding on `Instructions.orderly`, on the
+          coverage of the programs, or on the definitions. Taken: "whose step
+          completes it" again without "or reports the undefined behaviour"; two stale
+          passages of the design document about barriers; "every run" made "every
+          state a run reaches"; that an arrival is here one at `bar` or
+          `barrier.cluster` and not at an `mbarrier` object, and that `Parks` is a
+          bound; `thread_calm` asked every form to be calm where the form at hand is
+          enough; comments of two lemmas and of the test.
 - [ ] Left of the coverage pass before the lock (with Astra's review of the five
       additions, 2026-12-03):
       - of clusters, after the minimal part: the scope `.cluster`, `.multicast`, and

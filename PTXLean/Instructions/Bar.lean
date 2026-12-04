@@ -460,6 +460,13 @@ def More.waits : More → Bool
   | .red ..     => true
   | .cluster .. => true
 
+/-- The two that record an arrival at a barrier of the CTA: `bar.arrive` and `bar.red`.
+`barrier.cluster` records what the thread has done at the barrier of its cluster. -/
+def More.arrives : More → Bool
+  | .arrive ..  => true
+  | .red ..     => true
+  | .cluster .. => false
+
 /-- What the two do. `bar.arrive`: the thread signals its arrival as one that does not
 wait for the other warps, and stays at the instruction until the threads of its own warp
 have arrived (`Step.meets?`). `bar.red`: it reads its predicate, signals its arrival with

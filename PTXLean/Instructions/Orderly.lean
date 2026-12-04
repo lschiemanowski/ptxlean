@@ -1,0 +1,342 @@
+module
+
+public import PTXLean.Instructions.Set
+public import PTXLean.Core.Logic.Orderly
+
+/-!
+# The instruction set is orderly
+
+`Step.Orderly` (`Core/Logic/Complete.lean`) is the condition on an instruction set under
+which a barrier that is complete has a thread whose step completes it, or reports the
+undefined behaviour of the barrier. Here it is proved
+of the instruction set of PTX, from its programs (`Step.orderly_of_parks`,
+`Core/Logic/Orderly.lean`):
+
+* the program of every form but the barriers performs no arrival at a barrier of a CTA
+  or of the cluster (`Interp.Calm`; an arrive-on at an `mbarrier` object is not one): one
+  theorem for each, proved by the tactic `calm` from the programs it is made of;
+* the programs of `bar.sync`, `bar.arrive` and `bar.red` end with one arrival at a barrier
+  of the CTA, after which the thread stays at the instruction, and `bar.arrive`, which
+  does not wait for the other warps, names a count; the program of `barrier.cluster`
+  ends with the arrival at the barrier of the cluster (`Step.Parks`);
+* a thread waits at every form that arrives (`waits_of_arrives`);
+* what a thread does in a group step (`Collective.accept`) performs no arrival.
+
+To add an instruction: a theorem for its program, and a case in `parks_exec`; for a
+program its file defines and others use, a theorem and a rule for `calm_leaf`; for an
+instruction a group executes, a theorem for its `accept` and a case in `calm_accept`.
+-/
+
+@[expose] public section
+
+namespace PTX
+
+namespace Instructions
+
+open Interp Step
+
+/-! ## The programs instructions are made of -/
+
+theorem calm_addr (space : Option StateSpace) (entry : Bool) (a : Addr) :
+    Calm (Addr.eval space entry a) := by
+  unfold Addr.eval; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_addr _ _ _)
+
+theorem calm_writeFloat (t : DataType) (dst : LAtom) (v : FVal) : Calm (writeFloat t dst v) := by
+  unfold writeFloat; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_writeFloat _ _ _)
+
+theorem calm_writeFloats (t : DataType) (dst : LAtom) (vs : List FVal) :
+    Calm (writeFloats t dst vs) := by
+  unfold writeFloats; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_writeFloats _ _ _)
+
+theorem calm_writeAmong (t : DataType) (dst : LAtom) (ok : FVal → Bool) :
+    Calm (writeAmong t dst ok) := by
+  unfold writeAmong; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_writeAmong _ _ _)
+
+theorem calm_chunks (src dst : Access) : ∀ a d k, Calm (CpAsync.chunks src dst a d k)
+  | _, _, 0 => by unfold CpAsync.chunks; exact .pure _
+  | a, d, k + 1 => by
+    unfold CpAsync.chunks
+    exact Calm.bind (Calm.perform _ rfl) fun _ =>
+      Calm.bind (Calm.perform _ rfl) fun _ => calm_chunks src dst _ _ k
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_chunks _ _ _ _ _)
+
+theorem calm_mov_source (f : Mov.Form) : Calm (Mov.source f) := by unfold Mov.source; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_mov_source _)
+
+theorem calm_addFloat_result (f : AddFloat.Form) (a b : BitVec f.t.width) :
+    Calm (AddFloat.result f a b) := by
+  unfold AddFloat.result; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_addFloat_result _ _ _)
+
+theorem calm_addHalf_result (f : AddHalf.Form) (a b : BitVec f.t.width) :
+    Calm (AddHalf.result f a b) := by
+  unfold AddHalf.result; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_addHalf_result _ _ _)
+
+theorem calm_rcp_result (f : Rcp.Form) (a : BitVec f.t.width) : Calm (Rcp.result f a) := by
+  unfold Rcp.result; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_rcp_result _ _)
+
+theorem calm_call_target (f : Call.Form) : Calm (Call.target f) := by unfold Call.target; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_call_target _)
+
+theorem calm_shfl_taken (lane : Nat) (own : List Nat) (table : Nat → Option (List Nat))
+    (j : Nat) : Calm (Shfl.taken lane own table j) := by
+  unfold Shfl.taken; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_shfl_taken _ _ _ _)
+
+/-! ## The programs of the instructions -/
+
+theorem calm_mov : ∀ f, Calm (Mov.exec f) := by
+  intro f; unfold Mov.exec; calm
+
+theorem calm_add : ∀ f, Calm (Add.exec f) := by
+  intro f; unfold Add.exec; calm
+
+theorem calm_addFloat : ∀ f, Calm (AddFloat.exec f) := by
+  intro f; unfold AddFloat.exec; calm
+
+theorem calm_addHalf : ∀ f, Calm (AddHalf.exec f) := by
+  intro f; unfold AddHalf.exec; calm
+
+theorem calm_addMixed : ∀ f, Calm (AddMixed.exec f) := by
+  intro f; unfold AddMixed.exec; calm
+
+theorem calm_addc : ∀ f, Calm (Addc.exec f) := by
+  intro f; unfold Addc.exec; calm
+
+theorem calm_subc : ∀ f, Calm (Subc.exec f) := by
+  intro f; unfold Subc.exec; calm
+
+theorem calm_cvt : ∀ f, Calm (Cvt.exec f) := by
+  intro f; unfold Cvt.exec; calm
+
+theorem calm_szext : ∀ f, Calm (Szext.exec f) := by
+  intro f; unfold Szext.exec; calm
+
+theorem calm_cp : ∀ f, Calm (CpAsync.exec f) := by
+  intro f; unfold CpAsync.exec; calm
+
+theorem calm_mbar : ∀ f, Calm (Mbarrier.exec f) := by
+  intro f; unfold Mbarrier.exec; calm
+
+theorem calm_fence : ∀ f, Calm (Fence.exec f) := by
+  intro f; unfold Fence.exec; calm
+
+theorem calm_trap : ∀ f, Calm (Trap.exec f) := by
+  intro f; unfold Trap.exec; calm
+
+theorem calm_discard : ∀ f, Calm (Discard.exec f) := by
+  intro f; unfold Discard.exec; calm
+
+theorem calm_stack : ∀ f, Calm (Stack.exec f) := by
+  intro f; unfold Stack.exec; calm
+
+theorem calm_activemask : ∀ f, Calm (Activemask.exec f) := by
+  intro f; unfold Activemask.exec; calm
+
+theorem calm_atom : ∀ f, Calm (Atom.exec f) := by
+  intro f; unfold Atom.exec; calm
+
+theorem calm_ld : ∀ f, Calm (Ld.exec f) := by
+  intro f; unfold Ld.exec; calm
+
+theorem calm_ldVec : ∀ f, Calm (Ld.execVec f) := by
+  intro f; unfold Ld.execVec; calm
+
+theorem calm_ldCluster : ∀ f, Calm (Ld.execCluster f) := by
+  intro f; unfold Ld.execCluster; calm
+
+theorem calm_st : ∀ f, Calm (St.exec f) := by
+  intro f; unfold St.exec; calm
+
+theorem calm_stVec : ∀ f, Calm (St.execVec f) := by
+  intro f; unfold St.execVec; calm
+
+theorem calm_stCluster : ∀ f, Calm (St.execCluster f) := by
+  intro f; unfold St.execCluster; calm
+
+theorem calm_ret : ∀ f, Calm (Ret.exec f) := by
+  intro f; unfold Ret.exec; calm
+
+theorem calm_bra : ∀ f, Calm (Bra.exec f) := by
+  intro f; unfold Bra.exec; calm
+
+theorem calm_setp : ∀ f, Calm (Setp.exec f) := by
+  intro f; unfold Setp.exec; calm
+
+theorem calm_call : ∀ f, Calm (Call.exec f) := by
+  intro f; unfold Call.exec; calm
+
+theorem calm_fma : ∀ f, Calm (Fma.exec f) := by
+  intro f; unfold Fma.exec; calm
+
+theorem calm_rcp : ∀ f, Calm (Rcp.exec f) := by
+  intro f; unfold Rcp.exec; calm
+
+theorem calm_mul : ∀ f, Calm (Mul.exec f) := by
+  intro f; unfold Mul.exec; calm
+
+theorem calm_mulHalf : ∀ f, Calm (MulHalf.exec f) := by
+  intro f; unfold MulHalf.exec; calm
+
+theorem calm_shfl : ∀ f, Calm (Shfl.exec f) := by
+  intro f; unfold Shfl.exec; calm
+
+theorem calm_shflOld : ∀ f, Calm (Shfl.execLegacy f) := by
+  intro f; unfold Shfl.execLegacy; calm
+
+theorem calm_vote : ∀ f, Calm (Vote.exec f) := by
+  intro f; unfold Vote.exec; calm
+
+theorem calm_mma : ∀ f, Calm (Mma.exec f) := by
+  intro f; unfold Mma.exec; calm
+
+theorem calm_mmaFloat : ∀ f, Calm (MmaFloat.exec f) := by
+  intro f; unfold MmaFloat.exec; calm
+
+/-! ## What a thread does in a group step -/
+
+theorem calm_shfl_accept (f : Shfl.Form) (lane : Nat) (d : List Nat)
+    (table : Nat → Option (List Nat)) : Calm (Shfl.accept f lane d table) := by
+  unfold Shfl.accept; calm
+
+theorem calm_vote_accept (f : Vote.Form) (lane : Nat) (d : List Nat)
+    (table : Nat → Option (List Nat)) : Calm (Vote.accept f lane d table) := by
+  unfold Vote.accept; calm
+
+theorem calm_mma_accept (f : Mma.Form) (lane : Nat) (d : List Nat)
+    (table : Nat → Option (List Nat)) : Calm (Mma.accept f lane d table) := by
+  unfold Mma.accept; calm
+
+theorem calm_mmaFloat_accept (f : MmaFloat.Form) (lane : Nat) (d : List Nat)
+    (table : Nat → Option (List Nat)) : Calm (MmaFloat.accept f lane d table) := by
+  unfold MmaFloat.accept; calm
+
+/-- **What a thread does in a group step performs no arrival.** -/
+theorem calm_accept (f : Form) (c : Collective) (h : collective f = some c) (lane : Nat)
+    (d : List Nat) (table : Nat → Option (List Nat)) : Calm (c.accept lane d table) := by
+  cases f <;> simp only [collective, reduceCtorEq] at h
+  case shfl f => cases h; exact calm_shfl_accept f lane d table
+  case vote f =>
+    unfold Vote.collective? at h
+    split at h
+    · cases h; exact calm_vote_accept f lane d table
+    · cases h
+  case mma f => cases h; exact calm_mma_accept f lane d table
+  case mmaFloat f => cases h; exact calm_mmaFloat_accept f lane d table
+
+/-! ## The barriers -/
+
+/-- `bar.sync`: the operands are read, the thread arrives to wait, and stays. -/
+theorem parks_bar (f : Bar.Form) : Parks true (Bar.exec f) := by
+  unfold Bar.exec
+  refine Parks.bind (calm_read _ _ _) fun a => Parks.bind (by calm) fun count => ?_
+  exact Parks.arrive _ _ _ _ _ 1 rfl (fun h => nomatch h) (by decide) fun _ => rfl
+
+/-- `bar.arrive`, which names a count, and `bar.red`: one arrival at a barrier of the CTA.
+`barrier.cluster`: the arrival at the barrier of the cluster. -/
+theorem parks_barMore (f : Bar.More) : Parks f.arrives (Bar.execMore f) := by
+  cases f with
+  | arrive a b aligned needs =>
+    unfold Bar.execMore
+    exact Parks.bind (calm_read _ _ _) fun x => Parks.bind (calm_read _ _ _) fun n =>
+      Parks.arrive _ _ _ _ _ 1 rfl (fun _ => rfl) (by decide) fun _ => rfl
+  | red op dst a b c aligned needs =>
+    unfold Bar.execMore
+    refine Parks.bind (calm_read _ _ _) fun x => Parks.bind (by calm) fun count =>
+      Parks.bind (calm_read _ _ _) fun v => ?_
+    exact Parks.bring _ _ _ _ _ 1 rfl (by decide) fun _ => rfl
+  | cluster wait aligned sync needs =>
+    unfold Bar.execMore
+    exact Parks.cluster _ _ _ _ 1 rfl (by decide) fun _ => rfl
+
+/-! ## The instruction set -/
+
+/-- **The program of every form parks**: it performs no arrival, or it is a barrier and
+ends with its one arrival. -/
+theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
+  | .bar f => parks_bar f
+  | .barMore f => parks_barMore f
+  | .mov f => .of_calm (calm_mov f)
+  | .add f => .of_calm (calm_add f)
+  | .addFloat f => .of_calm (calm_addFloat f)
+  | .addHalf f => .of_calm (calm_addHalf f)
+  | .addMixed f => .of_calm (calm_addMixed f)
+  | .addc f => .of_calm (calm_addc f)
+  | .subc f => .of_calm (calm_subc f)
+  | .cvt f => .of_calm (calm_cvt f)
+  | .szext f => .of_calm (calm_szext f)
+  | .cp f => .of_calm (calm_cp f)
+  | .mbar f => .of_calm (calm_mbar f)
+  | .fence f => .of_calm (calm_fence f)
+  | .trap f => .of_calm (calm_trap f)
+  | .discard f => .of_calm (calm_discard f)
+  | .stack f => .of_calm (calm_stack f)
+  | .activemask f => .of_calm (calm_activemask f)
+  | .atom f => .of_calm (calm_atom f)
+  | .ld f => .of_calm (calm_ld f)
+  | .ldVec f => .of_calm (calm_ldVec f)
+  | .ldCluster f => .of_calm (calm_ldCluster f)
+  | .st f => .of_calm (calm_st f)
+  | .stVec f => .of_calm (calm_stVec f)
+  | .stCluster f => .of_calm (calm_stCluster f)
+  | .ret f => .of_calm (calm_ret f)
+  | .bra f => .of_calm (calm_bra f)
+  | .setp f => .of_calm (calm_setp f)
+  | .call f => .of_calm (calm_call f)
+  | .fma f => .of_calm (calm_fma f)
+  | .rcp f => .of_calm (calm_rcp f)
+  | .mul f => .of_calm (calm_mul f)
+  | .mulHalf f => .of_calm (calm_mulHalf f)
+  | .shfl f => .of_calm (calm_shfl f)
+  | .shflOld f => .of_calm (calm_shflOld f)
+  | .vote f => .of_calm (calm_vote f)
+  | .mma f => .of_calm (calm_mma f)
+  | .mmaFloat f => .of_calm (calm_mmaFloat f)
+
+/-- A thread waits at every form that records an arrival. -/
+theorem waits_of_arrives (f : Form) (h : arrives f = true) : waits f = true := by
+  cases f with
+  | bar f => rfl
+  | barMore f => cases f <;> rfl
+  | _ => cases h
+
+/-- **The instruction set of PTX is orderly**, for every module. -/
+theorem orderly (m : LModule Form) : Step.Orderly semantics m arrives :=
+  Step.orderly_of_parks parks_exec waits_of_arrives calm_accept
+
+/-- **In every state a run of a module of PTX reaches from the start of a launch, a
+barrier that is complete has a thread that is parked and can step, and that is the one
+named to complete it** (`Step.Sound.ready`). Its step completes the barrier, or reports
+the undefined behaviour of the barrier: an aligned barrier that a thread exited without
+coming to, or a reduction among arrivals of other kinds (`Step.step_of_completer`). A run
+is the steps of a schedule, none of which stops. -/
+theorem complete_has_step {m : LModule Form} {l : Launch} {st : Start} {ids : Run.Schedule}
+    {s s' : Exec} (hi : Machine.init m l st = some s.machine)
+    (hr : Run.exec semantics m ids s = .ok s') {c a : Nat} {ps : List (Nat × Arrival)}
+    (hp : Step.participants s'.machine c a = some ps) :
+    ∃ t, Step.parked semantics m s'.machine ⟨c, t⟩ = true ∧
+      Step.ready semantics m ⟨c, t⟩ s' = true ∧
+      (Step.completes? s'.machine ⟨c, t⟩ = some (a, ps) ∨
+        Step.passes? s'.machine ⟨c, t⟩ = some (a, some ps)) :=
+  (Step.Sound.exec (orderly m) (Step.Sound.init hi) hr).ready hp
+
+end Instructions
+
+end PTX

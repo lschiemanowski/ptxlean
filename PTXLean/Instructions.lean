@@ -40,6 +40,7 @@ public import PTXLean.Instructions.Set
 public import PTXLean.Instructions.Calls
 public import PTXLean.Instructions.Features
 public import PTXLean.Instructions.Steps
+public import PTXLean.Instructions.Orderly
 
 /-!
 # PTXLean.Instructions
@@ -68,6 +69,11 @@ Instruction definitions, written against the interface in `PTXLean.Core`. See
   feature of a form, a type or a special register is there, by PTX version and target.
 * `Instructions/Steps.lean`: the laws of the instructions as steps of a thread in a call,
   for a proof that goes through a kernel step by step.
+* `Instructions/Orderly.lean`: the instruction set is orderly (`Step.Orderly`): no program
+  but those of the barriers performs an arrival at a barrier of a CTA or of the cluster,
+  and those perform one, as their last effect. So in every state a run reaches, a barrier
+  that is complete has a thread whose step completes it or reports the undefined
+  behaviour of the barrier.
 
 The instructions so far are pilots, each defined in part. When each of their features is
 there is in `Instructions/Features.lean`.
