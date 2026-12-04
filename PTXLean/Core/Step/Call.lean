@@ -215,11 +215,47 @@ namespace LFunction
 
 variable {Form : Type u}
 
-/-- The function has the signature of the prototype. -/
+/-- The function has the signature of the prototype, and both or neither say `.noreturn`:
+a prototype with it "indicates that the function does not return to the caller function"
+(11.4.3), which is the function's to say. -/
 def hasSignature (f : LFunction Form) (p : Prototype) : Bool :=
-  f.signature?.isSome && f.signature? == p.signature?
+  f.signature?.isSome && f.signature? == p.signature? &&
+    (f.tuning.any (·.name == "noreturn") == p.tuning.any (·.name == "noreturn"))
 
 end LFunction
+
+/-- **The constant can be represented in the type**: it is a number the type has. An
+argument of a call may be "a constant that can be represented in the type of the formal
+parameter" (7.1); elsewhere a constant "is converted to the appropriate size" (4.5.1),
+which cuts it, and `ptxas` takes and cuts a call argument too.
+
+* An integer constant is signed or unsigned (4.5.1) and has that value. For an unsigned
+  type of `n` bits the value is from 0 to `2^n - 1`, for a signed one from `-2^(n-1)` to
+  `2^(n-1) - 1`, and for a type of bits either. So `-1` cannot be passed for a `.u32`
+  parameter and can for `.s32` and `.b32`; `0xffffffff` can for `.u32` and `.b32` and
+  not for `.s32`; `0x123456789` for none of them.
+* A double constant for a `.f32` parameter is rounded; a finite one that rounds to an
+  infinity is not a number of the type.
+* Otherwise, what `Const.toBits?` converts. -/
+def _root_.PTX.Const.represented (c : Const) (t : DataType) : Bool :=
+  (c.toBits? t).isSome &&
+  match c with
+  | .s64 v =>
+    t == .pred ||
+      (if t.elem.isSignedInt then
+        decide (-(2 ^ (t.width - 1) : Int) ≤ v.toInt ∧ v.toInt < 2 ^ (t.width - 1))
+      else if t.elem.isInt then decide (0 ≤ v.toInt ∧ v.toInt < 2 ^ t.width)
+      else decide (-(2 ^ (t.width - 1) : Int) ≤ v.toInt ∧ v.toInt < 2 ^ t.width))
+  | .u64 v =>
+    t == .pred ||
+      (if t.elem.isSignedInt then decide (v.toNat < 2 ^ (t.width - 1))
+      else decide (v.toNat < 2 ^ t.width))
+  | .f64 v =>
+    !(t == .f32 &&
+      match FloatFormat.binary64.decode v, FloatFormat.binary32.convert .rn (FloatFormat.binary64.decode v) with
+      | .finite _, .inf _ => true
+      | _, _              => false)
+  | _ => true
 
 namespace Arg
 
@@ -227,14 +263,14 @@ variable {Form : Type u}
 
 /-- The argument can be passed for a formal parameter of shape `formal`, in a call made
 by `caller`: it names a register or a variable the caller declares, of a shape the
-formal takes. A constant goes with a parameter that is one value, if it has a value of
-that type (`Const.toBits?`); its alignment is not asked for. -/
+formal takes. A constant goes with a parameter that is one value, if it can be
+represented in that type (`Const.represented`); its alignment is not asked for. -/
 def fits (caller : LFunction Form) (formal : ParamShape) : Arg → Bool
   | .reg r   => caller.hasReg r && formal.takes (.value r.type (r.type.width / 8))
   | .var v   => caller.isCallVar v && (caller.shape? (.var v)).any formal.takes
   | .const c =>
     match formal with
-    | .value t _ => t.len == 1 && (c.toBits? t.base).isSome
+    | .value t _ => t.len == 1 && c.represented t.base
     | _          => false
 
 end Arg
@@ -439,7 +475,9 @@ def call (m : LModule Form) (w : Windows) (t : Thread) (c : Call) (o : List Nat)
 /-- Return from the call the thread is executing. In the kernel function the thread ends:
 "a return instruction executed in a top-level entry routine will terminate thread
 execution" (9.7.14.6). Otherwise the return values go where the `call` of the caller
-wanted them, and the caller goes on with its next instruction. -/
+wanted them, and the caller goes on with its next instruction. Not from a function that
+says `.noreturn`: "if a function with `.noreturn` directive returns to the caller function
+at runtime, then the behavior is undefined" (11.5.6). -/
 def ret (m : LModule Form) (t : Thread) : Except Stop Thread :=
   match t.frames with
   | []  => Interp.unsupported "a thread that has exited"
@@ -448,7 +486,9 @@ def ret (m : LModule Form) (t : Thread) : Except Stop Thread :=
     match m.funcs[callee.func]? with
     | none   => Interp.unsupported "a return from a function the module does not have"
     | some f =>
-      if f.ret.length != caller.rets.length then
+      if f.tuning.any (·.name == "noreturn") then
+        Interp.undefined (.violated "a return from a function that says .noreturn")
+      else if f.ret.length != caller.rets.length then
         Interp.unsupported "a return that does not match its call"
       else
         (f.ret.mapM (paramValue t callee)).bind fun vals =>

@@ -422,10 +422,10 @@ def stG : Stmt := ins "st" ["global", "u32"] [at_ "g", r "%t"]
 -- of the CTA are its own; the wait sees it complete; then the thread loads.
 example : (traceOf [cp 0 0 4, waitAll, ldS] 1 (List.replicate 8 0)).map (·.drop 4)
     = some [.at ⟨0, 0⟩ 0 4, .initiate ⟨0, 0⟩ 0,
-        .op ⟨⟨0, 0⟩, false, .global, 0x100000, 4, none, some 0, none, .generic, 0⟩,
-        .op ⟨⟨0, 0⟩, true, .shared 0, 0, 4, none, some 0, none, .generic, 0⟩,
+        .op ⟨⟨0, 0⟩, false, .global, 0x100000, 4, none, some 0, none, .generic, 0, false⟩,
+        .op ⟨⟨0, 0⟩, true, .shared 0, 0, 4, none, some 0, none, .generic, 0, false⟩,
         .at ⟨0, 0⟩ 0 5, .observe ⟨0, 0⟩ [0],
-        .at ⟨0, 0⟩ 0 6, .op ⟨⟨0, 0⟩, false, .shared 0, 0, 4, none, none, none, .generic, 0⟩,
+        .at ⟨0, 0⟩ 0 6, .op ⟨⟨0, 0⟩, false, .shared 0, 0, 4, none, none, none, .generic, 0, false⟩,
         .at ⟨0, 0⟩ 0 7, .exit ⟨0, 0⟩] := by decide +kernel
 -- A load of the destination after the wait: synchronized. Before it, or with no wait:
 -- not. Bytes of `s` the copy does not write can be loaded at any time.

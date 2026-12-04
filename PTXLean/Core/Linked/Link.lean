@@ -241,7 +241,8 @@ def lookup (env : Env) (name : String) : Option Resolved :=
   | none                      => label
 
 /-- Resolve one element of an initializer. A name in it is a `.global` or `.const` variable,
-or a function, which takes no offset and has no generic address (5.4.4). -/
+or a function, which takes no offset and has no generic address (5.4.4). (That the
+variable is not an opaque one is asked by `check`, which sees its declaration.) -/
 def resolveElem (fn : String) (env : Env) : InitElem → Except LinkError LInit
   | .bits v => .ok (.bits v)
   | .addr name off generic byte =>
@@ -472,10 +473,12 @@ def sameShape (d e : VarDecl) : Bool :=
   d.knownDims.length == e.knownDims.length && (d.knownDims.zip e.knownDims).all fun (a, b) =>
     a == b || (a.isNone && d.linkage == .extern) || (b.isNone && e.linkage == .extern)
 
-/-- Two declarations are of the same variable: they agree in state space, type, array shape
-and alignment. -/
+/-- Two declarations are of the same variable: they agree in state space, type, array shape,
+alignment and attributes (so that which of them is kept does not decide whether the
+variable is `.unified`). -/
 def sameVariable (d e : VarDecl) : Bool :=
-  d.space == e.space && d.type == e.type && sameShape d e && d.alignment == e.alignment
+  d.space == e.space && d.type == e.type && sameShape d e && d.alignment == e.alignment &&
+    d.attrs == e.attrs
 
 /-- What is wrong with two declarations of one module variable, if anything. Two definitions
 are a duplicate; a definition next to an `.extern` declaration must be visible to other
@@ -495,7 +498,9 @@ def firstVarClash : List VarDecl → Option LinkError
     | none   => firstVarClash rest
 
 /-- The module-scope variables, each once, with their names and references. Of several
-declarations of one variable the definition is kept, or the first if all are `.extern`.
+declarations of one variable the definition is kept; if all are `.extern`, the first that
+gives the size, so that the order of two such declarations does not decide whether the
+variable has a size; else the first.
 Registers at module scope are a pre-3.0 feature and are rejected. -/
 def globals (decls : List VarDecl) : Except LinkError (List VarDecl × List (String × VarRef)) :=
   match decls.find? (·.space == .reg) with
@@ -506,7 +511,8 @@ def globals (decls : List VarDecl) : Except LinkError (List VarDecl × List (Str
     | some e => .error e
     | none =>
       let vars := (all.map (·.name)).eraseDups.filterMap fun n =>
-        (all.find? fun d => d.name == n && d.linkage != .extern).or (all.find? (·.name == n))
+        ((all.find? fun d => d.name == n && d.linkage != .extern).or
+          (all.find? fun d => d.name == n && d.shape?.isSome)).or (all.find? (·.name == n))
       .ok (vars, vars.zipIdx.map fun (d, i) => (d.name, ⟨.module, i, d.space⟩))
 
 /-! ### Functions and aliases of a module -/

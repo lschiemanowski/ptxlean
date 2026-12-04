@@ -67,8 +67,9 @@ because the assembler drops what the code does not use. Such a variable has no a
 every variable the code names has storage at the start; a theorem about a program assumes
 it, or more.
 
-Not here yet: barrier state, operations in flight and the trace. They come with the
-instructions that need them.
+The `mbarrier` objects of a CTA are with it (`Cta.mbars`); the arrivals of a thread at
+the barriers and its asynchronous copies are with the thread (`Thread.arrivals`,
+`Thread.copies`). The trace is no part of the machine (`Core/Trace`).
 -/
 
 @[expose] public section

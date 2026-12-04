@@ -6,7 +6,7 @@ public import PTXLean.Core.Run.Lemmas
 /-!
 # What a theorem about a kernel has to say: lemmas
 
-* `Runs.mono`, `Traces.mono`, `Meets.mono`: a contract with a stronger precondition and a
+* `Runs.mono`, `Traces.mono`, `Settles.mono`, `Meets.mono`: a contract with a stronger precondition and a
   weaker postcondition is met too.
 * `Runs.not_fails`, `Runs.post_of_ends`, `Runs.ends`: what `Runs` gives in the words of
   `Run`: the launch does not fail, `post` holds wherever it ends, and it can end.
@@ -38,9 +38,13 @@ theorem Traces.mono (h : Traces sem m pre) (hpre : ∀ l st, pre' l st → pre l
     Traces sem m pre' :=
   fun l st M hb hp oracle ids out hbeh => h l st M hb (hpre l st hp) oracle ids out hbeh
 
+theorem Settles.mono (h : Settles sem m pre) (hpre : ∀ l st, pre' l st → pre l st) :
+    Settles sem m pre' :=
+  fun l st M hb hp oracle ids s' hbeh hd => h l st M hb (hpre l st hp) oracle ids s' hbeh hd
+
 theorem Meets.mono (h : Meets sem m pre post) (hpre : ∀ l st, pre' l st → pre l st)
     (hpost : ∀ l st M, pre' l st → post l st M → post' l st M) : Meets sem m pre' post' :=
-  ⟨h.runs.mono hpre hpost, h.traces.mono hpre⟩
+  ⟨h.runs.mono hpre hpost, h.traces.mono hpre, h.settles.mono hpre⟩
 
 /-- A kernel with `Runs` does not fail, under any oracle. -/
 theorem Runs.not_fails (h : Runs sem m pre post) {l : Launch} {st : Start} {M : Machine}

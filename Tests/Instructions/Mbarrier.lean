@@ -1164,7 +1164,10 @@ example : tracked 2 bulkKernel [0, 0, state, 0, 0, 0, 1]
 example : trackedStop bulkKernel [0, 0, state, 0, 0] = some .noAnswer := by decide +kernel
 -- The operations of the run: whether it is a store, its size, the copy it is of, and
 -- whether it is of the asynchronous proxy. The two chunks of the copy are, and the
--- store of the initialization, the loads and the stores of the thread are not.
+-- store of the initialization, the loads and the stores of the thread are not. Each use
+-- of the object is a load of its eight bytes: when it begins to track the copy, at the
+-- expectation, at the arrival and at the wait (so that the initialization has to be
+-- visible to a thread that uses the object; found in a review).
 example : ((world bulkKernel 1).bind fun (m, M) =>
       match drive m [0] 200 0 ⟨M, [1, state]⟩ [] with
       | .error _     => none
@@ -1173,9 +1176,11 @@ example : ((world bulkKernel 1).bind fun (m, M) =>
           match e with
           | .op o => some (o.write, o.size, o.copy, o.proxy == .async)
           | _     => none))
-    = some [(true, 8, none, false), (false, 16, some 0, true), (true, 16, some 0, true),
-        (false, 16, some 0, true), (true, 16, some 0, true), (false, 8, none, false),
-        (true, 8, none, false), (false, 8, none, false), (true, 8, none, false)] := by
+    = some [(true, 8, none, false), (false, 8, none, false), (false, 16, some 0, true),
+        (true, 16, some 0, true), (false, 16, some 0, true), (true, 16, some 0, true),
+        (false, 8, none, false), (false, 8, none, false), (false, 8, none, false),
+        (false, 8, none, false), (true, 8, none, false), (false, 8, none, false),
+        (true, 8, none, false)] := by
   decide +kernel
 -- `bulk, expected first`
 example : tracked 2 ([init "mb" 1, arrive (r "%s0") "mb" [n 32] ["expect_tx"], bulk 0 64 32] ++

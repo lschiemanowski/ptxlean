@@ -232,7 +232,8 @@ rule: it is after the lock unless it is named here.
 - [x] 2. The module `Trust` (2026-12-04; `PTXLean/Core/Trust`, `docs/design.md`, 9.1).
       Decided with the user: the links to the device are text and not axioms; one form
       for a theorem about a kernel; one assumption about memory, A1.
-      - `Trust.Meets sem m pre post`, with two halves. `Runs`: from every launch that
+      - `Trust.Meets sem m pre post`, with two parts at first and a third, `Settles`,
+        since the review of the whole core (step 3). `Runs`: from every launch that
         satisfies `pre`, under every oracle and schedule, no run fails, `post` holds
         when every thread has exited, and the launch can be finished from where the run
         stands. `Traces`: the trace of every run is synchronized and uniform.
@@ -245,8 +246,9 @@ rule: it is after the lock unless it is named here.
         (`Kernels/Dot/Trust.lean`, `Kernels/Exchange/Trust.lean`), applied to launches in
         `Tests/Kernels`. The counter is not in it (its theorem has the end from the
         start only, and its trace is not synchronized).
-      - Not proved, and after the lock: `Traces` for the two kernels, so no kernel has
-        `Instructions.Meets` yet. For the dot product it needs that no access of its
+      - Not proved, and after the lock: `Traces` and `Settles` for the two kernels, so
+        no kernel has `Instructions.Meets` yet. (`Settles` needs that no instruction of
+        the kernel makes an `mbarrier` object, a fact about programs too.) For the dot product it needs that no access of its
         instructions is one of an asynchronous copy, a fact about programs as `Calm`
         is; for the exchange, the proof about every schedule. Both are evaluated on
         launches.
@@ -264,7 +266,120 @@ rule: it is after the lock unless it is named here.
         whether `%smid` should be held below `%nsmid` by the step.
 - [ ] 3. One review of the whole core by Astra. A wrong meaning is corrected; a missing
       meaning is recorded as not defined. The review also holds the entries moved behind
-      the lock against the rule
+      the lock against the rule.
+      Done on 2026-12-04, with a second reading of the changes it led to, which found
+      eight of them incomplete (below, "second reading"). Seven
+      readings in parallel: values; the program; the state; effects and interpreter;
+      steps and runs; the trace and `Trust`; and whether the core is closed. Each finding
+      was held against the code and the spec before anything was changed.
+      - *Wrong meanings, corrected.*
+        - The check (`Core/Check.lean`, `Linked/Link.lean`): the limit of the parameters
+          of a kernel (32764 bytes from PTX 8.1, 4352 before); `.reqntid` with
+          `.maxntid`, `.maxclusterrank` with `.reqnctapercluster`, `.blocksareclusters`
+          without what it needs, `.noreturn` with return parameters (`badDirectives`);
+          the state space of a `.ptr`; an opaque variable in an initializer; an open
+          size only in a last parameter of `.b8`; directives that agree between a
+          declaration and the definition; of two `.extern` declarations the one that
+          gives the size.
+          Second reading: the directives that are compared are those of the prototype
+          of a device function (`.noreturn`, `.abi_preserve`, `.abi_preserve_control`;
+          `Function.promises`), as part of the signature, so that an alias cannot drop
+          `.noreturn` either and a kernel's launch directives are left alone;
+          `.noreturn` is not for a kernel; the parameters are counted with what their
+          alignment puts between them, and the limit is asked of the launch too
+          (`Launch.paramsOk`); two declarations of one variable agree in their
+          attributes; a version above 9.5 does not pass the check.
+        - Scope (`LModule.inScope`): PTX 7.0 to 9.5 and not above; no variable declared
+          `.unified`.
+        - Calls (`Step/Call.lean`): a return from a function that says `.noreturn` is
+          undefined, and a prototype with `.noreturn` goes with such a function only; a
+          constant passed to a call must be a number the type of the parameter has
+          (`Const.represented`; second reading: by the sign of the constant and of the
+          type, so `-1` is none for `.u32`, and a finite double that rounds to an
+          infinity is none for `.f32`).
+        - `%smid` is held below `%nsmid` by the handler, and below `2^32 - 1` where the
+          launch does not list it (second reading); `%nwarpid` is not 0.
+        - Layout: the window a variable lies in begins at a multiple of its alignment
+          (static variables, kernel parameters, frame variables).
+        - `cp.async`: the copies of a group are compared where their bytes lie, after
+          the address is cut to the width of the state space.
+        - Trace: every use of an `mbarrier` object is a load of its bytes, so that its
+          initialization has to be visible to the thread that uses it; two operations
+          of the asynchronous proxy are ordered only if they are of one CTA; a group
+          step records the loads of what its members read to meet, as weak loads
+          (second reading: such a load may have read what the program itself stored
+          and the step dropped), no store, and no meeting if a part fails.
+        - `Trust`: the third part `Settles`, and three more items in the list of what
+          is taken on faith (the definitions and the syntax tree; warps by linear index
+          and the slices of a cluster; that A1 is about the device's own order of
+          `fence.sc` and its own observations).
+        - `mov` of the address of a function with `.b64`: not defined (the spec names
+          `.u32` and `.u64`).
+      - *The fuzzer.* `instrfuzz` passed any integer constant to a call, which the
+        device cuts; 141 of 200 programs then had no meaning in the model. It now
+        generates constants the type of the parameter has; 200 of 200 agree.
+      - *Not read again*: the corrections of the second reading. A third reading of
+        those is due before the lock (step 4).
+      - *Lock risks*, places where a family still to come needs a definition of the
+        core. Decided with the user on 2026-12-04: the four small ones are closed, the
+        other nine are outside this version (`docs/design.md`, 11).
+        - Closed: the read of an atomic reduction completes no acquire pattern
+          (`Access.red`, `Trace.Op.red`); a meeting can order memory
+          (`Collective.orders`, `Event.group`, for `bar.warp.sync`); a barrier
+          reduction can write one component of a register (`Brought.comp`, and the
+          handler checks the register); a program can ask for the size of an element
+          of a variable (`Ctx.elems`), which an array element as an operand needs.
+        - Outside this version: bulk copies in groups of their own and
+          `wait_group.read`; `mbarrier` objects of another CTA, `.multicast`;
+          `st.async`, `red.async`; `tensormap` and the tensor copies; `.ignore_oob`;
+          `mbarrier.layout::v1`; an aligned barrier under a guard and a counted
+          unaligned barrier with an exited lane; the byte selectors of the video
+          instructions, `.unified` on an address, the readonly proxy; `prefetch` with
+          `valid_addr`; `mma.sync` on a warp that is not full; `trace.mark` with a
+          metadata label.
+      - *Known, and left as it is.* One of these is not on the safe side: the model
+        gives a meaning where the spec gives none.
+        - A state of an `mbarrier` and a saved stack pointer are known by their bits, so
+          a program that compares two before it uses the older is given a meaning the
+          spec does not give. A device cannot tell the two apart either, so a theorem
+          about such a program is true of the device and not of the spec.
+        The others are on the safe side: the model gives no meaning, or has more
+        layouts or more answers than the device.
+        - `Op.morallyStrong` has not the case "related in program order" of 8.7; it is
+          asked of operations of different agents only;
+        - a delivery of the system at an `mbarrier` object is no use of the object in
+          the trace, so one that comes just before an invalidation is not held against
+          it; a signal left pending at an invalidation is refused by the step;
+        - `bar.warp.sync`, as `elect.sync` below, with a lane named that has exited;
+        - that a variable an index is applied to is an array is not seen by a decoder
+          or a program (`Ctx.elems` has the size of an element); a check after linking
+          can see the declaration;
+        - an `.extern` shared array of no bytes can be placed on a static variable when
+          the launch has no dynamic shared memory;
+        - the alignment a `.ptr` parameter promises is not asked of the argument; a
+          theorem that needs it asks for it;
+        - the sizes of shared memory the environment reports can be 128 bytes off at a
+          boundary of the allocation unit;
+        - a barrier without a count and one with the count of the whole CTA are two
+          counts at one barrier, which is undefined here;
+        - `elect.sync` with a lane named that has exited: to be left undefined by the
+          instruction, since the group meets without that lane;
+        - a second `cp.async` to a destination without a group between the two is
+          undefined here, also where an `mbarrier` wait came between;
+        - `stackrestore` of a pointer whose allocation an earlier restore freed is
+          undefined here;
+        - two operations that share a byte and begin at different addresses are
+          compared as overlapping (a reading of 8.9.5).
+      - *Not tested yet*: the return from a `.noreturn` function and a prototype with
+        `.noreturn`, the bounds of `%smid` and `%nwarpid`, the alignment of a window, a
+        copy group with two addresses of one location, a reduction into a component,
+        `Ctx.elems`, the choice among `.extern` declarations, `Settles`, and what a
+        group step records where an offer stores or a part fails, have no example of
+        their own; the rules of the check, the scope and the trace have
+        (`Tests/Core/Variables.lean`, `Tests/Instructions/Fence.lean`). An older example
+        that calls a function with an open `.u32` parameter accepted
+        (`Tests/Instructions/Call.lean`) goes through the rules around calls only and
+        not through the check of declarations.
 - [ ] 4. The lock: the CI workflow run on GitHub, and a check that rejects a change to a
       definition under `PTXLean/Core` (a file of lemmas can still be added)
 

@@ -37,8 +37,8 @@ named. `Step.movers` are the threads a step can change: those it advances, and f
 barrier that completes also the threads whose arrival it takes without moving them, one
 that has gone on and one that has exited among them. A thread no step of a run changes is
 as it was (`Run.Unmoved`, `Run.exec_thread_of_unmoved`). In a module without
-a collective instruction every step advances the thread that names it and no other
-(`Step.Plain`).
+a collective instruction and without an instruction a thread can wait at (a barrier)
+every step advances the thread that names it and no other (`Step.Plain`).
 
 **Waiting.** A thread at a collective instruction cannot step until the threads it names
 have arrived (`Step.ready`). A schedule that names it before that is no behaviour: it
@@ -64,10 +64,11 @@ the oracle of the first state.
 launch that ends does so in one state, and every behaviour is a prefix of that run
 (`Run/Lemmas.lean`). No fairness is needed for that.
 
-Not here yet: steps of the environment, and waiting in a later phase of an instruction; a
-schedule will then name transitions of these kinds too. Nothing says yet that every thread
-that can step is given a turn (fairness), which a statement that a launch of several
-threads ends will need.
+A thread that waits at a barrier is resumed by a step in a later phase of its instruction,
+and the step that completes a barrier moves every thread that waited there (`Step.resume`).
+Not here, and outside this version (`docs/design.md`, 11): steps of the environment, and
+fairness. Nothing says that every thread that can step is given a turn, so no statement
+says that a launch of several threads ends; `Trust.Runs` says that it can.
 -/
 
 @[expose] public section

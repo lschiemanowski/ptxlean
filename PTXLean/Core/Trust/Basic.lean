@@ -15,7 +15,7 @@ below.
 
 `Meets sem m pre post`: the kernel of the module `m` meets the contract with the
 precondition `pre`, on the launch and the memory it starts with, and the postcondition
-`post`, on the machine at the end. It has two halves.
+`post`, on the machine at the end. It has three parts.
 
 * `Runs`: **what the runs do.** From the start of every launch that satisfies `pre`,
   under every oracle and every schedule: the run does not fail (no undefined behaviour,
@@ -24,6 +24,14 @@ precondition `pre`, on the launch and the memory it starts with, and the postcon
   some answers of the oracle from there on.
 * `Traces`: **what the traces show.** The trace of every such run is `Trace.Synchronized`
   and `Trace.Uniform`.
+* `Settles`: **nothing is left pending.** When every thread has exited, no `mbarrier`
+  object of the launch has a signal that is pending. A signal that is pending is one the
+  system delivers at a time of its own, and the model checks a delivery only when an
+  operation on the object asks for it; one that is never asked for is never checked. So
+  a kernel that returns with an arrival of the system pending in a phase in which no
+  arrival is legal would pass `Runs`, and on the device the arrival comes
+  (9.7.15.16.5.1; found in a review). This asks more than is needed: a signal whose
+  delivery is legal in every order could stay.
 
 "Can be finished" and not "ends": fairness is not in the model, so a schedule that never
 gives a waiting thread its turn, or an oracle that answers "not yet" to a thread that
@@ -59,22 +67,31 @@ the functions it can reach through the names in the code, on a path that is take
 not, and the frame variables of the kernel. A function reached only through an address
 loaded from memory is not among them.
 
-**Proved, for a kernel.** `Runs` and `Traces`.
+**Proved, for a kernel.** `Runs`, `Traces` and `Settles`.
 
 **Taken on faith.** Lean does not check these; each has what backs it.
 
+0. *The definitions.* Lean checks the proofs, not that the definitions say what PTX is:
+   the core, and each instruction's definition, which decides what the instruction does
+   and which answers of the oracle it allows. And a theorem is about a module as a syntax
+   tree; the text that is assembled is printed from the tree, and that the two say the
+   same is tested on what is printed and not proved. There is no parser yet.
 1. *The binary.* The model is of a module assembled without the optimizer (`ptxas -O0`)
    and loaded as that binary. Backed by the differential tests (`lake exe instrfuzz`,
    `scripts/probes`), and by `docs/deviations.md` for the forms where the device was seen
    to differ, which are not defined here. Where the spec does not say, the model has what
    the test device was seen to do: memory is little-endian, the elements of a vector lie
-   in order, `.ftz` has its boundary after rounding (`docs/design.md`, 12). And the device
+   in order, `.ftz` has its boundary after rounding, the threads of a block are in warps
+   by their linear index, and the shared memories of the CTAs of a cluster lie one slice
+   apart (`docs/design.md`, 12). And the device
    runs a thread at times the spec does not allow (`docs/deviations.md`, D5); the model
    does not fix when a thread runs, so it has both.
 2. *Memory (assumption A1).* For an execution whose trace is synchronized, the memory
    model of the spec (chapter 8) allows no outcome but those of the model, which executes
    one step after the other. `Traces` is the premise of this; the conclusion is not
-   proved. It includes that an asynchronous copy, which the model performs when it is
+   proved. The trace takes the order of the `fence.sc` operations and which write a read
+   observes from the run of the model, so the assumption includes that an execution of
+   the device is one of these runs with its own such order and its own observations. It includes that an asynchronous copy, which the model performs when it is
    initiated, is observed as that by a synchronized execution: by what the threads load,
    and by memory once a wait has seen the copy complete. It does not include the bytes of
    a destination that no wait has seen complete, so a postcondition that speaks of those,
@@ -92,9 +109,9 @@ loaded from memory is not among them.
    approximate result, where the frame of a call lies, when the completion of a copy is
    delivered) is an answer of the oracle. The model refuses an answer where the
    instruction or the launch gives a bound: the results an approximate instruction
-   allows, and for the floating-point `mma.sync` a bound the launch lists
-   (`Launch.accuracy`), which a theorem asks for in `pre`. Elsewhere it takes any answer
-   of the right width (`%smid`, the bits of a NaN). That the device's answers are within
+   allows, `%smid` below `%nsmid`, and for the floating-point `mma.sync` a bound the
+   launch lists (`Launch.accuracy`), which a theorem asks for in `pre`. Elsewhere it
+   takes any answer of the right width (the bits of a NaN). That the device's answers are within
    the bounds is assumed; the bound for `mma.sync` was measured on one device. Where the
    model takes any answer, a theorem about every oracle covers more than the device
    does. A theorem that needs a bound the model does not hold the oracle to cannot be
@@ -103,7 +120,11 @@ loaded from memory is not among them.
 5. *Storage.* The assembler keeps every variable an instruction names (`Begins.placed`),
    and the device puts the frames of calls and the stack where the model can: the model
    has more layouts than the device (a callee's stack anywhere in the local window), so a
-   statement about every layout of the model covers the device's. And the device has room
+   statement about every layout of the model covers the device's. One restriction on
+   layouts is the model's own: a variable lies at a multiple of its alignment in its
+   window and the window begins at one, where the spec asks only that its address is one
+   (5.4.5); a device that aligns the address with neither is not covered for alignments
+   above 16. And the device has room
    for them: in the model a call or an `alloca` for which the local window has no room
    has no answer, and so no behaviour; that the stack of the device is as large as the
    model's window is not known.
@@ -161,11 +182,22 @@ def Traces (sem : Semantics Form) (m : LModule Form) (pre : Launch → Start →
       Trace.Synchronized (Trace.ofRun sem m ids ⟨M, oracle⟩) ∧
         Trace.Uniform (threads l) (Trace.ofRun sem m ids ⟨M, oracle⟩)
 
+/-- No signal is pending at an `mbarrier` object of the machine, in any CTA. -/
+def quiet (M : Machine) : Bool := M.ctas.all (·.mbars.quiet)
+
+/-- **Nothing is left pending.** Where a run from the start of a launch that satisfies
+`pre` has every thread exited, no `mbarrier` object has a signal that is pending. -/
+def Settles (sem : Semantics Form) (m : LModule Form) (pre : Launch → Start → Prop) : Prop :=
+  ∀ l st M, Begins m l st M → pre l st → ∀ oracle ids s',
+    Run.Behaves sem m ids ⟨M, oracle⟩ (.ok s') → s'.machine.done = true →
+      quiet s'.machine = true
+
 /-- **The kernel meets its contract.** What a theorem about a kernel has to establish. -/
 structure Meets (sem : Semantics Form) (m : LModule Form) (pre : Launch → Start → Prop)
     (post : Launch → Start → Machine → Prop) : Prop where
-  runs   : Runs sem m pre post
-  traces : Traces sem m pre
+  runs    : Runs sem m pre post
+  traces  : Traces sem m pre
+  settles : Settles sem m pre
 
 end Trust
 

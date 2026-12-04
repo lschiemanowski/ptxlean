@@ -89,7 +89,8 @@ theorem run_perform {ι : Type} (e : Eff ι) (s : Exec) :
 theorem run_ctx (s : Exec) :
     run d id Sem.ctx s =
       .ok ({ config := d.config, windows := s.machine.launch.layout.windows,
-             funcs := s.machine.launch.layout.funcs, tables := d.tables }, s) := by
+             funcs := s.machine.launch.layout.funcs, tables := d.tables,
+             elems := d.elems }, s) := by
   rw [Sem.ctx, run_perform]; rfl
 
 theorem run_readReg (r : RegRef) {s : Exec} {t : Thread} (hr : d.hasReg r = true)
@@ -821,14 +822,17 @@ theorem handle_ok {ι : Type} (e : Eff ι) {s s' : Exec} {x : ι}
       | ok t' => rw [ha] at h; cases h; exact touched_set _ ht fun hq => by simp [Eff.quiet] at hq
   | bring a count aligned b =>
     simp only [handle] at h
-    cases ht : thread id s with
-    | error err => rw [ht] at h; cases h
-    | ok t =>
-      rw [ht] at h
-      simp only [Except.bind] at h
-      cases ha : arrived id a count aligned true t s.machine with
-      | error err => rw [ha] at h; cases h
-      | ok t' => rw [ha] at h; cases h; exact touched_set _ ht fun hq => by simp [Eff.quiet] at hq
+    split at h
+    · cases ht : thread id s with
+      | error err => rw [ht] at h; cases h
+      | ok t =>
+        rw [ht] at h
+        simp only [Except.bind] at h
+        cases ha : arrived id a count aligned true t s.machine with
+        | error err => rw [ha] at h; cases h
+        | ok t' =>
+          rw [ha] at h; cases h; exact touched_set _ ht fun hq => by simp [Eff.quiet] at hq
+    · cases h
   | initiate dst n =>
     simp only [handle] at h
     cases ht : thread id s with
@@ -859,7 +863,15 @@ theorem handle_ok {ι : Type} (e : Eff ι) {s s' : Exec} {x : ι}
       split at h
       · cases h; exact same rfl
       · by_cases hv : (r.source == SpecialReg.Source.varying) = true
-        · simp only [hv, ↓reduceIte] at h; exact asked (c := .bits r.type.width) h
+        · simp only [hv, ↓reduceIte, Except.bind] at h
+          cases ho : askBits r.type.width s with
+          | error err => rw [ho] at h; cases h
+          | ok v =>
+            rw [ho] at h
+            simp only at h
+            split at h
+            · cases h
+            · cases h; exact asked (c := .bits r.type.width) ho
         · simp only [hv] at h; cases h
   | activemask =>
     simp only [handle] at h

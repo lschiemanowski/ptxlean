@@ -48,7 +48,9 @@ def decodeNat (f : FloatFormat) (c : Nat) : FVal :=
 /-- The value of an encoding held in a bit vector. -/
 def decode (f : FloatFormat) {n : Nat} (x : BitVec n) : FVal := f.decodeNat x.toNat
 
-/-- The encoding of a value, if the format has one and it is unique. -/
+/-- The encoding of a value, if the format has one and it is unique; none for a NaN in
+any format, also in one that has a single NaN (`.ue8m0`: `0xff`). The caller supplies the
+bits of a NaN. -/
 def encode? (f : FloatFormat) : FVal → Option Nat
   | .nan => none
   | .inf neg =>

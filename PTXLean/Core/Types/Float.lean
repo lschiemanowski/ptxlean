@@ -9,15 +9,16 @@ public import PTXLean.Core.Types.Basic
 Which `FloatFormat` each PTX floating-point type uses (spec 5.2.1 and 5.2.3), and the value
 of the fixed-point type `.s2f6` (5.2.4).
 
-The spec gives field widths and says which formats lack infinity or NaN. Three points it
-leaves open were settled by decoding every encoding on a GPU (`scripts/probes/`):
+The spec gives field widths, says which formats lack infinity or NaN, and gives the two
+NaN encodings of `.e4m3`, `0x7f` and `0xff` (5.2.3). What it leaves open was settled by
+decoding every encoding on a GPU (`scripts/probes/`), which also confirmed what it says:
 
 * the formats without NaN treat the largest exponent as an ordinary exponent;
-* `.e4m3` has NaN only at `0x7f` and `0xff`, and ordinary numbers elsewhere in that binade;
+* `.e4m3` has ordinary numbers elsewhere in the binade of its two NaNs;
 * `.ue8m0` has neither zero nor subnormals: exponent field `E` stands for `2^(E-127)`.
 
-`.ue4m3` and `.ue5m3` could not be run (they need a PTX version later than the local
-toolkit's); they are taken to be `.e4m3`-like without the sign bit.
+`.ue4m3` and `.ue5m3` were not run: no probe of the project has them. They are taken to
+be `.e4m3`-like without the sign bit, and that layout is not verified.
 -/
 
 @[expose] public section

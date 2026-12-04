@@ -73,8 +73,13 @@ inductive CheckError where
   | badShape (where_ name : String)
   /-- An initializer where none is allowed, or one that does not fit the declaration. -/
   | badInit (where_ name : String)
-  /-- A kernel with a return value, or a function or prototype with more than one. -/
+  /-- A kernel with a return value, or a function or prototype with more than one; a
+  parameter with an open size that is not the last, or not an array of `.b8`; or a kernel
+  whose parameters take more bytes than PTX allows. -/
   | badSignature (where_ : String)
+  /-- Directives of a function that do not go together, or one that lacks another it
+  needs. -/
+  | badDirectives (where_ : String)
   /-- A declaration whose type is not available. -/
   | unavailableType (where_ name : String) (feature : Feature)
   /-- Instruction `pc` of a function uses a feature that is not available. -/
@@ -117,14 +122,20 @@ def badOptions (m : Module) : Option Arch :=
     | none      => false
   ((all.find? noMap).or (all.find? otherMode)).map (·.arch)
 
-/-- A declaration has a legal type and legal alignments. A predicate must be a register. -/
+/-- A declaration has a legal type and legal alignments, and a `.ptr` attribute names a
+state space a pointer can point into. A predicate must be a register. -/
 def declOk (d : VarDecl) : Bool :=
   (match d.type with
     | .data t => t.valid && (d.space == .reg || t.base != .pred)
     | _       => true) &&
   alignOk d.align &&
   (match d.ptr with
-    | some p => alignOk p.align
+    | some p =>
+      alignOk p.align &&
+      -- ".space = { .const, .global, .local, .shared }" (5.1.6.3)
+      (match p.space with
+        | none    => true
+        | some sp => sp == .const || sp == .global || sp == .local || sp == .shared)
     | none   => true)
 
 /-- The linking directive of a declaration is allowed where it stands: none inside a
@@ -242,16 +253,62 @@ def regParamOk (d : VarDecl) : Bool :=
   | .reg, .data t => decide (32 ≤ t.width)
   | _, _          => true
 
+/-- A size is left open in the last parameter only, and that one is an array of `.b8`: "the
+last parameter in the parameter list may be a `.param` array of type `.b8` with no size
+specified" (11.3.2). `ptxas` accepts other element types. -/
+def openParamsOk : List VarDecl → Bool
+  | []      => true
+  | [d]     =>
+    d.shape?.isSome ||
+      (match d.type with
+        | .data t => t.base == .b8 && t.len == 1
+        | _       => false)
+  | d :: ds => d.shape?.isSome && openParamsOk ds
+
+/-- The most bytes the parameters of a kernel can take: "the maximum memory size supported
+by PTX for normal (non-opaque type) parameters is 32764 bytes", from PTX 8.1 on, and 4352
+bytes before (11.3.1). -/
+def paramLimit (v : Version) : Nat := v.paramLimit
+
+/-- The bytes the parameters of data types take when they are laid out in order, each at
+the next multiple of its alignment. A device may lay them out otherwise; where the
+parameters of a launch lie is asked again of the launch (`Launch.paramsOk`). -/
+def paramBytes (params : List VarDecl) : Nat :=
+  params.foldl (fun off d =>
+    let a := max 1 (d.alignment.getD 1)
+    (off + a - 1) / a * a + d.size?.getD 0) 0
+
 /-- What is wrong with a list of return parameters and one of input parameters, if
 anything. There is at most one return value (the ABI), and a kernel has none; a register
-among them has at least 32 bits. -/
+among them has at least 32 bits; only the last input parameter may have an open size; and
+the parameters of a kernel fit the limit of the version. -/
 def signatureError (table : FeatureTable) (cfg : Config) (kind : FuncKind) (fn : String)
     (ret params : List VarDecl) : Option CheckError :=
   if ret.length > 1 || (kind == .entry && !ret.isEmpty) ||
-      !(ret ++ params).all regParamOk then some (.badSignature fn) else
+      !(ret ++ params).all regParamOk || (kind == .func && !openParamsOk params) ||
+      (kind == .entry && decide (paramLimit cfg.version < paramBytes params)) then
+    some (.badSignature fn) else
   (ret.findSome? (declError table cfg .funcRet fn)).or
     (params.findSome?
       (declError table cfg (if kind == .entry then .entryParam else .funcParam) fn))
+
+/-- The directives of a function go together.
+
+* "The `.reqntid` directive cannot be used in conjunction with the `.maxntid` directive"
+  (11.5.3), and "the `.maxclusterrank` directive cannot be used in conjunction with the
+  `.reqnctapercluster` directive" (11.5.10).
+* "`.blocksareclusters` directive is only allowed for `.entry` functions and also needs
+  `.reqntid` and `.reqnctapercluster` directives to be specified" (11.9.1).
+* "`.noreturn` directive cannot be specified on functions which have return parameters"
+  (11.3.2), and it is a directive of device functions: a kernel has no caller to return
+  to (11.5.6). -/
+def directivesOk (kind : FuncKind) (ret : List VarDecl) (tuning : List Tuning) : Bool :=
+  let has (n : String) : Bool := tuning.any (·.name == n)
+  !(has "reqntid" && has "maxntid") &&
+  !(has "maxclusterrank" && has "reqnctapercluster") &&
+  (!has "blocksareclusters" ||
+    (kind == .entry && has "reqntid" && has "reqnctapercluster")) &&
+  !(has "noreturn" && (!ret.isEmpty || kind == .entry))
 
 /-- Check the declarations in a function body in order, those of its `.callprototype`
 directives included, following its `.target` directives. The result is the configuration in
@@ -263,7 +320,8 @@ def body (table : FeatureTable) (fn : String) : List Stmt → Config → Except 
     match declError table cfg .body fn d with
     | some e => .error e
     | none   => body table fn rest cfg
-  | .callPrototype _ ret params _ :: rest, cfg =>
+  | .callPrototype _ ret params tuning :: rest, cfg =>
+    if !directivesOk .func ret tuning then .error (.badDirectives fn) else
     match signatureError table cfg .func fn ret params with
     | some e => .error e
     | none   => body table fn rest cfg
@@ -278,6 +336,7 @@ def declarations (table : FeatureTable) : List Item → Config → Option CheckE
     | none   => declarations table rest cfg
   | .func f :: rest, cfg =>
     if f.linkage == .common then some (.badLinkage "" f.name) else
+    if !directivesOk f.kind f.ret f.tuning then some (.badDirectives f.name) else
     match signatureError table cfg f.kind f.name f.ret f.params with
     | some e => some e
     | none   =>
@@ -311,6 +370,20 @@ def firstUnavailable (table : FeatureTable) (d : Decoder Form) (f : LFunction Fo
   ((f.body.getD []).zipIdx).findSome? fun (s, pc) =>
     ((features d s).find? fun ft => !table.available s.config ft).map fun ft => (pc, ft)
 
+/-- A variable whose initializer names an opaque variable of the module: "opaque variables
+may not appear in initializers, e.g., to initialize a pointer to an opaque variable"
+(5.3). -/
+def opaqueInit (lm : LModule Form) : Option String :=
+  let isOpaque (r : VarRef) : Bool :=
+    r.scope == .module && (lm.vars[r.idx]?).any fun w =>
+      match w.decl.type with
+      | .data _ => false
+      | _       => true
+  ((lm.vars ++ lm.funcs.flatMap (·.vars)).find? fun v =>
+    v.init.any fun
+      | .var r _ _ _ => isOpaque r
+      | _            => false).map (·.name)
+
 /-- The features of one linked function. -/
 def function (table : FeatureTable) (d : Decoder Form) (f : LFunction Form) :
     Except CheckError Unit :=
@@ -323,6 +396,8 @@ end Check
 /-- Check a module against an instruction set (`d`) and a feature table, and link it. -/
 def check {Form : Type u} (table : FeatureTable) (d : Decoder Form) (m : Module) :
     Except CheckError (LModule Form) :=
+  -- a version above 9.5 is none the spec this follows describes (11.1.1)
+  if decide ((⟨9, 5⟩ : Version) < m.version) then .error (.badTarget m.target.arch m.version) else
   match Check.firstBad (·.validAt m.version) (Check.targets m) with
   | some a => .error (.badTarget a m.version)
   | none =>
@@ -334,7 +409,10 @@ def check {Form : Type u} (table : FeatureTable) (d : Decoder Form) (m : Module)
     | none =>
       match link d m with
       | .error e => .error (.link e)
-      | .ok lm => (lm.funcs.forM (Check.function table d)).map fun _ => lm
+      | .ok lm =>
+        match Check.opaqueInit lm with
+        | some name => .error (.badInit "" name)
+        | none      => (lm.funcs.forM (Check.function table d)).map fun _ => lm
 
 /-- A module that passes the check is the module linked: the check adds conditions, and
 does not change what is run. So a statement about the linked module of a text that passes
@@ -350,10 +428,14 @@ theorem link_of_check {Form : Type u} {table : FeatureTable} {d : Decoder Form} 
       · cases h
       · split at h
         · cases h
-        · rename_i lm' hl
-          cases hf : lm'.funcs.forM (Check.function table d) with
-          | error e => rw [hf] at h; cases h
-          | ok u => rw [hf] at h; cases h; exact hl
+        · split at h
+          · cases h
+          · rename_i lm' hl
+            split at h
+            · cases h
+            · cases hf : lm'.funcs.forM (Check.function table d) with
+              | error e => rw [hf] at h; cases h
+              | ok u => rw [hf] at h; cases h; exact hl
 
 /-- The module is valid under the instruction set and feature table. -/
 def Module.Valid {Form : Type u} (table : FeatureTable) (d : Decoder Form) (m : Module) : Prop :=

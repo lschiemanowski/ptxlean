@@ -176,10 +176,23 @@ def sameParam (d e : VarDecl) : Bool :=
 def sameParams (ds es : List VarDecl) : Bool :=
   ds.length == es.length && (ds.zip es).all fun (d, e) => sameParam d e
 
+/-- The directives of a device function that are part of its prototype: `.noreturn` and
+the two that say how many registers it preserves (11.3.2). Those of a kernel are about
+its launch and are not compared. -/
+def promises (f : Function) : List Tuning :=
+  if f.kind == .func then
+    f.tuning.filter fun t =>
+      t.name == "noreturn" || t.name == "abi_preserve" || t.name == "abi_preserve_control"
+  else []
+
 /-- Two functions have the same signature: both kernels or both device functions, with
-return values and parameters that agree. Linkage is not part of it. -/
+return values and parameters that agree, and for device functions the same directives of
+the prototype: "directives, if any specified, for a function, e.g. `.noreturn`, must be
+specified consistently between function declaration and definition" (11.3.2). Linkage is
+not part of it. -/
 def sameSignature (f g : Function) : Bool :=
-  f.kind == g.kind && sameParams f.ret g.ret && sameParams f.params g.params
+  f.kind == g.kind && sameParams f.ret g.ret && sameParams f.params g.params &&
+    f.promises.all (g.promises.contains ·) && g.promises.all (f.promises.contains ·)
 
 end Function
 

@@ -326,14 +326,17 @@ example : verdictOf
 example : verdictOf
     [ins "call" [] [.parens [.ident "%d"], r "wide", .parens [.imm (.int 4886718345)]]]
     = .accepted := by decide +kernel
--- call-const-negative
+-- call-const-negative: PART: `ptxas` takes it. The parameter is unsigned, and `-1` is no
+-- number of its type (`Const.represented`)
 example : verdictOf
     [ins "call" [] [.parens [.ident "%r"], r "inc", .parens [.ident "%r", .imm (.un .neg (.int 1))]]]
-    = .accepted := by decide +kernel
--- call-const-too-big: a constant is cut to the type
+    = .invalid := by decide +kernel
+-- call-const-too-big: PART: `ptxas` takes it and cuts it to the type. An argument is "a
+-- constant that can be represented in the type of the formal parameter" (7.1), and this
+-- one is another number when cut (`Const.represented`; found in a review)
 example : verdictOf
     [ins "call" [] [.parens [.ident "%r"], r "inc", .parens [.imm (.int 4886718345), .ident "%r2"]]]
-    = .accepted := by decide +kernel
+    = .invalid := by decide +kernel
 -- call-const-float-for-u32
 example : verdictOf
     [ins "call" [] [.parens [.ident "%r"], r "inc", .parens [.ident "%r", .imm (.float 1.5)]]]

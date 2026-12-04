@@ -213,7 +213,9 @@ def fundamental : List DataType :=
 
 def isFundamental (t : DataType) : Bool := fundamental.contains t
 
-/-- Every data type the spec names, with its name (without the leading dot). -/
+/-- The data types of registers and variables the spec names, with their names (without
+the leading dot). Not the names that are element types of an instruction only, such as
+`.b4x16` of the tensor instructions (5.5.1): a modifier is text, and a decoder reads it. -/
 def named : List (String × DataType) :=
   [("pred", pred),
    ("b8", b8), ("b16", b16), ("b32", b32), ("b64", b64), ("b128", b128),

@@ -611,7 +611,10 @@ def broughtValues (ps : List (Nat × Arrival)) : List Bool :=
 def reduceOne (c : Nat) (vs : List Bool) (M : Machine) (y : Nat × Arrival) : Machine :=
   match y.2.brings, M.thread? ⟨c, y.1⟩ with
   | some b, some th =>
-    M.setThread ⟨c, y.1⟩ (th.writeReg b.dst (BitVec.ofNat _ (b.op.result vs)))
+    M.setThread ⟨c, y.1⟩ (th.modifyTop fun f =>
+      match b.comp with
+      | none   => f.writeReg b.dst (BitVec.ofNat _ (b.op.result vs))
+      | some i => f.writeComp b.dst i (BitVec.ofNat _ (b.op.result vs)))
   | _, _            => M
 
 /-- **The machine with the reduction of a completing barrier performed**: "the `c`

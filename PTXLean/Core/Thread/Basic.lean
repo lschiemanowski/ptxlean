@@ -53,8 +53,8 @@ device keeps the two differently, and one cannot read the flag of the other.
 frame of the caller remembers where the instruction wants the return values (`rets`), so
 that the return of the callee can put them there.
 
-Not here yet: memory a call allocates while it runs (`alloca`) and the stack pointer. They
-come with those instructions, as further regions the frame owns.
+Memory a call allocates while it runs (`alloca`) and the stack pointer are with the frame
+(`Frame.stack`).
 -/
 
 @[expose] public section
@@ -214,7 +214,8 @@ def fits (f : LFunction Form) (w : Windows) (rs : List (Option Region)) : Bool :
         | some n => r.size == n
         | none   => true) &&
       r.base % (v.decl.alignment.getD 1) == 0 &&
-      decide (r.base + r.size ≤ w.local.size)
+      (decide (r.base + r.size ≤ w.local.size) &&
+        w.local.base % (v.decl.alignment.getD 1) == 0)
 
 /-- Every variable that lives in the frame has a region. -/
 def complete (f : LFunction Form) (rs : List (Option Region)) : Bool :=
@@ -258,11 +259,13 @@ def RedOp.result : RedOp → List Bool → Nat
 
 /-- **What a thread brings to a barrier to be reduced** (`bar.red`): the reduction, its
 predicate ("or its complement": the instruction has said which), and the register the
-result goes to when the barrier completes. -/
+result goes to when the barrier completes, or the one component of it (`comp`), with the
+others kept. -/
 structure Brought where
   op    : RedOp
   value : Bool
   dst   : RegRef
+  comp  : Option Nat := none
 deriving DecidableEq, Repr
 
 /-- **An arrival at a barrier of the CTA** (9.7.15.1): which of the sixteen barriers, the

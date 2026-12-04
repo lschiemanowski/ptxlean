@@ -215,8 +215,15 @@ example : verdict [kernel [.decl (var .param u32 "a" [none]), ret]]
 -- open-kernel-parameter
 example : verdict [func "k" [var .param u32 "a" [none]] body (kind := .entry)]
     = some (.badShape "k" "a") := by decide +kernel
--- open-function-parameter
-example : verdict [func "f" [var .param u32 "a" [none]] body] = none := by decide +kernel
+-- open-function-parameter: "the last parameter in the parameter list may be a `.param`
+-- array of type `.b8` with no size specified" (11.3.2). `ptxas` takes other element types;
+-- the check follows the spec. (Found in a review.)
+example : verdict [func "f" [var .param u32 "a" [none]] body] = some (.badSignature "f") := by
+  decide +kernel
+example : (verdict [func "f" [var .param b8 "a" [none]] body],
+    verdict [func "f" [var .reg u32 "n", var .param b8 "a" [none]] body],
+    verdict [func "f" [var .param b8 "a" [none], var .reg u32 "n"] body])
+    = (none, none, some (.badSignature "f")) := by decide +kernel
 -- open-function-return
 example : verdict [func "f" [] body (ret := [var .param u32 "r" [none]])]
     = some (.badShape "f" "r") := by decide +kernel
@@ -549,5 +556,104 @@ example : fits [x4, .var (var .const u16 "c" [some 2] (ints [0xbeef, 0x6162])),
   decide +kernel
 example : (checked sample.items).map (fun m => (layoutOf m).admissible m) = some true := by
   decide +kernel
+
+/-! ### Rules found missing in the review of the whole core (2026-12-04)
+
+Each is a rule of the spec the check did not have; `ptxas` enforces some of them and not
+others, and the check follows the spec where `ptxas` takes more. -/
+
+/-- A kernel `k` with these directives and parameters. -/
+def entry (tuning : List Tuning) (params : List VarDecl := []) : Item :=
+  .func { kind := .entry, name := "k", params, tuning, body := some [ret] }
+
+/-- A device function `f` with these directives and return parameters; a declaration
+if it has no body. -/
+def fnWith (tuning : List Tuning) (rets : List VarDecl := []) (body : Option (List Stmt) := some [ret]) :
+    Item :=
+  .func { kind := .func, name := "f", ret := rets, tuning, body }
+
+/-- The function under another name. -/
+def rename (name : String) : Item → Item
+  | .func f => .func { f with name }
+  | i       => i
+
+/-- A kernel parameter that is a pointer into a state space. -/
+def ptrTo (sp : StateSpace) : VarDecl :=
+  { var .param u64 "p" with ptr := some { space := some sp } }
+
+-- "The `.reqntid` directive cannot be used in conjunction with the `.maxntid` directive"
+-- (11.5.3); `.maxclusterrank` not with `.reqnctapercluster`; `.blocksareclusters` "also
+-- needs `.reqntid` and `.reqnctapercluster`" (11.9.1); each alone, or with what it needs,
+-- passes.
+example : (verdict [entry [⟨"reqntid", [32]⟩, ⟨"maxntid", [32]⟩]],
+    verdict [entry [⟨"maxclusterrank", [2]⟩, ⟨"reqnctapercluster", [2]⟩]],
+    verdict [entry [⟨"blocksareclusters", []⟩]],
+    verdict [entry [⟨"blocksareclusters", []⟩, ⟨"reqntid", [32]⟩, ⟨"reqnctapercluster", [2]⟩]],
+    verdict [entry [⟨"reqntid", [32]⟩]])
+    = (some (.badDirectives "k"), some (.badDirectives "k"), some (.badDirectives "k"), none,
+       none) := by decide +kernel
+-- "`.noreturn` directive cannot be specified on functions which have return parameters"
+-- (11.3.2), and a declaration and the definition say the same directives.
+example : (verdict [fnWith [⟨"noreturn", []⟩] [var .reg u32 "r"]],
+    verdict [fnWith [⟨"noreturn", []⟩] [] none, fnWith []],
+    verdict [fnWith [⟨"noreturn", []⟩] [] none, fnWith [⟨"noreturn", []⟩]])
+    = (some (.badDirectives "f"), some (.link (.inconsistentPrototypes "f")), none) := by
+  decide +kernel
+-- The parameters of a kernel take at most 32764 bytes from PTX 8.1 on, and 4352 before
+-- (11.3.1).
+example : (verdict [entry [] [var .param b8 "a" [some 32764]]] ⟨8, 1⟩ 80,
+    verdict [entry [] [var .param b8 "a" [some 32765]]] ⟨8, 1⟩ 80,
+    verdict [entry [] [var .param b8 "a" [some 4352]]] ⟨8, 0⟩ 80,
+    verdict [entry [] [var .param b8 "a" [some 4353]]] ⟨8, 0⟩ 80,
+    verdict [entry [] [var .param b8 "a" [some 4000], var .param u32 "b" [some 100]]] ⟨8, 0⟩ 80)
+    = (none, some (.badSignature "k"), none, some (.badSignature "k"),
+       some (.badSignature "k")) := by decide +kernel
+-- A `.ptr` attribute names a state space a pointer can point into (5.1.6.3).
+example : (verdict [entry [] [ptrTo .global]], verdict [entry [] [ptrTo .reg]],
+    verdict [entry [] [ptrTo .param]])
+    = (none, some (.badType "k" "p"), some (.badType "k" "p")) := by decide +kernel
+-- "Opaque variables may not appear in initializers" (5.3).
+example : verdict [.var (tex .global), gl u64 "p" (init := [adr "t"])]
+    = some (.badInit "" "p") := by decide +kernel
+/-- `.global .attribute(.unified(19, 95)) .u32 g` -/
+def unifiedVar : VarDecl :=
+  { var .global u32 "g" with attrs := [{ name := "unified", args := [.int 19, .int 95] }] }
+
+-- The model is for PTX 7.0 to 9.5: a module of a later version does not pass the check
+-- (and one that is only linked is not in scope, and so has no launch). A module with a
+-- variable declared `.unified`, which is read-only and loaded with a qualifier that is not
+-- defined, passes the check and is not in scope.
+example : ((check table toy (modOf [kernel [ret]] ⟨9, 5⟩ 80)).toOption.map (·.inScope),
+    (check table toy (modOf [kernel [ret]] ⟨10, 0⟩ 80)).toOption.map (·.inScope),
+    (check table toy (modOf [.var unifiedVar, kernel [ret]] ⟨9, 2⟩ 90)).toOption.map
+      (·.inScope))
+    = (some true, none, some false) := by decide +kernel
+example : (link toy (modOf [kernel [ret]] ⟨10, 0⟩ 80)).toOption.map (·.inScope) = some false := by
+  decide +kernel
+-- `.blocksareclusters` with one of the two it needs missing; `.noreturn` on a kernel,
+-- which has no caller to return to (11.5.6).
+example : (verdict [entry [⟨"blocksareclusters", []⟩, ⟨"reqntid", [32]⟩]],
+    verdict [entry [⟨"blocksareclusters", []⟩, ⟨"reqnctapercluster", [2]⟩]],
+    verdict [entry [⟨"noreturn", []⟩]])
+    = (some (.badDirectives "k"), some (.badDirectives "k"), some (.badDirectives "k")) := by
+  decide +kernel
+-- A kernel's directives are about its launch and are not compared between a declaration
+-- and the definition; those of a device function's prototype are.
+example : verdict [.func { kind := .entry, name := "k" }, entry [⟨"maxntid", [32]⟩]] = none := by
+  decide +kernel
+-- An alias has the prototype of the function it stands for (11.3.3), `.noreturn` included:
+-- else a call through the alias could return from a function declared not to.
+example : (verdict [fnWith [⟨"noreturn", []⟩] [] none |> rename "a", fnWith [], .alias "a" "f"],
+    verdict [fnWith [] [] none |> rename "a", fnWith [], .alias "a" "f"])
+    = (some (.link (.badAlias "a")), none) := by decide +kernel
+-- Two declarations of one variable agree in their attributes, so that which is kept does
+-- not decide whether it is `.unified`.
+example : (verdict [.var { unifiedVar with linkage := .extern },
+      .var { (var .global u32 "g") with linkage := .extern }]).isSome = true := by
+  decide +kernel
+-- The parameters of a kernel are counted with what their alignment puts between them.
+example : verdict [entry [] [{ (var .param b8 "a" [some 16382]) with align := some 16 },
+      { (var .param b8 "b" [some 16382]) with align := some 16 }]] ⟨8, 1⟩ 80
+    = some (.badSignature "k") := by decide +kernel
 
 end PTX.Tests.Variables

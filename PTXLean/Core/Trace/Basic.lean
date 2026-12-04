@@ -98,8 +98,9 @@ calls undefined, "modifying the source memory location [...] or reading from the
 destination memory location before the asynchronous operation completes" (9.7.10.28.1). The exit of a
 thread orders nothing here, although a barrier without a count completes when the last
 thread it waits for exits: fewer edges make `Synchronized` harder to have, which is the
-safe side for a premise. A group step orders nothing either: a collective instruction is
-no synchronization of memory.
+safe side for a premise. A group step orders nothing either, a collective instruction
+being no synchronization of memory, but for one that says it is (`Collective.orders`:
+`bar.warp.sync`), which puts each member after what each did before.
 
 **An `mbarrier` orders through its phases.** When a wait with acquire semantics answers
 yes, "all memory accesses (except async operations) requested prior, in program order, to
@@ -110,9 +111,11 @@ is before what a thread does after a wait that was answered yes for that phase. 
 more: "there is no ordering and visibility guarantee for memory accesses requested by the
 thread after `mbarrier.arrive` having release semantics and prior to
 `mbarrier.test_wait`", and an arrival or a wait with `.relaxed` "does not provide any
-memory ordering semantics and visibility guarantees" and is no event. An initialization
-and an invalidation are memory operations, stores to the eight bytes (`slot`): the other
-operations on an object are not, they are what synchronizes. A phase is of one
+memory ordering semantics and visibility guarantees" and orders nothing. An initialization
+and an invalidation are memory operations, stores to the eight bytes (`slot`). Every
+other operation on an object is a use of it, a load of those bytes (`use`): two uses need
+no order between them, which is what the object is for, and a use needs one with the
+initialization and with the invalidation. A phase is of one
 object: the object at an address after an invalidation and a new initialization is
 another (`Mbar.life`).
 
@@ -254,6 +257,9 @@ structure Op where
   the scope `.cluster` of a strong operation is about. The shared memory an operation is
   to is that of a CTA of this cluster. -/
   cluster : Nat := 0
+  /-- The read of an atomic reduction (`Access.red`): a strong read that observes nothing
+  and completes no acquire pattern (8.11.1). -/
+  red     : Bool := false
 deriving DecidableEq, Repr
 
 /-- Who performs an operation: a thread, or one of its asynchronous copies. -/
@@ -283,8 +289,9 @@ inductive Event where
   /-- Barrier `a` of CTA `cta` completes for the threads `ids`, of which `waiters` waited
   there. -/
   | barrier (cta a : Nat) (ids : List ThreadId) (aligned : Bool) (waiters : List ThreadId)
-  /-- The threads `ids` execute a collective instruction together. -/
-  | group (ids : List ThreadId) (aligned : Bool)
+  /-- The threads `ids` execute a collective instruction together; `orders` says that
+  the meeting orders memory among them (`Collective.orders`). -/
+  | group (ids : List ThreadId) (aligned : Bool) (orders : Bool)
   /-- Thread `id` initiates its asynchronous copy number `k` (`cp.async`). -/
   | initiate (id : ThreadId) (k : Nat)
   /-- Thread `id` has waited for the groups of its copies `ks`, and seen them complete
@@ -325,33 +332,45 @@ deriving DecidableEq, Repr
 initialization and an invalidation are beside the other operations on those bytes. -/
 def slot (id : ThreadId) (s : Exec) (space : Option StateSpace) (addr : Nat) : Op :=
   ⟨id, true, .of id .shared, (Interp.locate { space } addr s).2, Mbar.size, none, none, none,
-    .generic, s.machine.launch.clusterIndex id.cta⟩
+    .generic, s.machine.launch.clusterIndex id.cta, false⟩
 
-/-- The event an operation of thread `id` on an `mbarrier` object is, with its answer: an
-arrival with release semantics, in the phase the object is in when it arrives; a wait with
-acquire semantics that was answered yes, for the phase before the one the object is in;
-and for an initialization and an invalidation a store to the bytes of the object. The
+/-- A use of the `mbarrier` object by thread `id`, as a load of its bytes: an operation
+on the object that is not its initialization or its invalidation. Two uses do not conflict,
+which is what the object is for; a use and the initialization do, and so do a use and the
+invalidation: the object "must be initialized prior to use" (9.7.15.16.4), and that the
+initialization is visible to the thread that uses it is asked like the visibility of any
+store. (Found in a review: a thread could use an object another thread had initialized
+with nothing between them that orders memory.) -/
+def use (id : ThreadId) (s : Exec) (space : Option StateSpace) (addr : Nat) : Op :=
+  { slot id s space addr with write := false }
+
+/-- The events an operation of thread `id` on an `mbarrier` object is, with its answer.
+For an initialization and an invalidation a store to the bytes of the object: the
 bytes become an object, or memory again, so an operation of another agent on them has to
-be ordered with it: an asynchronous copy to them that was not seen complete is not. -/
+be ordered with it: an asynchronous copy to them that was not seen complete is not. For
+every other operation that was carried out, a use of the object (`use`), and then: for an
+arrival with release semantics that it is one, in the phase the object is in when it
+arrives; for a wait with acquire semantics that was answered yes, the same for the phase
+before the one the object is in. -/
 def ofMbar (id : ThreadId) (s : Exec) (space : Option StateSpace) (addr : Nat) :
-    (op : MbarOp) → Option (Mbar.Seen × op.result) → Option Event
+    (op : MbarOp) → Option (Mbar.Seen × op.result) → List Event
   | .arrive _ drop _ sync, ans =>
-    if sync.isSome then
-      ans.map fun x =>
-        .release id ⟨id.cta, (Interp.locate { space } addr s).2, x.1.life, x.1.phase⟩ drop
-    else none
+    (ans.map fun x =>
+      .op (use id s space addr) ::
+        (if sync.isSome then
+          [.release id ⟨id.cta, (Interp.locate { space } addr s).2, x.1.life, x.1.phase⟩ drop]
+        else [])).getD []
   | .test _ sync, ans =>
-    if sync.isSome then
-      ans.bind fun x =>
-        let yes : Bool := x.2
-        if yes then
-          some (.acquire id ⟨id.cta, (Interp.locate { space } addr s).2, x.1.life, x.1.phase - 1⟩)
-        else none
-    else none
-  | .init _, _     => some (.op (slot id s space addr))
-  | .inval, _      => some (.op (slot id s space addr))
-  | .expect _, _   => none
-  | .complete _, _ => none
+    (ans.map fun x =>
+      let yes : Bool := x.2
+      .op (use id s space addr) ::
+        (if sync.isSome && yes then
+          [.acquire id ⟨id.cta, (Interp.locate { space } addr s).2, x.1.life, x.1.phase - 1⟩]
+        else [])).getD []
+  | .init _, _       => [.op (slot id s space addr)]
+  | .inval, _        => [.op (slot id s space addr)]
+  | .expect _, ans   => (ans.map fun _ => .op (use id s space addr)).toList
+  | .complete _, ans => (ans.map fun _ => .op (use id s space addr)).toList
 
 /-- The signals an operation of thread `id` on an object found delivered, as events: each
 is of the operation in flight it was for, in the phase it landed in. -/
@@ -389,7 +408,7 @@ def opsOf (id : ThreadId) (s : Exec) (write : Bool) (acc : Access) (addr n : Nat
     List Event :=
   (pieces (Interp.locate acc addr s).2 n acc.elem).map fun p =>
     .op ⟨id, write, .of (Interp.home acc addr id s) (Interp.locate acc addr s).1, p.1, p.2,
-      acc.atomic, acc.copy, acc.sync, acc.proxy, s.machine.launch.clusterIndex id.cta⟩
+      acc.atomic, acc.copy, acc.sync, acc.proxy, s.machine.launch.clusterIndex id.cta, acc.red⟩
 
 /-- The events an effect of thread `id` is: the memory operations of an access, the
 initiation of an asynchronous copy, a wait that saw copies complete, an arrival at an
@@ -403,13 +422,13 @@ def ofPerformed (id : ThreadId) (s : Exec) : Prog.Performed Eff → List Event
   -- "a weak write of an unstable indeterminate value" (9.7.10.20)
   | ⟨.discard acc addr n, _⟩ =>
     [.op ⟨id, true, .of id (Interp.locate acc addr s).1, (Interp.locate acc addr s).2, n,
-      none, acc.copy, acc.sync, acc.proxy, s.machine.launch.clusterIndex id.cta⟩]
+      none, acc.copy, acc.sync, acc.proxy, s.machine.launch.clusterIndex id.cta, false⟩]
   -- bytes an operation leaves "indeterminate": a weak write as well
   | ⟨.forget acc addr n, _⟩ =>
     if n == 0 then []
     else
       [.op ⟨id, true, .of id (Interp.locate acc addr s).1, (Interp.locate acc addr s).2, n,
-        none, acc.copy, acc.sync, acc.proxy, s.machine.launch.clusterIndex id.cta⟩]
+        none, acc.copy, acc.sync, acc.proxy, s.machine.launch.clusterIndex id.cta, false⟩]
   | ⟨.arrive a _ aligned _, ans⟩ => (ans.map fun _ => .arrive id a aligned).toList
   | ⟨.bring a _ aligned _, ans⟩  => (ans.map fun _ => .arrive id a aligned).toList
   | ⟨.initiate _ _, k⟩       => (k.map (.initiate id)).toList
@@ -421,7 +440,11 @@ def ofPerformed (id : ThreadId) (s : Exec) : Prog.Performed Eff → List Event
     (ans.bind fun _ => (s.machine.thread? id).map fun th =>
       .clusterCome id (s.machine.launch.clusterIndex id.cta) wait
         (if wait then th.cluster.arrived else th.cluster.arrived + 1) sync).toList
-  | ⟨.mbar space addr op, ans⟩ => (ofMbar id s space addr op ans).toList
+  | ⟨.mbar space addr op, ans⟩ => ofMbar id s space addr op ans
+  -- an object begins to track an operation of the thread, or is to be arrived at for its
+  -- copies: uses of the object
+  | ⟨.track space addr _ _, ans⟩ => (ans.map fun _ => .op (use id s space addr)).toList
+  | ⟨.arriveAsync space addr _, ans⟩ => (ans.map fun _ => .op (use id s space addr)).toList
   | _ => []
 
 variable {Form : Type u}
@@ -467,8 +490,9 @@ def ofAccepts (m : LModule Form) (table : Nat → Option (List Nat)) :
 /-- **The events of one step** (`Step.step`). A parked thread whose barrier is complete,
 where the step that completes it does not fail: the completion, for the threads the step
 moves on. A group that has met: what each member
-read to say on what terms it meets and what it brings, the events of each member doing its
-part, and that they did it together. Otherwise the events of the thread's own step. A
+read to say on what terms it meets and what it brings (its loads: the step keeps nothing
+else of those programs), the events of each member doing its part, and, if no part
+failed, that they did it together. Otherwise the events of the thread's own step. A
 step that cannot be taken has no events. -/
 def ofStep (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (s : Exec) : List Event :=
   if Step.parked sem m s.machine id then
@@ -504,11 +528,23 @@ def ofStep (sem : Semantics Form) (m : LModule Form) (id : ThreadId) (s : Exec) 
         | _, _            => []
   else match Step.meeting? sem m id s with
   | some (.ok (some ms)) =>
+    -- what the programs that say the terms and the offer read: the step keeps nothing of
+    -- what they did (`Step.peek`), so a store of theirs is no event
+    -- A load of theirs is recorded as a weak one: it may have read what the program
+    -- itself stored and the step dropped, so it observes no write of another thread.
+    let loads (es : List Event) : List Event :=
+      es.filterMap fun
+        | .op o => if o.write then none else some (.op { o with sync := none, atomic := none })
+        | _     => none
     ms.flatMap (fun x =>
-      recorded m x.1 x.2.1.meets { s with oracle := [] } ++
-        recorded m x.1 x.2.1.offer { s with oracle := [] }) ++
+      loads (recorded m x.1 x.2.1.meets { s with oracle := [] }) ++
+        loads (recorded m x.1 x.2.1.offer { s with oracle := [] })) ++
       ofAccepts m (Step.brought ms) ms (Step.enter id s) ++
-      [.group (ms.map (·.1)) (ms.any (·.2.1.aligned))]
+      -- that they did it together, if they did: a part that fails ends the step
+      (match Step.step sem m id s with
+       | .ok _    =>
+         [.group (ms.map (·.1)) (ms.any (·.2.1.aligned)) (ms.any (·.2.1.orders))]
+       | .error _ => [])
   | some _ => []
   | none   => ofThread sem m id s
 
@@ -525,7 +561,11 @@ def ofRun (sem : Semantics Form) (m : LModule Form) : Run.Schedule → Exec → 
 
 namespace Op
 
-/-- The two operations touch a byte in common. -/
+/-- The two operations touch a byte in common. Operations are compared byte by byte: two
+that begin at different addresses and share a byte overlap, and the order between them is
+asked and given for the pair. (8.9.5 says "performed to the same address" of the two ends
+of a causality path; this takes that for each byte they have in common. A reading, noted
+in a review.) -/
 def overlaps (x y : Op) : Bool :=
   x.place == y.place && decide (x.addr < y.addr + y.size) && decide (y.addr < x.addr + x.size)
 
@@ -555,7 +595,9 @@ def strength (o : Op) : Option Sync :=
 /-- **The two operations are morally strong relative to each other** (8.7), for two
 threads: "each operation is strong and specifies a scope that includes the thread
 executing the other operation", "both operations are performed via the same proxy", and
-"they overlap completely". -/
+"they overlap completely". The other way to be morally strong, "the operations are
+related in program order", is not here: this is asked of operations of different agents
+only (`conflicts`). -/
 def morallyStrong (x y : Op) : Bool :=
   match x.strength, y.strength with
   | some a, some b =>
@@ -717,9 +759,11 @@ is observed without a pattern ("for some operation Z, X precedes Z in observatio
 and Z precedes Y in proxy-preserved base causality order", 8.9.5), which holds only for a
 later operation to the same address through the generic proxy: a condition at the far
 end of the path, which this way of carrying "after" along does not have. A read that
-completes an acquire pattern is remembered as well (`seen`), which adds nothing. To come with `red`: "atomic reductions conceptually perform
-a strong read", which "does not form an acquire pattern" (8.11.1); the access will have
-to say that it is one, or this rule would order what the spec does not. -/
+completes an acquire pattern is remembered as well (`seen`), which adds nothing.
+
+The read of an atomic reduction (`Op.red`) observes nothing here and completes nothing:
+"atomic reductions conceptually perform a strong read", which "does not form an acquire
+pattern" (8.11.1). -/
 def carryOp (S : List Mark) (o : Op) : List Mark :=
   let cleared :=
     if o.write then S.filter fun
@@ -742,6 +786,7 @@ def carryOp (S : List Mark) (o : Op) : List Mark :=
       (if carries then [Mark.anchor o.id o.place o.addr o.size sy.scope] else []) ++
         firsts.map (fun σ => .holds o.place o.addr o.size o.proxy o.id o.cluster σ sy.scope) ++
         cleared
+    else if o.red then S
     else
       -- the two are morally strong: the scope `τ` of thread `j`, and that of this read
       let strong (j : ThreadId) (cj : Nat) (τ : MemScope) : Bool :=
@@ -776,6 +821,12 @@ that are after some operation, those that are after it when one more event has h
 * The arrival at a barrier of a thread that is after is after.
 * A barrier that completes for a thread whose arrival is after puts every thread that
   waited there after. A thread that arrived without waiting is not put after by it.
+* A group that meets at an instruction which orders memory (`bar.warp.sync`) puts every
+  member after, if one of them is: the barrier "guarantee[s] memory ordering among threads
+  participating in barrier. Thus, threads within warp that wish to communicate via memory
+  can store to memory, execute `bar.warp.sync`, and then safely read values stored by
+  other threads in warp" (9.7.15.2). A group at any other collective instruction orders
+  nothing.
 * A copy that a thread which is after initiates is after (`cp.async`).
 * A thread that sees a copy complete which is after is after: "writes performed by
   `cp.async` operations are made visible to the executing thread only after" its wait
@@ -810,6 +861,10 @@ def carry (S : List Mark) : Event → List Mark
   | .barrier _ a ids _ waiters =>
     if ids.any (fun j => S.contains (.arrival j a)) then
       S ++ waiters.map fun j => .agent (j, none)
+    else S
+  | .group ids _ true =>
+    if ids.any (fun j => S.contains (.agent (j, none))) then
+      S ++ ids.map fun j => .agent (j, none)
     else S
   | .initiate j k => if S.contains (.agent (j, none)) then .agent (j, some k) :: S else S
   | .observe j ks =>
@@ -848,8 +903,9 @@ says, for what is after and for what is after by a way with a fence alike, and:
 * A thread that is after and executes a proxy fence that covers the memory of `x` is
   after by a way with a fence, from then on.
 * An operation in flight of the asynchronous proxy which a thread starts is after: for
-  an `x` of that proxy if the thread is after, since two operations of one proxy and one
-  thread block are ordered where one comes before the other (8.9.5), so a second bulk
+  an `x` of that proxy by a thread of the same CTA if the thread is after, since two
+  operations of one proxy and one thread block ("using the same proxy, and by the same
+  thread block") are ordered where one comes before the other (8.9.5), so a second bulk
   copy to a buffer is after the first when its thread has seen the first complete; for an
   `x` of the generic proxy if the thread is after by a way with a fence. -/
 def step (x : Op) (A : After) : Event → After
@@ -863,7 +919,8 @@ def step (x : Op) (A : After) : Event → After
       { A with fenced := .agent (j, none) :: A.fenced }
     else ⟨carry A.base (.fence j f cj), carry A.fenced (.fence j f cj)⟩
   | .issue j k =>
-    if (if x.proxy == .async then A.base else A.fenced).contains (.agent (j, none)) then
+    if (if x.proxy == .async then x.id.cta == j.cta && A.base.contains (.agent (j, none))
+        else A.fenced.contains (.agent (j, none))) then
       { A with base := .agent (j, some k) :: A.base }
     else A
   | e => ⟨carry A.base e, carry A.fenced e⟩
@@ -968,7 +1025,7 @@ def uniformFrom (threads : List ThreadId) (tr : List Event) (seen : List Event) 
             | j :: _ => (threads.filter (·.cta == c)).all (goes tr (pathTo j a seen).reverse))
       | .arrive j _ true      =>
         (threads.filter (·.cta == j.cta)).all (goes tr (pathOf j seen).reverse)
-      | .group ids true       => alike seen ids
+      | .group ids true _     => alike seen ids
       | .clusterGo _ _ wait k true ids => alikeToCluster wait k seen ids
       | _                     => true) && uniformFrom threads tr (e :: seen) r
 

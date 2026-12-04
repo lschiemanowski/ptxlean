@@ -286,9 +286,12 @@ def func? (m : LModule Form) (name : String) : Option (LFunction Form) :=
 def entries (m : LModule Form) : List (LFunction Form) :=
   m.funcs.filter fun f => f.kind == .entry && f.body.isSome
 
-/-- **The floor of the model.** The module is of PTX 7.0 or later, and every function and
+/-- **The scope of the model.** The module is of PTX 7.0 to 9.5, and every function and
 every instruction of it stands under a target that has semantics here (`sm_70` or higher;
-`Config.hasSemantics`).
+`Config.hasSemantics`). A version above 9.5 is one the spec this follows does not
+describe ("tools that support an equal or greater version number", 11.1.1). And no
+variable of it is declared `.unified`: such a variable is read-only and loaded with a
+qualifier that is not defined here, so a module that has one is given no launch.
 
 This is asked of all the code of the module and not only of what a kernel can reach: what
 a launch can reach through a call table or a pointer is not known from its text, and a
@@ -299,7 +302,10 @@ follow it, so the configuration of the entry alone does not say it (found in a r
 collective instruction by the rule of `sm_70`, where the spec asks more of the older
 targets. A module of an older version is PTX with forms that were removed since. -/
 def inScope (m : LModule Form) : Bool :=
-  decide ((⟨7, 0⟩ : Version) ≤ m.version) &&
+  decide ((⟨7, 0⟩ : Version) ≤ m.version) && decide (m.version ≤ (⟨9, 5⟩ : Version)) &&
+  -- A variable with `.attribute(.unified(..))` is "read-only and must be loaded by
+  -- specifying `.unified` qualifier" (5.4.8), which no load here can say.
+  (m.vars ++ m.funcs.flatMap (·.vars)).all (fun v => !v.decl.attrs.any (·.name == "unified")) &&
   m.funcs.all fun f =>
     f.config.hasSemantics && (f.body.getD []).all fun st => st.config.hasSemantics
 

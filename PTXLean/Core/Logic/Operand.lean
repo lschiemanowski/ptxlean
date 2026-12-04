@@ -76,7 +76,7 @@ not depend on the state of the threads. -/
 theorem behaves_ctx_bind (f : Ctx → Prog Eff β) (s : Exec) (out : Except Failure (β × Exec)) :
     Behaves d id (Sem.ctx.bind f) s out ↔
       Behaves d id (f (Ctx.mk d.config s.machine.launch.layout.windows
-        s.machine.launch.layout.funcs d.tables)) s out :=
+        s.machine.launch.layout.funcs d.tables d.elems)) s out :=
   behaves_bind_of_ok ⟨admitted_ctx s, run_ctx s⟩ f out
 
 /-- A thread that is running is a thread of the machine. -/

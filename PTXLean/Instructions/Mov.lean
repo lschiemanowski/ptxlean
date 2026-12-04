@@ -75,9 +75,11 @@ def packTypes : List DataType := [.b16, .b32, .b64, .b128]
 /-- The vector sizes of `mov.vN.type`. `ptxas` does not know `.v3` here. -/
 def vectorSizes : List (String × Nat) := [("v2", 2), ("v4", 4)]
 
-/-- The types with which the address of a function is defined: those of 64 bits that are
-not floating point. -/
-def addrTypes : List DataType := [.u64, .s64, .b64]
+/-- The types with which the address of a function is defined: "when moving address of a
+kernel or a device function, only `.u32` or `.u64` instruction types are allowed", and a
+signed type is taken with a warning (9.7.10.3); of those, the ones of 64 bits, which an
+address has here. Not `.b64`, which `ptxas` takes too (found in a review). -/
+def addrTypes : List DataType := [.u64, .s64]
 
 /-- The operands of the form can be read and written with its type. A function as source
 is read as its address. -/

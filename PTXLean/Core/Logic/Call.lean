@@ -233,20 +233,22 @@ def popped (t : Thread) (callee caller : Frame) (rest : List Frame) : Thread :=
   { t with frames := caller :: rest, «local» := Thread.freeAll t.local callee.bases,
            carry := none }
 
-/-- **A return to a caller is made** if the function of the callee is one of the module,
+/-- **A return to a caller is made** if the function of the callee is one of the module
+that does not say `.noreturn`,
 with as many return values as the call wanted, the return values can be read in the
 callee, and they can be written where the call wanted them once the frame of the callee is
 gone. The caller then goes on after its `call`. -/
 theorem ret_eq {t t2 : Thread} {callee caller : Frame} {rest : List Frame}
     {f : LFunction Form} {vals : List Nat}
     (hfr : t.frames = callee :: caller :: rest) (hf : m.funcs[callee.func]? = some f)
+    (hnr : f.tuning.any (·.name == "noreturn") = false)
     (hlen : f.ret.length = caller.rets.length)
     (hvals : f.ret.mapM (paramValue t callee) = .ok vals)
     (hset : setDests (popped t callee caller rest) caller.rets vals = .ok t2) :
     ret m t = .ok (t2.modifyTop fun fr => { fr.advance with rets := [] }) := by
   unfold popped at hset
   unfold ret
-  simp only [hfr, hf, hlen, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, hvals,
+  simp only [hfr, hf, hnr, hlen, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, hvals,
     Except.bind, Thread.pop, hset, Except.map]
 
 /-- What a return to a caller needed. -/
@@ -266,7 +268,9 @@ theorem ret_ok {t t' : Thread} {callee caller : Frame} {rest : List Frame}
     simp only at h
     split at h
     · cases h
-    · next hlen =>
+    · split at h
+      · cases h
+      next hlen =>
       simp only [Except.bind] at h
       cases hv : f.ret.mapM (paramValue t callee) with
       | error e => rw [hv] at h; cases h
@@ -422,9 +426,10 @@ theorem argValues_getElem? {f : LFunction Form} {t : Thread} {fr : Frame} {args 
 /-- **A return that brings nothing back.** -/
 theorem ret_none {t : Thread} {callee caller : Frame} {rest : List Frame} {f : LFunction Form}
     (hfr : t.frames = callee :: caller :: rest) (hf : m.funcs[callee.func]? = some f)
+    (hnr : f.tuning.any (·.name == "noreturn") = false)
     (hret : f.ret = []) (hdst : caller.rets = []) :
     ret m t = .ok (popped t callee { caller.advance with rets := [] } rest) := by
-  rw [ret_eq hfr hf (by simp [hret, hdst]) (vals := []) (by rw [hret]; rfl)
+  rw [ret_eq hfr hf hnr (by simp [hret, hdst]) (vals := []) (by rw [hret]; rfl)
     (t2 := popped t callee caller rest) (by rw [hdst]; rfl)]
   rfl
 
@@ -433,11 +438,12 @@ the caller holds the bits the register of the callee held. -/
 theorem ret_reg {t : Thread} {callee caller : Frame} {rest : List Frame} {f : LFunction Form}
     {p dst : RegRef} {v : BitVec p.type.width}
     (hfr : t.frames = callee :: caller :: rest) (hf : m.funcs[callee.func]? = some f)
+    (hnr : f.tuning.any (·.name == "noreturn") = false)
     (hret : f.ret = [.reg p]) (hdst : caller.rets = [.reg dst])
     (hv : callee.readReg p = some v) :
     ret m t = .ok (popped t callee
       { (caller.writeReg dst (BitVec.ofNat _ v.toNat)).advance with rets := [] } rest) := by
-  rw [ret_eq hfr hf (by simp [hret, hdst]) (vals := [v.toNat])
+  rw [ret_eq hfr hf hnr (by simp [hret, hdst]) (vals := [v.toNat])
     (by rw [hret]; simp [List.mapM_cons, paramValue, regValue, hv, pure, Except.pure, bind, Except.bind])
     (t2 := popped t callee (caller.writeReg dst (BitVec.ofNat _ v.toNat)) rest)
     (by rw [hdst]; rfl)]

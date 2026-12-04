@@ -149,14 +149,16 @@ theorem handle_bring_ok {a : Nat} {count : Option Nat} {aligned : Bool} {b : Bro
     ∃ t t', thread id s = .ok t ∧ arrived id a count aligned true t s.machine = .ok t' ∧
       s' = setThread id (brought b t') s := by
   simp only [handle] at h
-  cases ht : thread id s with
-  | error err => rw [ht] at h; cases h
-  | ok t =>
-    rw [ht] at h
-    simp only [Except.bind] at h
-    cases ha : arrived id a count aligned true t s.machine with
-    | error err => rw [ha] at h; cases h
-    | ok t' => rw [ha] at h; cases h; exact ⟨t, t', rfl, ha, rfl⟩
+  split at h
+  · cases ht : thread id s with
+    | error err => rw [ht] at h; cases h
+    | ok t =>
+      rw [ht] at h
+      simp only [Except.bind] at h
+      cases ha : arrived id a count aligned true t s.machine with
+      | error err => rw [ha] at h; cases h
+      | ok t' => rw [ha] at h; cases h; exact ⟨t, t', rfl, ha, rfl⟩
+  · cases h
 
 theorem handle_cluster_ok {wait aligned sync : Bool} {s s' : Exec} {x : Unit}
     (h : handle d id (.cluster wait aligned sync) s = .ok (x, s')) :

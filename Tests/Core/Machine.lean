@@ -246,8 +246,10 @@ example : ok (tuning := [⟨"maxclusterrank", [2]⟩]) = some false := by decide
 example : ok (tuning := [⟨"explicitcluster", []⟩]) = some true := by decide +kernel
 example : ok (fun l => { l with cluster := none }) [⟨"explicitcluster", []⟩] = some false := by
   decide +kernel
--- A directive the launch does not depend on.
-example : ok (tuning := [⟨"noreturn", []⟩]) = some true := by decide +kernel
+-- A directive the launch does not depend on. (`.noreturn` stood here until the check
+-- refused it on a kernel: there is then no module to launch.)
+example : (ok (tuning := [⟨"minnctapersm", [1]⟩]), ok (tuning := [⟨"noreturn", []⟩]))
+    = (some true, none) := by decide +kernel
 
 -- The entry is not a kernel, or no function at all.
 example : ok (fun l => { l with entry := 1 }) = some false := by decide +kernel

@@ -118,7 +118,7 @@ The last column of each table:
 | `bar.sync`, `barrier.sync` (pilots) | B | fits |
 | `bar.arrive`, `barrier.arrive` (pilot, 2026-12-03) | B with an arrival that does not wait (`Arrival.waits`); the arrival as an event of the trace | fits |
 | `bar.red`, `barrier.red` (pilot, 2026-12-03) | B, and a predicate each arriving thread brings (`Arrival.brings`), reduced when the barrier completes | fits |
-| `bar.warp.sync` | G, bringing nothing | fits |
+| `bar.warp.sync` | G, bringing nothing, and ordering memory among its lanes (`Collective.orders`, added after the review of 2026-12-04) | fits |
 | `barrier.cluster.arrive`, `barrier.cluster.wait` (pilot, 2026-12-03) | the barrier of the cluster: how often each thread of its CTAs has arrived (`Thread.cluster`), and a thread that stands at the instruction (`Step.clusterGoes`) | fits |
 | `membar`, `fence` (pilot, 2026-12-03) | no state in a sequentially consistent memory; an event for the order of the trace (`Eff.fence`, the event `fence`). With `.proxy.async`: the same, and it orders what the generic proxy did before a tracked copy | fits |
 | `atom` (pilot for `.add`), `red` | M, atomic because an instruction is one step. With `.cta` or `.cluster` as scope one step is not the meaning | ? 5 |
@@ -128,7 +128,7 @@ The last column of each table:
 | `activemask` (pilot, 2026-12-03) | an answer of the oracle, held to the thread itself and the threads of the warp that have not exited (`Eff.activemask`) | fits |
 | `griddepcontrol.launch_dependents`, `.wait` | other grids of the same process | ? 6 |
 | `mbarrier.init`, `.inval`, `.expect_tx`, `.complete_tx`, `.arrive`, `.arrive_drop`, `.test_wait`, `.try_wait`, `.pending_count`, `.check_layout`, `cp.async.mbarrier.arrive` | an object in shared memory with phases and counts; arrivals and completions the system performs later (pilots, 2026-12-02 and 2026-12-03: `Mbar`, `Mbar.Signal`) | fits |
-| `tensormap.cp_fenceproxy` | M, and an event for the trace | + 1 |
+| `tensormap.cp_fenceproxy` | M, and a third proxy with a fence in one direction for a range of addresses, which the trace does not have | outside this version (2026-12-04) |
 | `clusterlaunchcontrol.try_cancel`, `.query_cancel` | clusters of the grid that have not started, and may never start; completion through an `mbarrier` | ? 1, ? 6 |
 
 ### 9.7.16 Warp-level matrix multiply-accumulate
@@ -313,6 +313,22 @@ instructions are behind it, and what is proposed.
 `unsupported` from the start, with no plan to change that: the fabric instructions and
 `multimem` (other devices), `.mmio` (device memory with effects), textures and surfaces
 (objects of the host, with results the spec does not fix), `brkpt` (a debugger).
+
+## 5a. Outside this version, after the review of the whole core
+
+The review of 2026-12-04 found families this note calls fitting that need a definition
+the core does not have. Decided with the user: they are outside this version
+(`docs/design.md`, 11, has the list and what each would need), and their rows above are
+to be read with that: `cp.async.bulk` with a bulk group and `wait_group.read`,
+`applypriority.async.bulk`; an `mbarrier` of another CTA and `.multicast`; `st.async`
+and `red.async`; `tensormap.*` and the tensor copies; `.ignore_oob`;
+`mbarrier.layout::v1`; the video instructions where an operand has a byte selector;
+`ld` with `.unified` or `.proxy::readonly`; `prefetch` with `valid_addr`; `mma.sync` on a
+warp that is not full; `trace.mark` with a metadata label; an aligned barrier under a
+guard, and a barrier with a count at an unaligned instruction where a lane of the warp
+has exited. `mov` of the address of a
+label is not PTX (6.4.4 has the address of a function), and the row that lists it is
+wrong in that.
 
 ## 6. What the pass says about the lock
 

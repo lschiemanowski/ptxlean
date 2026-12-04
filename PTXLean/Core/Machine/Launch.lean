@@ -325,7 +325,10 @@ def paramsOk (l : Launch) (f : LFunction Form) : Bool :=
     | some p =>
       f.isKernelParam i && v.size? == some p.size &&
       p.offset % (v.decl.alignment.getD 1) == 0 &&
-      decide (p.offset + p.size ≤ l.layout.windows.param.size)) &&
+      (decide (p.offset + p.size ≤ l.layout.windows.param.size) &&
+        l.layout.windows.param.base % (v.decl.alignment.getD 1) == 0 &&
+        -- the parameters lie in the first bytes PTX has for them (11.3.1)
+        decide (p.offset + p.size ≤ f.config.version.paramLimit))) &&
   apart (l.params.filterMap id)
 where
   apart : List Placement → Bool
@@ -336,6 +339,8 @@ where
 of a kernel with the given directives. The value fits the register, and:
 
 * `%nsmid`: not 0, since `%smid` "ranges from 0 to `%nsmid`-1" (10.8).
+* `%nwarpid`: not 0: it is the "maximum number of warp identifiers" (10.5), and the warp
+  of the thread that reads it has one.
 * `%total_smem_size`: a multiple of the allocation unit, which is 128 or 256 bytes, and it
   includes the memory "allocated (statically and dynamically)" (10.30). Only the dynamic
   part is asked for: on an RTX 5090 a `.shared` variable the kernel does not use is not
@@ -358,6 +363,7 @@ def valueOk (l : Launch) (tuning : List Tuning) (r : SpecialReg) (v : Nat) : Boo
   decide (v < 2 ^ r.type.width) &&
   match r with
   | .nsmid            => decide (0 < v)
+  | .nwarpid          => decide (0 < v)
   | .totalSmemSize    =>
     v % 128 == 0 && decide (l.dynamicShared ≤ v) &&
       match l.env.lookup .aggrSmemSize, l.env.lookup .reservedSmemOffsetCap with

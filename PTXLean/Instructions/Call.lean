@@ -231,7 +231,7 @@ theorem behaves_exec_indirect (f : Form) {r : RegRef} {among : Among}
     (hr : Interp.Reads d id r.type.base (.reg r) s a) {fn : Nat}
     (hfn : s.machine.launch.layout.funcs.findIdx? (· == a.toNat) = some fn)
     (hal : among.allows (Ctx.mk d.config s.machine.launch.layout.windows
-      s.machine.launch.layout.funcs d.tables) fn = true) :
+      s.machine.launch.layout.funcs d.tables d.elems) fn = true) :
     Interp.Behaves d id (exec f) s (.ok (.call (f.site fn), s)) := by
   unfold exec target
   rw [hc]

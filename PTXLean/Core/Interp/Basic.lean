@@ -26,14 +26,19 @@ the module. A program can build any reference, so the handler checks each one: a
 or variable that is not declared there, or not with that type or state space, stops the
 run as `unsupported`. A decoder passes on the references linking made, which are
 declared; one that reaches the handler undeclared is a mistake of the instruction set,
-and it must not read or write a register file under a type it does not have.
+and it must not read or write a register file under a type it does not have. That holds
+for the register a barrier reduction names for its result too, which the kernel writes
+later (`Eff.bring`; the check was missing there until a review).
 
 **The oracle** is a list of numbers, consumed in order. Each stands for a value of the
 type that was asked for (`Code.ofNat?`), so an oracle can be written down and replayed
 from a run on a device. If the list is used up, or the next number does not stand for a
 value of that type, the run stops with `Stop.noAnswer`: under this oracle there is no
-run. Only the kernel can say this. An instruction can fail with a `Failure`, which has no
-such case, so no instruction can make a run disappear.
+run. Only the kernel can say this: an instruction can fail with a `Failure`, which has no
+such case. An instruction can still leave a run with no answer, by a question nothing
+answers (`choose` over a type with no value of the kind asked for, or with a condition no
+value meets). That the answers a question allows include what the device does is a matter
+of the instruction's definition, which is trusted (`Core/Trust/Basic.lean`).
 
 **Behaviours.** The handler cannot test the proposition of a `choose`; it hands over what
 the oracle says. `Interp.Admitted` says that every answer in the record of a run is one
@@ -105,6 +110,8 @@ structure Decls where
   globals : List StateSpace := []
   /-- The call tables among these variables, each with its functions. -/
   tables  : List (VarRef × List Nat) := []
+  /-- The number of bytes of one element of each of these variables. -/
+  elems   : List (VarRef × Nat) := []
 deriving DecidableEq, Repr
 
 namespace Decls
@@ -125,7 +132,10 @@ def of (m : LModule Form) (fn : LFunction Form) (config : Config) : Decls :=
   { config, regs := fn.regs, vars := fn.vars.map (·.space), globals := m.vars.map (·.space),
     tables :=
       (m.vars.zipIdx.filterMap fun (v, i) => v.callTable?.map (⟨.module, i, v.space⟩, ·)) ++
-      (fn.vars.zipIdx.filterMap fun (v, i) => v.callTable?.map (⟨.function, i, v.space⟩, ·)) }
+      (fn.vars.zipIdx.filterMap fun (v, i) => v.callTable?.map (⟨.function, i, v.space⟩, ·)),
+    elems :=
+      (m.vars.zipIdx.map fun (v, i) => (⟨.module, i, v.space⟩, v.decl.elemBytes)) ++
+      (fn.vars.zipIdx.map fun (v, i) => (⟨.function, i, v.space⟩, v.decl.elemBytes)) }
 
 end Decls
 
@@ -406,6 +416,12 @@ def refused : Mbar.Refused → Except Stop α
   | .undefined what   => undefined (.violated what)
   | .unsupported what => unsupported what
 
+/-- The answer `v` for a special register is none the device gives: for `%smid`, one
+that is not below `%nsmid`, "`%smid` ranges from 0 to `%nsmid`-1" (10.8); where the launch
+does not say how many there are, they are `2^32 - 1` at most. -/
+def smidOut (r : SpecialReg) (nsmid : Option Nat) (v : Nat) : Bool :=
+  r == .smid && decide (nsmid.getD (2 ^ 32 - 1) ≤ v)
+
 /-- Where an `mbarrier` operation of thread `id` is: the offset in the shared memory of
 its CTA, and the CTA. "If the address specified by `addr` does not fall within the
 address window of `.shared::cta` state space then the behavior is undefined." -/
@@ -562,7 +578,7 @@ def arriveAsync (id : ThreadId) (space : Option StateSpace) (addr : Nat) (noinc 
 def handle (d : Decls) (id : ThreadId) : {ι : Type} → Eff ι → M ι
   | _, .ctx => fun s =>
     .ok ({ config := d.config, windows := s.machine.launch.layout.windows,
-           funcs := s.machine.launch.layout.funcs, tables := d.tables }, s)
+           funcs := s.machine.launch.layout.funcs, tables := d.tables, elems := d.elems }, s)
   | _, .readReg r => fun s =>
     if d.hasReg r then
       (thread id s).bind fun t =>
@@ -607,17 +623,24 @@ def handle (d : Decls) (id : ThreadId) : {ι : Type} → Eff ι → M ι
     (thread id s).bind fun t =>
       (arrived id a count aligned waits t s.machine).map fun t' => ((), setThread id t' s)
   | _, .bring a count aligned b => fun s =>
-    (thread id s).bind fun t =>
-      (arrived id a count aligned true t s.machine).map fun t' =>
-        ((), setThread id (brought b t') s)
+    -- the register the result goes to is one the function declares, with this type, and
+    -- the component is one it has: the kernel writes it when the barrier completes
+    if d.hasReg b.dst && b.comp.all (fun i => decide (i < b.dst.type.len)) then
+      (thread id s).bind fun t =>
+        (arrived id a count aligned true t s.machine).map fun t' =>
+          ((), setThread id (brought b t') s)
+    else unsupported "a register that is not declared"
   | _, .cluster wait aligned _ => fun s =>
     (thread id s).bind fun t =>
       (clustered id wait aligned t s.machine).map fun t' => ((), setThread id t' s)
   | _, .initiate dst n => fun s =>
     (thread id s).bind fun t =>
-      if t.copies.clashes dst n then
+      -- where the bytes are: an address is cut to the width of the state space (6.4.1), so
+      -- two addresses can name one location
+      let off := (locate { space := some .shared } dst s).2
+      if t.copies.clashes off n then
         undefined (.violated "two asynchronous copies of one group to the same location")
-      else .ok (t.copies.next, setThread id { t with copies := t.copies.initiate dst n } s)
+      else .ok (t.copies.next, setThread id { t with copies := t.copies.initiate off n } s)
   | _, .commit => fun s =>
     (thread id s).bind fun t => .ok ((), setThread id { t with copies := t.copies.commit } s)
   | _, .await n => fun s =>
@@ -650,7 +673,13 @@ def handle (d : Decls) (id : ThreadId) : {ι : Type} → Eff ι → M ι
       match s.machine.launch.sreg? id r with
       | some v => .ok (v, s)
       | none   =>
-        if r.source == .varying then askBits r.type.width s
+        if r.source == .varying then
+          (askBits r.type.width s).bind fun (v, s') =>
+            -- "`%smid` ranges from 0 to `%nsmid`-1" (10.8): an answer outside that is none
+            -- the device gives, and under this oracle there is no run
+            if smidOut r ((s.machine.launch.sreg? id .nsmid).map (·.toNat)) v.toNat then
+              .error .noAnswer
+            else .ok (v, s')
         else unsupported "a special register the launch record does not list"
   | _, .activemask => fun s =>
     (thread id s).bind fun _ =>

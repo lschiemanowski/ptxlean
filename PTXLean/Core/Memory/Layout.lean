@@ -130,7 +130,11 @@ def addr? (l : Layout) (fn : Option Nat) (ref : VarRef) : Option Nat :=
 multiple of its alignment (5.4.5), and inside its state space: a `.const` variable inside
 the window, a `.shared` one inside a slice of the window, a `.global` one below `2^bits`
 and outside every window. A slice is a multiple of the alignment of every `.shared`
-variable, so that the variable is aligned in every CTA of a cluster. -/
+variable, so that the variable is aligned in every CTA of a cluster. And the window a
+variable lies in begins at a multiple of its alignment, so that its generic address is "an
+integer multiple of byte-count" (5.4.5) as its offset is: the windows begin at multiples
+of 16 (`Windows.grain`), which says it for alignments up to that. (Found in a review: a
+`.const` variable with `.align 32` in a window at `0x1010`.) -/
 def placedOk (l : Layout) (bits : Nat) (s : Static) : Bool :=
   let p := s.place
   (match s.var.size? with
@@ -138,10 +142,13 @@ def placedOk (l : Layout) (bits : Nat) (s : Static) : Bool :=
     | none   => true) &&
   p.offset % (s.var.decl.alignment.getD 1) == 0 &&
   (match s.var.space with
-    | .const  => decide (p.offset + p.size ≤ l.windows.const.size)
+    | .const  =>
+      decide (p.offset + p.size ≤ l.windows.const.size) &&
+        l.windows.const.base % (s.var.decl.alignment.getD 1) == 0
     | .shared =>
       decide (p.offset + p.size ≤ l.windows.slice) &&
-        l.windows.slice % (s.var.decl.alignment.getD 1) == 0
+        l.windows.slice % (s.var.decl.alignment.getD 1) == 0 &&
+        l.windows.shared.base % (s.var.decl.alignment.getD 1) == 0
     | _       =>
       decide (p.offset + p.size ≤ 2 ^ bits) &&
         l.windows.all.all fun w => (⟨w.base, w.size⟩ : Placement).disjoint p)

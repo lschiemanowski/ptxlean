@@ -76,6 +76,12 @@ structure Collective where
   32 lanes of the warp, all at this very instruction with a guard that holds. The mask of
   `meets` is not used then. -/
   aligned : Bool := false
+  /-- The meeting orders memory among the threads that take part: what each did before
+  it is before what each does after it. So for `bar.warp.sync`, which "also guarantee[s]
+  memory ordering among threads participating in barrier" (9.7.15.2); not for a shuffle
+  or a vote. The kernel does not look at this field; it is in the record of a run
+  (`Trace.Event.group`). -/
+  orders : Bool := false
   /-- On what terms the thread meets others. -/
   meets  : Prog Eff Meet
   /-- What the thread brings for the others. It is read only of a thread that takes part. -/

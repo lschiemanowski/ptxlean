@@ -8,7 +8,7 @@ public import Kernels.Dot.Proof
 What `Dot.correct` gives, in the form a theorem about a kernel is to have (`Trust.Meets`,
 `PTXLean/Core/Trust/Basic.lean`): the contract as a precondition `Given` and a
 postcondition `Promised`, and `runs : Trust.Runs semantics linked Given Promised`, the
-half of the form that is about what the runs do.
+part of the form that is about what the runs do.
 
 It is not the same statement. The form adds that no behaviour fails and that every
 behaviour can be finished, which `Dot.correct_all` has in other words. And it says less
@@ -17,12 +17,14 @@ form has it end under some oracle; and it has the oracle untouched at the end, w
 postcondition on the machine cannot say. Both are particular to a kernel that asks the
 oracle nothing.
 
-**Not proved: the other half**, `Trust.Traces`: that the trace of every run is
+**Not proved: the other two parts.** `Trust.Traces`: that the trace of every run is
 synchronized and uniform. The kernel has one thread and no aligned instruction, so there
 is nothing to order and nothing to compare; but that every memory operation of the trace
 is by the thread itself and none by an asynchronous copy is a fact about the programs of
 its instructions, which no theorem states yet. It is checked by evaluation on launches
-(`Tests/Kernels/Dot.lean`). So there is no `Instructions.Meets` for this kernel yet.
+(`Tests/Kernels/Dot.lean`). And `Trust.Settles`: that no `mbarrier` object has a signal
+pending at the end; the kernel has no such object, which is a fact of the same kind. So
+there is no `Instructions.Meets` for this kernel yet.
 -/
 
 @[expose] public section

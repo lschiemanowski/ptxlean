@@ -155,6 +155,10 @@ structure Ctx where
   declared as arrays of function names, each with its functions (9.7.14.5). A program
   sees no other part of a declaration. -/
   tables  : List (VarRef × List Nat) := []
+  /-- The number of bytes of one element of each variable that can be named where the
+  instruction stands: what an array element as an operand needs (`a[1]`, 6.4.2), with the
+  address of the variable (`Eff.addrOf`). -/
+  elems   : List (VarRef × Nat) := []
 deriving DecidableEq, Repr
 
 /-- The memory synchronizing effect an atomic operation names (`.sem`, 9.7.15.5). -/
@@ -241,6 +245,12 @@ structure Access where
   "if no sub-qualifier is specified with the `.shared` state space, then it defaults to
   `::cta`". -/
   cluster : Bool := false
+  /-- The access is the read of an atomic reduction (`red`): "atomic reductions
+  conceptually perform a strong read", which "does not form an acquire pattern" (8.11.1;
+  8.8 has `red.add [M], 1; fence.acquire;` as an example of what is none). It is a strong
+  operation all the same. The kernel does not look at this field; it is in the record of
+  a run (`Trace.Op.red`). -/
+  red     : Bool := false
 deriving DecidableEq, Repr
 
 /-- **An operation of a thread on an `mbarrier` object** (9.7.15.16), as the spec names
@@ -367,7 +377,9 @@ inductive Eff : Type → Type where
   | cluster (wait aligned sync : Bool) : Eff Unit
   /-- The thread initiates an asynchronous copy to `n` bytes at `dst` of the shared memory
   of its CTA: the number of the copy among those of the thread (`Thread.copies`).
-  Undefined if a copy of the thread that is in no group yet writes one of those bytes. -/
+  Undefined if a copy of the thread that is in no group yet writes one of those bytes;
+  the bytes are compared where they lie, after the address is cut to the width of the
+  state space. -/
   | initiate (dst n : Nat) : Eff Nat
   /-- The copies of the thread that are in no group become a group
   (`cp.async.commit_group`). -/

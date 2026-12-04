@@ -38,6 +38,12 @@ instance (a b : Version) : Decidable (a ≤ b) :=
 instance (a b : Version) : Decidable (a < b) :=
   inferInstanceAs (Decidable (a.major < b.major ∨ (a.major = b.major ∧ a.minor < b.minor)))
 
+/-- The most bytes the parameters of a kernel can take: "the maximum memory size supported
+by PTX for normal (non-opaque type) parameters is 32764 bytes", from PTX 8.1 on, and 4352
+bytes before (11.3.1). -/
+def paramLimit (v : Version) : Nat :=
+  if v.major > 8 ∨ (v.major = 8 ∧ 1 ≤ v.minor) then 32764 else 4352
+
 end Version
 
 end PTX

@@ -836,7 +836,7 @@ theorem cret : Step.ret cm cth3 = .ok cth4 := by
   have hf : cm.funcs[calleeFr.func]? = some fTwice := by rw [hfn]; exact (Option.some_get _).symm
   exact (Step.ret_reg (m := cm) (f := fTwice) (p := wRes) (dst := kY) (v := (42 : BitVec 32))
     (callee := calleeFr) (caller := callerFr) (rest := [])
-    (by decide +kernel) hf (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) hf (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (by decide +kernel)).trans (congrArg Except.ok (by decide +kernel))
 
 theorem cstep3 (out : Except Failure Exec) :

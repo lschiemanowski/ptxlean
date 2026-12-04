@@ -1638,8 +1638,11 @@ theorem Sound.of_reduceOne {M : Machine} (S : Sound sem arrives m M) (c : Nat)
   unfold Step.reduceOne
   split
   · next b th _ hth =>
-    exact S.setTop hth (fun f => f.writeReg b.dst _) fun fr =>
-      ⟨Frame.func_writeReg _ _ _, Frame.pc_writeReg _ _ _, Frame.phase_writeReg _ _ _⟩
+    exact S.setTop hth _ fun fr => by
+      cases b.comp with
+      | none => exact ⟨Frame.func_writeReg _ _ _, Frame.pc_writeReg _ _ _, Frame.phase_writeReg _ _ _⟩
+      | some i =>
+        exact ⟨Frame.func_writeComp _ _ _ _, Frame.pc_writeComp _ _ _ _, Frame.phase_writeComp _ _ _ _⟩
   · exact ⟨S, fun _ _ _ => rfl⟩
 
 theorem Sound.of_foldl_reduceOne (c : Nat) (vs : List Bool) :

@@ -880,8 +880,15 @@ registers only is sometimes under a guard, or has `.uni`. -/
 def genCall : Gen (List Stmt) := do
   let scalars (t : DataType) : List Place :=
     places.filter fun p => t.accepts p.type && !isComponent p
+  -- A constant argument is a number the type of the parameter has (7.1): for these
+  -- unsigned parameters, one that is not negative and below `2^width`. (`ptxas` takes
+  -- any constant and cuts it; the model follows the spec.)
   let value (t : DataType) : Gen Atom := do
-    if ← chance 2 3 then (·.atom) <$> pick (scalars t) else .imm <$> genInt
+    if ← chance 2 3 then (·.atom) <$> pick (scalars t)
+    else
+      let w := min t.width 63
+      let n ← if ← chance 1 2 then pick (edges.filter (· < 2 ^ w)) else rand (2 ^ w)
+      return .imm (.int n)
   -- `st.param` from a register wider than the type is not defined (docs/deviations.md, D6).
   let stored (t : DataType) : Gen Atom := do
     if ← chance 2 3 then (·.atom) <$> pick (places.filter fun p => t.accepts p.type)

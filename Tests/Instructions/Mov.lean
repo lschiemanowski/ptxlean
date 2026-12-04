@@ -114,8 +114,9 @@ example : verdict (ins "mov" ["u64"] [r "%d", .atom (.sum "g" (.int 4))])
     = .undefined := by decide +kernel
 -- mov-function-address
 example : verdict (ins "mov" ["u64"] [r "%d", r "k"]) = .accepted := by decide +kernel
--- mov-function-address-b64
-example : verdict (ins "mov" ["b64"] [r "%bd", r "inc"]) = .accepted := by decide +kernel
+-- mov-function-address-b64: PART: "only `.u32` or `.u64` instruction types are allowed";
+-- `ptxas` takes `.b64`
+example : verdict (ins "mov" ["b64"] [r "%bd", r "inc"]) = .undefined := by decide +kernel
 -- mov-function-address-u32: PART: `ptxas` takes a function name with every type
 example : verdict (ins "mov" ["u32"] [r "%r", r "k"]) = .undefined := by decide +kernel
 -- mov-function-address-f64: PART

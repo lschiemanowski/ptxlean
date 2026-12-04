@@ -345,14 +345,14 @@ open Trace
 def t (j : Nat) : ThreadId := ⟨0, j⟩
 
 /-- Thread `j` loads the first word of `buf`. -/
-def rd (j : Nat) : Event := .op ⟨t j, false, .shared 0, 32, 8, none, none, none, .generic, 0⟩
+def rd (j : Nat) : Event := .op ⟨t j, false, .shared 0, 32, 8, none, none, none, .generic, 0, false⟩
 /-- Thread `j` stores the first word of `buf`. -/
-def wr (j : Nat) : Event := .op ⟨t j, true, .shared 0, 32, 8, none, none, none, .generic, 0⟩
+def wr (j : Nat) : Event := .op ⟨t j, true, .shared 0, 32, 8, none, none, none, .generic, 0, false⟩
 /-- Copy `k` of thread `j` stores `buf`. -/
-def fill (j k : Nat) : Event := .op ⟨t j, true, .shared 0, 32, 16, none, some k, none, .async, 0⟩
+def fill (j k : Nat) : Event := .op ⟨t j, true, .shared 0, 32, 16, none, some k, none, .async, 0, false⟩
 /-- Thread `j` stores a word of global memory, and copy `k` of thread `j` loads it. -/
-def gwr (j : Nat) : Event := .op ⟨t j, true, .global, 64, 8, none, none, none, .generic, 0⟩
-def grd (j k : Nat) : Event := .op ⟨t j, false, .global, 64, 16, none, some k, none, .async, 0⟩
+def gwr (j : Nat) : Event := .op ⟨t j, true, .global, 64, 8, none, none, none, .generic, 0, false⟩
+def grd (j k : Nat) : Event := .op ⟨t j, false, .global, 64, 16, none, some k, none, .async, 0, false⟩
 /-- Thread `j` executes `fence.proxy.async`. -/
 def fence (j : Nat) (space : Option StateSpace := none) : Event := .fence (t j) (.async space) 0
 /-- A barrier completes for threads 0 and 1. -/
@@ -432,7 +432,7 @@ example : synchronized [.issue (t 0) 0, fill 0 0, .deliver (t 0) 0 (ph 0), .acqu
 -- stores a word, executes the fence and starts a copy of something else; thread 2, which
 -- is answered yes for the phase of that copy, loads the word.
 example : synchronized [gwr 0, fence 0, .issue (t 0) 0, fill 0 0, .deliver (t 0) 0 (ph 0),
-    .acquire (t 2) (ph 0), .op ⟨t 2, false, .global, 64, 8, none, none, none, .generic, 0⟩] = false := by
+    .acquire (t 2) (ph 0), .op ⟨t 2, false, .global, 64, 8, none, none, none, .generic, 0, false⟩] = false := by
   decide +kernel
 
 -- **A copy that completed in an earlier phase** (9.7.15.16.19, third point). The
@@ -460,7 +460,7 @@ example : synchronized [.issue (t 0) 0, fill 0 0, .release (t 0) (ph 1) false,
 -- the system performs for it was delivered in phase 0, and the later arrival of its
 -- thread does not put it before phase 1.
 example : synchronized [.initiate (t 0) 0,
-    .op ⟨t 0, true, .shared 0, 32, 16, none, some 0, none, .generic, 0⟩, .deliver (t 0) 0 (ph 0),
+    .op ⟨t 0, true, .shared 0, 32, 16, none, some 0, none, .generic, 0, false⟩, .deliver (t 0) 0 (ph 0),
     .release (t 0) (ph 1) false, .acquire (t 1) (ph 1), rd 1] = false := by decide +kernel
 
 /-! ### Which operations are strong
@@ -473,10 +473,10 @@ to each other, and no data race (8.7.1); they are not ordered by that. -/
 /-- A store of thread `j` of CTA `c` to a word of global memory, with what it names. -/
 def gst (c j : Nat) (sync : Option Sync) (size : Nat := 4) (proxy : Proxy := .generic)
     (cluster : Nat := 0) : Event :=
-  .op ⟨⟨c, j⟩, true, .global, 64, size, none, none, sync, proxy, cluster⟩
+  .op ⟨⟨c, j⟩, true, .global, 64, size, none, none, sync, proxy, cluster, false⟩
 /-- A load of thread `j` of CTA `c` of that word. -/
 def gld (c j : Nat) (sync : Option Sync) (cluster : Nat := 0) : Event :=
-  .op ⟨⟨c, j⟩, false, .global, 64, 4, none, none, sync, .generic, cluster⟩
+  .op ⟨⟨c, j⟩, false, .global, 64, 4, none, none, sync, .generic, cluster, false⟩
 
 -- Two weak accesses of two threads race. With `.relaxed.gpu` on both they do not, and
 -- they are not synchronized.
@@ -497,7 +497,7 @@ example : (raceFree [gst 0 0 (some {}) 8, gld 0 1 (some {})],
   decide +kernel
 -- A strong load beside an atomic operation on the word: the store of the atomic
 -- operation says what the operation names (`Access.atomic`).
-example : raceFree [.op ⟨⟨0, 0⟩, true, .global, 64, 4, some {}, none, none, .generic, 0⟩,
+example : raceFree [.op ⟨⟨0, 0⟩, true, .global, 64, 4, some {}, none, none, .generic, 0, false⟩,
     gld 0 1 (some { order := .acquire })] = true := by decide +kernel
 
 -- The scope `.cluster` includes the threads of the cluster: two CTAs of one cluster, and
@@ -512,8 +512,8 @@ example : (raceFree [gst 0 0 (some { scope := .cluster }), gld 1 0 (some { scope
 of the thread; with `.shared::cta` only that of its own CTA. Thread 0 of CTA 0 loads a
 word of the shared memory of CTA 1, and a copy of it stores there. -/
 
-def rdPeer : Event := .op ⟨t 0, false, .shared 1, 32, 8, none, none, none, .generic, 0⟩
-def fillPeer : Event := .op ⟨t 0, true, .shared 1, 32, 16, none, some 0, none, .async, 0⟩
+def rdPeer : Event := .op ⟨t 0, false, .shared 1, 32, 8, none, none, none, .generic, 0, false⟩
+def fillPeer : Event := .op ⟨t 0, true, .shared 1, 32, 16, none, some 0, none, .async, 0, false⟩
 
 example : synchronized [rdPeer, .fence (t 0) .asyncCluster 0, .issue (t 0) 0, fillPeer] = true := by
   decide +kernel
@@ -532,9 +532,9 @@ the Fence-SC order", which relates every two that are morally strong. `d` is a w
 global memory that threads store and load without a synchronization. -/
 
 /-- A store or a load of thread `j` of CTA `c` to the word `d`, weak. -/
-def dst (c j : Nat) : Event := .op ⟨⟨c, j⟩, true, .global, 256, 4, none, none, none, .generic, 0⟩
+def dst (c j : Nat) : Event := .op ⟨⟨c, j⟩, true, .global, 256, 4, none, none, none, .generic, 0, false⟩
 def dld (c j : Nat) (cluster : Nat := 0) : Event :=
-  .op ⟨⟨c, j⟩, false, .global, 256, 4, none, none, none, .generic, cluster⟩
+  .op ⟨⟨c, j⟩, false, .global, 256, 4, none, none, none, .generic, cluster, false⟩
 /-- `fence.sc` of thread `j` of CTA `c`, with a scope. -/
 def sc (c j : Nat) (scope : MemScope := .gpu) (cluster : Nat := 0) : Event :=
   .fence ⟨c, j⟩ (.memory .sc scope) cluster
@@ -580,9 +580,9 @@ def steps (es : List Event) : List Event :=
 /-- A store and a load of thread `j` of CTA `c` to four bytes at `a` of global memory
 (`f` by default), with what they name. -/
 def fst (c j : Nat) (sync : Option Sync) (a : Nat := 128) : Event :=
-  .op ⟨⟨c, j⟩, true, .global, a, 4, none, none, sync, .generic, 0⟩
+  .op ⟨⟨c, j⟩, true, .global, a, 4, none, none, sync, .generic, 0, false⟩
 def fld (c j : Nat) (sync : Option Sync) (a : Nat := 128) : Event :=
-  .op ⟨⟨c, j⟩, false, .global, a, 4, none, none, sync, .generic, 0⟩
+  .op ⟨⟨c, j⟩, false, .global, a, 4, none, none, sync, .generic, 0, false⟩
 def rel : Option Sync := some { order := .release }
 def acq : Option Sync := some { order := .acquire }
 def rlx : Option Sync := some {}
@@ -659,8 +659,8 @@ example : (raceFree (steps [dst 0 0, mf 0 0 .release .cta, fst 0 0 rlx, fld 1 0 
 store, with what it names. -/
 def atomF (c j : Nat) (order : MemOrder) : List Event :=
   [.at ⟨c, j⟩ 0 0,
-   .op ⟨⟨c, j⟩, false, .global, 128, 4, some { order }, none, none, .generic, 0⟩,
-   .op ⟨⟨c, j⟩, true, .global, 128, 4, some { order }, none, none, .generic, 0⟩]
+   .op ⟨⟨c, j⟩, false, .global, 128, 4, some { order }, none, none, .generic, 0, false⟩,
+   .op ⟨⟨c, j⟩, true, .global, 128, 4, some { order }, none, none, .generic, 0, false⟩]
 
 -- Through a thread between: thread 1 acquires and releases with one atomic operation
 -- (`atom.acq_rel`), and thread 2 acquires from it.
@@ -703,13 +703,66 @@ example : (Trace.pieces 64 16 (some 4), Trace.pieces 64 16 none, Trace.pieces 64
     = ([(64, 4), (68, 4), (72, 4), (76, 4)], [(64, 16)], [(64, 8)]) := by decide +kernel
 
 /-- A strong store of thread `j` of CTA 0 to `n` bytes at `a` of global memory. -/
-def sst (j a n : Nat) : Event := .op ⟨⟨0, j⟩, true, .global, a, n, none, none, rlx, .generic, 0⟩
-def sld (j a n : Nat) : Event := .op ⟨⟨0, j⟩, false, .global, a, n, none, none, rlx, .generic, 0⟩
+def sst (j a n : Nat) : Event := .op ⟨⟨0, j⟩, true, .global, a, n, none, none, rlx, .generic, 0, false⟩
+def sld (j a n : Nat) : Event := .op ⟨⟨0, j⟩, false, .global, a, n, none, none, rlx, .generic, 0, false⟩
 
 -- A strong load of two elements of four bytes, as two operations, beside strong stores to
 -- the elements: no race. As one operation of eight bytes it would be one: the operations
 -- do not overlap completely.
 example : (raceFree [sst 0 64 4, sst 0 68 4, sld 1 64 4, sld 1 68 4],
     raceFree [sst 0 64 4, sst 0 68 4, sld 1 64 8]) = (true, false) := by decide +kernel
+
+/-! ### Rules found missing in the review of the whole core (2026-12-04) -/
+
+-- **A meeting that orders memory** (`bar.warp.sync`, 9.7.15.2: "threads within warp that
+-- wish to communicate via memory can store to memory, execute `bar.warp.sync`, and then
+-- safely read values stored by other threads in warp"). Thread 0 stores, the two meet,
+-- thread 1 loads. A meeting at any other collective instruction orders nothing.
+example : (synchronized [wr 0, .group [t 0, t 1] false true, rd 1],
+    synchronized [wr 0, .group [t 0, t 1] false false, rd 1],
+    synchronized [wr 0, .group [t 1, t 2] false true, rd 1])
+    = (true, false, false) := by decide +kernel
+
+/-- A strong relaxed read of the word at 128 by thread `j` of CTA `c`, as an atomic
+operation makes it; with `red` it is the read of an atomic reduction. -/
+def aread (c j : Nat) (red : Bool) : Event :=
+  .op ⟨⟨c, j⟩, false, .global, 128, 4, some {}, none, none, .generic, 0, red⟩
+
+-- **The read of a reduction completes no acquire pattern** (8.11.1; 8.8 gives
+-- `red.add [M], 1; fence.acquire;` as what is none). Thread 0 stores to `d` and makes a
+-- release store to `f`; thread 1 reads `f` with a strong read, executes an acquire fence
+-- and loads `d`. With the read of an atomic operation that is an acquire pattern; with the
+-- read of a reduction it is not.
+example : (raceFree (steps [dst 0 0, fst 0 0 rel, aread 0 1 false, mf 0 1 .acquire, dld 0 1]),
+    raceFree (steps [dst 0 0, fst 0 0 rel, aread 0 1 true, mf 0 1 .acquire, dld 0 1]))
+    = (true, false) := by decide +kernel
+
+/-- The initialization of an `mbarrier` object at offset 0 by thread `j`, and a use of the
+object by thread `j`: a store to its eight bytes, and a load of them. -/
+def minit (j : Nat) : Event := .op ⟨t j, true, .shared 0, 0, 8, none, none, none, .generic, 0, false⟩
+def muse (j : Nat) : Event := .op ⟨t j, false, .shared 0, 0, 8, none, none, none, .generic, 0, false⟩
+
+-- **A use of an `mbarrier` object is after its initialization**: the object "must be
+-- initialized prior to use" (9.7.15.16.4). Without something that orders memory between
+-- the two threads the trace is not synchronized; with a barrier it is. Two uses need no
+-- order between them.
+example : (synchronized [minit 0, muse 1], synchronized ([minit 0] ++ meet ++ [muse 1]),
+    synchronized ([minit 0] ++ meet ++ [muse 1, muse 0, muse 1]))
+    = (false, true, true) := by decide +kernel
+
+/-- Copy `k` of thread 0 of CTA 1 stores `buf` of CTA 0. -/
+def fillFrom1 (k : Nat) : Event :=
+  .op ⟨⟨1, 0⟩, true, .shared 0, 32, 16, none, some k, none, .async, 0, false⟩
+
+-- **Two operations of the asynchronous proxy are ordered if they are by one thread
+-- block** (8.9.5: "using the same proxy, and by the same thread block"). A bulk copy of
+-- a thread of CTA 1 fills the buffer; thread 0 of CTA 0 sees it complete and starts a
+-- copy of its own to the same bytes. The second is not after the first by that. With
+-- both copies of CTA 0 it is.
+example : (synchronized [.issue ⟨1, 0⟩ 0, fillFrom1 0, .deliver ⟨1, 0⟩ 0 (ph 0),
+      .acquire (t 0) (ph 0), .issue (t 0) 1, fill 0 1],
+    synchronized [.issue (t 1) 0, fill 1 0, .deliver (t 1) 0 (ph 0),
+      .acquire (t 0) (ph 0), .issue (t 0) 1, fill 0 1])
+    = (false, true) := by decide +kernel
 
 end PTX.Tests.Instructions.Fence

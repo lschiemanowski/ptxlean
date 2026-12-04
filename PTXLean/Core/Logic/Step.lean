@@ -149,6 +149,26 @@ theorem enters_writeComp (r : RegRef) (i : Fin r.type.len) (v : BitVec r.type.ba
     | ok t => simp [Except.bind, Except.map, enter_setThread]
   · rfl
 
+/-- An answer of the oracle that is refused if it fails a test: asked after the entry of
+a step, it is as asked before it. -/
+theorem ask_refused_enter (c : Code) (p : c.type → Bool) (s : Exec) :
+    ((Interp.ask c (enter id' s)).bind fun (v, s') =>
+        if p v then (.error .noAnswer : Except Stop (c.type × Exec)) else .ok (v, s')) =
+      Except.map (fun r => (r.1, enter id' r.2))
+        ((Interp.ask c s).bind fun (v, s') =>
+          if p v then (.error .noAnswer : Except Stop (c.type × Exec)) else .ok (v, s')) := by
+  unfold Interp.ask
+  simp only [oracle_enter]
+  cases s.oracle with
+  | nil => rfl
+  | cons n rest =>
+    simp only
+    cases c.ofNat? n with
+    | none => rfl
+    | some x =>
+      simp only [Except.bind]
+      cases p x <;> rfl
+
 theorem enters_sreg (r : SpecialReg) (s : Exec) : Enters d id id' (Sem.sreg r) s := by
   unfold Enters
   rw [Sem.sreg, Interp.run_perform, Interp.run_perform]
@@ -160,10 +180,8 @@ theorem enters_sreg (r : SpecialReg) (s : Exec) : Enters d id id' (Sem.sreg r) s
     split
     · rfl
     · split
-      · simp only [Interp.askBits, Interp.ask, oracle_enter]
-        split
-        · rfl
-        · split <;> rfl
+      · exact ask_refused_enter (.bits r.type.width)
+          (fun v => Interp.smidOut r ((s.machine.launch.sreg? id .nsmid).map (·.toNat)) v.toNat) s
       · rfl
 
 /-- Reading an operand commutes with the entry of a step. -/

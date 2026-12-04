@@ -485,7 +485,7 @@ def execMore : More → Prog Eff Control
         | none   => Prog.pure none
         | some b => (Sem.read .u32 b).bind fun n => Prog.pure (some n.toNat)).bind fun count =>
         (Sem.read .pred c).bind fun v =>
-          (Sem.bring x.toNat count aligned ⟨op, v != 0, dst⟩).bind fun _ =>
+          (Sem.bring x.toNat count aligned { op, value := v != 0, dst }).bind fun _ =>
             Prog.pure (Control.phase 1)
   | .cluster wait aligned sync _ =>
     (Sem.cluster wait aligned sync).bind fun _ => Prog.pure (Control.phase 1)

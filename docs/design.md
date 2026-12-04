@@ -3162,13 +3162,20 @@ it says something about a device, and what is then still taken on faith.
 - *One form for a theorem about a kernel* (decided 2026-12-04): `Trust.Meets sem m pre
   post`, with a precondition on the launch and the memory it starts with and a
   postcondition on the machine at the end. Until then each of the three kernels had a
-  statement of a shape of its own. It has two halves.
+  statement of a shape of its own. It has three parts (two at first; the third came
+  with the review of the whole core).
   - `Trust.Runs`: from the start of every launch that satisfies `pre`, under every
     oracle and every schedule, the run does not fail; if every thread has exited, `post`
     holds; and the launch can be finished from where the run stands, by some schedule
     under some answers of the oracle from there on.
   - `Trust.Traces`: the trace of every such run is `Trace.Synchronized` and
     `Trace.Uniform`.
+  - `Trust.Settles`: when every thread has exited, no `mbarrier` object has a signal
+    pending. The model checks a delivery when an operation on the object asks for it, so
+    one that is never asked for is never checked; a kernel that returns with an arrival
+    of the system pending in a phase where none is legal would pass `Runs`, and on the
+    device the arrival comes. It asks more than is needed (a signal whose delivery is
+    legal in every order could stay), which is the weaker premise that was open.
   - *"Can be finished", not "ends".* Fairness is not in the model (11), so a schedule
     that never gives a waiting thread its turn, or an oracle that answers "not yet" to a
     thread that asks in a loop, is a run that goes on for ever. What is said is that no
@@ -3199,10 +3206,10 @@ it says something about a device, and what is then still taken on faith.
     launch and its memory. Where the model holds an answer to a bound (an approximate
     result; for the floating-point `mma.sync` a bound the launch lists), a theorem about
     every oracle is about the allowed answers. Where it takes any answer of the right
-    width (`%smid`, the bits of a NaN), it is about more than the device does. A theorem
+    width (the bits of a NaN), it is about more than the device does. A theorem
     that needs a bound the model does not hold the oracle to cannot be stated in the
-    form; the bound has to become part of what the step allows. To look at in the
-    review of the core (11): whether `%smid` should be held below `%nsmid`.
+    form; the bound has to become part of what the step allows. So it was done for
+    `%smid` in the review of the core (11): the handler holds it below `%nsmid`.
 - *One assumption about memory* (decided 2026-12-04): A1, for synchronized executions.
   A kernel that is race free and not synchronized, the counter of `atom.add`, has a
   theorem about the model, and no link to the device is claimed for it. An assumption
@@ -4031,8 +4038,17 @@ four steps are left, in this order:
 2. *The module `Trust`* (9.1): what every theorem about a kernel assumes, stated once.
    It has to be there before instructions and kernels are written against it. With it,
    that the model has more layouts of the stack than the device. Done on 2026-12-04:
-   the form `Trust.Meets`, and the dot product and the exchange in its half about runs.
-3. *One review of the whole core.* A definition that gives a wrong meaning is corrected.
+   the form `Trust.Meets`, and the dot product and the exchange in its part about runs.
+3. *One review of the whole core.* Done on 2026-12-04, in seven parts: the layers, and
+   one reading for the question whether the core is closed. What it found and what was
+   done is in `TODO.md` (the lock list). In short: rules of validity the check did not
+   have, a `.noreturn` function that returned, three orders in the trace the spec does
+   not give, a kernel that leaves a signal pending at an `mbarrier`, and thirteen places
+   where a family still to come needs a definition. Four of those were closed (the read
+   of `red`, a meeting that orders memory, a barrier reduction into a component, the
+   size of an element of a variable); the others are listed below as outside this
+   version. The rule as it was written before the review:
+   A definition that gives a wrong meaning is corrected.
    One that gives no meaning where the spec gives one is recorded as not defined and is
    not built. The review also holds the items moved behind the lock against the rule:
    one that turns out to need a definition of the core comes back before it. This is the
@@ -4057,6 +4073,33 @@ four steps are left, in this order:
   (8.5, 8.6). No family of the coverage pass needs them: a copy is performed when it is
   initiated, and the signals of an `mbarrier` are delivered as the oracle says (10,
   question 4).
+
+* What the review of the whole core found that an instruction family would need and the
+  core does not have (decided 2026-12-04, with the user: these stay outside; their forms
+  have no meaning here, as `unsupported`, or as undefined behaviour where the handler
+  looks for an object in the CTA of the thread and finds none; one that is added later
+  reopens the core by a recorded change):
+  - bulk copies in groups of their own, beside those of `cp.async`, and the wait that
+    covers the reads only (`cp.async.bulk` with a bulk group, `wait_group.read`,
+    `applypriority.async.bulk`);
+  - an `mbarrier` object of another CTA of the cluster: a remote arrival, a copy it
+    tracks, `.multicast`; the handler looks for the object in the CTA of the thread;
+  - `st.async` and `red.async`, and the release and acquire patterns of strong
+    asynchronous operations;
+  - `tensormap` and the tensor copies: a third proxy, and a fence in one direction for
+    a range of addresses;
+  - a bulk copy with `.ignore_oob`, as one strong operation with bytes left
+    indeterminate;
+  - `mbarrier.layout::v1` with its conditional phase and its report (PTX 9.3, which the
+    local `ptxas` cannot assemble);
+  - an aligned barrier under a guard, and a barrier with a count at an unaligned
+    instruction where a lane of the warp has exited;
+  - the byte selectors of the video instructions (`r.b0`, `r.h1`, `.b7654`), a load
+    with `.unified` on its address, and the readonly proxy: the syntax tree has no place
+    for them;
+  - `prefetch` with `valid_addr`, which needs to ask whether bytes are there without
+    reading them; `mma.sync` on a warp that is not full; and `trace.mark` with a
+    metadata label.
 
 *After the lock*, as additions: the laws for the steps of the newer instructions (`bar.arrive`,
 `bar.red`, `barrier.cluster`, `cp.async`, `mbarrier`, the stack instructions),
@@ -4476,3 +4519,7 @@ All on 2026-11-16.
 | The operations of a bulk copy are before the phase in which the thread of the copy arrives with release semantics at the object that tracked it, once the completion of the copy has been delivered there (`Mark.landed`; 9.7.15.16.19); a copy still in flight at that arrival is not put there by that arrival, and `mbarrier.arrive_drop` does not do this (2026-12-04) | 7.3 |
 | `Uniform` stays the strict form at the lock. The form that accepts threads that branch differently before an aligned instruction is a second predicate, added after the lock: a skeleton of places with a check on the code, and the places a form can go to given beside the instruction set (2026-12-04) | 9.1, 11 |
 | `Trust` is built: the links to the device are text and not axioms; a theorem about a kernel has one form, `Trust.Meets`, with the halves `Runs` (no run fails, the postcondition at the end, every run can be finished) and `Traces` (synchronized and uniform); one assumption about memory, A1 (2026-12-04) | 9.1 |
+| The review of the whole core (2026-12-04). Corrected: the check has the limit of the parameters of a kernel, the directives that exclude or need each other, the state space of a `.ptr`, an opaque variable in an initializer, an open size only in a last `.b8` parameter, and directives that agree between declaration and definition; a module above PTX 9.5 or with a `.unified` variable is not in scope; a return from a `.noreturn` function is undefined; a constant passed to a call must be the same number at the type; `%smid` is below `%nsmid`; the window of a variable begins at a multiple of its alignment; copies of one group are compared where their bytes lie | 6.3, 7.2, 8.4, 8.5 |
+| The trace after the review (2026-12-04): a use of an `mbarrier` object is a load of its bytes, so that its initialization has to be visible; two operations of the asynchronous proxy are ordered only if they are of one CTA; a group step records the loads of what its members read and no store, and no meeting if a part fails; the read of an atomic reduction completes no acquire pattern (`Access.red`); a meeting can order memory (`Collective.orders`, for `bar.warp.sync`) | 7.3, 8.3 |
+| The form of `Trust` has a third part, `Settles`: when every thread has exited no `mbarrier` object has a signal pending (2026-12-04, after a review: a pending arrival of the system is delivered by the device and never checked by the model) | 9.1 |
+| Closed before the lock of what the review found missing: a barrier reduction can write one component of a register (`Brought.comp`), and a program can ask for the size of an element of a variable (`Ctx.elems`), for array elements as operands. The other nine findings of that kind are outside this version (2026-12-04, decided with the user) | 8.2, 11 |

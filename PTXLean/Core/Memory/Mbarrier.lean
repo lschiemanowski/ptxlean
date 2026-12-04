@@ -72,7 +72,11 @@ of an older phase or of another object is taken for the state with those bits th
 wait can be about, as on a device that gives them. The spec gives such a wait no
 meaning. A theorem that holds for every oracle holds for the one that never repeats
 bits, under which the wait fails here; so it is not about a program that depends on the
-repetition.
+repetition. Except one that looks first: a program can compare the bits of two states and
+execute the wait on the older only if they are the same, and then no oracle makes it
+fail. The spec gives that wait no meaning; a device cannot tell the two states apart, and
+neither does the model, which knows a state by its bits. (Noted in a review, with the
+like for `stackrestore`, which knows a saved stack pointer by its value.)
 
 ## Operations in flight
 

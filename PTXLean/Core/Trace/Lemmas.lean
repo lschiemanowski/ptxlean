@@ -110,27 +110,35 @@ theorem ofStep_alone {id : ThreadId} {s : Exec}
   unfold ofStep
   simp only [hp, Bool.false_eq_true, ↓reduceIte, hm]
 
-/-- The memory operation of an operation on an `mbarrier` object is by its thread. -/
+/-- The memory operations of an operation on an `mbarrier` object are by its thread. -/
 theorem id_of_ofMbar {id : ThreadId} {s : Exec} {space : Option StateSpace} {addr : Nat}
     (op : MbarOp) (ans : Option (Mbar.Seen × op.result)) {o : Op}
-    (h : ofMbar id s space addr op ans = some (.op o)) : o.id = id := by
+    (h : Event.op o ∈ ofMbar id s space addr op ans) : o.id = id := by
   cases op with
   | arrive count drop noComplete sync =>
-    simp only [ofMbar] at h
-    split at h
-    · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp h
-      cases e
-    · cases h
+    cases ans with
+    | none => simp [ofMbar] at h
+    | some x =>
+      simp only [ofMbar, Option.map_some, Option.getD_some, List.mem_cons] at h
+      rcases h with h | h
+      · cases h; rfl
+      · split at h <;> simp at h
   | test probe sync =>
-    simp only [ofMbar] at h
-    split at h
-    · obtain ⟨x, _, e⟩ := Option.bind_eq_some_iff.mp h
-      split at e <;> cases e
-    · cases h
-  | init count => cases h; rfl
-  | inval => cases h; rfl
-  | expect n => cases h
-  | complete n => cases h
+    cases ans with
+    | none => simp [ofMbar] at h
+    | some x =>
+      simp only [ofMbar, Option.map_some, Option.getD_some, List.mem_cons] at h
+      rcases h with h | h
+      · cases h; rfl
+      · split at h <;> simp at h
+  | init count => cases List.mem_singleton.mp h; rfl
+  | inval => cases List.mem_singleton.mp h; rfl
+  | expect n =>
+    obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp (Option.mem_toList.mp h)
+    cases e; rfl
+  | complete n =>
+    obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp (Option.mem_toList.mp h)
+    cases e; rfl
 
 /-- A delivery is no memory operation. -/
 theorem op_not_mem_deliveries {id : ThreadId} {s : Exec} (e : Prog.Performed Eff) {o : Op} :
@@ -190,7 +198,11 @@ theorem id_of_mem_recorded {α : Type} {id : ThreadId} {p : Prog Eff α} {s : Ex
       · obtain ⟨_, _, e⟩ := Option.bind_eq_some_iff.mp (Option.mem_toList.mp hq)
         obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp e
         cases e
-      · exact id_of_ofMbar _ _ (Option.mem_toList.mp hq)
+      · exact id_of_ofMbar _ _ hq
+      · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp (Option.mem_toList.mp hq)
+        cases e; rfl
+      · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp (Option.mem_toList.mp hq)
+        cases e; rfl
       · cases hq
   · cases h
 
@@ -237,7 +249,7 @@ theorem scan_mono {bad bad' : Op → Op → Bool} (hb : ∀ x y, bad' x y = true
   | .initiate _ _ :: r, A, h => scan_mono hb x r _ h
   | .observe _ _ :: r, A, h => scan_mono hb x r _ h
   | .at _ _ _ :: r, A, h => scan_mono hb x r _ h
-  | .group _ _ :: r, A, h => scan_mono hb x r _ h
+  | .group _ _ _ :: r, A, h => scan_mono hb x r _ h
   | .release _ _ _ :: r, A, h => scan_mono hb x r _ h
   | .acquire _ _ :: r, A, h => scan_mono hb x r _ h
   | .issue _ _ :: r, A, h => scan_mono hb x r _ h
@@ -261,7 +273,7 @@ theorem checkFrom_mono {bad bad' : Op → Op → Bool} (hb : ∀ x y, bad' x y =
   | .arrive _ _ _ :: r, h => checkFrom_mono hb r h
   | .initiate _ _ :: r, h => checkFrom_mono hb r h
   | .observe _ _ :: r, h => checkFrom_mono hb r h
-  | .group _ _ :: r, h => checkFrom_mono hb r h
+  | .group _ _ _ :: r, h => checkFrom_mono hb r h
   | .release _ _ _ :: r, h => checkFrom_mono hb r h
   | .acquire _ _ :: r, h => checkFrom_mono hb r h
   | .deliver _ _ _ :: r, h => checkFrom_mono hb r h

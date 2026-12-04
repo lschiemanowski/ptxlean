@@ -8,15 +8,17 @@ public import Kernels.Exchange.Proof
 What `Exchange.exchanges` gives, in the form a theorem about a kernel is to have
 (`Trust.Meets`, `PTXLean/Core/Trust/Basic.lean`): the contract as a precondition `Given`
 and a postcondition `Promised`, and `runs : Trust.Runs semantics linked Given Promised`,
-the half of the form that is about what the runs do.
+the part of the form that is about what the runs do.
 
 It says less in one point: `exchanges` continues every behaviour to the end from the
 state it is in, with the oracle as it is there, where the form has the launch finished
 under some oracle.
 
-**Not proved: the other half**, `Trust.Traces`: that the trace of every run is
+**Not proved: the other two parts.** `Trust.Traces`: that the trace of every run is
 synchronized and uniform. It is checked by evaluation under the schedules of
-`Tests/Kernels/Exchange.lean`. So there is no `Instructions.Meets` for this kernel yet.
+`Tests/Kernels/Exchange.lean`. And `Trust.Settles`: that no `mbarrier` object has a signal
+pending at the end; the kernel has no such object, which is again a fact about the
+programs of its instructions. So there is no `Instructions.Meets` for this kernel yet.
 -/
 
 @[expose] public section
