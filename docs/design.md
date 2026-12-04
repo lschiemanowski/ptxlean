@@ -1178,8 +1178,13 @@ is below; what was built:
   each step it takes at an instruction; the events of a thread are the way it took),
   `op` (a load or a store: the thread, the memory, the address, the number of bytes,
   what an atomic operation says of itself, and the asynchronous copy it belongs to if it
-  does; an access that faults is recorded too, as the last event of its run), `barrier` (a barrier completes for these threads), `group`, `initiate` and
-  `observe` (a thread initiates a copy; a wait saw copies complete), `exit`.
+  does; an access that faults is recorded too, as the last event of its run), `arrive` (a
+  thread signals its arrival at a barrier of its CTA, and whether by an aligned
+  instruction), `barrier` (a barrier completes for these threads), `group`, `initiate` and
+  `observe` (a thread initiates a copy; a wait saw copies complete), `exit`. The events
+  that came with later instructions are with them below: `release` and `acquire` (an
+  `mbarrier`), `issue` and `deliver` (a copy an `mbarrier` tracks), `fence`, and
+  `clusterCome` and `clusterGo` (the barrier of a cluster, 8.5).
 - *Three properties*, each a check on the list and the proposition that it holds:
   `Synchronized`, `RaceFree` and `Uniform` (9.1). What orders two operations: the order
   of an agent's own operations, the completion of a barrier, and the initiation and the
@@ -1255,15 +1260,24 @@ is below; what was built:
   executes the fence, the block meets at `__syncthreads()`, and one elected thread starts
   the copy. That the rule of the alias fence holds for this kind is still a reading: the
   spec states it for aliases only.
-  *Stricter than the spec, known* (Astra, 2026-12-03): a wait with acquire semantics also
-  makes visible "all `cp.async.bulk` asynchronous operations using the same `mbarrier`
-  object requested prior, in program order, to `mbarrier.arrive` having release semantics
-  during the completed phase" (9.7.15.16.19). The model has the copy before the waiter
-  through the phase its completion landed in, which is that phase when the bytes were
-  expected in it. It has no edge for a copy that completed in an earlier phase which the
-  issuing thread did not wait for itself, where that thread then arrives at the same
-  object in a later phase. To add with care: the same sentence, read without the
-  completion, would order a copy that is still in flight.
+  *A copy that completed in an earlier phase* (2026-12-04; the mark `landed`). A wait
+  with acquire semantics also makes visible "all `cp.async.bulk` asynchronous operations
+  using the same `mbarrier` object requested prior, in program order, to
+  `mbarrier.arrive` having release semantics during the completed phase"
+  (9.7.15.16.19). The copy is before the waiter through the phase its completion landed
+  in, which is that phase when the bytes were expected in it. And where the completion
+  landed in an earlier phase, which the issuing thread did not wait for itself: when
+  that thread arrives at the same object with release semantics, the phase it arrives in
+  is after the operations of the copy. Only of that copy, as with the delivery: the
+  arrival carries what its thread is after as before, and a copy is not something its
+  thread is after. (Until then the model was stricter than the spec here; found by Astra
+  on 2026-12-03.) *Still stricter, and meant:* a copy whose completion has not been
+  delivered when its thread arrives is not put before that phase by this arrival. The
+  sentence read without the completion would order a copy that is still in flight. If
+  the completion is delivered in the same phase later, the delivery puts it before the
+  phase; if in a later one, it is before that later phase only. A copy of `cp.async` is
+  not ordered by this rule at all: the sentence is about bulk copies, and the one before
+  it gives `cp.async` its own, through `cp.async.mbarrier.arrive`.
   `fence.proxy.alias` is an event that orders nothing: no location has two addresses.
 - *Memory fences, and the patterns of strong loads and stores* (2026-12-03;
   `Trace.carryFence`, `Trace.carryOp`). What was missing of 8.8 and 8.9:
@@ -3246,17 +3260,53 @@ cannot check. Each is a named predicate, and theorems carry them as hypotheses.
      aligned group took the same way. The second part was added after a review: with a
      thread count a barrier completes for some warps, and the first version did not ask
      anything of the others.
-   - *What it does not say* (after a second review). It speaks of the barriers that
-     complete. A barrier that never completes, because the threads it waits for left
-     (`bar.sync 0, 64` with one warp of two returned), has no event, and the trace is
-     uniform while the launch cannot end. So a theorem for the device needs, besides
-     `Uniform`, that the launch ends from every state it can reach, as `exchanges` has
-     it. To see it in the trace, an arrival by an aligned instruction would have to be
-     an event of its own, which also `bar.arrive` will need.
+   - *Arrivals are compared too* (2026-12-04). At first the predicate spoke of the
+     barriers that complete. A barrier that never completes had no event: with
+     `bar.sync 0, 64` and one warp of two returned the trace was uniform while the
+     launch could not end, and with `bar.arrive 0, 64` in a branch only one warp takes
+     it was uniform in a launch that ends, where the spec gives the execution no
+     meaning. Now the arrival of a thread by an aligned instruction is an event that
+     says so (`Event.arrive`), and every thread of the CTA has to go the way the thread
+     took to it. The comparison at a completion stays as it was.
+   - *What it still does not say.* A trace is of a finite part of a run. A thread that
+     is on the way to an aligned instruction and never comes to it, because it waits
+     somewhere else for good, is on the way in every trace. So a theorem for the device
+     needs, besides `Uniform`, that the launch can be continued to its end from every
+     state it reaches, as `exchanges` has it.
    - *It is the strict form.* Threads that branch differently before an aligned
      instruction that none of the branches is a condition of are valid by the spec and
-     not uniform. The form that accepts them speaks of the control flow of the
-     function, and is open. None of the kernels with a theorem has a branch.
+     not uniform. A guard is no branch: a thread whose guard fails takes its step at the
+     instruction all the same. The exchange kernel, the one kernel with a theorem that
+     has an aligned instruction, has no branch.
+   - *The form that accepts such threads comes after the lock* (decided 2026-12-04), as
+     a second predicate beside this one. How it is to be added, so that the review of
+     the core can check that no definition has to change for it:
+     - A *skeleton* of the code: a set of places of each function, with the aligned
+       instructions in it and the branches they are executed under. The predicate
+       compares the ways of the threads on the places of the skeleton only. With every
+       place in the skeleton it is `Uniform`.
+     - A check on the code that the skeleton has enough places: for a place outside it,
+       every place its instruction can go to leads to the same next place of the
+       skeleton. The next place is given with the skeleton and checked instruction by
+       instruction, so the check needs no fixed point. A loop outside the skeleton that
+       threads go round different numbers of times is accepted by it, which is what the
+       spec allows: no aligned instruction is executed under its condition.
+     - What it asks of the instructions: the places a form can go to. That is given
+       beside the instruction set, as a function with a theorem that no program goes
+       anywhere else, the way `arrives` is given for `Step.Orderly` (8.5). It is not a
+       field of the plug-in interface.
+     - A call into a function that has a place of the skeleton, and the return from
+       it, are places of the skeleton.
+     - What the places a form can go to have to include (from a review, 2026-12-04): the
+       next instruction when a guard fails, the instruction itself when it is resumed
+       in a later phase, the exit, every function an indirect call can reach, and the
+       place in the caller a return goes to.
+     - The check says which place of the skeleton is next *if one is reached*. A loop
+       outside the skeleton may never leave; that the launch ends is asked beside the
+       predicate, as it is now. And where a statement depends on the round of a loop,
+       the branch of the loop has to be in the skeleton.
+     Not built, and not tried on a kernel. A review found nothing in the events of
+     `Trace`, the plug-in interface, `Step` or `Run` that would have to change for it.
 
 Most of these are properties proved about a specific kernel or checked by inspection. What is
 taken on faith is the link behind each one.
@@ -3848,6 +3898,10 @@ instructions and two more that store what each thread got back.
    (what an inference kernel is made of first), including one added after 7.0, one
    deprecated form and `mma.sync`. They confirm or overturn the
    provisional parts of this note.
+   Met (2026-12-03): every archetype has its pilot (`mov` and `add`, `addc`, `fma`, `rcp`
+   and unrounded `mul`, `add.f16x2`, `ld` and `st`, `atom`, `bra` and `call`, `bar`,
+   `shfl.sync` and `mma.sync`, `cp.async`, the special registers and `activemask`), with
+   `szext` as the one added after 7.0 and `vote` without `.sync` as the deprecated form.
 2. **Coverage pass.** For every instruction family in the spec, one line stating which
    effects and which state it needs, without implementing it. The scoping read only sampled
    the instruction chapter, so this pass is what shows whether the closed effect list and
@@ -3856,8 +3910,70 @@ instructions and two more that store what each thread got back.
    small; six points need a decision, of which one is a mechanism the core lacks and
    that is in scope: completion of an asynchronous operation that a program can ask
    about (`mbarrier`).
+   Met (2026-12-03): the five additions and the mechanism are built, the other decisions
+   are confirmed.
 3. **An end-to-end proof** on a small kernel with an error bound, through `PTXLean.Reals`.
+   Met (2026-11-30): the dot product, `Dot.correct_real`.
 4. **Differential tests** of the pilot against the GPU.
+   Met for the pilots: random programs on registers, memory, branches and calls
+   (`instrfuzz`, with floating point) and a device probe for each of the others. The
+   random programs are run by one thread, and the oracle is not replayed from the
+   device; that is not a condition.
+
+**What comes before the lock, and what does not** (decided 2026-12-04). The four
+conditions are met, and the list of what is left had grown with every pilot, whether or
+not an item had to do with the lock. The rule from here on: an item comes before the
+lock only if doing it could change a definition under `PTXLean/Core`. What only adds
+(a lemma, a form of an instruction, a theorem about a kernel) comes after. By that rule
+four steps are left, in this order:
+
+1. *One step on `Trace`* (7.3). Done on 2026-12-04, and smaller than listed here at
+   first: an arrival at a barrier by an aligned instruction is compared when it happens
+   (9.1, item 7), and a bulk copy that completed in an earlier phase is before the phase
+   in which its thread arrives at the object again (7.3). The third point, `Uniform` in
+   the form that accepts threads that branch differently before an aligned instruction
+   none of the branches is a condition of, does not change a definition: it is a second
+   predicate, and comes after the lock (9.1, item 7).
+2. *The module `Trust`* (9.1): what every theorem about a kernel assumes, stated once.
+   It has to be there before instructions and kernels are written against it. With it,
+   that the model has more layouts of the stack than the device.
+3. *One review of the whole core.* A definition that gives a wrong meaning is corrected.
+   One that gives no meaning where the spec gives one is recorded as not defined and is
+   not built. The review also holds the items moved behind the lock against the rule:
+   one that turns out to need a definition of the core comes back before it. This is the
+   step whose size is not known in advance.
+4. *The lock.* The CI workflow runs on GitHub and rejects a change to a definition under
+   `PTXLean/Core`. A file of lemmas can still be added; the form of the check is decided
+   with this step.
+
+*Outside this version*, and not built before the lock:
+
+* Aligned barrier instructions at different places on one barrier, and an aligned
+  barrier a thread has exited without coming to (8.5): two warps at `bar.arrive` and at
+  `bar.sync`, which are aligned forms, as the producer and the consumer of the spec's
+  own example are written; and "barriers exclusively waiting on arrivals from exited
+  threads are always released" for an aligned form. Such a program has no meaning here.
+  The model then says nothing about it, which is the safe side. Both patterns have a
+  meaning with the unaligned forms `barrier.arrive` and `barrier.sync`
+  (`Tests/Instructions/Bar.lean`), so this leaves out a spelling and not a way to
+  write a kernel. (Corrected after a review on 2026-12-04: the first version of this
+  list named the unaligned forms.)
+* Environment steps, waiting in a later phase, fairness and a statement of progress
+  (8.5, 8.6). No family of the coverage pass needs them: a copy is performed when it is
+  initiated, and the signals of an `mbarrier` are delivered as the oracle says (10,
+  question 4).
+
+*After the lock*, as additions: the laws for the steps of the newer instructions (`bar.arrive`,
+`bar.red`, `barrier.cluster`, `cp.async`, `mbarrier`, the stack instructions),
+`Synchronized` and `Uniform` proved of every schedule of the exchange kernel, the weaker
+form of `Uniform`, the further theorems about the dot product, the forms of instructions that are not defined yet, and
+the rest of the differential tests.
+
+*What the lock is not.* A proof written after the lock can still find a definition that
+is wrong. The lock does not say that this cannot happen. It says that such a change
+needs a reason, a review and an entry in the decision log. The proofs about barriers
+(8.5) were done before the lock because the barrier is the most intricate definition of
+the core.
 
 ## 12. Assumptions to test
 
@@ -4260,3 +4376,7 @@ All on 2026-11-16.
 | `cp.async.mbarrier.arrive` is a second kind of pending signal of an `mbarrier` object: an arrive-on the system performs when the oracle says, for the copies the thread has initiated so far, each of which is before what follows a successful wait with acquire semantics for the phase it landed in (2026-12-03) | 7.3, 8.2 |
 | An address without a state space that is formed from a variable is the access to the variable's state space as long as the sum is an address of the memory the variable is in (`Windows.keeps`: inside the window of the space, in the shared window inside the slice of the CTA, and from global memory in no window); otherwise the form is not defined, because the generic address is then an address of another memory or of nothing, while an address in a named space is cut to the width of the space or looked for in the variable's memory (2026-12-03, after two reviews) | 8.2 |
 | That a complete barrier has a thread that can step and whose step completes it, or reports the undefined behaviour of the barrier, is an invariant of the machine, proved for instruction sets that park a thread with every arrival they record (`Step.Orderly`, `Step.Sound`); no exit is excluded; that PTX is such an instruction set is proved from its programs, of which none but a barrier's performs an arrival at a barrier of a CTA or of the cluster, and a barrier's performs one at most, as its last effect (`Instructions.orderly`) (2026-12-03) | 8.5, 9.2 |
+| An item comes before the lock only if doing it could change a definition under `PTXLean/Core`; what only adds comes after. Four steps are left: one on `Trace`, the module `Trust`, one review of the whole core, the lock. Unaligned barriers across instructions, environment steps, fairness and progress are outside this version (2026-12-04) | 11 |
+| An arrival at a barrier by an aligned instruction is compared when it happens: every thread of the CTA goes the way the thread took to it, also where the barrier never completes (`Event.arrive` says whether the instruction is aligned) (2026-12-04) | 7.3, 9.1 |
+| The operations of a bulk copy are before the phase in which the thread of the copy arrives with release semantics at the object that tracked it, once the completion of the copy has been delivered there (`Mark.landed`; 9.7.15.16.19); a copy still in flight at that arrival is not put there by that arrival, and `mbarrier.arrive_drop` does not do this (2026-12-04) | 7.3 |
+| `Uniform` stays the strict form at the lock. The form that accepts threads that branch differently before an aligned instruction is a second predicate, added after the lock: a skeleton of places with a check on the code, and the places a form can go to given beside the instruction set (2026-12-04) | 9.1, 11 |

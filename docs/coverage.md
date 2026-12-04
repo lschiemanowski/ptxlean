@@ -331,7 +331,8 @@ instructions are behind it, and what is proposed.
   memory of another CTA of the cluster (`ld` and `st` with `.shared::cluster`, and a
   generic address) and the barrier of the cluster. The effect for `activemask` (decision 4) is built. Left of all this: what is listed
   for `mbarrier`. The full list is
-  in `TODO.md`, "Left of the coverage pass before the lock".
+  in `TODO.md`, "Left of the coverage pass". Since 2026-12-04 most of it is for after
+  the lock (`docs/design.md`, section 11).
 
 ## 7. Which targets `ptxas` takes the families on
 

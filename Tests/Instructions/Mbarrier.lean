@@ -1058,7 +1058,7 @@ def syncs (late : Bool) (order : List Nat) : Option (List (Nat × Bool × Nat ×
     | .ok (_, ids) =>
       some ((Trace.ofRun PTX.Instructions.semantics m ids ⟨M, states⟩).filterMap fun e =>
         match e with
-        | .release j p => some (j.thread, false, p.addr, p.life, p.phase)
+        | .release j p _ => some (j.thread, false, p.addr, p.life, p.phase)
         | .acquire j p => some (j.thread, true, p.addr, p.life, p.phase)
         | _            => none)
 
@@ -1367,6 +1367,88 @@ example : waitedRun [1, 0] [0, 0, 1]
 example : waitedRun [1, 1, 1, 0] [0, 1]
     = some (true, [some 0x1111111111111111, some 0x1111111111111111], true, true) := by
   decide +kernel
+
+/-! #### A copy that completed in an earlier phase
+
+`later phase`: thread 0 starts a bulk copy to `buf` that `mb` tracks, expects its bytes
+and arrives. It does not wait for that phase; thread 1 does, and returns. Then thread 0
+arrives at `mb` again, in phase 1, waits for that phase and loads the first word of `buf`:
+
+```
+both       @%z mbarrier.init [mb], 1
+           bar.sync 0
+thread 0   cp.async.bulk [buf], [g+64], 32, [mb]
+           mbarrier.arrive.expect_tx _, [mb], 32
+thread 1   wait for phase 0 of mb;  ret
+thread 0   mbarrier.arrive _, [mb]
+           wait for phase 1 of mb;  ld.shared.u64 %x, [buf]    -> word 0 of g
+```
+
+A wait with acquire semantics that is answered yes makes visible "all `cp.async.bulk`
+asynchronous operations using the same `mbarrier` object requested prior, in program
+order, to `mbarrier.arrive` having release semantics during the completed phase"
+(9.7.15.16.19). The completion of the copy landed in phase 0, which thread 0 has not
+waited for, so the copy is before its load through its own arrival in phase 1 and
+nothing else. (The four `mov` give thread 1 the time to wait before thread 0 arrives
+again: an arrival in a phase needs that a wait was answered yes for the phase before.) -/
+
+/-- The kernel; `mods` are those of the second arrival of thread 0, and with `early` the
+thread loads before its wait and not after. -/
+def laterPhase (mods : List String := []) (early : Bool := false) : List Stmt :=
+  [init "mb" 1 (gd "%z"), ins "bar" ["sync"] [n 0],
+   ins "cp" ["async", "bulk", "shared::cta", "global", "mbarrier::complete_tx::bytes"]
+     [at_ "buf", at_ "g" 64, n 32, at_ "mb"] (gd "%z"),
+   mbarrier "arrive" [sink, at_ "mb", n 32] ["expect_tx"] (gd "%z"),
+   ins "bra" [] [r "past"] (gd "%z")] ++ await "p0" "mb" 0 ++
+  [ret, L "past", ins "mov" ["u32"] [r "%v", n 0], ins "mov" ["u32"] [r "%v", n 0],
+   ins "mov" ["u32"] [r "%v", n 0], ins "mov" ["u32"] [r "%v", n 0],
+   arrive sink "mb" [] mods] ++
+  (if early then load 0 0 else []) ++ await "p1" "mb" 1 ++ (if early then [] else load 0 0)
+
+/-- What a run of such a kernel by two threads under a rule gives: whether both have
+returned, the first word of `g`, how many steps were taken, whether the trace is
+synchronized, and whether no signal is pending at the end. -/
+def laterRun (body : List Stmt) (order : List Nat) :
+    Option (Bool × List (Option Nat) × Nat × Bool × Bool) :=
+  let oracle := [1, 0x7ffff80000000000, 0xfffff80000000000]
+  (world body 2).bind fun (m, M) =>
+    match drive m order 400 0 ⟨M, oracle⟩ [] with
+    | .error _     => none
+    | .ok (s, ids) =>
+      some (s.machine.done, words 1 s, ids.length,
+        Trace.synchronized (Trace.ofRun PTX.Instructions.semantics m ids ⟨M, oracle⟩),
+        ((s.machine.mbars? 0).map (·.quiet)).getD false)
+
+-- Under both rules for who is next the thread gets the copied word and the trace is
+-- synchronized.
+example : laterRun laterPhase [0, 1]
+    = some (true, [some 0x1111111111111111], 28, true, true) := by decide +kernel
+example : laterRun laterPhase [1, 0]
+    = some (true, [some 0x1111111111111111], 28, true, true) := by decide +kernel
+-- With the second arrival `.relaxed` it is not: that arrival is what orders the two. And
+-- with the load before the wait it is not: the wait is what the sentence is about.
+example : laterRun (laterPhase ["relaxed", "cta"]) [0, 1]
+    = some (true, [some 0x1111111111111111], 28, false, true) := by decide +kernel
+example : laterRun (laterPhase [] true) [0, 1]
+    = some (true, [some 0x1111111111111111], 28, false, true) := by decide +kernel
+-- (That the arrival of `mbarrier.arrive_drop` does not order the two, and the other
+-- limits of the rule, are tried on traces written by hand in `Fence.lean`: in this
+-- kernel a drop would leave the object with no arrival to expect.)
+-- The events of the first run at the object: the completion of the copy is
+-- delivered in phase 0 (kind 2), thread 0 arrives in phase 0 (kind 0), thread 1 is
+-- answered yes for it (kind 1), and thread 0 arrives and is answered yes in phase 1.
+example : ((world laterPhase 2).bind fun (m, M) =>
+      let oracle := [1, 0x7ffff80000000000, 0xfffff80000000000]
+      match drive m [0, 1] 400 0 ⟨M, oracle⟩ [] with
+      | .error _     => none
+      | .ok (_, ids) =>
+        some ((Trace.ofRun PTX.Instructions.semantics m ids ⟨M, oracle⟩).filterMap fun e =>
+          match e with
+          | .release j p _ => some (j.thread, 0, p.phase)
+          | .acquire j p   => some (j.thread, 1, p.phase)
+          | .deliver j _ p => some (j.thread, 2, p.phase)
+          | _              => none))
+    = some [(0, 2, 0), (0, 0, 0), (1, 1, 0), (0, 0, 1), (0, 1, 1)] := by decide +kernel
 
 /-! #### What the trace says, and what has no meaning -/
 

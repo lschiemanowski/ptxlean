@@ -136,7 +136,7 @@ example : trace 1 (each 8 [0] ++ each 1 [0] ++ each 3 [0])
     = some [.at ⟨0, 0⟩ 0 0, .op ⟨⟨0, 0⟩, false, .param, 0, 8, none, none, none, .generic, 0⟩, .at ⟨0, 0⟩ 0 1,
         .at ⟨0, 0⟩ 0 2, .at ⟨0, 0⟩ 0 3, .at ⟨0, 0⟩ 0 4, .at ⟨0, 0⟩ 0 5, .at ⟨0, 0⟩ 0 6,
         .op ⟨⟨0, 0⟩, true, .global, 0x200000, 4, none, none, none, .generic, 0⟩, .at ⟨0, 0⟩ 0 7,
-        .arrive ⟨0, 0⟩ 0, .barrier 0 0 [⟨0, 0⟩] true [⟨0, 0⟩], .at ⟨0, 0⟩ 0 8,
+        .arrive ⟨0, 0⟩ 0 true, .barrier 0 0 [⟨0, 0⟩] true [⟨0, 0⟩], .at ⟨0, 0⟩ 0 8,
         .op ⟨⟨0, 0⟩, false, .global, 0x200008, 4, none, none, none, .generic, 0⟩, .at ⟨0, 0⟩ 0 9,
         .op ⟨⟨0, 0⟩, true, .global, 0x200004, 4, none, none, none, .generic, 0⟩, .at ⟨0, 0⟩ 0 10, .exit ⟨0, 0⟩] := by
   decide +kernel

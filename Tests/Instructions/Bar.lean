@@ -750,6 +750,47 @@ example : shows exchange 64 (each 6 both ++ [40] ++ each 2 both) = some (false, 
 example : shows [sync, sync] 64 (each 5 both ++ [3] ++ each 1 both ++ [60] ++ each 1 both)
     = some (true, true) := by decide +kernel
 
+/-- `arrives alone`: the first warp comes to `bar.arrive 0, 64`, in a branch the second
+does not take.
+
+```
+4  @!%p bra stay
+5  ret
+stay:
+6  bar.arrive 0, 64
+```
+-/
+def arrivesAlone (opcode : String := "bar") : List Stmt :=
+  [ins "bra" [] [r "stay"] (gd "%p" true), ret, L "stay", ins opcode ["arrive"] [n 0, n 64]]
+
+-- The threads of the first warp do not wait for the second: they go on when their warp
+-- has met, and return. The barrier is for 64 threads and never completes, and the launch
+-- ends. An arrival by an aligned instruction is compared when it happens: the second warp
+-- did not go the way of the first, and the trace is not uniform. (Until 2026-12-04 the
+-- ways were compared when a barrier completes only, and this trace, which has no
+-- completion, was uniform.) With the unaligned `barrier.arrive` nothing is asked.
+example : (see arrivesAlone 64 (each 6 warp1 ++ each 6 warp0 ++ each 2 warp0) (·.machine.done),
+    (traceOf arrivesAlone 64 (each 6 warp1 ++ each 6 warp0 ++ each 2 warp0)).map fun tr =>
+      tr.any fun e => match e with | .barrier .. => true | _ => false,
+    shows arrivesAlone 64 (each 6 warp1 ++ each 6 warp0 ++ each 2 warp0),
+    shows (arrivesAlone "barrier") 64 (each 6 warp1 ++ each 6 warp0 ++ each 2 warp0))
+    = (some true, some false, some (true, false), some (true, true)) := by decide +kernel
+-- The same on traces written by hand, of two threads. Thread 0 arrives by an aligned
+-- instruction and returns; thread 1 goes another way and returns: not uniform. With an
+-- unaligned arrival nothing is asked. A thread that has not taken a step yet is on the
+-- way; one that has exited without a step is not.
+example : (Trace.uniform [⟨0, 0⟩, ⟨0, 1⟩]
+      [.at ⟨0, 0⟩ 0 5, .arrive ⟨0, 0⟩ 0 true, .at ⟨0, 0⟩ 0 6, .exit ⟨0, 0⟩, .at ⟨0, 1⟩ 0 4,
+       .at ⟨0, 1⟩ 0 7, .exit ⟨0, 1⟩],
+    Trace.uniform [⟨0, 0⟩, ⟨0, 1⟩]
+      [.at ⟨0, 0⟩ 0 5, .arrive ⟨0, 0⟩ 0 false, .at ⟨0, 0⟩ 0 6, .exit ⟨0, 0⟩, .at ⟨0, 1⟩ 0 4,
+       .at ⟨0, 1⟩ 0 7, .exit ⟨0, 1⟩],
+    Trace.uniform [⟨0, 0⟩, ⟨0, 1⟩]
+      [.at ⟨0, 0⟩ 0 5, .arrive ⟨0, 0⟩ 0 true, .at ⟨0, 0⟩ 0 6, .exit ⟨0, 0⟩],
+    Trace.uniform [⟨0, 0⟩, ⟨0, 1⟩]
+      [.at ⟨0, 0⟩ 0 5, .arrive ⟨0, 0⟩ 0 true, .at ⟨0, 0⟩ 0 6, .exit ⟨0, 0⟩, .exit ⟨0, 1⟩])
+    = (false, true, true, false) := by decide +kernel
+
 /-! #### What has no meaning -/
 
 -- A barrier number from a register that is not 0 to 15; a count that is not a multiple of
@@ -1120,28 +1161,28 @@ open Trace in
 def done01 : List Trace.Event := [.barrier 0 0 [⟨0, 0⟩, ⟨0, 1⟩] false [⟨0, 0⟩]]
 
 -- Thread 1 stores and arrives; thread 0 waits, and loads after the barrier.
-example : Trace.synchronized ([acc 1 true, .arrive ⟨0, 1⟩ 0, .arrive ⟨0, 0⟩ 0] ++ done01 ++
+example : Trace.synchronized ([acc 1 true, .arrive ⟨0, 1⟩ 0 false, .arrive ⟨0, 0⟩ 0 false] ++ done01 ++
     [acc 0 false]) = true := by decide +kernel
 -- The store after the arrival is not ordered with that load.
-example : Trace.synchronized ([.arrive ⟨0, 1⟩ 0, acc 1 true, .arrive ⟨0, 0⟩ 0] ++ done01 ++
+example : Trace.synchronized ([.arrive ⟨0, 1⟩ 0 false, acc 1 true, .arrive ⟨0, 0⟩ 0 false] ++ done01 ++
     [acc 0 false]) = false := by decide +kernel
 -- Nor is a store of thread 0 before the barrier with a load of thread 1 after it: thread
 -- 1 did not wait.
-example : Trace.synchronized ([acc 0 true, .arrive ⟨0, 0⟩ 0, .arrive ⟨0, 1⟩ 0] ++ done01 ++
+example : Trace.synchronized ([acc 0 true, .arrive ⟨0, 0⟩ 0 false, .arrive ⟨0, 1⟩ 0 false] ++ done01 ++
     [acc 1 false]) = false := by decide +kernel
 -- A barrier that completes for other threads orders nothing of thread 2.
-example : Trace.synchronized ([acc 2 true, .arrive ⟨0, 1⟩ 0, .arrive ⟨0, 0⟩ 0] ++ done01 ++
+example : Trace.synchronized ([acc 2 true, .arrive ⟨0, 1⟩ 0 false, .arrive ⟨0, 0⟩ 0 false] ++ done01 ++
     [acc 0 false]) = false := by decide +kernel
 
 -- Threads that come to an aligned barrier alike are compared as far as their arrivals:
 -- thread 0 arrives without waiting and has taken a step more when thread 1 arrives and
 -- the barrier completes. The trace is uniform. It is not if thread 1 came another way.
 example : (Trace.uniform [⟨0, 0⟩, ⟨0, 1⟩]
-      [.at ⟨0, 0⟩ 0 5, .arrive ⟨0, 0⟩ 0, .at ⟨0, 0⟩ 0 6, .at ⟨0, 1⟩ 0 5, .arrive ⟨0, 1⟩ 0,
+      [.at ⟨0, 0⟩ 0 5, .arrive ⟨0, 0⟩ 0 true, .at ⟨0, 0⟩ 0 6, .at ⟨0, 1⟩ 0 5, .arrive ⟨0, 1⟩ 0 true,
        .barrier 0 0 [⟨0, 0⟩, ⟨0, 1⟩] true []],
     Trace.uniform [⟨0, 0⟩, ⟨0, 1⟩]
-      [.at ⟨0, 0⟩ 0 5, .arrive ⟨0, 0⟩ 0, .at ⟨0, 0⟩ 0 6, .at ⟨0, 1⟩ 0 4, .at ⟨0, 1⟩ 0 5,
-       .arrive ⟨0, 1⟩ 0, .barrier 0 0 [⟨0, 0⟩, ⟨0, 1⟩] true []])
+      [.at ⟨0, 0⟩ 0 5, .arrive ⟨0, 0⟩ 0 true, .at ⟨0, 0⟩ 0 6, .at ⟨0, 1⟩ 0 4, .at ⟨0, 1⟩ 0 5,
+       .arrive ⟨0, 1⟩ 0 true, .barrier 0 0 [⟨0, 0⟩, ⟨0, 1⟩] true []])
     = (true, false) := by decide +kernel
 
 end PTX.Tests.Instructions.Bar

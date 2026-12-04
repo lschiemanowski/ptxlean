@@ -357,7 +357,7 @@ def grd (j k : Nat) : Event := .op ⟨t j, false, .global, 64, 16, none, some k,
 def fence (j : Nat) (space : Option StateSpace := none) : Event := .fence (t j) (.async space) 0
 /-- A barrier completes for threads 0 and 1. -/
 def meet : List Event :=
-  [.arrive (t 0) 0, .arrive (t 1) 0, .barrier 0 0 [t 0, t 1] false [t 0, t 1]]
+  [.arrive (t 0) 0 false, .arrive (t 1) 0 false, .barrier 0 0 [t 0, t 1] false [t 0, t 1]]
 /-- Phase `n` of an `mbarrier` object of the CTA; `other` for a second object. -/
 def ph (n : Nat) (other : Bool := false) : Phase := ⟨0, if other then 8 else 0, 0, n⟩
 
@@ -403,9 +403,9 @@ example : synchronized ([rd 1] ++ meet ++ [.issue (t 0) 0, fill 0 0]) = false :=
 example : synchronized [rd 1, fence 1, .issue (t 0) 0, fill 0 0] = false := by decide +kernel
 -- The way can go through a phase of an `mbarrier`: thread 1 arrives with release
 -- semantics after its fence, and thread 0 is answered yes for that phase.
-example : synchronized [rd 1, fence 1, .release (t 1) (ph 0 true), .acquire (t 0) (ph 0 true),
+example : synchronized [rd 1, fence 1, .release (t 1) (ph 0 true) false, .acquire (t 0) (ph 0 true),
     .issue (t 0) 0, fill 0 0] = true := by decide +kernel
-example : synchronized [rd 1, .release (t 1) (ph 0 true), .acquire (t 0) (ph 0 true),
+example : synchronized [rd 1, .release (t 1) (ph 0 true) false, .acquire (t 0) (ph 0 true),
     .issue (t 0) 0, fill 0 0] = false := by decide +kernel
 
 -- In the other direction no fence is asked for: the completion of a copy is one. Copy 0
@@ -434,6 +434,34 @@ example : synchronized [.issue (t 0) 0, fill 0 0, .deliver (t 0) 0 (ph 0), .acqu
 example : synchronized [gwr 0, fence 0, .issue (t 0) 0, fill 0 0, .deliver (t 0) 0 (ph 0),
     .acquire (t 2) (ph 0), .op ⟨t 2, false, .global, 64, 8, none, none, none, .generic, 0⟩] = false := by
   decide +kernel
+
+-- **A copy that completed in an earlier phase** (9.7.15.16.19, third point). The
+-- completion of copy 0 of thread 0 lands in phase 0. Thread 0 arrives at the object with
+-- release semantics in phase 1, and thread 1, which is answered yes for phase 1 and has
+-- not waited for phase 0, reads: it is after the copy.
+example : synchronized [.issue (t 0) 0, fill 0 0, .deliver (t 0) 0 (ph 0),
+    .release (t 0) (ph 1) false, .acquire (t 1) (ph 1), rd 1] = true := by decide +kernel
+-- It is not if the arrival is that of `mbarrier.arrive_drop`; if it is at another object;
+-- if another thread arrives and not the one that started the copy; or if the completion
+-- is delivered after the arrival, in a later phase: the copy may be in flight then.
+example : (synchronized [.issue (t 0) 0, fill 0 0, .deliver (t 0) 0 (ph 0),
+      .release (t 0) (ph 1) true, .acquire (t 1) (ph 1), rd 1],
+    synchronized [.issue (t 0) 0, fill 0 0, .deliver (t 0) 0 (ph 0),
+      .release (t 0) (ph 1 true) false, .acquire (t 1) (ph 1 true), rd 1],
+    synchronized [.issue (t 0) 0, fill 0 0, .deliver (t 0) 0 (ph 0),
+      .release (t 2) (ph 1) false, .acquire (t 1) (ph 1), rd 1],
+    synchronized [.issue (t 0) 0, fill 0 0, .release (t 0) (ph 1) false,
+      .deliver (t 0) 0 (ph 2), .acquire (t 1) (ph 1), rd 1])
+    = (false, false, false, false) := by decide +kernel
+-- Delivered after the arrival in the same phase, the delivery orders it, as before.
+example : synchronized [.issue (t 0) 0, fill 0 0, .release (t 0) (ph 1) false,
+    .deliver (t 0) 0 (ph 1), .acquire (t 1) (ph 1), rd 1] = true := by decide +kernel
+-- A copy of `cp.async` is in the generic proxy, and the rule is not for it: the arrival
+-- the system performs for it was delivered in phase 0, and the later arrival of its
+-- thread does not put it before phase 1.
+example : synchronized [.initiate (t 0) 0,
+    .op ⟨t 0, true, .shared 0, 32, 16, none, some 0, none, .generic, 0⟩, .deliver (t 0) 0 (ph 0),
+    .release (t 0) (ph 1) false, .acquire (t 1) (ph 1), rd 1] = false := by decide +kernel
 
 /-! ### Which operations are strong
 

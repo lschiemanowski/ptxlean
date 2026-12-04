@@ -158,7 +158,8 @@ Layer 3, kernel. Partly blocked on the open questions:
       the step taken apart with every equation (`Step.thread_ok_iff`), and the decoder
       is told whether an instruction is guarded (`LInstr.guarded`)
 - [x] `Step`, group steps (2026-12-01): `Step.step` and `Step.step`, with `shfl.sync`
-- [ ] `Step`, the rest: environment steps, waiting in a later phase (with the phase a form
+- [ ] `Step`, the rest (outside this version, 2026-12-04; the point on `.uni` is held
+      against the rule of the lock list in the review, its step 3): environment steps, waiting in a later phase (with the phase a form
       is in, and the guard read on entry only); the return from a call with `call`; the
       choice of the next thread with `Run`, built on `Step.Behaves`; what a program is
       that breaks the promise of `.uni`, before a `.uni` form is supported
@@ -169,7 +170,8 @@ Layer 3, kernel. Partly blocked on the open questions:
       thread state and the launch (8.6), not a relation on modules
 - [x] `Run`, group steps (2026-12-01): a schedule names a step by a member; `Step.ready`,
       `Step.movers`, `Run.Unmoved`
-- [ ] `Run`, the rest: environment steps and waiting in a later phase as transitions of a
+- [ ] `Run`, the rest (outside this version, 2026-12-04; that steps commute is a lemma
+      for after the lock): environment steps and waiting in a later phase as transitions of a
       schedule; fairness; that steps of threads that share nothing commute
 
 Layer 4, reasoning:
@@ -185,6 +187,61 @@ Outside the core:
 - [ ] Parser for PTX text
 
 ## 4. Validate, then lock
+
+**The lock list** (decided 2026-12-04; `docs/design.md`, section 11). The four conditions
+for the lock are met. An item comes before the lock only if doing it could change a
+definition under `PTXLean/Core`; what only adds (a lemma, a form of an instruction, a
+theorem about a kernel) comes after. Every "what is left" entry below is read by that
+rule: it is after the lock unless it is named here.
+
+- [x] 1. One step on `Trace` (2026-12-04). On reading the code the step was smaller than
+      listed: of its three points one needed a decision, and that was one of scope.
+      - An arrival at a barrier by an aligned instruction is compared when it happens,
+        not only when the barrier completes: `Event.arrive` says whether the instruction
+        is aligned, and `Trace.uniform` asks at such an arrival that every thread of the
+        CTA goes the way the thread took to it. Before, a `bar.arrive 0, 64` that one
+        warp of two comes to, in a launch that ends with the barrier never complete, was
+        uniform (`arrives alone` in `Tests/Instructions/Bar.lean`).
+      - The edge from a bulk copy to a waiter through a release arrival of its issuer
+        (9.7.15.16.19, third point), for a copy that completed in an earlier phase: the
+        mark `Trace.Mark.landed` (`later phase` in `Tests/Instructions/Mbarrier.lean`).
+        Still stricter than the spec, and meant: a copy whose completion has not been
+        delivered when its thread arrives.
+      - `Uniform` in the form that accepts threads that branch differently before an
+        aligned instruction: after the lock (decided by the user, 2026-12-04), as a
+        second predicate. How it is to be added without a change to a definition is in
+        `docs/design.md`, 9.1, for the review of step 3 to check.
+      - Astra's review (2026-12-04): no finding on the two changes; every obligation
+        `Uniform` had is kept, and the weaker predicate needs no change to an existing
+        definition. Taken: an arrival of `mbarrier.arrive_drop` does not carry a copy
+        that has landed (the sentence of the spec names `mbarrier.arrive`; the event
+        `release` says which it is; tried on traces written by hand in
+        `Tests/Instructions/Fence.lean`, with the other limits of the rule); stale
+        comments in `Trace/Basic.lean`, one of which still denied the new edge; in the
+        lock list, what is outside this version are the *aligned* barrier forms at
+        different places, not the unaligned ones, which work; that `exchanges` says a
+        launch can be continued to its end, not that it ends under every schedule; that
+        the random programs do have floating point; what the sketch of the weaker
+        predicate has to cover (a failing guard, a later phase, exit, indirect calls,
+        returns, a loop that does not end). Noted and not changed: in a trace that ends
+        before a barrier completes, threads that took different branches to the same
+        unconditional aligned instruction are now not uniform already at the first
+        arrival; before, they were not from the completion on. That is the strict form.
+- [ ] 2. The module `Trust`: `Synchronized`, `ExplicitRounding`, the admissible oracle,
+      that the variables the code names have storage, that the model has more layouts
+      of the stack than the device. Its shape is put to the user before it is built
+- [ ] 3. One review of the whole core by Astra. A wrong meaning is corrected; a missing
+      meaning is recorded as not defined. The review also holds the entries moved behind
+      the lock against the rule
+- [ ] 4. The lock: the CI workflow run on GitHub, and a check that rejects a change to a
+      definition under `PTXLean/Core` (a file of lemmas can still be added)
+
+Outside this version: aligned barrier instructions at different places on one barrier
+(two warps at `bar.arrive` and at `bar.sync`) and an aligned barrier a thread has exited
+without coming to, both of which have a meaning with the unaligned forms `barrier.arrive`
+and `barrier.sync` (corrected after Astra's review of 2026-12-04: the first version named
+the unaligned forms); and environment steps, waiting in a later phase, fairness and
+progress.
 
 - [x] Build safety (2026-11-25): a `decide +kernel` example that is false can use all the
       memory of the machine while Lean explains the failure. `scripts/check-examples.sh`
@@ -860,7 +917,7 @@ Outside the core:
       - versions before 6.3 and targets below `sm_75` rest on the text of the spec
         alone, and the table is meant to be exact for PTX 7.0 and later only; the old
         tables of the tests are as they were (each test has the clauses it tries)
-- [ ] Pilot 9, what is left before the lock:
+- [ ] Pilot 9, what is left (after the lock):
       - that a barrier with a count stays complete across the steps of a launch, from
         `Step.counted_stable`: its two conditions for every step that does not complete
         the barrier (needs that a thread with a waiting arrival is parked), and the
@@ -871,14 +928,15 @@ Outside the core:
         semantics in which a copy completes at a time of its own (now part of
         assumption A1);
       - `Uniform` in the form that accepts threads that branch differently before an
-        aligned instruction none of the branches is a condition of;
-      - arrivals at a barrier as events of their own, so that `Uniform` can speak of an
-        aligned barrier that never completes (now covered only by a proof that the
-        launch ends), and for `bar.arrive`;
+        aligned instruction none of the branches is a condition of (a second predicate;
+        `docs/design.md`, 9.1);
+      - arrivals at a barrier as events of their own: done, the event on 2026-12-03 and
+        the comparison at an aligned arrival on 2026-12-04 (step 1 of the lock list);
       - laws for the steps of `cp.async`, and a kernel with a theorem (a per-thread
         destination needs the address of a shared variable in a register: `mov` of a
         name, or `cvta`);
-      - a source size and `ignore-src`, cache hints, `cp.async.bulk`, `mbarrier`
+      - a source size and `ignore-src`, cache hints; of `cp.async.bulk` and `mbarrier`
+        what their own entries below list (both are built in part since)
 - [ ] Pilot 9, step 1, what is left: laws for a barrier with a count and for the
       undefined cases (the theorem that such a barrier stays complete for the same
       threads is there, as a statement about two states; that the steps of a kernel
@@ -1130,7 +1188,7 @@ Outside the core:
 - [ ] `mbarrier`, what is left:
       - the edge from a tracked copy to a waiter through a release arrival of its
         issuer (9.7.15.16.19, third point), where the completion landed in an earlier
-        phase;
+        phase: done on 2026-12-04 (step 1 of the lock list);
       - a premise weaker than `Mbars.quiet` for the end of a kernel: that every
         delivery of what is pending is a legal one, in every order. For a complete-tx
         that is a count of transactions that stays in range; for an arrival of the
@@ -1491,8 +1549,9 @@ Outside the core:
           `barrier.cluster` and not at an `mbarrier` object, and that `Parks` is a
           bound; `thread_calm` asked every form to be calm where the form at hand is
           enough; comments of two lemmas and of the test.
-- [ ] Left of the coverage pass before the lock (with Astra's review of the five
-      additions, 2026-12-03):
+- [ ] Left of the coverage pass (with Astra's review of the five additions, 2026-12-03;
+      after the lock since 2026-12-04, but for the layout of the stack, which is said in
+      `Trust`, and the two points on barriers, which are outside this version):
       - of clusters, after the minimal part: the scope `.cluster`, `.multicast`, and
         the address instructions (`mapa`, `cvta`);
       - `ld` and `st` that name a synchronization (instruction work: the field is there);
@@ -1525,4 +1584,4 @@ Outside the core:
         `.relaxed` and `.b128`, where the trace needs the strong operation of 16 bytes
         kept beside the bytes that are indeterminate;
       - laws for the steps of the new instructions.
-- [ ] Review, then lock: CI rejects changes under `PTXLean/Core`
+- [ ] Review, then lock: steps 3 and 4 of the lock list at the head of this section

@@ -17,18 +17,22 @@ What a run did, as a list of events, and three properties of such a list
   (`Place`), the address in it, the number of bytes, what an atomic operation says of
   itself (`Access.atomic`), the synchronization a load or a store names, and the proxy.
   An access to a vector is an operation for each element.
-* `arrive`: a thread signals its arrival at a barrier of its CTA.
+* `arrive`: a thread signals its arrival at a barrier of its CTA, and whether by an
+  aligned instruction.
 * `barrier`: a barrier of a CTA completes for these threads, whether one of them
   arrived by an aligned instruction, and which of them waited there.
 * `group`: these threads execute a collective instruction together, and whether it is an
   aligned one.
 * `initiate`, `observe`: a thread initiates an asynchronous copy, and a thread has waited
   and seen copies of its complete.
-* `release`, `acquire`: a thread arrives at an `mbarrier` object with release semantics,
-  and a wait of a thread with acquire semantics is answered yes; each with the phase of
-  the object it is about (`Phase`).
-* `deliver`: an operation in flight that an `mbarrier` object tracks has completed: its
-  signal was delivered to the object, in a phase.
+* `release`, `acquire`: a thread arrives at an `mbarrier` object with release semantics
+  (and whether by `mbarrier.arrive_drop`), and a wait of a thread with acquire semantics
+  is answered yes; each with the phase of the object it is about (`Phase`).
+* `issue`, `deliver`: a thread starts an operation in flight of the asynchronous proxy
+  (`cp.async.bulk`); and an operation in flight that an `mbarrier` object tracks has
+  completed: its signal was delivered to the object, in a phase.
+* `clusterCome`, `clusterGo`: a thread comes to a `barrier.cluster` instruction, and goes
+  on from it.
 * `fence`: a thread executes a fence (`membar`, `fence`), with what it is about and the
   cluster of the thread.
 * `exit`: a thread has returned from its kernel.
@@ -38,8 +42,9 @@ computes it beside `Run.exec`, from the state each step begins in (`ofStep`), so
 of the step or the run is changed by it, and a statement about `Run.Behaves` does not
 mention it. The memory operations of a step are those in the record of the programs the
 step runs (`Interp.record`: the effects `load` and `store`, with where `Interp.locate`
-puts them); the events of a barrier and of a group are the kernel's, from what
-`Step.completes?` and `Step.meeting?` say. A program does not perform them.
+puts them), and so is the arrival of a thread at a barrier (the effects `arrive` and
+`bring`). The completion of a barrier and the meeting of a group are the kernel's, from
+what `Step.completes?` and `Step.meeting?` say. A program does not perform them.
 
 **Properties** (each a check on the list, and the proposition that it holds).
 
@@ -62,7 +67,9 @@ puts them); the events of a barrier and of a group are the kernel's, from what
   barrier completes). And for a
   barrier every thread of the CTA goes that way, also one the barrier does not complete
   for then (a barrier with a thread count completes for some warps): its way in the whole
-  trace begins with it, or it is still on it and has not exited. An aligned instruction is
+  trace begins with it, or it is still on it and has not exited. That is asked at each
+  arrival by an aligned instruction already, of the way the thread took to it, so also
+  where the barrier never completes. An aligned instruction is
   one that "all threads in CTA" execute, "in conditionally executed code" only if all of
   them "evaluate the condition identically, otherwise behavior is undefined" (9.7.15.1;
   for the warp, 9.7.16.5.14), and the step does not find threads that came to it by
@@ -186,11 +193,14 @@ for each element (8.2.4, `pieces`).
 Not here: the observation order through an atomic operation of a third thread; the
 patterns of asynchronous operations; the proxies but for what is said of a tracked copy
 (aliases, the tensormap, fabric and readonly proxies); the promise of `.uni`.
-And one edge the spec has for a tracked copy: a wait with acquire semantics makes visible
-"all `cp.async.bulk` asynchronous operations using the same `mbarrier` object requested
-prior, in program order, to `mbarrier.arrive` having release semantics during the
-completed phase" (9.7.15.16.19). Here the copy is before the waiter through the phase its
-completion landed in, and not through a later arrival of its issuer at the same object.
+And one edge the spec has for a tracked copy, in part: a wait with acquire semantics
+makes visible "all `cp.async.bulk` asynchronous operations using the same `mbarrier`
+object requested prior, in program order, to `mbarrier.arrive` having release semantics
+during the completed phase" (9.7.15.16.19). Here the copy is before the waiter through
+the phase its completion landed in, and through a later arrival of its issuer at the same
+object with `mbarrier.arrive` (`Mark.landed`). It is not through an arrival of the issuer
+that comes before the completion is delivered, where the copy may still be in flight,
+and not through `mbarrier.arrive_drop`, which the sentence does not name.
 -/
 
 @[expose] public section
@@ -268,8 +278,8 @@ inductive Event where
   /-- A memory operation. -/
   | op (o : Op)
   /-- Thread `id` signals its arrival at barrier `a` of its CTA (`bar.sync`, `bar.arrive`,
-  `bar.red`). -/
-  | arrive (id : ThreadId) (a : Nat)
+  `bar.red`); `aligned` says that the instruction is an aligned one. -/
+  | arrive (id : ThreadId) (a : Nat) (aligned : Bool)
   /-- Barrier `a` of CTA `cta` completes for the threads `ids`, of which `waiters` waited
   there. -/
   | barrier (cta a : Nat) (ids : List ThreadId) (aligned : Bool) (waiters : List ThreadId)
@@ -280,8 +290,9 @@ inductive Event where
   /-- Thread `id` has waited for the groups of its copies `ks`, and seen them complete
   (`cp.async.wait_group`, `cp.async.wait_all`). -/
   | observe (id : ThreadId) (ks : List Nat)
-  /-- Thread `id` arrives at an `mbarrier` object with release semantics, in this phase. -/
-  | release (id : ThreadId) (p : Phase)
+  /-- Thread `id` arrives at an `mbarrier` object with release semantics, in this phase;
+  `drop` says that it is the arrival of `mbarrier.arrive_drop`. -/
+  | release (id : ThreadId) (p : Phase) (drop : Bool)
   /-- A wait of thread `id` with acquire semantics is answered yes: this phase is
   complete. -/
   | acquire (id : ThreadId) (p : Phase)
@@ -324,10 +335,10 @@ bytes become an object, or memory again, so an operation of another agent on the
 be ordered with it: an asynchronous copy to them that was not seen complete is not. -/
 def ofMbar (id : ThreadId) (s : Exec) (space : Option StateSpace) (addr : Nat) :
     (op : MbarOp) → Option (Mbar.Seen × op.result) → Option Event
-  | .arrive _ _ _ sync, ans =>
+  | .arrive _ drop _ sync, ans =>
     if sync.isSome then
       ans.map fun x =>
-        .release id ⟨id.cta, (Interp.locate { space } addr s).2, x.1.life, x.1.phase⟩
+        .release id ⟨id.cta, (Interp.locate { space } addr s).2, x.1.life, x.1.phase⟩ drop
     else none
   | .test _ sync, ans =>
     if sync.isSome then
@@ -399,8 +410,8 @@ def ofPerformed (id : ThreadId) (s : Exec) : Prog.Performed Eff → List Event
     else
       [.op ⟨id, true, .of id (Interp.locate acc addr s).1, (Interp.locate acc addr s).2, n,
         none, acc.copy, acc.sync, acc.proxy, s.machine.launch.clusterIndex id.cta⟩]
-  | ⟨.arrive a _ _ _, ans⟩   => (ans.map fun _ => .arrive id a).toList
-  | ⟨.bring a _ _ _, ans⟩    => (ans.map fun _ => .arrive id a).toList
+  | ⟨.arrive a _ aligned _, ans⟩ => (ans.map fun _ => .arrive id a aligned).toList
+  | ⟨.bring a _ aligned _, ans⟩  => (ans.map fun _ => .arrive id a aligned).toList
   | ⟨.initiate _ _, k⟩       => (k.map (.initiate id)).toList
   | ⟨.await _, ks⟩           => (ks.map (.observe id)).toList
   | ⟨.issue, k⟩              => (k.map (.issue id)).toList
@@ -588,6 +599,10 @@ inductive Mark where
   is a release pattern with it. It says nothing of what the bytes hold, and stays when
   they are written. -/
   | anchor (id : ThreadId) (place : Place) (addr size : Nat) (scope : MemScope)
+  /-- The operation is one of a bulk copy of thread `id` whose completion has been
+  delivered to this `mbarrier` object: a later arrival of the thread at the object with
+  release semantics, by `mbarrier.arrive`, puts its phase after. -/
+  | landed (id : ThreadId) (cta addr life : Nat)
   /-- Thread `id` is still in the instruction the operation is one of: what it does there
   is not after the operation in the order of the program. -/
   | busy (id : ThreadId)
@@ -766,7 +781,20 @@ that are after some operation, those that are after it when one more event has h
   `cp.async` operations are made visible to the executing thread only after" its wait
   (9.7.10.28.3.3). Nothing else puts a thread after a copy: not the thread's own later
   steps, and not a barrier while the thread has not waited.
-* A phase in which a thread that is after arrives with release semantics is after.
+* A phase in which a thread that is after arrives with release semantics is after. So is
+  one in which the thread of a bulk copy arrives with release semantics, by
+  `mbarrier.arrive`, at the object
+  that tracked the copy, after the completion of the copy has been delivered there, for
+  an operation of that copy (`landed`): a wait that is answered yes for the phase makes
+  visible "all `cp.async.bulk` asynchronous operations using the same `mbarrier` object
+  requested prior, in program order, to `mbarrier.arrive` having release semantics during
+  the completed phase" (9.7.15.16.19). A copy whose completion has not been delivered by
+  then is not put before the phase by this arrival: it may still be in flight. An arrival
+  of `mbarrier.arrive_drop` does not do this: the sentence names `mbarrier.arrive`, and an
+  asynchronous operation is not in the program order of its thread, so the release
+  pattern of the arrival does not reach it by itself. And a copy of `cp.async` is not put
+  before the phase: for those the sentence before it speaks, of `cp.async.mbarrier.arrive`
+  alone.
 * A thread whose wait with acquire semantics is answered yes for a phase that is after is
   after.
 * A completion of the barrier of a cluster for which a thread that is after arrives with
@@ -778,7 +806,7 @@ that are after some operation, those that are after it when one more event has h
   visible to the executing thread" (9.7.15.3). An arrival with `.relaxed` carries nothing:
   "there are no memory ordering and visibility guarantees". -/
 def carry (S : List Mark) : Event → List Mark
-  | .arrive j a => if S.contains (.agent (j, none)) then .arrival j a :: S else S
+  | .arrive j a _ => if S.contains (.agent (j, none)) then .arrival j a :: S else S
   | .barrier _ a ids _ waiters =>
     if ids.any (fun j => S.contains (.arrival j a)) then
       S ++ waiters.map fun j => .agent (j, none)
@@ -786,7 +814,11 @@ def carry (S : List Mark) : Event → List Mark
   | .initiate j k => if S.contains (.agent (j, none)) then .agent (j, some k) :: S else S
   | .observe j ks =>
     if ks.any (fun k => S.contains (.agent (j, some k))) then .agent (j, none) :: S else S
-  | .release j p => if S.contains (.agent (j, none)) then .phase p :: S else S
+  | .release j p drop =>
+    if S.contains (.agent (j, none)) ||
+        (!drop && S.contains (.landed j p.cta p.addr p.life)) then
+      .phase p :: S
+    else S
   | .acquire j p => if S.contains (.phase p) then .agent (j, none) :: S else S
   | .clusterCome j c wait k sync =>
     if !wait && sync && S.contains (.agent (j, none)) then .round c k :: S else S
@@ -811,7 +843,8 @@ says, for what is after and for what is after by a way with a fence alike, and:
   (9.7.10.28.4.1). The delivery of another operation in flight puts nothing after `x`,
   also where that operation is after `x`: its complete-tx "does not transitively
   establish ordering with respect to prior instructions from the issuing thread"
-  (8.9.1.1).
+  (8.9.1.1). With the phase, for an `x` of the asynchronous proxy, that its completion has
+  been delivered to the object is kept (`landed`, see `carry`).
 * A thread that is after and executes a proxy fence that covers the memory of `x` is
   after by a way with a fence, from then on.
 * An operation in flight of the asynchronous proxy which a thread starts is after: for
@@ -820,7 +853,11 @@ says, for what is after and for what is after by a way with a fence alike, and:
   copy to a buffer is after the first when its thread has seen the first complete; for an
   `x` of the generic proxy if the thread is after by a way with a fence. -/
 def step (x : Op) (A : After) : Event → After
-  | .deliver j k p => if x.agent == (j, some k) then { A with base := .phase p :: A.base } else A
+  | .deliver j k p =>
+    if x.agent == (j, some k) then
+      { A with base := .phase p ::
+          ((if x.proxy == .async then [Mark.landed j p.cta p.addr p.life] else []) ++ A.base) }
+    else A
   | .fence j f cj =>
     if covers j cj x f && A.base.contains (.agent (j, none)) then
       { A with fenced := .agent (j, none) :: A.fenced }
@@ -878,7 +915,9 @@ first: what it did after that arrival is left out. A thread that arrived without
 for the other warps has gone on by the time the barrier completes (`bar.arrive`), and how
 it came to the barrier is what an aligned instruction is about. -/
 def pathTo (id : ThreadId) (a : Nat) (seen : List Event) : List (Nat × Nat) :=
-  pathOf id (seen.dropWhile fun e => e != .arrive id a)
+  pathOf id (seen.dropWhile fun
+    | .arrive j b _ => !(j == id && b == a)
+    | _             => true)
 
 /-- The threads took the same way to their arrivals at barrier `a`. -/
 def alikeTo (a : Nat) (seen : List Event) : List ThreadId → Bool
@@ -911,8 +950,10 @@ def goes (tr : List Event) (P : List (Nat × Nat)) (u : ThreadId) : Bool :=
   P.isPrefixOf (way u tr) || ((way u tr).isPrefixOf P && !tr.contains (.exit u))
 
 /-- From here on, with the events `seen` before (latest first), in the trace `tr` of the
-threads `threads`: the threads of every aligned barrier completion took the same way to
-it, and every thread of the CTA goes that way; the threads of every aligned group took
+threads `threads`: every thread of the CTA goes the way a thread took to its arrival at a
+barrier by an aligned instruction; the threads of every aligned barrier completion took
+the same way to it, and every thread of the CTA goes that way; the threads of every
+aligned group took
 the same way; and the threads of a warp that came to an aligned `barrier.cluster`
 instruction took the same way to it. -/
 def uniformFrom (threads : List ThreadId) (tr : List Event) (seen : List Event) :
@@ -925,6 +966,8 @@ def uniformFrom (threads : List ThreadId) (tr : List Event) (seen : List Event) 
           (match ids with
             | []     => true
             | j :: _ => (threads.filter (·.cta == c)).all (goes tr (pathTo j a seen).reverse))
+      | .arrive j _ true      =>
+        (threads.filter (·.cta == j.cta)).all (goes tr (pathOf j seen).reverse)
       | .group ids true       => alike seen ids
       | .clusterGo _ _ wait k true ids => alikeToCluster wait k seen ids
       | _                     => true) && uniformFrom threads tr (e :: seen) r
@@ -941,16 +984,19 @@ strong relative to each other. -/
 def RaceFree (tr : List Event) : Prop := raceFree tr = true
 
 /-- **Threads that execute an aligned instruction came to it alike**, in the trace of a
-launch with the threads `threads`: those a barrier completes for by an aligned
+launch with the threads `threads`: every thread of the CTA goes the way a thread took to
+its arrival at a barrier by an aligned instruction, also where the barrier never completes
+(a `bar.arrive` whose barrier is not completed in a launch that ends); those a barrier
+completes for by an aligned
 instruction took the same way to it, and every thread of their CTA goes that way too,
 whether the barrier completes for it then, did before, or will; those of an aligned group
 took the same way; and so did the threads of a warp to an aligned `barrier.cluster`
 instruction, the arrival or the wait, each time one of them goes on from it. (A thread of
 the warp that exited without coming to it is undefined in the step, `Step.clusterMissing`;
-one that never comes keeps the others there.) The ways are compared when a thread goes
-on, as those to a barrier of the CTA are when it completes: threads that stand at an
-instruction which none of them has gone on from, in a trace that ends there, have not
-been compared. -/
+one that never comes keeps the others there.) The ways to a `barrier.cluster` instruction
+are compared when a thread goes on from it: threads that stand at such an instruction
+which none of them has gone on from, in a trace that ends there, have not been compared.
+Those to a barrier of the CTA are compared at each arrival, and again when it completes. -/
 def Uniform (threads : List ThreadId) (tr : List Event) : Prop := uniform threads tr = true
 
 end Trace
