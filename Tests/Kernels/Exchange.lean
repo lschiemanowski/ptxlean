@@ -206,4 +206,34 @@ example : ∀ ids out, Run.Behaves semantics linked ids ⟨M, []⟩ out → ∃ 
       exact ⟨0, g', hg'⟩)
     (ok_of_toOption (by decide +kernel : (g.load (word buf (2 * 3)) 4).toOption = some 0xbbbbbbbb))
 
+/-! ## In the form of `Trust`
+
+`Exchange.runs` is the theorem in the form a theorem about a kernel is to have
+(`PTXLean/Core/Trust/Basic.lean`), for the half that is about the runs. Applied to the
+launch above. The other half, what the traces show, is not proved; the traces of the
+schedules above are evaluated. -/
+
+/-- The launch is one the form is about: `Machine.init` accepts it, and every variable
+the code names has storage. -/
+theorem hbegins : Trust.Begins linked (launch 3) (start 3 g buf) M :=
+  ⟨hinit, by decide +kernel⟩
+
+/-- It satisfies what the contract asks. -/
+theorem hgiven : Given (launch 3) (start 3 g buf) :=
+  ⟨3, buf, rfl, rfl, rfl, by decide, by decide +kernel,
+    (fun i hi => by
+      obtain ⟨g', hg'⟩ := ok_of_isSome (x := g.store (word buf i) 4 0)
+        (by
+          have : ∀ j, j < 6 → (g.store (word buf j) 4 0).toOption.isSome = true := by
+            decide +kernel
+          exact this i hi)
+      exact ⟨0, g', hg'⟩),
+    0xbbbbbbbb,
+    ok_of_toOption (by decide +kernel : (g.load (word buf (2 * 3)) 4).toOption = some 0xbbbbbbbb)⟩
+
+-- No run of the launch fails, under any schedule and any oracle, and the launch can end.
+example (oracle : List Nat) (f : Failure) : ¬ Run.Fails semantics linked ⟨M, oracle⟩ f :=
+  runs.not_fails hbegins hgiven oracle f
+example : ∃ oracle s', Run.Ends semantics linked ⟨M, oracle⟩ s' := runs.ends hbegins hgiven
+
 end PTX.Tests.Kernels.Exchange

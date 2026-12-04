@@ -41,6 +41,7 @@ public import PTXLean.Instructions.Calls
 public import PTXLean.Instructions.Features
 public import PTXLean.Instructions.Steps
 public import PTXLean.Instructions.Orderly
+public import PTXLean.Instructions.Trust
 
 /-!
 # PTXLean.Instructions
@@ -80,4 +81,7 @@ there is in `Instructions/Features.lean`.
 
 Files under `PTXLean/Instructions` may import only `PTXLean.Core.*`,
 `PTXLean.Instructions.*` and Lean's own libraries; they must not import Mathlib.
+* `Instructions/Trust.lean`: a kernel of this instruction set meets its contract
+  (`Instructions.Meets`): its module is the checked module text, and it has the form of
+  the core (`Trust.Meets`).
 -/

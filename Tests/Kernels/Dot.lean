@@ -201,4 +201,60 @@ example : ∃ s', Run.Ends semantics linked ⟨M, []⟩ s' ∧
     sum g' hM rfl rfl rfl (by decide +kernel) (by decide +kernel) (by decide +kernel) hg'
   exact ⟨s', hends, by rw [hglob]; exact Mem.load_store_same hg'⟩
 
+/-! ## In the form of `Trust`
+
+`Dot.runs` is the theorem in the form a theorem about a kernel is to have
+(`PTXLean/Core/Trust/Basic.lean`), for the half that is about the runs. Applied to the
+launch above. -/
+
+theorem hstored : ∃ g', g.store out.toNat 4 sum = .ok g' := by
+  cases h : g.store out.toNat 4 sum with
+  | ok g' => exact ⟨g', rfl⟩
+  | error e =>
+    have : ((g.store out.toNat 4 sum).toOption).isSome = true := by decide +kernel
+    rw [h] at this
+    cases this
+
+/-- The launch is one the form is about: `Machine.init` accepts it, and every variable
+the code names has storage. -/
+theorem hbegins : Trust.Begins linked launch (start g x y out 3) M := ⟨hM, by decide +kernel⟩
+
+/-- It satisfies what the contract asks. -/
+theorem hgiven : Given launch (start g x y out 3) := by
+  obtain ⟨g', hg'⟩ := hstored
+  exact ⟨rfl, rfl, x, y, out, 3, xs, ys, sum, g', rfl, by decide +kernel, by decide +kernel,
+    by decide +kernel, hg'⟩
+
+-- No run of the launch fails, under any oracle; it can end; and wherever it ends the sum
+-- is in the output cell.
+example (oracle : List Nat) (f : Failure) : ¬ Run.Fails semantics linked ⟨M, oracle⟩ f :=
+  runs.not_fails hbegins hgiven oracle f
+example : ∃ oracle s', Run.Ends semantics linked ⟨M, oracle⟩ s' := runs.ends hbegins hgiven
+example {oracle : List Nat} {s' : Exec} (h : Run.Ends semantics linked ⟨M, oracle⟩ s') :
+    s'.machine.global.load out.toNat 4 = .ok sum := by
+  obtain ⟨g', hg'⟩ := hstored
+  have hp := runs.post_of_ends hbegins hgiven h x y out 3 xs ys sum g' rfl (by decide +kernel)
+    (by decide +kernel) (by decide +kernel) hg'
+  rw [hp.1]
+  exact Mem.load_store_same hg'
+
+-- The other half of the form, what the traces show, is not proved for the kernel. By
+-- evaluation: the trace of the run to its end, and of every part of it from the start,
+-- is synchronized and uniform; for three elements and for none.
+example : ((machine? g x y out 3).map fun M =>
+      (List.range (steps 3 + 1)).all fun k =>
+        let tr := Trace.ofRun semantics linked (List.replicate k me) ⟨M, []⟩
+        Trace.synchronized tr && Trace.uniform (Trust.threads launch) tr,
+    (machine? g x y out 0).map fun M =>
+      (List.range (steps 0 + 1)).all fun k =>
+        let tr := Trace.ofRun semantics linked (List.replicate k me) ⟨M, []⟩
+        Trace.synchronized tr && Trace.uniform (Trust.threads launch) tr)
+    = (some true, some true) := by decide +kernel
+-- The trace of the run to its end has the memory operations of the thread: two loads for
+-- each element, the four loads of the arguments, and the store of the sum.
+example : (machine? g x y out 3).map (fun M =>
+      ((Trace.ofRun semantics linked (List.replicate (steps 3) me) ⟨M, []⟩).filter fun e =>
+        match e with | .op _ => true | _ => false).length)
+    = some 11 := by decide +kernel
+
 end PTX.Tests.Kernels.Dot

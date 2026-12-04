@@ -18,6 +18,7 @@ public import PTXLean.Core.Step
 public import PTXLean.Core.Run
 public import PTXLean.Core.Trace
 public import PTXLean.Core.Logic
+public import PTXLean.Core.Trust
 
 /-!
 # PTXLean.Core

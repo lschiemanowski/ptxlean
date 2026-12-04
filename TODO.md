@@ -176,9 +176,11 @@ Layer 3, kernel. Partly blocked on the open questions:
 
 Layer 4, reasoning:
 
-- [ ] `Trust`: `Synchronized`, `ExplicitRounding`, admissible oracle (9.1); and that the
-      variables the code names have storage (`Layout.placesNamed`, `Frame.placesNamed`,
-      `Start.placesNamed`, which exist), for the regions of every call the kernel makes
+- [x] `Trust` (2026-12-04; step 2 of the lock list in section 4): the form of a theorem
+      about a kernel, with `Synchronized` and `Uniform` in it and the storage of the
+      variables the code names (`Start.placesNamed`) asked of the launch. Explicit
+      rounding is not a premise, and the oracle is held to bounds by the steps, not by
+      the form (9.1)
 - [ ] `Logic`: proof calculus for effect programs, step and run rules (9.2)
 
 Outside the core:
@@ -227,9 +229,39 @@ rule: it is after the lock unless it is named here.
         before a barrier completes, threads that took different branches to the same
         unconditional aligned instruction are now not uniform already at the first
         arrival; before, they were not from the completion on. That is the strict form.
-- [ ] 2. The module `Trust`: `Synchronized`, `ExplicitRounding`, the admissible oracle,
-      that the variables the code names have storage, that the model has more layouts
-      of the stack than the device. Its shape is put to the user before it is built
+- [x] 2. The module `Trust` (2026-12-04; `PTXLean/Core/Trust`, `docs/design.md`, 9.1).
+      Decided with the user: the links to the device are text and not axioms; one form
+      for a theorem about a kernel; one assumption about memory, A1.
+      - `Trust.Meets sem m pre post`, with two halves. `Runs`: from every launch that
+        satisfies `pre`, under every oracle and schedule, no run fails, `post` holds
+        when every thread has exited, and the launch can be finished from where the run
+        stands. `Traces`: the trace of every run is synchronized and uniform.
+        `Trust.Begins`: what is asked of a launch. `Instructions.Meets`: with the check
+        of the module text. The list of what is taken on faith is at the head of
+        `Trust/Basic.lean`; explicit rounding is not a premise.
+      - Lemmas: `Runs.not_fails`, `Runs.post_of_ends`, `Runs.ends`, the `mono` rules,
+        and `runs_of_sole` for a launch of one thread.
+      - The kernels in the form: `Dot.runs` and `Exchange.runs`
+        (`Kernels/Dot/Trust.lean`, `Kernels/Exchange/Trust.lean`), applied to launches in
+        `Tests/Kernels`. The counter is not in it (its theorem has the end from the
+        start only, and its trace is not synchronized).
+      - Not proved, and after the lock: `Traces` for the two kernels, so no kernel has
+        `Instructions.Meets` yet. For the dot product it needs that no access of its
+        instructions is one of an asynchronous copy, a fact about programs as `Calm`
+        is; for the exchange, the proof about every schedule. Both are evaluated on
+        launches.
+      - Astra's review (2026-12-04): no finding on the definitions, on how the two
+        contracts are packed, or on why `Traces` waits. Taken, all in the text: the
+        theorems in the form say less than the ones they come from (the end under the
+        oracle as it is; for the dot product the oracle untouched); "can be finished"
+        is about the model and not a claim that a device finishes, nor that the given
+        oracle can be extended; A1 does not cover the destination of a copy no wait has
+        seen complete, nor memory mapped twice; the model does not hold every answer of
+        the oracle to the spec (`%smid`, a NaN), and a condition on the oracle cannot
+        be asked in the form; room on the device's stack is assumed; the check of a
+        module is less than "valid PTX"; which variables `placesNamed` covers; that
+        the launch is alone means no other grid runs. For the review of step 3:
+        whether `%smid` should be held below `%nsmid` by the step.
 - [ ] 3. One review of the whole core by Astra. A wrong meaning is corrected; a missing
       meaning is recorded as not defined. The review also holds the entries moved behind
       the lock against the rule

@@ -176,7 +176,7 @@ Principles:
 | `Interp` | what each effect does to a machine | one handler, a function of machine and oracle |
 | `Step` | one transition: thread, group or environment | function from machine and oracle to machine |
 | `Run` | whole executions and the behaviours of a module | iteration of `Step` |
-| `Trust` | the named assumptions | predicates on traces and modules |
+| `Trust` | the form of a theorem about a kernel, and what is taken on faith | propositions about launches, runs and traces |
 | `Logic` | proof rules for programs and steps | lemmas only |
 
 Information flow:
@@ -3146,10 +3146,89 @@ what else is fixed for a launch and not decided by the program: in the launch re
 
 ### 9.1 `Trust`: what is assumed
 
-Status: decided as the approach; the exact predicates are provisional.
+Status: built (2026-12-04; `Core/Trust/Basic.lean`, `Core/Trust/Lemmas.lean`,
+`Instructions/Trust.lean`). What was decided with it, and the module, first; the list of
+what is assumed, as it grew with the pilots, follows.
 
-`Trust` is the one place that lists the gaps between the model and real hardware that Lean
-cannot check. Each is a named predicate, and theorems carry them as hypotheses.
+`Trust` is the one place that says what a theorem about a kernel has to establish so that
+it says something about a device, and what is then still taken on faith.
+
+- *The links to the device are text, not axioms* (decided 2026-12-04). Every theorem
+  stays a statement about the model, and the check of the axioms a theorem depends on
+  keeps listing the standard ones only. *Rejected: an abstract device in Lean with the
+  links as axioms.* A kernel theorem could then conclude about "the device", but the
+  axioms could not be checked against anything, and a wrong one would make every theorem
+  that uses it worthless without a sign of it.
+- *One form for a theorem about a kernel* (decided 2026-12-04): `Trust.Meets sem m pre
+  post`, with a precondition on the launch and the memory it starts with and a
+  postcondition on the machine at the end. Until then each of the three kernels had a
+  statement of a shape of its own. It has two halves.
+  - `Trust.Runs`: from the start of every launch that satisfies `pre`, under every
+    oracle and every schedule, the run does not fail; if every thread has exited, `post`
+    holds; and the launch can be finished from where the run stands, by some schedule
+    under some answers of the oracle from there on.
+  - `Trust.Traces`: the trace of every such run is `Trace.Synchronized` and
+    `Trace.Uniform`.
+  - *"Can be finished", not "ends".* Fairness is not in the model (11), so a schedule
+    that never gives a waiting thread its turn, or an oracle that answers "not yet" to a
+    thread that asks in a loop, is a run that goes on for ever. What is said is that no
+    state a run reaches is one the launch cannot end from. The answers of the oracle
+    from there on are free, because the run has not asked for them yet; that is also
+    what covers an oracle that is too short, and it is the statement of progress for a
+    kernel that asks an `mbarrier` in a loop (10, question 4).
+  - *What that does not say* (from a review). Not that the launch can be finished under
+    the oracle it was given: a word that is no answer to the next question is not
+    repaired by adding to it. And not that a device finishes: the schedule that ends the
+    launch is one of the model, and a device may never take it (8.5, a return in a warp
+    that diverged). A theorem of the form says that nothing goes wrong, that the result
+    is right if the launch ends, and that the model does not exclude the end.
+  - *What is asked of a launch* (`Trust.Begins`): `Machine.init` accepts it, so it is
+    admissible and the module is one the model is for (`LModule.inScope`); and the
+    variables the code names have storage (`Start.placesNamed`): those the kernel and
+    the functions it reaches by name mention, not those of a function reached only
+    through an address loaded from memory.
+  - *For PTX*, `Instructions.Meets src m pre post` puts beside it that `m` is the
+    checked module (`Instructions.checkModule`). The check is less than "valid PTX":
+    the availability of some directives and the `debug` option of `.target` are not
+    checked.
+  - *Not in the form: explicit rounding.* A module that names a rounding mode
+    everywhere has nothing to fuse; for another the launch lists what the assembler may
+    have made of each instruction, the oracle says which on each execution, and a
+    theorem about every launch and oracle is about every such choice.
+  - *Not in the form: a condition on the oracle* (from a review). `pre` is about the
+    launch and its memory. Where the model holds an answer to a bound (an approximate
+    result; for the floating-point `mma.sync` a bound the launch lists), a theorem about
+    every oracle is about the allowed answers. Where it takes any answer of the right
+    width (`%smid`, the bits of a NaN), it is about more than the device does. A theorem
+    that needs a bound the model does not hold the oracle to cannot be stated in the
+    form; the bound has to become part of what the step allows. To look at in the
+    review of the core (11): whether `%smid` should be held below `%nsmid`.
+- *One assumption about memory* (decided 2026-12-04): A1, for synchronized executions.
+  A kernel that is race free and not synchronized, the counter of `atom.add`, has a
+  theorem about the model, and no link to the device is claimed for it. An assumption
+  for atomic operations can be added as a second one without a change to a definition.
+- *What the form gives* (`Trust/Lemmas.lean`): the launch does not fail
+  (`Runs.not_fails`), `post` holds wherever it ends (`Runs.post_of_ends`), and it can
+  end (`Runs.ends`); a stronger precondition and a weaker postcondition; and for a
+  launch of one thread, `Runs` from a run that ends under every oracle (`runs_of_sole`).
+- *The kernels in the form* (2026-12-04): `Dot.runs` and `Exchange.runs`, each with its
+  contract as `Given` and `Promised` (`Kernels/Dot/Trust.lean`,
+  `Kernels/Exchange/Trust.lean`), both from the theorems that were there. They are not
+  the same statements: the theorems that were there finish the launch under the oracle
+  as it is, and `Dot.correct` has the oracle untouched at the end, which a postcondition
+  on the machine cannot say. The counter is
+  not put into it: its theorem says that the launch can end from the start, not from
+  every state a run reaches, and its trace is not synchronized.
+- *Not proved: `Trust.Traces` for either kernel*, so no kernel has `Instructions.Meets`
+  yet. For the exchange it is the proof about every schedule that was open (9.4). For
+  the dot product, one thread and no aligned instruction, there is nothing to order and
+  nothing to compare; but that every memory operation of the trace is by the thread
+  itself and none by an asynchronous copy is a fact about the programs of the
+  instructions, as `Calm` is (8.5), and no theorem states it yet. Both are checked by
+  evaluation on launches (`Tests/Kernels`). After the lock, by the rule of section 11:
+  they add lemmas and change no definition.
+
+The list. Each item is a named predicate where it can be one.
 
 1. **`Synchronized trace`** (`Trace.Synchronized`, built 2026-12-02; 7.3): any two
    memory operations of different agents that overlap, at least one a store, are
@@ -3308,8 +3387,23 @@ cannot check. Each is a named predicate, and theorems carry them as hypotheses.
      Not built, and not tried on a kernel. A review found nothing in the events of
      `Trace`, the plug-in interface, `Step` or `Run` that would have to change for it.
 
+8. **The launch is alone** (`docs/coverage.md`, decision 6; written down here on
+   2026-12-04). The machine is one launch with the memory it starts with: no other grid
+   runs while the launch does, no host thread touches its memory, and no cluster of the
+   launch is cancelled before it starts.
+9. **Room on the device** (from a review, 2026-12-04; see item 6). In the model a call
+   or an `alloca` for which the local window has no room has no answer, and so no
+   behaviour. That the stack of the device is as large as the model's window is not
+   known, and is assumed where a kernel calls or allocates.
+
+What A1 does not cover, said again because a postcondition can step outside it (from the
+same review): the bytes of the destination of an asynchronous copy that no wait has seen
+complete, at the end of a launch as well; and memory that the host has mapped at two
+addresses.
+
 Most of these are properties proved about a specific kernel or checked by inspection. What is
-taken on faith is the link behind each one.
+taken on faith is the link behind each one; the list of those links is at the head of
+`Core/Trust/Basic.lean`.
 
 ### 9.2 `Logic`: what is derived
 
@@ -3936,7 +4030,8 @@ four steps are left, in this order:
    predicate, and comes after the lock (9.1, item 7).
 2. *The module `Trust`* (9.1): what every theorem about a kernel assumes, stated once.
    It has to be there before instructions and kernels are written against it. With it,
-   that the model has more layouts of the stack than the device.
+   that the model has more layouts of the stack than the device. Done on 2026-12-04:
+   the form `Trust.Meets`, and the dot product and the exchange in its half about runs.
 3. *One review of the whole core.* A definition that gives a wrong meaning is corrected.
    One that gives no meaning where the spec gives one is recorded as not defined and is
    not built. The review also holds the items moved behind the lock against the rule:
@@ -4380,3 +4475,4 @@ All on 2026-11-16.
 | An arrival at a barrier by an aligned instruction is compared when it happens: every thread of the CTA goes the way the thread took to it, also where the barrier never completes (`Event.arrive` says whether the instruction is aligned) (2026-12-04) | 7.3, 9.1 |
 | The operations of a bulk copy are before the phase in which the thread of the copy arrives with release semantics at the object that tracked it, once the completion of the copy has been delivered there (`Mark.landed`; 9.7.15.16.19); a copy still in flight at that arrival is not put there by that arrival, and `mbarrier.arrive_drop` does not do this (2026-12-04) | 7.3 |
 | `Uniform` stays the strict form at the lock. The form that accepts threads that branch differently before an aligned instruction is a second predicate, added after the lock: a skeleton of places with a check on the code, and the places a form can go to given beside the instruction set (2026-12-04) | 9.1, 11 |
+| `Trust` is built: the links to the device are text and not axioms; a theorem about a kernel has one form, `Trust.Meets`, with the halves `Runs` (no run fails, the postcondition at the end, every run can be finished) and `Traces` (synchronized and uniform); one assumption about memory, A1 (2026-12-04) | 9.1 |
