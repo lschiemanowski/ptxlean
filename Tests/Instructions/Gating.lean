@@ -59,7 +59,7 @@ def rows (i : Stmt) (q : Bool := false) : List Nat :=
 /-! ### The feature table lists what the instruction files name -/
 
 open PTX.Instructions in
-example : ([Szext.feature, Vote.feature, Vote.removedFeature, Vote.ballotFeature, Shfl.feature,
+example : ([Szext.feature, Shf.feature, Vote.feature, Vote.removedFeature, Vote.ballotFeature, Shfl.feature,
       Shfl.removedFeature,
       Bar.feature, Bar.countFeature, Bar.barrierFeature, Bar.ctaFeature, CpAsync.feature,
       CpAsync.ctaFeature, Atom.feature, Atom.wideFeature, Atom.scopeFeature, Atom.semFeature,

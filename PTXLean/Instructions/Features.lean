@@ -74,6 +74,8 @@ def named : List (Feature × Availability) :=
    (Sub.packedFeature .u8x4, [since 9 2 (.family 107), since 9 2 (.family 120)]),
    (Sub.packedFeature .s8x4, [since 9 2 (.family 107), since 9 2 (.family 120)]),
    (Szext.feature, [since 7 6 (.atLeast 70)]),
+   -- logic and shift
+   (Shf.feature, [since 3 1 (.atLeast 32)]),
    -- floating point
    (AddFloat.directedFeature, [since 1 0 (.atLeast 20)]),
    (Mul.directedFeature, [since 1 0 (.atLeast 20)]),

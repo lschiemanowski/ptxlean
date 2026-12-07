@@ -93,7 +93,15 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     to `v.y` and to `v.x`, and with the guard false `v.x` keeps its value. A scalar
     destination keeps its value where the guard is false (registers of the bit-size
     types, and predicates for `not.pred`). A `.v4` register was not run for `not`.
-- **Not checked.** Other instructions than `mov`, `add`, `sub`, `and`, `or`, `xor` and `not`;
+  - `shf` (2026-12-07, with `ptxas -O0` and with the optimizer on):
+    `@q shf.dir.mode.b32 v.y, a, b, c` with `q` false leaves the value of `v.x` in `v.y`,
+    in both directions and both modes, with a `.v2` register of the types `.b32`, `.u32`,
+    `.s32` and `.f32`. With a `.v2 .b32` register: with the guard true the result is
+    written to `v.y` and to `v.x`, with the other component kept, and with the guard false
+    `v.x` keeps its value. A scalar destination keeps its value where the guard is false,
+    also where it is one of the sources. A `.v4` register was not run for `shf`.
+- **Not checked.** Other instructions than `mov`, `add`, `sub`, `and`, `or`, `xor`, `not`
+  and `shf`;
   whether the assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
   bytes 4 and 12. Found by `lake exe instrfuzz`, program 0. For `sub`:
@@ -104,9 +112,10 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   `to the last component of four under a false guard`. For `xor`: `scripts/probes/xor.py`,
   the cases `to a component under a false guard` and
   `to the first component under a false guard`. For `not`: `scripts/probes/not.py`, the
-  cases of the same two names.
+  cases of the same two names. For `shf`: `scripts/probes/shf.py`, the cases of the same
+  two names.
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add`, `sub`, `and`, `or`, `xor` and `not` answer
+  guard can have; the decoders of `mov`, `add`, `sub`, `and`, `or`, `xor`, `not` and `shf` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination

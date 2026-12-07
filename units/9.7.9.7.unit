@@ -1,0 +1,28 @@
+# `shf` (9.7.9.7), of the group "Logic and shift" (9.7.9). Its form is its own
+# (PTXLean/Instructions/Shf.lean); of what the group shares it uses `LogicShift.operands`,
+# which it does not change.
+definition = PTXLean/Instructions/Shf.lean
+tests      = Tests/Instructions/Shf.lean Tests/Instructions/ShfVectors.lean
+probes     = scripts/probes/shf.py
+vectors    = scripts/probes/shf-vectors.py
+# The instruction, and then each kind of form the header of Shf.lean says the random
+# programs have: the four forms, a guard, a component of the vector register as
+# destination and as a source, a constant as `a` or `b`, the bits of a single as `a` or
+# `b`, a constant as the shift amount `c`, an edge of the amount as a constant, a register
+# as `c`, and a rotate (one register as `a` and `b`).
+fuzz = ^\s*(@!?\S+ )?shf\.[lr]\.(clamp|wrap)\.b32 %
+fuzz = ^\s*(@!?\S+ )?shf\.l\.clamp\.b32 %
+fuzz = ^\s*(@!?\S+ )?shf\.l\.wrap\.b32 %
+fuzz = ^\s*(@!?\S+ )?shf\.r\.clamp\.b32 %
+fuzz = ^\s*(@!?\S+ )?shf\.r\.wrap\.b32 %
+fuzz = ^\s*@!?\S+ shf\.
+fuzz = ^\s*shf\.\S+ %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?shf\.\S+ %[^,]+, ([^,]+, )*%v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?shf\.\S+ %[^,]+, ([^%,][^,]*, |%[^,]+, [^%,])
+fuzz = ^\s*(@!?\S+ )?shf\.\S+ %[^,]+, ([^,]+, )?0[fF][0-9a-fA-F]{8}
+fuzz = ^\s*(@!?\S+ )?shf\.\S+ %[^,]+, [^,]+, [^,]+, [^%]
+fuzz = ^\s*(@!?\S+ )?shf\.\S+ %[^,]+, [^,]+, [^,]+, (0|31|32|33|63|64);
+fuzz = ^\s*(@!?\S+ )?shf\.\S+ %[^,]+, [^,]+, [^,]+, %
+fuzz = ^\s*(@!?\S+ )?shf\.\S+ %[^,]+, (%[^,]+), \2, 
+focus      = shf
+device     = yes

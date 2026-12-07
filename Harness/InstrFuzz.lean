@@ -421,6 +421,40 @@ def genNot (pool : Pool) : Gen Stmt := do
   let a ← if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> const
   return ins "not" [typeName t] [dst.atom, a] (← genGuard pool dst)
 
+/-- Shift amounts for `shf` at the edges: 0, the ends of the range of each mode (31, 32),
+just past them, and amounts whose low five bits are small but which are large, which
+`.clamp` takes as 32 and `.wrap` modulo 32. -/
+def shfAmounts : List Nat :=
+  [0, 1, 2, 15, 16, 31, 32, 33, 48, 63, 64, 65, 0x7fffffff, 0x80000000, 0x80000020,
+   0xffffffe0, 0xffffffff, 0x100000000, 0x100000021]
+
+/-- `shf` (9.7.9.7): the four forms, `.l` and `.r` with `.clamp` and `.wrap`. The
+destination, `a` and `b` are the registers of the pool of 32 bits (`.b32`, `.u32`, `.s32`,
+`.f32`; a pool has no `.f16x2` register, which `scripts/probes/shf.py` runs), components of
+the vector register among them; `a` and `b` are a constant one time in three: an integer,
+or one time in five the bits of a single. One time in six `b` is `a`, a rotate. The shift
+amount `c` is one time in two a register of `.b32`, `.u32` or `.s32`, components among
+them, and otherwise a constant: one time in two an edge of `shfAmounts`, else any
+integer. -/
+def genShf (pool : Pool) : Gen Stmt := do
+  let fits := pool.places.filter fun p => b32.accepts p.type
+  let amounts := pool.places.filter fun p => u32.accepts p.type
+  let source : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick fits
+    else if ← chance 1 5 then
+      return .imm (.f32Bits (BitVec.ofNat 32 (← if ← chance 1 2 then pick edges32 else rand (2 ^ 32))))
+    else .imm <$> genInt
+  let dst ← pick fits
+  let a ← source
+  let b ← if ← chance 1 6 then pure a else source
+  let c : Atom ←
+    if ← chance 1 2 then (·.atom) <$> pick amounts
+    else if ← chance 1 2 then (.imm ∘ .int) <$> pick shfAmounts
+    else .imm <$> genInt
+  let dir ← pick ["l", "r"]
+  let mode ← pick ["clamp", "wrap"]
+  return ins "shf" [dir, mode, "b32"] [dst.atom, a, b, c] (← genGuard pool dst)
+
 /-- `cvt` between two integer types: the registers as wide as the types or wider, a
 special register or a constant as the source at times, and `.sat` where it is allowed. -/
 def genCvt (pool : Pool) : Gen Stmt := do
@@ -893,7 +927,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("and", 2, one genAnd),
     ("or", 2, one genOr),
     ("xor", 2, one genXor),
-    ("not", 2, one genNot) ]
+    ("not", 2, one genNot),
+    ("shf", 2, one genShf) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the

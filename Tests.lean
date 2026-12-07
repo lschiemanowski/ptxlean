@@ -32,6 +32,8 @@ import Tests.Instructions.Xor
 import Tests.Instructions.XorVectors
 import Tests.Instructions.Not
 import Tests.Instructions.NotVectors
+import Tests.Instructions.Shf
+import Tests.Instructions.ShfVectors
 import Tests.Instructions.Cvt
 import Tests.Instructions.CpAsync
 import Tests.Instructions.Mbarrier
