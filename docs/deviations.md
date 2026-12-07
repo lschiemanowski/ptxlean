@@ -93,7 +93,15 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     to `v.y` and to `v.x`, and with the guard false `v.x` keeps its value. A scalar
     destination keeps its value where the guard is false (registers of the bit-size
     types, and predicates for `not.pred`). A `.v4` register was not run for `not`.
-- **Not checked.** Other instructions than `mov`, `add`, `sub`, `and`, `or`, `xor` and `not`;
+  - `lop3` (2026-12-07, with `ptxas -O0` and with the optimizer on):
+    `@q lop3.b32 v.y, a, b, c, immLut` with `q` false leaves the value of `v.x` in `v.y`,
+    with a `.v2 .b32` register for the tables `0x96` and `0xE8`, and with a `.v2` register
+    of `.u32`, `.s32` and `.f32` for `0x96`. With a `.v2 .b32` register: with the guard true the result is written to `v.y`
+    and to `v.x`, and with the guard false `v.x` keeps its value. A scalar destination
+    keeps its value where the guard is false. A `.v4` register was not run for `lop3`. The
+    form with `.BoolOp` has no component as destination: `ptxas` does not take one in the
+    pair `d|p`.
+- **Not checked.** Other instructions than `mov`, `add`, `sub`, `and`, `or`, `xor`, `not` and `lop3`;
   whether the assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
   bytes 4 and 12. Found by `lake exe instrfuzz`, program 0. For `sub`:
@@ -104,9 +112,10 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   `to the last component of four under a false guard`. For `xor`: `scripts/probes/xor.py`,
   the cases `to a component under a false guard` and
   `to the first component under a false guard`. For `not`: `scripts/probes/not.py`, the
-  cases of the same two names.
+  cases of the same two names. For `lop3`: `scripts/probes/lop3.py`, the cases
+  `to a component under a false guard` and `to the first component under a false guard`.
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add`, `sub`, `and`, `or`, `xor` and `not` answer
+  guard can have; the decoders of `mov`, `add`, `sub`, `and`, `or`, `xor`, `not` and `lop3` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination
