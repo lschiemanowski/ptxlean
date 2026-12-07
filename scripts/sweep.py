@@ -14,8 +14,9 @@ the file that defines it:
 * the *forms of the spec*: the syntax blocks of the section, expanded (`scripts/spec.py`);
 * *operands* for each form: a register of each type the form names, of `.u32`, `.u64` and
   `.pred`, a constant, the complement of a predicate, the name of a variable, of a
-  device function and of the kernel, a name with an offset, and for an address in
-  brackets a register, a variable and a variable with an offset; every operand the spec
+  device function and of the kernel, a name with an offset, for a pair `d|p` a register
+  with a predicate register, and for an address in brackets a register, a variable and
+  a variable with an offset; every operand the spec
   marks optional there and not, one operand less, and one more;
 * *forms near them*: a form of the spec with a modifier left out, with two exchanged, and
   with a modifier of the section or a common one of PTX put in.
@@ -136,6 +137,11 @@ def shapes(form, cap):
     for o in form["operands"]:
         if o["kind"] == "mem":
             palettes.append(mem)
+        elif o["kind"] == "pair":
+            # `d|p`: the pair with a register of each type, and a register alone.
+            palettes.append([f"p:{t}" for t in (main or ["u32"])] + ["p:pred", val[0]])
+        elif o["kind"] == "optpair":
+            palettes.append(val + ["p:pred"] + [f"p:{t}" for t in main])
         elif o["kind"].startswith("vec"):
             n = o["kind"][3:]
             palettes.append([f"v:{t}:{n}" for t in (main or ["u32"])] + [val[0]])
