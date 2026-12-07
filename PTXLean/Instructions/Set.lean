@@ -62,7 +62,8 @@ instruction against the target in force, and not only the registers it uses: `mo
 between two `.b64` registers needs `.f64` to be available.
 
 To add an instruction: a file of its own with `Form`, `decode`, `exec` and
-`typed_of_decode` (`Instructions/Common.lean`), and one case in each definition here.
+`typed_of_decode` (`Instructions/Common.lean`), one line in the table of the decoder
+(`entries`), and one case in each function of a form here.
 -/
 
 @[expose] public section
@@ -116,64 +117,197 @@ inductive Form where
   | mmaFloat (f : MmaFloat.Form)
 deriving DecidableEq, Repr
 
-/-- The second half of the decoder: the floating-point instructions that have one opcode
-each, and what is said of an opcode that no file defines. (The decoder is in two halves so
-that the proof below stays small.) -/
-def decodeMore (i : LInstr) : Except DecodeError Form :=
-  if i.opcode == "fma" then (Fma.decode i).map .fma
-  else if i.opcode == "rcp" then (Rcp.decode i).map .rcp
-  else if i.opcode == "mul" && Mul.claims i then (Mul.decode i).map .mul
-  else if i.opcode == "mul" && MulHalf.claims i then (MulHalf.decode i).map .mulHalf
-  else if Shfl.claimsLegacy i then (Shfl.decodeLegacy i).map .shflOld
-  else if i.opcode == "shfl" then (Shfl.decode i).map .shfl
-  else if i.opcode == "addc" then (Addc.decode i).map .addc
-  else if i.opcode == "cvt" then (Cvt.decode i).map .cvt
-  else if i.opcode == "mma" && MmaFloat.claims i then (MmaFloat.decode i).map .mmaFloat
-  else if i.opcode == "mma" then (Mma.decode i).map .mma
-  else if opcodes.contains i.opcode then unsupported (i.opcode ++ ": not defined yet")
-  else .error (.unknownOpcode i.opcode)
+/-- The operands of a form can be read and written with its type. -/
+def Form.typed : Form → Bool
+  | .mov f => f.typed
+  | .add f => f.typed
+  | .addFloat f => f.typed
+  | .addHalf f => f.typed
+  | .addMixed f => f.typed
+  | .addc f => f.typed
+  | .subc f => f.typed
+  | .sub f => f.typed
+  | .cvt f => f.typed
+  | .szext f => f.typed
+  | .bar f => f.typed
+  | .barMore f => f.typed
+  | .cp f => f.typed
+  | .mbar f => f.typed
+  | .fence f => f.typed
+  | .trap f => f.typed
+  | .discard f => f.typed
+  | .stack f => f.typed
+  | .activemask f => f.typed
+  | .atom f => f.typed
+  | .ld f  => f.typed
+  | .ldVec f => f.typed
+  | .ldCluster f => f.typed
+  | .st f  => f.typed
+  | .stVec f => f.typed
+  | .stCluster f => f.typed
+  | .ret _ => true
+  | .bra _ => true
+  | .setp f => f.typed
+  | .call _ => true
+  | .fma f => f.typed
+  | .rcp f => f.typed
+  | .mul f => f.typed
+  | .mulHalf f => f.typed
+  | .shfl f => f.typed
+  | .shflOld f => f.typed
+  | .vote f => f.typed
+  | .mma f => f.typed
+  | .mmaFloat f => f.typed
 
-/-- The asynchronous copies and what follows them, integer `sub` (a `sub` with `.cc` is
-taken by `decode` before), and then the second half. (A part of its own, again so that
-the proof below stays small.) -/
-def decodeRest (cfg : Config) (i : LInstr) : Except DecodeError Form :=
-  if Bar.more i then (Bar.decodeMore cfg i).map .barMore
-  else if CpAsync.claims i then (CpAsync.decode cfg i).map .cp
-  else if Mbarrier.claims i then (Mbarrier.decode cfg i).map .mbar
-  else if Fence.claims i then (Fence.decode i).map .fence
-  else if Trap.claims i then (Trap.decode i).map .trap
-  else if i.opcode == "discard" then (Discard.decode cfg i).map .discard
-  else if Stack.claims i then (Stack.decode cfg i).map .stack
-  else if i.opcode == "activemask" then (Activemask.decode i).map .activemask
-  else if i.opcode == "szext" then (Szext.decode i).map .szext
-  else if i.opcode == "vote" then (Vote.decode i).map .vote
-  else if Sub.claims i then (Sub.decode i).map .sub
-  else decodeMore i
+/-- One line of the decoder: which instructions it takes, how it decodes them, and that
+what it accepts is well typed. An instruction file gives the last as its own
+`typed_of_decode`, so the theorem about the whole decoder (`typed_of_decode` below) has no
+case for an instruction and does not grow with the table. -/
+structure Entry where
+  claims : LInstr → Bool
+  decode : Config → LInstr → Except DecodeError Form
+  typed  : ∀ cfg i f, decode cfg i = .ok f → f.typed = true
 
+namespace Entry
+
+/-- The line of an instruction whose decoder asks for the configuration. -/
+def ofCfg {α : Type} (claims : LInstr → Bool)
+    (dec : Config → LInstr → Except DecodeError α) (ctor : α → Form)
+    (h : ∀ {cfg : Config} {i : LInstr} {g : α}, dec cfg i = .ok g → (ctor g).typed = true) :
+    Entry where
+  claims := claims
+  decode := fun cfg i => (dec cfg i).map ctor
+  typed := by
+    intro cfg i f hf
+    cases hd : dec cfg i with
+    | error e => rw [hd] at hf; cases hf
+    | ok g => rw [hd] at hf; cases hf; exact h hd
+
+/-- The line of an instruction whose decoder does not. -/
+def of {α : Type} (claims : LInstr → Bool) (dec : LInstr → Except DecodeError α)
+    (ctor : α → Form)
+    (h : ∀ {i : LInstr} {g : α}, dec i = .ok g → (ctor g).typed = true) : Entry :=
+  ofCfg claims (fun _ => dec) ctor h
+
+end Entry
+
+/-- `ld`: a scalar load, one from the shared memory of the cluster, or a vector load. -/
+def decodeLd (cfg : Config) (i : LInstr) : Except DecodeError Form :=
+  (Ld.decode cfg i).map fun
+    | .inl f => if clusters i then .ldCluster f else .ld f
+    | .inr f => .ldVec f
+
+/-- `st`: the same three for a store. -/
+def decodeSt (cfg : Config) (i : LInstr) : Except DecodeError Form :=
+  (St.decode cfg i).map fun
+    | .inl f => if clusters i then .stCluster f else .st f
+    | .inr f => .stVec f
+
+theorem typed_of_decodeLd {cfg : Config} {i : LInstr} {f : Form} (h : decodeLd cfg i = .ok f) :
+    f.typed = true := by
+  unfold decodeLd at h
+  cases hl : Ld.decode cfg i with
+  | error e => rw [hl] at h; cases h
+  | ok g =>
+    rw [hl] at h
+    cases g with
+    | inl g => cases h; split <;> exact Ld.typed_of_decode hl
+    | inr g => cases h; exact Ld.typed_of_decode_vec hl
+
+theorem typed_of_decodeSt {cfg : Config} {i : LInstr} {f : Form} (h : decodeSt cfg i = .ok f) :
+    f.typed = true := by
+  unfold decodeSt at h
+  cases hs : St.decode cfg i with
+  | error e => rw [hs] at h; cases h
+  | ok g =>
+    rw [hs] at h
+    cases g with
+    | inl g => cases h; split <;> exact St.typed_of_decode hs
+    | inr g => cases h; exact St.typed_of_decode_vec hs
+
+/-- **The table of the decoder**: one line for each instruction that is defined. The
+decoder takes the first line that claims an instruction, so where two lines can claim the
+same one, the narrower stands first: `add` with a floating-point type, and `add.cc`,
+before integer `add`; `sub.cc` before integer `sub`.
+
+The lines stand in the order of the sections of the spec, and the lines of one opcode
+together. To add an instruction, add its line in the place its section has, and its case
+in the functions below. -/
+def entries : List Entry :=
+  [ -- 9.7.1 to 9.7.6: arithmetic. With the opcode `add`: the floating-point ones and
+    -- `add.cc` before integer `add`; with `sub`: `sub.cc` before integer `sub`.
+    .of (fun i => i.opcode == "add" && AddFloat.claims i) AddFloat.decode .addFloat
+      (fun h => AddFloat.typed_of_decode h),
+    .of (fun i => i.opcode == "add" && AddHalf.claims i) AddHalf.decode .addHalf
+      (fun h => AddHalf.typed_of_decode h),
+    .of (fun i => i.opcode == "add" && AddMixed.claims i) AddMixed.decode .addMixed
+      (fun h => AddMixed.typed_of_decode h),
+    .of (fun i => i.opcode == "add" && Addc.claims i) Addc.decode .addc
+      (fun h => Addc.typed_of_decode h),
+    .of (·.opcode == "add") Add.decode .add (fun h => Add.typed_of_decode h),
+    .of Subc.claims Subc.decode .subc (fun h => Subc.typed_of_decode h),
+    .of Sub.claims Sub.decode .sub (fun h => Sub.typed_of_decode h),
+    .of (·.opcode == "szext") Szext.decode .szext (fun h => Szext.typed_of_decode h),
+    .of (·.opcode == "addc") Addc.decode .addc (fun h => Addc.typed_of_decode h),
+    .of (fun i => i.opcode == "mul" && Mul.claims i) Mul.decode .mul
+      (fun h => Mul.typed_of_decode h),
+    .of (fun i => i.opcode == "mul" && MulHalf.claims i) MulHalf.decode .mulHalf
+      (fun h => MulHalf.typed_of_decode h),
+    .of (·.opcode == "fma") Fma.decode .fma (fun h => Fma.typed_of_decode h),
+    .of (·.opcode == "rcp") Rcp.decode .rcp (fun h => Rcp.typed_of_decode h),
+    -- 9.7.7: comparison.
+    .of (·.opcode == "setp") Setp.decode .setp (fun h => Setp.typed_of_decode h),
+    -- 9.7.10: data movement and conversion.
+    .of (·.opcode == "mov") Mov.decode .mov (fun h => Mov.typed_of_decode h),
+    .of Shfl.claimsLegacy Shfl.decodeLegacy .shflOld (fun h => Shfl.typed_of_decodeLegacy h),
+    .of (·.opcode == "shfl") Shfl.decode .shfl (fun h => Shfl.typed_of_decode h),
+    ⟨(·.opcode == "ld"), decodeLd, fun _ _ _ h => typed_of_decodeLd h⟩,
+    ⟨(·.opcode == "st"), decodeSt, fun _ _ _ h => typed_of_decodeSt h⟩,
+    .ofCfg (·.opcode == "discard") Discard.decode .discard
+      (fun h => Discard.typed_of_decode h),
+    .of (·.opcode == "cvt") Cvt.decode .cvt (fun h => Cvt.typed_of_decode h),
+    .ofCfg CpAsync.claims CpAsync.decode .cp (fun h => CpAsync.typed_of_decode h),
+    -- 9.7.14: control flow.
+    .of (·.opcode == "bra") Bra.decode .bra (fun _ => rfl),
+    .of (·.opcode == "call") Call.decode .call (fun _ => rfl),
+    .of (·.opcode == "ret") Ret.decode .ret (fun _ => rfl),
+    -- 9.7.15: synchronization and communication.
+    .ofCfg (fun i => Bar.claims i && !Bar.more i) Bar.decode .bar
+      (fun h => Bar.typed_of_decode h),
+    .ofCfg Bar.more Bar.decodeMore .barMore (fun h => Bar.typed_of_decodeMore h),
+    .of Fence.claims Fence.decode .fence (fun h => Fence.typed_of_decode h),
+    .ofCfg (·.opcode == "atom") Atom.decode .atom (fun h => Atom.typed_of_decode h),
+    .of (·.opcode == "vote") Vote.decode .vote (fun h => Vote.typed_of_decode h),
+    .of (·.opcode == "activemask") Activemask.decode .activemask
+      (fun h => Activemask.typed_of_decode h),
+    .ofCfg Mbarrier.claims Mbarrier.decode .mbar (fun h => Mbarrier.typed_of_decode h),
+    -- 9.7.16: matrix multiply-accumulate.
+    .of (fun i => i.opcode == "mma" && MmaFloat.claims i) MmaFloat.decode .mmaFloat
+      (fun h => MmaFloat.typed_of_decode h),
+    .of (·.opcode == "mma") Mma.decode .mma (fun h => Mma.typed_of_decode h),
+    -- 9.7.19 and 9.7.21: the stack, and `trap` with `exit`.
+    .ofCfg Stack.claims Stack.decode .stack (fun h => Stack.typed_of_decode h),
+    .of Trap.claims Trap.decode .trap (fun _ => rfl) ]
+
+/-- The decoder: the first line of the table that claims the instruction decodes it.
+An instruction no line claims is valid PTX that is not defined yet if its opcode is one
+of PTX, and otherwise not an instruction. -/
 def decode (cfg : Config) (i : LInstr) : Except DecodeError Form :=
-  if i.opcode == "mov" then (Mov.decode i).map .mov
-  else if i.opcode == "add" then
-    if AddFloat.claims i then (AddFloat.decode i).map .addFloat
-    else if AddHalf.claims i then (AddHalf.decode i).map .addHalf
-    else if AddMixed.claims i then (AddMixed.decode i).map .addMixed
-    else if Addc.claims i then (Addc.decode i).map .addc
-    else (Add.decode i).map .add
-  else if i.opcode == "ld" then
-    (Ld.decode cfg i).map fun
-      | .inl f => if clusters i then .ldCluster f else .ld f
-      | .inr f => .ldVec f
-  else if i.opcode == "st" then
-    (St.decode cfg i).map fun
-      | .inl f => if clusters i then .stCluster f else .st f
-      | .inr f => .stVec f
-  else if i.opcode == "ret" then (Ret.decode i).map .ret
-  else if i.opcode == "bra" then (Bra.decode i).map .bra
-  else if i.opcode == "setp" then (Setp.decode i).map .setp
-  else if i.opcode == "call" then (Call.decode i).map .call
-  else if i.opcode == "atom" then (Atom.decode cfg i).map .atom
-  else if Subc.claims i then (Subc.decode i).map .subc
-  else if Bar.claims i && !Bar.more i then (Bar.decode cfg i).map .bar
-  else decodeRest cfg i
+  match entries.find? (·.claims i) with
+  | some e => e.decode cfg i
+  | none =>
+    if opcodes.contains i.opcode then unsupported (i.opcode ++ ": not defined yet")
+    else .error (.unknownOpcode i.opcode)
+
+/-- What the decoder accepts is well typed: the program of a decoded form does not stop
+because an operand does not fit (`Sem.read_ne_unsupported`, `Sem.write_ne_unsupported`).
+Each line of the table brings its own proof. -/
+theorem typed_of_decode {cfg : Config} {i : LInstr} {f : Form} (h : decode cfg i = .ok f) :
+    f.typed = true := by
+  unfold decode at h
+  split at h
+  · next e _ => exact e.typed cfg i f h
+  · split at h <;> cases h
 
 /-- What a form needs to be available. -/
 def features : Form → List Feature
@@ -305,217 +439,6 @@ assembler's choice, so the launch's choices do not matter. This is what `nvcc --
 emits, and what a program written with `.rn` everywhere is. -/
 def explicitRounding (m : LModule Form) : Bool :=
   m.funcs.all fun f => (f.body.getD []).all fun st => !st.form.unrounded
-
-/-- The operands of a form can be read and written with its type. -/
-def Form.typed : Form → Bool
-  | .mov f => f.typed
-  | .add f => f.typed
-  | .addFloat f => f.typed
-  | .addHalf f => f.typed
-  | .addMixed f => f.typed
-  | .addc f => f.typed
-  | .subc f => f.typed
-  | .sub f => f.typed
-  | .cvt f => f.typed
-  | .szext f => f.typed
-  | .bar f => f.typed
-  | .barMore f => f.typed
-  | .cp f => f.typed
-  | .mbar f => f.typed
-  | .fence f => f.typed
-  | .trap f => f.typed
-  | .discard f => f.typed
-  | .stack f => f.typed
-  | .activemask f => f.typed
-  | .atom f => f.typed
-  | .ld f  => f.typed
-  | .ldVec f => f.typed
-  | .ldCluster f => f.typed
-  | .st f  => f.typed
-  | .stVec f => f.typed
-  | .stCluster f => f.typed
-  | .ret _ => true
-  | .bra _ => true
-  | .setp f => f.typed
-  | .call _ => true
-  | .fma f => f.typed
-  | .rcp f => f.typed
-  | .mul f => f.typed
-  | .mulHalf f => f.typed
-  | .shfl f => f.typed
-  | .shflOld f => f.typed
-  | .vote f => f.typed
-  | .mma f => f.typed
-  | .mmaFloat f => f.typed
-
-/-- What the decoder accepts is well typed: the program of a decoded form does not stop
-because an operand does not fit (`Sem.read_ne_unsupported`, `Sem.write_ne_unsupported`). -/
-theorem typed_of_decodeMore {i : LInstr} {f : Form} (h : decodeMore i = .ok f) :
-    f.typed = true := by
-  unfold decodeMore at h
-  split at h
-  · cases hm : Fma.decode i with
-    | error e => rw [hm] at h; cases h
-    | ok g => rw [hm] at h; cases h; exact Fma.typed_of_decode hm
-  · split at h
-    · cases hm : Rcp.decode i with
-      | error e => rw [hm] at h; cases h
-      | ok g => rw [hm] at h; cases h; exact Rcp.typed_of_decode hm
-    · split at h
-      · cases hm : Mul.decode i with
-        | error e => rw [hm] at h; cases h
-        | ok g => rw [hm] at h; cases h; exact Mul.typed_of_decode hm
-      · split at h
-        · cases hm : MulHalf.decode i with
-          | error e => rw [hm] at h; cases h
-          | ok g => rw [hm] at h; cases h; exact MulHalf.typed_of_decode hm
-        · split at h
-          · cases hm : Shfl.decodeLegacy i with
-            | error e => rw [hm] at h; cases h
-            | ok g => rw [hm] at h; cases h; exact Shfl.typed_of_decodeLegacy hm
-          · split at h
-            · cases hm : Shfl.decode i with
-              | error e => rw [hm] at h; cases h
-              | ok g => rw [hm] at h; cases h; exact Shfl.typed_of_decode hm
-            · split at h
-              · cases hm : Addc.decode i with
-                | error e => rw [hm] at h; cases h
-                | ok g => rw [hm] at h; cases h; exact Addc.typed_of_decode hm
-              · split at h
-                · cases hm : Cvt.decode i with
-                  | error e => rw [hm] at h; cases h
-                  | ok g => rw [hm] at h; cases h; exact Cvt.typed_of_decode hm
-                · split at h
-                  · cases hm : MmaFloat.decode i with
-                    | error e => rw [hm] at h; cases h
-                    | ok g => rw [hm] at h; cases h; exact MmaFloat.typed_of_decode hm
-                  · split at h
-                    · cases hm : Mma.decode i with
-                      | error e => rw [hm] at h; cases h
-                      | ok g => rw [hm] at h; cases h; exact Mma.typed_of_decode hm
-                    · split at h <;> cases h
-
-theorem typed_of_decodeRest {cfg : Config} {i : LInstr} {f : Form}
-    (h : decodeRest cfg i = .ok f) : f.typed = true := by
-  unfold decodeRest at h
-  split at h
-  · cases hc : Bar.decodeMore cfg i with
-    | error e => rw [hc] at h; cases h
-    | ok g => rw [hc] at h; cases h; exact Bar.typed_of_decodeMore hc
-  split at h
-  · cases hc : CpAsync.decode cfg i with
-    | error e => rw [hc] at h; cases h
-    | ok g => rw [hc] at h; cases h; exact CpAsync.typed_of_decode hc
-  split at h
-  · cases hc : Mbarrier.decode cfg i with
-    | error e => rw [hc] at h; cases h
-    | ok g => rw [hc] at h; cases h; exact Mbarrier.typed_of_decode hc
-  split at h
-  · cases hc : Fence.decode i with
-    | error e => rw [hc] at h; cases h
-    | ok g => rw [hc] at h; cases h; exact Fence.typed_of_decode hc
-  split at h
-  · cases hc : Trap.decode i with
-    | error e => rw [hc] at h; cases h
-    | ok g => rw [hc] at h; cases h; rfl
-  split at h
-  · cases hc : Discard.decode cfg i with
-    | error e => rw [hc] at h; cases h
-    | ok g => rw [hc] at h; cases h; exact Discard.typed_of_decode hc
-  split at h
-  · cases hc : Stack.decode cfg i with
-    | error e => rw [hc] at h; cases h
-    | ok g => rw [hc] at h; cases h; exact Stack.typed_of_decode hc
-  split at h
-  · cases hc : Activemask.decode i with
-    | error e => rw [hc] at h; cases h
-    | ok g => rw [hc] at h; cases h; exact Activemask.typed_of_decode hc
-  · split at h
-    · cases hz : Szext.decode i with
-      | error e => rw [hz] at h; cases h
-      | ok g => rw [hz] at h; cases h; exact Szext.typed_of_decode hz
-    · split at h
-      · cases hv : Vote.decode i with
-        | error e => rw [hv] at h; cases h
-        | ok g => rw [hv] at h; cases h; exact Vote.typed_of_decode hv
-      · split at h
-        · cases hs : Sub.decode i with
-          | error e => rw [hs] at h; cases h
-          | ok g => rw [hs] at h; cases h; exact Sub.typed_of_decode hs
-        · exact typed_of_decodeMore h
-
-theorem typed_of_decode {cfg : Config} {i : LInstr} {f : Form} (h : decode cfg i = .ok f) :
-    f.typed = true := by
-  unfold decode at h
-  split at h
-  · cases hm : Mov.decode i with
-    | error e => rw [hm] at h; cases h
-    | ok g => rw [hm] at h; cases h; exact Mov.typed_of_decode hm
-  · split at h
-    · split at h
-      · cases ha : AddFloat.decode i with
-        | error e => rw [ha] at h; cases h
-        | ok g => rw [ha] at h; cases h; exact AddFloat.typed_of_decode ha
-      · split at h
-        · cases ha : AddHalf.decode i with
-          | error e => rw [ha] at h; cases h
-          | ok g => rw [ha] at h; cases h; exact AddHalf.typed_of_decode ha
-        · split at h
-          · cases ha : AddMixed.decode i with
-            | error e => rw [ha] at h; cases h
-            | ok g => rw [ha] at h; cases h; exact AddMixed.typed_of_decode ha
-          · split at h
-            · cases ha : Addc.decode i with
-              | error e => rw [ha] at h; cases h
-              | ok g => rw [ha] at h; cases h; exact Addc.typed_of_decode ha
-            · cases ha : Add.decode i with
-              | error e => rw [ha] at h; cases h
-              | ok g => rw [ha] at h; cases h; exact Add.typed_of_decode ha
-    · split at h
-      · cases hl : Ld.decode cfg i with
-        | error e => rw [hl] at h; cases h
-        | ok g =>
-          rw [hl] at h
-          cases g with
-          | inl g => cases h; split <;> exact Ld.typed_of_decode hl
-          | inr g => cases h; exact Ld.typed_of_decode_vec hl
-      · split at h
-        · cases hs : St.decode cfg i with
-          | error e => rw [hs] at h; cases h
-          | ok g =>
-            rw [hs] at h
-            cases g with
-            | inl g => cases h; split <;> exact St.typed_of_decode hs
-            | inr g => cases h; exact St.typed_of_decode_vec hs
-        · split at h
-          · cases hr : Ret.decode i with
-            | error e => rw [hr] at h; cases h
-            | ok g => rw [hr] at h; cases h; rfl
-          · split at h
-            · cases hb : Bra.decode i with
-              | error e => rw [hb] at h; cases h
-              | ok g => rw [hb] at h; cases h; rfl
-            · split at h
-              · cases hp : Setp.decode i with
-                | error e => rw [hp] at h; cases h
-                | ok g => rw [hp] at h; cases h; exact Setp.typed_of_decode hp
-              · split at h
-                · cases hc : Call.decode i with
-                  | error e => rw [hc] at h; cases h
-                  | ok g => rw [hc] at h; cases h; rfl
-                · split at h
-                  · cases ha : Atom.decode cfg i with
-                    | error e => rw [ha] at h; cases h
-                    | ok g => rw [ha] at h; cases h; exact Atom.typed_of_decode ha
-                  · split at h
-                    · cases hs : Subc.decode i with
-                      | error e => rw [hs] at h; cases h
-                      | ok g => rw [hs] at h; cases h; exact Subc.typed_of_decode hs
-                    · split at h
-                      · cases hb : Bar.decode cfg i with
-                        | error e => rw [hb] at h; cases h
-                        | ok g => rw [hb] at h; cases h; exact Bar.typed_of_decode hb
-                      · exact typed_of_decodeRest h
 
 end Instructions
 

@@ -4,6 +4,13 @@ Scope: PTX ISA 7.0 to 9.5, formalized from the spec. This list covers the core o
 the full instruction set comes afterwards and is written by agents against the locked core.
 The work list of the instruction set, one row for each instruction of the spec, is
 `docs/instructions.md`. How a unit of it is done is `docs/protocol.md`.
+Found while the loop was set up, for the units they belong to:
+- `fabric` and `trace` are not among `Instructions.opcodes`, so a `fabric.*` instruction and
+  `trace.mark` decode as an unknown opcode and not as valid PTX that is not defined.
+- `scripts/spec.py` does not expand a word that stands in the place of the opcode (the
+  video instructions write `vop`), so the sweep of those sections asks about `vop`.
+- Floating-point `add` (9.7.3.3): `ptxas` takes a single-precision constant in `add.f64`,
+  and the decoder says it does not fit the type.
 
 ## 0. Setup
 

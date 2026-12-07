@@ -69,7 +69,9 @@ sys.path.insert(0, HERE)
 import spec
 
 CUDA = os.environ.get("CUDA_HOME", "/usr/local/cuda")
-MODEL = os.path.join(ROOT, ".lake", "build", "bin", "sweepmodel")
+# The model is that of the tree the sweep is run in, which need not be the tree this
+# script is in: the merger runs the gate of `main` on the tree of a pull request.
+MODEL = os.path.join(os.getcwd(), ".lake", "build", "bin", "sweepmodel")
 
 REG_TYPES = ["pred", "b8", "b16", "b32", "b64", "b128", "u8", "u16", "u32", "u64",
              "s8", "s16", "s32", "s64", "f16", "f32", "f64"]

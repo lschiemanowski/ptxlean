@@ -1,6 +1,6 @@
 # The protocol of a unit
 
-**Version 2** (2026-12-07).
+**Version 3** (2026-12-07).
 
 How one unit of work on the instruction set is done, from the row of the work list
 (`docs/instructions.md`) to the merge. Every unit follows it, and its pull request names
@@ -30,8 +30,9 @@ request; the first units use the strongest one.
 For its section, and for nothing else:
 
 1. **The definition**: the instruction's file in `PTXLean/Instructions/`, with what the
-   instruction set asks of every instruction (`Instructions/Common.lean`, and one case in
-   each definition of `Instructions/Set.lean`). Every form of the section is defined, or
+   instruction set asks of every instruction (`Instructions/Common.lean`), and in
+   `Instructions/Set.lean` one line in the table of the decoder (`entries`), in the place
+   its section has, and one case in each function of a form. Every form of the section is defined, or
    refused by name: `unsupported` with a reason that says which form and why. The header
    of the file has the table of what is defined and what is refused, and how each part
    was checked: against the device, or from the spec only.
@@ -216,7 +217,7 @@ The merger gives this to the session that implements, with the section filled in
 
 ```
 You implement one unit of PTXLean: section {SECTION} of the PTX ISA spec, in this
-worktree, on the branch it has. Follow docs/protocol.md, version 2. Run
+worktree, on the branch it has. Follow docs/protocol.md, version 3. Run
 scripts/worktree.sh first.
 
 Read first: docs/protocol.md; the row of the section in docs/instructions.md;
@@ -265,3 +266,4 @@ are unsure of.
 |---|---|---|
 | 1 | 2026-12-07 | The first version. |
 | 2 | 2026-12-07 | After the first unit (9.7.1.2, `sub`), which could not pass gate 1 for reasons that were the gate's. The link to the spec that `worktree.sh` makes is ignored (`.gitignore`). A unit may correct an example about its own instruction in the tests of another unit, declared under `corrects`; `Tests/Instructions/Set.lean` is a shared file. Gate 2 builds the libraries before it evaluates examples, which a fresh worktree needs. The check of recorded results compares the files and no longer the output of `git status`, which is the same for a file that is not committed whatever is written to it. The sweep tries every form near those of the spec where the section is small, and a mark that covers nothing is no error where the forms were sampled. The row of a unit says `done` in the pull request, and the merge makes it so. The branch is named by the app. The review prompt states the rule for where `ptxas` is narrower than the spec, which the first review did not know and so reported. |
+| 3 | 2026-12-07 | After the merge of the first unit. The decoder of the instruction set is a table with one line for an instruction, and each line brings its own proof that what it accepts is well typed; before, a unit added a case to one chain and to one proof about it, and that proof ran out of steps at about fifteen cases (the new decoder gives the same verdict as the old on 2.1 million candidates of the sweeps of all units). The sweep takes the model of the tree it is run in, so that the gate of `main` run on the tree of a pull request asks that tree's decoder; it had asked `main`'s. The full check runs the probes of the units that are merged. |

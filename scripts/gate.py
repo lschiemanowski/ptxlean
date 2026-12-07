@@ -440,6 +440,11 @@ def full(device):
             for s in PROBES + ["gating.py"]:
                 p_ok, line = probe(g, 6, f"scripts/probes/{s}")
                 ok, lines = ok and p_ok, lines + [line]
+            # The probes of the units that are merged.
+            for u in sorted(glob.glob(os.path.join(TREE, "units", "*.unit"))):
+                for s in read_manifest(os.path.basename(u)[:-5])["probes"]:
+                    p_ok, line = probe(g, 6, s)
+                    ok, lines = ok and p_ok, lines + [line]
             code, out = sh(with_gpu(["python3", "scripts/probes/gating.py", "--model"]), g.log(6), cap=True, timeout=1800)
             last = out.strip().splitlines()[-1][:140] if out.strip() else "no answer"
             ok = ok and code == 0
