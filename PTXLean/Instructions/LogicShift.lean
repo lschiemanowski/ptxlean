@@ -8,10 +8,10 @@ public import PTXLean.Instructions.Common
 The group "Logic and Shift Instructions" of the spec: `and`, `or`, `xor`, `not`, `cnot`,
 `lop3`, `shf`, `shl`, `shr`. Each has a file of its own; here is what they have in common,
 so that the rules for a type and for an operand are written once. It was written with the
-first of them, `and` (9.7.9.1, `Instructions/And.lean`), which is the only instruction
-that uses it so far: what is said below of `ptxas` and of the device was observed for
-`and` only, and a file that uses a part of this for another instruction checks it for its
-own.
+first of them, `and` (9.7.9.1, `Instructions/And.lean`); `not` (9.7.9.4,
+`Instructions/Not.lean`) added `Unary`. What is said below of `ptxas` and of the device
+was observed for `and` and for `not`, each with probes of its own, and a file that uses a
+part of this for another instruction checks it for its own.
 
 * `bitTypes` and `logicTypes`: the types the group is written with. `.b16`, `.b32` and
   `.b64` are the types of `cnot` and `shl` and, with the integer types, of `shr`; `and`,
@@ -26,20 +26,24 @@ own.
 * `Binary`: an instruction `op.type d, a, b` whose two sources and whose destination have
   the type of the instruction, which is the shape of `and`, `or` and `xor`: its form, its
   decoder for an opcode and a list of types, and its program for a function of two values.
+* `Unary`: an instruction `op.type d, a` whose source and destination have the type of
+  the instruction, which is the shape of `not` and `cnot`: the same parts, for a function
+  of one value.
 
-**Where `operands` follows `ptxas`, which is narrower than the text** (seen for `and`): the
-bit bucket is not a destination ("Result discard mode is not allowed for instruction
-'and'"). A special register is not a source, which the spec says itself: special registers
-are "accessed through mov or cvt instructions" (chapter 10).
+**Where `operands` follows `ptxas`, which is narrower than the text** (seen for `and` and
+for `not`): the bit bucket is not a destination ("Result discard mode is not allowed for
+instruction 'and'", and the same for 'not'). A special register is not a source, which the
+spec says itself: special registers are "accessed through mov or cvt instructions"
+(chapter 10).
 
-**Where it follows the spec, and `ptxas` takes more** (seen for `and`): the complement of a
-predicate register (`!p`) as a source, because the syntax of `and` has no `{!}` before a
-source, which the spec writes where a complement is an operand (`{!}c` of `setp`, 9.7.7.2;
-`{!}a` of `vote`, 9.7.15.9); and the address of a variable with an offset (`g+4`) or the
-name of a function, a device function or the kernel, as a source, which the spec gives to
-`mov` ("the mov instruction can be used to move the address of a variable into a
-pointer", 6.4.1; 9.7.10.3). An instruction of the group whose syntax has `{!}` takes the
-complement itself: `operands` does not.
+**Where it follows the spec, and `ptxas` takes more** (seen for `and` and for `not`): the
+complement of a predicate register (`!p`) as a source, because the syntax of `and` and of
+`not` has no `{!}` before a source, which the spec writes where a complement is an operand
+(`{!}c` of `setp`, 9.7.7.2; `{!}a` of `vote`, 9.7.15.9); and the address of a variable
+with an offset (`g+4`) or the name of a function, a device function or the kernel, as a
+source, which the spec gives to `mov` ("the mov instruction can be used to move the
+address of a variable into a pointer", 6.4.1; 9.7.10.3). An instruction of the group whose
+syntax has `{!}` takes the complement itself: `operands` does not.
 
 **What is refused**: under a guard, a component of a vector register as destination
 (`Sem.guardSafe`; `docs/deviations.md`, D1).
@@ -144,6 +148,62 @@ theorem behaves_exec {d : Decls} {id : ThreadId} {s : Exec}
   exact Interp.behaves_pure _ _
 
 end Binary
+
+/-- `op.t dst, a`: one source and a destination of the type of the instruction. -/
+structure Unary where
+  t   : DataType
+  dst : LAtom
+  a   : LAtom
+deriving DecidableEq, Repr
+
+namespace Unary
+
+/-- The operands of the form can be read and written with its type. -/
+def typed (f : Unary) : Bool :=
+  Sem.canWrite f.t f.dst && Sem.canRead f.t f.a
+
+/-- Which form an instruction is: its type is one of `types`, and it has two operands. -/
+def parse (opcode : String) (types : List DataType) (i : LInstr) : Except DecodeError Unary :=
+  match i.operands.mapM atom? with
+  | some [dst, a] =>
+    (typeOf opcode types i.mods).bind fun t =>
+      (operands opcode t i.guarded dst [a]).bind fun _ => .ok ⟨t, dst, a⟩
+  | _ => invalid (opcode ++ ": two operands, a register and a value, are expected")
+
+def decode (opcode : String) (types : List DataType) (i : LInstr) : Except DecodeError Unary :=
+  (parse opcode types i).bind (checked typed)
+
+/-- What the form needs to be available: its type. -/
+def features (f : Unary) : List Feature := f.t.feature?.toList
+
+/-- The program of a form whose result for an operand is `value`: the source is read, and
+the result is written to the destination. -/
+def exec (value : (t : DataType) → BitVec t.width → BitVec t.width) (f : Unary) :
+    Prog Eff Control := do
+  let x ← Sem.read f.t f.a
+  Sem.write f.t f.dst (value f.t x)
+  pure .next
+
+/-- What the decoder accepts is well typed. -/
+theorem typed_of_decode {opcode : String} {types : List DataType} {i : LInstr} {f : Unary}
+    (h : decode opcode types i = .ok f) : f.typed = true :=
+  typed_of_bind_checked h
+
+/-- **What the program does.** If the source reads as `x` and the destination can be
+written, the program has one behaviour: the destination is set to `value f.t x`, nothing
+else changes, and control goes on to the next instruction. -/
+theorem behaves_exec {d : Decls} {id : ThreadId} {s : Exec}
+    (value : (t : DataType) → BitVec t.width → BitVec t.width) (f : Unary)
+    {x : BitVec f.t.width}
+    (ha : Interp.Reads d id f.t f.a s x) (hw : Interp.Writes d id f.t f.dst s) :
+    Interp.Behaves d id (exec value f) s
+      (.ok (.next, Interp.setDest id f.t f.dst (value f.t x) s)) := by
+  show Interp.Behaves d id ((Sem.read f.t f.a).bind fun x =>
+    (Sem.write f.t f.dst (value f.t x)).bind fun _ => Prog.pure Control.next) s _
+  rw [ha.behaves_bind, hw.behaves_bind]
+  exact Interp.behaves_pure _ _
+
+end Unary
 
 end LogicShift
 
