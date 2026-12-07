@@ -26,6 +26,10 @@ import Tests.Instructions.Sub
 import Tests.Instructions.SubVectors
 import Tests.Instructions.And
 import Tests.Instructions.AndVectors
+import Tests.Instructions.Or
+import Tests.Instructions.OrVectors
+import Tests.Instructions.Xor
+import Tests.Instructions.XorVectors
 import Tests.Instructions.Not
 import Tests.Instructions.NotVectors
 import Tests.Instructions.Cvt

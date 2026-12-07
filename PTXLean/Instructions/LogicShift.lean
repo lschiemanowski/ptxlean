@@ -8,10 +8,11 @@ public import PTXLean.Instructions.Common
 The group "Logic and Shift Instructions" of the spec: `and`, `or`, `xor`, `not`, `cnot`,
 `lop3`, `shf`, `shl`, `shr`. Each has a file of its own; here is what they have in common,
 so that the rules for a type and for an operand are written once. It was written with the
-first of them, `and` (9.7.9.1, `Instructions/And.lean`); `not` (9.7.9.4,
-`Instructions/Not.lean`) added `Unary`. What is said below of `ptxas` and of the device
-was observed for `and` and for `not`, each with probes of its own, and a file that uses a
-part of this for another instruction checks it for its own.
+first of them, `and` (9.7.9.1, `Instructions/And.lean`). Four instructions use it: `and`,
+`or` (9.7.9.2) and `xor` (9.7.9.3) with `Binary`, and `not` (9.7.9.4), which added
+`Unary`. What is said below of `ptxas` and of the device was observed for each of the
+four, with probes of its own, and a file that uses a part of this for another instruction
+checks it for its own.
 
 * `bitTypes` and `logicTypes`: the types the group is written with. `.b16`, `.b32` and
   `.b64` are the types of `cnot` and `shl` and, with the integer types, of `shr`; `and`,
@@ -30,15 +31,15 @@ part of this for another instruction checks it for its own.
   the instruction, which is the shape of `not` and `cnot`: the same parts, for a function
   of one value.
 
-**Where `operands` follows `ptxas`, which is narrower than the text** (seen for `and` and
-for `not`): the bit bucket is not a destination ("Result discard mode is not allowed for
-instruction 'and'", and the same for 'not'). A special register is not a source, which the
+**Where `operands` follows `ptxas`, which is narrower than the text** (seen for `and`,
+`or`, `xor` and `not`): the bit bucket is not a destination ("Result discard mode is not
+allowed for instruction 'and'", and the same for each of the others). A special register is not a source, which the
 spec says itself: special registers are "accessed through mov or cvt instructions"
 (chapter 10).
 
-**Where it follows the spec, and `ptxas` takes more** (seen for `and` and for `not`): the
-complement of a predicate register (`!p`) as a source, because the syntax of `and` and of
-`not` has no `{!}` before a source, which the spec writes where a complement is an operand
+**Where it follows the spec, and `ptxas` takes more** (seen for `and`, `or`, `xor` and
+`not`): the complement of a predicate register (`!p`) as a source, because the syntax of
+none of the four has `{!}` before a source, which the spec writes where a complement is an operand
 (`{!}c` of `setp`, 9.7.7.2; `{!}a` of `vote`, 9.7.15.9); and the address of a variable
 with an offset (`g+4`) or the name of a function, a device function or the kernel, as a
 source, which the spec gives to `mov` ("the mov instruction can be used to move the
