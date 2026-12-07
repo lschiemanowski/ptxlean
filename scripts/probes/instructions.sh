@@ -1722,7 +1722,7 @@ probe sub-sat-u16                        err 'sub.sat.u16 %h, %h, %h;'
 probe sub-sat-u64                        err 'sub.sat.u64 %d, %d, %d;'
 # STRICTER: the syntax of the spec has `.sat` once
 probe sub-sat-twice                      ok  'sub.sat.sat.s32 %s, %s, %s;'
-# STRICTER: ptxas takes `.pred` as a modifier and ignores it; the syntax has none but `.sat`
+# STRICTER: ptxas accepts `.pred` as a modifier; the syntax has none but `.sat`
 probe sub-pred-modifier                  ok  'sub.pred.u32 %r, %r, %r;'
 # STRICTER: the types of 9.7.1.2 do not have `.u16x2` and `.s16x2`, which `add` has
 probe sub-u16x2                          ok  'sub.u16x2 %br, %br, %br;'
@@ -1754,8 +1754,11 @@ probe sub-guard                          ok  '@%p sub.u32 %r, %r, 1;'
 probe sub-guard-negated                  ok  '@!%p sub.sat.s32 %s, %s, 1;'
 # DEVICE: D1
 probe sub-guard-component                ok  '@%p sub.u32 %v.y, %r, 1;'
+# refused with the other components (Sem.guardSafe), though the device keeps its value
+probe sub-guard-first-component          ok  '@%p sub.u32 %v.x, %r, 1;'
 # DEVICE: D2
 probe sub-sat-component                  ok  'sub.sat.s32 %v.y, %s, 1;'
+probe sub-sat-first-component            ok  'sub.sat.s32 %v.x, %s, 1;'
 # the packed types: PTX 9.2, on sm_120f and higher in its family
 TARGET=sm_120f probe subp-u8x4           ok  'sub.u8x4 %br, %br, %br;'
 TARGET=sm_120f probe subp-s8x4           ok  'sub.s8x4 %br, %br, %br;'
@@ -1785,6 +1788,9 @@ TARGET=sm_120f probe subp-guard          ok  '@%p sub.sat.u8x4 %br, %br, %br;'
 TARGET=sm_120f probe subp-guard-component ok '@%p sub.u8x4 %vb.y, %br, %br;'
 # DEVICE: D2
 TARGET=sm_120f probe subp-sat-component  ok  'sub.sat.u8x4 %vb.y, %br, %br;'
+TARGET=sm_120f probe subp-sat-first-component ok 'sub.sat.u8x4 %vb.x, %br, %br;'
+# refused with the other components (Sem.guardSafe), though the device keeps its value
+TARGET=sm_120f probe subp-guard-first-component ok '@%p sub.s8x4 %vb.x, %br, %br;'
 # the other instructions with the opcode: floating point (9.7.3.4), half precision
 # (9.7.4.2), mixed precision (9.7.5.2). PART: no file defines them yet
 probe sub-f32                            ok  'sub.f32 %f, %f, %f;'

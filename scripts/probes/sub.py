@@ -6,9 +6,11 @@
 of the operation"; for `.u8x4` and `.s8x4` the four quarter words are subtracted "in
 parallel". This runs `sub` on the local GPU, the module assembled by `ptxas -O0`, which is
 the toolchain the model is of, and compares every result with what the section says. The
-reference is computed here, from the text of the section and not from the model: the same
-cases are examples of `Tests/Instructions/Sub.lean`, so the model, the spec as read here,
-and the device are compared pairwise.
+reference is computed here, from the text of the section and not from the model. What the
+device gives for the cases whose form the model defines is written into
+`Tests/Instructions/SubVectors.lean` (`scripts/probes/sub-vectors.py`), where the model's
+value is checked against it; so the device is compared with the spec as read here, and
+the model with the device.
 
 What random programs (`lake exe instrfuzz`) do not reach, and this does:
 
@@ -18,7 +20,9 @@ What random programs (`lake exe instrfuzz`) do not reach, and this does:
   (`docs/deviations.md`, D14). For `sub` it gives the limited difference for all of them;
 * `.sat` and a guard with a component of a vector register as destination, the two kinds
   of write the device does not do as the spec says for `add` (`docs/deviations.md`, D1 and
-  D2);
+  D2). The second component and the first are written. Under a guard that is false the
+  second gets the value of the first, and the first keeps its value, as the spec says;
+  with `.sat` the difference is not limited in either;
 * `sub.u8x4`, `sub.s8x4` and their `.sat` forms, which are from PTX 9.2 and "supported on
   following family-specific architectures: `sm_107f` [...], `sm_120f` or higher in the same
   family": the kernel for them has `.target sm_120f`, which the RTX 5090 runs;
@@ -27,11 +31,11 @@ What random programs (`lake exe instrfuzz`) do not reach, and this does:
 A register operand is loaded from memory, so that the assembler does not know its value.
 
 After the device, `ptxas` alone is asked from which version and for which targets it takes
-the packed forms (`GATES`), which is compared with what the section says of them.
-`sm_107f`, the other family the section names, this `ptxas` does not know.
-
-`scripts/probes/sub-vectors.py` writes what the device gives for the forms the model
-defines into `Tests/Instructions/SubVectors.lean`, where the model is checked against it.
+the packed forms (`GATE_FORMS`), which is compared with what the section says of them.
+`sm_107f`, the other family the section names, this `ptxas` does not know. And it is
+asked for `sub.u16x2` and `sub.s16x2`, which the section does not have and `ptxas` takes,
+under the versions and targets of `EXTRA_AT`; the model says they are not PTX
+(`STRICTER`), and this records how far the assembler's acceptance was seen to go.
 
 **Where the device does not do what the section says**, the case is listed in `DEVIATES`
 with what was observed (2026-12-07, RTX 5090, CUDA 13.2) and the entry of
@@ -62,7 +66,8 @@ def c(v): return ("const", v)
 
 def case(t, a, b, sat=False, dst="reg", guard=None, last=False):
     """One instruction: `sub{.sat}.t dst, a, b`, with `.sat` after the type if `last`.
-    `dst` is a register (`reg`) or the second component of a vector register (`comp`);
+    `dst` is a register (`reg`), the second component of a vector register (`comp`) or
+    its first component (`first`);
     `guard` is None, True (a guard that holds) or False (one that does not)."""
     return {"t": t, "a": a, "b": b, "sat": sat, "dst": dst, "guard": guard, "last": last}
 
@@ -71,13 +76,13 @@ def name(k):
     mods = ("sub." + k["t"] + ".sat") if k["sat"] and k["last"] else \
            ("sub.sat." + k["t"]) if k["sat"] else "sub." + k["t"]
     fmt = lambda o: (f"{o[1] & (2**WIDTH[k['t']] - 1):#x}" if o[0] == "reg" else f"const {o[1]}")
-    where = {"reg": "", "comp": " to a component"}[k["dst"]]
+    where = {"reg": "", "comp": " to a component", "first": " to the first component"}[k["dst"]]
     g = {None: "", True: " under a true guard", False: " under a false guard"}[k["guard"]]
     return f"{mods} {fmt(k['a'])}, {fmt(k['b'])}{where}{g}"
 
 
-# What a destination holds before a guarded instruction, and the first component of the
-# vector whose second is written.
+# What a destination holds before a guarded instruction, and the other component of the
+# vector register: the first where the second is written, the second where the first is.
 BEFORE, FIRST = 0x0D0C0B0A, 0x11111111
 
 
@@ -119,7 +124,9 @@ for t in ["u16", "u32", "u64", "s16", "s32", "s64"]:
     CASES += [case(t, c(1), c(2)), case(t, r(5), r(7), dst="comp"),
               case(t, r(5), r(7), guard=True), case(t, r(5), r(7), guard=False),
               case(t, r(5), r(7), dst="comp", guard=True),
-              case(t, r(5), r(7), dst="comp", guard=False)]
+              case(t, r(5), r(7), dst="comp", guard=False),
+              case(t, r(5), r(7), dst="first"), case(t, r(5), r(7), dst="first", guard=True),
+              case(t, r(5), r(7), dst="first", guard=False)]
 # `sub.sat.s32`: registers, a constant as either source, two constants.
 for a, b in S32:
     CASES += [case("s32", r(a), r(b), sat=True), case("s32", r(a), c(b), sat=True),
@@ -131,6 +138,8 @@ CASES += [case("s32", r(MIN), r(1), sat=True, last=True),
           case("s32", r(MIN), r(1), sat=True, dst="comp"),
           case("s32", r(MAX), r(-1), sat=True, dst="comp"),
           case("s32", r(5), r(7), sat=True, dst="comp"),
+          case("s32", r(MIN), r(1), sat=True, dst="first"),
+          case("s32", r(MAX), r(-1), sat=True, dst="first"),
           case("s32", r(MIN), r(1), sat=True, guard=True),
           case("s32", r(MIN), r(1), sat=True, guard=False)]
 # The packed types: each quarter word alone, no borrow from one into the next.
@@ -147,7 +156,10 @@ for t in ["u8x4", "s8x4"]:
               case(t, r(a), r(b), guard=True), case(t, r(a), r(b), guard=False),
               case(t, r(a), r(b), sat=True, guard=True), case(t, r(a), r(b), sat=True, guard=False),
               case(t, r(a), r(b), dst="comp", guard=True),
-              case(t, r(a), r(b), dst="comp", guard=False)]
+              case(t, r(a), r(b), dst="comp", guard=False),
+              case(t, r(a), r(b), dst="first"), case(t, r(a), r(b), sat=True, dst="first"),
+              case(t, r(a), r(b), dst="first", guard=True),
+              case(t, r(a), r(b), dst="first", guard=False)]
 
 # name -> (what the device gives, the entry of docs/deviations.md)
 DEVIATES = {
@@ -166,6 +178,11 @@ DEVIATES = {
     'sub.sat.s32 0x7fffffff, 0xffffffff to a component': (0x80000000, "D2"),
     'sub.sat.u8x4 0x807f00ff, 0x7f80ff01 to a component': (0x01ff01fe, "D2"),
     'sub.sat.s8x4 0x807f00ff, 0x7f80ff01 to a component': (0x01ff01fe, "D2"),
+    # D2 for the first component, which under a false guard keeps its value.
+    'sub.sat.s32 0x80000000, 0x1 to the first component': (0x7fffffff, "D2"),
+    'sub.sat.s32 0x7fffffff, 0xffffffff to the first component': (0x80000000, "D2"),
+    'sub.sat.u8x4 0x807f00ff, 0x7f80ff01 to the first component': (0x01ff01fe, "D2"),
+    'sub.sat.s8x4 0x807f00ff, 0x7f80ff01 to the first component': (0x01ff01fe, "D2"),
 }
 
 # From which version and for which targets `ptxas` takes a form. The section: "sub.u8x4,
@@ -186,25 +203,34 @@ def gate_spec(form, version, target):
     return version == "9.2" and target[:2] == "12" and target[-1] in "fa"
 
 
+# What `ptxas` takes and the section does not have: the packed types of two half words,
+# which `add` has (9.7.1.1). The model says invalid (`STRICTER`). Recorded 2026-12-07:
+# `ptxas` takes both under every version and target here, and asks for no feature.
+EXTRA_FORMS = ["sub.u16x2 %x, %x, %x;", "sub.s16x2 %x, %x, %x;"]
+EXTRA_AT = [("6.3", "75"), ("7.0", "80"), ("7.8", "90"), ("8.0", "80"), ("8.0", "90"),
+            ("9.1", "120"), ("9.2", "75"), ("9.2", "120"), ("9.2", "120f"), ("9.2", "121a")]
+
+
+def takes(form, version, target):
+    """Whether `ptxas` takes the form under the version and for the target."""
+    src = os.path.join(TMP, "gate.ptx")
+    open(src, "w").write(f".version {version}\n.target sm_{target}\n.address_size 64\n"
+                         ".visible .entry k() { .reg .b32 %x; .reg .s32 %s; " + form + " ret; }\n")
+    p = subprocess.run([f"{CUDA}/bin/ptxas", "-O0", f"-arch=sm_{target}", "-o", os.devnull, src],
+                       capture_output=True, text=True)
+    return p.returncode == 0
+
+
 def gates():
     """What `ptxas` says of each form under each version and target."""
-    out = []
-    for form in GATE_FORMS:
-        for v in GATE_VERSIONS:
-            for t in GATE_TARGETS:
-                src = os.path.join(TMP, "gate.ptx")
-                open(src, "w").write(f".version {v}\n.target sm_{t}\n.address_size 64\n"
-                                     ".visible .entry k() { .reg .b32 %x; .reg .s32 %s; " + form + " ret; }\n")
-                p = subprocess.run([f"{CUDA}/bin/ptxas", "-O0", f"-arch=sm_{t}", "-o", os.devnull, src],
-                                   capture_output=True, text=True)
-                out.append((form, v, t, p.returncode == 0))
-    return out
+    return [(form, v, t, takes(form, v, t))
+            for form in GATE_FORMS for v in GATE_VERSIONS for t in GATE_TARGETS]
 
 
 def kernel(cases, target):
     """The module for the cases, the values its registers are loaded with (8 bytes each),
     and where the results begin. A result has 16 bytes: the destination, and for a
-    component the first component of its vector, which the instruction does not name."""
+    component the other component of its vector, which the instruction does not name."""
     regs = sorted({REG[k["t"]] for k in cases})
     lines = [".version 9.2", f".target {target}", ".address_size 64",
              ".visible .entry k(.param .u64 pbuf) {", " .reg .u64 %buf; .reg .u32 %one; .reg .pred %p, %q;"]
@@ -227,14 +253,15 @@ def kernel(cases, target):
                 ops.append(str(v))
         mods = f"{t}.sat" if k["sat"] and k["last"] else f"sat.{t}" if k["sat"] else t
         guard = {None: "", True: "@%p ", False: "@%q "}[k["guard"]]
-        dst = f"%d_{rt}" if k["dst"] == "reg" else f"%v_{rt}.y"
+        written, other = ("x", "y") if k["dst"] == "first" else ("y", "x")
+        dst = f"%d_{rt}" if k["dst"] == "reg" else f"%v_{rt}.{written}"
         before, first = BEFORE & (2**w - 1), FIRST & (2**w - 1)
-        body.append(f" mov.{rt} %v_{rt}.x, {first}; mov.{rt} {dst}, {before};")
+        body.append(f" mov.{rt} %v_{rt}.{other}, {first}; mov.{rt} {dst}, {before};")
         body.append(f" {guard}sub.{mods} {dst}, {ops[0]}, {ops[1]};")
-        if k["dst"] == "comp":
-            body.append(f" mov.{rt} %d_{rt}, %v_{rt}.y;")
+        if k["dst"] != "reg":
+            body.append(f" mov.{rt} %d_{rt}, %v_{rt}.{written};")
         body.append(f" st.global.{rt} [%buf+OUT+{16 * i}], %d_{rt};")
-        body.append(f" mov.{rt} %d_{rt}, %v_{rt}.x; st.global.{rt} [%buf+OUT+{16 * i + 8}], %d_{rt};")
+        body.append(f" mov.{rt} %d_{rt}, %v_{rt}.{other}; st.global.{rt} [%buf+OUT+{16 * i + 8}], %d_{rt};")
     out = 8 * len(mem)
     lines += [l.replace("OUT+", f"{out}+") for l in body] + [" ret;", "}"]
     lines = [re_offsets(l) for l in lines]
@@ -248,7 +275,7 @@ def re_offsets(line):
 
 
 def run(cases, target, runner, opt="-O0"):
-    """What the device gives for each case: the destination and the first component."""
+    """What the device gives for each case: the destination and the other component."""
     text, mem, out = kernel(cases, target)
     src, image = os.path.join(TMP, f"{target}.ptx"), os.path.join(TMP, f"{target}.o")
     open(src, "w").write(text)
@@ -267,7 +294,7 @@ def run(cases, target, runner, opt="-O0"):
 
 
 def observe(opt="-O0"):
-    """Every case with what the device gives: the destination, and the first component of
+    """Every case with what the device gives: the destination, and the other component of
     the vector register."""
     runner = os.path.join(TMP, "kernelrun")
     subprocess.run(["gcc", "-O1", "-o", runner, os.path.join(HERE, "kernelrun.c"),
@@ -288,7 +315,7 @@ def main():
         if "--record" in sys.argv:
             mark = "" if d == want and kept else "   <-- differs"
             print(f"    {n!r}: {d:#x},   the section gives {want:#x}" +
-                  ("" if kept else f"; the first component is {first:#x}") + mark)
+                  ("" if kept else f"; the other component is {first:#x}") + mark)
         elif n in DEVIATES:
             used.add(n)
             seen, entry = DEVIATES[n]
@@ -301,7 +328,7 @@ def main():
             print(f"ok    {n}")
         else:
             print(f"FAIL  {n}: the device gives {d:#x}, the section gives {want:#x}" +
-                  ("" if kept else f"; the first component is {first:#x}"))
+                  ("" if kept else f"; the other component is {first:#x}"))
             fail = 1
     if "--record" not in sys.argv:
         for n in sorted(set(DEVIATES) - used):
@@ -315,6 +342,14 @@ def main():
         else:
             print(f"FAIL  ptxas, PTX {v}, sm_{t}: {form[:-1].split(' ')[0]}: {says}, and the section says otherwise")
             fail = 1
+    for form in EXTRA_FORMS:
+        for v, t in EXTRA_AT:
+            spelling = form.split(" ")[0]
+            if takes(form, v, t):
+                print(f"ok    ptxas, PTX {v}, sm_{t}: {spelling}: takes it   (the section does not have the form)")
+            else:
+                print(f"FAIL  ptxas, PTX {v}, sm_{t}: {spelling}: rejects it, and was recorded to take it")
+                fail = 1
     return fail
 
 

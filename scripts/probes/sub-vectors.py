@@ -57,7 +57,7 @@ def holds (t : DataType) (sat : Bool) (rows : List (Nat × Nat × Nat)) : Bool :
 def main():
     rows = {}
     for k, (d, _) in sub.observe():
-        if k["guard"] is False or (k["dst"] == "comp" and (k["sat"] or k["guard"] is not None)):
+        if k["guard"] is False or (k["dst"] != "reg" and (k["sat"] or k["guard"] is not None)):
             continue
         mask = 2**sub.WIDTH[k["t"]] - 1
         key = (k["t"], k["sat"])

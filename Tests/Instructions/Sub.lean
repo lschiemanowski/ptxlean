@@ -69,11 +69,12 @@ example : verdict (ins "sub" ["sat", "u64"] [r "%d", r "%d", r "%d"]) = .invalid
 -- sub-sat-twice: STRICTER: the syntax of the spec has `.sat` once (9.7.1.2)
 example : verdict (ins "sub" ["sat", "sat", "s32"] [r "%s", r "%s", r "%s"]) = .invalid := by
   decide +kernel
--- sub-pred-modifier: STRICTER: `ptxas` takes `.pred` as a modifier and ignores it; the
---   syntax has no modifier but `.sat`
+-- sub-pred-modifier: STRICTER: `ptxas` accepts `.pred` as a modifier; the syntax has no
+--   modifier but `.sat`
 example : verdict (ins "sub" ["pred", "u32"] [r "%r", r "%r", r "%r"]) = .invalid := by
   decide +kernel
--- sub-u16x2: STRICTER: `ptxas` takes it, as for `add`; the types of 9.7.1.2 do not have it
+-- sub-u16x2: STRICTER: `ptxas` takes it, as for `add` (`scripts/probes/sub.py` says under
+--   which versions and targets); the types of 9.7.1.2 do not have it
 example : verdict (ins "sub" ["u16x2"] [r "%br", r "%br", r "%br"]) = .invalid := by
   decide +kernel
 -- sub-s16x2: STRICTER
@@ -144,13 +145,24 @@ example : verdict (ins "sub" ["u32"] [r "%r", r "%r", n 1] (gd "%p")) = .accepte
 -- sub-guard-negated
 example : verdict (ins "sub" ["sat", "s32"] [r "%s", r "%s", n 1] (gd "%p" true)) = .accepted := by
   decide +kernel
--- sub-guard-component: DEVICE: D1. Where the guard is false the component gets the value
---   of the first component (`scripts/probes/sub.py`).
+-- sub-guard-component: DEVICE: D1. Where the guard is false the second component gets the
+--   value of the first (`scripts/probes/sub.py`).
 example : verdict (ins "sub" ["u32"] [sel "%v" 1, r "%r", n 1] (gd "%p")) = .undefined := by
   decide +kernel
+-- sub-guard-first-component: the first component keeps its value on the device, as the
+--   spec says, and is refused with the others: a guarded write to any component is what
+--   the core does not trust (`Sem.guardSafe`). Review round 1, finding 1.
+example : ([0, 1, 2, 3].map fun (i : Fin 4) =>
+      verdict (ins "sub" ["u32"] [sel "%v" i, r "%r", n 1] (gd "%p")))
+    = List.replicate 4 .undefined := by decide +kernel
 -- sub-sat-component: DEVICE: D2. The device does not limit the difference.
 example : verdict (ins "sub" ["sat", "s32"] [sel "%v" 1, r "%s", n 1]) = .undefined := by
   decide +kernel
+-- sub-sat-first-component: DEVICE: D2. Not limited in the first component either; the
+--   third and the fourth were not written on the device and are refused with them.
+example : ([0, 1, 2, 3].map fun (i : Fin 4) =>
+      verdict (ins "sub" ["sat", "s32"] [sel "%v" i, r "%s", n 1]))
+    = List.replicate 4 .undefined := by decide +kernel
 -- Without `.sat` and without a guard a component is a destination like any other.
 example : verdict (ins "sub" ["s32"] [sel "%v" 1, r "%s", n 1]) = .accepted := by decide +kernel
 
@@ -222,6 +234,12 @@ example : verdict (ins "sub" ["sat", "u8x4"] [sel "%vb" 1, r "%br", r "%br"])
     = .undefined := by decide +kernel
 example : verdict (ins "sub" ["sat", "s8x4"] [sel "%vb" 1, r "%br", r "%br"])
     = .undefined := by decide +kernel
+-- subp-sat-first-component: DEVICE: D2, and subp-guard-first-component (D1: refused with
+--   the second component, though the device keeps its value)
+example : (verdict (ins "sub" ["sat", "u8x4"] [sel "%vb" 0, r "%br", r "%br"]),
+    verdict (ins "sub" ["sat", "s8x4"] [sel "%vb" 0, r "%br", r "%br"]),
+    verdict (ins "sub" ["s8x4"] [sel "%vb" 0, r "%br", r "%br"] (gd "%p")))
+    = (.undefined, .undefined, .undefined) := by decide +kernel
 
 /-! ### The other instructions with the opcode `sub`
 

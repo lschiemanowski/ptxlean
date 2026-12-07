@@ -22,13 +22,18 @@ subtracted "in parallel", `d[i] = iA[i] - iB[i]`. `.sat` "limits result to MININ
 | `sub.sat.s32` | defined: the difference of the two signed numbers, limited to the signed range | the device: random programs; the probe at the ends of the range, with registers, with a constant as either source, and with two constants (11 by 11 of them) |
 | `sub.u8x4`, `sub.s8x4` | defined: each quarter word the difference of the two, cut to 8 bits, with no borrow from one into the next | the device, with the target `sm_120f`: the probe |
 | `sub.sat.u8x4`, `sub.sat.s8x4` | defined: each quarter word the difference, limited to 0..255, or to -128..127 for the signed type | the device, with the target `sm_120f`: the probe |
-| any of them under a guard, with a component of a vector register as destination | **refused** (`unsupported`): the device does not leave the component as it was where the guard is false (`docs/deviations.md`, D1) | the probe records what the device does |
-| `sub.sat` with a component of a vector register as destination | **refused** (`unsupported`): the device does not limit the difference (`docs/deviations.md`, D2) | the probe records what the device does |
+| any of them under a guard, with a component of a vector register as destination | **refused** (`unsupported`), as for `mov` and `add`: a guarded write to a component is what the core does not trust (`Sem.guardSafe`; `docs/deviations.md`, D1). Seen for `sub`: where the guard is false, the second component of a `.v2` register gets the value of the first. The first component keeps its value, as the spec says, and is refused with the others | the probe records what the device does with the first and the second component, for all eight types |
+| `sub.sat` with a component of a vector register as destination | **refused** (`unsupported`): the device does not limit the difference (`docs/deviations.md`, D2). Seen for the first and the second component of a `.v2` register, with `.s32`, `.u8x4` and `.s8x4`; the other components of a `.v4` register were not written, and are refused with them | the probe records what the device does |
 
 The probe is `scripts/probes/sub.py`, run on an RTX 5090 with the module assembled by
-`ptxas -O0`; every case of it is an example of `Tests/Instructions/Sub.lean`. Random
-programs are those of `lake exe instrfuzz`, which has the six scalar types and
-`sub.sat.s32`; the packed types need a target the fuzzer's module does not have.
+`ptxas -O0`. It compares the device with the section as read in Python, not with the
+model. What the device gives for the cases whose form the model defines (207 pairs of
+operands; not the cases under a guard that is false, and not the refused destinations) is
+written by `scripts/probes/sub-vectors.py` into `Tests/Instructions/SubVectors.lean`,
+where `value` is checked against every row; `Tests/Instructions/Sub.lean` has examples
+chosen by hand. Random programs are those of `lake exe instrfuzz`, which has the six
+scalar types and `sub.sat.s32`; the packed types need a target the fuzzer's module does
+not have.
 
 **The packed types.** "For instruction types `.u8x4`, `.s8x4` operands d, a and b have type
 `.b32`." They are from PTX 9.2 and "supported on following family-specific architectures:
@@ -44,15 +49,18 @@ device does not give the limited sum where the first constant is `-2^31`
 (`docs/deviations.md`, D14). For `sub` the device gave the limited difference for every
 pair of the 11 constants tried, `-2^31` and `2^31 - 1` among them, in either place.
 
-**Where this follows `ptxas`, which is narrower than the text of the spec**: the bit bucket
-is not a destination, a special register is not a source, and an operand of a packed type
-is a register and not a constant.
+**Where this follows `ptxas`, which is narrower than the text of the section**: the bit
+bucket is not a destination, and an operand of a packed type is a register and not a
+constant. A special register is not a source either, which the spec says itself: special
+registers are "accessed through mov or cvt instructions" (chapter 10).
 
 **Where this follows the spec, and `ptxas` takes more**: `sub.u16x2` and `sub.s16x2`,
 which the syntax of the section does not have (`add` has them; `ptxas` takes them under
-every version and target tried); `.sat` twice; and `.pred` as a modifier, which `ptxas`
-ignores. Each is a probe of `scripts/probes/instructions.sh` marked `STRICTER`, and the
-last a mark of the sweep (`units/9.7.1.2.marks`).
+the ten pairs of version and target that `scripts/probes/sub.py` asks, from PTX 6.3 with
+`sm_75` to PTX 9.2 with `sm_121a`); `.sat` twice; and `.pred` as a modifier, which `ptxas`
+accepts. Each is a probe of `scripts/probes/instructions.sh` marked `STRICTER`, and the
+last a mark of the sweep (`units/9.7.1.2.marks`). What `ptxas` makes of these forms was
+not looked at.
 
 **The other instructions with this opcode.** `sub.cc` (9.7.2.3) is decoded by
 `Instructions/Subc.lean`. A `sub` with a floating-point type among its modifiers is the
