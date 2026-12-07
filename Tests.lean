@@ -34,6 +34,8 @@ import Tests.Instructions.Not
 import Tests.Instructions.NotVectors
 import Tests.Instructions.Cnot
 import Tests.Instructions.CnotVectors
+import Tests.Instructions.Lop3
+import Tests.Instructions.Lop3Vectors
 import Tests.Instructions.Shl
 import Tests.Instructions.ShlVectors
 import Tests.Instructions.Cvt
