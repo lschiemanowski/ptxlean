@@ -21,8 +21,8 @@ open PTX.Tests.Syntax PTX.Tests.Linked PTX.Tests.Variables PTX.Tests.Instruction
 
 A decoder says `invalid` only of what is not PTX, and `undefined` only of what is. -/
 
--- opcode-not-defined: PART: an opcode of PTX that no file defines yet
-example : verdict (ins "sub" ["u32"] [r "%r", r "%r", r "%r2"]) = .undefined := by decide +kernel
+-- opcode-not-defined: PART: an opcode of PTX that no file defines
+example : verdict (ins "brkpt" [] []) = .undefined := by decide +kernel
 -- opcode-unknown: not an opcode of PTX
 example : verdict (ins "frobnicate" ["u32"] [r "%r", r "%r"]) = .unknown := by decide +kernel
 

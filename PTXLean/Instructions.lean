@@ -6,6 +6,7 @@ public import PTXLean.Instructions.Mov
 public import PTXLean.Instructions.Add
 public import PTXLean.Instructions.Addc
 public import PTXLean.Instructions.Subc
+public import PTXLean.Instructions.Sub
 public import PTXLean.Instructions.Cvt
 public import PTXLean.Instructions.Szext
 public import PTXLean.Instructions.Bar
@@ -50,7 +51,7 @@ Instruction definitions, written against the interface in `PTXLean.Core`. See
 `docs/design.md`, 8.3.
 
 * One file for each instruction or family of instructions: `Instructions/Mov.lean`,
-  `Add.lean`, `Addc.lean`, `Subc.lean`, `Cvt.lean`, `Szext.lean`, `Atom.lean`, `CpAsync.lean`, `Mbarrier.lean`, `Fence.lean`, `Trap.lean`, `Discard.lean`, `Stack.lean`, `Activemask.lean`, `Bar.lean`, `AddFloat.lean`, `AddHalf.lean`, `AddMixed.lean`, `Ld.lean`, `St.lean`, `Ret.lean`,
+  `Add.lean`, `Sub.lean`, `Addc.lean`, `Subc.lean`, `Cvt.lean`, `Szext.lean`, `Atom.lean`, `CpAsync.lean`, `Mbarrier.lean`, `Fence.lean`, `Trap.lean`, `Discard.lean`, `Stack.lean`, `Activemask.lean`, `Bar.lean`, `AddFloat.lean`, `AddHalf.lean`, `AddMixed.lean`, `Ld.lean`, `St.lean`, `Ret.lean`,
   `Bra.lean`, `Setp.lean`, `Call.lean`, `Fma.lean`, `Rcp.lean`, `Mul.lean`, `MulHalf.lean`,
   `Shfl.lean`, `Vote.lean`, `Mma.lean`, `MmaFloat.lean`. The header of each says which part of
   the instruction it defines and how it was checked. An instruction is one of the spec's:
@@ -76,7 +77,8 @@ Instruction definitions, written against the interface in `PTXLean.Core`. See
   that is complete has a thread whose step completes it or reports the undefined
   behaviour of the barrier.
 
-The instructions so far are pilots, each defined in part. When each of their features is
+The instructions so far are pilots, each defined in part, but integer `sub`, which is
+defined in whole. When each of their features is
 there is in `Instructions/Features.lean`.
 
 Files under `PTXLean/Instructions` may import only `PTXLean.Core.*`,

@@ -1,0 +1,8 @@
+# Integer sub (9.7.1.2).
+definition = PTXLean/Instructions/Sub.lean
+tests      = Tests/Instructions/Sub.lean Tests/Instructions/SubVectors.lean
+probes     = scripts/probes/sub.py
+vectors    = scripts/probes/sub-vectors.py
+corrects   = Tests/Instructions/Subc.lean
+fuzz = ^\s*(@!?\S+ )?sub\.(sat\.)?[us](16|32|64)(\.sat)? (?!%tmp64)
+device     = yes
