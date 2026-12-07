@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov`, integer, floating-point, half-precision and
-mixed-precision `add`, integer `sub`, `and`, `or`, `xor`, `not`, `cnot`, `ld`, `st`, `setp`, `bra`, `call`, `fma`, `rcp`, and floating-point
+mixed-precision `add`, integer `sub`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `ld`, `st`, `setp`, `bra`, `call`, `fma`, `rcp`, and floating-point
 and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
 NaNs, infinities and subnormal numbers, loads into wider registers, accesses in every
@@ -449,6 +449,37 @@ def genCnot (pool : Pool) : Gen (List Stmt) := do
     let dst2 ← pick fits
     return [first, ins "cnot" [typeName t] [dst2.atom, dst.atom] (← genGuard pool dst2)]
   else return [first]
+/-- `lop3` (9.7.9.6): `immLut` any of the 256 tables. The destination and the three
+sources are the registers of the pool of 32 bits (`.b32`, `.u32`, `.s32`, `.f32`) and the
+components of the vector register; a source is a constant one time in four (an integer, or
+one time in five the bits of a single). One time in three the form is `.BoolOp`, `.and` or
+`.or`, before the type as the syntax has it, with the pair `d|p`: `d` a register, or one time in four
+the bit bucket, and `p` a predicate register; `q` a predicate register, or one time in four a
+constant read as a predicate. A guard one time in four, but not with a component as
+destination. -/
+def genLop3 (pool : Pool) : Gen Stmt := do
+  let fits := pool.places.filter fun p => b32.accepts p.type
+  let const : Gen ConstExpr := do
+    if ← chance 1 5 then
+      return .f32Bits (BitVec.ofNat 32 (← if ← chance 1 2 then pick edges32 else rand (2 ^ 32)))
+    else genInt
+  let operand : Gen Atom := do
+    if ← chance 3 4 then (·.atom) <$> pick fits else .imm <$> const
+  let lut : Atom := .imm (.int (← rand 256))
+  let a ← operand
+  let b ← operand
+  let c ← operand
+  if ← chance 1 3 then
+    let bop ← pick ["and", "or"]
+    let p ← pick pool.preds
+    let d : Atom ← if ← chance 1 4 then pure .bucket
+      else (·.atom) <$> pick (fits.filter (!isComponent ·))
+    let q : Atom ← if ← chance 3 4 then (·.atom) <$> pick pool.preds else .imm <$> genImm pred
+    return op "lop3" [bop, "b32"] [.alt d p.atom, .atom a, .atom b, .atom c, .atom lut, .atom q]
+      (← genAnyGuard pool)
+  else
+    let dst ← pick fits
+    return ins "lop3" ["b32"] [dst.atom, a, b, c, lut] (← genGuard pool dst)
 
 /-- `cvt` between two integer types: the registers as wide as the types or wider, a
 special register or a constant as the source at times, and `.sat` where it is allowed. -/
@@ -923,7 +954,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("or", 2, one genOr),
     ("xor", 2, one genXor),
     ("not", 2, one genNot),
-    ("cnot", 2, genCnot) ]
+    ("cnot", 2, genCnot),
+    ("lop3", 2, one genLop3) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
