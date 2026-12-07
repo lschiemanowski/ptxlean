@@ -220,7 +220,7 @@ __marimo__/
 .streamlit/secrets.toml
 
 # NVIDIA's PTX ISA spec; reproduce with scripts/fetch-spec.sh
-/spec/
+/spec
 
 # Lake build output and fetched dependencies
 /.lake/

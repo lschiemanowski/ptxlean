@@ -16,9 +16,10 @@ kept under `.gate/SECTION/`.
 1. *scope*    The changes since the branch left `--base` (default `main`), with what is
               not committed, touch the files of the unit, new files of the instruction
               library, and the shared files, and nothing that is protected.
-2. *examples* The examples of the unit's test files are true when evaluated
-              (`scripts/check-examples.sh`). This comes before the build: a false
-              `decide +kernel` can take all the memory there is.
+2. *examples* The libraries build, without the tests, and the examples of the unit's
+              test files are true when evaluated (`scripts/check-examples.sh`). This
+              comes before the tests are built: a false `decide +kernel` can take all
+              the memory there is.
 3. *build*    `lake build` under the memory cap, with the tools; no `sorry`; the import
               boundaries; every constant rests on the standard axioms only.
 4. *lock*     The lock of the core holds (`core.lock`).
@@ -42,8 +43,13 @@ merger runs it on the merged tree.
   probes     = scripts/probes/sub.py                each prints lines that begin with ok
   vectors    = scripts/probes/sub-vectors.py        generators of recorded results: a
                                                     rerun must leave the tree unchanged
+  corrects   = Tests/Instructions/Subc.lean         a test file of another unit in which
+                                                    an example about this unit's
+                                                    instruction had to change
   fuzz       = ^\\s*(@\\S+ )?sub\\.                    a regular expression that at least
-                                                    20 lines of the fuzzer's programs match
+                                                    20 lines of the fuzzer's programs
+                                                    match. It must not match what the
+                                                    harness itself puts into every program
   device     = yes                                  or `none: REASON`
 
 A key can be given more than once, and a value can name several files. The marks of the
@@ -72,6 +78,7 @@ SHARED = ["PTXLean/Instructions.lean", "PTXLean/Instructions/Set.lean",
           "PTXLean/Instructions/Orderly.lean", "PTXLean/Instructions/Common.lean",
           "PTXLean/Instructions/Floats.lean", "PTXLean/Instructions/Address.lean",
           "PTXLean/Instructions/Calls.lean", "Tests.lean", "Tests/Instructions/Common.lean",
+          "Tests/Instructions/Set.lean",
           "Tests/Instructions/Gating.lean", "Tests/Instructions/Laws.lean",
           "Tests/Instructions/OrderlyLaw.lean", "Harness/InstrFuzz.lean",
           "scripts/probes/instructions.sh", "scripts/probes/gating.py",
@@ -105,7 +112,7 @@ def sh(cmd, log=None, cap=False, timeout=None, env=None):
 
 def read_manifest(section):
     path = os.path.join(TREE, "units", f"{section}.unit")
-    m = {"definition": [], "tests": [], "probes": [], "vectors": [], "fuzz": [], "device": []}
+    m = {"definition": [], "tests": [], "probes": [], "vectors": [], "corrects": [], "fuzz": [], "device": []}
     if not os.path.exists(path):
         return None
     for n, line in enumerate(open(path), 1):
@@ -181,11 +188,14 @@ def gate_scope(g, m, base):
     own |= {f"units/{g.section}.unit", f"units/{g.section}.marks"}
     claims = other_claims(g.section)
     bad, shared = [], []
+    corrected = []
     for f in files:
         if matches(f, PROTECTED):
             bad.append(f"{f}: protected")
         elif f in own:
             pass
+        elif f in m["corrects"] and f.startswith("Tests/Instructions/"):
+            corrected.append(f)
         elif f in claims:
             bad.append(f"{f}: a file of unit {claims[f]}")
         elif f in SHARED:
@@ -206,13 +216,24 @@ def gate_scope(g, m, base):
         if not os.path.exists(os.path.join(TREE, f)):
             bad.append(f"{f}: named in the manifest and not there")
     lines = bad + ([f"shared files changed, for the merger to read: {', '.join(shared)}"] if shared else [])
+    if corrected:
+        lines.append("examples corrected in the tests of another unit, for the merger and the "
+                     f"reviewer to read: {', '.join(corrected)}")
     with open(g.log(1), "w") as f:
         f.write("\n".join(files) + "\n")
     return g.report(1, "scope", not bad, lines + [f"{len(files)} files differ from {base}"])
 
 
+LIBRARIES = ["PTXLeanCore", "PTXLeanInstructions", "PTXLeanKernels"]
+
+
 def gate_examples(g, m):
     bad, n = [], 0
+    # The examples are evaluated against the built libraries, so those come first. The
+    # tests are not built here: that is gate 3, after the examples are known to be true.
+    ok, errs = build(g, 2, LIBRARIES)
+    if not ok:
+        return g.report(2, "examples", False, ["the libraries do not build:"] + errs)
     for t in m["tests"]:
         code, out = sh([os.path.join(HERE, "check-examples.sh"), t], g.log(2), timeout=900)
         mm = re.search(r"(\d+) examples", out)
@@ -301,6 +322,16 @@ def probe(g, n, script):
         (f", and: {notok[0][:90]}" if notok else "")
 
 
+def tests_digest():
+    """The contents of every file under Tests/, as one hash."""
+    import hashlib
+    h = hashlib.sha256()
+    for path in sorted(glob.glob(os.path.join(TREE, "Tests", "**", "*"), recursive=True)):
+        if os.path.isfile(path):
+            h.update(path.encode()); h.update(open(path, "rb").read())
+    return h.hexdigest()
+
+
 def gate_device(g, m):
     dev = m["device"][0] if m["device"] else ""
     if dev.startswith("none"):
@@ -319,10 +350,9 @@ def gate_device(g, m):
         p_ok, line = probe(g, 6, s)
         ok, lines = ok and p_ok, lines + [line]
     for s in m["vectors"]:
+        before = tests_digest()
         code, out = sh(with_gpu(["python3", s]), g.log(6), timeout=3600)
-        _, diff = sh(["git", "status", "--porcelain", "--", "Tests"])
-        before = getattr(g, "tests_dirty", None)
-        same = code == 0 and (before is None or diff == before)
+        same = code == 0 and tests_digest() == before
         ok = ok and same
         lines.append(f"{s}: " + ("the recorded results are reproduced" if same else "a rerun changes the recorded results, or fails"))
     return g.report(6, "device", ok, lines)
@@ -334,7 +364,6 @@ def unit(section, closing, base, device, only):
         sys.exit(f"units/{section}.unit is missing: the manifest of the unit")
     g = Gate(section)
     base = fork_point(base)
-    _, g.tests_dirty = sh(["git", "status", "--porcelain", "--", "Tests"])
     want = lambda n: only is None or n in only
     if want(1): gate_scope(g, m, base)
     if want(2) and not gate_examples(g, m) and want(3):
@@ -367,6 +396,11 @@ def full(device):
     bad = []
     tests = sorted(glob.glob(os.path.join(TREE, "Tests", "**", "*.lean"), recursive=True))
     tests = [os.path.relpath(t, TREE) for t in tests]
+    ok, errs = build(g, 2, LIBRARIES)
+    if not ok:
+        g.report(2, "examples", False, ["the libraries do not build:"] + errs)
+        print("full: FAIL")
+        return 1
     # Eight files at a time; each evaluation is capped at 8 GB by the script.
     import concurrent.futures
     todo = [t for t in tests if t not in NOT_EVALUATED]
