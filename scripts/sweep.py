@@ -146,7 +146,12 @@ def shapes(form, cap):
             n = o["kind"][3:]
             palettes.append([f"v:{t}:{n}" for t in (main or ["u32"])] + [val[0]])
         else:
-            palettes.append(val)
+            # The name the spec gives an operand says what it is most likely to be: that
+            # choice stands first, so that the first list tried is a likely one.
+            name = re.sub(r"[^A-Za-z]", "", o["text"])
+            first = "i" if re.search(r"imm|lut|mask", name, re.I) else \
+                "r:pred" if name in ("p", "q") else None
+            palettes.append([first] + [v for v in val if v != first] if first else val)
         optional.append(o["optional"])
     out = []
     # With every optional operand, and with the optional ones at the end left out.
@@ -170,6 +175,13 @@ def shapes(form, cap):
             for i, p in enumerate(ps):
                 for c in p[1:]:
                     out.append(base[:i] + [c] + base[i + 1:])
+            # Two positions changed at once, where that is not too many: a form can need
+            # more than one operand that is not the first choice.
+            pairs = [(i, j, a, b) for i in range(len(ps)) for j in range(i + 1, len(ps))
+                     for a in ps[i][1:] for b in ps[j][1:]]
+            if len(pairs) <= 4 * cap:
+                for i, j, a, b in pairs:
+                    out.append(base[:i] + [a] + base[i + 1:j] + [b] + base[j + 1:])
             for j in range(len(val)):
                 out.append([p[j % len(p)] for p in ps])
             allc = itertools.product(*ps)
@@ -335,6 +347,8 @@ def main():
         sys.exit(f"section {a.section} gives no forms")
     per = 160
     spell = stride_sample(forms, max(40, a.budget // per))
+    # A section with few forms gets more operand lists for each.
+    per = min(4000, max(per, a.budget // max(1, len(spell))))
     # Every word of the section in at least one form that is tried.
     have = {w for f in spell for w in f["mods"]}
     for f in forms:

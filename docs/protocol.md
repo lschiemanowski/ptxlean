@@ -1,6 +1,6 @@
 # The protocol of a unit
 
-**Version 7** (2026-12-07).
+**Version 8** (2026-12-07).
 
 How one unit of work on the instruction set is done, from the row of the work list
 (`docs/instructions.md`) to the merge. Every unit follows it, and its pull request names
@@ -255,7 +255,7 @@ The merger gives this to the session that implements, with the section filled in
 
 ```
 You implement one unit of PTXLean: section {SECTION} of the PTX ISA spec, in this
-worktree, on the branch it has. Follow docs/protocol.md, version 7. Run
+worktree, on the branch it has. Follow docs/protocol.md, version 8. Run
 scripts/worktree.sh first.
 
 Read first: docs/protocol.md; the row of the section in docs/instructions.md;
@@ -310,3 +310,4 @@ are unsure of.
 | 5 | 2026-12-07 | After the second unit (9.7.9.1, `and`). A file a unit writes for its group is named under `shares`, and a later unit may change it: before, the scope gate refused that either way. The protocol names what a new form needs beside its cases in `Set.lean` (the case in `Orderly.lean`, the imports). One `fuzz` pattern for each kind of form, as the unit did of its own accord, so that the gate shows which forms the random programs ran. The sweep's operands have the complement of a predicate, the names of a variable, a device function and the kernel, and a name with an offset: `ptxas` takes several of these as a source and the spec does not, which the unit found by hand; integer `add` and `sub` had the same unrecorded, and have their marks now. |
 | 6 | 2026-12-07 | After the first three units that ran side by side (`or`, `xor`, `not`). Gate 5 runs the hand-written assembler cases, to which every unit adds and which only the full check ran. The fuzzer chooses among its generators from a list with one line for an instruction (`simples`); it was a chain of thresholds that two units could only merge by hand. The random programs of a unit's gate favour the unit's generator (`focus` in the manifest, `INSTRFUZZ_FOCUS`): one pattern of `not` had 14 lines where the gate asks for 20, and with every further instruction each would have had fewer; the full check runs the even mix. `scripts/gpu.sh` takes the GPU lock for a probe run by hand, which the brief had promised and nothing did. A finding that holds of the model a unit copied is corrected in the model too: all four units of the group had one gap in their probe, copied from the first. The protocol and the review prompt say what random programs show of a guard that does not hold, which the reviewer questioned in three units. "No feature rows" is an answer. The implementer is Opus 5.5 from here on. |
 | 7 | 2026-12-07 | The sweep has an operand for a pair, `d|p`. The unit of `lop3` (9.7.9.6) could not pass gate 5: its two forms with a boolean operation write a register and a predicate, the sweep gave every operand as one atom, and so it counted two forms of the spec as not PTX for the decoder, which a mark could only have covered with a false reason. The unit asked instead of marking. |
+| 8 | 2026-12-07 | The sweep's operand lists. With the pair operand the two `.BoolOp` forms of `lop3` still counted as not PTX: they have six operands, the lists were sampled, and the sample changed one position at a time from a list of registers, while the form needs a constant in one place and a predicate in another. The first choice for an operand now follows the name the spec gives it (`immLut`, `p`, `q`), two positions are changed at once where that is not too many, and a section with few forms gets more lists for each (up to 4,000). The six merged units are ok with it, with five to eight times the operand lists they had. |
