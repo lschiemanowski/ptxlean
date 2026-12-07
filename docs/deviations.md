@@ -50,12 +50,19 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   value of `v.x`. The same happens for `v.z` and `v.w`, for `add`, and with `@!p`. A scalar
   destination and `v.x` keep their value. With the guard true the write is done as
   written. Seen with `.v4 .u32` and `.v2 .u32` registers.
-- **Not checked.** Other instructions than `mov` and `add`; other vector types; whether
-  the assembler or the driver's compiler is responsible.
+  - `sub` (2026-12-07, with `ptxas -O0` and with the optimizer on): `@q sub.t v.y, a, b`
+    with `q` false leaves the value of `v.x` in `v.y`, for the types `.u16`, `.u32`,
+    `.u64`, `.s16`, `.s32` and `.s64` with a `.v2` register of the type, and for `.u8x4`
+    and `.s8x4` with a `.v2 .b32` register (the target `sm_120f`). With the guard true the
+    difference is written, and a scalar destination keeps its value where the guard is
+    false.
+- **Not checked.** Other instructions than `mov`, `add` and `sub`; whether the assembler
+  or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
-  bytes 4 and 12. Found by `lake exe instrfuzz`, program 0.
+  bytes 4 and 12. Found by `lake exe instrfuzz`, program 0. For `sub`:
+  `scripts/probes/sub.py`, the cases `to a component under a false guard`.
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov` and `add` answer `unsupported` for the rest
+  guard can have; the decoders of `mov`, `add` and `sub` answer `unsupported` for the rest
   (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination
@@ -73,13 +80,23 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     where a scalar destination gives 0. The other pairs of types tried are limited as
     the spec says (`.s32` from `.u64` and `.u32`, `.u16` from `.u64`, `.s8` and `.u8`
     from `.u32`).
-- **Not checked.** Other instructions with `.sat`; `sub.sat`.
+  - `sub.sat` (2026-12-07, with `ptxas -O0` and with the optimizer on; "limits result to
+    MININT..MAXINT (no overflow) for the size and signedness of the operation", 9.7.1.2):
+    `sub.sat.s32 x.y, a, b` with `a` = `0x80000000` and `b` = 1 gives `0x7fffffff`, and
+    with `a` = `0x7fffffff` and `b` = `0xffffffff` it gives `0x80000000`: the difference
+    wraps. With a scalar register as destination the same operands give `0x80000000` and
+    `0x7fffffff`. The packed types are the same (the target `sm_120f`, a `.v2 .b32`
+    register): `sub.sat.u8x4 x.y, a, b` and `sub.sat.s8x4 x.y, a, b` with `a` =
+    `0x807f00ff` and `b` = `0x7f80ff01` both give `0x01ff01fe`, the four differences cut
+    to 8 bits, where a scalar destination gives `0x010000fe` and `0x807f01fe`.
+- **Not checked.** Other instructions with `.sat`.
 - **Reproduce.** `scripts/probes/component-writes.ptx`, bytes 28 and 32, and
   `scripts/probes/add-sat-u32.ptx`, bytes 24 to 27. Found by `lake exe instrfuzz`,
   program 16. For `cvt`: `scripts/probes/cvt.py`, the kernels `v: sat. ...`; found by
-  `lake exe instrfuzz`, program 4158 of that day.
-- **Core.** Not defined: the decoders of `add` and of `cvt` answer `unsupported`, for
-  `.sat` with a component as destination whatever the types.
+  `lake exe instrfuzz`, program 4158 of that day. For `sub`: `scripts/probes/sub.py`, the
+  cases `sub.sat. ... to a component`.
+- **Core.** Not defined: the decoders of `add`, of `sub` and of `cvt` answer
+  `unsupported`, for `.sat` with a component as destination whatever the types.
 
 ### D3. A signed load or conversion of less than 64 bits into a `.b128` register
 
@@ -354,7 +371,9 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   subtraction of its negation, and `-2^31` has none in 32 bits.
 - **Not checked.** Other first constants than the 9 tried; `.s32` constants that reach
   the instruction through a `mov`, which gave the limited sum in the two cases tried;
-  other instructions with `.sat` on constants.
+  other instructions with `.sat` on constants, but `sub.sat.s32`: that gives the limited
+  difference for every pair of 11 constants, `-2^31` and `2^31 - 1` among them
+  (2026-12-07, `scripts/probes/sub.py`), and is defined for two constants.
 - **Reproduce.** `scripts/probes/add-sat-constants.py`, 20 pairs at `-O0` and `-O3`. Found
   by `lake exe instrfuzz`, program 217 of seed 31.
 - **Core.** `add.sat.s32` with two constants as sources is not defined, for any two
@@ -447,6 +466,11 @@ example in Lean, and the core rejects the module:
   single-precision constant `0f...` where a double is expected, whose 32 bits `ptxas`
   zero-extends (`setp-single-const-f64`); a single destination of a half-precision
   `setp` with two lanes, where the spec writes `p|q` (`setp-half-f16x2-single`).
+
+- `scripts/probes/instructions.sh`, on integer `sub` (9.7.1.2): `sub.u16x2` and
+  `sub.s16x2`, which the types of the section do not have and those of `add` do
+  (`sub-u16x2`, `sub-s16x2`); `.sat` twice (`sub-sat-twice`, `subp-sat-twice`); `.pred` as
+  a modifier, which `ptxas` ignores (`sub-pred-modifier`).
 
 - `scripts/probes/instructions.sh`, around calls (7.1): `call.uni.uni`; the bit bucket for
   a return value; an `st.param` that passes an argument and is not directly before its

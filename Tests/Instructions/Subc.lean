@@ -167,12 +167,12 @@ example : verdict (ins "subc" ["rn", "u32"] [.atom (.ident "%r"), .atom (.ident 
 -- subc-pred
 example : verdict (ins "subc" ["u32"] [.atom (.ident "%r"), .atom (.ident "%p"), .atom (.ident "%r")])
     = .invalid := by decide +kernel
--- sub-plain: PART: `sub` without `.cc` is not defined yet
+-- sub-plain: `sub` without `.cc` is integer `sub` (9.7.1.2; `Tests/Instructions/Sub.lean`)
 example : verdict (ins "sub" ["u32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r2")])
-    = .undefined := by decide +kernel
--- sub-plain-s64: PART: `sub` without `.cc` is not defined yet
+    = .accepted := by decide +kernel
+-- sub-plain-s64: integer `sub`
 example : verdict (ins "sub" ["s64"] [.atom (.ident "%d"), .atom (.ident "%d"), .atom (.ident "%d")])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 
 /-! ### The instruction is a feature
 

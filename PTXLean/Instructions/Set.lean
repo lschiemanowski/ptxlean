@@ -4,6 +4,7 @@ public import PTXLean.Instructions.Mov
 public import PTXLean.Instructions.Add
 public import PTXLean.Instructions.Addc
 public import PTXLean.Instructions.Subc
+public import PTXLean.Instructions.Sub
 public import PTXLean.Instructions.Cvt
 public import PTXLean.Instructions.Szext
 public import PTXLean.Instructions.Bar
@@ -40,7 +41,8 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-So far there are twenty-one, all pilots and all defined in part: `mov`, integer `add`,
+Integer `sub` is defined in whole (9.7.1.2). The others so far are pilots, defined in
+part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `fma`, `rcp`, `shfl.sync`, `mma.sync` with integer
 and with half-precision elements (a file each), floating-point and
@@ -78,6 +80,7 @@ inductive Form where
   | addMixed (f : AddMixed.Form)
   | addc (f : Addc.Form)
   | subc (f : Subc.Form)
+  | sub (f : Sub.Form)
   | cvt (f : Cvt.Form)
   | szext (f : Szext.Form)
   | bar (f : Bar.Form)
@@ -130,7 +133,8 @@ def decodeMore (i : LInstr) : Except DecodeError Form :=
   else if opcodes.contains i.opcode then unsupported (i.opcode ++ ": not defined yet")
   else .error (.unknownOpcode i.opcode)
 
-/-- The asynchronous copies, and then the second half. (A part of its own, again so that
+/-- The asynchronous copies and what follows them, integer `sub` (a `sub` with `.cc` is
+taken by `decode` before), and then the second half. (A part of its own, again so that
 the proof below stays small.) -/
 def decodeRest (cfg : Config) (i : LInstr) : Except DecodeError Form :=
   if Bar.more i then (Bar.decodeMore cfg i).map .barMore
@@ -143,6 +147,7 @@ def decodeRest (cfg : Config) (i : LInstr) : Except DecodeError Form :=
   else if i.opcode == "activemask" then (Activemask.decode i).map .activemask
   else if i.opcode == "szext" then (Szext.decode i).map .szext
   else if i.opcode == "vote" then (Vote.decode i).map .vote
+  else if Sub.claims i then (Sub.decode i).map .sub
   else decodeMore i
 
 def decode (cfg : Config) (i : LInstr) : Except DecodeError Form :=
@@ -179,6 +184,7 @@ def features : Form → List Feature
   | .addMixed f => AddMixed.features f
   | .addc f => Addc.features f
   | .subc f => Subc.features f
+  | .sub f => Sub.features f
   | .cvt f => Cvt.features f
   | .szext f => Szext.features f
   | .bar f => Bar.features f
@@ -222,6 +228,7 @@ def exec : Form → Prog Eff Control
   | .addMixed f => AddMixed.exec f
   | .addc f => Addc.exec f
   | .subc f => Subc.exec f
+  | .sub f => Sub.exec f
   | .cvt f => Cvt.exec f
   | .szext f => Szext.exec f
   | .bar f => Bar.exec f
@@ -308,6 +315,7 @@ def Form.typed : Form → Bool
   | .addMixed f => f.typed
   | .addc f => f.typed
   | .subc f => f.typed
+  | .sub f => f.typed
   | .cvt f => f.typed
   | .szext f => f.typed
   | .bar f => f.typed
@@ -430,7 +438,11 @@ theorem typed_of_decodeRest {cfg : Config} {i : LInstr} {f : Form}
       · cases hv : Vote.decode i with
         | error e => rw [hv] at h; cases h
         | ok g => rw [hv] at h; cases h; exact Vote.typed_of_decode hv
-      · exact typed_of_decodeMore h
+      · split at h
+        · cases hs : Sub.decode i with
+          | error e => rw [hs] at h; cases h
+          | ok g => rw [hs] at h; cases h; exact Sub.typed_of_decode hs
+        · exact typed_of_decodeMore h
 
 theorem typed_of_decode {cfg : Config} {i : LInstr} {f : Form} (h : decode cfg i = .ok f) :
     f.typed = true := by

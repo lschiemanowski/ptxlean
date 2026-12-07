@@ -79,7 +79,7 @@ give "an unspecified, machine-specific value", an answer of the oracle.
 | Section | Instruction | File | State | Note |
 |---|---|---|---|---|
 | 9.7.1.1 | `add` | `Add.lean` | part | |
-| 9.7.1.2 | `sub` | | open | |
+| 9.7.1.2 | `sub` | `Sub.lean` | done | Every form is defined: the six scalar types, `sub.sat.s32`, and `.u8x4` and `.s8x4` with `.sat` and without. Against the device: random programs for the scalar types and `sub.sat.s32`; `scripts/probes/sub.py` at the edges of every type, for `.sat` with two constants, and for the packed types with the target `sm_120f`; recorded in `Tests/Instructions/SubVectors.lean`. From the spec only: the packed types on `sm_107f`. Refused: a component of a vector register as destination under a guard (D1) or with `.sat` (D2) |
 | 9.7.1.3 | `mul` | | open | |
 | 9.7.1.4 | `mad` | | open | |
 | 9.7.1.5 | `clmad` | | open | |

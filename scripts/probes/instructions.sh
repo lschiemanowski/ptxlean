@@ -1438,8 +1438,8 @@ probe bra-unknown-label            err 'bra Lx;'
 
 ## Opcodes
 
-# PART: an opcode of PTX that no file defines yet
-probe opcode-not-defined                 ok  'sub.u32 %r, %r, %r2;'
+# PART: an opcode of PTX that no file defines
+probe opcode-not-defined                 ok  'brkpt;'
 probe opcode-unknown                     err 'frobnicate.u32 %r, %r;'
 
 ## rcp (9.7.3.13)
@@ -1699,6 +1699,100 @@ probe addc-rounding                      err 'addc.rn.u32 %r, %r, %r;'
 probe addc-pred                          err 'addc.u32 %r, %p, %r;'
 
 
+## sub, integer (9.7.1.2); examples in Tests/Instructions/Sub.lean
+
+probe sub-u16                            ok  'sub.u16 %h, %h, %h;'
+probe sub-u32                            ok  'sub.u32 %r, %r, %r2;'
+probe sub-u64                            ok  'sub.u64 %d, %d, 1;'
+probe sub-s16                            ok  'sub.s16 %sh, %sh, %sh;'
+probe sub-s32                            ok  'sub.s32 %s, %s, 1;'
+probe sub-s64                            ok  'sub.s64 %d, %d, %d;'
+probe sub-u8                             err 'sub.u8 %b, %b, %b;'
+probe sub-bits-type                      err 'sub.b32 %br, %br, %br;'
+probe sub-pred                           err 'sub.pred %p, %p, %p2;'
+probe sub-sat-s32                        ok  'sub.sat.s32 %s, %s, 1;'
+probe sub-s32-sat                        ok  'sub.s32.sat %s, %s, 1;'
+# defined, unlike `add.sat.s32` of two constants (D14): scripts/probes/sub.py
+probe sub-sat-constants                  ok  'sub.sat.s32 %s, -2147483648, 1;'
+# `.sat` "applies only to .s32, .u8x4, .s8x4 types"
+probe sub-sat-u32                        err 'sub.sat.u32 %r, %r, %r2;'
+probe sub-sat-s16                        err 'sub.sat.s16 %sh, %sh, %sh;'
+probe sub-sat-s64                        err 'sub.sat.s64 %d, %d, %d;'
+probe sub-sat-u16                        err 'sub.sat.u16 %h, %h, %h;'
+probe sub-sat-u64                        err 'sub.sat.u64 %d, %d, %d;'
+# STRICTER: the syntax of the spec has `.sat` once
+probe sub-sat-twice                      ok  'sub.sat.sat.s32 %s, %s, %s;'
+# STRICTER: ptxas takes `.pred` as a modifier and ignores it; the syntax has none but `.sat`
+probe sub-pred-modifier                  ok  'sub.pred.u32 %r, %r, %r;'
+# STRICTER: the types of 9.7.1.2 do not have `.u16x2` and `.s16x2`, which `add` has
+probe sub-u16x2                          ok  'sub.u16x2 %br, %br, %br;'
+probe sub-s16x2                          ok  'sub.s16x2 %br, %br, %br;'
+probe sub-sat-s16x2                      err 'sub.sat.s16x2 %br, %br, %br;'
+probe sub-bits-register                  ok  'sub.u32 %br, %br, %r;'
+probe sub-signed-unsigned                ok  'sub.s32 %r, %r, %s;'
+probe sub-constants                      ok  'sub.u32 %r, 1, 2;'
+probe sub-negative-constant              ok  'sub.u16 %h, %h, -1;'
+probe sub-constant-too-big               ok  'sub.u16 %h, %h, 70000;'
+probe sub-component-source               ok  'sub.u32 %r, %v.x, %v.y;'
+probe sub-component-destination          ok  'sub.u32 %v.x, %r, %r2;'
+probe sub-wider-source                   err 'sub.u32 %r, %d, %r;'
+probe sub-wider-destination              err 'sub.u32 %d, %r, %r;'
+probe sub-narrower-type                  err 'sub.u16 %h, %r, %h;'
+probe sub-float-constant                 err 'sub.u32 %r, %r, 1.0;'
+probe sub-float-register                 err 'sub.u32 %r, %f, %r;'
+probe sub-bucket                         err 'sub.u32 _, %r, %r;'
+probe sub-special-register               err 'sub.u32 %r, %r, %laneid;'
+probe sub-two-operands                   err 'sub.u32 %r, %r;'
+probe sub-four-operands                  err 'sub.u32 %r, %r, %r, %r;'
+probe sub-address-operand                err 'sub.u32 %r, [%r], %r;'
+probe sub-vector-operand                 err 'sub.u32 %r, {%r, %r2}, %r;'
+probe sub-no-type                        err 'sub %r, %r, %r;'
+probe sub-two-types                      err 'sub.u32.s32 %r, %r, %r;'
+probe sub-rounded                        err 'sub.rn.u32 %r, %r, %r2;'
+probe sub-ftz                            err 'sub.ftz.u32 %r, %r, %r2;'
+probe sub-guard                          ok  '@%p sub.u32 %r, %r, 1;'
+probe sub-guard-negated                  ok  '@!%p sub.sat.s32 %s, %s, 1;'
+# DEVICE: D1
+probe sub-guard-component                ok  '@%p sub.u32 %v.y, %r, 1;'
+# DEVICE: D2
+probe sub-sat-component                  ok  'sub.sat.s32 %v.y, %s, 1;'
+# the packed types: PTX 9.2, on sm_120f and higher in its family
+TARGET=sm_120f probe subp-u8x4           ok  'sub.u8x4 %br, %br, %br;'
+TARGET=sm_120f probe subp-s8x4           ok  'sub.s8x4 %br, %br, %br;'
+TARGET=sm_120f probe subp-sat-u8x4       ok  'sub.sat.u8x4 %br, %br, %br;'
+TARGET=sm_120f probe subp-sat-s8x4       ok  'sub.sat.s8x4 %br, %br, %br;'
+TARGET=sm_120f probe subp-u8x4-sat       ok  'sub.u8x4.sat %br, %br, %br;'
+# TARGET: the decoder accepts it, and the feature table decides
+probe subp-base-target                   err 'sub.s8x4 %br, %br, %br;'
+# the operands of a packed type are `.b32` registers
+TARGET=sm_120f probe subp-u32-register   err 'sub.u8x4 %r, %r, %r2;'
+TARGET=sm_120f probe subp-s32-register   err 'sub.s8x4 %s, %s, %s;'
+TARGET=sm_120f probe subp-u32-destination err 'sub.u8x4 %r, %br, %br;'
+TARGET=sm_120f probe subp-single-register err 'sub.u8x4 %br, %f, %br;'
+TARGET=sm_120f probe subp-narrow         err 'sub.u8x4 %br, %bh, %br;'
+TARGET=sm_120f probe subp-wide           err 'sub.u8x4 %br, %bd, %br;'
+TARGET=sm_120f probe subp-constant       err 'sub.u8x4 %br, %br, 1;'
+TARGET=sm_120f probe subp-component      ok  'sub.u8x4 %vb.x, %vb.y, %br;'
+TARGET=sm_120f probe subp-integer-component err 'sub.u8x4 %br, %v.x, %v.y;'
+TARGET=sm_120f probe subp-bucket         err 'sub.u8x4 _, %br, %br;'
+TARGET=sm_120f probe subp-special-register err 'sub.u8x4 %br, %laneid, %br;'
+TARGET=sm_120f probe subp-rounded        err 'sub.rn.u8x4 %br, %br, %br;'
+TARGET=sm_120f probe subp-cc             err 'sub.cc.u8x4 %br, %br, %br;'
+# STRICTER
+TARGET=sm_120f probe subp-sat-twice      ok  'sub.sat.sat.u8x4 %br, %br, %br;'
+TARGET=sm_120f probe subp-guard          ok  '@%p sub.sat.u8x4 %br, %br, %br;'
+# DEVICE: D1
+TARGET=sm_120f probe subp-guard-component ok '@%p sub.u8x4 %vb.y, %br, %br;'
+# DEVICE: D2
+TARGET=sm_120f probe subp-sat-component  ok  'sub.sat.u8x4 %vb.y, %br, %br;'
+# the other instructions with the opcode: floating point (9.7.3.4), half precision
+# (9.7.4.2), mixed precision (9.7.5.2). PART: no file defines them yet
+probe sub-f32                            ok  'sub.f32 %f, %f, %f;'
+probe sub-f16                            ok  'sub.f16 %fh, %fh, %fh;'
+probe sub-mixed-precision                ok  'sub.rn.f32.f16 %f, %fh, %f;'
+# COARSE: not PTX, and not seen as that until a file defines the floating-point `sub`
+probe sub-float-and-integer              err 'sub.f32.s32 %s, %s, %s;'
+
 ## sub.cc and subc (9.7.2.3, 9.7.2.4); examples in Tests/Instructions/Subc.lean
 
 probe sub-cc                               ok  'sub.cc.u32 %r, %r, %r2;'
@@ -1756,9 +1850,8 @@ probe subc-two-operands                    err 'subc.u32 %r, %r;'
 probe subc-four-operands                   err 'subc.u32 %r, %r, %r, %r;'
 probe subc-rounding                        err 'subc.rn.u32 %r, %r, %r;'
 probe subc-pred                            err 'subc.u32 %r, %p, %r;'
-# PART: `sub` without `.cc` is not defined yet
+# `sub` without `.cc` is integer `sub` (9.7.1.2), above
 probe sub-plain                            ok  'sub.u32 %r, %r, %r2;'
-# PART: `sub` without `.cc` is not defined yet
 probe sub-plain-s64                        ok  'sub.s64 %d, %d, %d;'
 
 

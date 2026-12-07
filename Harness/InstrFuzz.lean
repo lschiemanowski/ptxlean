@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov`, integer, floating-point, half-precision and
-mixed-precision `add`, `ld`, `st`, `setp`, `bra`, `call`, `fma`, `rcp`, and floating-point
+mixed-precision `add`, integer `sub`, `ld`, `st`, `setp`, `bra`, `call`, `fma`, `rcp`, and floating-point
 and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
 NaNs, infinities and subnormal numbers, loads into wider registers, accesses in every
@@ -307,6 +307,24 @@ def genAdd (pool : Pool) : Gen Stmt := do
     | _, _           => false
   let a ← if sat && both then (·.atom) <$> pick fits else pure a
   return ins "add" mods [dst.atom, a, b] (← genGuard pool dst)
+
+/-- Integer `sub` (9.7.1.2) of a scalar type: registers, components of the vector register
+and constants as sources, two constants among them, and `.sat` with `.s32`, before the type
+or after it. The packed types are not generated: they need a family-specific target,
+which the module does not have (`scripts/probes/sub.py` runs them). -/
+def genSub (pool : Pool) : Gen Stmt := do
+  let t ← pick Instructions.Sub.types
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let operand : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> genInt
+  let dst ← pick fits
+  -- `.sat` with a component as destination is not defined (`docs/deviations.md`, D2).
+  let sat ← if t == s32 && !isComponent dst then chance 1 2 else pure false
+  let mods ← if sat then (if ← chance 1 2 then pure ["sat", "s32"] else pure ["s32", "sat"])
+             else pure [typeName t]
+  let a ← operand
+  let b ← operand
+  return ins "sub" mods [dst.atom, a, b] (← genGuard pool dst)
 
 /-- `cvt` between two integer types: the registers as wide as the types or wider, a
 special register or a constant as the source at times, and `.sat` where it is allowed. -/
@@ -763,8 +781,9 @@ def genMulCancel (pool : Pool) : Gen (List Stmt) := do
 
 /-- An instruction that is not a branch, with what belongs to it. -/
 def genSimple (pool : Pool) : Gen (List Stmt) := do
-  let k ← rand 21
-  if k ≥ 19 then return [← genSzext pool]
+  let k ← rand 23
+  if k ≥ 21 then return [← genSub pool]
+  else if k ≥ 19 then return [← genSzext pool]
   else if k ≥ 17 then return [← genCvt pool]
   else if k == 13 then genAddHalf pool
   else if k == 14 then genMulHalf pool
