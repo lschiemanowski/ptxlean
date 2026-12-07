@@ -1,0 +1,30 @@
+# `shf` (9.7.9.7), of the group "Logic and shift" (9.7.9). Its form is its own
+# (PTXLean/Instructions/Shf.lean); of what the group shares it uses `LogicShift.operands`,
+# which it does not change.
+definition = PTXLean/Instructions/Shf.lean
+tests      = Tests/Instructions/Shf.lean Tests/Instructions/ShfVectors.lean
+probes     = scripts/probes/shf.py
+vectors    = scripts/probes/shf-vectors.py
+# What each pattern counts, in order: the instruction; each of the four forms; a guard; a
+# component of the vector register as destination; one as any source; a constant as `a`
+# or `b`; the bits of a single (`0f...`) as `a` or `b`; any constant as the shift amount
+# `c`; `c` a constant among 0, 31, 32, 33, 63 and 64 (the other edges of the generator's
+# `shfAmounts`, among them 65, are not counted: the probe has them); a register of any
+# type as `c` (one pattern for `.b32`, `.u32`, `.s32` and components alike); and a rotate,
+# one register as `a` and `b`.
+fuzz = ^\s*(@!?\S+ )?shf\.[lr]\.(clamp|wrap)\.b32 %
+fuzz = ^\s*(@!?\S+ )?shf\.l\.clamp\.b32 %
+fuzz = ^\s*(@!?\S+ )?shf\.l\.wrap\.b32 %
+fuzz = ^\s*(@!?\S+ )?shf\.r\.clamp\.b32 %
+fuzz = ^\s*(@!?\S+ )?shf\.r\.wrap\.b32 %
+fuzz = ^\s*@!?\S+ shf\.
+fuzz = ^\s*shf\.\S+ %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?shf\.\S+ %[^,]+, ([^,]+, )*%v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?shf\.\S+ %[^,]+, ([^%,][^,]*, |%[^,]+, [^%,])
+fuzz = ^\s*(@!?\S+ )?shf\.\S+ %[^,]+, ([^,]+, )?0[fF][0-9a-fA-F]{8}
+fuzz = ^\s*(@!?\S+ )?shf\.\S+ %[^,]+, [^,]+, [^,]+, [^%]
+fuzz = ^\s*(@!?\S+ )?shf\.\S+ %[^,]+, [^,]+, [^,]+, (0|31|32|33|63|64);
+fuzz = ^\s*(@!?\S+ )?shf\.\S+ %[^,]+, [^,]+, [^,]+, %
+fuzz = ^\s*(@!?\S+ )?shf\.\S+ %[^,]+, (%[^,]+), \2, 
+focus      = shf
+device     = yes

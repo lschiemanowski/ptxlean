@@ -143,6 +143,9 @@ theorem calm_cnot : ∀ f, Calm (Cnot.exec f) := by
 theorem calm_lop3 : ∀ f, Calm (Lop3.exec f) := by
   intro f; unfold Lop3.exec; calm
 
+theorem calm_shf : ∀ f, Calm (Shf.exec f) := by
+  intro f; unfold Shf.exec; calm
+
 theorem calm_cvt : ∀ f, Calm (Cvt.exec f) := by
   intro f; unfold Cvt.exec; calm
 
@@ -326,6 +329,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .not f => .of_calm (calm_not f)
   | .cnot f => .of_calm (calm_cnot f)
   | .lop3 f => .of_calm (calm_lop3 f)
+  | .shf f => .of_calm (calm_shf f)
   | .call f => .of_calm (calm_call f)
   | .fma f => .of_calm (calm_fma f)
   | .rcp f => .of_calm (calm_rcp f)

@@ -11,6 +11,7 @@ public import PTXLean.Instructions.Xor
 public import PTXLean.Instructions.Not
 public import PTXLean.Instructions.Cnot
 public import PTXLean.Instructions.Lop3
+public import PTXLean.Instructions.Shf
 public import PTXLean.Instructions.Cvt
 public import PTXLean.Instructions.Szext
 public import PTXLean.Instructions.Bar
@@ -47,7 +48,7 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5) and `lop3` (9.7.9.6) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6) and `shf` (9.7.9.7) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `fma`, `rcp`, `shfl.sync`, `mma.sync` with integer
@@ -117,6 +118,7 @@ inductive Form where
   | not (f : Not.Form)
   | cnot (f : Cnot.Form)
   | lop3 (f : Lop3.Form)
+  | shf (f : Shf.Form)
   | call (f : Call.Form)
   | fma (f : Fma.Form)
   | rcp (f : Rcp.Form)
@@ -166,6 +168,7 @@ def Form.typed : Form → Bool
   | .not f => f.typed
   | .cnot f => f.typed
   | .lop3 f => f.typed
+  | .shf f => f.typed
   | .call _ => true
   | .fma f => f.typed
   | .rcp f => f.typed
@@ -282,6 +285,7 @@ def entries : List Entry :=
     .of (·.opcode == "not") Not.decode .not (fun h => Not.typed_of_decode h),
     .of (·.opcode == "cnot") Cnot.decode .cnot (fun h => Cnot.typed_of_decode h),
     .of (·.opcode == "lop3") Lop3.decode .lop3 (fun h => Lop3.typed_of_decode h),
+    .of (·.opcode == "shf") Shf.decode .shf (fun h => Shf.typed_of_decode h),
     -- 9.7.10: data movement and conversion.
     .of (·.opcode == "mov") Mov.decode .mov (fun h => Mov.typed_of_decode h),
     .of Shfl.claimsLegacy Shfl.decodeLegacy .shflOld (fun h => Shfl.typed_of_decodeLegacy h),
@@ -371,6 +375,7 @@ def features : Form → List Feature
   | .not f => Not.features f
   | .cnot f => Cnot.features f
   | .lop3 f => Lop3.features f
+  | .shf f => Shf.features f
   | .call f => Call.features f
   | .fma f => Fma.features f
   | .rcp f => Rcp.features f
@@ -421,6 +426,7 @@ def exec : Form → Prog Eff Control
   | .not f => Not.exec f
   | .cnot f => Cnot.exec f
   | .lop3 f => Lop3.exec f
+  | .shf f => Shf.exec f
   | .call f => Call.exec f
   | .fma f => Fma.exec f
   | .rcp f => Rcp.exec f
