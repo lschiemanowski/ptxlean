@@ -2,6 +2,7 @@
 """The gate of a unit of work on the instruction set (`docs/protocol.md`).
 
   gate.py SECTION [--closing] [--base REF] [--no-device] [--only N,...]
+  gate.py SECTION --merge [--base REF]
   gate.py --full [--no-device]
   gate.py --status
 
@@ -33,8 +34,13 @@ kept under `.gate/SECTION/`.
 `--closing` is the gate for a unit that is to be `done`. Without it the gate is for work
 in progress and for a unit that closes in part.
 
-**Gate 7** is `--full`: everything the repository checks, on the tree as it is. The
-merger runs it on the merged tree.
+**Gate 7** is `--full`: everything the repository checks, on the tree as it is.
+
+**The merge pass** is `SECTION --merge`: what the merger runs on the tree of a pull request
+before the merge. It asks that the tree is committed and contains `--base`, runs the gates
+of the unit with `--closing`, and then gate 7 without what those covered. The tree that
+passes is the tree `main` gets, so nothing is built or checked a second time after the
+merge.
 
 **The manifest of a unit** is `units/SECTION.unit`, lines of `key = value`:
 
@@ -391,9 +397,12 @@ PROBES = ["atom.py", "carry.py", "mma.py", "bar.py", "shfl.py", "cvt.py", "cp.py
           "trap.py", "discard.py", "stack.py", "cluster.py", "activemask.py", "vote.py"]
 
 
-def full(device):
+def full(device, done=None):
+    """Gate 7. With `done`, a unit whose own gates have just run on this tree: what those
+    covered is not run again (its examples, its sweep, its probes, the random programs)."""
     g = Gate("full")
     bad = []
+    mine = read_manifest(done) if done else None
     tests = sorted(glob.glob(os.path.join(TREE, "Tests", "**", "*.lean"), recursive=True))
     tests = [os.path.relpath(t, TREE) for t in tests]
     ok, errs = build(g, 2, LIBRARIES)
@@ -403,7 +412,7 @@ def full(device):
         return 1
     # Eight files at a time; each evaluation is capped at 8 GB by the script.
     import concurrent.futures
-    todo = [t for t in tests if t not in NOT_EVALUATED]
+    todo = [t for t in tests if t not in NOT_EVALUATED and not (mine and t in mine["tests"])]
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
         codes = list(ex.map(lambda t: sh([os.path.join(HERE, "check-examples.sh"), t], None, timeout=1800), todo))
     with open(g.log(2), "w") as f:
@@ -426,6 +435,8 @@ def full(device):
         lines.append(f"instructions.sh: {len(rows) - len(notok)} ok" + (f", and: {notok[0][:90]}" if notok else ""))
         for u in sorted(glob.glob(os.path.join(TREE, "units", "*.unit"))):
             s = os.path.basename(u)[:-5]
+            if s == done:
+                continue
             code, out = sh(["python3", os.path.join(HERE, "sweep.py"), s, "--marks", f"units/{s}.marks"],
                            g.log(5), timeout=3600)
             ok = ok and code == 0
@@ -436,12 +447,15 @@ def full(device):
         lines.append(f"linkfuzz: {last}")
         g.report(5, "assembler", ok, lines)
         if device:
-            ok, lines = fuzz(g, 6, 200, 932, [])
+            ok, lines = (True, ["the random programs ran in gate 6 of the unit"]) if done \
+                else fuzz(g, 6, 200, 932, [])
             for s in PROBES + ["gating.py"]:
                 p_ok, line = probe(g, 6, f"scripts/probes/{s}")
                 ok, lines = ok and p_ok, lines + [line]
             # The probes of the units that are merged.
             for u in sorted(glob.glob(os.path.join(TREE, "units", "*.unit"))):
+                if os.path.basename(u)[:-5] == done:
+                    continue
                 for s in read_manifest(os.path.basename(u)[:-5])["probes"]:
                     p_ok, line = probe(g, 6, s)
                     ok, lines = ok and p_ok, lines + [line]
@@ -458,6 +472,31 @@ def full(device):
             print("gate 6 device: not run (--no-device)")
     print("full: " + ("ok" if not g.failed else "FAIL at gate " + ", ".join(str(n) for n in g.failed)))
     return 1 if g.failed else 0
+
+
+def merge_pass(section, base, device):
+    """What the merger runs on the tree of a pull request before the merge: the gates of
+    the unit and then the rest of the full check, once, on one build. The tree has to be
+    committed and to contain `base`, so that the merge changes nothing: the tree that was
+    checked is the tree `base` gets."""
+    _, out = sh(["git", "status", "--porcelain"])
+    dirty = [l for l in out.split("\n") if l.strip()]
+    behind, _ = sh(["git", "merge-base", "--is-ancestor", base, "HEAD"])
+    if dirty or behind != 0:
+        if dirty:
+            print(f"merge pass: the tree has changes that are not committed ({dirty[0].strip()}, ...)")
+        if behind != 0:
+            print(f"merge pass: the branch does not contain {base}; merge {base} into it first")
+        return 1
+    _, head = sh(["git", "rev-parse", "--short", "HEAD"])
+    if unit(section, True, base, device, None) != 0:
+        print(f"merge pass of {section}: FAIL in the gates of the unit")
+        return 1
+    if full(device, done=section) != 0:
+        print(f"merge pass of {section}: FAIL in the full check")
+        return 1
+    print(f"merge pass of {section}: ok on {head.strip()}; the tree can be merged as it is")
+    return 0
 
 
 def status():
@@ -481,6 +520,7 @@ def main():
     ap.add_argument("--no-device", action="store_true")
     ap.add_argument("--only")
     ap.add_argument("--full", action="store_true")
+    ap.add_argument("--merge", action="store_true")
     ap.add_argument("--status", action="store_true")
     a = ap.parse_args()
     if not os.path.exists(os.path.join(TREE, "lakefile.toml")):
@@ -491,6 +531,8 @@ def main():
         sys.exit(full(not a.no_device))
     if not a.section:
         ap.error("a section, --full or --status")
+    if a.merge:
+        sys.exit(merge_pass(a.section, a.base, not a.no_device))
     only = [int(x) for x in a.only.split(",")] if a.only else None
     sys.exit(unit(a.section, a.closing, a.base, not a.no_device, only))
 

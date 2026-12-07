@@ -1,9 +1,11 @@
 name: CI
 
+# On pushes to main only. A unit is merged on the gate the merger runs on its tree
+# (docs/protocol.md), which checks what this does and more; this run is the same checks
+# on another machine, after the merge.
 on:
   push:
     branches: [main]
-  pull_request:
 
 jobs:
   build:

@@ -1,6 +1,6 @@
 # The protocol of a unit
 
-**Version 3** (2026-12-07).
+**Version 4** (2026-12-07).
 
 How one unit of work on the instruction set is done, from the row of the work list
 (`docs/instructions.md`) to the merge. Every unit follows it, and its pull request names
@@ -75,17 +75,26 @@ what is left.
    the forms it gives (`scripts/spec.py forms SECTION`), then write what section 2 lists.
 3. **Gate** (implementer). `scripts/gate.py SECTION --closing`, until every gate is ok.
    Three failed runs of the whole gate with no progress between them: stop, and say so.
-4. **Pull request** (implementer). Against `main`, with the template filled in. CI
-   builds, checks the lock and the axioms.
+4. **Pull request** (implementer). Against `main`, with the template filled in. It is
+   the record of the unit: the diff, the output of the gate, and the findings of the
+   review with what became of them. Nothing waits on CI, which runs on `main` after a
+   merge.
 5. **Review** (merger asks, reviewer answers). The prompt of section 5, with the section
    of the spec and the diff. The merger judges each finding: a witness is reproduced, by
    evaluation or on the device, before it is accepted.
 6. **Rework** (implementer). For each accepted finding a correction and a test. Then the
-   gate again. At most two rounds of review (section 6).
-7. **Merge** (merger). The gate of `main` on the tree of the pull request
-   (`python3 MAIN/scripts/gate.py SECTION --closing`, run in the worktree), then the
-   merge, then gate 7 on the merged tree (`scripts/gate.py --full`). The row becomes
-   `done`.
+   gate again. At most two rounds of review (section 6). Before the merge the implementer
+   merges `main` into the branch, if `main` has moved, and runs the gate once more.
+7. **Merge** (merger). The merge pass of `main`'s gate, run in the worktree of the unit:
+   `python3 MAIN/scripts/gate.py SECTION --merge`. It asks that the tree is committed
+   and contains `main`, runs the gates of the unit and then the rest of the full check,
+   on the one build the worktree has. If it is ok, the pull request is merged, and the
+   main worktree takes the build (`scripts/worktree.sh --take-build PATH`). The tree
+   that passed is the tree `main` gets, so nothing is checked again after the merge. The
+   row is then `done`.
+8. **After the merge.** CI runs on the push to `main`: the build, the lock and the
+   axioms on another machine. If it fails, the merge is reverted or corrected at once,
+   before another unit is merged.
 
 Units of one group run beside each other only after the first of the group, which
 writes what the group shares, is merged.
@@ -102,12 +111,12 @@ writes what the group shares, is merged.
 | 4 | lock | a definition of the core differs from `core.lock` |
 | 5 | sweep | the decoder and `ptxas` differ on a form of the spec or one near it, unmarked; a form of the spec is not PTX for the decoder; with `--closing`, a form of the spec is still "not defined yet" |
 | 6 | device | a random program differs between the model and the GPU, the programs do not contain the instruction, a probe fails, or recorded results are not reproduced |
-| 7 | full | anything the repository checks fails on the merged tree |
+| 7 | full | anything the repository checks fails on the tree of the pull request, which contains `main` |
 
 Three things keep the gate from being worked around:
 
 * **The gate that counts is that of `main`**, run by the merger on the tree of the pull
-  request. Gate 1 fails if the unit changed the gate.
+  request, as the merge pass. Gate 1 fails if the unit changed the gate.
 * **The sweep is not written for the instruction.** Its forms come from the syntax
   blocks of the spec, its operands and the forms near them from fixed rules, and the
   verdict from `ptxas`. A modifier the implementer forgot shows as a form that is "not
@@ -194,8 +203,8 @@ How the findings are judged:
 
 ## 6. Stop rules
 
-* **Two rounds of review at most.** A unit is merged when the gate of `main` is ok and
-  the last round has no accepted P1. Accepted P2 findings are worked in or, if they are
+* **Two rounds of review at most.** A unit is merged when the merge pass is ok and the
+  last round has no accepted P1. Accepted P2 findings are worked in or, if they are
   about a form, the form is refused by name. If the second round still has an accepted
   P1, the unit is not merged as `done`: the forms concerned are refused by name, the row
   says so, and the merger reports it.
@@ -217,7 +226,7 @@ The merger gives this to the session that implements, with the section filled in
 
 ```
 You implement one unit of PTXLean: section {SECTION} of the PTX ISA spec, in this
-worktree, on the branch it has. Follow docs/protocol.md, version 3. Run
+worktree, on the branch it has. Follow docs/protocol.md, version 4. Run
 scripts/worktree.sh first.
 
 Read first: docs/protocol.md; the row of the section in docs/instructions.md;
@@ -267,3 +276,4 @@ are unsure of.
 | 1 | 2026-12-07 | The first version. |
 | 2 | 2026-12-07 | After the first unit (9.7.1.2, `sub`), which could not pass gate 1 for reasons that were the gate's. The link to the spec that `worktree.sh` makes is ignored (`.gitignore`). A unit may correct an example about its own instruction in the tests of another unit, declared under `corrects`; `Tests/Instructions/Set.lean` is a shared file. Gate 2 builds the libraries before it evaluates examples, which a fresh worktree needs. The check of recorded results compares the files and no longer the output of `git status`, which is the same for a file that is not committed whatever is written to it. The sweep tries every form near those of the spec where the section is small, and a mark that covers nothing is no error where the forms were sampled. The row of a unit says `done` in the pull request, and the merge makes it so. The branch is named by the app. The review prompt states the rule for where `ptxas` is narrower than the spec, which the first review did not know and so reported. |
 | 3 | 2026-12-07 | After the merge of the first unit. The decoder of the instruction set is a table with one line for an instruction, and each line brings its own proof that what it accepts is well typed; before, a unit added a case to one chain and to one proof about it, and that proof ran out of steps at about fifteen cases (the new decoder gives the same verdict as the old on 2.1 million candidates of the sweeps of all units). The sweep takes the model of the tree it is run in, so that the gate of `main` run on the tree of a pull request asks that tree's decoder; it had asked `main`'s. The full check runs the probes of the units that are merged. |
+| 4 | 2026-12-07 | The merge of the first unit took about 95 minutes beside the review, of which 40 were spent waiting for CI and 30 on a second build and check of the merged tree. CI checks a part of what the merger's gate checks, without the assembler and the GPU, so a merge no longer waits for it: it runs on pushes to `main`, after the merge. The full check is run once, before the merge, on the tree of the pull request brought up to date with `main` (the merge pass, `gate.py SECTION --merge`), on the build the worktree already has; `main` then takes that build. |
