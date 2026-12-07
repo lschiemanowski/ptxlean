@@ -248,7 +248,7 @@ def kernel(cases):
     vecs = sorted({c["regs"][0] for c in cases if c["dst"] in ("comp", "first")})
     lines = [".version 9.2", ".target sm_120", ".address_size 64",
              ".visible .entry k(.param .u64 pbuf) {",
-             " .reg .u64 %buf; .reg .u32 %one; .reg .pred %p, %q; .reg .v4 .b32 %s;"]
+             " .reg .u64 %buf; .reg .u32 %one; .reg .b32 %t; .reg .pred %p, %q; .reg .v4 .b32 %s;"]
     for t in types:
         lines.append(f" .reg .{t} %d_{t}, %a_{t}, %b_{t}, %c_{t};")
     for t in vecs:
@@ -266,8 +266,17 @@ def kernel(cases):
             elif o[0] != "reg":
                 ops.append(text(o))
             else:
-                reg = f"%s.{'xyz'[slot]}" if x in c["comp"] else f"%{x}_{t}"
-                body.append(f" ld.global.b32 {reg}, [%buf+{8 * len(mem)}];")
+                if x in c["comp"]:
+                    # A component is loaded through a scalar register: `ptxas -O0` makes a
+                    # load straight into components of a `.v4` register with a memory
+                    # descriptor that changes from one assembly to the next, and the
+                    # load then at times stops the kernel ("an illegal instruction was
+                    # encountered"; seen 2026-12-07, CUDA 13.2, for `ld`, not `shf`).
+                    reg = f"%s.{'xyz'[slot]}"
+                    body.append(f" ld.global.b32 %t, [%buf+{8 * len(mem)}]; mov.b32 {reg}, %t;")
+                else:
+                    reg = f"%{x}_{t}"
+                    body.append(f" ld.global.b32 {reg}, [%buf+{8 * len(mem)}];")
                 mem.append(o[1])
                 ops.append(reg)
         guard = {None: "", True: "@%p ", False: "@%q "}[c["guard"]]
