@@ -8,10 +8,10 @@ public import PTXLean.Instructions.Common
 The group "Logic and Shift Instructions" of the spec: `and`, `or`, `xor`, `not`, `cnot`,
 `lop3`, `shf`, `shl`, `shr`. Each has a file of its own; here is what they have in common,
 so that the rules for a type and for an operand are written once. It was written with the
-first of them, `and` (9.7.9.1, `Instructions/And.lean`). Seven instructions use it: `and`,
+first of them, `and` (9.7.9.1, `Instructions/And.lean`). Eight instructions use it: `and`,
 `or` (9.7.9.2) and `xor` (9.7.9.3) with `Binary`; `not` (9.7.9.4), which added `Unary`,
-and `cnot` (9.7.9.5) with `Unary`; `lop3` (9.7.9.6) with `typeOf` and `operands`; and
-`shl` (9.7.9.8), which added `Shift`. What is said
+and `cnot` (9.7.9.5) with `Unary`; `lop3` (9.7.9.6) with `typeOf` and `operands`; `shf`
+(9.7.9.7) with `operands`; and `shl` (9.7.9.8), which added `Shift`. What is said
 below of `ptxas` and of the device was observed for each of the four of `Binary` and
 `not`, and for `shl` where its name is given, with probes of its own; a file that uses a
 part of this for another instruction checks it for its own.

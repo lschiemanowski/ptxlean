@@ -77,6 +77,7 @@ def named : List (Feature × Availability) :=
    -- logic and shift
    (Lop3.feature, [since 4 3 (.atLeast 50)]),
    (Lop3.boolOpFeature, [since 8 2 (.atLeast 70)]),
+   (Shf.feature, [since 3 1 (.atLeast 32)]),
    -- floating point
    (AddFloat.directedFeature, [since 1 0 (.atLeast 20)]),
    (Mul.directedFeature, [since 1 0 (.atLeast 20)]),
