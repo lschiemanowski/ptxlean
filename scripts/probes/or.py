@@ -49,6 +49,13 @@ with what was observed (2026-12-07, RTX 5090, CUDA 13.2) and the entry of
 as the device gives what was recorded, and fails when a later toolkit changes it, so that
 the form can then be defined.
 
+**The component beside the destination.** Where the destination is a component, one more
+component of the register is read back: of a `.v2` register the other one, of a `.v4`
+register the first. It has to hold what it held before, in every case, those of
+`DEVIATES` among them (all of which have the first component beside a destination that
+is another). The second, third or fourth component of a `.v4` register that is not the
+destination is not read back.
+
   or.py            compare with the spec and the recorded deviations; exit status 1 on a difference
   or.py --record   print what the device gives beside what the section says
   or.py -O3        the same with the optimizer of the assembler on, which is not the model's
@@ -370,10 +377,14 @@ def main():
         elif n in DEVIATES:
             used.add(n)
             seen, entry = DEVIATES[n]
-            if d == seen and d != want:
-                print(f"ok    {n}   (the device gives {d:#x}, the section {want:#x}: {entry})")
+            # A recorded deviation is about the destination. The component that is read
+            # back beside it (the first, here) has to be as it was all the same.
+            if d == seen and d != want and kept:
+                print(f"ok    {n}   (the device gives {d:#x}, the section {want:#x}: {entry};"
+                      f" the first component is {other:#x} as before)")
             else:
-                print(f"FAIL  {n}: the device gives {d:#x}, recorded was {seen:#x}, the section gives {want:#x}")
+                print(f"FAIL  {n}: the device gives {d:#x}, recorded was {seen:#x}, the section gives {want:#x}" +
+                      ("" if kept else f"; the other component is {other:#x}"))
                 fail = 1
         elif d == want and kept:
             print(f"ok    {n}")
