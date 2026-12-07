@@ -117,8 +117,17 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     written to `v.y` and to `v.x`, with the other component kept, and with the guard false
     `v.x` keeps its value. A scalar destination keeps its value where the guard is false,
     also where it is one of the sources. A `.v4` register was not run for `shf`.
-- **Not checked.** Other instructions than `mov`, `add`, `sub`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`
-  and `shf`;
+  - `shl` (2026-12-07, with `ptxas -O0` and with the optimizer on): `@q shl.t v.y, a, b`
+    with `q` false leaves the value of `v.x` in `v.y`, for the types `.b16`, `.b32` and
+    `.b64` with a `.v2` register of the bit-size type and of the two integer types of the
+    size, and for `.b32` and `.b64` with a `.v2 .f32` and a `.v2 .f64` register. With a
+    `.v2` register of the three bit-size types: with the guard true the result is written
+    to `v.y` and to `v.x`, and with the guard false `v.x` keeps its value. A scalar
+    destination keeps its value where the guard is false (registers of the bit-size
+    types, and with `.b32` a `.u32` register that is also the amount). A `.v4` register
+    was not run for `shl`.
+- **Not checked.** Other instructions than `mov`, `add`, `sub`, `and`, `or`, `xor`, `not`, `cnot`,
+  `lop3`, `shf` and `shl`;
   whether the assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
   bytes 4 and 12. Found by `lake exe instrfuzz`, program 0. For `sub`:
@@ -133,8 +142,9 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   two names. For `lop3`: `scripts/probes/lop3.py`, the cases
   `to a component under a false guard` and `to the first component under a false guard`.
   For `shf`: `scripts/probes/shf.py`, the cases of the same two names.
+  For `shl`: `scripts/probes/shl.py`, the cases of the same two names.
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add`, `sub`, `and`, `or`, `xor`, `not`, `cnot`, `lop3` and `shf` answer
+  guard can have; the decoders of `mov`, `add`, `sub`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf` and `shl` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination
@@ -497,6 +507,75 @@ with the device before the form is defined.
   kind the model follows the formulas of the spec, and which bit the device keeps for a
   subtraction is not modelled: it cannot be seen without mixing the two
   (`Tests/Instructions/Subc.lean`).
+
+### D16. `shl.b16` with a constant amount of 2^16 or more
+
+- **Spec.** "Shift a left by the amount specified by unsigned 32-bit value in b." "Shift
+  amounts greater than the register width N are clamped to N. [...] The b operand must be
+  a 32-bit value, regardless of the instruction type" (9.7.9.8). An integer constant "is
+  converted to the appropriate size based on the data or instruction type at its use"
+  (4.5.1): for the amount, 32 bits.
+- **Observed** (2026-12-07, with `ptxas -O0` and with the optimizer on). `shl.b16 d, a, k`
+  with a constant `k` shifts `a` by the low 16 bits of `k`, clamped to 16: by 65536,
+  `0x80000000`, `-2147483648` and `0xffff0000` it does not shift, and by 65537,
+  `0x80000001` and `0xffff0001` it shifts by one, and by 65551 by 15, where the section
+  clamps each of these amounts to 16 and gives 0. Seen for the values `0xf00d`, `0xffff`
+  and 1. A constant whose low 16 bits are 16 or more gives 0, as the section does (65552,
+  `0xfffffffe`, `0xffffffff`, `0x7fffffff`, `-1`, `-16`). The same amounts from a `.u32`
+  register give 0, as the section says; and `shl.b32` and `shl.b64` with these constants
+  give what the section says.
+- **Reading.** The assembler takes the constant amount of a 16-bit shift as a 16-bit
+  value: the code of `shl.b16 d, a, 65537` zero-extends 16 bits of the amount
+  (`PRMT R4, R4, 0x7710, RZ`) before the 32-bit shift, and `shl.b16 d, a, 0x80000000`
+  becomes a shift by `RZ`.
+- **Not checked.** Other values; `shr` and the other shifts.
+- **Reproduce.** `scripts/probes/shl.py`, the cases `shl.b16 ... by const 65536` and the
+  others listed under D16 in its `DEVIATES`, at `-O0` and `-O3`.
+- **Core.** `shl.b16` with a constant amount whose value as `.u32` is `2^16` or more is not
+  defined (`Shl.narrowAmount`), whether the device happens to give the section's result
+  or not: that the device takes the low 16 bits is inferred from the values tried, and the
+  refusal follows what the assembler does with such a constant without depending on that
+  rule being exact. With a smaller constant, with a register as the amount, and with `.b32` and
+  `.b64`, it is defined as the section says.
+
+### D17. `shl.b64` with an amount that a floating-point instruction wrote
+
+- **Spec.** "Shift a left by the amount specified by unsigned 32-bit value in b"
+  (9.7.9.8): the amount is the bits of `b`, read as `.u32`, and an amount greater than 64
+  is clamped to 64. A `.b32` register is an operand of an instruction of any type of its
+  size (5.2.1), and holds bits, whatever wrote them.
+- **Observed** (2026-12-07, with `ptxas -O0` and with the optimizer on). `shl.b64 d, a, b`
+  where `b` is a `.b32` register last written by `ld.global.f32` or by `add.f32` shifts by
+  the amount the bits of `b` have as a float, converted to an integer: the bits of `1.0`
+  shift by 1, of `3.0` by 3, of `40.0` by 40; those of `-1.0`, of a NaN and of the
+  subnormal numbers 3 and 5 by 0. The section reads the bits, which give 0 for the first
+  ones and a shift by 3 or 5 for the last. The machine code converts the amount
+  (`F2I.U64.TRUNC`) before the shift. With a `.b32` register loaded by `ld.global.b32`, with
+  `.b16` and `.b32` and the same amounts, the result is the section's. With a `mov.b32` or
+  an `add.u32` between the floating-point instruction and the shift, the machine code has
+  no conversion (read from the code, not run). Found by
+  `lake exe instrfuzz`, program 1016 of seed 932: `add.f32 b, b, c` then
+  `shl.b64 d, -7227888204841086724, b`, with the bits `0x73` in `b`.
+- **Reading.** The assembler keeps, for a `.b32` register, that a floating-point value was
+  put in it, and for a 64-bit shift converts that value to an integer amount. In the code
+  `ptxas -O0` makes, the same conversion is there for `shr.b64`, `shr.u64`
+  (`F2I.U64.TRUNC`) and `shr.s64` (`F2I.S64.TRUNC`); these were not run.
+- **Not checked.** Other floating-point instructions that write a `.b32` register (the
+  machine code has the conversion after `mul.f32` too, read from the code, not run); a
+  component of a `.b32` vector register written by one; other instructions with a 32-bit
+  operand beside 64-bit ones.
+- **Reproduce.** `scripts/probes/shl.py`, the cases `... in a .b32 written by ld.f32` and
+  `... in a .b32 written by add.f32`, listed under D17 in its `DEVIATES`, at `-O0` and
+  `-O3`.
+- **Core.** `shl.b64` with a `.b32` register, or a component of a `.b32` vector register, as
+  the amount is not defined (`Shl.floatAmount`): a decoder does not see which instruction
+  last wrote a register, so the form is refused whatever wrote it, and the refusal does
+  not depend on what other writers do. A `.u32` or `.s32` register and a constant are
+  amounts of `.b64` as the section says, and so is a `.b32` register with `.b16` and
+  `.b32`: the two writers seen, `ld.global.f32` and `add.f32`, cannot put their result
+  into a register of an integer type (`ptxas` refuses both: "Arguments mismatch"). Other
+  instructions with a floating-point source can write one (`set.eq.u32.f32`); whether the
+  assembler converts such a register was not looked at.
 
 ## 2. The assembler does not do what the spec says
 
