@@ -1,0 +1,23 @@
+# `not` (9.7.9.4), of the group "Logic and shift" (9.7.9). It adds the form with one source
+# to what the group shares (PTXLean/Instructions/LogicShift.lean, `Unary`).
+definition = PTXLean/Instructions/Not.lean
+shares     = PTXLean/Instructions/LogicShift.lean
+tests      = Tests/Instructions/Not.lean Tests/Instructions/NotVectors.lean
+probes     = scripts/probes/not.py
+vectors    = scripts/probes/not-vectors.py
+# The instruction, and then each kind of form the header of Not.lean says the random
+# programs have: the four types, a guard, a component of the vector register as
+# destination and as source, a constant, a constant with `.pred`, and the bits of a
+# floating-point constant.
+fuzz = ^\s*(@!?\S+ )?not\.(pred|b16|b32|b64) %
+fuzz = ^\s*(@!?\S+ )?not\.pred %
+fuzz = ^\s*(@!?\S+ )?not\.b16 %
+fuzz = ^\s*(@!?\S+ )?not\.b32 %
+fuzz = ^\s*(@!?\S+ )?not\.b64 %
+fuzz = ^\s*@!?\S+ not\.
+fuzz = ^\s*not\.b32 %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?not\.b32 %\S+, %v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?not\.\S+ %\S+, [^%]
+fuzz = ^\s*(@!?\S+ )?not\.pred %\S+, [^%]
+fuzz = ^\s*(@!?\S+ )?not\.b(32|64) %\S+, 0[fd][0-9a-fA-F]{8}
+device     = yes

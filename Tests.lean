@@ -30,6 +30,8 @@ import Tests.Instructions.Or
 import Tests.Instructions.OrVectors
 import Tests.Instructions.Xor
 import Tests.Instructions.XorVectors
+import Tests.Instructions.Not
+import Tests.Instructions.NotVectors
 import Tests.Instructions.Cvt
 import Tests.Instructions.CpAsync
 import Tests.Instructions.Mbarrier

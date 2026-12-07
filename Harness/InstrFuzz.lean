@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov`, integer, floating-point, half-precision and
-mixed-precision `add`, integer `sub`, `and`, `or`, `xor`, `ld`, `st`, `setp`, `bra`, `call`, `fma`, `rcp`, and floating-point
+mixed-precision `add`, integer `sub`, `and`, `or`, `xor`, `not`, `ld`, `st`, `setp`, `bra`, `call`, `fma`, `rcp`, and floating-point
 and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
 NaNs, infinities and subnormal numbers, loads into wider registers, accesses in every
@@ -394,6 +394,24 @@ def genXor (pool : Pool) : Gen Stmt := do
   let a ← operand
   let b ← if ← chance 1 8 then pure a else operand
   return ins "xor" [typeName t] [dst.atom, a, b] (← genGuard pool dst)
+
+/-- `not` (9.7.9.4): the four types. The destination and the source are registers of any
+type of the size of the instruction type, components of the vector register among them
+(with `.b32`), and for `.pred` the predicate registers; the source is a constant one time
+in three: an integer, for `.pred` one that is read as true or false, and one time in five
+the bits of a floating-point constant of the size (`.b32`, `.b64`). -/
+def genNot (pool : Pool) : Gen Stmt := do
+  let t ← pick Instructions.Not.types
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let const : Gen ConstExpr := do
+    if t == b32 && (← chance 1 5) then
+      return .f32Bits (BitVec.ofNat 32 (← if ← chance 1 2 then pick edges32 else rand (2 ^ 32)))
+    else if t == b64 && (← chance 1 5) then
+      return .f64Bits (BitVec.ofNat 64 (← if ← chance 1 2 then pick edges64 else rand (2 ^ 64)))
+    else genImm t
+  let dst ← pick fits
+  let a ← if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> const
+  return ins "not" [typeName t] [dst.atom, a] (← genGuard pool dst)
 
 /-- `cvt` between two integer types: the registers as wide as the types or wider, a
 special register or a constant as the source at times, and `.sat` where it is allowed. -/
@@ -850,8 +868,9 @@ def genMulCancel (pool : Pool) : Gen (List Stmt) := do
 
 /-- An instruction that is not a branch, with what belongs to it. -/
 def genSimple (pool : Pool) : Gen (List Stmt) := do
-  let k ← rand 29
-  if k ≥ 27 then return [← genXor pool]
+  let k ← rand 31
+  if k ≥ 29 then return [← genNot pool]
+  else if k ≥ 27 then return [← genXor pool]
   else if k ≥ 25 then return [← genOr pool]
   else if k ≥ 23 then return [← genAnd pool]
   else if k ≥ 21 then return [← genSub pool]
