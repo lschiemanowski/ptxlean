@@ -20,7 +20,7 @@ type. Bit-size types are included for symmetry with shl."
 |---|---|---|
 | `shr.b16`, `shr.b32`, `shr.b64`, `shr.u16`, `shr.u32`, `shr.u64` | defined: the bits of `a` moved down by the amount, zeros shifted in; an amount of the width or more gives 0 | the device: random programs, and the probe |
 | `shr.s16`, `shr.s32`, `shr.s64` | defined: the bits of `a` moved down by the amount, copies of the sign bit shifted in; an amount of the width or more gives 0 where `a` is not negative and all ones where it is | the device: random programs, and the probe |
-| `shr.b16`, `shr.u16`, `shr.s16` with a constant amount whose value as `.u32` is `2^16` or more | **refused** (`unsupported`): the assembler takes the constant amount of a 16-bit shift as 16 bits, as for `shl.b16`, so `shr.u16 d, a, 65537` shifts by one and `shr.s16 d, a, 0x80000000` by none, where the section clamps both to 16 and gives 0, or all ones for a negative `.s16` (`docs/deviations.md`, D16). That the device takes the low 16 bits is a rule inferred from the values tried; the refusal follows what the assembler does with such a constant, and covers every one of them, also those whose 16 bits give the section's result (`-1`, `0xffffffff`, `65552`) | the probe, with the module assembled by `ptxas -O0` and with the optimizer on: 105 cases differ, all with a constant amount of `2^16` or more whose low 16 bits are below 16, for each of the three types; the same amounts from a register give the section's result |
+| `shr.b16`, `shr.u16`, `shr.s16` with a constant amount whose value as `.u32` is `2^16` or more | **refused** (`unsupported`): the assembler takes the constant amount of a 16-bit shift as 16 bits, as for `shl.b16`, so `shr.u16 d, a, 65537` shifts by one and `shr.s16 d, a, 0x80000000` by none, where the section clamps both to 16 and gives 0, or all ones for a negative `.s16` (`docs/deviations.md`, D16). That the device takes the low 16 bits is a rule inferred from the values tried, and not known to be exact; so the refusal follows what the assembler does with such a constant, and not that rule, and covers every one of them, also those whose 16 bits would give the section's result: `-1`, `0xffffffff` and `65552`, and with `.s16` those whose low 16 bits are 15, since an arithmetic shift by 15 fills with the sign as the clamp to 16 does (`65551` gave the section's result for every value tried) | the probe, with the module assembled by `ptxas -O0` and with the optimizer on: 105 cases differ, all with a constant amount of `2^16` or more whose low 16 bits are below 16, for each of the three types; the same amounts from a register give the section's result |
 | `shr.b64`, `shr.u64`, `shr.s64` with a `.b32` register, or a component of a `.b32` vector register, as the amount | **refused** (`unsupported`): where the register was last written by a floating-point instruction, the assembler converts the amount as a float to an integer before the shift, as for `shl.b64` (`docs/deviations.md`, D17): with `.b64` and `.u64` to an unsigned one, so the bits of `3.0` shift by 3 and those of `-1.0` by none; with `.s64` to a signed one, so the bits of `3.0` shift by 3 and those of `-1.0` by `0xffffffff`, clamped. The section reads the bits. A decoder does not see which instruction last wrote a register, so every `.b32` register is refused as the amount of a 64-bit type. `.u32` and `.s32` registers are defined: the two writers seen, `ld.global.f32` and `add.f32`, cannot put their result into a register of an integer type (`ptxas`: "Arguments mismatch"). Other writers were not looked at | the probe, with the amount loaded by `ld.global.f32` and computed by `add.f32` of zero (without a rounding modifier): 84 cases of the three 64-bit types give the converted amount; the 16- and 32-bit types give the section's result for the same amounts |
 | any of them under a guard, with a component of a vector register as destination | **refused** (`unsupported`), as for `mov`, `add`, `sub` and the logic instructions: a guarded write to a component is what the core does not trust (`Sem.guardSafe`; `docs/deviations.md`, D1). Seen for `shr`: where the guard is false, the second component of a `.v2` register gets the value of the first, for each of the nine types. The first component keeps its value, as the spec says, and is refused with the others | the probe records what the device does with the first and the second component of a `.v2` register |
 
@@ -95,7 +95,11 @@ fundamental type of the size; with an integer type the integer types of the size
 bit-size type. What the probe ran: with `.b16` registers of the types `.b16`, `.u16`,
 `.s16` and `.f16`; with `.b32` of `.b32`, `.u32`, `.s32`, `.f32` and `.f16x2`; with `.b64`
 of `.b64`, `.u64`, `.s64` and `.f64`; with `.uN` and `.sN` of `.uN`, `.sN` and `.bN`; as
-destination and as first source, of one type and mixed. An integer constant as `a` gives
+destination and as first source, of one type and mixed. These are the types both the
+decoder and `ptxas` take; an `.f16x2` register with `.u32` and `.s32`, which `ptxas` takes
+and the decoder refuses, was asked of the assembler only (`scripts/probes/instructions.sh`,
+`shr-unsigned-half-pair-register` and `shr-signed-half-pair-source`), and not run on the
+device. An integer constant as `a` gives
 its low bits; a floating-point constant is `a` where the type is the bit-size type of its
 size: `0f...` with `.b32`, `0d...` and a decimal one with `.b64`, as their bits.
 
@@ -148,7 +152,8 @@ assembler takes the constant amount of a 16-bit shift as 16 bits: `shr.u16 d, a,
 shifts by one, and `shr.s16 d, a, 0x80000000` by none, where the section clamps both to 16
 (`docs/deviations.md`, D16). That the device takes the low 16 bits is inferred from the
 values tried; so every constant amount of `2^16` or more is refused, also one whose 16 bits
-give the section's result, and the refusal does not depend on that rule being exact. -/
+would give the section's result (with `.s16` a low 16 bits of 15, which fills with the sign
+as the clamp does), and the refusal does not depend on that rule being exact. -/
 def narrowAmount (f : Form) : Bool :=
   f.t.width == 16 &&
     match f.b with

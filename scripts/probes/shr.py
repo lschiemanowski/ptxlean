@@ -38,10 +38,14 @@ does:
   or `add.f32` of zero, which keep the bits (`docs/deviations.md`, D17): with a value with
   the sign bit set and one without, and amounts that are the bits of positive and negative
   floating-point numbers, a NaN and two subnormal ones;
-* registers of every type of the size as `d` and `a` that `ptxas` takes ("not necessarily
-  the type"): with the bit-size types those of the integer types and the floating-point
-  ones of the size (`.f16`; `.f32` and `.f16x2`; `.f64`), with the integer types those of
-  the other integer types and the bit-size type of the size;
+* registers of the types of the size as `d` and `a` that both the decoder and `ptxas`
+  take ("not necessarily the type"): with the bit-size types those of the integer types
+  and the floating-point ones of the size (`.f16`; `.f32` and `.f16x2`; `.f64`), with the
+  integer types those of the other integer types and the bit-size type of the size. Not
+  run: an `.f16x2` register with `.u32` and `.s32`, which `ptxas` takes and the decoder
+  refuses (`STRICTER`); that is asked of the assembler only
+  (`scripts/probes/instructions.sh`, `shr-unsigned-half-pair-register` and
+  `shr-signed-half-pair-source`);
 * constants as `a`: patterns, negative ones, ones with bits above the type, and
   floating-point constants with the bit-size type of their size (`0f...` with `.b32`;
   `0d...` and a decimal one with `.b64`), whose bits are shifted; and both sources
