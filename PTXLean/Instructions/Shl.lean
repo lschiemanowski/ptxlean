@@ -19,7 +19,7 @@ type."
 |---|---|---|
 | `shl.b16`, `shl.b32`, `shl.b64` | defined: the bits of `a` moved up by the amount, zeros shifted in; an amount of the width or more gives 0 | the device: random programs, and the probe |
 | `shl.b16` with a constant amount whose value as `.u32` is `2^16` or more | **refused** (`unsupported`): the assembler takes the constant amount of a 16-bit shift as 16 bits, so `shl.b16 d, a, 65537` shifts by one and `shl.b16 d, a, 0x80000000` by none, where the section clamps both to 16 and gives 0 (`docs/deviations.md`, D16). That the device takes the low 16 bits is a rule inferred from the values tried, and not known to be exact; so the refusal follows what the assembler does with such a constant, and covers every one of them, also those whose 16 bits give the section's result (`-1`, `0xffffffff`, `65552`) | the probe, with the module assembled by `ptxas -O0` and with the optimizer on: 22 cases differ, all with a constant amount of `2^16` or more whose low 16 bits are below 16; the same amounts from a register give the section's result |
-| `shl.b64` with a `.b32` register, or a component of a `.b32` vector register, as the amount | **refused** (`unsupported`): where the register was last written by a floating-point instruction, the assembler converts the amount as a float to an integer before the shift, so the bits of `3.0` shift by 3 and those of `40.0` by 40, where the section reads the bits and gives 0 (`docs/deviations.md`, D17). A decoder does not see which instruction last wrote a register, so every `.b32` register is refused as the amount of `.b64`; `.u32` and `.s32` registers, which no floating-point instruction writes, are defined | found by the random programs (program 1016 of seed 932); the probe, with the amount loaded by `ld.global.f32` and computed by `add.rn.f32`: `.b64` gives the converted amount, `.b16` and `.b32` give the section's result, and so does `.b64` with a `.b32` register loaded by `ld.global.b32` |
+| `shl.b64` with a `.b32` register, or a component of a `.b32` vector register, as the amount | **refused** (`unsupported`): where the register was last written by a floating-point instruction, the assembler converts the amount as a float to an integer before the shift, so the bits of `3.0` shift by 3 and those of `40.0` by 40, where the section reads the bits and gives 0 (`docs/deviations.md`, D17). A decoder does not see which instruction last wrote a register, so every `.b32` register is refused as the amount of `.b64`. `.u32` and `.s32` registers are defined: the two writers seen, `ld.global.f32` and `add.f32`, cannot put their result into a register of an integer type (`ptxas`: "Arguments mismatch"). Other writers were not looked at; a comparison such as `set.eq.u32.f32` writes a `.u32` register, and is not known to be converted | found by the random programs (program 1016 of seed 932); the probe, with the amount loaded by `ld.global.f32` and computed by `add.f32` of zero (without a rounding modifier): `.b64` gives the converted amount, `.b16` and `.b32` give the section's result, and so does `.b64` with a `.b32` register loaded by `ld.global.b32` |
 | any of them under a guard, with a component of a vector register as destination | **refused** (`unsupported`), as for `mov`, `add`, `sub` and the logic instructions: a guarded write to a component is what the core does not trust (`Sem.guardSafe`; `docs/deviations.md`, D1). Seen for `shl`: where the guard is false, the second component of a `.v2` register gets the value of the first. The first component keeps its value, as the spec says, and is refused with the others | the probe records what the device does with the first and the second component of a `.v2` register, for the three types |
 
 The form, its decoder and its program are those of a shift of the group
@@ -137,13 +137,14 @@ def narrowAmount (f : Form) : Bool :=
     | _ => false
 
 /-- `shl.b64` with a `.b32` register, or a component of a `.b32` vector register, as the
-amount. Where such a register was last written by a floating-point instruction (`add.f32`,
-`mul.f32`, `ld.f32`), the assembler converts the amount as a float to an integer
+amount. Where such a register was last written by `ld.global.f32` or by `add.f32`, the two
+writers seen, the assembler converts the amount as a float to an integer
 (`F2I.U64.TRUNC`) before the shift: an amount with the bits of `3.0` shifts by 3, where the
 section reads the bits `0x40400000` and gives 0 (`docs/deviations.md`, D17). Which
 instruction last wrote a register is not what a decoder sees, so the form is refused for a
-`.b32` register whatever wrote it. A `.u32` or `.s32` register is no destination of a
-floating-point instruction, and is an amount like any other. -/
+`.b32` register whatever wrote it; the refusal does not depend on what other writers do.
+A `.u32` or `.s32` register stays an amount: neither of the two writers seen can put its
+result into a register of an integer type (`ptxas` refuses both). -/
 def floatAmount (f : Form) : Bool :=
   f.t == .b64 &&
     match f.b with

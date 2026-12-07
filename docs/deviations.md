@@ -552,7 +552,8 @@ with the device before the form is defined.
   put in it, and for a 64-bit shift converts that value to an integer amount. In the code
   `ptxas -O0` makes, the same conversion is there for `shr.b64`, `shr.u64`
   (`F2I.U64.TRUNC`) and `shr.s64` (`F2I.S64.TRUNC`); these were not run.
-- **Not checked.** Other floating-point instructions that write a `.b32` register; a
+- **Not checked.** Other floating-point instructions that write a `.b32` register (the
+  machine code has the conversion after `mul.f32` too, read from the code, not run); a
   component of a `.b32` vector register written by one; other instructions with a 32-bit
   operand beside 64-bit ones.
 - **Reproduce.** `scripts/probes/shl.py`, the cases `... in a .b32 written by ld.f32` and
@@ -560,9 +561,13 @@ with the device before the form is defined.
   `-O3`.
 - **Core.** `shl.b64` with a `.b32` register, or a component of a `.b32` vector register, as
   the amount is not defined (`Shl.floatAmount`): a decoder does not see which instruction
-  last wrote a register, so the form is refused whatever wrote it. A `.u32` or `.s32`
-  register, which no floating-point instruction can write, and a constant are amounts of
-  `.b64` as the section says, and so is a `.b32` register with `.b16` and `.b32`.
+  last wrote a register, so the form is refused whatever wrote it, and the refusal does
+  not depend on what other writers do. A `.u32` or `.s32` register and a constant are
+  amounts of `.b64` as the section says, and so is a `.b32` register with `.b16` and
+  `.b32`: the two writers seen, `ld.global.f32` and `add.f32`, cannot put their result
+  into a register of an integer type (`ptxas` refuses both: "Arguments mismatch"). Other
+  instructions with a floating-point source can write one (`set.eq.u32.f32`); whether the
+  assembler converts such a register was not looked at.
 
 ## 2. The assembler does not do what the spec says
 
