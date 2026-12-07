@@ -2,6 +2,8 @@
 
 Scope: PTX ISA 7.0 to 9.5, formalized from the spec. This list covers the core only;
 the full instruction set comes afterwards and is written by agents against the locked core.
+The work list of the instruction set, one row for each instruction of the spec, is
+`docs/instructions.md`. How a unit of it is done is `docs/protocol.md`.
 
 ## 0. Setup
 
@@ -318,8 +320,33 @@ rule: it is after the lock unless it is named here.
       - *The fuzzer.* `instrfuzz` passed any integer constant to a call, which the
         device cuts; 141 of 200 programs then had no meaning in the model. It now
         generates constants the type of the parameter has; 200 of 200 agree.
-      - *Not read again*: the corrections of the second reading. A third reading of
-        those is due before the lock (step 4).
+      - *Third reading* (2026-12-04, of commit f5ab476, with the question which
+        definitions still give a wrong meaning). No finding on `%smid`, on the alias, on
+        the integer ranges of a call constant, on the weak loads of an offer, on the
+        definition-file diff as a whole. Taken:
+        - a call through a prototype is held against all three directives of a
+          prototype, `.abi_preserve` and `.abi_preserve_control` with their numbers as
+          well as `.noreturn` (`Tuning.promised`): a caller relies on what the function
+          preserves;
+        - a declaration and the definition of a function have the same attributes;
+        - a double constant for a `.f32` parameter must be a number of single precision
+          exactly, and no NaN; a negative constant is none for a type of more than 64
+          bits;
+        - the bytes of the parameters of a kernel: the check counts them without
+          padding again (a layout is the implementation's, and declaration order had
+          rejected lists that fit), the launch counts the bytes of the places and no
+          longer where they end, and the limit before PTX 1.5 is 256;
+        - where a directive may stand: `.abi_preserve` and `.abi_preserve_control` on
+          device functions, `.maxnreg`, `.maxntid`, `.reqntid`, `.minnctapersm`,
+          `.minperctamemory`, `.blocksareclusters` on kernels;
+        - a version above 9.5 has an error of its own (`badVersion`);
+        - `Op.morallyStrong` has the case of two operations of one agent (8.7).
+        Recorded and not changed: that only a kernel with `.minperctamemory` reads
+        `%perctamemoryoffset` or `%perctamemorysize` is not asked; attributes are
+        compared as written, so the same ones in another order are two declarations
+        that do not agree; the trace of a run that fails can lack what the failing
+        step read, which no theorem of the form `Trust.Meets` is about, since `Runs`
+        has no failing run.
       - *Lock risks*, places where a family still to come needs a definition of the
         core. Decided with the user on 2026-12-04: the four small ones are closed, the
         other nine are outside this version (`docs/design.md`, 11).
@@ -349,7 +376,10 @@ rule: it is after the lock unless it is named here.
           asked of operations of different agents only;
         - a delivery of the system at an `mbarrier` object is no use of the object in
           the trace, so one that comes just before an invalidation is not held against
-          it; a signal left pending at an invalidation is refused by the step;
+          it, and the trace alone is synchronized. What excludes such a kernel is
+          `Runs`, which is about every oracle: under the one that leaves the signal
+          pending the invalidation is refused. So `Traces` alone does not say that a
+          kernel uses its objects in order; `Meets` does;
         - `bar.warp.sync`, as `elect.sync` below, with a lane named that has exited;
         - that a variable an index is applied to is an array is not seen by a decoder
           or a program (`Ctx.elems` has the size of an element); a check after linking
@@ -381,7 +411,16 @@ rule: it is after the lock unless it is named here.
         (`Tests/Instructions/Call.lean`) goes through the rules around calls only and
         not through the check of declarations.
 - [ ] 4. The lock: the CI workflow run on GitHub, and a check that rejects a change to a
-      definition under `PTXLean/Core` (a file of lemmas can still be added)
+      definition under `PTXLean/Core` (a file of lemmas can still be added).
+      The check is done (2026-12-04): `core.lock` and `lake exe corelock`
+      (`Harness/CoreLock.lean`; `docs/design.md`, 11): the 5915 constants of the core
+      that are not theorems, each with a hash of its type and value. Tried on a changed
+      comment, an added lemma and an added definition (holds) and on a changed
+      definition and a changed structure (fails). The step is in the CI workflow.
+      Open: the workflow has never run on GitHub, so nothing says yet that it runs there
+      (the build of the tests under the memory of a hosted runner, and the hashes on
+      another machine). No fourth reading of the corrections of the third was made, by
+      decision of the user
 
 Outside this version: aligned barrier instructions at different places on one barrier
 (two warps at `bar.arrive` and at `bar.sync`) and an aligned barrier a thread has exited

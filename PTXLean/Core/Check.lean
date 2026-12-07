@@ -58,6 +58,8 @@ universe u
 inductive CheckError where
   /-- A `.target` that does not exist in this PTX version. -/
   | badTarget (arch : Arch) (version : Version)
+  /-- A version above the one this check knows (PTX 9.5). -/
+  | badVersion (version : Version)
   /-- A `.target` with an option that is not allowed with it. -/
   | badTargetOptions (arch : Arch)
   | link (e : LinkError)
@@ -270,13 +272,13 @@ by PTX for normal (non-opaque type) parameters is 32764 bytes", from PTX 8.1 on,
 bytes before (11.3.1). -/
 def paramLimit (v : Version) : Nat := v.paramLimit
 
-/-- The bytes the parameters of data types take when they are laid out in order, each at
-the next multiple of its alignment. A device may lay them out otherwise; where the
-parameters of a launch lie is asked again of the launch (`Launch.paramsOk`). -/
+/-- The bytes the parameters of data types take, without what a layout puts between them
+for their alignment: how they are laid out is the implementation's, so this is the least
+they take. A list that fails is too large in every layout; one that passes may still be
+too large in the layout of a device, and the launch is asked again
+(`Launch.paramsOk`). -/
 def paramBytes (params : List VarDecl) : Nat :=
-  params.foldl (fun off d =>
-    let a := max 1 (d.alignment.getD 1)
-    (off + a - 1) / a * a + d.size?.getD 0) 0
+  (params.map fun d => (d.size?.getD 0)).foldl (· + ·) 0
 
 /-- What is wrong with a list of return parameters and one of input parameters, if
 anything. There is at most one return value (the ABI), and a kernel has none; a register
@@ -300,15 +302,26 @@ def signatureError (table : FeatureTable) (cfg : Config) (kind : FuncKind) (fn :
 * "`.blocksareclusters` directive is only allowed for `.entry` functions and also needs
   `.reqntid` and `.reqnctapercluster` directives to be specified" (11.9.1).
 * "`.noreturn` directive cannot be specified on functions which have return parameters"
-  (11.3.2), and it is a directive of device functions: a kernel has no caller to return
-  to (11.5.6). -/
+  (11.3.2).
+* Where a directive may stand: `.noreturn`, `.abi_preserve` and `.abi_preserve_control`
+  "can only be specified on device functions" (11.5.6, 11.5.8, 11.5.9); `.maxnreg`,
+  `.maxntid`, `.reqntid` and `.minnctapersm` "may be applied per-entry" (11.5), and
+  `.minperctamemory` "is only allowed on `.entry` functions" (11.5.10), as
+  `.blocksareclusters` is.
+
+Not asked: that only a kernel with `.minperctamemory` reads `%perctamemoryoffset` or
+`%perctamemorysize` (11.5.10). -/
 def directivesOk (kind : FuncKind) (ret : List VarDecl) (tuning : List Tuning) : Bool :=
   let has (n : String) : Bool := tuning.any (·.name == n)
+  -- where a directive may stand
+  (kind == .func || !(has "noreturn" || has "abi_preserve" || has "abi_preserve_control")) &&
+  (kind == .entry ||
+    !(has "maxnreg" || has "maxntid" || has "reqntid" || has "minnctapersm" ||
+      has "minperctamemory" || has "blocksareclusters")) &&
   !(has "reqntid" && has "maxntid") &&
   !(has "maxclusterrank" && has "reqnctapercluster") &&
-  (!has "blocksareclusters" ||
-    (kind == .entry && has "reqntid" && has "reqnctapercluster")) &&
-  !(has "noreturn" && (!ret.isEmpty || kind == .entry))
+  (!has "blocksareclusters" || (has "reqntid" && has "reqnctapercluster")) &&
+  !(has "noreturn" && !ret.isEmpty)
 
 /-- Check the declarations in a function body in order, those of its `.callprototype`
 directives included, following its `.target` directives. The result is the configuration in
@@ -397,7 +410,7 @@ end Check
 def check {Form : Type u} (table : FeatureTable) (d : Decoder Form) (m : Module) :
     Except CheckError (LModule Form) :=
   -- a version above 9.5 is none the spec this follows describes (11.1.1)
-  if decide ((⟨9, 5⟩ : Version) < m.version) then .error (.badTarget m.target.arch m.version) else
+  if decide ((⟨9, 5⟩ : Version) < m.version) then .error (.badVersion m.version) else
   match Check.firstBad (·.validAt m.version) (Check.targets m) with
   | some a => .error (.badTarget a m.version)
   | none =>

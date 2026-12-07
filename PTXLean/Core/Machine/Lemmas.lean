@@ -782,9 +782,9 @@ theorem _root_.PTX.Launch.paramsOk_get {l : Launch} {f : LFunction Form}
     apply List.mem_of_getElem? (i := i)
     rw [List.getElem?_zip_eq_some]
     exact ⟨by simp [List.getElem?_zipIdx, hv], hp⟩
-  have := h.1.2 _ hmem
+  have := h.1.1.2 _ hmem
   simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at this
-  exact ⟨this.1.1.1, this.1.1.2, this.1.2, this.2.1.1⟩
+  exact ⟨this.1.1.1, this.1.1.2, this.1.2, this.2.1⟩
 
 /-! ## The life of a CTA -/
 

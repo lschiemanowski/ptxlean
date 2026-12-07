@@ -61,8 +61,9 @@ A single package does not stop one library from importing another, so
   `Kernels.*`.
 
 Checking direct imports is enough: if every core file imports only core and Lean modules,
-nothing else can enter transitively. The same CI run will later carry the lock check
-(rejecting changes under `PTXLean/Core`) and the layer order of section 4.
+nothing else can enter transitively. The same CI run carries the lock check (section 11:
+`lake exe corelock --check core.lock`, which rejects a change to a definition of the
+core); the layer order of section 4 is not checked yet.
 
 ### 2.3 Lean's module system
 
@@ -4055,7 +4056,34 @@ four steps are left, in this order:
    step whose size is not known in advance.
 4. *The lock.* The CI workflow runs on GitHub and rejects a change to a definition under
    `PTXLean/Core`. A file of lemmas can still be added; the form of the check is decided
-   with this step.
+   with this step. Done on 2026-12-04, but for the first run of the workflow on GitHub:
+   - *What is locked is what the core says, not its files.* `core.lock` lists every
+     constant of the modules under `PTXLean.Core` that is not a theorem: the
+     definitions, the inductive types with their constructors and recursors, the
+     instances, and what Lean generates for them (5915 of them), each with a hash of
+     its type and its value. `lake exe corelock --check core.lock` (`Harness/CoreLock.lean`)
+     fails if one of them is gone or has another type or value.
+   - *What stays free.* A theorem is not in the list: a proof can be rewritten, a lemma
+     added or restated, a comment corrected. A new definition is allowed too, in an old
+     file or a new one: what a locked definition depends on is in its value, so nothing
+     that is locked can come to depend on it. *Rejected: a lock on the files*, by their
+     checksums. It is simpler, but then every added lemma and every corrected comment
+     in a file of the core would be a change to the lock, and the changes that matter
+     would be lost among them.
+   - *What it is not.* The hash is Lean's structural hash of an expression, which is
+     short: the lock is a tripwire for a change made by mistake or in passing, not a
+     seal. It depends on the version of Lean; a new toolchain needs the lock written
+     again.
+   - *How the core is changed after the lock.* On purpose: the change, the lock written
+     again (`lake exe corelock --write core.lock`), a row in the decision log that says
+     why, and a review, in one commit. The diff of `core.lock` then shows which
+     definitions changed.
+   - *Not locked*: `PTXLean/Instructions`, where the instructions that are there are
+     pilots defined in part and the rest is to be written; `Kernels`, `Tests`, the
+     harness.
+   - Tried: the check holds with a comment changed, a lemma added and a definition
+     added, and fails with the body of a definition changed and with a field taken
+     from a structure.
 
 *Outside this version*, and not built before the lock:
 
@@ -4523,3 +4551,6 @@ All on 2026-11-16.
 | The trace after the review (2026-12-04): a use of an `mbarrier` object is a load of its bytes, so that its initialization has to be visible; two operations of the asynchronous proxy are ordered only if they are of one CTA; a group step records the loads of what its members read and no store, and no meeting if a part fails; the read of an atomic reduction completes no acquire pattern (`Access.red`); a meeting can order memory (`Collective.orders`, for `bar.warp.sync`) | 7.3, 8.3 |
 | The form of `Trust` has a third part, `Settles`: when every thread has exited no `mbarrier` object has a signal pending (2026-12-04, after a review: a pending arrival of the system is delivered by the device and never checked by the model) | 9.1 |
 | Closed before the lock of what the review found missing: a barrier reduction can write one component of a register (`Brought.comp`), and a program can ask for the size of an element of a variable (`Ctx.elems`), for array elements as operands. The other nine findings of that kind are outside this version (2026-12-04, decided with the user) | 8.2, 11 |
+| The core is locked (2026-12-04): `core.lock` lists the 5915 constants the core defines that are not theorems, each with a hash of its type and value; `lake exe corelock --check core.lock` fails on one that is gone or changed and allows what is added. A change to the core is made on purpose, with the lock written again and a row here | 11 |
+| The unit of work on the instruction set is one instruction as the spec has it: one section of chapter 9.7 that describes an instruction, with one file (2026-12-05). Not a row of the coverage tables, which groups up to 25 instructions, and not a form, since the forms of an instruction share one definition. A unit may close in part and leave a row for the rest; the first unit of a group writes what the group shares. The work list is `docs/instructions.md`: 221 units, of which 163 are open or defined in part | 8.3 |
+| A unit of work on the instruction set follows a fixed protocol, `docs/protocol.md` (2026-12-07): an implementer in a worktree of its own, a reviewer of another model family with a fixed prompt, and a merger who judges; a gate of six scripted checks for a unit and a seventh on the merged tree (`scripts/gate.py`); at most two rounds of review; no change to the core in a unit. The forms an instruction has are taken from the syntax blocks of the spec (`scripts/spec.py`) and compared with `ptxas` by a sweep that is not written for the instruction (`scripts/sweep.py`). The protocol changes only between units, with a version | 8.3 |

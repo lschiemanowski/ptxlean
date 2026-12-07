@@ -595,15 +595,16 @@ def strength (o : Op) : Option Sync :=
 /-- **The two operations are morally strong relative to each other** (8.7), for two
 threads: "each operation is strong and specifies a scope that includes the thread
 executing the other operation", "both operations are performed via the same proxy", and
-"they overlap completely". The other way to be morally strong, "the operations are
-related in program order", is not here: this is asked of operations of different agents
-only (`conflicts`). -/
+"they overlap completely". Or, in place of the first, "the operations are related in
+program order": they are of one agent. (`raceFree` asks this of operations of different
+agents only, `conflicts`.) -/
 def morallyStrong (x y : Op) : Bool :=
-  match x.strength, y.strength with
-  | some a, some b =>
-    reaches a.scope x.id x.cluster y.id y.cluster && reaches b.scope y.id y.cluster x.id x.cluster &&
-      x.proxy == y.proxy && x.place == y.place && x.addr == y.addr && x.size == y.size
-  | _, _ => false
+  (x.agent == y.agent ||
+    match x.strength, y.strength with
+    | some a, some b =>
+      reaches a.scope x.id x.cluster y.id y.cluster && reaches b.scope y.id y.cluster x.id x.cluster
+    | _, _ => false) &&
+  x.proxy == y.proxy && x.place == y.place && x.addr == y.addr && x.size == y.size
 
 end Op
 

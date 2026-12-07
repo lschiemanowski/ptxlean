@@ -224,3 +224,6 @@ __marimo__/
 
 # Lake build output and fetched dependencies
 /.lake/
+
+# The output of the gate of a unit (scripts/gate.py)
+/.gate/

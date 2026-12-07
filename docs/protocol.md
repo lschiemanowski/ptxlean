@@ -1,0 +1,253 @@
+# The protocol of a unit
+
+**Version 1** (2026-12-07).
+
+How one unit of work on the instruction set is done, from the row of the work list
+(`docs/instructions.md`) to the merge. Every unit follows it, and its pull request names
+the version it followed.
+
+The principle: whoever writes a definition does not decide that it is right. What a
+script can check, a script checks (the gate, `scripts/gate.py`). The one judgment a
+script cannot make, whether the definition says what the spec says, has a fixed form
+(the review, section 5) and a fixed limit (the stop rules, section 6).
+
+## 1. Roles
+
+| Role | Does | Who |
+|---|---|---|
+| Implementer | writes the unit in a worktree of its own, runs the gate, opens the pull request, answers the findings that are accepted | a fresh Claude session for each unit |
+| Reviewer | reads the section of the spec against the diff, without running anything; every finding with a witness | Astra (`codex exec -s read-only`), a model of another family |
+| Merger | starts the unit, judges the findings, runs the gate of `main` on the merged tree, merges, keeps the work list | the session that runs the loop |
+| User | decides on a change to the core and on a revision of this protocol; reads the status | |
+
+The reviewer sees the section of the spec and the diff, and not the reasoning of the
+implementer. The implementer does not see the review prompt's answers of other units.
+Which Claude model implements is fixed for a run of units and written into the pull
+request; the first units use the strongest one.
+
+## 2. What a unit delivers
+
+For its section, and for nothing else:
+
+1. **The definition**: the instruction's file in `PTXLean/Instructions/`, with what the
+   instruction set asks of every instruction (`Instructions/Common.lean`, and one case in
+   each definition of `Instructions/Set.lean`). Every form of the section is defined, or
+   refused by name: `unsupported` with a reason that says which form and why. The header
+   of the file has the table of what is defined and what is refused, and how each part
+   was checked: against the device, or from the spec only.
+2. **Tests** in `Tests/Instructions/`: for each form that is defined, examples of its
+   result; for each rule of the decoder, an example that is accepted and one that is
+   refused; an example for every finding of the review that was accepted.
+3. **The device.** Where the test device can run the forms: the instruction in the
+   fuzzer (`Harness/InstrFuzz.lean`), and a probe in `scripts/probes/` for what random
+   programs do not reach (edges of the types, special values). Where the device differs
+   from the spec: the form is refused, with the probe and an entry in
+   `docs/deviations.md`. That does not stop the unit.
+4. **The feature rows** (`Instructions/Features.lean`): from which PTX version and on
+   which targets each form is there, from the "PTX ISA Notes" and "Target ISA Notes" of
+   the section.
+5. **The manifest** `units/SECTION.unit` and, where the sweep needs them, the marks
+   `units/SECTION.marks` (`scripts/gate.py` and `scripts/sweep.py` say what they hold).
+6. **Its row** of `docs/instructions.md`: the file, the state, and in the note how the
+   unit was checked and what is refused.
+
+Not asked of a unit: laws of its steps for proofs about kernels
+(`Instructions/Steps.lean`). They are written when a kernel needs them.
+
+A unit **closes in part** where its section is too large: it names the part it defines,
+refuses the rest by name, sets its row to `part` with what is done, and adds a row for
+what is left.
+
+## 3. The steps
+
+1. **Start** (merger). A branch `unit/SECTION-NAME` (`unit/9.7.1.2-sub`) in a worktree
+   of its own, prepared with `scripts/worktree.sh`. The implementer gets the brief of
+   section 7 and the number of the section.
+2. **Implement** (implementer). Read the section (`scripts/spec.py text SECTION`) and
+   the forms it gives (`scripts/spec.py forms SECTION`), then write what section 2 lists.
+3. **Gate** (implementer). `scripts/gate.py SECTION --closing`, until every gate is ok.
+   Three failed runs of the whole gate with no progress between them: stop, and say so.
+4. **Pull request** (implementer). Against `main`, with the template filled in. CI
+   builds, checks the lock and the axioms.
+5. **Review** (merger asks, reviewer answers). The prompt of section 5, with the section
+   of the spec and the diff. The merger judges each finding: a witness is reproduced, by
+   evaluation or on the device, before it is accepted.
+6. **Rework** (implementer). For each accepted finding a correction and a test. Then the
+   gate again. At most two rounds of review (section 6).
+7. **Merge** (merger). The gate of `main` on the tree of the pull request
+   (`python3 MAIN/scripts/gate.py SECTION --closing`, run in the worktree), then the
+   merge, then gate 7 on the merged tree (`scripts/gate.py --full`). The row becomes
+   `done`.
+
+Units of one group run beside each other only after the first of the group, which
+writes what the group shares, is merged.
+
+## 4. The gates
+
+`scripts/gate.py` has the exact rules; this is what each one is for.
+
+| | Gate | Fails when |
+|---|---|---|
+| 1 | scope | the unit changes a protected file (the core, the lock, the gate, CI, this protocol), a file of another unit, or a row of the work list that is not its own |
+| 2 | examples | an example of the unit's tests is false when evaluated |
+| 3 | build | the build fails under the memory cap, a proof is left open, an import crosses a boundary, or a constant rests on an axiom that is not standard |
+| 4 | lock | a definition of the core differs from `core.lock` |
+| 5 | sweep | the decoder and `ptxas` differ on a form of the spec or one near it, unmarked; a form of the spec is not PTX for the decoder; with `--closing`, a form of the spec is still "not defined yet" |
+| 6 | device | a random program differs between the model and the GPU, the programs do not contain the instruction, a probe fails, or recorded results are not reproduced |
+| 7 | full | anything the repository checks fails on the merged tree |
+
+Three things keep the gate from being worked around:
+
+* **The gate that counts is that of `main`**, run by the merger on the tree of the pull
+  request. Gate 1 fails if the unit changed the gate.
+* **The sweep is not written for the instruction.** Its forms come from the syntax
+  blocks of the spec, its operands and the forms near them from fixed rules, and the
+  verdict from `ptxas`. A modifier the implementer forgot shows as a form that is "not
+  defined yet" or "not PTX for the decoder".
+* **A mark is read.** Every line of a marks file has a reason, the reviewer is asked
+  whether it is true, and a mark that covers nothing is an error.
+
+What the gate does not show, so that nobody reads more into it:
+
+* The sweep is about which forms are PTX, not about what they do.
+* Its operands are atoms and lists of one register. Operands with more structure
+  (`call`, the matrices of `mma`) are covered by the hand-written cases of
+  `scripts/probes/instructions.sh`.
+* It asks one target and one version (`sm_120`, PTX 9.2). A form of a later version, or
+  of a target the test device is not, is checked from the spec only.
+* Gate 6 shows that the fuzzer's programs contain the instruction, not that they contain
+  each of its forms. Which forms the device has run is what the header of the file and
+  the probes say, and the reviewer is asked about it.
+
+## 5. The review
+
+One prompt for every unit. The merger fills in the three paths and nothing else.
+
+```
+You are the reviewer of one unit of PTXLean, a Lean 4 formalization of NVIDIA's PTX ISA
+(versions 7.0 to 9.5), written from the specification. Read only; run nothing; edit
+nothing.
+
+The unit is section {SECTION} of the spec. Its text is in {SPEC_TEXT}. The change under
+review is the diff in {DIFF}. The files of the repository are there to be read:
+PTXLean/Instructions/Common.lean says what an instruction file consists of, and
+docs/protocol.md what a unit has to deliver.
+
+The project's rules for a definition: it follows the spec. Where ptxas accepts more than
+the spec, it follows the spec; where the test device does something else than the spec
+says, the form is not defined (unsupported) and docs/deviations.md records it. What the
+spec leaves undefined has no defined result; what it leaves unspecified is an answer of
+the oracle.
+
+Answer these questions in this order. For each, either findings or the words "No
+findings".
+
+1. Forms. Is there a form of the section's syntax (a modifier, a type, an operand
+   shape) that the decoder neither accepts nor refuses by name?
+2. Meaning. Is there an input for which the definition gives a result the section does
+   not allow? Check each form that is defined against "Description", "Semantics" and
+   "Notes", at the edges of its types.
+3. Undefined and unspecified. Where the section says undefined, unspecified,
+   unpredictable or implementation-specific: does the definition give a defined result
+   there?
+4. Versions and targets. Do the feature rows say what "PTX ISA Notes" and "Target ISA
+   Notes" say?
+5. Refusals. Is a form refused for a reason that is not true?
+6. Claims. Does the header of the file, the row of the work list or the pull request
+   claim a check (a test, a probe, a comparison with the device) that the diff does not
+   contain?
+7. Marks. Is the reason of a line of the marks file not true?
+
+Every finding has:
+- a grade: P1, a wrong meaning (the definition gives a result the spec does not allow,
+  or a defined result where the spec gives none, or accepts what is not PTX); P2,
+  something missing or a wrong claim; P3, wording;
+- for P1 and P2 a witness: the instruction as PTX text, the inputs, what the definition
+  gives, what the spec says, with the file and line of both.
+
+Do not report style, naming or anything outside the unit. If you could not check
+something, say which and why.
+```
+
+How the findings are judged:
+
+* A finding is **accepted** when the merger has reproduced its witness: evaluated the
+  definition on the inputs, or run the instruction on the device.
+* A finding that is **not accepted** gets one line in the pull request saying why.
+* Every accepted P1 and P2 becomes a test of the unit, so that from then on the gate
+  holds it.
+* A finding about the core, or about another unit, is not worked in the unit. It goes
+  to the merger's list for the user.
+
+## 6. Stop rules
+
+* **Two rounds of review at most.** A unit is merged when the gate of `main` is ok and
+  the last round has no accepted P1. Accepted P2 findings are worked in or, if they are
+  about a form, the form is refused by name. If the second round still has an accepted
+  P1, the unit is not merged as `done`: the forms concerned are refused by name, the row
+  says so, and the merger reports it.
+* **The core is not changed in a unit.** If an instruction cannot be defined on the core
+  as it is, the unit stops for those forms: they are refused by name, the row gets the
+  state `later` or a note, and the merger puts the question to the user. A change to the
+  core is a decision of the user, with the lock written again (`docs/design.md`, 11).
+* **A deviation of the device does not stop a unit.** The form is refused, with a probe
+  and an entry in `docs/deviations.md`.
+* **Three runs of the gate without progress stop the implementer**, who reports what
+  fails instead of trying further.
+* **Nothing is weakened to pass.** No test is deleted or loosened, no mark is added
+  without a true reason, and no form is refused only because its definition is hard:
+  the reason of a refusal names what the core or the device lacks.
+
+## 7. The brief of the implementer
+
+The merger gives this to the session that implements, with the section filled in.
+
+```
+You implement one unit of PTXLean: section {SECTION} of the PTX ISA spec, in this
+worktree, on the branch unit/{SECTION}-{NAME}. Follow docs/protocol.md, version 1.
+
+Read first: docs/protocol.md; the row of the section in docs/instructions.md;
+PTXLean/Instructions/Common.lean and PTXLean/Instructions/Set.lean (what an instruction
+file consists of and where it is put into the set); one finished file of the same kind
+as a model, with its tests; and the section itself: scripts/spec.py text {SECTION} and
+scripts/spec.py forms {SECTION}.
+
+Deliver what section 2 of the protocol lists. Then run scripts/gate.py {SECTION}
+--closing until every gate is ok, and open a pull request against main with the
+template filled in.
+
+Rules that are not negotiable:
+- Do not change anything under PTXLean/Core, core.lock, the gate, CI or the protocol. If
+  the instruction cannot be defined on the core as it is, refuse those forms by name and
+  say so in the pull request.
+- Every build is capped: systemd-run --user --scope -q -p MemoryMax=24G -p
+  MemorySwapMax=0 lake build. Evaluate new examples with scripts/check-examples.sh
+  before building them: a false `decide +kernel` can take all the memory there is.
+- No well-founded recursion in a definition that a test checks with `decide +kernel`.
+- Never run `lake update` or `lake exe cache get` in this worktree, and do not build the
+  libraries over the reals.
+- The GPU is shared. Run device programs only through the gate and the probes, which
+  take the lock, and touch no other process on the machine.
+- Follow the spec. Where ptxas accepts more than the spec, follow the spec and mark it.
+  Where the device differs from the spec, refuse the form and record the deviation.
+- Do not weaken a test or the gate to pass, and do not state a check you did not run.
+  If the gate fails three times without progress, stop and report what fails.
+
+Your last message says: what is defined, what is refused and why, which forms were run
+on the device and which are from the spec only, what the gate printed, and anything you
+are unsure of.
+```
+
+## 8. Revising the protocol
+
+* The protocol changes only between units, in a commit of its own that raises the
+  version and adds a line below with the reason. A unit that has started finishes under
+  the version it started with.
+* A revision is planned after the first three units, which test the protocol more than
+  the instructions.
+* A change to the gate (`scripts/gate.py`, `scripts/sweep.py`, `scripts/spec.py`) is a
+  revision of the protocol.
+
+| Version | Date | What changed, and why |
+|---|---|---|
+| 1 | 2026-12-07 | The first version. |

@@ -68,3 +68,23 @@ root = "Harness.InstrFuzz"
 [[lean_exe]]
 name = "dotcheck"
 root = "Harness.DotCheck"
+
+# `lake exe corelock`: what the core defines, held against `core.lock` (the lock of the
+# core). It reads the compiled core, so build first.
+[[lean_exe]]
+name = "corelock"
+root = "Harness.CoreLock"
+supportInterpreter = true
+
+# `lake exe sweepmodel`: what the model says of candidate instructions, for
+# `scripts/sweep.py`, which compares the decoder with `ptxas` on the forms of the spec.
+[[lean_exe]]
+name = "sweepmodel"
+root = "Harness.SweepModel"
+
+# `lake exe axioms`: every constant of the libraries rests on the standard axioms only.
+# It reads the build, so build first.
+[[lean_exe]]
+name = "axioms"
+root = "Harness.Axioms"
+supportInterpreter = true

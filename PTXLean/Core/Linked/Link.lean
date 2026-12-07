@@ -521,6 +521,8 @@ def globals (decls : List VarDecl) : Except LinkError (List VarDecl × List (Str
 that `f` is the first item for the function, the one that fixes its linkage. -/
 def clash (first : Bool) (f g : Function) : Option LinkError :=
   if !f.sameSignature g then some (.inconsistentPrototypes f.name)
+  -- the attributes of a function are the same wherever it is declared (5.4.8)
+  else if f.attrs != g.attrs then some (.inconsistentPrototypes f.name)
   else if f.body.isSome then some (.duplicateName "" f.name)
   else if first && f.linkage == .extern && g.body.isSome then some (.externDefined f.name)
   else if first && !(g.linkage == f.linkage || (g.linkage == .none && f.linkage != .extern)) then

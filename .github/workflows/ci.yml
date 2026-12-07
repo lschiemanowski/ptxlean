@@ -27,6 +27,17 @@ jobs:
       - name: Build core, instructions and kernels, run the checked examples
         run: lake build
 
+      # The lock of the core: no definition under PTXLean/Core differs from core.lock.
+      # Lemmas and new definitions can be added; a change to a locked one fails here
+      # (docs/design.md, section 11, says how the core is changed on purpose).
+      - name: Check the lock of the core
+        run: lake exe corelock --check core.lock
+
+      # No constant of the libraries rests on more than the standard axioms: no proof
+      # left open, no `native_decide`, no axiom of the project's own.
+      - name: Check the axioms
+        run: lake exe axioms PTXLean.Instructions Kernels Tests
+
       - name: Fetch the Mathlib build cache
         run: lake exe cache get
 

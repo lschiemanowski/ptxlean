@@ -1,0 +1,417 @@
+# The instructions: the work list
+
+What is left to do on the instruction set, one row for each unit of work. The loop that
+completes the instruction set takes its units from here, and it is finished when no row
+is `open` or `part`.
+
+## 1. The unit
+
+**A unit is one instruction as the spec has it: one section of chapter 9.7 that describes
+an instruction** (decided 2026-12-05; `docs/design.md`, decision log). `add` is four
+units: integer (9.7.1.1), floating point (9.7.3.3), half precision (9.7.4.1) and mixed
+precision (9.7.5.1).
+
+Not a row of `docs/coverage.md`: a row groups instructions by what they need of the core,
+and the first one has 25. Not a form (one spelling the assembler accepts, of which
+`scripts/probes/instructions.sh` has 2,769 cases): the forms of an instruction share one
+definition.
+
+What a unit delivers, how it is checked and who does what is in `docs/protocol.md`. Its
+gate is `scripts/gate.py SECTION`, and the files it claims are in its manifest,
+`units/SECTION.unit`.
+
+Three rules around that:
+
+* **The sections that describe and do not instruct belong to the units that read them.**
+  The matrix fragments of 9.7.16.5.1 to 13 are read by the unit of `mma`; the phases of an
+  `mbarrier` by the units of its operations. Section 3 lists them.
+* **A unit may close in part.** Where a section is too large for one unit (`ld`, `st`,
+  `cvt`, `mma`), the unit names the part it defines, refuses the rest by name, and adds a
+  row here for what is left.
+* **The first unit of a group writes what the group shares**, as `Floats.lean` is shared by
+  the floating-point instructions, and runs alone. The others of the group follow, and
+  can run beside each other.
+
+## 2. How to read the tables
+
+| State | |
+|---|---|
+| `open` | No definition. The core has what the instruction needs. |
+| `part` | A file defines a part of it (a pilot). The header of the file says which. Whether every form of the section is defined or refused by name is what its unit establishes. |
+| `done` | Every form of the section is defined or refused by name, and the unit has passed its gate. The row then says how it was checked: against the device, or from the spec only. |
+| `later` | Outside this version: the instruction needs something the locked core does not have (`docs/design.md`, 11; `docs/coverage.md`, 4 and 5a). Refused by name until the core is opened for it. |
+| `outside` | Outside what the machine of the model is (another device, the host, a debugger; `docs/coverage.md`, 5). Refused by name, with no plan to change that. |
+
+A note "forms outside" on an `open` or `part` row: some forms of the section are outside
+this version and are refused by name; the rest is the unit.
+
+The test device is the RTX 5090 with CUDA 13.2, whose `ptxas` takes PTX up to 9.2. "Not
+on the test device" marks what it cannot run, so that a definition can be checked from
+the spec only.
+
+State on 2026-12-05: 221 units, of which 110 were `open`, 53 `part`, 34 `later` and 24
+`outside`, so 163 are the work of the loop. `scripts/gate.py --status` counts the rows as
+they are now; a unit changes its own row and no count.
+
+## 3. Sections of chapter 9.7 that are not units
+
+| Sections | What they are | Read by |
+|---|---|---|
+| 9.7.10.28, 9.7.10.28.3 to 6, 9.7.11.5, 9.7.15.16, 9.7.16.4 to 6, 9.7.17.5 to 7, 9.7.18.7 to 12, 9.7.20.1, 9.7.20.2 | headings of groups | |
+| 9.7.10.1, 9.7.10.2 | cache operators and eviction hints | `ld`, `st`, `prefetch`, `createpolicy` |
+| 9.7.10.28.1, 9.7.10.28.2 | completion mechanisms of asynchronous copies, the async proxy | the copies; `Core/Trace` |
+| 9.7.10.28.5.1, 9.7.10.28.5.2 | restrictions and overrides of tensor copies | the tensor copies |
+| 9.7.11.1 to 9.7.11.4 | fabric handles and completion | the fabric operations |
+| 9.7.12.1, 9.7.12.2 | texturing modes, mipmaps | the texture instructions |
+| 9.7.14.1, 9.7.14.2 | `{}` and `@`: blocks and guards | the core (`Syntax`, `Step`) |
+| 9.7.15.16.1 to 11 | the `mbarrier` object | the `mbarrier` operations; `Core/Memory/Mbarrier.lean` |
+| 9.7.16.1 to 9.7.16.3, 9.7.16.4.1, 9.7.16.4.2, 9.7.16.5.1 to 13, 9.7.16.6.1, 9.7.16.6.2 | shapes, types, block scaling, fragments and storage of the matrices | `wmma`, `mma`, `mma.sp` |
+| 9.7.17.1 to 9.7.17.4, 9.7.17.5.1, 9.7.17.6.1, 9.7.17.6.2 | warpgroups, fragments, layouts and descriptors | `wgmma` |
+| 9.7.18.1 to 9.7.18.6, 9.7.18.8.1, 9.7.18.8.2, 9.7.18.9.1, 9.7.18.10.1 to 9 | Tensor Memory, shapes, descriptors, the consistency model, layouts | `tcgen05` |
+
+## 4. The units
+
+### 9.7.1 Integer arithmetic
+
+Shared: nothing yet beyond `Common.lean`. Needs registers only; `div` and `rem` by zero
+give "an unspecified, machine-specific value", an answer of the oracle.
+
+| Section | Instruction | File | State | Note |
+|---|---|---|---|---|
+| 9.7.1.1 | `add` | `Add.lean` | part | |
+| 9.7.1.2 | `sub` | | open | |
+| 9.7.1.3 | `mul` | | open | |
+| 9.7.1.4 | `mad` | | open | |
+| 9.7.1.5 | `clmad` | | open | |
+| 9.7.1.6 | `mul24` | | open | |
+| 9.7.1.7 | `mad24` | | open | |
+| 9.7.1.8 | `sad` | | open | |
+| 9.7.1.9 | `div` | | open | by zero: the oracle |
+| 9.7.1.10 | `rem` | | open | by zero: the oracle |
+| 9.7.1.11 | `abs` | | open | |
+| 9.7.1.12 | `neg` | | open | |
+| 9.7.1.13 | `min` | | open | |
+| 9.7.1.14 | `max` | | open | |
+| 9.7.1.15 | `popc` | | open | |
+| 9.7.1.16 | `clz` | | open | |
+| 9.7.1.17 | `bfind` | | open | |
+| 9.7.1.18 | `fns` | | open | |
+| 9.7.1.19 | `brev` | | open | |
+| 9.7.1.20 | `bfe` | | open | |
+| 9.7.1.21 | `bfi` | | open | |
+| 9.7.1.22 | `szext` | `Szext.lean` | part | |
+| 9.7.1.23 | `bmsk` | | open | |
+| 9.7.1.24 | `dp4a` | | open | |
+| 9.7.1.25 | `dp2a` | | open | |
+
+### 9.7.2 Extended-precision integer arithmetic
+
+Needs registers and the carry flag.
+
+| Section | Instruction | File | State | Note |
+|---|---|---|---|---|
+| 9.7.2.1 | `add.cc` | `Addc.lean` | part | one file with `addc` |
+| 9.7.2.2 | `addc` | `Addc.lean` | part | |
+| 9.7.2.3 | `sub.cc` | `Subc.lean` | part | one file with `subc` |
+| 9.7.2.4 | `subc` | `Subc.lean` | part | |
+| 9.7.2.5 | `mad.cc` | | open | |
+| 9.7.2.6 | `madc` | | open | |
+
+### 9.7.3 Floating point
+
+Shared: `Floats.lean` (`.ftz`, `.sat`, a NaN as a choice of the oracle, an approximate
+result within a bound, fusion).
+
+| Section | Instruction | File | State | Note |
+|---|---|---|---|---|
+| 9.7.3.1 | `testp` | | open | |
+| 9.7.3.2 | `copysign` | | open | |
+| 9.7.3.3 | `add` | `AddFloat.lean` | part | |
+| 9.7.3.4 | `sub` | | open | fusion without a rounding modifier |
+| 9.7.3.5 | `mul` | `Mul.lean` | part | |
+| 9.7.3.6 | `fma` | `Fma.lean` | part | |
+| 9.7.3.7 | `mad` | | open | |
+| 9.7.3.8 | `div` | | open | `.approx` and `.full`: a bound |
+| 9.7.3.9 | `abs` | | open | |
+| 9.7.3.10 | `neg` | | open | |
+| 9.7.3.11 | `min` | | open | |
+| 9.7.3.12 | `max` | | open | |
+| 9.7.3.13 | `rcp` | `Rcp.lean` | part | |
+| 9.7.3.14 | `rcp.approx.ftz.f64` | | open | a bound |
+| 9.7.3.15 | `sqrt` | | open | `.approx`: a bound |
+| 9.7.3.16 | `rsqrt` | | open | a bound |
+| 9.7.3.17 | `rsqrt.approx.ftz.f64` | | open | a bound |
+| 9.7.3.18 | `sin` | | open | a bound |
+| 9.7.3.19 | `cos` | | open | a bound |
+| 9.7.3.20 | `lg2` | | open | a bound |
+| 9.7.3.21 | `ex2` | | open | a bound |
+| 9.7.3.22 | `tanh` | | open | a bound |
+
+### 9.7.4 Half-precision floating point
+
+As 9.7.3, in each element of a packed type.
+
+| Section | Instruction | File | State | Note |
+|---|---|---|---|---|
+| 9.7.4.1 | `add` | `AddHalf.lean` | part | |
+| 9.7.4.2 | `sub` | | open | |
+| 9.7.4.3 | `mul` | `MulHalf.lean` | part | |
+| 9.7.4.4 | `fma` | | open | |
+| 9.7.4.5 | `neg` | | open | |
+| 9.7.4.6 | `abs` | | open | |
+| 9.7.4.7 | `min` | | open | |
+| 9.7.4.8 | `max` | | open | |
+| 9.7.4.9 | `tanh` | | open | a bound |
+| 9.7.4.10 | `ex2` | | open | a bound |
+
+### 9.7.5 Mixed-precision floating point
+
+| Section | Instruction | File | State | Note |
+|---|---|---|---|---|
+| 9.7.5.1 | `add` | `AddMixed.lean` | part | |
+| 9.7.5.2 | `sub` | | open | |
+| 9.7.5.3 | `fma` | | open | |
+| 9.7.5.4 | `mul` | | open | |
+
+### 9.7.6 Alternate floating-point formats
+
+The first unit writes the numbers of the formats (`.e4m3` and the like), outside the core
+or as an addition to `Core/Float` that changes nothing there.
+
+| Section | Instruction | File | State | Note |
+|---|---|---|---|---|
+| 9.7.6.1 | `add` | | open | |
+| 9.7.6.2 | `sub` | | open | |
+| 9.7.6.3 | `mul` | | open | |
+| 9.7.6.4 | `fma` | | open | |
+
+### 9.7.7 and 9.7.8 Comparison and selection
+
+| Section | Instruction | File | State | Note |
+|---|---|---|---|---|
+| 9.7.7.1 | `set` | | open | |
+| 9.7.7.2 | `setp` | `Setp.lean` | part | |
+| 9.7.7.3 | `selp` | | open | |
+| 9.7.7.4 | `slct` | | open | |
+| 9.7.8.1 | half precision `set` | | open | |
+| 9.7.8.2 | half precision `setp` | | open | |
+
+### 9.7.9 Logic and shift
+
+| Section | Instruction | File | State | Note |
+|---|---|---|---|---|
+| 9.7.9.1 | `and` | | open | |
+| 9.7.9.2 | `or` | | open | |
+| 9.7.9.3 | `xor` | | open | |
+| 9.7.9.4 | `not` | | open | |
+| 9.7.9.5 | `cnot` | | open | |
+| 9.7.9.6 | `lop3` | | open | |
+| 9.7.9.7 | `shf` | | open | |
+| 9.7.9.8 | `shl` | | open | |
+| 9.7.9.9 | `shr` | | open | |
+
+### 9.7.10 Data movement and conversion
+
+Shared by the memory instructions: `Address.lean` (the address operand, the qualifiers of
+an access).
+
+| Section | Instruction | File | State | Note |
+|---|---|---|---|---|
+| 9.7.10.3 | `mov` | `Mov.lean` | part | |
+| 9.7.10.4 | `mov`, packing and unpacking a vector | `Mov.lean` | part | one file with 9.7.10.3 |
+| 9.7.10.5 | `shfl` (removed) | `Shfl.lean` | part | decoded, not executed |
+| 9.7.10.6 | `shfl.sync` | `Shfl.lean` | part | |
+| 9.7.10.7 | `prmt` | | open | |
+| 9.7.10.8 | `ld` | `Ld.lean` | part | forms outside: `.mmio`, `.unified`, `.proxy::readonly` |
+| 9.7.10.9 | `ld.global.nc` | | open | a load from memory no thread of the launch writes, else undefined (coverage, decision 6) |
+| 9.7.10.10 | `ldu` | | later | the promise that the warp agrees is not built (coverage, decision 4) |
+| 9.7.10.11 | `st` | `St.lean` | part | forms outside: `.mmio` |
+| 9.7.10.12 | `st.async` | | later | |
+| 9.7.10.13 | `multimem.st.async` | | outside | memory of other devices |
+| 9.7.10.14 | `st.bulk` | | open | `ptxas` takes it from `sm_100` |
+| 9.7.10.15 | `multimem.ld_reduce`, `multimem.st`, `multimem.red` | | outside | memory of other devices |
+| 9.7.10.16 | `prefetch`, `prefetchu` | | open | no effect; forms outside: `valid_addr` |
+| 9.7.10.17 | `applypriority` | | open | no effect |
+| 9.7.10.18 | `applypriority.async.bulk` | | later | |
+| 9.7.10.19 | `applypriority.async.bulk.tensor` | | later | |
+| 9.7.10.20 | `discard` | `Discard.lean` | part | |
+| 9.7.10.21 | `createpolicy` | | open | the bits of the result: the oracle |
+| 9.7.10.22 | `isspacep` | | open | |
+| 9.7.10.23 | `cvta` | | open | |
+| 9.7.10.24 | `cvt` | `Cvt.lean` | part | integers only so far |
+| 9.7.10.25 | `cvt.pack` | | open | |
+| 9.7.10.26 | `mapa` | | open | |
+| 9.7.10.27 | `getctarank` | | open | |
+| 9.7.10.28.3.1 | `cp.async` | `CpAsync.lean` | part | |
+| 9.7.10.28.3.2 | `cp.async.commit_group` | `CpAsync.lean` | part | |
+| 9.7.10.28.3.3 | `cp.async.wait_group`, `cp.async.wait_all` | `CpAsync.lean` | part | |
+| 9.7.10.28.4.1 | `cp.async.bulk` | `CpAsync.lean` | part | defined: global to the shared memory of the CTA, tracked by an `mbarrier`. Forms outside: a bulk group, `.multicast`, another CTA's `mbarrier`, `.ignore_oob` |
+| 9.7.10.28.4.2 | `cp.reduce.async.bulk` | | later | |
+| 9.7.10.28.4.3 | `cp.async.bulk.prefetch` | | open | no effect |
+| 9.7.10.28.4.4 | `multimem.cp.async.bulk` | | outside | memory of other devices |
+| 9.7.10.28.4.5 | `multimem.cp.reduce.async.bulk` | | outside | memory of other devices |
+| 9.7.10.28.5.3 | `cp.async.bulk.tensor` | | later | |
+| 9.7.10.28.5.4 | `cp.reduce.async.bulk.tensor` | | later | |
+| 9.7.10.28.5.5 | `cp.async.bulk.prefetch.tensor` | | later | reads a tensor map |
+| 9.7.10.28.6.1 | `cp.async.bulk.commit_group` | | later | bulk groups |
+| 9.7.10.28.6.2 | `cp.async.bulk.wait_group` | | later | bulk groups |
+| 9.7.10.29 | `tensormap.replace` | | later | |
+| 9.7.10.30 | `tensormap.query.alloc_class_large` | | later | |
+| 9.7.10.31 | `spcompress` | | open | |
+| 9.7.10.32 | `spdecompress` | | open | |
+
+### 9.7.11 Fabric instructions (PTX 9.3)
+
+Not on the test device: `ptxas` of CUDA 13.2 does not know them.
+
+| Section | Instruction | File | State | Note |
+|---|---|---|---|---|
+| 9.7.11.5.1 | `fabric.try_get` | | outside | |
+| 9.7.11.5.2 | `fabric.try_put` | | outside | |
+| 9.7.11.5.3 | `fabric.try_red` | | outside | |
+| 9.7.11.5.4 | `fabric.try_pullred` | | outside | |
+| 9.7.11.5.5 | `fabric.submit` | | outside | |
+| 9.7.11.5.6 | `fabric.wait` | | outside | |
+| 9.7.11.5.7 | `fabric.try_get.async.tensor` | | outside | |
+| 9.7.11.5.8 | `fabric.try_put.async.tensor` | | outside | |
+| 9.7.11.5.9 | `fabric.try_red.async.tensor` | | outside | |
+| 9.7.11.5.10 | `fabric.try_atom` | | outside | |
+
+### 9.7.12 and 9.7.13 Textures and surfaces
+
+| Section | Instruction | File | State | Note |
+|---|---|---|---|---|
+| 9.7.12.3 | `tex` | | outside | |
+| 9.7.12.4 | `tld4` | | outside | |
+| 9.7.12.5 | `txq` | | outside | |
+| 9.7.12.6 | `istypep` | | outside | |
+| 9.7.13.1 | `suld` | | outside | |
+| 9.7.13.2 | `sust` | | outside | |
+| 9.7.13.3 | `sured` | | outside | |
+| 9.7.13.4 | `suq` | | outside | |
+
+### 9.7.14 Control flow
+
+| Section | Instruction | File | State | Note |
+|---|---|---|---|---|
+| 9.7.14.3 | `bra` | `Bra.lean` | part | forms outside: `.uni` (coverage, decision 4) |
+| 9.7.14.4 | `brx.idx` | | open | forms outside: `.uni` |
+| 9.7.14.5 | `call` | `Call.lean` | part | forms outside: `.uni` |
+| 9.7.14.6 | `ret` | `Ret.lean` | part | |
+| 9.7.14.7 | `exit` | `Trap.lean` | part | one file with `trap` |
+
+### 9.7.15 Parallel synchronization and communication
+
+| Section | Instruction | File | State | Note |
+|---|---|---|---|---|
+| 9.7.15.1 | `bar`, `barrier` | `Bar.lean` | part | forms outside: an aligned barrier under a guard; a count at an unaligned instruction where a lane has exited |
+| 9.7.15.2 | `bar.warp.sync` | `Bar.lean` | part | refused so far; readiness with an exited lane in the mask is open (`TODO.md`) |
+| 9.7.15.3 | `barrier.cluster` | `Bar.lean` | part | |
+| 9.7.15.4 | `membar`, `fence` | `Fence.lean` | part | |
+| 9.7.15.5 | `atom` | `Atom.lean` | part | `.add` so far |
+| 9.7.15.6 | `red` | | open | |
+| 9.7.15.7 | `red.async` | | later | |
+| 9.7.15.8 | `multimem.red.async` | | outside | memory of other devices |
+| 9.7.15.9 | `vote` (removed) | `Vote.lean` | part | decoded, not executed |
+| 9.7.15.10 | `vote.sync` | `Vote.lean` | part | |
+| 9.7.15.11 | `match.sync` | | open | |
+| 9.7.15.12 | `activemask` | `Activemask.lean` | part | |
+| 9.7.15.13 | `redux.sync` | | open | |
+| 9.7.15.14 | `griddepcontrol` | | open | no effect, under the assumption that the launch is alone |
+| 9.7.15.15 | `elect.sync` | | open | which thread is elected: a probe, or a number the launch lists |
+| 9.7.15.16.12 | `mbarrier.init` | `Mbarrier.lean` | part | forms outside in all of 9.7.15.16: `.layout::v1`, an object of another CTA |
+| 9.7.15.16.13 | `mbarrier.inval` | `Mbarrier.lean` | part | |
+| 9.7.15.16.14 | `mbarrier.expect_tx` | `Mbarrier.lean` | part | |
+| 9.7.15.16.15 | `mbarrier.complete_tx` | `Mbarrier.lean` | part | |
+| 9.7.15.16.16 | `mbarrier.arrive` | `Mbarrier.lean` | part | |
+| 9.7.15.16.17 | `mbarrier.arrive_drop` | `Mbarrier.lean` | part | |
+| 9.7.15.16.18 | `cp.async.mbarrier.arrive` | `CpAsync.lean` | part | |
+| 9.7.15.16.19 | `mbarrier.test_wait`, `mbarrier.try_wait` | `Mbarrier.lean` | part | |
+| 9.7.15.16.20 | `mbarrier.pending_count` | `Mbarrier.lean` | part | |
+| 9.7.15.16.21 | `mbarrier.check_layout` | `Mbarrier.lean` | part | |
+| 9.7.15.17 | `tensormap.cp_fenceproxy` | | later | |
+| 9.7.15.18 | `clusterlaunchcontrol.try_cancel` | | later | a launch would not consist of the threads the core starts |
+| 9.7.15.19 | `clusterlaunchcontrol.query_cancel` | | later | |
+
+### 9.7.16 Warp-level matrix multiply-accumulate
+
+Needs the whole warp at one instruction; floating-point results with the bound a launch
+lists.
+
+| Section | Instruction | File | State | Note |
+|---|---|---|---|---|
+| 9.7.16.4.3 | `wmma.load` | | open | |
+| 9.7.16.4.4 | `wmma.store` | | open | |
+| 9.7.16.4.5 | `wmma.mma` | | open | |
+| 9.7.16.5.14 | `mma` | `Mma.lean`, `MmaFloat.lean` | part | two forms so far; every shape and type, block scaling. Forms outside: a warp that is not full |
+| 9.7.16.5.15 | `ldmatrix` | | open | |
+| 9.7.16.5.16 | `stmatrix` | | open | |
+| 9.7.16.5.17 | `movmatrix` | | open | |
+| 9.7.16.6.3 | `mma.sp`, `mma.sp::ordered_metadata` | | open | |
+
+### 9.7.17 Asynchronous warpgroup-level matrix multiply-accumulate
+
+Not on the test device: `ptxas` takes these for `sm_90a` only. The core has no warpgroup
+and no operation in flight that writes registers (coverage, decision 2).
+
+| Section | Instruction | File | State | Note |
+|---|---|---|---|---|
+| 9.7.17.5.2 | `wgmma.mma_async` | | later | |
+| 9.7.17.6.3 | `wgmma.mma_async.sp` | | later | |
+| 9.7.17.7.1 | `wgmma.fence` | | later | |
+| 9.7.17.7.2 | `wgmma.commit_group` | | later | |
+| 9.7.17.7.3 | `wgmma.wait_group` | | later | |
+
+### 9.7.18 TensorCore, fifth generation
+
+Not on the test device: `ptxas` takes these for `sm_100a`. The core has no Tensor Memory
+(coverage, decision 3).
+
+| Section | Instruction | File | State | Note |
+|---|---|---|---|---|
+| 9.7.18.7.1 | `tcgen05.alloc`, `tcgen05.dealloc`, `tcgen05.relinquish_alloc_permit` | | later | |
+| 9.7.18.8.3 | `tcgen05.ld` | | later | |
+| 9.7.18.8.4 | `tcgen05.st` | | later | |
+| 9.7.18.8.5 | `tcgen05.wait` | | later | |
+| 9.7.18.9.2 | `tcgen05.cp` | | later | |
+| 9.7.18.9.3 | `tcgen05.shift` | | later | |
+| 9.7.18.10.10.1 | `tcgen05.mma` | | later | |
+| 9.7.18.10.10.2 | `tcgen05.mma.sp` | | later | |
+| 9.7.18.10.10.3 | `tcgen05.mma.ws` | | later | |
+| 9.7.18.10.10.4 | `tcgen05.mma.ws.sp` | | later | |
+| 9.7.18.11.1 | `tcgen05.fence` | | later | |
+| 9.7.18.12.1 | `tcgen05.commit` | | later | |
+
+### 9.7.19 Stack manipulation
+
+| Section | Instruction | File | State | Note |
+|---|---|---|---|---|
+| 9.7.19.1 | `stacksave` | `Stack.lean` | part | |
+| 9.7.19.2 | `stackrestore` | `Stack.lean` | part | |
+| 9.7.19.3 | `alloca` | `Stack.lean` | part | |
+
+### 9.7.20 Video instructions
+
+Needs registers only. Forms outside in all of them: an operand with a byte selector.
+
+| Section | Instruction | File | State | Note |
+|---|---|---|---|---|
+| 9.7.20.1.1 | `vadd`, `vsub`, `vabsdiff`, `vmin`, `vmax` | | open | |
+| 9.7.20.1.2 | `vshl`, `vshr` | | open | |
+| 9.7.20.1.3 | `vmad` | | open | |
+| 9.7.20.1.4 | `vset` | | open | |
+| 9.7.20.2.1 | `vadd2`, `vsub2`, `vavrg2`, `vabsdiff2`, `vmin2`, `vmax2` | | open | |
+| 9.7.20.2.2 | `vset2` | | open | |
+| 9.7.20.2.3 | `vadd4`, `vsub4`, `vavrg4`, `vabsdiff4`, `vmin4`, `vmax4` | | open | |
+| 9.7.20.2.4 | `vset4` | | open | |
+
+### 9.7.21 Miscellaneous
+
+| Section | Instruction | File | State | Note |
+|---|---|---|---|---|
+| 9.7.21.1 | `brkpt` | | outside | a debugger |
+| 9.7.21.2 | `nanosleep` | | open | no effect |
+| 9.7.21.3 | `pmevent` | | open | no effect |
+| 9.7.21.4 | `trap` | `Trap.lean` | part | |
+| 9.7.21.5 | `setmaxnreg` | | later | blocks on a pool of the CTA (coverage, decision 3) |
+| 9.7.21.6 | `trace.mark` | | open | no effect; forms outside: a metadata label |

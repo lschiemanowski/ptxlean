@@ -215,12 +215,20 @@ namespace LFunction
 
 variable {Form : Type u}
 
-/-- The function has the signature of the prototype, and both or neither say `.noreturn`:
-a prototype with it "indicates that the function does not return to the caller function"
-(11.4.3), which is the function's to say. -/
+/-- The directives that are part of a prototype: `.noreturn` and the two that say how many
+registers the function preserves (11.4.3, 11.5.8, 11.5.9). -/
+def _root_.PTX.Tuning.promised (ts : List Tuning) : List Tuning :=
+  ts.filter fun t =>
+    t.name == "noreturn" || t.name == "abi_preserve" || t.name == "abi_preserve_control"
+
+/-- The function has the signature of the prototype, and the two say the same directives
+of a prototype: one with `.noreturn` "indicates that the function does not return to the
+caller function" (11.4.3), and the numbers of registers a function preserves are what its
+caller relies on. A call through a prototype the function does not have is undefined. -/
 def hasSignature (f : LFunction Form) (p : Prototype) : Bool :=
   f.signature?.isSome && f.signature? == p.signature? &&
-    (f.tuning.any (·.name == "noreturn") == p.tuning.any (·.name == "noreturn"))
+    (Tuning.promised f.tuning).all ((Tuning.promised p.tuning).contains ·) &&
+    (Tuning.promised p.tuning).all ((Tuning.promised f.tuning).contains ·)
 
 end LFunction
 
@@ -233,9 +241,11 @@ which cuts it, and `ptxas` takes and cuts a call argument too.
   type of `n` bits the value is from 0 to `2^n - 1`, for a signed one from `-2^(n-1)` to
   `2^(n-1) - 1`, and for a type of bits either. So `-1` cannot be passed for a `.u32`
   parameter and can for `.s32` and `.b32`; `0xffffffff` can for `.u32` and `.b32` and
-  not for `.s32`; `0x123456789` for none of them.
-* A double constant for a `.f32` parameter is rounded; a finite one that rounds to an
-  infinity is not a number of the type.
+  not for `.s32`; `0x123456789` for none of them. For a type of more than 64 bits a
+  negative constant is none: its bits are extended with zeros (`Const.toBits?`).
+* A double constant for a `.f32` parameter is one only if it is a number of single
+  precision, exactly; a NaN is none. (Where an instruction takes such a constant it is
+  rounded, 4.5.2; a call asks for more.)
 * Otherwise, what `Const.toBits?` converts. -/
 def _root_.PTX.Const.represented (c : Const) (t : DataType) : Bool :=
   (c.toBits? t).isSome &&
@@ -244,17 +254,18 @@ def _root_.PTX.Const.represented (c : Const) (t : DataType) : Bool :=
     t == .pred ||
       (if t.elem.isSignedInt then
         decide (-(2 ^ (t.width - 1) : Int) ≤ v.toInt ∧ v.toInt < 2 ^ (t.width - 1))
-      else if t.elem.isInt then decide (0 ≤ v.toInt ∧ v.toInt < 2 ^ t.width)
+      else if t.elem.isInt || decide (64 < t.width) then
+        decide (0 ≤ v.toInt ∧ v.toInt < 2 ^ t.width)
       else decide (-(2 ^ (t.width - 1) : Int) ≤ v.toInt ∧ v.toInt < 2 ^ t.width))
   | .u64 v =>
     t == .pred ||
       (if t.elem.isSignedInt then decide (v.toNat < 2 ^ (t.width - 1))
       else decide (v.toNat < 2 ^ t.width))
   | .f64 v =>
-    !(t == .f32 &&
-      match FloatFormat.binary64.decode v, FloatFormat.binary32.convert .rn (FloatFormat.binary64.decode v) with
-      | .finite _, .inf _ => true
-      | _, _              => false)
+    t != .f32 ||
+      (!(FloatFormat.binary64.decode v).isNaN &&
+        FloatFormat.binary32.convert .rn (FloatFormat.binary64.decode v)
+          == FloatFormat.binary64.decode v)
   | _ => true
 
 namespace Arg

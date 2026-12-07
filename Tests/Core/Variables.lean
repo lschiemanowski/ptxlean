@@ -572,6 +572,13 @@ def fnWith (tuning : List Tuning) (rets : List VarDecl := []) (body : Option (Li
     Item :=
   .func { kind := .func, name := "f", ret := rets, tuning, body }
 
+/-- A kernel parameter of 16382 bytes at a multiple of 16. -/
+def alignedBytes (name : String) : VarDecl :=
+  { var .param b8 name [some 16382] with align := some 16 }
+
+/-- `.attribute(.unified(1, k))` -/
+def uni (k : Nat) : Attribute := { name := "unified", args := [.int 1, .int k] }
+
 /-- The function under another name. -/
 def rename (name : String) : Item → Item
   | .func f => .func { f with name }
@@ -651,9 +658,24 @@ example : (verdict [fnWith [⟨"noreturn", []⟩] [] none |> rename "a", fnWith 
 example : (verdict [.var { unifiedVar with linkage := .extern },
       .var { (var .global u32 "g") with linkage := .extern }]).isSome = true := by
   decide +kernel
--- The parameters of a kernel are counted with what their alignment puts between them.
-example : verdict [entry [] [{ (var .param b8 "a" [some 16382]) with align := some 16 },
-      { (var .param b8 "b" [some 16382]) with align := some 16 }]] ⟨8, 1⟩ 80
-    = some (.badSignature "k") := by decide +kernel
+-- The parameters of a kernel are counted without what a layout puts between them: how
+-- they are laid out is the implementation's, and a launch is asked again. So this passes
+-- the check, though with 16 bytes of alignment each the two take more than the limit.
+example : verdict [entry [] [alignedBytes "a", alignedBytes "b"]] ⟨8, 1⟩ 80 = none := by
+  decide +kernel
+-- Where a directive may stand: `.abi_preserve` on a device function and not on a kernel;
+-- `.maxntid` and `.minperctamemory` on a kernel and not on a device function.
+example : (verdict [fnWith [⟨"abi_preserve", [8]⟩]], verdict [entry [⟨"abi_preserve", [8]⟩]],
+    verdict [fnWith [⟨"maxntid", [32]⟩]], verdict [fnWith [⟨"minperctamemory", [1024]⟩]])
+    = (none, some (.badDirectives "k"), some (.badDirectives "f"), some (.badDirectives "f")) := by
+  decide +kernel
+-- A declaration and the definition of a function have the same attributes.
+example : (verdict [.func { kind := .func, name := "f", attrs := [uni 2] },
+      .func { kind := .func, name := "f", attrs := [uni 3], body := some [ret] }]).isSome
+    = true := by decide +kernel
+-- A version above 9.5 is named as what is wrong.
+example : (check table toy (modOf [kernel [ret]] ⟨10, 0⟩ 80)).toOption.isNone = true := by
+  decide +kernel
+example : verdict [kernel [ret]] ⟨10, 0⟩ 80 = some (.badVersion ⟨10, 0⟩) := by decide +kernel
 
 end PTX.Tests.Variables

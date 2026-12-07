@@ -326,9 +326,9 @@ def paramsOk (l : Launch) (f : LFunction Form) : Bool :=
       f.isKernelParam i && v.size? == some p.size &&
       p.offset % (v.decl.alignment.getD 1) == 0 &&
       (decide (p.offset + p.size ≤ l.layout.windows.param.size) &&
-        l.layout.windows.param.base % (v.decl.alignment.getD 1) == 0 &&
-        -- the parameters lie in the first bytes PTX has for them (11.3.1)
-        decide (p.offset + p.size ≤ f.config.version.paramLimit))) &&
+        l.layout.windows.param.base % (v.decl.alignment.getD 1) == 0)) &&
+  -- the parameters take no more bytes than PTX has for them (11.3.1), wherever they lie
+  decide (((l.params.filterMap id).map (·.size)).foldl (· + ·) 0 ≤ f.config.version.paramLimit) &&
   apart (l.params.filterMap id)
 where
   apart : List Placement → Bool
