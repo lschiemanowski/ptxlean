@@ -144,12 +144,12 @@ example : verdict (ins "mul" ["f32x2"] [sel "%vd" 0, sel "%vd" 1, r "%bd"])
 example : verdict (ins "mul" ["f32x2"] [r "%bd", r "%br", r "%bd"]) = .invalid := by decide +kernel
 -- mul-f32x2-constant
 example : verdict (ins "mul" ["f32x2"] [r "%bd", r "%bd", dec 1.0]) = .invalid := by decide +kernel
--- mul-lo: PART: integer `mul` (9.7.1.3), an instruction no file defines yet
+-- mul-lo: integer `mul` (9.7.1.3, `Tests/Instructions/MulInt.lean`)
 example : verdict (ins "mul" ["lo", "u32"] [r "%r", r "%r", r "%r2"])
-    = .undefined := by decide +kernel
--- mul-wide: PART
+    = .accepted := by decide +kernel
+-- mul-wide: integer `mul`
 example : verdict (ins "mul" ["wide", "u32"] [r "%d", r "%r", r "%r2"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- mul-f16: half-precision `mul` (`Tests/Instructions/MulHalf.lean`)
 example : verdict (ins "mul" ["f16"] [r "%fh", r "%fh", r "%fh"]) = .accepted := by decide +kernel
 

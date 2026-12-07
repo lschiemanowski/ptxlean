@@ -1,0 +1,35 @@
+# Integer `mul` (9.7.1.3), the first unit of the group "Integer arithmetic" (9.7.1) after
+# `sub`. It writes what the group shares (PTXLean/Instructions/IntArith.lean): the integer
+# types, the modes of `mul` and `mad` with the part of a product each keeps, and the rule
+# for the operands.
+definition = PTXLean/Instructions/MulInt.lean
+shares     = PTXLean/Instructions/IntArith.lean
+tests      = Tests/Instructions/MulInt.lean Tests/Instructions/MulIntVectors.lean
+probes     = scripts/probes/mul.py
+vectors    = scripts/probes/mul-vectors.py
+# Examples that said integer `mul` is not defined yet.
+corrects   = Tests/Instructions/Mul.lean Tests/Instructions/MulHalf.lean
+# The instruction, and then each kind of form the header of MulInt.lean says the random
+# programs have: the three modes, the six types, `.wide` with each of its four types, a
+# guard, a component of the vector register as destination and as a source, a constant as
+# a source, and a register of a bit-size type.
+fuzz = ^\s*(@!?\S+ )?mul\.(hi|lo|wide)\.[us](16|32|64) %
+fuzz = ^\s*(@!?\S+ )?mul\.hi\.[us](16|32|64) %
+fuzz = ^\s*(@!?\S+ )?mul\.lo\.[us](16|32|64) %
+fuzz = ^\s*(@!?\S+ )?mul\.(hi|lo)\.u16 %
+fuzz = ^\s*(@!?\S+ )?mul\.(hi|lo)\.u32 %
+fuzz = ^\s*(@!?\S+ )?mul\.(hi|lo)\.u64 %
+fuzz = ^\s*(@!?\S+ )?mul\.(hi|lo)\.s16 %
+fuzz = ^\s*(@!?\S+ )?mul\.(hi|lo)\.s32 %
+fuzz = ^\s*(@!?\S+ )?mul\.(hi|lo)\.s64 %
+fuzz = ^\s*(@!?\S+ )?mul\.wide\.u16 %
+fuzz = ^\s*(@!?\S+ )?mul\.wide\.u32 %
+fuzz = ^\s*(@!?\S+ )?mul\.wide\.s16 %
+fuzz = ^\s*(@!?\S+ )?mul\.wide\.s32 %
+fuzz = ^\s*@!?\S+ mul\.(hi|lo|wide)\.
+fuzz = ^\s*mul\.(hi|lo|wide)\.\S+ %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?mul\.(hi|lo|wide)\.\S+ %\S+, (\S+, )?%v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?mul\.(hi|lo|wide)\.\S+ %\S+, (\S+, )?[-0-9(]
+fuzz = ^\s*(@!?\S+ )?mul\.(hi|lo|wide)\.\S+ .*%[bx]
+focus      = mulInt
+device     = yes

@@ -71,9 +71,8 @@ example : verdict (ins "mul" ["satfinite", "bf16x2"] [r "%br", r "%br", r "%br"]
   decide +kernel
 example : verdict (ins "mul" ["approx", "f16"] [r "%fh", r "%fh", r "%fh"]) = .invalid := by
   decide +kernel
--- The integer `mul` and a `mul` with more than one type are still instructions no file
---   defines.
-example : verdict (ins "mul" ["lo", "u32"] [r "%r", r "%r", r "%r2"]) = .undefined := by decide +kernel
+-- The integer `mul` is defined (`Tests/Instructions/MulInt.lean`).
+example : verdict (ins "mul" ["lo", "u32"] [r "%r", r "%r", r "%r2"]) = .accepted := by decide +kernel
 -- mulh-ftz-twice
 example : verdict (ins "mul" ["ftz", "ftz", "f16x2"] [r "%br", r "%br", r "%br"])
     = .invalid := by decide +kernel
