@@ -36,11 +36,13 @@ has examples chosen by hand. Random programs are those of `lake exe instrfuzz`, 
 the four types, registers, components of the `.v4 .u32` register and constants as the
 source, and guards.
 
-**A guard that does not hold** is compared between the model and the device by the random
-programs only: they have `not` under a guard, plain and negated, on a predicate whose
-value the program computes, and the model and the device must agree on every register at
-the end. A program does not record whether a guard held, so this says that guarded `not`
-agrees, and not how many of the guards were false. The kernel stepped in
+**A guard that does not hold** is compared with the spec by the probe, and not with the
+model. The random programs have `not` under a guard, plain and negated, on a predicate
+whose value the program computes, and a program that contains such a `not` ends in the
+same state in the model and on the device. A program does not record whether a guard
+held, so this does not show that a guard that does not hold was compared: the number of
+guarded lines the gate counts says that guarded `not` was run, and nothing of which way
+its guards went. The kernel stepped in
 `Tests/Instructions/Not.lean` has one `not` under a guard that does not hold; it was not
 run on the device.
 
