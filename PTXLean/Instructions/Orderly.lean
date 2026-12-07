@@ -132,6 +132,9 @@ theorem calm_and : ∀ f, Calm (And.exec f) := by
 theorem calm_or : ∀ f, Calm (Or.exec f) := by
   intro f; unfold Or.exec LogicShift.Binary.exec; calm
 
+theorem calm_xor : ∀ f, Calm (Xor.exec f) := by
+  intro f; unfold Xor.exec LogicShift.Binary.exec; calm
+
 theorem calm_cvt : ∀ f, Calm (Cvt.exec f) := by
   intro f; unfold Cvt.exec; calm
 
@@ -311,6 +314,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .setp f => .of_calm (calm_setp f)
   | .and f => .of_calm (calm_and f)
   | .or f => .of_calm (calm_or f)
+  | .xor f => .of_calm (calm_xor f)
   | .call f => .of_calm (calm_call f)
   | .fma f => .of_calm (calm_fma f)
   | .rcp f => .of_calm (calm_rcp f)
