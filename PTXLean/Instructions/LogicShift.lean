@@ -1,0 +1,152 @@
+module
+
+public import PTXLean.Instructions.Common
+
+/-!
+# What the logic and shift instructions share (9.7.9)
+
+The group "Logic and Shift Instructions" of the spec: `and`, `or`, `xor`, `not`, `cnot`,
+`lop3`, `shf`, `shl`, `shr`. Each has a file of its own; here is what they have in common,
+so that the rules for a type and for an operand are written once. It was written with the
+first of them, `and` (9.7.9.1, `Instructions/And.lean`), which is the only instruction
+that uses it so far: what is said below of `ptxas` and of the device was observed for
+`and` only, and a file that uses a part of this for another instruction checks it for its
+own.
+
+* `bitTypes` and `logicTypes`: the types the group is written with. `.b16`, `.b32` and
+  `.b64` are the types of `cnot` and `shl` and, with the integer types, of `shr`; `and`,
+  `or`, `xor` and `not` have `.pred` as well ("allowed types include predicate
+  registers").
+* `typeOf`: the one type modifier of an instruction that has no other modifier.
+* `operands`: the rule for a destination and for the sources that are read with the type
+  of the instruction. "The size of the operands must match, but not necessarily the type":
+  that is the ordinary rule of 5.2.1 for a bit-size type, which is compatible with every
+  fundamental type of its size (`Sem.canRead`, `Sem.canWrite`), and a predicate goes with
+  predicates only.
+* `Binary`: an instruction `op.type d, a, b` whose two sources and whose destination have
+  the type of the instruction, which is the shape of `and`, `or` and `xor`: its form, its
+  decoder for an opcode and a list of types, and its program for a function of two values.
+
+**Where `operands` follows `ptxas`, which is narrower than the text** (seen for `and`): the
+bit bucket is not a destination ("Result discard mode is not allowed for instruction
+'and'"). A special register is not a source, which the spec says itself: special registers
+are "accessed through mov or cvt instructions" (chapter 10).
+
+**Where it follows the spec, and `ptxas` takes more** (seen for `and`): the complement of a
+predicate register (`!p`) as a source, because the syntax of `and` has no `{!}` before a
+source, which the spec writes where a complement is an operand (`{!}c` of `setp`, 9.7.7.2;
+`{!}a` of `vote`, 9.7.15.9); and the address of a variable with an offset (`g+4`) or the
+name of a function, a device function or the kernel, as a source, which the spec gives to
+`mov` ("the mov instruction can be used to move the address of a variable into a
+pointer", 6.4.1; 9.7.10.3). An instruction of the group whose syntax has `{!}` takes the
+complement itself: `operands` does not.
+
+**What is refused**: under a guard, a component of a vector register as destination
+(`Sem.guardSafe`; `docs/deviations.md`, D1).
+-/
+
+@[expose] public section
+
+namespace PTX
+
+namespace Instructions
+
+namespace LogicShift
+
+/-- The bit-size types of the group: `.b16`, `.b32`, `.b64`. -/
+def bitTypes : List DataType := [.b16, .b32, .b64]
+
+/-- The types of `and`, `or`, `xor` and `not`: `.type = { .pred, .b16, .b32, .b64 }`. -/
+def logicTypes : List DataType := .pred :: bitTypes
+
+/-- The type of an instruction `opcode` that has one modifier, its type, which is one of
+`types`. -/
+def typeOf (opcode : String) (types : List DataType) (mods : List String) :
+    Except DecodeError DataType :=
+  match mods with
+  | [name] =>
+    match DataType.ofName? name with
+    | none   => invalid (opcode ++ ": not a type")
+    | some t =>
+      if types.contains t then .ok t
+      else invalid (opcode ++ ": a type the instruction does not have")
+  | _ => invalid (opcode ++ ": one modifier, the type, is expected")
+
+/-- The destination and the sources that an instruction `opcode` of type `t` reads with
+its type, checked: the destination is a register or a component of one, of a type that is
+compatible with `t`; a source is that or a constant that has a value of the type. Under a
+guard (`guarded`) a component of a vector register is not a destination that is defined. -/
+def operands (opcode : String) (t : DataType) (guarded : Bool) (dst : LAtom)
+    (srcs : List LAtom) : Except DecodeError Unit :=
+  if !(isRegister dst && Sem.canWrite t dst) then
+    invalid (opcode ++ ": the destination is a register of the size of the type")
+  else if !(srcs.all fun a => isValue a && Sem.canRead t a) then
+    invalid (opcode ++ ": a source is a register of the size of the type, or a constant")
+  else if guarded && !Sem.guardSafe dst then
+    unsupported (opcode ++ ": a guarded write to a component of a vector register")
+  else .ok ()
+
+/-- `op.t dst, a, b`: two sources and a destination of the type of the instruction. -/
+structure Binary where
+  t   : DataType
+  dst : LAtom
+  a   : LAtom
+  b   : LAtom
+deriving DecidableEq, Repr
+
+namespace Binary
+
+/-- The operands of the form can be read and written with its type. -/
+def typed (f : Binary) : Bool :=
+  Sem.canWrite f.t f.dst && Sem.canRead f.t f.a && Sem.canRead f.t f.b
+
+/-- Which form an instruction is: its type is one of `types`, and it has three operands. -/
+def parse (opcode : String) (types : List DataType) (i : LInstr) : Except DecodeError Binary :=
+  match i.operands.mapM atom? with
+  | some [dst, a, b] =>
+    (typeOf opcode types i.mods).bind fun t =>
+      (operands opcode t i.guarded dst [a, b]).bind fun _ => .ok ⟨t, dst, a, b⟩
+  | _ => invalid (opcode ++ ": three operands, a register and two values, are expected")
+
+def decode (opcode : String) (types : List DataType) (i : LInstr) : Except DecodeError Binary :=
+  (parse opcode types i).bind (checked typed)
+
+/-- What the form needs to be available: its type. -/
+def features (f : Binary) : List Feature := f.t.feature?.toList
+
+/-- The program of a form whose result for two operands is `value`: both sources are read,
+and the result is written to the destination. -/
+def exec (value : (t : DataType) → BitVec t.width → BitVec t.width → BitVec t.width)
+    (f : Binary) : Prog Eff Control := do
+  let x ← Sem.read f.t f.a
+  let y ← Sem.read f.t f.b
+  Sem.write f.t f.dst (value f.t x y)
+  pure .next
+
+/-- What the decoder accepts is well typed. -/
+theorem typed_of_decode {opcode : String} {types : List DataType} {i : LInstr} {f : Binary}
+    (h : decode opcode types i = .ok f) : f.typed = true :=
+  typed_of_bind_checked h
+
+/-- **What the program does.** If the sources read as `x` and `y` and the destination can
+be written, the program has one behaviour: the destination is set to `value f.t x y`,
+nothing else changes, and control goes on to the next instruction. -/
+theorem behaves_exec {d : Decls} {id : ThreadId} {s : Exec}
+    (value : (t : DataType) → BitVec t.width → BitVec t.width → BitVec t.width) (f : Binary)
+    {x y : BitVec f.t.width}
+    (ha : Interp.Reads d id f.t f.a s x) (hb : Interp.Reads d id f.t f.b s y)
+    (hw : Interp.Writes d id f.t f.dst s) :
+    Interp.Behaves d id (exec value f) s
+      (.ok (.next, Interp.setDest id f.t f.dst (value f.t x y) s)) := by
+  show Interp.Behaves d id ((Sem.read f.t f.a).bind fun x => (Sem.read f.t f.b).bind fun y =>
+    (Sem.write f.t f.dst (value f.t x y)).bind fun _ => Prog.pure Control.next) s _
+  rw [ha.behaves_bind, hb.behaves_bind, hw.behaves_bind]
+  exact Interp.behaves_pure _ _
+
+end Binary
+
+end LogicShift
+
+end Instructions
+
+end PTX

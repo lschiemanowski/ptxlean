@@ -57,15 +57,24 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     difference is written, and a scalar destination keeps its value where the guard is
     false. So does `v.x`, for the same eight types: the first component is not
     overwritten.
-- **Not checked.** Other instructions than `mov`, `add` and `sub`; whether the assembler
-  or the driver's compiler is responsible.
+  - `and` (2026-12-07, with `ptxas -O0` and with the optimizer on): `@q and.t v.y, a, b`
+    with `q` false leaves the value of `v.x` in `v.y`, for the types `.b16`, `.b32` and
+    `.b64` with a `.v2` register of the bit-size type and of the two integer types of the
+    size, and for `.b32` and `.b64` with a `.v2 .f32` and a `.v2 .f64` register. With a
+    `.v2` register of the three bit-size types: with the guard true the result is written
+    to `v.y` and to `v.x`, and with the guard false `v.x` keeps its value. A scalar
+    destination keeps its value where the guard is false (registers of the bit-size
+    types, and predicates for `and.pred`).
+- **Not checked.** Other instructions than `mov`, `add`, `sub` and `and`; whether the
+  assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
   bytes 4 and 12. Found by `lake exe instrfuzz`, program 0. For `sub`:
   `scripts/probes/sub.py`, the cases `to a component under a false guard` and
-  `to the first component under a false guard`.
+  `to the first component under a false guard`. For `and`: `scripts/probes/and.py`, the
+  cases of the same two names.
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add` and `sub` answer `unsupported` for the rest
-  (`LInstr.guarded` tells a decoder that there is a guard).
+  guard can have; the decoders of `mov`, `add`, `sub` and `and` answer `unsupported` for
+  the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination
 
@@ -478,6 +487,13 @@ example in Lean, and the core rejects the module:
   target, from PTX 6.3 with `sm_75` to PTX 9.2 with `sm_121a`); `.sat` twice
   (`sub-sat-twice`, `subp-sat-twice`); `.pred` as a modifier (`sub-pred-modifier`).
 
+- `scripts/probes/instructions.sh`, on `and` (9.7.9.1): `!p`, the complement of a
+  predicate, as a source of `and.pred`, where the syntax of the section has no `{!}`
+  (`and-pred-not`, `and-pred-not-second`); the address of a variable with an offset,
+  `g+4`, as a source (`and-variable-offset`; the variable alone `ptxas` rejects,
+  `and-variable`); the name of a device function or of the kernel as a source
+  (`and-function`, `and-kernel`). The spec gives the last three to `mov` (9.7.10.3).
+
 - `scripts/probes/instructions.sh`, around calls (7.1): `call.uni.uni`; the bit bucket for
   a return value; an `st.param` that passes an argument and is not directly before its
   call, or has a position between it and the call that a branch goes to; the same for
@@ -540,7 +556,7 @@ reaches a device, so a decoder rejects them too:
   `st-vector-list-component-constant`, `st-vector-list-int-constant-float`,
   `st-vector-list-int-float-constants`);
 - the bit bucket `_` as destination of `mov` or `add` (`instructions.sh`, `mov-bucket`,
-  `add-bucket`);
+  `add-bucket`), and of `and` (`and-bucket`, `and-pred-bucket`);
 - a special register as an operand of an instruction other than `mov` and `cvt`
   (`operands.sh`, `sreg-in-add` and the two after it);
 - `.sat` on `add` with a type other than `.s32` (`instructions.sh`, `add-sat-s16`,

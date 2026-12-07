@@ -200,7 +200,7 @@ or as an addition to `Core/Float` that changes nothing there.
 
 | Section | Instruction | File | State | Note |
 |---|---|---|---|---|
-| 9.7.9.1 | `and` | | open | |
+| 9.7.9.1 | `and` | `And.lean` | done | Every form is defined: `.pred`, `.b16`, `.b32` and `.b64`. What the group shares is in `LogicShift.lean`: its types, the rule for its operands, and the form with two sources of its type. Against the device: random programs for the four types; `scripts/probes/and.py` for bit patterns of each type, registers of every type of the size, constants as either source and as both (integers, also negative and wider than the type, floating-point ones with `.b32` and `.b64`, and for `.pred` twelve constants read as true or false), guards, and components of a `.v2` register as destination. `Tests/Instructions/AndVectors.lean` records what the device gives for the cases in which the instruction is executed and whose form is defined, and the model is checked against them; the cases under a guard that does not hold are compared with the spec by the probe and with the model by the random programs only. Refused: a component of a vector register as destination under a guard (D1) |
 | 9.7.9.2 | `or` | | open | |
 | 9.7.9.3 | `xor` | | open | |
 | 9.7.9.4 | `not` | | open | |

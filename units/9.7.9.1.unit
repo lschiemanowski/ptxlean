@@ -1,0 +1,22 @@
+# `and` (9.7.9.1), the first of the group "Logic and shift" (9.7.9), with what the group
+# shares (PTXLean/Instructions/LogicShift.lean).
+definition = PTXLean/Instructions/And.lean PTXLean/Instructions/LogicShift.lean
+tests      = Tests/Instructions/And.lean Tests/Instructions/AndVectors.lean
+probes     = scripts/probes/and.py
+vectors    = scripts/probes/and-vectors.py
+# The instruction, and then each kind of form the header of And.lean says the random
+# programs have: the four types, a guard, a component of the vector register as
+# destination and as source, two constants, a constant with `.pred`, and the bits of a
+# floating-point constant.
+fuzz = ^\s*(@!?\S+ )?and\.(pred|b16|b32|b64) %
+fuzz = ^\s*(@!?\S+ )?and\.pred %
+fuzz = ^\s*(@!?\S+ )?and\.b16 %
+fuzz = ^\s*(@!?\S+ )?and\.b32 %
+fuzz = ^\s*(@!?\S+ )?and\.b64 %
+fuzz = ^\s*@!?\S+ and\.
+fuzz = ^\s*and\.b32 %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?and\.b32 %\S+, .*%v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?and\.\S+ %\S+, [^%][^,]*, [^%]
+fuzz = ^\s*(@!?\S+ )?and\.pred %\S+, ([^%]|%\S+, [^%])
+fuzz = ^\s*(@!?\S+ )?and\.b(32|64) %\S+, .*0[fd][0-9a-fA-F]{8}
+device     = yes
