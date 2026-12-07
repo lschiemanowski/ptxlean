@@ -7,14 +7,13 @@ probes     = scripts/probes/lop3.py scripts/probes/lop3-targets.py
 vectors    = scripts/probes/lop3-vectors.py
 # The instruction, and then each kind of form the header of Lop3.lean says the random
 # programs have: the form without `.BoolOp` with a register as destination, `.and`, `.or`,
-# the type before `.BoolOp`, the bit bucket as `d`, a guard without `.BoolOp` and with it, a
+# the bit bucket as `d`, a guard without `.BoolOp` and with it, a
 # component of the vector register as destination and as a source, a constant as a source,
 # the bits of a single as a source, a constant as `q`, and an `.f32` register.
 fuzz = ^\s*(@!?\S+ )?lop3\.
 fuzz = ^\s*(@!?\S+ )?lop3\.b32 %
-fuzz = ^\s*(@!?\S+ )?lop3\.(and\.b32|b32\.and) 
-fuzz = ^\s*(@!?\S+ )?lop3\.(or\.b32|b32\.or) 
-fuzz = ^\s*(@!?\S+ )?lop3\.b32\.(and|or) 
+fuzz = ^\s*(@!?\S+ )?lop3\.and\.b32 
+fuzz = ^\s*(@!?\S+ )?lop3\.or\.b32 
 fuzz = ^\s*(@!?\S+ )?lop3\.\S+ _\|%
 fuzz = ^\s*@!?\S+ lop3\.b32 %
 fuzz = ^\s*@!?\S+ lop3\.\S+ \S+\|

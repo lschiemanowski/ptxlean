@@ -43,7 +43,7 @@ register or the bit bucket (nothing is written): for those the probe compares th
 with the spec only, `d` and `p` keep their values. And it leaves out every case with a
 component as destination under a guard, which is refused. `Tests/Instructions/Lop3.lean`
 has examples chosen by hand. Random programs are those of `lake exe instrfuzz`, which has
-both forms, every table, registers of `.b32`, `.u32`, `.s32` and `.f32` (it has no
+both forms, tables drawn at random from the 256, registers of `.b32`, `.u32`, `.s32` and `.f32` (it has no
 `.f16x2` register, which the probe runs), components of the `.v4 .u32` register and
 constants as sources, a component as destination without `.BoolOp`, the bit bucket, `q` a
 register or a constant, and guards.
@@ -83,15 +83,15 @@ assembled for `sm_120` (the `ptxas` at hand assembles for nothing below `sm_75`)
 agrees with the spec on every one, and `Tests/Instructions/Lop3.lean` has the model's
 answers for the same grid, which are the same.
 
-**The modifiers** come in either order: `ptxas` takes `lop3.b32.and` as `lop3.and.b32`, as
-it takes the modifiers of `sub` and `setp` in any order.
-
 **Where this follows `ptxas`, which is narrower than the text of the section**: in the pair
 `d|p`, `d` is not a component of a vector register (`ptxas`: "Parsing error near '|'").
 A special register is not a source or `q`, which the spec says itself: special registers
 are "accessed through mov or cvt instructions" (chapter 10).
 
-**Where this follows the spec, and `ptxas` takes more**: the bit bucket as the destination
+**Where this follows the spec, and `ptxas` takes more**: `.BoolOp` after the type
+(`lop3.b32.and`, `lop3.b32.or`), which the syntax of the section writes before it
+(`lop3.BoolOp.b32`) and no example of the section has after it; every other order or
+repetition of the modifiers `ptxas` refuses as well. The bit bucket as the destination
 of the form without `.BoolOp`, which the section allows "when .BoolOp qualifier is
 specified"; `immLut` outside 0 to 255 (256, -1, `0x100000040`); `!q`, the complement of a
 predicate register, as `q`: the syntax of the section has no `{!}` before `q`, which the
@@ -176,6 +176,9 @@ def parse (i : LInstr) : Except DecodeError Form :=
   let bools := i.mods.filterMap (boolNames.lookup ·)
   let rest := i.mods.filter fun m => (boolNames.lookup m).isNone
   if bools.length > 1 then invalid "lop3: more than one Boolean operation"
+  else if i.mods.head? == some "b32" && !bools.isEmpty then
+    -- `ptxas` takes `lop3.b32.or`; the syntax of the section has `lop3.BoolOp.b32` only.
+    invalid "lop3: .BoolOp comes before the type"
   else
     (LogicShift.typeOf "lop3" [.b32] rest).bind fun _ =>
       match bools, i.operands with

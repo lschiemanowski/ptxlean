@@ -425,7 +425,7 @@ def genNot (pool : Pool) : Gen Stmt := do
 sources are the registers of the pool of 32 bits (`.b32`, `.u32`, `.s32`, `.f32`) and the
 components of the vector register; a source is a constant one time in four (an integer, or
 one time in five the bits of a single). One time in three the form is `.BoolOp`, `.and` or
-`.or`, before the type or after it, with the pair `d|p`: `d` a register, or one time in four
+`.or`, before the type as the syntax has it, with the pair `d|p`: `d` a register, or one time in four
 the bit bucket, and `p` a predicate register; `q` a predicate register, or one time in four a
 constant read as a predicate. A guard one time in four, but not with a component as
 destination. -/
@@ -447,8 +447,7 @@ def genLop3 (pool : Pool) : Gen Stmt := do
     let d : Atom ← if ← chance 1 4 then pure .bucket
       else (·.atom) <$> pick (fits.filter (!isComponent ·))
     let q : Atom ← if ← chance 3 4 then (·.atom) <$> pick pool.preds else .imm <$> genImm pred
-    let mods ← if ← chance 1 4 then pure ["b32", bop] else pure [bop, "b32"]
-    return op "lop3" mods [.alt d p.atom, .atom a, .atom b, .atom c, .atom lut, .atom q]
+    return op "lop3" [bop, "b32"] [.alt d p.atom, .atom a, .atom b, .atom c, .atom lut, .atom q]
       (← genAnyGuard pool)
   else
     let dst ← pick fits

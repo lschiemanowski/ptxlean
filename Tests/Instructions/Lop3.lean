@@ -232,9 +232,25 @@ example : verdict (ins "lop3" ["and", "b32"] [pair "%r" "%p", r "%r", r "%r", r 
 -- lop3-and-bucket: an example of the section, `lop3.and.b32 _|p, a, b, c, 0x3f, q;`
 example : verdict (ins "lop3" ["and", "b32"] [sink "%p", r "%r", r "%r", r "%r", n 0x3f,
     r "%p2"]) = .accepted := by decide +kernel
--- lop3-or-type-first
+-- lop3-or-type-first: STRICTER: the syntax of 9.7.9.6 has `lop3.BoolOp.b32`, the Boolean
+--   operation before the type, and no example of the section has it after
 example : verdict (ins "lop3" ["b32", "or"] [pair "%r" "%p", r "%r", r "%r", r "%r", n 0x3f,
-    r "%p2"]) = .accepted := by decide +kernel
+    r "%p2"]) = .invalid := by decide +kernel
+-- lop3-and-type-first: STRICTER
+example : verdict (ins "lop3" ["b32", "and"] [pair "%r" "%p", r "%r", r "%r", r "%r", n 0x3f,
+    r "%p2"]) = .invalid := by decide +kernel
+-- lop3-and-type-twice
+example : verdict (ins "lop3" ["and", "b32", "b32"] [pair "%r" "%p", r "%r", r "%r", r "%r",
+    n 0x3f, r "%p2"]) = .invalid := by decide +kernel
+-- lop3-type-and-type
+example : verdict (ins "lop3" ["b32", "and", "b32"] [pair "%r" "%p", r "%r", r "%r", r "%r",
+    n 0x3f, r "%p2"]) = .invalid := by decide +kernel
+-- lop3-and-type-and
+example : verdict (ins "lop3" ["and", "b32", "and"] [pair "%r" "%p", r "%r", r "%r", r "%r",
+    n 0x3f, r "%p2"]) = .invalid := by decide +kernel
+-- lop3-or-twice-after-type
+example : verdict (ins "lop3" ["b32", "or", "or"] [pair "%r" "%p", r "%r", r "%r", r "%r",
+    n 0x3f, r "%p2"]) = .invalid := by decide +kernel
 -- lop3-xor
 example : verdict (ins "lop3" ["xor", "b32"] [pair "%r" "%p", r "%r", r "%r", r "%r", n 0x3f,
     r "%p2"]) = .invalid := by decide +kernel
