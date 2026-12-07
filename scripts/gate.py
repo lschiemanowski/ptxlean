@@ -26,7 +26,9 @@ kept under `.gate/SECTION/`.
 4. *lock*     The lock of the core holds (`core.lock`).
 5. *sweep*    The decoder agrees with `ptxas` on the forms of the spec for the section
               and on forms near them (`scripts/sweep.py`), up to the marks of the unit.
-              With `--closing`, no form of the spec is left "not defined yet".
+              With `--closing`, no form of the spec is left "not defined yet". And
+              `ptxas` gives the recorded verdict on every hand-written case
+              (`scripts/probes/instructions.sh`), the unit's own among them.
 6. *device*   The model agrees with the GPU: the random programs of `instrfuzz`, which
               must contain the unit's instruction, and the probes of the unit. Or the
               unit says why nothing of it can be run on the test device.
@@ -61,6 +63,9 @@ merge.
                                                     programs are to contain. It must not
                                                     match what the harness itself puts
                                                     into every program
+  focus      = sub                                  the name of the unit's generator in
+                                                    the fuzzer (`simples`): the random
+                                                    programs of the unit's gate favour it
   device     = yes                                  or `none: REASON`
 
 A key can be given more than once, and a value can name several files. The marks of the
@@ -78,7 +83,7 @@ if not shutil.which("systemd-run"):
 PROTECTED = ["PTXLean/Core/*", "PTXLean/Core.lean", "core.lock", "PTXLean/Reals/*",
              "PTXLean/Reals.lean", "Kernels/*", "Kernels.lean", "scripts/gate.py",
              "scripts/sweep.py", "scripts/spec.py", "scripts/check-examples.sh",
-             "scripts/check-imports.py", "scripts/fetch-spec.sh", "scripts/worktree.sh",
+             "scripts/check-imports.py", "scripts/fetch-spec.sh", "scripts/worktree.sh", "scripts/gpu.sh",
              "Harness/CoreLock.lean", "Harness/SweepModel.lean", "Harness/Axioms.lean",
              "Harness/Print.lean", ".github/*", "docs/protocol.md", "docs/design.md",
              "lean-toolchain", "lake-manifest.json", "lakefile.toml", "README.md", "TODO.md",
@@ -124,7 +129,7 @@ def sh(cmd, log=None, cap=False, timeout=None, env=None):
 def read_manifest(section):
     path = os.path.join(TREE, "units", f"{section}.unit")
     m = {"definition": [], "shares": [], "tests": [], "probes": [], "vectors": [], "corrects": [],
-         "fuzz": [], "device": []}
+         "fuzz": [], "focus": [], "device": []}
     if not os.path.exists(path):
         return None
     for n, line in enumerate(open(path), 1):
@@ -316,20 +321,34 @@ def gate_sweep(g, closing):
         cmd.append("--closing")
     code, out = sh(cmd, g.log(5), timeout=3600)
     lines = [l.strip()[:150] for l in out.strip().splitlines()[:5]]
-    return g.report(5, "sweep", code == 0, lines + ([f"the rest is in .gate/{g.section}/5.log"] if code else []))
+    if code:
+        lines.append(f"the rest is in .gate/{g.section}/5.log")
+    # The hand-written cases, to which a unit adds its own: every one as recorded.
+    a_ok, line = cases(g, 5)
+    return g.report(5, "sweep", code == 0 and a_ok, lines + [line])
+
+
+def cases(g, n):
+    code, out = sh(["bash", "scripts/probes/instructions.sh"], g.log(n), timeout=3600)
+    rows = [l for l in out.split("\n") if l.strip()]
+    notok = [l for l in rows if not l.startswith("ok")]
+    return code == 0 and not notok, f"instructions.sh: {len(rows) - len(notok)} ok" + \
+        (f", and: {notok[0][:90]}" if notok else "")
 
 
 def with_gpu(cmd):
     return ["flock", gpu_lock()] + cmd if shutil.which("flock") else cmd
 
 
-def fuzz(g, n, count, seed, patterns):
+def fuzz(g, n, count, seed, patterns, focus=()):
     keep = os.path.join(g.dir, "fuzz")
     shutil.rmtree(keep, ignore_errors=True)
-    code, out = sh(with_gpu([".lake/build/bin/instrfuzz", str(count), str(seed), keep]), g.log(n), timeout=3600)
+    env = dict(os.environ, INSTRFUZZ_FOCUS=",".join(focus)) if focus else None
+    code, out = sh(with_gpu([".lake/build/bin/instrfuzz", str(count), str(seed), keep]), g.log(n),
+                   timeout=3600, env=env)
     last = out.strip().splitlines()[-1] if out.strip() else "no answer"
     ok = code == 0 and re.search(rf"agree {count} ", last) and "DISAGREE 0" in last and "NOT RUN 0" in last
-    lines = [last[:150]]
+    lines = [last[:150] + (f"   (focus: {', '.join(focus)})" if focus else "")]
     for pat in patterns:
         rx, hits = re.compile(pat), 0
         for f in glob.glob(os.path.join(keep, "*.ptx")):
@@ -371,7 +390,7 @@ def gate_device(g, m):
     if not m["fuzz"]:
         ok = False
         lines.append("the manifest has no `fuzz` pattern: the fuzzer has to contain the instruction")
-    f_ok, f_lines = fuzz(g, 6, 200, 932, m["fuzz"])
+    f_ok, f_lines = fuzz(g, 6, 200, 932, m["fuzz"], m["focus"])
     ok, lines = ok and f_ok, lines + f_lines
     for s in m["probes"]:
         p_ok, line = probe(g, 6, s)
@@ -420,7 +439,8 @@ PROBES = ["atom.py", "carry.py", "mma.py", "bar.py", "shfl.py", "cvt.py", "cp.py
 
 def full(device, done=None):
     """Gate 7. With `done`, a unit whose own gates have just run on this tree: what those
-    covered is not run again (its examples, its sweep, its probes, the random programs)."""
+    covered is not run again (its examples, its sweep, its probes). The random programs
+    are run again: those of the unit's gate favour the unit's generator, these do not."""
     g = Gate("full")
     bad = []
     mine = read_manifest(done) if done else None
@@ -449,11 +469,9 @@ def full(device, done=None):
         g.report(3, "build of the reals", ok, errs)
         gate_lock(g)
         lines, ok = [], True
-        code, out = sh(["bash", "scripts/probes/instructions.sh"], g.log(5), timeout=3600)
-        rows = [l for l in out.split("\n") if l.strip()]
-        notok = [l for l in rows if not l.startswith("ok")]
-        ok = ok and code == 0 and not notok
-        lines.append(f"instructions.sh: {len(rows) - len(notok)} ok" + (f", and: {notok[0][:90]}" if notok else ""))
+        if not done:
+            ok, line = cases(g, 5)
+            lines.append(line)
         for u in sorted(glob.glob(os.path.join(TREE, "units", "*.unit"))):
             s = os.path.basename(u)[:-5]
             if s == done:
@@ -468,8 +486,7 @@ def full(device, done=None):
         lines.append(f"linkfuzz: {last}")
         g.report(5, "assembler", ok, lines)
         if device:
-            ok, lines = (True, ["the random programs ran in gate 6 of the unit"]) if done \
-                else fuzz(g, 6, 200, 932, [])
+            ok, lines = fuzz(g, 6, 200, 932, [])
             for s in PROBES + ["gating.py"]:
                 p_ok, line = probe(g, 6, f"scripts/probes/{s}")
                 ok, lines = ok and p_ok, lines + [line]

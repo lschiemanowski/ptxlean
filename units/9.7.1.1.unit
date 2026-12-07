@@ -2,4 +2,5 @@
 definition = PTXLean/Instructions/Add.lean
 tests      = Tests/Instructions/Add.lean
 fuzz = ^\s*(@!?\S+ )?add\.(sat\.)?[us](16|32|64) 
+focus      = add
 device     = yes

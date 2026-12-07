@@ -1,6 +1,6 @@
 # The protocol of a unit
 
-**Version 5** (2026-12-07).
+**Version 6** (2026-12-07).
 
 How one unit of work on the instruction set is done, from the row of the work list
 (`docs/instructions.md`) to the merge. Every unit follows it, and its pull request names
@@ -23,7 +23,10 @@ script cannot make, whether the definition says what the spec says, has a fixed 
 The reviewer sees the section of the spec and the diff, and not the reasoning of the
 implementer. The implementer does not see the review prompt's answers of other units.
 Which Claude model implements is fixed for a run of units and written into the pull
-request; the first units use the strongest one.
+request. The first four units were implemented by Claude Fable 5.2; from `not` (9.7.9.4)
+on the implementer is Claude Opus 5.5, whose first unit came through the gate and the
+review as the others did. A family of another kind (floating point, memory) is looked at
+again when its first unit is in.
 
 ## 2. What a unit delivers
 
@@ -42,7 +45,8 @@ For its section, and for nothing else:
    result; for each rule of the decoder, an example that is accepted and one that is
    refused; an example for every finding of the review that was accepted.
 3. **The device.** Where the test device can run the forms: the instruction in the
-   fuzzer (`Harness/InstrFuzz.lean`), and a probe in `scripts/probes/` for what random
+   fuzzer (`Harness/InstrFuzz.lean`: a generator, and one line in `simples`, whose name
+   the manifest gives under `focus`), and a probe in `scripts/probes/` for what random
    programs do not reach (edges of the types, special values). The manifest has one
    `fuzz` pattern for each kind of form the random programs are to contain (each type,
    a guard, a constant as a source, a component of a vector register), so that the gate
@@ -51,7 +55,8 @@ For its section, and for nothing else:
    `docs/deviations.md`. That does not stop the unit.
 4. **The feature rows** (`Instructions/Features.lean`): from which PTX version and on
    which targets each form is there, from the "PTX ISA Notes" and "Target ISA Notes" of
-   the section.
+   the section. None, where the section says the instruction is there from PTX 1.0 on
+   every target and a form names nothing but its type; the pull request then says so.
 5. **The manifest** `units/SECTION.unit` and, where the sweep needs them, the marks
    `units/SECTION.marks` (`scripts/gate.py` and `scripts/sweep.py` say what they hold).
 6. **Its row** of `docs/instructions.md`: the file, the state the unit claims (`done`, or
@@ -146,6 +151,14 @@ What the gate does not show, so that nobody reads more into it:
 * Gate 6 shows that the fuzzer's programs contain the instruction, not that they contain
   each of its forms. Which forms the device has run is what the header of the file and
   the probes say, and the reviewer is asked about it.
+* The random programs compare the registers and the memory at the end. A guard is the
+  core's: under a guard that does not hold, an instruction does nothing in the model
+  whatever it is. So of a guard that does not hold, the random programs show that programs
+  with the guarded instruction end alike in the model and on the device, and not that a
+  guard was false in them. A unit claims that and no more.
+* The random programs of a unit's gate favour the unit's generator (`focus`): the share
+  of one instruction among the programs falls with every instruction the fuzzer gets.
+  The even mix is run by the full check.
 * A new instruction in the fuzzer changes the random programs of every seed. So a
   disagreement in gate 6 can come from another instruction than the unit's: it is still
   a disagreement, and it goes to the merger.
@@ -170,7 +183,9 @@ follows ptxas and says invalid, and the header of the file says so; where the te
 does something else than the spec says, the form is not defined (unsupported) and
 docs/deviations.md records it. What the
 spec leaves undefined has no defined result; what it leaves unspecified is an answer of
-the oracle.
+the oracle. A guard is not the instruction's: the core skips an instruction whose guard
+does not hold, and the random programs of the fuzzer compare the model and the device on
+the state at the end of a program only.
 
 Answer these questions in this order. For each, either findings or the words "No
 findings".
@@ -211,6 +226,9 @@ How the findings are judged:
   holds it.
 * A finding about the core, or about another unit, is not worked in the unit. It goes
   to the merger's list for the user.
+* A finding that holds of the unit's model as well, because the unit copied it from
+  there, is corrected in the model too: by the merger, on `main`. Otherwise every later
+  unit copies it again.
 
 ## 6. Stop rules
 
@@ -237,7 +255,7 @@ The merger gives this to the session that implements, with the section filled in
 
 ```
 You implement one unit of PTXLean: section {SECTION} of the PTX ISA spec, in this
-worktree, on the branch it has. Follow docs/protocol.md, version 5. Run
+worktree, on the branch it has. Follow docs/protocol.md, version 6. Run
 scripts/worktree.sh first.
 
 Read first: docs/protocol.md; the row of the section in docs/instructions.md;
@@ -260,8 +278,9 @@ Rules that are not negotiable:
 - No well-founded recursion in a definition that a test checks with `decide +kernel`.
 - Never run `lake update` or `lake exe cache get` in this worktree, and do not build the
   libraries over the reals.
-- The GPU is shared. Run device programs only through the gate and the probes, which
-  take the lock, and touch no other process on the machine.
+- The GPU is shared. Run device programs only through the gate, which takes the lock, and
+  a probe by hand only as `scripts/gpu.sh python3 scripts/probes/NAME.py`. Touch no other
+  process on the machine.
 - Follow the spec. Where ptxas accepts more than the spec, follow the spec and mark it.
   Where the device differs from the spec, refuse the form and record the deviation.
 - Do not weaken a test or the gate to pass, and do not state a check you did not run.
@@ -289,3 +308,4 @@ are unsure of.
 | 3 | 2026-12-07 | After the merge of the first unit. The decoder of the instruction set is a table with one line for an instruction, and each line brings its own proof that what it accepts is well typed; before, a unit added a case to one chain and to one proof about it, and that proof ran out of steps at about fifteen cases (the new decoder gives the same verdict as the old on 2.1 million candidates of the sweeps of all units). The sweep takes the model of the tree it is run in, so that the gate of `main` run on the tree of a pull request asks that tree's decoder; it had asked `main`'s. The full check runs the probes of the units that are merged. |
 | 4 | 2026-12-07 | The merge of the first unit took about 95 minutes beside the review, of which 40 were spent waiting for CI and 30 on a second build and check of the merged tree. CI checks a part of what the merger's gate checks, without the assembler and the GPU, so a merge no longer waits for it: it runs on pushes to `main`, after the merge. The full check is run once, before the merge, on the tree of the pull request brought up to date with `main` (the merge pass, `gate.py SECTION --merge`), on the build the worktree already has; `main` then takes that build. |
 | 5 | 2026-12-07 | After the second unit (9.7.9.1, `and`). A file a unit writes for its group is named under `shares`, and a later unit may change it: before, the scope gate refused that either way. The protocol names what a new form needs beside its cases in `Set.lean` (the case in `Orderly.lean`, the imports). One `fuzz` pattern for each kind of form, as the unit did of its own accord, so that the gate shows which forms the random programs ran. The sweep's operands have the complement of a predicate, the names of a variable, a device function and the kernel, and a name with an offset: `ptxas` takes several of these as a source and the spec does not, which the unit found by hand; integer `add` and `sub` had the same unrecorded, and have their marks now. |
+| 6 | 2026-12-07 | After the first three units that ran side by side (`or`, `xor`, `not`). Gate 5 runs the hand-written assembler cases, to which every unit adds and which only the full check ran. The fuzzer chooses among its generators from a list with one line for an instruction (`simples`); it was a chain of thresholds that two units could only merge by hand. The random programs of a unit's gate favour the unit's generator (`focus` in the manifest, `INSTRFUZZ_FOCUS`): one pattern of `not` had 14 lines where the gate asks for 20, and with every further instruction each would have had fewer; the full check runs the even mix. `scripts/gpu.sh` takes the GPU lock for a probe run by hand, which the brief had promised and nothing did. A finding that holds of the model a unit copied is corrected in the model too: all four units of the group had one gap in their probe, copied from the first. The protocol and the review prompt say what random programs show of a guard that does not hold, which the reviewer questioned in three units. "No feature rows" is an answer. The implementer is Opus 5.5 from here on. |

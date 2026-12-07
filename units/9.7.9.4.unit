@@ -20,4 +20,5 @@ fuzz = ^\s*(@!?\S+ )?not\.b32 %\S+, %v\.[xyzw]
 fuzz = ^\s*(@!?\S+ )?not\.\S+ %\S+, [^%]
 fuzz = ^\s*(@!?\S+ )?not\.pred %\S+, [^%]
 fuzz = ^\s*(@!?\S+ )?not\.b(32|64) %\S+, 0[fd][0-9a-fA-F]{8}
+focus      = not
 device     = yes

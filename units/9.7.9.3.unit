@@ -28,4 +28,5 @@ fuzz = ^\s*(@!?\S+ )?xor\.b16 .*%[us]16[ab]
 fuzz = ^\s*(@!?\S+ )?xor\.b32 .*%[us]32[ab]
 fuzz = ^\s*(@!?\S+ )?xor\.b64 .*%[us]64[ab]
 fuzz = ^\s*(@!?\S+ )?xor\.b(32|64) .*%f(32|64)[ab]
+focus      = xor
 device     = yes

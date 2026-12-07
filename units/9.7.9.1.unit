@@ -20,4 +20,5 @@ fuzz = ^\s*(@!?\S+ )?and\.b32 %\S+, .*%v\.[xyzw]
 fuzz = ^\s*(@!?\S+ )?and\.\S+ %\S+, [^%][^,]*, [^%]
 fuzz = ^\s*(@!?\S+ )?and\.pred %\S+, ([^%]|%\S+, [^%])
 fuzz = ^\s*(@!?\S+ )?and\.b(32|64) %\S+, .*0[fd][0-9a-fA-F]{8}
+focus      = and
 device     = yes

@@ -23,6 +23,14 @@
 ```
 ```
 
+## Feature rows
+
+<!-- The rows added to Features.lean, or "none" and why. -->
+
+## The file the group shares
+
+<!-- What was added to or changed in a file under `shares`, or "not changed". -->
+
 ## Marks
 
 <!-- Each line of units/SECTION.marks with its reason, or "none". -->
@@ -30,3 +38,7 @@
 ## Unsure of
 
 <!-- Anything a reader should look at twice. -->
+
+## Where the protocol or the gate was in the way
+
+<!-- Every place where the protocol, the gate or the brief was wrong, unclear or in the way; or "nowhere". -->

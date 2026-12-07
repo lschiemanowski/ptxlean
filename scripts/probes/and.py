@@ -333,10 +333,11 @@ def main():
         elif n in DEVIATES:
             used.add(n)
             seen, entry = DEVIATES[n]
-            if d == seen and d != want:
+            if d == seen and d != want and kept:
                 print(f"ok    {n}   (the device gives {d:#x}, the section {want:#x}: {entry})")
             else:
-                print(f"FAIL  {n}: the device gives {d:#x}, recorded was {seen:#x}, the section gives {want:#x}")
+                print(f"FAIL  {n}: the device gives {d:#x}, recorded was {seen:#x}, the section gives {want:#x}" +
+                      ("" if kept else f"; the other component is {other:#x}"))
                 fail = 1
         elif d == want and kept:
             print(f"ok    {n}")

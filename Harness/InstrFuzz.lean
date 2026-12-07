@@ -24,6 +24,12 @@ lake exe instrfuzz [COUNT] [SEED] [DIR]
 It needs the CUDA toolkit, `gcc` and an NVIDIA GPU, and is run from the root of the
 repository (it compiles `scripts/probes/ptxrun.c`).
 
+With `INSTRFUZZ_FOCUS=NAME,...` in the environment the generators of those names
+(`simples`) are chosen about as often as all the others together. The gate of a unit runs
+it so, with the unit's generator: the share of an instruction among the random programs
+falls with every instruction the fuzzer gets, and a unit's forms would no longer be in
+them.
+
 **How a module is assembled.** By `ptxas -O0`, and the driver loads the result: the model
 is of a module assembled without the optimizer (`docs/design.md`, 9.1), and there nothing
 is fused, so the model must have the result of the device with the assembler's choice 0
@@ -100,7 +106,9 @@ open DataType
 
 /-! ## Random choices -/
 
-abbrev Gen := StateM StdGen
+/-- A random choice. It can read the *focus*: the names of the generators of `simples`
+that are to be chosen more often than their weight says (`INSTRFUZZ_FOCUS`). -/
+abbrev Gen := ReaderT (List String) (StateM StdGen)
 
 /-- A number below `n` (0 if `n` is 0). -/
 def rand (n : Nat) : Gen Nat :=
@@ -866,30 +874,41 @@ def genMulCancel (pool : Pool) : Gen (List Stmt) := do
     (if t.atom != d.atom || guard.isSome then
        [ins "mov" ["b32"] [t.atom, .imm (.int 0x3f800000)]] else [])
 
-/-- An instruction that is not a branch, with what belongs to it. -/
+/-- **The generators of an instruction that is not a branch**, each with its name and its
+weight: how often it is chosen among the others. To add an instruction to the fuzzer,
+write its generator and add one line here, at the end; nothing else of the choice
+changes. The name is what a focus names. -/
+def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
+  let one (g : Pool → Gen Stmt) : Pool → Gen (List Stmt) := fun p => do return [← g p]
+  [ ("mov", 1, one genMov), ("add", 1, one genAdd), ("ld", 1, one genLd),
+    ("st", 1, one genSt), ("setp", 1, one genSetp),
+    ("fma", 1, genFma), ("addFloat", 2, genAddFloat), ("addMixed", 1, genAddMixed),
+    ("rcp", 1, genRcp), ("mul", 1, genMul), ("mulAdd", 1, genMulAdd),
+    ("mulCancel", 1, genMulCancel),
+    ("addHalf", 1, genAddHalf), ("mulHalf", 1, genMulHalf),
+    ("mulAddHalf", 1, genMulAddHalf), ("mulCancelHalf", 1, genMulCancelHalf),
+    ("cvt", 2, one genCvt),
+    ("szext", 2, one genSzext),
+    ("sub", 2, one genSub),
+    ("and", 2, one genAnd),
+    ("or", 2, one genOr),
+    ("xor", 2, one genXor),
+    ("not", 2, one genNot) ]
+
+/-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
+weight. With a focus, the generators it names are chosen about as often as all the
+others together: the gate of a unit runs the fuzzer so, and its programs then have the
+unit's instruction however many instructions the fuzzer has. -/
 def genSimple (pool : Pool) : Gen (List Stmt) := do
-  let k ← rand 31
-  if k ≥ 29 then return [← genNot pool]
-  else if k ≥ 27 then return [← genXor pool]
-  else if k ≥ 25 then return [← genOr pool]
-  else if k ≥ 23 then return [← genAnd pool]
-  else if k ≥ 21 then return [← genSub pool]
-  else if k ≥ 19 then return [← genSzext pool]
-  else if k ≥ 17 then return [← genCvt pool]
-  else if k == 13 then genAddHalf pool
-  else if k == 14 then genMulHalf pool
-  else if k == 15 then genMulAddHalf pool
-  else if k == 16 then genMulCancelHalf pool
-  else if k == 11 then genMulAdd pool
-  else if k == 12 then genMulCancel pool
-  else if k == 5 then genFma pool
-  else if k == 6 || k == 9 then genAddFloat pool
-  else if k == 7 then genAddMixed pool
-  else if k == 8 then genRcp pool
-  else if k == 10 then genMul pool
-  else
-    return [← if k == 0 then genMov pool else if k == 1 then genAdd pool
-              else if k == 2 then genLd pool else if k == 3 then genSt pool else genSetp pool]
+  let focus ← read
+  let inFocus := (simples.filter (focus.contains ·.1)).foldl (· + ·.2.1) 0
+  let others := (simples.filter (!focus.contains ·.1)).foldl (· + ·.2.1) 0
+  let boost := if inFocus == 0 then 1 else max 1 (others / inFocus)
+  let weighted := simples.map fun (name, w, g) => ((if focus.contains name then w * boost else w), g)
+  let rec go : List (Nat × (Pool → Gen (List Stmt))) → Nat → Gen (List Stmt)
+    | [], _ => pure []
+    | (w, g) :: rest, k => if k < w then g pool else go rest (k - w)
+  go weighted (← rand (weighted.foldl (· + ·.1) 0))
 
 def genSimples (pool : Pool) : Gen (List Stmt) := do
   let mut out := []
@@ -1061,8 +1080,8 @@ def genProgram (n : Nat) : Gen (List Stmt) := do
   return out
 
 /-- The device functions and the statements of the kernel of a program. -/
-def generate (seed n : Nat) : List Function × List Stmt :=
-  ((do let fns ← genCallees; let prog ← genProgram n; pure (fns, prog) : Gen _).run
+def generate (seed n : Nat) (focus : List String := []) : List Function × List Stmt :=
+  (((do let fns ← genCallees; let prog ← genProgram n; pure (fns, prog) : Gen _).run focus).run
     (mkStdGen seed)).1
 
 /-- The labels the branches of the statements name. -/
@@ -1638,6 +1657,13 @@ def main (args : List String) : IO UInt32 := do
   let count := (args[0]? >>= String.toNat?).getD 50
   let seed := (args[1]? >>= String.toNat?).getD 0
   let keep : Option String := args[2]?
+  let focus := (((← IO.getEnv "INSTRFUZZ_FOCUS").getD "").splitOn ",").filter (· != "")
+  match focus.find? fun n => !(simples.any (·.1 == n)) with
+  | some n =>
+    IO.eprintln s!"INSTRFUZZ_FOCUS: no generator is named {n}; the names are \
+      {simples.map (·.1)}"
+    return 2
+  | none => pure ()
   let dir : System.FilePath ← match keep with
     | some d => do IO.FS.createDirAll d; pure (System.FilePath.mk d)
     | none   => IO.FS.createTempDir
@@ -1654,7 +1680,7 @@ def main (args : List String) : IO UInt32 := do
   let mut notRun := 0
   let mut instrs := 0
   for i in List.range count do
-    let (fns, prog) := generate (seed + i) 40
+    let (fns, prog) := generate (seed + i) 40 focus
     let file := dir / s!"p{seed + i}.ptx"
     match ← compare ptxrun file fns prog with
     | .agree =>
