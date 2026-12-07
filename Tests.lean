@@ -24,6 +24,8 @@ import Tests.Instructions.AddcLaw
 import Tests.Instructions.Subc
 import Tests.Instructions.Sub
 import Tests.Instructions.SubVectors
+import Tests.Instructions.And
+import Tests.Instructions.AndVectors
 import Tests.Instructions.Cvt
 import Tests.Instructions.CpAsync
 import Tests.Instructions.Mbarrier

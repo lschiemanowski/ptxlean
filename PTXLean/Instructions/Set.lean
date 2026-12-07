@@ -5,6 +5,7 @@ public import PTXLean.Instructions.Add
 public import PTXLean.Instructions.Addc
 public import PTXLean.Instructions.Subc
 public import PTXLean.Instructions.Sub
+public import PTXLean.Instructions.And
 public import PTXLean.Instructions.Cvt
 public import PTXLean.Instructions.Szext
 public import PTXLean.Instructions.Bar
@@ -41,8 +42,8 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` is defined in whole (9.7.1.2). The others so far are pilots, defined in
-part: `mov`, integer `add`,
+Integer `sub` (9.7.1.2) and `and` (9.7.9.1) are defined in whole. The others so far are
+pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `fma`, `rcp`, `shfl.sync`, `mma.sync` with integer
 and with half-precision elements (a file each), floating-point and
@@ -105,6 +106,7 @@ inductive Form where
   | ret (f : Ret.Form)
   | bra (f : Bra.Form)
   | setp (f : Setp.Form)
+  | and (f : And.Form)
   | call (f : Call.Form)
   | fma (f : Fma.Form)
   | rcp (f : Rcp.Form)
@@ -148,6 +150,7 @@ def Form.typed : Form → Bool
   | .ret _ => true
   | .bra _ => true
   | .setp f => f.typed
+  | .and f => f.typed
   | .call _ => true
   | .fma f => f.typed
   | .rcp f => f.typed
@@ -257,6 +260,8 @@ def entries : List Entry :=
     .of (·.opcode == "rcp") Rcp.decode .rcp (fun h => Rcp.typed_of_decode h),
     -- 9.7.7: comparison.
     .of (·.opcode == "setp") Setp.decode .setp (fun h => Setp.typed_of_decode h),
+    -- 9.7.9: logic and shift.
+    .of (·.opcode == "and") And.decode .and (fun h => And.typed_of_decode h),
     -- 9.7.10: data movement and conversion.
     .of (·.opcode == "mov") Mov.decode .mov (fun h => Mov.typed_of_decode h),
     .of Shfl.claimsLegacy Shfl.decodeLegacy .shflOld (fun h => Shfl.typed_of_decodeLegacy h),
@@ -340,6 +345,7 @@ def features : Form → List Feature
   | .ret f => Ret.features f
   | .bra f => Bra.features f
   | .setp f => Setp.features f
+  | .and f => And.features f
   | .call f => Call.features f
   | .fma f => Fma.features f
   | .rcp f => Rcp.features f
@@ -384,6 +390,7 @@ def exec : Form → Prog Eff Control
   | .ret f => Ret.exec f
   | .bra f => Bra.exec f
   | .setp f => Setp.exec f
+  | .and f => And.exec f
   | .call f => Call.exec f
   | .fma f => Fma.exec f
   | .rcp f => Rcp.exec f
