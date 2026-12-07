@@ -26,6 +26,8 @@ import Tests.Instructions.Sub
 import Tests.Instructions.SubVectors
 import Tests.Instructions.And
 import Tests.Instructions.AndVectors
+import Tests.Instructions.Xor
+import Tests.Instructions.XorVectors
 import Tests.Instructions.Cvt
 import Tests.Instructions.CpAsync
 import Tests.Instructions.Mbarrier

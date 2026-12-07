@@ -1,0 +1,24 @@
+# `xor` (9.7.9.3), of the group "Logic and shift" (9.7.9). Its form, decoder and program
+# are those the group shares (PTXLean/Instructions/LogicShift.lean, of unit 9.7.9.1),
+# which this unit uses and does not change.
+definition = PTXLean/Instructions/Xor.lean
+tests      = Tests/Instructions/Xor.lean Tests/Instructions/XorVectors.lean
+probes     = scripts/probes/xor.py
+vectors    = scripts/probes/xor-vectors.py
+# The instruction, and then each kind of form the header of Xor.lean says the random
+# programs have: the four types, a guard, a component of the vector register as
+# destination and as source, two constants, a constant with `.pred`, the bits of a
+# floating-point constant, and a register with itself.
+fuzz = ^\s*(@!?\S+ )?xor\.(pred|b16|b32|b64) %
+fuzz = ^\s*(@!?\S+ )?xor\.pred %
+fuzz = ^\s*(@!?\S+ )?xor\.b16 %
+fuzz = ^\s*(@!?\S+ )?xor\.b32 %
+fuzz = ^\s*(@!?\S+ )?xor\.b64 %
+fuzz = ^\s*@!?\S+ xor\.
+fuzz = ^\s*xor\.b32 %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?xor\.b32 %\S+, .*%v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?xor\.\S+ %\S+, [^%][^,]*, [^%]
+fuzz = ^\s*(@!?\S+ )?xor\.pred %\S+, ([^%]|%\S+, [^%])
+fuzz = ^\s*(@!?\S+ )?xor\.b(32|64) %\S+, .*0[fd][0-9a-fA-F]{8}
+fuzz = ^\s*(@!?\S+ )?xor\.\S+ %\S+, (%[^,]+), \2;
+device     = yes
