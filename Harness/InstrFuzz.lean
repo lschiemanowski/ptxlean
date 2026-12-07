@@ -421,9 +421,10 @@ def genNot (pool : Pool) : Gen Stmt := do
   let a ← if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> const
   return ins "not" [typeName t] [dst.atom, a] (← genGuard pool dst)
 
-/-- `cnot` (9.7.9.5): the three types. The destination and the source are registers of any
-type of the size of the instruction type, components of the vector register among them
-(with `.b32`); the source is a constant one time in three: zero, a constant whose bits
+/-- `cnot` (9.7.9.5): the three types. The destination and the source are the registers of
+the pool whose type has the size of the instruction type (a pool has no `.f16` and no
+`.f16x2` register, which `scripts/probes/cnot.py` runs), components of the vector register
+among them (with `.b32`); the source is a constant one time in three: zero, a constant whose bits
 within the type are zero and whose bits above it are not (`.b16`, `.b32`), an integer, or
 one time in five the bits of a floating-point constant of the size (`.b32`, `.b64`), whose
 edges have a zero and a negative zero. A register of the pool is seldom zero, so one time

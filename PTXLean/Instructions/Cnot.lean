@@ -28,10 +28,16 @@ value.
 operand of a bit-size type is ("the size of the operands must match, but not necessarily
 the type"): a register of a floating-point type whose bits are those of a negative zero is
 not zero, and the result is 0. The probe ran that for `.f16`, `.f32`, `.f64` registers,
-for an `.f16x2` register with the sign bit of its upper half set, and for the constants
-`0f80000000`, `0d8000000000000000` and `-0.0` with `.b64`. The result is written in the
-whole destination: the probe reads every bit of it back, and it held something else
-before.
+for an `.f16x2` register with the sign bit of its upper half set, for the constant
+`0f80000000` with `.b32`, and for `0d8000000000000000` and `-0.0` with `.b64`.
+
+**The whole destination is written.** The probe reads every bit of the destination back.
+Where the destination is another register than the source, or a component, it holds a
+value other than 0 and 1 before (`BEFORE` of the probe), so a result of 0 or 1 shows that
+every other bit was cleared. Where the destination is the source register, it holds the
+source before: with a source that is not zero the result 0 shows that every bit was
+cleared, and with a source of zero (result 1) it shows nothing of the upper bits, which
+were clear already.
 
 The probe is `scripts/probes/cnot.py`, run on an RTX 5090 with the module assembled by
 `ptxas -O0`. It compares the device with the section as read in Python, not with the
@@ -45,9 +51,15 @@ destination is a register (nothing is written): for those the probe compares the
 with the spec only, the destination keeps its value. And it leaves out every case with a
 component as destination under a guard, which is refused. `Tests/Instructions/Cnot.lean`
 has examples chosen by hand. Random programs are those of `lake exe instrfuzz`, which has
-the three types, registers, components of the `.v4 .u32` register and constants as the
-source, and guards; one time in three a second `cnot` reads the destination of the first,
-so that a source that is zero is there.
+the three types; as destination and source the registers of its pools whose type has the
+size of the instruction type (`.b16`, `.u16`, `.s16`; `.b32`, `.u32`, `.s32`, `.f32` and
+the components of the `.v4 .u32` register; `.b64`, `.u64`, `.s64`, `.f64`: no `.f16` and
+no `.f16x2` register, which the probe runs); constants as the source, zero among them; and
+guards. One time in three a second `cnot` follows whose source is the destination of the
+first, which holds 0 or 1 where the first was executed, so that the programs can read a
+source of 0 from a register. The gate counts the lines of such pairs, not the values they
+read: that a register source was zero is not shown, and a zero source is shown by the
+constant `0` (a pattern of the manifest) and by the probe.
 
 **A guard that does not hold** is compared with the spec by the probe, and not with the
 model. The random programs have `cnot` under a guard, plain and negated, on a predicate

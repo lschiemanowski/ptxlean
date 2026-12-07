@@ -13,8 +13,11 @@ device is compared with the spec as read here, and for those cases the model wit
 device. The cases under a guard that does not hold are compared with the spec only.
 
 The result is the whole destination: 1 or 0 in the width of the type, with every other
-bit of the destination clear. So every destination holds something else before
-(`BEFORE`), and is read back in full.
+bit of the destination clear. Every destination is read back in full. Where it is another
+register than the source, or a component, it holds `BEFORE` first, which is neither 0 nor
+1, so the result shows that every other bit was cleared. Where it is the source register
+(`same`), it holds the source: a source that is not zero shows the clearing, and a source
+of zero, whose upper bits are clear already, does not.
 
 What random programs (`lake exe instrfuzz`) do not reach, or not for certain, and this
 does:
