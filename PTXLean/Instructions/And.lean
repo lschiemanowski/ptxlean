@@ -21,12 +21,26 @@ registers."
 
 The probe is `scripts/probes/and.py`, run on an RTX 5090 with the module assembled by
 `ptxas -O0`. It compares the device with the section as read in Python, not with the
-model. What the device gives for the cases whose form the model defines is written by
-`scripts/probes/and-vectors.py` into `Tests/Instructions/AndVectors.lean`, where the
-model's result is checked against every row, a constant read as the model reads it
-(`Const.toBits?`); `Tests/Instructions/And.lean` has examples chosen by hand. Random
-programs are those of `lake exe instrfuzz`, which has the four types, registers,
-components of the `.v4 .u32` register and constants as sources, and guards.
+model. `scripts/probes/and-vectors.py` writes what the device gives into
+`Tests/Instructions/AndVectors.lean` for the cases of the probe in which the instruction
+is executed and whose form the model defines: those without a guard, and those under a
+guard that holds with a register as destination. There the model's result is checked
+against every row, a constant read as the model reads it (`Const.toBits?`). It leaves out
+the cases under a guard that does not hold, although the model defines them where the
+destination is a register (nothing is written): for those the probe compares the device
+with the spec only, the destination keeps its value. And it leaves out every case with a
+component as destination under a guard, which is refused. `Tests/Instructions/And.lean`
+has examples chosen by hand. Random programs are those of `lake exe instrfuzz`, which has
+the four types, registers, components of the `.v4 .u32` register and constants as
+sources, and guards.
+
+**A guard that does not hold** is compared between the model and the device by the random
+programs only: they have `and` under a guard, plain and negated, on a predicate whose
+value the program computes, and the model and the device must agree on every register at
+the end. A program does not record whether a guard held, so this says that guarded `and`
+agrees, and not how many of the guards were false. The kernel stepped in
+`Tests/Instructions/And.lean` has one `and` under a guard that does not hold; it was not
+run on the device.
 
 **The operands** (`LogicShift.operands`). "The size of the operands must match, but not
 necessarily the type": a register of any fundamental type of the size of the instruction
@@ -56,11 +70,12 @@ bucket is not a destination. A special register is not a source, which the spec 
 itself: special registers are "accessed through mov or cvt instructions" (chapter 10).
 
 **Where this follows the spec, and `ptxas` takes more**: `!p`, the complement of a
-predicate register, as a source of `and.pred` (the spec has `!` on the last operand of
-`set` and `setp` only); and the address of a variable with an offset (`g+4`) or the name
-of a device function as a source, which the spec gives to `mov` (9.7.10.3). Each is a
-probe of `scripts/probes/instructions.sh` marked `STRICTER`. What `ptxas` makes of these
-forms was not looked at.
+predicate register, as a source of `and.pred`: the syntax of the section has no `{!}`
+before a source, which the spec writes where a complement is an operand (`{!}c` of `setp`,
+9.7.7.2; `{!}a` of `vote`, 9.7.15.9). And the address of a variable with an offset
+(`g+4`), the name of a device function or the name of the kernel as a source, which the
+spec gives to `mov` (9.7.10.3). Each is a probe of `scripts/probes/instructions.sh` marked
+`STRICTER`. What `ptxas` makes of these forms was not looked at.
 
 The model is of a module assembled without the optimizer (`docs/design.md`, 9.1). On the
 cases of the probe the device gave the same with the optimizer on (`and.py -O3`).

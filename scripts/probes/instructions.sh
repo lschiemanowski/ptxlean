@@ -3900,7 +3900,7 @@ probe and-special-register               err 'and.b32 %r, %r, %laneid;'
 probe and-pred-special-register          err 'and.pred %p, %p, %is_explicit_cluster;'
 probe and-bucket                         err 'and.b32 _, %r, %r;'
 probe and-pred-bucket                    err 'and.pred _, %p, %p;'
-# STRICTER: the spec has `!` only on the last operand of `set` and `setp` (9.7.7.2)
+# STRICTER: the syntax of 9.7.9.1 has no `{!}` before a source
 probe and-pred-not                       ok  'and.pred %p, !%p, %p2;'
 # STRICTER
 probe and-pred-not-second                ok  'and.pred %p, %p, !%p2;'
@@ -3932,6 +3932,8 @@ probe and-variable                       err 'and.b64 %d, %d, g;'
 probe and-variable-offset                ok  'and.b64 %d, %d, g+4;'
 # STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
 probe and-function                       ok  'and.b64 %d, %d, inc;'
+# STRICTER: the address of the entry function is an operand of `mov` (9.7.10.3)
+probe and-kernel                         ok  'and.b64 %d, %d, k;'
 probe and-guard                          ok  '@%p and.b32 %r, %r, 1;'
 probe and-guard-negated                  ok  '@!%p and.pred %p2, %p2, %p;'
 # DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/and.py`).

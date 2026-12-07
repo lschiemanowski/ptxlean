@@ -488,10 +488,11 @@ example in Lean, and the core rejects the module:
   (`sub-sat-twice`, `subp-sat-twice`); `.pred` as a modifier (`sub-pred-modifier`).
 
 - `scripts/probes/instructions.sh`, on `and` (9.7.9.1): `!p`, the complement of a
-  predicate, as a source of `and.pred` (`and-pred-not`, `and-pred-not-second`); the
-  address of a variable with an offset, `g+4`, as a source (`and-variable-offset`; the
-  variable alone `ptxas` rejects, `and-variable`); the name of a device function as a
-  source (`and-function`). The spec gives the last two to `mov` (9.7.10.3).
+  predicate, as a source of `and.pred`, where the syntax of the section has no `{!}`
+  (`and-pred-not`, `and-pred-not-second`); the address of a variable with an offset,
+  `g+4`, as a source (`and-variable-offset`; the variable alone `ptxas` rejects,
+  `and-variable`); the name of a device function or of the kernel as a source
+  (`and-function`, `and-kernel`). The spec gives the last three to `mov` (9.7.10.3).
 
 - `scripts/probes/instructions.sh`, around calls (7.1): `call.uni.uni`; the bit bucket for
   a return value; an `st.param` that passes an argument and is not directly before its

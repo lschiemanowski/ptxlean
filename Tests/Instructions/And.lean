@@ -134,7 +134,8 @@ example : verdict (ins "and" ["b32"] [.atom .bucket, r "%r", r "%r"])
 -- and-pred-bucket
 example : verdict (ins "and" ["pred"] [.atom .bucket, r "%p", r "%p"])
     = .invalid := by decide +kernel
--- and-pred-not: STRICTER: the spec has `!` only on the last operand of `set` and `setp` (9.7.7.2)
+-- and-pred-not: STRICTER: the syntax of 9.7.9.1 has no `{!}` before a source, which the
+--   spec writes where a complement is an operand (`setp`, `vote`). Review round 1, finding 3.
 example : verdict (ins "and" ["pred"] [r "%p", .atom (.not "%p"), r "%p2"])
     = .invalid := by decide +kernel
 -- and-pred-not-second: STRICTER
@@ -214,6 +215,13 @@ example : verdict (ins "and" ["b64"] [r "%d", r "%d", .atom (.sum "g" (.int 4))]
     = .invalid := by decide +kernel
 -- and-function: STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
 example : verdict (ins "and" ["b64"] [r "%d", r "%d", r "inc"]) = .invalid := by decide +kernel
+-- and-kernel: STRICTER: the address of the entry function is an operand of `mov` (9.7.10.3).
+--   `k` is the kernel the instruction is in. Review round 1, finding 2.
+example : verdict (ins "and" ["b64"] [r "%d", r "%d", r "k"]) = .invalid := by decide +kernel
+-- The same with `.b32`, and as the first source; `ptxas` takes both.
+example : (verdict (ins "and" ["b32"] [r "%r", r "%r", r "k"]),
+    verdict (ins "and" ["b64"] [r "%d", r "k", r "%d"]))
+    = (.invalid, .invalid) := by decide +kernel
 
 /-! ### Guards, and writes to a component of a vector register -/
 

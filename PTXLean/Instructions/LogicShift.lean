@@ -33,10 +33,13 @@ bit bucket is not a destination ("Result discard mode is not allowed for instruc
 are "accessed through mov or cvt instructions" (chapter 10).
 
 **Where it follows the spec, and `ptxas` takes more** (seen for `and`): the complement of a
-predicate register (`!p`) as a source, which the spec has only on the last operand of
-`set` and `setp` (9.7.7.2); and the address of a variable with an offset (`g+4`) or the
-name of a device function as a source, which the spec gives to `mov` ("the mov instruction
-can be used to move the address of a variable into a pointer", 6.4.1; 9.7.10.3).
+predicate register (`!p`) as a source, because the syntax of `and` has no `{!}` before a
+source, which the spec writes where a complement is an operand (`{!}c` of `setp`, 9.7.7.2;
+`{!}a` of `vote`, 9.7.15.9); and the address of a variable with an offset (`g+4`) or the
+name of a function, a device function or the kernel, as a source, which the spec gives to
+`mov` ("the mov instruction can be used to move the address of a variable into a
+pointer", 6.4.1; 9.7.10.3). An instruction of the group whose syntax has `{!}` takes the
+complement itself: `operands` does not.
 
 **What is refused**: under a guard, a component of a vector register as destination
 (`Sem.guardSafe`; `docs/deviations.md`, D1).

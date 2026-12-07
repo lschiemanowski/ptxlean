@@ -6,10 +6,12 @@
 necessarily the type. Allowed types include predicate registers." This runs `and` on the
 local GPU, the module assembled by `ptxas -O0`, which is the toolchain the model is of, and
 compares every result with what the section says. The reference is computed here, from
-the text of the spec and not from the model. What the device gives for the cases whose
-form the model defines is written into `Tests/Instructions/AndVectors.lean`
-(`scripts/probes/and-vectors.py`), where the model's value is checked against it; so the
-device is compared with the spec as read here, and the model with the device.
+the text of the spec and not from the model. What the device gives for the cases in
+which the instruction is executed and whose form the model defines is written into
+`Tests/Instructions/AndVectors.lean` (`scripts/probes/and-vectors.py`), where the model's
+value is checked against it; so the device is compared with the spec as read here, and
+for those cases the model with the device. The cases under a guard that does not hold are
+compared with the spec only.
 
 What random programs (`lake exe instrfuzz`) do not reach, or not for certain, and this
 does:
