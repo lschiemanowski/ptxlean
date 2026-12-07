@@ -3941,5 +3941,128 @@ probe and-guard-component                ok  '@%p and.b32 %v.y, %r, 1;'
 # DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
 probe and-guard-first-component          ok  '@%p and.b32 %v.x, %r, 1;'
 
+## or (9.7.9.2); examples in Tests/Instructions/Or.lean
+
+probe or-pred                            ok  'or.pred %p, %p, %p2;'
+probe or-b16                             ok  'or.b16 %bh, %bh, %bh;'
+probe or-b32                             ok  'or.b32 %br, %br, %br;'
+probe or-b64                             ok  'or.b64 %bd, %bd, %bd;'
+probe or-b8                              err 'or.b8 %b, %b, %b;'
+probe or-b128                            err 'or.b128 %q, %q, %q;'
+probe or-u16                             err 'or.u16 %h, %h, %h;'
+probe or-u32                             err 'or.u32 %r, %r, %r2;'
+probe or-s32                             err 'or.s32 %s, %s, %s;'
+probe or-u64                             err 'or.u64 %d, %d, %d;'
+probe or-f32                             err 'or.f32 %f, %f, %f;'
+probe or-u8x4                            err 'or.u8x4 %br, %br, %br;'
+probe or-no-type                         err 'or %br, %br, %br;'
+probe or-type-twice                      err 'or.b32.b32 %br, %br, %br;'
+probe or-two-types                       err 'or.b32.u32 %r, %r, %r;'
+probe or-pred-modifier                   err 'or.pred.b32 %br, %br, %br;'
+probe or-sat                             err 'or.sat.b32 %br, %br, %br;'
+probe or-rounded                         err 'or.rn.b32 %br, %br, %br;'
+probe or-ftz                             err 'or.ftz.b32 %br, %br, %br;'
+probe or-cc                              err 'or.cc.b32 %br, %br, %br;'
+probe or-vector-modifier                 err 'or.v2.b32 %w, %w, %w;'
+probe or-not-a-type                      err 'or.sync %br, %br, %br;'
+probe or-unsigned-registers              ok  'or.b32 %r, %r, %r2;'
+probe or-mixed-registers                 ok  'or.b32 %s, %r, %br;'
+probe or-float-registers                 ok  'or.b32 %f, %f, 0x80000000;'
+probe or-half-registers                  ok  'or.b16 %fh, %sh, %h;'
+probe or-half-pair-register              ok  'or.b32 %hx, %hx, %br;'
+probe or-double-registers                ok  'or.b64 %fd, %d, %bd;'
+probe or-component-source                ok  'or.b32 %r, %v.x, %v.y;'
+probe or-component-destination           ok  'or.b32 %v.x, %r, %r2;'
+probe or-component-bits                  ok  'or.b32 %vb.x, %f, %vb.y;'
+probe or-component-last                  ok  'or.b32 %v.z, %r, %v.w;'
+probe or-float-component                 ok  'or.b32 %vf.x, %vf.y, 0f3F800000;'
+probe or-wider-source                    err 'or.b32 %r, %d, %r;'
+probe or-wider-destination               err 'or.b32 %d, %r, %r;'
+probe or-narrower-type                   err 'or.b16 %bh, %r, %bh;'
+probe or-narrower-source                 err 'or.b32 %r, %b, %r;'
+probe or-predicate-source                err 'or.b32 %r, %p, %r;'
+probe or-predicate-destination           err 'or.b32 %p, %r, %r;'
+probe or-pred-integer-source             err 'or.pred %p, %r, %p;'
+probe or-pred-integer-destination        err 'or.pred %r, %p, %p;'
+probe or-vector-register                 err 'or.b32 %w, %w, %w;'
+probe or-special-register                err 'or.b32 %r, %r, %laneid;'
+probe or-pred-special-register           err 'or.pred %p, %p, %is_explicit_cluster;'
+probe or-bucket                          err 'or.b32 _, %r, %r;'
+probe or-pred-bucket                     err 'or.pred _, %p, %p;'
+# STRICTER: the syntax of 9.7.9.2 has no `{!}` before a source
+probe or-pred-not                        ok  'or.pred %p, !%p, %p2;'
+# STRICTER
+probe or-pred-not-second                 ok  'or.pred %p, %p, !%p2;'
+# STRICTER
+probe or-pred-not-both                   ok  'or.pred %p, !%p, !%p2;'
+probe or-not-bits                        err 'or.b32 %r, !%p, %r;'
+probe or-not-destination                 err 'or.pred !%p, %p, %p2;'
+probe or-constant-destination            err 'or.b32 1, %r, %r;'
+probe or-example-mask                    ok  'or.b32 %br, %br, 0x00010001;'
+probe or-constant                        ok  'or.b32 %br, %br, 1;'
+probe or-constants                       ok  'or.b32 %br, 1, 2;'
+probe or-negative-constant               ok  'or.b32 %br, %br, -1;'
+probe or-constant-too-big                ok  'or.b16 %bh, %bh, 70000;'
+probe or-warp-size                       ok  'or.b32 %r, %r, WARP_SZ;'
+probe or-single-constant                 ok  'or.b32 %br, %br, 0f3F800000;'
+probe or-single-constants                ok  'or.b32 %br, 0f3F800000, 0fBF800000;'
+probe or-double-constant                 ok  'or.b64 %bd, %bd, 0d3FF0000000000000;'
+probe or-decimal-constant                ok  'or.b64 %bd, %bd, 1.5;'
+probe or-decimal-constant-b32            err 'or.b32 %br, %br, 1.5;'
+probe or-double-constant-b32             err 'or.b32 %br, %br, 0d3FF0000000000000;'
+probe or-single-constant-b64             err 'or.b64 %bd, %bd, 0f3F800000;'
+probe or-single-constant-b16             err 'or.b16 %bh, %bh, 0f3F800000;'
+probe or-half-decimal-constant           err 'or.b16 %bh, %bh, 1.5;'
+probe or-pred-constant                   ok  'or.pred %p, %p, 1;'
+probe or-pred-constants                  ok  'or.pred %p, 0, 2;'
+probe or-pred-negative-constant          ok  'or.pred %p, %p, -1;'
+probe or-pred-wide-constant              ok  'or.pred %p, %p, 0x100000000;'
+probe or-pred-decimal-constant           err 'or.pred %p, %p, 1.5;'
+probe or-pred-single-constant            err 'or.pred %p, %p, 0f3F800000;'
+probe or-two-operands                    err 'or.b32 %r, %r;'
+probe or-four-operands                   err 'or.b32 %r, %r, %r, %r;'
+probe or-address-operand                 err 'or.b32 %r, [%r], %r;'
+probe or-vector-operand                  err 'or.b32 %r, {%r, %r2}, %r;'
+probe or-variable                        err 'or.b64 %d, %d, g;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1, 9.7.10.3)
+probe or-variable-offset                 ok  'or.b64 %d, %d, g+4;'
+# STRICTER
+probe or-variable-offset-first           ok  'or.b64 %d, g+4, %d;'
+# STRICTER
+probe or-variable-offset-b32             ok  'or.b32 %r, %r, g+4;'
+# STRICTER
+probe or-variable-offset-b16             ok  'or.b16 %bh, %bh, g+4;'
+probe or-pred-variable-offset            err 'or.pred %p, %p, g+4;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+probe or-function                        ok  'or.b64 %d, %d, inc;'
+# STRICTER
+probe or-function-first                  ok  'or.b64 %d, inc, %d;'
+# STRICTER
+probe or-function-b32                    ok  'or.b32 %r, %r, inc;'
+# STRICTER
+probe or-function-b16                    ok  'or.b16 %bh, %bh, inc;'
+# STRICTER
+probe or-pred-function                   ok  'or.pred %p, %p, inc;'
+# STRICTER: the address of the entry function is an operand of `mov` (9.7.10.3)
+probe or-kernel                          ok  'or.b64 %d, %d, k;'
+# STRICTER
+probe or-kernel-first                    ok  'or.b64 %d, k, %d;'
+# STRICTER
+probe or-kernel-b32                      ok  'or.b32 %r, %r, k;'
+# STRICTER
+probe or-kernel-b16                      ok  'or.b16 %bh, %bh, k;'
+# STRICTER
+probe or-pred-kernel                     ok  'or.pred %p, %p, k;'
+probe or-guard                           ok  '@%p or.b32 %r, %r, 1;'
+probe or-guard-negated                   ok  '@!%p or.pred %p2, %p2, %p;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/or.py`, with a `.v2` register).
+probe or-guard-component                 ok  '@%p or.b32 %v.y, %r, 1;'
+# DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
+probe or-guard-first-component           ok  '@%p or.b32 %v.x, %r, 1;'
+# DEVICE: D1. Where the guard is false the third component of a `.v4` register gets the value of the first (`scripts/probes/or.py`).
+probe or-guard-third-component           ok  '@%p or.b32 %v.z, %r, 1;'
+# DEVICE: D1. The same for the fourth component.
+probe or-guard-last-component            ok  '@!%p or.b32 %v.w, %r, 1;'
+
 rm -rf "$dir"
 exit $fail

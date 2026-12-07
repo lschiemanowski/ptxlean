@@ -26,6 +26,8 @@ import Tests.Instructions.Sub
 import Tests.Instructions.SubVectors
 import Tests.Instructions.And
 import Tests.Instructions.AndVectors
+import Tests.Instructions.Or
+import Tests.Instructions.OrVectors
 import Tests.Instructions.Cvt
 import Tests.Instructions.CpAsync
 import Tests.Instructions.Mbarrier

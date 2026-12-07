@@ -1,0 +1,23 @@
+# `or` (9.7.9.2), of the group "Logic and shift" (9.7.9). It uses what the group shares
+# (PTXLean/Instructions/LogicShift.lean, of unit 9.7.9.1) as it is.
+definition = PTXLean/Instructions/Or.lean
+tests      = Tests/Instructions/Or.lean Tests/Instructions/OrVectors.lean
+probes     = scripts/probes/or.py
+vectors    = scripts/probes/or-vectors.py
+# The instruction, and then each kind of form the header of Or.lean says the random
+# programs have: the four types, a guard, a component of the vector register as
+# destination and as source, two constants, a constant with `.pred`, the bits of a
+# floating-point constant, and the destination as the first source.
+fuzz = ^\s*(@!?\S+ )?or\.(pred|b16|b32|b64) %
+fuzz = ^\s*(@!?\S+ )?or\.pred %
+fuzz = ^\s*(@!?\S+ )?or\.b16 %
+fuzz = ^\s*(@!?\S+ )?or\.b32 %
+fuzz = ^\s*(@!?\S+ )?or\.b64 %
+fuzz = ^\s*@!?\S+ or\.
+fuzz = ^\s*or\.b32 %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?or\.b32 %\S+, .*%v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?or\.\S+ %\S+, [^%][^,]*, [^%]
+fuzz = ^\s*(@!?\S+ )?or\.pred %\S+, ([^%]|%\S+, [^%])
+fuzz = ^\s*(@!?\S+ )?or\.b(32|64) %\S+, .*0[fd][0-9a-fA-F]{8}
+fuzz = ^\s*(@!?\S+ )?or\.\S+ (%[^,\s]+), \2,
+device     = yes
