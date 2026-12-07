@@ -34,12 +34,15 @@ switch (shf.dir) {  // shift concatenation of [b, a]
 | `shf.l.clamp.b32`, `shf.l.wrap.b32`, `shf.r.clamp.b32`, `shf.r.wrap.b32` | defined: `value`, the code of the section | the device: random programs, and the probe, with the edges of the shift amount |
 | any of them under a guard, with a component of a vector register as destination | **refused** (`unsupported`), as for `mov`, `add`, `sub`, `and` and `not`: a guarded write to a component is what the core does not trust (`Sem.guardSafe`; `docs/deviations.md`, D1). Seen for `shf`: where the guard is false, the second component of a `.v2` register gets the value of the first. The first component keeps its value, as the spec says, and is refused with the others | the probe records what the device does with the first and the second component of a `.v2` register, in both directions and both modes |
 
-**A shift by 32.** In the code of the section `a >> (32-n)` with `n` = 0, and
-`b << (32-n)` with `n` = 32, shift a 32-bit value by 32, which C leaves undefined. Here,
-as in Lean's `BitVec`, such a shift gives 0, which is what the description says: the
-result is a half of the 64-bit value `b:a` shifted, so `shf.l` by 0 gives `b` and by 32
-gives `a`, `shf.r` by 0 gives `a` and by 32 gives `b`. `value_eq_concat` in the tests
-checks that the two readings agree, and the probe that the device gives the same.
+**A shift by 32.** The code of the section shifts a 32-bit value by 32 at both ends of the
+amount, which C leaves undefined: at `n` = 0, `a >> (32-n)` of `shf.l` and `b << (32-n)` of
+`shf.r`; at `n` = 32, `b << n` of `shf.l` and `a >> n` of `shf.r`. Here, as in Lean's
+`BitVec`, such a shift gives 0, which is what the description says: the result is a half
+of the 64-bit value `b:a` shifted, so `shf.l` by 0 gives `b` and by 32 gives `a`, `shf.r`
+by 0 gives `a` and by 32 gives `b`. An example in `Tests/Instructions/Shf.lean` (with
+`agrees`, which compares `value` with `concat`, the description) checks that the two
+readings agree on every amount from 0 to 70 and at the top of the range, for five pairs of
+sources; the probe compares the device with both.
 
 **The edges of the shift amount**, all run on the device, in both directions and both
 modes, from a register and as a constant: 0, 1, 15, 16, 31, 32, 33, 48, 63, 64, 65, 256,
@@ -71,9 +74,11 @@ stepped in `Tests/Instructions/Shf.lean` has one `shf` under a guard that does n
 it was not run on the device.
 
 **The operands.** `d`, `a` and `b` are the operands of the group with the type `.b32`
-(`LogicShift.operands`): a register of any fundamental type of 32 bits (`.b32`, `.u32`,
-`.s32`, `.f32`, `.f16x2`), or a constant with a value of 32 bits: an integer, cut to 32
-bits (4.5.1), or `0f...`. `c` is "the unsigned 32-bit value": it is read with the type
+(`LogicShift.operands`). The destination `d` is a register of any fundamental type of 32
+bits (`.b32`, `.u32`, `.s32`, `.f32`, `.f16x2`) or a component of a vector register of
+such a type; not a constant and not the bit bucket. `a` and `b` are such a register or
+component, or a constant with a value of 32 bits: an integer, cut to 32 bits (4.5.1), or
+`0f...`. `c` is "the unsigned 32-bit value": it is read with the type
 `.u32`, which takes a register of `.b32`, `.u32` or `.s32` and an integer constant, cut to
 32 bits. What the probe ran: `.b32`, `.u32`, `.s32`, `.f32` and `.f16x2` registers as `d`,
 `a` and `b`, alone and mixed; `.b32`, `.u32` and `.s32` as `c`; components of a vector

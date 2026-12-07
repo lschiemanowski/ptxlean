@@ -5,11 +5,13 @@ definition = PTXLean/Instructions/Shf.lean
 tests      = Tests/Instructions/Shf.lean Tests/Instructions/ShfVectors.lean
 probes     = scripts/probes/shf.py
 vectors    = scripts/probes/shf-vectors.py
-# The instruction, and then each kind of form the header of Shf.lean says the random
-# programs have: the four forms, a guard, a component of the vector register as
-# destination and as a source, a constant as `a` or `b`, the bits of a single as `a` or
-# `b`, a constant as the shift amount `c`, an edge of the amount as a constant, a register
-# as `c`, and a rotate (one register as `a` and `b`).
+# What each pattern counts, in order: the instruction; each of the four forms; a guard; a
+# component of the vector register as destination; one as any source; a constant as `a`
+# or `b`; the bits of a single (`0f...`) as `a` or `b`; any constant as the shift amount
+# `c`; `c` a constant among 0, 31, 32, 33, 63 and 64 (the other edges of the generator's
+# `shfAmounts`, among them 65, are not counted: the probe has them); a register of any
+# type as `c` (one pattern for `.b32`, `.u32`, `.s32` and components alike); and a rotate,
+# one register as `a` and `b`.
 fuzz = ^\s*(@!?\S+ )?shf\.[lr]\.(clamp|wrap)\.b32 %
 fuzz = ^\s*(@!?\S+ )?shf\.l\.clamp\.b32 %
 fuzz = ^\s*(@!?\S+ )?shf\.l\.wrap\.b32 %
