@@ -93,6 +93,23 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     to `v.y` and to `v.x`, and with the guard false `v.x` keeps its value. A scalar
     destination keeps its value where the guard is false (registers of the bit-size
     types, and predicates for `not.pred`). A `.v4` register was not run for `not`.
+  - `cnot` (2026-12-07, with `ptxas -O0` and with the optimizer on): `@q cnot.t v.y, a`
+    with `q` false leaves the value of `v.x` in `v.y`, for the types `.b16`, `.b32` and
+    `.b64` with a `.v2` register of the bit-size type and of the two integer types of the
+    size, and for `.b32` and `.b64` with a `.v2 .f32` and a `.v2 .f64` register, with a
+    source that is zero and one that is not. With a `.v2` register of the three bit-size
+    types: with the guard true the result is written to `v.y` and to `v.x`, and with the
+    guard false `v.x` keeps its value. A scalar destination keeps its value where the
+    guard is false (registers of the bit-size types). A `.v4` register was not run for
+    `cnot`.
+  - `lop3` (2026-12-07, with `ptxas -O0` and with the optimizer on):
+    `@q lop3.b32 v.y, a, b, c, immLut` with `q` false leaves the value of `v.x` in `v.y`,
+    with a `.v2 .b32` register for the tables `0x96` and `0xE8`, and with a `.v2` register
+    of `.u32`, `.s32` and `.f32` for `0x96`. With a `.v2 .b32` register: with the guard true
+    the result is written to `v.y` and to `v.x`, and with the guard false `v.x` keeps its
+    value. A scalar destination keeps its value where the guard is false. A `.v4` register
+    was not run for `lop3`. The form with `.BoolOp` has no component as destination:
+    `ptxas` does not take one in the pair `d|p`.
   - `shf` (2026-12-07, with `ptxas -O0` and with the optimizer on):
     `@q shf.dir.mode.b32 v.y, a, b, c` with `q` false leaves the value of `v.x` in `v.y`,
     in both directions and both modes, with a `.v2` register of the types `.b32`, `.u32`,
@@ -100,7 +117,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     written to `v.y` and to `v.x`, with the other component kept, and with the guard false
     `v.x` keeps its value. A scalar destination keeps its value where the guard is false,
     also where it is one of the sources. A `.v4` register was not run for `shf`.
-- **Not checked.** Other instructions than `mov`, `add`, `sub`, `and`, `or`, `xor`, `not`
+- **Not checked.** Other instructions than `mov`, `add`, `sub`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`
   and `shf`;
   whether the assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
@@ -112,10 +129,12 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   `to the last component of four under a false guard`. For `xor`: `scripts/probes/xor.py`,
   the cases `to a component under a false guard` and
   `to the first component under a false guard`. For `not`: `scripts/probes/not.py`, the
-  cases of the same two names. For `shf`: `scripts/probes/shf.py`, the cases of the same
-  two names.
+  cases of the same two names. For `cnot`: `scripts/probes/cnot.py`, the cases of the same
+  two names. For `lop3`: `scripts/probes/lop3.py`, the cases
+  `to a component under a false guard` and `to the first component under a false guard`.
+  For `shf`: `scripts/probes/shf.py`, the cases of the same two names.
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add`, `sub`, `and`, `or`, `xor`, `not` and `shf` answer
+  guard can have; the decoders of `mov`, `add`, `sub`, `and`, `or`, `xor`, `not`, `cnot`, `lop3` and `shf` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination
@@ -491,7 +510,7 @@ with the device before the form is defined.
 | A6 | The `mask()` operator on a constant is available from PTX 7.3 (5.4.4) | accepts it from 7.2 | from 7.3 | `variables.sh`, `mask-constant-version-7.2` |
 | A7 | `mov.u32 r1, %pm0_64` is an example in the spec (10.26) | rejected: "Arguments mismatch" | invalid: the register has 64 bits | `operands.sh`, `pm64-32` |
 | A8 | A vector of two has the components `.x` and `.y` (5.4.2) | a read of `.z` crashes the assembler (segmentation fault); a write to `.z` is accepted | both rejected in linking | `linking.sh`, `selector-beyond-vector`, `selector-beyond-vector-destination` |
-| A10 | A load can have a component of a vector register as destination (`ptxas` accepts `ld.global.u32 v.x, [g]`) | a 32-bit load from `.shared` memory into a component (`ld.shared.u32 v.y, [s]`, also without the state space) crashes the assembler when the component is used afterwards, offline and in the driver: "Internal compiler error" (C7907). From the other state spaces, and with `.u8`, it assembles and runs correctly | no load into a component is defined | `instructions.sh`, `ld-shared-component`; found by `lake exe instrfuzz`, programs 110 and 114 |
+| A10 | A load can have a component of a vector register as destination (`ptxas` accepts `ld.global.u32 v.x, [g]`) | a 32-bit load from `.shared` memory into a component (`ld.shared.u32 v.y, [s]`, also without the state space) crashes the assembler when the component is used afterwards, offline and in the driver: "Internal compiler error" (C7907). From the other state spaces, and with `.u8`, it assembles, and the cases tried in November ran correctly. Not always (2026-12-07, found by the unit of `shf`, whose probe failed in one run of five): a module with three `ld.global.b32` into the components `x`, `y`, `z` of a `.v4 .b32` register gives another binary at every assembly with `ptxas -O0`, and the kernel stopped with "an illegal instruction was encountered" (error 715) in 17 of 40 assemblies there, and in 7 of 20 when run again; the others gave the right result | no load into a component is defined | `instructions.sh`, `ld-shared-component`; found by `lake exe instrfuzz`, programs 110 and 114. `scripts/probes/ld-component-global.ptx` |
 | A11 | A `setp` can stand under a guard, and the bit bucket can stand for one of its destinations (9.7.7.2, 9.7.14.2) | a `setp` under a guard whose first destination is the bit bucket (`@c setp.lt.u32 _, a, b`, `@c setp.lt.u32 _\|q, a, b`, any type, with or without a Boolean operator) crashes the assembler with a segmentation fault, offline and in the driver. Without the guard, and with the bucket second (`p\|_`), it assembles and runs correctly | that form is not defined | `instructions.sh`, `setp-guarded-bucket` and the one after it; found by `lake exe instrfuzz`, program 20001 |
 | A12 | (not a difference in meaning: the spec rules these out, and the core rejects them) | the assembler crashes with a segmentation fault on a constant where a call wants a return value (`call (5), f, (a)`), on an `ld.param` from a variable that passes an argument, on an `ld.param` from a result variable before its call, on an `st.param` through a register, and on a scalar register passed for a vector register | rejected, or not defined (`st.param` through a register) | `instructions.sh`, `call-const-ret`, `call-ld-from-argument`, `call-ld-before` |
 | A13 | An argument of a call is "a constant that can be represented in the type of the formal parameter" (7.1) | accepts `0x123456789` for a 32-bit parameter and passes it cut | invalid: the constant is no number of the type, by its sign and the type's; `-1` is none for `.u32` and one for `.s32` and `.b32`; a double for a `.f32` parameter must be a single exactly (`Const.represented`) | `instructions.sh`, `call-const-too-big`; `call-const.ptx` |

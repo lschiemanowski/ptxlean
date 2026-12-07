@@ -1,0 +1,17 @@
+// A load into components of a vector register, assembled without the optimizer: every
+// assembly of this module is another binary, and on an RTX 5090 with CUDA 13.2 about a
+// third of them stop with "an illegal instruction was encountered" (error 715); the
+// others store the sum of the three words at [buf+8], [buf+16], [buf+24] to [buf].
+// docs/deviations.md, A10. Found by the unit of shf (9.7.9.7), 2026-12-07.
+//
+//   for i in 1 2 3 ...; do ptxas -O0 -arch=sm_120 -o m$i.o ld-component-global.ptx;
+//     scripts/gpu.sh ./ptxrun m$i.o k 0000000000000000010000000000000002000000000000000300000000000000 32 1 1 1 1 1 1; done
+.version 9.2
+.target sm_120
+.address_size 64
+.visible .entry k(.param .u64 pbuf) {
+ .reg .u64 %buf; .reg .b32 %t; .reg .v4 .b32 %s;
+ ld.param.u64 %buf, [pbuf];
+ ld.global.b32 %s.x, [%buf+8]; ld.global.b32 %s.y, [%buf+16]; ld.global.b32 %s.z, [%buf+24]; add.u32 %t, %s.x, %s.y; add.u32 %t, %t, %s.z; st.global.b32 [%buf], %t;
+ ret;
+}

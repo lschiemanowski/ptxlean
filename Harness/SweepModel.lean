@@ -31,6 +31,7 @@ separated by commas, and the operands separated by spaces. An operand is one of
 | `g:X` | `[X]` for the variable `X` (`g`, `s`, `pa`); `go:X` is `[X+4]` |
 | `n:X` | the name `X` alone: a variable, the label `L`, the function `fn`, the kernel `k` |
 | `a:X` | `X+4`: a name with an offset, not in brackets |
+| `p:T` | `%r_T|%r_pred`: a pair of a register and a predicate register |
 | `_` | the bit bucket |
 | `!` | `!%r_pred` |
 
@@ -86,6 +87,7 @@ def operand? (tok : String) : Option Operand :=
   | ["go", x] => some (.brackets [.atom (.sum x (.int 4))])
   | ["n", x] => some (.atom (.ident x))
   | ["a", x] => some (.atom (.sum x (.int 4)))
+  | ["p", t] => some (.alt (.ident (regName t)) (.ident (regName "pred")))
   | ["_"] => some (.atom .bucket)
   | ["!"] => some (.atom (.not (regName "pred")))
   | _ => none
