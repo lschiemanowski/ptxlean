@@ -138,6 +138,9 @@ theorem calm_xor : ∀ f, Calm (Xor.exec f) := by
 theorem calm_not : ∀ f, Calm (Not.exec f) := by
   intro f; unfold Not.exec LogicShift.Unary.exec; calm
 
+theorem calm_cnot : ∀ f, Calm (Cnot.exec f) := by
+  intro f; unfold Cnot.exec LogicShift.Unary.exec; calm
+
 theorem calm_cvt : ∀ f, Calm (Cvt.exec f) := by
   intro f; unfold Cvt.exec; calm
 
@@ -319,6 +322,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .or f => .of_calm (calm_or f)
   | .xor f => .of_calm (calm_xor f)
   | .not f => .of_calm (calm_not f)
+  | .cnot f => .of_calm (calm_cnot f)
   | .call f => .of_calm (calm_call f)
   | .fma f => .of_calm (calm_fma f)
   | .rcp f => .of_calm (calm_rcp f)
