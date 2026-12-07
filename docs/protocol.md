@@ -1,6 +1,6 @@
 # The protocol of a unit
 
-**Version 1** (2026-12-07).
+**Version 2** (2026-12-07).
 
 How one unit of work on the instruction set is done, from the row of the work list
 (`docs/instructions.md`) to the merge. Every unit follows it, and its pull request names
@@ -48,8 +48,15 @@ For its section, and for nothing else:
    the section.
 5. **The manifest** `units/SECTION.unit` and, where the sweep needs them, the marks
    `units/SECTION.marks` (`scripts/gate.py` and `scripts/sweep.py` say what they hold).
-6. **Its row** of `docs/instructions.md`: the file, the state, and in the note how the
-   unit was checked and what is refused.
+6. **Its row** of `docs/instructions.md`: the file, the state the unit claims (`done`, or
+   `part` with what is done), and in the note how the unit was checked and what is
+   refused. The merge is what makes the state true.
+
+**Examples elsewhere that the unit makes false.** A unit that defines an instruction for
+the first time can make an example in the tests of another unit false: one that said the
+instruction is not defined. The unit corrects such an example, and only that, and names
+the file under `corrects` in its manifest. The gate lists these files, and the merger and
+the reviewer read the change.
 
 Not asked of a unit: laws of its steps for proofs about kernels
 (`Instructions/Steps.lean`). They are written when a kernel needs them.
@@ -60,9 +67,9 @@ what is left.
 
 ## 3. The steps
 
-1. **Start** (merger). A branch `unit/SECTION-NAME` (`unit/9.7.1.2-sub`) in a worktree
-   of its own, prepared with `scripts/worktree.sh`. The implementer gets the brief of
-   section 7 and the number of the section.
+1. **Start** (merger). A session in a worktree of its own, on a branch of its own (the
+   app names it after the unit), prepared with `scripts/worktree.sh`. The implementer
+   gets the brief of section 7 and the number of the section.
 2. **Implement** (implementer). Read the section (`scripts/spec.py text SECTION`) and
    the forms it gives (`scripts/spec.py forms SECTION`), then write what section 2 lists.
 3. **Gate** (implementer). `scripts/gate.py SECTION --closing`, until every gate is ok.
@@ -89,7 +96,7 @@ writes what the group shares, is merged.
 | | Gate | Fails when |
 |---|---|---|
 | 1 | scope | the unit changes a protected file (the core, the lock, the gate, CI, this protocol), a file of another unit, or a row of the work list that is not its own |
-| 2 | examples | an example of the unit's tests is false when evaluated |
+| 2 | examples | the libraries do not build, or an example of the unit's tests is false when evaluated |
 | 3 | build | the build fails under the memory cap, a proof is left open, an import crosses a boundary, or a constant rests on an axiom that is not standard |
 | 4 | lock | a definition of the core differs from `core.lock` |
 | 5 | sweep | the decoder and `ptxas` differ on a form of the spec or one near it, unmarked; a form of the spec is not PTX for the decoder; with `--closing`, a form of the spec is still "not defined yet" |
@@ -118,6 +125,9 @@ What the gate does not show, so that nobody reads more into it:
 * Gate 6 shows that the fuzzer's programs contain the instruction, not that they contain
   each of its forms. Which forms the device has run is what the header of the file and
   the probes say, and the reviewer is asked about it.
+* A new instruction in the fuzzer changes the random programs of every seed. So a
+  disagreement in gate 6 can come from another instruction than the unit's: it is still
+  a disagreement, and it goes to the merger.
 
 ## 5. The review
 
@@ -134,8 +144,10 @@ PTXLean/Instructions/Common.lean says what an instruction file consists of, and
 docs/protocol.md what a unit has to deliver.
 
 The project's rules for a definition: it follows the spec. Where ptxas accepts more than
-the spec, it follows the spec; where the test device does something else than the spec
-says, the form is not defined (unsupported) and docs/deviations.md records it. What the
+the spec, it follows the spec; where ptxas accepts less than the text of the spec, it
+follows ptxas and says invalid, and the header of the file says so; where the test device
+does something else than the spec says, the form is not defined (unsupported) and
+docs/deviations.md records it. What the
 spec leaves undefined has no defined result; what it leaves unspecified is an answer of
 the oracle.
 
@@ -204,7 +216,8 @@ The merger gives this to the session that implements, with the section filled in
 
 ```
 You implement one unit of PTXLean: section {SECTION} of the PTX ISA spec, in this
-worktree, on the branch unit/{SECTION}-{NAME}. Follow docs/protocol.md, version 1.
+worktree, on the branch it has. Follow docs/protocol.md, version 2. Run
+scripts/worktree.sh first.
 
 Read first: docs/protocol.md; the row of the section in docs/instructions.md;
 PTXLean/Instructions/Common.lean and PTXLean/Instructions/Set.lean (what an instruction
@@ -251,3 +264,4 @@ are unsure of.
 | Version | Date | What changed, and why |
 |---|---|---|
 | 1 | 2026-12-07 | The first version. |
+| 2 | 2026-12-07 | After the first unit (9.7.1.2, `sub`), which could not pass gate 1 for reasons that were the gate's. The link to the spec that `worktree.sh` makes is ignored (`.gitignore`). A unit may correct an example about its own instruction in the tests of another unit, declared under `corrects`; `Tests/Instructions/Set.lean` is a shared file. Gate 2 builds the libraries before it evaluates examples, which a fresh worktree needs. The check of recorded results compares the files and no longer the output of `git status`, which is the same for a file that is not committed whatever is written to it. The sweep tries every form near those of the spec where the section is small, and a mark that covers nothing is no error where the forms were sampled. The row of a unit says `done` in the pull request, and the merge makes it so. The branch is named by the app. The review prompt states the rule for where `ptxas` is narrower than the spec, which the first review did not know and so reported. |

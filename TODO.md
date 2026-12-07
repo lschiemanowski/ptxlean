@@ -410,16 +410,16 @@ rule: it is after the lock unless it is named here.
         that calls a function with an open `.u32` parameter accepted
         (`Tests/Instructions/Call.lean`) goes through the rules around calls only and
         not through the check of declarations.
-- [ ] 4. The lock: the CI workflow run on GitHub, and a check that rejects a change to a
+- [x] 4. The lock: the CI workflow run on GitHub, and a check that rejects a change to a
       definition under `PTXLean/Core` (a file of lemmas can still be added).
       The check is done (2026-12-04): `core.lock` and `lake exe corelock`
       (`Harness/CoreLock.lean`; `docs/design.md`, 11): the 5915 constants of the core
       that are not theorems, each with a hash of its type and value. Tried on a changed
       comment, an added lemma and an added definition (holds) and on a changed
       definition and a changed structure (fails). The step is in the CI workflow.
-      Open: the workflow has never run on GitHub, so nothing says yet that it runs there
-      (the build of the tests under the memory of a hosted runner, and the hashes on
-      another machine). No fourth reading of the corrections of the third was made, by
+      The workflow ran on GitHub with the lock on 2026-12-07 (40 minutes): the tests
+      build under the memory of a hosted runner, and the hashes are the same on another
+      machine. No fourth reading of the corrections of the third was made, by
       decision of the user
 
 Outside this version: aligned barrier instructions at different places on one barrier

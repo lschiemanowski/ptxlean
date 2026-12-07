@@ -44,7 +44,8 @@ covers it. The marks are those of `scripts/probes/instructions.sh`, with two mor
              is loose there)
 
 A line of the marks file is `MARK<tab>regular expression<tab>reason`; the expression is
-searched in the text of the instruction. A mark that covers nothing is an error.
+searched in the text of the instruction. A mark that covers nothing is an error, unless
+the section has more forms than are tried: a sample can leave out what a mark is for.
 
 **The forms of the spec, counted.** For every form of the spec that was tried: is it
 defined (`ok`, `unavailable`) for some operands, refused by name (`unsupported` with a
@@ -350,13 +351,14 @@ def main():
         mods = f["mods"]
         muts = [mods[:i] + mods[i + 1:] for i in range(len(mods))]
         muts += [mods[:i] + [mods[i + 1], mods[i]] + mods[i + 2:] for i in range(len(mods) - 1)]
-        ins = [mods[:i] + [w] + mods[i:] for i in range(len(mods) + 1) for w in vocab]
-        muts += stride_sample(ins, 60)
+        muts += [mods[:i] + [w] + mods[i:] for i in range(len(mods) + 1) for w in vocab]
         for m in muts:
             if (f["opcode"], tuple(m)) not in spec_spellings:
                 near.append(candidate(f["opcode"], m, ops))
     near = list(dict.fromkeys(near))
-    near = stride_sample(near, max(2000, a.budget // 3))
+    near_all = len(near)
+    near = stride_sample(near, max(4000, a.budget // 3))
+    sampled = len(spell) < len(forms) or len(near) < near_all
     model2 = run_model(near, a.version, a.arch) if near else []
     ptxas2 = run_ptxas([m[2] for m in model2], a.version, a.arch) if near else []
 
@@ -412,6 +414,10 @@ def main():
     stale = [m for m in marks if m["used"] == 0]
     for m in stale:
         print(f"  mark of line {m['line']} covers nothing: {m['mark']} {m['re'].pattern}")
+    if sampled and stale:
+        # What a sample leaves out, a mark cannot cover: then this is no error.
+        print("  (the forms were sampled, so a mark that covers nothing is not counted)")
+        stale = []
     if a.dump:
         with open(a.dump, "w") as f:
             for (v, msg) in allrows:
