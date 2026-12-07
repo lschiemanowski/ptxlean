@@ -19,6 +19,7 @@ type."
 |---|---|---|
 | `shl.b16`, `shl.b32`, `shl.b64` | defined: the bits of `a` moved up by the amount, zeros shifted in; an amount of the width or more gives 0 | the device: random programs, and the probe |
 | `shl.b16` with a constant amount whose value as `.u32` is `2^16` or more | **refused** (`unsupported`): the assembler takes the constant amount of a 16-bit shift as 16 bits, so `shl.b16 d, a, 65537` shifts by one and `shl.b16 d, a, 0x80000000` by none, where the section clamps both to 16 and gives 0 (`docs/deviations.md`, D16). That the device takes the low 16 bits is a rule inferred from the values tried, and not known to be exact; so the refusal follows what the assembler does with such a constant, and covers every one of them, also those whose 16 bits give the section's result (`-1`, `0xffffffff`, `65552`) | the probe, with the module assembled by `ptxas -O0` and with the optimizer on: 22 cases differ, all with a constant amount of `2^16` or more whose low 16 bits are below 16; the same amounts from a register give the section's result |
+| `shl.b64` with a `.b32` register, or a component of a `.b32` vector register, as the amount | **refused** (`unsupported`): where the register was last written by a floating-point instruction, the assembler converts the amount as a float to an integer before the shift, so the bits of `3.0` shift by 3 and those of `40.0` by 40, where the section reads the bits and gives 0 (`docs/deviations.md`, D17). A decoder does not see which instruction last wrote a register, so every `.b32` register is refused as the amount of `.b64`; `.u32` and `.s32` registers, which no floating-point instruction writes, are defined | found by the random programs (program 1016 of seed 932); the probe, with the amount loaded by `ld.global.f32` and computed by `add.rn.f32`: `.b64` gives the converted amount, `.b16` and `.b32` give the section's result, and so does `.b64` with a `.b32` register loaded by `ld.global.b32` |
 | any of them under a guard, with a component of a vector register as destination | **refused** (`unsupported`), as for `mov`, `add`, `sub` and the logic instructions: a guarded write to a component is what the core does not trust (`Sem.guardSafe`; `docs/deviations.md`, D1). Seen for `shl`: where the guard is false, the second component of a `.v2` register gets the value of the first. The first component keeps its value, as the spec says, and is refused with the others | the probe records what the device does with the first and the second component of a `.v2` register, for the three types |
 
 The form, its decoder and its program are those of a shift of the group
@@ -26,8 +27,8 @@ The form, its decoder and its program are those of a shift of the group
 
 **The shift amount.** "Unsigned 32-bit value": `b` is read as `.u32`, by the ordinary rule
 of 5.2.1, whatever the type of the instruction. A register of type `.u32`, `.s32` or
-`.b32`, or a component of a vector register of such a type, is an amount; an `.s32`
-register is read as its bits, unsigned. An integer constant gives its low 32 bits
+`.b32`, or a component of a vector register of such a type, is an amount, but not a
+`.b32` one with `.b64` (D17); an `.s32` register is read as its bits, unsigned. An integer constant gives its low 32 bits
 ("converted to the appropriate size", 4.5.1): `-1` is the amount `0xffffffff`, and
 `0x100000001` is the amount 1. A floating-point constant is not an amount: none has the
 type `.u32` (`Const.toBits?`).
@@ -48,7 +49,9 @@ of 16 bits (0x7fff, 0x8000, 0xffff, 0x10000, 0x10001, 0x10000 + N − 1, 0x10000
 (`0x100000001`, `0x100000000 + N`, `0x100000000 + N − 1`, `0x8000000000000000`,
 `0xffffffff00000003`, `0xffffffffffffffff`), whose low 32 bits are the amount; and the
 amounts 1, N − 1, N, `0x80000000` and `0xffffffff` in an `.s32` and a `.b32` register and in
-a component of a `.v2 .u32` register. With `.b16` the constants of `2^16` or more were run
+a component of a `.v2 .u32` register; and seven amounts (3, 5, and the bits of `1.0`, `3.0`,
+`40.0`, `-1.0` and a NaN) in a `.b32` register written by `ld.global.f32`, and six of them
+after an `add.f32` of zero, which with `.b64` are refused (D17). With `.b16` the constants of `2^16` or more were run
 too, and are refused (D16).
 
 The probe is `scripts/probes/shl.py`, run on an RTX 5090 with the module assembled by
@@ -63,7 +66,7 @@ destination keeps its value), and every case with a component as destination und
 guard, which is refused. `Tests/Instructions/Shl.lean` has examples chosen by hand. Random
 programs are those of `lake exe instrfuzz`, which has the three types, registers,
 components of the `.v4 .u32` register and constants as the value and as the amount (with
-`.b16` constant amounts below `2^16` only), a register amount masked to below 128 so that
+`.b16` constant amounts below `2^16` only, with `.b64` no `.b32` register), a register amount masked to below 128 so that
 the edges are reached, and guards.
 
 **A guard that does not hold** is compared with the spec by the probe, and not with the
@@ -133,12 +136,28 @@ def narrowAmount (f : Form) : Bool :=
       | none   => false
     | _ => false
 
-/-- Which form an instruction is (`LogicShift.Shift.parse`), and not the form the device
-does not do as the section says (`narrowAmount`). -/
+/-- `shl.b64` with a `.b32` register, or a component of a `.b32` vector register, as the
+amount. Where such a register was last written by a floating-point instruction (`add.f32`,
+`mul.f32`, `ld.f32`), the assembler converts the amount as a float to an integer
+(`F2I.U64.TRUNC`) before the shift: an amount with the bits of `3.0` shifts by 3, where the
+section reads the bits `0x40400000` and gives 0 (`docs/deviations.md`, D17). Which
+instruction last wrote a register is not what a decoder sees, so the form is refused for a
+`.b32` register whatever wrote it. A `.u32` or `.s32` register is no destination of a
+floating-point instruction, and is an amount like any other. -/
+def floatAmount (f : Form) : Bool :=
+  f.t == .b64 &&
+    match f.b with
+    | .reg r _ => r.type.base == .b32
+    | _ => false
+
+/-- Which form an instruction is (`LogicShift.Shift.parse`), and not the forms the device
+does not do as the section says (`narrowAmount`, `floatAmount`). -/
 def parse (i : LInstr) : Except DecodeError Form :=
   (LogicShift.Shift.parse "shl" types i).bind fun f =>
     if narrowAmount f then
       unsupported "shl: a constant amount of 2^16 or more with .b16 (docs/deviations.md, D16)"
+    else if floatAmount f then
+      unsupported "shl: a .b32 register as the amount of .b64 (docs/deviations.md, D17)"
     else .ok f
 
 def decode (i : LInstr) : Except DecodeError Form := (parse i).bind (checked Form.typed)

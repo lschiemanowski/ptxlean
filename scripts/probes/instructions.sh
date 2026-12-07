@@ -4380,8 +4380,10 @@ probe shl-amount-s32                     ok  'shl.b32 %r, %r, %s;'
 probe shl-amount-b32                     ok  'shl.b32 %r, %r, %br;'
 probe shl-amount-same                    ok  'shl.b32 %r, %r, %r;'
 probe shl-amount-b16-type                ok  'shl.b16 %bh, %bh, %s;'
+# DEVICE: D17. A `.b32` register as the amount of `.b64`: where a floating-point instruction wrote it, the assembler converts it as a float (`scripts/probes/shl.py`).
 probe shl-amount-b64-type                ok  'shl.b64 %d, %d, %br;'
 probe shl-amount-component               ok  'shl.b32 %r, %r, %v.z;'
+# DEVICE: D17. The same with a component of a `.b32` vector register.
 probe shl-amount-component-bits          ok  'shl.b64 %d, %d, %vb.y;'
 probe shl-amount-b16                     err 'shl.b16 %bh, %bh, %bh;'
 probe shl-amount-u16                     err 'shl.b16 %bh, %bh, %h;'

@@ -138,12 +138,12 @@ example : verdict (ins "shl" ["b32"] [r "%r", r "%r", r "%br"]) = .accepted := b
 example : verdict (ins "shl" ["b32"] [r "%r", r "%r", r "%r"]) = .accepted := by decide +kernel
 -- shl-amount-b16-type
 example : verdict (ins "shl" ["b16"] [r "%bh", r "%bh", r "%s"]) = .accepted := by decide +kernel
--- shl-amount-b64-type
-example : verdict (ins "shl" ["b64"] [r "%d", r "%d", r "%br"]) = .accepted := by decide +kernel
+-- shl-amount-b64-type: DEVICE: D17. A `.b32` register as the amount of `.b64`: where a floating-point instruction wrote it, the assembler converts it as a float (`scripts/probes/shl.py`).
+example : verdict (ins "shl" ["b64"] [r "%d", r "%d", r "%br"]) = .undefined := by decide +kernel
 -- shl-amount-component
 example : verdict (ins "shl" ["b32"] [r "%r", r "%r", sel "%v" 2]) = .accepted := by decide +kernel
--- shl-amount-component-bits
-example : verdict (ins "shl" ["b64"] [r "%d", r "%d", sel "%vb" 1]) = .accepted := by decide +kernel
+-- shl-amount-component-bits: DEVICE: D17. The same with a component of a `.b32` vector register.
+example : verdict (ins "shl" ["b64"] [r "%d", r "%d", sel "%vb" 1]) = .undefined := by decide +kernel
 -- shl-amount-b16
 example : verdict (ins "shl" ["b16"] [r "%bh", r "%bh", r "%bh"]) = .invalid := by decide +kernel
 -- shl-amount-u16
@@ -326,7 +326,7 @@ example : ([0, 1, 2, 3].map fun (i : Fin 4) =>
 example : (verdict (ins "shl" ["b16"] [sel "%vh" 1, r "%bh", n 3] (gd "%p" true)),
     verdict (ins "shl" ["b64"] [sel "%vd" 1, r "%bd", r "%r"] (gd "%p")),
     verdict (ins "shl" ["b16"] [sel "%vh" 1, r "%bh", n 3]),
-    verdict (ins "shl" ["b64"] [sel "%vd" 0, sel "%vd" 1, sel "%vb" 0]))
+    verdict (ins "shl" ["b64"] [sel "%vd" 0, sel "%vd" 1, sel "%v" 0]))
     = (.undefined, .undefined, .accepted, .accepted) := by decide +kernel
 -- A form that is not PTX is invalid under a guard too, and is not called undefined: the
 -- decoder says which form it has before it says that the form is not defined. The amount
@@ -355,6 +355,28 @@ example : [verdict (ins "shl" ["b16"] [r "%bh", r "%bh", n 0xffff]),
     verdict (ins "shl" ["b16"] [r "%bh", r "%bh", r "%r"])]
     = [.accepted, .undefined, .undefined, .undefined, .accepted, .accepted, .undefined,
        .accepted, .accepted, .accepted] := by decide +kernel
+
+/-! ### D17: a `.b32` register as the amount of `.b64`
+
+Refused: with `.b64`, a `.b32` register or a component of a `.b32` vector register as the
+amount. With `.b16` and `.b32`, and with `.u32` and `.s32` registers and constants, the form
+is defined. A form that is not PTX is invalid, and not called undefined. -/
+
+example : [verdict (ins "shl" ["b64"] [r "%bd", r "%bd", r "%br"]),
+    verdict (ins "shl" ["b64"] [r "%d", n 1, r "%br"]),
+    verdict (ins "shl" ["b64"] [r "%d", r "%d", sel "%vb" 0]),
+    verdict (ins "shl" ["b64"] [r "%d", r "%d", r "%br"] (gd "%p")),
+    verdict (ins "shl" ["b64"] [r "%d", r "%d", r "%r"]),
+    verdict (ins "shl" ["b64"] [r "%d", r "%d", r "%s"]),
+    verdict (ins "shl" ["b64"] [r "%d", r "%d", sel "%v" 3]),
+    verdict (ins "shl" ["b64"] [r "%d", r "%d", n 3]),
+    verdict (ins "shl" ["b32"] [r "%r", r "%r", r "%br"]),
+    verdict (ins "shl" ["b16"] [r "%bh", r "%bh", r "%br"]),
+    verdict (ins "shl" ["b16"] [r "%bh", r "%bh", sel "%vb" 1]),
+    verdict (ins "shl" ["u64"] [r "%d", r "%d", r "%br"]),
+    verdict (ins "shl" ["b64"] [r "%r", r "%d", r "%br"])]
+    = [.undefined, .undefined, .undefined, .undefined, .accepted, .accepted, .accepted,
+       .accepted, .accepted, .accepted, .accepted, .invalid, .invalid] := by decide +kernel
 
 /-! ### What the forms compute
 

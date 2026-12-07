@@ -520,6 +520,40 @@ with the device before the form is defined.
   rule being exact. With a smaller constant, with a register as the amount, and with `.b32` and
   `.b64`, it is defined as the section says.
 
+### D17. `shl.b64` with an amount that a floating-point instruction wrote
+
+- **Spec.** "Shift a left by the amount specified by unsigned 32-bit value in b"
+  (9.7.9.8): the amount is the bits of `b`, read as `.u32`, and an amount greater than 64
+  is clamped to 64. A `.b32` register is an operand of an instruction of any type of its
+  size (5.2.1), and holds bits, whatever wrote them.
+- **Observed** (2026-12-07, with `ptxas -O0` and with the optimizer on). `shl.b64 d, a, b`
+  where `b` is a `.b32` register last written by `ld.global.f32` or by `add.f32` shifts by
+  the amount the bits of `b` have as a float, converted to an integer: the bits of `1.0`
+  shift by 1, of `3.0` by 3, of `40.0` by 40; those of `-1.0`, of a NaN and of the
+  subnormal numbers 3 and 5 by 0. The section reads the bits, which give 0 for the first
+  ones and a shift by 3 or 5 for the last. The machine code converts the amount
+  (`F2I.U64.TRUNC`) before the shift. With a `.b32` register loaded by `ld.global.b32`, with
+  `.b16` and `.b32` and the same amounts, the result is the section's. With a `mov.b32` or
+  an `add.u32` between the floating-point instruction and the shift, the machine code has
+  no conversion (read from the code, not run). Found by
+  `lake exe instrfuzz`, program 1016 of seed 932: `add.f32 b, b, c` then
+  `shl.b64 d, -7227888204841086724, b`, with the bits `0x73` in `b`.
+- **Reading.** The assembler keeps, for a `.b32` register, that a floating-point value was
+  put in it, and for a 64-bit shift converts that value to an integer amount. In the code
+  `ptxas -O0` makes, the same conversion is there for `shr.b64`, `shr.u64`
+  (`F2I.U64.TRUNC`) and `shr.s64` (`F2I.S64.TRUNC`); these were not run.
+- **Not checked.** Other floating-point instructions that write a `.b32` register; a
+  component of a `.b32` vector register written by one; other instructions with a 32-bit
+  operand beside 64-bit ones.
+- **Reproduce.** `scripts/probes/shl.py`, the cases `... in a .b32 written by ld.f32` and
+  `... in a .b32 written by add.f32`, listed under D17 in its `DEVIATES`, at `-O0` and
+  `-O3`.
+- **Core.** `shl.b64` with a `.b32` register, or a component of a `.b32` vector register, as
+  the amount is not defined (`Shl.floatAmount`): a decoder does not see which instruction
+  last wrote a register, so the form is refused whatever wrote it. A `.u32` or `.s32`
+  register, which no floating-point instruction can write, and a constant are amounts of
+  `.b64` as the section says, and so is a `.b32` register with `.b16` and `.b32`.
+
 ## 2. The assembler does not do what the spec says
 
 | | Spec | `ptxas` | Core | Reproduce |

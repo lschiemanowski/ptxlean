@@ -460,12 +460,15 @@ the vector register), which is masked one time in two before the shift
 the clamped ones of a random register; else a constant: an edge of the amount for the
 width N (0, 1, N - 1, N, N + 1, 2N, 31, 32, 33, 63, 64, 65, and of 32 bits) one time in two,
 or any integer. With `.b16` a constant amount is below 2^16: the larger ones are not
-defined (`docs/deviations.md`, D16). -/
+defined (`docs/deviations.md`, D16). With `.b64` the amount is no `.b32` register, which is
+not defined either (D17). -/
 def genShl (pool : Pool) : Gen (List Stmt) := do
   let t ← pick Instructions.Shl.types
   let w := t.width
   let fits := pool.places.filter fun p => t.accepts p.type
-  let amounts := pool.places.filter fun p => Instructions.LogicShift.amountType.accepts p.type
+  -- A `.b32` register is no amount of `.b64` (D17).
+  let amounts := pool.places.filter fun p =>
+    Instructions.LogicShift.amountType.accepts p.type && !(t == b64 && p.type == b32)
   let const : Gen ConstExpr := do
     if t == b32 && (← chance 1 5) then
       return .f32Bits (BitVec.ofNat 32 (← if ← chance 1 2 then pick edges32 else rand (2 ^ 32)))

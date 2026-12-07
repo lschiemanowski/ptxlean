@@ -28,6 +28,9 @@ does:
   converted to the appropriate size", 4.5.1), and `WARP_SZ`;
 * the amount in an `.s32` and a `.b32` register (an `.s32` register with the sign bit set
   is a large unsigned amount), and in a component of a `.v2 .u32` register;
+* the amount in a `.b32` register that a floating-point instruction wrote, `ld.global.f32`
+  or `add.f32` of zero, which keep the bits: with `.b64` the assembler converts such an
+  amount as a float to an integer (`docs/deviations.md`, D17);
 * registers of every type of the size as `d` and `a` ("not necessarily the type"): `.u16`,
   `.s16` and `.f16` with `.b16`; `.u32`, `.s32`, `.f32` and `.f16x2` with `.b32`; `.u64`,
   `.s64` and `.f64` with `.b64`;
@@ -126,7 +129,9 @@ def name(k):
         fb = "itself"
     elif k["b"][0] == "reg":
         fb = f"{amount(k):#x}" + {"u32": "", "s32": " in a .s32", "b32": " in a .b32",
-                                  "comp": " in a component"}[k["breg"]]
+                                  "comp": " in a component",
+                                  "f32": " in a .b32 written by ld.f32",
+                                  "f32add": " in a .b32 written by add.f32"}[k["breg"]]
     else:
         fb = f"const {text(k['b'])}"
     where = {"reg": "", "comp": " to a component", "first": " to the first component",
@@ -196,6 +201,13 @@ for t in ["b16", "b32", "b64"]:
     for n in (1, w - 1, w, 0x80000000, 0xFFFFFFFF):
         CASES += [case(t, r(a), r(n), breg="s32"), case(t, r(a), r(n), breg="b32"),
                   case(t, r(a), r(n), breg="comp")]
+    # The amount in a `.b32` register that a floating-point instruction wrote: a load of
+    # `.f32`, and an `add.f32` of zero to that, which keeps the bits (D17).
+    for n in (3, 5, 0x3F800000, 0x40400000, 0x42200000, 0xBF800000, 0x7FC00000):
+        CASES += [case(t, r(a), r(n), breg="f32")]
+        if n != 0x7FC00000:
+            CASES += [case(t, r(a), r(n), breg="f32add")]
+    CASES += [case(t, c(-3), r(0x40400000), breg="f32add")]
     # Constants as the first source.
     # A constant of more than 64 bits is not one (`2**w + 5` only below 64 bits).
     for v in (VALUES[0] & m, 1, m, -1, -2, -2**(w - 1), 2**63 + 3) + ((2**w + 5,) if w < 64 else ()):
@@ -265,6 +277,23 @@ DEVIATES = {
     'shl.b16 0x1 by const 4294901760': (0x1, "D16"),
     'shl.b16 0x1 by const 4294901761': (0x2, "D16"),
     'shl.b16 0xf00d by const -2147483648': (0xf00d, "D16"),
+    # D17: with `.b64`, an amount in a `.b32` register that a floating-point instruction
+    # wrote is converted as a float to an integer, truncated, and 0 where it is negative,
+    # a NaN or below 1; the section reads its bits.
+    'shl.b64 0xdeadbeefcafef00d by 0x3 in a .b32 written by ld.f32': (0xdeadbeefcafef00d, "D17"),
+    'shl.b64 0xdeadbeefcafef00d by 0x3 in a .b32 written by add.f32': (0xdeadbeefcafef00d, "D17"),
+    'shl.b64 0xdeadbeefcafef00d by 0x5 in a .b32 written by ld.f32': (0xdeadbeefcafef00d, "D17"),
+    'shl.b64 0xdeadbeefcafef00d by 0x5 in a .b32 written by add.f32': (0xdeadbeefcafef00d, "D17"),
+    'shl.b64 0xdeadbeefcafef00d by 0x3f800000 in a .b32 written by ld.f32': (0xbd5b7ddf95fde01a, "D17"),
+    'shl.b64 0xdeadbeefcafef00d by 0x3f800000 in a .b32 written by add.f32': (0xbd5b7ddf95fde01a, "D17"),
+    'shl.b64 0xdeadbeefcafef00d by 0x40400000 in a .b32 written by ld.f32': (0xf56df77e57f78068, "D17"),
+    'shl.b64 0xdeadbeefcafef00d by 0x40400000 in a .b32 written by add.f32': (0xf56df77e57f78068, "D17"),
+    'shl.b64 0xdeadbeefcafef00d by 0x42200000 in a .b32 written by ld.f32': (0xfef00d0000000000, "D17"),
+    'shl.b64 0xdeadbeefcafef00d by 0x42200000 in a .b32 written by add.f32': (0xfef00d0000000000, "D17"),
+    'shl.b64 0xdeadbeefcafef00d by 0xbf800000 in a .b32 written by ld.f32': (0xdeadbeefcafef00d, "D17"),
+    'shl.b64 0xdeadbeefcafef00d by 0xbf800000 in a .b32 written by add.f32': (0xdeadbeefcafef00d, "D17"),
+    'shl.b64 0xdeadbeefcafef00d by 0x7fc00000 in a .b32 written by ld.f32': (0xdeadbeefcafef00d, "D17"),
+    'shl.b64 const -3 by 0x40400000 in a .b32 written by add.f32': (0xffffffffffffffe8, "D17"),
     # D1: under a guard that is false, the second component of a `.v2` register gets the
     # value of the first. The first component keeps its value, as the spec says.
     'shl.b16 0xf00d by 0x7 to a component under a false guard': (0x1111, "D1"),
@@ -320,6 +349,12 @@ def kernel(cases):
             amt = reg
         elif b[0] != "reg":
             amt = text(b)
+        elif k["breg"] in ("f32", "f32add"):
+            amt = "%n_b32"
+            body.append(f" ld.global.f32 {amt}, [%buf+{8 * len(mem)}];")
+            mem.append(b[1])
+            if k["breg"] == "f32add":
+                body.append(f" add.f32 {amt}, {amt}, 0f00000000;")
         elif k["breg"] == "comp":
             load("b32", "%n_u32", b[1])
             body.append(" mov.u32 %w.y, %n_u32; mov.u32 %w.x, 0x55;")
