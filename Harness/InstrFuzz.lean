@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov`, integer, floating-point, half-precision and
-mixed-precision `add`, integer `sub`, `and`, `or`, `xor`, `not`, `lop3`, `ld`, `st`, `setp`, `bra`, `call`, `fma`, `rcp`, and floating-point
+mixed-precision `add`, integer `sub`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `ld`, `st`, `setp`, `bra`, `call`, `fma`, `rcp`, and floating-point
 and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
 NaNs, infinities and subnormal numbers, loads into wider registers, accesses in every
@@ -421,6 +421,34 @@ def genNot (pool : Pool) : Gen Stmt := do
   let a ← if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> const
   return ins "not" [typeName t] [dst.atom, a] (← genGuard pool dst)
 
+/-- `cnot` (9.7.9.5): the three types. The destination and the source are the registers of
+the pool whose type has the size of the instruction type (a pool has no `.f16` and no
+`.f16x2` register, which `scripts/probes/cnot.py` runs), components of the vector register
+among them (with `.b32`); the source is a constant one time in three: zero, a constant whose bits
+within the type are zero and whose bits above it are not (`.b16`, `.b32`), an integer, or
+one time in five the bits of a floating-point constant of the size (`.b32`, `.b64`), whose
+edges have a zero and a negative zero. A register of the pool is seldom zero, so one time
+in three a second `cnot` follows whose source is the destination of the first, which is
+then 0 or 1 unless a guard kept the first from writing it. -/
+def genCnot (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick Instructions.Cnot.types
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let const : Gen ConstExpr := do
+    let k ← rand 10
+    if k < 2 then return .int 0
+    else if k < 3 && t != b64 then return .int ((1 + (← rand 255)) * 2 ^ t.width)
+    else if t == b32 && (← chance 1 5) then
+      return .f32Bits (BitVec.ofNat 32 (← if ← chance 1 2 then pick edges32 else rand (2 ^ 32)))
+    else if t == b64 && (← chance 1 5) then
+      return .f64Bits (BitVec.ofNat 64 (← if ← chance 1 2 then pick edges64 else rand (2 ^ 64)))
+    else genImm t
+  let dst ← pick fits
+  let a ← if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> const
+  let first := ins "cnot" [typeName t] [dst.atom, a] (← genGuard pool dst)
+  if ← chance 1 3 then
+    let dst2 ← pick fits
+    return [first, ins "cnot" [typeName t] [dst2.atom, dst.atom] (← genGuard pool dst2)]
+  else return [first]
 /-- `lop3` (9.7.9.6): `immLut` any of the 256 tables. The destination and the three
 sources are the registers of the pool of 32 bits (`.b32`, `.u32`, `.s32`, `.f32`) and the
 components of the vector register; a source is a constant one time in four (an integer, or
@@ -926,6 +954,7 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("or", 2, one genOr),
     ("xor", 2, one genXor),
     ("not", 2, one genNot),
+    ("cnot", 2, genCnot),
     ("lop3", 2, one genLop3) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by

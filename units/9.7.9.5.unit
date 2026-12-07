@@ -1,0 +1,22 @@
+# `cnot` (9.7.9.5), of the group "Logic and shift" (9.7.9). It uses the form with one source
+# of what the group shares (PTXLean/Instructions/LogicShift.lean, `Unary`), unchanged.
+definition = PTXLean/Instructions/Cnot.lean
+tests      = Tests/Instructions/Cnot.lean Tests/Instructions/CnotVectors.lean
+probes     = scripts/probes/cnot.py
+vectors    = scripts/probes/cnot-vectors.py
+# The instruction, and then each kind of form the header of Cnot.lean says the random
+# programs have: the three types, a guard, a component of the vector register as
+# destination and as source, a constant, the constant zero, and the bits of a
+# floating-point constant.
+fuzz = ^\s*(@!?\S+ )?cnot\.(b16|b32|b64) %
+fuzz = ^\s*(@!?\S+ )?cnot\.b16 %
+fuzz = ^\s*(@!?\S+ )?cnot\.b32 %
+fuzz = ^\s*(@!?\S+ )?cnot\.b64 %
+fuzz = ^\s*@!?\S+ cnot\.
+fuzz = ^\s*cnot\.b32 %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?cnot\.b32 %\S+, %v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?cnot\.\S+ %\S+, [^%]
+fuzz = ^\s*(@!?\S+ )?cnot\.\S+ %\S+, 0;
+fuzz = ^\s*(@!?\S+ )?cnot\.b(32|64) %\S+, 0[fd][0-9a-fA-F]{8}
+focus      = cnot
+device     = yes

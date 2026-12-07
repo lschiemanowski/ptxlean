@@ -9,6 +9,7 @@ public import PTXLean.Instructions.And
 public import PTXLean.Instructions.Or
 public import PTXLean.Instructions.Xor
 public import PTXLean.Instructions.Not
+public import PTXLean.Instructions.Cnot
 public import PTXLean.Instructions.Lop3
 public import PTXLean.Instructions.Cvt
 public import PTXLean.Instructions.Szext
@@ -46,7 +47,7 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4) and `lop3` (9.7.9.6) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5) and `lop3` (9.7.9.6) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `fma`, `rcp`, `shfl.sync`, `mma.sync` with integer
@@ -114,6 +115,7 @@ inductive Form where
   | or (f : Or.Form)
   | xor (f : Xor.Form)
   | not (f : Not.Form)
+  | cnot (f : Cnot.Form)
   | lop3 (f : Lop3.Form)
   | call (f : Call.Form)
   | fma (f : Fma.Form)
@@ -162,6 +164,7 @@ def Form.typed : Form → Bool
   | .or f => f.typed
   | .xor f => f.typed
   | .not f => f.typed
+  | .cnot f => f.typed
   | .lop3 f => f.typed
   | .call _ => true
   | .fma f => f.typed
@@ -277,6 +280,7 @@ def entries : List Entry :=
     .of (·.opcode == "or") Or.decode .or (fun h => Or.typed_of_decode h),
     .of (·.opcode == "xor") Xor.decode .xor (fun h => Xor.typed_of_decode h),
     .of (·.opcode == "not") Not.decode .not (fun h => Not.typed_of_decode h),
+    .of (·.opcode == "cnot") Cnot.decode .cnot (fun h => Cnot.typed_of_decode h),
     .of (·.opcode == "lop3") Lop3.decode .lop3 (fun h => Lop3.typed_of_decode h),
     -- 9.7.10: data movement and conversion.
     .of (·.opcode == "mov") Mov.decode .mov (fun h => Mov.typed_of_decode h),
@@ -365,6 +369,7 @@ def features : Form → List Feature
   | .or f => Or.features f
   | .xor f => Xor.features f
   | .not f => Not.features f
+  | .cnot f => Cnot.features f
   | .lop3 f => Lop3.features f
   | .call f => Call.features f
   | .fma f => Fma.features f
@@ -414,6 +419,7 @@ def exec : Form → Prog Eff Control
   | .or f => Or.exec f
   | .xor f => Xor.exec f
   | .not f => Not.exec f
+  | .cnot f => Cnot.exec f
   | .lop3 f => Lop3.exec f
   | .call f => Call.exec f
   | .fma f => Fma.exec f
