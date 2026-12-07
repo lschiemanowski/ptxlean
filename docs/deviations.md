@@ -506,7 +506,9 @@ with the device before the form is defined.
   others listed under D16 in its `DEVIATES`, at `-O0` and `-O3`.
 - **Core.** `shl.b16` with a constant amount whose value as `.u32` is `2^16` or more is not
   defined (`Shl.narrowAmount`), whether the device happens to give the section's result
-  or not. With a smaller constant, with a register as the amount, and with `.b32` and
+  or not: that the device takes the low 16 bits is inferred from the values tried, and the
+  refusal follows what the assembler does with such a constant without depending on that
+  rule being exact. With a smaller constant, with a register as the amount, and with `.b32` and
   `.b64`, it is defined as the section says.
 
 ## 2. The assembler does not do what the spec says

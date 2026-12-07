@@ -18,7 +18,7 @@ type."
 | Form | | Checked |
 |---|---|---|
 | `shl.b16`, `shl.b32`, `shl.b64` | defined: the bits of `a` moved up by the amount, zeros shifted in; an amount of the width or more gives 0 | the device: random programs, and the probe |
-| `shl.b16` with a constant amount whose value as `.u32` is `2^16` or more | **refused** (`unsupported`): the assembler takes the constant amount of a 16-bit shift as 16 bits, so `shl.b16 d, a, 65537` shifts by one and `shl.b16 d, a, 0x80000000` by none, where the section clamps both to 16 and gives 0 (`docs/deviations.md`, D16). Refused also where the 16 bits happen to give the section's result (`-1`, `0xffffffff`) | the probe, with the module assembled by `ptxas -O0` and with the optimizer on: 22 cases differ, all with a constant amount of `2^16` or more whose low 16 bits are below 16; the same amounts from a register give the section's result |
+| `shl.b16` with a constant amount whose value as `.u32` is `2^16` or more | **refused** (`unsupported`): the assembler takes the constant amount of a 16-bit shift as 16 bits, so `shl.b16 d, a, 65537` shifts by one and `shl.b16 d, a, 0x80000000` by none, where the section clamps both to 16 and gives 0 (`docs/deviations.md`, D16). That the device takes the low 16 bits is a rule inferred from the values tried, and not known to be exact; so the refusal follows what the assembler does with such a constant, and covers every one of them, also those whose 16 bits give the section's result (`-1`, `0xffffffff`, `65552`) | the probe, with the module assembled by `ptxas -O0` and with the optimizer on: 22 cases differ, all with a constant amount of `2^16` or more whose low 16 bits are below 16; the same amounts from a register give the section's result |
 | any of them under a guard, with a component of a vector register as destination | **refused** (`unsupported`), as for `mov`, `add`, `sub` and the logic instructions: a guarded write to a component is what the core does not trust (`Sem.guardSafe`; `docs/deviations.md`, D1). Seen for `shl`: where the guard is false, the second component of a `.v2` register gets the value of the first. The first component keeps its value, as the spec says, and is refused with the others | the probe records what the device does with the first and the second component of a `.v2` register, for the three types |
 
 The form, its decoder and its program are those of a shift of the group
@@ -40,8 +40,11 @@ type `.u32` (`Const.toBits?`).
 amounts 0, 1, N−1, N, N+1, 2N−1, 2N, 31, 32, 33, 63, 64, 65, 127, 128, 255, 256, the edges
 of 16 bits (0x7fff, 0x8000, 0xffff, 0x10000, 0x10001, 0x10000 + N − 1, 0x10000 + N,
 0x1ffff) and of 32 bits (0x7fffffff, 0x80000000, 0x80000001, 0x80000000 + N, 0xffff0000,
-0xffff0001, 0xffff0000 + N, 0xfffffffe, 0xffffffff), each from a `.u32` register and as a
-constant; constants `-1`, `-N`, `-2^31`, `WARP_SZ` and ones with bits above 32
+0xffff0001, 0xffff0000 + N, 0xfffffffe, 0xffffffff), which are 32 distinct amounts for
+`.b16` and 29 each for `.b32` and `.b64` (several of the list fall together, as N − 1 and
+31 for `.b32`), for the values `0xf00d`, `0xffff` and 1 of `.b16`, `0xcafef00d`,
+`0xffffffff` and 1 of `.b32`, and `0xdeadbeefcafef00d`, all ones, 1 and
+`0x8000000000000001` of `.b64`, each from a `.u32` register and as a constant; constants `-1`, `-N`, `-2^31`, `WARP_SZ` and ones with bits above 32
 (`0x100000001`, `0x100000000 + N`, `0x100000000 + N − 1`, `0x8000000000000000`,
 `0xffffffff00000003`, `0xffffffffffffffff`), whose low 32 bits are the amount; and the
 amounts 1, N − 1, N, `0x80000000` and `0xffffffff` in an `.s32` and a `.b32` register and in
@@ -118,7 +121,9 @@ def Form.typed (f : Form) : Bool := LogicShift.Shift.typed f
 /-- `shl.b16` with a constant amount of `2^16` or more, as a 32-bit value. The assembler
 takes the constant amount of a 16-bit shift as 16 bits: `shl.b16 d, a, 65537` shifts by
 one, and `shl.b16 d, a, 0x80000000` by none, where the section clamps both to 16 and gives
-0 (`docs/deviations.md`, D16). -/
+0 (`docs/deviations.md`, D16). That the device takes the low 16 bits is inferred from the
+values tried; so every constant amount of `2^16` or more is refused, also one whose 16 bits
+give the section's result, and the refusal does not depend on that rule being exact. -/
 def narrowAmount (f : Form) : Bool :=
   f.t == .b16 &&
     match f.b with
