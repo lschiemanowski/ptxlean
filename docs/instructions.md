@@ -13,7 +13,7 @@ precision (9.7.5.1).
 
 Not a row of `docs/coverage.md`: a row groups instructions by what they need of the core,
 and the first one has 25. Not a form (one spelling the assembler accepts, of which
-`scripts/probes/instructions.sh` has 2,769 cases): the forms of an instruction share one
+`scripts/probes/instructions.sh` has some thousands): the forms of an instruction share one
 definition.
 
 What a unit delivers, how it is checked and who does what is in `docs/protocol.md`. Its

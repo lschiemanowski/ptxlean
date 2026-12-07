@@ -46,6 +46,9 @@ merge.
 
   definition = PTXLean/Instructions/Sub.lean        files of the unit: the definition,
   tests      = Tests/Instructions/Sub.lean          its tests, its probes
+  shares     = PTXLean/Instructions/LogicShift.lean a file the unit wrote for its group:
+                                                    any unit may change it, and the gate
+                                                    lists the change for the merger
   probes     = scripts/probes/sub.py                each prints lines that begin with ok
   vectors    = scripts/probes/sub-vectors.py        generators of recorded results: a
                                                     rerun must leave the tree unchanged
@@ -54,8 +57,10 @@ merge.
                                                     instruction had to change
   fuzz       = ^\\s*(@\\S+ )?sub\\.                    a regular expression that at least
                                                     20 lines of the fuzzer's programs
-                                                    match. It must not match what the
-                                                    harness itself puts into every program
+                                                    match; one for each kind of form the
+                                                    programs are to contain. It must not
+                                                    match what the harness itself puts
+                                                    into every program
   device     = yes                                  or `none: REASON`
 
 A key can be given more than once, and a value can name several files. The marks of the
@@ -118,7 +123,8 @@ def sh(cmd, log=None, cap=False, timeout=None, env=None):
 
 def read_manifest(section):
     path = os.path.join(TREE, "units", f"{section}.unit")
-    m = {"definition": [], "tests": [], "probes": [], "vectors": [], "corrects": [], "fuzz": [], "device": []}
+    m = {"definition": [], "shares": [], "tests": [], "probes": [], "vectors": [], "corrects": [],
+         "fuzz": [], "device": []}
     if not os.path.exists(path):
         return None
     for n, line in enumerate(open(path), 1):
@@ -145,6 +151,15 @@ def other_claims(section):
         for k in ("definition", "tests", "probes", "vectors"):
             for f in m[k]:
                 out[f] = s
+    return out
+
+
+def group_files():
+    """The files the units wrote for their groups (`shares`): any unit of the tree may
+    change one, and the merger and the reviewer read the change."""
+    out = set()
+    for path in glob.glob(os.path.join(TREE, "units", "*.unit")):
+        out |= set(read_manifest(os.path.basename(path)[:-5])["shares"])
     return out
 
 
@@ -193,11 +208,14 @@ def gate_scope(g, m, base):
     own = set(m["definition"] + m["tests"] + m["probes"] + m["vectors"])
     own |= {f"units/{g.section}.unit", f"units/{g.section}.marks"}
     claims = other_claims(g.section)
+    groups = group_files()
     bad, shared = [], []
-    corrected = []
+    corrected, grouped = [], []
     for f in files:
         if matches(f, PROTECTED):
             bad.append(f"{f}: protected")
+        elif f in groups:
+            grouped.append(f)
         elif f in own:
             pass
         elif f in m["corrects"] and f.startswith("Tests/Instructions/"):
@@ -218,10 +236,13 @@ def gate_scope(g, m, base):
         for l in diff.split("\n"):
             if re.match(r"^[+-](?![+-])", l) and not re.match(rf"^[+-]\| {re.escape(g.section)}\b", l):
                 bad.append(f"docs/instructions.md: a line that is not a row of {g.section}: {l[:70]}")
-    for f in m["definition"] + m["tests"] + m["probes"] + m["vectors"]:
+    for f in m["definition"] + m["shares"] + m["tests"] + m["probes"] + m["vectors"]:
         if not os.path.exists(os.path.join(TREE, f)):
             bad.append(f"{f}: named in the manifest and not there")
     lines = bad + ([f"shared files changed, for the merger to read: {', '.join(shared)}"] if shared else [])
+    if grouped:
+        lines.append("files a group shares changed, for the merger and the reviewer to read: "
+                     + ", ".join(grouped))
     if corrected:
         lines.append("examples corrected in the tests of another unit, for the merger and the "
                      f"reviewer to read: {', '.join(corrected)}")

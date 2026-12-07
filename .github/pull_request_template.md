@@ -1,6 +1,6 @@
 <!-- A unit of work on the instruction set. docs/protocol.md says what each part means. -->
 
-**Unit:** section 9.7.x.y, `name` &nbsp; **Protocol:** version 1 &nbsp; **Implementer:** model
+**Unit:** section 9.7.x.y, `name` &nbsp; **Protocol:** version N &nbsp; **Implementer:** model
 
 ## Defined
 

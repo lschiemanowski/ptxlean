@@ -29,7 +29,8 @@ separated by commas, and the operands separated by spaces. An operand is one of
 | `i`, `f` | the constants `1` and `0f3F800000` |
 | `m:T` | `[%r_T]`; `mo:T` is `[%r_T+4]` |
 | `g:X` | `[X]` for the variable `X` (`g`, `s`, `pa`); `go:X` is `[X+4]` |
-| `n:X` | the name `X` alone: a variable, the label `L`, the function `fn` |
+| `n:X` | the name `X` alone: a variable, the label `L`, the function `fn`, the kernel `k` |
+| `a:X` | `X+4`: a name with an offset, not in brackets |
 | `_` | the bit bucket |
 | `!` | `!%r_pred` |
 
@@ -84,6 +85,7 @@ def operand? (tok : String) : Option Operand :=
   | ["g", x] => some (.brackets [.atom (.ident x)])
   | ["go", x] => some (.brackets [.atom (.sum x (.int 4))])
   | ["n", x] => some (.atom (.ident x))
+  | ["a", x] => some (.atom (.sum x (.int 4)))
   | ["_"] => some (.atom .bucket)
   | ["!"] => some (.atom (.not (regName "pred")))
   | _ => none

@@ -1,6 +1,6 @@
 # The protocol of a unit
 
-**Version 4** (2026-12-07).
+**Version 5** (2026-12-07).
 
 How one unit of work on the instruction set is done, from the row of the work list
 (`docs/instructions.md`) to the merge. Every unit follows it, and its pull request names
@@ -32,7 +32,9 @@ For its section, and for nothing else:
 1. **The definition**: the instruction's file in `PTXLean/Instructions/`, with what the
    instruction set asks of every instruction (`Instructions/Common.lean`), and in
    `Instructions/Set.lean` one line in the table of the decoder (`entries`), in the place
-   its section has, and one case in each function of a form. Every form of the section is defined, or
+   its section has, and one case in each function of a form. A new form also needs a
+   case in `Instructions/Orderly.lean` (`parks_exec`, with its `calm_` lemma), and the
+   file its import in `PTXLean/Instructions.lean` and its tests theirs in `Tests.lean`. Every form of the section is defined, or
    refused by name: `unsupported` with a reason that says which form and why. The header
    of the file has the table of what is defined and what is refused, and how each part
    was checked: against the device, or from the spec only.
@@ -41,7 +43,10 @@ For its section, and for nothing else:
    refused; an example for every finding of the review that was accepted.
 3. **The device.** Where the test device can run the forms: the instruction in the
    fuzzer (`Harness/InstrFuzz.lean`), and a probe in `scripts/probes/` for what random
-   programs do not reach (edges of the types, special values). Where the device differs
+   programs do not reach (edges of the types, special values). The manifest has one
+   `fuzz` pattern for each kind of form the random programs are to contain (each type,
+   a guard, a constant as a source, a component of a vector register), so that the gate
+   shows which forms were run and not only that the instruction was. Where the device differs
    from the spec: the form is refused, with the probe and an entry in
    `docs/deviations.md`. That does not stop the unit.
 4. **The feature rows** (`Instructions/Features.lean`): from which PTX version and on
@@ -61,6 +66,11 @@ the reviewer read the change.
 
 Not asked of a unit: laws of its steps for proofs about kernels
 (`Instructions/Steps.lean`). They are written when a kernel needs them.
+
+**What a group shares.** The first unit of a group writes what the group can share into
+a file of its own and names it under `shares` in its manifest. A later unit of the group
+may change that file; the gate lists the change, and the merger and the reviewer read it,
+because it reaches every instruction that uses the file.
 
 A unit **closes in part** where its section is too large: it names the part it defines,
 refuses the rest by name, sets its row to `part` with what is done, and adds a row for
@@ -127,9 +137,10 @@ Three things keep the gate from being worked around:
 What the gate does not show, so that nobody reads more into it:
 
 * The sweep is about which forms are PTX, not about what they do.
-* Its operands are atoms and lists of one register. Operands with more structure
-  (`call`, the matrices of `mma`) are covered by the hand-written cases of
-  `scripts/probes/instructions.sh`.
+* Its operands are atoms and lists of one register: registers, a constant, the
+  complement of a predicate, the names of a variable, a device function and the kernel,
+  and a name with an offset. Operands with more structure (`call`, the matrices of `mma`)
+  are covered by the hand-written cases of `scripts/probes/instructions.sh`.
 * It asks one target and one version (`sm_120`, PTX 9.2). A form of a later version, or
   of a target the test device is not, is checked from the spec only.
 * Gate 6 shows that the fuzzer's programs contain the instruction, not that they contain
@@ -226,7 +237,7 @@ The merger gives this to the session that implements, with the section filled in
 
 ```
 You implement one unit of PTXLean: section {SECTION} of the PTX ISA spec, in this
-worktree, on the branch it has. Follow docs/protocol.md, version 4. Run
+worktree, on the branch it has. Follow docs/protocol.md, version 5. Run
 scripts/worktree.sh first.
 
 Read first: docs/protocol.md; the row of the section in docs/instructions.md;
@@ -277,3 +288,4 @@ are unsure of.
 | 2 | 2026-12-07 | After the first unit (9.7.1.2, `sub`), which could not pass gate 1 for reasons that were the gate's. The link to the spec that `worktree.sh` makes is ignored (`.gitignore`). A unit may correct an example about its own instruction in the tests of another unit, declared under `corrects`; `Tests/Instructions/Set.lean` is a shared file. Gate 2 builds the libraries before it evaluates examples, which a fresh worktree needs. The check of recorded results compares the files and no longer the output of `git status`, which is the same for a file that is not committed whatever is written to it. The sweep tries every form near those of the spec where the section is small, and a mark that covers nothing is no error where the forms were sampled. The row of a unit says `done` in the pull request, and the merge makes it so. The branch is named by the app. The review prompt states the rule for where `ptxas` is narrower than the spec, which the first review did not know and so reported. |
 | 3 | 2026-12-07 | After the merge of the first unit. The decoder of the instruction set is a table with one line for an instruction, and each line brings its own proof that what it accepts is well typed; before, a unit added a case to one chain and to one proof about it, and that proof ran out of steps at about fifteen cases (the new decoder gives the same verdict as the old on 2.1 million candidates of the sweeps of all units). The sweep takes the model of the tree it is run in, so that the gate of `main` run on the tree of a pull request asks that tree's decoder; it had asked `main`'s. The full check runs the probes of the units that are merged. |
 | 4 | 2026-12-07 | The merge of the first unit took about 95 minutes beside the review, of which 40 were spent waiting for CI and 30 on a second build and check of the merged tree. CI checks a part of what the merger's gate checks, without the assembler and the GPU, so a merge no longer waits for it: it runs on pushes to `main`, after the merge. The full check is run once, before the merge, on the tree of the pull request brought up to date with `main` (the merge pass, `gate.py SECTION --merge`), on the build the worktree already has; `main` then takes that build. |
+| 5 | 2026-12-07 | After the second unit (9.7.9.1, `and`). A file a unit writes for its group is named under `shares`, and a later unit may change it: before, the scope gate refused that either way. The protocol names what a new form needs beside its cases in `Set.lean` (the case in `Orderly.lean`, the imports). One `fuzz` pattern for each kind of form, as the unit did of its own accord, so that the gate shows which forms the random programs ran. The sweep's operands have the complement of a predicate, the names of a variable, a device function and the kernel, and a name with an offset: `ptxas` takes several of these as a source and the spec does not, which the unit found by hand; integer `add` and `sub` had the same unrecorded, and have their marks now. |

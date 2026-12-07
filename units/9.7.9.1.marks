@@ -1,0 +1,4 @@
+# Marks for the sweep of 9.7.9.1, and (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+STRICTER	!%r_pred	ptxas accepts the complement of a predicate as a source of and.pred; the syntax of 9.7.9.1 has no {!} on a source
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as a source of and; the spec has a function name in call and in mov only (6.4.4)
+STRICTER	[ ,]g\+4[,;]	ptxas accepts a variable with an offset as a source of and; the spec has an address as an operand of the memory instructions and of mov (6.4.1)

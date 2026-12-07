@@ -13,9 +13,10 @@ the file that defines it:
 
 * the *forms of the spec*: the syntax blocks of the section, expanded (`scripts/spec.py`);
 * *operands* for each form: a register of each type the form names, of `.u32`, `.u64` and
-  `.pred`, a constant, and for an address in brackets a register, a variable and a
-  variable with an offset; every operand the spec marks optional there and not, one
-  operand less, and one more;
+  `.pred`, a constant, the complement of a predicate, the name of a variable, of a
+  device function and of the kernel, a name with an offset, and for an address in
+  brackets a register, a variable and a variable with an offset; every operand the spec
+  marks optional there and not, one operand less, and one more;
 * *forms near them*: a form of the spec with a modifier left out, with two exchanged, and
   with a modifier of the section or a common one of PTX put in.
 
@@ -126,6 +127,10 @@ def shapes(form, cap):
             val.append(extra)
     if any(t.startswith("f") for t in main):
         val.append("f")
+    # What is no value by the spec and what ptxas was seen to take as one: the complement
+    # of a predicate, the name of a variable, a name with an offset, and the names of a
+    # device function and of the kernel.
+    val += ["!", "n:g", "a:g", "n:fn", "n:k"]
     mem = ["m:u64", "mo:u64", "g:g", "go:g", "g:s", "g:pa", "r:u64"]
     palettes, optional = [], []
     for o in form["operands"]:

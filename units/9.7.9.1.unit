@@ -1,6 +1,7 @@
 # `and` (9.7.9.1), the first of the group "Logic and shift" (9.7.9), with what the group
 # shares (PTXLean/Instructions/LogicShift.lean).
-definition = PTXLean/Instructions/And.lean PTXLean/Instructions/LogicShift.lean
+definition = PTXLean/Instructions/And.lean
+shares     = PTXLean/Instructions/LogicShift.lean
 tests      = Tests/Instructions/And.lean Tests/Instructions/AndVectors.lean
 probes     = scripts/probes/and.py
 vectors    = scripts/probes/and-vectors.py

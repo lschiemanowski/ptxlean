@@ -1,3 +1,5 @@
 # Marks for the sweep of 9.7.1.1, integer add (scripts/sweep.py).
 STRICTER	^add\.(\S*\.)?pred[. ]	ptxas accepts .pred as a modifier of add; the syntax of 9.7.1.1 has no modifier but .sat
 STRICTER	^add\.\S*sat\.\S*sat	ptxas takes .sat twice; the syntax has it once
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as a source of add; the spec has a function name in call and in mov only (6.4.4)
+STRICTER	[ ,]g\+4[,;]	ptxas accepts a variable with an offset as a source of add; the spec has an address as an operand of the memory instructions and of mov (6.4.1)
