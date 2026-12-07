@@ -36,8 +36,10 @@ destination is a register (nothing is written): for those the probe compares the
 with the spec only, the destination keeps its value. And it leaves out every case with a
 component as destination under a guard, which is refused. `Tests/Instructions/Xor.lean`
 has examples chosen by hand. Random programs are those of `lake exe instrfuzz`, which has
-the four types, registers, components of the `.v4 .u32` register and constants as
-sources, and guards.
+the four types, the registers its programs declare, components of the `.v4 .u32` register
+and constants as sources, and guards. The registers of a random program are of the types
+`.b16`, `.u16` and `.s16`; `.b32`, `.u32`, `.s32` and `.f32`; `.b64`, `.u64`, `.s64` and
+`.f64`; and `.pred`. None is `.f16` or `.f16x2`: those two were run by the probe only.
 
 **A guard that does not hold** is compared between the model and the device by the random
 programs only: they have `xor` under a guard, plain and negated, on a predicate whose
@@ -53,7 +55,8 @@ type is an operand, which is the ordinary rule for a bit-size type (5.2.1), and 
 `.pred` a predicate register. What the probe ran: with `.b16` registers of the types
 `.b16`, `.u16`, `.s16` and `.f16`; with `.b32` of `.b32`, `.u32`, `.s32`, `.f32` and
 `.f16x2`; with `.b64` of `.b64`, `.u64`, `.s64` and `.f64`; as destination and as source,
-of one type and mixed. One register can be the destination and both sources
+of one type and mixed. In the cases the probe records as D1, it also asks that the other
+component of the vector register, which the instruction does not name, keeps its value. One register can be the destination and both sources
 (`xor.b32 x, x, x`): the result is zero, on the device for the three bit-size types and
 for `.pred`.
 

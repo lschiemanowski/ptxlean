@@ -44,8 +44,9 @@ A register operand is loaded from memory, so that the assembler does not know it
 **Where the device does not do what the section says**, the case is listed in `DEVIATES`
 with what was observed (2026-12-07, RTX 5090, CUDA 13.2) and the entry of
 `docs/deviations.md`; the model does not define those forms. Such a case is `ok` as long
-as the device gives what was recorded, and fails when a later toolkit changes it, so that
-the form can then be defined.
+as the device gives what was recorded and the other component of the vector register,
+which the instruction does not name, keeps its value; it fails when a later toolkit
+changes either, so that the form can then be defined.
 
   xor.py            compare with the spec and the recorded deviations; exit status 1 on a difference
   xor.py --record   print what the device gives beside what the section says
@@ -343,10 +344,11 @@ def main():
         elif n in DEVIATES:
             used.add(n)
             seen, entry = DEVIATES[n]
-            if d == seen and d != want:
+            if d == seen and d != want and kept:
                 print(f"ok    {n}   (the device gives {d:#x}, the section {want:#x}: {entry})")
             else:
-                print(f"FAIL  {n}: the device gives {d:#x}, recorded was {seen:#x}, the section gives {want:#x}")
+                print(f"FAIL  {n}: the device gives {d:#x}, recorded was {seen:#x}, the section gives {want:#x}" +
+                      ("" if kept else f"; the other component is {other:#x}"))
                 fail = 1
         elif d == want and kept:
             print(f"ok    {n}")

@@ -8,7 +8,10 @@ vectors    = scripts/probes/xor-vectors.py
 # The instruction, and then each kind of form the header of Xor.lean says the random
 # programs have: the four types, a guard, a component of the vector register as
 # destination and as source, two constants, a constant with `.pred`, the bits of a
-# floating-point constant, and a register with itself.
+# floating-point constant, a register with itself, and registers of the other types of
+# the size that a program declares: the integer ones with each bit-size type, and a
+# floating-point one (review round 1, finding 3: a program has no `.f16` or `.f16x2`
+# register, and `scripts/probes/xor.py` runs those).
 fuzz = ^\s*(@!?\S+ )?xor\.(pred|b16|b32|b64) %
 fuzz = ^\s*(@!?\S+ )?xor\.pred %
 fuzz = ^\s*(@!?\S+ )?xor\.b16 %
@@ -21,4 +24,8 @@ fuzz = ^\s*(@!?\S+ )?xor\.\S+ %\S+, [^%][^,]*, [^%]
 fuzz = ^\s*(@!?\S+ )?xor\.pred %\S+, ([^%]|%\S+, [^%])
 fuzz = ^\s*(@!?\S+ )?xor\.b(32|64) %\S+, .*0[fd][0-9a-fA-F]{8}
 fuzz = ^\s*(@!?\S+ )?xor\.\S+ %\S+, (%[^,]+), \2;
+fuzz = ^\s*(@!?\S+ )?xor\.b16 .*%[us]16[ab]
+fuzz = ^\s*(@!?\S+ )?xor\.b32 .*%[us]32[ab]
+fuzz = ^\s*(@!?\S+ )?xor\.b64 .*%[us]64[ab]
+fuzz = ^\s*(@!?\S+ )?xor\.b(32|64) .*%f(32|64)[ab]
 device     = yes

@@ -347,13 +347,15 @@ def genAnd (pool : Pool) : Gen Stmt := do
   let b ← operand
   return ins "and" [typeName t] [dst.atom, a, b] (← genGuard pool dst)
 
-/-- `xor` (9.7.9.3): the four types. The destination and the sources are registers of any
-type of the size of the instruction type, components of the vector register among them
-(with `.b32`), and for `.pred` the predicate registers; a source is a constant one time in
-three, so both are at times: an integer, for `.pred` one that is read as true or false,
-and one time in five the bits of a floating-point constant of the size (`.b32`, `.b64`).
-One time in eight the second source is the first, so that a register with itself is
-there. -/
+/-- `xor` (9.7.9.3): the four types. The destination and the sources are the registers of
+the pool whose type has the size of the instruction type (`.b16`, `.u16`, `.s16`; `.b32`,
+`.u32`, `.s32`, `.f32`; `.b64`, `.u64`, `.s64`, `.f64`; a pool has no `.f16` and no
+`.f16x2` register, which `scripts/probes/xor.py` runs), components of the vector register
+among them (with `.b32`), and for `.pred` the predicate registers; a source is a constant
+one time in three, so both are at times: an integer, for `.pred` one that is read as true
+or false, and one time in five the bits of a floating-point constant of the size (`.b32`,
+`.b64`). One time in eight the second source is the first, so that a register with itself
+is there. -/
 def genXor (pool : Pool) : Gen Stmt := do
   let t ← pick Instructions.Xor.types
   let fits := pool.places.filter fun p => t.accepts p.type
