@@ -40,6 +40,8 @@ import Tests.Instructions.Shf
 import Tests.Instructions.ShfVectors
 import Tests.Instructions.Shl
 import Tests.Instructions.ShlVectors
+import Tests.Instructions.Shr
+import Tests.Instructions.ShrVectors
 import Tests.Instructions.Cvt
 import Tests.Instructions.CpAsync
 import Tests.Instructions.Mbarrier
