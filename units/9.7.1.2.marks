@@ -1,3 +1,4 @@
 # Marks for the sweep of 9.7.1.2, integer sub (scripts/sweep.py).
 STRICTER	^sub\.(\S*\.)?pred[. ]	ptxas accepts .pred as a modifier of sub; the syntax of 9.7.1.2 has no modifier but .sat
 COARSE	^sub\.(\S*\.)?f(16|32|64)[. ]	a sub with a floating-point type among its modifiers is not integer sub but the instruction of 9.7.3.4, 9.7.4.2 or 9.7.5.2, which no file defines yet: the instruction set says not defined yet of every such form, also of one with an integer type beside it, which ptxas rejects
+STRICTER	^sub\.\S*sat\.\S*sat	ptxas accepts .sat twice; the syntax of 9.7.1.2 has it once

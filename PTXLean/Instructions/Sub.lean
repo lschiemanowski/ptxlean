@@ -59,8 +59,8 @@ which the syntax of the section does not have (`add` has them; `ptxas` takes the
 the ten pairs of version and target that `scripts/probes/sub.py` asks, from PTX 6.3 with
 `sm_75` to PTX 9.2 with `sm_121a`); `.sat` twice; and `.pred` as a modifier, which `ptxas`
 accepts. Each is a probe of `scripts/probes/instructions.sh` marked `STRICTER`, and the
-last a mark of the sweep (`units/9.7.1.2.marks`). What `ptxas` makes of these forms was
-not looked at.
+last two are marks of the sweep (`units/9.7.1.2.marks`), which does not try the first.
+What `ptxas` makes of these forms was not looked at.
 
 **The other instructions with this opcode.** `sub.cc` (9.7.2.3) is decoded by
 `Instructions/Subc.lean`. A `sub` with a floating-point type among its modifiers is the
