@@ -16,8 +16,8 @@ A section is named by its number, `9.7.1.1`.
 
 `forms` expands them: an option in braces is there or not, and a word that a line of the
 block defines stands for each of its members. A form is the opcode, the modifiers in
-order, and for each operand whether it is a value, an address in brackets or a list in
-braces, and whether it can be left out. This is what the unit of the section has to
+order, and for each operand whether it is a value, a pair (`d|p`), an address in brackets
+or a list in braces, and whether it can be left out. This is what the unit of the section has to
 define or refuse by name (`docs/protocol.md`), and what `scripts/sweep.py` compares with
 `ptxas`.
 
@@ -344,6 +344,10 @@ def parse_operands(s):
         item = item.lstrip("?").strip()
         if item.startswith("["):
             kind = "mem"
+        elif re.match(r"^\w+\|\w+$", item):
+            kind = "pair"           # `d|p`: a register and a predicate register
+        elif re.match(r"^\w+\[\|\w+\]$", item):
+            kind = "optpair"        # `p[|q]`: a register, or a pair
         elif item.startswith("{") and "," in item:
             kind = f"vec{len(top_split(item[1:item.rfind('}')]))}"
         elif item.startswith("("):
