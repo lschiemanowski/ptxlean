@@ -30,6 +30,16 @@ checks it for its own.
 * `Unary`: an instruction `op.type d, a` whose source and destination have the type of
   the instruction, which is the shape of `not` and `cnot`: the same parts, for a function
   of one value.
+* `Shift`: an instruction `op.type d, a, b` whose destination and first source have the
+  type of the instruction and whose shift amount `b` is "unsigned 32-bit value" whatever
+  the type, which is the shape of `shl` (9.7.9.8, which added it) and `shr` (9.7.9.9):
+  the same parts, for a function of a value and an amount, and `Shift.clamp`, the amount
+  "clamped to N" where it is greater than the width N. The amount is a register of a
+  type compatible with `.u32` or an integer constant, its low 32 bits (`amount`); for
+  `shl` `ptxas` takes these and no other register or constant (seen for `.u32`, `.s32`,
+  `.b32` taken, `.f32`, `.f16x2`, 16- and 64-bit and predicate registers and floating-point
+  constants refused). The guard of a component of a vector register is checked after the
+  operands (`guardedDst`).
 
 **Where `operands` follows `ptxas`, which is narrower than the text** (seen for `and`,
 `or`, `xor` and `not`): the bit bucket is not a destination ("Result discard mode is not
@@ -205,6 +215,95 @@ theorem behaves_exec {d : Decls} {id : ThreadId} {s : Exec}
   exact Interp.behaves_pure _ _
 
 end Unary
+
+/-- The type the shift amount of `shl` and `shr` is read with, whatever the type of the
+instruction: "the amount specified by unsigned 32-bit value in b" (9.7.9.8, 9.7.9.9). -/
+def amountType : DataType := .u32
+
+/-- The shift amount of an instruction `opcode`, checked: a register or a component of one,
+of a type compatible with `.u32`, or a constant that has a value of that type. "The b
+operand must be a 32-bit value, regardless of the instruction type." -/
+def amount (opcode : String) (b : LAtom) : Except DecodeError Unit :=
+  if isValue b && Sem.canRead amountType b then .ok ()
+  else invalid (opcode ++ ": the shift amount is a 32-bit integer register, or an integer constant")
+
+/-- Under a guard (`guarded`) a component of a vector register is not a destination that
+is defined (`Sem.guardSafe`; `docs/deviations.md`, D1). The check that `operands` makes,
+for a form that checks its other operands first. -/
+def guardedDst (opcode : String) (guarded : Bool) (dst : LAtom) : Except DecodeError Unit :=
+  if guarded && !Sem.guardSafe dst then
+    unsupported (opcode ++ ": a guarded write to a component of a vector register")
+  else .ok ()
+
+/-- `op.t dst, a, b`: a destination and a first source of the type of the instruction, and
+a shift amount `b`, an unsigned 32-bit value whatever the type. -/
+structure Shift where
+  t   : DataType
+  dst : LAtom
+  a   : LAtom
+  b   : LAtom
+deriving DecidableEq, Repr
+
+namespace Shift
+
+/-- The operands of the form can be read and written: the destination and the first source
+with its type, the shift amount as `.u32`. -/
+def typed (f : Shift) : Bool :=
+  Sem.canWrite f.t f.dst && Sem.canRead f.t f.a && Sem.canRead amountType f.b
+
+/-- Which form an instruction is: its type is one of `types`, and it has three operands.
+The operands are checked before the guard, so that a form that is not PTX is invalid under
+a guard too. -/
+def parse (opcode : String) (types : List DataType) (i : LInstr) : Except DecodeError Shift :=
+  match i.operands.mapM atom? with
+  | some [dst, a, b] =>
+    (typeOf opcode types i.mods).bind fun t =>
+      (operands opcode t false dst [a]).bind fun _ =>
+        (amount opcode b).bind fun _ =>
+          (guardedDst opcode i.guarded dst).bind fun _ => .ok ⟨t, dst, a, b⟩
+  | _ => invalid (opcode ++ ": three operands, a register, a value and a shift amount, are expected")
+
+def decode (opcode : String) (types : List DataType) (i : LInstr) : Except DecodeError Shift :=
+  (parse opcode types i).bind (checked typed)
+
+/-- What the form needs to be available: its type. -/
+def features (f : Shift) : List Feature := f.t.feature?.toList
+
+/-- The amount a value of type `t` is shifted by, for the amount `n`: "shift amounts greater
+than the register width N are clamped to N". -/
+def clamp (t : DataType) (n : BitVec 32) : Nat := min n.toNat t.width
+
+/-- The program of a form whose result for a value and a shift amount is `value`: both
+sources are read, the first with the type of the instruction and the amount as `.u32`, and
+the result is written to the destination. -/
+def exec (value : (t : DataType) → BitVec t.width → BitVec 32 → BitVec t.width)
+    (f : Shift) : Prog Eff Control := do
+  let x ← Sem.read f.t f.a
+  let n ← Sem.read amountType f.b
+  Sem.write f.t f.dst (value f.t x n)
+  pure .next
+
+/-- What the decoder accepts is well typed. -/
+theorem typed_of_decode {opcode : String} {types : List DataType} {i : LInstr} {f : Shift}
+    (h : decode opcode types i = .ok f) : f.typed = true :=
+  typed_of_bind_checked h
+
+/-- **What the program does.** If the first source reads as `x`, the shift amount as `n`
+and the destination can be written, the program has one behaviour: the destination is set
+to `value f.t x n`, nothing else changes, and control goes on to the next instruction. -/
+theorem behaves_exec {d : Decls} {id : ThreadId} {s : Exec}
+    (value : (t : DataType) → BitVec t.width → BitVec 32 → BitVec t.width) (f : Shift)
+    {x : BitVec f.t.width} {n : BitVec 32}
+    (ha : Interp.Reads d id f.t f.a s x) (hb : Interp.Reads d id amountType f.b s n)
+    (hw : Interp.Writes d id f.t f.dst s) :
+    Interp.Behaves d id (exec value f) s
+      (.ok (.next, Interp.setDest id f.t f.dst (value f.t x n) s)) := by
+  show Interp.Behaves d id ((Sem.read f.t f.a).bind fun x => (Sem.read amountType f.b).bind
+    fun n => (Sem.write f.t f.dst (value f.t x n)).bind fun _ => Prog.pure Control.next) s _
+  rw [ha.behaves_bind, hb.behaves_bind, hw.behaves_bind]
+  exact Interp.behaves_pure _ _
+
+end Shift
 
 end LogicShift
 

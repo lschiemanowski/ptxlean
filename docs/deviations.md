@@ -93,7 +93,17 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     to `v.y` and to `v.x`, and with the guard false `v.x` keeps its value. A scalar
     destination keeps its value where the guard is false (registers of the bit-size
     types, and predicates for `not.pred`). A `.v4` register was not run for `not`.
-- **Not checked.** Other instructions than `mov`, `add`, `sub`, `and`, `or`, `xor` and `not`;
+  - `shl` (2026-12-07, with `ptxas -O0` and with the optimizer on): `@q shl.t v.y, a, b`
+    with `q` false leaves the value of `v.x` in `v.y`, for the types `.b16`, `.b32` and
+    `.b64` with a `.v2` register of the bit-size type and of the two integer types of the
+    size, and for `.b32` and `.b64` with a `.v2 .f32` and a `.v2 .f64` register. With a
+    `.v2` register of the three bit-size types: with the guard true the result is written
+    to `v.y` and to `v.x`, and with the guard false `v.x` keeps its value. A scalar
+    destination keeps its value where the guard is false (registers of the bit-size
+    types, and with `.b32` a `.u32` register that is also the amount). A `.v4` register
+    was not run for `shl`.
+- **Not checked.** Other instructions than `mov`, `add`, `sub`, `and`, `or`, `xor`, `not` and
+  `shl`;
   whether the assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
   bytes 4 and 12. Found by `lake exe instrfuzz`, program 0. For `sub`:
@@ -104,9 +114,10 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   `to the last component of four under a false guard`. For `xor`: `scripts/probes/xor.py`,
   the cases `to a component under a false guard` and
   `to the first component under a false guard`. For `not`: `scripts/probes/not.py`, the
-  cases of the same two names.
+  cases of the same two names. For `shl`: `scripts/probes/shl.py`, the cases of the same
+  two names.
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add`, `sub`, `and`, `or`, `xor` and `not` answer
+  guard can have; the decoders of `mov`, `add`, `sub`, `and`, `or`, `xor`, `not` and `shl` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination
@@ -469,6 +480,34 @@ with the device before the form is defined.
   kind the model follows the formulas of the spec, and which bit the device keeps for a
   subtraction is not modelled: it cannot be seen without mixing the two
   (`Tests/Instructions/Subc.lean`).
+
+### D16. `shl.b16` with a constant amount of 2^16 or more
+
+- **Spec.** "Shift a left by the amount specified by unsigned 32-bit value in b." "Shift
+  amounts greater than the register width N are clamped to N. [...] The b operand must be
+  a 32-bit value, regardless of the instruction type" (9.7.9.8). An integer constant "is
+  converted to the appropriate size based on the data or instruction type at its use"
+  (4.5.1): for the amount, 32 bits.
+- **Observed** (2026-12-07, with `ptxas -O0` and with the optimizer on). `shl.b16 d, a, k`
+  with a constant `k` shifts `a` by the low 16 bits of `k`, clamped to 16: by 65536,
+  `0x80000000`, `-2147483648` and `0xffff0000` it does not shift, and by 65537,
+  `0x80000001` and `0xffff0001` it shifts by one, and by 65551 by 15, where the section
+  clamps each of these amounts to 16 and gives 0. Seen for the values `0xf00d`, `0xffff`
+  and 1. A constant whose low 16 bits are 16 or more gives 0, as the section does (65552,
+  `0xfffffffe`, `0xffffffff`, `0x7fffffff`, `-1`, `-16`). The same amounts from a `.u32`
+  register give 0, as the section says; and `shl.b32` and `shl.b64` with these constants
+  give what the section says.
+- **Reading.** The assembler takes the constant amount of a 16-bit shift as a 16-bit
+  value: the code of `shl.b16 d, a, 65537` zero-extends 16 bits of the amount
+  (`PRMT R4, R4, 0x7710, RZ`) before the 32-bit shift, and `shl.b16 d, a, 0x80000000`
+  becomes a shift by `RZ`.
+- **Not checked.** Other values; `shr` and the other shifts.
+- **Reproduce.** `scripts/probes/shl.py`, the cases `shl.b16 ... by const 65536` and the
+  others listed under D16 in its `DEVIATES`, at `-O0` and `-O3`.
+- **Core.** `shl.b16` with a constant amount whose value as `.u32` is `2^16` or more is not
+  defined (`Shl.narrowAmount`), whether the device happens to give the section's result
+  or not. With a smaller constant, with a register as the amount, and with `.b32` and
+  `.b64`, it is defined as the section says.
 
 ## 2. The assembler does not do what the spec says
 

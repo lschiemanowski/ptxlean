@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov`, integer, floating-point, half-precision and
-mixed-precision `add`, integer `sub`, `and`, `or`, `xor`, `not`, `ld`, `st`, `setp`, `bra`, `call`, `fma`, `rcp`, and floating-point
+mixed-precision `add`, integer `sub`, `and`, `or`, `xor`, `not`, `shl`, `ld`, `st`, `setp`, `bra`, `call`, `fma`, `rcp`, and floating-point
 and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
 NaNs, infinities and subnormal numbers, loads into wider registers, accesses in every
@@ -420,6 +420,46 @@ def genNot (pool : Pool) : Gen Stmt := do
   let dst ← pick fits
   let a ← if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> const
   return ins "not" [typeName t] [dst.atom, a] (← genGuard pool dst)
+
+/-- `shl` (9.7.9.8): the three types. The destination and the value are registers of any
+type of the size of the instruction type, components of the vector register among them
+(with `.b32`); the value is a constant one time in three: an integer, and one time in five
+the bits of a floating-point constant of the size (`.b32`, `.b64`). The amount is, one time
+in two, a register of a type compatible with `.u32` (`.u32`, `.s32`, `.b32`, a component of
+the vector register), which is masked one time in two before the shift
+(`and.b32 b, b, 127`), so that amounts below the width and around it are run and not only
+the clamped ones of a random register; else a constant: an edge of the amount for the
+width N (0, 1, N - 1, N, N + 1, 2N, 31, 32, 33, 63, 64, 65, and of 32 bits) one time in two,
+or any integer. With `.b16` a constant amount is below 2^16: the larger ones are not
+defined (`docs/deviations.md`, D16). -/
+def genShl (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick Instructions.Shl.types
+  let w := t.width
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let amounts := pool.places.filter fun p => Instructions.LogicShift.amountType.accepts p.type
+  let const : Gen ConstExpr := do
+    if t == b32 && (← chance 1 5) then
+      return .f32Bits (BitVec.ofNat 32 (← if ← chance 1 2 then pick edges32 else rand (2 ^ 32)))
+    else if t == b64 && (← chance 1 5) then
+      return .f64Bits (BitVec.ofNat 64 (← if ← chance 1 2 then pick edges64 else rand (2 ^ 64)))
+    else genImm t
+  let dst ← pick fits
+  let a ← if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> const
+  let guard ← genGuard pool dst
+  if ← chance 1 2 then
+    let b ← pick amounts
+    let mask ← if ← chance 1 2 then
+        pure [ins "and" ["b32"] [b.atom, b.atom, .imm (.int 127)]] else pure []
+    return mask ++ [ins "shl" [typeName t] [dst.atom, a, b.atom] guard]
+  else
+    let edge := [0, 1, w - 1, w, w + 1, 2 * w, 31, 32, 33, 63, 64, 65, 0x7fffffff, 0x80000000,
+      0xffffffff, 0x100000001]
+    let k : ConstExpr ←
+      if ← chance 1 2 then
+        pure (.int (← pick (if t == b16 then edge.filter (· < 0x10000) else edge)))
+      else if t == b16 then pure (.int (← rand 0x10000))
+      else genInt
+    return [ins "shl" [typeName t] [dst.atom, a, .imm k] guard]
 
 /-- `cvt` between two integer types: the registers as wide as the types or wider, a
 special register or a constant as the source at times, and `.sat` where it is allowed. -/
@@ -893,7 +933,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("and", 2, one genAnd),
     ("or", 2, one genOr),
     ("xor", 2, one genXor),
-    ("not", 2, one genNot) ]
+    ("not", 2, one genNot),
+    ("shl", 2, genShl) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
