@@ -13,7 +13,7 @@ mul{.rnd}.f64              d, a, b;
 
 | Form | | How it was checked |
 |---|---|---|
-| `mul{.rnd}{.ftz}{.sat}.f32`: the twenty forms, with each rounding modifier or none (`Form`) | defined | against an RTX 5090: each form on the same 311 pairs of operands (`scripts/probes/mul-float.py`, 11,530 cases in all, and 16 `STRICTER` ones and 72 pairs of a `mul` and an `add` besides), the results recorded in `Tests/Instructions/MulFloatVectors.lean` (11,103 rows for the three types) and checked there by the kernel; in random programs (`lake exe instrfuzz`) |
+| `mul{.rnd}{.ftz}{.sat}.f32`: the twenty forms, with each rounding modifier or none (`Form`) | defined | against an RTX 5090: each form on the same 311 pairs of operands (`scripts/probes/mul-float.py`, 11,530 cases in all, and 16 `STRICTER` ones and 96 pairs of a `mul` and an `add` besides), the results recorded in `Tests/Instructions/MulFloatVectors.lean` (11,103 rows for the three types) and checked there by the kernel; in random programs (`lake exe instrfuzz`) |
 | `mul{.rnd}.f64`: five forms (`Form`) | defined | the same, on 311 pairs of double-precision operands |
 | `mul{.rnd}{.ftz}.f32x2`: ten forms (`Pair`; PTX 8.6, `sm_100`) | defined | the same, on the 311 single-precision pairs in each element, the two elements with different pairs; the RTX 5090 is `sm_120` |
 | sources: registers of the type or of the bit-size type of its size, components of a vector register; for `.f32` and `.f64` constants, `0f`, `0d` and decimal | defined | the probe, for three to five forms of each type; random programs |

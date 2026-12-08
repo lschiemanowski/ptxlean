@@ -874,10 +874,13 @@ for t in ("f32x2", "f32"):
 
 # The operands `a`, `b` and `c`, in single precision: `a = b = 1 + 2^-12` and
 # `c = -(1 + 2^-11)`, whose product rounded to nearest cancels `c`, and fused leaves
-# `2^-24`; `2^-126` times 1/2 plus `2^-126`, which `.ftz` on the product alone makes
-# `2^-126`; 3 times 5 plus 1, where both agree. Element 1 of `.f32x2` has the next triple.
-FUSION_OPS = [(0x3f800800, 0x3f800800, 0xbf801000), (0x00800000, 0x3f000000, 0x00800000),
-              (0x40400000, 0x40a00000, 0x3f800000)]
+# `2^-24`; the same with `b` negated and `c` positive, which fused leaves `-2^-24`;
+# `2^-126` times 1/2 plus `2^-126`, which `.ftz` on the product alone makes `2^-126`; 3 times
+# 5 plus 1, where both agree. Element 1 of `.f32x2` has the next triple, so that the
+# register of the first triple, and with `.ftz` that of the second too, has two elements in
+# which fusion shows: one fused and the other not would show there.
+FUSION_OPS = [(0x3f800800, 0x3f800800, 0xbf801000), (0x3f800800, 0xbf800800, 0x3f801000),
+              (0x00800000, 0x3f000000, 0x00800000), (0x40400000, 0x40a00000, 0x3f800000)]
 
 
 def fusion_kernel():
