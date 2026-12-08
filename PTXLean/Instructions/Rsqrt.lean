@@ -13,7 +13,7 @@ rsqrt.approx.f64        d, a;
 | Form | | How it was checked |
 |---|---|---|
 | `rsqrt.approx.f32`, `rsqrt.approx.ftz.f32` | defined, as a set of results (`allowed`) | against an RTX 5090: every result of the device is in the set, on the same 132 operands of each form and the kinds of operand below (`scripts/probes/rsqrt.py`), recorded as such in `Tests/Instructions/RsqrtVectors.lean` (2,437 rows for the three forms) and checked there by the kernel; all 2^32 operands, by hand (`scripts/probes/rsqrt-exhaustive.c`); random programs (`lake exe instrfuzz`), where the oracle is answered with the device's result |
-| `rsqrt.approx.f64` | defined, as a set of results: the table of the section, and for a positive number any result that is not a NaN (the section gives no bound) | the same probe, on 132 operands and 2,000 more positive ones, recorded in `Tests/Instructions/RsqrtVectors.lean`; 2^28 positive operands by hand, as an observation (`scripts/probes/rsqrt-exhaustive.c`); random programs |
+| `rsqrt.approx.f64` | defined, as a set of results: the table of the section, and for a positive number any result that is not a NaN. The section gives no bound, so the model gives no error bound for this form | the same probe, on 132 operands and 2,000 more positive ones, recorded in `Tests/Instructions/RsqrtVectors.lean`; 2^28 positive operands by hand, as an observation (`scripts/probes/rsqrt-exhaustive.c`); random programs |
 | sources: registers of the type or of the bit-size type of its size, components of a vector register (`.v2`, and `.v4` for `.f32`), constants `0f`, `0d` and decimal | defined | the probe, for each of the three forms; random programs (components `.f32` only: the fuzzer's vector register is `.v4 .b32`) |
 | a component of a vector register as destination, without a guard | defined | the probe: `.x` and `.y` of a `.v2` for each form, `.z` and `.w` of a `.v4 .f32`, each component starting with a value of its own, and with a NaN and an infinity as result too; random programs (`.f32`) |
 | a guard, with a register as destination | defined (the guard is the core's) | the probe, a guard that holds and one that does not, also with the source as destination; random programs |
@@ -72,13 +72,20 @@ the bound is near it.
 is a zero of its sign, whose result is the infinity of that sign (the table). A result is never
 subnormal (above), so there is nothing to flush in it.
 
-**`rsqrt.approx.f64`** "implements an approximation to the reciprocal square root", and the section gives
-it no bound: "The maximum relative error for rsqrt.f32" is the only one, and it names
-`.f32`. The table of special operands is not restricted to a type, so it holds for `.f64`
-too. For a positive number the result is left to the oracle: any result that is not a NaN
-(`bound? .f64 = none`). That is all the spec says, so a statement about a program with
-`rsqrt.approx.f64` gets no bound on its error from the model. (Whether to define it so or to
-refuse the form was put to the merger, who decides; see the pull request.)
+**`rsqrt.approx.f64`.** The section bounds the error for `.f32` only: "The maximum relative
+error for rsqrt.f32 [...]". For `.f64` it says only that `rsqrt.approx` "implements an
+approximation to the reciprocal square root" and that "rsqrt.approx.f64 is emulated in
+software and is relatively slow". The accuracy is left unspecified, and what the spec leaves
+unspecified is an answer of the oracle: for a positive finite operand the result is any the
+oracle picks that is not a NaN (`bound? .f64 = none`; a NaN is what the table reserves for
+other operands). The table of special operands is not restricted to a type, so it holds for
+`.f64` too. **So the model gives a proof about a kernel no error bound for
+`rsqrt.approx.f64`**: a proof that uses it has nothing to stand on, and should use
+`sqrt.rn.f64` and `rcp.rn.f64` or `div.rn.f64` instead, whose results the model gives exactly
+(rounded once, to nearest). What an RTX 5090 does, as an observation that is not part of the
+model: the largest relative error among the operands of the probe is `0.5000 * 2^-52`, and on
+2^28 positive operands (`scripts/probes/rsqrt-exhaustive.c`) `0.508 * 2^-52`; see below.
+(Decided by the merger of the unit, between this, a narrower set and refusing the form.)
 
 **Subnormal numbers** "sm_20+: By default, subnormal numbers are supported"; "sm_1x:
 `rsqrt.f64` supports subnormal numbers. `rsqrt.f32` flushes subnormal inputs and results to
