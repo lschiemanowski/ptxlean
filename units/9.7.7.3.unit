@@ -1,0 +1,38 @@
+# `selp` (9.7.7.3), the first of the group "Comparison and selection" (9.7.7, 9.7.8), with
+# what the group shares (PTXLean/Instructions/CompareSelect.lean: the types, and the form of
+# a selection, `Select`, for `selp` and `slct`).
+definition = PTXLean/Instructions/Selp.lean
+shares     = PTXLean/Instructions/CompareSelect.lean
+tests      = Tests/Instructions/Selp.lean Tests/Instructions/SelpVectors.lean
+probes     = scripts/probes/selp.py
+vectors    = scripts/probes/selp-vectors.py
+# The instruction, and then each kind of form the header of Selp.lean says the random
+# programs have: the eleven types; a guard; a component of the vector register as
+# destination and as `a` or `b`; a constant as `a` or `b`; a constant as `c`; a predicate
+# register as `c`; a register of another type the instruction type takes, and a bit-size
+# register with `.f32` and `.f64`; the bits of a floating-point constant with `.b32` and
+# `.b64`. `%tmp` is excluded where it could match: the harness stores each predicate
+# with `selp.u32 %tmp, 1, 0, p`.
+fuzz = ^\s*(@!?\S+ )?selp\.(b16|b32|b64|u16|u32|u64|s16|s32|s64|f32|f64) %(?!tmp,)
+fuzz = ^\s*(@!?\S+ )?selp\.b16 %
+fuzz = ^\s*(@!?\S+ )?selp\.b32 %
+fuzz = ^\s*(@!?\S+ )?selp\.b64 %
+fuzz = ^\s*(@!?\S+ )?selp\.u16 %
+fuzz = ^\s*(@!?\S+ )?selp\.u32 %(?!tmp,)
+fuzz = ^\s*(@!?\S+ )?selp\.u64 %
+fuzz = ^\s*(@!?\S+ )?selp\.s16 %
+fuzz = ^\s*(@!?\S+ )?selp\.s32 %
+fuzz = ^\s*(@!?\S+ )?selp\.s64 %
+fuzz = ^\s*(@!?\S+ )?selp\.f32 %
+fuzz = ^\s*(@!?\S+ )?selp\.f64 %
+fuzz = ^\s*@!?\S+ selp\.
+fuzz = ^\s*selp\.\S+ %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?selp\.\S+ %(?!tmp,)\S+, (\S+, )?%v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?selp\.\S+ %(?!tmp,)\S+, ([^%]|%\S+, [^%])
+fuzz = ^\s*(@!?\S+ )?selp\.\S+ %(?!tmp,)\S+, \S+, \S+, [^%]
+fuzz = ^\s*(@!?\S+ )?selp\.\S+ %(?!tmp,)\S+, \S+, \S+, %
+fuzz = ^\s*(@!?\S+ )?selp\.([bsuf]\d+) (?!%tmp,).*%(?!\2[ab]\b)[bsuf]\d+[ab]\b
+fuzz = ^\s*(@!?\S+ )?selp\.f(32|64) .*%b(32|64)[ab]\b
+fuzz = ^\s*(@!?\S+ )?selp\.b(32|64) %\S+, .*0[fd][0-9a-fA-F]{8}
+focus      = selp
+device     = yes

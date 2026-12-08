@@ -132,6 +132,9 @@ theorem calm_mulInt : ∀ f, Calm (MulInt.exec f) := by
 theorem calm_madInt : ∀ f, Calm (MadInt.exec f) := by
   intro f; unfold MadInt.exec; calm
 
+theorem calm_divInt : ∀ f, Calm (DivInt.exec f) := by
+  intro f; unfold DivInt.exec DivRem.exec DivRem.result; calm
+
 theorem calm_minInt : ∀ f, Calm (MinInt.exec f) := by
   intro f; unfold MinInt.exec MinMax.exec LogicShift.Binary.exec; calm
 
@@ -220,6 +223,9 @@ theorem calm_bra : ∀ f, Calm (Bra.exec f) := by
 
 theorem calm_setp : ∀ f, Calm (Setp.exec f) := by
   intro f; unfold Setp.exec; calm
+
+theorem calm_selp : ∀ f, Calm (Selp.exec f) := by
+  intro f; unfold Selp.exec CompareSelect.Select.exec; calm
 
 theorem calm_call : ∀ f, Calm (Call.exec f) := by
   intro f; unfold Call.exec; calm
@@ -324,6 +330,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .sub f => .of_calm (calm_sub f)
   | .mulInt f => .of_calm (calm_mulInt f)
   | .madInt f => .of_calm (calm_madInt f)
+  | .divInt f => .of_calm (calm_divInt f)
   | .minInt f => .of_calm (calm_minInt f)
   | .maxInt f => .of_calm (calm_maxInt f)
   | .cvt f => .of_calm (calm_cvt f)
@@ -345,6 +352,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .ret f => .of_calm (calm_ret f)
   | .bra f => .of_calm (calm_bra f)
   | .setp f => .of_calm (calm_setp f)
+  | .selp f => .of_calm (calm_selp f)
   | .and f => .of_calm (calm_and f)
   | .or f => .of_calm (calm_or f)
   | .xor f => .of_calm (calm_xor f)
