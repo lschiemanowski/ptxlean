@@ -620,9 +620,12 @@ example : among .approx false 0x7f800000 0xff800000 [0x7fffffff, 0x00000000]
     = [true, false] := by decide +kernel
 example : among .approx false 0x3f800000 0x7fc00000 [0x7fffffff, 0x12345678]
     = [true, false] := by decide +kernel
--- A subnormal `b`: neither a bound nor a definite `1/b`; every result.
+-- A subnormal `b`: neither a bound nor a definite `1/b`; every result, but for a NaN `a` a
+--   NaN (review round 2, finding 1).
 example : among .approx false 0x3f800000 0x00400000 [0x7f000000, 0x12345678, 0x00000001]
     = [true, true, true] := by decide +kernel
+example : among .approx false 0x7fc00000 0x00400000 [0x7fffffff, 0x3f800000, 0x00000000]
+    = [true, false, false] := by decide +kernel
 -- Inside the range a result has the sign of the quotient (review round 1, finding 3): the
 --   smallest subnormal number by 2 allows `+0`, it and twice it, and not `-0` nor the
 --   smallest negative number, which are within two units too.
@@ -648,12 +651,19 @@ example : among .full false 0x3f800000 0x40400000 [0x3eaaaaa8, 0x3eaaaaa9, 0x3ea
 -- Where `div.approx` gives a zero, `div.full` is within two units of `2^-127`.
 example : among .full false 0x3f800000 0x7f000000 [0x00400000, 0x00400002, 0x00400003,
     0x00000000] = [true, true, false, false] := by decide +kernel
--- An infinite quotient is measured from `2^128`: the infinity, and the largest numbers
---   within two units of `2^128` at its unit.
-example : among .full false 0x3f800000 0x00000000 [0x7f800000, 0x7f7fffff, 0x7f7ffffc,
-    0x7f7ffffb, 0xff800000] = [true, true, true, false, false] := by decide +kernel
+-- A quotient that is exactly infinite by IEEE 754 (a number by a zero, an infinity by a
+--   number) allows that infinity and nothing else (review round 2, finding 2).
+example : among .full false 0x3f800000 0x00000000 [0x7f800000, 0x7f7fffff, 0xff800000]
+    = [true, false, false] := by decide +kernel
+example : among .full false 0x3f800000 0x80000000 [0xff800000, 0xff7fffff]
+    = [true, false] := by decide +kernel
 example : among .full false 0x7f800000 0x3f800000 [0x7f800000, 0x7f7fffff, 0xff800000]
-    = [true, true, false] := by decide +kernel
+    = [true, false, false] := by decide +kernel
+-- A finite quotient beyond the largest number is measured as `withinUlps` does, an
+--   infinity counting as `2^128`: `max / (1 - 2^-24)` allows the infinity and the largest
+--   numbers within two units.
+example : among .full false 0x7f7fffff 0x3f7fffff [0x7f800000, 0x7f7fffff, 0x7f7ffffe,
+    0x7f7ffffd, 0xff800000] = [true, true, true, true, false] := by decide +kernel
 -- A zero quotient: a zero of either sign, or a number within two units of the smallest
 --   subnormal number from zero.
 example : among .full false 0x00000000 0x3f800000 [0x00000000, 0x80000000, 0x00000001,

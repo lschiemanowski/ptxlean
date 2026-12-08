@@ -17,7 +17,7 @@ div.rnd.f64           d, a, b;  // IEEE 754 compliant rounding
 
 | Form | | How it was checked |
 |---|---|---|
-| `div.rnd{.ftz}.f32`, `div.rnd.f64`: the twelve rounded forms (`Mode.rounded`) | defined: the value of the operands (`valueOf`) | against an RTX 5090: each form on the same 527 pairs of operands of its type (`scripts/probes/div-float.py`), and 1,024 pairs drawn on the device for each of nine ranges of operands (six for `.f64`), each result compared with the exact one, where that is a NaN with any NaN; the results of the 527 pairs and of the cases below recorded in `Tests/Instructions/DivFloatVectors.lean` and checked there by the kernel; random programs (`lake exe instrfuzz`) |
+| `div.rnd{.ftz}.f32`, `div.rnd.f64`: the twelve rounded forms (`Mode.rounded`) | defined: the value of the operands (`valueOf`) | against an RTX 5090: each form on the same 527 pairs of operands of its type (`scripts/probes/div-float.py`), and 1,024 pairs drawn on the device for each of nine ranges of operands (six for `.f64`), each result compared with the exact one, where that is a NaN with any NaN; of the cases of the probe, those in which the instruction is executed and whose form the model defines (not those under a guard that does not hold, nor a component as destination under a guard) recorded in `Tests/Instructions/DivFloatVectors.lean` and checked there by the kernel; random programs (`lake exe instrfuzz`) |
 | `div.approx{.ftz}.f32`, `div.full{.ftz}.f32`: the four approximate forms (`Mode.approx`, `Mode.full`) | defined: a set of results (`approxAllowed`, `fullAllowed`), of which the oracle chooses one | against the RTX 5090: the 527 pairs and 460 more at the edges of the range of `div.approx` for each form, and 8,192 pairs drawn on the device for each of nine ranges, each result tested against the set; recorded as above, where a row says that the device's result is allowed; random programs, where the harness answers the oracle with the device's result and tests that it is allowed |
 | sources: registers of the type or of the bit-size type of its size, components of a vector register (not with `.rz`, `.rm`, `.rp`), constants `0f`, `0d` and decimal | defined | the probe, for ten forms; random programs |
 | a component of a vector register as destination, without a guard (not with `.rz`, `.rm`, `.rp`) | defined | the probe: `.x` and `.y` of a `.v2`, `.z` and `.w` of a `.v4 .f32` register, for seven forms; random programs (`.approx`, `.full`, `.rn`; the state at the end of a program is compared) |
@@ -73,15 +73,17 @@ a program holds for every allowed result. The Notes, sentence by sentence:
   letter, and a NaN, read with "computed as `d = a * (1/b)`", where `1/b` is a zero above
   the range (which the two other cases of the sentence say) and a NaN times anything is a
   NaN. The model allows both, so a statement proved for it holds under either; the device
-  gives a NaN.
+  gives a NaN. The reviewer of the unit reads the letter only, and would call the device's
+  NaN a deviation (review rounds 1 and 2; the merger kept both readings).
 * For a `b` that is a zero, an infinity or a NaN the range limits the bound and not the
   formula, and `1/b` is a definite value: of a zero the infinity of its sign, of an
   infinity the zero of its sign, of a NaN a NaN (`recipOf`). The result is `a` times it by
   IEEE 754 (`FVal.mul`): a zero or an infinity of the sign the product gives, or any NaN
   (`0 * inf` and `inf * 0` are invalid) (review round 1, finding 2).
 * For a subnormal `b` (below `2^-126` and not zero) **the text says nothing**: it gives no
-  bound there, and `1/b` is no definite value (it may be beyond the format or not). There
-  the oracle chooses any value of the type, but with `.ftz` no subnormal one
+  bound there, and `1/b` is no definite value (it may be beyond the format or not). For a
+  NaN `a` the result is a NaN whatever `1/b` is taken to be (review round 2, finding 1).
+  Otherwise the oracle chooses any value of the type, but with `.ftz` no subnormal one
   (`approxAllowed`, the last case of a number `b`; with `.ftz` a subnormal `b` is a zero,
   so the case arises without it). The alternative was to refuse those operands at run
   time; any value is what "unspecified" is in the model, and a program that never divides
@@ -90,20 +92,20 @@ a program holds for every allowed result. The Notes, sentence by sentence:
   operands to achieve better accuracy, but is not fully IEEE 754 compliant and does not
   support rounding modifiers. The maximum ulp error is 2 across the full range of inputs."
   Within two units of the exact quotient for every pair of operands whose quotient is a
-  number, a zero or an infinity (`withinUlpsOf`, added to `Instructions/Floats.lean` for
-  this): for a zero quotient, a zero of either sign (an error in units in the last place is
-  no statement about a sign) or a number at most two units of the smallest subnormal
-  number from zero; for an infinite one, measured from `2^128` with the sign of the
-  infinity, as `withinUlps` counts an infinity as a result: the infinity and the four
-  largest numbers of that sign. For a quotient that is exactly infinite (a number by a
-  zero, an infinity by a number) this admits more than a reader of the bound may expect:
-  the four largest numbers are a result of `1/0`. It is the group's convention for a
-  result at the top of the range, and on the safe side. Where the quotient is no number
+  number or a zero (`withinUlpsOf`, added to `Instructions/Floats.lean` for this): for a
+  zero quotient, a zero of either sign (an error in units in the last place is no
+  statement about a sign) or a number at most two units of the smallest subnormal number
+  from zero; for a number beyond the largest one, as `withinUlps` measures it, an
+  infinity counting as `2^128`, the group's convention for a result at the top of the
+  range. A quotient that is exactly infinite by the rules of IEEE 754 (an infinity by a
+  number, a number by a zero) has that infinity as its one result: a finite result is not
+  within two units of it (review round 2, finding 2; in round 1 the convention covered
+  these too, and allowed the four largest numbers for `1/0`). Where the quotient is no number
   (a NaN operand, `0/0`, `inf/inf`) an error in units is not defined, and "not fully IEEE
   754 compliant" does not make a NaN operand give a number: the rule of 9.7.3 holds,
   "Single-precision instructions return an unspecified NaN", and the result is any NaN
   (review round 1, finding 4). What the text leaves open is thus the sign of a zero
-  result, how close to the infinity the result of a division by zero is, and which NaN.
+  result and which NaN.
 * `.ftz` with an approximate form, as `Rcp.lean` has it: the inputs flushed, and no
   result subnormal, wherever the set is otherwise open too (review round 1, finding 1;
   `withinUlpsFtz`, `withinUlpsOfFtz`): the zero of the sign of the quotient is allowed
@@ -156,7 +158,9 @@ The model is of a module assembled without the optimizer (`docs/design.md`, 9.1)
 Checked besides: the decoder against `ptxas` (`scripts/probes/instructions.sh`, 125 probes
 with an example each in `Tests/Instructions/DivFloat.lean`, and five under integer `div` in
 `Tests/Instructions/DivInt.lean`) and by the sweep (`scripts/sweep.py`); the reference of
-the probe against the host's double division (20,527 pairs). The arithmetic itself is the
+the probe against the host's double division (20,489 pairs with a divisor other than zero;
+the 38 with a zero divisor are left out and counted apart, since the host's division
+raises there). The arithmetic itself is the
 core's.
 -/
 
@@ -319,8 +323,9 @@ subnormal.
 * `b` a zero, an infinity or a NaN: `1/b` is a definite value (`recipOf`), and the result
   is `a` times it by IEEE 754 (`FVal.mul`): a zero or an infinity of the sign it gives, or
   any NaN.
-* `b` subnormal: neither a bound nor a definite reciprocal; every result, but with `ftz` no
-  subnormal one (with `ftz` a subnormal `b` is a zero, so this is reached without it). -/
+* `b` subnormal: neither a bound nor a definite reciprocal; for a NaN `a` a NaN (a NaN
+  times anything is one), and otherwise every result, but with `ftz` no subnormal one (with
+  `ftz` a subnormal `b` is a zero, so this is reached without it). -/
 def approxAllowed (fmt : FloatFormat) (ftz : Bool) (a b r : FVal) : Bool :=
   let input (v : FVal) : FVal := if ftz then flush fmt v else v
   match input b with
@@ -338,21 +343,28 @@ def approxAllowed (fmt : FloatFormat) (ftz : Bool) (a b r : FVal) : Bool :=
       | .inf _ => r.isNaN
       | .nan   => r.isNaN || r == .zero false || r == .zero true
       | v      => r == .zero (v.isNeg != decide (y < 0))
-    else !ftz || !isTiny fmt r
+    else
+      match input a with
+      | .nan => r.isNaN
+      | _    => !ftz || !isTiny fmt r
   | v =>
     let p := (input a).mul (recipOf v)
     if p.isNaN then r.isNaN else r == p
 
 /-- The results `div.full` may give for two values: within two units in the last place of
-the exact quotient, also where that is a zero or an infinity (`withinUlpsOf`); where the
-quotient is no number (a NaN operand, zero by zero, an infinity by an infinity) any NaN,
-the rule of 9.7.3 ("Single-precision instructions return an unspecified NaN"). With `ftz`
-the inputs are flushed, and a result is not subnormal. -/
+the exact quotient where that is a number or a zero (`withinUlpsOf`; a number beyond the
+largest one is measured as `withinUlps` does); where the quotient is an infinity by the
+rules of IEEE 754 (an infinity by a number, a number by a zero), that infinity, since a
+finite result is within no number of units of it; where the quotient is no number (a NaN
+operand, zero by zero, an infinity by an infinity) any NaN, the rule of 9.7.3
+("Single-precision instructions return an unspecified NaN"). With `ftz` the inputs are
+flushed, and a result is not subnormal. -/
 def fullAllowed (fmt : FloatFormat) (ftz : Bool) (a b r : FVal) : Bool :=
   let input (v : FVal) : FVal := if ftz then flush fmt v else v
   match (input a).div (input b) with
-  | .nan => r.isNaN
-  | v    => if ftz then withinUlpsOfFtz fmt 2 v r else withinUlpsOf fmt 2 v r
+  | .nan     => r.isNaN
+  | .inf neg => r == .inf neg
+  | v        => if ftz then withinUlpsOfFtz fmt 2 v r else withinUlpsOf fmt 2 v r
 
 /-- The results a form may give for two values: for a rounded form its value, any NaN for
 a NaN; for an approximate one those `approxAllowed` and `fullAllowed` allow. -/

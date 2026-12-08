@@ -48,13 +48,14 @@ of `PTXLean/Instructions/DivFloat.lean` reads the Notes, written here a second t
   a zero (the text says "otherwise ... a sign-preserving zero", the formula gives a NaN).
   For a `b` that is a zero, an infinity or a NaN, `a * (1/b)` by IEEE 754 with `1/b` the
   infinity or the zero of the sign of `b`, or a NaN. A subnormal `b`: the text says
-  nothing, and every result is allowed, with `.ftz` none subnormal (a subnormal `b` is a
-  zero there).
+  nothing, and every result is allowed but for a NaN `a` (a NaN), with `.ftz` none
+  subnormal (a subnormal `b` is a zero there).
 * `div.full.f32`: "The maximum ulp error is 2 across the full range of inputs." Within 2
   units in the last place of the exact quotient, where that is a zero (a zero of either
   sign, or a number at most 2 units of the smallest subnormal number from zero) or an
-  infinity (measured from `2^128` with the sign of the infinity); where the exact quotient
-  is no number (a NaN operand, `0/0`, `inf/inf`) any NaN.
+  infinity by the rules of IEEE 754, that infinity (a number beyond the largest one is
+  measured from `2^128`); where the exact quotient is no number (a NaN operand, `0/0`,
+  `inf/inf`) any NaN.
 * the unit in the last place: the distance between the numbers of the format next to a
   number, as though the exponent had no upper bound, and the larger of the one at the
   exact value and the one at the result (`Floats.lean`, "Results within a bound").
@@ -256,6 +257,9 @@ def approx_allows(f, ftz, a, b, r, fast=None):
         return r[0] == "nan" if p[0] == "nan" else r == p
     region = approx_region(f, False, a, b)
     if region == "open":
+        # A subnormal `b`: open, but a NaN times anything is a NaN (review round 2).
+        if a[0] == "nan":
+            return r[0] == "nan"
         return not (ftz and tiny(f, r))
     neg = sign_of(b) != (sign_of(a) if a[0] != "nan" else False)
     if region == "range":
@@ -286,6 +290,9 @@ def full_allows(f, ftz, a, b, r, fast=None):
     v = quotient(a, b)
     if v[0] == "nan":
         return r[0] == "nan"
+    if v[0] == "inf":
+        # Exactly infinite by IEEE 754: that infinity (review round 2).
+        return r == v
     if ftz and tiny(f, r):
         return False
     if v[0] == "num" and fast is not None and fast(r):
@@ -826,24 +833,25 @@ def sweep(opt):
 def check_reference():
     """A check of the code of the reference, not a reference for it: double precision to
     nearest against the host's division (IEEE 754 binary64), on the pairs of `P64` and
-    20,000 more of pseudo-random bits, and the same in single precision through numpy's
-    float32 division where numpy is there."""
+    20,000 more of pseudo-random bits. A pair with a zero divisor is left out and counted
+    apart: there the host's division raises and gives nothing to compare with."""
     rng = random.Random(20261208)
     todo = P64 + [(rng.getrandbits(64), rng.getrandbits(64)) for _ in range(20000)]
     as_float = lambda b: struct.unpack("<d", struct.pack("<Q", b))[0]
     as_bits = lambda x: struct.unpack("<Q", struct.pack("<d", x))[0]
-    bad = 0
+    bad = zeros = 0
     for a, b in todo:
-        want = rounded_bits(F64, "rn", False, a, b)
         x, y = as_float(a), as_float(b)
-        try:
-            z = x / y
-        except ZeroDivisionError:
-            z = math.nan if (x == 0 or x != x) else math.copysign(math.inf, x) * math.copysign(1, y)
+        if y == 0:
+            zeros += 1
+            continue
+        want, z = rounded_bits(F64, "rn", False, a, b), x / y
         if (z != z and want is not None) or (z == z and want != as_bits(z)):
             bad += 1
+    n = len(todo) - zeros
     print(("ok    " if not bad else "FAIL  ") +
-          f"the reference agrees with the host's double division on {len(todo) - bad} of {len(todo)} pairs")
+          f"the reference agrees with the host's double division on {n - bad} of {n} pairs "
+          f"({zeros} pairs with a zero divisor left out: the host's division raises there)")
     return 1 if bad else 0
 
 
