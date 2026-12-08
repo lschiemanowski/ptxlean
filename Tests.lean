@@ -28,6 +28,8 @@ import Tests.Instructions.MulInt
 import Tests.Instructions.MulIntVectors
 import Tests.Instructions.MadInt
 import Tests.Instructions.MadIntVectors
+import Tests.Instructions.AbsInt
+import Tests.Instructions.AbsIntVectors
 import Tests.Instructions.MinInt
 import Tests.Instructions.MinIntVectors
 import Tests.Instructions.And

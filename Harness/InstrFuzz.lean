@@ -382,6 +382,23 @@ def genMadInt (pool : Pool) : Gen Stmt := do
   let mods := if sat then [mode, "sat", typeName t] else [mode, typeName t]
   return ins "mad" mods [dst.atom, a, b, c] (← genGuard pool dst)
 
+/-- Integer `abs` (9.7.1.11): the three types. The source is a register of any integer or
+bit-size type of the size of the instruction type, a component of the vector register
+among them (with `.s32`), and one time in three a constant: one time in four of those the
+smallest number of the type, whose absolute value is no number of the type, and otherwise
+an edge of a type or any integer, negated at times, of which the instruction reads the low
+bits. The destination is such a register; one time in six it is the source. -/
+def genAbsInt (pool : Pool) : Gen Stmt := do
+  let t ← pick Instructions.AbsInt.types
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let dst ← pick fits
+  let a ← if ← chance 1 6 then pure dst.atom
+    else if ← chance 1 3 then
+      if ← chance 1 4 then pure (.imm (.un .neg (.int (2 ^ (t.width - 1)))))
+      else .imm <$> genInt
+    else (·.atom) <$> pick fits
+  return ins "abs" [typeName t] [dst.atom, a] (← genGuard pool dst)
+
 /-- Integer `min` (9.7.1.13): the six scalar types, `.u16x2` and `.s16x2`, and `.relu` with
 `.s32` and `.s16x2`, before the type or after it. With a scalar type the sources are
 registers of any integer or bit-size type of the size of the instruction type, components
@@ -1153,7 +1170,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("shr", 2, genShr),
     ("mulInt", 2, one genMulInt),
     ("madInt", 2, one genMadInt),
-    ("minInt", 2, one genMinInt) ]
+    ("minInt", 2, one genMinInt),
+    ("absInt", 2, one genAbsInt) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
