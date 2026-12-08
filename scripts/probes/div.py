@@ -17,11 +17,11 @@ determines is written into `Tests/Instructions/DivIntVectors.lean`
 (`scripts/probes/div-vectors.py`), where the model's value is checked against it.
 
 **The two cases the section does not determine.** A divisor of zero ("an unspecified,
-machine-specific value"), and for a signed type the smallest number divided by -1, whose
-quotient `2^(n-1)` is no value of the type and of which the section says nothing. The
-model asks the oracle for both. Here they are compared with what the device was seen to
-give (`OPEN`, an observation and not the definition), so that a later toolkit that
-changes it is noticed:
+machine-specific value"), where the model asks the oracle; and for a signed type the
+smallest number divided by -1, whose quotient `2^(n-1)` is no value of the type, which has
+no defined behaviour in the model (the `/` of C, 9.6). Here both are compared with what the
+device was seen to give (`open_result`, an observation and not the definition), so that a
+later toolkit that changes it is noticed:
 
 * a divisor of zero gives all ones (`2^n - 1`), for each of the six types and whatever
   the dividend: for a signed type that is -1, also where the dividend is negative;
@@ -29,6 +29,7 @@ changes it is noticed:
   bits of `2^(n-1)`.
 
 That is the rule `open_result` below; every case of the two kinds is checked against it.
+Neither kind is a row of the vectors (`div-vectors.py`).
 
 What random programs (`lake exe instrfuzz`) do not reach, or not for certain, and this
 does:

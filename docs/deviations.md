@@ -793,7 +793,8 @@ reaches a device, so a decoder rejects them too:
   `call-arg-special-register`);
 - a component of a vector register as an operand of integer `div` with the type `.u64` or
   `.s64`, as the destination or as either source, with a guard or without
-  (`instructions.sh`, `divint-64-component-destination` and the three after it).
+  with `.v2 .b64`, `.v2 .u64` and `.v2 .s64` registers (`instructions.sh`,
+  `divint-64-component-destination` and the seven after it).
   `ptxas` gives `div` of a 64-bit type to a subroutine of its own and copies the operands
   into it as they are written; there it stops at the component ("Parsing error near '.y':
   syntax error", in a file it calls `<builtin>`). With the 16- and 32-bit types it takes

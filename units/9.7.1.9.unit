@@ -12,12 +12,13 @@ vectors    = scripts/probes/div-vectors.py
 # programs have: each of the six types, a guard, a component of the vector register as
 # destination and as a source, a constant as a source, a register of a bit-size type, a
 # constant divisor of zero, a register divisor of zero (the `and` that sets it to zero just
-# before), the smallest signed number and -1 as constants (a negated constant is printed as
-# `(-(1))`), and in registers (the `shl` that
-# sets the first of them just before; the `or` that sets -1 follows it). genAnd and genShl
-# can write a line of the two patterns of `and` and `shl` too, rarely: genAnd only with the
-# first source as destination and the constant 0, genShl only with the value 1 and the
-# amount N-1 as constants.
+# before), and with a signed type a divisor of -1 (a negated constant is printed as
+# `(-(1))`), among them with a register dividend (the `or` that makes it odd just before).
+# The smallest signed number divided by -1 is not made: a register divisor of a signed type
+# is masked just before (`and.bN b, b, (-(3))`), and its count is given too. genAnd and
+# genOr can write a line of the patterns of `and` and `or` as well, rarely (only with the
+# first source as destination and the constant 0, -3 or 1), so those counts are upper
+# bounds.
 fuzz = ^\s*(@!?\S+ )?div\.[us](16|32|64) %
 fuzz = ^\s*(@!?\S+ )?div\.u16 %
 fuzz = ^\s*(@!?\S+ )?div\.u32 %
@@ -32,7 +33,8 @@ fuzz = ^\s*(@!?\S+ )?div\.\S+ %\S+, (\S+, )?[-0-9(]
 fuzz = ^\s*(@!?\S+ )?div\.\S+ .*%[bx]
 fuzz = ^\s*(@!?\S+ )?div\.\S+ %\S+, \S+, 0;
 fuzz = ^\s*and\.b(16|32|64) (%\S+), \2, 0;
-fuzz = ^\s*(@!?\S+ )?div\.s(16|32|64) %\S+, \(-\((32768|2147483648|9223372036854775808)\)\), \(-\(1\)\);
-fuzz = ^\s*shl\.b(16 %\S+, 1, 15|32 %\S+, 1, 31|64 %\S+, 1, 63);
+fuzz = ^\s*(@!?\S+ )?div\.s(16|32|64) %\S+, \S+, \(-\(1\)\);
+fuzz = ^\s*or\.b(16|32|64) (%\S+), \2, 1;
+fuzz = ^\s*and\.b(16|32|64) (%\S+), \2, \(-\(3\)\);
 focus      = divInt
 device     = yes

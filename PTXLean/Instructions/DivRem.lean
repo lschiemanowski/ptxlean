@@ -11,8 +11,8 @@ rem.type  d, a, b;
 ```
 
 The two instructions have one form, `op.type d, a, b`, with the six integer types of the
-group (`IntArith.types`), and the same two cases whose result the text does not determine.
-What they share is written here once, so that the file of each names only its operation:
+group (`IntArith.types`), and the same cases whose result the text does not give. What they
+share is written here once, so that the file of each names only its operation:
 `Instructions/DivInt.lean` gives `div` the quotient. It was written with integer `div`
 (9.7.1.9), and only `div` uses it so far.
 
@@ -25,29 +25,37 @@ What they share is written here once, so that the file of each names only its op
   component of a vector register (`wideComponent`). `ptxas` gives `div` and `rem` of a
   64-bit type to a subroutine of its own, into which it copies the operands as they are
   written, and fails on the component there ("Parsing error near '.y': syntax error", in a
-  file it calls `<builtin>`), for the destination and for either source, with `.u64`,
-  `.s64`, `.b64` registers, with a guard or without; with the 16- and 32-bit types it
-  takes a component. Seen for `div` and for `rem` (CUDA 13.2, `sm_120`,
-  `scripts/probes/instructions.sh`).
-* `overflows` and `determined`: the split. The text determines the result where the
-  divisor is not zero and the pair is not the smallest number of a signed type and -1.
-  "Division by zero yields an unspecified, machine-specific value" (the Notes of both
-  sections), and of the smallest signed number divided by -1, whose quotient `2^(n-1)` is
-  no value of the type, `div` says nothing. That the second case is the oracle's too is a
-  decision taken with the unit of `div`, and not a sentence of the spec.
-* `exec`: the program for an operation `value`: the two sources are read with the type;
-  where the result is determined the destination is written with `value`, and otherwise
-  with a value of the type the oracle is asked for (`Sem.choose`), of which nothing more is
-  said. So the model leaves open what the text leaves open, and a program in which a
-  division by zero happens has one behaviour for each answer of the oracle.
-* `behaves_determined` and `behaves_open`: what the program does in the two cases.
+  file it calls `<builtin>`), for the destination and for either source, with a guard or
+  without, with `.v2 .b64`, `.v2 .u64` and `.v2 .s64` registers; with the 16- and 32-bit
+  types it takes a component. Seen for `div` (CUDA 13.2, `sm_120`,
+  `scripts/probes/instructions.sh`), and for `rem.u64` and `rem.s64` with a `.v2 .u64`
+  register by hand.
+* `overflows` and `determined`: the split into three cases.
+  - The divisor is not zero, and the pair is not the smallest number of a signed type and
+    -1: the text determines the result (`determined`), and the destination is written with
+    the operation `value`.
+  - A divisor of zero: "Division by zero yields an unspecified, machine-specific value"
+    (the Notes of both sections). The oracle is asked for a value of the type
+    (`Sem.choose`), of which nothing more is said; a program in which it happens has one
+    behaviour for each answer of the oracle.
+  - The smallest signed number divided by -1 (`overflows`): the quotient `2^(n-1)` is no
+    value of the type. "The semantics are described using C" (9.6), the section gives
+    `d = a / b`, and in C a quotient that cannot be represented has no defined behaviour;
+    the section makes an exception, an unspecified value, for a divisor of zero only. So
+    the program has no defined behaviour (`Sem.undefined`, with a reason that names the
+    instruction and the case, `overflowReason`).
+* `exec`: the program of the instruction `opcode` for an operation `value`: the two
+  sources are read with the type, and `result` does what the case asks.
+* `behaves_determined`, `behaves_byZero` and `behaves_overflow`: what the program does in
+  the three cases.
 
 **What was observed** of `ptxas` and of the device was observed for `div`, and the header
 of `DivInt.lean` says it. The file of `rem` checks for its own instruction what it uses:
-that `ptxas` takes the forms this decoder takes, and what the device gives in the two
-cases (for the smallest signed number and -1 the remainder is 0, a value of the type, so
-whether that pair is open for `rem` is for its unit to say: `determined` names it for
-both).
+that `ptxas` takes the forms this decoder takes, and what the device gives by zero. And
+`rem` decides the pair of the smallest signed number and -1 for its own section: its
+remainder, 0, is a value of the type, but in C the remainder of that pair is undefined as
+well, since the quotient cannot be represented; `result` makes the pair undefined for both
+instructions, and a `rem` that read its section otherwise would need a parameter here.
 -/
 
 @[expose] public section
@@ -117,18 +125,27 @@ smallest signed number and -1. -/
 def determined (t : DataType) (x y : BitVec t.width) : Bool :=
   y != 0 && !overflows t x y
 
-/-- What is written for the sources `x` and `y`: `value` where the result is determined,
-else a value of the type that the oracle chooses. -/
-def result (value : (t : DataType) → BitVec t.width → BitVec t.width → BitVec t.width)
+/-- Why the smallest signed number divided by -1 has no defined behaviour, for the
+instruction `opcode`. -/
+def overflowReason (opcode : String) : UBReason :=
+  .violated (opcode ++ ": the smallest signed number divided by -1, whose quotient is no value of the type")
+
+/-- What is done for the sources `x` and `y`: `value` is written where the result is
+determined; by zero a value of the type that the oracle chooses is written; the smallest
+signed number and -1 have no defined behaviour. -/
+def result (opcode : String)
+    (value : (t : DataType) → BitVec t.width → BitVec t.width → BitVec t.width)
     (t : DataType) (dst : LAtom) (x y : BitVec t.width) : Prog Eff Unit :=
   if determined t x y then Sem.write t dst (value t x y)
-  else (Sem.choose (.bits t.width)).bind fun v => Sem.write t dst v
+  else if y == 0 then (Sem.choose (.bits t.width)).bind fun v => Sem.write t dst v
+  else Sem.undefined (overflowReason opcode)
 
-/-- The program of `op.t d, a, b` whose operation is `value`. -/
-def exec (value : (t : DataType) → BitVec t.width → BitVec t.width → BitVec t.width)
+/-- The program of `opcode.t d, a, b` whose operation is `value`. -/
+def exec (opcode : String)
+    (value : (t : DataType) → BitVec t.width → BitVec t.width → BitVec t.width)
     (f : Form) : Prog Eff Control :=
   (Sem.read f.t f.a).bind fun x => (Sem.read f.t f.b).bind fun y =>
-    (result value f.t f.dst x y).bind fun _ => Prog.pure .next
+    (result opcode value f.t f.dst x y).bind fun _ => Prog.pure .next
 
 /-- What the decoder accepts is well typed. -/
 theorem typed_of_decode {opcode : String} {i : LInstr} {f : Form}
@@ -142,11 +159,12 @@ divisor is not zero and the pair is not the smallest signed number and -1, and t
 destination can be written, the program has one behaviour: the destination is set to
 `value` of the two, nothing else changes, and control goes on to the next instruction.
 The oracle is not asked. -/
-theorem behaves_determined (value : (t : DataType) → BitVec t.width → BitVec t.width → BitVec t.width)
+theorem behaves_determined (opcode : String)
+    (value : (t : DataType) → BitVec t.width → BitVec t.width → BitVec t.width)
     (f : Form) {x y : BitVec f.t.width}
     (ha : Interp.Reads d id f.t f.a s x) (hb : Interp.Reads d id f.t f.b s y)
     (hdet : determined f.t x y = true) (hw : Interp.Writes d id f.t f.dst s) :
-    Interp.Behaves d id (exec value f) s
+    Interp.Behaves d id (exec opcode value f) s
       (.ok (.next, Interp.setDest id f.t f.dst (value f.t x y) s)) := by
   unfold exec
   rw [ha.behaves_bind, hb.behaves_bind]
@@ -155,26 +173,47 @@ theorem behaves_determined (value : (t : DataType) → BitVec t.width → BitVec
   rw [hw.behaves_bind]
   exact Interp.behaves_pure _ _
 
-/-- **Where it does not**: if the sources read as `x` and `y` and the divisor is zero or
-the pair is the smallest signed number and -1, the oracle is asked for `t.width` bits, and
-with its answer `v` the program has one behaviour: the destination is set to `v`, with
-that answer used up, nothing else changes, and control goes on to the next instruction.
-Any answer is one the question permits. -/
-theorem behaves_open (value : (t : DataType) → BitVec t.width → BitVec t.width → BitVec t.width)
-    (f : Form) {x y v : BitVec f.t.width} {s' : Exec}
-    (ha : Interp.Reads d id f.t f.a s x) (hb : Interp.Reads d id f.t f.b s y)
-    (hdet : determined f.t x y = false)
+/-- **By zero**: if the sources read as `x` and `0`, the oracle is asked for `t.width`
+bits, and with its answer `v` the program has one behaviour: the destination is set to
+`v`, with that answer used up, nothing else changes, and control goes on to the next
+instruction. Any answer is one the question permits. -/
+theorem behaves_byZero (opcode : String)
+    (value : (t : DataType) → BitVec t.width → BitVec t.width → BitVec t.width)
+    (f : Form) {x v : BitVec f.t.width} {s' : Exec}
+    (ha : Interp.Reads d id f.t f.a s x) (hb : Interp.Reads d id f.t f.b s 0)
     (hask : Interp.ask (.bits f.t.width) s = .ok (v, s'))
     (hw : Interp.Writes d id f.t f.dst s) :
-    Interp.Behaves d id (exec value f) s
+    Interp.Behaves d id (exec opcode value f) s
       (.ok (.next, Interp.setDest id f.t f.dst v s')) := by
   unfold exec
   rw [ha.behaves_bind, hb.behaves_bind]
   unfold result
-  simp only [hdet, Bool.false_eq_true, ↓reduceIte]
+  simp only [determined, bne_self_eq_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+    beq_self_eq_true]
   rw [Prog.bind_assoc, Interp.behaves_choose_bind hask trivial,
     (hw.of_ask hask).behaves_bind]
   exact Interp.behaves_pure _ _
+
+/-- **The smallest signed number divided by -1**: if the sources read as these, the program
+has no defined behaviour, for the reason `overflowReason`. -/
+theorem behaves_overflow (opcode : String)
+    (value : (t : DataType) → BitVec t.width → BitVec t.width → BitVec t.width)
+    (f : Form) {x y : BitVec f.t.width}
+    (ha : Interp.Reads d id f.t f.a s x) (hb : Interp.Reads d id f.t f.b s y)
+    (hov : overflows f.t x y = true) :
+    Interp.Behaves d id (exec opcode value f) s (.error (.undefined (overflowReason opcode))) := by
+  have hy : (y == 0) = false := by
+    simp only [overflows, Bool.and_eq_true, beq_iff_eq] at hov
+    simp only [beq_eq_false_iff_ne]
+    rintro rfl
+    simp at hov
+  have hdet : determined f.t x y = false := by simp [determined, hov]
+  unfold exec
+  rw [ha.behaves_bind, hb.behaves_bind]
+  unfold result
+  simp only [hdet, hy, Bool.false_eq_true, ↓reduceIte]
+  rw [Interp.behaves_bind]
+  exact .inr ⟨_, ⟨Interp.admitted_fail _ _, Interp.run_fail _ _⟩, rfl⟩
 
 end DivRem
 

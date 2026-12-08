@@ -83,6 +83,9 @@ example : verdict (ins "div" ["s16x2"] [r "%br", r "%br", r "%br"])
 -- divint-u8x4
 example : verdict (ins "div" ["u8x4"] [r "%br", r "%br", r "%br"])
     = .invalid := by decide +kernel
+-- divint-s8x4
+example : verdict (ins "div" ["s8x4"] [r "%br", r "%br", r "%br"])
+    = .invalid := by decide +kernel
 -- divint-lo
 example : verdict (ins "div" ["lo", "u32"] [r "%r", r "%r", r "%r2"])
     = .invalid := by decide +kernel
@@ -246,6 +249,18 @@ example : verdict (ins "div" ["u64"] [r "%d", sel "%vd" 0, r "%bd"])
 -- divint-64-guard-component
 example : verdict (ins "div" ["u64"] [sel "%vd" 1, r "%d", r "%d"] (gd "%p"))
     = .invalid := by decide +kernel
+-- divint-64-u64-component-destination
+example : verdictOf [.decl { decl .reg u64 "%vu" with type := .data ⟨u64, 2⟩ },
+    ins "div" ["u64"] [sel "%vu" 1, r "%d", r "%d"]] = .invalid := by decide +kernel
+-- divint-64-u64-component-source
+example : verdictOf [.decl { decl .reg u64 "%vu" with type := .data ⟨u64, 2⟩ },
+    ins "div" ["u64"] [r "%d", sel "%vu" 0, r "%d"]] = .invalid := by decide +kernel
+-- divint-64-s64-component-source
+example : verdictOf [.decl { decl .reg s64 "%vs" with type := .data ⟨s64, 2⟩ },
+    ins "div" ["s64"] [r "%d", r "%d", sel "%vs" 0]] = .invalid := by decide +kernel
+-- divint-64-s64-guard-component
+example : verdictOf [.decl { decl .reg s64 "%vs" with type := .data ⟨s64, 2⟩ },
+    ins "div" ["s64"] [sel "%vs" 0, r "%d", r "%d"] (gd "%p" true)] = .invalid := by decide +kernel
 -- divint-bucket
 example : verdict (ins "div" ["u32"] [.atom .bucket, r "%r", r "%r"])
     = .invalid := by decide +kernel
@@ -393,6 +408,14 @@ example : [determined u16 (0x8000 : BitVec 16) 0xffff, determined s16 (0x8001 : 
     determined u64 (0 : BitVec 64) 7]
     = [true, true, true, true, true] := by decide +kernel
 
+-- The pair that has no defined behaviour: a signed type, the smallest number and -1.
+example : [PTX.Instructions.DivRem.overflows s16 (0x8000 : BitVec 16) 0xffff,
+    PTX.Instructions.DivRem.overflows s64 (0x8000000000000000 : BitVec 64) 0xffffffffffffffff,
+    PTX.Instructions.DivRem.overflows u32 (0x80000000 : BitVec 32) 0xffffffff,
+    PTX.Instructions.DivRem.overflows s32 (0x80000000 : BitVec 32) 0,
+    PTX.Instructions.DivRem.overflows s32 (0x80000001 : BitVec 32) 0xffffffff]
+    = [true, true, false, false, false] := by decide +kernel
+
 /-! ### Availability
 
 "Introduced in PTX ISA version 1.0", "supported on all target architectures": a form names
@@ -418,8 +441,8 @@ example : ([(⟨7, 0⟩, ⟨80, .base⟩), (⟨8, 0⟩, ⟨90, .a⟩), (⟨9, 2�
 
 /-! ### A kernel, stepped
 
-The decoded forms, executed by `Step.thread` for one thread, with the answers `0x1234`,
-`0x5678` and `0x9abc` for the oracle:
+The decoded forms, executed by `Step.thread` for one thread, with the answers `0x1234` and
+`0x9abc` for the oracle:
 
 ```
 0  mov.s32 %a, -7
@@ -427,16 +450,16 @@ The decoded forms, executed by `Step.thread` for one thread, with the answers `0
 2  div.s32 %c, %a, %b              // -7 / 2 = -3
 3  div.u32 %d, %a, %b              // 0xfffffff9 / 2 = 0x7ffffffc
 4  div.s32 %e, %a, 0               // by zero: the first answer of the oracle
-5  mov.s32 %f, -2147483648
-6  div.s32 %f, %f, -1              // the smallest number by -1: the second answer
+5  mov.s32 %f, -2147483647
+6  div.s32 %f, %f, -1              // the smallest number but one by -1: 2147483647
 7  div.u16 %h, %h, 65539           // 0xfffe / 3, the constant cut to 16 bits
 8  div.s32 %b, %b, %b              // the destination is a source: 1
 9  setp.eq.s32 %q, %a, 0           // false
 10 @%q div.s32 %a, %a, 0           // not executed: the oracle is not asked
 ```
 
-The third answer is left. On the device the instruction at 4 writes all ones, and that at 6
-the smallest number (`scripts/probes/div.py`); the model leaves both to the oracle.
+The second answer is left. On the device the instruction at 4 writes all ones
+(`scripts/probes/div.py`); the model leaves it to the oracle.
 -/
 
 def regs : List Stmt :=
@@ -448,7 +471,7 @@ def body : List Stmt :=
    ins "div" ["s32"] [r "%c", r "%a", r "%b"],
    ins "div" ["u32"] [r "%d", r "%a", r "%b"],
    ins "div" ["s32"] [r "%e", r "%a", n 0],
-   ins "mov" ["s32"] [r "%f", neg 2147483648],
+   ins "mov" ["s32"] [r "%f", neg 2147483647],
    ins "div" ["s32"] [r "%f", r "%f", neg 1],
    ins "div" ["u16"] [r "%h", r "%h", n 65539],
    ins "div" ["s32"] [r "%b", r "%b", r "%b"],
@@ -467,14 +490,58 @@ def results : Option (List (Option Nat) × List Nat) :=
         layout := { windows, vars := [], funcVars := [[]], funcs := [0x80000000] } }
       { shared := [[]], frames := [[[]]] }).map (m, ·)).bind fun (m, M) =>
     (Run.exec PTX.Instructions.semantics m (List.replicate (body.length + 1) ⟨0, 0⟩)
-      ⟨M, [0x1234, 0x5678, 0x9abc]⟩).toOption.map fun s =>
+      ⟨M, [0x1234, 0x9abc]⟩).toOption.map fun s =>
       ((List.range 7).map fun k =>
         (s.machine.thread? ⟨0, 0⟩).bind fun th =>
           (th.readReg ⟨k, ⟨[s32, s32, s32, u32, s32, s32, u16].getD k u32, 1⟩⟩).map
             BitVec.toNat, s.oracle)
 
 example : results = some ([some 0xfffffff9, some 1, some 0xfffffffd, some 0x7ffffffc,
-    some 0x1234, some 0x5678, some 0x5554], [0x9abc]) := by
+    some 0x1234, some 0x7fffffff, some 0x5554], [0x9abc]) := by
+  decide +kernel
+
+/-! ### The smallest signed number divided by -1
+
+has no defined behaviour: a thread that comes to it stops with undefined behaviour, for the
+reason `DivRem.overflowReason`, whatever the oracle could answer. Here with `.s16`, from
+registers, and with `.s64`, from constants:
+
+```
+0  mov.s16 %h, -32768
+1  mov.s16 %m, -1
+2  div.s16 %h, %h, %m
+```
+-/
+
+/-- How the run of one thread of a kernel with these registers and this body ends: in
+which step it stops and why, or `none` if every step of it is taken; nothing if the module
+is not valid. -/
+def stops (decls body : List Stmt) : Option (Option (Nat × Stop)) :=
+  (PTX.Instructions.checkModule (modOf [kernel (decls ++ body ++ [ret])])).toOption.bind fun m =>
+    (Machine.init m
+      { entry := 0, grid := ⟨1, 1, 1⟩, block := ⟨1, 1, 1⟩,
+        layout := { windows, vars := [], funcVars := [[]], funcs := [0x80000000] } }
+      { shared := [[]], frames := [[[]]] }).map fun M =>
+    let rec go : Nat → Exec → Option (Nat × Stop)
+      | 0, _ => none
+      | k + 1, s =>
+        match Run.exec PTX.Instructions.semantics m [⟨0, 0⟩] s with
+        | .ok s'   => go k s'
+        | .error e => some (body.length + 1 - (k + 1), e)
+    go (body.length + 1) ⟨M, [0x1234, 0x5678]⟩
+
+example : stops [reg s16 "%h", reg s16 "%m"]
+      [ins "mov" ["s16"] [r "%h", neg 32768], ins "mov" ["s16"] [r "%m", neg 1],
+       ins "div" ["s16"] [r "%h", r "%h", r "%m"]]
+    = some (some (2, .failed (.undefined (PTX.Instructions.DivRem.overflowReason "div")))) := by
+  decide +kernel
+example : stops [reg s64 "%d"] [ins "div" ["s64"] [r "%d", neg 9223372036854775808, neg 1]]
+    = some (some (0, .failed (.undefined (PTX.Instructions.DivRem.overflowReason "div")))) := by
+  decide +kernel
+-- The same bits unsigned, and the smallest number but one: defined, and the run goes on.
+example : stops [reg u16 "%h", reg s16 "%s"]
+      [ins "div" ["u16"] [r "%h", n 32768, n 65535], ins "div" ["s16"] [r "%s", neg 32767, neg 1]]
+    = some none := by
   decide +kernel
 
 end PTX.Tests.Instructions.DivInt
