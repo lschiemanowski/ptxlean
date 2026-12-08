@@ -69,6 +69,8 @@ example : verdict (ins "neg" ["f16", "f32"] [r "%f", r "%f"]) = .invalid := by d
 example : verdict (ins "neg" ["f32", "b32"] [r "%f", r "%f"]) = .invalid := by decide +kernel
 -- negf-ftz-f16: PART
 example : verdict (ins "neg" ["ftz", "f16"] [r "%fh", r "%fh"]) = .undefined := by decide +kernel
+-- negf-f32x2: COARSE
+example : verdict (ins "neg" ["f32x2"] [r "%bd", r "%bd"]) = .undefined := by decide +kernel
 -- negf-bits-registers
 example : verdict (ins "neg" ["f32"] [r "%br", r "%br"]) = .accepted := by decide +kernel
 -- negf-bits-source

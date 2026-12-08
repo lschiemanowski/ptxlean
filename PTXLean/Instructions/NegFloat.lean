@@ -18,7 +18,7 @@ neg.f64        d, a;
 | `neg.f32`, `neg.ftz.f32` | defined: the value of the operand with its sign changed; with `.ftz` the operand flushed first | against an RTX 5090: each form on the same 53 operands, and the kinds of operand below (`scripts/probes/neg-float.py`), the results recorded in `Tests/Instructions/NegFloatVectors.lean` (90 sources for each form) and checked there by the kernel; in random programs (`lake exe instrfuzz`) |
 | `neg.f64` | defined, the same | the same, on 53 double-precision operands (81 sources) |
 | a NaN operand | defined: a NaN the oracle chooses, for both types | the probe prints the device's NaN beside each case, as an observation (below) |
-| sources: registers of the type or of the bit-size type of its size, components of a vector register, constants `0f` (`.f32`), `0d` and decimal | defined | the probe, in each of the three forms; random programs |
+| sources: registers of the type or of the bit-size type of its size, components of a vector register, constants `0f` (`.f32`), `0d` and decimal | defined | the probe, in each of the three forms; random programs, with constants written `0f` and `0d` only: the fuzzer writes no decimal constant, so that spelling is checked by the probe alone |
 | a component of a vector register as destination, without a guard | defined | the probe: `.x` and `.y` of a `.v2`, `.z` and `.w` of a `.v4 .f32`, `.x` and `.y` of a `.v2 .f64`, with a number and with a NaN; random programs (`.f32`) |
 | a guard, with a register as destination | defined (the guard is the core's) | the probe, a guard that holds and one that does not, also with the source as destination; random programs |
 | a component of a vector register as destination under a guard | **refused** (`unsupported`): where the guard does not hold the device writes the first component into the second, third or fourth (`docs/deviations.md`, D1); the first keeps its value and is refused with the others | the probe records it, in each form, with a starting value of its own in each component |
@@ -58,8 +58,10 @@ chooses (`writeFloat`), also a signalling one, as for every floating-point instr
 (`scripts/probes/neg-float.py`, the lines "the device's NaN" and "an observation"):
 
 * `.f32`, with `.ftz` and without, a NaN in a register: always `0x7fffffff`, quiet and
-  signalling NaNs of either sign with payloads alike. The assembler writes `neg.f32` as an
-  addition to `-0` (`FADD R, -RZ, -R`), which gives the device's canonical NaN;
+  signalling NaNs of either sign with payloads alike. Seen once by hand, and not checked by
+  the gate: in the disassembly of a small module assembled with `ptxas -O0 -arch=sm_120`
+  (`cuobjdump -sass`), `neg.f32` is an addition to `-0` (`FADD R, -RZ, -R`), and `neg.f64`
+  one in double precision (`DADD`), which would explain these NaNs;
 * `.f64`, a NaN in a register: the operand's NaN made quiet, with its payload and its sign;
   the sign is not changed (`0xfff80000000002a5` gives `0xfff80000000002a5`);
 * a constant: `ptxas` evaluates the instruction itself. For `neg.f32` and `neg.f64` the
@@ -89,7 +91,7 @@ the bit-size type as source, as destination and as both, components of a `.v2` (
 `.v4` with `.f32`) as the source, a guard that holds and one that does not with a register
 as destination, the destination as the source, and a component as destination without a
 guard, under a guard that holds and under one that does not, with a number and with a NaN.
-That is 366 cases and three of `STRICT_CASES`; the device gives what the section says for
+That is 376 cases and three of `STRICT_CASES`; the device gives what the section says for
 every one but those of D1. `scripts/probes/neg-float-vectors.py` writes what the device
 gives into `Tests/Instructions/NegFloatVectors.lean` for the cases in which the instruction
 is executed and whose form the model defines (261 sources), where the model's result is
@@ -133,7 +135,9 @@ as for `add`; `neg.f64` "supports subnormal numbers" there as everywhere.
 file claims those that name `.f32` or `.f64` (`claims`); `neg.f16.f32` is so this file's, and
 not PTX. One that names a half-precision type and neither of these, `neg{.ftz}.f16`,
 `neg{.ftz}.f16x2`, `neg.bf16`, `neg.bf16x2` (9.7.4.5), is left to no file and decodes as not
-defined yet; so does `neg.f32x2`, which is no form of any section and which `ptxas` refuses.
+defined yet; so does `neg.f32x2`, which is no form of any section and which `ptxas` refuses
+(`negf-f32x2` of `scripts/probes/instructions.sh`, marked `COARSE` there: the decoder says
+not defined where `ptxas` says not PTX).
 
 Floating-point `abs` (9.7.3.9) has the same shape and is a unit of its own; nothing is shared
 with it here. What both could share later: the form (`ftz`, `t`, `dst`, `a`), `rank` and

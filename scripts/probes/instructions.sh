@@ -1730,6 +1730,8 @@ probe negf-half-and-single                     err 'neg.f16.f32 %f, %f;'
 probe negf-single-and-bits                     err 'neg.f32.b32 %f, %f;'
 # PART: half-precision `neg` (9.7.4.5), which no file defines yet; `neg.f16`, `.f16x2`, `.bf16`, `.bf16x2` are probes of integer `neg` above
 probe negf-ftz-f16                             ok  'neg.ftz.f16 %fh, %fh;'
+# COARSE: `.f32x2` is no type of a `neg` of any section, and ptxas rejects it ("Unexpected instruction types specified for 'neg'"); floating-point `neg` claims only a `neg` that names `.f32` or `.f64`, so no file claims this one and it decodes as not defined
+probe negf-f32x2                               err 'neg.f32x2 %bd, %bd;'
 # the operands: registers of the type or of the bit-size type of its size
 probe negf-bits-registers                      ok  'neg.f32 %br, %br;'
 probe negf-bits-source                         ok  'neg.ftz.f32 %f, %br;'

@@ -267,7 +267,7 @@ for t, ftz in forms():
     for d in ["comp:x", "comp:y"] + (["comp4:z", "comp4:w"] if t == "f32" else []):
         CASES += [case(a=r(x), dst=d, **K), case(a=r(x), dst=d, guard=True, **K),
                   case(a=r(x), dst=d, guard=False, **K), case(a=r(nan), dst=d, **K),
-                  case(a=r(nan), dst=d, guard=True, **K)]
+                  case(a=r(nan), dst=d, guard=True, **K), case(a=r(nan), dst=d, guard=False, **K)]
 # The example of the section, `neg.ftz.f32 x,f0;`, is among the forms above.
 
 CASES = list({name(k): k for k in reversed(CASES)}.values())[::-1]
