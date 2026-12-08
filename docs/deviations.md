@@ -65,6 +65,13 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     `v.y` and to `v.x`, with the other component kept, and with the guard false `v.x` keeps
     its value. A scalar destination keeps its value where the guard is false, also where it
     is the first source. A `.v4` register was not run for `mul`.
+  - integer `mad` (2026-12-08, with `ptxas -O0` and with the optimizer on):
+    `@q mad.mode.t v.y, a, b, c` with `q` false leaves the value of `v.x` in `v.y`, for each
+    of the sixteen forms of `.mode.type` and for `mad.hi.sat.s32`, with a `.v2` register of
+    the type of the destination (twice as wide for `.wide`). With the guard true the result
+    is written to `v.y` and to `v.x`, with the other component kept, and with the guard
+    false `v.x` keeps its value. A scalar destination keeps its value where the guard is
+    false, also where it is `a`, `b` or `c`. A `.v4` register was not run for `mad`.
   - integer `min` (2026-12-08, with `ptxas -O0` and with the optimizer on):
     `@q min.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for each of the
     thirteen forms (`.u16`, `.u32`, `.u64`, `.s16`, `.s32`, `.s64`, `.u16x2`, `.s16x2`,
@@ -152,14 +159,15 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     value where the guard is false (registers of the type, also where the register is the
     first source, and with the 32-bit types a register that is also the amount). A `.v4`
     register was not run for `shr`.
-- **Not checked.** Other instructions than `mov`, `add`, `sub`, `mul`, `min`, `and`, `or`, `xor`, `not`, `cnot`,
+- **Not checked.** Other instructions than `mov`, `add`, `sub`, `mul`, `mad`, `min`, `and`, `or`, `xor`, `not`, `cnot`,
   `lop3`, `shf`, `shl` and `shr`;
   whether the assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
   bytes 4 and 12. Found by `lake exe instrfuzz`, program 0. For `sub`:
   `scripts/probes/sub.py`, the cases `to a component under a false guard` and
   `to the first component under a false guard`. For integer `mul`: `scripts/probes/mul.py`,
-  the cases of the same two names. For integer `min`: `scripts/probes/min.py`, the cases of
+  the cases of the same two names. For integer `mad`: `scripts/probes/mad.py`, the cases of
+  the same two names. For integer `min`: `scripts/probes/min.py`, the cases of
   the same two names. For `and`: `scripts/probes/and.py`, the
   cases of the same two names. For `or`: `scripts/probes/or.py`, the cases of the same two
   names and `to the third component of four under a false guard` and
@@ -173,7 +181,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   For `shl`: `scripts/probes/shl.py`, the cases of the same two names.
   For `shr`: `scripts/probes/shr.py`, the cases of the same two names.
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add`, `sub`, integer `mul`, integer `min`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl` and `shr` answer
+  guard can have; the decoders of `mov`, `add`, `sub`, integer `mul`, integer `mad`, integer `min`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl` and `shr` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination
@@ -203,14 +211,30 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     as destination every one of these gives the same as with `x.y`: the first component is
     not limited either. The third and the fourth component of a `.v4` register were not
     written.
+  - `mad.hi.sat.s32` (2026-12-08, with `ptxas -O0` and with the optimizer on; `.sat`
+    "limits result to MININT..MAXINT (no overflow) for the size of the operation", 9.7.1.4,
+    and the result is `t<63..32> + c`): `mad.hi.sat.s32 x.y, a, b, c` with `a` = `b` =
+    `0x80000000` and `c` = `0x7fffffff` gives `0xbfffffff`, the high half `0x40000000` and
+    `c` added and cut to 32 bits, where the limited sum is `0x7fffffff`; with `a` = `b` =
+    `0x10000` and `c` = `0x7fffffff` it gives `0x80000000`. Below the range, with `a` =
+    `0x80000000`, `b` = `0x7fffffff` and `c` = `0x80000000` it gives `0x40000000`, and with
+    `a` = `0xffffffff`, `b` = 1 and `c` = `0x80000000` it gives `0x7fffffff`, where the
+    limited sum is `0x80000000`. With a scalar register as destination every one of these
+    is limited, and so is every sum of 4,096 triples of edges. `x.x` as destination gives
+    the same as `x.y`. A sum within the range is written as it is. Seen with a `.v2 .s32`
+    register; a `.v4` register was not run.
 - **Not checked.** Other instructions with `.sat`.
 - **Reproduce.** `scripts/probes/component-writes.ptx`, bytes 28 and 32, and
   `scripts/probes/add-sat-u32.ptx`, bytes 24 to 27. Found by `lake exe instrfuzz`,
   program 16. For `cvt`: `scripts/probes/cvt.py`, the kernels `v: sat. ...`; found by
   `lake exe instrfuzz`, program 4158 of that day. For `sub`: `scripts/probes/sub.py`, the
-  cases `sub.sat. ... to a component` and `to the first component`.
+  cases `sub.sat. ... to a component` and `to the first component`. For `mad`:
+  `scripts/probes/mad.py`, the cases `mad.hi.sat.s32 ... to a component` and
+  `... to the first component` listed under D2 in its `DEVIATES`.
 - **Core.** Not defined: the decoders of `add`, of `sub` and of `cvt` answer
-  `unsupported`, for `.sat` with a component as destination whatever the types.
+  `unsupported`, for `.sat` with a component as destination whatever the types, and the
+  decoder of integer `mad` for `mad.hi.sat.s32` with a component as destination, with a
+  guard or without.
 
 ### D3. A signed load or conversion of less than 64 bits into a `.b128` register
 
@@ -622,7 +646,10 @@ with the device before the form is defined.
 - **Not checked.** Other floating-point instructions that write a `.b32` register (the
   machine code has the conversion after `mul.f32` too, read from the code, not run); a
   component of a `.b32` vector register written by one; other instructions with a 32-bit
-  operand beside 64-bit ones.
+  operand beside 64-bit ones, but `mad.wide.u32` and `mad.wide.s32`: there a `.b32` register
+  that `ld.global.f32` or `add.f32` wrote, as `a` or as `b`, is read as its bits, beside a
+  64-bit `c`, and so is a `.b64` register that `ld.global.f64` or `add.f64` wrote as `c`
+  (2026-12-08, `scripts/probes/mad.py`, at `-O0` and `-O3`).
 - **Reproduce.** `scripts/probes/shl.py`, the cases `... in a .b32 written by ld.f32` and
   `... in a .b32 written by add.f32`, listed under D17 in its `DEVIATES`, at `-O0` and
   `-O3`. For `shr`: `scripts/probes/shr.py`, the cases of the same names listed under D17

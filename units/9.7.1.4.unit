@@ -1,0 +1,40 @@
+# Integer `mad` (9.7.1.4), of the group "Integer arithmetic" (9.7.1). It uses what integer
+# `mul` wrote for the group (PTXLean/Instructions/IntArith.lean), and adds to it the rule
+# for a third source read with the type of the destination (`operandsAdding`).
+definition = PTXLean/Instructions/MadInt.lean
+shares     = PTXLean/Instructions/IntArith.lean
+tests      = Tests/Instructions/MadInt.lean Tests/Instructions/MadIntVectors.lean
+probes     = scripts/probes/mad.py
+vectors    = scripts/probes/mad-vectors.py
+# The instruction, and then each kind of form the header of MadInt.lean says the random
+# programs have: the seventeen forms (`.hi` and `.lo` with each of the six types, `.wide`
+# with each of its four, and `mad.hi.sat.s32`), a guard, a component of the vector register
+# as destination and as a source, a constant as a source and as `c`, the destination as `c`,
+# and a register of a bit-size type.
+fuzz = ^\s*(@!?\S+ )?mad\.(hi|lo|wide)\.(sat\.)?[us](16|32|64) %
+fuzz = ^\s*(@!?\S+ )?mad\.hi\.u16 %
+fuzz = ^\s*(@!?\S+ )?mad\.hi\.u32 %
+fuzz = ^\s*(@!?\S+ )?mad\.hi\.u64 %
+fuzz = ^\s*(@!?\S+ )?mad\.hi\.s16 %
+fuzz = ^\s*(@!?\S+ )?mad\.hi\.s32 %
+fuzz = ^\s*(@!?\S+ )?mad\.hi\.s64 %
+fuzz = ^\s*(@!?\S+ )?mad\.lo\.u16 %
+fuzz = ^\s*(@!?\S+ )?mad\.lo\.u32 %
+fuzz = ^\s*(@!?\S+ )?mad\.lo\.u64 %
+fuzz = ^\s*(@!?\S+ )?mad\.lo\.s16 %
+fuzz = ^\s*(@!?\S+ )?mad\.lo\.s32 %
+fuzz = ^\s*(@!?\S+ )?mad\.lo\.s64 %
+fuzz = ^\s*(@!?\S+ )?mad\.wide\.u16 %
+fuzz = ^\s*(@!?\S+ )?mad\.wide\.u32 %
+fuzz = ^\s*(@!?\S+ )?mad\.wide\.s16 %
+fuzz = ^\s*(@!?\S+ )?mad\.wide\.s32 %
+fuzz = ^\s*(@!?\S+ )?mad\.hi\.sat\.s32 %
+fuzz = ^\s*@!?\S+ mad\.(hi|lo|wide)\.
+fuzz = ^\s*mad\.(hi|lo|wide)\.\S+ %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?mad\.(hi|lo|wide)\.\S+ %\S+, (\S+, ){0,2}%v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?mad\.(hi|lo|wide)\.\S+ %\S+, (\S+, ){0,2}[-0-9(]
+fuzz = ^\s*(@!?\S+ )?mad\.(hi|lo|wide)\.\S+ %\S+, \S+, \S+, [-0-9(]
+fuzz = ^\s*(@!?\S+ )?mad\.(hi|lo|wide)\.\S+ (?P<d>%\S+), \S+, \S+, (?P=d);
+fuzz = ^\s*(@!?\S+ )?mad\.(hi|lo|wide)\.\S+ .*%[bx]
+focus      = madInt
+device     = yes

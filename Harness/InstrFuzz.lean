@@ -355,6 +355,33 @@ def genMulInt (pool : Pool) : Gen Stmt := do
   let b ← if ← chance 1 6 then pure a else operand
   return ins "mul" [mode, typeName t] [dst.atom, a, b] (← genGuard pool dst)
 
+/-- Integer `mad` (9.7.1.4): the three modes and the six types, `.wide` with the four types
+of 16 and 32 bits, and `mad.hi.sat.s32`, which is chosen for one `mad.hi.s32` in two. `a`
+and `b` are registers of any integer or bit-size type of the size of the instruction type,
+and `c` and the destination such registers of the type of the destination, twice as wide
+for `.wide`; components of the vector register among them (with the 32-bit types). A source
+is one time in three a constant: an edge of a type or any integer, negated at times, of which
+the instruction reads the low bits. One time in six `b` is `a`, and one time in six `c` is
+the destination, as in the example of the section (`mad.lo.s32 r,p,q,r;`). `.sat` gets no
+component of a vector register as destination: that form is not defined
+(`docs/deviations.md`, D2). -/
+def genMadInt (pool : Pool) : Gen Stmt := do
+  let t ← pick Instructions.IntArith.types
+  let mode ← pick (if Instructions.IntArith.wideTypes.contains t then ["hi", "lo", "wide"]
+                   else ["hi", "lo"])
+  let dt := if mode == "wide" then Instructions.IntArith.wideType t else t
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let dsts := pool.places.filter fun p => dt.accepts p.type
+  let operand (ps : List Place) : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick ps else .imm <$> genInt
+  let sat ← if t == s32 && mode == "hi" then chance 1 2 else pure false
+  let dst ← pick (if sat then dsts.filter (!isComponent ·) else dsts)
+  let a ← operand fits
+  let b ← if ← chance 1 6 then pure a else operand fits
+  let c ← if ← chance 1 6 then pure dst.atom else operand dsts
+  let mods := if sat then [mode, "sat", typeName t] else [mode, typeName t]
+  return ins "mad" mods [dst.atom, a, b, c] (← genGuard pool dst)
+
 /-- Integer `min` (9.7.1.13): the six scalar types, `.u16x2` and `.s16x2`, and `.relu` with
 `.s32` and `.s16x2`, before the type or after it. With a scalar type the sources are
 registers of any integer or bit-size type of the size of the instruction type, components
@@ -1125,6 +1152,7 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("shl", 2, genShl),
     ("shr", 2, genShr),
     ("mulInt", 2, one genMulInt),
+    ("madInt", 2, one genMadInt),
     ("minInt", 2, one genMinInt) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
