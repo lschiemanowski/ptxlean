@@ -698,4 +698,29 @@ example : holds .gt true f32 0x00800000#32 0x00000000#32 = true := by decide +ke
 
 end
 
+/-! ### Availability
+
+"Introduced in PTX ISA version 1.0", and "setp with .f64 source type requires sm_13 or
+higher": a form names its type, and nothing else; `.f64` is available from `sm_13` on as a
+type (`Features.typeAvailability`). -/
+
+open PTX.Instructions in
+example : (Setp.features ⟨.lt, true, f32, .bucket, none, .bucket, .bucket, none⟩,
+    Setp.features ⟨.nan, false, f64, .bucket, some .bucket, .bucket, .bucket, some (.xor, .bucket)⟩,
+    Setp.features ⟨.hs, false, u16, .bucket, none, .bucket, .bucket, none⟩)
+    = ([⟨".f32"⟩], [⟨".f64"⟩], [⟨".u16"⟩]) := by decide +kernel
+
+/-- A kernel with one `setp` of these modifiers is valid for the version and the target. -/
+def validOn (version : Version) (arch : Arch) (mods : List String) (t : DataType) : Bool :=
+  (PTX.Instructions.checkModule
+    { modOf [kernel [reg pred "%p", reg pred "%q", reg t "%x",
+        ins "setp" mods ([.alt (.ident "%p") (.ident "%q"), r "%x", r "%x"] ++
+          (if mods.length > 2 then [r "%q"] else [])), ret]] version
+      with target := { arch } }).toOption.isSome
+
+example : ([(⟨7, 0⟩, ⟨75, .base⟩), (⟨8, 0⟩, ⟨90, .a⟩), (⟨9, 5⟩, ⟨120, .base⟩)].map fun (v, a) =>
+      (validOn v a ["lt", "s16"] s16, validOn v a ["ltu", "or", "f64"] f64,
+       validOn v a ["gt", "and", "ftz", "f32"] f32))
+    = List.replicate 3 (true, true, true) := by decide +kernel
+
 end PTX.Tests.Instructions.Setp
