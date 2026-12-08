@@ -1,0 +1,49 @@
+# Floating-point `div` (9.7.3.8), of the group "Floating point" (9.7.3). It uses what the
+# group shares (PTXLean/Instructions/Floats.lean) and adds at its end `withinUlpsOf` and
+# `withinUlpsOfFtz`: a bound from an exact value that is a zero or an infinity, which
+# `div.full` needs ("across the full range of inputs").
+definition = PTXLean/Instructions/DivFloat.lean
+tests      = Tests/Instructions/DivFloat.lean Tests/Instructions/DivFloatVectors.lean
+probes     = scripts/probes/div-float.py
+vectors    = scripts/probes/div-float-vectors.py
+# Integer `div` (9.7.1.9) has the examples of the probes `divint-float`, `divint-float-full`,
+# `divint-float-approx` and `divint-double`, which said "not defined" and are accepted now,
+# and `divint-float-no-rounding`, which is invalid now.
+corrects   = Tests/Instructions/DivInt.lean
+# The instruction, and then each kind of form the header of DivFloat.lean says the random
+# programs have: each of the 16 forms; a guard with the approximate forms, with the rounded
+# single-precision ones and with `.f64`; a constant as a source, single and double; registers
+# of the bit-size type; a component of the vector register as destination (approximate and
+# `.rn`) and as a source.
+fuzz = ^\s*(@!?\S+ )?div\.(approx|full|r[nzmp])\.(ftz\.)?f(32|64) %
+# Each of the 16 forms.
+fuzz = ^\s*(@!?\S+ )?div\.approx\.f32 %
+fuzz = ^\s*(@!?\S+ )?div\.approx\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?div\.full\.f32 %
+fuzz = ^\s*(@!?\S+ )?div\.full\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?div\.rn\.f32 %
+fuzz = ^\s*(@!?\S+ )?div\.rn\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?div\.rz\.f32 %
+fuzz = ^\s*(@!?\S+ )?div\.rz\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?div\.rm\.f32 %
+fuzz = ^\s*(@!?\S+ )?div\.rm\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?div\.rp\.f32 %
+fuzz = ^\s*(@!?\S+ )?div\.rp\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?div\.rn\.f64 %
+fuzz = ^\s*(@!?\S+ )?div\.rz\.f64 %
+fuzz = ^\s*(@!?\S+ )?div\.rm\.f64 %
+fuzz = ^\s*(@!?\S+ )?div\.rp\.f64 %
+# Guards; constants; bit-size registers; components.
+fuzz = ^\s*@!?\S+ div\.(approx|full)\.
+fuzz = ^\s*@!?\S+ div\.r[nzmp]\.(ftz\.)?f32 %
+fuzz = ^\s*@!?\S+ div\.r[nzmp]\.f64 %
+fuzz = ^\s*(@!?\S+ )?div\.(approx|full)\.(ftz\.)?f32 %\S+, (\S+, )?0[fd]
+fuzz = ^\s*(@!?\S+ )?div\.r[nzmp]\.(ftz\.)?f32 %\S+, (\S+, )?0[fd]
+fuzz = ^\s*(@!?\S+ )?div\.r[nzmp]\.f64 %\S+, (\S+, )?0d
+fuzz = ^\s*(@!?\S+ )?div\.\S+\.f32 .*%b32
+fuzz = ^\s*(@!?\S+ )?div\.\S+\.f64 .*%b64
+fuzz = ^\s*div\.(approx|full)\.(ftz\.)?f32 %v\.[xyzw],
+fuzz = ^\s*div\.rn\.(ftz\.)?f32 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?div\.\S+ %\S+, (\S+, )?%v\.[xyzw]
+focus      = divFloat
+device     = yes

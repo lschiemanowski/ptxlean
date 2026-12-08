@@ -5,9 +5,11 @@ public import PTXLean.Instructions.Add
 public import PTXLean.Instructions.Addc
 public import PTXLean.Instructions.Subc
 public import PTXLean.Instructions.Sub
+public import PTXLean.Instructions.SubFloat
 public import PTXLean.Instructions.MulInt
 public import PTXLean.Instructions.MadInt
 public import PTXLean.Instructions.DivInt
+public import PTXLean.Instructions.RemInt
 public import PTXLean.Instructions.AbsInt
 public import PTXLean.Instructions.Neg
 public import PTXLean.Instructions.MinInt
@@ -15,6 +17,7 @@ public import PTXLean.Instructions.MaxInt
 public import PTXLean.Instructions.MaxFloat
 public import PTXLean.Instructions.Popc
 public import PTXLean.Instructions.Clz
+public import PTXLean.Instructions.Bfe
 public import PTXLean.Instructions.And
 public import PTXLean.Instructions.Or
 public import PTXLean.Instructions.Xor
@@ -46,7 +49,9 @@ public import PTXLean.Instructions.Setp
 public import PTXLean.Instructions.Selp
 public import PTXLean.Instructions.Call
 public import PTXLean.Instructions.Fma
+public import PTXLean.Instructions.DivFloat
 public import PTXLean.Instructions.Rcp
+public import PTXLean.Instructions.Sqrt
 public import PTXLean.Instructions.Mul
 public import PTXLean.Instructions.MulHalf
 public import PTXLean.Instructions.Shfl
@@ -61,18 +66,19 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), floating-point `add` (9.7.3.3), floating-point `max` (9.7.3.12), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfe` (9.7.1.20), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `div` (9.7.3.8), floating-point `max` (9.7.3.12), `sqrt` (9.7.3.15), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
-`st`, `ret`, `bra`, `setp`, `call`, `fma`, `rcp`, `shfl.sync`, `mma.sync` with integer
-and with half-precision elements (a file each), floating-point and
-half-precision `mul`,
+`st`, `ret`, `bra`, `setp`, `call`, `rcp`, `shfl.sync`, `mma.sync` with integer
+and with half-precision elements (a file each), half-precision `mul`,
 and half-precision and mixed-precision `add`, which have the opcode of the integer one and
-a file each, as floating-point `add` has (two lines of the table: `.f32x2` is a form of its
-own, `addFloatPair`). A
-`mul` that is none of the three, which has the shape of mixed-precision `mul`, decodes as
-not defined yet, and so does a `mad` with `.cc` (`mad.cc`) or with the shape of
-floating-point `mad`, and a `div` with a floating-point type and no integer type. A
+a file each, as floating-point `add` and `mul` have (two lines of the table each: `.f32x2`
+is a form of its own, `addFloatPair` and `mulPair`; so has `fma`, whose `.f32x2` is `fmaPair`); floating-point `sub` has
+the same two (`subFloat`, `subFloatPair`). A
+`mul` that none of the three claims, which has the shape of mixed-precision `mul`, decodes
+as not defined yet, and so does a `mad` with `.cc` (`mad.cc`) or with the shape of
+floating-point `mad`. A `div` with a floating-point type and no integer type is
+floating-point `div`, which has a file of its own. A
 vector load and a vector
 store are forms of their own (`ldVec`, `stVec`).
 Another opcode of PTX (`Instructions.opcodes`, the reserved instruction keywords of the
@@ -107,10 +113,14 @@ inductive Form where
   | addMixed (f : AddMixed.Form)
   | addc (f : Addc.Form)
   | subc (f : Subc.Form)
+  | subFloat (f : SubFloat.Form)
+  /-- `sub.f32x2`: floating-point `sub` of the packed type. -/
+  | subFloatPair (f : SubFloat.Pair)
   | sub (f : Sub.Form)
   | mulInt (f : MulInt.Form)
   | madInt (f : MadInt.Form)
   | divInt (f : DivInt.Form)
+  | remInt (f : RemInt.Form)
   | absInt (f : AbsInt.Form)
   | neg (f : Neg.Form)
   | minInt (f : MinInt.Form)
@@ -118,6 +128,7 @@ inductive Form where
   | maxFloat (f : MaxFloat.Form)
   | popc (f : Popc.Form)
   | clz (f : Clz.Form)
+  | bfe (f : Bfe.Form)
   | cvt (f : Cvt.Form)
   | szext (f : Szext.Form)
   | bar (f : Bar.Form)
@@ -153,8 +164,13 @@ inductive Form where
   | shr (f : Shr.Form)
   | call (f : Call.Form)
   | fma (f : Fma.Form)
+  /-- `fma.f32x2`: `fma` of the packed type. -/
+  | fmaPair (f : Fma.Pair)
+  | divFloat (f : DivFloat.Form)
   | rcp (f : Rcp.Form)
+  | sqrt (f : Sqrt.Form)
   | mul (f : Mul.Form)
+  | mulPair (f : Mul.Pair)
   | mulHalf (f : MulHalf.Form)
   | shfl (f : Shfl.Form)
   | shflOld (f : Shfl.Legacy)
@@ -173,10 +189,13 @@ def Form.typed : Form → Bool
   | .addMixed f => f.typed
   | .addc f => f.typed
   | .subc f => f.typed
+  | .subFloat f => f.typed
+  | .subFloatPair f => f.typed
   | .sub f => f.typed
   | .mulInt f => f.typed
   | .madInt f => f.typed
   | .divInt f => f.typed
+  | .remInt f => f.typed
   | .absInt f => AbsInt.Form.typed f
   | .neg f => f.typed
   | .minInt f => f.typed
@@ -184,6 +203,7 @@ def Form.typed : Form → Bool
   | .maxFloat f => f.typed
   | .popc f => f.typed
   | .clz f => f.typed
+  | .bfe f => f.typed
   | .cvt f => f.typed
   | .szext f => f.typed
   | .bar f => f.typed
@@ -217,8 +237,12 @@ def Form.typed : Form → Bool
   | .shr f => f.typed
   | .call _ => true
   | .fma f => f.typed
+  | .fmaPair f => f.typed
+  | .divFloat f => f.typed
   | .rcp f => f.typed
+  | .sqrt f => f.typed
   | .mul f => f.typed
+  | .mulPair f => f.typed
   | .mulHalf f => f.typed
   | .shfl f => f.typed
   | .shflOld f => f.typed
@@ -295,21 +319,22 @@ theorem typed_of_decodeSt {cfg : Config} {i : LInstr} {f : Form} (h : decodeSt c
 /-- **The table of the decoder**: one line for each instruction that is defined. The
 decoder takes the first line that claims an instruction, so where two lines can claim the
 same one, the narrower stands first: `add` with a floating-point type, and `add.cc`,
-before integer `add`; `sub.cc` before integer `sub`. Integer `mul` claims no `mul` that
+before integer `add`; `sub` with a floating-point type, and `sub.cc`, before integer `sub`; `fma.f32x2` before the other `fma`. Integer `mul` claims no `mul` that
 floating-point or half-precision `mul` claims (`MulInt.claims`), so its line can stand in
 the place of its section, before theirs. Integer `div` claims no `div` that names a
-floating-point type and no integer type (`DivInt.claims`), which is floating-point `div`
-and decodes as not defined yet.
+floating-point type and no integer type (`DivInt.claims`), which is floating-point `div`;
+the line of that claims exactly the others (`DivFloat.claims`). Integer `rem` claims every `rem` (`RemInt.claims`): chapter 9.7 has
+no other.
 
 The lines stand in the order of the sections of the spec, and the lines of one opcode
 together. To add an instruction, add its line in the place its section has, and its case
 in the functions below. -/
 def entries : List Entry :=
   [ -- 9.7.1 to 9.7.6: arithmetic. With the opcode `add`: the floating-point ones and
-    -- `add.cc` before integer `add`; with `sub`: `sub.cc` before integer `sub`. Integer
-    -- `mul` leaves to the floating-point ones what they claim. With `max`: integer `max` claims
-    -- no `max` that names a floating-point type and no integer one, and floating-point `max`
-    -- (`.f32`, `.f64`) no `max` that names an integer type.
+    -- `add.cc` before integer `add`; with `sub`: the floating-point ones and `sub.cc` before
+    -- integer `sub`. Integer `mul` leaves to the floating-point ones what they claim. With
+    -- `max`: integer `max` claims no `max` that names a floating-point type and no integer
+    -- one, and floating-point `max` (`.f32`, `.f64`) no `max` that names an integer type.
     .of (fun i => i.opcode == "add" && AddFloat.claims i) AddFloat.decode .addFloat
       (fun h => AddFloat.typed_of_decode h),
     .of (fun i => i.opcode == "add" && AddFloat.claimsPair i) AddFloat.decodePair .addFloatPair
@@ -321,11 +346,16 @@ def entries : List Entry :=
     .of (fun i => i.opcode == "add" && Addc.claims i) Addc.decode .addc
       (fun h => Addc.typed_of_decode h),
     .of (·.opcode == "add") Add.decode .add (fun h => Add.typed_of_decode h),
+    .of (fun i => i.opcode == "sub" && SubFloat.claims i) SubFloat.decode .subFloat
+      (fun h => SubFloat.typed_of_decode h),
+    .of (fun i => i.opcode == "sub" && SubFloat.claimsPair i) SubFloat.decodePair .subFloatPair
+      (fun h => SubFloat.typed_of_decodePair h),
     .of Subc.claims Subc.decode .subc (fun h => Subc.typed_of_decode h),
     .of Sub.claims Sub.decode .sub (fun h => Sub.typed_of_decode h),
     .of MulInt.claims MulInt.decode .mulInt (fun h => MulInt.typed_of_decode h),
     .of MadInt.claims MadInt.decode .madInt (fun h => MadInt.typed_of_decode h),
     .of DivInt.claims DivInt.decode .divInt (fun h => DivInt.typed_of_decode h),
+    .of RemInt.claims RemInt.decode .remInt (fun h => RemInt.typed_of_decode h),
     .of AbsInt.claims AbsInt.decode .absInt (fun h => AbsInt.typed_of_decode h),
     .of Neg.claims Neg.decode .neg (fun h => Neg.typed_of_decode h),
     .of MinInt.claims MinInt.decode .minInt (fun h => MinInt.typed_of_decode h),
@@ -333,14 +363,21 @@ def entries : List Entry :=
     .of MaxFloat.claims MaxFloat.decode .maxFloat (fun h => MaxFloat.typed_of_decode h),
     .of (·.opcode == "popc") Popc.decode .popc (fun h => Popc.typed_of_decode h),
     .of (·.opcode == "clz") Clz.decode .clz (fun h => Clz.typed_of_decode h),
+    .of (·.opcode == "bfe") Bfe.decode .bfe (fun h => Bfe.typed_of_decode h),
     .of (·.opcode == "szext") Szext.decode .szext (fun h => Szext.typed_of_decode h),
     .of (·.opcode == "addc") Addc.decode .addc (fun h => Addc.typed_of_decode h),
-    .of (fun i => i.opcode == "mul" && Mul.claims i) Mul.decode .mul
+    .of (fun i => i.opcode == "mul" && Mul.claimsScalar i) Mul.decode .mul
       (fun h => Mul.typed_of_decode h),
+    .of (fun i => i.opcode == "mul" && Mul.claimsPair i) Mul.decodePair .mulPair
+      (fun h => Mul.typed_of_decodePair h),
     .of (fun i => i.opcode == "mul" && MulHalf.claims i) MulHalf.decode .mulHalf
       (fun h => MulHalf.typed_of_decode h),
+    .of (fun i => i.opcode == "fma" && Fma.claimsPair i) Fma.decodePair .fmaPair
+      (fun h => Fma.typed_of_decodePair h),
     .of (·.opcode == "fma") Fma.decode .fma (fun h => Fma.typed_of_decode h),
+    .of DivFloat.claims DivFloat.decode .divFloat (fun h => DivFloat.typed_of_decode h),
     .of (·.opcode == "rcp") Rcp.decode .rcp (fun h => Rcp.typed_of_decode h),
+    .of (·.opcode == "sqrt") Sqrt.decode .sqrt (fun h => Sqrt.typed_of_decode h),
     -- 9.7.7: comparison and selection.
     .of (·.opcode == "setp") Setp.decode .setp (fun h => Setp.typed_of_decode h),
     .of (·.opcode == "selp") Selp.decode .selp (fun h => Selp.typed_of_decode h),
@@ -416,10 +453,13 @@ def features : Form → List Feature
   | .addMixed f => AddMixed.features f
   | .addc f => Addc.features f
   | .subc f => Subc.features f
+  | .subFloat f => SubFloat.features f
+  | .subFloatPair f => SubFloat.pairFeatures f
   | .sub f => Sub.features f
   | .mulInt f => MulInt.features f
   | .madInt f => MadInt.features f
   | .divInt f => DivInt.features f
+  | .remInt f => RemInt.features f
   | .absInt f => AbsInt.features f
   | .neg f => Neg.features f
   | .minInt f => MinInt.features f
@@ -427,6 +467,7 @@ def features : Form → List Feature
   | .maxFloat f => MaxFloat.features f
   | .popc f => Popc.features f
   | .clz f => Clz.features f
+  | .bfe f => Bfe.features f
   | .cvt f => Cvt.features f
   | .szext f => Szext.features f
   | .bar f => Bar.features f
@@ -460,8 +501,12 @@ def features : Form → List Feature
   | .shr f => Shr.features f
   | .call f => Call.features f
   | .fma f => Fma.features f
+  | .fmaPair f => Fma.pairFeatures f
+  | .divFloat f => DivFloat.features f
   | .rcp f => Rcp.features f
+  | .sqrt f => Sqrt.features f
   | .mul f => Mul.features f
+  | .mulPair f => Mul.pairFeatures f
   | .mulHalf f => MulHalf.features f
   | .shfl f => Shfl.features f
   | .shflOld f => Shfl.featuresLegacy f
@@ -481,10 +526,13 @@ def exec : Form → Prog Eff Control
   | .addMixed f => AddMixed.exec f
   | .addc f => Addc.exec f
   | .subc f => Subc.exec f
+  | .subFloat f => SubFloat.exec f
+  | .subFloatPair f => SubFloat.execPair f
   | .sub f => Sub.exec f
   | .mulInt f => MulInt.exec f
   | .madInt f => MadInt.exec f
   | .divInt f => DivInt.exec f
+  | .remInt f => RemInt.exec f
   | .absInt f => AbsInt.exec f
   | .neg f => Neg.exec f
   | .minInt f => MinInt.exec f
@@ -492,6 +540,7 @@ def exec : Form → Prog Eff Control
   | .maxFloat f => MaxFloat.exec f
   | .popc f => Popc.exec f
   | .clz f => Clz.exec f
+  | .bfe f => Bfe.exec f
   | .cvt f => Cvt.exec f
   | .szext f => Szext.exec f
   | .bar f => Bar.exec f
@@ -525,8 +574,12 @@ def exec : Form → Prog Eff Control
   | .shr f => Shr.exec f
   | .call f => Call.exec f
   | .fma f => Fma.exec f
+  | .fmaPair f => Fma.execPair f
+  | .divFloat f => DivFloat.exec f
   | .rcp f => Rcp.exec f
+  | .sqrt f => Sqrt.exec f
   | .mul f => Mul.exec f
+  | .mulPair f => Mul.execPair f
   | .mulHalf f => MulHalf.exec f
   | .shfl f => Shfl.exec f
   | .shflOld f => Shfl.execLegacy f
@@ -564,12 +617,15 @@ def set : InstrSet Form := { decoder, semantics }
 
 /-- The form has a part in multiply-add fusion: a `mul` without a rounding modifier,
 floating-point or half-precision, which leaves its exact product for a later addition, or
-an `add` without one, which may use such a product (`Instructions/Floats.lean`). -/
+an `add` or a `sub` without one, which may use such a product (`Instructions/Floats.lean`). -/
 def Form.unrounded : Form → Bool
   | .mul f      => !f.rounded && !f.sat
+  | .mulPair f  => !f.rounded
   | .mulHalf f  => !f.rounded && !f.sat
   | .addFloat f => !f.rounded
   | .addFloatPair f => !f.rounded
+  | .subFloat f => !f.rounded
+  | .subFloatPair f => !f.rounded
   | .addHalf f  => !f.rounded
   | _           => false
 

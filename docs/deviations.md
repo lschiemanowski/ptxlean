@@ -30,7 +30,7 @@ to NVIDIA.
 | The device computes a value the spec does not allow (section 1) | The form is not defined: its decoder answers `unsupported`. Following the spec would make the model wrong about the device, and following the device would make it wrong about the spec. |
 | The assembler stores another value or gives another meaning (section 2) | The module is rejected, unless the spec's text contradicts itself and `ptxas` settles it; then the core follows `ptxas`. |
 | The assembler accepts what the spec rules out, or is narrower than its text (sections 3, 4) | The core follows the stricter of the two. |
-| The optimizer of the assembler gives another value than the device computes at run time (D9 to D13) | Outside the model. The model is of a module assembled without the optimizer, `ptxas -O0` (decided 2026-11-29; `docs/design.md`, 9.1): there the device does what the spec says in each of these cases, and the core defines them as the spec does. |
+| The optimizer of the assembler gives another value than the device computes at run time (D9 to D13, D19) | Outside the model. The model is of a module assembled without the optimizer, `ptxas -O0` (decided 2026-11-29; `docs/design.md`, 9.1): there the device does what the spec says in each of these cases, and the core defines them as the spec does. |
 
 D14 is the one case so far in which the device does not do what the spec says with
 `ptxas -O0` and does with the optimizer on; it is in section 1, and its form is not
@@ -89,6 +89,22 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     guard is false, also where it is the dividend or the divisor. With `.u64` and `.s64`
     `ptxas` takes no component of a vector register as an operand (section 4), so the case
     does not arise. A `.v4` register was not run for `div`.
+  - integer `rem` (2026-12-08, with `ptxas -O0` and with the optimizer on):
+    `@q rem.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for the types
+    `.u16`, `.u32`, `.s16` and `.s32` with a `.v2` register of the type. With the guard true
+    the remainder is written to `v.y` and to `v.x`, with the other component kept, and with
+    the guard false `v.x` keeps its value. A scalar destination keeps its value where the
+    guard is false, also where it is the dividend or the divisor. With `.u64` and `.s64`
+    `ptxas` takes no component of a vector register as an operand (section 4), so the case
+    does not arise. A `.v4` register was not run for `rem`.
+  - floating-point `div` (2026-12-08, with `ptxas -O0`): `@q div.mode.t v.y, a, b` with `q`
+    false leaves the value of `v.x` in `v.y`, and so do `v.z` and `v.w` of a `.v4 .f32`
+    register, for `div.approx.f32`, `div.approx.ftz.f32`, `div.full.f32`,
+    `div.full.ftz.f32` and `div.rn.f32`; for `div.rn.f64` with a `.v2 .f64` register `v.y`
+    the same. With the guard true the result is written, and with the guard false `v.x`
+    keeps its value. A scalar destination keeps its value where the guard is false, also
+    where it is the dividend. With `.rz`, `.rm` and `.rp` `ptxas` takes no component
+    (section 4), so the case does not arise there.
   - integer `abs` (2026-12-08, with `ptxas -O0` and with the optimizer on):
     `@q abs.t v.y, a` with `q` false leaves the value of `v.x` in `v.y`, for each of the
     three forms (`.s16`, `.s32`, `.s64`) with a `.v2` register of the type, of the unsigned
@@ -137,6 +153,14 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     A scalar destination keeps its value where the guard is false, also where it is the
     source (`.b32`, with a `.u32`, `.s32` and `.b32` register). A `.v4` register was not
     run for `clz`.
+  - `bfe` (2026-12-08, with `ptxas -O0` and with the optimizer on): `@q bfe.t v.y, a, b, c`
+    with `q` false leaves the value of `v.x` in `v.y`, for each of the four types (`.u32`,
+    `.u64`, `.s32`, `.s64`) with a `.v2` register of the type and of the other integer and
+    bit-size types of the size, with `b` and `c` from registers and as constants. With the
+    guard true the field is written to `v.y` and to `v.x`, with the other component kept,
+    and with the guard false `v.x` keeps its value. A scalar destination keeps its value
+    where the guard is false, also where it is `a`, and with the 32-bit types where it is
+    `b` or `c`. A `.v4` register was not run for `bfe`.
   - floating-point `add` (2026-12-08, with `ptxas -O0` and with the optimizer on):
     `@q add.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for `add.rn.f32`,
     `add.rz.ftz.f32`, `add.sat.f32` and `add.rp.ftz.sat.f32` with a `.v2 .f32` register, and
@@ -146,6 +170,42 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     sum is written to the component, with the others kept, and with the guard false `v.x`
     keeps its value. A scalar destination keeps its value where the guard is false, also
     where it is the first source.
+  - floating-point `sub` (2026-12-08, with `ptxas -O0` and with the optimizer on):
+    `@q sub.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for `sub.rn.f32`,
+    `sub.rz.ftz.f32`, `sub.sat.f32`, `sub.rp.ftz.sat.f32` and `sub.rm.f32` with a `.v2 .f32`
+    register, and in `v.z` and `v.w` of a `.v4 .f32` register with the same five; for
+    `sub.rn.f64`, `sub.rm.f64` and `sub.f64` with a `.v2 .f64` register; and for
+    `sub.rn.f32x2`, `sub.rm.ftz.f32x2` and `sub.f32x2` with a `.v2 .b64` register. With the
+    guard true the difference is written to the component, with the others kept, and with
+    the guard false `v.x` keeps its value. A scalar destination keeps its value where the
+    guard is false, also where it is the first source.
+  - floating-point `mul` (2026-12-08, with `ptxas -O0` and with the optimizer on):
+    `@q mul.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for `mul.rn.f32`,
+    `mul.rz.ftz.f32`, `mul.sat.f32`, `mul.rp.ftz.sat.f32` and `mul.f32` with a `.v2 .f32`
+    register, and in `v.z` and `v.w` of a `.v4 .f32` register with the same five; for
+    `mul.rn.f64`, `mul.rm.f64` and `mul.f64` with a `.v2 .f64` register; and for
+    `mul.rn.f32x2`, `mul.rm.ftz.f32x2` and `mul.f32x2` with a `.v2 .b64` register. Each
+    component starts with a value of its own, so the value written is that of `v.x`, and not
+    of another component. With the guard true the product is written to the component, with
+    the others kept, and with the guard false `v.x` keeps its value. A scalar destination
+    keeps its value where the guard is false, also where it is the first source.
+  - `fma` (9.7.3.6; 2026-12-08, with `ptxas -O0` and with the optimizer on):
+    `@q fma.rnd.t v.y, a, b, c` with `q` false leaves the value of `v.x` in `v.y`, for
+    `fma.rn.f32`, `fma.rz.ftz.f32`, `fma.rm.sat.f32` and `fma.rp.ftz.sat.f32` with a
+    `.v2 .f32` register, and in `v.z` and `v.w` of a `.v4 .f32` register with the same four;
+    for `fma.rn.f64`, `fma.rm.f64` and `fma.rp.f64` with a `.v2 .f64` register; and for
+    `fma.rn.f32x2`, `fma.rm.ftz.f32x2` and `fma.rz.f32x2` with a `.v2 .b64` register. With
+    the guard true the result is written to the component, with the others kept, and with
+    the guard false `v.x` keeps its value. A scalar destination keeps its value where the
+    guard is false, also where it is `c`.
+  - `sqrt` (2026-12-08, with `ptxas -O0`): `@q sqrt.t v.y, a` with `q` false leaves the value
+    of `v.x` in `v.y`, for `sqrt.approx.f32`, `sqrt.approx.ftz.f32`, `sqrt.rn.f32` and
+    `sqrt.rp.ftz.f32` with a `.v2 .f32` register, and in `v.z` and `v.w` of a `.v4 .f32`
+    register with the same four, and for `sqrt.rn.f64` with a `.v2 .f64` register
+    (`scripts/probes/sqrt.py`). With the guard true the root is written to the component,
+    with the others kept, and with the guard false `v.x` keeps its value. A scalar
+    destination keeps its value where the guard is false, also where it is the source.
+    `sqrt.{rz,rm,rp}.f64` takes no component (section 4).
   - floating-point `max` (2026-12-08, with `ptxas -O0` and with the optimizer on):
     `@q max.t v.y, a, b` (and with three sources `@q max.t v.y, a, b, c`) with `q` false
     leaves the value of `v.x` in `v.y`, for `max.f32`, `max.ftz.NaN.xorsign.abs.f32`,
@@ -244,7 +304,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     value where the guard is false (registers of the type, also where the register is the
     first source, and with the 32-bit types a register that is also the amount). A `.v4`
     register was not run for `shr`.
-- **Not checked.** Other instructions than `mov`, `add` (integer and floating point), `sub`, `mul`, `mad`, `div`, `abs`, `neg`, `min`, `max` (integer and floating point), `popc`, `clz`, `selp`, `and`, `or`, `xor`, `not`, `cnot`,
+- **Not checked.** Other instructions than `mov`, `add` (integer and floating point), `fma`, `sub`, `mul` (integer and floating point), `mad`, `div` (integer and floating point), `rem`, `abs`, `neg`, `min`, `max` (integer and floating point), `popc`, `clz`, `bfe`, `selp`, `and`, `or`, `xor`, `not`, `cnot`,
   `lop3`, `shf`, `shl` and `shr`;
   whether the assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
@@ -253,13 +313,14 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   `to the first component under a false guard`. For integer `mul`: `scripts/probes/mul.py`,
   the cases of the same two names. For integer `mad`: `scripts/probes/mad.py`, the cases of
   the same two names. For integer `div`: `scripts/probes/div.py`, the cases of
+  the same two names. For integer `rem`: `scripts/probes/rem.py`, the cases of
   the same two names. For integer `abs`: `scripts/probes/abs.py`, the cases of
   the same two names. For integer `neg`: `scripts/probes/neg.py`, the cases of
   the same two names. For integer `min`: `scripts/probes/min.py`, the cases of
   the same two names. For integer `add`: `scripts/probes/add.py`, the cases of the same two
   names. For integer `max`: `scripts/probes/max.py`, the cases of
   the same two names. For `popc`: `scripts/probes/popc.py`, the cases of the same two names. For `clz`: `scripts/probes/clz.py`, the cases of the same two
-  names. For `selp`: `scripts/probes/selp.py`, the cases of the same
+  names. For `bfe`: `scripts/probes/bfe.py`, the cases of the same two names. For `selp`: `scripts/probes/selp.py`, the cases of the same
   two names. For `and`: `scripts/probes/and.py`, the
   cases of the same two names. For `or`: `scripts/probes/or.py`, the cases of the same two
   names and `to the third component of four under a false guard` and
@@ -274,10 +335,15 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   For `shr`: `scripts/probes/shr.py`, the cases of the same two names.
   For floating-point `add`: `scripts/probes/add-float.py`, the cases
   `to .y of a .v2 under a false guard`, `to .z of a .v4 under a false guard` and
-  `to .w of a .v4 under a false guard` (D1 in its `deviates`). For floating-point `max`:
-  `scripts/probes/max-float.py`, the cases of the same three names.
+  `to .w of a .v4 under a false guard` (D1 in its `deviates`). For floating-point `sub`:
+  `scripts/probes/sub-float.py`, the cases of the same three names (D1 in its `deviates`). For
+  floating-point `mul`: `scripts/probes/mul-float.py`, the cases of the same three names (D1
+  in its `deviates`). For `fma`: `scripts/probes/fma.py`, the cases of the same three names.
+  For floating-point `div`: `scripts/probes/div-float.py`, the cases of the same three
+  names (D1 in its `deviates`). For floating-point `max`: `scripts/probes/max-float.py`, the
+  cases of the same three names.
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add` (integer and floating point), `sub`, integer `mul`, integer `mad`, integer `div`, integer `abs`, integer `neg`, integer `min`, `max` (integer and floating point), `popc`, `clz`, `selp`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl` and `shr` answer
+  guard can have; the decoders of `mov`, `add` (integer and floating point), `fma`, `sub` (integer and floating point), integer and floating-point `mul`, integer `mad`, `div` (integer and floating point), integer `rem`, integer `abs`, integer `neg`, integer `min`, `max` (integer and floating point), `popc`, `clz`, `bfe`, `selp`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl` and `shr` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination
@@ -346,8 +412,53 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     written to `x.x`, `x.y`, `x.z` or `x.w` is clamped (seen for 1.5 and 2.5; a component
     under a guard is not defined for another reason, D1). With a scalar register as destination every one of
     these is clamped.
-- **Not checked.** Other instructions with `.sat`; floating-point `mul`, `fma` and `mad`
-  with `.sat` and a component as destination.
+  - `sub.sat.f32` (2026-12-08, with `ptxas -O0` and with the optimizer on; "`sub.sat.f32`
+    clamps the result to [0.0, 1.0]. NaN results are flushed to +0.0f", 9.7.3.4): the same
+    as `add.sat.f32`. With a component of a vector register as destination and no guard,
+    `sub.sat.f32 x.y, a, b` gives 2.25 (`0x40100000`) for 1.5 and -0.75, where the spec
+    gives 1; -0.75 for -0.5 and 0.25, `-0` for `-0` and `+0`, minus infinity for minus
+    infinity and 1, where it gives `+0`; infinity for the largest number minus its
+    negation, where it gives 1; and the NaN `0x7fffffff` for infinity minus infinity and
+    for a NaN and 1, where it gives `+0`. Each is the result of the same form without
+    `.sat`. The same with `x.x` of a `.v2 .f32` register and `x.w` of a `.v4 .f32`
+    register, and for `sub.rp.ftz.sat.f32`. Within the range the result is what the spec
+    says. Under a guard that holds the probe has only 2.5 minus 1.5, which is 1 clamped or
+    not, so whether the device clamps there was not seen for `sub`. With a scalar register
+    as destination every result of `.sat` in the probe is clamped.
+  - `mul.sat.f32` (2026-12-08, with `ptxas -O0` and with the optimizer on; "`mul.sat.f32`
+    clamps the result to [0.0, 1.0]. NaN results are flushed to +0.0f", 9.7.3.5): with a
+    component of a vector register as destination and no guard the result is not clamped,
+    as for `add.sat.f32`. `mul.sat.f32 x.y, a, b` gives 3.75 (`0x40700000`) for 1.5 and 2.5,
+    and 2.25 for 1.5 and 1.5, where the spec gives 1; -0.25 (`0xbe800000`) for -0.5 and 0.5,
+    `-0` for `-0` and 1, minus infinity for minus infinity and 1, where it gives `+0`;
+    infinity for the largest number times 2 and times itself, where it gives 1; and the NaN
+    `0x7fffffff` for infinity times zero and for a NaN times 1, where it gives `+0`. Each is
+    the result of the same form without `.sat`. The same with `x.x` of a `.v2 .f32` register
+    and `x.z` and `x.w` of a `.v4 .f32` register, and for `mul.rp.ftz.sat.f32`, where `.ftz`
+    and the rounding are applied as without `.sat` (`(1 + 2^-23) (1 - 2^-24)` gives
+    `0x3f800001`, and the smallest subnormal number times infinity, a NaN with `.ftz`, gives
+    `0x7fffffff`). Within the range the result is what the spec says. Under a guard that
+    holds the result written to `x.x`, `x.y` or `x.w` is clamped, for each of these
+    operands (`x.z` was run under a guard that holds with 1.5 and 2.5 only; a component
+    under a guard is not defined for another reason, D1). With a
+    scalar register as destination every one of these is clamped.
+  - `fma.sat.f32` (9.7.3.6; 2026-12-08, with `ptxas -O0` and with the optimizer on;
+    "`fma.sat.f32` clamps the result to [0.0, 1.0]. NaN results are flushed to +0.0f"): the
+    same as `add.sat.f32`. With a component of a vector register as destination and no guard
+    the result is that of the same form without `.sat`: `fma.rm.sat.f32 x.y, a, b, c` gives
+    3.5 (`0x40600000`) for 1.5, 2.5 and -0.25, and 1.5 for 0.75, 1 and 0.75, where the spec
+    gives 1; -0.25 for -0.5, 1 and 0.25, `-0` for `-0`, 1 and `-0`, minus infinity for minus
+    infinity, 1 and 1, where it gives `+0`; the largest number for the largest number, 2 and
+    0 (rounded down), where it gives 1; and the NaN `0x7fffffff` for infinity, 1 and minus
+    infinity, for a NaN, 1 and 1, and for infinity, 0 and 1, where it gives `+0`. The same
+    with `x.x` of a `.v2 .f32` register and `x.w` of a `.v4 .f32` register, and for
+    `fma.rp.ftz.sat.f32`, where `.ftz` is applied as without `.sat`. Within the range the
+    result is what the spec says. Under a guard that holds the result written to `x.x`,
+    `x.y`, `x.z` or `x.w` is clamped (seen for 1.5, 2.5 and -0.25; a component under a guard
+    is not defined for D1). With a scalar register as destination every one of these is
+    clamped.
+- **Not checked.** Other instructions with `.sat`; floating-point `mad` with
+  `.sat` and a component as destination.
 - **Reproduce.** `scripts/probes/component-writes.ptx`, bytes 28 and 32, and
   `scripts/probes/add-sat-u32.ptx`, bytes 24 to 27. Found by `lake exe instrfuzz`,
   program 16. For `cvt`: `scripts/probes/cvt.py`, the kernels `v: sat. ...`; found by
@@ -357,10 +468,17 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   `... to the first component` listed under D2 in its `DEVIATES`. For `add`, with every
   form of `.sat`: `scripts/probes/add.py`, the cases listed under D2 in its `DEVIATES`.
   For `add.sat.f32`: `scripts/probes/add-float.py`, the cases `add.sat.f32 ... to .x of
-  a .v2` and the like, without a guard (D2 in its `deviates`); found by that probe.
-- **Core.** Not defined: the decoders of `add` (integer and floating point), of `sub` and
-  of `cvt` answer `unsupported`, for `.sat` with a component as destination whatever the
-  types, and the decoder of integer `mad` for `mad.hi.sat.s32` with a component as
+  a .v2` and the like, without a guard (D2 in its `deviates`); found by that probe. For
+  `sub.sat.f32`: `scripts/probes/sub-float.py`, the cases `sub.sat.f32 ... to .x of a .v2`
+  and the like, without a guard (D2 in its `deviates`). For `mul.sat.f32`:
+  `scripts/probes/mul-float.py`, the cases `mul.sat.f32 ... to .x of a .v2` and the like,
+  without a guard (D2 in its `deviates`); found by that probe. For `fma.sat.f32`:
+  `scripts/probes/fma.py`, the cases `fma.rm.sat.f32 ... to .x of a .v2` and the like,
+  without a guard (D2 in its `deviates`); found by that probe.
+- **Core.** Not defined: the decoders of `add` (integer and floating point), of `fma`, of
+  `sub` (integer and floating point), of floating-point `mul` and of `cvt` answer `unsupported`, for `.sat` with a
+  component as destination whatever the types, and the decoder of integer `mad` for
+  `mad.hi.sat.s32` with a component as
   destination, with a guard or without.
 
 ### D3. A signed load or conversion of less than 64 bits into a `.b128` register
@@ -403,8 +521,10 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   `selp.u32 v, 1, 0, 0x100000000` read the same constant as true, as the spec says.
 - **Not checked.** `set`, which has the same third source; whether the assembler or the
   driver's compiler is responsible.
-- **Reproduce.** `scripts/probes/pred-const.ptx` (in `scripts/probes/run.sh`). Found by a
-  review of `setp`; the random programs only had the constants 0, 1 and 2 there.
+- **Reproduce.** `scripts/probes/pred-const.ptx` (in `scripts/probes/run.sh`), and
+  `scripts/probes/setp.py`, which records five such constants with each Boolean operator
+  (2026-12-08, the same with `ptxas -O3`). Found by a review of `setp`; the random programs
+  only had the constants 0, 1 and 2 there.
 - **Core.** Not defined: the decoder of `setp` answers `unsupported` for a constant third
   source that is not zero and whose low 32 bits are zero. For every other constant the
   two readings agree.
@@ -802,6 +922,104 @@ with the device before the form is defined.
   and `shr.s64` (`Shr.floatAmount`), and a `.b32` register stays an amount of the 16- and
   32-bit types of `shr`.
 
+### D18. `bfe.u64` and `bfe.s64` with a start or a length above 255 in a register
+
+- **Spec.** "Operands b and c are type .u32, but are restricted to the 8-bit value range
+  0..255", and the semantics block keeps the low 8 bits of each: `pos = b & 0xff;`,
+  `len = c & 0xff;` (9.7.1.20). A register holds 32 bits, and nothing keeps a value above
+  255 out of one.
+- **Observed** (2026-12-08, with `ptxas -O0` and with the optimizer on). `bfe.u64` and
+  `bfe.s64 d, a, b, c` with `b` or `c` a register whose value is above 255 read it as an
+  unsigned 32-bit number, all of its bits: `bfe.u64` of `0xdeadbeefcafef00d` from `0x100`
+  with length 8 gives 0 (the start is beyond the most significant bit), where the section
+  starts at 0 and gives `0xd`; from 0 with length `0x108` the whole value, where the section
+  has the length 8; from 3 with length `0x100` the value shifted right by 3, where the
+  section has the length 0 and gives 0; `bfe.s64` from `0x13c` with length 8 all ones, where
+  the section starts at 60 and gives `0xfffffffffffffffd`. Seen for 208 cases of the two
+  types, with `0x100`, `0x1200`, `0xffffff00` and `0x80000000` added to a start and a length
+  in 0..255, as `b`, as `c` and as both, in `.u32`, `.s32` and `.b32` registers and in a
+  component of a `.v2 .u32` register, and with the bits of floating-point values that
+  `ld.global.f32` or `add.f32` wrote (the bits of `3.0` are a start of `0x40400000`, and
+  not 0 as for the section nor 3 as a conversion would give, D17), and with `0x105` in each
+  component of a `.v2` and a `.v4 .u32` register: 244 cases, of which 199 differ from the
+  section, and every one of the 244 is what the semantics block gives without the two
+  masks. With values 0..255 in registers, and with every constant, the two types give the
+  section's result (10,004 of 10,012 cases; the eight others are D1); `bfe.u32` and `bfe.s32` with the same registers keep the
+  low 8 bits, as the section says.
+- **Reading.** `sm_120` has no 64-bit bit field extract: the code of `ptxas -O0` for
+  `bfe.u64` and `bfe.s64` builds the field with 64-bit shifts by `b` and `c` as they are
+  (`SHF.R.U64`, `SHF.R.S64`, a mask `(1 << c) - 1`), where for the 32-bit types it takes
+  the low byte of each (`PRMT ... 0x4`, `PRMT ... 0x5`) before `SHF.R` and `SGXT`.
+- **Not checked.** Other values above 255 than those listed.
+- **Reproduce.** `scripts/probes/bfe.py`, the cases listed under D18 in its `DEVIATES`, at
+  `-O0` and `-O3`; the probe checks every one of the 244 against the semantics block without
+  its two masks too (`nomask`), and prints how many give that.
+- **Core.** The forms decode, and the check is at run time (review round 1 of the unit: a
+  refusal in the decoder refused `bfe.u64 d, a, b, 0` with `b` in a register, whose result
+  is 0 for every start). The program of `bfe.u64` and `bfe.s64` reads `b` and `c` as `.u32`,
+  32 bits each as the device does; where one of them is above 255 it stops as `unsupported`
+  (`Bfe.outside`, `Bfe.behaves_exec_outside`), and otherwise it gives the section's result
+  (`Bfe.behaves_exec`), which the device gives too. The rule is a value above 255 and nothing
+  more, which is on the safe side: the program also stops where only `b` is above 255 and the
+  length is 0, though there the section gives 0 for every start and the device gives 0 too
+  (review round 2 of the unit). Only a register can hold such a value: a
+  constant `b` or `c` is in 0..255, as `ptxas` asks. `bfe.u32` and `bfe.s32` never stop so
+  (`Bfe.outside_of_width`). The random programs keep a register `b` or `c` of the 64-bit
+  types in 0..255 with an `and.b32` just before the instruction, as a program that stops
+  cannot be compared with the device.
+
+### D19. `bfe.s32` with a constant start beyond the most significant bit, with the optimizer
+
+- **Spec.** "If the start position is beyond the msb of the input, the destination d is
+  filled with the replicated sign bit of the extracted field"; by the semantics block, for
+  `.s32` with a length other than 0, `sbit = a[min(pos+len-1,msb)]`, which is `a[31]`
+  (9.7.1.20). So `bfe.s32 d, a, 32, 1` is 0 where `a` is not negative, and all ones where
+  it is.
+- **Observed** (2026-12-08). Assembled with the optimizer on (`ptxas -O3`), `bfe.s32 d, a,
+  p, n` with constants `p` from 32 to 255 and `n` from 1 to 255 gives all ones whatever `a`
+  is: also for `a` = 0 and for `a` = `0x35010ff2`. Seen for 106 cases (the starts 32, 33,
+  100, 127, 128, 200, 254 and 255 with thirteen lengths each, and two with `a` = 0). With
+  the length 0 it gives 0, as the section does. With `ptxas -O0`, with a start or a length in
+  a register, and with `bfe.s64` and `bfe.u32`, it gives the section's result.
+- **Reading.** The optimizer replaces the instruction by the constant -1 (`MOV R5,
+  0xffffffff`) without reading `a`, where without it the code extracts the field
+  (`SHF.R.S32.HI` by the start, `SGXT`).
+- **Not checked.** Other optimization levels than `-O3`; `bfe.s32` whose start the
+  optimizer knows through a register.
+- **Reproduce.** `scripts/probes/bfe.py -O3`, the cases listed in its `DEVIATES_O3`.
+- **Core.** Outside the model, which is of a module assembled without the optimizer
+  (`docs/design.md`, 9.1). The core gives the sign of `a` in every bit, as the spec says and
+  as the device does with `ptxas -O0`.
+
+### D20. `bfe.u32` and `bfe.s32` with the start in a component of a vector register other than the first
+
+- **Spec.** "Source b gives the bit field starting bit position", a `.u32` operand
+  (9.7.1.20); a component of a vector register is an operand like a scalar register (5.4.2).
+- **Observed** (2026-12-08, with `ptxas -O0` and with the optimizer on). `bfe.u32` and
+  `bfe.s32 d, a, v.y, c` (and `v.z`, `v.w`) give 0: `bfe.u32` of `0xcafef00d` from 3 with
+  length 8 gives 0, where the section gives 1. Seen for `.y` of a `.v2 .u32` register and
+  `.y`, `.z` and `.w` of a `.v4 .u32` register, with four starts and lengths and `c` a
+  register and a constant: 64 cases, every one 0. The start in `.x`, and the length in any
+  component, give the section's result; so do `bfe.u64` and `bfe.s64` with a start or a
+  length of 0..255 in any component. Found by `lake exe instrfuzz`: 48 of 200 programs of
+  seed 932 differed once `bfe` was in the fuzzer; the six of the first twenty that were
+  looked at end in such a `bfe`, and in one (program 951) the driver rejected the module.
+  `ptxas -O0` crashes with a segmentation fault on
+  `.reg .v2 .u32 %v; ... mov.u32 %v.y, %t; mov.u32 %v.x, 0x55; bfe.u32 %d, %a, %v.y, 8;`,
+  and assembles it when `%v.x` is written first.
+- **Reading.** For the 32-bit types the assembler puts the start and the length into one
+  register, a byte each, and extracts them (`PRMT ... 0x4`, `PRMT ... 0x5`). With the start
+  in `.x` the code is that; with it in another component it is `PRMT R0, RZ, R0, 0x0` for the
+  start and the length, which takes both bytes from the zero register.
+- **Not checked.** Other vector types than `.u32` (`.s32`, `.b32`); other instructions that
+  take a byte position (`bfi`, `prmt`).
+- **Reproduce.** `scripts/probes/bfe.py`, the cases listed under D20 in its `DEVIATES`
+  (`... in component .y of a .v2 ...`), at `-O0` and `-O3`.
+- **Core.** `bfe.u32` and `bfe.s32` with `b` a component other than the first are not
+  defined (`Bfe.laterComponent`). `b` in the first component, and `c` in any component, are
+  defined as the section says. With the 64-bit types `b` in any component is read as the
+  section says (where it is in 0..255; D18 for the rest).
+
 ## 2. The assembler does not do what the spec says
 
 | | Spec | `ptxas` | Core | Reproduce |
@@ -906,8 +1124,12 @@ example in Lean, and the core rejects the module:
   function and nothing else, so it accepts a call that passes the constant `1` to a list
   of a function with a `.u32` and one with a `.u64` parameter, and any list that no call
   uses.
-- `scripts/probes/instructions.sh`, on `fma`: `.sat` twice (`fma-sat-twice`), and a
-  single-precision constant for a double-precision `fma` (`fma-single-constant-f64`).
+- `scripts/probes/instructions.sh`, on `fma` (9.7.3.6): `.sat` twice (`fma-sat-twice`);
+  `.pred` as a modifier (`fma-pred-modifier`, `fma-f32x2-pred-modifier`); the name of a
+  device function or of the kernel as a source (`fma-function`, `fma-kernel`,
+  `fma-f32x2-function`); and a single-precision constant for a double-precision `fma`
+  (`fma-single-constant-f64`), whose 32 bits the device reads extended with zeros
+  (`scripts/probes/fma.py`, `STRICT_CASES`).
 - `scripts/probes/instructions.sh`, on floating-point `add` (9.7.3.3): `.sat` twice
   (`addf-sat-twice`); `.pred` as a modifier (`addf-pred-modifier`,
   `addf-f32x2-pred-modifier`); the name of a device function or of the kernel as a source
@@ -915,6 +1137,39 @@ example in Lean, and the core rejects the module:
   for `add.f64`, whose 32 bits the device reads extended with zeros
   (`addf-single-constant-f64`, `addf-single-constant-f64-unrounded`;
   `scripts/probes/add-float.py`).
+- `scripts/probes/instructions.sh`, on floating-point `sub` (9.7.3.4): the same as for
+  `add`: `.sat` twice (`subf-sat-twice`); `.pred` as a modifier (`subf-pred-modifier`,
+  `subf-f32x2-pred-modifier`); the name of a device function or of the kernel as a source
+  (`subf-function`, `subf-kernel`, `subf-f32x2-function`); and a single-precision constant
+  for `sub.f64`, whose 32 bits the device reads extended with zeros
+  (`subf-single-constant-f64`, `subf-single-constant-f64-unrounded`;
+  `scripts/probes/sub-float.py`).
+- `scripts/probes/instructions.sh`, on floating-point `mul` (9.7.3.5): `.sat` twice
+  (`mul-sat-twice`); `.pred` as a modifier (`mulf-pred-modifier`,
+  `mulf-f32x2-pred-modifier`); the name of a device function or of the kernel as a source
+  (`mulf-function`, `mulf-kernel`, `mulf-f32x2-function`); a single-precision constant for
+  `mul.f64`, whose 32 bits the device reads extended with zeros (`mul-single-constant-f64`,
+  `mulf-single-constant-f64-unrounded`; `scripts/probes/mul-float.py`); and the modifiers in
+  another order than the syntax's (`mul-modifier-order`, `mulf-reversed` and the other
+  `mulf-` cases marked `STRICTER`).
+- `scripts/probes/instructions.sh`, on floating-point `div` (9.7.3.8): `.approx` twice
+  (`divf-approx-twice`, `divf-approx-ftz-approx`); `.approx`, a rounding modifier or
+  `.ftz` after the type, and `.ftz` before `.approx` or the rounding modifier
+  (`divf-order-type-approx` and the six after it in the section, `divf-order-ftz-approx`,
+  `divf-order-ftz-rounding`; `ptxas` takes `.full` only right after the opcode); the name
+  of a device function or of the kernel as a source (`divf-function`, `divf-kernel`,
+  `divf-f64-function`); and a single-precision constant for `div.rnd.f64`, whose 32 bits
+  the device reads extended with zeros (`divf-single-constant-f64`,
+  `divf-single-constants-f64`; `scripts/probes/div-float.py`).
+- `scripts/probes/instructions.sh`, on `sqrt` (9.7.3.15): `.approx` twice
+  (`sqrt-approx-twice`, `sqrt-approx-ftz-approx`); the modifiers in another order than the
+  syntax's, `.approx` or `.rnd`, `.ftz`, the type (`sqrt-modifier-order`, `sqrt-type-first`,
+  `sqrt-ftz-after-type`, `sqrt-ftz-before-rounding`, `sqrt-rounding-after-type`,
+  `sqrt-reversed`, `sqrt-f64-rounding-after-type`); `.pred` as a modifier
+  (`sqrt-pred-modifier`); the name of a device function or of the kernel as the source
+  (`sqrt-function`, `sqrt-kernel`); and a single-precision constant for `sqrt.rnd.f64`, whose
+  32 bits the device reads extended with zeros (`sqrt-single-constant-f64`;
+  `scripts/probes/sqrt.py`).
 
 - `scripts/probes/gating.py`, on versions: `cp.async` with `.shared::cta` under PTX 7.0
   to 7.7, where "support for sub-qualifier `::cta` introduced in PTX ISA version 7.8"
@@ -969,8 +1224,25 @@ reaches a device, so a decoder rejects them too:
   `ptxas` gives `div` of a 64-bit type to a subroutine of its own and copies the operands
   into it as they are written; there it stops at the component ("Parsing error near '.y':
   syntax error", in a file it calls `<builtin>`). With the 16- and 32-bit types it takes
-  the component. `rem.u64` and `rem.s64` fail in the same way (seen by hand, not a probe
-  yet). `DivRem.wideComponent` has this rule;
+  the component. `DivRem.wideComponent` has this rule;
+- the same for integer `rem` with `.u64` and `.s64` (`instructions.sh`,
+  `remint-64-component-destination` and the seven after it): the same message from the
+  same subroutine;
+- a component of a vector register as an operand of floating-point `div` with `.rz`, `.rm`
+  or `.rp`, with `.f32` (with `.ftz` and without) and with `.f64`, as the destination or as
+  either source, without a guard and under a guard that holds or is negated
+  (`instructions.sh`, `divf-rz-component-destination` and the ten after it; the same
+  message, "Parsing error near '.x': syntax error"). With `.rn`, `.approx` and
+  `.full` it takes the component, of a `.v2` and of a `.v4 .f32` register, and with
+  `div.rn.f64` of a `.v2 .b64` register. `DivFloat.parse` has this rule;
+- a component of a vector register as an operand of `sqrt.rz.f64`, `sqrt.rm.f64` and
+  `sqrt.rp.f64`, as the destination or as the source, with `.v2 .f64` and `.v2 .b64`
+  registers (`instructions.sh`, `sqrt-f64-directed-component-source` and the two after
+  it): "Parsing error near '.x'", as for `div.u64`. `ptxas` treats these three forms as a
+  call (the name of a function as their source gives "Call argument 'fn' has illegal state
+  space", `sqrt-f64-directed-function`). `sqrt.rn.f64` and the single-precision forms take a
+  component. Seen by hand and not a probe yet: `rcp.rm.f64` stops at a
+  component in the same way (for `div.rm.f64` see the entry above). `Sqrt.parse` has this rule;
 - the comparisons `lo`, `ls`, `hi` and `hs` of `setp` with a signed, bit or floating-point
   type. The spec says they "may be used instead of" `lt`, `le`, `gt`, `ge` "for unsigned
   values" and does not exclude them elsewhere (`instructions.sh`, `setp-lo-s32` and the
