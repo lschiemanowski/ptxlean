@@ -56,7 +56,8 @@ block does (`MinMaxFloat.valueOf_isNaN`).
 What the device gives is an observation, not the model. On the RTX 5090, with the module
 assembled by `ptxas -O0`: with `.NaN` always `0x7fffffff`; without `.NaN`, `0x7fffffff` in
 single precision, and in double precision the second source made quiet, in each of the 64
-cases of the probe where both are NaNs.
+pairs of the probe's grid of pairs where both are NaNs (and in its one case with a NaN
+result to a component).
 
 **`.ftz`** "flushes subnormal inputs and results to sign-preserving zero": a source below the
 smallest normal number is a zero of its sign before it is compared, so `max.ftz` of the
@@ -83,8 +84,12 @@ destination as a source, one register twice, and components as destination; and 
 examples of the section. Before it runs, the probe checks that for every form its cases have
 results that the same form of `min` would not give, and that the form with each of its
 modifiers left out or put in would not give; this is checked for each form with its
-number of sources. The components of a vector register start with a value each of their own
-(`COMP`), so that D1 shows which component the device copies: the first. The device gives
+number of sources; a NaN and another NaN count as the same result there, as the definition
+leaves both to the oracle, so that only a number against a NaN or against another number
+tells two forms apart. Where the destination is a component of a vector register, it starts
+with `0x0d0c0b0a` (as a register destination does) and each other component with a value of
+its own (`COMP`: `.x` `0x11111111`, `.y` `0x22222222`, `.z` `0x33333333`, `.w`
+`0x44444444`), so that D1 shows which component the device copies: the first. The device gives
 what the section says for every case but those of D1. The probe also asks `ptxas` for the
 versions and targets (below).
 
@@ -128,7 +133,8 @@ ISA version 7.0", "requires `sm_80` or higher" (`MinMaxFloat.nanFeature .max`);
 and `.f32` and `.f64` alone, under the versions 6.4, 7.0, 7.1, 7.2, 7.8, 8.0, 8.6, 8.7, 8.8
 and 9.2 and the targets `sm_75`, `sm_80`, `sm_86`, `sm_89`, `sm_90`, `sm_100` and `sm_120`:
 on the 46 pairs of these the version knows, `ptxas` agrees with the notes for each form,
-also at the boundaries PTX 7.1 and 7.2 and `sm_80` and `sm_86`. On the grid of
+also at the boundaries PTX 7.1 and 7.2 and `sm_80` and `sm_86`. "`max.f64` requires `sm_13`
+or higher" is from the spec only: `ptxas` takes no target below `sm_75`. On the grid of
 `scripts/probes/gating.py`, which has neither PTX 7.2 nor `sm_86`, the model agrees with
 `ptxas` too (`max-nan`, `max-xorsign`, `max-three`). The sweep asks PTX 9.2 and `sm_120`,
 which has all three.

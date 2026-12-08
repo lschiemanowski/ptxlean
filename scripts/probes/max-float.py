@@ -435,9 +435,13 @@ def gating(op):
 # --- What the cases tell apart ----------------------------------------------------------------
 
 def tells_apart(cases):
-    """For each form: a case whose result differs from that of the other direction, and for
-    each modifier one whose result differs from that of the form without it (with it, for
-    one the form has not). Lines of failure, or none."""
+    """For each form, with its number of sources: a case whose result differs from that of
+    the other direction, and for each modifier one whose result differs from that of the form
+    without it (with it, for one the form has not). Results differ only in what the
+    definition fixes: two numbers with other bits, or a number and a NaN. Two NaNs do not
+    differ, whether the block calls one canonical or not: the definition leaves both to the
+    oracle (review round 2, finding 1). Lines of failure, or none."""
+    fixed = lambda want: want if want[0] == "bits" else ("nan",)
     other = "min" if OP == "max" else "max"
     bad = []
     by_form = {}
@@ -456,7 +460,7 @@ def tells_apart(cases):
             else:
                 variants["abs"] = dict(abs=not k0["abs"])
         for what, change in variants.items():
-            if not any(spec(k) != spec(dict(k, **change)) for k in ks):
+            if not any(fixed(spec(k)) != fixed(spec(dict(k, **change))) for k in ks):
                 bad.append(f"FAIL  {form}: no case tells it from the form with {what} changed")
     return bad
 
