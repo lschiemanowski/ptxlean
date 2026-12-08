@@ -1,0 +1,25 @@
+# Integer `neg` (9.7.1.12). It uses the form with one source of the logic and shift group
+# (PTXLean/Instructions/LogicShift.lean, `Unary`) as it is, and changes no shared file.
+definition = PTXLean/Instructions/Neg.lean
+tests      = Tests/Instructions/Neg.lean Tests/Instructions/NegVectors.lean
+probes     = scripts/probes/neg.py
+vectors    = scripts/probes/neg-vectors.py
+# The instruction, and then each kind of form the header of Neg.lean says the random
+# programs have: each of the three types the fuzzer's module takes (`.s8x4` needs
+# `sm_120f`, and is run by the probe), a guard, a negated guard, a component of the vector
+# register as destination and as the source, a constant as the source, a register of a
+# bit-size type, a register of an unsigned type, and the destination as the source.
+fuzz = ^\s*(@!?\S+ )?neg\.s(16|32|64) %
+fuzz = ^\s*(@!?\S+ )?neg\.s16 %
+fuzz = ^\s*(@!?\S+ )?neg\.s32 %
+fuzz = ^\s*(@!?\S+ )?neg\.s64 %
+fuzz = ^\s*@!?\S+ neg\.
+fuzz = ^\s*@!\S+ neg\.
+fuzz = ^\s*neg\.\S+ %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?neg\.\S+ %\S+, %v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?neg\.\S+ %\S+, [-0-9(]
+fuzz = ^\s*(@!?\S+ )?neg\.\S+ .*%b(16|32|64)[ab]
+fuzz = ^\s*(@!?\S+ )?neg\.\S+ .*%u(16|32|64)[ab]
+fuzz = ^\s*(@!?\S+ )?neg\.\S+ (%\S+), \2;
+focus      = neg
+device     = yes
