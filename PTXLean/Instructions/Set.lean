@@ -11,6 +11,7 @@ public import PTXLean.Instructions.DivInt
 public import PTXLean.Instructions.RemInt
 public import PTXLean.Instructions.AbsInt
 public import PTXLean.Instructions.Neg
+public import PTXLean.Instructions.NegFloat
 public import PTXLean.Instructions.MinInt
 public import PTXLean.Instructions.MaxInt
 public import PTXLean.Instructions.Popc
@@ -63,7 +64,7 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfe` (9.7.1.20), floating-point `add` (9.7.3.3), `fma` (9.7.3.6), `sqrt` (9.7.3.15), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfe` (9.7.1.20), floating-point `add` (9.7.3.3), `fma` (9.7.3.6), floating-point `neg` (9.7.3.10), `sqrt` (9.7.3.15), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `rcp`, `shfl.sync`, `mma.sync` with integer
@@ -116,6 +117,8 @@ inductive Form where
   | remInt (f : RemInt.Form)
   | absInt (f : AbsInt.Form)
   | neg (f : Neg.Form)
+  /-- Floating-point `neg` (9.7.3.10), which has the opcode of the integer one. -/
+  | negFloat (f : NegFloat.Form)
   | minInt (f : MinInt.Form)
   | maxInt (f : MaxInt.Form)
   | popc (f : Popc.Form)
@@ -186,6 +189,7 @@ def Form.typed : Form → Bool
   | .remInt f => f.typed
   | .absInt f => AbsInt.Form.typed f
   | .neg f => f.typed
+  | .negFloat f => f.typed
   | .minInt f => f.typed
   | .maxInt f => f.typed
   | .popc f => f.typed
@@ -308,7 +312,10 @@ before integer `add`; `sub.cc` before integer `sub`; `fma.f32x2` before the othe
 floating-point or half-precision `mul` claims (`MulInt.claims`), so its line can stand in
 the place of its section, before theirs. Integer `div` claims no `div` that names a
 floating-point type and no integer type (`DivInt.claims`), which is floating-point `div`
-and decodes as not defined yet. Integer `rem` claims every `rem` (`RemInt.claims`): chapter 9.7 has
+and decodes as not defined yet. Integer `neg` claims no `neg` that names a floating-point
+type and no integer type (`Neg.claims`); floating-point `neg` claims those of them that name
+`.f32` or `.f64` (`NegFloat.claims`), and one that names only a half-precision type
+(9.7.4.5) decodes as not defined yet. Integer `rem` claims every `rem` (`RemInt.claims`): chapter 9.7 has
 no other.
 
 The lines stand in the order of the sections of the spec, and the lines of one opcode
@@ -337,6 +344,7 @@ def entries : List Entry :=
     .of RemInt.claims RemInt.decode .remInt (fun h => RemInt.typed_of_decode h),
     .of AbsInt.claims AbsInt.decode .absInt (fun h => AbsInt.typed_of_decode h),
     .of Neg.claims Neg.decode .neg (fun h => Neg.typed_of_decode h),
+    .of NegFloat.claims NegFloat.decode .negFloat (fun h => NegFloat.typed_of_decode h),
     .of MinInt.claims MinInt.decode .minInt (fun h => MinInt.typed_of_decode h),
     .of MaxInt.claims MaxInt.decode .maxInt (fun h => MaxInt.typed_of_decode h),
     .of (·.opcode == "popc") Popc.decode .popc (fun h => Popc.typed_of_decode h),
@@ -435,6 +443,7 @@ def features : Form → List Feature
   | .remInt f => RemInt.features f
   | .absInt f => AbsInt.features f
   | .neg f => Neg.features f
+  | .negFloat f => NegFloat.features f
   | .minInt f => MinInt.features f
   | .maxInt f => MaxInt.features f
   | .popc f => Popc.features f
@@ -503,6 +512,7 @@ def exec : Form → Prog Eff Control
   | .remInt f => RemInt.exec f
   | .absInt f => AbsInt.exec f
   | .neg f => Neg.exec f
+  | .negFloat f => NegFloat.exec f
   | .minInt f => MinInt.exec f
   | .maxInt f => MaxInt.exec f
   | .popc f => Popc.exec f

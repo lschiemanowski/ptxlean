@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov`, integer, floating-point, half-precision and
-mixed-precision `add`, integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `selp`, `bra`, `call`, `fma`, `rcp`, `sqrt`, and floating-point
+mixed-precision `add`, integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `selp`, `bra`, `call`, `fma`, `rcp`, `sqrt`, floating-point `neg`, and floating-point
 and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
 NaNs, infinities and subnormal numbers, loads into wider registers, accesses in every
@@ -1461,6 +1461,32 @@ def genSqrt (pool : Pool) : Gen (List Stmt) := do
   return [instr, ins "setp" ["nan", typeName t] [.ident nanPred, dst.atom, dst.atom],
           ins "mov" [typeName t] [dst.atom, .imm nan] (some { pred := nanPred })]
 
+/-- Floating-point `neg` (9.7.3.10): `neg{.ftz}.f32` and `neg.f64`. The operands are
+registers of the type or of the bit-size type of its size, with `.f32` also components of the
+vector register, as the source and as the destination; one time in six the source is the
+destination. With a register as destination the source is a constant one time in four, and
+then come the two instructions that replace a NaN, as for `genAddFloat`: `ptxas` evaluates
+`neg` of a constant itself, and which NaN it then writes depends on the constant and on
+`.ftz` (`scripts/probes/neg-float.py`). From a register the NaN is the one the device gives at
+run time, which the harness answers (`stepOnce`), and nothing is replaced. A component as
+destination gets no guard (`docs/deviations.md`, D1) and no constant. -/
+def genNegFloat (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick [f32, f64]
+  let fits := pool.places.filter fun p => t.accepts p.type
+  if fits.isEmpty then return [← genMov pool]
+  let dst ← pick fits
+  let ftz ← if t == f32 then chance 1 2 else pure false
+  let constant ← if isComponent dst then pure false else chance 1 4
+  let src : Atom ← if constant then .imm <$> genImm t
+    else if ← chance 1 6 then pure dst.atom else (·.atom) <$> pick fits
+  let instr := ins "neg" ((if ftz then ["ftz"] else []) ++ [typeName t]) [dst.atom, src]
+    (← genGuard pool dst)
+  if !constant then return [instr]
+  let nan : ConstExpr :=
+    if t == f64 then .f64Bits 0x7ff8000000000000 else .f32Bits 0x7fc00000
+  return [instr, ins "setp" ["nan", typeName t] [.ident nanPred, dst.atom, dst.atom],
+          ins "mov" [typeName t] [dst.atom, .imm nan] (some { pred := nanPred })]
+
 /-- A `mul` and an `add` without rounding modifiers that the assembler can fuse: the
 product is a source of the `add`, directly or through a `mov`, and has no other use. For
 that the registers that held it are written again afterwards, because the module for the
@@ -1557,7 +1583,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("popc", 2, one genPopc),
     ("clz", 2, genClz),
     ("bfe", 2, genBfe),
-    ("sqrt", 2, genSqrt) ]
+    ("sqrt", 2, genSqrt),
+    ("negFloat", 2, genNegFloat) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
@@ -2224,6 +2251,12 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
               step s [v] { r with log := rest }
             else .error s!"the result {v} of the device is not one the model allows for sqrt.approx"
           | _, _ => .error "the device logged fewer results than the model asks for"
+    -- A NaN of `neg` from a register is what the device gives at run time, with `ptxas -O0`:
+    -- `0x7fffffff` in single precision, and in double precision the operand's NaN made
+    -- quiet, its sign kept (`scripts/probes/neg-float.py`). After a constant source a NaN is
+    -- replaced at once (`genNegFloat`), so any NaN will do there.
+    | .negFloat f =>
+      step s [if f.t == f64 then read f.t f.a ||| 0x0008000000000000 else 0x7fffffff] r
     | _ => step s [] r
   | _, _ => step s [] r
 

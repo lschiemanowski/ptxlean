@@ -133,7 +133,7 @@ result within a bound, fusion).
 | 9.7.3.7 | `mad` | | open | |
 | 9.7.3.8 | `div` | | open | `.approx` and `.full`: a bound |
 | 9.7.3.9 | `abs` | | open | |
-| 9.7.3.10 | `neg` | | open | |
+| 9.7.3.10 | `neg` | `NegFloat.lean` | done | Every form is defined: `neg.f32`, `neg.ftz.f32` and `neg.f64`, the value of the operand with its sign changed (`FVal.neg`), with `.ftz` the operand flushed first; nothing is rounded. A NaN operand gives a NaN the oracle chooses, for both types: the section says "unspecified NaN", and 9.7.3 "NaN payloads are supported" for double precision without a rule. Against the device (`sm_120`): random programs for the three forms, with guards, constants, bit-size registers, the destination as the source and components (`.f32`), a NaN from a register answered as the device gives it; `scripts/probes/neg-float.py` for each form on both zeros, the smallest and largest subnormal numbers with `.ftz` and without, the smallest normal number, one, the largest number, both infinities, quiet and signalling NaNs of either sign with payloads (the device's NaN recorded as an observation, at `-O0` and by hand at `-O3`), constants, bit-size registers, components, guards and the destination as the source; recorded in `Tests/Instructions/NegFloatVectors.lean`. Integer and half-precision `neg` (9.7.1.12, 9.7.4.5) have the opcode; a `neg` naming only a half-precision type stays not defined yet. Refused: a component of a vector register as destination under a guard (D1) |
 | 9.7.3.11 | `min` | | open | |
 | 9.7.3.12 | `max` | | open | |
 | 9.7.3.13 | `rcp` | `Rcp.lean` | part | |

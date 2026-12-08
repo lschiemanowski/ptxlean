@@ -1695,6 +1695,101 @@ probe rcp-approx-ftz-f64-constant        ok  'rcp.approx.ftz.f64 %fd, 2.0;'
 probe rcp-approx-ftz-f64-component       ok  'rcp.approx.ftz.f64 %vd.x, %fd;'
 probe rcp-cc                             err 'rcp.rn.cc.f32 %f, %f;'
 
+## neg: floating point (9.7.3.10); examples in Tests/Instructions/NegFloat.lean
+
+probe negf-f32                                 ok  'neg.f32 %f, %f;'
+# the example of the section, `neg.ftz.f32 x,f0;`
+probe negf-ftz-f32                             ok  'neg.ftz.f32 %f, %f;'
+probe negf-f64                                 ok  'neg.f64 %fd, %fd;'
+# `.ftz` is single precision: "Illegal modifier '.ftz' for instruction 'neg'"
+probe negf-ftz-f64                             err 'neg.ftz.f64 %fd, %fd;'
+# STRICTER: the syntax of the section has `.ftz` before the type
+probe negf-ftz-after-type                      ok  'neg.f32.ftz %f, %f;'
+probe negf-ftz-twice                           err 'neg.ftz.ftz.f32 %f, %f;'
+probe negf-ftz-around-type                     err 'neg.ftz.f32.ftz %f, %f;'
+# nothing is rounded: no rounding modifier, `.sat`, `.approx`, `.full` or `.cc`
+probe negf-rn                                  err 'neg.rn.f32 %f, %f;'
+probe negf-rn-f64                              err 'neg.rn.f64 %fd, %fd;'
+probe negf-rz-f64                              err 'neg.rz.f64 %fd, %fd;'
+probe negf-sat-f64                             err 'neg.sat.f64 %fd, %fd;'
+probe negf-ftz-sat                             err 'neg.ftz.sat.f32 %f, %f;'
+probe negf-approx                              err 'neg.approx.f32 %f, %f;'
+probe negf-full                                err 'neg.full.f32 %f, %f;'
+probe negf-cc                                  err 'neg.cc.f32 %f, %f;'
+# STRICTER: the syntax of the section has no modifier but `.ftz` and the type
+probe negf-pred-modifier                       ok  'neg.pred.f32 %f, %f;'
+# STRICTER
+probe negf-pred-after                          ok  'neg.f64.pred %fd, %fd;'
+# STRICTER
+probe negf-ftz-pred                            ok  'neg.ftz.pred.f32 %f, %f;'
+# one type of the section
+probe negf-two-types                           err 'neg.f32.f64 %f, %f;'
+probe negf-type-twice                          err 'neg.f32.f32 %f, %f;'
+# a half-precision type beside `.f32` is this file's, and not PTX
+probe negf-half-and-single                     err 'neg.f16.f32 %f, %f;'
+probe negf-single-and-bits                     err 'neg.f32.b32 %f, %f;'
+# PART: half-precision `neg` (9.7.4.5), which no file defines yet; `neg.f16`, `.f16x2`, `.bf16`, `.bf16x2` are probes of integer `neg` above
+probe negf-ftz-f16                             ok  'neg.ftz.f16 %fh, %fh;'
+# the operands: registers of the type or of the bit-size type of its size
+probe negf-bits-registers                      ok  'neg.f32 %br, %br;'
+probe negf-bits-source                         ok  'neg.ftz.f32 %f, %br;'
+probe negf-f64-bits                            ok  'neg.f64 %bd, %bd;'
+probe negf-integer-registers                   err 'neg.f32 %r, %r;'
+probe negf-integer-source                      err 'neg.f32 %f, %r;'
+probe negf-signed-registers                    err 'neg.f32 %s, %s;'
+probe negf-f64-integer                         err 'neg.f64 %d, %d;'
+probe negf-double-source                       err 'neg.f32 %f, %fd;'
+probe negf-double-destination                  err 'neg.f32 %fd, %f;'
+probe negf-f64-single                          err 'neg.f64 %f, %f;'
+probe negf-half-register                       err 'neg.f32 %fh, %fh;'
+probe negf-packed-half-register                err 'neg.f32 %hx, %hx;'
+probe negf-b16                                 err 'neg.f32 %bh, %bh;'
+# constants: `0f`, `0d` and decimal; a double constant "is converted to the appropriate floating-point size" (4.5.2)
+probe negf-constant                            ok  'neg.f32 %f, 0f3f800000;'
+probe negf-ftz-subnormal-constant              ok  'neg.ftz.f32 %f, 0f00000001;'
+probe negf-double-constant                     ok  'neg.f32 %f, 0d3ff0000000000000;'
+probe negf-decimal-constant                    ok  'neg.f32 %f, 1.5;'
+probe negf-integer-constant                    err 'neg.f32 %f, 1;'
+probe negf-hex-integer-constant                err 'neg.f32 %f, 0x3f800000;'
+probe negf-warp-size                           err 'neg.f32 %f, WARP_SZ;'
+probe negf-f64-constant                        ok  'neg.f64 %fd, 0d7ff8000000000000;'
+probe negf-f64-decimal-constant                ok  'neg.f64 %fd, 1.5;'
+probe negf-f64-integer-constant                err 'neg.f64 %fd, 1;'
+# STRICTER: a single-precision constant "retains its exact 32-bit single-precision value"; only a 64-bit one "is converted to the appropriate floating-point size" (4.5.2). The device reads its 32 bits extended with zeros (scripts/probes/neg-float.py)
+probe negf-single-constant-f64                 ok  'neg.f64 %fd, 0f3f800000;'
+# components of a vector register
+probe negf-component-source                    ok  'neg.f32 %f, %vf.x;'
+probe negf-component-destination               ok  'neg.f32 %vf.y, %f;'
+probe negf-component-both                      ok  'neg.ftz.f32 %vf.w, %vf.w;'
+probe negf-bits-component-destination          ok  'neg.f32 %vb.y, %br;'
+probe negf-f64-component-destination           ok  'neg.f64 %vd.x, %fd;'
+probe negf-f64-component-source                ok  'neg.f64 %bd, %vd.y;'
+# DEVICE: D1
+probe negf-component-destination-guard         ok  '@%p neg.f32 %vf.y, %f;'
+# DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
+probe negf-component-destination-guard-first   ok  '@!%p neg.ftz.f32 %vf.x, %f;'
+# DEVICE: D1
+probe negf-f64-component-destination-guard     ok  '@%p neg.f64 %vd.y, %fd;'
+# the operands are checked before the guard
+probe negf-guard-not-ptx                       err '@%p neg.f32 %vf.y, %fd;'
+# a guard, with a register as destination
+probe negf-guard                               ok  '@%p neg.f32 %f, %f;'
+probe negf-negated-guard                       ok  '@!%p neg.f64 %fd, %fd;'
+probe negf-vector                              err 'neg.f32 %f, %vf;'
+# the bit bucket as destination: "Result discard mode is not allowed for instruction 'neg'"
+probe negf-bucket                              err 'neg.f32 _, %f;'
+probe negf-special-register                    err 'neg.f32 %f, %laneid;'
+probe negf-special-bits-register               err 'neg.f32 %f, %envreg0;'
+probe negf-one-operand                         err 'neg.f32 %f;'
+probe negf-three-operands                      err 'neg.f32 %f, %f, %f;'
+probe negf-address-operand                     err 'neg.f32 %f, [g];'
+probe negf-variable                            err 'neg.f32 %f, g;'
+probe negf-variable-offset                     err 'neg.f32 %f, g+4;'
+# STRICTER: the spec has a function name as an operand of call and of mov only (6.4.4)
+probe negf-function                            ok  'neg.f32 %f, inc;'
+# STRICTER
+probe negf-kernel                              ok  'neg.f64 %fd, k;'
+
 ## sqrt (9.7.3.15); examples in Tests/Instructions/Sqrt.lean
 
 probe sqrt-approx                        ok  'sqrt.approx.f32 %f, %f;'
@@ -5971,14 +6066,12 @@ probe neg-guard-64-component               ok  '@%p neg.s64 %vd.y, %d;'
 # the operands and the type are checked before the guard
 probe neg-guard-not-ptx                    err '@%p neg.s32 %v.y, %f;'
 probe neg-guard-unsigned-not-ptx           err '@%p neg.u32 %v.y, %r;'
-# the other instructions with the opcode: floating point (9.7.3.10), half precision
-# (9.7.4.5). PART: no file defines them yet
+# the other instructions with the opcode: floating point (9.7.3.10, `NegFloat.lean`), half
+# precision (9.7.4.5)
 probe neg-f32                              ok  'neg.f32 %f, %f;'
-# PART
 probe neg-ftz-f32                          ok  'neg.ftz.f32 %f, %f;'
-# PART
 probe neg-f64                              ok  'neg.f64 %fd, %fd;'
-# PART
+# PART: half precision, which no file defines yet
 probe neg-f16                              ok  'neg.f16 %fh, %fh;'
 # PART
 probe neg-f16x2                            ok  'neg.f16x2 %hx, %hx;'
@@ -5986,9 +6079,8 @@ probe neg-f16x2                            ok  'neg.f16x2 %hx, %hx;'
 probe neg-bf16                             ok  'neg.bf16 %bh, %bh;'
 # PART
 probe neg-bf16x2                           ok  'neg.bf16x2 %br, %br;'
-# COARSE: not PTX, and not seen as that until a file defines the floating-point `neg`
+# not PTX, and floating-point `neg` says so
 probe neg-sat-f32                          err 'neg.sat.f32 %f, %f;'
-# COARSE
 probe neg-relu-f32                         err 'neg.relu.f32 %f, %f;'
 
 ## min: integer (9.7.1.13); examples in Tests/Instructions/MinInt.lean
