@@ -4,7 +4,7 @@ the model say the same?
 
 The feature table of the instruction library (`PTXLean/Instructions/Features.lean`) says
 when each feature is there. This assembles one-instruction kernels under 18 versions and
-9 targets, 10044 cases, and compares whether `ptxas` takes each with what was recorded on
+9 targets, 10206 cases, and compares whether `ptxas` takes each with what was recorded on
 2026-12-02 (CUDA 13.2). With `--model` it also computes the check of the model
 (`Instructions.checkModule`) for every case and compares it with what `ptxas` answers
 now: they agree on all cases but those of `KNOWN`.
@@ -25,7 +25,8 @@ What the grid shows:
 * forms that were removed: `vote` and `shfl` without `.sync` are taken with PTX 6.3 and
   not from 6.4 on, on every target here, all of which are `sm_70` or higher;
 * features of targets: `cp.async` and `mma` from `sm_80`, the cluster registers and
-  `.bf16` arithmetic from `sm_90`, `add.f32.f16` from `sm_100`, `add.sat.u32` on
+  `.bf16` arithmetic from `sm_90`, `add.f32.f16` and `add.f32x2` from `sm_100` (with
+  PTX 8.6, whose targets of 100 and above are `sm_100` and `sm_100a`), `add.sat.u32` on
   `sm_120f` and `sm_120a` and not on `sm_120`.
 
 The `ptxas` at hand has no target below `sm_75` and takes no version below 6.3 with the
@@ -160,6 +161,8 @@ CASES = [
    'ins "add" ["rn", "f32", "f16"] [.atom (.ident "%f"), .atom (.ident "%fh"), .atom (.ident "%f")]'),
   ('add-sat-u32', 'add.sat.u32 %r, %r, %r2;',
    'ins "add" ["sat", "u32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r2")]'),
+  ('add-f32x2', 'add.rn.f32x2 %bd, %bd, %bd;',
+   'ins "add" ["rn", "f32x2"] [.atom (.ident "%bd"), .atom (.ident "%bd"), .atom (.ident "%bd")]'),
   ('mma-s8', 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};',
    'ins "mma" ["sync", "aligned", "m16n8k16", "row", "col", "s32", "s8", "s8", "s32"] [.braces [.ident "%s", .ident "%s", .ident "%s", .ident "%s"], .braces [.ident "%br", .ident "%br"], .braces [.ident "%br"], .braces [.ident "%s", .ident "%s", .ident "%s", .ident "%s"]]'),
   ('laneid', 'mov.u32 %r, %laneid;',
@@ -175,7 +178,7 @@ CASES = [
   ('current-graph-exec', 'mov.u64 %d, %current_graph_exec;',
    'ins "mov" ["u64"] [.atom (.ident "%d"), .atom (.ident "%current_graph_exec")]'),
 ]
-DECL = '.reg .u32 %r, %r2; .reg .s32 %s; .reg .u64 %d; .reg .b16 %bh; .reg .b32 %br; .reg .f16 %fh; .reg .f32 %f; .reg .pred %p, %p2;'
+DECL = '.reg .u32 %r, %r2; .reg .s32 %s; .reg .u64 %d; .reg .b16 %bh; .reg .b32 %br; .reg .f16 %fh; .reg .f32 %f; .reg .pred %p, %p2; .reg .b64 %bd;'
 
 # Where the model does not follow `ptxas`: (case, version, target).
 KNOWN = {("cp-async-cta", v, "80") for v in ("7.0", "7.5", "7.6", "7.7")}
@@ -254,6 +257,7 @@ EXPECTED = {
   'add-bf16': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
   'add-f32-f16': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000010000', '000010101', '000011111', '000011111', '000011111', '000011111'],
   'add-sat-u32': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000011'],
+  'add-f32x2': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000010000', '000010101', '000011111', '000011111', '000011111', '000011111'],
   'mma-s8': ['000000000', '000000000', '010000000', '010000000', '010000000', '010000000', '011000000', '011100000', '011100000', '011100000', '011100000', '011100000', '011110000', '011110101', '011111111', '011111111', '011111111', '011111111'],
   'laneid': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
   'cluster-ctarank': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
@@ -269,7 +273,7 @@ def model():
     lines = ["import PTXLean.Core", "import PTXLean.Instructions", "import Tests.Instructions.Common",
              "open PTX PTX.Tests.Syntax PTX.Tests.Linked PTX.Tests.Variables PTX.Tests.Instructions DataType",
              'def rs : List Stmt := [reg u32 "%r", reg u32 "%r2", reg s32 "%s", reg u64 "%d", reg b16 "%bh", '
-             'reg b32 "%br", reg f16 "%fh", reg f32 "%f", reg pred "%p", reg pred "%p2"]',
+             'reg b32 "%br", reg f16 "%fh", reg f32 "%f", reg pred "%p", reg pred "%p2", reg b64 "%bd"]',
              "def ok (major minor num : Nat) (sfx : Suffix) (i : Stmt) (q : Bool) : Bool := "
              "(PTX.Instructions.checkModule { version := ⟨major, minor⟩, target := { arch := ⟨num, sfx⟩ }, "
              'addressSize := some .a64, items := [.var { var .global b8 "g" [some 64] with align := some 16 }, '

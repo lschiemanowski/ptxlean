@@ -203,15 +203,15 @@ example : verdict (ins "add" ["u32"] [r "%r", .braces [.ident "%r", .ident "%r2"
     = .invalid := by decide +kernel
 -- add-no-type
 example : verdict (ins "add" [] [r "%r", r "%r", r "%r"]) = .invalid := by decide +kernel
--- add-f32x2: PART
+-- add-f32x2: floating-point `add` (`Tests/Instructions/AddFloat.lean`)
 example : verdict (ins "add" ["rn", "f32x2"] [r "%bd", r "%bd", r "%bd"])
-    = .undefined := by decide +kernel
--- add-f32x2-ftz: PART
+    = .accepted := by decide +kernel
+-- add-f32x2-ftz
 example : verdict (ins "add" ["rn", "ftz", "f32x2"] [r "%bd", r "%bd", r "%bd"])
-    = .undefined := by decide +kernel
--- add-f32x2-unrounded: PART
+    = .accepted := by decide +kernel
+-- add-f32x2-unrounded
 example : verdict (ins "add" ["f32x2"] [r "%bd", r "%bd", r "%bd"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- add-f32x2-sat
 example : verdict (ins "add" ["rn", "sat", "f32x2"] [r "%bd", r "%bd", r "%bd"])
     = .invalid := by decide +kernel
@@ -221,13 +221,13 @@ example : verdict (ins "add" ["rn", "f32x2"] [r "%bd", r "%fd", r "%bd"])
 -- add-f32x2-constant
 example : verdict (ins "add" ["rn", "f32x2"] [r "%bd", r "%bd", dec 1.0])
     = .invalid := by decide +kernel
--- add-f32x2-component-source: PART: a component of a `.v2 .b64` register is a `.b64`
--- register like any other
+-- add-f32x2-component-source: a component of a `.v2 .b64` register is a `.b64` register
+-- like any other
 example : verdict (ins "add" ["rn", "f32x2"] [r "%bd", sel "%vd" 0, sel "%vd" 1])
-    = .undefined := by decide +kernel
--- add-f32x2-component-destination: PART
+    = .accepted := by decide +kernel
+-- add-f32x2-component-destination: without a guard
 example : verdict (ins "add" ["rn", "f32x2"] [sel "%vd" 0, r "%bd", r "%bd"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- add-f32x2-component-narrow
 example : verdict (ins "add" ["rn", "f32x2"] [r "%bd", sel "%vb" 0, r "%bd"])
     = .invalid := by decide +kernel

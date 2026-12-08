@@ -126,7 +126,7 @@ result within a bound, fusion).
 |---|---|---|---|---|
 | 9.7.3.1 | `testp` | | open | |
 | 9.7.3.2 | `copysign` | | open | |
-| 9.7.3.3 | `add` | `AddFloat.lean` | part | |
+| 9.7.3.3 | `add` | `AddFloat.lean` | done | Every form is defined: `.f32` with each rounding modifier or none, `.ftz` and `.sat` (twenty forms), `.f64` (five), and `.f32x2` (PTX 8.6, `sm_100`; ten forms, `Pair`). Without a rounding modifier the assembler may fuse it with a product (`Floats.lean`); the model is of `ptxas -O0`, where nothing is fused. Against the device (`sm_120`): random programs for the three types, with and without rounding modifiers, `.ftz`, `.sat`, guards, constants and components (`.f32`); `scripts/probes/add-float.py` for each form at the ties of the four modes and beside them, zero sums, overflow, subnormal sums and operands, infinities, NaNs with payloads, `.sat` at its edges, and for some forms constants, bit-size registers, guards and components; recorded in `Tests/Instructions/AddFloatVectors.lean`. Refused: a component of a vector register as destination under a guard (D1), and `add.sat.f32` with a component as destination (D2) |
 | 9.7.3.4 | `sub` | | open | fusion without a rounding modifier |
 | 9.7.3.5 | `mul` | `Mul.lean` | part | |
 | 9.7.3.6 | `fma` | `Fma.lean` | part | |

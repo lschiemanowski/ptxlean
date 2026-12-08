@@ -81,6 +81,15 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     other component kept, and with the guard false `v.x` keeps its value. A scalar
     destination keeps its value where the guard is false, also where it is the first
     source. A `.v4` register was not run for `min`.
+  - floating-point `add` (2026-12-08, with `ptxas -O0` and with the optimizer on):
+    `@q add.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for `add.rn.f32`,
+    `add.rz.ftz.f32`, `add.sat.f32` and `add.rp.ftz.sat.f32` with a `.v2 .f32` register, and
+    in `v.z` and `v.w` of a `.v4 .f32` register with the same four; for `add.rn.f64`,
+    `add.rm.f64` and `add.f64` with a `.v2 .f64` register; and for `add.rn.f32x2`,
+    `add.rm.ftz.f32x2` and `add.f32x2` with a `.v2 .b64` register. With the guard true the
+    sum is written to the component, with the others kept, and with the guard false `v.x`
+    keeps its value. A scalar destination keeps its value where the guard is false, also
+    where it is the first source.
   - `and` (2026-12-07, with `ptxas -O0` and with the optimizer on): `@q and.t v.y, a, b`
     with `q` false leaves the value of `v.x` in `v.y`, for the types `.b16`, `.b32` and
     `.b64` with a `.v2` register of the bit-size type and of the two integer types of the
@@ -159,7 +168,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     value where the guard is false (registers of the type, also where the register is the
     first source, and with the 32-bit types a register that is also the amount). A `.v4`
     register was not run for `shr`.
-- **Not checked.** Other instructions than `mov`, `add`, `sub`, `mul`, `mad`, `min`, `and`, `or`, `xor`, `not`, `cnot`,
+- **Not checked.** Other instructions than `mov`, `add` (integer and floating point), `sub`, `mul`, `mad`, `min`, `and`, `or`, `xor`, `not`, `cnot`,
   `lop3`, `shf`, `shl` and `shr`;
   whether the assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
@@ -180,8 +189,11 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   For `shf`: `scripts/probes/shf.py`, the cases of the same two names.
   For `shl`: `scripts/probes/shl.py`, the cases of the same two names.
   For `shr`: `scripts/probes/shr.py`, the cases of the same two names.
+  For floating-point `add`: `scripts/probes/add-float.py`, the cases
+  `to .y of a .v2 under a false guard`, `to .z of a .v4 under a false guard` and
+  `to .w of a .v4 under a false guard` (D1 in its `deviates`).
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add`, `sub`, integer `mul`, integer `mad`, integer `min`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl` and `shr` answer
+  guard can have; the decoders of `mov`, `add` (integer and floating point), `sub`, integer `mul`, integer `mad`, integer `min`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl` and `shr` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination
@@ -223,18 +235,35 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     is limited, and so is every sum of 4,096 triples of edges. `x.x` as destination gives
     the same as `x.y`. A sum within the range is written as it is. Seen with a `.v2 .s32`
     register; a `.v4` register was not run.
-- **Not checked.** Other instructions with `.sat`.
+  - `add.sat.f32` (2026-12-08, with `ptxas -O0` and with the optimizer on; "`add.sat.f32`
+    clamps the result to [0.0, 1.0]. NaN results are flushed to +0.0f", 9.7.3.3): with a
+    component of a vector register as destination and no guard the result is not clamped.
+    `add.sat.f32 x.y, a, b` gives 1.5 (`0x3fc00000`) for 0.75 and 0.75, and 4 for 1.5 and
+    2.5, where the spec gives 1; -0.25 (`0xbe800000`) for -0.5 and 0.25, `-0` for `-0` and
+    `-0`, minus infinity for minus infinity and 1, where it gives `+0`; infinity for the
+    largest number twice, where it gives 1; and the NaN `0x7fffffff` for infinity and minus
+    infinity and for a NaN and 1, where it gives `+0`. Each is the result of the same form
+    without `.sat`. The same with `x.x` of a `.v2 .f32` register and `x.w` of a `.v4 .f32`
+    register, and for `add.rp.ftz.sat.f32`, where `.ftz` is applied as without `.sat`.
+    Within the range the result is what the spec says. Under a guard that holds the result
+    written to `x.x`, `x.y`, `x.z` or `x.w` is clamped (seen for 1.5 and 2.5; a component
+    under a guard is not defined for another reason, D1). With a scalar register as destination every one of
+    these is clamped.
+- **Not checked.** Other instructions with `.sat`; floating-point `mul`, `fma` and `mad`
+  with `.sat` and a component as destination.
 - **Reproduce.** `scripts/probes/component-writes.ptx`, bytes 28 and 32, and
   `scripts/probes/add-sat-u32.ptx`, bytes 24 to 27. Found by `lake exe instrfuzz`,
   program 16. For `cvt`: `scripts/probes/cvt.py`, the kernels `v: sat. ...`; found by
   `lake exe instrfuzz`, program 4158 of that day. For `sub`: `scripts/probes/sub.py`, the
   cases `sub.sat. ... to a component` and `to the first component`. For `mad`:
   `scripts/probes/mad.py`, the cases `mad.hi.sat.s32 ... to a component` and
-  `... to the first component` listed under D2 in its `DEVIATES`.
-- **Core.** Not defined: the decoders of `add`, of `sub` and of `cvt` answer
-  `unsupported`, for `.sat` with a component as destination whatever the types, and the
-  decoder of integer `mad` for `mad.hi.sat.s32` with a component as destination, with a
-  guard or without.
+  `... to the first component` listed under D2 in its `DEVIATES`. For `add.sat.f32`:
+  `scripts/probes/add-float.py`, the cases `add.sat.f32 ... to .x of a .v2` and the like,
+  without a guard (D2 in its `deviates`); found by that probe.
+- **Core.** Not defined: the decoders of `add` (integer and floating point), of `sub` and
+  of `cvt` answer `unsupported`, for `.sat` with a component as destination whatever the
+  types, and the decoder of integer `mad` for `mad.hi.sat.s32` with a component as
+  destination, with a guard or without.
 
 ### D3. A signed load or conversion of less than 64 bits into a `.b128` register
 
@@ -772,6 +801,13 @@ example in Lean, and the core rejects the module:
   uses.
 - `scripts/probes/instructions.sh`, on `fma`: `.sat` twice (`fma-sat-twice`), and a
   single-precision constant for a double-precision `fma` (`fma-single-constant-f64`).
+- `scripts/probes/instructions.sh`, on floating-point `add` (9.7.3.3): `.sat` twice
+  (`addf-sat-twice`); `.pred` as a modifier (`addf-pred-modifier`,
+  `addf-f32x2-pred-modifier`); the name of a device function or of the kernel as a source
+  (`addf-function`, `addf-kernel`, `addf-f32x2-function`); and a single-precision constant
+  for `add.f64`, whose 32 bits the device reads extended with zeros
+  (`addf-single-constant-f64`, `addf-single-constant-f64-unrounded`;
+  `scripts/probes/add-float.py`).
 
 - `scripts/probes/gating.py`, on versions: `cp.async` with `.shared::cta` under PTX 7.0
   to 7.7, where "support for sub-qualifier `::cta` introduced in PTX ISA version 7.8"
