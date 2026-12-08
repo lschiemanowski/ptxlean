@@ -218,6 +218,9 @@ theorem calm_bra : ∀ f, Calm (Bra.exec f) := by
 theorem calm_setp : ∀ f, Calm (Setp.exec f) := by
   intro f; unfold Setp.exec; calm
 
+theorem calm_selp : ∀ f, Calm (Selp.exec f) := by
+  intro f; unfold Selp.exec CompareSelect.Select.exec; calm
+
 theorem calm_call : ∀ f, Calm (Call.exec f) := by
   intro f; unfold Call.exec; calm
 
@@ -341,6 +344,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .ret f => .of_calm (calm_ret f)
   | .bra f => .of_calm (calm_bra f)
   | .setp f => .of_calm (calm_setp f)
+  | .selp f => .of_calm (calm_selp f)
   | .and f => .of_calm (calm_and f)
   | .or f => .of_calm (calm_or f)
   | .xor f => .of_calm (calm_xor f)

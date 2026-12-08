@@ -1,6 +1,7 @@
 # `setp` (9.7.7.2), of the group "Comparison and selection" (9.7.7). The pilot `setp` was
-# written before the protocol; this unit finishes it. It keeps its own list of types and
-# comparisons (PTXLean/Instructions/Setp.lean).
+# written before the protocol; this unit finishes it. Its types are those of the group
+# (`CompareSelect.types`, written by `selp`, which this unit does not change); its
+# comparisons, form and program stay in PTXLean/Instructions/Setp.lean.
 definition = PTXLean/Instructions/Setp.lean
 tests      = Tests/Instructions/Setp.lean Tests/Instructions/SetpVectors.lean
 probes     = scripts/probes/setp.py

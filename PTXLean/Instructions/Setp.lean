@@ -1,6 +1,7 @@
 module
 
 public import PTXLean.Instructions.Floats
+public import PTXLean.Instructions.CompareSelect
 
 /-!
 # `setp` (9.7.7.2)
@@ -179,8 +180,8 @@ def boolNames : List (String × BoolOp) := [("and", .and), ("or", .or), ("xor", 
 
 def rounding : List String := ["rn", "rz", "rm", "rp"]
 
-/-- The types of `setp`. -/
-def types : List DataType := [.b16, .b32, .b64, .u16, .u32, .u64, .s16, .s32, .s64, .f32, .f64]
+/-- The types of `setp`: those of the group (`CompareSelect.types`). -/
+def types : List DataType := CompareSelect.types
 
 /-- The types of half-precision `setp` (9.7.8.2). -/
 def halfTypes : List String := ["f16", "f16x2", "bf16", "bf16x2"]
