@@ -151,6 +151,15 @@ theorem operands_same (opcode : String) (t : DataType) (guarded : Bool) (dst : L
     operands opcode t t guarded dst srcs = LogicShift.operands opcode t guarded dst srcs :=
   rfl
 
+/-- The rule of `operands` with one more source, `c`, read with the type of the destination:
+the addend of `mad` (9.7.1.4), "the same size as a and b" for `.hi` and `.lo` and "twice as
+wide as a and b" for `.wide`. It is checked with the other operands, before the guard. -/
+def operandsAdding (opcode : String) (dt t : DataType) (guarded : Bool) (dst : LAtom)
+    (srcs : List LAtom) (c : LAtom) : Except DecodeError Unit :=
+  if !(isValue c && Sem.canRead dt c) then
+    invalid (opcode ++ ": the addend is a register of the size of the destination, or a constant")
+  else operands opcode dt t guarded dst srcs
+
 end IntArith
 
 end Instructions
