@@ -589,6 +589,109 @@ theorem not_behaves_writeAmong_bind {t : DataType} {dst : LAtom} {ok : FVal → 
 
 end Laws
 
+/-! ## Multiply-subtract fusion
+
+A `sub` without a rounding modifier may be fused with a product as an `add` is
+(9.7.3.4), and the product can be either operand: `a * b - c` is a multiply-add of the
+product and `-c`, and `c - a * b` one of `-(a * b)` and `c`. So the choices of the
+assembler are those of an addition (`fuseLeft`, `fuseRight`), with the exact product used
+in place of the operand it is the value of, and the difference taken as `FVal.sub` takes
+it: the first value plus the negated second, rounded once. On an RTX 5090 `ptxas -O3`
+fuses a `mul` with a later `sub` on either side, and `-O0` with neither
+(`scripts/probes/fusion.py`, `sub d,t,-c` and `sub d,-c,t`). -/
+
+/-- The exact difference a subtraction without a rounding modifier rounds, for element `i`
+of its operands, whose values there are `a` and `b`. With the choice to fuse on a side, and
+that operand holding an exact product for the element, it is the product minus the other
+operand, or the other operand minus the product. Otherwise it is the difference of the two
+operands. With `ftz` the operands are flushed; an exact product is used as it is. -/
+def fusedDiff (fmt : FloatFormat) (ftz : Bool) (tag choice : Nat) (ea eb : Option Exact)
+    (i : Nat) (a b : FVal) : FVal :=
+  let input (v : FVal) : FVal := if ftz then flush fmt v else v
+  if choice == fuseLeft then
+    match usable tag ea i with
+    | some p => p.sub (input b)
+    | none   => (input a).sub (input b)
+  else if choice == fuseRight then
+    match usable tag eb i with
+    | some p => (input a).sub p
+    | none   => (input a).sub (input b)
+  else (input a).sub (input b)
+
+/-- **The difference is one of three**: that of the two operands, or the exact product of
+the first operand minus the second, or the first minus the exact product of the second. -/
+theorem fusedDiff_cases (fmt : FloatFormat) (ftz : Bool) (tag choice : Nat)
+    (ea eb : Option Exact) (i : Nat) (a b : FVal) :
+    let input (v : FVal) : FVal := if ftz then flush fmt v else v
+    fusedDiff fmt ftz tag choice ea eb i a b = (input a).sub (input b) ∨
+    (∃ p, usable tag ea i = some p ∧
+      fusedDiff fmt ftz tag choice ea eb i a b = p.sub (input b)) ∨
+    (∃ p, usable tag eb i = some p ∧
+      fusedDiff fmt ftz tag choice ea eb i a b = (input a).sub p) := by
+  intro input
+  unfold fusedDiff
+  by_cases h1 : (choice == fuseLeft) = true
+  · simp only [h1, ↓reduceIte]
+    cases h : usable tag ea i with
+    | none => exact .inl rfl
+    | some p => exact .inr (.inl ⟨p, rfl, rfl⟩)
+  · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+    by_cases h2 : (choice == fuseRight) = true
+    · simp only [h2, ↓reduceIte]
+      cases h : usable tag eb i with
+      | none => exact .inl rfl
+      | some p => exact .inr (.inr ⟨p, rfl, rfl⟩)
+    · simp only [h2, Bool.false_eq_true, ↓reduceIte]
+      exact .inl rfl
+
+/-- Where the assembler chose no fusion, the difference is that of the two operands. -/
+theorem fusedDiff_plain (fmt : FloatFormat) (ftz : Bool) (tag : Nat) (ea eb : Option Exact)
+    (i : Nat) (a b : FVal) :
+    fusedDiff fmt ftz tag 0 ea eb i a b =
+      (if ftz then flush fmt a else a).sub (if ftz then flush fmt b else b) := by
+  simp [fusedDiff, fuseLeft, fuseRight]
+
+/-! ## Results within a relative bound
+
+Some approximate instructions are bounded by a relative error and not in units in the last
+place: "the maximum relative error over the entire positive finite floating-point range is
+2^-23" (`sqrt.approx.f32`, 9.7.3.15). A result `r` is within the relative error `e` of the
+exact value `y` if `|r - y| ≤ e * |y|`.
+
+The exact value need not be rational: a square root is not, in general. So it is given by
+its sign and by how a rational number that is not negative compares with its magnitude (a
+cut); for a square root `rootCut`. The test itself is then on rationals:
+`|r| / (1 + e) ≤ |y|` and, for `e < 1`, `|y| ≤ |r| / (1 - e)`.
+
+The edges, as `withinUlps` has them:
+
+* the bound is the same on both sides of a power of two, because it is measured against
+  the exact value and not in a unit of the format;
+* a zero is within the bound only if `e` is at least 1, and has the sign of the exact value;
+* an infinity counts as the power of two above the largest number (`beyond`), as in
+  `withinUlps`; it has the sign of the exact value;
+* a NaN is not within the bound. -/
+
+/-- A number `x`, not zero, is within the relative error `e` of the exact value whose sign is
+`neg` and whose magnitude `cut` compares with: `cut p` is `compare p |y|`, for a rational
+`p` that is not negative. -/
+def closeRel (e : Rat) (neg : Bool) (cut : Rat → Ordering) (x : Rat) : Bool :=
+  if decide (x < 0) == neg then
+    cut (x.abs / (1 + e)) != .gt && (decide (1 ≤ e) || cut (x.abs / (1 - e)) != .lt)
+  else decide (1 < e) && cut (x.abs / (e - 1)) != .gt
+
+/-- `r` is within the relative error `e` of the exact value, which is not zero; its sign is
+`neg`, and `cut` compares a rational that is not negative with its magnitude. -/
+def withinRel (fmt : FloatFormat) (e : Rat) (neg : Bool) (cut : Rat → Ordering) : FVal → Bool
+  | .nan      => false
+  | .zero n   => n == neg && decide (1 ≤ e)
+  | .finite x => closeRel e neg cut x
+  | .inf n    => n == neg && closeRel e neg cut (if neg then -beyond fmt else beyond fmt)
+
+/-- The cut of `√x`, for `x > 0`: a rational `p` that is not negative is below `√x` exactly
+if `p * p` is below `x`. -/
+def rootCut (x : Rat) (p : Rat) : Ordering :=
+  if p * p < x then .lt else if p * p = x then .eq else .gt
 /-! ## A bound from an exact value that is not a number
 
 `withinUlps` measures from an exact value that is a number other than zero. A bound that
