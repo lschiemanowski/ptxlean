@@ -194,9 +194,8 @@ destination, which 5.2.1 does not make compatible with an integer type
 
 **The other instruction with this opcode.** A `div` that names a floating-point type and no
 integer type, such as `div.rn.f32` or `div.full.f32`, is floating-point `div` (9.7.3.8),
-which no file defines yet: this file does not claim it (`claims`), and it decodes as not
-defined. Every other `div` is this file's, and is integer `div` or not PTX: `div.u32.f32`
-is not PTX.
+which `DivFloat.lean` defines: this file does not claim it (`claims`). Every other `div` is
+this file's, and is integer `div` or not PTX: `div.u32.f32` is not PTX.
 
 The model is of a module assembled without the optimizer (`docs/design.md`, 9.1). On the
 cases of the probe the device gave the same with the optimizer on, the cases the text does
