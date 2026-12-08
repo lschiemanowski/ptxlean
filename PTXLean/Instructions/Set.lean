@@ -60,14 +60,15 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), floating-point `add` (9.7.3.3), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `fma`, `rcp`, `shfl.sync`, `mma.sync` with integer
 and with half-precision elements (a file each), floating-point and
 half-precision `mul`,
-and floating-point, half-precision and mixed-precision `add`, which have the opcode of
-the integer one and a file each. A
+and half-precision and mixed-precision `add`, which have the opcode of the integer one and
+a file each, as floating-point `add` has (two lines of the table: `.f32x2` is a form of its
+own, `addFloatPair`). A
 `mul` that is none of the three, which has the shape of mixed-precision `mul`, decodes as
 not defined yet, and so does a `mad` with `.cc` (`mad.cc`) or with the shape of
 floating-point `mad`, and a `div` with a floating-point type and no integer type. A
@@ -99,6 +100,8 @@ inductive Form where
   | mov (f : Mov.Form)
   | add (f : Add.Form)
   | addFloat (f : AddFloat.Form)
+  /-- `add.f32x2`: floating-point `add` of the packed type. -/
+  | addFloatPair (f : AddFloat.Pair)
   | addHalf (f : AddHalf.Form)
   | addMixed (f : AddMixed.Form)
   | addc (f : Addc.Form)
@@ -163,6 +166,7 @@ def Form.typed : Form → Bool
   | .mov f => f.typed
   | .add f => f.typed
   | .addFloat f => f.typed
+  | .addFloatPair f => f.typed
   | .addHalf f => f.typed
   | .addMixed f => f.typed
   | .addc f => f.typed
@@ -303,6 +307,8 @@ def entries : List Entry :=
     -- `mul` leaves to the floating-point ones what they claim.
     .of (fun i => i.opcode == "add" && AddFloat.claims i) AddFloat.decode .addFloat
       (fun h => AddFloat.typed_of_decode h),
+    .of (fun i => i.opcode == "add" && AddFloat.claimsPair i) AddFloat.decodePair .addFloatPair
+      (fun h => AddFloat.typed_of_decodePair h),
     .of (fun i => i.opcode == "add" && AddHalf.claims i) AddHalf.decode .addHalf
       (fun h => AddHalf.typed_of_decode h),
     .of (fun i => i.opcode == "add" && AddMixed.claims i) AddMixed.decode .addMixed
@@ -399,6 +405,7 @@ def features : Form → List Feature
   | .mov f => Mov.features f
   | .add f => Add.features f
   | .addFloat f => AddFloat.features f
+  | .addFloatPair f => AddFloat.pairFeatures f
   | .addHalf f => AddHalf.features f
   | .addMixed f => AddMixed.features f
   | .addc f => Addc.features f
@@ -462,6 +469,7 @@ def exec : Form → Prog Eff Control
   | .mov f => Mov.exec f
   | .add f => Add.exec f
   | .addFloat f => AddFloat.exec f
+  | .addFloatPair f => AddFloat.execPair f
   | .addHalf f => AddHalf.exec f
   | .addMixed f => AddMixed.exec f
   | .addc f => Addc.exec f
@@ -553,6 +561,7 @@ def Form.unrounded : Form → Bool
   | .mul f      => !f.rounded && !f.sat
   | .mulHalf f  => !f.rounded && !f.sat
   | .addFloat f => !f.rounded
+  | .addFloatPair f => !f.rounded
   | .addHalf f  => !f.rounded
   | _           => false
 

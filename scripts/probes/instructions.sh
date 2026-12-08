@@ -251,23 +251,21 @@ probe add-address-operand                err 'add.u32 %r, [%r], %r;'
 probe add-vector-operand                 err 'add.u32 %r, {%r, %r2}, %r;'
 probe add-no-type                        err 'add %r, %r, %r;'
 
-# PART
 probe add-f32x2                      ok  'add.rn.f32x2 %bd, %bd, %bd;'
-# PART
 probe add-f32x2-ftz                  ok  'add.rn.ftz.f32x2 %bd, %bd, %bd;'
-# PART
 probe add-f32x2-unrounded            ok  'add.f32x2 %bd, %bd, %bd;'
 probe add-f32x2-sat                  err 'add.rn.sat.f32x2 %bd, %bd, %bd;'
 probe add-f32x2-f64-register         err 'add.rn.f32x2 %bd, %fd, %bd;'
 probe add-f32x2-constant             err 'add.rn.f32x2 %bd, %bd, 1.0;'
-# PART: a component of a `.v2 .b64` register is a `.b64` register like any other
+# a component of a `.v2 .b64` register is a `.b64` register like any other
 probe add-f32x2-component-source     ok  'add.rn.f32x2 %bd, %vd.x, %vd.y;'
-# PART
 probe add-f32x2-component-destination ok 'add.rn.f32x2 %vd.x, %bd, %bd;'
 probe add-f32x2-component-narrow     err 'add.rn.f32x2 %bd, %vb.x, %bd;'
 probe add-f32x2-vector               err 'add.rn.f32x2 %bd, %vd, %bd;'
 
 ## add, floating point (9.7.3.3); more under add above
+# STRICTER: the rounding modifier after the type; the syntax has the modifiers before it, in
+# the order .rnd, .ftz, .sat
 probe addf-modifier-order          ok  'add.f32.rn %f, %f, %f;'
 probe addf-f64                     ok  'add.rm.f64 %fd, %fd, %fd;'
 probe addf-f64-sat                 err 'add.rn.sat.f64 %fd, %fd, %fd;'
@@ -284,7 +282,6 @@ probe addf-constants               ok  'add.rn.f32 %f, 1.5, 2.5;'
 # STRICTER: a single-precision constant where a double is expected
 probe addf-single-constant-f64     ok  'add.rn.f64 %fd, %fd, 0f3f800000;'
 probe addf-component-source        ok  'add.rn.f32 %f, %vb.x, %vb.y;'
-# PART: not compared with the device (D1, D2)
 probe addf-component-destination   ok  'add.rn.f32 %vb.x, %f, %f;'
 probe addf-special-register        err 'add.rn.f32 %f, %f, %laneid;'
 probe addf-bucket                  err 'add.rn.f32 _, %f, %f;'
@@ -298,6 +295,71 @@ probe addf-unrounded-f64           ok  'add.f64 %fd, %fd, %fd;'
 probe addf-guard                   ok  '@%p add.rn.f32 %f, %f, %f;'
 probe addf-two-operands            err 'add.rn.f32 %f, %f;'
 probe addf-predicate               err 'add.rn.f32 %f, %f, %p;'
+probe addf-component-destination-second ok 'add.rz.ftz.f32 %vb.y, %f, %f;'
+probe addf-v4-component-destination ok  'add.rp.f32 %vf.w, %vf.z, %f;'
+probe addf-f64-component-destination ok 'add.rm.f64 %vd.y, %fd, %fd;'
+# DEVICE: under a guard that does not hold the device writes the first component into the
+# second (D1)
+probe addf-component-destination-guard ok '@%p add.rn.f32 %vb.y, %f, %f;'
+# DEVICE: refused with the others (D1)
+probe addf-component-destination-guard-first ok '@!%p add.rn.f32 %vb.x, %f, %f;'
+# DEVICE: (D1)
+probe addf-f64-component-guard     ok  '@%p add.f64 %vd.y, %fd, %fd;'
+# DEVICE: `.sat` does not clamp a result written to a component (D2)
+probe addf-sat-component           ok  'add.rn.sat.f32 %vb.y, %f, %f;'
+# DEVICE: (D2)
+probe addf-sat-component-unrounded ok  'add.ftz.sat.f32 %vb.x, %f, %f;'
+probe addf-sat-component-source    ok  'add.rn.sat.f32 %f, %vb.x, %vb.y;'
+probe addf-f32x2-rz                ok  'add.rz.f32x2 %bd, %bd, %bd;'
+probe addf-f32x2-rm-ftz            ok  'add.rm.ftz.f32x2 %bd, %bd, %bd;'
+probe addf-f32x2-rp                ok  'add.rp.f32x2 %bd, %bd, %bd;'
+# STRICTER
+probe addf-f32x2-modifier-order    ok  'add.f32x2.rn %bd, %bd, %bd;'
+# STRICTER
+probe addf-sat-after-type          ok  'add.rn.f32.sat %f, %f, %f;'
+# STRICTER
+probe addf-f64-rounding-after-type ok  'add.f64.rz %fd, %fd, %fd;'
+# STRICTER: the rounding modifier after .ftz
+probe addf-ftz-before-rounding     ok  'add.ftz.rn.f32 %f, %f, %f;'
+# STRICTER: the rounding modifier after .sat
+probe addf-sat-before-rounding     ok  'add.sat.rz.f32 %f, %f, %f;'
+# STRICTER
+probe addf-f32x2-ftz-before-rounding ok 'add.ftz.rm.f32x2 %bd, %bd, %bd;'
+# STRICTER: .ftz after .sat
+probe addf-sat-before-ftz          ok  'add.rn.sat.ftz.f32 %f, %f, %f;'
+probe addf-f64-ftz-after-type      err 'add.rn.f64.ftz %fd, %fd, %fd;'
+# STRICTER: the order of the syntax reversed
+probe addf-reversed                ok  'add.f32.sat.ftz.rn %f, %f, %f;'
+# STRICTER
+probe addf-f32x2-reversed          ok  'add.f32x2.ftz.rz %bd, %bd, %bd;'
+probe addf-f32x2-guard             ok  '@%p add.rn.f32x2 %bd, %bd, %bd;'
+# DEVICE: (D1)
+probe addf-f32x2-component-guard   ok  '@%p add.rn.f32x2 %vd.y, %bd, %bd;'
+probe addf-f32x2-u64-register      err 'add.rn.f32x2 %bd, %bd, %d;'
+probe addf-f32x2-f32-register      err 'add.rn.f32x2 %bd, %f, %bd;'
+probe addf-f32x2-double-constant   err 'add.rn.f32x2 %bd, %bd, 0d3ff0000000000000;'
+probe addf-f32x2-rounding-twice    err 'add.rn.rz.f32x2 %bd, %bd, %bd;'
+probe addf-f32x2-ftz-twice         err 'add.rn.ftz.ftz.f32x2 %bd, %bd, %bd;'
+probe addf-f32x2-cc                err 'add.rn.cc.f32x2 %bd, %bd, %bd;'
+probe addf-f32x2-bucket            err 'add.rn.f32x2 _, %bd, %bd;'
+probe addf-f32x2-two-operands      err 'add.rn.f32x2 %bd, %bd;'
+# STRICTER: a single-precision constant where a double is expected; the device reads its 32
+# bits extended with zeros (scripts/probes/add-float.py)
+probe addf-single-constant-f64-unrounded ok 'add.f64 %fd, 0f3f800000, %fd;'
+probe addf-f64-double-constant     ok  'add.rz.f64 %fd, %fd, 0d3ff0000000000000;'
+probe addf-f64-decimal-constant    ok  'add.f64 %fd, 1.5, %fd;'
+probe addf-f64-bits-register       ok  'add.rn.f64 %bd, %bd, %bd;'
+# STRICTER: the name of a device function or of the kernel as a source (6.4.4: a function
+# name is an operand of call and mov)
+probe addf-function                ok  'add.rn.f32 %f, %f, inc;'
+# STRICTER
+probe addf-kernel                  ok  'add.f64 %fd, k, %fd;'
+# STRICTER
+probe addf-f32x2-function          ok  'add.rn.f32x2 %bd, %bd, inc;'
+# STRICTER: `.pred` as a modifier, which the syntax of 9.7.3.3 does not have
+probe addf-pred-modifier           ok  'add.rn.pred.f32 %f, %f, %f;'
+# STRICTER
+probe addf-f32x2-pred-modifier     ok  'add.f32x2.pred %bd, %bd, %bd;'
 
 ## add, mixed precision (9.7.5.1); two more under add above
 probe addm-rz                          ok  'add.rz.f32.f16 %f, %fh, %f;'

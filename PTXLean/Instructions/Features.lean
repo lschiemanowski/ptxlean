@@ -99,6 +99,7 @@ def named : List (Feature × Availability) :=
    (Shf.feature, [since 3 1 (.atLeast 32)]),
    -- floating point
    (AddFloat.directedFeature, [since 1 0 (.atLeast 20)]),
+   (AddFloat.pairFeature, [since 8 6 (.atLeast 100)]),
    (Mul.directedFeature, [since 1 0 (.atLeast 20)]),
    (⟨"fma.f32"⟩, [since 2 0 (.atLeast 20)]),
    (⟨"fma.f64"⟩, [since 1 4 (.atLeast 13)]),

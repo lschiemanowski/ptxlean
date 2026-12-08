@@ -80,6 +80,7 @@ import Tests.Instructions.OrderlyLaw
 import Tests.Instructions.Atom
 import Tests.Instructions.AtomLaw
 import Tests.Instructions.AddFloat
+import Tests.Instructions.AddFloatVectors
 import Tests.Instructions.AddHalf
 import Tests.Instructions.AddMixed
 import Tests.Instructions.Rcp
