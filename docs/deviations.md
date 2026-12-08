@@ -72,6 +72,21 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     is written to `v.y` and to `v.x`, with the other component kept, and with the guard
     false `v.x` keeps its value. A scalar destination keeps its value where the guard is
     false, also where it is `a`, `b` or `c`. A `.v4` register was not run for `mad`.
+  - integer `div` (2026-12-08, with `ptxas -O0` and with the optimizer on):
+    `@q div.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for the types
+    `.u16`, `.u32`, `.s16` and `.s32` with a `.v2` register of the type. With the guard true
+    the quotient is written to `v.y` and to `v.x`, with the other component kept, and with
+    the guard false `v.x` keeps its value. A scalar destination keeps its value where the
+    guard is false, also where it is the dividend or the divisor. With `.u64` and `.s64`
+    `ptxas` takes no component of a vector register as an operand (section 4), so the case
+    does not arise. A `.v4` register was not run for `div`.
+  - integer `neg` (2026-12-08, with `ptxas -O0` and with the optimizer on):
+    `@q neg.t v.y, a` with `q` false leaves the value of `v.x` in `v.y`, for each of the
+    four forms (`.s16`, `.s32`, `.s64`, `.s8x4`) with a `.v2` register of the type, or of
+    `.b32` for `.s8x4` (the target `sm_120f`). With the guard true the negation is written
+    to `v.y` and to `v.x`, with the other component kept, and with the guard false `v.x`
+    keeps its value. A scalar destination keeps its value where the guard is false, also
+    where it is the source. A `.v4` register was not run for `neg`.
   - integer `min` (2026-12-08, with `ptxas -O0` and with the optimizer on):
     `@q min.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for each of the
     thirteen forms (`.u16`, `.u32`, `.u64`, `.s16`, `.s32`, `.s64`, `.u16x2`, `.s16x2`,
@@ -81,6 +96,15 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     other component kept, and with the guard false `v.x` keeps its value. A scalar
     destination keeps its value where the guard is false, also where it is the first
     source. A `.v4` register was not run for `min`.
+  - integer `max` (2026-12-08, with `ptxas -O0` and with the optimizer on):
+    `@q max.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for each of the
+    thirteen forms (`.u16`, `.u32`, `.u64`, `.s16`, `.s32`, `.s64`, `.u16x2`, `.s16x2`,
+    `.u8x4`, `.s8x4`, and `.relu` with `.s16x2`, `.s32` and `.s8x4`) with a `.v2` register
+    of the type, or of `.b32` for a packed type (the target `sm_120f` for `.u8x4` and
+    `.s8x4`). With the guard true the maximum is written to `v.y` and to `v.x`, with the
+    other component kept, and with the guard false `v.x` keeps its value. A scalar
+    destination keeps its value where the guard is false, also where it is the first
+    source. A `.v4` register was not run for `max`.
   - `popc` (2026-12-08, with `ptxas -O0` and with the optimizer on): `@q popc.t v.y, a`
     with `q` false leaves the value of `v.x` in `v.y`, for `.b32` and `.b64` with a `.v2`
     register of `.u32`, `.s32` and `.b32` (the destination is `.u32` with either type). With
@@ -88,6 +112,15 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     with the other component kept, and with the guard false `v.x` keeps its value. A scalar
     destination keeps its value where the guard is false, also where it is `a`. A `.v4`
     register was not run for `popc`.
+  - `selp` (2026-12-08, with `ptxas -O0` and with the optimizer on): `@q selp.t v.y, a, b, c`
+    with `q` false leaves the value of `v.x` in `v.y`, for each of the eleven types, with
+    `c` true and with `c` false, with a `.v2` register of the type and of each other type
+    of the size it takes (`.f16` with `.b16`; `.f32` and `.f16x2` with `.b32`; `.f64` with
+    `.b64`; the bit-size one with `.f32` and `.f64`). With a `.v2` register of the type: with the guard
+    true the source chosen is written to `v.y` and to `v.x`, and with the guard false
+    `v.x` keeps its value. A scalar destination keeps its value where the guard is false
+    (registers of the type, also where the register is `b`). A `.v4` register was not run
+    for `selp`.
   - `and` (2026-12-07, with `ptxas -O0` and with the optimizer on): `@q and.t v.y, a, b`
     with `q` false leaves the value of `v.x` in `v.y`, for the types `.b16`, `.b32` and
     `.b64` with a `.v2` register of the bit-size type and of the two integer types of the
@@ -166,7 +199,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     value where the guard is false (registers of the type, also where the register is the
     first source, and with the 32-bit types a register that is also the amount). A `.v4`
     register was not run for `shr`.
-- **Not checked.** Other instructions than `mov`, `add`, `sub`, `mul`, `mad`, `min`, `popc`, `and`, `or`, `xor`, `not`, `cnot`,
+- **Not checked.** Other instructions than `mov`, `add`, `sub`, `mul`, `mad`, `div`, `neg`, `min`, `max`, `popc`, `selp`, `and`, `or`, `xor`, `not`, `cnot`,
   `lop3`, `shf`, `shl` and `shr`;
   whether the assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
@@ -174,8 +207,12 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   `scripts/probes/sub.py`, the cases `to a component under a false guard` and
   `to the first component under a false guard`. For integer `mul`: `scripts/probes/mul.py`,
   the cases of the same two names. For integer `mad`: `scripts/probes/mad.py`, the cases of
+  the same two names. For integer `div`: `scripts/probes/div.py`, the cases of
+  the same two names. For integer `neg`: `scripts/probes/neg.py`, the cases of
   the same two names. For integer `min`: `scripts/probes/min.py`, the cases of
-  the same two names. For `popc`: `scripts/probes/popc.py`, the cases of the same two names. For `and`: `scripts/probes/and.py`, the
+  the same two names. For integer `max`: `scripts/probes/max.py`, the cases of
+  the same two names. For `popc`: `scripts/probes/popc.py`, the cases of the same two names. For `selp`: `scripts/probes/selp.py`, the cases of the same
+  two names. For `and`: `scripts/probes/and.py`, the
   cases of the same two names. For `or`: `scripts/probes/or.py`, the cases of the same two
   names and `to the third component of four under a false guard` and
   `to the last component of four under a false guard`. For `xor`: `scripts/probes/xor.py`,
@@ -188,7 +225,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   For `shl`: `scripts/probes/shl.py`, the cases of the same two names.
   For `shr`: `scripts/probes/shr.py`, the cases of the same two names.
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add`, `sub`, integer `mul`, integer `mad`, integer `min`, `popc`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl` and `shr` answer
+  guard can have; the decoders of `mov`, `add`, `sub`, integer `mul`, integer `mad`, integer `div`, integer `neg`, integer `min`, integer `max`, `popc`, `selp`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl` and `shr` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination
@@ -826,6 +863,15 @@ reaches a device, so a decoder rejects them too:
   caller passed on as an argument (`call-arg-kernel-param`); a component of a vector
   register or a special register as an argument (`call-arg-component`,
   `call-arg-special-register`);
+- a component of a vector register as an operand of integer `div` with the type `.u64` or
+  `.s64`, as the destination or as either source, with a guard or without,
+  with `.v2 .b64`, `.v2 .u64` and `.v2 .s64` registers (`instructions.sh`,
+  `divint-64-component-destination` and the seven after it).
+  `ptxas` gives `div` of a 64-bit type to a subroutine of its own and copies the operands
+  into it as they are written; there it stops at the component ("Parsing error near '.y':
+  syntax error", in a file it calls `<builtin>`). With the 16- and 32-bit types it takes
+  the component. `rem.u64` and `rem.s64` fail in the same way (seen by hand, not a probe
+  yet). `DivRem.wideComponent` has this rule;
 - the comparisons `lo`, `ls`, `hi` and `hs` of `setp` with a signed, bit or floating-point
   type. The spec says they "may be used instead of" `lt`, `le`, `gt`, `ge` "for unsigned
   values" and does not exclude them elsewhere (`instructions.sh`, `setp-lo-s32` and the

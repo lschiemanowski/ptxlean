@@ -1,0 +1,32 @@
+# Integer `max` (9.7.1.14). It takes everything but its header from what `min` (9.7.1.13)
+# wrote for both (PTXLean/Instructions/MinMax.lean), and adds there that `.relu` after the
+# type is `min`'s and not `max`'s (`Dir.reluAfter`).
+definition = PTXLean/Instructions/MaxInt.lean
+shares     = PTXLean/Instructions/MinMax.lean
+tests      = Tests/Instructions/MaxInt.lean Tests/Instructions/MaxIntVectors.lean
+probes     = scripts/probes/max.py
+vectors    = scripts/probes/max-vectors.py
+# The instruction, and then each kind of form the header of MaxInt.lean says the random
+# programs have: each of the eight types the fuzzer's module takes (`.u8x4` and `.s8x4`
+# need `sm_120f`, and are run by the probe), `.relu` with `.s32` and with `.s16x2` (before
+# the type: after it is not PTX for the decoder), a guard, a component of the vector
+# register as destination and as a source, a constant as a source, and a register of a
+# bit-size type.
+fuzz = ^\s*(@!?\S+ )?max\.(relu\.)?[us](16|32|64|16x2) %
+fuzz = ^\s*(@!?\S+ )?max\.u16 %
+fuzz = ^\s*(@!?\S+ )?max\.u32 %
+fuzz = ^\s*(@!?\S+ )?max\.u64 %
+fuzz = ^\s*(@!?\S+ )?max\.s16 %
+fuzz = ^\s*(@!?\S+ )?max\.s32 %
+fuzz = ^\s*(@!?\S+ )?max\.s64 %
+fuzz = ^\s*(@!?\S+ )?max\.u16x2 %
+fuzz = ^\s*(@!?\S+ )?max\.s16x2 %
+fuzz = ^\s*(@!?\S+ )?max\.relu\.s32 %
+fuzz = ^\s*(@!?\S+ )?max\.relu\.s16x2 %
+fuzz = ^\s*@!?\S+ max\.
+fuzz = ^\s*max\.\S+ %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?max\.\S+ %\S+, (\S+, )?%v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?max\.\S+ %\S+, (\S+, )?[-0-9(]
+fuzz = ^\s*(@!?\S+ )?max\.\S+ .*%[bx]
+focus      = maxInt
+device     = yes
