@@ -405,6 +405,29 @@ def genMinInt (pool : Pool) : Gen Stmt := do
   let b ← if ← chance 1 6 then pure a else operand
   return ins "min" mods [dst.atom, a, b] (← genGuard pool dst)
 
+/-- `popc` (9.7.1.15): the two types. `a` is a register of any type of the size of the
+instruction type (`.b32`, `.u32`, `.s32`, `.f32`; `.b64`, `.u64`, `.s64`, `.f64`), with
+`.b32` a component of the vector register among them, or one time in three a constant: an
+integer, of which the instruction reads the low bits, or one time in five the bits of a
+floating-point constant of the size. The destination is a register of an integer or
+bit-size type of 32 bits (`.u32`, `.s32`, `.b32`) or a component of the vector register,
+with either type: "destination d has type .u32". With `.b32` one time in six `a` is the
+destination. -/
+def genPopc (pool : Pool) : Gen Stmt := do
+  let t ← pick Instructions.Popc.types
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let dsts := pool.places.filter fun p => Instructions.Popc.dstType.accepts p.type
+  let const : Gen ConstExpr := do
+    if t == b32 && (← chance 1 5) then
+      return .f32Bits (BitVec.ofNat 32 (← if ← chance 1 2 then pick edges32 else rand (2 ^ 32)))
+    else if t == b64 && (← chance 1 5) then
+      return .f64Bits (BitVec.ofNat 64 (← if ← chance 1 2 then pick edges64 else rand (2 ^ 64)))
+    else genInt
+  let dst ← pick dsts
+  let a ← if t == b32 && (← chance 1 6) then pure dst.atom
+          else if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> const
+  return ins "popc" [typeName t] [dst.atom, a] (← genGuard pool dst)
+
 /-- `and` (9.7.9.1): the four types. The destination and the sources are registers of any
 type of the size of the instruction type, components of the vector register among them
 (with `.b32`), and for `.pred` the predicate registers; a source is a constant one time in
@@ -1153,7 +1176,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("shr", 2, genShr),
     ("mulInt", 2, one genMulInt),
     ("madInt", 2, one genMadInt),
-    ("minInt", 2, one genMinInt) ]
+    ("minInt", 2, one genMinInt),
+    ("popc", 2, one genPopc) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the

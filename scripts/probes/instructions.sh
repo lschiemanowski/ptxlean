@@ -5332,5 +5332,115 @@ probe minint-relu-f32                      err 'min.relu.f32 %f, %f, %f;'
 # COARSE
 probe minint-relu-f16x2                    err 'min.relu.f16x2 %hx, %hx, %hx;'
 
+## popc (9.7.1.15); examples in Tests/Instructions/Popc.lean
+
+# the example of the section, `popc.b32 d, a;`
+probe popc-b32                             ok  'popc.b32 %r, %r2;'
+# the example of the section, `popc.b64 cnt, X;  // cnt is .u32`
+probe popc-b64                             ok  'popc.b64 %r, %d;'
+# `.type = { .b32, .b64 }`, once
+probe popc-no-type                         err 'popc %r, %r;'
+probe popc-u32                             err 'popc.u32 %r, %r;'
+probe popc-s32                             err 'popc.s32 %r, %r;'
+probe popc-u64                             err 'popc.u64 %r, %d;'
+probe popc-s64                             err 'popc.s64 %r, %d;'
+probe popc-b16                             err 'popc.b16 %r, %bh;'
+probe popc-b16-16                          err 'popc.b16 %h, %bh;'
+probe popc-u16                             err 'popc.u16 %h, %h;'
+probe popc-b8                              err 'popc.b8 %r, %b;'
+probe popc-b128                            err 'popc.b128 %r, %q;'
+probe popc-pred                            err 'popc.pred %p, %p;'
+probe popc-f32                             err 'popc.f32 %r, %f;'
+probe popc-type-twice                      err 'popc.b32.b32 %r, %r;'
+probe popc-two-types                       err 'popc.b32.b64 %r, %d;'
+probe popc-sat                             err 'popc.sat.b32 %r, %r;'
+probe popc-cc                              err 'popc.cc.b32 %r, %r;'
+# the destination has type `.u32` whatever the type: a register of an integer or
+# bit-size type of 32 bits (5.2.1)
+probe popc-signed-destination              ok  'popc.b32 %s, %br;'
+probe popc-bits-destination                ok  'popc.b32 %br, %s;'
+probe popc-b64-signed-destination          ok  'popc.b64 %s, %bd;'
+probe popc-b64-bits-destination            ok  'popc.b64 %br, %bd;'
+probe popc-b64-wide-destination            err 'popc.b64 %d, %d;'
+probe popc-b64-wide-bits-destination       err 'popc.b64 %bd, %d;'
+probe popc-wide-destination                err 'popc.b32 %d, %r;'
+probe popc-narrow-destination              err 'popc.b32 %h, %r;'
+probe popc-b64-narrow-destination          err 'popc.b64 %sh, %d;'
+probe popc-float-destination               err 'popc.b32 %f, %r;'
+probe popc-b64-float-destination           err 'popc.b64 %f, %d;'
+probe popc-b64-double-destination          err 'popc.b64 %fd, %d;'
+probe popc-half-destination                err 'popc.b32 %fh, %r;'
+probe popc-half-pair-destination           err 'popc.b32 %hx, %r;'
+probe popc-predicate-destination           err 'popc.b32 %p, %r;'
+# `a` has the type of the instruction: a register of any type of its size (5.2.1)
+probe popc-float-source                    ok  'popc.b32 %r, %f;'
+probe popc-double-source                   ok  'popc.b64 %r, %fd;'
+probe popc-half-pair-source                ok  'popc.b32 %r, %hx;'
+probe popc-signed-source                   ok  'popc.b32 %r, %s;'
+probe popc-b64-unsigned-source             ok  'popc.b64 %r, %d;'
+probe popc-narrow-source                   err 'popc.b32 %r, %h;'
+probe popc-half-source                     err 'popc.b32 %r, %fh;'
+probe popc-wide-source                     err 'popc.b32 %r, %d;'
+probe popc-b64-narrow-source               err 'popc.b64 %r, %r;'
+probe popc-b64-single-source               err 'popc.b64 %r, %f;'
+probe popc-b128-source                     err 'popc.b64 %r, %q;'
+probe popc-predicate-source                err 'popc.b32 %r, %p;'
+probe popc-not-predicate                   err 'popc.b32 %r, !%p;'
+# constants: an integer one, its low bits; a floating-point one of the size, its bits
+probe popc-constant                        ok  'popc.b32 %r, 7;'
+probe popc-negative-constant               ok  'popc.b32 %r, -1;'
+probe popc-constant-too-big                ok  'popc.b32 %r, 4294967299;'
+probe popc-b64-constant                    ok  'popc.b64 %r, 1;'
+probe popc-b64-negative-constant           ok  'popc.b64 %r, -1;'
+probe popc-b64-largest-constant            ok  'popc.b64 %r, 0xffffffffffffffff;'
+probe popc-warp-size                       ok  'popc.b32 %r, WARP_SZ;'
+probe popc-single-constant                 ok  'popc.b32 %r, 0f3F800000;'
+probe popc-double-constant                 ok  'popc.b64 %r, 0d3FF0000000000000;'
+probe popc-decimal-constant                ok  'popc.b64 %r, 1.5;'
+probe popc-decimal-constant-32             err 'popc.b32 %r, 1.5;'
+probe popc-double-constant-32              err 'popc.b32 %r, 0d3FF0000000000000;'
+probe popc-single-constant-64              err 'popc.b64 %r, 0f3F800000;'
+# components of a vector register
+probe popc-component                       ok  'popc.b32 %v.x, %v.y;'
+probe popc-b64-component                   ok  'popc.b64 %v.x, %vd.y;'
+probe popc-float-component-source          ok  'popc.b32 %r, %vf.x;'
+probe popc-float-component-destination     err 'popc.b32 %vf.x, %r;'
+probe popc-b64-wide-component-destination  err 'popc.b64 %vd.x, %d;'
+probe popc-half-component-destination      err 'popc.b32 %vh.x, %r;'
+probe popc-half-component-source           err 'popc.b32 %r, %vh.x;'
+probe popc-vector-register                 err 'popc.b32 %r, %vb;'
+probe popc-vector-destination              err 'popc.b32 %w, %r;'
+probe popc-bucket                          err 'popc.b32 _, %r;'
+probe popc-b64-bucket                      err 'popc.b64 _, %d;'
+probe popc-special-register                err 'popc.b32 %r, %laneid;'
+probe popc-special-register-tid            err 'popc.b32 %r, %tid.x;'
+probe popc-one-operand                     err 'popc.b32 %r;'
+probe popc-three-operands                  err 'popc.b32 %r, %r, %r;'
+probe popc-address-operand                 err 'popc.b32 %r, [%d];'
+probe popc-vector-operand                  err 'popc.b32 %r, {%r};'
+probe popc-variable                        err 'popc.b64 %r, g;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1, 9.7.10.3)
+probe popc-variable-offset                 ok  'popc.b64 %r, g+4;'
+# STRICTER
+probe popc-variable-offset-32              ok  'popc.b32 %r, g+4;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+probe popc-function                        ok  'popc.b64 %r, inc;'
+# STRICTER
+probe popc-function-32                     ok  'popc.b32 %r, inc;'
+# STRICTER
+probe popc-kernel                          ok  'popc.b64 %r, k;'
+# guards
+probe popc-guard                           ok  '@%p popc.b32 %r, %r;'
+probe popc-guard-negated                   ok  '@!%p popc.b64 %r, %d;'
+probe popc-guard-component-source          ok  '@%p popc.b32 %r, %v.y;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/popc.py`).
+probe popc-guard-component                 ok  '@%p popc.b32 %v.y, %r;'
+# DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
+probe popc-guard-first-component           ok  '@%p popc.b32 %v.x, %r;'
+# DEVICE: D1
+probe popc-guard-b64-component             ok  '@!%p popc.b64 %v.w, %d;'
+# the operands are checked before the guard
+probe popc-guard-not-ptx                   err '@%p popc.b32 %v.y, %d;'
+
 rm -rf "$dir"
 exit $fail

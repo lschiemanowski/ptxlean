@@ -30,6 +30,8 @@ import Tests.Instructions.MadInt
 import Tests.Instructions.MadIntVectors
 import Tests.Instructions.MinInt
 import Tests.Instructions.MinIntVectors
+import Tests.Instructions.Popc
+import Tests.Instructions.PopcVectors
 import Tests.Instructions.And
 import Tests.Instructions.AndVectors
 import Tests.Instructions.Or
