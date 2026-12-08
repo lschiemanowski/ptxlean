@@ -70,9 +70,10 @@ the instruction runs. For the NaN an `fma` returns the answer is
 `deviceNaN`. For a half-precision `add` or `mul` with a NaN in an element the answer is
 the whole value as the device has it, with `0x7fff` in that element (`halfWord`). A
 half-precision `add` without `.rn` is logged as the single-precision one is, and the
-model must have its result for a choice of the assembler, one for both elements. The model itself says only that the result is a NaN. For an integer `div` by zero the
-answer is what the device gives there (`divAnswer`): all ones, which `scripts/probes/div.py`
-established for each of the six types and every dividend it ran. For an integer `rem` the
+model must have its result for a choice of the assembler, one for both elements. The model itself says only that the result is a NaN. For an integer `div` the
+answer is what the device gives (`divAnswer`): all ones by zero, which `scripts/probes/div.py`
+established for each of the six types and every dividend it ran, and where the two
+roundings of the quotient differ, the quotient of C, rounded toward zero. For an integer `rem` the
 answer is what the device gives (`remAnswer`): all ones by zero, and where the section
 leaves the sign of the remainder to the machine, the remainder of C (`scripts/probes/rem.py`). For a double-precision
 NaN the device has a second answer where the assembler evaluates the instruction itself,
@@ -412,6 +413,15 @@ A divisor of zero, which the model leaves to the oracle, is made to happen often
 harness answers as the device does, `divAnswer`): one time in ten the divisor is the
 constant 0, and one time in ten a register that `and.bN b, b, 0` has just set to zero.
 
+With a signed type, where the quotient rounded toward zero and the quotient rounded toward
+negative infinity differ, the model asks the oracle which (the harness answers with the
+first, as the device does, `divAnswer`). Random sources of opposite signs make it happen,
+and one time in ten a branch for it is entered, with two arms of equal chance, as in
+`genRemInt`. In the first, a register that `or.bN a, a, -(2^(n-1) - 1)` has just made
+negative and odd is divided by the constant 2: the two quotients always differ. In the
+second, the constant 5 is divided by a register made negative and odd so: the two
+quotients differ unless the register is -1 or -5, where the division is exact.
+
 The smallest signed number divided by -1 has no defined behaviour, and a program with it
 cannot be compared; the generator never makes it, also with registers whose values it does
 not know. With a signed type:
@@ -422,7 +432,10 @@ not know. With a signed type:
   constant that is not the smallest number; elsewhere it is replaced by 7;
 * one time in ten the divisor is the constant -1 on purpose, with a constant dividend
   that is not the smallest number one time in two, else with a register dividend that
-  `or.bN a, a, 1` has just made odd (the smallest number is even). -/
+  `or.bN a, a, 1` has just made odd (the smallest number is even);
+* a register made negative and odd by `or.bN a, a, -(2^(n-1) - 1)` is not the smallest
+  number either (it is odd), and is a dividend only with the divisor 2 and a divisor only
+  with the dividend 5. -/
 def genDivInt (pool : Pool) : Gen (List Stmt) := do
   let t ← pick Instructions.IntArith.types
   let w := t.width
@@ -435,6 +448,9 @@ def genDivInt (pool : Pool) : Gen (List Stmt) := do
   let guard ← genGuard pool dst
   let mk (a b : Atom) : Stmt := ins "div" [typeName t] [dst.atom, a, b] guard
   let minus1 : Atom := .imm (.un .neg (.int 1))
+  -- Sets the bits of the smallest signed number but one, 1 and the sign: negative and odd.
+  let negOdd (x : Place) : Stmt :=
+    ins "or" [bits] [x.atom, x.atom, .imm (.un .neg (.int (2 ^ (w - 1) - 1)))]
   -- A constant dividend that is not the smallest signed number.
   let notMin (e : ConstExpr) : ConstExpr :=
     if constBits t e == some (2 ^ (w - 1)) then .int 5 else e
@@ -450,6 +466,13 @@ def genDivInt (pool : Pool) : Gen (List Stmt) := do
     else
       let a ← pick fits
       return [ins "or" [bits] [a.atom, a.atom, .imm (.int 1)], mk a.atom minus1]
+  else if k == 3 && signed then
+    if ← chance 1 2 then
+      let a ← pick fits
+      return [negOdd a, mk a.atom (.imm (.int 2))]
+    else
+      let b ← pick fits
+      return [negOdd b, mk (.imm (.int 5)) b.atom]
   else
     let a ← operand
     let b ← if ← chance 1 6 then pure a else operand
@@ -2005,13 +2028,17 @@ def pairFits (vs : List FVal) (v : Nat) : Bool :=
     | some e => e == c
     | none   => x.isNaN && FloatFormat.binary32.isNaNCode c
 
-/-- What an RTX 5090 writes for an integer `div` of type `t` by zero
-(`scripts/probes/div.py`, with `ptxas -O0` and `-O3`): all ones, for each of the six types
-and whatever the dividend. The model asks the oracle for a value of the type there and says
-nothing more of it; the harness answers as the device does, so that the comparison of the
-state at the end of a program stays exact. Where the divisor is not zero the oracle is not
-asked, and the answer is dropped. -/
-def divAnswer (t : DataType) : Nat := 2 ^ t.width - 1
+/-- What an RTX 5090 writes for an integer `div` of type `t` with the sources `a` and `b`
+where the model asks the oracle (`scripts/probes/div.py`, with `ptxas -O0` and `-O3`): by
+zero all ones, for each of the six types and whatever the dividend; where the quotient
+rounded toward zero and the quotient rounded toward negative infinity differ, the first,
+the `/` of C (`Instructions.DivInt.truncated`). The model says only that the result is a
+value of the type, or one of the two quotients; the harness answers as the device does, so
+that the comparison of the state at the end of a program stays exact. Where the oracle is
+not asked, the answer is dropped. -/
+def divAnswer (t : DataType) (a b : Nat) : Nat :=
+  if b % 2 ^ t.width == 0 then 2 ^ t.width - 1
+  else (Instructions.DivInt.truncated t (BitVec.ofNat _ a) (BitVec.ofNat _ b)).toNat
 
 /-- What an RTX 5090 writes for an integer `rem` of type `t` with the sources `a` and `b`
 where the model asks the oracle (`scripts/probes/rem.py`, with `ptxas -O0` and `-O3`): by
@@ -2058,7 +2085,8 @@ structure Replay where
   time the instruction runs: an optimizing assembler fuses one instruction in some of
   its executions and not in others (`docs/design.md`, 8.6). For a module assembled
   without the optimizer the only choice is 0, and nothing is asked.
-* At an integer `div` it says what the device writes by zero (`divAnswer`).
+* At an integer `div` it says what the device writes by zero, and which of the two
+  quotients where they differ (`divAnswer`).
 * At an integer `rem` it says what the device writes by zero, and which of the two
   remainders where they differ (`remAnswer`).
 * An instruction under a guard that fails logged nothing, and no entry is used.
@@ -2155,7 +2183,7 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
               { r with log := rest }
         | [] => .error "the device logged fewer results than the model asks for"
     | .addMixed _ => step s [0x7fc00000] r
-    | .divInt f => step s [divAnswer f.t] r
+    | .divInt f => step s [divAnswer f.t (read f.t f.a) (read f.t f.b)] r
     | .remInt f => step s [remAnswer f.t (read f.t f.a) (read f.t f.b)] r
     | .mulHalf f =>
       match Instructions.formatOf f.t with

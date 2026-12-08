@@ -14,31 +14,65 @@ unspecified, machine-specific value."
 
 | Form | | Checked |
 |---|---|---|
-| `div.u16`, `div.u32`, `div.u64`, `div.s16`, `div.s32`, `div.s64` | defined: the quotient of `a` by `b`, signed numbers for a signed type and unsigned ones for an unsigned type, rounded toward zero; by zero a value of the type the oracle chooses; the smallest signed number divided by -1 has no defined behaviour | the device: random programs, and the probe for each of the six forms |
+| `div.u16`, `div.u32`, `div.u64`, `div.s16`, `div.s32`, `div.s64` | defined: the quotient of `a` by `b`, signed numbers for a signed type and unsigned ones for an unsigned type; for a signed type, where the quotient rounded toward zero and the quotient rounded toward negative infinity differ, one of the two that the oracle chooses; by zero a value of the type the oracle chooses; the smallest signed number divided by -1 has no defined behaviour | the device: random programs, and the probe for each of the six forms |
 | with `.u64` or `.s64`, a component of a vector register as the destination or as a source | invalid: `ptxas` refuses it ("Parsing error near '.y': syntax error", in its `<builtin>`), which is narrower than the text of the spec (`DivRem.wideComponent`) | `ptxas` (`scripts/probes/instructions.sh`) |
 | with a 16- or 32-bit type, under a guard, with a component of a vector register as destination | **refused** (`unsupported`), as for `mov`, `add`, `sub`, `mul` and the logic and shift instructions: a guarded write to a component is what the core does not trust (`Sem.guardSafe`; `docs/deviations.md`, D1). Seen for `div` with `.u16`, `.u32`, `.s16` and `.s32`: where the guard is false, the second component of a `.v2` register gets the value of the first; the first component keeps its value, as the spec says, and is refused with the others | the probe records what the device does with the first and the second component of a `.v2` register |
 
 The form, the decoder and the split into the case the text determines, the one it leaves
-to the oracle and the one it leaves undefined are in `Instructions/DivRem.lean`, which this unit wrote for `div`
-and `rem`; the types and the rule for the operands are in `Instructions/IntArith.lean`.
-This file gives the operation, `quotient`, and the instruction its opcode.
+to the oracle and the one it leaves undefined are in `Instructions/DivRem.lean`, which this
+unit wrote for `div` and `rem`, with the program of an operation whose result is left
+between two candidates (`DivRem.execEither`), which the unit of `rem` added there and which
+`div` uses since a follow-up of this unit; the types and the rule for the operands are in
+`Instructions/IntArith.lean`. This file gives the two quotients as the two candidates, and
+the instruction its opcode.
 
 **The quotient.** "The type of the operation" says whether `a` and `b` are read as signed
 or as unsigned numbers, as for the other instructions of the group (5.2.1); the declared
 type of their registers does not. The section says `d = a / b` and no more about the
-rounding. The semantics blocks of the spec are written in the notation of C, whose `/` of
-two integers rounds the quotient toward zero; this is read so (`Int.tdiv`): `div.s32` of
--7 by 2 is -3, of 7 by -2 is -3, of -7 by -2 is 3. The device gives this for every
-combination of the signs of the dividend and the divisor (the probe). Unsigned the
-quotient is the floor, and the two readings do not differ. The quotient of two values of
-the type is again a value of the type, but in one case: the smallest signed number divided
-by -1 (below).
+rounding. The Notes of the next section, integer `rem` (9.7.1.10), say: "The behavior for
+negative numbers is machine-dependent and depends on whether divide rounds toward zero or
+negative infinity." That sentence speaks of how divide rounds, so the machine says how a
+quotient of a negative number is rounded, and the user decided on 2026-12-08 that `div` is
+read with it as `rem` is. The section of `div` itself has no such sentence; until that
+decision the model rounded toward zero only, as the `/` of C, in whose notation the
+semantics are written (9.6). So `div` has two quotients:
+
+* rounded toward zero (`truncated`, `Int.tdiv`), the `/` of C;
+* rounded toward negative infinity (`floored`, `Int.fdiv`).
+
+The two are one value where the division is exact or the dividend and the divisor do not
+have opposite signs; then that value is written, and the oracle is not asked. Where they
+differ (a signed type, a dividend and a divisor of opposite signs, and a division that is
+not exact), the model asks the oracle for a value of the type that is one of the two
+(`Sem.choose` with that test; `DivRem.resultEither`, and `twoWays` says where they differ):
+`div.s32` of -7 by 2 is -3 or -4, of 7 by -2 is -3 or -4, while of -7 by -2 it is 3 and of
+-6 by 3 it is -2. Unsigned there is one quotient, the floor. The quotient of two values of
+the type is again a value of the type, in either reading, but in one case: the smallest
+signed number divided by -1 (below). The device rounds toward zero, for every combination
+of the signs of the dividend and the divisor that was run (the probe): an observation, and
+not the definition.
+
+**The choice is made anew at each execution.** The oracle is asked every time a `div`
+whose two quotients differ is executed, and nothing ties one answer to the next. So the
+model has executions that no machine has: in one program, `div.s32` of -7 by 2 can give -3
+once and -4 the next time, while a machine rounds one way, always. The instruction layer
+has nothing that is fixed for a whole launch to hold "how this machine rounds", and the
+core, which would have to hold it, is locked. What this does is admit more executions than
+a machine with one way of rounding has, not fewer: every execution of a machine that rounds
+toward zero, and every execution of one that rounds toward negative infinity, is an
+execution of the model. So what is proved of every execution of a program in the model
+holds on both machines, which is the safe side. The price is that a statement which needs
+two such results to agree, such as that two `div` of the same operands give the same
+value, or that `div` and `rem` of the same operands make up the dividend, is not provable
+in this model, though it holds on either machine. As for `rem` (`RemInt.lean`).
 
 **What the text does not determine.**
 
+* **The rounding**, where the two quotients differ: the oracle chooses one of the two
+  (above).
 * **A divisor of zero**: "an unspecified, machine-specific value". The oracle is asked for
   a value of `n` bits, for the type of the instruction, of which the model says nothing
-  more (`DivRem.result`). A constant divisor counts with its low `n` bits, so
+  more (`DivRem.resultEither`). A constant divisor counts with its low `n` bits, so
   `div.u16 d, a, 65536` divides by zero.
 * **The smallest signed number divided by -1** (`-2^(n-1) / -1`): the quotient `2^(n-1)` is
   no value of the type. "The semantics are described using C" (9.6), the section gives
@@ -54,25 +88,32 @@ by -1 (below).
   the other signed types. It claims nothing about the device there, and a proof that
   holds of the model does not rest on a value the spec leaves to the machine.
 
-What the device gives in both cases was **observed**, and is not the definition (RTX 5090,
-CUDA 13.2, `ptxas -O0` and `-O3` alike, `scripts/probes/div.py`): by zero all ones,
-`2^n - 1`, for each of the six types and every dividend that was run, also a negative one
-with a signed type (so -1 whatever the sign); and the smallest signed number divided by -1
-gives the smallest signed number, the low `n` bits of `2^(n-1)`. Both from registers and
-from constants, a constant divisor of zero too (`div.s32 d, a, 0` and `div.u64 d, 3, 0`;
+What the device gives in all three cases was **observed**, and is not the definition (RTX
+5090, CUDA 13.2, `ptxas -O0` and `-O3` alike, `scripts/probes/div.py`): where the two
+quotients differ, the quotient rounded toward zero, the `/` of C, for every combination of
+signs that was run; by zero all ones, `2^n - 1`, for each of the six types and every
+dividend that was run, also a negative one with a signed type (so -1 whatever the sign);
+and the smallest signed number divided by -1 gives the smallest signed number, the low `n`
+bits of `2^(n-1)`. Both from registers and from constants, a constant divisor of zero too (`div.s32 d, a, 0` and `div.u64 d, 3, 0`;
 `ptxas` assembles them without a word, with the optimizer and without). The random programs
-teach the answer by zero to the oracle (`Harness/InstrFuzz.lean`, `divAnswer`), so that a
-program with a division by zero can be compared with the device; the comparison is of the
+teach these answers to the oracle (`Harness/InstrFuzz.lean`, `divAnswer`): by zero all
+ones, and where the two quotients differ the one rounded toward zero, so that a program
+with such a `div` can be compared with the device; the comparison is of the
 state at the end of the program, so a result that a later instruction overwrites is not
 compared, and what is shown is that the device gives what was observed, not that the spec
 says so. The probe is what observes each result directly. The random programs never divide
 the smallest signed number by -1 (`genDivInt` says how), since a program without a defined
 behaviour cannot be compared. The vectors (`Tests/Instructions/DivIntVectors.lean`) record
-only cases the text determines.
+the cases in which the oracle is not asked for any value of the type, the ones whose two
+quotients differ among them, and check that the device's result is one of the two
+quotients of the model; that it is the truncated one is the probe's observation, not what
+the spec fixes.
 
 **What the probe ran.** `scripts/probes/div.py`, on an RTX 5090 with the module assembled
 by `ptxas -O0`, compares the device with the section as read in Python, not with the
-model, and the two cases the text does not determine with what was observed. For each of the six forms: every
+model: where the section, read with the Notes of `rem`, allows two quotients, that the
+device gives one of them, and that it is the one rounded toward zero, as observed; the two
+cases the text does not determine with what was observed. For each of the six forms: every
 pair of the values 0, 1, 2, 3, `2^(n/2) - 1`, `2^(n/2)`, `2^(n/2) + 1`, `2^(n-1) - 1`,
 `2^(n-1)`, `2^(n-1) + 1`, `2^n - 1`, `2^n - 2`, `0xaaaa...`, `0x5555...`, and the low `n`
 bits of `0xdeadbeefcafef00d` and `0x0123456789abcdef`, from registers (256 pairs of each
@@ -89,17 +130,25 @@ register of the bit-size type that a floating-point instruction wrote (`ld.globa
 of zero; with the 16- and 32-bit types a component of a `.v2` register as destination,
 first and second, with a guard and without, and as the sources; the destination as the
 dividend and as the divisor; one register as both sources. The device gives what the
-section says, or in the two cases it does not determine what was observed, for every case
+section allows, or in the two cases it does not determine what was observed, for every case
 but the four of D1. With the optimizer on (`div.py -O3`) it gives the same. `scripts/probes/div-vectors.py`
 writes what the device gives into `Tests/Instructions/DivIntVectors.lean` for the cases in
-which the instruction is executed, whose form the model defines and whose result the text
-determines: there the model's result is checked against every row, a constant read as the
-model reads it (`Const.toBits?`). `Tests/Instructions/DivInt.lean` has examples chosen by
+which the instruction is executed, whose form the model defines and in which the oracle is
+not asked for any value of the type: there every row is checked to be a result the model
+allows, the one quotient or one of the two, a constant read as the model reads it
+(`Const.toBits?`). `Tests/Instructions/DivInt.lean` has examples chosen by
 hand. Random programs are those of `lake exe instrfuzz`, which has the six forms, registers
 of the integer and bit-size types of the sizes, components of the `.v4 .u32` register as
 the destination and as the sources (with `.u32` and `.s32`), integer constants as either
 source, a divisor of zero as a constant and in a register, with a signed type a divisor of
--1 (with a dividend that is not the smallest number), and guards.
+-1 (with a dividend that is not the smallest number), with a signed type quotients whose two
+roundings differ, and guards. These come from random sources of opposite signs, and from a
+branch of `genDivInt` for them, entered one time in ten with a signed type, as `genRemInt`
+has it: one of its two arms (a register made negative and odd, by the constant 2) always
+gives two different quotients; the other (the constant 5 by a register made negative and
+odd) does unless the register is -1 or -5, where the division is exact. Nothing counts the
+executed `div` whose two quotients differ in the gate's run; the manifest counts the lines
+of each arm, which a random constant 2 or 5 can match too.
 
 **A guard that does not hold** is compared with the spec by the probe, and not with the
 model. The random programs have `div` under a guard, plain and negated, and a program that
@@ -150,8 +199,8 @@ defined. Every other `div` is this file's, and is integer `div` or not PTX: `div
 is not PTX.
 
 The model is of a module assembled without the optimizer (`docs/design.md`, 9.1). On the
-cases of the probe the device gave the same with the optimizer on, the two cases the text
-does not determine among them.
+cases of the probe the device gave the same with the optimizer on, the cases the text does
+not determine and the rounding where the two quotients differ among them.
 -/
 
 @[expose] public section
@@ -183,46 +232,94 @@ def decode (i : LInstr) : Except DecodeError Form := DivRem.decode "div" i
 
 def features (f : Form) : List Feature := DivRem.features f
 
-/-- The quotient of `x` by `y`, rounded toward zero: of the two read as signed numbers for a
-signed type, and as unsigned ones otherwise. -/
-def quotient (t : DataType) (x y : BitVec t.width) : BitVec t.width :=
+/-- The quotient of `x` by `y` rounded toward zero, the `/` of C: of the two read as signed
+numbers for a signed type, and as unsigned ones otherwise. -/
+def truncated (t : DataType) (x y : BitVec t.width) : BitVec t.width :=
   if t.elem.isSignedInt then BitVec.ofInt _ (x.toInt.tdiv y.toInt)
   else BitVec.ofNat _ (x.toNat / y.toNat)
 
-def exec (f : Form) : Prog Eff Control := DivRem.exec "div" quotient f
+/-- The quotient of `x` by `y` rounded toward negative infinity: of the two read as signed
+numbers for a signed type, and as unsigned ones otherwise, where it is `truncated`. -/
+def floored (t : DataType) (x y : BitVec t.width) : BitVec t.width :=
+  if t.elem.isSignedInt then BitVec.ofInt _ (x.toInt.fdiv y.toInt)
+  else BitVec.ofNat _ (x.toNat / y.toNat)
+
+/-- The two quotients differ: the machine says how divide rounds (the Notes of `rem`, read
+for `div` as well). -/
+def twoWays (t : DataType) (x y : BitVec t.width) : Bool :=
+  DivRem.differ truncated floored t x y
+
+/-- The program of `div.t d, a, b`: the shared program of an operation with two candidate
+results, the two quotients (`DivRem.execEither`). Where the text determines the result and
+the two quotients agree, it is written; where they differ, a value the oracle chooses among
+the two; by zero a value of the type the oracle chooses; the smallest signed number divided
+by -1 has no defined behaviour. -/
+def exec (f : Form) : Prog Eff Control := DivRem.execEither "div" truncated floored f
 
 /-- What the decoder accepts is well typed. -/
 theorem typed_of_decode {i : LInstr} {f : Form} (h : decode i = .ok f) : f.typed = true :=
   DivRem.typed_of_decode h
 
+/-- Unsigned there is one quotient. -/
+theorem twoWays_unsigned {t : DataType} (h : t.elem.isSignedInt = false) (x y : BitVec t.width) :
+    twoWays t x y = false := by
+  simp [twoWays, DivRem.differ, truncated, floored, h]
+
+variable {d : Decls} {id : ThreadId} {s : Exec}
+
 /-- **What `div` does where the text determines it.** If the sources read as `x` and `y`,
-`y` is not zero, the two are not the smallest signed number and -1, and the destination
-can be written, the program has one behaviour: the destination is set to the quotient,
-nothing else changes, and control goes on to the next instruction. -/
-theorem behaves_exec {d : Decls} {id : ThreadId} {s : Exec} (f : Form) {x y : BitVec f.t.width}
+`y` is not zero, the two are not the smallest signed number and -1, the two quotients are
+one value, and the destination can be written, the program has one behaviour: the
+destination is set to the quotient, nothing else changes, and control goes on to the next
+instruction. The oracle is not asked. -/
+theorem behaves_exec (f : Form) {x y : BitVec f.t.width}
     (ha : Interp.Reads d id f.t f.a s x) (hb : Interp.Reads d id f.t f.b s y)
-    (hdet : DivRem.determined f.t x y = true) (hw : Interp.Writes d id f.t f.dst s) :
+    (hdet : DivRem.determined f.t x y = true) (hone : twoWays f.t x y = false)
+    (hw : Interp.Writes d id f.t f.dst s) :
     Interp.Behaves d id (exec f) s
-      (.ok (.next, Interp.setDest id f.t f.dst (quotient f.t x y) s)) :=
-  DivRem.behaves_determined "div" quotient f ha hb hdet hw
+      (.ok (.next, Interp.setDest id f.t f.dst (truncated f.t x y) s)) :=
+  DivRem.behaves_agree "div" truncated floored f ha hb hdet hone hw
+
+/-- **Where the two quotients differ**: the oracle is asked for `t.width` bits, and with an
+answer `v` that is one of the two quotients the program has one behaviour: the destination
+is set to `v`, with that answer used up, nothing else changes, and control goes on to the
+next instruction. -/
+theorem behaves_exec_twoWays (f : Form) {x y v : BitVec f.t.width} {s' : Exec}
+    (ha : Interp.Reads d id f.t f.a s x) (hb : Interp.Reads d id f.t f.b s y)
+    (hdet : DivRem.determined f.t x y = true) (htwo : twoWays f.t x y = true)
+    (hask : Interp.ask (.bits f.t.width) s = .ok (v, s'))
+    (hv : v = truncated f.t x y ∨ v = floored f.t x y)
+    (hw : Interp.Writes d id f.t f.dst s) :
+    Interp.Behaves d id (exec f) s (.ok (.next, Interp.setDest id f.t f.dst v s')) :=
+  DivRem.behaves_either "div" truncated floored f ha hb hdet htwo hask hv hw
+
+/-- **Where the two quotients differ, nothing else is a result**: an answer of the oracle
+that is neither quotient is no behaviour, whatever follows. -/
+theorem not_behaves_exec_twoWays (f : Form) {x y v : BitVec f.t.width} {s' : Exec}
+    (ha : Interp.Reads d id f.t f.a s x) (hb : Interp.Reads d id f.t f.b s y)
+    (hdet : DivRem.determined f.t x y = true) (htwo : twoWays f.t x y = true)
+    (hask : Interp.ask (.bits f.t.width) s = .ok (v, s'))
+    (hv : ¬ (v = truncated f.t x y ∨ v = floored f.t x y))
+    (out : Except Failure (Control × Exec)) :
+    ¬ Interp.Behaves d id (exec f) s out :=
+  DivRem.not_behaves_either "div" truncated floored f ha hb hdet htwo hask hv out
 
 /-- **What `div` does by zero.** The oracle is asked for a value of the type, and with its
 answer `v` the program has one behaviour: the destination is set to `v`, nothing else
 changes, and control goes on to the next instruction. -/
-theorem behaves_exec_byZero {d : Decls} {id : ThreadId} {s s' : Exec} (f : Form)
-    {x v : BitVec f.t.width}
+theorem behaves_exec_byZero (f : Form) {x v : BitVec f.t.width} {s' : Exec}
     (ha : Interp.Reads d id f.t f.a s x) (hb : Interp.Reads d id f.t f.b s 0)
-    (hask : Interp.ask (.bits f.t.width) s = .ok (v, s')) (hw : Interp.Writes d id f.t f.dst s) :
+    (hask : Interp.ask (.bits f.t.width) s = .ok (v, s'))
+    (hw : Interp.Writes d id f.t f.dst s) :
     Interp.Behaves d id (exec f) s (.ok (.next, Interp.setDest id f.t f.dst v s')) :=
-  DivRem.behaves_byZero "div" quotient f ha hb hask hw
+  DivRem.behaves_either_byZero "div" truncated floored f ha hb hask hw
 
 /-- **The smallest signed number divided by -1 has no defined behaviour.** -/
-theorem behaves_exec_overflow {d : Decls} {id : ThreadId} {s : Exec} (f : Form)
-    {x y : BitVec f.t.width}
+theorem behaves_exec_overflow (f : Form) {x y : BitVec f.t.width}
     (ha : Interp.Reads d id f.t f.a s x) (hb : Interp.Reads d id f.t f.b s y)
     (hov : DivRem.overflows f.t x y = true) :
     Interp.Behaves d id (exec f) s (.error (.undefined (DivRem.overflowReason "div"))) :=
-  DivRem.behaves_overflow "div" quotient f ha hb hov
+  DivRem.behaves_either_overflow "div" truncated floored f ha hb hov
 
 /-- The cases the text does not determine are a divisor of zero, and for a signed type the
 smallest number and -1. -/

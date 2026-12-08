@@ -147,7 +147,7 @@ theorem calm_madInt : ∀ f, Calm (MadInt.exec f) := by
   intro f; unfold MadInt.exec; calm
 
 theorem calm_divInt : ∀ f, Calm (DivInt.exec f) := by
-  intro f; unfold DivInt.exec DivRem.exec DivRem.result; calm
+  intro f; unfold DivInt.exec DivRem.execEither DivRem.resultEither; calm
 
 theorem calm_remInt : ∀ f, Calm (RemInt.exec f) := by
   intro f; unfold RemInt.exec DivRem.execEither DivRem.resultEither; calm
