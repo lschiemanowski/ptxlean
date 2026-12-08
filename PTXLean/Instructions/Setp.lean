@@ -35,6 +35,9 @@ operand": `t = (a CmpOp b) ? 1 : 0; p = BoolOp(t, c); q = BoolOp(!t, c)`. "The s
 | a guard with the bit bucket as first destination (`@g setp.lt.u32 _, a, b`, `@g setp.lt.u32 _\|q, a, b`) | **refused** (`unsupported`): `ptxas` crashes on it (`docs/deviations.md`, A11), so no program with it reaches a device | `ptxas` (`scripts/probes/instructions.sh`) |
 | `.f16`, `.f16x2`, `.bf16`, `.bf16x2` | **not defined** (`unsupported`): half-precision `setp` is section 9.7.8.2, a unit of its own. Its forms are told apart from what is not PTX all the same: the floating-point comparisons only, `.ftz` with `.f16` and `.f16x2` only, registers of the type as sources, one destination for a scalar type and the pair for a type with two lanes, and the modifiers in the order of its syntax, which is that of this section | `ptxas` |
 
+The types are those of the group, `CompareSelect.types` (`Instructions/CompareSelect.lean`);
+the comparisons, the form, its decoder and its program are this file's.
+
 **The comparisons.** Which comparison goes with which type is what the Notes say. "The
 signed and unsigned comparison operators are eq, ne, lt, le, gt, ge. For unsigned values,
 the comparison operators lo, ls, hi, and hs for lower, lower-or-same, higher, and
