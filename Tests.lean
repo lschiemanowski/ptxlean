@@ -28,8 +28,16 @@ import Tests.Instructions.MulInt
 import Tests.Instructions.MulIntVectors
 import Tests.Instructions.MadInt
 import Tests.Instructions.MadIntVectors
+import Tests.Instructions.DivInt
+import Tests.Instructions.DivIntVectors
+import Tests.Instructions.Neg
+import Tests.Instructions.NegVectors
 import Tests.Instructions.MinInt
 import Tests.Instructions.MinIntVectors
+import Tests.Instructions.MaxInt
+import Tests.Instructions.MaxIntVectors
+import Tests.Instructions.Popc
+import Tests.Instructions.PopcVectors
 import Tests.Instructions.Clz
 import Tests.Instructions.ClzVectors
 import Tests.Instructions.And
@@ -81,6 +89,8 @@ import Tests.Instructions.St
 import Tests.Instructions.Ret
 import Tests.Instructions.Bra
 import Tests.Instructions.Setp
+import Tests.Instructions.Selp
+import Tests.Instructions.SelpVectors
 import Tests.Instructions.Call
 import Tests.Instructions.Fma
 import Tests.Instructions.FmaVectors

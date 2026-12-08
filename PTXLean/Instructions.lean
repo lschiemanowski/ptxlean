@@ -10,8 +10,12 @@ public import PTXLean.Instructions.Sub
 public import PTXLean.Instructions.IntArith
 public import PTXLean.Instructions.MulInt
 public import PTXLean.Instructions.MadInt
+public import PTXLean.Instructions.DivInt
 public import PTXLean.Instructions.MinMax
+public import PTXLean.Instructions.Neg
 public import PTXLean.Instructions.MinInt
+public import PTXLean.Instructions.MaxInt
+public import PTXLean.Instructions.Popc
 public import PTXLean.Instructions.Clz
 public import PTXLean.Instructions.LogicShift
 public import PTXLean.Instructions.And
@@ -43,6 +47,8 @@ public import PTXLean.Instructions.Ld
 public import PTXLean.Instructions.St
 public import PTXLean.Instructions.Bra
 public import PTXLean.Instructions.Setp
+public import PTXLean.Instructions.CompareSelect
+public import PTXLean.Instructions.Selp
 public import PTXLean.Instructions.Call
 public import PTXLean.Instructions.Floats
 public import PTXLean.Instructions.Fma
@@ -67,8 +73,8 @@ Instruction definitions, written against the interface in `PTXLean.Core`. See
 `docs/design.md`, 8.3.
 
 * One file for each instruction or family of instructions: `Instructions/Mov.lean`,
-  `Add.lean`, `Sub.lean`, `MulInt.lean`, `MadInt.lean`, `MinInt.lean`, `Clz.lean`, `And.lean`, `Or.lean`, `Xor.lean`, `Not.lean`, `Cnot.lean`, `Lop3.lean`, `Shf.lean`, `Shl.lean`, `Shr.lean`, `Addc.lean`, `Subc.lean`, `Cvt.lean`, `Szext.lean`, `Atom.lean`, `CpAsync.lean`, `Mbarrier.lean`, `Fence.lean`, `Trap.lean`, `Discard.lean`, `Stack.lean`, `Activemask.lean`, `Bar.lean`, `AddFloat.lean`, `AddHalf.lean`, `AddMixed.lean`, `Ld.lean`, `St.lean`, `Ret.lean`,
-  `Bra.lean`, `Setp.lean`, `Call.lean`, `Fma.lean`, `Rcp.lean`, `Mul.lean`, `MulHalf.lean`,
+  `Add.lean`, `Sub.lean`, `MulInt.lean`, `MadInt.lean`, `DivInt.lean`, `Neg.lean`, `MinInt.lean`, `MaxInt.lean`, `Popc.lean`, `Clz.lean`, `And.lean`, `Or.lean`, `Xor.lean`, `Not.lean`, `Cnot.lean`, `Lop3.lean`, `Shf.lean`, `Shl.lean`, `Shr.lean`, `Addc.lean`, `Subc.lean`, `Cvt.lean`, `Szext.lean`, `Atom.lean`, `CpAsync.lean`, `Mbarrier.lean`, `Fence.lean`, `Trap.lean`, `Discard.lean`, `Stack.lean`, `Activemask.lean`, `Bar.lean`, `AddFloat.lean`, `AddHalf.lean`, `AddMixed.lean`, `Ld.lean`, `St.lean`, `Ret.lean`,
+  `Bra.lean`, `Setp.lean`, `Selp.lean`, `Call.lean`, `Fma.lean`, `Rcp.lean`, `Mul.lean`, `MulHalf.lean`,
   `Shfl.lean`, `Vote.lean`, `Mma.lean`, `MmaFloat.lean`. The header of each says which part of
   the instruction it defines and how it was checked. An instruction is one of the spec's:
   integer, floating-point, half-precision and mixed-precision `add` have one opcode and a
@@ -88,6 +94,9 @@ Instruction definitions, written against the interface in `PTXLean.Core`. See
 * `Instructions/LogicShift.lean`: what the logic and shift instructions (9.7.9) share:
   their types, the rule for their operands, and the form of an instruction with two
   sources of its type.
+* `Instructions/CompareSelect.lean`: what the comparison and selection instructions
+  (9.7.7, 9.7.8) share: their types, and the form of an instruction that selects one of
+  two sources by a third.
 * `Instructions/Set.lean`: the files put together into one instruction set.
 * `Instructions/Calls.lean`: the rules of 7.1 around calls, which are about more than one
   instruction, and `Instructions.check`, the check of a module for this instruction set.
