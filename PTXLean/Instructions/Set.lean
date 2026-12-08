@@ -46,6 +46,7 @@ public import PTXLean.Instructions.Selp
 public import PTXLean.Instructions.Call
 public import PTXLean.Instructions.Fma
 public import PTXLean.Instructions.Rcp
+public import PTXLean.Instructions.Sqrt
 public import PTXLean.Instructions.Mul
 public import PTXLean.Instructions.MulHalf
 public import PTXLean.Instructions.Shfl
@@ -60,7 +61,7 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), floating-point `add` (9.7.3.3), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), floating-point `add` (9.7.3.3), `sqrt` (9.7.3.15), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `fma`, `rcp`, `shfl.sync`, `mma.sync` with integer
@@ -152,6 +153,7 @@ inductive Form where
   | call (f : Call.Form)
   | fma (f : Fma.Form)
   | rcp (f : Rcp.Form)
+  | sqrt (f : Sqrt.Form)
   | mul (f : Mul.Form)
   | mulHalf (f : MulHalf.Form)
   | shfl (f : Shfl.Form)
@@ -215,6 +217,7 @@ def Form.typed : Form → Bool
   | .call _ => true
   | .fma f => f.typed
   | .rcp f => f.typed
+  | .sqrt f => f.typed
   | .mul f => f.typed
   | .mulHalf f => f.typed
   | .shfl f => f.typed
@@ -335,6 +338,7 @@ def entries : List Entry :=
       (fun h => MulHalf.typed_of_decode h),
     .of (·.opcode == "fma") Fma.decode .fma (fun h => Fma.typed_of_decode h),
     .of (·.opcode == "rcp") Rcp.decode .rcp (fun h => Rcp.typed_of_decode h),
+    .of (·.opcode == "sqrt") Sqrt.decode .sqrt (fun h => Sqrt.typed_of_decode h),
     -- 9.7.7: comparison and selection.
     .of (·.opcode == "setp") Setp.decode .setp (fun h => Setp.typed_of_decode h),
     .of (·.opcode == "selp") Selp.decode .selp (fun h => Selp.typed_of_decode h),
@@ -454,6 +458,7 @@ def features : Form → List Feature
   | .call f => Call.features f
   | .fma f => Fma.features f
   | .rcp f => Rcp.features f
+  | .sqrt f => Sqrt.features f
   | .mul f => Mul.features f
   | .mulHalf f => MulHalf.features f
   | .shfl f => Shfl.features f
@@ -518,6 +523,7 @@ def exec : Form → Prog Eff Control
   | .call f => Call.exec f
   | .fma f => Fma.exec f
   | .rcp f => Rcp.exec f
+  | .sqrt f => Sqrt.exec f
   | .mul f => Mul.exec f
   | .mulHalf f => MulHalf.exec f
   | .shfl f => Shfl.exec f

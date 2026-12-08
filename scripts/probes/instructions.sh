@@ -1605,6 +1605,119 @@ probe rcp-approx-ftz-f64-constant        ok  'rcp.approx.ftz.f64 %fd, 2.0;'
 probe rcp-approx-ftz-f64-component       ok  'rcp.approx.ftz.f64 %vd.x, %fd;'
 probe rcp-cc                             err 'rcp.rn.cc.f32 %f, %f;'
 
+## sqrt (9.7.3.15); examples in Tests/Instructions/Sqrt.lean
+
+probe sqrt-approx                        ok  'sqrt.approx.f32 %f, %f;'
+probe sqrt-approx-ftz                    ok  'sqrt.approx.ftz.f32 %f, %f;'
+probe sqrt-rn                            ok  'sqrt.rn.f32 %f, %f;'
+probe sqrt-rz                            ok  'sqrt.rz.f32 %f, %f;'
+probe sqrt-rm                            ok  'sqrt.rm.f32 %f, %f;'
+probe sqrt-rp                            ok  'sqrt.rp.f32 %f, %f;'
+probe sqrt-rn-ftz                        ok  'sqrt.rn.ftz.f32 %f, %f;'
+probe sqrt-rp-ftz                        ok  'sqrt.rp.ftz.f32 %f, %f;'
+probe sqrt-f64                           ok  'sqrt.rn.f64 %fd, %fd;'
+probe sqrt-f64-rz                        ok  'sqrt.rz.f64 %fd, %fd;'
+probe sqrt-f64-rm                        ok  'sqrt.rm.f64 %fd, %fd;'
+probe sqrt-f64-rp                        ok  'sqrt.rp.f64 %fd, %fd;'
+# STRICTER: the syntax of the section has the modifiers in the order `.approx` or `.rnd`, `.ftz`, the type
+probe sqrt-modifier-order                ok  'sqrt.ftz.approx.f32 %f, %f;'
+# STRICTER
+probe sqrt-type-first                    ok  'sqrt.f32.approx %f, %f;'
+# STRICTER
+probe sqrt-ftz-after-type                ok  'sqrt.approx.f32.ftz %f, %f;'
+# STRICTER
+probe sqrt-ftz-before-rounding           ok  'sqrt.ftz.rn.f32 %f, %f;'
+# STRICTER
+probe sqrt-rounding-after-type           ok  'sqrt.f32.rn %f, %f;'
+# STRICTER
+probe sqrt-reversed                      ok  'sqrt.f32.ftz.rz %f, %f;'
+# STRICTER
+probe sqrt-f64-rounding-after-type       ok  'sqrt.f64.rp %fd, %fd;'
+probe sqrt-f64-ftz                       err 'sqrt.rn.ftz.f64 %fd, %fd;'
+probe sqrt-approx-f64                    err 'sqrt.approx.f64 %fd, %fd;'
+probe sqrt-approx-ftz-f64                err 'sqrt.approx.ftz.f64 %fd, %fd;'
+probe sqrt-no-mode                       err 'sqrt.f32 %f, %f;'
+probe sqrt-no-mode-f64                   err 'sqrt.f64 %fd, %fd;'
+probe sqrt-no-mode-ftz                   err 'sqrt.ftz.f32 %f, %f;'
+probe sqrt-approx-rounded                err 'sqrt.approx.rn.f32 %f, %f;'
+# STRICTER: the syntax of the section has `.approx` once
+probe sqrt-approx-twice                  ok  'sqrt.approx.approx.f32 %f, %f;'
+# STRICTER
+probe sqrt-approx-ftz-approx             ok  'sqrt.approx.ftz.approx.f32 %f, %f;'
+probe sqrt-ftz-twice                     err 'sqrt.approx.ftz.ftz.f32 %f, %f;'
+probe sqrt-rn-ftz-twice                  err 'sqrt.rn.ftz.ftz.f32 %f, %f;'
+probe sqrt-rounding-twice                err 'sqrt.rn.rn.f32 %f, %f;'
+probe sqrt-two-roundings                 err 'sqrt.rn.rz.f32 %f, %f;'
+probe sqrt-rna                           err 'sqrt.rna.f32 %f, %f;'
+probe sqrt-approx-sat                    err 'sqrt.approx.sat.f32 %f, %f;'
+probe sqrt-rn-sat                        err 'sqrt.rn.sat.f32 %f, %f;'
+probe sqrt-full                          err 'sqrt.full.f32 %f, %f;'
+probe sqrt-relu                          err 'sqrt.approx.relu.f32 %f, %f;'
+probe sqrt-satfinite                     err 'sqrt.approx.satfinite.f32 %f, %f;'
+probe sqrt-cc                            err 'sqrt.rn.cc.f32 %f, %f;'
+probe sqrt-f16                           err 'sqrt.rn.f16 %fh, %fh;'
+probe sqrt-approx-f16                    err 'sqrt.approx.f16 %fh, %fh;'
+probe sqrt-bf16                          err 'sqrt.approx.bf16 %bh, %bh;'
+probe sqrt-f16x2                         err 'sqrt.approx.f16x2 %hx, %hx;'
+probe sqrt-f32x2                         err 'sqrt.rn.f32x2 %bd, %bd;'
+probe sqrt-integer-type                  err 'sqrt.approx.u32 %r, %r;'
+probe sqrt-bits-type                     err 'sqrt.approx.b32 %br, %br;'
+probe sqrt-type-twice                    err 'sqrt.approx.f32.f32 %f, %f;'
+probe sqrt-bits-registers                ok  'sqrt.approx.f32 %br, %br;'
+probe sqrt-bits-source                   ok  'sqrt.rn.f32 %f, %br;'
+probe sqrt-f64-bits                      ok  'sqrt.rn.f64 %bd, %bd;'
+probe sqrt-integer-destination           err 'sqrt.approx.f32 %r, %f;'
+probe sqrt-integer-source                err 'sqrt.approx.f32 %f, %r;'
+probe sqrt-signed-source                 err 'sqrt.rn.f32 %f, %s;'
+probe sqrt-double-source                 err 'sqrt.approx.f32 %f, %fd;'
+probe sqrt-double-destination            err 'sqrt.approx.f32 %fd, %f;'
+probe sqrt-f64-integer-source            err 'sqrt.rn.f64 %fd, %d;'
+probe sqrt-f64-single-source             err 'sqrt.rn.f64 %fd, %f;'
+probe sqrt-constant                      ok  'sqrt.approx.f32 %f, 2.0;'
+probe sqrt-hex-constant                  ok  'sqrt.rn.f32 %f, 0f40000000;'
+probe sqrt-double-constant               ok  'sqrt.approx.f32 %f, 0d4000000000000000;'
+probe sqrt-integer-constant              err 'sqrt.approx.f32 %f, 2;'
+# STRICTER: a single-precision constant where a double is expected; such a constant keeps its 32-bit value (4.5.2)
+probe sqrt-single-constant-f64           ok  'sqrt.rn.f64 %fd, 0f40000000;'
+probe sqrt-constant-f64                  ok  'sqrt.rn.f64 %fd, 2.0;'
+probe sqrt-hex-constant-f64              ok  'sqrt.rz.f64 %fd, 0d4000000000000000;'
+probe sqrt-component-source              ok  'sqrt.approx.f32 %f, %vf.x;'
+probe sqrt-component-destination         ok  'sqrt.approx.f32 %vf.y, %f;'
+probe sqrt-component-destination-v4      ok  'sqrt.rn.f32 %vf.w, %f;'
+probe sqrt-bits-component-destination    ok  'sqrt.rn.ftz.f32 %vb.y, %br;'
+probe sqrt-f64-component-destination     ok  'sqrt.rn.f64 %vd.y, %fd;'
+probe sqrt-f64-component-source          ok  'sqrt.rn.f64 %fd, %vd.x;'
+# `ptxas` takes no component of a vector register in `sqrt.{rz,rm,rp}.f64`, which it treats as a call; the model follows it
+probe sqrt-f64-directed-component-source err 'sqrt.rm.f64 %fd, %vd.x;'
+probe sqrt-f64-directed-component-destination err 'sqrt.rz.f64 %vd.y, %fd;'
+probe sqrt-f64-directed-bits-component  err 'sqrt.rp.f64 %vd.x, %bd;'
+probe sqrt-f64-directed-constant        ok  'sqrt.rm.f64 %fd, 2.0;'
+probe sqrt-f64-directed-bits            ok  'sqrt.rp.f64 %bd, %bd;'
+probe sqrt-f64-directed-guard           ok  '@%p sqrt.rz.f64 %fd, %fd;'
+# DEVICE: D1. Under a guard that does not hold the device writes the first component into the second (`scripts/probes/sqrt.py`).
+probe sqrt-component-destination-guard   ok  '@%p sqrt.approx.f32 %vf.y, %f;'
+# DEVICE: D1. The first component keeps its value on the device, and is refused with the others (`Sem.guardSafe`).
+probe sqrt-component-destination-guard-first ok '@!%p sqrt.rn.f32 %vf.x, %f;'
+# DEVICE: D1
+probe sqrt-f64-component-destination-guard ok '@%p sqrt.rn.f64 %vd.y, %fd;'
+probe sqrt-vector                        err 'sqrt.approx.f32 %f, %vf;'
+probe sqrt-bucket                        err 'sqrt.approx.f32 _, %f;'
+probe sqrt-special-register              err 'sqrt.approx.f32 %f, %laneid;'
+probe sqrt-special-bits-register         err 'sqrt.approx.f32 %f, %envreg0;'
+probe sqrt-one-operand                   err 'sqrt.approx.f32 %f;'
+probe sqrt-three-operands                err 'sqrt.approx.f32 %f, %f, %f;'
+probe sqrt-address-operand               err 'sqrt.approx.f32 %f, [g];'
+probe sqrt-variable                      err 'sqrt.approx.f32 %f, g;'
+# STRICTER: the name of a device function as a source; the spec has it in `call` and `mov` (6.4.4)
+probe sqrt-function                      ok  'sqrt.approx.f32 %f, inc;'
+# STRICTER: the name of the kernel
+probe sqrt-kernel                        ok  'sqrt.rn.f64 %fd, k;'
+probe sqrt-f64-directed-function        err 'sqrt.rm.f64 %fd, inc;'
+# STRICTER: `.pred` as a modifier, which the syntax does not have
+probe sqrt-pred-modifier                 ok  'sqrt.approx.pred.f32 %f, %f;'
+probe sqrt-guard                         ok  '@%p sqrt.rn.f32 %f, %f;'
+probe sqrt-negated-guard                 ok  '@!%p sqrt.approx.f32 %f, %f;'
+
 ## mul, floating point (9.7.3.5)
 
 # without a rounding modifier: its product may be fused with a later addition

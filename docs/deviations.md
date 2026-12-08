@@ -146,6 +146,14 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     sum is written to the component, with the others kept, and with the guard false `v.x`
     keeps its value. A scalar destination keeps its value where the guard is false, also
     where it is the first source.
+  - `sqrt` (2026-12-08, with `ptxas -O0`): `@q sqrt.t v.y, a` with `q` false leaves the value
+    of `v.x` in `v.y`, for `sqrt.approx.f32`, `sqrt.approx.ftz.f32`, `sqrt.rn.f32` and
+    `sqrt.rp.ftz.f32` with a `.v2 .f32` register, and in `v.z` and `v.w` of a `.v4 .f32`
+    register with the same four, and for `sqrt.rn.f64` with a `.v2 .f64` register
+    (`scripts/probes/sqrt.py`). With the guard true the root is written to the component,
+    with the others kept, and with the guard false `v.x` keeps its value. A scalar
+    destination keeps its value where the guard is false, also where it is the source.
+    `sqrt.{rz,rm,rp}.f64` takes no component (section 4).
   - `selp` (2026-12-08, with `ptxas -O0` and with the optimizer on): `@q selp.t v.y, a, b, c`
     with `q` false leaves the value of `v.x` in `v.y`, for each of the eleven types, with
     `c` true and with `c` false, with a `.v2` register of the type and of each other type
@@ -903,6 +911,15 @@ example in Lean, and the core rejects the module:
   for `add.f64`, whose 32 bits the device reads extended with zeros
   (`addf-single-constant-f64`, `addf-single-constant-f64-unrounded`;
   `scripts/probes/add-float.py`).
+- `scripts/probes/instructions.sh`, on `sqrt` (9.7.3.15): `.approx` twice
+  (`sqrt-approx-twice`, `sqrt-approx-ftz-approx`); the modifiers in another order than the
+  syntax's, `.approx` or `.rnd`, `.ftz`, the type (`sqrt-modifier-order`, `sqrt-type-first`,
+  `sqrt-ftz-after-type`, `sqrt-ftz-before-rounding`, `sqrt-rounding-after-type`,
+  `sqrt-reversed`, `sqrt-f64-rounding-after-type`); `.pred` as a modifier
+  (`sqrt-pred-modifier`); the name of a device function or of the kernel as the source
+  (`sqrt-function`, `sqrt-kernel`); and a single-precision constant for `sqrt.rnd.f64`, whose
+  32 bits the device reads extended with zeros (`sqrt-single-constant-f64`;
+  `scripts/probes/sqrt.py`).
 
 - `scripts/probes/gating.py`, on versions: `cp.async` with `.shared::cta` under PTX 7.0
   to 7.7, where "support for sub-qualifier `::cta` introduced in PTX ISA version 7.8"
@@ -959,6 +976,14 @@ reaches a device, so a decoder rejects them too:
   syntax error", in a file it calls `<builtin>`). With the 16- and 32-bit types it takes
   the component. `rem.u64` and `rem.s64` fail in the same way (seen by hand, not a probe
   yet). `DivRem.wideComponent` has this rule;
+- a component of a vector register as an operand of `sqrt.rz.f64`, `sqrt.rm.f64` and
+  `sqrt.rp.f64`, as the destination or as the source, with `.v2 .f64` and `.v2 .b64`
+  registers (`instructions.sh`, `sqrt-f64-directed-component-source` and the two after
+  it): "Parsing error near '.x'", as for `div.u64`. `ptxas` treats these three forms as a
+  call (the name of a function as their source gives "Call argument 'fn' has illegal state
+  space", `sqrt-f64-directed-function`). `sqrt.rn.f64` and the single-precision forms take a
+  component. Seen by hand and not a probe yet: `rcp.rm.f64` and `div.rm.f64` stop at a
+  component in the same way. `Sqrt.parse` has this rule;
 - the comparisons `lo`, `ls`, `hi` and `hs` of `setp` with a signed, bit or floating-point
   type. The spec says they "may be used instead of" `lt`, `le`, `gt`, `ge` "for unsigned
   values" and does not exclude them elsewhere (`instructions.sh`, `setp-lo-s32` and the
