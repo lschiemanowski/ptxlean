@@ -151,10 +151,11 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     `mul.rz.ftz.f32`, `mul.sat.f32`, `mul.rp.ftz.sat.f32` and `mul.f32` with a `.v2 .f32`
     register, and in `v.z` and `v.w` of a `.v4 .f32` register with the same five; for
     `mul.rn.f64`, `mul.rm.f64` and `mul.f64` with a `.v2 .f64` register; and for
-    `mul.rn.f32x2`, `mul.rm.ftz.f32x2` and `mul.f32x2` with a `.v2 .b64` register. With the
-    guard true the product is written to the component, with the others kept, and with the
-    guard false `v.x` keeps its value. A scalar destination keeps its value where the guard
-    is false, also where it is the first source.
+    `mul.rn.f32x2`, `mul.rm.ftz.f32x2` and `mul.f32x2` with a `.v2 .b64` register. Each
+    component starts with a value of its own, so the value written is that of `v.x`, and not
+    of another component. With the guard true the product is written to the component, with
+    the others kept, and with the guard false `v.x` keeps its value. A scalar destination
+    keeps its value where the guard is false, also where it is the first source.
   - `selp` (2026-12-08, with `ptxas -O0` and with the optimizer on): `@q selp.t v.y, a, b, c`
     with `q` false leaves the value of `v.x` in `v.y`, for each of the eleven types, with
     `c` true and with `c` false, with a `.v2` register of the type and of each other type
@@ -358,7 +359,8 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     `0x3f800001`, and the smallest subnormal number times infinity, a NaN with `.ftz`, gives
     `0x7fffffff`). Within the range the result is what the spec says. Under a guard that
     holds the result written to `x.x`, `x.y` or `x.w` is clamped, for each of these
-    operands (a component under a guard is not defined for another reason, D1). With a
+    operands (`x.z` was run under a guard that holds with 1.5 and 2.5 only; a component
+    under a guard is not defined for another reason, D1). With a
     scalar register as destination every one of these is clamped.
 - **Not checked.** Other instructions with `.sat`; floating-point `fma` and `mad` with
   `.sat` and a component as destination.

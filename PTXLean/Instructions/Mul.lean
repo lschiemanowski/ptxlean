@@ -13,13 +13,13 @@ mul{.rnd}.f64              d, a, b;
 
 | Form | | How it was checked |
 |---|---|---|
-| `mul{.rnd}{.ftz}{.sat}.f32`: the twenty forms, with each rounding modifier or none (`Form`) | defined | against an RTX 5090: each form on the same 311 pairs of operands (`scripts/probes/mul-float.py`, 11,518 cases in all, and 16 `STRICTER` ones and 72 pairs of a `mul` and an `add` besides), the results recorded in `Tests/Instructions/MulFloatVectors.lean` (11,103 rows for the three types) and checked there by the kernel; in random programs (`lake exe instrfuzz`) |
+| `mul{.rnd}{.ftz}{.sat}.f32`: the twenty forms, with each rounding modifier or none (`Form`) | defined | against an RTX 5090: each form on the same 311 pairs of operands (`scripts/probes/mul-float.py`, 11,530 cases in all, and 16 `STRICTER` ones and 72 pairs of a `mul` and an `add` besides), the results recorded in `Tests/Instructions/MulFloatVectors.lean` (11,103 rows for the three types) and checked there by the kernel; in random programs (`lake exe instrfuzz`) |
 | `mul{.rnd}.f64`: five forms (`Form`) | defined | the same, on 311 pairs of double-precision operands |
 | `mul{.rnd}{.ftz}.f32x2`: ten forms (`Pair`; PTX 8.6, `sm_100`) | defined | the same, on the 311 single-precision pairs in each element, the two elements with different pairs; the RTX 5090 is `sm_120` |
 | sources: registers of the type or of the bit-size type of its size, components of a vector register; for `.f32` and `.f64` constants, `0f`, `0d` and decimal | defined | the probe, for three to five forms of each type; random programs |
 | a component of a vector register as destination, without a guard, and for `.f32` without `.sat` | defined | the probe: `.x` and `.y` of a `.v2` register, `.z` and `.w` of a `.v4 .f32` register, also with a NaN, a subnormal product, an overflow and `-0`; random programs (`.f32`) |
 | a guard, with a register as destination | defined (the guard is the core's) | the probe, a guard that holds and one that does not; random programs |
-| a component of a vector register as destination under a guard | **refused** (`unsupported`): where the guard does not hold the device writes the first component into the second, third or fourth (`docs/deviations.md`, D1); the first keeps its value and is refused with the others | the probe records it, for the three types |
+| a component of a vector register as destination under a guard | **refused** (`unsupported`): where the guard does not hold the device writes the first component into the second, third or fourth (`docs/deviations.md`, D1); the first keeps its value and is refused with the others | the probe records it, for the three types, each component starting with a value of its own |
 | `mul.sat.f32` with a component of a vector register as destination, without a guard | **refused** (`unsupported`): the device does not clamp there, not even a NaN (D2) | the probe records it |
 | `.sat` with `.f64` or `.f32x2`, `.ftz` with `.f64`, a constant for `.f32x2`, a modifier twice but `.sat`, two rounding modifiers, `.cc`, `.satfinite`, `.approx`, the modes of integer `mul` (`.hi`, `.lo`, `.wide`), two types | invalid | `ptxas` rejects each |
 | the modifiers in another order than the syntax's, `.rnd`, `.ftz`, `.sat`, the type (a modifier after the type, the rounding modifier after `.ftz` or `.sat`, `.ftz` after `.sat`) | invalid (`STRICTER`) | `ptxas` accepts every order that was tried: the neighbours exchanged, one modifier left out or put in, by the sweep, and in the assembler cases a modifier after the type, the rounding modifier after `.ftz` or `.sat`, `.ftz` after `.sat`, and the whole order reversed (`mul.f32.sat.ftz.rn`, `mul.f32x2.ftz.rz`). The model follows the syntax of the section |
@@ -76,7 +76,9 @@ element its own (`usable_pairKept`, `AddFloat.pairFused`). With `ptxas -O3` the 
 just that, and nothing else, for `.f32x2` and for a product in a component: fused where
 neither instruction has a rounding modifier and both or neither have `.ftz`, in both
 elements, and not fused otherwise (the probe, `FUSION`, which with `-O0` checks that nothing
-is fused).
+is fused). The probe holds the whole `.f32x2` register to one of the model's two results,
+every element fused or none: a register with one element fused and the other not fails,
+and none did.
 
 The model is of a module assembled without the optimizer (`docs/design.md`, 9.1), and then
 nothing is fused: the assembler's choice is 0 everywhere. The probe, its recorded results
