@@ -390,7 +390,9 @@ def name(k):
 # What a destination holds before a guarded instruction, and the other components of the
 # vector register.
 BEFORE = {32: 0x0D0C0B0A, 64: 0x0D0C0B0A0D0C0B0A}
-OTHER = {32: 0x11111111, 64: 0x1111111111111111}
+# Each component of a vector register starts with its own value, so that a component that
+# changes shows which one it came from.
+COMP = {c: {32: v * 0x11111111, 64: v * 0x1111111111111111} for c, v in zip("xyzw", (1, 2, 3, 4))}
 
 
 def before(k):
@@ -640,7 +642,8 @@ for t, rnd, ftz, sat in [("f32", "rn", False, False), ("f32", "rz", True, False)
         for a, b in [(num(f, Fraction(3, 2)), num(f, Fraction(3, 2))), (num(f, Fraction(-1, 2)), num(f, Fraction(1, 2))),
                      (0x80000000, ONE32), (0x7f800000, 0x00000000), (0x7fc00000, ONE32),
                      (0xff800000, ONE32), (0x7f7fffff, 0x7f7fffff), (num(f, Fraction(1, 2)), num(f, Fraction(3, 4))),
-                     (0x00800000, HALF32), (HALF32, 0x40000000), (0x3f800001, 0x3f7fffff)]:
+                     (0x00800000, HALF32), (HALF32, 0x40000000), (0x3f800001, 0x3f7fffff),
+                     (0x7f7fffff, 0x40000000), (0x00000001, 0x7f800000)]:
             for d in ["comp:x", "comp:y", "comp4:w"]:
                 CASES.append(case(a=r(a), b=r(b), dst=d, **K))
                 CASES.append(case(a=r(a), b=r(b), dst=d, guard=True, **K))
@@ -658,7 +661,7 @@ def deviates(k):
     and with `-O3`, for every case of the kind:
 
     * D1: under a guard that does not hold, the second component of a `.v2` register, and
-      the third and the fourth of a `.v4`, get the value of the first (`OTHER`), for the
+      the third and the fourth of a `.v4`, get the value the first holds (`COMP["x"]`; each component starts with its own value), for the
       three types and every form tried. The first component keeps its value;
     * D2: `mul.sat.f32` with a component of a vector register as destination and no guard
       does not clamp: the result is that of the same form without `.sat`, `.ftz` applied,
@@ -668,7 +671,7 @@ def deviates(k):
     comp = k["dst"].split(":")[1] if k["dst"].startswith("comp") else None
     w = width(k["t"])
     if k["guard"] is False and comp in ("y", "z", "w"):
-        return OTHER[w], "D1"
+        return COMP["x"][w], "D1"
     if k["sat"] and comp and k["guard"] is None:
         plain = spec(dict(k, sat=False))
         return (0x7fffffff if plain is None else plain), "D2"
@@ -729,7 +732,7 @@ def kernel(cases):
             comps = ["x", "y"] if vec == "v2" else ["x", "y", "z", "w"]
             for c in comps:
                 if c != comp:
-                    body.append(f" mov.b{w} {v}.{c}, {OTHER[w]};")
+                    body.append(f" mov.b{w} {v}.{c}, {COMP[c][w]};")
             body.append(f" mov.b{w} {v}.{comp}, {reg};")
             return f"{v}.{comp}"
         return reg
@@ -752,7 +755,7 @@ def kernel(cases):
             comps = ["x", "y"] if kind == "comp" else ["x", "y", "z", "w"]
             others = [f"{vec}.{c}" for c in comps if c != comp]
             for o in others:
-                body.append(f" mov.b{w} {o}, {OTHER[w]};")
+                body.append(f" mov.b{w} {o}, {COMP[o[-1]][w]};")
             dst = f"{vec}.{comp}"
             body.append(f" mov.b{w} {dst}, {BEFORE[w]};")
         body.append(f" {guard}mul.{mods(k)} {dst}, {a}, {b};")
@@ -810,8 +813,9 @@ def observe(cases=None, opt="-O0"):
 def kept_others(k, others):
     """The other components of the vector register keep their values."""
     if k["dst"].startswith("comp"):
-        n = 1 if k["dst"].startswith("comp:") else 3
-        return all(o == OTHER[width(k["t"])] for o in others[:n])
+        kind, comp = k["dst"].split(":")
+        rest = [c for c in (["x", "y"] if kind == "comp" else ["x", "y", "z", "w"]) if c != comp]
+        return all(o == COMP[c][width(k["t"])] for o, c in zip(others, rest))
     return True
 
 
@@ -934,9 +938,11 @@ def fusion_results(mm, am, a, b, c):
 
 
 def check_fusion(opt):
-    """The pairs of `FUSION`: with `-O0` each element is the result without fusion;
-    otherwise one of those the model has, the fused one only where the model lets the
-    `add` use the product. Prints which the device gave."""
+    """The pairs of `FUSION`: with `-O0` the whole register is the result without fusion;
+    otherwise one of the two the model has for the instruction, every element without
+    fusion or every element fused, the fused one only where the model lets the `add` use
+    the product. A register with one element fused and the other not fails. Prints which
+    the device gave."""
     code, mem, places = fusion_kernel()
     data = launch(code, mem, 8 * len(mem), opt)
     fail, at = 0, 0
@@ -945,22 +951,22 @@ def check_fusion(opt):
             got = struct.unpack_from("<Q", data, 8 * places[at])[0]
             at += 1
             elems = [(a, b, c)] + ([FUSION_OPS[(j + 1) % len(FUSION_OPS)]] if t == "f32x2" else [])
-            seen, bad = [], False
-            for i, (x, y, z) in enumerate(elems):
-                g = (got >> (32 * i)) & 0xffffffff
-                plain, fused = fusion_results(mm, am, x, y, z)
-                is_plain = g == plain or (plain is None and is_nan(F32, g))
-                is_fused = g == fused or (fused is None and is_nan(F32, g))
-                if is_plain and is_fused:
-                    seen.append("the same either way")
-                elif is_plain:
-                    seen.append("not fused")
-                elif is_fused and fusable:
-                    seen.append("fused")
-                else:
-                    seen.append(f"{g:#010x}, which the model does not have")
-                if not (is_plain or (opt != "-O0" and is_fused and fusable)):
-                    bad = True
+            # The model has one choice of the assembler for the whole instruction: the register
+            # is either every element without fusion, or every element fused.
+            res = [fusion_results(mm, am, x, y, z) for x, y, z in elems]
+            fits = lambda g, w: g == w or (w is None and is_nan(F32, g))
+            elem = lambda i: (got >> (32 * i)) & 0xffffffff
+            is_plain = all(fits(elem(i), p) for i, (p, _) in enumerate(res))
+            is_fused = all(fits(elem(i), f) for i, (_, f) in enumerate(res))
+            if is_plain and is_fused:
+                seen = ["the same either way"]
+            elif is_plain:
+                seen = ["not fused"]
+            elif is_fused and fusable:
+                seen = ["fused" + (", both elements" if t == "f32x2" else "")]
+            else:
+                seen = [f"{got:#x}, which the model does not have"]
+            bad = not (is_plain or (opt != "-O0" and is_fused and fusable))
             pr = "the product as the second source" if side else "the product as the first source"
             where = "" if t == "f32x2" else " to .y of a .v2 .f32"
             n = (f"mul.{'.'.join(mm + [t])}{where}; add.{'.'.join(am + [t])}, {pr}: "
@@ -980,8 +986,10 @@ def check_reference():
     rng = random.Random(20261208)
     todo = list(P64) + [(rng.getrandbits(64), rng.getrandbits(64)) for _ in range(10000)]
     for _ in range(5000):
-        e = rng.randrange(-1100, -1000)
-        todo.append((num(F64, 1) + rng.getrandbits(52), ((e + 1023 + 1020) << 52) | rng.getrandbits(52)))
+        # Products from about 2^-1086 to 2^-920: below the smallest subnormal number, subnormal,
+        # and around the smallest normal number; a subnormal operand one time in forty.
+        a = ((1023 + rng.randrange(-64, 64)) << 52) | rng.getrandbits(52)
+        todo.append((a, (rng.randrange(0, 40) << 52) | rng.getrandbits(52)))
     for _ in range(5000):
         todo.append((num(F64, 1) + rng.getrandbits(52), ((rng.randrange(2030, 2047)) << 52) | rng.getrandbits(52)))
     todo = [(a & (2 ** 64 - 1), b & (2 ** 64 - 1)) for a, b in todo]
