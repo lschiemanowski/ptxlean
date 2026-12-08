@@ -9,6 +9,7 @@ public import PTXLean.Instructions.MulInt
 public import PTXLean.Instructions.MadInt
 public import PTXLean.Instructions.DivInt
 public import PTXLean.Instructions.MinInt
+public import PTXLean.Instructions.MaxInt
 public import PTXLean.Instructions.And
 public import PTXLean.Instructions.Or
 public import PTXLean.Instructions.Xor
@@ -55,7 +56,7 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `min` (9.7.1.13), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `fma`, `rcp`, `shfl.sync`, `mma.sync` with integer
@@ -103,6 +104,7 @@ inductive Form where
   | madInt (f : MadInt.Form)
   | divInt (f : DivInt.Form)
   | minInt (f : MinInt.Form)
+  | maxInt (f : MaxInt.Form)
   | cvt (f : Cvt.Form)
   | szext (f : Szext.Form)
   | bar (f : Bar.Form)
@@ -162,6 +164,7 @@ def Form.typed : Form → Bool
   | .madInt f => f.typed
   | .divInt f => f.typed
   | .minInt f => f.typed
+  | .maxInt f => f.typed
   | .cvt f => f.typed
   | .szext f => f.typed
   | .bar f => f.typed
@@ -301,6 +304,7 @@ def entries : List Entry :=
     .of MadInt.claims MadInt.decode .madInt (fun h => MadInt.typed_of_decode h),
     .of DivInt.claims DivInt.decode .divInt (fun h => DivInt.typed_of_decode h),
     .of MinInt.claims MinInt.decode .minInt (fun h => MinInt.typed_of_decode h),
+    .of MaxInt.claims MaxInt.decode .maxInt (fun h => MaxInt.typed_of_decode h),
     .of (·.opcode == "szext") Szext.decode .szext (fun h => Szext.typed_of_decode h),
     .of (·.opcode == "addc") Addc.decode .addc (fun h => Addc.typed_of_decode h),
     .of (fun i => i.opcode == "mul" && Mul.claims i) Mul.decode .mul
@@ -388,6 +392,7 @@ def features : Form → List Feature
   | .madInt f => MadInt.features f
   | .divInt f => DivInt.features f
   | .minInt f => MinInt.features f
+  | .maxInt f => MaxInt.features f
   | .cvt f => Cvt.features f
   | .szext f => Szext.features f
   | .bar f => Bar.features f
@@ -446,6 +451,7 @@ def exec : Form → Prog Eff Control
   | .madInt f => MadInt.exec f
   | .divInt f => DivInt.exec f
   | .minInt f => MinInt.exec f
+  | .maxInt f => MaxInt.exec f
   | .cvt f => Cvt.exec f
   | .szext f => Szext.exec f
   | .bar f => Bar.exec f

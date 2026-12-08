@@ -89,6 +89,15 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     other component kept, and with the guard false `v.x` keeps its value. A scalar
     destination keeps its value where the guard is false, also where it is the first
     source. A `.v4` register was not run for `min`.
+  - integer `max` (2026-12-08, with `ptxas -O0` and with the optimizer on):
+    `@q max.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for each of the
+    thirteen forms (`.u16`, `.u32`, `.u64`, `.s16`, `.s32`, `.s64`, `.u16x2`, `.s16x2`,
+    `.u8x4`, `.s8x4`, and `.relu` with `.s16x2`, `.s32` and `.s8x4`) with a `.v2` register
+    of the type, or of `.b32` for a packed type (the target `sm_120f` for `.u8x4` and
+    `.s8x4`). With the guard true the maximum is written to `v.y` and to `v.x`, with the
+    other component kept, and with the guard false `v.x` keeps its value. A scalar
+    destination keeps its value where the guard is false, also where it is the first
+    source. A `.v4` register was not run for `max`.
   - `selp` (2026-12-08, with `ptxas -O0` and with the optimizer on): `@q selp.t v.y, a, b, c`
     with `q` false leaves the value of `v.x` in `v.y`, for each of the eleven types, with
     `c` true and with `c` false, with a `.v2` register of the type and of each other type
@@ -176,7 +185,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     value where the guard is false (registers of the type, also where the register is the
     first source, and with the 32-bit types a register that is also the amount). A `.v4`
     register was not run for `shr`.
-- **Not checked.** Other instructions than `mov`, `add`, `sub`, `mul`, `mad`, `div`, `min`, `selp`, `and`, `or`, `xor`, `not`, `cnot`,
+- **Not checked.** Other instructions than `mov`, `add`, `sub`, `mul`, `mad`, `div`, `min`, `max`, `selp`, `and`, `or`, `xor`, `not`, `cnot`,
   `lop3`, `shf`, `shl` and `shr`;
   whether the assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
@@ -186,6 +195,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   the cases of the same two names. For integer `mad`: `scripts/probes/mad.py`, the cases of
   the same two names. For integer `div`: `scripts/probes/div.py`, the cases of
   the same two names. For integer `min`: `scripts/probes/min.py`, the cases of
+  the same two names. For integer `max`: `scripts/probes/max.py`, the cases of
   the same two names. For `selp`: `scripts/probes/selp.py`, the cases of the same
   two names. For `and`: `scripts/probes/and.py`, the
   cases of the same two names. For `or`: `scripts/probes/or.py`, the cases of the same two
@@ -200,7 +210,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   For `shl`: `scripts/probes/shl.py`, the cases of the same two names.
   For `shr`: `scripts/probes/shr.py`, the cases of the same two names.
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add`, `sub`, integer `mul`, integer `mad`, integer `div`, integer `min`, `selp`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl` and `shr` answer
+  guard can have; the decoders of `mov`, `add`, `sub`, integer `mul`, integer `mad`, integer `div`, integer `min`, integer `max`, `selp`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl` and `shr` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination

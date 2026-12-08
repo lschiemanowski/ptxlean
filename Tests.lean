@@ -32,6 +32,8 @@ import Tests.Instructions.DivInt
 import Tests.Instructions.DivIntVectors
 import Tests.Instructions.MinInt
 import Tests.Instructions.MinIntVectors
+import Tests.Instructions.MaxInt
+import Tests.Instructions.MaxIntVectors
 import Tests.Instructions.And
 import Tests.Instructions.AndVectors
 import Tests.Instructions.Or
