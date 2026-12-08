@@ -16,14 +16,20 @@
 // (2^23 - 1)^2 * x <= 2^46 * r^2 <= (2^23 + 1)^2 * x. Both sides are a significand of at most
 // 71 bits times a power of two, compared in 128-bit integers.
 //
+// The module is assembled by `ptxas -O0 -arch=sm_120` (the toolchain the model is of, as for
+// the probes and the fuzzer), and the driver loads the assembled image; it is not handed the
+// text, which it would compile with its own settings.
+//
 // Prints how many results are allowed, how they lie relative to the correctly rounded square
 // root (the host's `sqrtf`, round to nearest), how many were decided in integers, the
 // largest relative error seen against the exact root, in units of 2^-23 (as computed in
 // double precision), and the first results that are not allowed. Exit status 0 if every
-// result is allowed. It takes a few minutes.
+// result is allowed. It also counts the NaN results that are not `0x7fffffff`. It takes a few
+// minutes.
 //
-// Observed on an RTX 5090 (target sm_120, PTX ISA 9.2, CUDA 13.2), 2026-12-08: every result
-// is allowed. Of the 2^32 results of `sqrt.approx.f32`, 1,778,281,860 are the correctly
+// Observed on an RTX 5090 (target sm_120, PTX ISA 9.2, CUDA 13.2, `ptxas -O0`), 2026-12-08:
+// every result is allowed, and every NaN result is `0x7fffffff`. (A first version handed the
+// text to the driver; its counts were the same.) Of the 2^32 results of `sqrt.approx.f32`, 1,778,281,860 are the correctly
 // rounded root, 331,824,969 the number below it, 28,988,210 the number above it, and
 // 2,155,872,257 are for special operands; the largest relative error is 0.838925 * 2^-23
 // (a = 0x0021202a). Of `sqrt.approx.ftz.f32`: 1,771,321,451, 330,517,754, 28,867,227 and
@@ -38,6 +44,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #define CK(x) do { CUresult r_ = (x); if (r_ != CUDA_SUCCESS) { const char *s_; cuGetErrorString(r_, &s_); \
   fprintf(stderr, "error %d (%s) at %s\n", (int)r_, s_ ? s_ : "?", #x); exit(1); } } while (0)
 
@@ -116,19 +123,35 @@ static int allowed(uint32_t a, uint32_t r, int ftz) {
   return within(a, r);
 }
 
+// Assemble the module with `ptxas -O0` and read the image.
+static void *assemble(void) {
+  const char *cuda = getenv("CUDA_HOME") ? getenv("CUDA_HOME") : "/usr/local/cuda";
+  char dir[] = "/tmp/sqrt-exhaustive-XXXXXX", src[64], img[64], cmd[512];
+  if (!mkdtemp(dir)) { perror("mkdtemp"); exit(1); }
+  snprintf(src, sizeof src, "%s/k.ptx", dir); snprintf(img, sizeof img, "%s/k.cubin", dir);
+  FILE *f = fopen(src, "w"); fputs(ptx, f); fclose(f);
+  snprintf(cmd, sizeof cmd, "%s/bin/ptxas -O0 -arch=sm_120 -o %s %s", cuda, img, src);
+  if (system(cmd) != 0) { fprintf(stderr, "ptxas failed\n"); exit(1); }
+  f = fopen(img, "rb"); fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
+  void *data = malloc(n); if (fread(data, 1, n, f) != (size_t)n) exit(1); fclose(f);
+  remove(src); remove(img); rmdir(dir);
+  return data;
+}
+
 int main(void) {
   CUdevice dev; CUcontext ctx; CUmodule mod; CUfunction fn; CUdeviceptr d;
+  void *image = assemble();
   const size_t chunk = (size_t)1 << 24;
   uint32_t *buf = malloc(chunk * 8);
   CK(cuInit(0)); CK(cuDeviceGet(&dev, 0)); CK(cuCtxCreate(&ctx, NULL, 0, dev));
-  CK(cuModuleLoadData(&mod, ptx)); CK(cuModuleGetFunction(&fn, mod, "k"));
+  CK(cuModuleLoadData(&mod, image)); CK(cuModuleGetFunction(&fn, mod, "k"));
   CK(cuMemAlloc(&d, chunk * 8));
   // [form][0: equal to the rounded root, 1: one below, 2: one above, 3: a special operand
   //        (NaN, infinity, zero, negative, and with .ftz a subnormal one), 4: another
   //        allowed result, 5: not allowed]
   uint64_t count[2][6]; memset(count, 0, sizeof count);
   double worst[2] = {0, 0}; uint32_t worst_a[2] = {0, 0}, worst_r[2] = {0, 0};
-  int shown = 0;
+  int shown = 0; uint64_t othernan[2] = {0, 0};
   for (uint64_t base = 0; base < ((uint64_t)1 << 32); base += chunk) {
     uint32_t b = (uint32_t)base; void *args[2] = {&d, &b};
     CK(cuLaunchKernel(fn, 1 << 14, 1, 1, 1 << 10, 1, 1, 0, 0, args, 0));
@@ -148,6 +171,7 @@ int main(void) {
         else if (r == ref + 1) cls = 2;
         else cls = 4;
         count[ftz][cls]++;
+        if (is_nan(r) && r != 0x7fffffffu) othernan[ftz]++;
         if (!special && !is_nan(r) && !is_inf(r)) {
           double rel = rel_of(af, r);
           if (rel > worst[ftz]) { worst[ftz] = rel; worst_a[ftz] = a; worst_r[ftz] = r; }
@@ -168,6 +192,8 @@ int main(void) {
            (unsigned long long)count[ftz][2], (unsigned long long)count[ftz][3],
            (unsigned long long)count[ftz][4], (unsigned long long)count[ftz][5],
            worst[ftz] * 8388608.0, worst_a[ftz], worst_r[ftz]);
+  printf("NaN results other than 0x7fffffff: %llu without .ftz, %llu with it\n",
+         (unsigned long long)othernan[0], (unsigned long long)othernan[1]);
   printf("results decided in integers, near the bound: %llu\n", (unsigned long long)exact_tests);
   cuMemFree(d); cuModuleUnload(mod); cuCtxDestroy(ctx);
   return (count[0][5] || count[1][5]) ? 1 : 0;
