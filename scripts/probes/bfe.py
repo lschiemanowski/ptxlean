@@ -44,13 +44,16 @@ does:
   the width less one, half the width, the width less one, the width, the width and one,
   100, 128 and 255, and the lengths that end the field one before the most significant bit,
   exactly at it and one beyond it; with a value `a` and with its complement, so that for
-  every start and length the sign bit of the field is set in one and clear in the other;
-  `b` and `c` from `.u32` registers, and as constants (with the 64-bit types the model
-  defines only constants, `docs/deviations.md`, D18); and some starts and lengths with `a`
+  the signed types and every start and length other than 0 the sign bit of the field is set
+  in one and clear in the other (for the unsigned types, and for a length of 0, it is 0 for
+  both);
+  `b` and `c` from `.u32` registers, and as constants; and some starts and lengths with `a`
   all zeros, all ones, and only the most significant bit set;
 * `b` and `c` in registers with bits above the low 8 set (`0x100`, `0x1200`, `0xffffff00`,
   `0x80000000` added), which the semantics drops (`b & 0xff`), as `b`, as `c` and as both:
-  with the 64-bit types the device does not drop them (D18);
+  with the 64-bit types the device does not drop them (`docs/deviations.md`, D18): each such
+  case is checked against the semantics block without its two masks too (`nomask`), and the
+  model has no meaning for it;
 * `b` and `c` in an `.s32` and a `.b32` register, and in a component of a `.v2 .u32`
   register; and as constants within 0..255, and `WARP_SZ` (constants outside 0..255 are
   refused by `ptxas`, `scripts/probes/instructions.sh`, so that the device never sees one);
@@ -79,7 +82,8 @@ A register operand is loaded from memory, and a component through a scalar regis
 
 **Where the device does not do what the section says**, the case is listed in `DEVIATES`
 with what was observed (2026-12-08, RTX 5090, CUDA 13.2) and the entry of
-`docs/deviations.md`; the model does not define those forms. Such a case is `ok` as long
+`docs/deviations.md`; the model does not define those forms (D1, D20), or has no meaning
+for the instruction with those values (D18). Such a case is `ok` as long
 as the device gives what was recorded, and fails when a later toolkit changes it, so that
 the form can then be defined. `DEVIATES_O3` lists what differs with the optimizer of the
 assembler on only (D19), which is outside the model; `-O3` compares with both lists.
@@ -201,16 +205,17 @@ def before(k):
     return BEFORE & (2**WIDTH[k["t"]] - 1)
 
 
-def spec(k):
+def spec(k, mask=0xFF):
     """The result the semantics block gives, as the bits of the destination, line by
-    line."""
+    line. With `mask=None` the block without its two masks (`pos = b; len = c;`), which is
+    what D18 says the device does with the 64-bit types (`nomask`)."""
     if k["guard"] is False:
         return before(k)
     t = k["t"]
     msb = 31 if t in ("u32", "s32") else 63
     a, b, cc = value_of(k, "a"), value_of(k, "b"), value_of(k, "c")
-    pos = b & 0xFF
-    ln = cc & 0xFF
+    pos = b & mask if mask is not None else b
+    ln = cc & mask if mask is not None else cc
     if t in ("u32", "u64") or ln == 0:
         sbit = 0
     else:
@@ -220,6 +225,18 @@ def spec(k):
         bit = (a >> (pos + i)) & 1 if (i < ln and pos + i <= msb) else sbit
         d |= bit << i
     return d
+
+
+def nomask(k):
+    """The semantics block without `& 0xff` on `b` and `c`."""
+    return spec(k, None)
+
+
+def beyond(k):
+    """A case of `.u64` or `.s64` that executes with `b` or `c` above 255: the model has no
+    meaning for it (D18), and the device is to give `nomask`."""
+    return (WIDTH[k["t"]] == 64 and k["guard"] is not False and
+            (value_of(k, "b") > 255 or value_of(k, "c") > 255))
 
 
 def starts(w):
@@ -239,10 +256,9 @@ for t in TYPES:
     w = WIDTH[t]
     m = 2**w - 1
     x = 0xDEADBEEFCAFEF00D & m
-    # Every start with its lengths, for a value and its complement: the sign bit of the
-    # field is set in one and clear in the other.
-    # `b` and `c` from registers, and as constants: with the 64-bit types the model defines
-    # only the second (`docs/deviations.md`, D18).
+    # Every start with its lengths, for a value and its complement: with a signed type and
+    # a length other than 0 the sign bit of the field is set in one and clear in the other.
+    # `b` and `c` from registers, and as constants.
     for p in starts(w):
         for n in lengths(w, p):
             CASES += [case(t, r(x), r(p), r(n)), case(t, r(x ^ m), r(p), r(n)),
@@ -882,9 +898,16 @@ def observe(opt="-O0"):
 def main():
     opt = next((a for a in sys.argv[1:] if a.startswith("-O")), "-O0")
     deviates = DEVIATES if opt == "-O0" else {**DEVIATES, **DEVIATES_O3}
-    fail, used, seen_names = 0, set(), set()
+    fail, used, seen_names, unmasked = 0, set(), set(), 0
     for k, (d, other) in observe(opt):
         n, want = name(k), spec(k)
+        if beyond(k) and "--record" not in sys.argv:
+            # D18: the device gives the block without its two masks, for every such case.
+            if d == nomask(k):
+                unmasked += 1
+            else:
+                print(f"FAIL  {n}: the device gives {d:#x}, the block without the masks {nomask(k):#x} (D18)")
+                fail = 1
         if n in seen_names:
             print(f"FAIL  {n}: the case is there twice")
             fail = 1
@@ -916,6 +939,7 @@ def main():
         for n in sorted(set(deviates) - used):
             print(f"FAIL  {n}: listed as a deviation, and not a case")
             fail = 1
+        print(f"ok    D18: {unmasked} cases of .u64 and .s64 with b or c above 255 give the block without its two masks")
     return fail
 
 

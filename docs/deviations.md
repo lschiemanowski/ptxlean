@@ -705,13 +705,18 @@ with the device before the form is defined.
   the low byte of each (`PRMT ... 0x4`, `PRMT ... 0x5`) before `SHF.R` and `SGXT`.
 - **Not checked.** Other values above 255 than those listed.
 - **Reproduce.** `scripts/probes/bfe.py`, the cases listed under D18 in its `DEVIATES`, at
-  `-O0` and `-O3`.
-- **Core.** `bfe.u64` and `bfe.s64` with a register, or a component of one, as `b` or as `c`
-  are not defined (`Bfe.wideField`): a decoder does not see the value of a register, so the
-  form is refused for every register, also one that holds a value of 0..255, for which the
-  device gives the section's result. With constants as `b` and `c` (which are in 0..255:
-  `ptxas` refuses others) the two types are defined as the section says, and so are
-  `bfe.u32` and `bfe.s32` with registers and constants.
+  `-O0` and `-O3`; the probe checks every one of the 244 against the semantics block without
+  its two masks too (`nomask`), and prints how many give that.
+- **Core.** The forms decode, and the check is at run time (review round 1 of the unit: a
+  refusal in the decoder refused `bfe.u64 d, a, b, 0` with `b` in a register, whose result
+  is 0 for every start). The program of `bfe.u64` and `bfe.s64` reads `b` and `c` as `.u32`,
+  32 bits each as the device does; where one of them is above 255 it stops as `unsupported`
+  (`Bfe.outside`, `Bfe.behaves_exec_outside`), and otherwise it gives the section's result
+  (`Bfe.behaves_exec`), which the device gives too. Only a register can hold such a value: a
+  constant `b` or `c` is in 0..255, as `ptxas` asks. `bfe.u32` and `bfe.s32` never stop so
+  (`Bfe.outside_of_width`). The random programs keep a register `b` or `c` of the 64-bit
+  types in 0..255 with an `and.b32` just before the instruction, as a program that stops
+  cannot be compared with the device.
 
 ### D19. `bfe.s32` with a constant start beyond the most significant bit, with the optimizer
 
@@ -762,8 +767,8 @@ with the device before the form is defined.
   (`... in component .y of a .v2 ...`), at `-O0` and `-O3`.
 - **Core.** `bfe.u32` and `bfe.s32` with `b` a component other than the first are not
   defined (`Bfe.laterComponent`). `b` in the first component, and `c` in any component, are
-  defined as the section says. With the 64-bit types every register `b` is refused already
-  (D18).
+  defined as the section says. With the 64-bit types `b` in any component is read as the
+  section says (where it is in 0..255; D18 for the rest).
 
 ## 2. The assembler does not do what the spec says
 

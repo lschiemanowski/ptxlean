@@ -5337,21 +5337,18 @@ probe minint-relu-f16x2                    err 'min.relu.f16x2 %hx, %hx, %hx;'
 # The types: `.type = { .u32, .u64, .s32, .s64 }`, one modifier
 probe bfe-u32                                ok  'bfe.u32 %r, %r, %r2, %r;'
 probe bfe-s32                                ok  'bfe.s32 %s, %s, %r, %r2;'
-# with the 64-bit types `b` and `c` are constants: a register is D18
 probe bfe-u64                                ok  'bfe.u64 %d, %d, 3, 4;'
 probe bfe-s64                                ok  'bfe.s64 %d, %bd, 60, 8;'
-# DEVICE: D18. With `.u64` and `.s64` the device reads a register `b` or `c` with all of its bits, where the section keeps the low 8 (`scripts/probes/bfe.py`).
+# with `.u64` and `.s64` a register `b` or `c` above 255 has no meaning in the model, at run time: the device reads all of its bits (D18, `scripts/probes/bfe.py`)
 probe bfe-u64-registers                      ok  'bfe.u64 %d, %d, %r, %r2;'
-# DEVICE: D18
 probe bfe-s64-registers                      ok  'bfe.s64 %bd, %bd, %r, %r;'
-# DEVICE: D18
 probe bfe-u64-register-start                 ok  'bfe.u64 %d, %d, %r, 8;'
-# DEVICE: D18
 probe bfe-s64-register-length                ok  'bfe.s64 %d, %d, 8, %s;'
-# DEVICE: D18
 probe bfe-u64-bits-registers                 ok  'bfe.u64 %d, %d, %br, %br;'
-# DEVICE: D18
+# with the 64-bit types `b` in any component is read as the section says (D20 is of the 32-bit types)
 probe bfe-s64-component-start                ok  'bfe.s64 %d, %d, %v.z, 4;'
+# the witness of the review: the length 0, and a start in a register
+probe bfe-u64-zero-length                    ok  'bfe.u64 %d, %d, %r, 0;'
 # the example of the section, `bfe.b32 d,a,start,len;`: `.b32` is no type of the syntax
 probe bfe-example                            err 'bfe.b32 %br, %br, %r, %r2;'
 probe bfe-b64                                err 'bfe.b64 %bd, %bd, 1, 2;'
@@ -5484,7 +5481,7 @@ probe bfe-guard-component                    ok  '@%p bfe.u32 %v.y, %r, %r, %r;'
 probe bfe-guard-first-component              ok  '@%p bfe.s32 %v.x, %s, %r, %r;'
 # DEVICE: D1
 probe bfe-guard-64-component                 ok  '@!%p bfe.u64 %vd.y, %d, 1, 2;'
-# the operands are checked before the guard and before D18
+# the operands are checked before the guard and before D20
 probe bfe-guard-not-ptx                      err '@%p bfe.u32 %v.y, %f, %r, %r;'
 probe bfe-guard-constant-not-ptx             err '@%p bfe.u32 %v.y, %r, 256, %r;'
 probe bfe-u64-register-not-ptx               err 'bfe.u64 %d, %d, %r, 256;'

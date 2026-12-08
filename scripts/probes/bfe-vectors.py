@@ -12,7 +12,7 @@ them.
 
 Left out are the cases the model does not define (`docs/deviations.md`: D1, a component of
 a vector register as destination under a guard, whether the guard holds or not; D18,
-`.u64` and `.s64` with a register or a component of one as `b` or `c`; D20, `.u32` and
+`.u64` and `.s64` with `b` or `c` above 255, where the model stops as unsupported; D20, `.u32` and
 `.s32` with `b` in a component of a vector register other than the first) and those under a
 guard that does not hold, where the instruction is not executed. The model defines the
 second kind where the destination is a register: nothing is written. They are not rows
@@ -48,7 +48,7 @@ a `bfe` and the result of an RTX 5090 (CUDA 13.2, the module assembled by `ptxas
 the cases of `scripts/probes/bfe.py` in which the instruction is executed and whose form the
 model defines: not those under a guard that does not hold, not those with a component of a
 vector register as destination under a guard (`docs/deviations.md`, D1), and not those of
-`.u64` and `.s64` with a register as `b` or `c` (D18), and not those of `.u32` and `.s32`
+`.u64` and `.s64` with `b` or `c` above 255 (D18), and not those of `.u32` and `.s32`
 with `b` in a component other than the first (D20). A source is a register with the bits
 it was loaded with (`r`), or a constant as the module has it: an integer (`c`), a negated
 one (`m`), or `WARP_SZ` (`w`). The model reads `a` with `Const.toBits?` for the type of the
@@ -112,7 +112,7 @@ def main():
     rows = {}
     for k, (d, _) in probe.observe():
         comp = k["dst"] in ("comp", "first")
-        wide = probe.WIDTH[k["t"]] == 64 and (register(k, "b") or register(k, "c"))
+        wide = probe.beyond(k)
         if k["guard"] is False or (comp and k["guard"] is not None) or wide or later(k):
             continue
         ops = (src(k, "a"), src(k, "b"), src(k, "c"))

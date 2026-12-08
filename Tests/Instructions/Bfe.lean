@@ -29,30 +29,33 @@ example : verdict (ins "bfe" ["u32"] [r "%r", r "%r", r "%r2", r "%r"])
 -- bfe-s32
 example : verdict (ins "bfe" ["s32"] [r "%s", r "%s", r "%r", r "%r2"])
     = .accepted := by decide +kernel
--- bfe-u64: with the 64-bit types `b` and `c` are constants: a register is D18
+-- bfe-u64
 example : verdict (ins "bfe" ["u64"] [r "%d", r "%d", n 3, n 4])
     = .accepted := by decide +kernel
 -- bfe-s64
 example : verdict (ins "bfe" ["s64"] [r "%d", r "%bd", n 60, n 8])
     = .accepted := by decide +kernel
--- bfe-u64-registers: DEVICE: D18. With `.u64` and `.s64` the device reads a register `b` or `c` with all of its bits, where the section keeps the low 8 (`scripts/probes/bfe.py`).
+-- bfe-u64-registers: with `.u64` and `.s64` a register `b` or `c` above 255 has no meaning in the model, at run time: the device reads all of its bits (D18, `scripts/probes/bfe.py`)
 example : verdict (ins "bfe" ["u64"] [r "%d", r "%d", r "%r", r "%r2"])
-    = .undefined := by decide +kernel
--- bfe-s64-registers: DEVICE: D18
+    = .accepted := by decide +kernel
+-- bfe-s64-registers
 example : verdict (ins "bfe" ["s64"] [r "%bd", r "%bd", r "%r", r "%r"])
-    = .undefined := by decide +kernel
--- bfe-u64-register-start: DEVICE: D18
+    = .accepted := by decide +kernel
+-- bfe-u64-register-start
 example : verdict (ins "bfe" ["u64"] [r "%d", r "%d", r "%r", n 8])
-    = .undefined := by decide +kernel
--- bfe-s64-register-length: DEVICE: D18
+    = .accepted := by decide +kernel
+-- bfe-s64-register-length
 example : verdict (ins "bfe" ["s64"] [r "%d", r "%d", n 8, r "%s"])
-    = .undefined := by decide +kernel
--- bfe-u64-bits-registers: DEVICE: D18
+    = .accepted := by decide +kernel
+-- bfe-u64-bits-registers
 example : verdict (ins "bfe" ["u64"] [r "%d", r "%d", r "%br", r "%br"])
-    = .undefined := by decide +kernel
--- bfe-s64-component-start: DEVICE: D18
+    = .accepted := by decide +kernel
+-- bfe-s64-component-start: with the 64-bit types `b` in any component is read as the section says (D20 is of the 32-bit types)
 example : verdict (ins "bfe" ["s64"] [r "%d", r "%d", sel "%v" 2, n 4])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
+-- bfe-u64-zero-length: the witness of the review: the length 0, and a start in a register
+example : verdict (ins "bfe" ["u64"] [r "%d", r "%d", r "%r", n 0])
+    = .accepted := by decide +kernel
 -- bfe-example: the example of the section, `bfe.b32 d,a,start,len;`: `.b32` is no type of the syntax
 example : verdict (ins "bfe" ["b32"] [r "%br", r "%br", r "%r", r "%r2"])
     = .invalid := by decide +kernel
@@ -407,7 +410,7 @@ example : verdict (ins "bfe" ["s32"] [sel "%v" 0, r "%s", r "%r", r "%r"] (gd "%
 -- bfe-guard-64-component: DEVICE: D1
 example : verdict (ins "bfe" ["u64"] [sel "%vd" 1, r "%d", n 1, n 2] (gd "%p" true))
     = .undefined := by decide +kernel
--- bfe-guard-not-ptx: the operands are checked before the guard and before D18
+-- bfe-guard-not-ptx: the operands are checked before the guard and before D20
 example : verdict (ins "bfe" ["u32"] [sel "%v" 1, r "%f", r "%r", r "%r"] (gd "%p"))
     = .invalid := by decide +kernel
 -- bfe-guard-constant-not-ptx
@@ -462,8 +465,8 @@ example : (value s32 (0xcafef00d : BitVec 32) 31 1, value u32 (0xcafef00d : BitV
   decide +kernel
 
 -- Only the low 8 bits of `b` and `c` count ("pos = b & 0xff", "len = c & 0xff"). With
--- `.u64` and `.s64` the device does not drop the others (`docs/deviations.md`, D18), and a
--- register `b` or `c` is refused there; the value is the section's.
+-- `.u64` and `.s64` the device does not drop the others (`docs/deviations.md`, D18), and the
+-- program stops there (below); the value is the section's.
 example : (value u32 (0xcafef00d : BitVec 32) 0x100 0x108,
     value s32 (0xcafef00d : BitVec 32) 0x1004 0xffffff04,
     value u64 (0xdeadbeefcafef00d : BitVec 64) 0x100 0x108) = (0xd, 0, 0xd) := by
@@ -559,5 +562,54 @@ def results : Option (List (Option Nat)) :=
 example : results = some [some 0xcafef00d, some 0x108, some 0xf0, some 0xfffffff0,
     some 0xfffffffc, some 0xd, some 0xfffffffffffffffd, some 0] := by
   decide +kernel
+
+/-! ### `.u64` and `.s64` with `b` or `c` above 255 (D18)
+
+The form decodes; its program stops as unsupported where `b` or `c`, read as `.u32`, is above
+255 with a 64-bit type (`Bfe.outside`, `Bfe.behaves_exec_outside`), and gives the section's
+result otherwise. With the 32-bit types it never stops.
+
+```
+0  mov.u64 %f, 0xdeadbeefcafef00d
+1  mov.u32 %b, B
+2  bfe.u64 %f, %f, %b, 8
+```
+-/
+
+open PTX.Instructions in
+example : (Bfe.outside u64 0x100 8, Bfe.outside s64 3 0x105, Bfe.outside u64 255 255,
+    Bfe.outside u32 0x100 0xffffffff, Bfe.outside s32 0x80000000 0x80000000)
+    = (true, true, false, false, false) := by decide +kernel
+
+/-- The module with the start `start` in a register. -/
+def wideModule (start : Nat) : Module :=
+  modOf [kernel [reg u64 "%f", reg u32 "%b",
+    ins "mov" ["u64"] [r "%f", n 0xdeadbeefcafef00d], ins "mov" ["u32"] [r "%b", n start],
+    ins "bfe" ["u64"] [r "%f", r "%f", r "%b", n 8], ret]]
+
+/-- How the run ended: with this value in `%f`, or stopped as unsupported. -/
+inductive Outcome where
+  | value (v : Nat)
+  | stopped
+deriving DecidableEq
+
+/-- After the three instructions, run by one thread: `%f`, or `stopped` if the program
+stopped as unsupported; nothing if the module is not valid or the run stops otherwise. -/
+def wideResult (start : Nat) : Option Outcome :=
+  ((PTX.Instructions.checkModule (wideModule start)).toOption.bind fun m =>
+    (Machine.init m
+      { entry := 0, grid := ⟨1, 1, 1⟩, block := ⟨1, 1, 1⟩,
+        layout := { windows, vars := [], funcVars := [[]], funcs := [0x80000000] } }
+      { shared := [[]], frames := [[[]]] }).map (m, ·)).bind fun (m, M) =>
+    match Run.exec PTX.Instructions.semantics m (List.replicate 3 ⟨0, 0⟩) ⟨M, []⟩ with
+    | .ok s => ((s.machine.thread? ⟨0, 0⟩).bind fun th =>
+        (th.readReg ⟨0, ⟨u64, 1⟩⟩).map fun v => .value v.toNat)
+    | .error (.failed (.unsupported _)) => some .stopped
+    | .error _ => none
+
+-- From 60: `0xd`; from 255, beyond the msb: 0; from 256 and `0x13c`: no meaning, where the
+-- section would start at 0 and at 60 and the device starts at 256 and 316.
+example : (wideResult 60, wideResult 255, wideResult 0x100, wideResult 0x13c)
+    = (some (.value 0xd), some (.value 0), some .stopped, some .stopped) := by decide +kernel
 
 end PTX.Tests.Instructions.Bfe
