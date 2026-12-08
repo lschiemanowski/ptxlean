@@ -1,6 +1,6 @@
 # The protocol of a unit
 
-**Version 8** (2026-12-07).
+**Version 9** (2026-12-08).
 
 How one unit of work on the instruction set is done, from the row of the work list
 (`docs/instructions.md`) to the merge. Every unit follows it, and its pull request names
@@ -187,6 +187,13 @@ the oracle. A guard is not the instruction's: the core skips an instruction whos
 does not hold, and the random programs of the fuzzer compare the model and the device on
 the state at the end of a program only.
 
+Settled for the whole project, and not findings: where the spec does not fix the encoding
+of a NaN result, the result is any NaN the oracle picks, also a signalling one (the model
+says less than IEEE 754 there, on purpose); every guarded write to a component of a vector
+register is refused (D1), the first component with the others, though the device keeps its
+value; where the spec calls a result machine-dependent between two values, the oracle is
+asked at each execution; the messages of the shared operand checks keep one wording.
+
 Answer these questions in this order. For each, either findings or the words "No
 findings".
 
@@ -255,7 +262,7 @@ The merger gives this to the session that implements, with the section filled in
 
 ```
 You implement one unit of PTXLean: section {SECTION} of the PTX ISA spec, in this
-worktree, on the branch it has. Follow docs/protocol.md, version 8. Run
+worktree, on the branch it has. Follow docs/protocol.md, version 9. Run
 scripts/worktree.sh first.
 
 Read first: docs/protocol.md; the row of the section in docs/instructions.md;
@@ -311,3 +318,4 @@ are unsure of.
 | 6 | 2026-12-07 | After the first three units that ran side by side (`or`, `xor`, `not`). Gate 5 runs the hand-written assembler cases, to which every unit adds and which only the full check ran. The fuzzer chooses among its generators from a list with one line for an instruction (`simples`); it was a chain of thresholds that two units could only merge by hand. The random programs of a unit's gate favour the unit's generator (`focus` in the manifest, `INSTRFUZZ_FOCUS`): one pattern of `not` had 14 lines where the gate asks for 20, and with every further instruction each would have had fewer; the full check runs the even mix. `scripts/gpu.sh` takes the GPU lock for a probe run by hand, which the brief had promised and nothing did. A finding that holds of the model a unit copied is corrected in the model too: all four units of the group had one gap in their probe, copied from the first. The protocol and the review prompt say what random programs show of a guard that does not hold, which the reviewer questioned in three units. "No feature rows" is an answer. The implementer is Opus 5.5 from here on. |
 | 7 | 2026-12-07 | The sweep has an operand for a pair, `d|p`. The unit of `lop3` (9.7.9.6) could not pass gate 5: its two forms with a boolean operation write a register and a predicate, the sweep gave every operand as one atom, and so it counted two forms of the spec as not PTX for the decoder, which a mark could only have covered with a false reason. The unit asked instead of marking. |
 | 8 | 2026-12-07 | The sweep's operand lists. With the pair operand the two `.BoolOp` forms of `lop3` still counted as not PTX: they have six operands, the lists were sampled, and the sample changed one position at a time from a list of registers, while the form needs a constant in one place and a predicate in another. The first choice for an operand now follows the name the spec gives it (`immLut`, `p`, `q`), two positions are changed at once where that is not too many, and a section with few forms gets more lists for each (up to 4,000). The six merged units are ok with it, with five to eight times the operand lists they had. |
+| 9 | 2026-12-08 | After the first units of the floating-point group. The review prompt names what is settled for the whole project, so that it is not raised as a finding in every unit: the reviewer raised the signalling NaN in each of eight floating-point reviews and the guarded write to the first component in six. Agreed by the user on 2026-12-08. Nothing a unit delivers changes. |
