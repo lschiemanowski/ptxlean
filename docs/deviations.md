@@ -146,8 +146,8 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   - `selp` (2026-12-08, with `ptxas -O0` and with the optimizer on): `@q selp.t v.y, a, b, c`
     with `q` false leaves the value of `v.x` in `v.y`, for each of the eleven types, with
     `c` true and with `c` false, with a `.v2` register of the type and of each other type
-    of the size it takes (`.f16` with `.b16`; `.f32` with `.b32`; `.f64` with `.b64`; the
-    bit-size one with `.f32` and `.f64`). With a `.v2` register of the type: with the guard
+    of the size it takes (`.f16` with `.b16`; `.f32` and `.f16x2` with `.b32`; `.f64` with
+    `.b64`; the bit-size one with `.f32` and `.f64`). With a `.v2` register of the type: with the guard
     true the source chosen is written to `v.y` and to `v.x`, and with the guard false
     `v.x` keeps its value. A scalar destination keeps its value where the guard is false
     (registers of the type, also where the register is `b`). A `.v4` register was not run

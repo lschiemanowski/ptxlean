@@ -173,7 +173,7 @@ example : holds b16 [
     (r 0x5, r 0xf00d, r 0, 0xf00d)] = true := by
   decide +kernel
 
-/-! ### `selp.b32`: 182 triples of sources -/
+/-! ### `selp.b32`: 188 triples of sources -/
 
 example : holds b32 [
     (r 0xcafef00d, r 0x0, r 1, 0xcafef00d),
@@ -317,95 +317,101 @@ example : holds b32 [
     (r 0x800000, c 0x7f7fffff, r 0, 0x7f7fffff),
     (c 0x7f7fffff, c 0x800000, r 1, 0x7f7fffff),
     (c 0x800000, c 0x7f7fffff, r 0, 0x7f7fffff),
-    (r 0x800000, r 0xcafef00d, r 1, 0x800000),
-    (r 0xcafef00d, r 0x800000, r 0, 0x800000),
-    (c 0x800000, r 0xcafef00d, r 1, 0x800000),
-    (r 0xcafef00d, c 0x800000, r 0, 0x800000),
-    (c 0x800000, c 0xcafef00d, r 1, 0x800000),
-    (c 0xcafef00d, c 0x800000, r 0, 0x800000)] = true := by
+    (r 0x800000, r 0xff800001, r 1, 0x800000),
+    (r 0xff800001, r 0x800000, r 0, 0x800000),
+    (c 0x800000, r 0xff800001, r 1, 0x800000),
+    (r 0xff800001, c 0x800000, r 0, 0x800000),
+    (c 0x800000, c 0xff800001, r 1, 0x800000),
+    (c 0xff800001, c 0x800000, r 0, 0x800000)] = true := by
   decide +kernel
 
 example : holds b32 [
+    (r 0xff800001, r 0xcafef00d, r 1, 0xff800001),
+    (r 0xcafef00d, r 0xff800001, r 0, 0xff800001),
+    (c 0xff800001, r 0xcafef00d, r 1, 0xff800001),
+    (r 0xcafef00d, c 0xff800001, r 0, 0xff800001),
+    (c 0xff800001, c 0xcafef00d, r 1, 0xff800001),
+    (c 0xcafef00d, c 0xff800001, r 0, 0xff800001),
     (s 0x7fc00001, r 0xcafef00d, r 1, 0x7fc00001),
     (r 0xcafef00d, s 0x7fc00001, r 0, 0x7fc00001),
     (s 0x7f800001, r 0xcafef00d, r 1, 0x7f800001),
     (r 0xcafef00d, s 0x7f800001, r 0, 0x7f800001),
     (s 0xffffffff, r 0xcafef00d, r 1, 0xffffffff),
-    (r 0xcafef00d, s 0xffffffff, r 0, 0xffffffff),
+    (r 0xcafef00d, s 0xffffffff, r 0, 0xffffffff)] = true := by
+  decide +kernel
+
+example : holds b32 [
     (s 0xffc00000, r 0xcafef00d, r 1, 0xffc00000),
     (r 0xcafef00d, s 0xffc00000, r 0, 0xffc00000),
     (s 0x7fbfffff, r 0xcafef00d, r 1, 0x7fbfffff),
     (r 0xcafef00d, s 0x7fbfffff, r 0, 0x7fbfffff),
     (s 0x80000000, r 0xcafef00d, r 1, 0x80000000),
-    (r 0xcafef00d, s 0x80000000, r 0, 0x80000000)] = true := by
-  decide +kernel
-
-example : holds b32 [
+    (r 0xcafef00d, s 0x80000000, r 0, 0x80000000),
     (c 0x100000005, r 0xcafef00d, r 1, 0x5),
     (r 0xcafef00d, c 0x100000005, r 0, 0x5),
     (c 0x100000005, c 0x5, r 1, 0x5),
     (m 0x1, r 0xcafef00d, r 1, 0xffffffff),
     (r 0xcafef00d, m 0x1, r 0, 0xffffffff),
-    (m 0x1, c 0x5, r 1, 0xffffffff),
+    (m 0x1, c 0x5, r 1, 0xffffffff)] = true := by
+  decide +kernel
+
+example : holds b32 [
     (m 0x80000001, r 0xcafef00d, r 1, 0x7fffffff),
     (r 0xcafef00d, m 0x80000001, r 0, 0x7fffffff),
     (m 0x80000001, c 0x5, r 1, 0x7fffffff),
     (c 0x100000000, r 0xcafef00d, r 1, 0x0),
     (r 0xcafef00d, c 0x100000000, r 0, 0x0),
-    (c 0x100000000, c 0x5, r 1, 0x0)] = true := by
-  decide +kernel
-
-example : holds b32 [
+    (c 0x100000000, c 0x5, r 1, 0x0),
     (c 0x8000000000000003, r 0xcafef00d, r 1, 0x3),
     (r 0xcafef00d, c 0x8000000000000003, r 0, 0x3),
     (c 0x8000000000000003, c 0x5, r 1, 0x3),
     (c 0xffffffffffffffff, r 0xcafef00d, r 1, 0xffffffff),
     (r 0xcafef00d, c 0xffffffffffffffff, r 0, 0xffffffff),
-    (c 0xffffffffffffffff, c 0x5, r 1, 0xffffffff),
+    (c 0xffffffffffffffff, c 0x5, r 1, 0xffffffff)] = true := by
+  decide +kernel
+
+example : holds b32 [
     (w, r 0xcafef00d, r 1, 0x20),
     (r 0xcafef00d, w, r 0, 0x20),
     (r 0xcafef00d, r 0x0, c 0x0, 0x0),
     (r 0xcafef00d, r 0x0, c 0x1, 0xcafef00d),
     (r 0xcafef00d, r 0x0, c 0x2, 0xcafef00d),
-    (r 0xcafef00d, r 0x0, c 0x80000000, 0xcafef00d)] = true := by
-  decide +kernel
-
-example : holds b32 [
+    (r 0xcafef00d, r 0x0, c 0x80000000, 0xcafef00d),
     (r 0xcafef00d, r 0x0, c 0xffffffff, 0xcafef00d),
     (r 0xcafef00d, r 0x0, c 0x100000000, 0xcafef00d),
     (r 0xcafef00d, r 0x0, c 0x100000001, 0xcafef00d),
     (r 0xcafef00d, r 0x0, c 0x8000000000000000, 0xcafef00d),
     (r 0xcafef00d, r 0x0, m 0x1, 0xcafef00d),
-    (r 0xcafef00d, r 0x0, m 0x100000000, 0xcafef00d),
+    (r 0xcafef00d, r 0x0, m 0x100000000, 0xcafef00d)] = true := by
+  decide +kernel
+
+example : holds b32 [
     (r 0xcafef00d, r 0x0, w, 0xcafef00d),
     (r 0xcafef00d, r 0x0, r 0, 0x0),
     (r 0xcafef00d, r 0xcafef00d, r 1, 0xcafef00d),
     (c 0xcafef00d, c 0x0, r 0, 0x0),
     (r 0xcafef00d, r 0xcafef00d, r 0, 0xcafef00d),
-    (r 0x40400000, r 0xcafef00d, r 1, 0x40400000)] = true := by
-  decide +kernel
-
-example : holds b32 [
+    (r 0x40400000, r 0xcafef00d, r 1, 0x40400000),
     (r 0xcafef00d, r 0x40400000, r 0, 0x40400000),
     (r 0x40400000, r 0xcafef00d, r 0, 0xcafef00d),
     (r 0x3f800000, r 0xcafef00d, r 1, 0x3f800000),
     (r 0xcafef00d, r 0x3f800000, r 0, 0x3f800000),
     (r 0x3f800000, r 0xcafef00d, r 0, 0xcafef00d),
-    (r 0xbf800000, r 0xcafef00d, r 1, 0xbf800000),
+    (r 0xbf800000, r 0xcafef00d, r 1, 0xbf800000)] = true := by
+  decide +kernel
+
+example : holds b32 [
     (r 0xcafef00d, r 0xbf800000, r 0, 0xbf800000),
     (r 0xbf800000, r 0xcafef00d, r 0, 0xcafef00d),
     (r 0x42200000, r 0xcafef00d, r 1, 0x42200000),
     (r 0xcafef00d, r 0x42200000, r 0, 0x42200000),
     (r 0x42200000, r 0xcafef00d, r 0, 0xcafef00d),
-    (r 0x5, r 0xcafef00d, r 1, 0x5)] = true := by
-  decide +kernel
-
-example : holds b32 [
+    (r 0x5, r 0xcafef00d, r 1, 0x5),
     (r 0xcafef00d, r 0x5, r 0, 0x5),
     (r 0x5, r 0xcafef00d, r 0, 0xcafef00d)] = true := by
   decide +kernel
 
-/-! ### `selp.b64`: 193 triples of sources -/
+/-! ### `selp.b64`: 199 triples of sources -/
 
 example : holds b64 [
     (r 0xdeadbeefcafef00d, r 0x0, r 1, 0xdeadbeefcafef00d),
@@ -564,90 +570,96 @@ example : holds b64 [
     (r 0x10000000000000, c 0x7fefffffffffffff, r 0, 0x7fefffffffffffff),
     (c 0x7fefffffffffffff, c 0x10000000000000, r 1, 0x7fefffffffffffff),
     (c 0x10000000000000, c 0x7fefffffffffffff, r 0, 0x7fefffffffffffff),
-    (r 0x10000000000000, r 0xdeadbeefcafef00d, r 1, 0x10000000000000),
-    (r 0xdeadbeefcafef00d, r 0x10000000000000, r 0, 0x10000000000000),
-    (c 0x10000000000000, r 0xdeadbeefcafef00d, r 1, 0x10000000000000),
-    (r 0xdeadbeefcafef00d, c 0x10000000000000, r 0, 0x10000000000000),
-    (c 0x10000000000000, c 0xdeadbeefcafef00d, r 1, 0x10000000000000),
-    (c 0xdeadbeefcafef00d, c 0x10000000000000, r 0, 0x10000000000000)] = true := by
+    (r 0x10000000000000, r 0xfff0000000000001, r 1, 0x10000000000000),
+    (r 0xfff0000000000001, r 0x10000000000000, r 0, 0x10000000000000),
+    (c 0x10000000000000, r 0xfff0000000000001, r 1, 0x10000000000000),
+    (r 0xfff0000000000001, c 0x10000000000000, r 0, 0x10000000000000),
+    (c 0x10000000000000, c 0xfff0000000000001, r 1, 0x10000000000000),
+    (c 0xfff0000000000001, c 0x10000000000000, r 0, 0x10000000000000)] = true := by
   decide +kernel
 
 example : holds b64 [
+    (r 0xfff0000000000001, r 0xdeadbeefcafef00d, r 1, 0xfff0000000000001),
+    (r 0xdeadbeefcafef00d, r 0xfff0000000000001, r 0, 0xfff0000000000001),
+    (c 0xfff0000000000001, r 0xdeadbeefcafef00d, r 1, 0xfff0000000000001),
+    (r 0xdeadbeefcafef00d, c 0xfff0000000000001, r 0, 0xfff0000000000001),
+    (c 0xfff0000000000001, c 0xdeadbeefcafef00d, r 1, 0xfff0000000000001),
+    (c 0xdeadbeefcafef00d, c 0xfff0000000000001, r 0, 0xfff0000000000001),
     (d 0x7ff8000000000001, r 0xdeadbeefcafef00d, r 1, 0x7ff8000000000001),
     (r 0xdeadbeefcafef00d, d 0x7ff8000000000001, r 0, 0x7ff8000000000001),
     (d 0x7ff0000000000001, r 0xdeadbeefcafef00d, r 1, 0x7ff0000000000001),
     (r 0xdeadbeefcafef00d, d 0x7ff0000000000001, r 0, 0x7ff0000000000001),
     (d 0xffffffffffffffff, r 0xdeadbeefcafef00d, r 1, 0xffffffffffffffff),
-    (r 0xdeadbeefcafef00d, d 0xffffffffffffffff, r 0, 0xffffffffffffffff),
+    (r 0xdeadbeefcafef00d, d 0xffffffffffffffff, r 0, 0xffffffffffffffff)] = true := by
+  decide +kernel
+
+example : holds b64 [
     (d 0xfff8000000000000, r 0xdeadbeefcafef00d, r 1, 0xfff8000000000000),
     (r 0xdeadbeefcafef00d, d 0xfff8000000000000, r 0, 0xfff8000000000000),
     (d 0x7ff7ffffffffffff, r 0xdeadbeefcafef00d, r 1, 0x7ff7ffffffffffff),
     (r 0xdeadbeefcafef00d, d 0x7ff7ffffffffffff, r 0, 0x7ff7ffffffffffff),
     (d 0x8000000000000000, r 0xdeadbeefcafef00d, r 1, 0x8000000000000000),
-    (r 0xdeadbeefcafef00d, d 0x8000000000000000, r 0, 0x8000000000000000)] = true := by
-  decide +kernel
-
-example : holds b64 [
+    (r 0xdeadbeefcafef00d, d 0x8000000000000000, r 0, 0x8000000000000000),
     (q 1.5, r 0xdeadbeefcafef00d, r 1, 0x3ff8000000000000),
     (r 0xdeadbeefcafef00d, n 2.5, r 0, 0xc004000000000000),
     (m 0x1, r 0xdeadbeefcafef00d, r 1, 0xffffffffffffffff),
     (r 0xdeadbeefcafef00d, m 0x1, r 0, 0xffffffffffffffff),
     (m 0x1, c 0x5, r 1, 0xffffffffffffffff),
-    (m 0x2, r 0xdeadbeefcafef00d, r 1, 0xfffffffffffffffe),
+    (m 0x2, r 0xdeadbeefcafef00d, r 1, 0xfffffffffffffffe)] = true := by
+  decide +kernel
+
+example : holds b64 [
     (r 0xdeadbeefcafef00d, m 0x2, r 0, 0xfffffffffffffffe),
     (m 0x2, c 0x5, r 1, 0xfffffffffffffffe),
     (m 0x8000000000000000, r 0xdeadbeefcafef00d, r 1, 0x8000000000000000),
     (r 0xdeadbeefcafef00d, m 0x8000000000000000, r 0, 0x8000000000000000),
     (m 0x8000000000000000, c 0x5, r 1, 0x8000000000000000),
-    (c 0x8000000000000000, r 0xdeadbeefcafef00d, r 1, 0x8000000000000000)] = true := by
-  decide +kernel
-
-example : holds b64 [
+    (c 0x8000000000000000, r 0xdeadbeefcafef00d, r 1, 0x8000000000000000),
     (r 0xdeadbeefcafef00d, c 0x8000000000000000, r 0, 0x8000000000000000),
     (c 0x8000000000000000, c 0x5, r 1, 0x8000000000000000),
     (c 0xffffffffffffffff, r 0xdeadbeefcafef00d, r 1, 0xffffffffffffffff),
     (r 0xdeadbeefcafef00d, c 0xffffffffffffffff, r 0, 0xffffffffffffffff),
     (c 0xffffffffffffffff, c 0x5, r 1, 0xffffffffffffffff),
-    (w, r 0xdeadbeefcafef00d, r 1, 0x20),
+    (w, r 0xdeadbeefcafef00d, r 1, 0x20)] = true := by
+  decide +kernel
+
+example : holds b64 [
     (r 0xdeadbeefcafef00d, w, r 0, 0x20),
     (r 0xdeadbeefcafef00d, r 0x0, c 0x0, 0x0),
     (r 0xdeadbeefcafef00d, r 0x0, c 0x1, 0xdeadbeefcafef00d),
     (r 0xdeadbeefcafef00d, r 0x0, c 0x2, 0xdeadbeefcafef00d),
     (r 0xdeadbeefcafef00d, r 0x0, c 0x80000000, 0xdeadbeefcafef00d),
-    (r 0xdeadbeefcafef00d, r 0x0, c 0xffffffff, 0xdeadbeefcafef00d)] = true := by
-  decide +kernel
-
-example : holds b64 [
+    (r 0xdeadbeefcafef00d, r 0x0, c 0xffffffff, 0xdeadbeefcafef00d),
     (r 0xdeadbeefcafef00d, r 0x0, c 0x100000000, 0xdeadbeefcafef00d),
     (r 0xdeadbeefcafef00d, r 0x0, c 0x100000001, 0xdeadbeefcafef00d),
     (r 0xdeadbeefcafef00d, r 0x0, c 0x8000000000000000, 0xdeadbeefcafef00d),
     (r 0xdeadbeefcafef00d, r 0x0, m 0x1, 0xdeadbeefcafef00d),
     (r 0xdeadbeefcafef00d, r 0x0, m 0x100000000, 0xdeadbeefcafef00d),
-    (r 0xdeadbeefcafef00d, r 0x0, w, 0xdeadbeefcafef00d),
+    (r 0xdeadbeefcafef00d, r 0x0, w, 0xdeadbeefcafef00d)] = true := by
+  decide +kernel
+
+example : holds b64 [
     (r 0xdeadbeefcafef00d, r 0x0, r 0, 0x0),
     (r 0xdeadbeefcafef00d, r 0xdeadbeefcafef00d, r 1, 0xdeadbeefcafef00d),
     (c 0xdeadbeefcafef00d, c 0x0, r 0, 0x0),
     (r 0xdeadbeefcafef00d, r 0xdeadbeefcafef00d, r 0, 0xdeadbeefcafef00d),
     (r 0x4008000000000000, r 0xdeadbeefcafef00d, r 1, 0x4008000000000000),
-    (r 0xdeadbeefcafef00d, r 0x4008000000000000, r 0, 0x4008000000000000)] = true := by
-  decide +kernel
-
-example : holds b64 [
+    (r 0xdeadbeefcafef00d, r 0x4008000000000000, r 0, 0x4008000000000000),
     (r 0x4008000000000000, r 0xdeadbeefcafef00d, r 0, 0xdeadbeefcafef00d),
     (r 0x3ff0000000000000, r 0xdeadbeefcafef00d, r 1, 0x3ff0000000000000),
     (r 0xdeadbeefcafef00d, r 0x3ff0000000000000, r 0, 0x3ff0000000000000),
     (r 0x3ff0000000000000, r 0xdeadbeefcafef00d, r 0, 0xdeadbeefcafef00d),
     (r 0xbff0000000000000, r 0xdeadbeefcafef00d, r 1, 0xbff0000000000000),
-    (r 0xdeadbeefcafef00d, r 0xbff0000000000000, r 0, 0xbff0000000000000),
+    (r 0xdeadbeefcafef00d, r 0xbff0000000000000, r 0, 0xbff0000000000000)] = true := by
+  decide +kernel
+
+example : holds b64 [
     (r 0xbff0000000000000, r 0xdeadbeefcafef00d, r 0, 0xdeadbeefcafef00d),
     (r 0x4044000000000000, r 0xdeadbeefcafef00d, r 1, 0x4044000000000000),
     (r 0xdeadbeefcafef00d, r 0x4044000000000000, r 0, 0x4044000000000000),
     (r 0x4044000000000000, r 0xdeadbeefcafef00d, r 0, 0xdeadbeefcafef00d),
     (r 0x5, r 0xdeadbeefcafef00d, r 1, 0x5),
-    (r 0xdeadbeefcafef00d, r 0x5, r 0, 0x5)] = true := by
-  decide +kernel
-
-example : holds b64 [
+    (r 0xdeadbeefcafef00d, r 0x5, r 0, 0x5),
     (r 0x5, r 0xdeadbeefcafef00d, r 0, 0xdeadbeefcafef00d)] = true := by
   decide +kernel
 
@@ -1360,7 +1372,7 @@ example : holds s64 [
     (r 0x5, r 0xdeadbeefcafef00d, r 0, 0xdeadbeefcafef00d)] = true := by
   decide +kernel
 
-/-! ### `selp.f32`: 134 triples of sources -/
+/-! ### `selp.f32`: 140 triples of sources -/
 
 example : holds f32 [
     (r 0x7fc00001, r 0x7f800001, r 1, 0x7fc00001),
@@ -1459,80 +1471,86 @@ example : holds f32 [
     (r 0x800000, s 0x7f7fffff, r 0, 0x7f7fffff),
     (s 0x7f7fffff, s 0x800000, r 1, 0x7f7fffff),
     (s 0x800000, s 0x7f7fffff, r 0, 0x7f7fffff),
-    (r 0x800000, r 0x7fc00001, r 1, 0x800000),
-    (r 0x7fc00001, r 0x800000, r 0, 0x800000),
-    (s 0x800000, r 0x7fc00001, r 1, 0x800000),
-    (r 0x7fc00001, s 0x800000, r 0, 0x800000),
-    (s 0x800000, s 0x7fc00001, r 1, 0x800000),
-    (s 0x7fc00001, s 0x800000, r 0, 0x800000)] = true := by
+    (r 0x800000, r 0xff800001, r 1, 0x800000),
+    (r 0xff800001, r 0x800000, r 0, 0x800000),
+    (s 0x800000, r 0xff800001, r 1, 0x800000),
+    (r 0xff800001, s 0x800000, r 0, 0x800000),
+    (s 0x800000, s 0xff800001, r 1, 0x800000),
+    (s 0xff800001, s 0x800000, r 0, 0x800000)] = true := by
   decide +kernel
 
 example : holds f32 [
+    (r 0xff800001, r 0x7fc00001, r 1, 0xff800001),
+    (r 0x7fc00001, r 0xff800001, r 0, 0xff800001),
+    (s 0xff800001, r 0x7fc00001, r 1, 0xff800001),
+    (r 0x7fc00001, s 0xff800001, r 0, 0xff800001),
+    (s 0xff800001, s 0x7fc00001, r 1, 0xff800001),
+    (s 0x7fc00001, s 0xff800001, r 0, 0xff800001),
     (d 0x3fb999999999999a, r 0x7fc00001, r 1, 0x3dcccccd),
     (r 0x7fc00001, d 0x3fb999999999999a, r 0, 0x3dcccccd),
     (d 0x7ff8000020000000, r 0x7fc00001, r 1, 0x7fc00001),
     (r 0x7fc00001, d 0x7ff8000020000000, r 0, 0x7fc00001),
     (d 0xfff0000000000001, r 0x7fc00001, r 1, 0xffc00000),
-    (r 0x7fc00001, d 0xfff0000000000001, r 0, 0xffc00000),
+    (r 0x7fc00001, d 0xfff0000000000001, r 0, 0xffc00000)] = true := by
+  decide +kernel
+
+example : holds f32 [
     (d 0xc004000000000000, r 0x7fc00001, r 1, 0xc0200000),
     (r 0x7fc00001, d 0xc004000000000000, r 0, 0xc0200000),
     (d 0x3ff0000000000000, r 0x7fc00001, r 1, 0x3f800000),
     (r 0x7fc00001, d 0x3ff0000000000000, r 0, 0x3f800000),
     (q 1.5, r 0x7fc00001, r 1, 0x3fc00000),
-    (r 0x7fc00001, q 1.5, r 0, 0x3fc00000)] = true := by
-  decide +kernel
-
-example : holds f32 [
+    (r 0x7fc00001, q 1.5, r 0, 0x3fc00000),
     (q 0.1, r 0x7fc00001, r 1, 0x3dcccccd),
     (r 0x7fc00001, q 0.1, r 0, 0x3dcccccd),
     (n 2.5, r 0x7fc00001, r 1, 0xc0200000),
     (r 0x7fc00001, n 2.5, r 0, 0xc0200000),
     (r 0x7fc00001, r 0x7f800001, c 0x0, 0x7f800001),
-    (r 0x7fc00001, r 0x7f800001, c 0x1, 0x7fc00001),
+    (r 0x7fc00001, r 0x7f800001, c 0x1, 0x7fc00001)] = true := by
+  decide +kernel
+
+example : holds f32 [
     (r 0x7fc00001, r 0x7f800001, c 0x2, 0x7fc00001),
     (r 0x7fc00001, r 0x7f800001, c 0x80000000, 0x7fc00001),
     (r 0x7fc00001, r 0x7f800001, c 0xffffffff, 0x7fc00001),
     (r 0x7fc00001, r 0x7f800001, c 0x100000000, 0x7fc00001),
     (r 0x7fc00001, r 0x7f800001, c 0x100000001, 0x7fc00001),
-    (r 0x7fc00001, r 0x7f800001, c 0x8000000000000000, 0x7fc00001)] = true := by
-  decide +kernel
-
-example : holds f32 [
+    (r 0x7fc00001, r 0x7f800001, c 0x8000000000000000, 0x7fc00001),
     (r 0x7fc00001, r 0x7f800001, m 0x1, 0x7fc00001),
     (r 0x7fc00001, r 0x7f800001, m 0x100000000, 0x7fc00001),
     (r 0x7fc00001, r 0x7f800001, w, 0x7fc00001),
     (r 0x7fc00001, r 0x7f800001, r 0, 0x7f800001),
     (r 0x7fc00001, r 0x7fc00001, r 1, 0x7fc00001),
-    (s 0x7fc00001, s 0x7f800001, r 0, 0x7f800001),
+    (s 0x7fc00001, s 0x7f800001, r 0, 0x7f800001)] = true := by
+  decide +kernel
+
+example : holds f32 [
     (r 0x7fc00001, r 0x7fc00001, r 0, 0x7fc00001),
     (r 0x3, r 0x7fc00001, r 1, 0x3),
     (r 0x7fc00001, r 0x3, r 0, 0x3),
     (r 0x3, r 0x7fc00001, r 0, 0x7fc00001),
     (r 0x1, r 0x7fc00001, r 1, 0x1),
-    (r 0x7fc00001, r 0x1, r 0, 0x1)] = true := by
-  decide +kernel
-
-example : holds f32 [
+    (r 0x7fc00001, r 0x1, r 0, 0x1),
     (r 0x1, r 0x7fc00001, r 0, 0x7fc00001),
     (r 0x40400000, r 0x7fc00001, r 1, 0x40400000),
     (r 0x7fc00001, r 0x40400000, r 0, 0x40400000),
     (r 0x40400000, r 0x7fc00001, r 0, 0x7fc00001),
     (r 0x3f800000, r 0x7fc00001, r 1, 0x3f800000),
-    (r 0x7fc00001, r 0x3f800000, r 0, 0x3f800000),
+    (r 0x7fc00001, r 0x3f800000, r 0, 0x3f800000)] = true := by
+  decide +kernel
+
+example : holds f32 [
     (r 0x3f800000, r 0x7fc00001, r 0, 0x7fc00001),
     (r 0x80000000, r 0x7fc00001, r 1, 0x80000000),
     (r 0x7fc00001, r 0x80000000, r 0, 0x80000000),
     (r 0x80000000, r 0x7fc00001, r 0, 0x7fc00001),
     (r 0xffffffff, r 0x7fc00001, r 1, 0xffffffff),
-    (r 0x7fc00001, r 0xffffffff, r 0, 0xffffffff)] = true := by
-  decide +kernel
-
-example : holds f32 [
+    (r 0x7fc00001, r 0xffffffff, r 0, 0xffffffff),
     (r 0xffffffff, r 0x7fc00001, r 0, 0x7fc00001),
     (r 0x3f800000, r 0xc0000000, r 0, 0xc0000000)] = true := by
   decide +kernel
 
-/-! ### `selp.f64`: 123 triples of sources -/
+/-! ### `selp.f64`: 129 triples of sources -/
 
 example : holds f64 [
     (r 0x7ff8000000000001, r 0x7ff0000000000001, r 1, 0x7ff8000000000001),
@@ -1631,60 +1649,66 @@ example : holds f64 [
     (r 0x10000000000000, d 0x7fefffffffffffff, r 0, 0x7fefffffffffffff),
     (d 0x7fefffffffffffff, d 0x10000000000000, r 1, 0x7fefffffffffffff),
     (d 0x10000000000000, d 0x7fefffffffffffff, r 0, 0x7fefffffffffffff),
-    (r 0x10000000000000, r 0x7ff8000000000001, r 1, 0x10000000000000),
-    (r 0x7ff8000000000001, r 0x10000000000000, r 0, 0x10000000000000),
-    (d 0x10000000000000, r 0x7ff8000000000001, r 1, 0x10000000000000),
-    (r 0x7ff8000000000001, d 0x10000000000000, r 0, 0x10000000000000),
-    (d 0x10000000000000, d 0x7ff8000000000001, r 1, 0x10000000000000),
-    (d 0x7ff8000000000001, d 0x10000000000000, r 0, 0x10000000000000)] = true := by
+    (r 0x10000000000000, r 0xfff0000000000001, r 1, 0x10000000000000),
+    (r 0xfff0000000000001, r 0x10000000000000, r 0, 0x10000000000000),
+    (d 0x10000000000000, r 0xfff0000000000001, r 1, 0x10000000000000),
+    (r 0xfff0000000000001, d 0x10000000000000, r 0, 0x10000000000000),
+    (d 0x10000000000000, d 0xfff0000000000001, r 1, 0x10000000000000),
+    (d 0xfff0000000000001, d 0x10000000000000, r 0, 0x10000000000000)] = true := by
   decide +kernel
 
 example : holds f64 [
+    (r 0xfff0000000000001, r 0x7ff8000000000001, r 1, 0xfff0000000000001),
+    (r 0x7ff8000000000001, r 0xfff0000000000001, r 0, 0xfff0000000000001),
+    (d 0xfff0000000000001, r 0x7ff8000000000001, r 1, 0xfff0000000000001),
+    (r 0x7ff8000000000001, d 0xfff0000000000001, r 0, 0xfff0000000000001),
+    (d 0xfff0000000000001, d 0x7ff8000000000001, r 1, 0xfff0000000000001),
+    (d 0x7ff8000000000001, d 0xfff0000000000001, r 0, 0xfff0000000000001),
     (q 1.5, r 0x7ff8000000000001, r 1, 0x3ff8000000000000),
     (r 0x7ff8000000000001, q 1.5, r 0, 0x3ff8000000000000),
     (q 0.1, r 0x7ff8000000000001, r 1, 0x3fb999999999999a),
     (r 0x7ff8000000000001, q 0.1, r 0, 0x3fb999999999999a),
     (n 2.5, r 0x7ff8000000000001, r 1, 0xc004000000000000),
-    (r 0x7ff8000000000001, n 2.5, r 0, 0xc004000000000000),
+    (r 0x7ff8000000000001, n 2.5, r 0, 0xc004000000000000)] = true := by
+  decide +kernel
+
+example : holds f64 [
     (r 0x7ff8000000000001, r 0x7ff0000000000001, c 0x0, 0x7ff0000000000001),
     (r 0x7ff8000000000001, r 0x7ff0000000000001, c 0x1, 0x7ff8000000000001),
     (r 0x7ff8000000000001, r 0x7ff0000000000001, c 0x2, 0x7ff8000000000001),
     (r 0x7ff8000000000001, r 0x7ff0000000000001, c 0x80000000, 0x7ff8000000000001),
     (r 0x7ff8000000000001, r 0x7ff0000000000001, c 0xffffffff, 0x7ff8000000000001),
-    (r 0x7ff8000000000001, r 0x7ff0000000000001, c 0x100000000, 0x7ff8000000000001)] = true := by
-  decide +kernel
-
-example : holds f64 [
+    (r 0x7ff8000000000001, r 0x7ff0000000000001, c 0x100000000, 0x7ff8000000000001),
     (r 0x7ff8000000000001, r 0x7ff0000000000001, c 0x100000001, 0x7ff8000000000001),
     (r 0x7ff8000000000001, r 0x7ff0000000000001, c 0x8000000000000000, 0x7ff8000000000001),
     (r 0x7ff8000000000001, r 0x7ff0000000000001, m 0x1, 0x7ff8000000000001),
     (r 0x7ff8000000000001, r 0x7ff0000000000001, m 0x100000000, 0x7ff8000000000001),
     (r 0x7ff8000000000001, r 0x7ff0000000000001, w, 0x7ff8000000000001),
-    (r 0x7ff8000000000001, r 0x7ff0000000000001, r 0, 0x7ff0000000000001),
+    (r 0x7ff8000000000001, r 0x7ff0000000000001, r 0, 0x7ff0000000000001)] = true := by
+  decide +kernel
+
+example : holds f64 [
     (r 0x7ff8000000000001, r 0x7ff8000000000001, r 1, 0x7ff8000000000001),
     (d 0x7ff8000000000001, d 0x7ff0000000000001, r 0, 0x7ff0000000000001),
     (r 0x7ff8000000000001, r 0x7ff8000000000001, r 0, 0x7ff8000000000001),
     (r 0x3, r 0x7ff8000000000001, r 1, 0x3),
     (r 0x7ff8000000000001, r 0x3, r 0, 0x3),
-    (r 0x3, r 0x7ff8000000000001, r 0, 0x7ff8000000000001)] = true := by
-  decide +kernel
-
-example : holds f64 [
+    (r 0x3, r 0x7ff8000000000001, r 0, 0x7ff8000000000001),
     (r 0x1, r 0x7ff8000000000001, r 1, 0x1),
     (r 0x7ff8000000000001, r 0x1, r 0, 0x1),
     (r 0x1, r 0x7ff8000000000001, r 0, 0x7ff8000000000001),
     (r 0x4008000000000000, r 0x7ff8000000000001, r 1, 0x4008000000000000),
     (r 0x7ff8000000000001, r 0x4008000000000000, r 0, 0x4008000000000000),
-    (r 0x4008000000000000, r 0x7ff8000000000001, r 0, 0x7ff8000000000001),
+    (r 0x4008000000000000, r 0x7ff8000000000001, r 0, 0x7ff8000000000001)] = true := by
+  decide +kernel
+
+example : holds f64 [
     (r 0x3ff0000000000000, r 0x7ff8000000000001, r 1, 0x3ff0000000000000),
     (r 0x7ff8000000000001, r 0x3ff0000000000000, r 0, 0x3ff0000000000000),
     (r 0x3ff0000000000000, r 0x7ff8000000000001, r 0, 0x7ff8000000000001),
     (r 0x8000000000000000, r 0x7ff8000000000001, r 1, 0x8000000000000000),
     (r 0x7ff8000000000001, r 0x8000000000000000, r 0, 0x8000000000000000),
-    (r 0x8000000000000000, r 0x7ff8000000000001, r 0, 0x7ff8000000000001)] = true := by
-  decide +kernel
-
-example : holds f64 [
+    (r 0x8000000000000000, r 0x7ff8000000000001, r 0, 0x7ff8000000000001),
     (r 0xffffffffffffffff, r 0x7ff8000000000001, r 1, 0xffffffffffffffff),
     (r 0x7ff8000000000001, r 0xffffffffffffffff, r 0, 0xffffffffffffffff),
     (r 0xffffffffffffffff, r 0x7ff8000000000001, r 0, 0x7ff8000000000001)] = true := by

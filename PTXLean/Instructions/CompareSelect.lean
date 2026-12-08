@@ -32,7 +32,8 @@ own.
 instructions (`LogicShift.operands`): a register or a component of one, of a type
 compatible with `t` (5.2.1: with a bit-size type every fundamental type of its size, with an
 integer type the integer types of its size and the bit-size one, with a floating-point type
-the bit-size one), and as a source also a constant that has a value of `t`
+the bit-size one; not `.f16x2` with `.f32`, which 5.2.1 read literally would allow and
+`ptxas` refuses, `DataType.compatible`), and as a source also a constant that has a value of `t`
 (`Const.toBits?`). `c` is a register or a component of one of a type compatible with `ct`,
 or a constant that has a value of `ct`. Not the complement of a predicate register
 (`!p`): `Sem.read` takes it for `.pred`, but the syntax of `selp` has no `{!}` before

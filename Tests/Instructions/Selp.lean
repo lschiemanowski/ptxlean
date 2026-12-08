@@ -118,6 +118,10 @@ example : verdict (ins "selp" ["u32"] [r "%f", r "%r", r "%r", r "%p"]) = .inval
 example : verdict (ins "selp" ["u16"] [r "%h", r "%fh", r "%h", r "%p"]) = .invalid := by decide +kernel
 -- selp-double-unsigned
 example : verdict (ins "selp" ["u64"] [r "%d", r "%fd", r "%d", r "%p"]) = .invalid := by decide +kernel
+-- selp-f32-half-pair-source
+example : verdict (ins "selp" ["f32"] [r "%f", r "%hx", r "%f", r "%p"]) = .invalid := by decide +kernel
+-- selp-f32-half-pair-destination
+example : verdict (ins "selp" ["f32"] [r "%hx", r "%f", r "%f", r "%p"]) = .invalid := by decide +kernel
 -- selp-unsigned-half-pair: STRICTER: an `.f16x2` register is not compatible with an integer type (5.2.1)
 example : verdict (ins "selp" ["u32"] [r "%r", r "%hx", r "%r", r "%p"]) = .invalid := by decide +kernel
 -- selp-signed-half-pair-destination: STRICTER: the same as the destination

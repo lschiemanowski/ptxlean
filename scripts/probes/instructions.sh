@@ -5024,6 +5024,8 @@ probe selp-unsigned-float                      err 'selp.u32 %r, %f, %r, %p;'
 probe selp-unsigned-float-destination          err 'selp.u32 %f, %r, %r, %p;'
 probe selp-half-unsigned                       err 'selp.u16 %h, %fh, %h, %p;'
 probe selp-double-unsigned                     err 'selp.u64 %d, %fd, %d, %p;'
+probe selp-f32-half-pair-source                err 'selp.f32 %f, %hx, %f, %p;'
+probe selp-f32-half-pair-destination           err 'selp.f32 %hx, %f, %f, %p;'
 # STRICTER: an `.f16x2` register is not compatible with an integer type (5.2.1)
 probe selp-unsigned-half-pair                  ok  'selp.u32 %r, %hx, %r, %p;'
 # STRICTER: the same as the destination

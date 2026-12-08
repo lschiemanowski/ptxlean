@@ -28,7 +28,7 @@ section says in every other case the probe ran.
 **What the result is.** "If c is True, a is stored in d, b otherwise": nothing is computed
 from `a` or `b`, so the result has the bits of the source chosen, whatever the type. With
 `.f32` and `.f64` that is so for every encoding: the probe ran quiet and signalling NaNs
-with payloads and of either sign, both zeros, the smallest and the largest subnormal
+with payloads, each of either sign, both zeros, the smallest and the largest subnormal
 number, both infinities, the smallest normal and the largest number, from registers and
 as constants, and the device moved each bit for bit.
 
@@ -37,7 +37,11 @@ type": by the rule of 5.2.1, a register of any fundamental type of the size with
 bit-size type, of an integer type of the size or the bit-size one with an integer type,
 and of the type or the bit-size one of its size with `.f32` and `.f64`; a component of a
 vector register of such a type; and as `a` or `b` a constant that has a value of the type
-(`Const.toBits?`). What the probe ran: with each type every type of register it takes, as
+(`Const.toBits?`). Read literally, 5.2.1 would also make `.f16x2` compatible with `.f32`
+(both floating point, both 32 bits); there the core follows `ptxas`, which refuses an
+`.f16x2` register as `d`, `a` or `b` of `selp.f32` (`DataType.compatible`; the probes
+`selp-f32-half-pair-source` and `selp-f32-half-pair-destination` of
+`scripts/probes/instructions.sh`). What the probe ran: with each type every type of register it takes, as
 `d`, `a` and `b`, of one type and mixed, and components of a `.v2` register as `a` and as
 `b`.
 

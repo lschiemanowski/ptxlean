@@ -186,15 +186,16 @@ def spec(k):
 # 64-bit values; a type takes the low bits.
 INTS = [0xDEADBEEFCAFEF00D, 0, 2**64 - 1, 1, 0x8000000000000001, 0x7FFFFFFFFFFFFFFF,
         0x8000800080008000, 0x0123456789ABCDEF]
-# Encodings of `.f32` and `.f64`: quiet and signalling NaNs with payloads, of either sign,
-# signed zeros, the smallest and the largest subnormal, infinities, one, the largest
+# Encodings of `.f32` and `.f64`: quiet and signalling NaNs with payloads, each of either
+# sign, signed zeros, the smallest and the largest subnormal, infinities, one, the largest
 # number and the smallest normal one.
 SINGLES = [0x7FC00001, 0x7F800001, 0xFFFFFFFF, 0xFFC00000, 0x7FBFFFFF, 0x80000000, 0x00000000,
-           0x00000001, 0x807FFFFF, 0x7F800000, 0xFF800000, 0x3F800000, 0x7F7FFFFF, 0x00800000]
+           0x00000001, 0x807FFFFF, 0x7F800000, 0xFF800000, 0x3F800000, 0x7F7FFFFF, 0x00800000,
+           0xFF800001]
 DOUBLES = [0x7FF8000000000001, 0x7FF0000000000001, 0xFFFFFFFFFFFFFFFF, 0xFFF8000000000000,
            0x7FF7FFFFFFFFFFFF, 0x8000000000000000, 0x0000000000000000, 0x0000000000000001,
            0x800FFFFFFFFFFFFF, 0x7FF0000000000000, 0xFFF0000000000000, 0x3FF0000000000000,
-           0x7FEFFFFFFFFFFFFF, 0x0010000000000000]
+           0x7FEFFFFFFFFFFFFF, 0x0010000000000000, 0xFFF0000000000001]
 # Integer constants outside the type, by the width: negative ones, ones with bits above it.
 OUTSIDE = {16: [0x12345, 70000, -40000, -1, -32769, 0x10000, 0x1FFFF, 2**63, 2**64 - 1],
            32: [0x100000005, -1, -2**31 - 1, 2**32, 2**63 + 3, 2**64 - 1],
@@ -278,9 +279,8 @@ for t in TYPES:
             for g in (None, True, False):
                 CASES += [case(t, r(A), r(B), cc, dst=dst, guard=g)]
         for o in REGS[t][1:]:
-            if o != "f16x2":
-                CASES += [case(t, r(A), r(B), cc, dst="comp", regs=(o, o, o)),
-                          case(t, r(A), r(B), cc, dst="comp", guard=False, regs=(o, o, o))]
+            CASES += [case(t, r(A), r(B), cc, dst="comp", regs=(o, o, o)),
+                      case(t, r(A), r(B), cc, dst="comp", guard=False, regs=(o, o, o))]
     # The guard and `c` one register.
     CASES += [case(t, r(A), r(B), P, guard=True)]
     # A source in a register of the bit-size type that an instruction of another kind
@@ -330,6 +330,8 @@ DEVIATES = {
     'selp.b32 0xcafef00d or 0x0 by false to a component under a false guard with registers .u32, .u32, .u32': (0x11111111, "D1"),
     'selp.b32 0xcafef00d or 0x0 by false to a component under a false guard with registers .s32, .s32, .s32': (0x11111111, "D1"),
     'selp.b32 0xcafef00d or 0x0 by false to a component under a false guard with registers .f32, .f32, .f32': (0x11111111, "D1"),
+    'selp.b32 0xcafef00d or 0x0 by true to a component under a false guard with registers .f16x2, .f16x2, .f16x2': (0x11111111, "D1"),
+    'selp.b32 0xcafef00d or 0x0 by false to a component under a false guard with registers .f16x2, .f16x2, .f16x2': (0x11111111, "D1"),
     'selp.b64 0xdeadbeefcafef00d or 0x0 by true to a component under a false guard': (0x1111111111111111, "D1"),
     'selp.b64 0xdeadbeefcafef00d or 0x0 by true to a component under a false guard with registers .u64, .u64, .u64': (0x1111111111111111, "D1"),
     'selp.b64 0xdeadbeefcafef00d or 0x0 by true to a component under a false guard with registers .s64, .s64, .s64': (0x1111111111111111, "D1"),
