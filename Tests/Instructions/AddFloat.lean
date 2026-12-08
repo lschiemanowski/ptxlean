@@ -23,9 +23,10 @@ open PTX.Tests.Syntax PTX.Tests.Linked PTX.Tests.Variables PTX.Tests.Instruction
 
 /-! ### Forms -/
 
--- addf-modifier-order
+-- addf-modifier-order: STRICTER: the rounding modifier after the type; the syntax has the
+-- modifiers before it, in the order `.rnd`, `.ftz`, `.sat`. Review round 1, finding 1.
 example : verdict (ins "add" ["f32", "rn"] [r "%f", r "%f", r "%f"])
-    = .accepted := by decide +kernel
+    = .invalid := by decide +kernel
 -- addf-f64
 example : verdict (ins "add" ["rm", "f64"] [r "%fd", r "%fd", r "%fd"])
     = .accepted := by decide +kernel
@@ -141,9 +142,30 @@ example : verdict (ins "add" ["rm", "ftz", "f32x2"] [r "%bd", r "%bd", r "%bd"])
 -- addf-f32x2-rp
 example : verdict (ins "add" ["rp", "f32x2"] [r "%bd", r "%bd", r "%bd"])
     = .accepted := by decide +kernel
--- addf-f32x2-modifier-order
+-- addf-f32x2-modifier-order: STRICTER (review round 1, finding 1)
 example : verdict (ins "add" ["f32x2", "rn"] [r "%bd", r "%bd", r "%bd"])
-    = .accepted := by decide +kernel
+    = .invalid := by decide +kernel
+-- addf-sat-after-type: STRICTER
+example : verdict (ins "add" ["rn", "f32", "sat"] [r "%f", r "%f", r "%f"])
+    = .invalid := by decide +kernel
+-- addf-f64-rounding-after-type: STRICTER
+example : verdict (ins "add" ["f64", "rz"] [r "%fd", r "%fd", r "%fd"])
+    = .invalid := by decide +kernel
+-- addf-ftz-before-rounding: STRICTER: the rounding modifier after `.ftz`
+example : verdict (ins "add" ["ftz", "rn", "f32"] [r "%f", r "%f", r "%f"])
+    = .invalid := by decide +kernel
+-- addf-sat-before-rounding: STRICTER: the rounding modifier after `.sat`
+example : verdict (ins "add" ["sat", "rz", "f32"] [r "%f", r "%f", r "%f"])
+    = .invalid := by decide +kernel
+-- addf-f32x2-ftz-before-rounding: STRICTER
+example : verdict (ins "add" ["ftz", "rm", "f32x2"] [r "%bd", r "%bd", r "%bd"])
+    = .invalid := by decide +kernel
+-- addf-sat-before-ftz: STRICTER: `.ftz` after `.sat`
+example : verdict (ins "add" ["rn", "sat", "ftz", "f32"] [r "%f", r "%f", r "%f"])
+    = .invalid := by decide +kernel
+-- addf-f64-ftz-after-type
+example : verdict (ins "add" ["rn", "f64", "ftz"] [r "%fd", r "%fd", r "%fd"])
+    = .invalid := by decide +kernel
 -- addf-f32x2-guard
 example : verdict (ins "add" ["rn", "f32x2"] [r "%bd", r "%bd", r "%bd"] (gd "%p"))
     = .accepted := by decide +kernel

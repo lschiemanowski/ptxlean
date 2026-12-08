@@ -264,6 +264,8 @@ probe add-f32x2-component-narrow     err 'add.rn.f32x2 %bd, %vb.x, %bd;'
 probe add-f32x2-vector               err 'add.rn.f32x2 %bd, %vd, %bd;'
 
 ## add, floating point (9.7.3.3); more under add above
+# STRICTER: the rounding modifier after the type; the syntax has the modifiers before it, in
+# the order .rnd, .ftz, .sat
 probe addf-modifier-order          ok  'add.f32.rn %f, %f, %f;'
 probe addf-f64                     ok  'add.rm.f64 %fd, %fd, %fd;'
 probe addf-f64-sat                 err 'add.rn.sat.f64 %fd, %fd, %fd;'
@@ -311,7 +313,21 @@ probe addf-sat-component-source    ok  'add.rn.sat.f32 %f, %vb.x, %vb.y;'
 probe addf-f32x2-rz                ok  'add.rz.f32x2 %bd, %bd, %bd;'
 probe addf-f32x2-rm-ftz            ok  'add.rm.ftz.f32x2 %bd, %bd, %bd;'
 probe addf-f32x2-rp                ok  'add.rp.f32x2 %bd, %bd, %bd;'
+# STRICTER
 probe addf-f32x2-modifier-order    ok  'add.f32x2.rn %bd, %bd, %bd;'
+# STRICTER
+probe addf-sat-after-type          ok  'add.rn.f32.sat %f, %f, %f;'
+# STRICTER
+probe addf-f64-rounding-after-type ok  'add.f64.rz %fd, %fd, %fd;'
+# STRICTER: the rounding modifier after .ftz
+probe addf-ftz-before-rounding     ok  'add.ftz.rn.f32 %f, %f, %f;'
+# STRICTER: the rounding modifier after .sat
+probe addf-sat-before-rounding     ok  'add.sat.rz.f32 %f, %f, %f;'
+# STRICTER
+probe addf-f32x2-ftz-before-rounding ok 'add.ftz.rm.f32x2 %bd, %bd, %bd;'
+# STRICTER: .ftz after .sat
+probe addf-sat-before-ftz          ok  'add.rn.sat.ftz.f32 %f, %f, %f;'
+probe addf-f64-ftz-after-type      err 'add.rn.f64.ftz %fd, %fd, %fd;'
 probe addf-f32x2-guard             ok  '@%p add.rn.f32x2 %bd, %bd, %bd;'
 # DEVICE: (D1)
 probe addf-f32x2-component-guard   ok  '@%p add.rn.f32x2 %vd.y, %bd, %bd;'

@@ -22,8 +22,10 @@ add{.rnd}.f64              d, a, b;
 | a component of a vector register as destination under a guard | **refused** (`unsupported`): where the guard does not hold the device writes the first component into the second, third or fourth (`docs/deviations.md`, D1); the first keeps its value and is refused with the others | the probe records it, for the three types |
 | `add.sat.f32` with a component of a vector register as destination, without a guard | **refused** (`unsupported`): the device does not clamp there, not even a NaN (D2) | the probe records it |
 | `.sat` with `.f64` or `.f32x2`, `.ftz` with `.f64`, a constant for `.f32x2`, a modifier twice but `.sat`, two rounding modifiers, `.cc`, `.satfinite` | invalid | `ptxas` rejects each |
+| the modifiers in another order than the syntax's, `.rnd`, `.ftz`, `.sat`, the type (a modifier after the type, the rounding modifier after `.ftz` or `.sat`, `.ftz` after `.sat`) | invalid (`STRICTER`) | `ptxas` accepts every order; the model follows the syntax of the section (review round 1, finding 1) |
 | `.sat` twice; `.pred` as a modifier; the name of a device function or of the kernel as a source; a single-precision constant (`0f`) for `.f64` | invalid (`STRICTER`) | `ptxas` accepts them; the syntax of the section and 4.5.2 and 6.4.4 do not (`units/9.7.3.3.marks`). The device reads such a constant in `add.f64` as its 32 bits extended with zeros (the probe) |
-| a special register as a source; the bit bucket as destination | invalid | `ptxas` is narrower than the text here, and the model follows it |
+| a special register as a source | invalid | the spec says it: special registers are read by `mov` or `cvt` (chapter 10); `ptxas` rejects it |
+| the bit bucket as destination | invalid | `ptxas` is narrower than the text here, and the model follows it |
 
 **The value** is the sum of the two values the encodings stand for, exact, with the rules of
 IEEE 754 for zeros, infinities and invalid operations (`FVal.add`), rounded once in the mode
@@ -41,8 +43,10 @@ the exact sum, the result flushed or rounded, then clamped to `[0, 1]`, a NaN an
 **A NaN.** "Single-precision instructions return an unspecified NaN" and "NaN payloads are
 supported for double-precision instructions" (9.7.3), which does not say which payload of
 two: the model leaves the NaN to the oracle. On the RTX 5090 a single-precision NaN result
-is always `0x7fffffff`, also in each element of `.f32x2`, and a double-precision one is
-the NaN of an operand made quiet (the probe prints them).
+is always `0x7fffffff`, also in each element of `.f32x2`. A double-precision one is, where
+an operand is a NaN, that NaN made quiet, the second operand's where both are; and for an
+invalid sum of operands that are not NaNs, infinity and minus infinity, `0xfff8000000000000`
+(the probe prints them).
 
 **`.f32x2`** has two single-precision elements in a `.b64` register, element 0 in the low
 32 bits. Each is added as `add.f32` is, with the rounding mode and `.ftz` of the
@@ -83,11 +87,14 @@ the probe's cases: it has no `mul` before an `add.sat`, and its one tie of two c
 or higher", the type's feature; "`.rm`, `.rp` ... for `add.f32`, requires `sm_20` or higher"
 (`directedFeature`); "`add.f32x2` introduced in PTX ISA version 8.6" and "requires `sm_100`
 or higher" (`pairFeature`, PTX 8.6 and `sm_100`; `ptxas` agrees on 18 versions and 9
-targets, `scripts/probes/gating.py`). Single precision on `sm_1x` "flushes subnormal inputs
+targets, `scripts/probes/gating.py`: PTX 6.3 to 9.2, and `sm_75`, `sm_80`, `sm_90`, `sm_90a`,
+`sm_100`, `sm_100f`, `sm_120`, `sm_120f`, `sm_120a`; it rejects `add.f32x2` before 8.6, and
+on `sm_90a` and below, as the table does). Single precision on `sm_1x` "flushes subnormal inputs
 and results to sign-preserving zero": that is a target below the floor of the model's
 semantics (`sm_70`, `Config.hasSemantics`), so the check may accept such a module and no
-launch runs it. PTX 7.0 to 9.5 is the range of the project; the versions before it are in
-the table as the spec gives them, and not compared with `ptxas`.
+launch runs it. PTX 7.0 to 9.5 is the range of the project; of the versions before it the
+grid has 6.3 and 6.4, and older ones are in the table as the spec gives them, not compared
+with `ptxas`, which takes none of them with the targets it has.
 
 This file has the forms with one floating-point type, `.f32`, `.f64` and `.f32x2`; the
 instruction set sends an `add` there (`claims`, `claimsPair`). Half-precision `add`
@@ -159,8 +166,19 @@ def Form.typed (f : Form) : Bool :=
   types.contains f.t && (f.rounded || f.rnd == .rn) && Sem.canWrite f.t f.dst &&
     Sem.canRead f.t f.a && Sem.canRead f.t f.b
 
+/-- The place of a modifier in the syntax of the section, `add{.rnd}{.ftz}{.sat}.type`: the
+rounding modifier, `.ftz`, `.sat`, then the type. -/
+def rank (m : String) : Nat :=
+  if (roundings.lookup m).isSome then 0 else if m == "ftz" then 1 else if m == "sat" then 2
+  else 3
+
+/-- The modifiers are in the order of the syntax. -/
+def inOrder (mods : List String) : Bool :=
+  (mods.zip mods.tail).all fun (a, b) => rank a ≤ rank b
+
 /-- What every form of this file asks of its modifiers besides the type: each flag once,
-one rounding modifier at most, no `.cc` and no `.satfinite`. Gives the rounding modifiers
+one rounding modifier at most, no `.cc` and no `.satfinite`, and the order of the syntax
+(`ptxas` takes some other orders too: `units/9.7.3.3.marks`). Gives the rounding modifiers
 there are. -/
 def modifiers (i : LInstr) : Except DecodeError (List RoundingMode) :=
   let rnds := i.mods.filterMap (roundings.lookup ·)
@@ -169,6 +187,8 @@ def modifiers (i : LInstr) : Except DecodeError (List RoundingMode) :=
   else if rnds.length > 1 then invalid "add: more than one rounding modifier"
   else if has "cc" then invalid "add: .cc does not go with a floating-point type"
   else if has "satfinite" then invalid "add: .satfinite goes with the alternate formats only"
+  else if !inOrder i.mods then
+    invalid "add: the modifiers are not in the order of the syntax: .rnd, .ftz, .sat, the type"
   else .ok rnds
 
 /-- Which form an instruction is, if it is one that is defined.

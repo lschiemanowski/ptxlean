@@ -19,7 +19,9 @@ compares every result with what the section says.
 is exact: an operand is decoded into a `Fraction` (or a zero with its sign, an infinity, a
 NaN), the two are added exactly, and the sum is rounded once by `round_to`, which finds the
 two neighbours of the sum in the format and picks one as the mode says. Nothing uses the
-floating point of the host. The rules taken from the spec:
+floating point of the host; only a check of this code does (`check_reference`, the first
+line printed: double precision to nearest against the host's addition). The rules taken
+from the spec:
 
 * the rounding modes (Notes): `.rn` to nearest, a tie to the even neighbour; `.rz` toward
   zero; `.rm` toward minus infinity; `.rp` toward plus infinity; without a modifier `.rn`.
@@ -714,10 +716,31 @@ def kept_others(k, others):
     return True
 
 
+def check_reference():
+    """A check of the code of the reference, not a reference for it: double precision to
+    nearest against the host's addition, which is IEEE 754 binary64 rounded to nearest, on
+    the pairs of `P64` and 20,000 more of pseudo-random bits. The other modes and single
+    precision have no such counterpart on the host; the device checks them."""
+    rng = random.Random(20261208)
+    todo = P64 + [(rng.getrandbits(64), rng.getrandbits(64)) for _ in range(20000)]
+    as_float = lambda b: struct.unpack("<d", struct.pack("<Q", b))[0]
+    as_bits = lambda x: struct.unpack("<Q", struct.pack("<d", x))[0]
+    bad = 0
+    for a, b in todo:
+        want, x = add_bits(F64, "rn", False, False, a, b), as_float(a) + as_float(b)
+        if (x != x and want is not None) or (x == x and want != as_bits(x)):
+            bad += 1
+    print(("ok    " if not bad else "FAIL  ") +
+          f"the reference agrees with the host's double addition on {len(todo) - bad} of {len(todo)} pairs")
+    return 1 if bad else 0
+
+
 def main():
     opt = next((a for a in sys.argv[1:] if a.startswith("-O")), "-O0")
     record = "--record" in sys.argv
     fail, seen = 0, set()
+    if not record:
+        fail = check_reference()
     for k, (d, others) in observe(opt=opt):
         n, want = name(k), spec(k)
         if n in seen:
