@@ -12,8 +12,8 @@ vectors    = scripts/probes/div-vectors.py
 # programs have: each of the six types, a guard, a component of the vector register as
 # destination and as a source, a constant as a source, a register of a bit-size type, a
 # constant divisor of zero, a register divisor of zero (the `and` that sets it to zero just
-# before), the smallest signed number and -1 as constants (a negated constant is printed in
-# parentheses), and in registers (the `shl` that
+# before), the smallest signed number and -1 as constants (a negated constant is printed as
+# `(-(1))`), and in registers (the `shl` that
 # sets the first of them just before; the `or` that sets -1 follows it). genAnd and genShl
 # can write a line of the two patterns of `and` and `shl` too, rarely: genAnd only with the
 # first source as destination and the constant 0, genShl only with the value 1 and the
@@ -32,7 +32,7 @@ fuzz = ^\s*(@!?\S+ )?div\.\S+ %\S+, (\S+, )?[-0-9(]
 fuzz = ^\s*(@!?\S+ )?div\.\S+ .*%[bx]
 fuzz = ^\s*(@!?\S+ )?div\.\S+ %\S+, \S+, 0;
 fuzz = ^\s*and\.b(16|32|64) (%\S+), \2, 0;
-fuzz = ^\s*(@!?\S+ )?div\.s(16|32|64) %\S+, \(-(32768|2147483648|9223372036854775808)\), \(-1\);
+fuzz = ^\s*(@!?\S+ )?div\.s(16|32|64) %\S+, \(-\((32768|2147483648|9223372036854775808)\)\), \(-\(1\)\);
 fuzz = ^\s*shl\.b(16 %\S+, 1, 15|32 %\S+, 1, 31|64 %\S+, 1, 63);
 focus      = divInt
 device     = yes
