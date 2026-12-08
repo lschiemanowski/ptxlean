@@ -60,22 +60,25 @@ by `ptxas -O0`, compares the device with the section as read in Python, the loop
 block as written, and not with the model. For both forms: from a register of the type, zero
 and the highest set bit at every position with the bits below it clear and with them set,
 `0xaaaa...`, `0x5555...` and the low `n` bits of `0xdeadbeefcafef00d` and
-`0x0123456789abcdef` (69 values of `.b32`, 133 of `.b64`); integer constants within the type
+`0x0123456789abcdef` (68 values of `.b32`, 132 of `.b64`: at bit 0 the bit alone and the bits up to it are
+the same value, 1); integer constants within the type
 and not (negative ones, `2^32` and more with `.b32`, `2^63` and `2^64 - 1`), `WARP_SZ`, and
 the bits of floating-point constants of the size (`0f3F800000`, `0f00000000`, `0f80000000`,
-`0f7F800000`, `0f00000001`, and the same five with `0d` for `.b64`); as the source,
-registers of the integer, bit-size and floating-point types of the size, and of `.f16x2`
-with `.b32`; as the destination, registers of `.u32`, `.s32` and `.b32`; a source in a
-register of the bit-size type or of the floating-point type of the size that a
-floating-point instruction wrote (`ld.global.f32` and `add.f32` with `.b32`,
-`ld.global.f64` and `add.f64` with `.b64`, `add.rn.f16x2` with `.b32`), whose bits the
+`0f7F800000`, `0f00000001`, and the same five with `0d` for `.b64`), and with `.b64`
+decimal constants (`1.5`, `1e3`, `-2.5`, `0.0`); as the source, registers of the integer,
+bit-size and floating-point types of the size, loaded from memory, and of `.f16x2` with
+`.b32`; as the destination, registers of `.u32`, `.s32` and `.b32`; a source in a register
+of the bit-size type or of the floating-point type of the size that a floating-point
+instruction wrote (`ld.global.f32` and `add.f32` with `.b32`, `ld.global.f64` and
+`add.f64` with `.b64`), and with `.b32` in a `.b32` register and in an `.f16x2` register
+that `add.rn.f16x2` wrote (four values each), whose bits the
 device counts as the section says, where a count of the number converted to an integer
 would differ (for `shl.b64` the assembler converts, D17); a guard that holds and one that
 does not; a component of a `.v2` register as destination, first and second, with a guard
 and without; a component of a `.v2` register of the bit-size type of the size as the
 source; with `.b32` the
 destination as the source, with registers of `.u32`, `.s32` and `.b32`, under a guard and
-without; and the two examples of the section. That is 402 cases, and the device gives what
+without; and the two examples of the section. That is 406 cases, and the device gives what
 the section says for every one but the four of D1. With the optimizer on (`clz.py -O3`) it
 gives the same. `scripts/probes/clz-vectors.py` writes what the device gives into
 `Tests/Instructions/ClzVectors.lean` for the cases in which the instruction is executed and
@@ -101,8 +104,12 @@ the appropriate size", 4.5.1): `clz.b32 d, 0x100000000` counts 0 and gives 32, a
 `clz.b32 d, -1` counts `0xffffffff` and gives 0; `ptxas` takes them and the device gives
 these counts. The bits of a floating-point constant of the size are a value of a bit-size
 type (`Const.toBits?`): `clz.b32 d, 0f3F800000` gives 2, as on the device. `ptxas` refuses
-one of the other size (`0d...` with `.b32`, `0f...` with `.b64`) and a decimal one
-(`1.5`), and so does the decoder.
+one of the other size (`0d...` with `.b32`, `0f...` with `.b64`), and so does the decoder.
+A decimal floating-point constant is a double (4.5.2), so it is a constant of the size of
+`.b64` and not of `.b32`: with `.b64` `ptxas` takes it, the decoder reads its 64 bits, and
+`clz.b64 d, 1.5` counts `0x3ff8000000000000` and gives 2, `1e3` gives 1, `-2.5` 0 and
+`0.0` 64, as on the device; with `.b32` `ptxas` refuses `1.5` and `1.0`, and so does the
+decoder.
 
 **The operands** (`IntArith.operands`). The source is a register of a type compatible with
 the type of the instruction (5.2.1: a bit-size type is compatible with every type of its
@@ -120,8 +127,10 @@ table has from PTX 2.0 on `sm_20` and higher. Every version and target of the ra
 project, PTX 7.0 to 9.5, has it, so the row refuses nothing there; it is there because the
 section states it, as for `shf` and the forms of `bar` from PTX 2.0. `scripts/probes/clz.py`
 asks `ptxas` the two forms at eight pairs of version and target from PTX 7.0 and `sm_75` to
-PTX 9.2 and `sm_121`, and it takes each. An older target or version this `ptxas` does not
-take, so that part is from the spec only.
+PTX 9.2 and `sm_121`, and it takes each. The grid starts at PTX 7.0 because the range of
+the project does; this `ptxas` would also assemble PTX 6.3 to 6.5 for `sm_75` (asked by
+hand). That the forms are there from PTX 2.0 and on `sm_20` and the targets up to `sm_75`
+is from the spec only: this `ptxas` assembles for no target below `sm_75`.
 
 **The modifiers.** One modifier, the type. `ptxas` refuses `clz.u32`, `clz.s32`,
 `clz.u64`, `clz.s64`, `clz.b16` (with a 16- or a 32-bit destination), `clz.b8`,

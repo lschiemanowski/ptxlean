@@ -5407,6 +5407,10 @@ probe clz-double-constant                    ok  'clz.b64 %r, 0d3FF0000000000000
 probe clz-double-constant-32                 err 'clz.b32 %r, 0d3FF0000000000000;'
 probe clz-single-constant-64                 err 'clz.b64 %r, 0f3F800000;'
 probe clz-decimal-constant                   err 'clz.b32 %r, 1.5;'
+# a decimal constant is a double (4.5.2): with `.b64` its bits are counted, 2 for 1.5 (`scripts/probes/clz.py`)
+probe clz-b64-decimal-constant               ok  'clz.b64 %r, 1.5;'
+probe clz-b64-negative-decimal-constant      ok  'clz.b64 %r, -2.5;'
+probe clz-b64-decimal-exponent               ok  'clz.b64 %r, 1e3;'
 probe clz-component-source                   ok  'clz.b32 %r, %v.x;'
 probe clz-b64-component-source               ok  'clz.b64 %r, %vd.y;'
 probe clz-component-destination              ok  'clz.b32 %v.y, %v.x;'

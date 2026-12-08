@@ -28,9 +28,10 @@ does:
   and two of mixed bits;
 * constants as the source: within the type, at its edges, and ones that are not values of
   the type (negative ones, ones of `2^n` or more), of which an integer constant gives its
-  low `n` bits ("converted to the appropriate size", 4.5.1); `WARP_SZ`; and the bits of a
+  low `n` bits ("converted to the appropriate size", 4.5.1); `WARP_SZ`; the bits of a
   floating-point constant of the size (`0f...` with `.b32`, `0d...` with `.b64`), which
-  `ptxas` takes for a bit-size type;
+  `ptxas` takes for a bit-size type; and with `.b64` decimal floating-point constants,
+  which are doubles (4.5.2) and which `ptxas` takes with `.b64` and not with `.b32`;
 * registers of every integer and bit-size type of the size as the source, and of the
   floating-point type of the size (`.f32`, `.f64`), and of `.f16x2` with `.b32`, which
   5.2.1 makes compatible with `.b32` and `ptxas` takes; registers of the three types `ptxas`
@@ -53,9 +54,9 @@ A register operand is loaded from memory, and a component through a scalar regis
 `mov` (`docs/deviations.md`, A10), so that the assembler does not know its value.
 
 After the device, `ptxas` alone is asked whether it takes the two forms under versions and
-targets from PTX 7.0 and `sm_75` on (`GATE_AT`): the section says "introduced in PTX ISA
-version 2.0" and "requires sm_20 or higher", which every version and target in the range
-of the project has.
+targets from PTX 7.0, where the range of the project starts, and `sm_75` on (`GATE_AT`):
+the section says "introduced in PTX ISA version 2.0" and "requires sm_20 or higher", which
+every version and target in that range has.
 
 **Where the device does not do what the section says**, the case is listed in `DEVIATES`
 with what was observed (2026-12-08, RTX 5090, CUDA 13.2) and the entry of
@@ -89,6 +90,7 @@ def same_size(w):
 def r(v): return ("reg", v)
 def c(v): return ("int", v)          # an integer constant, written in decimal
 def fc(v): return ("flt", v)         # the bits of a floating-point constant: 0f... or 0d...
+def dc(s): return ("dec", s)         # a decimal floating-point constant, as it is written
 WARP = ("warp", 32)                  # the predefined constant `WARP_SZ`
 
 
@@ -106,7 +108,11 @@ def case(t, a, dst="reg", guard=None, regs=None, fl=None):
 def bits(t, o):
     """The source as an instruction of type `t` reads it, by the spec, as bits."""
     kind, v = o
-    assert kind in ("reg", "creg", "int", "warp", "flt")
+    assert kind in ("reg", "creg", "int", "warp", "flt", "dec")
+    if kind == "dec":
+        # A decimal floating-point constant is a double (4.5.2): with `.b64`, its bits.
+        assert WIDTH[t] == 64
+        return struct.unpack("<Q", struct.pack("<d", float(v)))[0]
     # 4.5.1: an integer constant is "converted to the appropriate size".
     return v & (2**WIDTH[t] - 1)
 
@@ -115,7 +121,7 @@ def text(t, o):
     kind, v = o
     if kind == "flt":
         return f"0f{v:08X}" if WIDTH[t] == 32 else f"0d{v:016X}"
-    return {"int": lambda: str(v), "warp": lambda: "WARP_SZ"}[kind]()
+    return {"int": lambda: str(v), "warp": lambda: "WARP_SZ", "dec": lambda: v}[kind]()
 
 
 def name(k):
@@ -205,6 +211,9 @@ FLOATS = {32: [0x3F800000, 0xBF800000, 0x40400000, 0x42200000, 0x3FC00000, 0x4F0
 # Pairs of half-precision numbers: 1.0 and -3.0, 2^-24 (the smallest subnormal number) and
 # 1.0, 3.0 and 5.0, 0.5 and 0.5.
 HALVES = [0x3C00C200, 0x00013C00, 0x42004500, 0x38003800]
+# Decimal constants with `.b64`: 1.5 (`0x3ff8000000000000`), 1000.0 (`0x408f400000000000`),
+# -2.5 (`0xc004000000000000`) and 0.0.
+DECIMALS = ["1.5", "1e3", "-2.5", "0.0"]
 FLOAT_CONSTS = {32: [0x3F800000, 0x00000000, 0x80000000, 0x7F800000, 0x00000001],
                 64: [0x3FF0000000000000, 0x0000000000000000, 0x8000000000000000,
                      0x7FF0000000000000, 0x0000000000000001]}
@@ -224,6 +233,11 @@ for t in TYPES:
     CASES.append(case(t, WARP))
     for v in FLOAT_CONSTS[w]:
         CASES.append(case(t, fc(v)))
+    if w == 64:
+        # Decimal floating-point constants: `ptxas` takes them with `.b64` and refuses them
+        # with `.b32` (`scripts/probes/instructions.sh`, `clz-decimal-constant`).
+        for s in DECIMALS:
+            CASES.append(case(t, dc(s)))
     # Registers of the other types of the size as the source, and of the three types
     # `ptxas` takes as the destination.
     for o in same_size(w) + [f"f{w}"] + (["f16x2"] if w == 32 else []):
@@ -332,7 +346,7 @@ def kernel(cases):
         t, o = k["t"], k["a"]
         w = WIDTH[t]
         rt = k["regs"][1]
-        if o[0] in ("int", "warp", "flt"):
+        if o[0] in ("int", "warp", "flt", "dec"):
             return text(t, o)
         if o[0] == "creg":
             reg = f"%a_{rt}"

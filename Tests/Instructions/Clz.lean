@@ -166,6 +166,13 @@ example : verdict (ins "clz" ["b64"] [r "%r", .const (.f32Bits 0x3F800000)])
     = .invalid := by decide +kernel
 -- clz-decimal-constant
 example : verdict (ins "clz" ["b32"] [r "%r", dec 1.5]) = .invalid := by decide +kernel
+-- clz-b64-decimal-constant: a decimal constant is a double (4.5.2): with `.b64` its bits are counted, 2 for 1.5 (`scripts/probes/clz.py`)
+example : verdict (ins "clz" ["b64"] [r "%r", dec 1.5]) = .accepted := by decide +kernel
+-- clz-b64-negative-decimal-constant
+example : verdict (ins "clz" ["b64"] [r "%r", .const (.un .neg (.float 2.5))])
+    = .accepted := by decide +kernel
+-- clz-b64-decimal-exponent
+example : verdict (ins "clz" ["b64"] [r "%r", dec 1000]) = .accepted := by decide +kernel
 -- clz-component-source
 example : verdict (ins "clz" ["b32"] [r "%r", sel "%v" 0]) = .accepted := by decide +kernel
 -- clz-b64-component-source

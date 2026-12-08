@@ -12,8 +12,9 @@ the cases of `scripts/probes/clz.py` in which the instruction is executed and wh
 the model defines: not those under a guard that does not hold, and not those with a
 component of a vector register as destination under a guard (`docs/deviations.md`, D1). A
 source is a register with the bits it was loaded with (`r`), or a constant as the module
-has it: an integer (`c`), a negated one (`m`), `WARP_SZ` (`w`), or the bits of a
-floating-point constant (`f`, `0f...`; `fd`, `0d...`). The model reads a source with
+has it: an integer (`c`), a negated one (`m`), `WARP_SZ` (`w`), the bits of a
+floating-point constant (`f`, `0f...`; `fd`, `0d...`), or a decimal floating-point constant
+(`q`), a negated one (`mq`). The model reads a source with
 `Const.toBits?` for the type of the instruction and counts with
 `PTX.Instructions.Clz.value`, and has the result of the device for every row; so has the
 loop of the semantics block as it is written, `PTX.Instructions.Clz.block`.
@@ -34,6 +35,8 @@ def m (k : Nat) : Src := .const (.un .neg (.int k))
 def w : Src := .const .warpSize
 def f (k : Nat) : Src := .const (.f32Bits (BitVec.ofNat 32 k))
 def fd (k : Nat) : Src := .const (.f64Bits (BitVec.ofNat 64 k))
+def q (x : Rat) : Src := .const (.float x)
+def mq (x : Rat) : Src := .const (.un .neg (.float x))
 
 /-- The source as an instruction of type `t` reads it: the bits of the register, or the
 constant as the core reads one where a value of the type is expected. -/
@@ -177,7 +180,7 @@ example : holds b32 [
     (r 0xf00000, 0x8)] = true := by
   decide +kernel
 
-/-! ### `clz.b64`: 161 sources -/
+/-! ### `clz.b64`: 165 sources -/
 
 example : holds b64 [
     (r 0x0, 0x40),
@@ -358,18 +361,22 @@ example : holds b64 [
     (fd 0x8000000000000000, 0x0),
     (fd 0x7ff0000000000000, 0x1),
     (fd 0x1, 0x3f),
+    (q 1.5, 0x2),
+    (q 1e3, 0x1),
+    (mq 2.5, 0x0),
+    (q 0.0, 0x40),
     (r 0x100000005, 0x1f),
     (r 0x8000000000000003, 0x0),
     (r 0x3ff0000000000000, 0x2),
     (r 0xbff0000000000000, 0x0),
-    (r 0x4008000000000000, 0x1),
-    (r 0x4044000000000000, 0x1),
-    (r 0x3ff8000000000000, 0x2),
-    (r 0x43e0000000000000, 0x1),
-    (m 0x3, 0x0)] = true := by
+    (r 0x4008000000000000, 0x1)] = true := by
   decide +kernel
 
 example : holds b64 [
+    (r 0x4044000000000000, 0x1),
+    (r 0x3ff8000000000000, 0x2),
+    (r 0x43e0000000000000, 0x1),
+    (m 0x3, 0x0),
     (r 0xf0000000, 0x20)] = true := by
   decide +kernel
 

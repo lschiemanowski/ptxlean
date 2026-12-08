@@ -48,8 +48,9 @@ the cases of `scripts/probes/clz.py` in which the instruction is executed and wh
 the model defines: not those under a guard that does not hold, and not those with a
 component of a vector register as destination under a guard (`docs/deviations.md`, D1). A
 source is a register with the bits it was loaded with (`r`), or a constant as the module
-has it: an integer (`c`), a negated one (`m`), `WARP_SZ` (`w`), or the bits of a
-floating-point constant (`f`, `0f...`; `fd`, `0d...`). The model reads a source with
+has it: an integer (`c`), a negated one (`m`), `WARP_SZ` (`w`), the bits of a
+floating-point constant (`f`, `0f...`; `fd`, `0d...`), or a decimal floating-point constant
+(`q`), a negated one (`mq`). The model reads a source with
 `Const.toBits?` for the type of the instruction and counts with
 `PTX.Instructions.Clz.value`, and has the result of the device for every row; so has the
 loop of the semantics block as it is written, `PTX.Instructions.Clz.block`.
@@ -70,6 +71,8 @@ def m (k : Nat) : Src := .const (.un .neg (.int k))
 def w : Src := .const .warpSize
 def f (k : Nat) : Src := .const (.f32Bits (BitVec.ofNat 32 k))
 def fd (k : Nat) : Src := .const (.f64Bits (BitVec.ofNat 64 k))
+def q (x : Rat) : Src := .const (.float x)
+def mq (x : Rat) : Src := .const (.un .neg (.float x))
 
 /-- The source as an instruction of type `t` reads it: the bits of the register, or the
 constant as the core reads one where a value of the type is expected. -/
@@ -96,6 +99,8 @@ def src(t, o):
         return f"m {-v:#x}" if v < 0 else f"c {v:#x}"
     if kind == "flt":
         return f"f {v:#x}" if probe.WIDTH[t] == 32 else f"fd {v:#x}"
+    if kind == "dec":
+        return f"mq {v[1:]}" if v.startswith("-") else f"q {v}"
     assert kind == "warp"
     return "w"
 
