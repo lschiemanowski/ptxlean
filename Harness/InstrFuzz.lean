@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov`, integer, floating-point, half-precision and
-mixed-precision `add`, integer `sub`, `mul`, `div`, `min` and `max`, `clz`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `selp`, `bra`, `call`, `fma`, `rcp`, `sqrt`, and floating-point
+mixed-precision `add`, integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `selp`, `bra`, `call`, `fma`, `rcp`, `sqrt`, and floating-point
 and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
 NaNs, infinities and subnormal numbers, loads into wider registers, accesses in every
@@ -72,7 +72,9 @@ the whole value as the device has it, with `0x7fff` in that element (`halfWord`)
 half-precision `add` without `.rn` is logged as the single-precision one is, and the
 model must have its result for a choice of the assembler, one for both elements. The model itself says only that the result is a NaN. For an integer `div` by zero the
 answer is what the device gives there (`divAnswer`): all ones, which `scripts/probes/div.py`
-established for each of the six types and every dividend it ran. For a double-precision
+established for each of the six types and every dividend it ran. For an integer `rem` the
+answer is what the device gives (`remAnswer`): all ones by zero, and where the section
+leaves the sign of the remainder to the machine, the remainder of C (`scripts/probes/rem.py`). For a double-precision
 NaN the device has a second answer where the assembler evaluates the instruction itself,
 which the harness cannot foresee. So a program replaces such a NaN at once by a fixed one
 (`genFma`): the choice never shows, no program is set aside, and every difference is an
@@ -461,6 +463,89 @@ def genDivInt (pool : Pool) : Gen (List Stmt) := do
       else return [mk a b]
     | _ => return [ins "and" [bits] [b, b, .imm (.un .neg (.int 3))], mk a b]
 
+/-- Integer `rem` (9.7.1.10), as `genDivInt` makes `div`: the six types. The sources are
+registers of any integer or bit-size type of the size of the instruction type, components
+of the vector register among them (with `.u32` and `.s32`), and one time in three a
+constant: an edge of a type or any integer, negated at times, of which the instruction
+reads the low bits; one time in six both sources are one operand. The destination is such
+a register.
+
+A divisor of zero, which the model leaves to the oracle, is made to happen often (the
+harness answers as the device does, `remAnswer`): one time in ten the divisor is the
+constant 0, and one time in ten a register that `and.bN b, b, 0` has just set to zero.
+
+With a signed type, where the remainder of the quotient rounded toward zero and that of the
+quotient rounded toward negative infinity differ, the model asks the oracle which (the
+harness answers with the first, as the device does, `remAnswer`). Random sources of opposite
+signs make it happen, and one time in ten a branch for it is entered, with two arms of
+equal chance. In the first, a register that `or.bN a, a, -(2^(n-1) - 1)` has just made
+negative and odd is taken by the constant 2: the two remainders always differ (-1 and 1).
+In the second, the constant 5 is taken by a register made negative and odd so: the two
+remainders differ unless the register is -1 or -5, where both are 0.
+
+The smallest signed number by -1 has no defined behaviour, and a program with it cannot be
+compared; the generator never makes it, also with registers whose values it does not know,
+as `genDivInt` does not. With a signed type:
+* a divisor in a register is first masked, `and.bN b, b, -3`: its bit 1 is then clear, so
+  it is not -1 (it can still be 0 and negative); a divisor in the register of the dividend
+  is masked too, and then the dividend is not the smallest number and -1 at once;
+* a constant divisor whose low bits are all ones (-1) stays only where the dividend is a
+  constant that is not the smallest number; elsewhere it is replaced by 7;
+* one time in ten the divisor is the constant -1 on purpose, with a constant dividend
+  that is not the smallest number one time in two, else with a register dividend that
+  `or.bN a, a, 1` has just made odd (the smallest number is even);
+* a register made negative and odd by `or.bN a, a, -(2^(n-1) - 1)` is not the smallest
+  number either (it is odd), and is a dividend only with the divisor 2 and a divisor only
+  with the dividend 5. -/
+def genRemInt (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick Instructions.IntArith.types
+  let w := t.width
+  let bits := "b" ++ toString w
+  let signed := t.elem.isSignedInt
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let operand : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> genInt
+  let dst ← pick fits
+  let guard ← genGuard pool dst
+  let mk (a b : Atom) : Stmt := ins "rem" [typeName t] [dst.atom, a, b] guard
+  let minus1 : Atom := .imm (.un .neg (.int 1))
+  -- Sets the bits of the smallest signed number but one, 1 and the sign: negative and odd.
+  let negOdd (x : Place) : Stmt :=
+    ins "or" [bits] [x.atom, x.atom, .imm (.un .neg (.int (2 ^ (w - 1) - 1)))]
+  -- A constant dividend that is not the smallest signed number.
+  let notMin (e : ConstExpr) : ConstExpr :=
+    if constBits t e == some (2 ^ (w - 1)) then .int 5 else e
+  let k ← rand 10
+  if k == 0 then
+    return [mk (← operand) (.imm (.int 0))]
+  else if k == 1 then
+    let b ← pick fits
+    return [ins "and" [bits] [b.atom, b.atom, .imm (.int 0)], mk (← operand) b.atom]
+  else if k == 2 && signed then
+    if ← chance 1 2 then
+      return [mk (.imm (notMin (← genInt))) minus1]
+    else
+      let a ← pick fits
+      return [ins "or" [bits] [a.atom, a.atom, .imm (.int 1)], mk a.atom minus1]
+  else if k == 3 && signed then
+    if ← chance 1 2 then
+      let a ← pick fits
+      return [negOdd a, mk a.atom (.imm (.int 2))]
+    else
+      let b ← pick fits
+      return [negOdd b, mk (.imm (.int 5)) b.atom]
+  else
+    let a ← operand
+    let b ← if ← chance 1 6 then pure a else operand
+    if !signed then return [mk a b]
+    match b with
+    | .imm e =>
+      let known := match a with
+        | .imm e' => constBits t e' != some (2 ^ (w - 1))
+        | _       => false
+      if constBits t e == some (2 ^ w - 1) && !known then return [mk a (.imm (.int 7))]
+      else return [mk a b]
+    | _ => return [ins "and" [bits] [b, b, .imm (.un .neg (.int 3))], mk a b]
 /-- Integer `abs` (9.7.1.11): the three types. The source is a register of any integer or
 bit-size type of the size of the instruction type, a component of the vector register
 among them (with `.s32`), and one time in three a constant: one time in four of those the
@@ -587,6 +672,50 @@ def genClz (pool : Pool) : Gen (List Stmt) := do
     let dst2 ← pick dsts
     return [first, ins "clz" ["b32"] [dst2.atom, dst.atom] (← genGuard pool dst2)]
   else return [first]
+
+/-- `bfe` (9.7.1.20): the four types. The destination and `a` are registers of any integer or
+bit-size type of the size of the instruction type, components of the vector register among
+them (with the 32-bit types); `a` is a constant one time in three: an edge of a type or any
+integer, negated at times, of which the instruction reads the low bits. `b` and `c` are one
+time in two a register of a type compatible with `.u32` (`.u32`, `.s32`, `.b32`, a
+component of the vector register); with the 32-bit types it is masked one time in two just
+before the instruction (`and.b32 b, b, 63`), so that starts and lengths within the type are
+run and not only those of the low 8 bits of a random register; with the 64-bit types it is
+always masked just before, by 63 one time in two and else by 255 (`and.b32 b, b, 255`),
+whatever value the register had: a `b` or `c` above 255 of `.u64` and `.s64` has no meaning
+in the model (`docs/deviations.md`, D18), and a program that stops so cannot be compared.
+Else `b` or `c` is a constant in 0..255: an edge (0, 1, the width less one, the width, the
+width and one, twice the width, 31, 32, 33, 63, 64, 65, 100, 128, 255) one time in two, or
+any number of 0..255. With the 32-bit types `b` is no component of the vector register
+other than the first (D20), and a constant outside 0..255 is not PTX. -/
+def genBfe (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick Instructions.Bfe.types
+  let w := t.width
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let fields := pool.places.filter fun p => Instructions.Bfe.fieldType.accepts p.type
+  -- With the 32-bit types `b` in a component other than the first is read as 0 (D20).
+  let starts := if w == 64 then fields else fields.filter fun p =>
+    match p.atom with
+    | .ident _ (some i) => i.val == 0
+    | _ => true
+  let dst ← pick fits
+  let a ← if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> genInt
+  let field (regs : List Place) : Gen (List Stmt × Atom) := do
+    if ← chance 1 2 then
+      let x ← pick regs
+      let k : Option Nat ← if ← chance 1 2 then pure (some 63)
+        else if w == 64 then pure (some 255) else pure none
+      let mask := match k with
+        | some k => [ins "and" ["b32"] [x.atom, x.atom, .imm (.int k)]]
+        | none   => []
+      return (mask, x.atom)
+    else
+      let edge := [0, 1, w - 1, w, w + 1, 2 * w, 31, 32, 33, 63, 64, 65, 100, 128, 255]
+      let k ← if ← chance 1 2 then pick edge else rand 256
+      return ([], .imm (.int k))
+  let (mb, b) ← field starts
+  let (mc, c) ← field fields
+  return mb ++ mc ++ [ins "bfe" [typeName t] [dst.atom, a, b, c] (← genGuard pool dst)]
 
 /-- `and` (9.7.9.1): the four types. The destination and the sources are registers of any
 type of the size of the instruction type, components of the vector register among them
@@ -1026,8 +1155,16 @@ constants as sources, one destination or a pair, the bit bucket, and a Boolean o
 with a predicate, its complement or a constant. Not generated, because not defined: the
 same register as both destinations, and a guard with the bit bucket first. -/
 def genSetp (pool : Pool) : Gen Stmt := do
-  let t ← pick Instructions.Setp.types
-  let cmp ← pick (Instructions.Setp.cmpsOf t)
+  -- Half of the time a type and then a comparison that goes with it, half of the time a
+  -- comparison and then a type it goes with, so that every type and every comparison is
+  -- frequent: `num` goes with two of the eleven types, and `.b16` with two of the
+  -- eighteen comparisons.
+  let (t, cmp) ← if ← chance 1 2 then do
+      let t ← pick Instructions.Setp.types
+      pure (t, ← pick (Instructions.Setp.cmpsOf t))
+    else do
+      let cmp ← pick (Instructions.Setp.cmpNames.map (·.2))
+      pure (← pick (Instructions.Setp.types.filter fun t => (Instructions.Setp.cmpsOf t).contains cmp), cmp)
   let cmpName := ((Instructions.Setp.cmpNames.find? (·.2 == cmp)).map (·.1)).getD "eq"
   let fits := pool.places.filter fun p => t.accepts p.type
   let operand : Gen Atom := do
@@ -1053,9 +1190,8 @@ def genSetp (pool : Pool) : Gen Stmt := do
                     .int 0x8000000000000001, ConstExpr.un .neg (.int 1),
                     ConstExpr.un .neg (.int 0xffffffff)]
       pure [.atom (if j < 2 then c.atom else if j < 4 then .not (guardName c) else .imm v)]
+  -- The modifiers in the order of the syntax: `setp.CmpOp{.BoolOp}{.ftz}.type`.
   let mods := [cmpName] ++ bool.toList ++ (if ftz then ["ftz"] else []) ++ [typeName t]
-  -- The modifiers come in any order.
-  let mods ← if ← chance 1 4 then pure mods.reverse else pure mods
   -- Under a guard the bit bucket is not the first destination: that form crashes `ptxas`
   -- and is not defined (docs/deviations.md, A11).
   let guard ← if k == 7 then pure none else genAnyGuard pool
@@ -1404,6 +1540,7 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("mulInt", 2, one genMulInt),
     ("madInt", 2, one genMadInt),
     ("divInt", 2, genDivInt),
+    ("remInt", 2, genRemInt),
     ("absInt", 2, one genAbsInt),
     ("neg", 2, one genNeg),
     ("minInt", 2, one genMinInt),
@@ -1411,6 +1548,7 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("selp", 2, one genSelp),
     ("popc", 2, one genPopc),
     ("clz", 2, genClz),
+    ("bfe", 2, genBfe),
     ("sqrt", 2, genSqrt) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
@@ -1867,6 +2005,18 @@ state at the end of a program stays exact. Where the divisor is not zero the ora
 asked, and the answer is dropped. -/
 def divAnswer (t : DataType) : Nat := 2 ^ t.width - 1
 
+/-- What an RTX 5090 writes for an integer `rem` of type `t` with the sources `a` and `b`
+where the model asks the oracle (`scripts/probes/rem.py`, with `ptxas -O0` and `-O3`): by
+zero all ones, for each of the six types and whatever the dividend; where the remainder of
+the quotient rounded toward zero and that of the quotient rounded toward negative infinity
+differ, the first, the `%` of C (`Instructions.RemInt.truncated`). The model says only that
+the result is a value of the type, or one of the two remainders; the harness answers as the
+device does, so that the comparison of the state at the end of a program stays exact. Where
+the oracle is not asked, the answer is dropped. -/
+def remAnswer (t : DataType) (a b : Nat) : Nat :=
+  if b % 2 ^ t.width == 0 then 2 ^ t.width - 1
+  else (Instructions.RemInt.truncated t (BitVec.ofNat _ a) (BitVec.ofNat _ b)).toNat
+
 /-- The answer of the oracle that makes the assembler's choice `k` among the choices
 `cs` the launch lists: its place in the list. Nothing if the list has one choice, for
 then the oracle is not asked (`Sem.choice`). -/
@@ -1901,6 +2051,8 @@ structure Replay where
   its executions and not in others (`docs/design.md`, 8.6). For a module assembled
   without the optimizer the only choice is 0, and nothing is asked.
 * At an integer `div` it says what the device writes by zero (`divAnswer`).
+* At an integer `rem` it says what the device writes by zero, and which of the two
+  remainders where they differ (`remAnswer`).
 * An instruction under a guard that fails logged nothing, and no entry is used.
 
 An answer that is not asked for is dropped. -/
@@ -1991,6 +2143,7 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
         | [] => .error "the device logged fewer results than the model asks for"
     | .addMixed _ => step s [0x7fc00000] r
     | .divInt f => step s [divAnswer f.t] r
+    | .remInt f => step s [remAnswer f.t (read f.t f.a) (read f.t f.b)] r
     | .mulHalf f =>
       match Instructions.formatOf f.t with
       | some fmt =>

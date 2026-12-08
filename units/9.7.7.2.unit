@@ -1,0 +1,59 @@
+# `setp` (9.7.7.2), of the group "Comparison and selection" (9.7.7). The pilot `setp` was
+# written before the protocol; this unit finishes it. Its types are those of the group
+# (`CompareSelect.types`, written by `selp`, which this unit does not change); its
+# comparisons, form and program stay in PTXLean/Instructions/Setp.lean.
+definition = PTXLean/Instructions/Setp.lean
+tests      = Tests/Instructions/Setp.lean Tests/Instructions/SetpVectors.lean
+probes     = scripts/probes/setp.py
+vectors    = scripts/probes/setp-vectors.py
+# The instruction, and then each kind of form the header of Setp.lean says the random
+# programs have: each of the eighteen comparisons, each of the eleven types, each Boolean
+# operator, `.ftz`, a guard, the pair of destinations, the bit bucket first and second, a
+# constant as `a` or `b`, a component of the vector register as a source, and a third
+# source that is a complement or a constant. The destination is a predicate register of
+# the generators (`%preda`, `%predb`, `%q0`, `%q1`) or the bit bucket: the harness's own
+# `setp` (`%cond`, the loop's `%lp`, and `%nanp` after a floating-point result) is not counted.
+fuzz = ^\s*(@!?\S+ )?setp\.\S+ (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.eq\.\S+ (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.ne\.\S+ (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.lt\.\S+ (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.le\.\S+ (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.gt\.\S+ (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.ge\.\S+ (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.lo\.\S+ (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.ls\.\S+ (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.hi\.\S+ (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.hs\.\S+ (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.equ\.\S+ (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.neu\.\S+ (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.ltu\.\S+ (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.leu\.\S+ (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.gtu\.\S+ (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.geu\.\S+ (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.num\.\S+ (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.nan\.\S+ (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.\S*\.b16 (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.\S*\.b32 (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.\S*\.b64 (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.\S*\.u16 (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.\S*\.u32 (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.\S*\.u64 (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.\S*\.s16 (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.\S*\.s32 (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.\S*\.s64 (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.\S*\.f32 (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.\S*\.f64 (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.\w+\.and\.\S+ (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.\w+\.or\.\S+ (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.\w+\.xor\.\S+ (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.\w+(\.(and|or|xor))?\.ftz\.f32 (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*@!?\S+ setp\.\S+ (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.\S+ (%pred[ab]|%q[01])\|(%pred[ab]|%q[01]), 
+fuzz = ^\s*(@!?\S+ )?setp\.\S+ _\|
+fuzz = ^\s*(@!?\S+ )?setp\.\S+ (%pred[ab]|%q[01])\|_, 
+fuzz = ^\s*(@!?\S+ )?setp\.\S+ (%pred[ab]|%q[01]|_)\S*, ([^,;]+, )?[-0-9(][^,;]*[,;]
+fuzz = ^\s*(@!?\S+ )?setp\.\S+ (%pred[ab]|%q[01]|_)\S*, ([^,;]+, )?%v\.[xyzw][,;]
+fuzz = ^\s*(@!?\S+ )?setp\.\w+\.(and|or|xor)\.\S+ (%pred[ab]|%q[01]|_)\S*, [^,;]+, [^,;]+, !%\S+;
+fuzz = ^\s*(@!?\S+ )?setp\.\w+\.(and|or|xor)\.\S+ (%pred[ab]|%q[01]|_)\S*, [^,;]+, [^,;]+, [-0-9(][^,;]*;
+focus      = setp
+device     = yes

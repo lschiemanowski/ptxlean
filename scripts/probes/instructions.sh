@@ -995,11 +995,13 @@ probe setp-f16x2                   ok  'setp.lt.f16x2 %p|%p2, %br, %br;'
 probe setp-no-cmp                  err 'setp.u32 %p, %r, %r2;'
 probe setp-no-type                 err 'setp.eq %p, %r, %r2;'
 probe setp-two-types               err 'setp.lt.u32.u32 %p, %r, %r2;'
-# modifiers come in any order
+# STRICTER: the syntax has setp.CmpOp{.BoolOp}{.ftz}.type, in this order
 probe setp-type-first              ok  'setp.u32.eq %p, %r, %r2;'
 probe setp-two-cmp                 err 'setp.eq.ne.u32 %p, %r, %r2;'
 probe setp-ftz-f32                 ok  'setp.lt.ftz.f32 %p, %f, %f;'
+# STRICTER
 probe setp-ftz-first               ok  'setp.ftz.lt.f32 %p, %f, %f;'
+# STRICTER
 probe setp-ftz-last                ok  'setp.lt.f32.ftz %p, %f, %f;'
 probe setp-ftz-f64                 err 'setp.lt.ftz.f64 %p, %fd, %fd;'
 probe setp-ftz-u32                 err 'setp.lt.ftz.u32 %p, %r, %r;'
@@ -1007,12 +1009,24 @@ probe setp-ftz-twice               err 'setp.lt.ftz.ftz.f32 %p, %f, %f;'
 # PART
 probe setp-ftz-f16                 ok  'setp.lt.ftz.f16 %p, %fh, %fh;'
 probe setp-rn                      err 'setp.lt.rn.f32 %p, %f, %f;'
+# STRICTER: .pred is no modifier of setp
+probe setp-pred-mod                ok  'setp.eq.pred.u32 %p, %r, %r2;'
+# STRICTER
+probe setp-pred-first              ok  'setp.pred.eq.u32 %p, %r, %r2;'
+# STRICTER
+probe setp-pred-last               ok  'setp.eq.u32.pred %p, %r, %r2;'
+# STRICTER
+probe setp-pred-twice              ok  'setp.eq.pred.pred.u32 %p, %r, %r2;'
+# STRICTER: the order of 9.7.8.2 is that of 9.7.7.2
+probe setp-half-type-first         ok  'setp.f16.lt %p, %fh, %fh;'
 
 ## setp: destinations
 
 probe setp-pair                    ok  'setp.lt.u32 %p|%p2, %r, %r2;'
 # PART: which of the two results the register holds is not said
 probe setp-pair-same               ok  'setp.lt.u32 %p|%p, %r, %r2;'
+# PART: refused as a form, also where the two results are equal (both true here)
+probe setp-pair-same-equal         ok  'setp.eq.or.u32 %p|%p, %r, %r, 1;'
 probe setp-bucket                  ok  'setp.lt.u32 _, %r, %r2;'
 probe setp-bucket-first            ok  'setp.lt.u32 _|%p2, %r, %r2;'
 probe setp-bucket-second           ok  'setp.lt.u32 %p|_, %r, %r2;'
@@ -1034,9 +1048,15 @@ probe setp-xor                     ok  'setp.lt.xor.u32 %p, %r, %r2, %p2;'
 # the third source may be one of the destinations
 probe setp-or-pair                 ok  'setp.lt.or.u32 %p|%p2, %r, %r2, %p2;'
 probe setp-and-not                 ok  'setp.lt.and.u32 %p, %r, %r2, !%p2;'
+# STRICTER: the syntax has setp.CmpOp.BoolOp{.ftz}.type, in this order
 probe setp-bool-first              ok  'setp.and.lt.u32 %p, %r, %r2, %p2;'
+# STRICTER
 probe setp-bool-after-type         ok  'setp.lt.u32.and %p, %r, %r2, %p2;'
 probe setp-ftz-and                 ok  'setp.lt.and.ftz.f32 %p, %f, %f, %p2;'
+# STRICTER
+probe setp-ftz-before-bool         ok  'setp.lt.ftz.and.f32 %p, %f, %f, %p2;'
+# STRICTER
+probe setp-type-ftz-bool           ok  'setp.f32.lt.and.ftz %p, %f, %f, %p2;'
 probe setp-bool-no-c               err 'setp.lt.and.u32 %p, %r, %r2;'
 probe setp-c-no-bool               err 'setp.lt.u32 %p, %r, %r2, %p2;'
 probe setp-two-bool                err 'setp.lt.and.or.u32 %p, %r, %r2, %p2;'
@@ -1070,6 +1090,14 @@ probe setp-comp-src                ok  'setp.lt.u32 %p, %v.x, %v.y;'
 probe setp-sreg                    err 'setp.lt.u32 %p, %tid.x, %r;'
 probe setp-vector                  err 'setp.lt.u32 %p, %w, %w;'
 probe setp-var                     err 'setp.lt.u64 %p, %d, g;'
+# STRICTER: an address is an operand of the memory instructions and of mov (6.4.1)
+probe setp-var-offset              ok  'setp.eq.u32 %p, g+4, %r;'
+# STRICTER: a function name is an operand of call and of mov (6.4.4)
+probe setp-func                    ok  'setp.eq.u64 %p, inc, %d;'
+# STRICTER
+probe setp-kernel                  ok  'setp.eq.u32 %p, k, %r;'
+probe setp-c-var-offset            err 'setp.lt.and.u32 %p, %r, %r2, g+4;'
+probe setp-c-func                  err 'setp.lt.and.u32 %p, %r, %r2, inc;'
 probe setp-two-operands            err 'setp.lt.u32 %p, %r;'
 probe setp-guarded                 ok  '@%p2 setp.lt.u32 %p, %r, %r2;'
 
@@ -5489,6 +5517,128 @@ probe divint-double                        ok  'div.rn.f64 %fd, %fd, %fd;'
 # PART: floating-point `div` (9.7.3.8), whose unit says which of its forms are PTX: this ptxas asks for a rounding modifier or `.approx`
 probe divint-float-no-rounding             err 'div.f32 %f, %f, %f;'
 
+## rem: integer (9.7.1.10); examples in Tests/Instructions/RemInt.lean
+
+probe remint-u16                           ok  'rem.u16 %h, %h, %h;'
+probe remint-u32                           ok  'rem.u32 %r, %r, %r2;'
+probe remint-u64                           ok  'rem.u64 %d, %d, %d;'
+probe remint-s16                           ok  'rem.s16 %sh, %sh, %sh;'
+probe remint-s32                           ok  'rem.s32 %s, %s, %s;'
+# the example of the section, `rem.s32 x,x,8;`
+probe remint-example                       ok  'rem.s32 %s, %s, 8;'
+probe remint-s64                           ok  'rem.s64 %bd, %d, %bd;'
+probe remint-no-type                       err 'rem %r, %r, %r2;'
+probe remint-type-twice                    err 'rem.u32.u32 %r, %r, %r2;'
+probe remint-two-types                     err 'rem.u32.s32 %r, %r, %r2;'
+probe remint-b16                           err 'rem.b16 %bh, %bh, %bh;'
+probe remint-b32                           err 'rem.b32 %br, %br, %br;'
+probe remint-b64                           err 'rem.b64 %bd, %bd, %bd;'
+probe remint-u8                            err 'rem.u8 %b, %b, %b;'
+probe remint-s8                            err 'rem.s8 %b, %b, %b;'
+probe remint-pred                          err 'rem.pred %p, %p, %p2;'
+probe remint-u128                          err 'rem.u128 %q, %q, %q;'
+probe remint-u16x2                         err 'rem.u16x2 %br, %br, %br;'
+probe remint-s16x2                         err 'rem.s16x2 %br, %br, %br;'
+probe remint-u8x4                          err 'rem.u8x4 %br, %br, %br;'
+probe remint-s8x4                          err 'rem.s8x4 %br, %br, %br;'
+probe remint-lo                            err 'rem.lo.u32 %r, %r, %r2;'
+probe remint-hi                            err 'rem.hi.s32 %s, %s, %s;'
+probe remint-wide                          err 'rem.wide.u32 %d, %r, %r2;'
+probe remint-sat                           err 'rem.sat.s32 %s, %s, %s;'
+probe remint-cc                            err 'rem.cc.u32 %r, %r, %r2;'
+probe remint-rounded                       err 'rem.rn.u32 %r, %r, %r2;'
+probe remint-rz                            err 'rem.rz.s32 %s, %s, %s;'
+probe remint-full                          err 'rem.full.u32 %r, %r, %r2;'
+probe remint-approx                        err 'rem.approx.u32 %r, %r, %r2;'
+probe remint-ftz                           err 'rem.ftz.u32 %r, %r, %r2;'
+probe remint-type-first                    err 'rem.u32.rn %r, %r, %r2;'
+probe remint-integer-and-float             err 'rem.u32.f32 %r, %r, %r2;'
+probe remint-float-and-integer             err 'rem.f32.u32 %r, %r, %r2;'
+probe remint-rounded-integer-and-float     err 'rem.rn.f32.s32 %f, %f, %f;'
+probe remint-bits-registers                ok  'rem.u32 %br, %br, %r;'
+probe remint-signed-unsigned               ok  'rem.s32 %r, %r, %s;'
+probe remint-unsigned-signed-16            ok  'rem.u16 %sh, %bh, %h;'
+probe remint-signed-bits-64                ok  'rem.s64 %d, %bd, %d;'
+probe remint-wide-destination              err 'rem.u32 %d, %r, %r;'
+probe remint-wide-source                   err 'rem.u64 %d, %r, %d;'
+probe remint-narrow-source                 err 'rem.u32 %r, %h, %r;'
+probe remint-byte-register                 err 'rem.u16 %h, %b, %h;'
+probe remint-b128-register                 err 'rem.u64 %q, %d, %d;'
+probe remint-predicate-source              err 'rem.u32 %r, %p, %r;'
+probe remint-float-register                err 'rem.u32 %r, %f, %r;'
+probe remint-float-destination             err 'rem.u32 %f, %r, %r;'
+probe remint-double-register               err 'rem.u64 %d, %fd, %d;'
+probe remint-half-register                 err 'rem.u16 %h, %fh, %h;'
+probe remint-half-destination              err 'rem.s16 %fh, %sh, %sh;'
+# STRICTER: 5.2.1 does not make `.f16x2` compatible with an integer type (`DataType.compatible`)
+probe remint-half-pair-register            ok  'rem.u32 %r, %hx, %r;'
+# STRICTER
+probe remint-half-pair-destination         ok  'rem.s32 %hx, %s, %s;'
+probe remint-constants                     ok  'rem.u32 %r, 7, 2;'
+probe remint-constant-first                ok  'rem.s64 %d, -7, %d;'
+# the low 32 bits: `0xffffffff`
+probe remint-negative-constant             ok  'rem.u32 %r, %r, -1;'
+# a constant is cut to the type: 70000 is 4464 as a `.u16`
+probe remint-constant-too-big              ok  'rem.u16 %h, %h, 70000;'
+# the low 16 bits of 65536 are zero: a remainder by zero
+probe remint-constant-cut-to-zero          ok  'rem.u16 %h, %h, 65536;'
+# a constant divisor of zero is assembled, also with a constant dividend
+probe remint-constant-zero                 ok  'rem.u32 %r, %r, 0;'
+probe remint-constants-by-zero             ok  'rem.s64 %d, 7, 0;'
+# the smallest signed number and -1, as constants
+probe remint-constant-overflow             ok  'rem.s32 %s, -2147483648, -1;'
+probe remint-signed-constant               ok  'rem.s16 %sh, 65535, %sh;'
+probe remint-warp-size                     ok  'rem.u32 %r, %r, WARP_SZ;'
+probe remint-float-constant                err 'rem.u32 %r, %r, 1.5;'
+probe remint-single-constant               err 'rem.u32 %r, 0f3F800000, %r;'
+probe remint-double-constant               err 'rem.u64 %d, 0d3FF0000000000000, %d;'
+probe remint-component-source              ok  'rem.u32 %r, %v.x, %v.y;'
+probe remint-bits-component-source         ok  'rem.u32 %r, %vb.x, %v.z;'
+probe remint-component-destination         ok  'rem.u32 %v.w, %r, %r2;'
+probe remint-16-component                  ok  'rem.u16 %vh.y, %vh.x, 7;'
+# with a 64-bit type ptxas takes no component: its `<builtin>` subroutine does not parse it, as for `div`
+probe remint-64-component-destination      err 'rem.u64 %vd.x, %d, %d;'
+probe remint-64-component-source           err 'rem.s64 %d, %d, %vd.y;'
+probe remint-64-component-dividend         err 'rem.u64 %d, %vd.x, %bd;'
+probe remint-64-guard-component            err '@%p rem.u64 %vd.y, %d, %d;'
+probe remint-64-u64-component-destination  err '.reg .v2 .u64 %vu; rem.u64 %vu.y, %d, %d;'
+probe remint-64-u64-component-source       err '.reg .v2 .u64 %vu; rem.u64 %d, %vu.x, %d;'
+probe remint-64-s64-component-source       err '.reg .v2 .s64 %vs; rem.s64 %d, %d, %vs.x;'
+probe remint-64-s64-guard-component        err '.reg .v2 .s64 %vs; @!%p rem.s64 %vs.x, %d, %d;'
+probe remint-bucket                        err 'rem.u32 _, %r, %r;'
+probe remint-special-register              err 'rem.u32 %r, %r, %laneid;'
+probe remint-not-predicate                 err 'rem.u32 %r, !%p, %r;'
+probe remint-two-operands                  err 'rem.u32 %r, %r;'
+probe remint-four-operands                 err 'rem.u32 %r, %r, %r, %r;'
+probe remint-address-operand               err 'rem.u32 %r, [%r], %r;'
+probe remint-vector-operand                err 'rem.u32 %r, {%r, %r2}, %r;'
+probe remint-vector-register               err 'rem.u32 %w, %w, %w;'
+probe remint-variable                      err 'rem.u64 %d, %d, g;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1, 9.7.10.3)
+probe remint-variable-offset               ok  'rem.u32 %r, %r, g+4;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+probe remint-function                      ok  'rem.u32 %r, inc, %r;'
+# STRICTER
+probe remint-kernel                        ok  'rem.u32 %r, %r, k;'
+probe remint-guard                         ok  '@%p rem.u32 %r, %r, 3;'
+probe remint-guard-negated                 ok  '@!%p rem.s64 %d, %d, %d;'
+probe remint-guard-component-source        ok  '@%p rem.u32 %r, %v.x, %r;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/rem.py`).
+probe remint-guard-component               ok  '@%p rem.u32 %v.y, %r, %r2;'
+# DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
+probe remint-guard-first-component         ok  '@%p rem.s32 %v.x, %r, %r2;'
+# DEVICE: D1
+probe remint-guard-16-component            ok  '@!%p rem.u16 %vh.y, %h, %h;'
+# the operands are checked before the guard
+probe remint-guard-not-ptx                 err '@%p rem.u32 %v.y, %f, %r;'
+# `rem` has no floating-point form in chapter 9.7: a floating-point type is no type of it
+probe remint-float                         err 'rem.f32 %f, %f, %f;'
+probe remint-float-rounded                 err 'rem.rn.f32 %f, %f, %f;'
+probe remint-double                        err 'rem.f64 %fd, %fd, %fd;'
+probe remint-half                          err 'rem.f16 %fh, %fh, %fh;'
+probe remint-float-approx                  err 'rem.approx.f32 %f, %f, %f;'
+probe remint-integer-registers-float-type  err 'rem.f32 %r, %r, %r2;'
+
 ## abs: integer (9.7.1.11); examples in Tests/Instructions/AbsInt.lean
 
 probe absint-s16                             ok  'abs.s16 %sh, %sh;'
@@ -6353,6 +6503,160 @@ probe clz-guard-first-component              ok  '@%p clz.b32 %v.x, %r;'
 probe clz-guard-b64-component                ok  '@!%p clz.b64 %v.y, %d;'
 # the operands are checked before the guard
 probe clz-guard-not-ptx                      err '@%p clz.b32 %v.y, %h;'
+
+## bfe (9.7.1.20); examples in Tests/Instructions/Bfe.lean
+
+# The types: `.type = { .u32, .u64, .s32, .s64 }`, one modifier
+probe bfe-u32                                ok  'bfe.u32 %r, %r, %r2, %r;'
+probe bfe-s32                                ok  'bfe.s32 %s, %s, %r, %r2;'
+probe bfe-u64                                ok  'bfe.u64 %d, %d, 3, 4;'
+probe bfe-s64                                ok  'bfe.s64 %d, %bd, 60, 8;'
+# with `.u64` and `.s64` a register `b` or `c` above 255 has no meaning in the model, at run time: the device reads all of its bits (D18, `scripts/probes/bfe.py`)
+probe bfe-u64-registers                      ok  'bfe.u64 %d, %d, %r, %r2;'
+probe bfe-s64-registers                      ok  'bfe.s64 %bd, %bd, %r, %r;'
+probe bfe-u64-register-start                 ok  'bfe.u64 %d, %d, %r, 8;'
+probe bfe-s64-register-length                ok  'bfe.s64 %d, %d, 8, %s;'
+probe bfe-u64-bits-registers                 ok  'bfe.u64 %d, %d, %br, %br;'
+# with the 64-bit types `b` in any component is read as the section says (D20 is of the 32-bit types)
+probe bfe-s64-component-start                ok  'bfe.s64 %d, %d, %v.z, 4;'
+# the witness of the review: the length 0, and a start in a register
+probe bfe-u64-zero-length                    ok  'bfe.u64 %d, %d, %r, 0;'
+# the example of the section, `bfe.b32 d,a,start,len;`: `.b32` is no type of the syntax
+probe bfe-example                            err 'bfe.b32 %br, %br, %r, %r2;'
+probe bfe-b64                                err 'bfe.b64 %bd, %bd, 1, 2;'
+probe bfe-b16                                err 'bfe.b16 %bh, %bh, %r, %r;'
+probe bfe-u16                                err 'bfe.u16 %h, %h, %r, %r;'
+probe bfe-s16                                err 'bfe.s16 %sh, %sh, %r, %r;'
+probe bfe-u8                                 err 'bfe.u8 %b, %b, %r, %r;'
+probe bfe-u128                               err 'bfe.u128 %q, %q, %r, %r;'
+probe bfe-f32                                err 'bfe.f32 %f, %f, %r, %r;'
+probe bfe-pred                               err 'bfe.pred %p, %p, %r, %r;'
+probe bfe-no-type                            err 'bfe %r, %r, %r, %r;'
+probe bfe-type-twice                         err 'bfe.u32.u32 %r, %r, %r, %r;'
+probe bfe-two-types                          err 'bfe.u32.s32 %r, %r, %r, %r;'
+probe bfe-sat                                err 'bfe.sat.u32 %r, %r, %r, %r;'
+probe bfe-cc                                 err 'bfe.cc.u32 %r, %r, %r, %r;'
+probe bfe-wrap                               err 'bfe.wrap.u32 %r, %r, %r, %r;'
+probe bfe-vector-modifier                    err 'bfe.v2.u32 %w, %w, %r, %r;'
+# `a` and `d`: a register of an integer or bit-size type of the size (5.2.1)
+probe bfe-bits-registers                     ok  'bfe.u32 %br, %br, %r, %r;'
+probe bfe-signed-unsigned                    ok  'bfe.u32 %s, %s, %r, %r;'
+probe bfe-unsigned-signed                    ok  'bfe.s32 %r, %br, %r, %r;'
+probe bfe-64-bits                            ok  'bfe.s64 %bd, %d, 1, 2;'
+probe bfe-float-destination                  err 'bfe.u32 %f, %r, %r, %r;'
+probe bfe-float-source                       err 'bfe.u32 %r, %f, %r, %r;'
+probe bfe-double-source                      err 'bfe.u64 %d, %fd, 1, 2;'
+probe bfe-double-destination                 err 'bfe.s64 %fd, %d, 1, 2;'
+probe bfe-wider-source                       err 'bfe.u32 %r, %d, %r, %r;'
+probe bfe-wider-destination                  err 'bfe.u32 %d, %r, %r, %r;'
+probe bfe-narrower-destination               err 'bfe.u64 %r, %d, 1, 2;'
+probe bfe-narrower-source                    err 'bfe.u32 %r, %h, %r, %r;'
+probe bfe-predicate-source                   err 'bfe.u32 %r, %p, %r, %r;'
+# STRICTER: 5.2.1 does not make `.f16x2` compatible with an integer type (`DataType.compatible`)
+probe bfe-half-pair-destination              ok  'bfe.u32 %hx, %r, %r, %r;'
+# STRICTER
+probe bfe-half-pair-source                   ok  'bfe.s32 %r, %hx, %r, %r;'
+# `b` and `c`: "type .u32", a 32-bit integer register
+probe bfe-start-s32                          ok  'bfe.u32 %r, %r, %s, %r;'
+probe bfe-start-b32                          ok  'bfe.u32 %r, %r, %br, %r;'
+probe bfe-length-s32                         ok  'bfe.s32 %s, %s, %r, %s;'
+probe bfe-length-b32                         ok  'bfe.u32 %r, %r, %r, %br;'
+probe bfe-start-u16                          err 'bfe.u32 %r, %r, %h, %r;'
+probe bfe-length-u16                         err 'bfe.u32 %r, %r, %r, %h;'
+probe bfe-start-b16                          err 'bfe.u32 %r, %r, %bh, %r;'
+probe bfe-start-u8                           err 'bfe.u32 %r, %r, %b, %r;'
+probe bfe-start-u64                          err 'bfe.u32 %r, %r, %d, %r;'
+probe bfe-u64-start-u64                      err 'bfe.u64 %d, %d, %d, %r;'
+probe bfe-u64-length-b64                     err 'bfe.u64 %d, %d, 1, %bd;'
+probe bfe-start-f32                          err 'bfe.u32 %r, %r, %f, %r;'
+probe bfe-length-f32                         err 'bfe.u32 %r, %r, %r, %f;'
+probe bfe-start-half-pair                    err 'bfe.u32 %r, %r, %hx, %r;'
+probe bfe-length-half-pair                   err 'bfe.u32 %r, %r, %r, %hx;'
+probe bfe-start-pred                         err 'bfe.u32 %r, %r, %p, %r;'
+probe bfe-start-not-pred                     err 'bfe.u32 %r, %r, !%p, %r;'
+probe bfe-start-special-register             err 'bfe.u32 %r, %r, %laneid, %r;'
+probe bfe-special-register                   err 'bfe.u32 %r, %laneid, %r, %r;'
+probe bfe-start-vector                       err 'bfe.u32 %r, %r, %w, %r;'
+# Constants: `a` any integer constant, its low bits; `b` and `c` "restricted to the 8-bit value range 0..255"
+probe bfe-constants                          ok  'bfe.u32 %r, 1, 2, 3;'
+probe bfe-constant-source                    ok  'bfe.u32 %r, 5, %r, %r;'
+probe bfe-negative-source                    ok  'bfe.s32 %s, -1, %r, %r;'
+probe bfe-constant-too-big                   ok  'bfe.u32 %r, 0x100000001, %r, %r;'
+probe bfe-warp-size                          ok  'bfe.u32 %r, WARP_SZ, %r, %r;'
+probe bfe-field-warp-size                    ok  'bfe.u32 %r, %r, WARP_SZ, WARP_SZ;'
+probe bfe-field-255                          ok  'bfe.u32 %r, %r, 255, 255;'
+probe bfe-field-zero                         ok  'bfe.u64 %d, %d, 0, 0;'
+probe bfe-start-256                          err 'bfe.u32 %r, %r, 256, %r;'
+probe bfe-length-256                         err 'bfe.u32 %r, %r, %r, 256;'
+probe bfe-length-300                         err 'bfe.s32 %s, %s, %r, 300;'
+probe bfe-start-negative                     err 'bfe.u32 %r, %r, -1, %r;'
+probe bfe-length-negative                    err 'bfe.u32 %r, %r, %r, -1;'
+probe bfe-start-wide                         err 'bfe.u32 %r, %r, 0x100000001, %r;'
+probe bfe-start-sign                         err 'bfe.u32 %r, %r, 0x80000000, %r;'
+probe bfe-start-65536                        err 'bfe.u32 %r, %r, 65536, 8;'
+probe bfe-length-65535                       err 'bfe.u32 %r, %r, %r, 65535;'
+probe bfe-start-all-ones                     err 'bfe.u32 %r, %r, 0xffffffffffffffff, %r;'
+probe bfe-u64-start-wide                     err 'bfe.u64 %d, %d, 0x100000003, 4;'
+probe bfe-start-expression                   ok  'bfe.u32 %r, %r, (256-1), %r;'
+probe bfe-start-negative-zero                ok  'bfe.u32 %r, %r, -0, %r;'
+probe bfe-start-unsigned                     ok  'bfe.u32 %r, %r, 5U, %r;'
+probe bfe-start-masked                       ok  'bfe.u32 %r, %r, (0-1)&255, %r;'
+probe bfe-start-unsigned-cast                ok  'bfe.u32 %r, %r, (.u64)5, %r;'
+probe bfe-start-shift                        err 'bfe.u32 %r, %r, (1<<8), %r;'
+probe bfe-start-complement                   err 'bfe.u32 %r, %r, ~0xffffff00, %r;'
+probe bfe-start-signed-cast                  err 'bfe.u32 %r, %r, (.s64)-1, %r;'
+probe bfe-start-decimal                      err 'bfe.u32 %r, %r, 1.0, %r;'
+probe bfe-length-single                      err 'bfe.u32 %r, %r, %r, 0f3F800000;'
+probe bfe-single-source                      err 'bfe.u32 %r, 0f3F800000, %r, %r;'
+probe bfe-double-constant                    err 'bfe.u64 %d, 0d3FF0000000000000, 1, 2;'
+probe bfe-decimal-source                     err 'bfe.u64 %d, 1.5, 1, 2;'
+# Other operands
+# DEVICE: D20. `b` in a component other than the first is read as 0, and `c` with it (`scripts/probes/bfe.py`).
+probe bfe-components                         ok  'bfe.u32 %v.x, %v.y, %v.z, %v.w;'
+probe bfe-components-start-first             ok  'bfe.u32 %v.y, %v.z, %v.x, %v.w;'
+probe bfe-64-component                       ok  'bfe.s64 %vd.x, %vd.y, 3, 7;'
+# DEVICE: D20
+probe bfe-component-start                    ok  'bfe.s32 %s, %s, %vb.y, %r;'
+# DEVICE: D20
+probe bfe-component-start-w                  ok  'bfe.u32 %r, %r, %v.w, 8;'
+probe bfe-component-start-first              ok  'bfe.s32 %s, %s, %vb.x, %r;'
+probe bfe-component-length                   ok  'bfe.u32 %r, %r, %r, %v.w;'
+probe bfe-same-registers                     ok  'bfe.u32 %r, %r, %r, %r;'
+probe bfe-bucket                             err 'bfe.u32 _, %r, %r, %r;'
+probe bfe-constant-destination               err 'bfe.u32 0, %r, %r, %r;'
+probe bfe-vector-register                    err 'bfe.u32 %w, %w, %r, %r;'
+probe bfe-three-operands                     err 'bfe.u32 %r, %r, %r;'
+probe bfe-five-operands                      err 'bfe.u32 %r, %r, %r, %r, %r;'
+probe bfe-address-operand                    err 'bfe.u32 %r, [%r], %r, %r;'
+probe bfe-start-address                      err 'bfe.u32 %r, %r, [%r], %r;'
+probe bfe-vector-operand                     err 'bfe.u32 %r, {%r, %r2}, %r, %r;'
+probe bfe-variable                           err 'bfe.u64 %d, g, 1, 2;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1, 9.7.10.3)
+probe bfe-variable-offset                    ok  'bfe.u64 %d, g+4, 1, 2;'
+# STRICTER: the same as `b`
+probe bfe-start-variable-offset              ok  'bfe.u32 %r, %r, g+4, %r;'
+# STRICTER: the same as `c`
+probe bfe-length-variable-offset             ok  'bfe.u32 %r, %r, %r, g+4;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+probe bfe-function                           ok  'bfe.u64 %d, inc, 1, 2;'
+# STRICTER: the address of the entry function is an operand of `mov` (9.7.10.3)
+probe bfe-kernel                             ok  'bfe.u32 %r, k, %r, %r;'
+probe bfe-start-function                     err 'bfe.u32 %r, %r, inc, %r;'
+probe bfe-length-kernel                      err 'bfe.u32 %r, %r, %r, k;'
+# Guards, and writes to a component of a vector register
+probe bfe-guard                              ok  '@%p bfe.u32 %r, %r, %r, %r;'
+probe bfe-guard-negated                      ok  '@!%p bfe.s64 %d, %d, 1, 2;'
+probe bfe-guard-component-source             ok  '@%p bfe.s32 %s, %v.x, %r, %r;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/bfe.py`).
+probe bfe-guard-component                    ok  '@%p bfe.u32 %v.y, %r, %r, %r;'
+# DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
+probe bfe-guard-first-component              ok  '@%p bfe.s32 %v.x, %s, %r, %r;'
+# DEVICE: D1
+probe bfe-guard-64-component                 ok  '@!%p bfe.u64 %vd.y, %d, 1, 2;'
+# the operands are checked before the guard and before D20
+probe bfe-guard-not-ptx                      err '@%p bfe.u32 %v.y, %f, %r, %r;'
+probe bfe-guard-constant-not-ptx             err '@%p bfe.u32 %v.y, %r, 256, %r;'
+probe bfe-u64-register-not-ptx               err 'bfe.u64 %d, %d, %r, 256;'
 
 ## selp (9.7.7.3); examples in Tests/Instructions/Selp.lean
 
