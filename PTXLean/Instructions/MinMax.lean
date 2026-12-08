@@ -34,7 +34,11 @@ names its direction and says what was checked of it. Written with `min`
   register and no constant (`DataType.accepts`, `Const.toBits?`).
 * `parse` and `decode`: `.relu` before the type, as the syntax has it, or after it, as the
   example of `min` has it (`min.s16x2.relu u,v,w;`); `.relu` with `.type2` only; then the
-  type and the operands as `LogicShift.Binary.parse` checks them.
+  type and the operands as `LogicShift.Binary.parse` checks them. `.relu` after the type
+  rests on the example of 9.7.1.13 alone: the syntax of both sections has `.relu` before
+  the type, and so has the example of 9.7.1.14 (`max.relu.s16x2 t,t,u;`). Whether
+  `max.s16x2.relu` is PTX is for the unit of `max` to decide for its section; `reluAndType`
+  may then need the direction as a parameter.
 * `value`: the result for two operands: for each element the one the comparison picks,
   signed for a signed type, and with `.relu` zero where that is negative.
 * `features`: the type, for a packed type the feature `min.u16x2` (and so on), and for
@@ -115,7 +119,12 @@ def claims (dir : Dir) (i : LInstr) : Bool :=
 def Form.typed (f : Form) : Bool := f.op.typed
 
 /-- Whether `.relu` is there, and the other modifier: `.relu` before the type, as in the
-syntax, or after it, as in the example `min.s16x2.relu u,v,w;`; once. -/
+syntax, or after it, as in the example `min.s16x2.relu u,v,w;`; once.
+
+`.relu` after the type rests on that example of 9.7.1.13 alone. Section 9.7.1.14 (`max`)
+has `.relu` before the type in its syntax and in its example (`max.relu.s16x2 t,t,u;`), so
+whether `max.s16x2.relu` is PTX is for the unit of `max` to decide; this function may then
+need the direction as a parameter. -/
 def reluAndType (opcode : String) : List String → Except DecodeError (Bool × String)
   | [name]         => .ok (false, name)
   | ["relu", name] => .ok (true, name)

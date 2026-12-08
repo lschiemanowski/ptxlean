@@ -46,7 +46,8 @@ does:
 * a source in a register of the bit-size type that a floating-point instruction wrote
   (`ld.global.f32`, `add.f32`, `ld.global.f64`, `add.f64`, `add.rn.f16` of `-0.0`, and
   for the packed types of two half words `add.rn.f16x2` of two `-0.0`), whose bits are
-  the value; for `shl.b64` the assembler converts such a register (`docs/deviations.md`,
+  the value; each also against the largest number of the type or of each element, where
+  the section gives the bits of that source, so that a converted value would show; for `shl.b64` the assembler converts such a register (`docs/deviations.md`,
   D17);
 * a guard that holds and one that does not, and a component of a vector register as
   destination, with a guard and without: under a guard that is false the device leaves
@@ -289,6 +290,9 @@ for t, relu in forms():
             for k2 in (-1, 5, 2**(w - 1), 2**w - 1):
                 CASES.append(case(t, c(k), c(k2), relu))
         CASES += [case(t, WARP, r(big), relu), case(t, r(odd), WARP, relu)]
+        if w == 16:
+            # The example of the header of `MinInt.lean`: 70000, whose low 16 bits are 4464.
+            CASES += [case(t, r(big), c(70000), relu), case(t, c(70000), r(odd), relu)]
         # Registers of the other integer and bit-size types of the size.
         for o in same_size(w):
             for d in same_size(w):
@@ -305,9 +309,16 @@ for t, relu in forms():
     vals = {16: [0x4200, 0xBC00, 0x3C00],
             32: [0x40400000, 0xBF800000, 0x4F000000, 0x3FC00000, 0x3C00C200],
             64: [0x4008000000000000, 0xBFF0000000000000, 0x43E0000000000000]}[w]
+    # Against `odd`, which is negative for a signed type, the result is `b` whatever the
+    # device makes of `a`; against `top`, the largest number of the type or of each element,
+    # the section gives the bits of `a` (or 0 with `.relu`), which a conversion of the
+    # floating-point value to an integer would not.
+    n, ew = LANES[t]
+    top = sum(((2**(ew - 1) - 1) if signed(t) else (2**ew - 1)) << (ew * i) for i in range(n))
     for fl in fls:
         for v in vals:
-            CASES.append(case(t, r(v), r(odd), relu, regs=(q, f"b{w}", q), fl=fl))
+            CASES += [case(t, r(v), r(odd), relu, regs=(q, f"b{w}", q), fl=fl),
+                      case(t, r(v), r(top), relu, regs=(q, f"b{w}", q), fl=fl)]
     # Guards, components of a vector register, the destination as a source.
     CASES += [case(t, r(big), r(odd), relu, guard=True),
               case(t, r(big), r(odd), relu, guard=False),

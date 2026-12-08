@@ -56,11 +56,15 @@ types, and `WARP_SZ`; for a scalar type registers of the three integer and bit-s
 of the size as the sources and as the destination; a source in a register of the bit-size
 type that a floating-point instruction wrote (`ld.global.f32` and `add.f32` with the
 32-bit forms, `ld.global.f64` and `add.f64` with the 64-bit ones, `add.rn.f16` with the
-16-bit ones, and `add.rn.f16x2` as well with `.u16x2` and `.s16x2`), whose bits the device
-compares as the section says (for `shl.b64` it does not, D17); a guard that holds and one
+16-bit ones, and `add.rn.f16x2` as well with `.u16x2` and `.s16x2`), each against
+`2^(n-1) + 3` and against the largest number of the type, or of each element; against the
+second the section gives the bits of the first source (with `.relu` 0 where they are
+negative), so that a value converted from the floating-point number would show. The
+device compares the bits as the section says (for `shl.b64` it
+does not, D17); a guard that holds and one
 that does not; a component of a `.v2` register as destination, first and second, with a
 guard and without, and as the sources; the destination as a source; one register as both
-sources; `.relu` after the type; and the four examples of the section. That is 3,138
+sources; `.relu` after the type; and the four examples of the section. That is 3,265
 cases, and the device gives what the section says for every one but the thirteen of D1.
 With the optimizer on (`min.py -O3`) it gives the same. `scripts/probes/min-vectors.py`
 writes what the device gives into `Tests/Instructions/MinIntVectors.lean` for the cases in
@@ -83,7 +87,8 @@ hold was compared.
 **A constant** is read with the type of the instruction, its low `n` bits ("converted to
 the appropriate size", 4.5.1): `min.u16 d, a, 70000` compares with 4464, `min.u32 d, a, -1`
 with `0xffffffff`, and `min.s16 d, a, 65535` with -1; `ptxas` takes them and the device
-gives these minima. A floating-point constant is not a source: none has a value of an
+gives these minima (cases of the probe: `min.u16 0xf00d, const 70000`,
+`min.u32 0xcafef00d, const -1`, `min.s16 0xf00d, const 65535`). A floating-point constant is not a source: none has a value of an
 integer type (`Const.toBits?`), and `ptxas` refuses one.
 
 **The operands** (`LogicShift.operands`, through `LogicShift.Binary.parse`). With a scalar

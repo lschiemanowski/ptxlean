@@ -45,7 +45,7 @@ def holds (relu : Bool) (t : DataType) (rows : List (Src × Src × Nat)) : Bool 
     | some x, some y => (PTX.Instructions.MinInt.value relu t x y).toNat == d
     | _, _ => false
 
-/-! ### `min.u16`: 235 pairs of sources -/
+/-! ### `min.u16`: 240 pairs of sources -/
 
 example : holds false u16 [
     (r 0x0, r 0x0, 0x0),
@@ -315,11 +315,16 @@ example : holds false u16 [
 
 example : holds false u16 [
     (r 0x8003, w, 0x20),
+    (r 0xf00d, c 0x11170, 0x1170),
+    (c 0x11170, r 0x8003, 0x1170),
     (r 0xffff, r 0x8003, 0x8003),
     (r 0x8003, r 0xffff, 0x8003),
     (r 0x4200, r 0x8003, 0x4200),
+    (r 0x4200, r 0xffff, 0x4200),
     (r 0xbc00, r 0x8003, 0x8003),
+    (r 0xbc00, r 0xffff, 0xbc00),
     (r 0x3c00, r 0x8003, 0x3c00),
+    (r 0x3c00, r 0xffff, 0x3c00),
     (r 0xf00d, r 0x8003, 0x8003),
     (r 0x8003, r 0x8003, 0x8003),
     (r 0x8003, r 0xf00d, 0x8003),
@@ -327,7 +332,7 @@ example : holds false u16 [
     (r 0xffff, r 0x5, 0x5)] = true := by
   decide +kernel
 
-/-! ### `min.u32`: 236 pairs of sources -/
+/-! ### `min.u32`: 241 pairs of sources -/
 
 example : holds false u32 [
     (r 0x0, r 0x0, 0x0),
@@ -600,17 +605,25 @@ example : holds false u32 [
     (r 0xffffffff, r 0x80000003, 0x80000003),
     (r 0x80000003, r 0xffffffff, 0x80000003),
     (r 0x40400000, r 0x80000003, 0x40400000),
+    (r 0x40400000, r 0xffffffff, 0x40400000),
     (r 0xbf800000, r 0x80000003, 0x80000003),
+    (r 0xbf800000, r 0xffffffff, 0xbf800000),
     (r 0x4f000000, r 0x80000003, 0x4f000000),
+    (r 0x4f000000, r 0xffffffff, 0x4f000000),
     (r 0x3fc00000, r 0x80000003, 0x3fc00000),
+    (r 0x3fc00000, r 0xffffffff, 0x3fc00000),
     (r 0x3c00c200, r 0x80000003, 0x3c00c200),
+    (r 0x3c00c200, r 0xffffffff, 0x3c00c200),
     (r 0xcafef00d, r 0x80000003, 0x80000003),
     (r 0x80000003, r 0x80000003, 0x80000003),
-    (r 0x80000003, r 0xcafef00d, 0x80000003),
+    (r 0x80000003, r 0xcafef00d, 0x80000003)] = true := by
+  decide +kernel
+
+example : holds false u32 [
     (m 0x3, c 0x7, 0x7)] = true := by
   decide +kernel
 
-/-! ### `min.u64`: 220 pairs of sources -/
+/-! ### `min.u64`: 223 pairs of sources -/
 
 example : holds false u64 [
     (r 0x0, r 0x0, 0x0),
@@ -866,15 +879,18 @@ example : holds false u64 [
     (r 0xffffffffffffffff, r 0x8000000000000003, 0x8000000000000003),
     (r 0x8000000000000003, r 0xffffffffffffffff, 0x8000000000000003),
     (r 0x4008000000000000, r 0x8000000000000003, 0x4008000000000000),
+    (r 0x4008000000000000, r 0xffffffffffffffff, 0x4008000000000000),
     (r 0xbff0000000000000, r 0x8000000000000003, 0x8000000000000003),
+    (r 0xbff0000000000000, r 0xffffffffffffffff, 0xbff0000000000000),
     (r 0x43e0000000000000, r 0x8000000000000003, 0x43e0000000000000),
+    (r 0x43e0000000000000, r 0xffffffffffffffff, 0x43e0000000000000),
     (r 0xdeadbeefcafef00d, r 0x8000000000000003, 0x8000000000000003),
     (r 0x8000000000000003, r 0x8000000000000003, 0x8000000000000003),
     (r 0x8000000000000003, r 0xdeadbeefcafef00d, 0x8000000000000003),
     (m 0x3, c 0x7, 0x7)] = true := by
   decide +kernel
 
-/-! ### `min.s16`: 234 pairs of sources -/
+/-! ### `min.s16`: 239 pairs of sources -/
 
 example : holds false s16 [
     (r 0x0, r 0x0, 0x0),
@@ -1144,18 +1160,23 @@ example : holds false s16 [
 
 example : holds false s16 [
     (r 0x8003, w, 0x8003),
+    (r 0xf00d, c 0x11170, 0xf00d),
+    (c 0x11170, r 0x8003, 0x8003),
     (r 0xffff, r 0x8003, 0x8003),
     (r 0x8003, r 0xffff, 0x8003),
     (r 0x4200, r 0x8003, 0x8003),
+    (r 0x4200, r 0x7fff, 0x4200),
     (r 0xbc00, r 0x8003, 0x8003),
+    (r 0xbc00, r 0x7fff, 0xbc00),
     (r 0x3c00, r 0x8003, 0x8003),
+    (r 0x3c00, r 0x7fff, 0x3c00),
     (r 0xf00d, r 0x8003, 0x8003),
     (r 0x8003, r 0x8003, 0x8003),
     (r 0x8003, r 0xf00d, 0x8003),
     (m 0x3, c 0x7, 0xfffd)] = true := by
   decide +kernel
 
-/-! ### `min.s32`: 237 pairs of sources -/
+/-! ### `min.s32`: 242 pairs of sources -/
 
 example : holds false s32 [
     (r 0x0, r 0x0, 0x0),
@@ -1428,18 +1449,26 @@ example : holds false s32 [
     (r 0xffffffff, r 0x80000003, 0x80000003),
     (r 0x80000003, r 0xffffffff, 0x80000003),
     (r 0x40400000, r 0x80000003, 0x80000003),
+    (r 0x40400000, r 0x7fffffff, 0x40400000),
     (r 0xbf800000, r 0x80000003, 0x80000003),
+    (r 0xbf800000, r 0x7fffffff, 0xbf800000),
     (r 0x4f000000, r 0x80000003, 0x80000003),
+    (r 0x4f000000, r 0x7fffffff, 0x4f000000),
     (r 0x3fc00000, r 0x80000003, 0x80000003),
+    (r 0x3fc00000, r 0x7fffffff, 0x3fc00000),
     (r 0x3c00c200, r 0x80000003, 0x80000003),
+    (r 0x3c00c200, r 0x7fffffff, 0x3c00c200),
     (r 0xcafef00d, r 0x80000003, 0x80000003),
     (r 0x80000003, r 0x80000003, 0x80000003),
-    (r 0x80000003, r 0xcafef00d, 0x80000003),
+    (r 0x80000003, r 0xcafef00d, 0x80000003)] = true := by
+  decide +kernel
+
+example : holds false s32 [
     (m 0x3, c 0x7, 0xfffffffd),
     (r 0xffffffff, r 0x5, 0xffffffff)] = true := by
   decide +kernel
 
-/-! ### `min.s64`: 220 pairs of sources -/
+/-! ### `min.s64`: 223 pairs of sources -/
 
 example : holds false s64 [
     (r 0x0, r 0x0, 0x0),
@@ -1695,15 +1724,18 @@ example : holds false s64 [
     (r 0xffffffffffffffff, r 0x8000000000000003, 0x8000000000000003),
     (r 0x8000000000000003, r 0xffffffffffffffff, 0x8000000000000003),
     (r 0x4008000000000000, r 0x8000000000000003, 0x8000000000000003),
+    (r 0x4008000000000000, r 0x7fffffffffffffff, 0x4008000000000000),
     (r 0xbff0000000000000, r 0x8000000000000003, 0x8000000000000003),
+    (r 0xbff0000000000000, r 0x7fffffffffffffff, 0xbff0000000000000),
     (r 0x43e0000000000000, r 0x8000000000000003, 0x8000000000000003),
+    (r 0x43e0000000000000, r 0x7fffffffffffffff, 0x43e0000000000000),
     (r 0xdeadbeefcafef00d, r 0x8000000000000003, 0x8000000000000003),
     (r 0x8000000000000003, r 0x8000000000000003, 0x8000000000000003),
     (r 0x8000000000000003, r 0xdeadbeefcafef00d, 0x8000000000000003),
     (m 0x3, c 0x7, 0xfffffffffffffffd)] = true := by
   decide +kernel
 
-/-! ### `min.u16x2`: 138 pairs of sources -/
+/-! ### `min.u16x2`: 143 pairs of sources -/
 
 example : holds false u16x2 [
     (r 0x80010000, r 0x55550000, 0x55550000),
@@ -1859,10 +1891,15 @@ example : holds false u16x2 [
 
 example : holds false u16x2 [
     (r 0x40400000, r 0x80000003, 0x40400000),
+    (r 0x40400000, r 0xffffffff, 0x40400000),
     (r 0xbf800000, r 0x80000003, 0x80000000),
+    (r 0xbf800000, r 0xffffffff, 0xbf800000),
     (r 0x4f000000, r 0x80000003, 0x4f000000),
+    (r 0x4f000000, r 0xffffffff, 0x4f000000),
     (r 0x3fc00000, r 0x80000003, 0x3fc00000),
+    (r 0x3fc00000, r 0xffffffff, 0x3fc00000),
     (r 0x3c00c200, r 0x80000003, 0x3c000003),
+    (r 0x3c00c200, r 0xffffffff, 0x3c00c200),
     (r 0xcafef00d, r 0x80000003, 0x80000003),
     (r 0xffffffff, r 0x80000003, 0x80000003),
     (r 0xcafef00d, r 0xcafef00d, 0xcafef00d),
@@ -1870,7 +1907,7 @@ example : holds false u16x2 [
     (r 0x80000003, r 0xcafef00d, 0x80000003)] = true := by
   decide +kernel
 
-/-! ### `min.s16x2`: 138 pairs of sources -/
+/-! ### `min.s16x2`: 143 pairs of sources -/
 
 example : holds false s16x2 [
     (r 0x80010000, r 0x55550000, 0x80010000),
@@ -2026,10 +2063,15 @@ example : holds false s16x2 [
 
 example : holds false s16x2 [
     (r 0x40400000, r 0x80000003, 0x80000000),
+    (r 0x40400000, r 0x7fff7fff, 0x40400000),
     (r 0xbf800000, r 0x80000003, 0x80000000),
+    (r 0xbf800000, r 0x7fff7fff, 0xbf800000),
     (r 0x4f000000, r 0x80000003, 0x80000000),
+    (r 0x4f000000, r 0x7fff7fff, 0x4f000000),
     (r 0x3fc00000, r 0x80000003, 0x80000000),
+    (r 0x3fc00000, r 0x7fff7fff, 0x3fc00000),
     (r 0x3c00c200, r 0x80000003, 0x8000c200),
+    (r 0x3c00c200, r 0x7fff7fff, 0x3c00c200),
     (r 0xcafef00d, r 0x80000003, 0x8000f00d),
     (r 0xffffffff, r 0x80000003, 0x8000ffff),
     (r 0xcafef00d, r 0xcafef00d, 0xcafef00d),
@@ -2037,7 +2079,7 @@ example : holds false s16x2 [
     (r 0x80000003, r 0xcafef00d, 0x8000f00d)] = true := by
   decide +kernel
 
-/-! ### `min.relu.s16x2`: 140 pairs of sources -/
+/-! ### `min.relu.s16x2`: 145 pairs of sources -/
 
 example : holds true s16x2 [
     (r 0x80010000, r 0x55550000, 0x0),
@@ -2193,20 +2235,28 @@ example : holds true s16x2 [
 
 example : holds true s16x2 [
     (r 0x40400000, r 0x80000003, 0x0),
+    (r 0x40400000, r 0x7fff7fff, 0x40400000),
     (r 0xbf800000, r 0x80000003, 0x0),
+    (r 0xbf800000, r 0x7fff7fff, 0x0),
     (r 0x4f000000, r 0x80000003, 0x0),
+    (r 0x4f000000, r 0x7fff7fff, 0x4f000000),
     (r 0x3fc00000, r 0x80000003, 0x0),
+    (r 0x3fc00000, r 0x7fff7fff, 0x3fc00000),
     (r 0x3c00c200, r 0x80000003, 0x0),
+    (r 0x3c00c200, r 0x7fff7fff, 0x3c000000),
     (r 0xcafef00d, r 0x80000003, 0x0),
     (r 0xffffffff, r 0x80000003, 0x0),
     (r 0xcafef00d, r 0xcafef00d, 0x0),
     (r 0x80000003, r 0x80000003, 0x3),
     (r 0x80000003, r 0xcafef00d, 0x0),
-    (r 0x80000003, r 0x1, 0x1),
+    (r 0x80000003, r 0x1, 0x1)] = true := by
+  decide +kernel
+
+example : holds true s16x2 [
     (r 0xffff0005, r 0x3fff0, 0x0)] = true := by
   decide +kernel
 
-/-! ### `min.relu.s32`: 237 pairs of sources -/
+/-! ### `min.relu.s32`: 242 pairs of sources -/
 
 example : holds true s32 [
     (r 0x0, r 0x0, 0x0),
@@ -2479,18 +2529,26 @@ example : holds true s32 [
     (r 0xffffffff, r 0x80000003, 0x0),
     (r 0x80000003, r 0xffffffff, 0x0),
     (r 0x40400000, r 0x80000003, 0x0),
+    (r 0x40400000, r 0x7fffffff, 0x40400000),
     (r 0xbf800000, r 0x80000003, 0x0),
+    (r 0xbf800000, r 0x7fffffff, 0x0),
     (r 0x4f000000, r 0x80000003, 0x0),
+    (r 0x4f000000, r 0x7fffffff, 0x4f000000),
     (r 0x3fc00000, r 0x80000003, 0x0),
+    (r 0x3fc00000, r 0x7fffffff, 0x3fc00000),
     (r 0x3c00c200, r 0x80000003, 0x0),
+    (r 0x3c00c200, r 0x7fffffff, 0x3c00c200),
     (r 0xcafef00d, r 0x80000003, 0x0),
     (r 0x80000003, r 0x80000003, 0x0),
-    (r 0x80000003, r 0xcafef00d, 0x0),
+    (r 0x80000003, r 0xcafef00d, 0x0)] = true := by
+  decide +kernel
+
+example : holds true s32 [
     (m 0x3, c 0x7, 0x0),
     (r 0x80000003, r 0x1, 0x0)] = true := by
   decide +kernel
 
-/-! ### `min.u8x4`: 267 pairs of sources -/
+/-! ### `min.u8x4`: 272 pairs of sources -/
 
 example : holds false u8x4 [
     (r 0x7f558100, r 0x1815500, 0x1555500),
@@ -2798,10 +2856,15 @@ example : holds false u8x4 [
 
 example : holds false u8x4 [
     (r 0x40400000, r 0x80000003, 0x40000000),
+    (r 0x40400000, r 0xffffffff, 0x40400000),
     (r 0xbf800000, r 0x80000003, 0x80000000),
+    (r 0xbf800000, r 0xffffffff, 0xbf800000),
     (r 0x4f000000, r 0x80000003, 0x4f000000),
+    (r 0x4f000000, r 0xffffffff, 0x4f000000),
     (r 0x3fc00000, r 0x80000003, 0x3f000000),
+    (r 0x3fc00000, r 0xffffffff, 0x3fc00000),
     (r 0x3c00c200, r 0x80000003, 0x3c000000),
+    (r 0x3c00c200, r 0xffffffff, 0x3c00c200),
     (r 0xcafef00d, r 0x80000003, 0x80000003),
     (r 0xffffffff, r 0x80000003, 0x80000003),
     (r 0xcafef00d, r 0xcafef00d, 0xcafef00d),
@@ -2810,7 +2873,7 @@ example : holds false u8x4 [
     (r 0xff7f8001, r 0x17f80ff, 0x17f8001)] = true := by
   decide +kernel
 
-/-! ### `min.s8x4`: 266 pairs of sources -/
+/-! ### `min.s8x4`: 271 pairs of sources -/
 
 example : holds false s8x4 [
     (r 0x7f558100, r 0x1815500, 0x1818100),
@@ -3118,10 +3181,15 @@ example : holds false s8x4 [
 
 example : holds false s8x4 [
     (r 0x40400000, r 0x80000003, 0x80000000),
+    (r 0x40400000, r 0x7f7f7f7f, 0x40400000),
     (r 0xbf800000, r 0x80000003, 0x80800000),
+    (r 0xbf800000, r 0x7f7f7f7f, 0xbf800000),
     (r 0x4f000000, r 0x80000003, 0x80000000),
+    (r 0x4f000000, r 0x7f7f7f7f, 0x4f000000),
     (r 0x3fc00000, r 0x80000003, 0x80c00000),
+    (r 0x3fc00000, r 0x7f7f7f7f, 0x3fc00000),
     (r 0x3c00c200, r 0x80000003, 0x8000c200),
+    (r 0x3c00c200, r 0x7f7f7f7f, 0x3c00c200),
     (r 0xcafef00d, r 0x80000003, 0x80fef003),
     (r 0xffffffff, r 0x80000003, 0x80ffffff),
     (r 0xcafef00d, r 0xcafef00d, 0xcafef00d),
@@ -3129,7 +3197,7 @@ example : holds false s8x4 [
     (r 0x80000003, r 0xcafef00d, 0x80fef003)] = true := by
   decide +kernel
 
-/-! ### `min.relu.s8x4`: 267 pairs of sources -/
+/-! ### `min.relu.s8x4`: 272 pairs of sources -/
 
 example : holds true s8x4 [
     (r 0x7f558100, r 0x1815500, 0x1000000),
@@ -3437,10 +3505,15 @@ example : holds true s8x4 [
 
 example : holds true s8x4 [
     (r 0x40400000, r 0x80000003, 0x0),
+    (r 0x40400000, r 0x7f7f7f7f, 0x40400000),
     (r 0xbf800000, r 0x80000003, 0x0),
+    (r 0xbf800000, r 0x7f7f7f7f, 0x0),
     (r 0x4f000000, r 0x80000003, 0x0),
+    (r 0x4f000000, r 0x7f7f7f7f, 0x4f000000),
     (r 0x3fc00000, r 0x80000003, 0x0),
+    (r 0x3fc00000, r 0x7f7f7f7f, 0x3f000000),
     (r 0x3c00c200, r 0x80000003, 0x0),
+    (r 0x3c00c200, r 0x7f7f7f7f, 0x3c000000),
     (r 0xcafef00d, r 0x80000003, 0x3),
     (r 0xffffffff, r 0x80000003, 0x0),
     (r 0xcafef00d, r 0xcafef00d, 0xd),
