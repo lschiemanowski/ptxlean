@@ -13,8 +13,8 @@ rsqrt.approx.f64        d, a;
 | Form | | How it was checked |
 |---|---|---|
 | `rsqrt.approx.f32`, `rsqrt.approx.ftz.f32` | defined, as a set of results (`allowed`) | against an RTX 5090: every result of the device is in the set, on the same 132 operands of each form and the kinds of operand below (`scripts/probes/rsqrt.py`), recorded as such in `Tests/Instructions/RsqrtVectors.lean` (2,437 rows for the three forms) and checked there by the kernel; all 2^32 operands, by hand (`scripts/probes/rsqrt-exhaustive.c`); random programs (`lake exe instrfuzz`), where the oracle is answered with the device's result |
-| `rsqrt.approx.f64` | defined, as a set of results: the table of the section, and for a positive number any result that is not a NaN. The section gives no bound, so the model gives no error bound for this form | the same probe, on 132 operands and 2,000 more positive ones, recorded in `Tests/Instructions/RsqrtVectors.lean`; 2^28 positive operands by hand, as an observation (`scripts/probes/rsqrt-exhaustive.c`); random programs |
-| sources: registers of the type or of the bit-size type of its size, components of a vector register (`.v2`, and `.v4` for `.f32`), constants `0f`, `0d` and decimal | defined | the probe, for each of the three forms; random programs (components `.f32` only: the fuzzer's vector register is `.v4 .b32`) |
+| `rsqrt.approx.f64` | defined, as a set of results: the table of the section, and for a positive finite number any positive finite result. The section gives no bound, so the model gives no error bound for this form | the same probe, on 132 operands and 2,000 more positive ones, recorded in `Tests/Instructions/RsqrtVectors.lean`; 2^28 positive operands by hand, as an observation (`scripts/probes/rsqrt-exhaustive.c`); random programs |
+| sources: registers of the type or of the bit-size type of its size, components of a vector register (`.v2`, and `.v4` for `.f32`), constants `0f`, `0d` and decimal | defined | the probe, for each of the three forms; random programs, without decimal constants (the fuzzer writes a floating-point constant as `0f` or `0d` only; the decimal spelling is covered by the probe alone) and with components for `.f32` only (the fuzzer's vector register is `.v4 .b32`) |
 | a component of a vector register as destination, without a guard | defined | the probe: `.x` and `.y` of a `.v2` for each form, `.z` and `.w` of a `.v4 .f32`, each component starting with a value of its own, and with a NaN and an infinity as result too; random programs (`.f32`) |
 | a guard, with a register as destination | defined (the guard is the core's) | the probe, a guard that holds and one that does not, also with the source as destination; random programs |
 | a component of a vector register as destination under a guard | **refused** (`unsupported`): where the guard does not hold the device writes the first component into the destination (`docs/deviations.md`, D1); the first keeps its value and is refused with the others | the probe records it, for the three forms |
@@ -44,11 +44,14 @@ finite floating-point range is 2-22.9." The text of the spec lost the superscrip
 has `2<sup>-22.9</sup>`, so the bound is `2^-22.9`: read as `2 - 22.9`, a negative bound,
 nothing would be allowed; and `2^-22.9` sits beside the `2^-23` of `sqrt.approx.f32` in the
 section before. `2^-22.9 = 2^0.1 * 2^-23` is irrational (`2^0.1 = 1.0717734625...`), and the
-library has the rationals only. So the model takes `approxBound = 1.07178 * 2^-23`
-(`107178/100000 * 2^-23`), which is not smaller, so that the model admits no less than the
-spec: `1.07178^10 ≥ 2` (`Tests/Instructions/Rsqrt.lean` checks it, and that `1.07177^10 < 2`).
-It is larger than `2^-22.9` by the factor `1.07178 / 2^0.1 = 1 + 6.1 * 10^-6`, about
-`6.5 * 10^-12` in absolute terms.
+library has the rationals only. So the model takes the rational
+`approxBound = 1.071773462537 * 2^-23` (`1071773462537 / 10^12 * 2^-23`): `2^0.1` rounded up at
+the twelfth decimal. It is not below `2^-22.9`, so the model admits no less than the spec:
+`1.071773462537^10 ≥ 2`; and it is the least of twelve decimals that is not, so it admits
+little more: `1.071773462536^10 < 2` (`Tests/Instructions/Rsqrt.lean` checks both by the
+kernel). It is larger than `2^-22.9` by the factor `1.071773462537 / 2^0.1 = 1 + 6.6 * 10^-13`,
+about `8 * 10^-20` in absolute terms. (A first version took `1.07178 * 2^-23`, which the review
+found needlessly wide.)
 
 **The test without real numbers.** The exact value `1/√x` is irrational in general. For
 `x > 0` and a positive result `r`, `|r - 1/√x| ≤ e/√x` holds exactly when `|r √x - 1| ≤ e`,
@@ -63,10 +66,9 @@ bound of a positive exact value (`withinRel` says so for each).
 **The range of the bound.** It is for "the entire positive finite floating-point range", which
 holds the subnormal numbers: without `.ftz` the bound is taken for a subnormal operand too.
 What the text leaves open: whether "positive finite range" was meant to hold the subnormal
-numbers, and what a negative subnormal number gives (the model: a NaN, as above). No result is
-subnormal or beyond the format: for a positive number of single precision `1/√x` lies between
-`2^-64` and `2^74.5`, and of double precision between `2^-512` and `2^537`, and a result within
-the bound is near it.
+numbers, and what a negative subnormal number gives (the model: a NaN, as above). No result of
+`.f32` is subnormal or beyond the format: for a positive number of single precision `1/√x` lies
+between `2^-64` and `2^74.5`, and a result within the bound is near it.
 
 **`.ftz`** "flushes subnormal inputs and results to sign-preserving zero": a subnormal operand
 is a zero of its sign, whose result is the infinity of that sign (the table). A result is never
@@ -76,16 +78,21 @@ subnormal (above), so there is nothing to flush in it.
 error for rsqrt.f32 [...]". For `.f64` it says only that `rsqrt.approx` "implements an
 approximation to the reciprocal square root" and that "rsqrt.approx.f64 is emulated in
 software and is relatively slow". The accuracy is left unspecified, and what the spec leaves
-unspecified is an answer of the oracle: for a positive finite operand the result is any the
-oracle picks that is not a NaN (`bound? .f64 = none`; a NaN is what the table reserves for
-other operands). The table of special operands is not restricted to a type, so it holds for
+unspecified is an answer of the oracle. What the section does say is that the result
+approximates `1/√x`, which for a positive finite `x` of double precision is a positive number
+between `2^-512` and `2^537`, well inside the range of the format. So for a positive finite
+operand the result is any positive finite number the oracle picks: not a NaN, not an infinity,
+not a zero, not negative (`bound? .f64 = none`; `allowed_none_pos`). Nothing more is asked: no
+bound is invented. The table of special operands is not restricted to a type, so it holds for
 `.f64` too. **So the model gives a proof about a kernel no error bound for
 `rsqrt.approx.f64`**: a proof that uses it has nothing to stand on, and should use
 `sqrt.rn.f64` and `rcp.rn.f64` or `div.rn.f64` instead, whose results the model gives exactly
 (rounded once, to nearest). What an RTX 5090 does, as an observation that is not part of the
 model: the largest relative error among the operands of the probe is `0.5000 * 2^-52`, and on
 2^28 positive operands (`scripts/probes/rsqrt-exhaustive.c`) `0.508 * 2^-52`; see below.
-(Decided by the merger of the unit, between this, a narrower set and refusing the form.)
+(Decided by the merger of the unit. A first version allowed any result that is not a NaN,
+`+Inf`, a zero and a negative number among them; the review found that wider than the section,
+which asks for an approximation of a positive finite number.)
 
 **Subnormal numbers** "sm_20+: By default, subnormal numbers are supported"; "sm_1x:
 `rsqrt.f64` supports subnormal numbers. `rsqrt.f32` flushes subnormal inputs and results to
@@ -94,17 +101,20 @@ as for `add`. "Note that rsqrt.approx.f64 is emulated in software and is relativ
 nothing of the result.
 
 **What an RTX 5090 does.** Every result the probe saw is allowed. On all 2^32 operands
-(`scripts/probes/rsqrt-exhaustive.c`, with and without `.ftz`, run by hand on 2026-12-08; the
+(`scripts/probes/rsqrt-exhaustive.c`, with and without `.ftz`, run by hand on 2026-12-08 and
+again with the bound of twelve decimals; the
 module assembled by `ptxas -O0`, the toolchain the model is of, and loaded as an image, so
 this is of that module and of nothing else) every single-precision result is allowed. The
-largest relative error is `1.0458 * 2^-23`, 0.976 of `approxBound` and below `2^-22.9` itself
+largest relative error is `1.045795 * 2^-23`, 0.976 of `approxBound` and of `2^-22.9`
 (at the subnormal operand `0x00000041` without `.ftz`, and at `0x01020000` with it). Of the
 2,139,095,039 positive finite operands without `.ftz`, 1,675,780,935 give `1/√x` rounded to
 nearest (as the host computes it), 298,845,300 the number below it, 164,467,786 the number
-above it, and 1,018 the second number below it. For double precision the same program ran
-2^28 positive finite operands of pseudo-random bits: every result is within `0.508 * 2^-52`
-of `1/√x`, 268,266,810 of them rounded to nearest, 141,822 the number below and 26,824 the
-number above. The model does not have these functions: another device may have another.
+above it, 1,018 the second number below it, none the second number above it, and none
+another number (the program counts each apart). For double precision the same program ran
+2^28 positive finite operands of pseudo-random bits: every result is a positive finite
+number, as the model asks, and, as an observation, within `0.508 * 2^-52` of `1/√x`,
+268,266,810 of them rounded to nearest, 141,822 the number below and 26,824 the number
+above. The model does not have these functions: another device may have another.
 
 **A NaN.** On the RTX 5090, with `ptxas -O0`, a single-precision NaN result is `0x7fffffff`:
 in the cases of the probe, and on all 2^32 operands (the exhaustive program counts the
@@ -207,9 +217,9 @@ def decode (i : LInstr) : Except DecodeError Form := (parse i).bind (checked For
 which is what `.f64` needs). -/
 def features (f : Form) : List Feature := f.t.feature?.toList
 
-/-- The relative error `rsqrt.approx.f32` may have: `1.07178 * 2^-23`, the least rational of
-five decimals not below `2^-22.9`. -/
-def approxBound : Rat := 107178 / 100000 * pow2 (-23)
+/-- The relative error `rsqrt.approx.f32` may have: `1.071773462537 * 2^-23`, the least rational
+of twelve decimals not below `2^-22.9`. -/
+def approxBound : Rat := 1071773462537 / 1000000000000 * pow2 (-23)
 
 /-- The cut of `1/√x`, for `x > 0`: a rational `p` that is not negative is below `1/√x`
 exactly if `p * p * x` is below 1. -/
@@ -223,7 +233,7 @@ def bound? (t : DataType) : Option Rat := if t == .f32 then some approxBound els
 /-- The results `rsqrt.approx` may give for a value: a NaN for a NaN, for `-Inf` and for a
 negative number; `+0` for `+Inf`; the infinity of its sign for a zero; and for a positive
 number `x` a result within the relative error `e` of `1/√x` if the bound is `some e`, and with
-`none` any result that is not a NaN. With `ftz` the input is flushed. -/
+`none` any positive finite result. With `ftz` the input is flushed. -/
 def allowed (fmt : FloatFormat) (e : Option Rat) (ftz : Bool) (a r : FVal) : Bool :=
   match if ftz then flush fmt a else a with
   | .nan       => r.isNaN
@@ -234,7 +244,20 @@ def allowed (fmt : FloatFormat) (e : Option Rat) (ftz : Bool) (a r : FVal) : Boo
     if x < 0 then r.isNaN
     else match e with
       | some e => withinRel fmt e false (recipRootCut x) r
-      | none   => !r.isNaN
+      | none   => match r with
+        | .finite y => decide (0 < y)
+        | _         => false
+
+/-- **Without a bound, the result is still a positive finite number.** For a positive finite
+operand, a result `allowed` gives with no bound (`rsqrt.approx.f64`) is a positive finite
+number: the section says it approximates `1/√x`, and nothing more. -/
+theorem allowed_none_pos {fmt : FloatFormat} {x : Rat} {r : FVal} (hx : 0 < x)
+    (h : allowed fmt none false (.finite x) r = true) : ∃ y, r = .finite y ∧ 0 < y := by
+  have hn : ¬ x < 0 := Rat.not_lt.mpr (Rat.le_of_lt hx)
+  simp only [allowed, Bool.false_eq_true, ite_false, hn] at h
+  cases r with
+  | finite y => exact ⟨y, rfl, of_decide_eq_true h⟩
+  | _ => cases h
 
 /-- The results the form may give for the bits of its operand. -/
 def allows (f : Form) (a : BitVec f.t.width) (r : FVal) : Bool :=

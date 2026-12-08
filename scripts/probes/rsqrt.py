@@ -22,12 +22,14 @@ spec:
   is a zero of its sign, and its result is that of the zero, an infinity of its sign;
 * "The maximum relative error for rsqrt.f32 over the entire positive finite floating-point
   range is 2^-22.9" (the HTML of the spec has `2<sup>-22.9</sup>`). The model takes the
-  rational bound `E = 1.07178 * 2^-23`, which is not smaller (`2^0.1 = 1.0717734...`). A
+  rational bound `E = 1.071773462537 * 2^-23`, `2^0.1` rounded up at the twelfth decimal. A
   result `r` for a positive `x` is allowed if it is positive and
   `|r - 1/sqrt(x)| <= E / sqrt(x)`, tested exactly as `(1 - E)^2 <= r^2 x <= (1 + E)^2`;
 * `rsqrt.approx.f64`: the section gives no bound; it "implements an approximation to the
-  reciprocal square root". The probe asks of a result for a positive number what the model
-  asks (`F64_RULE`), and prints the largest relative error it saw as an observation;
+  reciprocal square root", which for a positive finite number is a positive finite number. The
+  probe asks of a result for a positive finite number what the model asks: that it is a
+  positive finite number, and nothing more; and prints the largest relative error it saw as an
+  observation;
 * a NaN result: "Single-precision instructions return an unspecified NaN", and "NaN payloads
   are supported for double-precision instructions" (9.7.3); the model says only that the
   result is a NaN. What the device gives is printed beside it;
@@ -98,11 +100,10 @@ decode, encode, num, floor_log2, flush = af.decode, af.encode, af.num, af.floor_
 const_bits, is_nan = af.const_bits, af.is_nan
 r, cr, k0f, k0d, kdec = af.r, af.cr, af.k0f, af.k0d, af.kdec
 
-# The bound of `.f32`: 1.07178 * 2^-23, not below 2^-22.9 = 2^0.1 * 2^-23.
-BOUND = Fraction(107178, 100000) / 2 ** 23
-assert BOUND ** 10 * 2 ** 229 >= 1 and (BOUND - Fraction(1, 10 ** 5 * 2 ** 23)) ** 10 * 2 ** 229 < 1
-# What `.f64` asks of a result for a positive number: "any", a result that is not a NaN.
-F64_RULE = "any"
+# The bound of `.f32`: 1.071773462537 * 2^-23, the least of twelve decimals not below
+# 2^-22.9 = 2^0.1 * 2^-23.
+BOUND = Fraction(1071773462537, 10 ** 12) / 2 ** 23
+assert BOUND ** 10 * 2 ** 229 >= 1 and (BOUND - Fraction(1, 10 ** 12 * 2 ** 23)) ** 10 * 2 ** 229 < 1
 
 
 # --- The reference ----------------------------------------------------------------------------
@@ -130,10 +131,10 @@ def allows(t, ftz, a, got):
     s = special(f, ftz, x)
     if s is not None:
         return y[0] == "nan" if s[0] == "nan" else y == s
-    if t == "f64":
-        return y[0] != "nan"
     if y[0] != "num" or y[1] <= 0:
         return False
+    if t == "f64":
+        return True
     p = y[1] ** 2 * x[1]
     return (1 - BOUND) ** 2 <= p <= (1 + BOUND) ** 2
 
@@ -235,7 +236,7 @@ def show(k, want):
         return f"{want[1]:#x}"
     s = special(fmt(k["t"]), k["ftz"], decode(fmt(k["t"]), operand_bits(k, k["a"])))
     if s is None:
-        return "a result within 1.07178 * 2^-23" if k["t"] == "f32" else "a result that is not a NaN"
+        return "a result within 1.071773462537 * 2^-23" if k["t"] == "f32" else "a positive finite result"
     return "a NaN" if s[0] == "nan" else f"{encode(fmt(k['t']), s):#x}"
 
 

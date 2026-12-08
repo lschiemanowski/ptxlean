@@ -234,12 +234,14 @@ example : (rsqrtOn 10 f32 ["approx", "f32"], rsqrtOn 10 f32 ["approx", "ftz", "f
 /-! ### The bound
 
 "The maximum relative error for rsqrt.f32 [...] is 2^-22.9". The model's bound
-`1.07178 * 2^-23` is not below it: `1.07178^10 ≥ 2`, so `1.07178 ≥ 2^0.1`; and it is the least
-of five decimals that is not: `1.07177^10 < 2`. -/
+`1.071773462537 * 2^-23` is not below it: `1.071773462537^10 ≥ 2`, so
+`1.071773462537 ≥ 2^0.1`; and it is the least of twelve decimals that is not:
+`1.071773462536^10 < 2`. -/
 
-example : 107178 ^ 10 ≥ 2 * 100000 ^ 10 := by decide +kernel
-example : 107177 ^ 10 < 2 * 100000 ^ 10 := by decide +kernel
-example : PTX.Instructions.Rsqrt.approxBound = 107178 / 100000 / 2 ^ 23 := by decide +kernel
+example : 1071773462537 ^ 10 ≥ 2 * 1000000000000 ^ 10 := by decide +kernel
+example : 1071773462536 ^ 10 < 2 * 1000000000000 ^ 10 := by decide +kernel
+example : PTX.Instructions.Rsqrt.approxBound = 1071773462537 / 1000000000000 / 2 ^ 23 := by
+  decide +kernel
 
 open PTX.Instructions in
 -- The cut of `1/√x`: `1/2` is `1/√4`; a rational below and one above; `1/√2` is not rational,
@@ -250,7 +252,7 @@ example : [Rsqrt.recipRootCut 4 (1/2), Rsqrt.recipRootCut 4 (49/100), Rsqrt.reci
 
 /-! ### Which results `rsqrt.approx.f32` allows
 
-A result within the relative error `1.07178 * 2^-23` of `1/√x`. -/
+A result within the relative error `1.071773462537 * 2^-23` of `1/√x`. -/
 
 open PTX.Instructions in
 /-- For an operand, whether each of the encodings is an allowed result. -/
@@ -258,7 +260,7 @@ def among (ftz : Bool) (a : Nat) (rs : List Nat) : List Bool :=
   let fmt := FloatFormat.binary32
   rs.map fun r => Rsqrt.allowed fmt (Rsqrt.bound? f32) ftz (fmt.decodeNat a) (fmt.decodeNat r)
 
--- `1/√4 = 1/2` is a power of two: the bound is `1.07178 * 2^-24`, about 2.14 units below
+-- `1/√4 = 1/2` is a power of two: the bound is `1.0718 * 2^-24`, about 2.14 units below
 --   `1/2` and 1.07 above. So two numbers below and one above are allowed, and no more.
 example : among false 0x40800000 [0x3efffffc, 0x3efffffd, 0x3efffffe, 0x3effffff, 0x3f000000,
     0x3f000001, 0x3f000002] = [false, false, true, true, true, true, false] := by decide +kernel
@@ -307,7 +309,8 @@ example : (among true 0x00000001 [0x7f800000, 0xff800000, 0x64b504f3],
 /-! ### Which results `rsqrt.approx.f64` allows
 
 The table of the section, as for single precision, without `.ftz`. The section gives no
-bound for `.f64`: for a positive number every result that is not a NaN is allowed. -/
+bound for `.f64`: for a positive finite number every positive finite result is allowed, and
+nothing else. -/
 
 open PTX.Instructions in
 /-- The same for double precision. -/
@@ -329,10 +332,15 @@ example : (among64 0x7ff0000000000000 [0x0000000000000000, 0x8000000000000000],
     among64 0x0000000000000001 [0x6180000000000000, 0x7ff8000000000000])
   = ([true, false], [true, false], [true, false], [true, false]) := by decide +kernel
 
--- A positive number: no bound, so any result that is not a NaN, also one far from `1/√x`.
+-- A positive number, `4`: no bound, so any positive finite result, also one far from
+--   `1/√4 = 1/2` (`2`, the smallest subnormal number, the largest number); but not `+0`, `-0`,
+--   `+Inf`, `-0.5`, a NaN (the review's witness, accepted).
 example : among64 0x4010000000000000 [0x3fe0000000000000, 0x3fe0000000000001, 0x4000000000000000,
-    0x0000000000000000, 0x7ff0000000000000, 0xbfe0000000000000, 0x7ff8000000000000]
-  = [true, true, true, true, true, true, false] := by decide +kernel
+    0x0000000000000001, 0x7fefffffffffffff]
+  = [true, true, true, true, true] := by decide +kernel
+example : among64 0x4010000000000000 [0x0000000000000000, 0x8000000000000000, 0x7ff0000000000000,
+    0xbfe0000000000000, 0x7ff8000000000000, 0xfff0000000000000]
+  = [false, false, false, false, false, false] := by decide +kernel
 
 /-! ### The oracle chooses the result
 
