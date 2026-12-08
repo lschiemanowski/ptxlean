@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov`, integer, floating-point, half-precision and
-mixed-precision `add`, integer `sub`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `bra`, `call`, `fma`, `rcp`, and floating-point
+mixed-precision `add`, integer `sub`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `selp`, `bra`, `call`, `fma`, `rcp`, and floating-point
 and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
 NaNs, infinities and subnormal numbers, loads into wider registers, accesses in every
@@ -46,7 +46,7 @@ variables and the same instructions. A program accesses five areas of 64 bytes: 
 whose address it loads from the kernel parameter. It first gives every byte of the four
 writable areas and every register a value. The module for the model ends in `ret`. The
 one for the GPU at the end stores every register and the three arrays into the host
-buffer; the model does not run that part (it needs `selp`, which is not defined yet).
+buffer; the model does not run that part.
 The model runs through `link`, `Machine.init` and `Step.thread`, step by step until the
 thread is at the final `ret`, and its registers and memory are then compared with the
 bytes of the buffer.
@@ -602,6 +602,32 @@ def genShr (pool : Pool) : Gen (List Stmt) := do
       else genInt
     return [ins "shr" [typeName t] [dst.atom, a, .imm k] guard]
 
+/-- `selp` (9.7.7.3): the eleven types. The destination and the sources `a` and `b` are
+registers of a type the instruction type takes (with a bit-size type every type of its size,
+with an integer type the integer types of its size and the bit-size one, with `.f32` and
+`.f64` the bit-size one of the size), components of the vector register among them (with
+the 32-bit integer and bit-size types); a source is a constant one time in three: an
+integer, a single or a double with `.f32` (a double is converted), a double with `.f64`,
+and one time in five, with `.b32` and `.b64`, the bits of a floating-point constant of the
+size. `c` is a predicate register two times in three, and else a constant that is read as
+true or false, among them ones whose low 32 bits are zero. -/
+def genSelp (pool : Pool) : Gen Stmt := do
+  let t ← pick Instructions.Selp.types
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let const : Gen ConstExpr := do
+    if t == b32 && (← chance 1 5) then
+      return .f32Bits (BitVec.ofNat 32 (← if ← chance 1 2 then pick edges32 else rand (2 ^ 32)))
+    else if t == b64 && (← chance 1 5) then
+      return .f64Bits (BitVec.ofNat 64 (← if ← chance 1 2 then pick edges64 else rand (2 ^ 64)))
+    else genImm t
+  let operand : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> const
+  let dst ← pick fits
+  let a ← operand
+  let b ← operand
+  let c : Atom ← if ← chance 2 3 then (·.atom) <$> pick pool.preds else .imm <$> genImm pred
+  return ins "selp" [typeName t] [dst.atom, a, b, c] (← genGuard pool dst)
+
 /-- `cvt` between two integer types: the registers as wide as the types or wider, a
 special register or a constant as the source at times, and `.sat` where it is allowed. -/
 def genCvt (pool : Pool) : Gen Stmt := do
@@ -1079,7 +1105,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("lop3", 2, one genLop3),
     ("shf", 2, one genShf),
     ("shl", 2, genShl),
-    ("shr", 2, genShr) ]
+    ("shr", 2, genShr),
+    ("selp", 2, one genSelp) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the

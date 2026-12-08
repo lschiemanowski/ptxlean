@@ -33,6 +33,7 @@ public import PTXLean.Instructions.Ld
 public import PTXLean.Instructions.St
 public import PTXLean.Instructions.Bra
 public import PTXLean.Instructions.Setp
+public import PTXLean.Instructions.Selp
 public import PTXLean.Instructions.Call
 public import PTXLean.Instructions.Fma
 public import PTXLean.Instructions.Rcp
@@ -50,7 +51,7 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `fma`, `rcp`, `shfl.sync`, `mma.sync` with integer
@@ -114,6 +115,7 @@ inductive Form where
   | ret (f : Ret.Form)
   | bra (f : Bra.Form)
   | setp (f : Setp.Form)
+  | selp (f : Selp.Form)
   | and (f : And.Form)
   | or (f : Or.Form)
   | xor (f : Xor.Form)
@@ -166,6 +168,7 @@ def Form.typed : Form → Bool
   | .ret _ => true
   | .bra _ => true
   | .setp f => f.typed
+  | .selp f => f.typed
   | .and f => f.typed
   | .or f => f.typed
   | .xor f => f.typed
@@ -284,6 +287,7 @@ def entries : List Entry :=
     .of (·.opcode == "rcp") Rcp.decode .rcp (fun h => Rcp.typed_of_decode h),
     -- 9.7.7: comparison.
     .of (·.opcode == "setp") Setp.decode .setp (fun h => Setp.typed_of_decode h),
+    .of (·.opcode == "selp") Selp.decode .selp (fun h => Selp.typed_of_decode h),
     -- 9.7.9: logic and shift.
     .of (·.opcode == "and") And.decode .and (fun h => And.typed_of_decode h),
     .of (·.opcode == "or") Or.decode .or (fun h => Or.typed_of_decode h),
@@ -377,6 +381,7 @@ def features : Form → List Feature
   | .ret f => Ret.features f
   | .bra f => Bra.features f
   | .setp f => Setp.features f
+  | .selp f => Selp.features f
   | .and f => And.features f
   | .or f => Or.features f
   | .xor f => Xor.features f
@@ -430,6 +435,7 @@ def exec : Form → Prog Eff Control
   | .ret f => Ret.exec f
   | .bra f => Bra.exec f
   | .setp f => Setp.exec f
+  | .selp f => Selp.exec f
   | .and f => And.exec f
   | .or f => Or.exec f
   | .xor f => Xor.exec f

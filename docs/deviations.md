@@ -135,8 +135,17 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     value where the guard is false (registers of the type, also where the register is the
     first source, and with the 32-bit types a register that is also the amount). A `.v4`
     register was not run for `shr`.
+  - `selp` (2026-12-08, with `ptxas -O0` and with the optimizer on): `@q selp.t v.y, a, b, c`
+    with `q` false leaves the value of `v.x` in `v.y`, for each of the eleven types, with
+    `c` true and with `c` false, with a `.v2` register of the type and of each other type
+    of the size it takes (`.f16` with `.b16`; `.f32` with `.b32`; `.f64` with `.b64`; the
+    bit-size one with `.f32` and `.f64`). With a `.v2` register of the type: with the guard
+    true the source chosen is written to `v.y` and to `v.x`, and with the guard false
+    `v.x` keeps its value. A scalar destination keeps its value where the guard is false
+    (registers of the type, also where the register is `b`). A `.v4` register was not run
+    for `selp`.
 - **Not checked.** Other instructions than `mov`, `add`, `sub`, `and`, `or`, `xor`, `not`, `cnot`,
-  `lop3`, `shf`, `shl` and `shr`;
+  `lop3`, `shf`, `shl`, `shr` and `selp`;
   whether the assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
   bytes 4 and 12. Found by `lake exe instrfuzz`, program 0. For `sub`:
@@ -153,8 +162,9 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   For `shf`: `scripts/probes/shf.py`, the cases of the same two names.
   For `shl`: `scripts/probes/shl.py`, the cases of the same two names.
   For `shr`: `scripts/probes/shr.py`, the cases of the same two names.
+  For `selp`: `scripts/probes/selp.py`, the cases of the same two names.
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add`, `sub`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl` and `shr` answer
+  guard can have; the decoders of `mov`, `add`, `sub`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr` and `selp` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination
