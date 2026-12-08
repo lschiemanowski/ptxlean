@@ -72,6 +72,13 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     is written to `v.y` and to `v.x`, with the other component kept, and with the guard
     false `v.x` keeps its value. A scalar destination keeps its value where the guard is
     false, also where it is `a`, `b` or `c`. A `.v4` register was not run for `mad`.
+  - integer `neg` (2026-12-08, with `ptxas -O0` and with the optimizer on):
+    `@q neg.t v.y, a` with `q` false leaves the value of `v.x` in `v.y`, for each of the
+    four forms (`.s16`, `.s32`, `.s64`, `.s8x4`) with a `.v2` register of the type, or of
+    `.b32` for `.s8x4` (the target `sm_120f`). With the guard true the negation is written
+    to `v.y` and to `v.x`, with the other component kept, and with the guard false `v.x`
+    keeps its value. A scalar destination keeps its value where the guard is false, also
+    where it is the source. A `.v4` register was not run for `neg`.
   - integer `min` (2026-12-08, with `ptxas -O0` and with the optimizer on):
     `@q min.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for each of the
     thirteen forms (`.u16`, `.u32`, `.u64`, `.s16`, `.s32`, `.s64`, `.u16x2`, `.s16x2`,
@@ -159,7 +166,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     value where the guard is false (registers of the type, also where the register is the
     first source, and with the 32-bit types a register that is also the amount). A `.v4`
     register was not run for `shr`.
-- **Not checked.** Other instructions than `mov`, `add`, `sub`, `mul`, `mad`, `min`, `and`, `or`, `xor`, `not`, `cnot`,
+- **Not checked.** Other instructions than `mov`, `add`, `sub`, `mul`, `mad`, `neg`, `min`, `and`, `or`, `xor`, `not`, `cnot`,
   `lop3`, `shf`, `shl` and `shr`;
   whether the assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
@@ -167,6 +174,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   `scripts/probes/sub.py`, the cases `to a component under a false guard` and
   `to the first component under a false guard`. For integer `mul`: `scripts/probes/mul.py`,
   the cases of the same two names. For integer `mad`: `scripts/probes/mad.py`, the cases of
+  the same two names. For integer `neg`: `scripts/probes/neg.py`, the cases of
   the same two names. For integer `min`: `scripts/probes/min.py`, the cases of
   the same two names. For `and`: `scripts/probes/and.py`, the
   cases of the same two names. For `or`: `scripts/probes/or.py`, the cases of the same two
@@ -181,7 +189,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   For `shl`: `scripts/probes/shl.py`, the cases of the same two names.
   For `shr`: `scripts/probes/shr.py`, the cases of the same two names.
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add`, `sub`, integer `mul`, integer `mad`, integer `min`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl` and `shr` answer
+  guard can have; the decoders of `mov`, `add`, `sub`, integer `mul`, integer `mad`, integer `neg`, integer `min`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl` and `shr` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination

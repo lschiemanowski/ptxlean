@@ -73,6 +73,7 @@ def named : List (Feature × Availability) :=
    (Subc.wideFeature, [since 4 3 (.atLeast 20)]),
    (Sub.packedFeature .u8x4, [since 9 2 (.family 107), since 9 2 (.family 120)]),
    (Sub.packedFeature .s8x4, [since 9 2 (.family 107), since 9 2 (.family 120)]),
+   (Neg.packedFeature, [since 9 2 (.family 107), since 9 2 (.family 120)]),
    (MinMax.packedFeature .min .u16x2, [since 8 0 (.atLeast 90)]),
    (MinMax.packedFeature .min .s16x2, [since 8 0 (.atLeast 90)]),
    (MinMax.reluFeature .min, [since 8 0 (.atLeast 90)]),

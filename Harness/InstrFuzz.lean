@@ -382,6 +382,21 @@ def genMadInt (pool : Pool) : Gen Stmt := do
   let mods := if sat then [mode, "sat", typeName t] else [mode, typeName t]
   return ins "mad" mods [dst.atom, a, b, c] (← genGuard pool dst)
 
+/-- Integer `neg` (9.7.1.12): `.s16`, `.s32` and `.s64`. The source is a register of any
+integer or bit-size type of the size of the instruction type, components of the vector
+register among them (with `.s32`), and one time in three a constant: an edge of a type or
+any integer, negated at times, of which the instruction reads the low bits; one time in
+eight it is the destination. The destination is such a register. `.s8x4` is not
+generated: it needs a family-specific target, which the module does not have
+(`scripts/probes/neg.py` runs it). -/
+def genNeg (pool : Pool) : Gen Stmt := do
+  let t ← pick [s16, s32, s64]
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let dst ← pick fits
+  let a ← if ← chance 1 8 then pure dst.atom
+          else if ← chance 1 3 then .imm <$> genInt else (·.atom) <$> pick fits
+  return ins "neg" [typeName t] [dst.atom, a] (← genGuard pool dst)
+
 /-- Integer `min` (9.7.1.13): the six scalar types, `.u16x2` and `.s16x2`, and `.relu` with
 `.s32` and `.s16x2`, before the type or after it. With a scalar type the sources are
 registers of any integer or bit-size type of the size of the instruction type, components
@@ -1153,7 +1168,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("shr", 2, genShr),
     ("mulInt", 2, one genMulInt),
     ("madInt", 2, one genMadInt),
-    ("minInt", 2, one genMinInt) ]
+    ("minInt", 2, one genMinInt),
+    ("neg", 2, one genNeg) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
