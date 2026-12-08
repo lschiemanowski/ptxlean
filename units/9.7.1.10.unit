@@ -1,7 +1,9 @@
 # Integer `rem` (9.7.1.10), of the group "Integer arithmetic" (9.7.1). It uses what `div`
 # and `rem` share (PTXLean/Instructions/DivRem.lean, written by the unit of `div`,
-# 9.7.1.9), whose definitions it does not change: it corrects the header, which said that
-# only `div` used the file. It uses the types and the rule for the operands of
+# 9.7.1.9). It adds there the program of an operation with two candidate results
+# (`execEither`, `resultEither`, `differ` and their theorems), which `rem` uses with the two
+# remainders and a follow-up unit of `div` will use with the two quotients, and changes
+# nothing that `div` uses. It uses the types and the rule for the operands of
 # PTXLean/Instructions/IntArith.lean, which it does not change.
 definition = PTXLean/Instructions/RemInt.lean
 shares     = PTXLean/Instructions/DivRem.lean

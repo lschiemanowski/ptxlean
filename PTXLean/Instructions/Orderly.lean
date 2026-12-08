@@ -136,7 +136,7 @@ theorem calm_divInt : ∀ f, Calm (DivInt.exec f) := by
   intro f; unfold DivInt.exec DivRem.exec DivRem.result; calm
 
 theorem calm_remInt : ∀ f, Calm (RemInt.exec f) := by
-  intro f; unfold RemInt.exec RemInt.result DivRem.result; calm
+  intro f; unfold RemInt.exec DivRem.execEither DivRem.resultEither; calm
 
 theorem calm_minInt : ∀ f, Calm (MinInt.exec f) := by
   intro f; unfold MinInt.exec MinMax.exec LogicShift.Binary.exec; calm

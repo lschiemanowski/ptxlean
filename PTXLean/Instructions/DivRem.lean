@@ -15,7 +15,8 @@ group (`IntArith.types`), and the same cases whose result the text does not give
 share is written here once, so that the file of each names only its operation:
 `Instructions/DivInt.lean` gives `div` the quotient, and `Instructions/RemInt.lean` gives
 `rem` the remainder. It was written with integer `div` (9.7.1.9); integer `rem` (9.7.1.10)
-uses it unchanged.
+added the case of an operation with two candidate results (`execEither`), and changed
+nothing that `div` uses.
 
 * `Form`: the type and the three operands.
 * `parse` and `decode`: the form of an instruction with the opcode `opcode`: one modifier,
@@ -53,6 +54,18 @@ uses it unchanged.
   sources are read with the type, and `result` does what the case asks.
 * `behaves_determined`, `behaves_byZero` and `behaves_overflow`: what the program does in
   the three cases.
+* `resultEither` and `execEither`: the same for an operation the section leaves between two
+  candidate results, `value` and `other`. Where the text determines the result, the two
+  are compared (`differ`): where they agree that value is written and the oracle is not
+  asked; where they differ the oracle is asked for a value of the type that is one of the
+  two (`Sem.choose` with that test). A divisor of zero and the smallest signed number and
+  -1 are as in `result`. The section of `rem` asks for this: "The behavior for negative
+  numbers is machine-dependent and depends on whether divide rounds toward zero or
+  negative infinity", and `RemInt.lean` gives the two remainders. `div` passes one
+  operation to `exec` for now; a follow-up unit for `div`, decided by the user, makes it
+  use `execEither` with the flooring quotient as the second candidate.
+* `behaves_agree`, `behaves_either`, `not_behaves_either`, `behaves_either_byZero` and
+  `behaves_either_overflow`: what that program does in each case.
 
 **What was observed** of `ptxas` and of the device was observed for each instruction by
 its own unit, and the header of `DivInt.lean` and of `RemInt.lean` says it: for both,
@@ -61,8 +74,8 @@ with a 64-bit type, and the device gives all ones by zero. The pair of the small
 number and -1 is undefined for both instructions: its remainder, 0, is a value of the type,
 but in C the remainder of that pair is undefined as well, since the quotient cannot be
 represented (`RemInt.lean` says more). The section of `rem` leaves one more thing to the
-machine, the sign of a remainder of a negative number; `RemInt.result` decides that case
-and gives the others to `result` here.
+machine, the sign of a remainder of a negative number, which `execEither` takes as two
+candidate results.
 -/
 
 @[expose] public section
@@ -221,6 +234,136 @@ theorem behaves_overflow (opcode : String)
   simp only [hdet, hy, Bool.false_eq_true, ↓reduceIte]
   rw [Interp.behaves_bind]
   exact .inr ⟨_, ⟨Interp.admitted_fail _ _, Interp.run_fail _ _⟩, rfl⟩
+
+/-! ### An operation with two candidate results
+
+Where the section leaves the result between two values, the operation is given as the two
+candidates, `value` and `other`. Where they agree there is one result. -/
+
+/-- The two candidate results of the sources `x` and `y` differ. -/
+def differ (value other : (t : DataType) → BitVec t.width → BitVec t.width → BitVec t.width)
+    (t : DataType) (x y : BitVec t.width) : Bool :=
+  value t x y != other t x y
+
+/-- What is done for the sources `x` and `y` where the operation has the two candidate
+results `value` and `other`: where the text determines the result and the two agree, it is
+written; where they differ, a value the oracle chooses among the two is written; by zero a
+value of the type that the oracle chooses is written; the smallest signed number and -1
+have no defined behaviour. -/
+def resultEither (opcode : String)
+    (value other : (t : DataType) → BitVec t.width → BitVec t.width → BitVec t.width)
+    (t : DataType) (dst : LAtom) (x y : BitVec t.width) : Prog Eff Unit :=
+  if determined t x y then
+    if differ value other t x y then
+      (Sem.choose (.bits t.width) fun v => v = value t x y ∨ v = other t x y).bind fun v =>
+        Sem.write t dst v
+    else Sem.write t dst (value t x y)
+  else if y == 0 then (Sem.choose (.bits t.width)).bind fun v => Sem.write t dst v
+  else Sem.undefined (overflowReason opcode)
+
+/-- The program of `opcode.t d, a, b` whose operation has the two candidate results `value`
+and `other`. -/
+def execEither (opcode : String)
+    (value other : (t : DataType) → BitVec t.width → BitVec t.width → BitVec t.width)
+    (f : Form) : Prog Eff Control :=
+  (Sem.read f.t f.a).bind fun x => (Sem.read f.t f.b).bind fun y =>
+    (resultEither opcode value other f.t f.dst x y).bind fun _ => Prog.pure .next
+
+section Either
+
+variable (opcode : String)
+  (value other : (t : DataType) → BitVec t.width → BitVec t.width → BitVec t.width)
+
+/-- **Where the two candidates agree**: if the sources read as `x` and `y`, the text
+determines the result, the two candidates are one value, and the destination can be
+written, the program has one behaviour: the destination is set to that value, nothing else
+changes, and control goes on to the next instruction. The oracle is not asked. -/
+theorem behaves_agree (f : Form) {x y : BitVec f.t.width}
+    (ha : Interp.Reads d id f.t f.a s x) (hb : Interp.Reads d id f.t f.b s y)
+    (hdet : determined f.t x y = true) (hagree : differ value other f.t x y = false)
+    (hw : Interp.Writes d id f.t f.dst s) :
+    Interp.Behaves d id (execEither opcode value other f) s
+      (.ok (.next, Interp.setDest id f.t f.dst (value f.t x y) s)) := by
+  unfold execEither
+  rw [ha.behaves_bind, hb.behaves_bind]
+  unfold resultEither
+  simp only [hdet, hagree, Bool.false_eq_true, ↓reduceIte]
+  rw [hw.behaves_bind]
+  exact Interp.behaves_pure _ _
+
+/-- **Where the two candidates differ**: the oracle is asked for `t.width` bits, and with an
+answer `v` that is one of the two the program has one behaviour: the destination is set to
+`v`, with that answer used up, nothing else changes, and control goes on to the next
+instruction. -/
+theorem behaves_either (f : Form) {x y v : BitVec f.t.width} {s' : Exec}
+    (ha : Interp.Reads d id f.t f.a s x) (hb : Interp.Reads d id f.t f.b s y)
+    (hdet : determined f.t x y = true) (hdiff : differ value other f.t x y = true)
+    (hask : Interp.ask (.bits f.t.width) s = .ok (v, s'))
+    (hv : v = value f.t x y ∨ v = other f.t x y)
+    (hw : Interp.Writes d id f.t f.dst s) :
+    Interp.Behaves d id (execEither opcode value other f) s
+      (.ok (.next, Interp.setDest id f.t f.dst v s')) := by
+  unfold execEither
+  rw [ha.behaves_bind, hb.behaves_bind]
+  unfold resultEither
+  simp only [hdet, hdiff, ↓reduceIte]
+  rw [Prog.bind_assoc, Interp.behaves_choose_bind hask hv, (hw.of_ask hask).behaves_bind]
+  exact Interp.behaves_pure _ _
+
+/-- **Where the two candidates differ, nothing else is a result**: an answer of the oracle
+that is neither is no behaviour, whatever follows. -/
+theorem not_behaves_either (f : Form) {x y v : BitVec f.t.width} {s' : Exec}
+    (ha : Interp.Reads d id f.t f.a s x) (hb : Interp.Reads d id f.t f.b s y)
+    (hdet : determined f.t x y = true) (hdiff : differ value other f.t x y = true)
+    (hask : Interp.ask (.bits f.t.width) s = .ok (v, s'))
+    (hv : ¬ (v = value f.t x y ∨ v = other f.t x y))
+    (out : Except Failure (Control × Exec)) :
+    ¬ Interp.Behaves d id (execEither opcode value other f) s out := by
+  unfold execEither
+  rw [ha.behaves_bind, hb.behaves_bind]
+  unfold resultEither
+  simp only [hdet, hdiff, ↓reduceIte]
+  rw [Prog.bind_assoc]
+  exact Interp.not_behaves_choose_bind hask hv _ _
+
+/-- **By zero**, as `behaves_byZero`: the oracle is asked for `t.width` bits, of which
+nothing more is said, and with its answer `v` the destination is set to `v`. -/
+theorem behaves_either_byZero (f : Form) {x v : BitVec f.t.width} {s' : Exec}
+    (ha : Interp.Reads d id f.t f.a s x) (hb : Interp.Reads d id f.t f.b s 0)
+    (hask : Interp.ask (.bits f.t.width) s = .ok (v, s'))
+    (hw : Interp.Writes d id f.t f.dst s) :
+    Interp.Behaves d id (execEither opcode value other f) s
+      (.ok (.next, Interp.setDest id f.t f.dst v s')) := by
+  unfold execEither
+  rw [ha.behaves_bind, hb.behaves_bind]
+  unfold resultEither
+  simp only [determined, bne_self_eq_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+    beq_self_eq_true]
+  rw [Prog.bind_assoc, Interp.behaves_choose_bind hask trivial,
+    (hw.of_ask hask).behaves_bind]
+  exact Interp.behaves_pure _ _
+
+/-- **The smallest signed number and -1**, as `behaves_overflow`: no defined behaviour, for
+the reason `overflowReason`. -/
+theorem behaves_either_overflow (f : Form) {x y : BitVec f.t.width}
+    (ha : Interp.Reads d id f.t f.a s x) (hb : Interp.Reads d id f.t f.b s y)
+    (hov : overflows f.t x y = true) :
+    Interp.Behaves d id (execEither opcode value other f) s
+      (.error (.undefined (overflowReason opcode))) := by
+  have hy : (y == 0) = false := by
+    simp only [overflows, Bool.and_eq_true, beq_iff_eq] at hov
+    simp only [beq_eq_false_iff_ne]
+    rintro rfl
+    simp at hov
+  have hdet : determined f.t x y = false := by simp [determined, hov]
+  unfold execEither
+  rw [ha.behaves_bind, hb.behaves_bind]
+  unfold resultEither
+  simp only [hdet, hy, Bool.false_eq_true, ↓reduceIte]
+  rw [Interp.behaves_bind]
+  exact .inr ⟨_, ⟨Interp.admitted_fail _ _, Interp.run_fail _ _⟩, rfl⟩
+
+end Either
 
 end DivRem
 

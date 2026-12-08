@@ -22,12 +22,11 @@ infinity. Division by zero yields an unspecified, machine-specific value."
 
 The form, the decoder and the split into the case the text determines, the one it leaves
 to the oracle and the one it leaves undefined are in `Instructions/DivRem.lean`, which the
-unit of integer `div` (9.7.1.9) wrote for `div` and `rem`; the types and the rule for the
-operands are in `Instructions/IntArith.lean`. This file gives the two remainders, the case
-in which the section leaves the result between them (`twoWays`, `result`), and the
-instruction its opcode. `DivRem.lean` is not changed: where the two remainders are one
-value, and in the two cases the text does not determine, `result` is `DivRem.result` with
-the remainder `truncated`.
+unit of integer `div` (9.7.1.9) wrote for `div` and `rem`, with the program of an operation
+whose section leaves the result between two candidates (`DivRem.execEither`), which this
+unit added there; the types and the rule for the operands are in
+`Instructions/IntArith.lean`. This file gives the two remainders as the two candidates, and
+the instruction its opcode.
 
 **The remainder.** "The type of the operation" says whether `a` and `b` are read as signed
 or as unsigned numbers, as for the other instructions of the group (5.2.1); the declared
@@ -44,7 +43,8 @@ The two are one value where the remainder is zero or the dividend and the diviso
 have opposite signs; then that value is written, and the oracle is not asked. Where they
 differ (a signed type, a dividend and a divisor of opposite signs, and a division that is
 not exact), the section leaves the result to the machine, and the model asks the oracle for
-a value of the type that is one of the two (`Sem.choose` with that test; `twoWays`):
+a value of the type that is one of the two (`Sem.choose` with that test;
+`DivRem.resultEither`, and `twoWays` says where they differ):
 `rem.s32` of -7 by 2 is -1 or 1, of 7 by -2 is 1 or -1, while of -7 by -2 it is -1 and of
 -6 by 4 it is -2 or 2. Unsigned there is one remainder, `a mod b`. The remainder of two
 values of the type is again a value of the type, in either reading.
@@ -54,7 +54,7 @@ values of the type is again a value of the type, in either reading.
 * **The sign**, where the two remainders differ: the oracle chooses one of the two (above).
 * **A divisor of zero**: "an unspecified, machine-specific value". The oracle is asked for
   a value of `n` bits, for the type of the instruction, of which the model says nothing
-  more (`DivRem.result`). A constant divisor counts with its low `n` bits, so
+  more (`DivRem.resultEither`). A constant divisor counts with its low `n` bits, so
   `rem.u16 d, a, 65536` divides by zero.
 * **The smallest signed number by -1** (`-2^(n-1) % -1`): the quotient `2^(n-1)` is no value
   of the type. "The semantics are described using C" (9.6), and in C `a % b` has no
@@ -208,23 +208,14 @@ def floored (t : DataType) (x y : BitVec t.width) : BitVec t.width :=
 
 /-- The two remainders differ: "the behavior for negative numbers is machine-dependent". -/
 def twoWays (t : DataType) (x y : BitVec t.width) : Bool :=
-  truncated t x y != floored t x y
+  DivRem.differ truncated floored t x y
 
-/-- What is done for the sources `x` and `y`: where the text determines the result and the
-two remainders differ, a value the oracle chooses among the two is written; otherwise what
-`DivRem.result` does with the remainder `truncated` (the remainder, which both readings
-give; by zero a value of the type the oracle chooses; the smallest signed number and -1 have
-no defined behaviour). -/
-def result (t : DataType) (dst : LAtom) (x y : BitVec t.width) : Prog Eff Unit :=
-  if DivRem.determined t x y && twoWays t x y then
-    (Sem.choose (.bits t.width) fun v => v = truncated t x y ∨ v = floored t x y).bind
-      fun v => Sem.write t dst v
-  else DivRem.result "rem" truncated t dst x y
-
-/-- The program of `rem.t d, a, b`. -/
-def exec (f : Form) : Prog Eff Control :=
-  (Sem.read f.t f.a).bind fun x => (Sem.read f.t f.b).bind fun y =>
-    (result f.t f.dst x y).bind fun _ => Prog.pure .next
+/-- The program of `rem.t d, a, b`: the shared program of an operation with two candidate
+results, the two remainders (`DivRem.execEither`). Where the text determines the result
+and the two remainders agree, it is written; where they differ, a value the oracle chooses
+among the two; by zero a value of the type the oracle chooses; the smallest signed number
+and -1 have no defined behaviour. -/
+def exec (f : Form) : Prog Eff Control := DivRem.execEither "rem" truncated floored f
 
 /-- What the decoder accepts is well typed. -/
 theorem typed_of_decode {i : LInstr} {f : Form} (h : decode i = .ok f) : f.typed = true :=
@@ -233,7 +224,7 @@ theorem typed_of_decode {i : LInstr} {f : Form} (h : decode i = .ok f) : f.typed
 /-- Unsigned there is one remainder. -/
 theorem twoWays_unsigned {t : DataType} (h : t.elem.isSignedInt = false) (x y : BitVec t.width) :
     twoWays t x y = false := by
-  simp [twoWays, truncated, floored, h]
+  simp [twoWays, DivRem.differ, truncated, floored, h]
 
 variable {d : Decls} {id : ThreadId} {s : Exec}
 
@@ -247,13 +238,8 @@ theorem behaves_exec (f : Form) {x y : BitVec f.t.width}
     (hdet : DivRem.determined f.t x y = true) (hone : twoWays f.t x y = false)
     (hw : Interp.Writes d id f.t f.dst s) :
     Interp.Behaves d id (exec f) s
-      (.ok (.next, Interp.setDest id f.t f.dst (truncated f.t x y) s)) := by
-  unfold exec
-  rw [ha.behaves_bind, hb.behaves_bind]
-  unfold result DivRem.result
-  simp only [hdet, hone, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
-  rw [hw.behaves_bind]
-  exact Interp.behaves_pure _ _
+      (.ok (.next, Interp.setDest id f.t f.dst (truncated f.t x y) s)) :=
+  DivRem.behaves_agree "rem" truncated floored f ha hb hdet hone hw
 
 /-- **Where the two remainders differ**: the oracle is asked for `t.width` bits, and with an
 answer `v` that is one of the two remainders the program has one behaviour: the destination
@@ -265,13 +251,8 @@ theorem behaves_exec_twoWays (f : Form) {x y v : BitVec f.t.width} {s' : Exec}
     (hask : Interp.ask (.bits f.t.width) s = .ok (v, s'))
     (hv : v = truncated f.t x y ∨ v = floored f.t x y)
     (hw : Interp.Writes d id f.t f.dst s) :
-    Interp.Behaves d id (exec f) s (.ok (.next, Interp.setDest id f.t f.dst v s')) := by
-  unfold exec
-  rw [ha.behaves_bind, hb.behaves_bind]
-  unfold result
-  simp only [hdet, htwo, Bool.and_self, ↓reduceIte]
-  rw [Prog.bind_assoc, Interp.behaves_choose_bind hask hv, (hw.of_ask hask).behaves_bind]
-  exact Interp.behaves_pure _ _
+    Interp.Behaves d id (exec f) s (.ok (.next, Interp.setDest id f.t f.dst v s')) :=
+  DivRem.behaves_either "rem" truncated floored f ha hb hdet htwo hask hv hw
 
 /-- **Where the two remainders differ, nothing else is a result**: an answer of the oracle
 that is neither remainder is no behaviour, whatever follows. -/
@@ -281,13 +262,8 @@ theorem not_behaves_exec_twoWays (f : Form) {x y v : BitVec f.t.width} {s' : Exe
     (hask : Interp.ask (.bits f.t.width) s = .ok (v, s'))
     (hv : ¬ (v = truncated f.t x y ∨ v = floored f.t x y))
     (out : Except Failure (Control × Exec)) :
-    ¬ Interp.Behaves d id (exec f) s out := by
-  unfold exec
-  rw [ha.behaves_bind, hb.behaves_bind]
-  unfold result
-  simp only [hdet, htwo, Bool.and_self, ↓reduceIte]
-  rw [Prog.bind_assoc]
-  exact Interp.not_behaves_choose_bind hask hv _ _
+    ¬ Interp.Behaves d id (exec f) s out :=
+  DivRem.not_behaves_either "rem" truncated floored f ha hb hdet htwo hask hv out
 
 /-- **What `rem` does by zero.** The oracle is asked for a value of the type, and with its
 answer `v` the program has one behaviour: the destination is set to `v`, nothing else
@@ -296,33 +272,15 @@ theorem behaves_exec_byZero (f : Form) {x v : BitVec f.t.width} {s' : Exec}
     (ha : Interp.Reads d id f.t f.a s x) (hb : Interp.Reads d id f.t f.b s 0)
     (hask : Interp.ask (.bits f.t.width) s = .ok (v, s'))
     (hw : Interp.Writes d id f.t f.dst s) :
-    Interp.Behaves d id (exec f) s (.ok (.next, Interp.setDest id f.t f.dst v s')) := by
-  unfold exec
-  rw [ha.behaves_bind, hb.behaves_bind]
-  unfold result DivRem.result
-  simp only [DivRem.determined, bne_self_eq_false, Bool.false_and, Bool.false_eq_true,
-    ↓reduceIte, beq_self_eq_true]
-  rw [Prog.bind_assoc, Interp.behaves_choose_bind hask trivial,
-    (hw.of_ask hask).behaves_bind]
-  exact Interp.behaves_pure _ _
+    Interp.Behaves d id (exec f) s (.ok (.next, Interp.setDest id f.t f.dst v s')) :=
+  DivRem.behaves_either_byZero "rem" truncated floored f ha hb hask hw
 
 /-- **The smallest signed number by -1 has no defined behaviour.** -/
 theorem behaves_exec_overflow (f : Form) {x y : BitVec f.t.width}
     (ha : Interp.Reads d id f.t f.a s x) (hb : Interp.Reads d id f.t f.b s y)
     (hov : DivRem.overflows f.t x y = true) :
-    Interp.Behaves d id (exec f) s (.error (.undefined (DivRem.overflowReason "rem"))) := by
-  have hy : (y == 0) = false := by
-    simp only [DivRem.overflows, Bool.and_eq_true, beq_iff_eq] at hov
-    simp only [beq_eq_false_iff_ne]
-    rintro rfl
-    simp at hov
-  have hdet : DivRem.determined f.t x y = false := by simp [DivRem.determined, hov]
-  unfold exec
-  rw [ha.behaves_bind, hb.behaves_bind]
-  unfold result DivRem.result
-  simp only [hdet, hy, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-  rw [Interp.behaves_bind]
-  exact .inr ⟨_, ⟨Interp.admitted_fail _ _, Interp.run_fail _ _⟩, rfl⟩
+    Interp.Behaves d id (exec f) s (.error (.undefined (DivRem.overflowReason "rem"))) :=
+  DivRem.behaves_either_overflow "rem" truncated floored f ha hb hov
 
 end RemInt
 
