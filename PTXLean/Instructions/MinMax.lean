@@ -19,7 +19,8 @@ differ in one comparison: `d = (a < b) ? a : b` for `min` and `d = (a > b) ? a :
 `max`, of the elements in parallel for a packed type. So everything of the two
 instructions is here once, with the direction as a parameter (`Dir`); the file of each
 names its direction and says what was checked of it. Written with `min`
-(`Instructions/MinInt.lean`), which uses all of it.
+(`Instructions/MinInt.lean`), which uses all of it; `max` (`Instructions/MaxInt.lean`)
+added `Dir.reluAfter`.
 
 * `Dir`: `min` or `max`, with its opcode and its comparison (`Dir.first`: the first source
   is the result).
@@ -32,13 +33,15 @@ names its direction and says what was checked of it. Written with `min`
   destination, under a guard not a component of a vector register) is the rule of 5.2.1
   for the scalar types, and for a packed type, which is no fundamental type, a `.b32`
   register and no constant (`DataType.accepts`, `Const.toBits?`).
-* `parse` and `decode`: `.relu` before the type, as the syntax has it, or after it, as the
-  example of `min` has it (`min.s16x2.relu u,v,w;`); `.relu` with `.type2` only; then the
-  type and the operands as `LogicShift.Binary.parse` checks them. `.relu` after the type
-  rests on the example of 9.7.1.13 alone: the syntax of both sections has `.relu` before
-  the type, and so has the example of 9.7.1.14 (`max.relu.s16x2 t,t,u;`). Whether
-  `max.s16x2.relu` is PTX is for the unit of `max` to decide for its section; `reluAndType`
-  may then need the direction as a parameter.
+* `parse` and `decode`: `.relu` before the type, as the syntax has it, and for `min` also
+  after it, as the example of `min` has it (`min.s16x2.relu u,v,w;`); `.relu` with
+  `.type2` only; then the type and the operands as `LogicShift.Binary.parse` checks them.
+  `.relu` after the type rests on the example of 9.7.1.13 alone: the syntax of both
+  sections has `.relu` before the type, and so has the example of 9.7.1.14
+  (`max.relu.s16x2 t,t,u;`), which has `.relu` after the type nowhere. Each section is
+  followed for itself (`Dir.reluAfter`): `max.s16x2.relu`, `max.s32.relu` and
+  `max.s8x4.relu` are not PTX for the decoder, though `ptxas` takes them (`STRICTER`,
+  `Instructions/MaxInt.lean`).
 * `value`: the result for two operands: for each element the one the comparison picks,
   signed for a signed type, and with `.relu` zero where that is negative.
 * `features`: the type, for a packed type the feature `min.u16x2` (and so on), and for
@@ -83,6 +86,14 @@ def first (dir : Dir) (signed : Bool) {w : Nat} (x y : BitVec w) : Bool :=
   | .min => lt x y
   | .max => lt y x
 
+/-- Whether `.relu` may stand after the type as well as before it. For `min` it may: the
+example of 9.7.1.13 writes `min.s16x2.relu u,v,w;`. For `max` it may not: the syntax of
+9.7.1.14 has `max{.relu}.type2` and its example `max.relu.s16x2 t,t,u;`, `.relu` before the
+type and nowhere after it. -/
+def reluAfter : Dir → Bool
+  | .min => true
+  | .max => false
+
 end Dir
 
 /-- `.type1 = { .u16, .u32, .u64, .u16x2, .u8x4, .s16, .s64 }`. -/
@@ -119,24 +130,27 @@ def claims (dir : Dir) (i : LInstr) : Bool :=
 def Form.typed (f : Form) : Bool := f.op.typed
 
 /-- Whether `.relu` is there, and the other modifier: `.relu` before the type, as in the
-syntax, or after it, as in the example `min.s16x2.relu u,v,w;`; once.
+syntax, and for `min` also after it, as in the example `min.s16x2.relu u,v,w;`; once.
 
 `.relu` after the type rests on that example of 9.7.1.13 alone. Section 9.7.1.14 (`max`)
-has `.relu` before the type in its syntax and in its example (`max.relu.s16x2 t,t,u;`), so
-whether `max.s16x2.relu` is PTX is for the unit of `max` to decide; this function may then
-need the direction as a parameter. -/
-def reluAndType (opcode : String) : List String → Except DecodeError (Bool × String)
+has `.relu` before the type in its syntax and in its example (`max.relu.s16x2 t,t,u;`), and
+nowhere after it: so for `max` it is not PTX (`Dir.reluAfter`). -/
+def reluAndType (dir : Dir) : List String → Except DecodeError (Bool × String)
   | [name]         => .ok (false, name)
   | ["relu", name] => .ok (true, name)
-  | [name, "relu"] => .ok (true, name)
-  | _              => invalid (opcode ++ ": a type, with .relu before or after it, is expected")
+  | [name, "relu"] =>
+    if dir.reluAfter then .ok (true, name)
+    else invalid (dir.opcode ++ ": .relu goes before the type")
+  | _              =>
+    invalid (dir.opcode ++ ": a type, with .relu " ++
+      (if dir.reluAfter then "before or after it" else "before it") ++ ", is expected")
 
 /-- Which form an instruction is: a type of the instruction, `.relu` with a type of
 `.type2` only, and three operands as `LogicShift.Binary.parse` checks them. `.relu` is
 checked before the operands, so that `.relu` with another type is invalid under a guard
 too. -/
 def parse (dir : Dir) (i : LInstr) : Except DecodeError Form :=
-  (reluAndType dir.opcode i.mods).bind fun (relu, name) =>
+  (reluAndType dir i.mods).bind fun (relu, name) =>
     if relu && !(DataType.ofName? name).any types2.contains then
       invalid (dir.opcode ++ ": .relu goes with .s16x2, .s32 and .s8x4 only")
     else

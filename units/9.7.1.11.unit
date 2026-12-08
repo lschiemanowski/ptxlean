@@ -1,0 +1,25 @@
+# Integer `abs` (9.7.1.11). It uses the form with one source of the group "Logic and shift"
+# (PTXLean/Instructions/LogicShift.lean, `Unary`) as it is, and changes no shared file.
+definition = PTXLean/Instructions/AbsInt.lean
+tests      = Tests/Instructions/AbsInt.lean Tests/Instructions/AbsIntVectors.lean
+probes     = scripts/probes/abs.py
+vectors    = scripts/probes/abs-vectors.py
+# The instruction, and then each kind of form the header of AbsInt.lean says the random
+# programs have: each of the three types, a guard, a component of the vector register as
+# destination and as the source, a constant as the source, the smallest number of the type
+# as a constant, a register of the unsigned type and one of the bit-size type, and the
+# destination that is the source.
+fuzz = ^\s*(@!?\S+ )?abs\.s(16|32|64) %
+fuzz = ^\s*(@!?\S+ )?abs\.s16 %
+fuzz = ^\s*(@!?\S+ )?abs\.s32 %
+fuzz = ^\s*(@!?\S+ )?abs\.s64 %
+fuzz = ^\s*@!?\S+ abs\.
+fuzz = ^\s*abs\.\S+ %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?abs\.\S+ %\S+, %v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?abs\.\S+ %\S+, [-0-9(]
+fuzz = ^\s*(@!?\S+ )?abs\.s(16 %\S+, \(-\(32768\)\)|32 %\S+, \(-\(2147483648\)\)|64 %\S+, \(-\(9223372036854775808\)\));
+fuzz = ^\s*(@!?\S+ )?abs\.\S+ .*%u
+fuzz = ^\s*(@!?\S+ )?abs\.\S+ .*%b
+fuzz = ^\s*(@!?\S+ )?abs\.\S+ (%\S+), \2;
+focus      = absInt
+device     = yes
