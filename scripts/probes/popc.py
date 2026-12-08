@@ -235,8 +235,8 @@ for t in TYPES:
               case(t, ("creg", big)), case(t, ("creg", m)),
               case(t, ("creg", odd), dst="comp")]
     for rd in ("s32", "b32"):
-        CASES += [case(t, r(big), dst="comp", regs=(rd, t)),
-                  case(t, r(big), dst="comp", guard=False, regs=(rd, t))]
+        CASES += [case(t, r(big), dst=dst, guard=g, regs=(rd, t))
+                  for dst in ("comp", "first") for g in (None, True, False)]
     if t == "b32":
         CASES += [case(t, r(big), dst="same", regs=("b32", "b32")),
                   case(t, r(m), dst="same", regs=("u32", "u32")),

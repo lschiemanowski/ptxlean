@@ -84,7 +84,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   - `popc` (2026-12-08, with `ptxas -O0` and with the optimizer on): `@q popc.t v.y, a`
     with `q` false leaves the value of `v.x` in `v.y`, for `.b32` and `.b64` with a `.v2`
     register of `.u32`, `.s32` and `.b32` (the destination is `.u32` with either type). With
-    a `.v2 .u32` register: with the guard true the count is written to `v.y` and to `v.x`,
+    each of the three: with the guard true the count is written to `v.y` and to `v.x`,
     with the other component kept, and with the guard false `v.x` keeps its value. A scalar
     destination keeps its value where the guard is false, also where it is `a`. A `.v4`
     register was not run for `popc`.

@@ -62,7 +62,7 @@ from the count of the number converted to an integer, which the device counts as
 `shl.b64` it does not, D17); a guard that holds and one that does not; a component of a
 `.v2` register of `.u32`, `.s32` and `.b32` as destination, first and second, with a guard
 and without; a component as `a`; with `.b32` the destination the same register as `a`, with
-a guard and without; and the two examples of the section. That is 569 cases, and the device
+a guard and without; and the two examples of the section. That is 585 cases, and the device
 gives what the section says for every one but the six of D1. With the optimizer on
 (`popc.py -O3`) it gives the same. `scripts/probes/popc-vectors.py` writes what the device
 gives into `Tests/Instructions/PopcVectors.lean` for the cases in which the instruction is
