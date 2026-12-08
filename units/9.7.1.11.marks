@@ -1,0 +1,4 @@
+# Marks for the sweep of 9.7.1.11, integer abs (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+STRICTER	^abs\.(\S*\.)?pred[. ]	ptxas accepts .pred as a modifier of abs, before the type or after it; the syntax of 9.7.1.11 has one modifier, the type (probes absint-pred-modifier, absint-pred-after)
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as the source of abs; the spec has a function name in call and in mov only (6.4.4) (probes absint-function, absint-kernel, absint-kernel-s32)
+STRICTER	[ ,]g\+4[,;]	ptxas accepts a variable with an offset as the source of abs; the spec has an address as an operand of the memory instructions and of mov (6.4.1) (probe absint-variable-offset)

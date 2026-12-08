@@ -79,6 +79,12 @@ theorem calm_addFloat_result (f : AddFloat.Form) (a b : BitVec f.t.width) :
 
 macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_addFloat_result _ _ _)
 
+theorem calm_addFloat_pairResult (f : AddFloat.Pair) (a b : BitVec DataType.f32x2.width) :
+    Calm (AddFloat.pairResult f a b) := by
+  unfold AddFloat.pairResult; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_addFloat_pairResult _ _ _)
+
 theorem calm_addHalf_result (f : AddHalf.Form) (a b : BitVec f.t.width) :
     Calm (AddHalf.result f a b) := by
   unfold AddHalf.result; calm
@@ -111,6 +117,9 @@ theorem calm_add : ∀ f, Calm (Add.exec f) := by
 theorem calm_addFloat : ∀ f, Calm (AddFloat.exec f) := by
   intro f; unfold AddFloat.exec; calm
 
+theorem calm_addFloatPair : ∀ f, Calm (AddFloat.execPair f) := by
+  intro f; unfold AddFloat.execPair; calm
+
 theorem calm_addHalf : ∀ f, Calm (AddHalf.exec f) := by
   intro f; unfold AddHalf.exec; calm
 
@@ -132,8 +141,28 @@ theorem calm_mulInt : ∀ f, Calm (MulInt.exec f) := by
 theorem calm_madInt : ∀ f, Calm (MadInt.exec f) := by
   intro f; unfold MadInt.exec; calm
 
+theorem calm_divInt : ∀ f, Calm (DivInt.exec f) := by
+  intro f; unfold DivInt.exec DivRem.exec DivRem.result; calm
+
+theorem calm_absInt : ∀ f, Calm (AbsInt.exec f) := by
+  intro f; unfold AbsInt.exec LogicShift.Unary.exec; calm
+
+theorem calm_neg : ∀ f, Calm (Neg.exec f) := by
+  intro f; unfold Neg.exec LogicShift.Unary.exec; calm
+
 theorem calm_minInt : ∀ f, Calm (MinInt.exec f) := by
   intro f; unfold MinInt.exec MinMax.exec LogicShift.Binary.exec; calm
+
+theorem calm_maxInt : ∀ f, Calm (MaxInt.exec f) := by
+  intro f; unfold MaxInt.exec MinMax.exec LogicShift.Binary.exec; calm
+theorem calm_popc : ∀ f, Calm (Popc.exec f) := by
+  intro f; unfold Popc.exec; calm
+
+theorem calm_clz : ∀ f, Calm (Clz.exec f) := by
+  intro f; unfold Clz.exec; calm
+
+theorem calm_bfe : ∀ f, Calm (Bfe.exec f) := by
+  intro f; unfold Bfe.exec; calm
 
 theorem calm_and : ∀ f, Calm (And.exec f) := by
   intro f; unfold And.exec LogicShift.Binary.exec; calm
@@ -317,6 +346,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .mov f => .of_calm (calm_mov f)
   | .add f => .of_calm (calm_add f)
   | .addFloat f => .of_calm (calm_addFloat f)
+  | .addFloatPair f => .of_calm (calm_addFloatPair f)
   | .addHalf f => .of_calm (calm_addHalf f)
   | .addMixed f => .of_calm (calm_addMixed f)
   | .addc f => .of_calm (calm_addc f)
@@ -324,7 +354,14 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .sub f => .of_calm (calm_sub f)
   | .mulInt f => .of_calm (calm_mulInt f)
   | .madInt f => .of_calm (calm_madInt f)
+  | .divInt f => .of_calm (calm_divInt f)
+  | .absInt f => .of_calm (calm_absInt f)
+  | .neg f => .of_calm (calm_neg f)
   | .minInt f => .of_calm (calm_minInt f)
+  | .maxInt f => .of_calm (calm_maxInt f)
+  | .popc f => .of_calm (calm_popc f)
+  | .clz f => .of_calm (calm_clz f)
+  | .bfe f => .of_calm (calm_bfe f)
   | .cvt f => .of_calm (calm_cvt f)
   | .szext f => .of_calm (calm_szext f)
   | .cp f => .of_calm (calm_cp f)
