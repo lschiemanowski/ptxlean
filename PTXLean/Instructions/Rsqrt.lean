@@ -108,13 +108,15 @@ this is of that module and of nothing else) every single-precision result is all
 largest relative error is `1.045795 * 2^-23`, 0.976 of `approxBound` and of `2^-22.9`
 (at the subnormal operand `0x00000041` without `.ftz`, and at `0x01020000` with it). Of the
 2,139,095,039 positive finite operands without `.ftz`, 1,675,780,935 give `1/√x` rounded to
-nearest (as the host computes it), 298,845,300 the number below it, 164,467,786 the number
+nearest (decided exactly, in integers), 298,845,300 the number below it, 164,467,786 the number
 above it, 1,018 the second number below it, none the second number above it, and none
 another number (the program counts each apart). For double precision the same program ran
 2^28 positive finite operands of pseudo-random bits: every result is a positive finite
 number, as the model asks, and, as an observation, within `0.508 * 2^-52` of `1/√x`,
-268,266,810 of them rounded to nearest, 141,822 the number below and 26,824 the number
-above. The model does not have these functions: another device may have another.
+268,302,083 of them `1/√x` rounded to nearest (decided exactly), 124,175 the number below and
+9,198 the number above, none another. (A first count took the host's `1/sqrt` in
+`long double` rounded to a double as the rounded value; that rounds twice, and was wrong for
+67,671 of these operands.) The model does not have these functions: another device may have another.
 
 **A NaN.** On the RTX 5090, with `ptxas -O0`, a single-precision NaN result is `0x7fffffff`:
 in the cases of the probe, and on all 2^32 operands (the exhaustive program counts the

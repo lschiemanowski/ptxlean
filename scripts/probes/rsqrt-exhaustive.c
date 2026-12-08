@@ -20,33 +20,38 @@
 // an observation and not for the model, the largest relative error
 // |r sqrt(x) - 1| seen, in units of 2^-52, computed in the host's `long double` (64 bits of
 // significand: within about 2^-62 of the true one), and how the results lie relative to
-// 1/sqrt(x) rounded to nearest (computed in `long double` and rounded to a double, which is the
-// correctly rounded value unless 1/sqrt(x) is within about 2^-63 of a midpoint).
+// 1/sqrt(x) rounded to nearest, decided exactly (below).
 //
 // The module is assembled by `ptxas -O0 -arch=sm_120` (the toolchain the model is of, as for
 // the probes and the fuzzer), and the driver loads the assembled image; it is not handed the
 // text, which it would compile with its own settings. So what this shows is of the module
 // `ptxas -O0` assembles, and of nothing else.
 //
-// Prints how many results are allowed, how they lie relative to the correctly rounded value
-// (for single precision the host's 1/sqrt in double precision rounded to a single: equal, one
-// or two below, one or two above, another), how many
+// Prints how many results are allowed, how they lie relative to 1/sqrt(x) rounded to nearest
+// (equal, one or two below, one or two above, another; the rounded value decided exactly in
+// integers, from a candidate of the host's floating point, a first version having taken the
+// candidate itself, which rounds twice), how many
 // were decided in integers, the largest relative error seen in units of 2^-23 (as computed in
 // double precision) and as a fraction of E, and the first results that are not allowed. It
 // counts the NaN results that are not `0x7fffffff`. Exit status 0 if every result is allowed.
 //
 // Observed on an RTX 5090 (target sm_120, PTX ISA 9.2, CUDA 13.2, `ptxas -O0`), 2026-12-08, in six
-// minutes, with the bound of twelve decimals: the integer test agrees with the one in double
-// precision on 3,984,172 pairs; every result is allowed, and every NaN result is `0x7fffffff`.
-// Of the 2^32 results of `rsqrt.approx.f32`, 1,675,780,935 are the rounded value, 298,845,300
-// the number below it, 164,467,786 the number above it, 1,018 the second number below it, none
-// the second number above it, none another allowed result, and 2,155,872,257 are for special
-// operands; the largest relative error is 1.045795 * 2^-23 = 0.975761 of the bound
-// (a = 0x00000041). Of `rsqrt.approx.ftz.f32`: 1,669,171,922, 297,737,657, 163,795,837, 1,016,
-// 0, 0 and 2,164,260,864; the same largest error (a = 0x01020000). No result was near enough to
-// the bound to be decided in integers. `rsqrt.approx.f64` on 2^28 operands: every result a
-// positive finite number; 268,266,810 rounded to nearest, 141,822 one below, 26,824 one above,
-// no other and no NaN; the largest relative error is 0.507812 * 2^-52 (a = 0x164ff50b097d493b).
+// minutes, with the bound of twelve decimals and the exact reference: the integer test agrees
+// with the one in double precision on 3,984,172 pairs; every result is allowed, and every NaN
+// result is `0x7fffffff`. Of the 2^32 results of `rsqrt.approx.f32`, 1,675,780,935 are the
+// rounded value, 298,845,300 the number below it, 164,467,786 the number above it, 1,018 the
+// second number below it, none the second number above it, none another allowed result, and
+// 2,155,872,257 are for special operands; the largest relative error is 1.045795 * 2^-23 =
+// 0.975761 of the bound (a = 0x00000041). Of `rsqrt.approx.ftz.f32`: 1,669,171,922,
+// 297,737,657, 163,795,837, 1,016, 0, 0 and 2,164,260,864; the same largest error
+// (a = 0x01020000). No result was near enough to the bound to be decided in integers. The
+// host's candidate for the rounded single-precision value was never corrected. `rsqrt.approx.f64`
+// on 2^28 operands: every result a positive finite number; 268,302,083 rounded to nearest,
+// 124,175 one below, 9,198 one above, no other and no NaN; the largest relative error is
+// 0.507812 * 2^-52 (a = 0x164ff50b097d493b). The host's candidate for the rounded
+// double-precision value (`1/sqrtl` in `long double`, rounded to a double) was corrected 67,671
+// times; the counts of the first run, which took it as it was, were 268,266,810, 141,822 and
+// 26,824.
 //
 //   gcc -O2 -o rsqrt-exhaustive rsqrt-exhaustive.c -I$CUDA_HOME/include -lcuda -lm
 //   scripts/gpu.sh ./rsqrt-exhaustive
@@ -143,6 +148,79 @@ static int within(uint32_t a, uint32_t r) {
   return within_exact(a, r);
 }
 
+// --- The value rounded to nearest, exactly ----------------------------------------------------
+//
+// A positive normal result r = mr * 2^er (mr of p bits) is 1/sqrt(a) rounded to nearest exactly
+// if 1/sqrt(a) lies strictly between the midpoints below and above r: for a midpoint m > 0,
+// m < 1/sqrt(a) if and only if a m^2 < 1. With a = ma * 2^ea and m = M * 2^em, a m^2 is
+// ma * M^2 * 2^(ea + 2 em), an integer of at most 53 + 2 * 54 bits times a power of two, which
+// is compared with 1 in three 64-bit words. (1/sqrt(a) is never a midpoint: that would need a
+// dyadic rational of p + 1 bits, and 1/sqrt(a) is one only for a power of four.) The host's
+// floating point gives a candidate, and this decides which of it and its two neighbours is the
+// rounded value. Every result of rsqrt here is normal (between 2^-512 and 2^537 in double
+// precision, 2^-64 and 2^74.5 in single).
+
+// The sign of ma * M^2 * 2^e - 1, for ma, M > 0, M below 2^55, ma below 2^53.
+static int sign_am2(uint64_t ma, uint64_t M, int e) {
+  u128 M2 = (u128)M * M;
+  uint64_t l = (uint64_t)M2, h = (uint64_t)(M2 >> 64);
+  u128 lo = (u128)l * ma, mid = (u128)h * ma + (lo >> 64);
+  uint64_t w[3] = {(uint64_t)lo, (uint64_t)mid, (uint64_t)(mid >> 64)};
+  int top = 2; while (top > 0 && w[top] == 0) top--;
+  int bl = 64 * top + 64 - __builtin_clzll(w[top]);               // bit length of the product
+  int pow2 = __builtin_popcountll(w[0]) + __builtin_popcountll(w[1]) + __builtin_popcountll(w[2]) == 1;
+  // ma M^2 2^e = 1 exactly if the product is 2^-e; above 1 if its bit length is above -e + 1, or
+  // equal and it is not a power of two.
+  int k = -e;
+  if (bl - 1 > k) return 1;
+  if (bl - 1 < k) return -1;
+  return pow2 ? 0 : 1;
+}
+
+// `r` (the bits of a positive normal number of a format with p bits of significand, exponent
+// bias `bias`) is 1/sqrt(a) rounded to nearest, for a = ma * 2^ea.
+static int nearest(uint64_t r, int p, int bias, uint64_t ma, int ea) {
+  int ex = (int)(r >> (p - 1));
+  uint64_t mr = (r & (((uint64_t)1 << (p - 1)) - 1)) | ((uint64_t)1 << (p - 1));
+  int er = ex - bias - (p - 1);
+  // The midpoint above: (2 mr + 1) * 2^(er - 1). Below: (2 mr - 1) * 2^(er - 1), or, at a power
+  // of two (mr = 2^(p-1)), where the number below is closer, (4 mr - 1) * 2^(er - 2).
+  uint64_t up = 2 * mr + 1, dn; int edn;
+  if (mr == ((uint64_t)1 << (p - 1))) { dn = 4 * mr - 1; edn = er - 2; } else { dn = 2 * mr - 1; edn = er - 1; }
+  return sign_am2(ma, up, ea + 2 * (er - 1)) > 0 && sign_am2(ma, dn, ea + 2 * edn) < 0;
+}
+
+// The rounded value of 1/sqrt(a): of the host's candidate `c` and its neighbours, the one that is
+// nearest; `*missed` counts a candidate that is none of them (never seen).
+static uint64_t exact_ref(uint64_t c, int p, int bias, uint64_t ma, int ea, uint64_t *missed) {
+  if (nearest(c, p, bias, ma, ea)) return c;
+  if (nearest(c - 1, p, bias, ma, ea)) return c - 1;
+  if (nearest(c + 1, p, bias, ma, ea)) return c + 1;
+  (*missed)++;
+  return c;
+}
+
+static uint64_t ref_missed = 0, ref_moved = 0;
+
+// The rounded value for a positive finite single-precision operand.
+static uint32_t ref32(uint32_t a) {
+  uint64_t m; int e; split(a, &m, &e);
+  uint32_t c = w_of((float)(1.0 / sqrt((double)f_of(a))));
+  uint32_t r = (uint32_t)exact_ref(c, 24, 127, m, e, &ref_missed);
+  if (r != c) ref_moved++;
+  return r;
+}
+
+// The rounded value for a positive finite double-precision operand.
+static uint64_t ref64(uint64_t a) {
+  uint64_t ex = (a >> 52) & 0x7ff, m = a & 0xfffffffffffffull; int e;
+  if (ex == 0) e = -1074; else { m |= (uint64_t)1 << 52; e = (int)ex - 1075; }
+  uint64_t c = dw_of((double)(1.0L / sqrtl((long double)d_of(a))));
+  uint64_t r = exact_ref(c, 53, 1023, m, e, &ref_missed);
+  if (r != c) ref_moved++;
+  return r;
+}
+
 // A check of the integer test against the one in double precision, where that one is
 // decisive: on 4,000,000 pairs of an operand and a result near its value, up to four units
 // away. Stops the program if they differ.
@@ -164,6 +242,17 @@ static void self_test(void) {
   }
   printf("the integer test agrees with the one in double precision on %llu pairs\n",
          (unsigned long long)checked);
+  // The exact reference: 1/sqrt(1 - 2^-52) = 1 + 2^-53 + 3 * 2^-107 + ..., above the midpoint
+  // between 1 and 1 + 2^-52, so the rounded value is 1 + 2^-52 (the review's operand, where the
+  // host's long double gives 1); 1/sqrt(4) = 1/2 and 1/sqrt(2^-1074) = 2^537 exactly; and
+  // 1/sqrt(4) in single precision.
+  uint64_t miss = 0;
+  int ok = exact_ref(0x3ff0000000000000ull, 53, 1023, 0x1ffffffffffffeull, -53, &miss) == 0x3ff0000000000001ull
+        && exact_ref(0x3fe0000000000000ull, 53, 1023, 1, 2, &miss) == 0x3fe0000000000000ull
+        && exact_ref(0x6180000000000000ull, 53, 1023, 1, -1074, &miss) == 0x6180000000000000ull
+        && ref32(0x40800000u) == 0x3f000000u && miss == 0;
+  if (!ok) { fprintf(stderr, "the exact reference fails its examples\n"); exit(2); }
+  printf("the exact reference gives the rounded value on its examples\n");
 }
 
 static int allowed(uint32_t a, uint32_t r, int ftz) {
@@ -219,7 +308,7 @@ int main(void) {
         uint32_t r = buf[2 * i + ftz];
         uint32_t af = (ftz && is_sub(a)) ? (a & 0x80000000u) : a;
         int special = is_nan(af) || is_inf(af) || is_zero(af) || (af >> 31);
-        uint32_t ref = special ? 0 : w_of((float)(1.0 / sqrt((double)f_of(af))));
+        uint32_t ref = special ? 0 : ref32(af);
         int ok = allowed(a, r, ftz), cls;
         if (!ok) cls = 7;
         else if (special) cls = 3;
@@ -256,6 +345,9 @@ int main(void) {
   printf("NaN results other than 0x7fffffff: %llu without .ftz, %llu with it\n",
          (unsigned long long)othernan[0], (unsigned long long)othernan[1]);
   printf("results decided in integers, near the bound: %llu\n", (unsigned long long)exact_tests);
+  printf("single precision: the host's candidate for the rounded value was corrected %llu times\n",
+         (unsigned long long)ref_moved);
+  ref_moved = 0;
 
   // Double precision, on a sample: the model asks a positive finite result (`notpos64` counts
   // the others); the error is an observation.
@@ -278,7 +370,7 @@ int main(void) {
       long double s = sqrtl((long double)d_of(a));
       long double rel = fabsl((long double)d_of(r) * s - 1.0L);
       if (rel > worst64) { worst64 = rel; wa = a; wr = r; }
-      uint64_t ref = dw_of((double)(1.0L / s));
+      uint64_t ref = ref64(a);
       c64[r == ref ? 0 : r + 1 == ref ? 1 : r == ref + 1 ? 2 : 3]++;
     }
   }
@@ -289,6 +381,9 @@ int main(void) {
          (unsigned long long)c64[0], (unsigned long long)c64[1], (unsigned long long)c64[2],
          (unsigned long long)c64[3], (unsigned long long)nan64, (unsigned long long)notpos64, worst64 * 4503599627370496.0L,
          (unsigned long long)wa, (unsigned long long)wr);
+  printf("double precision: the host's candidate for the rounded value was corrected %llu times; "
+         "no candidate within one unit: %llu (both precisions)\n",
+         (unsigned long long)ref_moved, (unsigned long long)ref_missed);
   cuMemFree(d); cuModuleUnload(mod); cuCtxDestroy(ctx);
-  return (count[0][7] || count[1][7] || notpos64) ? 1 : 0;
+  return (count[0][7] || count[1][7] || notpos64 || ref_missed) ? 1 : 0;
 }
