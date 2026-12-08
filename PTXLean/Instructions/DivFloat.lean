@@ -277,24 +277,39 @@ def valueOf (fmt : FloatFormat) (rnd : RoundingMode) (ftz : Bool) (a b : FVal) :
 def approxLow : Rat := pow2 (-126)
 def approxHigh : Rat := pow2 126
 
-/-- The results `div.approx` may give for two values. With `ftz` the inputs are flushed,
-and a result is not subnormal.
+/-- The reciprocal `1/b` where it is a definite value without a bound: of a zero the
+infinity of its sign, of an infinity the zero of its sign, of a NaN a NaN. -/
+def recipOf : FVal → FVal
+  | .zero neg => .inf neg
+  | .inf neg  => .zero neg
+  | _         => .nan
 
-* `|b|` in `[2^-126, 2^126]`: for a number `a` other than zero, a result within two units
-  in the last place of the exact `a / b`; for a zero, an infinity or a NaN, what `a * c`
-  is for every number `c` other than zero ("computed as `d = a * (1/b)`"): the zero or the
-  infinity of the sign of the quotient, or a NaN.
+/-- The results `div.approx` may give for two values, read from "computed as
+`d = a * (1/b)`" and the bound. With `ftz` the inputs are flushed, and a result is not
+subnormal.
+
+* `|b|` in `[2^-126, 2^126]`: for a number `a` other than zero, a result of the sign of
+  the quotient (a product of two factors has the sign their signs give) within two units
+  in the last place of the exact `a / b`; for a zero, an infinity or a NaN, what `a * c` is
+  for every number `c` other than zero: the zero or the infinity of the sign of the
+  quotient, or a NaN.
 * `2^126 < |b|` (and `< 2^128`, which every number of the format is): for an infinite `a`
-  a NaN; for a zero or a number, the zero of the sign of the quotient; for a NaN either,
-  the two readings of the text (header).
-* any other `b`, a zero, a subnormal number, an infinity or a NaN: every result. -/
+  a NaN; for a zero or a number, the zero of the sign of the quotient; for a NaN either a
+  NaN or a zero, the two readings of the text (header).
+* `b` a zero, an infinity or a NaN: `1/b` is a definite value (`recipOf`), and the result
+  is `a` times it by IEEE 754 (`FVal.mul`): a zero or an infinity of the sign it gives, or
+  any NaN.
+* `b` subnormal: neither a bound nor a definite reciprocal; every result, but with `ftz` no
+  subnormal one (with `ftz` a subnormal `b` is a zero, so this is reached without it). -/
 def approxAllowed (fmt : FloatFormat) (ftz : Bool) (a b r : FVal) : Bool :=
   let input (v : FVal) : FVal := if ftz then flush fmt v else v
   match input b with
   | .finite y =>
     if approxLow ≤ y.abs ∧ y.abs ≤ approxHigh then
       match input a with
-      | .finite x => if ftz then withinUlpsFtz fmt 2 (x / y) r else withinUlps fmt 2 (x / y) r
+      | .finite x =>
+        r.isNeg == decide (x / y < 0) &&
+          (if ftz then withinUlpsFtz fmt 2 (x / y) r else withinUlps fmt 2 (x / y) r)
       | .zero neg => r == .zero (neg != decide (y < 0))
       | .inf neg  => r == .inf (neg != decide (y < 0))
       | .nan      => r.isNaN
@@ -303,17 +318,20 @@ def approxAllowed (fmt : FloatFormat) (ftz : Bool) (a b r : FVal) : Bool :=
       | .inf _ => r.isNaN
       | .nan   => r.isNaN || r == .zero false || r == .zero true
       | v      => r == .zero (v.isNeg != decide (y < 0))
-    else true
-  | _ => true
+    else !ftz || !isTiny fmt r
+  | v =>
+    let p := (input a).mul (recipOf v)
+    if p.isNaN then r.isNaN else r == p
 
 /-- The results `div.full` may give for two values: within two units in the last place of
 the exact quotient, also where that is a zero or an infinity (`withinUlpsOf`); where the
-quotient is no number (a NaN operand, zero by zero, an infinity by an infinity) every
-result. With `ftz` the inputs are flushed, and a result is not subnormal. -/
+quotient is no number (a NaN operand, zero by zero, an infinity by an infinity) any NaN,
+the rule of 9.7.3 ("Single-precision instructions return an unspecified NaN"). With `ftz`
+the inputs are flushed, and a result is not subnormal. -/
 def fullAllowed (fmt : FloatFormat) (ftz : Bool) (a b r : FVal) : Bool :=
   let input (v : FVal) : FVal := if ftz then flush fmt v else v
   match (input a).div (input b) with
-  | .nan => true
+  | .nan => r.isNaN
   | v    => if ftz then withinUlpsOfFtz fmt 2 v r else withinUlpsOf fmt 2 v r
 
 /-- The results a form may give for two values: for a rounded form its value, any NaN for

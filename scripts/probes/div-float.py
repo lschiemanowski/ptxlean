@@ -226,19 +226,43 @@ def approx_region(f, ftz, a, b):
     return "range" if LOW <= y <= HIGH else "above" if y > HIGH else "open"
 
 
+def product(a, c):
+    """`a * c` of two decoded values by IEEE 754."""
+    if a[0] == "nan" or c[0] == "nan":
+        return ("nan",)
+    neg = sign_of(a) != sign_of(c)
+    if (a[0] == "inf" and c[0] == "zero") or (a[0] == "zero" and c[0] == "inf"):
+        return ("nan",)
+    if a[0] == "inf" or c[0] == "inf":
+        return ("inf", neg)
+    return ("zero", neg)
+
+
 def approx_allows(f, ftz, a, b, r, fast=None):
-    """`div.approx{.ftz}.f32` may give `r` for the decoded operands."""
+    """`div.approx{.ftz}.f32` may give `r` for the decoded operands: as the header of
+    `DivFloat.lean` reads the Notes (review round 1, findings 1 to 3)."""
     if ftz:
         a, b = flush(f, a), flush(f, b)
+    if b[0] in ("zero", "inf", "nan"):
+        # "computed as d = a * (1/b)", 1/b definite: of a zero an infinity, of an infinity
+        # a zero, of a NaN a NaN, each of the sign of b.
+        recip = ("nan",) if b[0] == "nan" else ("inf" if b[0] == "zero" else "zero", b[1])
+        p = product(a, recip)
+        return r[0] == "nan" if p[0] == "nan" else r == p
     region = approx_region(f, False, a, b)
     if region == "open":
-        return True
+        return not (ftz and tiny(f, r))
     neg = sign_of(b) != (sign_of(a) if a[0] != "nan" else False)
     if region == "range":
         if a[0] == "num":
+            q = a[1] / b[1]
+            if r[0] == "nan" or sign_of(r) != (q < 0):
+                return False
+            if ftz and tiny(f, r):
+                return False
             if fast is not None and fast(r):
                 return True
-            return (within_ftz if ftz else within)(f, 2, a[1] / b[1], r)
+            return (within_ftz if ftz else within)(f, 2, q, r)
         if a[0] == "nan":
             return r[0] == "nan"
         return r == (a[0], neg)
@@ -250,12 +274,15 @@ def approx_allows(f, ftz, a, b, r, fast=None):
 
 
 def full_allows(f, ftz, a, b, r, fast=None):
-    """`div.full{.ftz}.f32` may give `r` for the decoded operands."""
+    """`div.full{.ftz}.f32` may give `r` for the decoded operands; where the quotient is
+    no number, any NaN (review round 1, finding 4)."""
     if ftz:
         a, b = flush(f, a), flush(f, b)
     v = quotient(a, b)
     if v[0] == "nan":
-        return True
+        return r[0] == "nan"
+    if ftz and tiny(f, r):
+        return False
     if v[0] == "num" and fast is not None and fast(r):
         return True
     return within_value(f, 2, ftz, v, r)
