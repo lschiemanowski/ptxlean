@@ -3,6 +3,7 @@
 
   gate.py SECTION [--closing] [--base REF] [--no-device] [--only N,...]
   gate.py SECTION --merge [--base REF]
+  gate.py --stack SECTION=REF,SECTION=REF,... [--base REF]
   gate.py --full [--no-device]
   gate.py --status
 
@@ -43,6 +44,15 @@ before the merge. It asks that the tree is committed and contains `--base`, runs
 of the unit with `--closing`, and then gate 7 without what those covered. The tree that
 passes is the tree `main` gets, so nothing is built or checked a second time after the
 merge.
+
+**The stack pass** is `--stack S1=REF1,S2=REF2,...`: the merge pass for several units at
+once, run on the tree of the last of them. The units stand on each other: each `REF` is
+the head of its unit's branch, the branch of a unit contains the one before it, and the
+tree that is checked contains them all and `--base`. For each unit, gate 1 compares its
+`REF` with the place where it left the unit before it (or `--base`, for the first), and
+gates 2 to 6 run on the tree with `--closing`; then gate 7 runs once, without what those
+covered. So every gate of every unit runs, and the full check once and not once for each.
+The tree that passes is the tree `main` gets by merging the last branch.
 
 **The manifest of a unit** is `units/SECTION.unit`, lines of `key = value`:
 
@@ -175,11 +185,15 @@ def fork_point(base):
     return out.strip() if code == 0 and out.strip() else base
 
 
-def changed(base):
-    code, out = sh(["git", "diff", "--name-only", base])
+def changed(base, head=None):
+    """The files that differ from `base`: in the tree as it is, with what is not committed,
+    or in the commit `head`."""
+    code, out = sh(["git", "diff", "--name-only", base] + ([head] if head else []))
     if code != 0:
         sys.exit(f"cannot compare with {base}: {out.strip()}")
-    _, new = sh(["git", "ls-files", "--others", "--exclude-standard"])
+    new = ""
+    if not head:
+        _, new = sh(["git", "ls-files", "--others", "--exclude-standard"])
     return sorted(set(l for l in (out + new).split("\n") if l.strip()))
 
 
@@ -208,8 +222,8 @@ class Gate:
         return ok
 
 
-def gate_scope(g, m, base):
-    files = changed(base)
+def gate_scope(g, m, base, head=None):
+    files = changed(base, head)
     own = set(m["definition"] + m["tests"] + m["probes"] + m["vectors"])
     own |= {f"units/{g.section}.unit", f"units/{g.section}.marks"}
     claims = other_claims(g.section)
@@ -237,7 +251,7 @@ def gate_scope(g, m, base):
             bad.append(f"{f}: outside the unit")
     # In the work list a unit changes its own rows.
     if "docs/instructions.md" in files:
-        _, diff = sh(["git", "diff", "-U0", base, "--", "docs/instructions.md"])
+        _, diff = sh(["git", "diff", "-U0", base] + ([head] if head else []) + ["--", "docs/instructions.md"])
         for l in diff.split("\n"):
             if re.match(r"^[+-](?![+-])", l) and not re.match(rf"^[+-]\| {re.escape(g.section)}\b", l):
                 bad.append(f"docs/instructions.md: a line that is not a row of {g.section}: {l[:70]}")
@@ -253,7 +267,8 @@ def gate_scope(g, m, base):
                      f"reviewer to read: {', '.join(corrected)}")
     with open(g.log(1), "w") as f:
         f.write("\n".join(files) + "\n")
-    return g.report(1, "scope", not bad, lines + [f"{len(files)} files differ from {base}"])
+    return g.report(1, "scope", not bad, lines + [f"{len(files)} files differ from {base}"
+                                                  + (f" in {head}" if head else "")])
 
 
 LIBRARIES = ["PTXLeanCore", "PTXLeanInstructions", "PTXLeanKernels"]
@@ -404,14 +419,21 @@ def gate_device(g, m):
     return g.report(6, "device", ok, lines)
 
 
-def unit(section, closing, base, device, only):
+def unit(section, closing, base, device, only, head=None):
+    """The gates of a unit. With `head`, in a stack pass: gate 1 compares the commit `head`,
+    the head of the unit's branch, with the place where it left `base`; the other gates
+    run on the tree as it is."""
     m = read_manifest(section)
     if m is None:
         sys.exit(f"units/{section}.unit is missing: the manifest of the unit")
     g = Gate(section)
-    base = fork_point(base)
+    if head:
+        code, out = sh(["git", "merge-base", head, base])
+        base = out.strip() if code == 0 and out.strip() else base
+    else:
+        base = fork_point(base)
     want = lambda n: only is None or n in only
-    if want(1): gate_scope(g, m, base)
+    if want(1): gate_scope(g, m, base, head)
     if want(2) and not gate_examples(g, m) and want(3):
         print("gate 3 build: not run, because an example is false")
         only = [n for n in (only or range(1, 7)) if n not in (3, 4, 5, 6)]
@@ -438,12 +460,14 @@ PROBES = ["atom.py", "carry.py", "mma.py", "bar.py", "shfl.py", "cvt.py", "cp.py
 
 
 def full(device, done=None):
-    """Gate 7. With `done`, a unit whose own gates have just run on this tree: what those
-    covered is not run again (its examples, its sweep, its probes). The random programs
-    are run again: those of the unit's gate favour the unit's generator, these do not."""
+    """Gate 7. With `done`, a unit, or the units of a stack, whose own gates have just run
+    on this tree: what those covered is not run again (their examples, their sweeps, their
+    probes). The random programs are run again: those of a unit's gate favour the unit's
+    generator, these do not."""
     g = Gate("full")
     bad = []
-    mine = read_manifest(done) if done else None
+    done = [done] if isinstance(done, str) else list(done or [])
+    mine = {"tests": [t for s in done for t in read_manifest(s)["tests"]]} if done else None
     tests = sorted(glob.glob(os.path.join(TREE, "Tests", "**", "*.lean"), recursive=True))
     tests = [os.path.relpath(t, TREE) for t in tests]
     ok, errs = build(g, 2, LIBRARIES)
@@ -474,7 +498,7 @@ def full(device, done=None):
             lines.append(line)
         for u in sorted(glob.glob(os.path.join(TREE, "units", "*.unit"))):
             s = os.path.basename(u)[:-5]
-            if s == done:
+            if s in done:
                 continue
             code, out = sh(["python3", os.path.join(HERE, "sweep.py"), s, "--marks", f"units/{s}.marks"],
                            g.log(5), timeout=3600)
@@ -492,7 +516,7 @@ def full(device, done=None):
                 ok, lines = ok and p_ok, lines + [line]
             # The probes of the units that are merged.
             for u in sorted(glob.glob(os.path.join(TREE, "units", "*.unit"))):
-                if os.path.basename(u)[:-5] == done:
+                if os.path.basename(u)[:-5] in done:
                     continue
                 for s in read_manifest(os.path.basename(u)[:-5])["probes"]:
                     p_ok, line = probe(g, 6, s)
@@ -537,6 +561,53 @@ def merge_pass(section, base, device):
     return 0
 
 
+def stack_pass(pairs, base, device):
+    """The merge pass for units that stand on each other, run on the tree of the last:
+    `pairs` is the units in order, each with the head of its branch. Gate 1 of each unit
+    compares its head with the place where it left the unit before it; gates 2 to 6 of
+    each run on this tree; gate 7 runs once."""
+    _, out = sh(["git", "status", "--porcelain"])
+    dirty = [l for l in out.split("\n") if l.strip()]
+    if dirty:
+        print(f"stack pass: the tree has changes that are not committed ({dirty[0].strip()}, ...)")
+        return 1
+    behind, _ = sh(["git", "merge-base", "--is-ancestor", base, "HEAD"])
+    if behind != 0:
+        print(f"stack pass: the branch does not contain {base}; merge {base} into it first")
+        return 1
+    prev = base
+    for section, ref in pairs:
+        if read_manifest(section) is None:
+            print(f"stack pass: units/{section}.unit is missing in this tree")
+            return 1
+        code, _ = sh(["git", "merge-base", "--is-ancestor", ref, "HEAD"])
+        if code != 0:
+            print(f"stack pass: the tree does not contain {ref}, the head of unit {section}")
+            return 1
+        if prev != base:
+            code, _ = sh(["git", "merge-base", "--is-ancestor", prev, ref])
+            if code != 0:
+                print(f"stack pass: {ref}, the head of unit {section}, does not contain {prev}, "
+                      "the unit before it")
+                return 1
+        prev = ref
+    _, head = sh(["git", "rev-parse", "--short", "HEAD"])
+    prev = base
+    for section, ref in pairs:
+        print(f"--- unit {section}, head {ref}, on {prev}")
+        sys.stdout.flush()
+        if unit(section, True, prev, device, None, head=ref) != 0:
+            print(f"stack pass: FAIL in the gates of unit {section}")
+            return 1
+        prev = ref
+    if full(device, done=[s for s, _ in pairs]) != 0:
+        print("stack pass: FAIL in the full check")
+        return 1
+    print(f"stack pass of {', '.join(s for s, _ in pairs)}: ok on {head.strip()}; "
+          "the tree can be merged as it is")
+    return 0
+
+
 def status():
     txt = open(os.path.join(TREE, "docs", "instructions.md")).read()
     txt = txt[txt.index("## 4."):]
@@ -559,6 +630,7 @@ def main():
     ap.add_argument("--only")
     ap.add_argument("--full", action="store_true")
     ap.add_argument("--merge", action="store_true")
+    ap.add_argument("--stack")
     ap.add_argument("--status", action="store_true")
     a = ap.parse_args()
     if not os.path.exists(os.path.join(TREE, "lakefile.toml")):
@@ -567,8 +639,13 @@ def main():
         sys.exit(status())
     if a.full:
         sys.exit(full(not a.no_device))
+    if a.stack:
+        pairs = [tuple(x.split("=", 1)) for x in a.stack.split(",")]
+        if any(len(x) != 2 for x in pairs):
+            ap.error("--stack takes SECTION=REF,SECTION=REF,...")
+        sys.exit(stack_pass(pairs, a.base, not a.no_device))
     if not a.section:
-        ap.error("a section, --full or --status")
+        ap.error("a section, --full, --stack or --status")
     if a.merge:
         sys.exit(merge_pass(a.section, a.base, not a.no_device))
     only = [int(x) for x in a.only.split(",")] if a.only else None
