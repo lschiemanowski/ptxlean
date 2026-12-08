@@ -355,6 +355,33 @@ def genMulInt (pool : Pool) : Gen Stmt := do
   let b ← if ← chance 1 6 then pure a else operand
   return ins "mul" [mode, typeName t] [dst.atom, a, b] (← genGuard pool dst)
 
+/-- Integer `mad` (9.7.1.4): the three modes and the six types, `.wide` with the four types
+of 16 and 32 bits, and `mad.hi.sat.s32`, which is chosen for one `mad.hi.s32` in two. `a`
+and `b` are registers of any integer or bit-size type of the size of the instruction type,
+and `c` and the destination such registers of the type of the destination, twice as wide
+for `.wide`; components of the vector register among them (with the 32-bit types). A source
+is one time in three a constant: an edge of a type or any integer, negated at times, of which
+the instruction reads the low bits. One time in six `b` is `a`, and one time in six `c` is
+the destination, as in the example of the section (`mad.lo.s32 r,p,q,r;`). `.sat` gets no
+component of a vector register as destination: that form is not defined
+(`docs/deviations.md`, D2). -/
+def genMadInt (pool : Pool) : Gen Stmt := do
+  let t ← pick Instructions.IntArith.types
+  let mode ← pick (if Instructions.IntArith.wideTypes.contains t then ["hi", "lo", "wide"]
+                   else ["hi", "lo"])
+  let dt := if mode == "wide" then Instructions.IntArith.wideType t else t
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let dsts := pool.places.filter fun p => dt.accepts p.type
+  let operand (ps : List Place) : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick ps else .imm <$> genInt
+  let sat ← if t == s32 && mode == "hi" then chance 1 2 else pure false
+  let dst ← pick (if sat then dsts.filter (!isComponent ·) else dsts)
+  let a ← operand fits
+  let b ← if ← chance 1 6 then pure a else operand fits
+  let c ← if ← chance 1 6 then pure dst.atom else operand dsts
+  let mods := if sat then [mode, "sat", typeName t] else [mode, typeName t]
+  return ins "mad" mods [dst.atom, a, b, c] (← genGuard pool dst)
+
 /-- `and` (9.7.9.1): the four types. The destination and the sources are registers of any
 type of the size of the instruction type, components of the vector register among them
 (with `.b32`), and for `.pred` the predicate registers; a source is a constant one time in
@@ -1101,7 +1128,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("shf", 2, one genShf),
     ("shl", 2, genShl),
     ("shr", 2, genShr),
-    ("mulInt", 2, one genMulInt) ]
+    ("mulInt", 2, one genMulInt),
+    ("madInt", 2, one genMadInt) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the

@@ -6,6 +6,7 @@ public import PTXLean.Instructions.Addc
 public import PTXLean.Instructions.Subc
 public import PTXLean.Instructions.Sub
 public import PTXLean.Instructions.MulInt
+public import PTXLean.Instructions.MadInt
 public import PTXLean.Instructions.And
 public import PTXLean.Instructions.Or
 public import PTXLean.Instructions.Xor
@@ -51,7 +52,7 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `fma`, `rcp`, `shfl.sync`, `mma.sync` with integer
@@ -60,7 +61,8 @@ half-precision `mul`,
 and floating-point, half-precision and mixed-precision `add`, which have the opcode of
 the integer one and a file each. A
 `mul` that is none of the three, which has the shape of mixed-precision `mul`, decodes as
-not defined yet. A vector load and a vector
+not defined yet, and so does a `mad` with `.cc` (`mad.cc`) or with the shape of
+floating-point `mad`. A vector load and a vector
 store are forms of their own (`ldVec`, `stVec`).
 Another opcode of PTX (`Instructions.opcodes`, the reserved instruction keywords of the
 spec) decodes as `unsupported`, and a word that is no opcode as `unknownOpcode`.
@@ -94,6 +96,7 @@ inductive Form where
   | subc (f : Subc.Form)
   | sub (f : Sub.Form)
   | mulInt (f : MulInt.Form)
+  | madInt (f : MadInt.Form)
   | cvt (f : Cvt.Form)
   | szext (f : Szext.Form)
   | bar (f : Bar.Form)
@@ -149,6 +152,7 @@ def Form.typed : Form → Bool
   | .subc f => f.typed
   | .sub f => f.typed
   | .mulInt f => f.typed
+  | .madInt f => f.typed
   | .cvt f => f.typed
   | .szext f => f.typed
   | .bar f => f.typed
@@ -282,6 +286,7 @@ def entries : List Entry :=
     .of Subc.claims Subc.decode .subc (fun h => Subc.typed_of_decode h),
     .of Sub.claims Sub.decode .sub (fun h => Sub.typed_of_decode h),
     .of MulInt.claims MulInt.decode .mulInt (fun h => MulInt.typed_of_decode h),
+    .of MadInt.claims MadInt.decode .madInt (fun h => MadInt.typed_of_decode h),
     .of (·.opcode == "szext") Szext.decode .szext (fun h => Szext.typed_of_decode h),
     .of (·.opcode == "addc") Addc.decode .addc (fun h => Addc.typed_of_decode h),
     .of (fun i => i.opcode == "mul" && Mul.claims i) Mul.decode .mul
@@ -365,6 +370,7 @@ def features : Form → List Feature
   | .subc f => Subc.features f
   | .sub f => Sub.features f
   | .mulInt f => MulInt.features f
+  | .madInt f => MadInt.features f
   | .cvt f => Cvt.features f
   | .szext f => Szext.features f
   | .bar f => Bar.features f
@@ -419,6 +425,7 @@ def exec : Form → Prog Eff Control
   | .subc f => Subc.exec f
   | .sub f => Sub.exec f
   | .mulInt f => MulInt.exec f
+  | .madInt f => MadInt.exec f
   | .cvt f => Cvt.exec f
   | .szext f => Szext.exec f
   | .bar f => Bar.exec f
