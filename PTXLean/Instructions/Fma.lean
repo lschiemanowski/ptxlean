@@ -70,8 +70,10 @@ which that element is some NaN and the other is the encoding of its result
 (`fitsValues`).
 
 The model is of a module assembled without the optimizer (`docs/design.md`, 9.1). The probe
-was also run with `-O3`: every case gave the same, with its operands loaded from memory and
-with constants (among them a fused result that a product rounded first would make
+was also run with `-O3`, and every case agreed with the reference there too; and
+`fma.py --levels` compared the bits of the two levels with each other, the destination and
+the other components: all 8,909 cases (the 37 `STRICTER` ones among them) gave the same
+bits, NaN results included, with operands loaded from memory and with constants (among them a fused result that a product rounded first would make
 infinite, `0f7f7fffff * 0f40000000 + 0fff7fffff`).
 
 **Versions and targets.** "`fma.f64` introduced in PTX ISA version 1.4", "`fma.f32`

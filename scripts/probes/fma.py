@@ -109,6 +109,7 @@ changes it, so that the form can then be defined.
   fma.py            compare with the spec and the recorded deviations; exit status 1 on a difference
   fma.py --record   print what the device gives beside what the section says
   fma.py -O3        the same with the optimizer of the assembler on, which is not the model's
+  fma.py --levels   compare the bits of every case with -O0 and with -O3 with each other
 """
 import importlib.util, math, os, random, re, struct, subprocess, sys, tempfile
 from fractions import Fraction
@@ -713,7 +714,14 @@ def check_reference():
     fusedMultiplyAdd in binary64 rounded to nearest, on the triples of `T64` and 20,000
     more: of pseudo-random bits, and of pseudo-random products with c their negated
     rounding. The other modes and single precision have no such counterpart on the host;
-    the device checks them."""
+    the device checks them.
+
+    `math.fma` raises `ValueError` for an invalid operation and `OverflowError` where the
+    result overflows, instead of returning a NaN or an infinity. The value compared is
+    then made without the reference: a NaN for the first; for the second an infinity with
+    the sign of the exact `a * b + c`, computed from the operands as `Fraction`s (a finite
+    double converts to one exactly), which is what IEEE 754 gives when rounding to nearest
+    overflows. How many such triples there are is printed."""
     if not hasattr(math, "fma"):
         print("ok    the reference is not checked against the host: this Python has no math.fma")
         return 0
@@ -726,21 +734,58 @@ def check_reference():
         x = as_float(a) * as_float(b)
         if x == x and abs(x) != float("inf"):
             todo.append((a, b, as_bits(-x)))
-    bad = 0
+    bad, invalid, overflow = 0, 0, 0
     for a, b, c in todo:
         want = fma_bits(F64, "rn", False, False, a, b, c)
+        fa, fb, fc = as_float(a), as_float(b), as_float(c)
         try:
-            x = math.fma(as_float(a), as_float(b), as_float(c))
-        except (ValueError, OverflowError):
-            x = float("nan") if want is None else (float("inf") if want == F64.inf else -float("inf"))
+            x = math.fma(fa, fb, fc)
+        except ValueError:
+            invalid += 1
+            x = float("nan")
+        except OverflowError:
+            overflow += 1
+            exact = Fraction(fa) * Fraction(fb) + Fraction(fc)
+            x = float("inf") if exact > 0 else -float("inf")
         if (x != x and want is not None) or (x == x and want != as_bits(x)):
             bad += 1
     print(("ok    " if not bad else "FAIL  ") +
-          f"the reference agrees with the host's double fma on {len(todo) - bad} of {len(todo)} triples")
+          f"the reference agrees with the host's double fma on {len(todo) - bad} of {len(todo)} triples "
+          f"({invalid} where the host raises for an invalid operation, taken as a NaN; {overflow} where it "
+          f"raises for an overflow, taken as the infinity of the sign of the exact result)")
     return 1 if bad else 0
 
 
+def levels():
+    """The bits of every case, `STRICT_CASES` too, with `ptxas -O0` and with `-O3`, compared
+    with each other: the destination and the other components. Each run compared with the
+    reference alone does not show this where the result is a NaN, for which the reference
+    takes any NaN. Exit status 1 if a case differs where neither result is a NaN."""
+    fail, same, nan_diff = 0, 0, []
+    cases = CASES + STRICT_CASES
+    for (k, (d0, o0)), (_, (d3, o3)) in zip(observe(cases, "-O0"), observe(cases, "-O3")):
+        if d0 == d3 and o0 == o3:
+            same += 1
+            continue
+        w = 32 if k["t"] != "f64" else 64
+        lanes = [(d0 >> (32 * i)) & 0xffffffff for i in range(2)] if k["t"] == "f32x2" else [d0]
+        lanes3 = [(d3 >> (32 * i)) & 0xffffffff for i in range(2)] if k["t"] == "f32x2" else [d3]
+        f = F64 if w == 64 else F32
+        only_nans = o0 == o3 and all(x == y or (is_nan(f, x) and is_nan(f, y)) for x, y in zip(lanes, lanes3))
+        if only_nans:
+            nan_diff.append(k)
+            print(f"ok    {name(k)}: another NaN, {d0:#x} with -O0 and {d3:#x} with -O3")
+        else:
+            fail = 1
+            print(f"FAIL  {name(k)}: {d0:#x} {[hex(x) for x in o0]} with -O0, {d3:#x} {[hex(x) for x in o3]} with -O3")
+    print(f"ok    {same} of {len(cases)} cases give the same bits with -O0 and -O3; "
+          f"{len(nan_diff)} give another NaN; {len(cases) - same - len(nan_diff)} differ otherwise")
+    return fail
+
+
 def main():
+    if "--levels" in sys.argv:
+        return levels()
     opt = next((a for a in sys.argv[1:] if a.startswith("-O")), "-O0")
     record = "--record" in sys.argv
     fail, seen, fused = 0, set(), 0
