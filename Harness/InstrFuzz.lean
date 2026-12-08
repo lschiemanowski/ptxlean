@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov`, integer, floating-point, half-precision and
-mixed-precision `add`, integer `sub`, `mul` and `min`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `bra`, `call`, `fma`, `rcp`, and floating-point
+mixed-precision `add`, integer `sub`, `mul`, `min` and `max`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `bra`, `call`, `fma`, `rcp`, and floating-point
 and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
 NaNs, infinities and subnormal numbers, loads into wider registers, accesses in every
@@ -404,6 +404,26 @@ def genMinInt (pool : Pool) : Gen Stmt := do
   let a ← operand
   let b ← if ← chance 1 6 then pure a else operand
   return ins "min" mods [dst.atom, a, b] (← genGuard pool dst)
+
+/-- Integer `max` (9.7.1.14): the six scalar types, `.u16x2` and `.s16x2`, and `.relu` with
+`.s32` and `.s16x2`, before the type only (the syntax and the example of the section; for
+`max` `.relu` after the type is not PTX for the decoder). The operands as for `min`: with a
+scalar type registers of any integer or bit-size type of the size, components of the
+vector register among them (with `.u32` and `.s32`), and one time in three a constant as a
+source; with a packed type `.b32` registers and no constant. One time in six both sources
+are one operand. `.u8x4` and `.s8x4` are not generated: they need a family-specific
+target, which the module does not have (`scripts/probes/max.py` runs them). -/
+def genMaxInt (pool : Pool) : Gen Stmt := do
+  let t ← pick [u16, u32, u64, s16, s32, s64, u16x2, s16x2]
+  let relu ← if Instructions.MinMax.types2.contains t then chance 1 2 else pure false
+  let mods := if relu then ["relu", typeName t] else [typeName t]
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let operand : Gen Atom := do
+    if t.isScalar && (← chance 1 3) then .imm <$> genInt else (·.atom) <$> pick fits
+  let dst ← pick fits
+  let a ← operand
+  let b ← if ← chance 1 6 then pure a else operand
+  return ins "max" mods [dst.atom, a, b] (← genGuard pool dst)
 
 /-- `and` (9.7.9.1): the four types. The destination and the sources are registers of any
 type of the size of the instruction type, components of the vector register among them
@@ -1153,7 +1173,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("shr", 2, genShr),
     ("mulInt", 2, one genMulInt),
     ("madInt", 2, one genMadInt),
-    ("minInt", 2, one genMinInt) ]
+    ("minInt", 2, one genMinInt),
+    ("maxInt", 2, one genMaxInt) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
