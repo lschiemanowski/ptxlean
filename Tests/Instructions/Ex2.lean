@@ -217,7 +217,7 @@ example : (ex2On 13 ["approx", "f32"], ex2On 13 ["approx", "ftz", "f32"],
 /-! ### Which results `ex2.approx.f32` allows
 
 A result within two units in the last place of the correctly rounded `2^a`; the unit is the
-larger of the one there and the one at the result (`withinUlpsOf`). -/
+larger of the one there and the one at the result (`withinUlpsOfRounded`). -/
 
 open PTX.Instructions in
 /-- For an operand, whether each of the encodings is an allowed result. -/
@@ -265,11 +265,11 @@ example : (among true 0x00000001 [0x3f800000, 0x3f800001, 0x3f7fffff],
   = ([true, false, false], [true, false]) := by decide +kernel
 
 -- The top: `128 - 2^-17` gives `2^128 · (1 - 5.3 · 10^-6)`, correctly rounded `0x7f7fffa7`,
---   44 numbers below the largest; not `+Inf`.
+--   88 numbers below the largest; not `+Inf`.
 example : among false 0x42ffffff [0x7f7fffa4, 0x7f7fffa5, 0x7f7fffa9, 0x7f7fffaa, 0x7f800000]
     = [false, true, true, false, false] := by decide +kernel
 -- From 128 on `2^a` is beyond the format, and rounds to `+Inf`, which counts as `2^128`
---   (`withinUlpsOf`): `+Inf` and the four largest numbers are within two of its units.
+--   (`withinUlpsOfRounded`): `+Inf` and the four largest numbers are within two of its units.
 example : (among false 0x43000000 [0x7f800000, 0x7f7fffff, 0x7f7ffffc, 0x7f7ffffb, 0xff800000],
     among true 0x7f7fffff [0x7f800000, 0x7f7ffffc, 0x7f7ffffb])
   = ([true, true, true, false, false], [true, true, false]) := by decide +kernel
@@ -304,7 +304,18 @@ example : (among false 0xc3160000 [0x00000000, 0x00000001, 0x00000002, 0x0000000
   = ([true, true, true, false, false], [true, true, false], [true, false, false]) := by
   decide +kernel
 
-/-! ### The edges of `withinUlpsOf`
+-- A result of `ex2` is not negative: not a number of the other sign, though its magnitude is
+--   within the bound (at -149 `-2^-149` is two units from `2^-149`), and not `-0`; at -149
+--   and at -150, with `.ftz` and without, and next to 1.
+example : (among false 0xc3150000 [0x80000001, 0x80000000],
+    among true 0xc3150000 [0x80000001, 0x80000000],
+    among false 0xc3160000 [0x80000001, 0x80000000],
+    among true 0xc3160000 [0x80000001, 0x80000000],
+    among false 0x00000001 [0xbf800000, 0xbf7fffff])
+  = ([false, false], [false, false], [false, false], [false, false], [false, false]) := by
+  decide +kernel
+
+/-! ### The edges of `withinUlpsOfRounded`
 
 The test of `Instructions/Floats.lean` from a value already rounded, at a zero, an infinity
 and a NaN. -/
@@ -312,13 +323,22 @@ and a NaN. -/
 open PTX.Instructions in
 example : ([FVal.zero false, .zero true, .finite (pow2 (-149)), .finite (2 * pow2 (-149)),
       .finite (3 * pow2 (-149)), .finite (-pow2 (-149))].map
-      (withinUlpsOf .binary32 2 false (.zero false)),
-    [FVal.zero false, .finite (pow2 (-149))].map (withinUlpsOf .binary32 2 true (.zero false)),
-    [FVal.nan, .zero false].map (withinUlpsOf .binary32 2 false .nan),
+      (withinUlpsOfRounded .binary32 2 false (.zero false)),
+    [FVal.zero false, .finite (pow2 (-149))].map
+      (withinUlpsOfRounded .binary32 2 true (.zero false)),
+    [FVal.nan, .zero false].map (withinUlpsOfRounded .binary32 2 false .nan),
     [FVal.inf true, .inf false, .finite (-FloatFormat.binary32.maxFinite)].map
-      (withinUlpsOf .binary32 1 false (.inf true)))
+      (withinUlpsOfRounded .binary32 1 false (.inf true)))
   = ([true, false, true, true, false, false], [true, false], [true, false],
      [true, false, true]) := by decide +kernel
+
+open PTX.Instructions in
+-- The sign of the rounded value: of a number, and of an infinity.
+example : ([FVal.finite (pow2 (-149)), .zero false, .finite (-pow2 (-149)), .zero true].map
+      (withinUlpsOfRounded .binary32 2 false (.finite (pow2 (-149)))),
+    [FVal.inf false, .finite FloatFormat.binary32.maxFinite,
+      .finite (-FloatFormat.binary32.maxFinite), .inf true].map (withinUlpsOfRounded .binary32 2 false (.inf false)))
+  = ([true, true, false, false], [true, true, false, false]) := by decide +kernel
 
 /-! ### The enclosure, by itself
 

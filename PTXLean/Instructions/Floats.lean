@@ -635,26 +635,35 @@ def rootCut (x : Rat) (p : Rat) : Ordering :=
 
 "The maximum ulp error is 2 ulp from correctly rounded result" (`ex2.approx.f32`, 9.7.3.21)
 measures from a value of the format, the correctly rounded result, and not from the exact
-value: `withinUlpsOf` takes that value, which can also be a zero or an infinity. For a
-number it is `withinUlps` (with `.ftz`, `withinUlpsFtz`) with the number as the exact value,
-so the unit is the larger of the one at it and the one at the result. The other edges:
+value: `withinUlpsOfRounded` takes that value, which can also be a zero or an infinity. For
+a number it is `withinUlps` (with `.ftz`, `withinUlpsFtz`) with the number as the exact
+value, so the unit is the larger of the one at it and the one at the result; and the result
+has the sign of the value, as the correctly rounded result of an exact value has. The other
+edges:
 
 * an infinity counts as the power of two above the largest number (`beyond`), with its
-  sign, as in `withinUlps`;
+  sign, as in `withinUlps`; so it is within the bound of the numbers near that power of two,
+  by the rule of every power of two, and they of it;
 * a zero is within the bound of a zero of the same sign, and, without `.ftz`, so is a
   number of that sign at most `k` times the smallest subnormal number: the numbers within
   `k` units of the zero, whose unit is that of the lowest binade; with `.ftz` no such
   number is a result;
-* a NaN is within the bound only of a NaN. -/
+* a NaN is within the bound only of a NaN.
 
-/-- `r` is within `k` units in the last place of `c`, a value already rounded to the format;
-with `ftz` no result is below the smallest normal number. -/
-def withinUlpsOf (fmt : FloatFormat) (k : Nat) (ftz : Bool) : FVal → FVal → Bool
+So every result has the sign of the value it is measured from: no number of the other
+sign, and no zero of the other sign. (Floating-point `div` has a test of its own for a
+reference that is a rounded value, for other edges.) -/
+
+/-- `r` is within `k` units in the last place of `c`, a value already rounded to the format,
+and has its sign; with `ftz` no result is below the smallest normal number. -/
+def withinUlpsOfRounded (fmt : FloatFormat) (k : Nat) (ftz : Bool) : FVal → FVal → Bool
   | .nan, r      => r.isNaN
-  | .finite c, r => if ftz then withinUlpsFtz fmt k c r else withinUlps fmt k c r
+  | .finite c, r =>
+    !r.isNaN && r.isNeg == decide (c < 0) &&
+      if ftz then withinUlpsFtz fmt k c r else withinUlps fmt k c r
   | .inf neg, r  =>
     let q := if neg then -beyond fmt else beyond fmt
-    if ftz then withinUlpsFtz fmt k q r else withinUlps fmt k q r
+    !r.isNaN && r.isNeg == neg && if ftz then withinUlpsFtz fmt k q r else withinUlps fmt k q r
   | .zero neg, r =>
     match r with
     | .zero n   => n == neg

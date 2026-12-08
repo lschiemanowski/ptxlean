@@ -13,7 +13,7 @@ ex2.approx{.ftz}.f32  d, a;
 | Form | | How it was checked |
 |---|---|---|
 | `ex2.approx.f32`, `ex2.approx.ftz.f32`, as a set of results | defined | against an RTX 5090: both forms on the same 1,530 operands (`scripts/probes/ex2.py`), every result of the device in the set, recorded as such in `Tests/Instructions/Ex2Vectors.lean` (3,092 rows) and checked there by the kernel; all 2^32 operands, by hand (`scripts/probes/ex2-exhaustive.c`); random programs, where the oracle is answered with the device's result |
-| sources: registers of `.f32` and `.b32`, components of a vector register, constants `0f`, `0d` and decimal | defined | the probe, for both forms; random programs |
+| sources: registers of `.f32` and `.b32`, components of a vector register, constants `0f`, `0d` and decimal | defined | the probe, for both forms; random programs, for registers, components and `0f` and `0d` constants (a decimal constant only in the probe) |
 | a component of a vector register as destination, without a guard | defined | the probe: `.x` and `.y` of a `.v2`, `.z` and `.w` of a `.v4 .f32`, a NaN and a subnormal result too; random programs |
 | a guard, with a register as destination | defined (the guard is the core's) | the probe, a guard that holds and one that does not, also with the source as destination; random programs |
 | a component of a vector register as destination under a guard | **refused** (`unsupported`): where the guard does not hold the device writes the first component into the second, third or fourth (`docs/deviations.md`, D1); the first keeps its value and is refused with the others | the probe records it, for both forms |
@@ -37,7 +37,7 @@ instruction has a set of results, `allowed`, and the oracle chooses one of them
   `2^x`. "Correctly rounded" is read as rounded to nearest, ties to even, the default of
   IEEE 754 and of the instructions with a rounding modifier; the text does not name a mode.
   The unit is the larger of the one at the correctly rounded value and the one at the
-  result (`withinUlpsOf`, `Instructions/Floats.lean`): the text does not say which, and the
+  result (`withinUlpsOfRounded`, `Instructions/Floats.lean`): the text does not say which, and the
   larger allows more, so at a power of two four numbers below are allowed and two above.
 
 **How the model knows the correctly rounded `2^x`** without the real numbers: `2^x` is not
@@ -63,12 +63,17 @@ every result the device gave.
   infinity: it counts as `2^128`, the power of two above the largest number, so `+Inf` and
   the four largest numbers are within two of its units (the unit being that of `2^128`). The
   text leaves open whether a finite result is allowed there at all; the model allows these,
-  which is the larger set. Below 128, the largest number of the format, `128 - 2^-17`, gives
-  `2^128 · (1 - 5.3 · 10^-6)`, 44 numbers below the largest: `+Inf` is not allowed there.
+  which is the larger set. This is no allowance of its own at overflow: it is the rule of
+  every power of two (the unit below it is half the one above, and the larger is taken), at
+  the power of two `2^128` that an infinity counts as. Below 128, the largest number of the
+  format, `128 - 2^-17`, gives `2^128 · (1 - 5.3 · 10^-6)`, correctly rounded `0x7f7fffa7`,
+  88 numbers below the largest: `+Inf` is not allowed there.
 * `2^x` is at most half the smallest subnormal number from `x = -150` down (`bottom`), and
   rounds to `+0` (at -150 exactly a tie, to the even `+0`). Within two units of `+0` are `+0`
-  and the two smallest subnormal numbers, positive: the result has the sign of `2^x`, so
-  `-0` is not allowed. Between -150 and -126 `2^x` is subnormal, and a unit is the smallest
+  and the two smallest subnormal numbers, positive.
+* The result has the sign of `2^x`, which is positive: no negative number and no `-0` is
+  allowed, also where its magnitude is within the bound (`withinUlpsOfRounded` asks for the
+  sign of the rounded value; at `x = -149`, `-2^-149` is two of its units from `2^-149`). Between -150 and -126 `2^x` is subnormal, and a unit is the smallest
   subnormal number.
 * "across the full range of inputs": the bound is taken for every number, subnormal
   operands among them; without `.ftz` a subnormal `x` gives `2^x` next to 1, and the bound is
@@ -94,8 +99,9 @@ an image; the reference for `RN(2^x)` there is the host's `exp2` in double preci
 of the 3,262,906,367 operands for which `RN(2^x)` is a normal number or `+Inf`,
 3,073,860,188 results are `RN(2^x)`, 106,067,572 the number below it, 978,574 the second
 number below it and 82,000,033 the number above it; of the 1,015,283,711 for which it is
-subnormal or `+0`, 1,015,137,432, 140,177, 5,063 and 1,039. The largest error against `2^x`
-is 2.055 units in the last place where `2^x` is normal (at `x = -0.0781555`), and 2.383
+subnormal or `+0`, 1,015,137,432, 140,177, 5,063 and 1,039. The largest error against `2^x`,
+over every `x` with `-150 < x < 128` (where `2^x` is a number of the format or rounds to
+one), is 2.055 units in the last place where `2^x` is normal (at `x = -0.0781555`), and 2.383
 where it is subnormal (at `x = -126.156`): the device is within two units of the correctly
 rounded result, as the text says, but not always within two units of `2^x` itself, so the
 reading of "from correctly rounded result" matters. With `.ftz` the same, and every result
@@ -245,7 +251,7 @@ def allowed (fmt : FloatFormat) (ftz : Bool) (a r : FVal) : Bool :=
     match fmt.encode? c.1, fmt.encode? c.2 with
     | some lo, some hi =>
       (List.range (hi + 1 - lo)).any fun i =>
-        withinUlpsOf fmt approxUlps ftz (fmt.decodeNat (lo + i)) r
+        withinUlpsOfRounded fmt approxUlps ftz (fmt.decodeNat (lo + i)) r
     | _, _ => false
 
 /-- The results the form may give for the bits of its operand. -/

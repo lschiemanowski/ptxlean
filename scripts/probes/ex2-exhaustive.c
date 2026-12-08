@@ -29,12 +29,15 @@
 //
 // Prints for each form how many results are allowed, how they lie relative to RN(2^x) (in
 // numbers of the format), the largest error against 2^x in units in the last place at 2^x (in
-// double precision), how many rounding decisions needed `exp2q`, and the first results that
+// double precision, over every x with -150 < x < 128, where 2^x is a number of the format or
+// rounds to one; with `.ftz` not where RN(2^x) is subnormal or +0, whose result is +0), how many rounding decisions needed `exp2q`, and the first results that
 // are not allowed. Exit status 0 if every result is allowed. It also counts the NaN results
 // that are not `0x7fffffff`.
 //
 // Observed on an RTX 5090 (target sm_120, PTX ISA 9.2, CUDA 13.2, `ptxas -O0`), 2026-12-08, in
-// 222 s: every result is allowed, and every NaN result is `0x7fffffff`. Of `ex2.approx.f32`,
+// 222 s (the counts and maxima as rerun after review round 1, with the maxima over the whole
+// range -150 < x < 128; the first run measured them over -149 < x < 127 and found the same):
+// every result is allowed, and every NaN result is `0x7fffffff`. Of `ex2.approx.f32`,
 // where RN(2^x) is a normal number or +Inf: 3,073,860,188 results are RN(2^x), 106,067,572
 // one number below, 978,574 two below, 82,000,033 one above; largest error 2.054984 ulp
 // against 2^x (a = 0xbda01000); where RN(2^x) is subnormal or +0: 1,015,137,432, 140,177, 5,063
@@ -215,7 +218,7 @@ int main(void) {
         if (is_nan(r) && r != 0x7fffffffu) othernan[ftz]++;
         uint32_t af = (ftz && is_sub(a)) ? (a & 0x80000000u) : a;
         float x = f_of(af);
-        if (!special && x > -149 && x < 127 && !is_nan(r) && !is_inf(r) && !(ftz && low)) {
+        if (!special && x > -150 && x < 128 && !is_nan(r) && !is_inf(r) && !(ftz && low)) {
           double e = ev[i];
           double err = fabs((double)f_of(r) - e) / ulp_at(e);
           if (err > worst[ftz][low]) { worst[ftz][low] = err; worst_a[ftz][low] = a; worst_r[ftz][low] = r; }
