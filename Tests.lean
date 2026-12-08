@@ -88,6 +88,7 @@ import Tests.Instructions.AddFloatVectors
 import Tests.Instructions.AddHalf
 import Tests.Instructions.AddMixed
 import Tests.Instructions.Rcp
+import Tests.Instructions.RcpResults
 import Tests.Instructions.Mul
 import Tests.Instructions.MulHalf
 import Tests.Instructions.MulHalfVectors

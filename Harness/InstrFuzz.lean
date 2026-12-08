@@ -1413,22 +1413,28 @@ def genMulCancelHalf (pool : Pool) : Gen (List Stmt) := do
     (if t.atom != d.atom || guard.isSome then
        [ins "mov" [bits] [t.atom, .imm (.int 0x3c00)]] else [])
 
-/-- A reciprocal: `rcp.approx{.ftz}.f32`, or `rcp.rnd` in single or double precision. The
-approximate form has a set of results in the model; which of them the device computed is
-read from its log (`withLog`), so nothing is replaced. After a rounded form come the two
-instructions that replace a NaN, as for `genAddFloat`. -/
+/-- A reciprocal: `rcp.approx{.ftz}.f32`, `rcp.rnd{.ftz}.f32` or `rcp.rnd.f64`. The operands
+are registers of the type or of the bit-size type of its size, with `.f32` also components of
+the vector register, as the source and as the destination; a source is a constant one time in
+four. A component as destination gets no guard: under a guard it is not defined
+(`docs/deviations.md`, D1). `.f64` gets no component: `ptxas` takes none in
+`rcp.{rz,rm,rp}.f64`, and the NaN of `rcp.rn.f64` depends on the operand. The approximate
+form has a set of results in the model; which of them the device computed is read from its
+log (`withLog`), so nothing is replaced. After a rounded form with a register as destination
+come the two instructions that replace a NaN, as for `genAddFloat`; in a component the harness
+answers the oracle with the device's NaN, `0x7fffffff` (`scripts/probes/rcp.py`). -/
 def genRcp (pool : Pool) : Gen (List Stmt) := do
   let approx ← chance 1 2
   let t ← if approx then pure f32 else pick [f32, f64]
-  let fits := pool.places.filter fun p => t.accepts p.type && !isComponent p
+  let fits := pool.places.filter fun p => t.accepts p.type && (t == f32 || !isComponent p)
   if fits.isEmpty then return [← genMov pool]
   let dst ← pick fits
-  let src : Atom ← if ← chance 3 4 then (·.atom) <$> pick fits else .imm <$> genImm t
-  let ftz ← if t == f32 then chance 1 3 else pure false
+  let src : Atom ← if ← chance 1 4 then .imm <$> genImm t else (·.atom) <$> pick fits
+  let ftz ← if t == f32 then chance 1 2 else pure false
   let mode ← if approx then pure "approx" else pick ["rn", "rz", "rm", "rp"]
   let mods := [mode] ++ (if ftz then ["ftz"] else []) ++ [typeName t]
   let rcp := ins "rcp" mods [dst.atom, src] (← genGuard pool dst)
-  if approx then return [rcp]
+  if approx || isComponent dst then return [rcp]
   let nan : ConstExpr :=
     if t == f64 then .f64Bits 0x7ff8000000000000 else .f32Bits 0x7fc00000
   return [rcp, ins "setp" ["nan", typeName t] [.ident nanPred, dst.atom, dst.atom],
@@ -2046,8 +2052,10 @@ structure Replay where
   allocated, holding zeros (`Step.frameAnswers`). A function does not read a variable
   before it has written it, and does not look at an address, so the choice does not show.
 * At an `fma` it says which NaN the result is, if it is one: the one the device gives
-  (`deviceNaN`; for `.f32x2` `0x7fffffff` in an element that is a NaN, `pairWord`). At a floating-point or mixed-precision `add` and at a rounded `rcp` it
-  says a fixed NaN, which the program replaces in the next instruction.
+  (`deviceNaN`; for `.f32x2` `0x7fffffff` in an element that is a NaN, `pairWord`). At a floating-point or mixed-precision `add` and at a rounded `rcp` with a
+  register as destination it says a fixed NaN, which the program replaces in the next
+  instruction; at a rounded `rcp` with a component as destination the device's NaN,
+  `0x7fffffff`.
 * At an approximate instruction it says the next entry of the log of the device, and the
   step is refused if the model does not allow that result.
 * At an `add` without a rounding modifier the next entry of the log is the result of the
@@ -2198,9 +2206,11 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
     | .mul f =>
       step s [if f.t == f64 then 0x7ff8000000000000 else if f.rounded then 0x7fc00000
               else 0x7fffffff] r
+    -- A NaN of a rounded `rcp` in a register is replaced at once (`genRcp`); in a
+    -- component it is not, and the answer is the device's single-precision NaN.
     | .rcp f =>
       match f.mode with
-      | .rounded _ => step s [if f.t == f64 then 0x7ff8000000000000 else 0x7fc00000] r
+      | .rounded _ => step s [if f.t == f64 then 0x7ff8000000000000 else 0x7fffffff] r
       | .approx =>
         if !runs then step s [] r
         else

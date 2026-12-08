@@ -179,6 +179,16 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     with the others kept, and with the guard false `v.x` keeps its value. A scalar
     destination keeps its value where the guard is false, also where it is the source.
     `sqrt.{rz,rm,rp}.f64` takes no component (section 4).
+  - `rcp` (9.7.3.13; 2026-12-08, with `ptxas -O0`): `@q rcp.t v.y, a` with `q` false leaves
+    the value of `v.x` in `v.y`, for `rcp.approx.f32`, `rcp.approx.ftz.f32`, `rcp.rn.f32`,
+    `rcp.rz.ftz.f32` and `rcp.rm.f32` with a `.v2 .f32` register, and in `v.z` and `v.w` of a
+    `.v4 .f32` register with the same five, and for `rcp.rn.f64` with a `.v2 .f64` register,
+    also where the result would be a NaN (`scripts/probes/rcp.py`). Each component starts with
+    a value of its own, so the value written is that of `v.x`, and not of another component.
+    With the guard true the reciprocal is written to the component, with the others kept, and
+    with the guard false `v.x` keeps its value; without a guard the reciprocal is written,
+    with the others kept. A scalar destination keeps its value where the guard is false, also
+    where it is the source. `rcp.{rz,rm,rp}.f64` takes no component (section 4).
   - `selp` (2026-12-08, with `ptxas -O0` and with the optimizer on): `@q selp.t v.y, a, b, c`
     with `q` false leaves the value of `v.x` in `v.y`, for each of the eleven types, with
     `c` true and with `c` false, with a `.v2` register of the type and of each other type
@@ -1068,6 +1078,15 @@ example in Lean, and the core rejects the module:
   (`sqrt-function`, `sqrt-kernel`); and a single-precision constant for `sqrt.rnd.f64`, whose
   32 bits the device reads extended with zeros (`sqrt-single-constant-f64`;
   `scripts/probes/sqrt.py`).
+- `scripts/probes/instructions.sh`, on `rcp` (9.7.3.13): `.approx` twice
+  (`rcp-approx-twice`, `rcp-approx-ftz-approx`); `.ftz` with a rounding modifier in double
+  precision (`rcp-f64-ftz`); the modifiers in another order than the syntax's, `.approx` or
+  `.rnd`, `.ftz`, the type (`rcp-modifier-order`, `rcp-type-first`, `rcp-ftz-after-type`,
+  `rcp-ftz-before-rounding`, `rcp-rounding-after-type`, `rcp-reversed`,
+  `rcp-f64-rounding-after-type`); `.pred` as a modifier (`rcp-pred-modifier`); the name of a
+  device function or of the kernel as the source (`rcp-function`, `rcp-kernel`); and a
+  single-precision constant for `rcp.rnd.f64`, whose 32 bits the device reads extended with
+  zeros (`rcp-single-constant-f64`; `scripts/probes/rcp.py`, `STRICT_CASES`).
 
 - `scripts/probes/gating.py`, on versions: `cp.async` with `.shared::cta` under PTX 7.0
   to 7.7, where "support for sub-qualifier `::cta` introduced in PTX ISA version 7.8"
@@ -1134,6 +1153,14 @@ reaches a device, so a decoder rejects them too:
   space", `sqrt-f64-directed-function`). `sqrt.rn.f64` and the single-precision forms take a
   component. Seen by hand and not a probe yet: `rcp.rm.f64` and `div.rm.f64` stop at a
   component in the same way. `Sqrt.parse` has this rule;
+- a component of a vector register as an operand of `rcp.rz.f64`, `rcp.rm.f64` and
+  `rcp.rp.f64`, as the destination or as the source, without a guard and under a guard that
+  holds or is negated, with `.v2 .f64` and `.v2 .b64` registers (`instructions.sh`,
+  `rcp-f64-directed-component-source` and the four after it): "Parsing error near '.x'", as
+  for `sqrt`, and the name of a function as their source is refused
+  (`rcp-f64-directed-function`). `rcp.rn.f64` and the single-precision forms, with each
+  rounding modifier and with `.approx`, take a component, of a `.v2` and of a `.v4 .f32`
+  register. `Rcp.parse` has this rule;
 - the comparisons `lo`, `ls`, `hi` and `hs` of `setp` with a signed, bit or floating-point
   type. The spec says they "may be used instead of" `lt`, `le`, `gt`, `ge` "for unsigned
   values" and does not exclude them elsewhere (`instructions.sh`, `setp-lo-s32` and the

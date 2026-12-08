@@ -1623,19 +1623,34 @@ probe bra-unknown-label            err 'bra Lx;'
 probe opcode-not-defined                 ok  'brkpt;'
 probe opcode-unknown                     err 'frobnicate.u32 %r, %r;'
 
-## rcp (9.7.3.13)
+## rcp (9.7.3.13); examples in Tests/Instructions/Rcp.lean
 
 probe rcp-approx                         ok  'rcp.approx.f32 %f, %f;'
 probe rcp-approx-ftz                     ok  'rcp.approx.ftz.f32 %f, %f;'
-probe rcp-modifier-order                 ok  'rcp.ftz.approx.f32 %f, %f;'
-probe rcp-type-first                     ok  'rcp.f32.approx %f, %f;'
 probe rcp-rn                             ok  'rcp.rn.f32 %f, %f;'
 probe rcp-rz                             ok  'rcp.rz.f32 %f, %f;'
 probe rcp-rm                             ok  'rcp.rm.f32 %f, %f;'
 probe rcp-rp                             ok  'rcp.rp.f32 %f, %f;'
 probe rcp-rn-ftz                         ok  'rcp.rn.ftz.f32 %f, %f;'
+probe rcp-rm-ftz                         ok  'rcp.rm.ftz.f32 %f, %f;'
 probe rcp-f64                            ok  'rcp.rn.f64 %fd, %fd;'
 probe rcp-f64-rz                         ok  'rcp.rz.f64 %fd, %fd;'
+probe rcp-f64-rm                         ok  'rcp.rm.f64 %fd, %fd;'
+probe rcp-f64-rp                         ok  'rcp.rp.f64 %fd, %fd;'
+# STRICTER: the syntax of the section has the modifiers in the order `.approx` or `.rnd`, `.ftz`, the type
+probe rcp-modifier-order                 ok  'rcp.ftz.approx.f32 %f, %f;'
+# STRICTER
+probe rcp-type-first                     ok  'rcp.f32.approx %f, %f;'
+# STRICTER
+probe rcp-ftz-after-type                 ok  'rcp.approx.f32.ftz %f, %f;'
+# STRICTER
+probe rcp-ftz-before-rounding            ok  'rcp.ftz.rn.f32 %f, %f;'
+# STRICTER
+probe rcp-rounding-after-type            ok  'rcp.f32.rz %f, %f;'
+# STRICTER
+probe rcp-reversed                       ok  'rcp.f32.ftz.rp %f, %f;'
+# STRICTER
+probe rcp-f64-rounding-after-type        ok  'rcp.f64.rm %fd, %fd;'
 # STRICTER: the syntax of the spec has no `.ftz` on `rcp.rnd.f64`
 probe rcp-f64-ftz                        ok  'rcp.rn.ftz.f64 %fd, %fd;'
 # one of `.approx` and a rounding modifier is required (PTX 1.4 and later)
@@ -1648,33 +1663,59 @@ probe rcp-approx-ftz-f64                 ok  'rcp.approx.ftz.f64 %fd, %fd;'
 probe rcp-approx-rounded                 err 'rcp.approx.rn.f32 %f, %f;'
 # STRICTER: the syntax of the spec has `.approx` once
 probe rcp-approx-twice                   ok  'rcp.approx.approx.f32 %f, %f;'
+# STRICTER
+probe rcp-approx-ftz-approx              ok  'rcp.approx.ftz.approx.f32 %f, %f;'
 probe rcp-ftz-twice                      err 'rcp.approx.ftz.ftz.f32 %f, %f;'
+probe rcp-rn-ftz-twice                   err 'rcp.rn.ftz.ftz.f32 %f, %f;'
 probe rcp-rounding-twice                 err 'rcp.rn.rn.f32 %f, %f;'
 probe rcp-two-roundings                  err 'rcp.rn.rz.f32 %f, %f;'
+probe rcp-rna                            err 'rcp.rna.f32 %f, %f;'
 probe rcp-approx-sat                     err 'rcp.approx.sat.f32 %f, %f;'
 probe rcp-rn-sat                         err 'rcp.rn.sat.f32 %f, %f;'
 probe rcp-full                           err 'rcp.full.f32 %f, %f;'
+probe rcp-relu                           err 'rcp.approx.relu.f32 %f, %f;'
 probe rcp-f16                            err 'rcp.rn.f16 %fh, %fh;'
 probe rcp-integer-type                   err 'rcp.approx.u32 %r, %r;'
+probe rcp-bits-type                      err 'rcp.approx.b32 %br, %br;'
 probe rcp-f32x2                          err 'rcp.approx.f32x2 %bd, %bd;'
+probe rcp-type-twice                     err 'rcp.approx.f32.f32 %f, %f;'
 probe rcp-bits-registers                 ok  'rcp.approx.f32 %br, %br;'
 probe rcp-bits-source                    ok  'rcp.approx.f32 %f, %br;'
+probe rcp-f64-bits                       ok  'rcp.rm.f64 %bd, %bd;'
 probe rcp-integer-destination            err 'rcp.approx.f32 %r, %f;'
 probe rcp-integer-source                 err 'rcp.approx.f32 %f, %r;'
 probe rcp-double-source                  err 'rcp.approx.f32 %f, %fd;'
 probe rcp-double-destination             err 'rcp.approx.f32 %fd, %f;'
+probe rcp-f64-single-source              err 'rcp.rn.f64 %fd, %f;'
 probe rcp-constant                       ok  'rcp.approx.f32 %f, 2.0;'
 probe rcp-hex-constant                   ok  'rcp.approx.f32 %f, 0f40000000;'
 probe rcp-double-constant                ok  'rcp.approx.f32 %f, 0d4000000000000000;'
 probe rcp-integer-constant               err 'rcp.approx.f32 %f, 2;'
-# STRICTER: a single-precision constant where a double is expected
+# STRICTER: a single-precision constant where a double is expected; such a constant keeps its 32-bit value (4.5.2)
 probe rcp-single-constant-f64            ok  'rcp.rn.f64 %fd, 0f40000000;'
 probe rcp-constant-f64                   ok  'rcp.rn.f64 %fd, 2.0;'
+probe rcp-hex-constant-f64               ok  'rcp.rp.f64 %fd, 0d4000000000000000;'
 probe rcp-component-source               ok  'rcp.approx.f32 %f, %vb.x;'
-# PART: not compared with the device (D1, D2)
 probe rcp-component-destination          ok  'rcp.approx.f32 %vb.x, %f;'
-# PART
 probe rcp-rounded-component-destination  ok  'rcp.rn.f32 %vb.x, %f;'
+probe rcp-component-destination-v4       ok  'rcp.rz.ftz.f32 %vf.w, %f;'
+probe rcp-directed-component-source      ok  'rcp.rm.f32 %f, %vf.z;'
+probe rcp-f64-component-destination      ok  'rcp.rn.f64 %vd.y, %fd;'
+probe rcp-f64-component-source           ok  'rcp.rn.f64 %fd, %vd.x;'
+# `ptxas` takes no component of a vector register in `rcp.{rz,rm,rp}.f64`, as destination or as source, guarded or not; the model follows it
+probe rcp-f64-directed-component-source  err 'rcp.rm.f64 %fd, %vd.x;'
+probe rcp-f64-directed-component-destination err 'rcp.rz.f64 %vd.y, %fd;'
+probe rcp-f64-directed-bits-component    err 'rcp.rp.f64 %vd.x, %bd;'
+probe rcp-f64-directed-guard-component-destination err '@%p rcp.rm.f64 %vd.x, %fd;'
+probe rcp-f64-directed-guard-component-source err '@!%p rcp.rp.f64 %fd, %vd.y;'
+probe rcp-f64-directed-constant          ok  'rcp.rm.f64 %fd, 2.0;'
+probe rcp-f64-directed-guard             ok  '@%p rcp.rz.f64 %fd, %fd;'
+# DEVICE: D1. Under a guard that does not hold the device writes the first component into the second (`scripts/probes/rcp.py`).
+probe rcp-guard-component                ok  '@%p rcp.approx.f32 %vb.y, %f;'
+# DEVICE: D1. The first component keeps its value on the device, and is refused with the others (`Sem.guardSafe`).
+probe rcp-guard-component-first          ok  '@!%p rcp.rn.f32 %vb.x, %f;'
+# DEVICE: D1
+probe rcp-f64-guard-component            ok  '@%p rcp.rn.f64 %vd.y, %fd;'
 probe rcp-vector                         err 'rcp.approx.f32 %f, %vb;'
 probe rcp-bucket                         err 'rcp.approx.f32 _, %f;'
 probe rcp-special-register               err 'rcp.approx.f32 %f, %laneid;'
@@ -1683,10 +1724,16 @@ probe rcp-one-operand                    err 'rcp.approx.f32 %f;'
 probe rcp-three-operands                 err 'rcp.approx.f32 %f, %f, %f;'
 probe rcp-address-operand                err 'rcp.approx.f32 %f, [g];'
 probe rcp-variable                       err 'rcp.approx.f32 %f, g;'
+# STRICTER: the name of a device function as a source; the spec has it in `call` and `mov` (6.4.4)
+probe rcp-function                       ok  'rcp.approx.f32 %f, inc;'
+# STRICTER: the name of the kernel
+probe rcp-kernel                         ok  'rcp.rn.f64 %fd, k;'
+probe rcp-f64-directed-function          err 'rcp.rm.f64 %fd, inc;'
+# STRICTER: `.pred` as a modifier, which the syntax does not have
+probe rcp-pred-modifier                  ok  'rcp.approx.pred.f32 %f, %f;'
 probe rcp-guard                          ok  '@%p rcp.approx.f32 %f, %f;'
-# PART
-probe rcp-guard-component                ok  '@%p rcp.approx.f32 %vb.y, %f;'
-# PART
+probe rcp-negated-guard                  ok  '@!%p rcp.rn.f32 %f, %f;'
+# PART: 9.7.3.14
 probe rcp-approx-ftz-f64-bits            ok  'rcp.approx.ftz.f64 %bd, %bd;'
 probe rcp-approx-ftz-f64-integer         err 'rcp.approx.ftz.f64 %fd, %d;'
 # PART

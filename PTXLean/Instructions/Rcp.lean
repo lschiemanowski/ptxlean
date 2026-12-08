@@ -5,16 +5,42 @@ public import PTXLean.Instructions.Floats
 /-!
 # `rcp` (9.7.3.13)
 
-**Status: pilot, defined in part.**
+```
+rcp.approx{.ftz}.f32  d, a;  // fast, approximate reciprocal
+rcp.rnd{.ftz}.f32     d, a;  // IEEE 754 compliant rounding
+rcp.rnd.f64           d, a;  // IEEE 754 compliant rounding
 
-| Defined | Not defined (decodes as `unsupported`) |
-|---|---|
-| `rcp.approx{.ftz}.f32`; `rcp.rnd{.ftz}.f32` and `rcp.rnd.f64` with the four rounding modes; the source is a register, a component of a vector register or a constant | `rcp.approx.ftz.f64` (9.7.3.14), which is an instruction of its own; a component of a vector register as destination |
+.rnd = { .rn, .rz, .rm, .rp };
+```
+
+| Form | | How it was checked |
+|---|---|---|
+| `rcp.rnd{.ftz}.f32`: the eight forms with a rounding modifier (`Mode.rounded`) | defined | against an RTX 5090: each form on the same 156 operands (`scripts/probes/rcp.py`), the results recorded in `Tests/Instructions/RcpResults.lean` (2,275 rows for the fourteen forms) and checked there by the kernel; the pilot's table, `Tests/Instructions/RcpVectors.lean` (4,965 operands, six of the eight forms; checked by `Tests/Instructions/RcpGpu.lean`); in random programs (`lake exe instrfuzz`) |
+| `rcp.rnd.f64`: four forms | defined | the same, on 155 double-precision operands; the pilot's table, 2,418 operands |
+| `rcp.approx{.ftz}.f32`: two forms (`Mode.approx`) | defined, as a set of results | the probe: every result of the device is in the set, on the same 156 operands and the kinds of operand below, recorded as such in `Tests/Instructions/RcpResults.lean`; the pilot's table; all 2^32 operands, by hand (`scripts/probes/rcp-exhaustive.c`); random programs, where the oracle is answered with the device's result |
+| sources: registers of the type or of the bit-size type of its size, components of a vector register, constants `0f`, `0d` and decimal | defined | the probe, for seven forms (both approximate ones, `rcp.rn.f32`, `rcp.rz.ftz.f32`, `rcp.rm.f32`, `rcp.rn.f64`, `rcp.rp.f64`, the last without components); random programs |
+| a component of a vector register as destination, without a guard | defined | the probe: `.x` and `.y` of a `.v2`, `.z` and `.w` of a `.v4 .f32`, a NaN result too, each other component starting with a value of its own and keeping it; random programs (`.f32`) |
+| a guard, with a register as destination | defined (the guard is the core's) | the probe, a guard that holds and one that does not, also with the source as destination; random programs |
+| a component of a vector register as destination under a guard | **refused** (`unsupported`): where the guard does not hold the device writes the first component into the second, third or fourth (`docs/deviations.md`, D1); the first keeps its value and is refused with the others | the probe records it, for six forms |
+| `rcp.{rz,rm,rp}.f64` with a component of a vector register as destination or as source, guarded or not | invalid | `ptxas` rejects it ("Parsing error near '.x'"), as for `sqrt`. The text of the spec does not exclude it; the model follows `ptxas` (`docs/deviations.md`, section 4) |
+| `rcp.approx.ftz.f64` | **refused** (`unsupported`) | it is section 9.7.3.14, a unit of its own, and not a form of the syntax of this section; the sweep of 9.7.3.13 does not count it |
+| `.approx` with `.f64` but without `.ftz`; neither `.approx` nor a rounding modifier, or both; `.rna`; `.ftz` twice; two rounding modifiers; `.sat`, `.relu`, `.full`, `.cc`; another type | invalid | `ptxas` rejects each |
+| the modifiers in another order than the syntax's, `.approx` or `.rnd`, `.ftz`, the type | invalid (`STRICTER`) | `ptxas` accepts every order tried (`units/9.7.3.13.marks`) |
+| `.approx` twice; `.ftz` with `rcp.rnd.f64`; `.pred` as a modifier; the name of a device function or of the kernel as the source; a single-precision constant (`0f`) for `.f64` | invalid (`STRICTER`) | `ptxas` accepts them; the syntax of the section, 4.5.2 and 6.4.4 do not. The device reads such a constant in `rcp.rnd.f64` as its 32 bits extended with zeros (the probe) |
+| a special register as the source | invalid | the spec says it: special registers are read by `mov` or `cvt`; `ptxas` rejects it |
+| the bit bucket as destination | invalid | `ptxas` is narrower than the text here, and the model follows it |
 
 **With a rounding modifier** `rcp` is the reciprocal "with IEEE 754 compliant rounding":
 the exact `1 / a` on the value the encoding stands for (`FVal.div`), rounded once in the
 mode the instruction names. That is `value`, a function of the operand. If it is a NaN,
-the oracle chooses which (`Instructions/Floats.lean`).
+the oracle chooses which (`Instructions/Floats.lean`). The reciprocal of a number of the
+format is never a tie (it is a midpoint only for a power of two whose reciprocal is half the
+smallest subnormal number, and none is a number of the format); the probe has the operands
+whose reciprocals come nearest a midpoint, and those nearest a number of the format.
+
+**The table of the section** for the special operands: `-Inf` gives `-0`, `-0` gives
+`-Inf`, `+0` gives `+Inf`, `+Inf` gives `+0`, a NaN a NaN. `FVal.div` has it, and so has
+`allowed`.
 
 **`rcp.approx.f32`** "implements a fast approximation to reciprocal. The maximum ulp error
 is 1 across the full range of inputs." The spec gives a bound and not a result, so the
@@ -23,40 +49,84 @@ instruction has a set of results, `allowed`, and the oracle chooses one of them:
 * for a NaN, a NaN; for an infinity, the zero of its sign; for a zero, the infinity of its
   sign (the table of the spec);
 * for any other operand, a result within one unit in the last place of the exact `1 / a`
-  (`withinUlps`, which says what that means at a power of two, at zero and at infinity).
+  (`withinUlps`, which says what that means at a power of two, at zero and at infinity: the
+  unit is the larger of the one at `1 / a` and the one at the result, an infinity counts as
+  `2^128`, a zero or an infinity has the sign of `1 / a`).
+
+So the set has no result of the other sign: a number of the other sign is farther from
+`1 / a` than its own size and than `|1 / a|`, each more than a unit at itself, and a zero is
+allowed only where `|1 / a|` is at most the smallest subnormal number, which no reciprocal
+is (`|1 / a|` is above `2^-128`). Where the exact result is an
+infinity, the reciprocal of a zero, the table allows that infinity alone. Where it is a
+number beyond the format, the reciprocal of a subnormal number of at most `2^-128`, the infinity
+is allowed, and the largest number only if `1 / a` is within one unit of it, which
+`withinUlps` measures as though the exponent had no upper bound: at `2^-128`, whose
+reciprocal is `2^128`, both are allowed (`Tests/Instructions/Rcp.lean` has these as
+examples).
 
 The instruction always asks the oracle, also where one result is allowed. A statement
 about a program with `rcp.approx` is a statement about every allowed result.
 
 **`.ftz`** "flushes subnormal inputs and results to sign-preserving zero": a subnormal
-operand is a zero, so its reciprocal is an infinity. A rounded result is flushed as for
-`fma` (`roundFtz`). An approximate result is not subnormal, and is a zero where a
-subnormal number would be allowed (`withinUlpsFtz`).
+operand is a zero, so its reciprocal is the infinity of its sign. A rounded result is
+flushed as for `fma` (`roundFtz`): after rounding with no lower bound on the exponent. For
+`rcp` that is the same as by the exact value: the reciprocal of the number after `2^126` is
+about `2^-149` below `2^-126`, two units of the precision of the format there, so no
+rounding brings it up to `2^-126`. An approximate result is not subnormal, and is
+the zero of the sign of `1 / a` where a subnormal number would be allowed
+(`withinUlpsFtz`), that is where `|1 / a| ≤ 2^-126`; not a zero of the other sign.
 
-What an RTX 5090 does (`scripts/probes/rcp-exhaustive.c`, all 2^32 operands, with and
-without `.ftz`): every result is allowed; about 87 of 100 are the correctly rounded
-reciprocal, the others its neighbour above or below. The model does not have that
-function: another device may have another.
+**What an RTX 5090 does.** On every operand of the probe, every recorded row and every
+operand of the pilot's table the device gives a result of the set; the largest error the
+probe saw where the result is a number is printed by it as an observation. On all 2^32
+operands (`scripts/probes/rcp-exhaustive.c`, with and without `.ftz`, the module assembled
+by `ptxas -O0` and loaded as an image, run by hand on 2026-12-08) every result is allowed; of
+the 4,278,190,082 operands that are numbers or infinities or zeros, `rcp.approx.f32` gives
+the correctly rounded reciprocal for 3,711,541,618, the number below it for 192,272,544 and
+the number above it for 374,375,920 (`.ftz`: 3,719,494,994, 188,860,392 and 369,834,696); the
+largest error where the result is a number is 0.985 units in the last place at `1/a` (at
+`0x7e81dfff`, whose reciprocal is subnormal), with `.ftz` 0.975 (at `0x0081cfff`). The pilot's
+run, with the text handed to the driver, had the same counts. The model does not have that
+function: another device may have another. A single-precision NaN
+result is `0x7fffffff` in every case of the probe and on all 2^32 operands of `rcp.approx`; a double-precision one is, for a NaN
+operand, that NaN made quiet. The model leaves the NaN to the oracle.
 
-Each form names what it needs beyond its type: `rcp.rnd.f32` "requires `sm_20` or
-higher", and so does `rcp.f64` with `.rz`, `.rm` or `.rp`; `rcp.rn.f64` needs what `.f64`
-needs, and `rcp.approx.f32` is "supported on all target architectures".
+**What the random programs show.** The harness of the fuzzer answers the oracle as the
+device does (`Harness/InstrFuzz.lean`, "The oracle"): the module for the GPU logs the result
+of every `rcp.approx` that runs, the model is run with that log as the answers, and a result
+the model does not allow stops the comparison. So random programs with `rcp.approx` show
+that each result the device computed there is one the model allows, and that the registers
+and the memory agree at the end of the program; a value overwritten in between is not
+compared. A NaN of a rounded form in a register is replaced at once by a fixed NaN, and in a
+component the harness answers with `0x7fffffff`.
 
-Follows `ptxas` where it is narrower than the text of the spec: a special register is not
-a source, and the bit bucket is not a destination. Stricter than `ptxas`, which accepts
-`.approx` twice and `.ftz` with `rcp.rnd.f64`. One of `.approx` and a rounding modifier
-is required (PTX 1.4 and later).
+**Versions and targets.** "`rcp.f32` and `rcp.f64` introduced in PTX ISA version 1.0.
+`rcp.rn.f64` and explicit modifiers `.approx` and `.ftz` were introduced in PTX ISA version
+1.4. General rounding modifiers were added in PTX ISA version 2.0." "`rcp.approx.f32`
+supported on all target architectures. `rcp.rnd.f32` requires `sm_20` or higher.
+`rcp.rn.f64` requires `sm_13` or higher, or `.target map_f64_to_f32`.
+`rcp.{rz,rm,rp}.f64` requires `sm_20` or higher." So `rcp.rnd.f32` names `roundedFeature`
+and `rcp.{rz,rm,rp}.f64` `directedFeature`, both PTX 2.0 and `sm_20`
+(`Instructions/Features.lean`); `rcp.rn.f64` needs what `.f64` needs (`sm_13`), and
+`rcp.approx.f32` nothing but its type. "For PTX ISA version 1.4 and later, one of `.approx`
+or `.rnd` is required"; the project's range is PTX 7.0 to 9.5, so the decoder requires one
+always, and the defaults of PTX 1.0 to 1.3 are not modelled. Single precision on `sm_1x`
+"flushes subnormal inputs and results to sign-preserving zero": that is a target below the
+floor of the model's semantics (`sm_70`). `map_f64_to_f32` is not modelled
+(`Instructions/Features.lean`).
 
-A component of a vector register as destination is not defined, because writes to a
-component by other instructions do not always do on the device what the spec says
-(`docs/deviations.md`, D1 and D2), and this one was not compared with it.
+**The order of the modifiers** is that of the syntax: `.approx` or the rounding modifier,
+`.ftz`, the type. `rcp.approx.ftz.f64` of 9.7.3.14 has the same order, and another order of
+it is invalid as well; written in its order it decodes as before, `unsupported`.
 
-Checked: the decoder against `ptxas` (`scripts/probes/instructions.sh`, with an example
-for each probe in `Tests/Instructions/Rcp.lean`); `allowed` and `value` against an
-RTX 5090 (`Tests/Instructions/RcpGpu.lean`), and the device against the set of allowed
-results for every operand (`scripts/probes/rcp-exhaustive.c`); the program on random
-programs (`lake exe instrfuzz`), where the oracle is answered with what the device
-computed.
+The model is of a module assembled with `ptxas -O0`. The pilot's table
+(`scripts/probes/rcp-vectors.py`) was computed from the text handed to the driver, which
+compiles it with its own settings; the probe, the recorded rows, the exhaustive program and
+the fuzzer use `ptxas -O0`.
+
+Checked besides: the decoder against `ptxas` (`scripts/probes/instructions.sh`, with an
+example for each probe in `Tests/Instructions/Rcp.lean`) and by the sweep
+(`scripts/sweep.py`).
 -/
 
 @[expose] public section
@@ -96,8 +166,22 @@ def Form.typed (f : Form) : Bool :=
   types.contains f.t && (f.mode != .approx || f.t == .f32) && Sem.canWrite f.t f.dst &&
     Sem.canRead f.t f.a
 
+/-- The place of a modifier in the syntax of the section, `rcp.approx{.ftz}.f32`,
+`rcp.rnd{.ftz}.f32`, `rcp.rnd.f64`: `.approx` or the rounding modifier, `.ftz`, then the
+type. (`rcp.approx.ftz.f64` of 9.7.3.14 has the same order.) -/
+def rank (m : String) : Nat :=
+  if m == "approx" || (roundings.lookup m).isSome then 0 else if m == "ftz" then 1 else 2
+
+/-- The modifiers are in the order of the syntax. -/
+def inOrder (mods : List String) : Bool :=
+  (mods.zip mods.tail).all fun (a, b) => rank a ≤ rank b
+
 /-- Which form an instruction is, if it is one that is defined. Everything that makes an
-instruction invalid is tested before anything that makes it not defined. -/
+instruction invalid is tested before anything that makes it not defined.
+
+A component of a vector register as destination is defined without a guard. Under a guard
+it is not: where the guard does not hold the device writes the first component into the
+others (`docs/deviations.md`, D1). -/
 def parse (i : LInstr) : Except DecodeError Form :=
   let rnds := i.mods.filterMap (roundings.lookup ·)
   let has (m : String) : Bool := i.mods.contains m
@@ -106,6 +190,8 @@ def parse (i : LInstr) : Except DecodeError Form :=
   else if rnds.length > 1 then invalid "rcp: more than one rounding modifier"
   else if has "approx" == !rnds.isEmpty then
     invalid "rcp: one of .approx and a rounding modifier is required"
+  else if !inOrder i.mods then
+    invalid "rcp: the modifiers are not in the order of the syntax: .approx or .rnd, .ftz, the type"
   else
     match names, i.operands.mapM atom? with
     | [name], some [dst, a] =>
@@ -120,8 +206,12 @@ def parse (i : LInstr) : Except DecodeError Form :=
         else if !(isRegister dst && Sem.canWrite t dst && isValue a && Sem.canRead t a) then
           invalid "rcp: an operand does not fit the type"
         else if t == .f64 && has "approx" then unsupported "rcp.approx.ftz.f64"
-        else if !Sem.guardSafe dst then
-          unsupported "rcp: a component of a vector register as destination"
+        -- `ptxas` takes no component of a vector register in `rcp.{rz,rm,rp}.f64`, as
+        -- destination or as source ("Parsing error near '.x'").
+        else if t == .f64 && rnds != [.rn] && !(Sem.guardSafe dst && Sem.guardSafe a) then
+          invalid "rcp.{rz,rm,rp}.f64: ptxas takes no component of a vector register"
+        else if i.guarded && !Sem.guardSafe dst then
+          unsupported "rcp: a guarded write to a component of a vector register"
         else
           match rnds with
           | [rnd] => .ok ⟨.rounded rnd, has "ftz", t, dst, a⟩
