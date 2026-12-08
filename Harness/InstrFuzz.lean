@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov`, integer, floating-point, half-precision and
-mixed-precision `add`, integer `sub` and `mul`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `bra`, `call`, `fma`, `rcp`, and floating-point
+mixed-precision `add`, integer `sub`, `mul`, `div` and `min`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `selp`, `bra`, `call`, `fma`, `rcp`, and floating-point
 and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
 NaNs, infinities and subnormal numbers, loads into wider registers, accesses in every
@@ -46,7 +46,7 @@ variables and the same instructions. A program accesses five areas of 64 bytes: 
 whose address it loads from the kernel parameter. It first gives every byte of the four
 writable areas and every register a value. The module for the model ends in `ret`. The
 one for the GPU at the end stores every register and the three arrays into the host
-buffer; the model does not run that part (it needs `selp`, which is not defined yet).
+buffer; the model does not run that part.
 The model runs through `link`, `Machine.init` and `Step.thread`, step by step until the
 thread is at the final `ret`, and its registers and memory are then compared with the
 bytes of the buffer.
@@ -357,6 +357,33 @@ def genMulInt (pool : Pool) : Gen Stmt := do
   let b ← if ← chance 1 6 then pure a else operand
   return ins "mul" [mode, typeName t] [dst.atom, a, b] (← genGuard pool dst)
 
+/-- Integer `mad` (9.7.1.4): the three modes and the six types, `.wide` with the four types
+of 16 and 32 bits, and `mad.hi.sat.s32`, which is chosen for one `mad.hi.s32` in two. `a`
+and `b` are registers of any integer or bit-size type of the size of the instruction type,
+and `c` and the destination such registers of the type of the destination, twice as wide
+for `.wide`; components of the vector register among them (with the 32-bit types). A source
+is one time in three a constant: an edge of a type or any integer, negated at times, of which
+the instruction reads the low bits. One time in six `b` is `a`, and one time in six `c` is
+the destination, as in the example of the section (`mad.lo.s32 r,p,q,r;`). `.sat` gets no
+component of a vector register as destination: that form is not defined
+(`docs/deviations.md`, D2). -/
+def genMadInt (pool : Pool) : Gen Stmt := do
+  let t ← pick Instructions.IntArith.types
+  let mode ← pick (if Instructions.IntArith.wideTypes.contains t then ["hi", "lo", "wide"]
+                   else ["hi", "lo"])
+  let dt := if mode == "wide" then Instructions.IntArith.wideType t else t
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let dsts := pool.places.filter fun p => dt.accepts p.type
+  let operand (ps : List Place) : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick ps else .imm <$> genInt
+  let sat ← if t == s32 && mode == "hi" then chance 1 2 else pure false
+  let dst ← pick (if sat then dsts.filter (!isComponent ·) else dsts)
+  let a ← operand fits
+  let b ← if ← chance 1 6 then pure a else operand fits
+  let c ← if ← chance 1 6 then pure dst.atom else operand dsts
+  let mods := if sat then [mode, "sat", typeName t] else [mode, typeName t]
+  return ins "mad" mods [dst.atom, a, b, c] (← genGuard pool dst)
+
 /-- The low bits of a constant an instruction of type `t` reads, as the core reads it. -/
 def constBits (t : DataType) (e : ConstExpr) : Option Nat :=
   (e.eval.bind (·.toBits? t)).map (·.toNat)
@@ -421,6 +448,29 @@ def genDivInt (pool : Pool) : Gen (List Stmt) := do
       if constBits t e == some (2 ^ w - 1) && !known then return [mk a (.imm (.int 7))]
       else return [mk a b]
     | _ => return [ins "and" [bits] [b, b, .imm (.un .neg (.int 3))], mk a b]
+
+/-- Integer `min` (9.7.1.13): the six scalar types, `.u16x2` and `.s16x2`, and `.relu` with
+`.s32` and `.s16x2`, before the type or after it. With a scalar type the sources are
+registers of any integer or bit-size type of the size of the instruction type, components
+of the vector register among them (with `.u32` and `.s32`), and one time in three a
+constant: an edge of a type or any integer, negated at times, of which the instruction
+reads the low bits; with a packed type they are `.b32` registers, and no constant. The
+destination is such a register; one time in six both sources are one operand. `.u8x4` and
+`.s8x4` are not generated: they need a family-specific target, which the module does not
+have (`scripts/probes/min.py` runs them). -/
+def genMinInt (pool : Pool) : Gen Stmt := do
+  let t ← pick [u16, u32, u64, s16, s32, s64, u16x2, s16x2]
+  let relu ← if Instructions.MinMax.types2.contains t then chance 1 2 else pure false
+  let mods ← if relu then (if ← chance 1 2 then pure ["relu", typeName t]
+                           else pure [typeName t, "relu"])
+             else pure [typeName t]
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let operand : Gen Atom := do
+    if t.isScalar && (← chance 1 3) then .imm <$> genInt else (·.atom) <$> pick fits
+  let dst ← pick fits
+  let a ← operand
+  let b ← if ← chance 1 6 then pure a else operand
+  return ins "min" mods [dst.atom, a, b] (← genGuard pool dst)
 
 /-- `and` (9.7.9.1): the four types. The destination and the sources are registers of any
 type of the size of the instruction type, components of the vector register among them
@@ -689,6 +739,32 @@ def genShr (pool : Pool) : Gen (List Stmt) := do
       else if w == 16 then pure (.int (← rand 0x10000))
       else genInt
     return [ins "shr" [typeName t] [dst.atom, a, .imm k] guard]
+
+/-- `selp` (9.7.7.3): the eleven types. The destination and the sources `a` and `b` are
+registers of a type the instruction type takes (with a bit-size type every type of its size,
+with an integer type the integer types of its size and the bit-size one, with `.f32` and
+`.f64` the bit-size one of the size), components of the vector register among them (with
+the 32-bit integer and bit-size types); a source is a constant one time in three: an
+integer, a single or a double with `.f32` (a double is converted), a double with `.f64`,
+and one time in five, with `.b32` and `.b64`, the bits of a floating-point constant of the
+size. `c` is a predicate register two times in three, and else a constant that is read as
+true or false, among them ones whose low 32 bits are zero. -/
+def genSelp (pool : Pool) : Gen Stmt := do
+  let t ← pick Instructions.Selp.types
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let const : Gen ConstExpr := do
+    if t == b32 && (← chance 1 5) then
+      return .f32Bits (BitVec.ofNat 32 (← if ← chance 1 2 then pick edges32 else rand (2 ^ 32)))
+    else if t == b64 && (← chance 1 5) then
+      return .f64Bits (BitVec.ofNat 64 (← if ← chance 1 2 then pick edges64 else rand (2 ^ 64)))
+    else genImm t
+  let operand : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> const
+  let dst ← pick fits
+  let a ← operand
+  let b ← operand
+  let c : Atom ← if ← chance 2 3 then (·.atom) <$> pick pool.preds else .imm <$> genImm pred
+  return ins "selp" [typeName t] [dst.atom, a, b, c] (← genGuard pool dst)
 
 /-- `cvt` between two integer types: the registers as wide as the types or wider, a
 special register or a constant as the source at times, and `.sat` where it is allowed. -/
@@ -1169,7 +1245,10 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("shl", 2, genShl),
     ("shr", 2, genShr),
     ("mulInt", 2, one genMulInt),
-    ("divInt", 2, genDivInt) ]
+    ("madInt", 2, one genMadInt),
+    ("divInt", 2, genDivInt),
+    ("minInt", 2, one genMinInt),
+    ("selp", 2, one genSelp) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the

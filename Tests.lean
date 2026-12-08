@@ -26,8 +26,12 @@ import Tests.Instructions.Sub
 import Tests.Instructions.SubVectors
 import Tests.Instructions.MulInt
 import Tests.Instructions.MulIntVectors
+import Tests.Instructions.MadInt
+import Tests.Instructions.MadIntVectors
 import Tests.Instructions.DivInt
 import Tests.Instructions.DivIntVectors
+import Tests.Instructions.MinInt
+import Tests.Instructions.MinIntVectors
 import Tests.Instructions.And
 import Tests.Instructions.AndVectors
 import Tests.Instructions.Or
@@ -77,6 +81,8 @@ import Tests.Instructions.St
 import Tests.Instructions.Ret
 import Tests.Instructions.Bra
 import Tests.Instructions.Setp
+import Tests.Instructions.Selp
+import Tests.Instructions.SelpVectors
 import Tests.Instructions.Call
 import Tests.Instructions.Fma
 import Tests.Instructions.FmaVectors

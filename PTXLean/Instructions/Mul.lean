@@ -28,8 +28,9 @@ register until the register is written. `ptxas` does not fuse a `mul.sat`.
 
 This file has the forms with one floating-point type, `.f32`, `.f64` and `.f32x2`
 (`claims`). Half-precision `mul` (9.7.4.3) is an instruction of its own, in
-`Instructions/MulHalf.lean`. Integer `mul` (9.7.1.3) and mixed-precision `mul` (9.7.5.4)
-are instructions of their own that no file defines yet.
+`Instructions/MulHalf.lean`, and so is integer `mul` (9.7.1.3), in
+`Instructions/MulInt.lean`. Mixed-precision `mul` (9.7.5.4) is an instruction of its own
+that no file defines yet.
 
 Follows `ptxas` where it is narrower than the text of the spec: a special register is not
 a source, and the bit bucket is not a destination. Stricter than `ptxas`, which accepts
