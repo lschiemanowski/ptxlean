@@ -103,9 +103,11 @@ def register(k, which):
 
 
 def later(k):
-    """`b` is a component of a vector register other than the first."""
+    """`b` is a component of a vector register other than the first, with `.u32` or `.s32`:
+    the rule of the decoder (`Bfe.laterComponent`). With the 64-bit types such a `b` is
+    defined where its value is in 0..255."""
     o = probe.operand(k, "b")
-    return o[0] == "cregk" and o[2] != "x"
+    return probe.WIDTH[k["t"]] == 32 and o[0] == "cregk" and o[2] != "x"
 
 
 def main():

@@ -712,7 +712,10 @@ with the device before the form is defined.
   is 0 for every start). The program of `bfe.u64` and `bfe.s64` reads `b` and `c` as `.u32`,
   32 bits each as the device does; where one of them is above 255 it stops as `unsupported`
   (`Bfe.outside`, `Bfe.behaves_exec_outside`), and otherwise it gives the section's result
-  (`Bfe.behaves_exec`), which the device gives too. Only a register can hold such a value: a
+  (`Bfe.behaves_exec`), which the device gives too. The rule is a value above 255 and nothing
+  more, which is on the safe side: the program also stops where only `b` is above 255 and the
+  length is 0, though there the section gives 0 for every start and the device gives 0 too
+  (review round 2 of the unit). Only a register can hold such a value: a
   constant `b` or `c` is in 0..255, as `ptxas` asks. `bfe.u32` and `bfe.s32` never stop so
   (`Bfe.outside_of_width`). The random programs keep a register `b` or `c` of the 64-bit
   types in 0..255 with an `and.b32` just before the instruction, as a program that stops
