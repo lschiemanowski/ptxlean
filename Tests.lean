@@ -30,6 +30,8 @@ import Tests.Instructions.MadInt
 import Tests.Instructions.MadIntVectors
 import Tests.Instructions.DivInt
 import Tests.Instructions.DivIntVectors
+import Tests.Instructions.Neg
+import Tests.Instructions.NegVectors
 import Tests.Instructions.MinInt
 import Tests.Instructions.MinIntVectors
 import Tests.Instructions.MaxInt

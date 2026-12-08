@@ -5285,6 +5285,167 @@ probe divint-double                        ok  'div.rn.f64 %fd, %fd, %fd;'
 # PART: floating-point `div` (9.7.3.8), whose unit says which of its forms are PTX: this ptxas asks for a rounding modifier or `.approx`
 probe divint-float-no-rounding             err 'div.f32 %f, %f, %f;'
 
+## neg: integer (9.7.1.12); examples in Tests/Instructions/Neg.lean
+
+probe neg-s16                              ok  'neg.s16 %sh, %sh;'
+# the example of the section, `neg.s32 r0,a;`
+probe neg-s32                              ok  'neg.s32 %s, %s;'
+probe neg-s64                              ok  'neg.s64 %d, %bd;'
+# `.s8x4`: PTX 9.2, on sm_120f and higher in its family; the example of the section, `neg.s8x4 p, q;`
+TARGET=sm_120f probe neg-s8x4              ok  'neg.s8x4 %br, %br;'
+# TARGET: the decoder accepts it, and the feature table decides
+probe neg-s8x4-base-target                 err 'neg.s8x4 %br, %br;'
+# "Only for signed integers": "Instruction 'neg' applies only to signed numeric types"
+probe neg-u16                              err 'neg.u16 %h, %h;'
+probe neg-u32                              err 'neg.u32 %r, %r;'
+probe neg-u64                              err 'neg.u64 %d, %d;'
+probe neg-b16                              err 'neg.b16 %bh, %bh;'
+probe neg-b32                              err 'neg.b32 %br, %br;'
+probe neg-b64                              err 'neg.b64 %bd, %bd;'
+probe neg-s8                               err 'neg.s8 %b, %b;'
+probe neg-u8                               err 'neg.u8 %b, %b;'
+TARGET=sm_120f probe neg-u8x4              err 'neg.u8x4 %br, %br;'
+# STRICTER: the syntax of the section has no `.s16x2`
+probe neg-s16x2                            ok  'neg.s16x2 %br, %br;'
+# STRICTER: nor `.u16x2`, which is not signed
+probe neg-u16x2                            ok  'neg.u16x2 %br, %br;'
+probe neg-pred                             err 'neg.pred %p, %p;'
+probe neg-b128                             err 'neg.b128 %q, %q;'
+probe neg-no-type                          err 'neg %s, %s;'
+probe neg-type-twice                       err 'neg.s32.s32 %s, %s;'
+probe neg-two-types                        err 'neg.s32.s16 %s, %s;'
+# STRICTER: ptxas accepts `.pred` as a modifier; the syntax has none but the type
+probe neg-pred-modifier                    ok  'neg.pred.s32 %s, %s;'
+# STRICTER
+probe neg-pred-after                       ok  'neg.s32.pred %s, %s;'
+# STRICTER
+probe neg-pred-twice                       ok  'neg.pred.pred.s32 %s, %s;'
+# STRICTER
+TARGET=sm_120f probe neg-pred-s8x4         ok  'neg.pred.s8x4 %br, %br;'
+probe neg-sat                              err 'neg.sat.s32 %s, %s;'
+probe neg-ftz                              err 'neg.ftz.s32 %s, %s;'
+probe neg-rounded                          err 'neg.rn.s32 %s, %s;'
+probe neg-cc                               err 'neg.cc.s32 %s, %s;'
+probe neg-relu                             err 'neg.relu.s32 %s, %s;'
+probe neg-abs                              err 'neg.abs.s32 %s, %s;'
+probe neg-vector-modifier                  err 'neg.v2.s32 %w, %w;'
+probe neg-float-and-integer                err 'neg.s32.f32 %s, %s;'
+probe neg-integer-and-half                 err 'neg.f16.s16 %sh, %sh;'
+# the operands: a register of an integer or bit-size type of the size (5.2.1)
+probe neg-unsigned-registers               ok  'neg.s32 %r, %r2;'
+probe neg-bits-registers                   ok  'neg.s32 %br, %br;'
+probe neg-signed-unsigned                  ok  'neg.s32 %s, %r;'
+probe neg-unsigned-16                      ok  'neg.s16 %h, %bh;'
+probe neg-unsigned-64                      ok  'neg.s64 %d, %d;'
+probe neg-narrow-source                    err 'neg.s32 %s, %sh;'
+probe neg-wide-source                      err 'neg.s32 %s, %d;'
+probe neg-wide-destination                 err 'neg.s32 %d, %s;'
+probe neg-byte-register                    err 'neg.s16 %sh, %b;'
+probe neg-predicate-source                 err 'neg.s32 %s, %p;'
+probe neg-predicate-destination            err 'neg.s32 %p, %s;'
+probe neg-float-register                   err 'neg.s32 %s, %f;'
+probe neg-float-destination                err 'neg.s32 %f, %s;'
+probe neg-double-register                  err 'neg.s64 %d, %fd;'
+probe neg-half-register                    err 'neg.s16 %sh, %fh;'
+# STRICTER: 5.2.1 does not make `.f16x2` compatible with an integer type (`DataType.compatible`)
+probe neg-half-pair-register               ok  'neg.s32 %s, %hx;'
+# STRICTER
+probe neg-half-pair-destination            ok  'neg.s32 %hx, %s;'
+probe neg-constant                         ok  'neg.s32 %s, 1;'
+probe neg-negative-constant                ok  'neg.s32 %s, -1;'
+# the smallest number, written as a negative number and as its bits
+probe neg-smallest-constant                ok  'neg.s32 %s, -2147483648;'
+probe neg-smallest-bits                    ok  'neg.s32 %s, 0x80000000;'
+probe neg-constant-too-big                 ok  'neg.s16 %sh, 70000;'
+probe neg-wide-constant                    ok  'neg.s32 %s, 0x100000001;'
+probe neg-64-constant                      ok  'neg.s64 %d, 18446744073709551615;'
+probe neg-warp-size                        ok  'neg.s32 %s, WARP_SZ;'
+probe neg-float-constant                   err 'neg.s32 %s, 1.0;'
+probe neg-single-constant                  err 'neg.s32 %s, 0f3F800000;'
+probe neg-double-constant                  err 'neg.s64 %d, 0d3FF0000000000000;'
+probe neg-constant-destination             err 'neg.s32 1, %s;'
+probe neg-component-source                 ok  'neg.s32 %s, %v.x;'
+probe neg-component-destination            ok  'neg.s32 %v.y, %v.x;'
+probe neg-16-component                     ok  'neg.s16 %vh.y, %vh.x;'
+probe neg-64-component                     ok  'neg.s64 %vd.x, %vd.y;'
+probe neg-bucket                           err 'neg.s32 _, %s;'
+probe neg-special-register                 err 'neg.s32 %s, %laneid;'
+probe neg-not-predicate                    err 'neg.s32 %s, !%p;'
+probe neg-one-operand                      err 'neg.s32 %s;'
+probe neg-three-operands                   err 'neg.s32 %s, %s, %s;'
+probe neg-address-operand                  err 'neg.s32 %s, [%d];'
+probe neg-vector-operand                   err 'neg.s32 %s, {%s, %s};'
+probe neg-vector-register                  err 'neg.s32 %w, %w;'
+probe neg-variable                         err 'neg.s64 %d, g;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1, 9.7.10.3)
+probe neg-variable-offset                  ok  'neg.s64 %d, g+4;'
+# STRICTER
+probe neg-variable-offset-32               ok  'neg.s32 %s, g+4;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+probe neg-function                         ok  'neg.s64 %d, inc;'
+# STRICTER
+probe neg-kernel                           ok  'neg.s32 %s, k;'
+# `.s8x4`: "operands d and a have type .b32", registers
+TARGET=sm_120f probe neg-s8x4-u32-register err 'neg.s8x4 %r, %r;'
+TARGET=sm_120f probe neg-s8x4-s32-register err 'neg.s8x4 %s, %s;'
+TARGET=sm_120f probe neg-s8x4-s32-source   err 'neg.s8x4 %br, %s;'
+TARGET=sm_120f probe neg-s8x4-u32-destination err 'neg.s8x4 %r, %br;'
+TARGET=sm_120f probe neg-s8x4-float-register err 'neg.s8x4 %br, %f;'
+TARGET=sm_120f probe neg-s8x4-narrow       err 'neg.s8x4 %br, %bh;'
+TARGET=sm_120f probe neg-s8x4-wide         err 'neg.s8x4 %br, %bd;'
+# `.s8x4` takes no constant
+TARGET=sm_120f probe neg-s8x4-constant     err 'neg.s8x4 %br, 1;'
+TARGET=sm_120f probe neg-s8x4-negative-constant err 'neg.s8x4 %br, -1;'
+TARGET=sm_120f probe neg-s8x4-warp-size    err 'neg.s8x4 %br, WARP_SZ;'
+TARGET=sm_120f probe neg-s8x4-single-constant err 'neg.s8x4 %br, 0f3F800000;'
+TARGET=sm_120f probe neg-s8x4-component    ok  'neg.s8x4 %vb.y, %vb.x;'
+TARGET=sm_120f probe neg-s8x4-integer-component err 'neg.s8x4 %br, %v.x;'
+TARGET=sm_120f probe neg-s8x4-bucket       err 'neg.s8x4 _, %br;'
+TARGET=sm_120f probe neg-s8x4-special-register err 'neg.s8x4 %br, %laneid;'
+TARGET=sm_120f probe neg-s8x4-variable-offset err 'neg.s8x4 %br, g+4;'
+# STRICTER: `.f16x2` registers where the spec has `.b32`
+TARGET=sm_120f probe neg-s8x4-half-pair    ok  'neg.s8x4 %br, %hx;'
+# STRICTER
+TARGET=sm_120f probe neg-s8x4-half-pair-destination ok 'neg.s8x4 %hx, %br;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+TARGET=sm_120f probe neg-s8x4-function     ok  'neg.s8x4 %br, inc;'
+# STRICTER
+TARGET=sm_120f probe neg-s8x4-kernel       ok  'neg.s8x4 %br, k;'
+probe neg-guard                            ok  '@%p neg.s32 %s, %s;'
+probe neg-guard-negated                    ok  '@!%p neg.s16 %sh, %sh;'
+TARGET=sm_120f probe neg-guard-s8x4        ok  '@%p neg.s8x4 %br, %br;'
+probe neg-guard-component-source           ok  '@%p neg.s32 %s, %v.x;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/neg.py`).
+probe neg-guard-component                  ok  '@%p neg.s32 %v.y, %s;'
+# DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
+probe neg-guard-first-component            ok  '@%p neg.s32 %v.x, %s;'
+# DEVICE: D1
+TARGET=sm_120f probe neg-guard-s8x4-component ok '@!%p neg.s8x4 %vb.y, %br;'
+# DEVICE: D1
+probe neg-guard-64-component               ok  '@%p neg.s64 %vd.y, %d;'
+# the operands and the type are checked before the guard
+probe neg-guard-not-ptx                    err '@%p neg.s32 %v.y, %f;'
+probe neg-guard-unsigned-not-ptx           err '@%p neg.u32 %v.y, %r;'
+# the other instructions with the opcode: floating point (9.7.3.10), half precision
+# (9.7.4.5). PART: no file defines them yet
+probe neg-f32                              ok  'neg.f32 %f, %f;'
+# PART
+probe neg-ftz-f32                          ok  'neg.ftz.f32 %f, %f;'
+# PART
+probe neg-f64                              ok  'neg.f64 %fd, %fd;'
+# PART
+probe neg-f16                              ok  'neg.f16 %fh, %fh;'
+# PART
+probe neg-f16x2                            ok  'neg.f16x2 %hx, %hx;'
+# PART
+probe neg-bf16                             ok  'neg.bf16 %bh, %bh;'
+# PART
+probe neg-bf16x2                           ok  'neg.bf16x2 %br, %br;'
+# COARSE: not PTX, and not seen as that until a file defines the floating-point `neg`
+probe neg-sat-f32                          err 'neg.sat.f32 %f, %f;'
+# COARSE
+probe neg-relu-f32                         err 'neg.relu.f32 %f, %f;'
+
 ## min: integer (9.7.1.13); examples in Tests/Instructions/MinInt.lean
 
 probe minint-u16                           ok  'min.u16 %h, %h, %h;'
