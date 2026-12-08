@@ -1882,13 +1882,120 @@ TARGET=sm_120f probe subp-sat-component  ok  'sub.sat.u8x4 %vb.y, %br, %br;'
 TARGET=sm_120f probe subp-sat-first-component ok 'sub.sat.u8x4 %vb.x, %br, %br;'
 # refused with the other components (Sem.guardSafe), though the device keeps its value
 TARGET=sm_120f probe subp-guard-first-component ok '@%p sub.s8x4 %vb.x, %br, %br;'
-# the other instructions with the opcode: floating point (9.7.3.4), half precision
-# (9.7.4.2), mixed precision (9.7.5.2). PART: no file defines them yet
+# the other instructions with the opcode: floating point (9.7.3.4, Tests/Instructions/SubFloat.lean)
 probe sub-f32                            ok  'sub.f32 %f, %f, %f;'
+# half precision (9.7.4.2), mixed precision (9.7.5.2). PART: no file defines them yet
 probe sub-f16                            ok  'sub.f16 %fh, %fh, %fh;'
 probe sub-mixed-precision                ok  'sub.rn.f32.f16 %f, %fh, %f;'
-# COARSE: not PTX, and not seen as that until a file defines the floating-point `sub`
+# not PTX: a floating-point type of 9.7.3.4 with an integer type (Instructions/SubFloat.lean)
 probe sub-float-and-integer              err 'sub.f32.s32 %s, %s, %s;'
+
+## sub, floating point (9.7.3.4); examples in Tests/Instructions/SubFloat.lean
+# STRICTER: the rounding modifier after the type; the syntax has the modifiers before it, in
+# the order .rnd, .ftz, .sat
+probe subf-modifier-order            ok  'sub.f32.rn %f, %f, %f;'
+probe subf-f64                       ok  'sub.rm.f64 %fd, %fd, %fd;'
+probe subf-f64-sat                   err 'sub.rn.sat.f64 %fd, %fd, %fd;'
+probe subf-f64-rounded-ftz           err 'sub.rn.ftz.f64 %fd, %fd, %fd;'
+probe subf-bits-register             ok  'sub.rn.f32 %br, %br, %br;'
+probe subf-bits-and-float            ok  'sub.rn.f32 %f, %br, %f;'
+probe subf-integer-register          err 'sub.rn.f32 %r, %r, %r;'
+probe subf-double-register           err 'sub.rn.f32 %f, %fd, %f;'
+probe subf-constant                  ok  'sub.rn.f32 %f, %f, 0f3f800000;'
+probe subf-decimal-constant          ok  'sub.rn.f32 %f, %f, 1.5;'
+probe subf-double-constant           ok  'sub.rn.f32 %f, %f, 0d3ff8000000000000;'
+probe subf-integer-constant          err 'sub.rn.f32 %f, %f, 1;'
+probe subf-constants                 ok  'sub.rn.f32 %f, 1.5, 2.5;'
+# STRICTER: a single-precision constant where a double is expected
+probe subf-single-constant-f64       ok  'sub.rn.f64 %fd, %fd, 0f3f800000;'
+probe subf-component-source          ok  'sub.rn.f32 %f, %vb.x, %vb.y;'
+probe subf-component-destination     ok  'sub.rn.f32 %vb.x, %f, %f;'
+probe subf-special-register          err 'sub.rn.f32 %f, %f, %laneid;'
+probe subf-bucket                    err 'sub.rn.f32 _, %f, %f;'
+probe subf-rounding-twice            err 'sub.rn.rn.f32 %f, %f, %f;'
+probe subf-ftz-twice                 err 'sub.rn.ftz.ftz.f32 %f, %f, %f;'
+# STRICTER: the syntax of the spec has `.sat` once
+probe subf-sat-twice                 ok  'sub.rn.sat.sat.f32 %f, %f, %f;'
+probe subf-cc                        err 'sub.rn.cc.f32 %f, %f, %f;'
+probe subf-unrounded-ftz             ok  'sub.ftz.f32 %f, %f, %f;'
+probe subf-unrounded-f64             ok  'sub.f64 %fd, %fd, %fd;'
+probe subf-guard                     ok  '@%p sub.rn.f32 %f, %f, %f;'
+probe subf-two-operands              err 'sub.rn.f32 %f, %f;'
+probe subf-predicate                 err 'sub.rn.f32 %f, %f, %p;'
+probe subf-component-destination-second ok 'sub.rz.ftz.f32 %vb.y, %f, %f;'
+probe subf-v4-component-destination  ok  'sub.rp.f32 %vf.w, %vf.z, %f;'
+probe subf-f64-component-destination ok  'sub.rm.f64 %vd.y, %fd, %fd;'
+# DEVICE: under a guard that does not hold the device writes the first component into the
+# second (D1)
+probe subf-component-destination-guard ok '@%p sub.rn.f32 %vb.y, %f, %f;'
+# DEVICE: refused with the others (D1)
+probe subf-component-destination-guard-first ok '@!%p sub.rn.f32 %vb.x, %f, %f;'
+# DEVICE: (D1)
+probe subf-f64-component-guard       ok  '@%p sub.f64 %vd.y, %fd, %fd;'
+# DEVICE: `.sat` does not clamp a result written to a component (D2)
+probe subf-sat-component             ok  'sub.rn.sat.f32 %vb.y, %f, %f;'
+# DEVICE: (D2)
+probe subf-sat-component-unrounded   ok  'sub.ftz.sat.f32 %vb.x, %f, %f;'
+probe subf-sat-component-source      ok  'sub.rn.sat.f32 %f, %vb.x, %vb.y;'
+probe subf-f32x2-rz                  ok  'sub.rz.f32x2 %bd, %bd, %bd;'
+probe subf-f32x2-rm-ftz              ok  'sub.rm.ftz.f32x2 %bd, %bd, %bd;'
+probe subf-f32x2-rp                  ok  'sub.rp.f32x2 %bd, %bd, %bd;'
+# STRICTER
+probe subf-f32x2-modifier-order      ok  'sub.f32x2.rn %bd, %bd, %bd;'
+# STRICTER
+probe subf-sat-after-type            ok  'sub.rn.f32.sat %f, %f, %f;'
+# STRICTER
+probe subf-f64-rounding-after-type   ok  'sub.f64.rz %fd, %fd, %fd;'
+# STRICTER: the rounding modifier after .ftz
+probe subf-ftz-before-rounding       ok  'sub.ftz.rn.f32 %f, %f, %f;'
+# STRICTER: the rounding modifier after .sat
+probe subf-sat-before-rounding       ok  'sub.sat.rz.f32 %f, %f, %f;'
+# STRICTER
+probe subf-f32x2-ftz-before-rounding ok  'sub.ftz.rm.f32x2 %bd, %bd, %bd;'
+# STRICTER: .ftz after .sat
+probe subf-sat-before-ftz            ok  'sub.rn.sat.ftz.f32 %f, %f, %f;'
+probe subf-f64-ftz-after-type        err 'sub.rn.f64.ftz %fd, %fd, %fd;'
+# STRICTER: the order of the syntax reversed
+probe subf-reversed                  ok  'sub.f32.sat.ftz.rn %f, %f, %f;'
+# STRICTER
+probe subf-f32x2-reversed            ok  'sub.f32x2.ftz.rz %bd, %bd, %bd;'
+probe subf-f32x2-guard               ok  '@%p sub.rn.f32x2 %bd, %bd, %bd;'
+# DEVICE: (D1)
+probe subf-f32x2-component-guard     ok  '@%p sub.rn.f32x2 %vd.y, %bd, %bd;'
+probe subf-f32x2-u64-register        err 'sub.rn.f32x2 %bd, %bd, %d;'
+probe subf-f32x2-f32-register        err 'sub.rn.f32x2 %bd, %f, %bd;'
+probe subf-f32x2-double-constant     err 'sub.rn.f32x2 %bd, %bd, 0d3ff0000000000000;'
+probe subf-f32x2-rounding-twice      err 'sub.rn.rz.f32x2 %bd, %bd, %bd;'
+probe subf-f32x2-ftz-twice           err 'sub.rn.ftz.ftz.f32x2 %bd, %bd, %bd;'
+probe subf-f32x2-cc                  err 'sub.rn.cc.f32x2 %bd, %bd, %bd;'
+probe subf-f32x2-bucket              err 'sub.rn.f32x2 _, %bd, %bd;'
+probe subf-f32x2-two-operands        err 'sub.rn.f32x2 %bd, %bd;'
+# STRICTER: a single-precision constant where a double is expected; the device reads its 32
+# bits extended with zeros (scripts/probes/sub-float.py)
+probe subf-single-constant-f64-unrounded ok 'sub.f64 %fd, 0f3f800000, %fd;'
+probe subf-f64-double-constant       ok  'sub.rz.f64 %fd, %fd, 0d3ff0000000000000;'
+probe subf-f64-decimal-constant      ok  'sub.f64 %fd, 1.5, %fd;'
+probe subf-f64-bits-register         ok  'sub.rn.f64 %bd, %bd, %bd;'
+# STRICTER: the name of a device function or of the kernel as a source (6.4.4: a function
+# name is an operand of call and mov)
+probe subf-function                  ok  'sub.rn.f32 %f, %f, inc;'
+# STRICTER
+probe subf-kernel                    ok  'sub.f64 %fd, k, %fd;'
+# STRICTER
+probe subf-f32x2-function            ok  'sub.rn.f32x2 %bd, %bd, inc;'
+# STRICTER: `.pred` as a modifier, which the syntax of 9.7.3.4 does not have
+probe subf-pred-modifier             ok  'sub.rn.pred.f32 %f, %f, %f;'
+# STRICTER
+probe subf-f32x2-pred-modifier       ok  'sub.f32x2.pred %bd, %bd, %bd;'
+
+# a floating-point type of the section with another type that is not half precision
+probe subf-f32-f64                   err 'sub.f32.f64 %f, %f, %f;'
+probe subf-f32x2-f32                 err 'sub.f32x2.f32 %bd, %bd, %bd;'
+probe subf-satfinite                 err 'sub.rn.satfinite.f32 %f, %f, %f;'
+# the examples of the section
+probe subf-example                   ok  'sub.f32 %f, %f, %br;'
+probe subf-example-ftz               ok  'sub.rn.ftz.f32 %f, %f, %f;'
+probe subf-same-register             ok  'sub.rm.f64 %fd, %fd, %fd;'
 
 ## sub.cc and subc (9.7.2.3, 9.7.2.4); examples in Tests/Instructions/Subc.lean
 

@@ -64,7 +64,7 @@ example : ([Szext.feature, Shf.feature, Vote.feature, Vote.removedFeature, Vote.
       Bar.feature, Bar.countFeature, Bar.barrierFeature, Bar.ctaFeature, CpAsync.feature,
       CpAsync.ctaFeature, Atom.feature, Atom.wideFeature, Atom.scopeFeature, Atom.semFeature,
       Add.satU32Feature, Addc.wideFeature, Subc.wideFeature, AddFloat.directedFeature,
-      AddFloat.pairFeature,
+      AddFloat.pairFeature, SubFloat.directedFeature, SubFloat.pairFeature,
       Mul.directedFeature, Rcp.roundedFeature, Rcp.directedFeature, halfFeature,
       AddHalf.bf16Feature, AddHalf.bf16x2Feature, MulHalf.bf16Feature, MulHalf.bf16x2Feature,
       AddMixed.feature f16, AddMixed.feature bf16, weakFeature, genericFeature,
@@ -119,6 +119,9 @@ example : rows (ins "add" ["s32"] [.atom (.ident "%s"), .atom (.ident "%s"), .at
 -- add-f32x2: `add.rn.f32x2 %bd, %bd, %bd;`, from PTX 8.6 on `sm_100` and higher; 8.6 has
 -- no target above `sm_100`.
 example : rows (ins "add" ["rn", "f32x2"] [.atom (.ident "%bd"), .atom (.ident "%bd"), .atom (.ident "%bd")])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000100, 0b000111, 0b000111] := by decide +kernel
+-- sub-f32x2: `sub.rn.f32x2 %bd, %bd, %bd;`, the same as `add.f32x2`.
+example : rows (ins "sub" ["rn", "f32x2"] [.atom (.ident "%bd"), .atom (.ident "%bd"), .atom (.ident "%bd")])
     = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000100, 0b000111, 0b000111] := by decide +kernel
 -- cvt: `cvt.u64.u32 %d, %r;`
 example : rows (ins "cvt" ["u64", "u32"] [.atom (.ident "%d"), .atom (.ident "%r")])

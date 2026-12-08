@@ -5,6 +5,7 @@ public import PTXLean.Instructions.Add
 public import PTXLean.Instructions.Addc
 public import PTXLean.Instructions.Subc
 public import PTXLean.Instructions.Sub
+public import PTXLean.Instructions.SubFloat
 public import PTXLean.Instructions.MulInt
 public import PTXLean.Instructions.MadInt
 public import PTXLean.Instructions.DivInt
@@ -60,7 +61,7 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), floating-point `add` (9.7.3.3), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `fma`, `rcp`, `shfl.sync`, `mma.sync` with integer
@@ -68,7 +69,7 @@ and with half-precision elements (a file each), floating-point and
 half-precision `mul`,
 and half-precision and mixed-precision `add`, which have the opcode of the integer one and
 a file each, as floating-point `add` has (two lines of the table: `.f32x2` is a form of its
-own, `addFloatPair`). A
+own, `addFloatPair`); floating-point `sub` has the same two (`subFloat`, `subFloatPair`). A
 `mul` that is none of the three, which has the shape of mixed-precision `mul`, decodes as
 not defined yet, and so does a `mad` with `.cc` (`mad.cc`) or with the shape of
 floating-point `mad`, and a `div` with a floating-point type and no integer type. A
@@ -106,6 +107,9 @@ inductive Form where
   | addMixed (f : AddMixed.Form)
   | addc (f : Addc.Form)
   | subc (f : Subc.Form)
+  | subFloat (f : SubFloat.Form)
+  /-- `sub.f32x2`: floating-point `sub` of the packed type. -/
+  | subFloatPair (f : SubFloat.Pair)
   | sub (f : Sub.Form)
   | mulInt (f : MulInt.Form)
   | madInt (f : MadInt.Form)
@@ -171,6 +175,8 @@ def Form.typed : Form → Bool
   | .addMixed f => f.typed
   | .addc f => f.typed
   | .subc f => f.typed
+  | .subFloat f => f.typed
+  | .subFloatPair f => f.typed
   | .sub f => f.typed
   | .mulInt f => f.typed
   | .madInt f => f.typed
@@ -292,7 +298,7 @@ theorem typed_of_decodeSt {cfg : Config} {i : LInstr} {f : Form} (h : decodeSt c
 /-- **The table of the decoder**: one line for each instruction that is defined. The
 decoder takes the first line that claims an instruction, so where two lines can claim the
 same one, the narrower stands first: `add` with a floating-point type, and `add.cc`,
-before integer `add`; `sub.cc` before integer `sub`. Integer `mul` claims no `mul` that
+before integer `add`; `sub` with a floating-point type, and `sub.cc`, before integer `sub`. Integer `mul` claims no `mul` that
 floating-point or half-precision `mul` claims (`MulInt.claims`), so its line can stand in
 the place of its section, before theirs. Integer `div` claims no `div` that names a
 floating-point type and no integer type (`DivInt.claims`), which is floating-point `div`
@@ -303,7 +309,8 @@ together. To add an instruction, add its line in the place its section has, and 
 in the functions below. -/
 def entries : List Entry :=
   [ -- 9.7.1 to 9.7.6: arithmetic. With the opcode `add`: the floating-point ones and
-    -- `add.cc` before integer `add`; with `sub`: `sub.cc` before integer `sub`. Integer
+    -- `add.cc` before integer `add`; with `sub`: the floating-point ones and `sub.cc` before
+    -- integer `sub`. Integer
     -- `mul` leaves to the floating-point ones what they claim.
     .of (fun i => i.opcode == "add" && AddFloat.claims i) AddFloat.decode .addFloat
       (fun h => AddFloat.typed_of_decode h),
@@ -316,6 +323,10 @@ def entries : List Entry :=
     .of (fun i => i.opcode == "add" && Addc.claims i) Addc.decode .addc
       (fun h => Addc.typed_of_decode h),
     .of (·.opcode == "add") Add.decode .add (fun h => Add.typed_of_decode h),
+    .of (fun i => i.opcode == "sub" && SubFloat.claims i) SubFloat.decode .subFloat
+      (fun h => SubFloat.typed_of_decode h),
+    .of (fun i => i.opcode == "sub" && SubFloat.claimsPair i) SubFloat.decodePair .subFloatPair
+      (fun h => SubFloat.typed_of_decodePair h),
     .of Subc.claims Subc.decode .subc (fun h => Subc.typed_of_decode h),
     .of Sub.claims Sub.decode .sub (fun h => Sub.typed_of_decode h),
     .of MulInt.claims MulInt.decode .mulInt (fun h => MulInt.typed_of_decode h),
@@ -410,6 +421,8 @@ def features : Form → List Feature
   | .addMixed f => AddMixed.features f
   | .addc f => Addc.features f
   | .subc f => Subc.features f
+  | .subFloat f => SubFloat.features f
+  | .subFloatPair f => SubFloat.pairFeatures f
   | .sub f => Sub.features f
   | .mulInt f => MulInt.features f
   | .madInt f => MadInt.features f
@@ -474,6 +487,8 @@ def exec : Form → Prog Eff Control
   | .addMixed f => AddMixed.exec f
   | .addc f => Addc.exec f
   | .subc f => Subc.exec f
+  | .subFloat f => SubFloat.exec f
+  | .subFloatPair f => SubFloat.execPair f
   | .sub f => Sub.exec f
   | .mulInt f => MulInt.exec f
   | .madInt f => MadInt.exec f
@@ -556,12 +571,14 @@ def set : InstrSet Form := { decoder, semantics }
 
 /-- The form has a part in multiply-add fusion: a `mul` without a rounding modifier,
 floating-point or half-precision, which leaves its exact product for a later addition, or
-an `add` without one, which may use such a product (`Instructions/Floats.lean`). -/
+an `add` or a `sub` without one, which may use such a product (`Instructions/Floats.lean`). -/
 def Form.unrounded : Form → Bool
   | .mul f      => !f.rounded && !f.sat
   | .mulHalf f  => !f.rounded && !f.sat
   | .addFloat f => !f.rounded
   | .addFloatPair f => !f.rounded
+  | .subFloat f => !f.rounded
+  | .subFloatPair f => !f.rounded
   | .addHalf f  => !f.rounded
   | _           => false
 

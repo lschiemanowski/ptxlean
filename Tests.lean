@@ -81,6 +81,8 @@ import Tests.Instructions.Atom
 import Tests.Instructions.AtomLaw
 import Tests.Instructions.AddFloat
 import Tests.Instructions.AddFloatVectors
+import Tests.Instructions.SubFloat
+import Tests.Instructions.SubFloatVectors
 import Tests.Instructions.AddHalf
 import Tests.Instructions.AddMixed
 import Tests.Instructions.Rcp
