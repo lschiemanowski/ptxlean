@@ -13,8 +13,9 @@ rem.type  d, a, b;
 The two instructions have one form, `op.type d, a, b`, with the six integer types of the
 group (`IntArith.types`), and the same cases whose result the text does not give. What they
 share is written here once, so that the file of each names only its operation:
-`Instructions/DivInt.lean` gives `div` the quotient. It was written with integer `div`
-(9.7.1.9), and only `div` uses it so far.
+`Instructions/DivInt.lean` gives `div` the quotient, and `Instructions/RemInt.lean` gives
+`rem` the remainder. It was written with integer `div` (9.7.1.9); integer `rem` (9.7.1.10)
+uses it unchanged.
 
 * `Form`: the type and the three operands.
 * `parse` and `decode`: the form of an instruction with the opcode `opcode`: one modifier,
@@ -53,13 +54,15 @@ share is written here once, so that the file of each names only its operation:
 * `behaves_determined`, `behaves_byZero` and `behaves_overflow`: what the program does in
   the three cases.
 
-**What was observed** of `ptxas` and of the device was observed for `div`, and the header
-of `DivInt.lean` says it. The file of `rem` checks for its own instruction what it uses:
-that `ptxas` takes the forms this decoder takes, and what the device gives by zero. And
-`rem` decides the pair of the smallest signed number and -1 for its own section: its
-remainder, 0, is a value of the type, but in C the remainder of that pair is undefined as
-well, since the quotient cannot be represented; `result` makes the pair undefined for both
-instructions, and a `rem` that read its section otherwise would need a parameter here.
+**What was observed** of `ptxas` and of the device was observed for each instruction by
+its own unit, and the header of `DivInt.lean` and of `RemInt.lean` says it: for both,
+`ptxas` takes the forms this decoder takes and refuses the component of a vector register
+with a 64-bit type, and the device gives all ones by zero. The pair of the smallest signed
+number and -1 is undefined for both instructions: its remainder, 0, is a value of the type,
+but in C the remainder of that pair is undefined as well, since the quotient cannot be
+represented (`RemInt.lean` says more). The section of `rem` leaves one more thing to the
+machine, the sign of a remainder of a negative number; `RemInt.result` decides that case
+and gives the others to `result` here.
 -/
 
 @[expose] public section

@@ -80,6 +80,14 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     guard is false, also where it is the dividend or the divisor. With `.u64` and `.s64`
     `ptxas` takes no component of a vector register as an operand (section 4), so the case
     does not arise. A `.v4` register was not run for `div`.
+  - integer `rem` (2026-12-08, with `ptxas -O0` and with the optimizer on):
+    `@q rem.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for the types
+    `.u16`, `.u32`, `.s16` and `.s32` with a `.v2` register of the type. With the guard true
+    the remainder is written to `v.y` and to `v.x`, with the other component kept, and with
+    the guard false `v.x` keeps its value. A scalar destination keeps its value where the
+    guard is false, also where it is the dividend or the divisor. With `.u64` and `.s64`
+    `ptxas` takes no component of a vector register as an operand (section 4), so the case
+    does not arise. A `.v4` register was not run for `rem`.
   - integer `min` (2026-12-08, with `ptxas -O0` and with the optimizer on):
     `@q min.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for each of the
     thirteen forms (`.u16`, `.u32`, `.u64`, `.s16`, `.s32`, `.s64`, `.u16x2`, `.s16x2`,
@@ -176,7 +184,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     value where the guard is false (registers of the type, also where the register is the
     first source, and with the 32-bit types a register that is also the amount). A `.v4`
     register was not run for `shr`.
-- **Not checked.** Other instructions than `mov`, `add`, `sub`, `mul`, `mad`, `div`, `min`, `selp`, `and`, `or`, `xor`, `not`, `cnot`,
+- **Not checked.** Other instructions than `mov`, `add`, `sub`, `mul`, `mad`, `div`, `rem`, `min`, `selp`, `and`, `or`, `xor`, `not`, `cnot`,
   `lop3`, `shf`, `shl` and `shr`;
   whether the assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
@@ -185,6 +193,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   `to the first component under a false guard`. For integer `mul`: `scripts/probes/mul.py`,
   the cases of the same two names. For integer `mad`: `scripts/probes/mad.py`, the cases of
   the same two names. For integer `div`: `scripts/probes/div.py`, the cases of
+  the same two names. For integer `rem`: `scripts/probes/rem.py`, the cases of
   the same two names. For integer `min`: `scripts/probes/min.py`, the cases of
   the same two names. For `selp`: `scripts/probes/selp.py`, the cases of the same
   two names. For `and`: `scripts/probes/and.py`, the
@@ -200,7 +209,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   For `shl`: `scripts/probes/shl.py`, the cases of the same two names.
   For `shr`: `scripts/probes/shr.py`, the cases of the same two names.
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add`, `sub`, integer `mul`, integer `mad`, integer `div`, integer `min`, `selp`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl` and `shr` answer
+  guard can have; the decoders of `mov`, `add`, `sub`, integer `mul`, integer `mad`, integer `div`, integer `rem`, integer `min`, `selp`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl` and `shr` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination
@@ -845,8 +854,10 @@ reaches a device, so a decoder rejects them too:
   `ptxas` gives `div` of a 64-bit type to a subroutine of its own and copies the operands
   into it as they are written; there it stops at the component ("Parsing error near '.y':
   syntax error", in a file it calls `<builtin>`). With the 16- and 32-bit types it takes
-  the component. `rem.u64` and `rem.s64` fail in the same way (seen by hand, not a probe
-  yet). `DivRem.wideComponent` has this rule;
+  the component. `DivRem.wideComponent` has this rule;
+- the same for integer `rem` with `.u64` and `.s64` (`instructions.sh`,
+  `remint-64-component-destination` and the seven after it): the same message from the
+  same subroutine;
 - the comparisons `lo`, `ls`, `hi` and `hs` of `setp` with a signed, bit or floating-point
   type. The spec says they "may be used instead of" `lt`, `le`, `gt`, `ge` "for unsigned
   values" and does not exclude them elsewhere (`instructions.sh`, `setp-lo-s32` and the

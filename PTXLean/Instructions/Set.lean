@@ -8,6 +8,7 @@ public import PTXLean.Instructions.Sub
 public import PTXLean.Instructions.MulInt
 public import PTXLean.Instructions.MadInt
 public import PTXLean.Instructions.DivInt
+public import PTXLean.Instructions.RemInt
 public import PTXLean.Instructions.MinInt
 public import PTXLean.Instructions.And
 public import PTXLean.Instructions.Or
@@ -55,7 +56,7 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `min` (9.7.1.13), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `min` (9.7.1.13), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `fma`, `rcp`, `shfl.sync`, `mma.sync` with integer
@@ -102,6 +103,7 @@ inductive Form where
   | mulInt (f : MulInt.Form)
   | madInt (f : MadInt.Form)
   | divInt (f : DivInt.Form)
+  | remInt (f : RemInt.Form)
   | minInt (f : MinInt.Form)
   | cvt (f : Cvt.Form)
   | szext (f : Szext.Form)
@@ -161,6 +163,7 @@ def Form.typed : Form → Bool
   | .mulInt f => f.typed
   | .madInt f => f.typed
   | .divInt f => f.typed
+  | .remInt f => f.typed
   | .minInt f => f.typed
   | .cvt f => f.typed
   | .szext f => f.typed
@@ -277,7 +280,8 @@ before integer `add`; `sub.cc` before integer `sub`. Integer `mul` claims no `mu
 floating-point or half-precision `mul` claims (`MulInt.claims`), so its line can stand in
 the place of its section, before theirs. Integer `div` claims no `div` that names a
 floating-point type and no integer type (`DivInt.claims`), which is floating-point `div`
-and decodes as not defined yet.
+and decodes as not defined yet. Integer `rem` claims every `rem` (`RemInt.claims`): chapter 9.7 has
+no other.
 
 The lines stand in the order of the sections of the spec, and the lines of one opcode
 together. To add an instruction, add its line in the place its section has, and its case
@@ -300,6 +304,7 @@ def entries : List Entry :=
     .of MulInt.claims MulInt.decode .mulInt (fun h => MulInt.typed_of_decode h),
     .of MadInt.claims MadInt.decode .madInt (fun h => MadInt.typed_of_decode h),
     .of DivInt.claims DivInt.decode .divInt (fun h => DivInt.typed_of_decode h),
+    .of RemInt.claims RemInt.decode .remInt (fun h => RemInt.typed_of_decode h),
     .of MinInt.claims MinInt.decode .minInt (fun h => MinInt.typed_of_decode h),
     .of (·.opcode == "szext") Szext.decode .szext (fun h => Szext.typed_of_decode h),
     .of (·.opcode == "addc") Addc.decode .addc (fun h => Addc.typed_of_decode h),
@@ -387,6 +392,7 @@ def features : Form → List Feature
   | .mulInt f => MulInt.features f
   | .madInt f => MadInt.features f
   | .divInt f => DivInt.features f
+  | .remInt f => RemInt.features f
   | .minInt f => MinInt.features f
   | .cvt f => Cvt.features f
   | .szext f => Szext.features f
@@ -445,6 +451,7 @@ def exec : Form → Prog Eff Control
   | .mulInt f => MulInt.exec f
   | .madInt f => MadInt.exec f
   | .divInt f => DivInt.exec f
+  | .remInt f => RemInt.exec f
   | .minInt f => MinInt.exec f
   | .cvt f => Cvt.exec f
   | .szext f => Szext.exec f
