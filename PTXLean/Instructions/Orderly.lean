@@ -91,6 +91,12 @@ theorem calm_addHalf_result (f : AddHalf.Form) (a b : BitVec f.t.width) :
 
 macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_addHalf_result _ _ _)
 
+theorem calm_minMaxFloat_result (f : MinMaxFloat.Form) (v : FVal) :
+    Calm (MinMaxFloat.result f v) := by
+  unfold MinMaxFloat.result; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_minMaxFloat_result _ _)
+
 theorem calm_rcp_result (f : Rcp.Form) (a : BitVec f.t.width) : Calm (Rcp.result f a) := by
   unfold Rcp.result; calm
 
@@ -155,6 +161,9 @@ theorem calm_minInt : ∀ f, Calm (MinInt.exec f) := by
 
 theorem calm_maxInt : ∀ f, Calm (MaxInt.exec f) := by
   intro f; unfold MaxInt.exec MinMax.exec LogicShift.Binary.exec; calm
+
+theorem calm_maxFloat : ∀ f, Calm (MaxFloat.exec f) := by
+  intro f; unfold MaxFloat.exec MinMaxFloat.exec; calm
 theorem calm_popc : ∀ f, Calm (Popc.exec f) := by
   intro f; unfold Popc.exec; calm
 
@@ -356,6 +365,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .neg f => .of_calm (calm_neg f)
   | .minInt f => .of_calm (calm_minInt f)
   | .maxInt f => .of_calm (calm_maxInt f)
+  | .maxFloat f => .of_calm (calm_maxFloat f)
   | .popc f => .of_calm (calm_popc f)
   | .clz f => .of_calm (calm_clz f)
   | .cvt f => .of_calm (calm_cvt f)

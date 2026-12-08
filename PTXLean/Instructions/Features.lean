@@ -100,6 +100,9 @@ def named : List (Feature × Availability) :=
    -- floating point
    (AddFloat.directedFeature, [since 1 0 (.atLeast 20)]),
    (AddFloat.pairFeature, [since 8 6 (.atLeast 100)]),
+   (MinMaxFloat.nanFeature .max, [since 7 0 (.atLeast 80)]),
+   (MinMaxFloat.xorsignFeature .max, [since 7 2 (.atLeast 86)]),
+   (MinMaxFloat.threeFeature .max, [since 8 8 (.atLeast 100)]),
    (Mul.directedFeature, [since 1 0 (.atLeast 20)]),
    (⟨"fma.f32"⟩, [since 2 0 (.atLeast 20)]),
    (⟨"fma.f64"⟩, [since 1 4 (.atLeast 13)]),

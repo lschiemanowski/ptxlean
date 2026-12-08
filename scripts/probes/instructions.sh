@@ -6000,20 +6000,121 @@ probe maxint-guard-relu-not-ptx            err '@%p max.relu.u32 %v.y, %r, %r;'
 # STRICTER: `.relu` after the type is refused under a guard too
 probe maxint-guard-relu-after               ok  '@%p max.s32.relu %s, %s, %s;'
 # the other instructions with the opcode: floating point (9.7.3.12), half precision
-# (9.7.4.8). PART: no file defines them yet
+# (9.7.4.8). Floating-point `max` is defined (`MaxFloat.lean`); half precision: PART, no
+# file defines it yet
 probe maxint-f32                           ok  'max.f32 %f, %f, %f;'
-# PART
 probe maxint-f64                           ok  'max.f64 %fd, %fd, %fd;'
-# PART
 probe maxint-nan-f32                       ok  'max.NaN.f32 %f, %f, %f;'
 # PART
 probe maxint-f16                           ok  'max.f16 %fh, %fh, %fh;'
 # PART
 probe maxint-bf16x2                        ok  'max.bf16x2 %br, %br, %br;'
-# COARSE: not PTX, and not seen as that until a file defines the floating-point `max`
 probe maxint-relu-f32                      err 'max.relu.f32 %f, %f, %f;'
-# COARSE
+# COARSE: not PTX, and not seen as that until a file defines half-precision `max`
 probe maxint-relu-f16x2                    err 'max.relu.f16x2 %hx, %hx, %hx;'
+
+## max, floating point (9.7.3.12); examples in Tests/Instructions/MaxFloat.lean
+
+# the forms of the section, and its examples `max.ftz.f32 f0,f1,f2;`, `max.f64 a,b,c;`,
+# `max.NaN.f32 f0,f1,f2;` and `max.xorsign.abs.f32 Rd, Ra, Rb;`
+probe maxf-f32                             ok  'max.f32 %f, %f, %f;'
+probe maxf-ftz                             ok  'max.ftz.f32 %f, %f, %f;'
+probe maxf-nan                             ok  'max.NaN.f32 %f, %f, %f;'
+probe maxf-ftz-nan                         ok  'max.ftz.NaN.f32 %f, %f, %f;'
+probe maxf-xorsign-abs                     ok  'max.xorsign.abs.f32 %f, %f, %f;'
+probe maxf-ftz-xorsign-abs                 ok  'max.ftz.xorsign.abs.f32 %f, %f, %f;'
+probe maxf-nan-xorsign-abs                 ok  'max.NaN.xorsign.abs.f32 %f, %f, %f;'
+probe maxf-all                             ok  'max.ftz.NaN.xorsign.abs.f32 %f, %f, %f;'
+probe maxf-three                           ok  'max.f32 %f, %f, %f, %f;'
+probe maxf-three-abs                       ok  'max.abs.f32 %f, %f, %f, %f;'
+probe maxf-three-nan                       ok  'max.NaN.f32 %f, %f, %f, %f;'
+probe maxf-three-all                       ok  'max.ftz.NaN.abs.f32 %f, %f, %f, %f;'
+probe maxf-f64                             ok  'max.f64 %fd, %fd, %fd;'
+# modifiers that do not go together, or not with the type
+probe maxf-abs-two                         err 'max.abs.f32 %f, %f, %f;'
+probe maxf-ftz-abs-two                     err 'max.ftz.abs.f32 %f, %f, %f;'
+probe maxf-xorsign-alone                   err 'max.xorsign.f32 %f, %f, %f;'
+probe maxf-three-xorsign                   err 'max.xorsign.abs.f32 %f, %f, %f, %f;'
+probe maxf-f64-ftz                         err 'max.ftz.f64 %fd, %fd, %fd;'
+probe maxf-f64-nan                         err 'max.NaN.f64 %fd, %fd, %fd;'
+probe maxf-f64-abs                         err 'max.xorsign.abs.f64 %fd, %fd, %fd;'
+probe maxf-f64-three                       err 'max.f64 %fd, %fd, %fd, %fd;'
+probe maxf-ftz-twice                       err 'max.ftz.ftz.f32 %f, %f, %f;'
+probe maxf-abs-twice                       err 'max.xorsign.abs.abs.f32 %f, %f, %f;'
+probe maxf-xorsign-twice                   err 'max.xorsign.xorsign.abs.f32 %f, %f, %f;'
+probe maxf-nan-lower-case                  err 'max.nan.f32 %f, %f, %f;'
+probe maxf-rounding                        err 'max.rn.f32 %f, %f, %f;'
+probe maxf-sat                             err 'max.sat.f32 %f, %f, %f;'
+probe maxf-cc                              err 'max.cc.f32 %f, %f, %f;'
+probe maxf-two-types                       err 'max.f32.f64 %f, %f, %f;'
+probe maxf-half-and-single                 err 'max.f16.f32 %f, %f, %f;'
+# operands
+probe maxf-bits-register                   ok  'max.f32 %br, %br, %br;'
+probe maxf-f64-bits-register               ok  'max.f64 %fd, %bd, %fd;'
+probe maxf-constant                        ok  'max.f32 %f, %f, 0f3f800000;'
+probe maxf-decimal-constant                ok  'max.f32 %f, %f, 1.5;'
+probe maxf-double-constant                 ok  'max.f32 %f, %f, 0d3ff8000000000000;'
+probe maxf-constants                       ok  'max.f32 %f, 1.5, 2.5, 0f3f800000;'
+probe maxf-three-constant                  ok  'max.f32 %f, %f, %f, 1.5;'
+probe maxf-f64-decimal-constant            ok  'max.f64 %fd, %fd, 1.5;'
+probe maxf-f64-double-constant             ok  'max.f64 %fd, %fd, 0d3ff0000000000000;'
+probe maxf-integer-constant                err 'max.f32 %f, %f, 1;'
+probe maxf-f64-integer-constant            err 'max.f64 %fd, %fd, 1;'
+probe maxf-component-source                ok  'max.f32 %f, %vb.x, %vb.y;'
+probe maxf-components                      ok  'max.f32 %vf.y, %vf.x, %vf.z, %vf.w;'
+probe maxf-component-destination           ok  'max.NaN.f32 %vb.y, %f, %f;'
+probe maxf-integer-register                err 'max.f32 %r, %r, %r;'
+probe maxf-double-register                 err 'max.f32 %f, %fd, %f;'
+probe maxf-half-register                   err 'max.f32 %f, %fh, %f;'
+probe maxf-three-double-register           err 'max.f32 %f, %f, %f, %fd;'
+probe maxf-f64-u64-register                err 'max.f64 %fd, %fd, %d;'
+probe maxf-predicate                       err 'max.f32 %f, %f, %p;'
+probe maxf-not-predicate                   err 'max.f32 %f, %f, !%p;'
+probe maxf-special-register                err 'max.f32 %f, %f, %laneid;'
+probe maxf-variable                        err 'max.f32 %f, %f, g;'
+probe maxf-variable-offset                 err 'max.f32 %f, %f, g+4;'
+probe maxf-bucket                          err 'max.f32 _, %f, %f;'
+probe maxf-two-operands                    err 'max.f32 %f, %f;'
+probe maxf-five-operands                   err 'max.f32 %f, %f, %f, %f, %f;'
+# guards
+probe maxf-guard                           ok  '@%p max.f32 %f, %f, %f;'
+probe maxf-three-guard                     ok  '@!%p max.abs.f32 %f, %f, %f, %f;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/max-float.py`).
+probe maxf-guard-component                 ok  '@%p max.f32 %vf.y, %f, %f;'
+# DEVICE: D1. The first component keeps its value on the device, and is refused with the others (`Sem.guardSafe`).
+probe maxf-guard-first-component           ok  '@!%p max.NaN.f32 %vb.x, %f, %f;'
+# DEVICE: D1
+probe maxf-f64-guard-component             ok  '@%p max.f64 %vd.y, %fd, %fd;'
+# DEVICE: D1
+probe maxf-three-guard-component           ok  '@%p max.ftz.abs.f32 %vf.w, %f, %f, %f;'
+# the operands are checked before the guard
+probe maxf-guard-not-ptx                   err '@%p max.f32 %vf.y, %f, %r;'
+# STRICTER: the modifiers in another order than the syntax's, `.ftz`, `.NaN`, `.xorsign`, `.abs`, the type
+probe maxf-nan-before-ftz                  ok  'max.NaN.ftz.f32 %f, %f, %f;'
+# STRICTER
+probe maxf-abs-before-xorsign              ok  'max.abs.xorsign.f32 %f, %f, %f;'
+# STRICTER
+probe maxf-xorsign-abs-before-nan          ok  'max.xorsign.abs.NaN.f32 %f, %f, %f;'
+# STRICTER: ptxas takes `.NaN` between `.xorsign` and `.abs`
+probe maxf-nan-between                     ok  'max.xorsign.NaN.abs.f32 %f, %f, %f;'
+# STRICTER
+probe maxf-ftz-after-type                  ok  'max.f32.ftz %f, %f, %f;'
+# STRICTER
+probe maxf-nan-after-type                  ok  'max.f32.NaN %f, %f, %f;'
+# STRICTER
+probe maxf-three-abs-after-type            ok  'max.f32.abs %f, %f, %f, %f;'
+# STRICTER
+probe maxf-three-abs-before-ftz            ok  'max.abs.ftz.f32 %f, %f, %f, %f;'
+# STRICTER: `.NaN` twice; the syntax has it once
+probe maxf-nan-twice                       ok  'max.NaN.NaN.f32 %f, %f, %f;'
+# STRICTER: `.pred` is no modifier of the section
+probe maxf-pred-modifier                   ok  'max.pred.f32 %f, %f, %f;'
+# STRICTER: a single-precision constant in `max.f64`; the device reads its 32 bits extended with zeros (`scripts/probes/max-float.py`)
+probe maxf-single-constant-f64             ok  'max.f64 %fd, %fd, 0f3f800000;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+probe maxf-function                        ok  'max.f32 %f, %f, inc;'
+# STRICTER: the same with the kernel and `.f64`
+probe maxf-kernel                          ok  'max.f64 %fd, k, %fd;'
 
 ## popc (9.7.1.15); examples in Tests/Instructions/Popc.lean
 

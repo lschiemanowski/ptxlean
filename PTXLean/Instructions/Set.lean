@@ -12,6 +12,7 @@ public import PTXLean.Instructions.AbsInt
 public import PTXLean.Instructions.Neg
 public import PTXLean.Instructions.MinInt
 public import PTXLean.Instructions.MaxInt
+public import PTXLean.Instructions.MaxFloat
 public import PTXLean.Instructions.Popc
 public import PTXLean.Instructions.Clz
 public import PTXLean.Instructions.And
@@ -60,7 +61,7 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), floating-point `add` (9.7.3.3), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), floating-point `add` (9.7.3.3), floating-point `max` (9.7.3.12), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `fma`, `rcp`, `shfl.sync`, `mma.sync` with integer
@@ -114,6 +115,7 @@ inductive Form where
   | neg (f : Neg.Form)
   | minInt (f : MinInt.Form)
   | maxInt (f : MaxInt.Form)
+  | maxFloat (f : MaxFloat.Form)
   | popc (f : Popc.Form)
   | clz (f : Clz.Form)
   | cvt (f : Cvt.Form)
@@ -179,6 +181,7 @@ def Form.typed : Form → Bool
   | .neg f => f.typed
   | .minInt f => f.typed
   | .maxInt f => f.typed
+  | .maxFloat f => f.typed
   | .popc f => f.typed
   | .clz f => f.typed
   | .cvt f => f.typed
@@ -304,7 +307,9 @@ in the functions below. -/
 def entries : List Entry :=
   [ -- 9.7.1 to 9.7.6: arithmetic. With the opcode `add`: the floating-point ones and
     -- `add.cc` before integer `add`; with `sub`: `sub.cc` before integer `sub`. Integer
-    -- `mul` leaves to the floating-point ones what they claim.
+    -- `mul` leaves to the floating-point ones what they claim. With `max`: integer `max` claims
+    -- no `max` that names a floating-point type and no integer one, and floating-point `max`
+    -- (`.f32`, `.f64`) no `max` that names an integer type.
     .of (fun i => i.opcode == "add" && AddFloat.claims i) AddFloat.decode .addFloat
       (fun h => AddFloat.typed_of_decode h),
     .of (fun i => i.opcode == "add" && AddFloat.claimsPair i) AddFloat.decodePair .addFloatPair
@@ -325,6 +330,7 @@ def entries : List Entry :=
     .of Neg.claims Neg.decode .neg (fun h => Neg.typed_of_decode h),
     .of MinInt.claims MinInt.decode .minInt (fun h => MinInt.typed_of_decode h),
     .of MaxInt.claims MaxInt.decode .maxInt (fun h => MaxInt.typed_of_decode h),
+    .of MaxFloat.claims MaxFloat.decode .maxFloat (fun h => MaxFloat.typed_of_decode h),
     .of (·.opcode == "popc") Popc.decode .popc (fun h => Popc.typed_of_decode h),
     .of (·.opcode == "clz") Clz.decode .clz (fun h => Clz.typed_of_decode h),
     .of (·.opcode == "szext") Szext.decode .szext (fun h => Szext.typed_of_decode h),
@@ -418,6 +424,7 @@ def features : Form → List Feature
   | .neg f => Neg.features f
   | .minInt f => MinInt.features f
   | .maxInt f => MaxInt.features f
+  | .maxFloat f => MaxFloat.features f
   | .popc f => Popc.features f
   | .clz f => Clz.features f
   | .cvt f => Cvt.features f
@@ -482,6 +489,7 @@ def exec : Form → Prog Eff Control
   | .neg f => Neg.exec f
   | .minInt f => MinInt.exec f
   | .maxInt f => MaxInt.exec f
+  | .maxFloat f => MaxFloat.exec f
   | .popc f => Popc.exec f
   | .clz f => Clz.exec f
   | .cvt f => Cvt.exec f

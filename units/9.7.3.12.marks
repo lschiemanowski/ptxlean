@@ -1,0 +1,9 @@
+# Marks for the sweep of 9.7.3.12, floating-point max (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as a source of floating-point max; the spec has a function name as an operand of call and of mov only (6.4.4) (maxf-function, maxf-kernel)
+STRICTER	^max\.(\S*\.)?pred[. ]	ptxas accepts .pred as a modifier of floating-point max, before the type or after it; the syntax of 9.7.3.12 has no modifier but .ftz, .NaN, .xorsign and .abs (maxf-pred-modifier)
+STRICTER	^max\.\S*NaN\.\S*NaN[. ]	ptxas accepts .NaN twice; the syntax of 9.7.3.12 has {.NaN}, once (maxf-nan-twice)
+STRICTER	^max\.f64 .*\b0f[0-9a-f]{8}[,;]	ptxas accepts a single-precision constant (0f) as a source of max.f64, and the device reads its 32 bits extended with zeros (scripts/probes/max-float.py); such values "retain their exact 32-bit single-precision value", and only a 64-bit constant "is converted to the appropriate floating-point size" (4.5.2) (maxf-single-constant-f64)
+STRICTER	^max\.(\S+\.)?f(32|64)\.(ftz|NaN|xorsign|abs)[. ]	ptxas accepts .ftz, .NaN, .xorsign or .abs after the type; the syntax of 9.7.3.12 has them before it (max{.ftz}{.NaN}{.xorsign.abs}.f32, max{.ftz}{.NaN}{.abs}.f32), and the order of the syntax is followed (maxf-ftz-after-type, maxf-nan-after-type, maxf-three-abs-after-type)
+STRICTER	^max\.(\S+\.)?(NaN|xorsign|abs)\.(\S+\.)?ftz[. ]	ptxas accepts .ftz after .NaN, .xorsign or .abs; the syntax of 9.7.3.12 has .ftz first (maxf-nan-before-ftz, maxf-three-abs-before-ftz)
+STRICTER	^max\.(\S+\.)?(xorsign|abs)\.(\S+\.)?NaN[. ]	ptxas accepts .NaN after .xorsign or .abs, also between the two; the syntax of 9.7.3.12 has {.NaN}{.xorsign.abs} and {.NaN}{.abs} (maxf-xorsign-abs-before-nan, maxf-nan-between)
+STRICTER	^max\.(\S+\.)?abs\.(\S+\.)?xorsign[. ]	ptxas accepts .abs before .xorsign; the syntax of 9.7.3.12 has .xorsign.abs (maxf-abs-before-xorsign)

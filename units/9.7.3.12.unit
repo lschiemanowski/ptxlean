@@ -1,0 +1,47 @@
+# Floating-point `max` (9.7.3.12). It writes what floating-point `min` (9.7.3.11) and `max`
+# share (PTXLean/Instructions/MinMaxFloat.lean): the form, its decoder, value and program,
+# with the direction of the comparison as a parameter (`MinMax.Dir`), and the canonical NaN
+# of `.NaN`. Integer `max` (9.7.1.14) had examples that said the floating-point forms are
+# not defined yet; they are corrected.
+definition = PTXLean/Instructions/MaxFloat.lean
+shares     = PTXLean/Instructions/MinMaxFloat.lean
+tests      = Tests/Instructions/MaxFloat.lean Tests/Instructions/MaxFloatVectors.lean
+probes     = scripts/probes/max-float.py
+vectors    = scripts/probes/max-float-vectors.py
+corrects   = Tests/Instructions/MaxInt.lean
+# The instruction, and then each kind of form the header of MaxFloat.lean says the random
+# programs have: each of the 17 forms (eight with two sources, eight with three, `.f64`); a
+# guard with each type and with three sources; a constant as a source, `0f` and `0d` with
+# `.f32`, `0d` with `.f64`; registers of the bit-size type; a component of the vector
+# register as destination and as a source (`.f32`).
+fuzz = ^\s*(@!?\S+ )?max\.(ftz\.)?(NaN\.)?(xorsign\.)?(abs\.)?f(32|64) %
+fuzz = ^\s*(@!?\S+ )?max\.f32 [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?max\.ftz\.f32 [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?max\.NaN\.f32 [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?max\.ftz\.NaN\.f32 [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?max\.xorsign\.abs\.f32 [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?max\.ftz\.xorsign\.abs\.f32 [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?max\.NaN\.xorsign\.abs\.f32 [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?max\.ftz\.NaN\.xorsign\.abs\.f32 [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?max\.f32 [^,]+, [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?max\.ftz\.f32 [^,]+, [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?max\.NaN\.f32 [^,]+, [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?max\.ftz\.NaN\.f32 [^,]+, [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?max\.abs\.f32 [^,]+, [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?max\.ftz\.abs\.f32 [^,]+, [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?max\.NaN\.abs\.f32 [^,]+, [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?max\.ftz\.NaN\.abs\.f32 [^,]+, [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?max\.f64 %
+# A guard with each type, and with three sources; constants; bit-size registers; components.
+fuzz = ^\s*@!?\S+ max\.\S*f32 [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*@!?\S+ max\.\S*f32 [^,]+, [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*@!?\S+ max\.f64 %
+fuzz = ^\s*(@!?\S+ )?max\.\S*f32 %\S+, (\S+, )*0f
+fuzz = ^\s*(@!?\S+ )?max\.\S*f32 %\S+, (\S+, )*0d
+fuzz = ^\s*(@!?\S+ )?max\.f64 %\S+, (\S+, )?0d
+fuzz = ^\s*(@!?\S+ )?max\.\S*f32 .*%b32
+fuzz = ^\s*(@!?\S+ )?max\.f64 .*%b64
+fuzz = ^\s*max\.\S*f32 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?max\.\S*f32 %\S+, (\S+, )*%v\.[xyzw]
+focus      = maxFloat
+device     = yes
