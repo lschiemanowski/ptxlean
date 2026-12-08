@@ -36,6 +36,10 @@ example : verdict (ins "add" ["s32", "sat"] [r "%s", r "%s", n 1]) = .accepted :
 example : verdict (ins "add" ["sat", "s32"] [r "%s", neg 2147483648, n 1]) = .undefined := by
   decide +kernel
 example : verdict (ins "add" ["sat", "s32"] [r "%s", n 5, n 7]) = .undefined := by decide +kernel
+-- Review round 1: the pair of `scripts/probes/add-sat-constants.py` that gives 1 at `-O0`,
+--   also a case of `scripts/probes/add.py`.
+example : verdict (ins "add" ["sat", "s32"] [r "%s", neg 2147483648, neg 2147483647])
+    = .undefined := by decide +kernel
 -- add-sat-constant-first: with a register as either source it is defined, and so is the
 --   unsigned form with two constants.
 example : verdict (ins "add" ["sat", "s32"] [r "%s", neg 2147483648, r "%s"]) = .accepted := by
@@ -338,13 +342,20 @@ example : verdict (ins "add" ["sat", "u16x2"] [sel "%vb" 1, r "%br", r "%br"])
 -- addp-sat-first-component: DEVICE: D2
 example : verdict (ins "add" ["sat", "s8x4"] [sel "%vb" 0, r "%br", r "%br"])
     = .undefined := by decide +kernel
+-- Review round 1: under a guard that holds, the device gives the limited sum where the
+--   destination is a component (`docs/deviations.md`, D2), but a guard with a component as
+--   destination is refused for D1 all the same, with `.sat` or without.
+example : verdict (ins "add" ["sat", "u16x2"] [sel "%vb" 1, r "%br", r "%br"] (gd "%p"))
+    = .undefined := by decide +kernel
+example : verdict (ins "add" ["sat", "u32"] [sel "%v" 1, r "%r", r "%r2"] (gd "%p"))
+    = .undefined := by decide +kernel
 
 /-! ### What the packed types compute
 
 Each element is the sum of the two elements, cut to its width, with no carry into the
-next; with `.sat` limited to the range of the element, signed or unsigned. The values are
-cases of `scripts/probes/add.py` that an RTX 5090 ran (`Tests/Instructions/AddIntVectors.lean`
-has all of them). -/
+next; with `.sat` limited to the range of the element, signed or unsigned. Each value below
+is a case of `scripts/probes/add.py` that an RTX 5090 ran, with the result written here
+(`Tests/Instructions/AddIntVectors.lean` has the row of each). -/
 
 /-- The value of `add{.sat}.t` for two words. -/
 def packedValue (sat : Bool) (t : DataType) (x y : BitVec t.width) : BitVec t.width :=

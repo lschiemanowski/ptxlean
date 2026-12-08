@@ -41,7 +41,8 @@ does:
   edges, and ones that are not values of the type (negative ones for an unsigned type,
   ones of `2^n` or more, the largest unsigned number for a signed type), of which an
   integer constant gives its low `n` bits ("converted to the appropriate size", 4.5.1),
-  and `WARP_SZ`; for the 32-bit types the pairs of constants of `docs/deviations.md`, D14.
+  and `WARP_SZ`; for the 32-bit types the pairs of constants of `docs/deviations.md`, D14,
+  and the 20 pairs of `scripts/probes/add-sat-constants.py`, which found it.
   A packed type takes no constant: `ptxas` refuses one
   (`scripts/probes/instructions.sh`, `addp-constant`);
 * registers of every integer and bit-size type of the size as the sources and as the
@@ -58,8 +59,8 @@ does:
   (`docs/deviations.md`, D1), and with `.sat` it does not limit the sum (D2); components
   of a vector register as the sources;
 * the destination as a source, and one register as both sources; `.sat` after the type,
-  as the example of the section writes it (`add.s8x4.sat p, q, r;`), and the other
-  examples of the section.
+  as the example of the section writes it (`add.s8x4.sat p, q, r;`), the other
+  examples of the section, and those of `Tests/Instructions/Add.lean` for the packed types.
 
 A register operand is loaded from memory, and a component through a scalar register and a
 `mov` (`docs/deviations.md`, A10), so that the assembler does not know its value.
@@ -323,6 +324,16 @@ for t, sat in forms():
                 CASES += [case(t, c(-2**31), c(k), sat), case(t, c(k), c(-2**31), sat)]
             CASES += [case(t, c(2**31 - 1), c(1), sat), case(t, c(2**32 - 1), c(1), sat),
                       case(t, c(2**31 - 1), c(2**31 - 1), sat)]
+            # The 20 pairs of `scripts/probes/add-sat-constants.py`, which found D14: two
+            # constants, and a constant beside a register, either way round.
+            lo, hi = -2**31, 2**31 - 1
+            for x, y in [(c(lo), c(65536)), (c(lo), c(1)), (c(lo), c(-1)), (c(lo), c(lo)),
+                         (c(lo), c(lo + 1)), (c(lo), c(hi)), (c(lo), c(0)), (c(65536), c(lo)),
+                         (c(-1), c(lo)), (c(lo), r(65536)), (c(lo), r(2**32 - 1)),
+                         (r(2**31), c(65536)), (r(2**31), c(-1)), (r(65536), c(lo)),
+                         (c(lo + 1), c(-5)), (c(hi), c(5)), (c(5), c(hi)), (c(hi), c(-5)),
+                         (c(-7), c(3)), (c(2**30), c(2**30))]:
+                CASES.append(case(t, x, y, sat))
         CASES += [case(t, WARP, r(big), sat), case(t, r(odd), WARP, sat), case(t, WARP, c(-1), sat)]
         if w == 16:
             # The example of the header of `Add.lean`: 70000, whose low 16 bits are 4464.
@@ -381,6 +392,12 @@ CASES += [case("u32", r(0xFFFFFFFF), r(5), guard=True),
           case("s32", r(0x7FFFFFFF), c(1), True, dst="same"),
           case("u16x2", r(0xFFFF0005), r(0x0003FFFF)),
           case("s8x4", r(0x7F80FF01), r(0x01FF807F), True, last=True)]
+# The examples of `Tests/Instructions/Add.lean` of what the packed types compute.
+CASES += [case("u16x2", r(0x0000FFFF), r(1)), case("s16x2", r(0x0000FFFF), r(1)),
+          case("u16x2", r(0xFFFF0001), r(0x00020001), True),
+          case("s16x2", r(0x7FFF8000), r(0x0001FFFF), True),
+          case("u8x4", r(0x7F80FF01), r(0x01FF807F), True),
+          case("u8x4", r(0x7F80FF01), r(0x01FF807F)), case("s8x4", r(0x7F80FF01), r(0x01FF807F))]
 
 # A case is there once: the lists above meet where a value of one is an edge of another.
 CASES = list({name(k): k for k in reversed(CASES)}.values())[::-1]
@@ -438,6 +455,7 @@ DEVIATES = {
     'add.sat.s32 const -2147483648, const -2147483648': (0x0, "D14"),
     'add.sat.s32 const -2147483648, const 2147483647': (0x7fffffff, "D14"),
     'add.sat.s32 const -2147483648, const 4294967295': (0x7fffffff, "D14"),
+    'add.sat.s32 const -2147483648, const -2147483647': (0x1, "D14"),
 }
 
 # From which version and for which targets `ptxas` takes a form. The section: "Introduced
