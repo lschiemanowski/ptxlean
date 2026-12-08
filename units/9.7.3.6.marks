@@ -1,0 +1,13 @@
+# Marks for the sweep of 9.7.3.6, fma (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+# The fma of half precision (9.7.4.4), mixed precision (9.7.5.3) and the alternate formats
+# (9.7.6.4) needs none here: the sweep tries the syntax of 9.7.3.6, and the 104 candidates
+# near it with a second type (fma.f16.rn.f32, fma.rn.f32.f16) have the operands and the
+# other modifiers of this section, which fit no such form; the decoder and ptxas both say
+# invalid to each.
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as a source of fma, also of fma.f32x2; the spec has a function name as an operand of call and of mov only (6.4.4), and the operands of fma.f32x2 "have .b64 type" (fma-function, fma-kernel, fma-f32x2-function)
+STRICTER	^fma\.(\S*\.)?pred[. ]	ptxas accepts .pred as a modifier of fma, before the type or after it; the syntax of 9.7.3.6 has no modifier but .rnd, .ftz and .sat (fma-pred-modifier, fma-f32x2-pred-modifier)
+STRICTER	^fma\.\S*sat\.\S*sat	ptxas takes .sat twice, also once before and once after the type; the syntax of 9.7.3.6 has it once (fma-sat-twice)
+STRICTER	^fma(\.r[nzmp])?\.f64 .*\b0f[0-9a-f]{8}[,;]	ptxas accepts a single-precision constant (0f) as a source of fma.f64, and the device reads its 32 bits extended with zeros (scripts/probes/fma.py, STRICT_CASES); such values "retain their exact 32-bit single-precision value", and only a 64-bit constant "is converted to the appropriate floating-point size" (4.5.2) (fma-single-constant-f64)
+STRICTER	^fma\.(\S+\.)?f(32|64|32x2)\.(r[nzmp]|ftz|sat)[. ]	ptxas accepts a rounding modifier, .ftz or .sat after the type; the syntax of 9.7.3.6 has them before it (fma.rnd{.ftz}{.sat}.f32, fma.rnd{.ftz}.f32x2, fma.rnd.f64), and the order of the syntax is followed (fma-order, fma-sat-after-type, fma-f64-rounding-after-type, fma-f32x2-modifier-order, and the full reversals fma-reversed and fma-f32x2-reversed)
+STRICTER	^fma\.(\S+\.)?(ftz|sat)\.(\S+\.)?r[nzmp][. ]	ptxas accepts the rounding modifier after .ftz or .sat; the syntax of 9.7.3.6 has it first (fma-ftz-before-rounding, fma-sat-before-rounding, fma-f32x2-ftz-before-rounding)
+STRICTER	^fma\.(\S+\.)?sat\.(\S+\.)?ftz[. ]	ptxas accepts .ftz after .sat; the syntax of 9.7.3.6 has {.ftz}{.sat} (fma-sat-before-ftz)

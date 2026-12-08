@@ -651,6 +651,48 @@ theorem fusedDiff_plain (fmt : FloatFormat) (ftz : Bool) (tag : Nat) (ea eb : Op
       (if ftz then flush fmt a else a).sub (if ftz then flush fmt b else b) := by
   simp [fusedDiff, fuseLeft, fuseRight]
 
+/-! ## Results within a relative bound
+
+Some approximate instructions are bounded by a relative error and not in units in the last
+place: "the maximum relative error over the entire positive finite floating-point range is
+2^-23" (`sqrt.approx.f32`, 9.7.3.15). A result `r` is within the relative error `e` of the
+exact value `y` if `|r - y| ≤ e * |y|`.
+
+The exact value need not be rational: a square root is not, in general. So it is given by
+its sign and by how a rational number that is not negative compares with its magnitude (a
+cut); for a square root `rootCut`. The test itself is then on rationals:
+`|r| / (1 + e) ≤ |y|` and, for `e < 1`, `|y| ≤ |r| / (1 - e)`.
+
+The edges, as `withinUlps` has them:
+
+* the bound is the same on both sides of a power of two, because it is measured against
+  the exact value and not in a unit of the format;
+* a zero is within the bound only if `e` is at least 1, and has the sign of the exact value;
+* an infinity counts as the power of two above the largest number (`beyond`), as in
+  `withinUlps`; it has the sign of the exact value;
+* a NaN is not within the bound. -/
+
+/-- A number `x`, not zero, is within the relative error `e` of the exact value whose sign is
+`neg` and whose magnitude `cut` compares with: `cut p` is `compare p |y|`, for a rational
+`p` that is not negative. -/
+def closeRel (e : Rat) (neg : Bool) (cut : Rat → Ordering) (x : Rat) : Bool :=
+  if decide (x < 0) == neg then
+    cut (x.abs / (1 + e)) != .gt && (decide (1 ≤ e) || cut (x.abs / (1 - e)) != .lt)
+  else decide (1 < e) && cut (x.abs / (e - 1)) != .gt
+
+/-- `r` is within the relative error `e` of the exact value, which is not zero; its sign is
+`neg`, and `cut` compares a rational that is not negative with its magnitude. -/
+def withinRel (fmt : FloatFormat) (e : Rat) (neg : Bool) (cut : Rat → Ordering) : FVal → Bool
+  | .nan      => false
+  | .zero n   => n == neg && decide (1 ≤ e)
+  | .finite x => closeRel e neg cut x
+  | .inf n    => n == neg && closeRel e neg cut (if neg then -beyond fmt else beyond fmt)
+
+/-- The cut of `√x`, for `x > 0`: a rational `p` that is not negative is below `√x` exactly
+if `p * p` is below `x`. -/
+def rootCut (x : Rat) (p : Rat) : Ordering :=
+  if p * p < x then .lt else if p * p = x then .eq else .gt
+
 end Instructions
 
 end PTX

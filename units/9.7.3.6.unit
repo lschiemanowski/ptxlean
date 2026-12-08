@@ -1,0 +1,58 @@
+# `fma` (9.7.3.6), floating point, a unit of the group "Floating point" (9.7.3),
+# and one that finishes a pilot. It adds nothing to what the group shares
+# (PTXLean/Instructions/Floats.lean). Tests/Instructions/FmaGpu.lean and its table
+# Tests/Instructions/FmaVectors.lean, from before the protocol, stay as they were; they are
+# named here so that the gate evaluates them, and the generator of the table,
+# scripts/probes/fma-vectors.py, so that the gate checks that a rerun reproduces it.
+definition = PTXLean/Instructions/Fma.lean
+tests      = Tests/Instructions/Fma.lean Tests/Instructions/FmaResults.lean
+tests      = Tests/Instructions/FmaGpu.lean Tests/Instructions/FmaVectors.lean
+probes     = scripts/probes/fma.py
+vectors    = scripts/probes/fma-results.py scripts/probes/fma-vectors.py
+# The instruction, and then each kind of form the header of Fma.lean says the random
+# programs have: each of the 28 forms; a guard with each type; a constant as a source,
+# single and double; registers of the bit-size type; a component of the vector register as
+# destination and as a source (`.f32`).
+fuzz = ^\s*(@!?\S+ )?fma\.r[nzmp]\.(ftz\.)?(sat\.)?f(32|64|32x2) %
+# Each of the 28 forms.
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.f32 %
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.ftz\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.f64 %
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.ftz\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?fma\.rz\.f32 %
+fuzz = ^\s*(@!?\S+ )?fma\.rz\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?fma\.rz\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?fma\.rz\.ftz\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?fma\.rz\.f64 %
+fuzz = ^\s*(@!?\S+ )?fma\.rz\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?fma\.rz\.ftz\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?fma\.rm\.f32 %
+fuzz = ^\s*(@!?\S+ )?fma\.rm\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?fma\.rm\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?fma\.rm\.ftz\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?fma\.rm\.f64 %
+fuzz = ^\s*(@!?\S+ )?fma\.rm\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?fma\.rm\.ftz\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?fma\.rp\.f32 %
+fuzz = ^\s*(@!?\S+ )?fma\.rp\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?fma\.rp\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?fma\.rp\.ftz\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?fma\.rp\.f64 %
+fuzz = ^\s*(@!?\S+ )?fma\.rp\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?fma\.rp\.ftz\.f32x2 %
+# A guard with each type; constants; bit-size registers; components (.f32).
+fuzz = ^\s*@!?\S+ fma\.r[nzmp]\.(ftz\.)?(sat\.)?f32 %
+fuzz = ^\s*@!?\S+ fma\.r[nzmp]\.f64 %
+fuzz = ^\s*@!?\S+ fma\.r[nzmp]\.(ftz\.)?f32x2 %
+fuzz = ^\s*(@!?\S+ )?fma\.r[nzmp]\.(ftz\.)?(sat\.)?f32 %\S+, (\S+, )*0f
+fuzz = ^\s*(@!?\S+ )?fma\.r[nzmp]\.(ftz\.)?(sat\.)?f32 %\S+, (\S+, )*0d
+fuzz = ^\s*(@!?\S+ )?fma\.r[nzmp]\.f64 %\S+, (\S+, )*0d
+fuzz = ^\s*(@!?\S+ )?fma\.r[nzmp]\.(ftz\.)?(sat\.)?f32 .*%b32
+fuzz = ^\s*(@!?\S+ )?fma\.r[nzmp]\.f64 .*%b64
+fuzz = ^\s*fma\.r[nzmp]\.(ftz\.)?f32 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?fma\.r[nzmp]\.(ftz\.)?(sat\.)?f32 %\S+, (\S+, )*%v\.[xyzw]
+focus      = fma
+device     = yes

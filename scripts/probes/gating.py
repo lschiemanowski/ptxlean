@@ -4,7 +4,7 @@ the model say the same?
 
 The feature table of the instruction library (`PTXLean/Instructions/Features.lean`) says
 when each feature is there. This assembles one-instruction kernels under 18 versions and
-9 targets, 10368 cases, and compares whether `ptxas` takes each with what was recorded on
+9 targets, 10530 cases, and compares whether `ptxas` takes each with what was recorded on
 2026-12-02 (CUDA 13.2). With `--model` it also computes the check of the model
 (`Instructions.checkModule`) for every case and compares it with what `ptxas` answers
 now: they agree on all cases but those of `KNOWN`.
@@ -25,8 +25,8 @@ What the grid shows:
 * forms that were removed: `vote` and `shfl` without `.sync` are taken with PTX 6.3 and
   not from 6.4 on, on every target here, all of which are `sm_70` or higher;
 * features of targets: `cp.async` and `mma` from `sm_80`, the cluster registers and
-  `.bf16` arithmetic from `sm_90`, `add.f32.f16`, `add.f32x2` and `sub.f32x2` from
-  `sm_100` (with PTX 8.6, whose targets of 100 and above are `sm_100` and `sm_100a`),
+  `.bf16` arithmetic from `sm_90`, `add.f32.f16`, `add.f32x2`, `sub.f32x2` and `fma.f32x2`
+  from `sm_100` (with PTX 8.6, whose targets of 100 and above are `sm_100` and `sm_100a`),
   `add.sat.u32` on `sm_120f` and `sm_120a` and not on `sm_120`.
 
 The `ptxas` at hand has no target below `sm_75` and takes no version below 6.3 with the
@@ -165,6 +165,8 @@ CASES = [
    'ins "add" ["rn", "f32x2"] [.atom (.ident "%bd"), .atom (.ident "%bd"), .atom (.ident "%bd")]'),
   ('sub-f32x2', 'sub.rn.f32x2 %bd, %bd, %bd;',
    'ins "sub" ["rn", "f32x2"] [.atom (.ident "%bd"), .atom (.ident "%bd"), .atom (.ident "%bd")]'),
+  ('fma-f32x2', 'fma.rn.f32x2 %bd, %bd, %bd, %bd;',
+   'ins "fma" ["rn", "f32x2"] [.atom (.ident "%bd"), .atom (.ident "%bd"), .atom (.ident "%bd"), .atom (.ident "%bd")]'),
   ('mma-s8', 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};',
    'ins "mma" ["sync", "aligned", "m16n8k16", "row", "col", "s32", "s8", "s8", "s32"] [.braces [.ident "%s", .ident "%s", .ident "%s", .ident "%s"], .braces [.ident "%br", .ident "%br"], .braces [.ident "%br"], .braces [.ident "%s", .ident "%s", .ident "%s", .ident "%s"]]'),
   ('laneid', 'mov.u32 %r, %laneid;',
@@ -261,6 +263,7 @@ EXPECTED = {
   'add-sat-u32': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000011'],
   'add-f32x2': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000010000', '000010101', '000011111', '000011111', '000011111', '000011111'],
   'sub-f32x2': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000010000', '000010101', '000011111', '000011111', '000011111', '000011111'],
+  'fma-f32x2': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000010000', '000010101', '000011111', '000011111', '000011111', '000011111'],
   'mma-s8': ['000000000', '000000000', '010000000', '010000000', '010000000', '010000000', '011000000', '011100000', '011100000', '011100000', '011100000', '011100000', '011110000', '011110101', '011111111', '011111111', '011111111', '011111111'],
   'laneid': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
   'cluster-ctarank': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
