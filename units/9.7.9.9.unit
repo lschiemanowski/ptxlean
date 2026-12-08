@@ -1,0 +1,35 @@
+# `shr` (9.7.9.9), of the group "Logic and shift" (9.7.9). An instance of the form of a shift
+# the group shares (PTXLean/Instructions/LogicShift.lean, `Shift`), which it does not change.
+definition = PTXLean/Instructions/Shr.lean
+tests      = Tests/Instructions/Shr.lean Tests/Instructions/ShrVectors.lean
+probes     = scripts/probes/shr.py
+vectors    = scripts/probes/shr-vectors.py
+# The instruction, and then each kind of form the header of Shr.lean says the random
+# programs have: the nine types, a guard, a component of the vector register as
+# destination, as the value and as the amount, a register and a constant as the amount, a
+# constant as the value, the bits of a floating-point constant as the value, an amount
+# masked to below 128 before the shift, a constant amount at the width or above it, and
+# that for a signed type.
+fuzz = ^\s*(@!?\S+ )?shr\.(b16|b32|b64|u16|u32|u64|s16|s32|s64) %
+fuzz = ^\s*(@!?\S+ )?shr\.b16 %
+fuzz = ^\s*(@!?\S+ )?shr\.b32 %
+fuzz = ^\s*(@!?\S+ )?shr\.b64 %
+fuzz = ^\s*(@!?\S+ )?shr\.u16 %
+fuzz = ^\s*(@!?\S+ )?shr\.u32 %
+fuzz = ^\s*(@!?\S+ )?shr\.u64 %
+fuzz = ^\s*(@!?\S+ )?shr\.s16 %
+fuzz = ^\s*(@!?\S+ )?shr\.s32 %
+fuzz = ^\s*(@!?\S+ )?shr\.s64 %
+fuzz = ^\s*@!?\S+ shr\.
+fuzz = ^\s*shr\.[bus]32 %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?shr\.[bus]32 %\S+, %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?shr\.\S+ %\S+, \S+, %v\.[xyzw];
+fuzz = ^\s*(@!?\S+ )?shr\.\S+ %\S+, \S+, %[^v]\S*;
+fuzz = ^\s*(@!?\S+ )?shr\.\S+ %\S+, \S+, [^%]
+fuzz = ^\s*(@!?\S+ )?shr\.\S+ %\S+, [^%]
+fuzz = ^\s*(@!?\S+ )?shr\.b(32|64) %\S+, 0[fd][0-9a-fA-F]{8}
+fuzz = ^\s*and\.b32 (%\S+), \1, 127;
+fuzz = ^\s*(@!?\S+ )?shr\.([bus]16 %\S+, \S+, (1[6-9]|[2-9][0-9]|[0-9]{3,})|[bus]32 %\S+, \S+, (3[2-9]|[4-9][0-9]|[0-9]{3,})|[bus]64 %\S+, \S+, (6[4-9]|[7-9][0-9]|[0-9]{3,}));
+fuzz = ^\s*(@!?\S+ )?shr\.(s16 %\S+, \S+, (1[6-9]|[2-9][0-9]|[0-9]{3,})|s32 %\S+, \S+, (3[2-9]|[4-9][0-9]|[0-9]{3,})|s64 %\S+, \S+, (6[4-9]|[7-9][0-9]|[0-9]{3,}));
+focus      = shr
+device     = yes
