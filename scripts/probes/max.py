@@ -47,9 +47,15 @@ does, for each of the thirteen forms (the ten types, and `.relu` with its three)
   (`ld.global.f32`, `add.f32`, `ld.global.f64`, `add.f64`, `add.rn.f16` of `-0.0`, and
   for the packed types of two half words `add.rn.f16x2`), each against the smallest number
   of the type, or of each element (`bottom`), and against that plus 3 in each element
-  (`low`): the section gives the bits of that source (with `.relu` 0 where they are
-  negative), and in an element less than 3 above the smallest number 3 above it, so that a
-  value converted from the floating-point number would show;
+  (`low`). The section gives the larger of the two in each element: the bits of the
+  source, except in an element of the source below that of `low`, where it gives the
+  element of `low` (3 for an unsigned type, the smallest number plus 3, `0x83` or
+  `0x8003`, for a signed one), and with `.relu` 0 in an element where the source is
+  negative. Of the 246 cases 194 give the bits of the source, and in each of them a value
+  converted from the floating-point number (3 for the bits `0x40400000` of 3.0) would give
+  another result; every form has such cases, which the probe checks. The other 52 do not
+  tell the two apart: in 28 `.relu` clamps an element to 0, in 24 an element of `low` is
+  the larger;
 * a guard that holds and one that does not, and a component of a `.v2` register as
   destination, first and second, with a guard and without; components as the sources;
 * the destination as a source, and one register as both sources;
@@ -73,7 +79,7 @@ those forms.
   max.py --record   print what the device gives beside what the section says
   max.py -O3        the same with the optimizer of the assembler on, which is not the model's
 """
-import sys
+import struct, sys
 
 import min as base
 from min import (PACKED, RELU, LANES, WIDTH, signed, regtype, same_size, r, c, WARP, case,
@@ -143,11 +149,11 @@ for t, relu in forms():
                 CASES += [case(t, r(m), r(odd), relu, regs=(q, o, q)),
                           case(t, r(odd), r(m), relu, regs=(q, q, o))]
     # A source that a floating-point instruction wrote, in a register of the bit-size type.
-    # Against `bottom` the section gives the bits of `a` (or 0 with `.relu` where they are
-    # negative), which a conversion of the floating-point value to an integer would not;
-    # against `low` the bits of `a` too, but in an element of `a` less than 3 above the
-    # smallest number, so that every such case has a result that depends on `a`, except
-    # with `.relu` where `a` is negative: that is 0 whatever `a` is.
+    # Against `bottom` the section gives the bits of `a`, and against `low` too except in
+    # an element of `a` below that of `low`, where it gives the element of `low`; with
+    # `.relu` 0 in an element where `a` is negative. Where the result is the bits of `a`, a
+    # conversion of the floating-point value to an integer would give another
+    # (`distinguishes`).
     fls = {16: ["add.f16"], 32: ["ld.f32", "add.f32"], 64: ["ld.f64", "add.f64"]}[w]
     if t.endswith("16x2"):
         fls = fls + ["add.f16x2"]
@@ -234,20 +240,37 @@ def distinguishes():
             print(f"FAIL  the cases of {f} do not tell max from min ({vs_min}) or the "
                   f"signedness ({vs_sign})")
             fail = 1
-    # The cases with a source that a floating-point instruction wrote: the result by the
-    # section changes with that source (another value in its place gives another result).
+    # The cases with a source that a floating-point instruction wrote. Such a case tells the
+    # bits of the source from a value converted from the floating-point number where the
+    # section gives the bits of the source and the converted value would give another
+    # result. Every form needs one.
     fl = [k for k in CASES if k["fl"]]
-    others = [0x0123456789ABCDEF, 0x7F7F7F7F7F7F7F7F]
-    loose = [base.name(k) for k in fl
-             if all(spec(dict(k, a=r(v & (2**WIDTH[k["t"]] - 1)))) == spec(k) for v in others)]
-    shows = sum(spec(k) == bits(k["t"], k["a"]) for k in fl)
-    if loose:
-        print(f"FAIL  the result does not depend on the source a floating-point instruction wrote: {loose}")
-        fail = 1
-    else:
-        print(f"ok    the {len(fl)} cases with a source a floating-point instruction wrote have a "
-              f"result that depends on it ({shows} of them its bits)")
+    for t, relu in forms():
+        f = f"{OP}.{'relu.' if relu else ''}{t}"
+        cs = [k for k in fl if k["t"] == t and k["relu"] == relu]
+        tell = [k for k in cs if spec(k) == bits(t, k["a"]) and spec(dict(k, a=r(converted(k)))) != spec(k)]
+        if tell:
+            print(f"ok    {len(tell)} of the {len(cs)} cases of {f} with a source a floating-point "
+                  f"instruction wrote give its bits, where a converted value would give another result")
+        else:
+            print(f"FAIL  no case of {f} tells the bits of a source a floating-point instruction "
+                  f"wrote from a converted value")
+            fail = 1
     return fail
+
+
+def converted(k):
+    """The first source as an instruction would read it that converted the floating-point
+    value its register holds to an integer, truncated toward zero, in the width of the
+    floating-point type (each half for `add.f16x2`); what the section does not do."""
+    v, fl, w = k["a"][1], k["fl"], WIDTH[k["t"]]
+    fw = 16 if fl.endswith(("f16", "f16x2")) else int(fl[-2:])
+    out = 0
+    for i in range(2 if fl == "add.f16x2" else 1):
+        part = (v >> (fw * i)) & (2**fw - 1)
+        x = struct.unpack({16: "<e", 32: "<f", 64: "<d"}[fw], part.to_bytes(fw // 8, "little"))[0]
+        out |= (int(x) & (2**fw - 1)) << (fw * i)
+    return out & (2**w - 1)
 
 
 # `min.py`'s functions read these names of their module.

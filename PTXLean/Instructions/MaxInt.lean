@@ -73,11 +73,16 @@ types of the size as the sources and as the destination; a source in a register 
 bit-size type that a floating-point instruction wrote (`ld.global.f32` and `add.f32` with
 the 32-bit forms, `ld.global.f64` and `add.f64` with the 64-bit ones, `add.rn.f16` with
 the 16-bit ones, and `add.rn.f16x2` as well with `.u16x2` and `.s16x2`), each against the
-smallest number of the type, or of each element, and against that plus 3 in each element:
-the section gives the bits of that source there (3 in an element less than 3 above the
-smallest number, and with `.relu` 0 where they are negative), so that a value converted
-from the floating-point number would show; each of these 246 cases has a result that
-depends on that source, and 194 have its bits. A guard that holds and one that does not;
+smallest number of the type, or of each element, and against that plus 3 in each element.
+The section gives the larger in each element: the bits of the source, except in an element
+of the source below that of the other operand, where it gives that element (3 for an
+unsigned type, the smallest number plus 3, `0x83` or `0x8003`, for a signed one), and with
+`.relu` 0 in an element where the source is negative. Of these 246 cases 194 give the bits
+of the source, and in each of them a value converted from the floating-point number (3 for
+the bits `0x40400000` of 3.0) would give another result; each of the thirteen forms has
+such cases, which the probe checks. The other 52 do not tell the bits from a converted
+value: in 28 `.relu` clamps an element to 0, in 24 an element of the other operand is the
+larger. The device gives the bits. A guard that holds and one that does not;
 a component of a `.v2` register as destination, first and second, with a guard and
 without, and as the sources; the destination as a source; one register as both sources;
 and the four examples of the section, `max.u32 d,a,b;`, `max.s32 q,q,0;`,
