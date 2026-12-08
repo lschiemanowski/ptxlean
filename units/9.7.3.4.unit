@@ -63,7 +63,7 @@ fuzz = ^\s*(@!?\S+ )?sub\.(r[nzmp]\.)?(ftz\.)?(sat\.)?f32 .*%b32
 fuzz = ^\s*(@!?\S+ )?sub\.(r[nzmp]\.)?f64 .*%b64
 fuzz = ^\s*sub\.(r[nzmp]\.)?(ftz\.)?f32 %v\.[xyzw],
 fuzz = ^\s*(@!?\S+ )?sub\.(r[nzmp]\.)?(ftz\.)?(sat\.)?f32 %\S+, (\S+, )?%v\.[xyzw]
-fuzz = ^\s*(@!?\S+ )?sub\.(r[nzmp]\.)?(ftz\.)?(sat\.)?f(32|64|32x2) %\S+, (%\S+), \2;
+fuzz = ^\s*(@!?\S+ )?sub\.(r[nzmp]\.)?(ftz\.)?(sat\.)?f(32|64|32x2) %\S+, (?P<a>%\S+), (?P=a);
 focus      = subFloat
 focus      = mulSub
 device     = yes
