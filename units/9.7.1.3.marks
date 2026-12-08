@@ -1,0 +1,4 @@
+# Marks for the sweep of 9.7.1.3, integer mul (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+SPEC	^mul\.wide\.[us]64$	the syntax block gives .wide with every type of .type, and the Notes of 9.7.1.3 say "the .wide suffix is supported only for 16- and 32-bit integer types": mul.wide.u64 and mul.wide.s64 are not PTX, and ptxas rejects them ("Unexpected instruction types specified for 'mul.wide'")
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as a source of mul; the spec has a function name in call and in mov only (6.4.4)
+STRICTER	[ ,]g\+4[,;]	ptxas accepts a variable with an offset as a source of mul; the spec has an address as an operand of the memory instructions and of mov (6.4.1)

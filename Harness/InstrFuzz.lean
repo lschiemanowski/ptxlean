@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov`, integer, floating-point, half-precision and
-mixed-precision `add`, integer `sub`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `selp`, `bra`, `call`, `fma`, `rcp`, and floating-point
+mixed-precision `add`, integer `sub` and `mul`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `selp`, `bra`, `call`, `fma`, `rcp`, and floating-point
 and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
 NaNs, infinities and subnormal numbers, loads into wider registers, accesses in every
@@ -333,6 +333,27 @@ def genSub (pool : Pool) : Gen Stmt := do
   let a ← operand
   let b ← operand
   return ins "sub" mods [dst.atom, a, b] (← genGuard pool dst)
+
+/-- Integer `mul` (9.7.1.3): the three modes and the six types, `.wide` with the four
+types of 16 and 32 bits. The sources are registers of any integer or bit-size type of the
+size of the instruction type, components of the vector register among them (with `.u32`
+and `.s32`), and one time in three a constant: an edge of a type or any integer, negated
+at times, of which the instruction reads the low bits. The destination is such a register
+of the type of the destination, twice as wide for `.wide`; one time in six both sources are
+one operand. -/
+def genMulInt (pool : Pool) : Gen Stmt := do
+  let t ← pick Instructions.IntArith.types
+  let mode ← pick (if Instructions.IntArith.wideTypes.contains t then ["hi", "lo", "wide"]
+                   else ["hi", "lo"])
+  let dt := if mode == "wide" then Instructions.IntArith.wideType t else t
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let dsts := pool.places.filter fun p => dt.accepts p.type
+  let operand : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> genInt
+  let dst ← pick dsts
+  let a ← operand
+  let b ← if ← chance 1 6 then pure a else operand
+  return ins "mul" [mode, typeName t] [dst.atom, a, b] (← genGuard pool dst)
 
 /-- `and` (9.7.9.1): the four types. The destination and the sources are registers of any
 type of the size of the instruction type, components of the vector register among them
@@ -1106,6 +1127,7 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("shf", 2, one genShf),
     ("shl", 2, genShl),
     ("shr", 2, genShr),
+    ("mulInt", 2, one genMulInt),
     ("selp", 2, one genSelp) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
