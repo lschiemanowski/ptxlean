@@ -1614,6 +1614,8 @@ probe mul-rn                             ok  'mul.rn.f32 %f, %f, %f;'
 probe mul-rz                             ok  'mul.rz.f32 %f, %f, %f;'
 probe mul-rm                             ok  'mul.rm.f32 %f, %f, %f;'
 probe mul-rp                             ok  'mul.rp.f32 %f, %f, %f;'
+# STRICTER: the rounding modifier after the type; the syntax has the modifiers before it, in
+# the order .rnd, .ftz, .sat
 probe mul-modifier-order                 ok  'mul.f32.rn %f, %f, %f;'
 probe mul-ftz                            ok  'mul.ftz.f32 %f, %f, %f;'
 probe mul-sat                            ok  'mul.sat.f32 %f, %f, %f;'
@@ -1633,7 +1635,6 @@ probe mul-constants                      ok  'mul.rn.f32 %f, 1.5, 2.5;'
 # STRICTER: a single-precision constant where a double is expected
 probe mul-single-constant-f64            ok  'mul.rn.f64 %fd, %fd, 0f3f800000;'
 probe mul-component-source               ok  'mul.f32 %f, %vb.x, %vb.y;'
-# PART: not compared with the device (D1, D2)
 probe mul-component-destination          ok  'mul.f32 %vb.x, %f, %f;'
 probe mul-vector                         err 'mul.f32 %f, %vb, %f;'
 probe mul-special-register               err 'mul.rn.f32 %f, %f, %laneid;'
@@ -1652,12 +1653,9 @@ probe mul-cc                             err 'mul.cc.f32 %f, %f, %f;'
 probe mul-satfinite                      err 'mul.rn.satfinite.f32 %f, %f, %f;'
 probe mul-approx                         err 'mul.approx.f32 %f, %f, %f;'
 probe mul-predicate                      err 'mul.rn.f32 %f, %f, %p;'
-# PART: the packed type
 probe mul-f32x2                          ok  'mul.rn.f32x2 %bd, %bd, %bd;'
-# PART
 probe mul-f32x2-ftz                      ok  'mul.ftz.f32x2 %bd, %bd, %bd;'
 probe mul-f32x2-sat                      err 'mul.rn.sat.f32x2 %bd, %bd, %bd;'
-# PART
 probe mul-f32x2-component                ok  'mul.f32x2 %vd.x, %vd.y, %bd;'
 probe mul-f32x2-narrow                   err 'mul.f32x2 %bd, %br, %bd;'
 probe mul-f32x2-constant                 err 'mul.f32x2 %bd, %bd, 1.0;'
@@ -1667,6 +1665,80 @@ probe mul-lo                             ok  'mul.lo.u32 %r, %r, %r2;'
 probe mul-wide                           ok  'mul.wide.u32 %d, %r, %r2;'
 # half-precision `mul` (`Tests/Instructions/MulHalf.lean`)
 probe mul-f16                            ok  'mul.f16 %fh, %fh, %fh;'
+probe mulf-component-destination-second  ok  'mul.rz.ftz.f32 %vb.y, %f, %f;'
+probe mulf-v4-component-destination      ok  'mul.rp.f32 %vf.w, %vf.z, %f;'
+probe mulf-f64-component-destination     ok  'mul.rm.f64 %vd.y, %fd, %fd;'
+# DEVICE: under a guard that does not hold the device writes the first component into the
+# second (D1)
+probe mulf-component-destination-guard   ok  '@%p mul.rn.f32 %vb.y, %f, %f;'
+# DEVICE: refused with the others (D1)
+probe mulf-component-destination-guard-first ok '@!%p mul.rn.f32 %vb.x, %f, %f;'
+# DEVICE: (D1)
+probe mulf-f64-component-guard           ok  '@%p mul.f64 %vd.y, %fd, %fd;'
+# DEVICE: `.sat` does not clamp a result written to a component (D2)
+probe mulf-sat-component                 ok  'mul.rn.sat.f32 %vb.y, %f, %f;'
+# DEVICE: (D2)
+probe mulf-sat-component-unrounded       ok  'mul.ftz.sat.f32 %vb.x, %f, %f;'
+probe mulf-sat-component-source          ok  'mul.rn.sat.f32 %f, %vb.x, %vb.y;'
+probe mulf-f32x2-rz                      ok  'mul.rz.f32x2 %bd, %bd, %bd;'
+probe mulf-f32x2-rm-ftz                  ok  'mul.rm.ftz.f32x2 %bd, %bd, %bd;'
+probe mulf-f32x2-rp                      ok  'mul.rp.f32x2 %bd, %bd, %bd;'
+probe mulf-f32x2-unrounded               ok  'mul.f32x2 %bd, %bd, %bd;'
+# STRICTER
+probe mulf-f32x2-modifier-order          ok  'mul.f32x2.rn %bd, %bd, %bd;'
+# STRICTER
+probe mulf-sat-after-type                ok  'mul.rn.f32.sat %f, %f, %f;'
+# STRICTER
+probe mulf-ftz-after-type                ok  'mul.f32.ftz %f, %f, %f;'
+# STRICTER
+probe mulf-f64-rounding-after-type       ok  'mul.f64.rz %fd, %fd, %fd;'
+# STRICTER: the rounding modifier after .ftz
+probe mulf-ftz-before-rounding           ok  'mul.ftz.rn.f32 %f, %f, %f;'
+# STRICTER: the rounding modifier after .sat
+probe mulf-sat-before-rounding           ok  'mul.sat.rz.f32 %f, %f, %f;'
+# STRICTER
+probe mulf-f32x2-ftz-before-rounding     ok  'mul.ftz.rm.f32x2 %bd, %bd, %bd;'
+# STRICTER: .ftz after .sat
+probe mulf-sat-before-ftz                ok  'mul.rn.sat.ftz.f32 %f, %f, %f;'
+probe mulf-f64-ftz-after-type            err 'mul.rn.f64.ftz %fd, %fd, %fd;'
+# STRICTER: the order of the syntax reversed
+probe mulf-reversed                      ok  'mul.f32.sat.ftz.rn %f, %f, %f;'
+# STRICTER
+probe mulf-f32x2-reversed                ok  'mul.f32x2.ftz.rz %bd, %bd, %bd;'
+probe mulf-f32x2-guard                   ok  '@%p mul.rn.f32x2 %bd, %bd, %bd;'
+probe mulf-f32x2-component-destination   ok  'mul.rz.f32x2 %vd.y, %bd, %bd;'
+# DEVICE: (D1)
+probe mulf-f32x2-component-guard         ok  '@%p mul.rn.f32x2 %vd.y, %bd, %bd;'
+probe mulf-f32x2-u64-register            err 'mul.rn.f32x2 %bd, %bd, %d;'
+probe mulf-f32x2-f32-register            err 'mul.rn.f32x2 %bd, %f, %bd;'
+probe mulf-f32x2-double-constant         err 'mul.rn.f32x2 %bd, %bd, 0d3ff0000000000000;'
+probe mulf-f32x2-rounding-twice          err 'mul.rn.rz.f32x2 %bd, %bd, %bd;'
+probe mulf-f32x2-ftz-twice               err 'mul.rn.ftz.ftz.f32x2 %bd, %bd, %bd;'
+probe mulf-f32x2-cc                      err 'mul.rn.cc.f32x2 %bd, %bd, %bd;'
+probe mulf-f32x2-bucket                  err 'mul.rn.f32x2 _, %bd, %bd;'
+probe mulf-f32x2-two-operands            err 'mul.rn.f32x2 %bd, %bd;'
+# STRICTER: a single-precision constant where a double is expected; the device reads its 32
+# bits extended with zeros (scripts/probes/mul-float.py)
+probe mulf-single-constant-f64-unrounded ok  'mul.f64 %fd, 0f3f800000, %fd;'
+probe mulf-f64-double-constant           ok  'mul.rz.f64 %fd, %fd, 0d3ff0000000000000;'
+probe mulf-f64-decimal-constant          ok  'mul.f64 %fd, 1.5, %fd;'
+probe mulf-f64-bits-register             ok  'mul.rn.f64 %bd, %bd, %bd;'
+# STRICTER: the name of a device function or of the kernel as a source (6.4.4: a function
+# name is an operand of call and mov)
+probe mulf-function                      ok  'mul.rn.f32 %f, %f, inc;'
+# STRICTER
+probe mulf-kernel                        ok  'mul.f64 %fd, k, %fd;'
+# STRICTER
+probe mulf-f32x2-function                ok  'mul.rn.f32x2 %bd, %bd, inc;'
+# STRICTER: `.pred` as a modifier, which the syntax of 9.7.3.5 does not have
+probe mulf-pred-modifier                 ok  'mul.rn.pred.f32 %f, %f, %f;'
+# STRICTER
+probe mulf-f32x2-pred-modifier           ok  'mul.f32x2.pred %bd, %bd, %bd;'
+# two types: no `mul` of the spec has two (mixed-precision `mul` has three)
+probe mulf-two-types                     err 'mul.f32.f32 %f, %f, %f;'
+probe mulf-bits-type                     err 'mul.rn.b32.f32 %f, %f, %f;'
+probe mulf-half-and-single               err 'mul.f16.f32 %f, %f, %f;'
+probe mulf-f64-and-f32x2                 err 'mul.f64.f32x2 %fd, %fd, %fd;'
 
 ## mul: half precision (9.7.4.3); examples in Tests/Instructions/MulHalf.lean
 probe mulh-bits-register                 ok  'mul.f16 %bh, %bh, %bh;'

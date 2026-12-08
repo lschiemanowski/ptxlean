@@ -101,6 +101,7 @@ def named : List (Feature × Availability) :=
    (AddFloat.directedFeature, [since 1 0 (.atLeast 20)]),
    (AddFloat.pairFeature, [since 8 6 (.atLeast 100)]),
    (Mul.directedFeature, [since 1 0 (.atLeast 20)]),
+   (Mul.pairFeature, [since 8 6 (.atLeast 100)]),
    (⟨"fma.f32"⟩, [since 2 0 (.atLeast 20)]),
    (⟨"fma.f64"⟩, [since 1 4 (.atLeast 13)]),
    (Rcp.roundedFeature, [since 2 0 (.atLeast 20)]),

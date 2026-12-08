@@ -5,16 +5,60 @@ public import PTXLean.Instructions.Floats
 /-!
 # `mul`, floating point (9.7.3.5)
 
-**Status: pilot, defined in part.**
+```
+mul{.rnd}{.ftz}{.sat}.f32  d, a, b;
+mul{.rnd}{.ftz}.f32x2      d, a, b;
+mul{.rnd}.f64              d, a, b;
+```
 
-| Defined | Not defined (decodes as `unsupported`) |
-|---|---|
-| `mul{.rnd}{.ftz}{.sat}.f32` and `mul{.rnd}.f64`, with a rounding modifier or without; sources are registers, components of a vector register or constants | `.f32x2` (PTX 8.6, `sm_100`); a component of a vector register as destination |
+| Form | | How it was checked |
+|---|---|---|
+| `mul{.rnd}{.ftz}{.sat}.f32`: the twenty forms, with each rounding modifier or none (`Form`) | defined | against an RTX 5090: each form on the same 311 pairs of operands (`scripts/probes/mul-float.py`, 11,518 cases in all, and 16 `STRICTER` ones and 72 pairs of a `mul` and an `add` besides), the results recorded in `Tests/Instructions/MulFloatVectors.lean` (11,103 rows for the three types) and checked there by the kernel; in random programs (`lake exe instrfuzz`) |
+| `mul{.rnd}.f64`: five forms (`Form`) | defined | the same, on 311 pairs of double-precision operands |
+| `mul{.rnd}{.ftz}.f32x2`: ten forms (`Pair`; PTX 8.6, `sm_100`) | defined | the same, on the 311 single-precision pairs in each element, the two elements with different pairs; the RTX 5090 is `sm_120` |
+| sources: registers of the type or of the bit-size type of its size, components of a vector register; for `.f32` and `.f64` constants, `0f`, `0d` and decimal | defined | the probe, for three to five forms of each type; random programs |
+| a component of a vector register as destination, without a guard, and for `.f32` without `.sat` | defined | the probe: `.x` and `.y` of a `.v2` register, `.z` and `.w` of a `.v4 .f32` register, also with a NaN, a subnormal product, an overflow and `-0`; random programs (`.f32`) |
+| a guard, with a register as destination | defined (the guard is the core's) | the probe, a guard that holds and one that does not; random programs |
+| a component of a vector register as destination under a guard | **refused** (`unsupported`): where the guard does not hold the device writes the first component into the second, third or fourth (`docs/deviations.md`, D1); the first keeps its value and is refused with the others | the probe records it, for the three types |
+| `mul.sat.f32` with a component of a vector register as destination, without a guard | **refused** (`unsupported`): the device does not clamp there, not even a NaN (D2) | the probe records it |
+| `.sat` with `.f64` or `.f32x2`, `.ftz` with `.f64`, a constant for `.f32x2`, a modifier twice but `.sat`, two rounding modifiers, `.cc`, `.satfinite`, `.approx`, the modes of integer `mul` (`.hi`, `.lo`, `.wide`), two types | invalid | `ptxas` rejects each |
+| the modifiers in another order than the syntax's, `.rnd`, `.ftz`, `.sat`, the type (a modifier after the type, the rounding modifier after `.ftz` or `.sat`, `.ftz` after `.sat`) | invalid (`STRICTER`) | `ptxas` accepts every order that was tried: the neighbours exchanged, one modifier left out or put in, by the sweep, and in the assembler cases a modifier after the type, the rounding modifier after `.ftz` or `.sat`, `.ftz` after `.sat`, and the whole order reversed (`mul.f32.sat.ftz.rn`, `mul.f32x2.ftz.rz`). The model follows the syntax of the section |
+| `.sat` twice; `.pred` as a modifier; the name of a device function or of the kernel as a source; a single-precision constant (`0f`) for `.f64` | invalid (`STRICTER`) | `ptxas` accepts them; the syntax of the section and 4.5.2 and 6.4.4 do not (`units/9.7.3.5.marks`). The device reads such a constant in `mul.f64` as its 32 bits extended with zeros (the probe) |
+| a special register as a source | invalid | the spec says it: special registers are read by `mov` or `cvt` (chapter 10); `ptxas` rejects it |
+| the bit bucket as destination | invalid | `ptxas` is narrower than the text here, and the model follows it |
 
-The product of the two values the encodings stand for, exact (`FVal.mul`), rounded once:
-in the mode the instruction names, or to nearest if it names none ("the default value of
-rounding modifier is `.rn`"). `.ftz` and `.sat` are as `Instructions/Floats.lean` says. If
-the value is a NaN, the oracle chooses which.
+**The value** is the product of the two values the encodings stand for, exact, with the
+rules of IEEE 754 for zeros, infinities and invalid operations (`FVal.mul`: the sign of a
+product, a zero or an infinity among them, is the exclusive or of the signs; zero times an
+infinity is a NaN), rounded once in the mode the instruction names (`FloatFormat.round`):
+`.rn` to nearest, a tie to even; `.rz`, `.rm`, `.rp` toward zero, minus infinity, plus
+infinity; without a modifier to nearest ("The default value of rounding modifier is
+`.rn`"). That is `value`, a function of the two operands with no part in the machine: a
+statement about the error of a `mul` is a statement about it. The program reads the
+operands, takes the value, and writes it; if the value is a NaN, the oracle chooses which
+(`Instructions/Floats.lean`). With `.sat` there is no NaN result, and nothing is asked.
+
+`.ftz` and `.sat` are as `Instructions/Floats.lean` says, in this order: inputs flushed,
+the exact product, the result flushed or rounded, then clamped to `[0, 1]`, a NaN and `-0`
+to `+0`. Whether a result is flushed is decided after rounding with an unbounded exponent
+(`roundFtz`); for `mul` that matters, because an exact product can lie just below the
+smallest normal number: `(1 - 2^-24) * 2^-126` is flushed by `mul.ftz.f32` in every mode,
+and `(1 - 2^-46) * 2^-126` is `2^-126` to nearest and upward and zero toward zero. The
+probe has these products in each mode and sign, and the device agrees.
+
+**A NaN.** "Single-precision instructions return an unspecified NaN" and "NaN payloads are
+supported for double-precision instructions" (9.7.3), which does not say which payload of
+two: the model leaves the NaN to the oracle. On the RTX 5090 a single-precision NaN result
+is always `0x7fffffff`, also in each element of `.f32x2`. A double-precision one is, where
+an operand is a NaN, that NaN made quiet, the second operand's where both are; and for zero
+times an infinity, `0xfff8000000000000` (the probe prints them).
+
+**`.f32x2`** has two single-precision elements in a `.b64` register, element 0 in the low
+32 bits. Each is multiplied as `mul.f32` is, with the rounding mode and `.ftz` of the
+instruction, and the two results are written as one value (`writeFloats`). A NaN in an
+element is asked of the oracle once for the instruction: its answer is the whole value, in
+which that element is some NaN and the other is the encoding of its product
+(`fitsValues`).
 
 **Without a rounding modifier** the instruction "may be optimized aggressively by the code
 optimizer. In particular, `mul`/`add` and `mul`/`sub` sequences with no rounding
@@ -24,33 +68,58 @@ exact product in place of the rounded one. So a `mul` without a rounding modifie
 without `.sat`, leaves its exact product with the destination register (`kept`,
 `Sem.keep`), for an addition that the assembler chose to fuse
 (`Instructions/Floats.lean`, `Instructions/AddFloat.lean`). The product stays with the
-register until the register is written. `ptxas` does not fuse a `mul.sat`.
+register until the register is written. `ptxas` does not fuse a `mul.sat`. A component of
+a vector register as destination holds the product as a register does, and an `add` that
+reads the component can use it (`usable_kept`). A `mul.f32x2` leaves the product of each
+element, under the mark of `.f32x2` (`pairKept`), and an `add.f32x2` uses both or none, each
+element its own (`usable_pairKept`, `AddFloat.pairFused`). With `ptxas -O3` the device does
+just that, and nothing else, for `.f32x2` and for a product in a component: fused where
+neither instruction has a rounding modifier and both or neither have `.ftz`, in both
+elements, and not fused otherwise (the probe, `FUSION`, which with `-O0` checks that nothing
+is fused).
 
-This file has the forms with one floating-point type, `.f32`, `.f64` and `.f32x2`
-(`claims`). Half-precision `mul` (9.7.4.3) is an instruction of its own, in
-`Instructions/MulHalf.lean`, and so is integer `mul` (9.7.1.3), in
-`Instructions/MulInt.lean`. Mixed-precision `mul` (9.7.5.4) is an instruction of its own
-that no file defines yet.
+The model is of a module assembled without the optimizer (`docs/design.md`, 9.1), and then
+nothing is fused: the assembler's choice is 0 everywhere. The probe, its recorded results
+and the random programs of the gate are assembled with `ptxas -O0`. The probe was also run
+with `-O3`: every case gave the same, with its operands loaded from memory and with
+constants. With the optimizer on, `ptxas` does more to a `mul` without a rounding modifier
+than fuse it: it evaluates `mul.ftz` of a subnormal number and an infinity it knows as an
+infinity, and multiplies two constants first if one is a power of two
+(`docs/deviations.md`, D9 and D12). Neither is among the probe's cases: its constants of a
+subnormal number and an infinity are in forms with a rounding modifier or without `.ftz`,
+and it has no second `mul` of a product.
 
-Follows `ptxas` where it is narrower than the text of the spec: a special register is not
-a source, and the bit bucket is not a destination. Stricter than `ptxas`, which accepts
-`.sat` twice, and a single-precision constant for `mul.f64`.
+**Versions and targets.** "Introduced in PTX ISA version 1.0", "`mul.f64` requires `sm_13`
+or higher", the type's feature; "`.rm`, `.rp` ... for `mul.f32`, requires `sm_20` or higher"
+(`directedFeature`); "`mul.f32x2` introduced in PTX ISA version 8.6" and "requires `sm_100`
+or higher" (`pairFeature`, PTX 8.6 and `sm_100`; `ptxas` names the feature `mul.f32x2` and
+agrees on 18 versions and 9 targets, `scripts/probes/gating.py`: PTX 6.3 to 9.2, and
+`sm_75`, `sm_80`, `sm_90`, `sm_90a`, `sm_100`, `sm_100f`, `sm_120`, `sm_120f`, `sm_120a`; it
+rejects `mul.f32x2` before 8.6, and on `sm_90a` and below, as the table does). Single
+precision on `sm_1x` "flushes subnormal inputs and results to sign-preserving zero": that
+is a target below the floor of the model's semantics (`sm_70`, `Config.hasSemantics`), so
+the check may accept such a module and no launch runs it. PTX 7.0 to 9.5 is the range of
+the project; of the versions before it the grid has 6.3 and 6.4, and older ones are in the
+table as the spec gives them, not compared with `ptxas`, which takes none of them with the
+targets it has.
 
-A component of a vector register as destination is not defined, because writes to a
-component by other instructions do not always do on the device what the spec says
-(`docs/deviations.md`, D1 and D2), and this one was not compared with it.
+**The other instructions with this opcode.** This file has the forms with one
+floating-point type, `.f32`, `.f64` and `.f32x2`; the instruction set sends such a `mul`
+here (`claimsScalar`, `claimsPair`). Half-precision `mul` (9.7.4.3) is an instruction of its
+own, in `Instructions/MulHalf.lean`, and so is integer `mul` (9.7.1.3), in
+`Instructions/MulInt.lean`. Mixed-precision `mul` (9.7.5.4, PTX 9.4) names three types and
+no file defines it. A `mul` that names two types, one of them `.f32`, `.f64` or `.f32x2`,
+and neither a mode nor an integer type, is this file's too (`claims`): no `mul` of the spec
+has two types, `ptxas` rejects it, and the decoder says invalid; before, no line claimed it,
+and it was not defined yet. What integer and half-precision `mul` claim is as it was.
 
-The model is of a module assembled without the optimizer (`docs/design.md`, 9.1). With the
-optimizer on, `ptxas` does more to a `mul` without a rounding modifier than fuse it: it
-evaluates `mul.ftz` of a subnormal number and an infinity it knows as an infinity, and
-multiplies two constants first if one is a power of two (`docs/deviations.md`, D9 and
-D12).
-
-Checked: the decoder against `ptxas` (`scripts/probes/instructions.sh`, with an example
-for each probe in `Tests/Instructions/Mul.lean`); which products the assembler fuses with
-its optimizer on, on an RTX 5090 (`scripts/probes/fusion.py`); the program on random
-programs assembled with `ptxas -O0` (`lake exe instrfuzz`), where nothing is fused. The arithmetic itself is the core's, compared with the device on
-about 130,000 results (`Tests/Core/FloatGpu.lean`).
+Checked besides: the decoder against `ptxas` (`scripts/probes/instructions.sh`, with an
+example for each probe in `Tests/Instructions/Mul.lean`) and by the sweep
+(`scripts/sweep.py`); which products the assembler fuses with its optimizer on, on an RTX
+5090 (`scripts/probes/fusion.py`); kernels with a `mul` and an `add` under each choice of the
+assembler, for `.f32`, a component and `.f32x2` (`Tests/Instructions/Mul.lean`). The
+arithmetic itself is the core's, compared with the device on about 130,000 results
+(`Tests/Core/FloatGpu.lean`).
 -/
 
 @[expose] public section
@@ -97,13 +166,33 @@ def strayMods (i : LInstr) : List String :=
   i.mods.filter fun m =>
     (roundings.lookup m).isNone && !flags.contains m && (DataType.ofName? m).isNone
 
+/-- A modifier that makes a `mul` integer `mul` or nothing: a mode (`.hi`, `.lo`,
+`.wide`) or the name of an integer type. It is `MulInt.integerMod`, which this file cannot
+import (that file imports this one). -/
+def integerMod (m : String) : Bool :=
+  ["hi", "lo", "wide"].contains m ||
+    match DataType.ofName? m with
+    | some t => t.elem.isInt
+    | none   => false
+
 /-- A `mul` is one of this file's: it names one type, and that is `.f32`, `.f64` or
-`.f32x2`, whatever its other modifiers are. So a modifier that does not belong to it is
-found here and called invalid, and not left to "not defined". -/
+`.f32x2`, whatever its other modifiers are; or it names two types, one of them one of
+these three, and neither a mode nor an integer type. So a modifier that does not belong to
+it is found here and called invalid, and not left to "not defined": no `mul` of the spec
+names two types (mixed-precision `mul`, 9.7.5.4, names three), and `ptxas` rejects such a
+`mul` ("Unexpected instruction types"). A `mul` with two types and a mode or an integer
+type is integer `mul`'s, which calls it invalid too (`MulInt.claims`). -/
 def claims (i : LInstr) : Bool :=
   match typeMods i with
   | [name] => typeNames.contains name
+  | [x, y] => (typeNames.contains x || typeNames.contains y) && !i.mods.any integerMod
   | _      => false
+
+/-- A `mul` of `Form`: one this file claims that does not name `.f32x2` alone. -/
+def claimsScalar (i : LInstr) : Bool := claims i && typeMods i != ["f32x2"]
+
+/-- A `mul` of `Pair`: it names one type, and that is `.f32x2`. -/
+def claimsPair (i : LInstr) : Bool := typeMods i == ["f32x2"]
 
 /-- The operands of the form can be read and written with its type, which is one that is
 defined; without a named rounding mode the mode is to nearest. -/
@@ -111,37 +200,55 @@ def Form.typed (f : Form) : Bool :=
   types.contains f.t && (f.rounded || f.rnd == .rn) && Sem.canWrite f.t f.dst &&
     Sem.canRead f.t f.a && Sem.canRead f.t f.b
 
-/-- Which form an instruction is, if it is one that is defined. Everything that makes an
-instruction invalid is tested before anything that makes it not defined. -/
-def parse (i : LInstr) : Except DecodeError Form :=
+/-- The place of a modifier in the syntax of the section, `mul{.rnd}{.ftz}{.sat}.type`: the
+rounding modifier, `.ftz`, `.sat`, then the type. -/
+def rank (m : String) : Nat :=
+  if (roundings.lookup m).isSome then 0 else if m == "ftz" then 1 else if m == "sat" then 2
+  else 3
+
+/-- The modifiers are in the order of the syntax. -/
+def inOrder (mods : List String) : Bool :=
+  (mods.zip mods.tail).all fun (a, b) => rank a ≤ rank b
+
+/-- What every form of this file asks of its modifiers besides the type: each flag once,
+one rounding modifier at most, no modifier but those, and the order of the syntax (`ptxas`
+takes other orders too: `units/9.7.3.5.marks`). Gives the rounding modifiers there are. -/
+def modifiers (i : LInstr) : Except DecodeError (List RoundingMode) :=
   let rnds := i.mods.filterMap (roundings.lookup ·)
-  let has (m : String) : Bool := i.mods.contains m
   if flags.any fun m => (i.mods.filter (· == m)).length > 1 then invalid "mul: a modifier twice"
   else if rnds.length > 1 then invalid "mul: more than one rounding modifier"
   else if !(strayMods i).isEmpty then
     invalid "mul: a modifier that does not go with a floating-point type"
-  else
+  else if !inOrder i.mods then
+    invalid "mul: the modifiers are not in the order of the syntax: .rnd, .ftz, .sat, the type"
+  else .ok rnds
+
+/-- Which form an instruction is, if it is one that is defined. Everything that makes an
+instruction invalid is tested before anything that makes it not defined.
+
+A component of a vector register as destination is defined without a guard and without
+`.sat`. Under a guard that does not hold the device writes the first component into the
+second, third or fourth (`docs/deviations.md`, D1), and `mul.sat.f32` to a component
+without a guard does not clamp (D2): those forms are not defined. -/
+def parse (i : LInstr) : Except DecodeError Form :=
+  let has (m : String) : Bool := i.mods.contains m
+  (modifiers i).bind fun rnds =>
     match typeMods i, i.operands.mapM atom? with
     | [name], some [dst, a, b] =>
       match DataType.ofName? name with
       | none   => invalid "mul: not a type"
       | some t =>
-        if name == "f32x2" then
-          -- Packed single precision: the operands are `.b64` registers, or components
-          -- of a vector register of that type.
-          if has "sat" then invalid "mul: .sat does not go with .f32x2"
-          else if !([dst, a, b].all isRegister && Sem.canWrite t dst && Sem.canRead t a &&
-              Sem.canRead t b) then
-            invalid "mul: an operand does not fit the type"
-          else unsupported "mul: the packed type .f32x2"
+        if name == "f32x2" then unsupported "mul: .f32x2 is the form `Pair` (`decodePair`)"
         else if !types.contains t then invalid "mul: a type the instruction does not have"
         else if t == .f64 && (has "ftz" || has "sat") then
           invalid "mul: .ftz and .sat apply only to single precision"
         else if !(isRegister dst && Sem.canWrite t dst && isValue a && isValue b &&
             Sem.canRead t a && Sem.canRead t b) then
           invalid "mul: an operand does not fit the type"
-        else if !Sem.guardSafe dst then
-          unsupported "mul: a component of a vector register as destination"
+        else if i.guarded && !Sem.guardSafe dst then
+          unsupported "mul: a guarded write to a component of a vector register"
+        else if has "sat" && !Sem.guardSafe dst then
+          unsupported "mul.sat: a component of a vector register as destination"
         else
           match rnds with
           | [rnd] => .ok ⟨rnd, true, has "ftz", has "sat", t, dst, a, b⟩
@@ -203,6 +310,21 @@ theorem kept_of_rounded (f : Form) (a b : BitVec f.t.width) (h : f.rounded = tru
   unfold kept
   split <;> simp [h]
 
+/-- Nor does a form with `.sat`. -/
+theorem kept_of_sat (f : Form) (a b : BitVec f.t.width) (h : f.sat = true) :
+    kept f a b = none := by
+  unfold kept
+  split <;> simp [h]
+
+/-- A form without a rounding modifier and without `.sat` leaves its exact product, which an
+addition of the same type, with `.ftz` or without as this instruction, finds
+(`Instructions/AddFloat.lean`, `fused`): what is fused is what this instruction rounded. -/
+theorem usable_kept (f : Form) {fmt : FloatFormat} (hf : formatOf f.t = some fmt)
+    (hr : f.rounded = false) (hs : f.sat = false) (a b : BitVec f.t.width) :
+    usable (fusionTag f.t f.ftz) (kept f a b) 0 =
+      some (exactOf fmt f.ftz (fmt.decode a) (fmt.decode b)) := by
+  simp [kept, hf, hr, hs, usable, Option.filter, Exact.lane?]
+
 /-! ## What executing it does
 
 The value is `value f x y` for the bits of the two operands. A value that is not a NaN is
@@ -259,6 +381,198 @@ theorem not_behaves_exec_nan {s s' : Exec} (f : Form) {fmt : FloatFormat}
   exact not_behaves_writeFloat_nan_bind hf hask hnan _ out
 
 end Laws
+
+/-! ## The packed type `.f32x2`
+
+"For `.f32x2` instruction type, forms input vectors of single precision (`.f32`) values
+from source operands. Single precision (`.f32`) operands are then multiplied in parallel
+to produce `.f32x2` result in destination. For `.f32x2` instruction type, operands `d`,
+`a` and `b` have `.b64` type." Element `i` of an operand is its bits `32 i` to `32 i + 31`
+(`fA[0] = a[0:31]`, `fA[1] = a[32:63]`), which is `DataType.lane`. Each element is the
+single-precision multiplication of `valueOf`, with the rounding mode and `.ftz` of the
+instruction; the two results are written as one value (`writeFloats`). A NaN in an element
+is asked of the oracle, once for the instruction (`fitsValues`). There is no `.sat`.
+
+Without a rounding modifier the instruction leaves its exact products with the
+destination, one for each element, under the mark of `.f32x2` and of `.ftz`
+(`pairKept`), as a half-precision `mul` of a packed type does
+(`Instructions/MulHalf.lean`). An `add.f32x2` without a rounding modifier, with `.ftz` or
+without as this instruction, uses them where the assembler chose to fuse, each element
+with its own product (`Instructions/AddFloat.lean`, `pairFused`; `usable_pairKept`). -/
+
+/-- `mul.rnd.ftz.f32x2 dst, a, b`. `rounded` says that the instruction names its rounding
+mode; without one the mode is to nearest. -/
+structure Pair where
+  rnd : RoundingMode
+  rounded : Bool
+  ftz : Bool
+  dst : LAtom
+  a   : LAtom
+  b   : LAtom
+deriving DecidableEq, Repr
+
+/-- The operands of the form are `.b64` registers or components of a `.v2 .b64` vector
+register; without a named rounding mode the mode is to nearest. -/
+def Pair.typed (f : Pair) : Bool :=
+  (f.rounded || f.rnd == .rn) && Sem.canWrite .f32x2 f.dst && Sem.canRead .f32x2 f.a &&
+    Sem.canRead .f32x2 f.b
+
+/-- Which `mul.f32x2` an instruction is, if it is one that is defined. As for the scalar
+types, a component of a vector register as destination is defined without a guard only
+(`docs/deviations.md`, D1). A constant is not an operand: "operands `d`, `a` and `b` have
+`.b64` type", and `ptxas` rejects one. -/
+def parsePair (i : LInstr) : Except DecodeError Pair :=
+  let has (m : String) : Bool := i.mods.contains m
+  (modifiers i).bind fun rnds =>
+    match typeMods i, i.operands.mapM atom? with
+    | ["f32x2"], some [dst, a, b] =>
+      if has "sat" then invalid "mul: .sat does not go with .f32x2"
+      else if !([dst, a, b].all isRegister && Sem.canWrite .f32x2 dst &&
+          Sem.canRead .f32x2 a && Sem.canRead .f32x2 b) then
+        invalid "mul: an operand does not fit the type"
+      else if i.guarded && !Sem.guardSafe dst then
+        unsupported "mul: a guarded write to a component of a vector register"
+      else
+        match rnds with
+        | [rnd] => .ok ⟨rnd, true, has "ftz", dst, a, b⟩
+        | _     => .ok ⟨.rn, false, has "ftz", dst, a, b⟩
+    | _, _ => invalid "mul: one type and three operands, each a register, are expected"
+
+def decodePair (i : LInstr) : Except DecodeError Pair := (parsePair i).bind (checked Pair.typed)
+
+/-- The feature of `mul.f32x2`: "introduced in PTX ISA version 8.6", "requires `sm_100` or
+higher". `ptxas` calls it so. -/
+def pairFeature : Feature := ⟨"mul.f32x2"⟩
+
+/-- What `mul.f32x2` needs to be available. -/
+def pairFeatures (_ : Pair) : List Feature := [pairFeature]
+
+/-- The values of a form for the bits of its two operands, element 0 first: in each
+element the single-precision product, rounded once in the mode of the instruction, with
+`ftz` the inputs and the result flushed. A NaN stands for whichever NaN the oracle
+chooses. -/
+def pairValues (f : Pair) (a b : BitVec DataType.f32x2.width) : List FVal :=
+  (List.range DataType.f32x2.count).map fun i =>
+    valueOf .binary32 f.rnd f.ftz false (FloatFormat.binary32.decode (DataType.f32x2.lane a i))
+      (FloatFormat.binary32.decode (DataType.f32x2.lane b i))
+
+/-- The exact products of the elements, element 0 first; with `ftz` the inputs flushed. -/
+def pairProducts (f : Pair) (a b : BitVec DataType.f32x2.width) : List FVal :=
+  (List.range DataType.f32x2.count).map fun i =>
+    exactOf .binary32 f.ftz (FloatFormat.binary32.decode (DataType.f32x2.lane a i))
+      (FloatFormat.binary32.decode (DataType.f32x2.lane b i))
+
+/-- What the destination holds besides its bits after the instruction: the exact products
+of the elements, under the mark of `.f32x2` and of `.ftz`, if the instruction names no
+rounding mode; nothing otherwise. -/
+def pairKept (f : Pair) (a b : BitVec DataType.f32x2.width) : Option Exact :=
+  if f.rounded then none else some ⟨pairProducts f a b, fusionTag .f32x2 f.ftz⟩
+
+def execPair (f : Pair) : Prog Eff Control :=
+  (Sem.read .f32x2 f.a).bind fun a => (Sem.read .f32x2 f.b).bind fun b =>
+    (writeFloats .f32x2 f.dst (pairValues f a b)).bind fun _ =>
+      (Sem.keep f.dst (pairKept f a b)).bind fun _ => Prog.pure Control.next
+
+/-- The format of an element. -/
+theorem formatOf_f32x2 : formatOf .f32x2 = some .binary32 := rfl
+
+/-- A form has a value for each element. -/
+theorem length_pairValues (f : Pair) (a b : BitVec DataType.f32x2.width) :
+    (pairValues f a b).length = DataType.f32x2.count := by
+  simp [pairValues]
+
+/-- The value of element `i` is the single-precision `mul` of the two elements. -/
+theorem getElem?_pairValues (f : Pair) (a b : BitVec DataType.f32x2.width) {i : Nat}
+    (hi : i < DataType.f32x2.count) :
+    (pairValues f a b)[i]? =
+      some (valueOf .binary32 f.rnd f.ftz false
+        (FloatFormat.binary32.decode (DataType.f32x2.lane a i))
+        (FloatFormat.binary32.decode (DataType.f32x2.lane b i))) := by
+  simp [pairValues, hi]
+
+/-- A form with a rounding modifier leaves nothing with its destination. -/
+theorem pairKept_of_rounded (f : Pair) (a b : BitVec DataType.f32x2.width)
+    (h : f.rounded = true) : pairKept f a b = none := by
+  simp [pairKept, h]
+
+/-- A form without a rounding modifier leaves the exact product of each element, which an
+`add.f32x2` with `.ftz` or without as this instruction finds element by element
+(`AddFloat.pairFused`). -/
+theorem usable_pairKept (f : Pair) (hr : f.rounded = false) (a b : BitVec DataType.f32x2.width)
+    {i : Nat} (hi : i < DataType.f32x2.count) :
+    usable (fusionTag .f32x2 f.ftz) (pairKept f a b) i =
+      some (exactOf .binary32 f.ftz (FloatFormat.binary32.decode (DataType.f32x2.lane a i))
+        (FloatFormat.binary32.decode (DataType.f32x2.lane b i))) := by
+  simp [pairKept, hr, usable, Option.filter, Exact.lane?, pairProducts, hi]
+
+/-- What the decoder accepts is well typed. -/
+theorem typed_of_decodePair {i : LInstr} {f : Pair} (h : decodePair i = .ok f) :
+    f.typed = true :=
+  typed_of_bind_checked h
+
+/-! ### What executing `mul.f32x2` does
+
+As for the half-precision types (`Instructions/MulHalf.lean`): with no NaN among the
+values they are written as their encodings side by side; with one, the bits are the
+answer of the oracle, in which each element is a result for its value. After the write the
+destination holds `pairKept f x y`. -/
+
+section PairLaws
+
+variable {d : Decls} {id : ThreadId}
+
+/-- **What `mul.f32x2` does, for results none of which is a NaN.** If the sources read as
+`x` and `y`, the destination can be written, and the values have the encodings `ns`, the
+destination is set to the encodings side by side and holds `pairKept f x y`, nothing else
+changes, and control goes on. -/
+theorem behaves_execPair {s : Exec} (f : Pair) {x y : BitVec DataType.f32x2.width}
+    {ns : List Nat}
+    (ha : Interp.Reads d id .f32x2 f.a s x) (hb : Interp.Reads d id .f32x2 f.b s y)
+    (hw : Interp.Writes d id .f32x2 f.dst s)
+    (hv : (pairValues f x y).any (·.isNaN) = false)
+    (hn : (pairValues f x y).mapM FloatFormat.binary32.encode? = some ns) :
+    Interp.Behaves d id (execPair f) s
+      (.ok (.next, Interp.keepIn id f.dst (pairKept f x y)
+        (Interp.setDest id .f32x2 f.dst (packed .f32x2 ns) s))) := by
+  unfold execPair
+  rw [ha.behaves_bind, hb.behaves_bind,
+    behaves_writeFloats_bind formatOf_f32x2 (length_pairValues f x y) hv hn hw,
+    (hw.keeps _).behaves_bind]
+  exact Interp.behaves_pure _ _
+
+/-- **What `mul.f32x2` does, with a NaN among the results.** The oracle is asked for the
+bits; if in its answer every element is a result for its value, the destination is set to
+the answer and holds `pairKept f x y`, the answer is used up, and control goes on. -/
+theorem behaves_execPair_nan {s s' : Exec} (f : Pair) {x y bits : BitVec DataType.f32x2.width}
+    (ha : Interp.Reads d id .f32x2 f.a s x) (hb : Interp.Reads d id .f32x2 f.b s y)
+    (hw : Interp.Writes d id .f32x2 f.dst s) (hv : (pairValues f x y).any (·.isNaN) = true)
+    (hask : Interp.ask (.bits DataType.f32x2.width) s = .ok (bits, s'))
+    (hfit : fitsValues .f32x2 .binary32 (pairValues f x y) bits = true) :
+    Interp.Behaves d id (execPair f) s
+      (.ok (.next, Interp.keepIn id f.dst (pairKept f x y)
+        (Interp.setDest id .f32x2 f.dst bits s'))) := by
+  unfold execPair
+  rw [ha.behaves_bind, hb.behaves_bind,
+    behaves_writeFloats_nan_bind formatOf_f32x2 (length_pairValues f x y) hv hask hfit hw,
+    ((hw.of_ask hask).keeps _).behaves_bind]
+  exact Interp.behaves_pure _ _
+
+/-- With a NaN among the results, an answer of the oracle in which an element is not a
+result for its value is no behaviour. -/
+theorem not_behaves_execPair_nan {s s' : Exec} (f : Pair)
+    {x y bits : BitVec DataType.f32x2.width}
+    (ha : Interp.Reads d id .f32x2 f.a s x) (hb : Interp.Reads d id .f32x2 f.b s y)
+    (hv : (pairValues f x y).any (·.isNaN) = true)
+    (hask : Interp.ask (.bits DataType.f32x2.width) s = .ok (bits, s'))
+    (hfit : fitsValues .f32x2 .binary32 (pairValues f x y) bits = false)
+    (out : Except Failure (Control × Exec)) :
+    ¬ Interp.Behaves d id (execPair f) s out := by
+  unfold execPair
+  rw [ha.behaves_bind, hb.behaves_bind]
+  exact not_behaves_writeFloats_nan_bind formatOf_f32x2 (length_pairValues f x y) hv hask hfit _
+    out
+
+end PairLaws
 
 end Mul
 

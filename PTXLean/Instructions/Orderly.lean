@@ -259,6 +259,9 @@ theorem calm_rcp : ∀ f, Calm (Rcp.exec f) := by
 theorem calm_mul : ∀ f, Calm (Mul.exec f) := by
   intro f; unfold Mul.exec; calm
 
+theorem calm_mulPair : ∀ f, Calm (Mul.execPair f) := by
+  intro f; unfold Mul.execPair; calm
+
 theorem calm_mulHalf : ∀ f, Calm (MulHalf.exec f) := by
   intro f; unfold MulHalf.exec; calm
 
@@ -391,6 +394,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .fma f => .of_calm (calm_fma f)
   | .rcp f => .of_calm (calm_rcp f)
   | .mul f => .of_calm (calm_mul f)
+  | .mulPair f => .of_calm (calm_mulPair f)
   | .mulHalf f => .of_calm (calm_mulHalf f)
   | .shfl f => .of_calm (calm_shfl f)
   | .shflOld f => .of_calm (calm_shflOld f)

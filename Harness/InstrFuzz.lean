@@ -1131,27 +1131,43 @@ def genAddFloat (pool : Pool) : Gen (List Stmt) := do
           ins "setp" ["nan", typeName t] [.ident nanPred, dst.atom, dst.atom],
           ins "mov" [typeName t] [dst.atom, .imm nan] (some { pred := nanPred })]
 
-/-- A floating-point `mul`, with a rounding modifier or without (then in single precision),
-and after it the two instructions that replace a NaN, as for `genAddFloat`: which NaN the
-device gives is not known where the assembler evaluates the instruction itself. That
-other use of the product keeps the assembler from fusing it; the pairs that are fused
-come from `genMulAdd` and `genMulCancel`. -/
+/-- Floating-point `mul` (9.7.3.5): `.f32` (one time in two), `.f64` and `.f32x2`, with each
+rounding modifier or none (one time in three), `.ftz` one time in two (single precision) and
+`.sat` one time in three (`.f32`). The operands are registers of the type or of the
+bit-size type of its size; with `.f32` also components of the vector register, as sources
+and as destination; with the scalar types a source is a constant one time in four. A
+component as destination gets no guard and no `.sat`: those forms are not defined
+(`docs/deviations.md`, D1 and D2). `.f32x2` takes `.b64` registers and no constant.
+
+After a scalar `mul` to a register come two instructions that replace a NaN in the
+destination by one fixed NaN (`setp.nan` and a guarded `mov`), as for `genAddFloat`: which
+NaN the device gives is not known where the assembler evaluates the instruction itself.
+That other use of the product also keeps the assembler from fusing it; the pairs that are
+fused come from `genMulAdd` and `genMulCancel`. In a component of the vector register, where
+a guarded `mov` is not defined, and in each element of `.f32x2` the NaN is not replaced: the
+harness answers the oracle with the device's NaN, `0x7fffffff`
+(`scripts/probes/mul-float.py`). A product left in a component or in a `.b64` register may
+meet a later `add` without a rounding modifier by chance; without the optimizer nothing is
+fused. -/
 def genMul (pool : Pool) : Gen (List Stmt) := do
-  let rounded ← chance 1 2
-  let t ← if rounded then pick [f32, f64] else pure f32
-  let fits := pool.places.filter fun p => t.accepts p.type && !isComponent p
+  -- `.f32` has twenty of the thirty-five forms, so it is chosen one time in two.
+  let t ← pick [f32, f32, f64, f32x2]
+  let fits := pool.places.filter fun p => t.accepts p.type && (t == f32 || !isComponent p)
   if fits.isEmpty then return [← genMov pool]
   let operand : Gen Atom := do
-    if ← chance 3 4 then (·.atom) <$> pick fits else .imm <$> genImm t
+    if t != f32x2 && (← chance 1 4) then .imm <$> genImm t else (·.atom) <$> pick fits
   let dst ← pick fits
-  let ftz ← if t == f32 then chance 1 3 else pure false
-  let sat ← if t == f32 then chance 1 6 else pure false
-  let flags := (if ftz then ["ftz"] else []) ++ (if sat then ["sat"] else []) ++ [typeName t]
-  let rnd ← if rounded then pick ["rn", "rz", "rm", "rp"] else pure ""
-  let mods := (if rounded then [rnd] else []) ++ flags
+  let ftz ← if t != f64 then chance 1 2 else pure false
+  let sat ← if t == f32 && !isComponent dst then chance 1 3 else pure false
+  let rnd ← pick ["rn", "rz", "rm", "rp"]
+  let rounded ← (fun b => !b) <$> chance 1 3
+  let mods := (if rounded then [rnd] else []) ++ (if ftz then ["ftz"] else []) ++
+    (if sat then ["sat"] else []) ++ [typeName t]
+  let instr := ins "mul" mods [dst.atom, ← operand, ← operand] (← genGuard pool dst)
+  if t == f32x2 || isComponent dst then return [instr]
   let nan : ConstExpr :=
     if t == f64 then .f64Bits 0x7ff8000000000000 else .f32Bits 0x7fc00000
-  return [ins "mul" mods [dst.atom, ← operand, ← operand] (← genGuard pool dst),
+  return [instr,
           ins "setp" ["nan", typeName t] [.ident nanPred, dst.atom, dst.atom],
           ins "mov" [typeName t] [dst.atom, .imm nan] (some { pred := nanPred })]
 
@@ -1813,9 +1829,9 @@ def halfFits (fmt : FloatFormat) (vs : List FVal) (v : Nat) : Bool :=
     | some e => e == c
     | none   => x.isNaN && fmt.isNaNCode c
 
-/-- What the device writes for the values of the two elements of `add.f32x2`: in each
-element the encoding of the value, and `0x7fffffff` where the value is a NaN
-(`scripts/probes/add-float.py`). The model asks the oracle for this if an element is a NaN,
+/-- What the device writes for the values of the two elements of `add.f32x2` and of
+`mul.f32x2`: in each element the encoding of the value, and `0x7fffffff` where the value is
+a NaN (`scripts/probes/add-float.py`, `mul-float.py`). The model asks the oracle for this if an element is a NaN,
 and says of that element only that it is a NaN. -/
 def pairWord (vs : List FVal) : Nat :=
   vs.zipIdx.foldl (init := 0) fun acc (v, i) =>
@@ -1998,11 +2014,14 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
               step { s with machine := { s.machine with launch } } (picked r.choices k ++ [v])
                 { r with log := rest }
           | [] => .error "the device logged fewer results than the model asks for"
-    -- A single-precision NaN of the device is `0x7fffffff`; after a `mul` with a rounding
-    -- modifier a NaN is replaced (`genMul`).
-    | .mul f =>
-      step s [if f.t == f64 then 0x7ff8000000000000 else if f.rounded then 0x7fc00000
-              else 0x7fffffff] r
+    -- A single-precision NaN of the device is `0x7fffffff`, also in each element of
+    -- `.f32x2`; after a scalar `mul` to a register a NaN is replaced, and in a component it
+    -- is not (`genMul`).
+    | .mul f => step s [if f.t == f64 then 0x7ff8000000000000 else 0x7fffffff] r
+    | .mulPair f =>
+      step s [pairWord (Instructions.Mul.pairValues f
+        (BitVec.ofNat DataType.f32x2.width (read .f32x2 f.a))
+        (BitVec.ofNat DataType.f32x2.width (read .f32x2 f.b)))] r
     | .rcp f =>
       match f.mode with
       | .rounded _ => step s [if f.t == f64 then 0x7ff8000000000000 else 0x7fc00000] r

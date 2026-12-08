@@ -60,17 +60,16 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), floating-point `add` (9.7.3.3), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), floating-point `add` (9.7.3.3), floating-point `mul` (9.7.3.5), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `fma`, `rcp`, `shfl.sync`, `mma.sync` with integer
-and with half-precision elements (a file each), floating-point and
-half-precision `mul`,
+and with half-precision elements (a file each), half-precision `mul`,
 and half-precision and mixed-precision `add`, which have the opcode of the integer one and
-a file each, as floating-point `add` has (two lines of the table: `.f32x2` is a form of its
-own, `addFloatPair`). A
-`mul` that is none of the three, which has the shape of mixed-precision `mul`, decodes as
-not defined yet, and so does a `mad` with `.cc` (`mad.cc`) or with the shape of
+a file each, as floating-point `add` and `mul` have (two lines of the table each: `.f32x2`
+is a form of its own, `addFloatPair` and `mulPair`). A
+`mul` that none of the three claims, which has the shape of mixed-precision `mul`, decodes
+as not defined yet, and so does a `mad` with `.cc` (`mad.cc`) or with the shape of
 floating-point `mad`, and a `div` with a floating-point type and no integer type. A
 vector load and a vector
 store are forms of their own (`ldVec`, `stVec`).
@@ -153,6 +152,7 @@ inductive Form where
   | fma (f : Fma.Form)
   | rcp (f : Rcp.Form)
   | mul (f : Mul.Form)
+  | mulPair (f : Mul.Pair)
   | mulHalf (f : MulHalf.Form)
   | shfl (f : Shfl.Form)
   | shflOld (f : Shfl.Legacy)
@@ -216,6 +216,7 @@ def Form.typed : Form → Bool
   | .fma f => f.typed
   | .rcp f => f.typed
   | .mul f => f.typed
+  | .mulPair f => f.typed
   | .mulHalf f => f.typed
   | .shfl f => f.typed
   | .shflOld f => f.typed
@@ -329,8 +330,10 @@ def entries : List Entry :=
     .of (·.opcode == "clz") Clz.decode .clz (fun h => Clz.typed_of_decode h),
     .of (·.opcode == "szext") Szext.decode .szext (fun h => Szext.typed_of_decode h),
     .of (·.opcode == "addc") Addc.decode .addc (fun h => Addc.typed_of_decode h),
-    .of (fun i => i.opcode == "mul" && Mul.claims i) Mul.decode .mul
+    .of (fun i => i.opcode == "mul" && Mul.claimsScalar i) Mul.decode .mul
       (fun h => Mul.typed_of_decode h),
+    .of (fun i => i.opcode == "mul" && Mul.claimsPair i) Mul.decodePair .mulPair
+      (fun h => Mul.typed_of_decodePair h),
     .of (fun i => i.opcode == "mul" && MulHalf.claims i) MulHalf.decode .mulHalf
       (fun h => MulHalf.typed_of_decode h),
     .of (·.opcode == "fma") Fma.decode .fma (fun h => Fma.typed_of_decode h),
@@ -455,6 +458,7 @@ def features : Form → List Feature
   | .fma f => Fma.features f
   | .rcp f => Rcp.features f
   | .mul f => Mul.features f
+  | .mulPair f => Mul.pairFeatures f
   | .mulHalf f => MulHalf.features f
   | .shfl f => Shfl.features f
   | .shflOld f => Shfl.featuresLegacy f
@@ -519,6 +523,7 @@ def exec : Form → Prog Eff Control
   | .fma f => Fma.exec f
   | .rcp f => Rcp.exec f
   | .mul f => Mul.exec f
+  | .mulPair f => Mul.execPair f
   | .mulHalf f => MulHalf.exec f
   | .shfl f => Shfl.exec f
   | .shflOld f => Shfl.execLegacy f
@@ -559,6 +564,7 @@ floating-point or half-precision, which leaves its exact product for a later add
 an `add` without one, which may use such a product (`Instructions/Floats.lean`). -/
 def Form.unrounded : Form → Bool
   | .mul f      => !f.rounded && !f.sat
+  | .mulPair f  => !f.rounded
   | .mulHalf f  => !f.rounded && !f.sat
   | .addFloat f => !f.rounded
   | .addFloatPair f => !f.rounded
