@@ -30,6 +30,8 @@ import Tests.Instructions.MadInt
 import Tests.Instructions.MadIntVectors
 import Tests.Instructions.MinInt
 import Tests.Instructions.MinIntVectors
+import Tests.Instructions.Clz
+import Tests.Instructions.ClzVectors
 import Tests.Instructions.And
 import Tests.Instructions.AndVectors
 import Tests.Instructions.Or

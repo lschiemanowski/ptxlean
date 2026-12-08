@@ -1,0 +1,27 @@
+# `clz` (9.7.1.16). It writes nothing for the group: the rule for the operands is
+# `IntArith.operands` (PTXLean/Instructions/IntArith.lean) and the type is read by
+# `LogicShift.typeOf`, both as they are.
+definition = PTXLean/Instructions/Clz.lean
+tests      = Tests/Instructions/Clz.lean Tests/Instructions/ClzVectors.lean
+probes     = scripts/probes/clz.py
+vectors    = scripts/probes/clz-vectors.py
+# The instruction, and then each kind of form the header of Clz.lean says the random
+# programs have: each of the two types, a guard, a component of the vector register as
+# destination and as the source, a constant as the source (an integer and the bits of a
+# floating-point constant), a register of a floating-point type as the source, a register
+# of `.s32` or `.b32` as the destination, a register of a signed or bit-size type as the
+# source, and the destination as the source.
+fuzz = ^\s*(@!?\S+ )?clz\.b(32|64) %
+fuzz = ^\s*(@!?\S+ )?clz\.b32 %
+fuzz = ^\s*(@!?\S+ )?clz\.b64 %
+fuzz = ^\s*@!?\S+ clz\.
+fuzz = ^\s*clz\.\S+ %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?clz\.\S+ %\S+, %v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?clz\.\S+ %\S+, -?[0-9(]
+fuzz = ^\s*(@!?\S+ )?clz\.\S+ %\S+, 0[fd][0-9A-Fa-f]
+fuzz = ^\s*(@!?\S+ )?clz\.\S+ %\S+, %f(32|64)[ab]
+fuzz = ^\s*(@!?\S+ )?clz\.\S+ %[sb]32[ab], 
+fuzz = ^\s*(@!?\S+ )?clz\.\S+ %\S+, %[sb](32|64)[ab]
+fuzz = ^\s*(@!?\S+ )?clz\.b32 (%\S+), \2;
+focus      = clz
+device     = yes
