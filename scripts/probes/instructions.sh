@@ -1808,6 +1808,99 @@ probe sqrt-pred-modifier                 ok  'sqrt.approx.pred.f32 %f, %f;'
 probe sqrt-guard                         ok  '@%p sqrt.rn.f32 %f, %f;'
 probe sqrt-negated-guard                 ok  '@!%p sqrt.approx.f32 %f, %f;'
 
+## rsqrt (9.7.3.16); examples in Tests/Instructions/Rsqrt.lean
+
+probe rsqrt-approx                       ok  'rsqrt.approx.f32 %f, %f;'
+probe rsqrt-approx-ftz                   ok  'rsqrt.approx.ftz.f32 %f, %f;'
+probe rsqrt-f64                          ok  'rsqrt.approx.f64 %fd, %fd;'
+# PART: `rsqrt.approx.ftz.f64` is section 9.7.3.17, an instruction of its own, not defined yet
+probe rsqrt-approx-ftz-f64               ok  'rsqrt.approx.ftz.f64 %fd, %fd;'
+# PART
+probe rsqrt-approx-ftz-f64-component     ok  'rsqrt.approx.ftz.f64 %vd.x, %fd;'
+probe rsqrt-no-approx                    err 'rsqrt.f32 %f, %f;'
+probe rsqrt-no-approx-f64                err 'rsqrt.f64 %fd, %fd;'
+probe rsqrt-ftz-only                     err 'rsqrt.ftz.f32 %f, %f;'
+# STRICTER: the syntax of the section has the modifiers in the order `.approx`, `.ftz`, the type
+probe rsqrt-modifier-order               ok  'rsqrt.ftz.approx.f32 %f, %f;'
+# STRICTER
+probe rsqrt-type-first                   ok  'rsqrt.f32.approx %f, %f;'
+# STRICTER
+probe rsqrt-ftz-after-type               ok  'rsqrt.approx.f32.ftz %f, %f;'
+# STRICTER
+probe rsqrt-f64-type-first               ok  'rsqrt.f64.approx %fd, %fd;'
+# STRICTER: the syntax of the section has `.approx` once
+probe rsqrt-approx-twice                 ok  'rsqrt.approx.approx.f32 %f, %f;'
+# STRICTER
+probe rsqrt-approx-ftz-approx            ok  'rsqrt.approx.ftz.approx.f32 %f, %f;'
+# STRICTER
+probe rsqrt-f64-approx-twice             ok  'rsqrt.approx.approx.f64 %fd, %fd;'
+probe rsqrt-ftz-twice                    err 'rsqrt.approx.ftz.ftz.f32 %f, %f;'
+probe rsqrt-rn                           err 'rsqrt.rn.f32 %f, %f;'
+probe rsqrt-approx-rn                    err 'rsqrt.approx.rn.f32 %f, %f;'
+probe rsqrt-rn-f64                       err 'rsqrt.rn.f64 %fd, %fd;'
+probe rsqrt-sat                          err 'rsqrt.approx.sat.f32 %f, %f;'
+probe rsqrt-full                         err 'rsqrt.approx.full.f32 %f, %f;'
+probe rsqrt-relu                         err 'rsqrt.approx.relu.f32 %f, %f;'
+probe rsqrt-cc                           err 'rsqrt.approx.cc.f32 %f, %f;'
+probe rsqrt-f16                          err 'rsqrt.approx.f16 %fh, %fh;'
+probe rsqrt-bf16                         err 'rsqrt.approx.bf16 %bh, %bh;'
+probe rsqrt-f16x2                        err 'rsqrt.approx.f16x2 %hx, %hx;'
+probe rsqrt-f32x2                        err 'rsqrt.approx.f32x2 %bd, %bd;'
+probe rsqrt-integer-type                 err 'rsqrt.approx.u32 %r, %r;'
+probe rsqrt-bits-type                    err 'rsqrt.approx.b32 %br, %br;'
+probe rsqrt-type-twice                   err 'rsqrt.approx.f32.f32 %f, %f;'
+# STRICTER: `.pred` as a modifier, which the syntax does not have
+probe rsqrt-pred-modifier                ok  'rsqrt.approx.pred.f32 %f, %f;'
+# STRICTER
+probe rsqrt-f64-pred-modifier            ok  'rsqrt.approx.pred.f64 %fd, %fd;'
+probe rsqrt-bits-registers               ok  'rsqrt.approx.f32 %br, %br;'
+probe rsqrt-bits-source                  ok  'rsqrt.approx.ftz.f32 %f, %br;'
+probe rsqrt-f64-bits                     ok  'rsqrt.approx.f64 %bd, %bd;'
+probe rsqrt-integer-destination          err 'rsqrt.approx.f32 %r, %f;'
+probe rsqrt-integer-source               err 'rsqrt.approx.f32 %f, %r;'
+probe rsqrt-signed-source                err 'rsqrt.approx.f32 %f, %s;'
+probe rsqrt-double-source                err 'rsqrt.approx.f32 %f, %fd;'
+probe rsqrt-double-destination           err 'rsqrt.approx.f32 %fd, %f;'
+probe rsqrt-f64-integer-source           err 'rsqrt.approx.f64 %fd, %d;'
+probe rsqrt-f64-single-source            err 'rsqrt.approx.f64 %fd, %f;'
+probe rsqrt-constant                     ok  'rsqrt.approx.f32 %f, 2.0;'
+probe rsqrt-hex-constant                 ok  'rsqrt.approx.f32 %f, 0f40000000;'
+probe rsqrt-double-constant              ok  'rsqrt.approx.ftz.f32 %f, 0d4000000000000000;'
+probe rsqrt-integer-constant             err 'rsqrt.approx.f32 %f, 2;'
+# STRICTER: a single-precision constant where a double is expected; such a constant keeps its 32-bit value (4.5.2)
+probe rsqrt-single-constant-f64          ok  'rsqrt.approx.f64 %fd, 0f40000000;'
+probe rsqrt-constant-f64                 ok  'rsqrt.approx.f64 %fd, 2.0;'
+probe rsqrt-hex-constant-f64             ok  'rsqrt.approx.f64 %fd, 0d4000000000000000;'
+probe rsqrt-component-source             ok  'rsqrt.approx.f32 %f, %vf.x;'
+probe rsqrt-component-destination        ok  'rsqrt.approx.f32 %vf.y, %f;'
+probe rsqrt-component-destination-v4     ok  'rsqrt.approx.ftz.f32 %vf.w, %f;'
+probe rsqrt-bits-component-destination   ok  'rsqrt.approx.ftz.f32 %vb.y, %br;'
+probe rsqrt-f64-component-destination    ok  'rsqrt.approx.f64 %vd.y, %fd;'
+probe rsqrt-f64-component-source         ok  'rsqrt.approx.f64 %fd, %vd.x;'
+# DEVICE: D1. Under a guard that does not hold the device writes the first component into the second (`scripts/probes/rsqrt.py`).
+probe rsqrt-component-destination-guard  ok  '@%p rsqrt.approx.f32 %vf.y, %f;'
+# DEVICE: D1. The first component keeps its value on the device, and is refused with the others (`Sem.guardSafe`).
+probe rsqrt-component-destination-guard-first ok '@!%p rsqrt.approx.ftz.f32 %vf.x, %f;'
+# DEVICE: D1
+probe rsqrt-f64-component-destination-guard ok '@%p rsqrt.approx.f64 %vd.y, %fd;'
+probe rsqrt-vector                       err 'rsqrt.approx.f32 %f, %vf;'
+probe rsqrt-bucket                       err 'rsqrt.approx.f32 _, %f;'
+probe rsqrt-f64-bucket                   err 'rsqrt.approx.f64 _, %fd;'
+probe rsqrt-special-register             err 'rsqrt.approx.f32 %f, %laneid;'
+probe rsqrt-special-bits-register        err 'rsqrt.approx.f32 %f, %envreg0;'
+probe rsqrt-one-operand                  err 'rsqrt.approx.f32 %f;'
+probe rsqrt-three-operands               err 'rsqrt.approx.f32 %f, %f, %f;'
+probe rsqrt-address-operand              err 'rsqrt.approx.f32 %f, [g];'
+probe rsqrt-variable                     err 'rsqrt.approx.f32 %f, g;'
+# STRICTER: the name of a device function as a source; the spec has it in `call` and `mov` (6.4.4)
+probe rsqrt-function                     ok  'rsqrt.approx.f32 %f, inc;'
+# STRICTER
+probe rsqrt-f64-function                 ok  'rsqrt.approx.f64 %fd, inc;'
+# STRICTER: the name of the kernel
+probe rsqrt-kernel                       ok  'rsqrt.approx.f64 %fd, k;'
+probe rsqrt-guard                        ok  '@%p rsqrt.approx.f64 %fd, %fd;'
+probe rsqrt-negated-guard                ok  '@!%p rsqrt.approx.ftz.f32 %f, %f;'
+
 ## mul, floating point (9.7.3.5)
 
 # without a rounding modifier: its product may be fused with a later addition

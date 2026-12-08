@@ -179,6 +179,15 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     with the others kept, and with the guard false `v.x` keeps its value. A scalar
     destination keeps its value where the guard is false, also where it is the source.
     `sqrt.{rz,rm,rp}.f64` takes no component (section 4).
+  - `rsqrt` (9.7.3.16; 2026-12-08, with `ptxas -O0`): `@q rsqrt.approx.t v.y, a` with `q`
+    false leaves the value of `v.x` in `v.y`, for `rsqrt.approx.f32` and
+    `rsqrt.approx.ftz.f32` with a `.v2 .f32` register, and in `v.z` or `v.w` of a `.v4 .f32`
+    register with the same two, and for `rsqrt.approx.f64` with a `.v2 .f64` register
+    (`scripts/probes/rsqrt.py`). Each component started with a value of its own, and only the
+    destination changed: the other components keep theirs. With the guard true the result is
+    written to the component, with the others kept, and with the guard false `v.x` keeps its
+    value. A scalar destination keeps its value where the guard is false, also where it is the
+    source.
   - `selp` (2026-12-08, with `ptxas -O0` and with the optimizer on): `@q selp.t v.y, a, b, c`
     with `q` false leaves the value of `v.x` in `v.y`, for each of the eleven types, with
     `c` true and with `c` false, with a `.v2` register of the type and of each other type
@@ -1068,6 +1077,14 @@ example in Lean, and the core rejects the module:
   (`sqrt-function`, `sqrt-kernel`); and a single-precision constant for `sqrt.rnd.f64`, whose
   32 bits the device reads extended with zeros (`sqrt-single-constant-f64`;
   `scripts/probes/sqrt.py`).
+- `scripts/probes/instructions.sh`, on `rsqrt` (9.7.3.16): `.approx` twice
+  (`rsqrt-approx-twice`, `rsqrt-approx-ftz-approx`, `rsqrt-f64-approx-twice`); the modifiers in
+  another order than the syntax's, `.approx`, `.ftz`, the type (`rsqrt-modifier-order`,
+  `rsqrt-type-first`, `rsqrt-ftz-after-type`, `rsqrt-f64-type-first`); `.pred` as a modifier
+  (`rsqrt-pred-modifier`, `rsqrt-f64-pred-modifier`); the name of a device function or of the
+  kernel as the source (`rsqrt-function`, `rsqrt-f64-function`, `rsqrt-kernel`); and a
+  single-precision constant for `rsqrt.approx.f64`, whose 32 bits the device reads extended
+  with zeros (`rsqrt-single-constant-f64`; `scripts/probes/rsqrt.py`).
 
 - `scripts/probes/gating.py`, on versions: `cp.async` with `.shared::cta` under PTX 7.0
   to 7.7, where "support for sub-qualifier `::cta` introduced in PTX ISA version 7.8"

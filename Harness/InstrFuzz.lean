@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov`, integer, floating-point, half-precision and
-mixed-precision `add`, integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `selp`, `bra`, `call`, `fma`, `rcp`, `sqrt`, and floating-point
+mixed-precision `add`, integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `selp`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, and floating-point
 and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
 NaNs, infinities and subnormal numbers, loads into wider registers, accesses in every
@@ -61,7 +61,7 @@ and looks at no address, so the choice does not show.
 
 **The oracle.** Where the model asks the oracle, the harness answers as the device
 answers, and the comparison stays bit for bit. For an approximate instruction
-(`rcp.approx`, `sqrt.approx`) the answer is what the device computed in this very run: the module for the
+(`rcp.approx`, `sqrt.approx`, `rsqrt`) the answer is what the device computed in this very run: the module for the
 GPU logs each such result, and the model is run with the log; the harness then tests that
 each logged result is one the model allows. The same holds for an `add` without a rounding
 modifier, which the assembler may have fused with a `mul`: its result is logged, and the
@@ -1461,6 +1461,22 @@ def genSqrt (pool : Pool) : Gen (List Stmt) := do
   return [instr, ins "setp" ["nan", typeName t] [.ident nanPred, dst.atom, dst.atom],
           ins "mov" [typeName t] [dst.atom, .imm nan] (some { pred := nanPred })]
 
+/-- A reciprocal square root: `rsqrt.approx{.ftz}.f32` or `rsqrt.approx.f64`. The operands
+are registers of the type or of the bit-size type of its size, with `.f32` also components of
+the vector register (`.v4 .b32`), as the source and as the destination; a source is a constant
+one time in four. A component as destination gets no guard: under a guard it is not defined
+(`docs/deviations.md`, D1). Every form has a set of results in the model; which of them the
+device computed is read from its log (`withLog`), so nothing is replaced. -/
+def genRsqrt (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick [f32, f64]
+  let fits := pool.places.filter fun p => t.accepts p.type
+  if fits.isEmpty then return [← genMov pool]
+  let dst ← pick fits
+  let src : Atom ← if ← chance 1 4 then .imm <$> genImm t else (·.atom) <$> pick fits
+  let ftz ← if t == f32 then chance 1 2 else pure false
+  let mods := ["approx"] ++ (if ftz then ["ftz"] else []) ++ [typeName t]
+  return [ins "rsqrt" mods [dst.atom, src] (← genGuard pool dst)]
+
 /-- A `mul` and an `add` without rounding modifiers that the assembler can fuse: the
 product is a source of the `add`, directly or through a `mov`, and has no other use. For
 that the registers that held it are written again afterwards, because the module for the
@@ -1557,7 +1573,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("popc", 2, one genPopc),
     ("clz", 2, genClz),
     ("bfe", 2, genBfe),
-    ("sqrt", 2, genSqrt) ]
+    ("sqrt", 2, genSqrt),
+    ("rsqrt", 2, genRsqrt) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
@@ -1840,6 +1857,7 @@ fused with a product. -/
 def isLogged (i : Instr) : Bool :=
   (i.opcode == "rcp" && i.mods.contains "approx") ||
   (i.opcode == "sqrt" && i.mods.contains "approx") ||
+  i.opcode == "rsqrt" ||
   (i.opcode == "add" && (i.mods.contains "f32" || i.mods.contains "f64" || i.mods.contains "f32x2") &&
     !(i.mods.any (["rn", "rz", "rm", "rp", "f16", "bf16"].contains ·))) ||
   (i.opcode == "add" && (i.mods.any (["f16", "f16x2", "bf16", "bf16x2"].contains ·)) &&
@@ -2224,6 +2242,16 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
               step s [v] { r with log := rest }
             else .error s!"the result {v} of the device is not one the model allows for sqrt.approx"
           | _, _ => .error "the device logged fewer results than the model asks for"
+    -- Every `rsqrt` is approximate: the answer is the device's result, from its log.
+    | .rsqrt f =>
+      if !runs then step s [] r
+      else
+        match r.log, Instructions.formatOf f.t with
+        | v :: rest, some fmt =>
+          if Instructions.Rsqrt.allows f (BitVec.ofNat _ (read f.t f.a)) (fmt.decodeNat v) then
+            step s [v] { r with log := rest }
+          else .error s!"the result {v} of the device is not one the model allows for rsqrt"
+        | _, _ => .error "the device logged fewer results than the model asks for"
     | _ => step s [] r
   | _, _ => step s [] r
 

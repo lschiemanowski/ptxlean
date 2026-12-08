@@ -101,6 +101,11 @@ theorem calm_sqrt_result (f : Sqrt.Form) (a : BitVec f.t.width) : Calm (Sqrt.res
 
 macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_sqrt_result _ _)
 
+theorem calm_rsqrt_result (f : Rsqrt.Form) (a : BitVec f.t.width) : Calm (Rsqrt.result f a) := by
+  unfold Rsqrt.result; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_rsqrt_result _ _)
+
 theorem calm_call_target (f : Call.Form) : Calm (Call.target f) := by unfold Call.target; calm
 
 macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_call_target _)
@@ -272,6 +277,9 @@ theorem calm_rcp : ∀ f, Calm (Rcp.exec f) := by
 theorem calm_sqrt : ∀ f, Calm (Sqrt.exec f) := by
   intro f; unfold Sqrt.exec; calm
 
+theorem calm_rsqrt : ∀ f, Calm (Rsqrt.exec f) := by
+  intro f; unfold Rsqrt.exec; calm
+
 theorem calm_mul : ∀ f, Calm (Mul.exec f) := by
   intro f; unfold Mul.exec; calm
 
@@ -410,6 +418,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .fmaPair f => .of_calm (calm_fmaPair f)
   | .rcp f => .of_calm (calm_rcp f)
   | .sqrt f => .of_calm (calm_sqrt f)
+  | .rsqrt f => .of_calm (calm_rsqrt f)
   | .mul f => .of_calm (calm_mul f)
   | .mulHalf f => .of_calm (calm_mulHalf f)
   | .shfl f => .of_calm (calm_shfl f)

@@ -114,7 +114,9 @@ import Tests.Instructions.AddMixedGpu
 import Tests.Instructions.RcpVectors
 import Tests.Instructions.RcpGpu
 import Tests.Instructions.Sqrt
+import Tests.Instructions.Rsqrt
 import Tests.Instructions.SqrtVectors
+import Tests.Instructions.RsqrtVectors
 import Tests.Instructions.Laws
 import Tests.Instructions.Run
 import Tests.Instructions.Loop
