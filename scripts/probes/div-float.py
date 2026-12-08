@@ -31,7 +31,8 @@ zero": an input below the smallest normal number is a zero of its sign; a result
 flushed if it is below the smallest normal number after rounding to the precision of the
 format with no lower bound on the exponent (`PTXLean/Instructions/Floats.lean`, "When a
 result is flushed": the spec does not say, and this is what the device was seen to do for
-`fma`; the cases `ftz-boundary` are where the two readings differ for `div`).
+`fma`; for `div` the two readings do not differ, `ftz_boundary` says why and has cases
+just below the smallest normal number).
 
 **The approximate forms** have a set of results. The reference is the set, as the header
 of `PTXLean/Instructions/DivFloat.lean` reads the Notes, written here a second time:
@@ -39,27 +40,31 @@ of `PTXLean/Instructions/DivFloat.lean` reads the Notes, written here a second t
 * `div.approx.f32` "computed as `d = a * (1/b)`. For `|b|` in `[2^-126, 2^126]`, the
   maximum ulp error is 2. For `2^126 < |b| < 2^128`, if `a` is infinity, `div.approx.f32`
   returns NaN, otherwise it returns a sign-preserving zero." So: with `|b|` in the range,
-  for a number `a` other than zero a result within 2 units in the last place of `a / b`;
+  for a number `a` other than zero a result of the sign of the quotient within 2 units in
+  the last place of `a / b`;
   for a zero, an infinity, a NaN `a` the product `a * c` with a number `c`: the zero or the
   infinity of the sign of the quotient, a NaN. Above the range: for an infinite `a` a NaN;
   for a zero or a number the zero of the sign of the quotient; for a NaN either a NaN or
   a zero (the text says "otherwise ... a sign-preserving zero", the formula gives a NaN).
-  Any other `b` (a zero, a subnormal number, an infinity, a NaN): the text says nothing,
-  and every result is allowed.
+  For a `b` that is a zero, an infinity or a NaN, `a * (1/b)` by IEEE 754 with `1/b` the
+  infinity or the zero of the sign of `b`, or a NaN. A subnormal `b`: the text says
+  nothing, and every result is allowed, with `.ftz` none subnormal (a subnormal `b` is a
+  zero there).
 * `div.full.f32`: "The maximum ulp error is 2 across the full range of inputs." Within 2
   units in the last place of the exact quotient, where that is a zero (a zero of either
   sign, or a number at most 2 units of the smallest subnormal number from zero) or an
   infinity (measured from `2^128` with the sign of the infinity); where the exact quotient
-  is no number (a NaN operand, `0/0`, `inf/inf`) every result.
+  is no number (a NaN operand, `0/0`, `inf/inf`) any NaN.
 * the unit in the last place: the distance between the numbers of the format next to a
   number, as though the exponent had no upper bound, and the larger of the one at the
   exact value and the one at the result (`Floats.lean`, "Results within a bound").
 * `.ftz`: the inputs are flushed, and no result is below the smallest normal number; a
   zero of the sign of the quotient is allowed where a subnormal result would be.
 
-The check is exact. Where the result is within 1.9 units of the result's own unit of the
-host's double quotient (which is within `2^-29` units of the exact one), it is allowed
-without more; otherwise the exact test decides.
+The check is exact, and the definition's. After the tests of `.ftz` and of the sign, a
+result within 1.9 units of the result's own unit of the host's double quotient (which is
+within `2^-29` units of the exact one) is allowed without more; otherwise the exact test
+decides.
 
 **The sweep**: pairs drawn on the device from a fixed seed (xorshift64), for each form and
 each of nine ranges of operands (six for `.f64`, `RANGES`): 8,192 pairs for each
@@ -383,7 +388,18 @@ def name(k):
 
 
 BEFORE = {32: 0x0D0C0B0A, 64: 0x0D0C0B0A0D0C0B0A}
-OTHER = {32: 0x11111111, 64: 0x1111111111111111}
+# What the other components of a vector register hold: each its own value, so that a
+# component that changes shows which one it came from (review round 1, finding 7).
+OTHER_BYTE = {"x": 0x11, "y": 0x22, "z": 0x33, "w": 0x44}
+
+
+def other(w, c):
+    """The starting value of component `c` of a vector register of `w` bits."""
+    return int(f"{OTHER_BYTE[c]:02x}" * (w // 8), 16)
+
+
+def comps_of(kind):
+    return ["x", "y"] if kind == "comp" else ["x", "y", "z", "w"]
 
 
 def before(k):
@@ -534,7 +550,7 @@ for mode in ["approx", "full"]:
 
 # Operands and destinations, for some forms of each type.
 ONE32, ONE64 = 0x3f800000, 0x3ff0000000000000
-for t, mode, ftz in [("f32", "approx", False), ("f32", "approx", True), ("f32", "full", False),
+for t, mode, ftz in [("f32", "approx", False), ("f32", "approx", True), ("f32", "full", False), ("f32", "rn", True),
                      ("f32", "full", True), ("f32", "rn", False), ("f32", "rz", True),
                      ("f32", "rp", False), ("f64", "rn", False), ("f64", "rm", False)]:
     K = dict(t=t, mode=mode, ftz=ftz)
@@ -586,10 +602,10 @@ def deviates(k):
     """Where the device does not do what the section says: what it gives, and the entry of
     `docs/deviations.md`; or None. D1: under a guard that does not hold, the second
     component of a `.v2` register, and the third and the fourth of a `.v4`, get the value
-    of the first (`OTHER`); the first keeps its value."""
+    of the first (its starting value, `other(w, "x")`); the first keeps its value."""
     comp = k["dst"].split(":")[1] if k["dst"].startswith("comp") else None
     if k["guard"] is False and comp in ("y", "z", "w"):
-        return OTHER[width(k["t"])], "D1"
+        return other(width(k["t"]), "x"), "D1"
     return None
 
 
@@ -638,7 +654,7 @@ def kernel(cases):
             comps = ["x", "y"] if vec == "v2" else ["x", "y", "z", "w"]
             for c in comps:
                 if c != comp:
-                    body.append(f" mov.b{w} {v}.{c}, {OTHER[w]};")
+                    body.append(f" mov.b{w} {v}.{c}, {other(w, c)};")
             body.append(f" mov.b{w} {v}.{comp}, {reg};")
             return f"{v}.{comp}"
         return reg
@@ -661,7 +677,7 @@ def kernel(cases):
             comps = ["x", "y"] if kind == "comp" else ["x", "y", "z", "w"]
             others = [f"{vec}.{c}" for c in comps if c != comp]
             for o in others:
-                body.append(f" mov.b{w} {o}, {OTHER[w]};")
+                body.append(f" mov.b{w} {o}, {other(w, o[-1])};")
             dst = f"{vec}.{comp}"
             body.append(f" mov.b{w} {dst}, {BEFORE[w]};")
         body.append(f" {guard}div.{mods(k)} {dst}, {a}, {b};")
@@ -716,7 +732,9 @@ def observe(cases=None, opt="-O0"):
 def kept_others(k, others):
     if k["dst"].startswith("comp"):
         n = 1 if k["dst"].startswith("comp:") else 3
-        return all(o == OTHER[width(k["t"])] for o in others[:n])
+        kind, comp = k["dst"].split(":")
+        want = [other(width(k["t"]), c) for c in comps_of(kind) if c != comp]
+        return list(others[:n]) == want
     return True
 
 

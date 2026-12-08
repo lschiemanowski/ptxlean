@@ -319,6 +319,18 @@ example : verdict (ins "div" ["rm", "f64"] [r "%fd", sel "%vd" 0, r "%fd"])
 -- divf-f64-rp-component-source
 example : verdict (ins "div" ["rp", "f64"] [r "%fd", r "%fd", sel "%vd" 1])
     = .invalid := by decide +kernel
+-- divf-guard-rz-component-destination: the same under a guard, holding or negated
+example : verdict (ins "div" ["rz", "f32"] [sel "%vb" 0, r "%f", r "%f"] (gd "%p"))
+    = .invalid := by decide +kernel
+-- divf-guard-rm-f64-component-source
+example : verdict (ins "div" ["rm", "f64"] [r "%fd", sel "%vd" 1, r "%fd"] (gd "%p" true))
+    = .invalid := by decide +kernel
+-- divf-guard-rp-ftz-v4-component
+example : verdict (ins "div" ["rp", "ftz", "f32"] [sel "%vf" 3, r "%f", r "%f"] (gd "%p"))
+    = .invalid := by decide +kernel
+-- divf-guard-rz-f64-component-destination
+example : verdict (ins "div" ["rz", "f64"] [sel "%vd" 1, r "%fd", r "%fd"] (gd "%p" true))
+    = .invalid := by decide +kernel
 -- divf-guard
 example : verdict (ins "div" ["rn", "f32"] [r "%f", r "%f", r "%f"] (gd "%p"))
     = .accepted := by decide +kernel
@@ -590,23 +602,46 @@ example : among .approx false 0x7fc00000 0x7f000000 [0x7fffffff, 0x00000000, 0x8
     0x3f800000] = [true, true, true, false] := by decide +kernel
 example : among .approx false 0x3f800000 0x7e800001 [0x00000000, 0x007fffff]
     = [true, false] := by decide +kernel
--- Outside both: a zero, a subnormal number, an infinity or a NaN as `b`. The text says
---   nothing, and every result is allowed.
-example : among .approx false 0x3f800000 0x00000000 [0x7f800000, 0x12345678, 0x7fffffff]
-    = [true, true, true] := by decide +kernel
-example : among .approx false 0x3f800000 0x00400000 [0x7f000000, 0x12345678]
-    = [true, true] := by decide +kernel
-example : among .approx false 0x3f800000 0x7f800000 [0x00000000, 0x12345678]
-    = [true, true] := by decide +kernel
+-- A zero, an infinity or a NaN as `b`: `1/b` is the infinity, the zero of its sign or a
+--   NaN, and the result is `a` times it by IEEE 754 (review round 1, finding 2).
+example : among .approx false 0x3f800000 0x00000000 [0x7f800000, 0xff800000, 0x7fffffff,
+    0x12345678] = [true, false, false, false] := by decide +kernel
+example : among .approx false 0x3f800000 0x80000000 [0xff800000, 0x7f800000]
+    = [true, false] := by decide +kernel
+example : among .approx false 0x00000000 0x00000000 [0x7fffffff, 0xffc00001, 0x00000000]
+    = [true, true, false] := by decide +kernel
+example : among .approx false 0x7f800000 0x80000000 [0xff800000, 0x7f800000]
+    = [true, false] := by decide +kernel
+example : among .approx false 0x3f800000 0x7f800000 [0x00000000, 0x80000000, 0x12345678]
+    = [true, false, false] := by decide +kernel
+example : among .approx false 0xc0400000 0x7f800000 [0x80000000, 0x00000000]
+    = [true, false] := by decide +kernel
+example : among .approx false 0x7f800000 0xff800000 [0x7fffffff, 0x00000000]
+    = [true, false] := by decide +kernel
 example : among .approx false 0x3f800000 0x7fc00000 [0x7fffffff, 0x12345678]
-    = [true, true] := by decide +kernel
--- `.ftz`: a subnormal operand is a zero, and no result is subnormal.
+    = [true, false] := by decide +kernel
+-- A subnormal `b`: neither a bound nor a definite `1/b`; every result.
+example : among .approx false 0x3f800000 0x00400000 [0x7f000000, 0x12345678, 0x00000001]
+    = [true, true, true] := by decide +kernel
+-- Inside the range a result has the sign of the quotient (review round 1, finding 3): the
+--   smallest subnormal number by 2 allows `+0`, it and twice it, and not `-0` nor the
+--   smallest negative number, which are within two units too.
+example : among .approx false 0x00000001 0x40000000 [0x00000000, 0x80000000, 0x00000001,
+    0x80000001, 0x00000002] = [true, false, true, false, true] := by decide +kernel
+example : among .approx false 0x3f800000 0xc0400000 [0xbeaaaaab, 0x3eaaaaab]
+    = [true, false] := by decide +kernel
+-- `.ftz`: a subnormal operand is a zero, and no result is subnormal (review round 1,
+--   finding 1). A subnormal `b` is a zero, so `1/b` is the infinity.
 example : among .approx true 0x00000003 0x3f800000 [0x00000000, 0x80000000, 0x00000003]
     = [true, false, false] := by decide +kernel
 example : among .approx true 0x00800000 0x40400000 [0x00000000, 0x80000000, 0x002aaaab,
     0x00800000] = [true, false, false, false] := by decide +kernel
-example : among .approx true 0x3f800000 0x00400000 [0x7f800000, 0x12345678]
-    = [true, true] := by decide +kernel
+example : among .approx true 0x00800000 0x40000000 [0x00000000, 0x00400000, 0x80000000]
+    = [true, false, false] := by decide +kernel
+example : among .approx true 0x3f800000 0x00400000 [0x7f800000, 0x7f000000, 0x12345678]
+    = [true, false, false] := by decide +kernel
+example : among .approx true 0x00000003 0x00400000 [0x7fffffff, 0x00000000]
+    = [true, false] := by decide +kernel
 -- `div.full`: within two units "across the full range of inputs".
 example : among .full false 0x3f800000 0x40400000 [0x3eaaaaa8, 0x3eaaaaa9, 0x3eaaaaac, 0x3eaaaaad]
     = [false, true, true, false] := by decide +kernel
@@ -626,11 +661,13 @@ example : among .full false 0x00000000 0x3f800000 [0x00000000, 0x80000000, 0x000
   decide +kernel
 example : among .full false 0x3f800000 0x7f800000 [0x00000000, 0x80000000, 0x00000002,
     0x00000003] = [true, true, true, false] := by decide +kernel
--- No quotient: every result.
+-- No quotient: any NaN, the rule of 9.7.3 (review round 1, finding 4).
 example : among .full false 0x00000000 0x00000000 [0x7fffffff, 0x12345678]
-    = [true, true] := by decide +kernel
+    = [true, false] := by decide +kernel
 example : among .full false 0x7fc00000 0x3f800000 [0x7fffffff, 0x3f800000]
-    = [true, true] := by decide +kernel
+    = [true, false] := by decide +kernel
+example : among .full false 0x7f800000 0x7f800000 [0xffc00000, 0x7f800000]
+    = [true, false] := by decide +kernel
 -- `.ftz`: no subnormal result; `2^-127` is closer to zero than two units of the smallest
 --   normal number, so the zero of its sign is the one result; subnormal operands are zeros.
 example : among .full true 0x00000000 0x3f800000 [0x00000000, 0x80000000, 0x00000001]
@@ -638,7 +675,11 @@ example : among .full true 0x00000000 0x3f800000 [0x00000000, 0x80000000, 0x0000
 example : among .full true 0x3f800000 0x7f000000 [0x00000000, 0x80000000, 0x00400000,
     0x00800000] = [true, false, false, false] := by decide +kernel
 example : among .full true 0x00000003 0x00000001 [0x7fffffff, 0x3f800000]
-    = [true, true] := by decide +kernel
+    = [true, false] := by decide +kernel
+-- The witness of review round 1, finding 5: `2^-126 / 2` with `.ftz` is `+0`, not the
+--   subnormal `2^-127`.
+example : among .full true 0x00800000 0x40000000 [0x00000000, 0x00400000, 0x80000000]
+    = [true, false, false] := by decide +kernel
 -- A rounded form allows its value, and for a NaN any NaN.
 example : among (.rounded .rn) false 0x3f800000 0x40400000 [0x3eaaaaab, 0x3eaaaaaa]
     = [true, false] := by decide +kernel

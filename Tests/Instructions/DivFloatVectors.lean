@@ -5100,7 +5100,7 @@ example : holds (.rounded .rn) false f32 [
     (r 0x7f800001, r 0x3fc00000, 0x7fffffff)] = true := by
   decide +kernel
 
-/-! ### `div.rn.ftz.f32`: 527 pairs of sources -/
+/-! ### `div.rn.ftz.f32`: 557 pairs of sources -/
 
 example : holds (.rounded .rn) true f32 [
     (r 0x0, r 0x0, 0x7fffffff),
@@ -5725,7 +5725,43 @@ example : holds (.rounded .rn) true f32 [
     (r 0xc8df5a67, r 0xc202101b, 0x465bcf81),
     (r 0x45ce251f, r 0xbe60e5b2, 0xc6eaa785),
     (r 0xc7294046, r 0xbcc2cd2e, 0x49de6c37),
-    (r 0xc48cfe2b, r 0x4337f0a7, 0xc0c43a57)] = true := by
+    (r 0xc48cfe2b, r 0x4337f0a7, 0xc0c43a57),
+    (r 0x40e00000, s 0x3f800000, 0x40e00000)] = true := by
+  decide +kernel
+
+example : holds (.rounded .rn) true f32 [
+    (s 0x3f800000, r 0xc0e00000, 0xbe124925),
+    (r 0x40e00000, s 0x7fc12345, 0x7fffffff),
+    (s 0x7fc12345, r 0xc0e00000, 0x7fffffff),
+    (r 0x40e00000, s 0xff800000, 0x80000000),
+    (s 0xff800000, r 0xc0e00000, 0x7f800000),
+    (r 0x40e00000, s 0x00000003, 0x7f800000),
+    (s 0x00000003, r 0xc0e00000, 0x80000000),
+    (r 0x40e00000, s 0x80000000, 0xff800000),
+    (s 0x80000000, r 0xc0e00000, 0x0),
+    (r 0x40e00000, q (314159/100000), 0x400e9a5b),
+    (q (314159/100000), r 0xc0e00000, 0xbee5c8ee),
+    (r 0x40e00000, q (1/10), 0x428c0000),
+    (q (1/10), r 0xc0e00000, 0xbc6a0ea1),
+    (r 0x40e00000, m (11/4), 0xc022e8ba),
+    (m (11/4), r 0xc0e00000, 0x3ec92492),
+    (r 0x40e00000, d 0x3fb999999999999a, 0x428c0000)] = true := by
+  decide +kernel
+
+example : holds (.rounded .rn) true f32 [
+    (d 0x3fb999999999999a, r 0xc0e00000, 0xbc6a0ea1),
+    (r 0x40e00000, d 0x400921f9f01b866e, 0x400e9a5b),
+    (d 0x400921f9f01b866e, r 0xc0e00000, 0xbee5c8ee),
+    (r 0x40e00000, d 0x47efffffefffffff, 0xe00001),
+    (d 0x47efffffefffffff, r 0xc0e00000, 0xfe124924),
+    (r 0x40e00000, d 0x3810000000000000, 0x7f800000),
+    (d 0x3810000000000000, r 0xc0e00000, 0x80000000),
+    (q (3/2), q (5/2), 0x3f19999a),
+    (s 0x7f7fffff, s 0x3f000000, 0x7f800000),
+    (s 0x3f800000, s 0x40400000, 0x3eaaaaab),
+    (s 0x00000001, s 0x40000000, 0x0),
+    (r 0x40e00000, r 0x3fc00000, 0x40955555),
+    (r 0x7f800001, r 0x3fc00000, 0x7fffffff)] = true := by
   decide +kernel
 
 /-! ### `div.rz.f32`: 527 pairs of sources -/

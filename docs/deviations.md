@@ -980,8 +980,9 @@ reaches a device, so a decoder rejects them too:
   yet). `DivRem.wideComponent` has this rule;
 - a component of a vector register as an operand of floating-point `div` with `.rz`, `.rm`
   or `.rp`, with `.f32` (with `.ftz` and without) and with `.f64`, as the destination or as
-  either source (`instructions.sh`, `divf-rz-component-destination` and the six after it;
-  the same message, "Parsing error near '.x': syntax error"). With `.rn`, `.approx` and
+  either source, without a guard and under a guard that holds or is negated
+  (`instructions.sh`, `divf-rz-component-destination` and the ten after it; the same
+  message, "Parsing error near '.x': syntax error"). With `.rn`, `.approx` and
   `.full` it takes the component, of a `.v2` and of a `.v4 .f32` register, and with
   `div.rn.f64` of a `.v2 .b64` register. `DivFloat.parse` has this rule;
 - the comparisons `lo`, `ls`, `hi` and `hs` of `setp` with a signed, bit or floating-point

@@ -17,13 +17,13 @@ div.rnd.f64           d, a, b;  // IEEE 754 compliant rounding
 
 | Form | | How it was checked |
 |---|---|---|
-| `div.rnd{.ftz}.f32`, `div.rnd.f64`: the twelve rounded forms (`Mode.rounded`) | defined: the value of the operands (`valueOf`) | against an RTX 5090: each form on the same 527 pairs of operands of its type (`scripts/probes/div-float.py`), and 1,024 pairs drawn on the device for each of nine ranges of operands (six for `.f64`), each result compared exactly; the results of the 527 pairs and of the cases below recorded in `Tests/Instructions/DivFloatVectors.lean` and checked there by the kernel; random programs (`lake exe instrfuzz`) |
+| `div.rnd{.ftz}.f32`, `div.rnd.f64`: the twelve rounded forms (`Mode.rounded`) | defined: the value of the operands (`valueOf`) | against an RTX 5090: each form on the same 527 pairs of operands of its type (`scripts/probes/div-float.py`), and 1,024 pairs drawn on the device for each of nine ranges of operands (six for `.f64`), each result compared with the exact one, where that is a NaN with any NaN; the results of the 527 pairs and of the cases below recorded in `Tests/Instructions/DivFloatVectors.lean` and checked there by the kernel; random programs (`lake exe instrfuzz`) |
 | `div.approx{.ftz}.f32`, `div.full{.ftz}.f32`: the four approximate forms (`Mode.approx`, `Mode.full`) | defined: a set of results (`approxAllowed`, `fullAllowed`), of which the oracle chooses one | against the RTX 5090: the 527 pairs and 460 more at the edges of the range of `div.approx` for each form, and 8,192 pairs drawn on the device for each of nine ranges, each result tested against the set; recorded as above, where a row says that the device's result is allowed; random programs, where the harness answers the oracle with the device's result and tests that it is allowed |
-| sources: registers of the type or of the bit-size type of its size, components of a vector register (not with `.rz`, `.rm`, `.rp`), constants `0f`, `0d` and decimal | defined | the probe, for nine forms; random programs |
-| a component of a vector register as destination, without a guard (not with `.rz`, `.rm`, `.rp`) | defined | the probe: `.x` and `.y` of a `.v2`, `.z` and `.w` of a `.v4 .f32` register, for seven forms; random programs (`.approx`, `.full`, `.rn`) |
+| sources: registers of the type or of the bit-size type of its size, components of a vector register (not with `.rz`, `.rm`, `.rp`), constants `0f`, `0d` and decimal | defined | the probe, for ten forms; random programs |
+| a component of a vector register as destination, without a guard (not with `.rz`, `.rm`, `.rp`) | defined | the probe: `.x` and `.y` of a `.v2`, `.z` and `.w` of a `.v4 .f32` register, for seven forms; random programs (`.approx`, `.full`, `.rn`; the state at the end of a program is compared) |
 | a guard, with a register as destination | defined (the guard is the core's) | the probe, a guard that holds and one that does not; random programs |
-| a component of a vector register as destination under a guard | **refused** (`unsupported`): where the guard does not hold the device writes the first component into the second, third or fourth (`docs/deviations.md`, D1); the first keeps its value and is refused with the others | the probe records it, for `.f32` (`.approx`, `.full` and `.rn`, with `.ftz` and without) and `.f64` (`.rn`) |
-| with `.rz`, `.rm` or `.rp`, a component of a vector register as destination or as a source | invalid: `ptxas` takes none ("Parsing error near '.x'", for either type, with a guard or without), which is narrower than the text of the spec (`docs/deviations.md`, section 4) | `scripts/probes/instructions.sh` |
+| a component of a vector register as destination under a guard | **refused** (`unsupported`): where the guard does not hold the device writes the value of the first component into the second, third or fourth (`docs/deviations.md`, D1; each component starts with a value of its own in the probe, so the value written shows where it came from); the first keeps its value and is refused with the others | the probe records it, for `.f32` (`.approx`, `.full` and `.rn`, with `.ftz` and without) and `.f64` (`.rn`) |
+| with `.rz`, `.rm` or `.rp`, a component of a vector register as destination or as a source | invalid: `ptxas` takes none ("Parsing error near '.x'", for either type, without a guard and under a guard that holds or is negated), which is narrower than the text of the spec (`docs/deviations.md`, section 4) | `scripts/probes/instructions.sh` |
 | `.approx`, `.full` or `.ftz` with `.f64`; no mode, or two of `.approx`, `.full` and a rounding modifier; a modifier twice but `.approx`; `.sat`, `.cc`, `.satfinite`, `.pred`; another type | invalid | `ptxas` rejects each; "one of `.approx`, `.full`, or `.rnd` is required" (PTX 1.4 and later) |
 | `.approx` twice; the modifiers in another order than the syntax's (a mode or `.ftz` after the type, `.ftz` before the mode); the name of a device function or of the kernel as a source; a single-precision constant (`0f`) for `.f64` | invalid (`STRICTER`) | `ptxas` accepts them (`units/9.7.3.8.marks`); `ptxas` takes `.full` only right after the opcode. The device reads such a constant in `div.rnd.f64` as its 32 bits extended with zeros (the probe) |
 | a special register as a source; the bit bucket as destination; a variable, an address | invalid | `ptxas` rejects them |
@@ -58,19 +58,32 @@ a program holds for every allowed result. The Notes, sentence by sentence:
 * "`div.approx.f32` implements a fast approximation to divide, computed as
   `d = a * (1/b)`. For `|b|` in `[2^-126, 2^126]`, the maximum ulp error is 2." For a number
   `a` other than zero, a result within two units in the last place of the exact `a / b`
-  (`withinUlps` with 2, which says which unit, and what a zero or an infinity counts as).
-  For a zero, an infinity or a NaN `a` the bound says nothing; the formula does: `a * c`
-  for a number `c` other than zero, which `1/b` is in the range whatever its error, is the
-  zero or the infinity of the sign of the quotient, or a NaN. The model takes that value.
+  (`withinUlps` with 2, which says which unit, and what a zero or an infinity counts as),
+  and of the sign of the quotient, a zero result the zero of that sign: the bound alone
+  allows a result of the other sign next to zero (the smallest subnormal number by 2 is
+  within two units of the smallest negative one), and this is read from the formula, a
+  product having the sign its factors give (review round 1, finding 3). For a zero, an
+  infinity or a NaN `a` the bound says nothing; the formula does: `a * c` for a number `c`
+  other than zero, which `1/b` is in the range whatever its error, is the zero or the
+  infinity of the sign of the quotient, or a NaN. The model takes that value.
 * "For `2^126 < |b| < 2^128`, if `a` is infinity, `div.approx.f32` returns NaN, otherwise it
   returns a sign-preserving zero." These are the values, for every number of the format
   above `2^126`: a NaN for an infinite `a`, the zero of the sign of the quotient for a zero
-  or a number. For a NaN `a` the text has two readings: "otherwise" a zero, and the formula
-  `a * (1/b)` a NaN. The model allows both, so a statement proved for it holds under either.
-* For any other `b`, a zero, a subnormal number, an infinity or a NaN, **the text says
-  nothing**: it bounds the result in the range and gives it above, and `1/b` has no
-  stated error outside them. There the oracle chooses any value of the type
-  (`approxAllowed`, the last case). The alternative was to refuse those operands at run
+  or a number. For a NaN `a` the text has two readings: "otherwise" a zero, read by the
+  letter, and a NaN, read with "computed as `d = a * (1/b)`", where `1/b` is a zero above
+  the range (which the two other cases of the sentence say) and a NaN times anything is a
+  NaN. The model allows both, so a statement proved for it holds under either; the device
+  gives a NaN.
+* For a `b` that is a zero, an infinity or a NaN the range limits the bound and not the
+  formula, and `1/b` is a definite value: of a zero the infinity of its sign, of an
+  infinity the zero of its sign, of a NaN a NaN (`recipOf`). The result is `a` times it by
+  IEEE 754 (`FVal.mul`): a zero or an infinity of the sign the product gives, or any NaN
+  (`0 * inf` and `inf * 0` are invalid) (review round 1, finding 2).
+* For a subnormal `b` (below `2^-126` and not zero) **the text says nothing**: it gives no
+  bound there, and `1/b` is no definite value (it may be beyond the format or not). There
+  the oracle chooses any value of the type, but with `.ftz` no subnormal one
+  (`approxAllowed`, the last case of a number `b`; with `.ftz` a subnormal `b` is a zero,
+  so the case arises without it). The alternative was to refuse those operands at run
   time; any value is what "unspecified" is in the model, and a program that never divides
   by such a `b` loses nothing.
 * "`div.full.f32` implements a relatively fast, full-range approximation that scales
@@ -82,16 +95,20 @@ a program holds for every allowed result. The Notes, sentence by sentence:
   no statement about a sign) or a number at most two units of the smallest subnormal
   number from zero; for an infinite one, measured from `2^128` with the sign of the
   infinity, as `withinUlps` counts an infinity as a result: the infinity and the four
-  largest numbers of that sign. Where the quotient is no number (a NaN operand, `0/0`,
-  `inf/inf`) an error in units is not defined, and "not fully IEEE 754 compliant" does not
-  say what it gives: any value of the type. What the text leaves open is thus the sign of
-  a zero result, how close to the infinity the result of a division by zero is, and
-  everything about NaNs.
-* `.ftz` with an approximate form, as `Rcp.lean` has it: the inputs flushed, and a result
-  not subnormal (`withinUlpsFtz`, `withinUlpsOfFtz`): the zero of the sign of the quotient
-  is allowed where a subnormal result would be within the bound. ("`div.ftz.f32` flushes
-  subnormal inputs and results", under the rounded forms, names `div.ftz.f32` without a
-  mode.)
+  largest numbers of that sign. For a quotient that is exactly infinite (a number by a
+  zero, an infinity by a number) this admits more than a reader of the bound may expect:
+  the four largest numbers are a result of `1/0`. It is the group's convention for a
+  result at the top of the range, and on the safe side. Where the quotient is no number
+  (a NaN operand, `0/0`, `inf/inf`) an error in units is not defined, and "not fully IEEE
+  754 compliant" does not make a NaN operand give a number: the rule of 9.7.3 holds,
+  "Single-precision instructions return an unspecified NaN", and the result is any NaN
+  (review round 1, finding 4). What the text leaves open is thus the sign of a zero
+  result, how close to the infinity the result of a division by zero is, and which NaN.
+* `.ftz` with an approximate form, as `Rcp.lean` has it: the inputs flushed, and no
+  result subnormal, wherever the set is otherwise open too (review round 1, finding 1;
+  `withinUlpsFtz`, `withinUlpsOfFtz`): the zero of the sign of the quotient is allowed
+  where a subnormal result would be within the bound. ("`div.ftz.f32` flushes subnormal
+  inputs and results", under the rounded forms, names `div.ftz.f32` without a mode.)
 
 **What the RTX 5090 does**, observed and not the definition (the probe, `ptxas -O0`): every
 result of every case and of every pair drawn is in the set. Where the Notes give a bound
@@ -111,8 +128,11 @@ result, the model is run with the log as the answers of the oracle, and the harn
 that each is allowed (`Harness/InstrFuzz.lean`, "The oracle"). So what they show of an
 approximate form is that the device's results there are allowed and that the rest of the
 program agrees with whichever result it was; they do not show a value the model computes.
-The rounded forms are compared bit for bit, a NaN of a register destination replaced by a
-fixed one (`genDivFloat`).
+The rounded forms are compared with the device in the state at the end of a program, so
+a result a later instruction overwrites is not compared; a NaN of a register destination
+is replaced at once by a fixed one (`genDivFloat`), so which NaN it was is not compared
+either. The probe, which compares each result where it is written, accepts any NaN where
+the section gives a NaN.
 
 **Versions and targets.** "`div.f32` and `div.f64` introduced in PTX ISA version 1.0.
 Explicit modifiers `.approx`, `.full`, `.ftz`, and rounding introduced in PTX ISA version
@@ -133,7 +153,7 @@ says it is not PTX.
 
 The model is of a module assembled without the optimizer (`docs/design.md`, 9.1).
 
-Checked besides: the decoder against `ptxas` (`scripts/probes/instructions.sh`, 121 probes
+Checked besides: the decoder against `ptxas` (`scripts/probes/instructions.sh`, 125 probes
 with an example each in `Tests/Instructions/DivFloat.lean`, and five under integer `div` in
 `Tests/Instructions/DivInt.lean`) and by the sweep (`scripts/sweep.py`); the reference of
 the probe against the host's double division (20,527 pairs). The arithmetic itself is the
