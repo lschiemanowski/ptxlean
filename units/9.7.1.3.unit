@@ -10,18 +10,25 @@ vectors    = scripts/probes/mul-vectors.py
 # Examples that said integer `mul` is not defined yet.
 corrects   = Tests/Instructions/Mul.lean Tests/Instructions/MulHalf.lean
 # The instruction, and then each kind of form the header of MulInt.lean says the random
-# programs have: the three modes, the six types, `.wide` with each of its four types, a
-# guard, a component of the vector register as destination and as a source, a constant as
-# a source, and a register of a bit-size type.
+# programs have: the three modes, each of the sixteen forms (`.hi` and `.lo` with each of
+# the six types, `.wide` with each of its four), a guard, a component of the vector
+# register as destination and as a source, a constant as a source, and a register of a
+# bit-size type.
 fuzz = ^\s*(@!?\S+ )?mul\.(hi|lo|wide)\.[us](16|32|64) %
 fuzz = ^\s*(@!?\S+ )?mul\.hi\.[us](16|32|64) %
 fuzz = ^\s*(@!?\S+ )?mul\.lo\.[us](16|32|64) %
-fuzz = ^\s*(@!?\S+ )?mul\.(hi|lo)\.u16 %
-fuzz = ^\s*(@!?\S+ )?mul\.(hi|lo)\.u32 %
-fuzz = ^\s*(@!?\S+ )?mul\.(hi|lo)\.u64 %
-fuzz = ^\s*(@!?\S+ )?mul\.(hi|lo)\.s16 %
-fuzz = ^\s*(@!?\S+ )?mul\.(hi|lo)\.s32 %
-fuzz = ^\s*(@!?\S+ )?mul\.(hi|lo)\.s64 %
+fuzz = ^\s*(@!?\S+ )?mul\.hi\.u16 %
+fuzz = ^\s*(@!?\S+ )?mul\.hi\.u32 %
+fuzz = ^\s*(@!?\S+ )?mul\.hi\.u64 %
+fuzz = ^\s*(@!?\S+ )?mul\.hi\.s16 %
+fuzz = ^\s*(@!?\S+ )?mul\.hi\.s32 %
+fuzz = ^\s*(@!?\S+ )?mul\.hi\.s64 %
+fuzz = ^\s*(@!?\S+ )?mul\.lo\.u16 %
+fuzz = ^\s*(@!?\S+ )?mul\.lo\.u32 %
+fuzz = ^\s*(@!?\S+ )?mul\.lo\.u64 %
+fuzz = ^\s*(@!?\S+ )?mul\.lo\.s16 %
+fuzz = ^\s*(@!?\S+ )?mul\.lo\.s32 %
+fuzz = ^\s*(@!?\S+ )?mul\.lo\.s64 %
 fuzz = ^\s*(@!?\S+ )?mul\.wide\.u16 %
 fuzz = ^\s*(@!?\S+ )?mul\.wide\.u32 %
 fuzz = ^\s*(@!?\S+ )?mul\.wide\.s16 %
