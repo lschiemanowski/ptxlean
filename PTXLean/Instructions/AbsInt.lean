@@ -66,7 +66,8 @@ row, a constant read as the model reads it (`Const.toBits?`).
 `Tests/Instructions/AbsInt.lean` has examples chosen by hand. Random programs are those of
 `lake exe instrfuzz`, which has the three types; registers of the integer and bit-size
 types of the size, components of the `.v4 .u32` register with `.s32`, integer constants,
-the smallest number of the type among them, as the source, and guards.
+the smallest number of the type among them, as the source; the destination as the source;
+and guards.
 
 **A guard that does not hold** is compared with the spec by the probe, and not with the
 model. The random programs have `abs` under a guard, plain and negated, and a program that
