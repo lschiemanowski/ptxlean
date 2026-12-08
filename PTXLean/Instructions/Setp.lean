@@ -1,50 +1,163 @@
 module
 
 public import PTXLean.Instructions.Floats
+public import PTXLean.Instructions.CompareSelect
 
 /-!
 # `setp` (9.7.7.2)
 
-**Status: pilot, defined in part.**
+```
+setp.CmpOp{.ftz}.type         p[|q], a, b;
+setp.CmpOp.BoolOp{.ftz}.type  p[|q], a, b, {!}c;
 
-| Defined | Not defined (decodes as `unsupported`) |
-|---|---|
-| the types `.b16` `.b32` `.b64` `.u16` `.u32` `.u64` `.s16` `.s32` `.s64` `.f32` `.f64`; every comparison; `.ftz`; one destination or the pair `p\|q`; a Boolean operator with a third source, also complemented (`!c`) | the half-precision types `.f16`, `.f16x2`, `.bf16`, `.bf16x2` (9.7.8.2), whose forms are checked for validity all the same; `p\|p`, the same register as both destinations; under a guard, the bit bucket as first destination; a constant third source that only has bits above the low 32 |
+.CmpOp  = { eq, ne, lt, le, gt, ge, lo, ls, hi, hs, equ, neu, ltu, leu, gtu, geu, num, nan };
+.BoolOp = { and, or, xor };
+.type   = { .b16, .b32, .b64, .u16, .u32, .u64, .s16, .s32, .s64, .f32, .f64 };
+```
 
-A comparison is exact, so there is nothing to round and nothing the device may choose.
-A floating-point comparison is made on the values the two encodings stand for
-(`FloatFormat.decode`): `+0` equals `-0`; with a NaN among the operands the ordered
-comparisons, `ne` among them, are false and the unordered ones are true.
+"Compares two values and combines the result with another predicate value by applying a
+Boolean operator. This result is written to the first destination operand. A related value
+computed using the complement of the compare result is written to the second destination
+operand": `t = (a CmpOp b) ? 1 : 0; p = BoolOp(t, c); q = BoolOp(!t, c)`. "The sink symbol
+'_' may be used in place of any one of the destination operands."
 
-`.ftz` "flushes subnormal inputs to sign-preserving zero": an operand below the smallest
-normal number of the format is compared as zero (`flush`, in `Instructions/Floats.lean`).
+| Form | | Checked |
+|---|---|---|
+| `.b16`, `.b32`, `.b64` with `eq`, `ne` | defined: the bits are equal, or not | the device: random programs, and the probe with every pair of eight edges of each type |
+| `.u16`, `.u32`, `.u64` with `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `lo`, `ls`, `hi`, `hs` | defined: the comparison of the two unsigned numbers; `lo`, `ls`, `hi`, `hs` are `lt`, `le`, `gt`, `ge` | the same, for each of the thirty forms |
+| `.s16`, `.s32`, `.s64` with `eq`, `ne`, `lt`, `le`, `gt`, `ge` | defined: the comparison of the two signed numbers | the same, for each of the eighteen forms |
+| `.f32` (with `.ftz` and without) and `.f64` with the fourteen floating-point comparisons | defined: the comparison of the values the bits stand for; with `.ftz` a subnormal operand is a zero of its sign | the device: random programs, and the probe with every pair of nineteen edges of the type, for each of the forty-two forms |
+| any of these with `.and`, `.or`, `.xor` and a third source `c` or `!c` | defined: `p = BoolOp(t, c)`, `q = BoolOp(!t, c)` | the device: random programs, and the probe with each operator, a comparison that holds and one that does not, `c` true and false, complemented, a constant, and either destination itself |
+| one destination, the pair `p\|q`, `p\|_`, `_\|q`, `_` | defined: `p` gets the first result, `q` the second, the bit bucket nothing | the device: random programs for `p`, `p\|q`, `p\|_` and `_\|q`, and the probe for all five, which reads both predicate registers after each case; the bit bucket alone only the probe (the generator does not write it, and the vectors leave it out: nothing is written) |
+| any of them under a guard | defined (the core skips an instruction whose guard does not hold) | the probe: a guard that holds and one that does not, also negated |
+| a constant third source that is not zero and whose low 32 bits are zero (`0x100000000`) | **refused** (`unsupported`): the spec reads it as true (4.5.3), the device as false (`docs/deviations.md`, D4) | the probe records what the device gives for five such constants with each operator |
+| the same register as both destinations (`p\|p`) | **refused** (`unsupported`) as a form, whatever the operands: the section does not say which of the two results the register holds. It is refused also where the two results are equal (`setp.eq.or.u32 %p\|%p, %r, %r, 1`, both true). `ptxas` takes it without a warning. Seen on the device, of a form that is not defined: the register gets the first result, `BoolOp(t, c)`, also where that is neither the bare comparison nor the second result (`setp.lt.xor.u32 %p\|%p, a, b, 1` with `a < b` gives false) | the probe records what the device gives, for thirteen cases |
+| a guard with the bit bucket as first destination (`@g setp.lt.u32 _, a, b`, `@g setp.lt.u32 _\|q, a, b`) | **refused** (`unsupported`): `ptxas` crashes on it (`docs/deviations.md`, A11), so no program with it reaches a device | `ptxas` (`scripts/probes/instructions.sh`) |
+| `.f16`, `.f16x2`, `.bf16`, `.bf16x2` | **not defined** (`unsupported`): half-precision `setp` is section 9.7.8.2, a unit of its own. Its forms are told apart from what is not PTX all the same: the floating-point comparisons only, `.ftz` with `.f16` and `.f16x2` only, registers of the type as sources, one destination for a scalar type and the pair for a type with two lanes, and the modifiers in the order of its syntax, which is that of this section | `ptxas` |
 
-Which comparison goes with which type follows `ptxas`, which is narrower than the text
-of the spec in one place: `lo`, `ls`, `hi` and `hs` only go with an unsigned type. The
-rest is as the spec says: a bit type has `eq` and `ne` only, and the unordered
-comparisons, `num` and `nan` are for floating-point types.
+The types are those of the group, `CompareSelect.types` (`Instructions/CompareSelect.lean`);
+the comparisons, the form, its decoder and its program are this file's.
 
-Also as `ptxas` has it: the modifiers come in any order; a source is a register, a
-component of a vector register or a constant, not a special register; the third source
-is a predicate register, its complement, or a constant; the bit bucket can stand for one
-of the two destinations, not for both.
+**The comparisons.** Which comparison goes with which type is what the Notes say. "The
+signed and unsigned comparison operators are eq, ne, lt, le, gt, ge. For unsigned values,
+the comparison operators lo, ls, hi, and hs for lower, lower-or-same, higher, and
+higher-or-same may be used instead of lt, le, gt, ge, respectively. The untyped, bit-size
+comparisons are eq and ne." The unordered comparisons, `num` and `nan` are those of the
+Floating Point Notes. So `lo`, `ls`, `hi` and `hs` go with an unsigned type only, a bit type
+has `eq` and `ne` only, and the unordered comparisons, `num` and `nan` go with `.f32` and
+`.f64` only. The syntax block alone gives every comparison with every type; `ptxas` refuses
+what the Notes rule out ("Mismatch between instruction type and comparison qualifier"),
+and so does the decoder (`cmpsOf`). The type says whether `a` and `b` are signed, not the
+declared type of their registers: `setp.lt.s32` of `0xffffffff` and 1 is true (-1 < 1),
+and `setp.lt.u32` of the same bits is false.
 
-With the same register as both destinations the spec does not say which of the two
-results it holds afterwards, so that form is not defined.
+**Floating point.** A comparison is exact, so there is nothing to round and nothing the
+device may choose. It is made on the values the two encodings stand for
+(`FloatFormat.decode`): `+0` equals `-0`, and minus infinity is below every number. "If
+either operand is NaN, the result is False" for the ordered comparisons, `ne` among them;
+the unordered ones are then true, `num` is false and `nan` true. A signalling NaN is a NaN
+like a quiet one, of either sign. `.ftz` "flushes subnormal inputs to sign-preserving
+zero": an operand below the smallest normal number is compared as a zero (`flush`, in
+`Instructions/Floats.lean`); so `setp.gt.ftz.f32` of `0x00000001` and 0 is false and
+`setp.gt.f32` of the same is true. "Modifier .ftz applies only to .f32 comparisons": with
+another type it is not PTX, and `ptxas` refuses it.
 
-Not defined because the device does not do what the spec says (`docs/deviations.md`,
-D4): a constant as third source whose low 32 bits are zero and that is not zero, such as
-`0x100000000`. The spec makes it true, like every constant that is not zero (4.5.3); the
-device reads it as false.
+**The third source.** `c` is a predicate register, its complement `!c`, or a constant,
+which "is interpreted as a predicate: zero is False, non-zero is True" (4.5.3): `{!}c` and
+"operands p, q, and c have type .pred" are the section's. It may be one of the
+destinations: `c` is read before the instruction writes, so `setp.lt.or.u32 p|q, a, b, q`
+uses the value `q` had. The device does that (the probe, `c` as `p` and as `q`). A
+constant is read as the spec says where the device agrees (D4): zero, or with a bit among
+its low 32.
 
-Not defined because the assembler fails (`docs/deviations.md`, A11): a `setp` under a
-guard whose first destination is the bit bucket (`@c setp.lt.u32 _, a, b` and
-`@c setp.lt.u32 _|q, a, b`) crashes `ptxas`, so no program with it reaches a device.
+**The destinations.** A predicate register, or the bit bucket for one of them: for `p`
+alone (`_`), for the first of the pair (`_|q`) or for the second (`p|_`). For both (`_|_`)
+it is not PTX: the sink symbol stands for "any one of the destination operands", and
+`ptxas` refuses it.
 
-Checked: the decoder against `ptxas` (`scripts/probes/instructions.sh`, with an example
-for each probe in `Tests/Instructions/Setp.lean`); the program against an RTX 5090 on
-random programs (`lake exe instrfuzz`), with NaNs, infinities, zeros and subnormal
-numbers among the operands.
+**The modifiers** stand in the order of the syntax: the comparison, the Boolean operator,
+`.ftz`, the type, each once. Another order is not PTX for the decoder (`inOrder`).
+
+**Where this follows the spec, and `ptxas` takes more**: the modifiers in another order
+(`setp.u32.eq`, `setp.ftz.lt.f32`, `setp.lt.f32.ftz`, `setp.and.lt.u32`,
+`setp.lt.u32.and`, `setp.lt.ftz.and.f32`); `.pred` among the modifiers, once or twice and
+anywhere (`setp.eq.pred.u32`, `setp.pred.eq.u32`, `setp.eq.u32.pred`,
+`setp.eq.pred.pred.u32`); the address of a variable with an offset (`g+4`) and the name
+of a device function or of the kernel as `a` or `b`, which the spec gives to the memory
+instructions, to `call` and to `mov` (6.4.1, 6.4.4); and a single-precision constant
+(`0f3f800000`) where `.f64` is expected, which the device then compares as its 32 bits
+zero-extended, a subnormal double, and not as the number it stands for:
+`setp.eq.f64 p|q, x, 0f3F800000` holds for `x` with the bits `0x000000003F800000` and not for
+`x` 1.0, and the same with `0f3F000000` and 0.5 (the probe, four cases). Each is a probe of
+`scripts/probes/instructions.sh` marked `STRICTER`, and those the sweep tries are marks of
+it (`units/9.7.7.2.marks`). What the device does with the other forms of this list was not
+looked at.
+
+**Where this follows `ptxas`, which is narrower than the text of the section**: nowhere
+this unit found. A special register is not a source, which the spec says itself: special
+registers are "accessed through mov or cvt instructions" (chapter 10). A variable with an
+offset or a function name as `c` is not PTX, and `ptxas` refuses it too.
+
+**The operands.** `a` and `b` are registers of the type, of another type of its size that
+5.2.1 makes compatible (a bit-size type with any type of its size, an unsigned type with
+the signed one), components of a vector register of such a type, or constants of the type:
+an integer for an integer or bit-size type, its low bits ("converted to the appropriate
+size", 4.5.1), and a floating-point constant for `.f32` and `.f64` (`Const.toBits?`: a
+double is rounded to a single for `.f32`, and a NaN stays a NaN).
+
+**What the probe ran.** `scripts/probes/setp.py`, on an RTX 5090 with the module assembled
+by `ptxas -O0`, compares the device with the section as read in Python, not with the model.
+It reads both predicate registers `p` and `q` after each case. Before the case each is set
+to the complement of what the section gives for it, so that a write shows, and so does a
+missing one; except where a destination is also the third source, where the value before
+is the complement of the bare comparison for `p` and the comparison for `q`, and the result
+can equal it (`setp.lt.and.u32 p|q, a, b, p` with `a < b` starts with `p` false and gives
+false). For each operator, with `p` as `c` and with `q` as `c`, four of the eight cases
+show the write to `p` and four the write to `q`.
+For each of the ninety-six forms without a Boolean operator (each comparison with each
+type it goes with, and `.ftz` with `.f32`), every pair of the edges of the type as `a` and
+`b` from registers: for an integer type of `n` bits 0, 1, 2, `2^(n-1) - 1`, `2^(n-1)`,
+`2^(n-1) + 1`, `2^n - 2` and `2^n - 1`, which meet where the signed and the unsigned
+comparison differ; for `.f32` and `.f64` both zeros, 1, -1, 2, the smallest and the largest
+subnormal number of either sign, the smallest normal number of either sign, the largest
+finite number of either sign, both infinities, a quiet NaN of either sign and a signalling
+NaN of either sign. Each Boolean operator with eight pairs of sources for seven forms of six
+types, for which the comparison holds and for which it does not, with `c` a register that
+is true or false, its complement, `p` or `q` itself, and twelve constants (those of `scripts/probes/pred-const.ptx`); the destinations
+`p`, `p|q`, `p|_`, `_|q` and `_`, reading both predicate registers after each case, so that
+a destination that is not named shows that it kept its value; a guard that holds, one that
+does not, and both negated; integer constants as `a` and `b` within the type and beyond it,
+negative ones and `WARP_SZ`, and floating-point constants (`0f`, `0d` and decimal, among
+them NaNs, a signalling double NaN for `.f32`, a subnormal number, an infinity, a double
+below the smallest single, and one that is the smallest subnormal single), with `.ftz` and
+without; registers of the other types of the
+size as sources, and components of a `.v2` register; the same register as both
+destinations; a single-precision constant with `.f64`; and the two examples of the section.
+That is 19,732 cases, and the device gives what the section says for every one but the
+fifteen of D4; for the thirteen of `p|p`, of which the section says nothing, it gives the
+register the first result; for the four of `0f` with `.f64` it compares the constant's bits
+zero-extended. With the optimizer
+on (`setp.py -O3`) it gives the same. `scripts/probes/setp-vectors.py` writes what the
+device gives into `Tests/Instructions/SetpVectors.lean` for the cases in which the
+instruction is executed and whose form the model defines: 19,010 rows, each a pair of
+sources, a third source and the two results, against which the model's `results` is
+checked. `Tests/Instructions/Setp.lean` has examples chosen by hand, and one for each case
+of `setp` in `scripts/probes/instructions.sh`.
+
+**Random programs** are those of `lake exe instrfuzz`, whose generator `genSetp` has every
+type and every comparison that goes with it, registers, components of the `.v4 .u32`
+register and constants as sources (the floating-point ones among them NaNs, infinities,
+zeros and subnormal numbers), one destination, the pair, and the bit bucket first and
+second (not the bit bucket alone), a Boolean operator with a predicate register, its complement or a constant, `.ftz`,
+and guards. Not generated, because not defined: the same register as both destinations, a
+guard with the bit bucket first, and the constants of D4. A program does not record whether
+a guard held, so these programs do not show that a guard that does not hold was compared;
+the probe compares it with the spec.
+
+**Versions and targets.** "Introduced in PTX ISA version 1.0", and "setp with .f64 source
+type requires sm_13 or higher": a form names its type as a feature, and `.f64` is a type
+from PTX 1.0 on `sm_13` and later (`Instructions/Features.lean`, `typeAvailability`). There
+is no row for `setp` in the feature table. Asked of `ptxas` for PTX 9.2 and `sm_120` only.
 -/
 
 @[expose] public section
@@ -83,8 +196,8 @@ def boolNames : List (String × BoolOp) := [("and", .and), ("or", .or), ("xor", 
 
 def rounding : List String := ["rn", "rz", "rm", "rp"]
 
-/-- The types of `setp`. -/
-def types : List DataType := [.b16, .b32, .b64, .u16, .u32, .u64, .s16, .s32, .s64, .f32, .f64]
+/-- The types of `setp`: those of the group (`CompareSelect.types`). -/
+def types : List DataType := CompareSelect.types
 
 /-- The types of half-precision `setp` (9.7.8.2). -/
 def halfTypes : List String := ["f16", "f16x2", "bf16", "bf16x2"]
@@ -154,6 +267,19 @@ def thirdAgrees : LAtom → Bool
 (9.7.8.2). -/
 def halfPairs : List String := ["f16x2", "bf16x2"]
 
+/-- Where a modifier stands in the syntax, `setp.CmpOp{.BoolOp}{.ftz}.type`: 0 for a
+comparison, 1 for a Boolean operator, 2 for `.ftz`, 3 for anything else (the type). -/
+def place (m : String) : Nat :=
+  if (cmpNames.lookup m).isSome then 0
+  else if (boolNames.lookup m).isSome then 1
+  else if m == "ftz" then 2
+  else 3
+
+/-- The modifiers stand in the order of the syntax. With one comparison, one type and at
+most one of the others, that is the order `CmpOp`, `BoolOp`, `.ftz`, type. -/
+def inOrder (mods : List String) : Bool :=
+  (mods.zip mods.tail).all fun (m, n) => place m ≤ place n
+
 /-- Which form an instruction is, if it is one that is defined. Everything that makes an
 instruction invalid is tested before anything that makes it not defined. -/
 def parse (i : LInstr) : Except DecodeError Form :=
@@ -169,6 +295,8 @@ def parse (i : LInstr) : Except DecodeError Form :=
     match cmps, rest with
     | [cmp], [name] =>
       if bools.length > 1 then invalid "setp: two Boolean operators"
+      else if !inOrder i.mods then
+        invalid "setp: the modifiers are not in the order of the syntax: CmpOp, BoolOp, .ftz, type"
       else
         let half := halfTypes.contains name
         match DataType.ofName? name with

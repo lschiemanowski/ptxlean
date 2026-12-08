@@ -244,20 +244,21 @@ example : (verdict (ins "sub" ["sat", "u8x4"] [sel "%vb" 0, r "%br", r "%br"]),
 /-! ### The other instructions with the opcode `sub`
 
 A `sub` with a floating-point type among its modifiers is not integer `sub`: it is the
-instruction of 9.7.3.4, 9.7.4.2, 9.7.5.2 or 9.7.6.2, which no file defines yet, and the
-instruction set says of it what it says of an opcode no file defines. `sub.cc` is decoded
-by `Instructions/Subc.lean` (`Tests/Instructions/Subc.lean`). -/
+instruction of 9.7.3.4 (`Instructions/SubFloat.lean`, `Tests/Instructions/SubFloat.lean`),
+or of 9.7.4.2, 9.7.5.2 or 9.7.6.2, which no file defines yet, and the instruction set says
+of it what it says of an opcode no file defines. `sub.cc` is decoded by
+`Instructions/Subc.lean` (`Tests/Instructions/Subc.lean`). -/
 
--- sub-f32: PART (9.7.3.4)
-example : verdict (ins "sub" ["f32"] [r "%f", r "%f", r "%f"]) = .undefined := by decide +kernel
+-- sub-f32: floating-point `sub` (9.7.3.4)
+example : verdict (ins "sub" ["f32"] [r "%f", r "%f", r "%f"]) = .accepted := by decide +kernel
 -- sub-f16: PART (9.7.4.2)
 example : verdict (ins "sub" ["f16"] [r "%fh", r "%fh", r "%fh"]) = .undefined := by decide +kernel
 -- sub-mixed-precision: PART (9.7.5.2)
 example : verdict (ins "sub" ["rn", "f32", "f16"] [r "%f", r "%fh", r "%f"]) = .undefined := by
   decide +kernel
--- sub-float-and-integer: COARSE: not PTX, and not seen as that until a file defines the
---   floating-point `sub`
-example : verdict (ins "sub" ["f32", "s32"] [r "%s", r "%s", r "%s"]) = .undefined := by
+-- sub-float-and-integer: not PTX: a floating-point type of 9.7.3.4 with an integer type
+--   (`Instructions/SubFloat.lean`)
+example : verdict (ins "sub" ["f32", "s32"] [r "%s", r "%s", r "%s"]) = .invalid := by
   decide +kernel
 -- sub-cc: `sub.cc`
 example : verdict (ins "sub" ["cc", "u32"] [r "%r", r "%r", r "%r2"]) = .accepted := by

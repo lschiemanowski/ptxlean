@@ -31,6 +31,8 @@ import Tests.Instructions.MadInt
 import Tests.Instructions.MadIntVectors
 import Tests.Instructions.DivInt
 import Tests.Instructions.DivIntVectors
+import Tests.Instructions.RemInt
+import Tests.Instructions.RemIntVectors
 import Tests.Instructions.AbsInt
 import Tests.Instructions.AbsIntVectors
 import Tests.Instructions.Neg
@@ -43,6 +45,8 @@ import Tests.Instructions.Popc
 import Tests.Instructions.PopcVectors
 import Tests.Instructions.Clz
 import Tests.Instructions.ClzVectors
+import Tests.Instructions.Bfe
+import Tests.Instructions.BfeVectors
 import Tests.Instructions.And
 import Tests.Instructions.AndVectors
 import Tests.Instructions.Or
@@ -81,6 +85,8 @@ import Tests.Instructions.Atom
 import Tests.Instructions.AtomLaw
 import Tests.Instructions.AddFloat
 import Tests.Instructions.AddFloatVectors
+import Tests.Instructions.SubFloat
+import Tests.Instructions.SubFloatVectors
 import Tests.Instructions.AddHalf
 import Tests.Instructions.AddMixed
 import Tests.Instructions.Rcp
@@ -94,12 +100,14 @@ import Tests.Instructions.St
 import Tests.Instructions.Ret
 import Tests.Instructions.Bra
 import Tests.Instructions.Setp
+import Tests.Instructions.SetpVectors
 import Tests.Instructions.Selp
 import Tests.Instructions.SelpVectors
 import Tests.Instructions.Call
 import Tests.Instructions.Fma
 import Tests.Instructions.FmaVectors
 import Tests.Instructions.FmaGpu
+import Tests.Instructions.FmaResults
 import Tests.Instructions.AddVectors
 import Tests.Instructions.AddGpu
 import Tests.Instructions.AddHalfVectors
@@ -108,6 +116,8 @@ import Tests.Instructions.AddMixedVectors
 import Tests.Instructions.AddMixedGpu
 import Tests.Instructions.RcpVectors
 import Tests.Instructions.RcpGpu
+import Tests.Instructions.Sqrt
+import Tests.Instructions.SqrtVectors
 import Tests.Instructions.Laws
 import Tests.Instructions.Run
 import Tests.Instructions.Loop
