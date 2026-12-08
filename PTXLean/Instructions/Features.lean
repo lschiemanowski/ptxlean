@@ -85,6 +85,7 @@ def named : List (Feature × Availability) :=
    (MinMax.packedFeature .max .u8x4, [since 9 2 (.family 107), since 9 2 (.family 120)]),
    (MinMax.packedFeature .max .s8x4, [since 9 2 (.family 107), since 9 2 (.family 120)]),
    (Popc.feature, [since 2 0 (.atLeast 20)]),
+   (Clz.feature, [since 2 0 (.atLeast 20)]),
    (Szext.feature, [since 7 6 (.atLeast 70)]),
    -- logic and shift
    (Lop3.feature, [since 4 3 (.atLeast 50)]),

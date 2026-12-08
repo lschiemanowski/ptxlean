@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov`, integer, floating-point, half-precision and
-mixed-precision `add`, integer `sub`, `mul`, `div`, `min` and `max`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `selp`, `bra`, `call`, `fma`, `rcp`, and floating-point
+mixed-precision `add`, integer `sub`, `mul`, `div`, `min` and `max`, `clz`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `selp`, `bra`, `call`, `fma`, `rcp`, and floating-point
 and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
 NaNs, infinities and subnormal numbers, loads into wider registers, accesses in every
@@ -529,6 +529,35 @@ def genPopc (pool : Pool) : Gen Stmt := do
   let a ← if t == b32 && (← chance 1 6) then pure dst.atom
           else if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> const
   return ins "popc" [typeName t] [dst.atom, a] (← genGuard pool dst)
+
+/-- `clz` (9.7.1.16): the two types. The source is a register of any type of the size of
+the instruction type (`.u32`, `.s32`, `.b32`, `.f32`; `.u64`, `.s64`, `.b64`, `.f64`),
+components of the vector register among them (with `.b32`), and one time in three a
+constant: an edge of a type or any integer, negated at times, of which the instruction reads
+the low bits, or one time in five the bits of a floating-point constant of the size. The
+destination is a register of a type `.u32` takes (`.u32`, `.s32`, `.b32`), components of
+the vector register among them, with both types; with `.b32` one time in eight it is the
+source. A register of the pool seldom has leading zeros, so one time in three a second
+`clz.b32` follows whose source is the destination of the first, which is then a count from
+0 to 64 unless a guard kept the first from writing it: its count is 25 to 32. -/
+def genClz (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick Instructions.Clz.types
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let dsts := pool.places.filter fun p => u32.accepts p.type
+  let const : Gen ConstExpr := do
+    if t == b32 && (← chance 1 5) then
+      return .f32Bits (BitVec.ofNat 32 (← if ← chance 1 2 then pick edges32 else rand (2 ^ 32)))
+    else if t == b64 && (← chance 1 5) then
+      return .f64Bits (BitVec.ofNat 64 (← if ← chance 1 2 then pick edges64 else rand (2 ^ 64)))
+    else genInt
+  let dst ← pick dsts
+  let a ← if t == b32 && (← chance 1 8) then pure dst.atom
+          else if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> const
+  let first := ins "clz" [typeName t] [dst.atom, a] (← genGuard pool dst)
+  if ← chance 1 3 then
+    let dst2 ← pick dsts
+    return [first, ins "clz" ["b32"] [dst2.atom, dst.atom] (← genGuard pool dst2)]
+  else return [first]
 
 /-- `and` (9.7.9.1): the four types. The destination and the sources are registers of any
 type of the size of the instruction type, components of the vector register among them
@@ -1309,7 +1338,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("minInt", 2, one genMinInt),
     ("maxInt", 2, one genMaxInt),
     ("selp", 2, one genSelp),
-    ("popc", 2, one genPopc) ]
+    ("popc", 2, one genPopc),
+    ("clz", 2, genClz) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the

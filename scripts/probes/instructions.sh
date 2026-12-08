@@ -5905,6 +5905,122 @@ probe popc-guard-b64-component             ok  '@!%p popc.b64 %v.w, %d;'
 # the operands are checked before the guard
 probe popc-guard-not-ptx                   err '@%p popc.b32 %v.y, %d;'
 
+## clz (9.7.1.16); examples in Tests/Instructions/Clz.lean
+
+# the example of the section, `clz.b32 d, a;`
+probe clz-b32                                ok  'clz.b32 %r, %r2;'
+# the example of the section, `clz.b64 cnt, X;  // cnt is .u32`
+probe clz-b64                                ok  'clz.b64 %r, %d;'
+probe clz-u32                                err 'clz.u32 %r, %r;'
+probe clz-s32                                err 'clz.s32 %r, %s;'
+probe clz-u64                                err 'clz.u64 %r, %d;'
+probe clz-s64                                err 'clz.s64 %r, %d;'
+probe clz-b16                                err 'clz.b16 %r, %bh;'
+probe clz-b16-16                             err 'clz.b16 %bh, %bh;'
+probe clz-b8                                 err 'clz.b8 %r, %b;'
+probe clz-b128                               err 'clz.b128 %r, %q;'
+probe clz-pred                               err 'clz.pred %r, %p;'
+probe clz-f32                                err 'clz.f32 %r, %f;'
+probe clz-f64                                err 'clz.f64 %r, %fd;'
+probe clz-no-type                            err 'clz %r, %r;'
+probe clz-type-twice                         err 'clz.b32.b32 %r, %r;'
+probe clz-two-types                          err 'clz.b32.b64 %r, %d;'
+probe clz-type-and-pred                      err 'clz.b32.pred %r, %r;'
+probe clz-pred-and-type                      err 'clz.pred.b32 %r, %r;'
+probe clz-sat                                err 'clz.sat.b32 %r, %r;'
+probe clz-ftz                                err 'clz.ftz.b32 %r, %r;'
+probe clz-rounded                            err 'clz.rn.b32 %r, %r;'
+probe clz-cc                                 err 'clz.cc.b32 %r, %r;'
+probe clz-wide                               err 'clz.wide.b32 %r, %r;'
+probe clz-hi                                 err 'clz.hi.b32 %r, %r;'
+probe clz-sat-after                          err 'clz.b32.sat %r, %r;'
+probe clz-same-register                      ok  'clz.b32 %r, %r;'
+probe clz-signed-destination                 ok  'clz.b32 %s, %r;'
+probe clz-bits-destination                   ok  'clz.b32 %br, %br;'
+probe clz-b64-signed-destination             ok  'clz.b64 %s, %d;'
+probe clz-b64-bits-destination               ok  'clz.b64 %br, %bd;'
+# the destination is `.u32` with `.b64` too
+probe clz-b64-wide-destination               err 'clz.b64 %d, %d;'
+probe clz-b64-bits64-destination             err 'clz.b64 %bd, %d;'
+probe clz-wide-destination                   err 'clz.b32 %d, %r;'
+probe clz-16-destination                     err 'clz.b32 %h, %r;'
+probe clz-b64-16-destination                 err 'clz.b64 %sh, %d;'
+probe clz-float-destination                  err 'clz.b32 %f, %r;'
+probe clz-b64-float-destination              err 'clz.b64 %f, %d;'
+probe clz-b64-double-destination             err 'clz.b64 %fd, %d;'
+probe clz-predicate-destination              err 'clz.b32 %p, %r;'
+probe clz-half-pair-destination              err 'clz.b32 %hx, %r;'
+probe clz-signed-source                      ok  'clz.b32 %r, %s;'
+probe clz-bits-source                        ok  'clz.b64 %r, %bd;'
+# a register of a floating-point type of the size: its bits are counted (`scripts/probes/clz.py`)
+probe clz-float-source                       ok  'clz.b32 %r, %f;'
+probe clz-double-source                      ok  'clz.b64 %s, %fd;'
+probe clz-16-source                          err 'clz.b32 %r, %h;'
+probe clz-64-source                          err 'clz.b32 %r, %d;'
+probe clz-b64-32-source                      err 'clz.b64 %r, %r;'
+probe clz-b64-double-pair                    err 'clz.b64 %r, %f;'
+probe clz-half-source                        err 'clz.b32 %r, %fh;'
+probe clz-b128-source                        err 'clz.b64 %r, %q;'
+probe clz-predicate-source                   err 'clz.b32 %r, %p;'
+probe clz-not-predicate                      err 'clz.b32 %r, !%p;'
+# a register of type `.f16x2`, which is compatible with `.b32` (`DataType.compatible`): its bits are counted (`scripts/probes/clz.py`)
+probe clz-half-pair-source                   ok  'clz.b32 %r, %hx;'
+probe clz-constant                           ok  'clz.b32 %r, 5;'
+# the low 32 bits: `0xffffffff`, no leading zero
+probe clz-negative-constant                  ok  'clz.b32 %r, -1;'
+# a constant is cut to the type: 0, and 32 leading zeros
+probe clz-constant-too-big                   ok  'clz.b32 %r, 0x100000000;'
+probe clz-b64-constant                       ok  'clz.b64 %r, 0xffffffffffffffff;'
+probe clz-b64-negative-constant              ok  'clz.b64 %r, -1;'
+probe clz-constant-expression                ok  'clz.b32 %r, (1+2);'
+probe clz-warp-size                          ok  'clz.b32 %r, WARP_SZ;'
+# the bits of a floating-point constant of the size, for a bit-size type (`Const.toBits?`)
+probe clz-single-constant                    ok  'clz.b32 %r, 0f3F800000;'
+probe clz-double-constant                    ok  'clz.b64 %r, 0d3FF0000000000000;'
+probe clz-double-constant-32                 err 'clz.b32 %r, 0d3FF0000000000000;'
+probe clz-single-constant-64                 err 'clz.b64 %r, 0f3F800000;'
+probe clz-decimal-constant                   err 'clz.b32 %r, 1.5;'
+# a decimal constant is a double (4.5.2): with `.b64` its bits are counted, 2 for 1.5 (`scripts/probes/clz.py`)
+probe clz-b64-decimal-constant               ok  'clz.b64 %r, 1.5;'
+probe clz-b64-negative-decimal-constant      ok  'clz.b64 %r, -2.5;'
+probe clz-b64-decimal-exponent               ok  'clz.b64 %r, 1e3;'
+probe clz-component-source                   ok  'clz.b32 %r, %v.x;'
+probe clz-b64-component-source               ok  'clz.b64 %r, %vd.y;'
+probe clz-component-destination              ok  'clz.b32 %v.y, %v.x;'
+probe clz-b64-component-destination          ok  'clz.b64 %v.y, %vd.x;'
+probe clz-bits-component-destination         ok  'clz.b32 %vb.y, %r;'
+probe clz-b64-wide-component-destination     err 'clz.b64 %vd.x, %d;'
+# `ptxas`: "Result discard mode is not allowed for instruction 'clz'"
+probe clz-bucket                             err 'clz.b32 _, %r;'
+probe clz-special-register                   err 'clz.b32 %r, %laneid;'
+probe clz-vector-register                    err 'clz.b32 %w, %r;'
+probe clz-vector-register-source             err 'clz.b32 %r, %w;'
+probe clz-address-operand                    err 'clz.b32 %r, [%d];'
+probe clz-vector-operand                     err 'clz.b32 %r, {%r};'
+probe clz-variable                           err 'clz.b64 %r, g;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1, 9.7.10.3)
+probe clz-variable-offset                    ok  'clz.b64 %r, g+4;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+probe clz-function                           ok  'clz.b64 %r, inc;'
+# STRICTER
+probe clz-function-32                        ok  'clz.b32 %r, inc;'
+# STRICTER
+probe clz-kernel                             ok  'clz.b64 %r, k;'
+probe clz-one-operand                        err 'clz.b32 %r;'
+probe clz-three-operands                     err 'clz.b32 %r, %r, %r;'
+probe clz-guard                              ok  '@%p clz.b32 %r, %r2;'
+probe clz-guard-negated                      ok  '@!%p clz.b64 %s, %d;'
+probe clz-guard-same-register                ok  '@%p clz.b32 %r, %r;'
+probe clz-guard-component-source             ok  '@%p clz.b32 %r, %v.x;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/clz.py`).
+probe clz-guard-component                    ok  '@%p clz.b32 %v.y, %r;'
+# DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
+probe clz-guard-first-component              ok  '@%p clz.b32 %v.x, %r;'
+# DEVICE: D1
+probe clz-guard-b64-component                ok  '@!%p clz.b64 %v.y, %d;'
+# the operands are checked before the guard
+probe clz-guard-not-ptx                      err '@%p clz.b32 %v.y, %h;'
+
 ## selp (9.7.7.3); examples in Tests/Instructions/Selp.lean
 
 probe selp-b16                                 ok  'selp.b16 %bh, %bh, %bh, %p;'
