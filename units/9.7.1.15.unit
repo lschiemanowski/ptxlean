@@ -1,0 +1,37 @@
+# `popc` (9.7.1.15). Its destination has a type of its own, `.u32`, whatever the type of
+# the instruction; the rule for the operands is `IntArith.operands`, which the group has, and
+# this unit adds nothing to the files the group shares.
+definition = PTXLean/Instructions/Popc.lean
+tests      = Tests/Instructions/Popc.lean Tests/Instructions/PopcVectors.lean
+probes     = scripts/probes/popc.py
+vectors    = scripts/probes/popc-vectors.py
+# The instruction, and then each kind of form the header of Popc.lean says the random
+# programs have: each of the two types; a guard; a component of the vector register as
+# destination with each type, and as `a`; a `.u32`, `.s32` and `.b32` register as
+# destination; a register of each type of the size in the pool as `a` (`.b32`, `.u32`,
+# `.s32`, `.f32`; `.b64`, `.u64`, `.s64`, `.f64`); an integer constant as `a`, and the bits
+# of a floating-point constant with each type; and with `.b32` the destination as `a`.
+fuzz = ^\s*(@!?\S+ )?popc\.b(32|64) %
+fuzz = ^\s*(@!?\S+ )?popc\.b32 %
+fuzz = ^\s*(@!?\S+ )?popc\.b64 %
+fuzz = ^\s*@!?\S+ popc\.
+fuzz = ^\s*popc\.b32 %v\.[xyzw],
+fuzz = ^\s*popc\.b64 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?popc\.b32 %\S+, %v\.[xyzw];
+fuzz = ^\s*(@!?\S+ )?popc\.b(32|64) %u32[ab],
+fuzz = ^\s*(@!?\S+ )?popc\.b(32|64) %s32[ab],
+fuzz = ^\s*(@!?\S+ )?popc\.b(32|64) %b32[ab],
+fuzz = ^\s*(@!?\S+ )?popc\.b32 %\S+, %b32[ab];
+fuzz = ^\s*(@!?\S+ )?popc\.b32 %\S+, %u32[ab];
+fuzz = ^\s*(@!?\S+ )?popc\.b32 %\S+, %s32[ab];
+fuzz = ^\s*(@!?\S+ )?popc\.b32 %\S+, %f32[ab];
+fuzz = ^\s*(@!?\S+ )?popc\.b64 %\S+, %b64[ab];
+fuzz = ^\s*(@!?\S+ )?popc\.b64 %\S+, %u64[ab];
+fuzz = ^\s*(@!?\S+ )?popc\.b64 %\S+, %s64[ab];
+fuzz = ^\s*(@!?\S+ )?popc\.b64 %\S+, %f64[ab];
+fuzz = ^\s*(@!?\S+ )?popc\.b(32|64) %\S+, (\(-\()?[0-9]+(\)\))?;
+fuzz = ^\s*(@!?\S+ )?popc\.b32 %\S+, 0f[0-9A-F]{8};
+fuzz = ^\s*(@!?\S+ )?popc\.b64 %\S+, 0d[0-9A-F]{16};
+fuzz = ^\s*(@!?\S+ )?popc\.b32 (%\S+), \2;
+focus      = popc
+device     = yes
