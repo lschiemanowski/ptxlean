@@ -23,7 +23,7 @@ direction of the comparison as a parameter: this file names `MinMax.Dir.max`.
 | sources: registers of the type or of the bit-size type of its size, components of a vector register, constants (`0f`, `0d`, decimal; for `.f64` `0d` and decimal) | defined | the probe, for six forms; random programs |
 | a component of a vector register as destination, without a guard | defined | the probe: `.x` and `.y` of a `.v2` register, `.z` and `.w` of a `.v4 .f32` register, also with a NaN result; random programs |
 | a guard, with a register as destination | defined (the guard is the core's) | the probe, a guard that holds and one that does not; random programs |
-| a component of a vector register as destination under a guard | **refused** (`unsupported`): where the guard does not hold the device writes the first component into the second, third or fourth (`docs/deviations.md`, D1); the first keeps its value and is refused with the others | the probe records it, for six forms |
+| a component of a vector register as destination under a guard | **refused** (`unsupported`): where the guard does not hold the device writes the first component into the second, third or fourth (`docs/deviations.md`, D1); the first keeps its value and is refused with the others | the probe records it, for six forms, each component starting with a value of its own |
 | `.abs` without `.xorsign` with two sources, `.xorsign` without `.abs`, `.xorsign` with three sources, a modifier with `.f64`, three sources with `.f64`, `.ftz` or `.abs` twice, a rounding modifier, `.sat`, `.relu`, an integer constant, the bit bucket as destination | invalid | `ptxas` rejects each |
 | the modifiers in another order than the syntax's, `.ftz`, `.NaN`, `.xorsign`, `.abs`, the type; `.NaN` twice; `.pred` as a modifier; a single-precision constant (`0f`) for `.f64`; the name of a device function or of the kernel as a source | invalid (`STRICTER`) | `ptxas` accepts them; the syntax of the section, 4.5.2 and 6.4.4 do not (`units/9.7.3.12.marks`). The device reads such a constant in `max.f64` as its 32 bits extended with zeros (the probe) |
 | a special register as a source | invalid | special registers are read by `mov` or `cvt` (chapter 10); `ptxas` rejects it |
@@ -42,13 +42,21 @@ section says (`MinMaxFloat.valueOf_isNaN`): with `.NaN` where some source is a N
 where every one is. A signalling NaN counts as a NaN as a quiet one does (`isNaN`): the
 number beside it is the result.
 
-**Which NaN.** With `.NaN` "the result is canonical NaN if any of the inputs is NaN". The
-spec names no encoding of a single-precision canonical NaN (it gives `0x7fffffff00000000`
-for double precision, 9.7.3.14); the model takes `0x7fffffff` (`MinMaxFloat.canonicalNaN`),
-which the device gives in every such case of the probe, and the oracle is not asked.
-Without `.NaN` the block says "NaN": any NaN, the oracle's choice. The device gives
-`0x7fffffff` in single precision, and in double precision the second source made quiet, in
-each of the 64 cases of the probe where both are NaNs.
+**Which NaN.** With `.NaN` "the result is canonical NaN if any of the inputs is NaN".
+"Canonical" would mean one NaN, the same every time; but the spec names no encoding of a
+single-precision canonical NaN (it gives `0x7fffffff00000000` for the double-precision
+`rcp.approx.ftz.f64` and `rsqrt.approx.ftz.f64` only), and "Single-precision instructions
+return an unspecified NaN ... PTX programs should not rely on the specific single-precision
+NaNs being generated" (9.7.3). So the model fixes no bits: a NaN result with `.NaN` is a NaN
+the oracle chooses, asked anew at each instruction, as without `.NaN`, where the block says
+only "NaN" (review round 1, finding 1). That admits more than one fixed NaN; a statement
+proved of the model holds whatever the NaN is. Which values are NaNs the model says as the
+block does (`MinMaxFloat.valueOf_isNaN`).
+
+What the device gives is an observation, not the model. On the RTX 5090, with the module
+assembled by `ptxas -O0`: with `.NaN` always `0x7fffffff`; without `.NaN`, `0x7fffffff` in
+single precision, and in double precision the second source made quiet, in each of the 64
+cases of the probe where both are NaNs.
 
 **`.ftz`** "flushes subnormal inputs and results to sign-preserving zero": a source below the
 smallest normal number is a zero of its sign before it is compared, so `max.ftz` of the
@@ -74,18 +82,28 @@ all, registers of the bit-size type, components of vector registers as sources, 
 destination as a source, one register twice, and components as destination; and the four
 examples of the section. Before it runs, the probe checks that for every form its cases have
 results that the same form of `min` would not give, and that the form with each of its
-modifiers left out or put in would not give. The device gives what the section says for
-every case but those of D1. With the optimizer on (`max-float.py -O3`) every case is as the
-section says too, with D1 as before and the canonical NaN of `.NaN` the same; where the
-section leaves the NaN open the device then gives other NaNs than with `-O0`: in single
-precision also a source's NaN as it is, signalling ones among them (`0x7f800001`), which the
-model allows (any NaN).
-`scripts/probes/max-float-vectors.py` writes the results of the cases in which the
-instruction is executed and whose form the model defines (not those under a guard that does
-not hold, and not those with a component as destination under a guard) into
-`Tests/Instructions/MaxFloatVectors.lean`, where the model's value is checked against every
-row: equal bits where the model fixes the result (a number, or with `.NaN` the canonical
-NaN), and a NaN where it leaves the NaN to the oracle.
+modifiers left out or put in would not give; this is checked for each form with its
+number of sources. The components of a vector register start with a value each of their own
+(`COMP`), so that D1 shows which component the device copies: the first. The device gives
+what the section says for every case but those of D1. The probe also asks `ptxas` for the
+versions and targets (below).
+
+**With the optimizer on** (`max-float.py -O3`, run by hand; the model is not of it) every
+case is as the section says too, with D1 as before, and with `.NaN` the NaN is `0x7fffffff`
+as with `-O0`. Where the section leaves the NaN open without `.NaN`, the device then gives
+other NaNs in one kind of case: plain `max.f32` and `max.f64` whose two sources hold the same
+NaN return that NaN as it is, unquieted, signalling ones among them (`0x7f800001`,
+`0x7ff0000000000001`): 9 cases of single and 4 of double precision; the assembler seems to
+take `max(x, x)` for `x`. With `.ftz`, `.xorsign.abs` or three sources the same sources give
+`0x7fffffff`, and every other NaN of either precision is what `-O0` gives. The model allows
+all of these (any NaN); a program that relies on the NaN of `-O0` does not hold with `-O3`.
+
+`scripts/probes/max-float-vectors.py` writes the results at `-O0` (the model's toolchain) of
+the cases in which the instruction is executed and whose form the model defines (not those
+under a guard that does not hold, and not those with a component as destination under a
+guard) into `Tests/Instructions/MaxFloatVectors.lean`, where the model's value is checked
+against every row: equal bits where the result is a number, and a NaN where it is a NaN,
+with `.NaN` and without.
 
 **Random programs** are those of `lake exe instrfuzz` (`genMaxFloat`): `.f32` and `.f64`,
 each of the seventeen forms, guards (also with three sources), constants as sources (`0f` and
@@ -105,11 +123,15 @@ held.
 ISA version 7.0", "requires `sm_80` or higher" (`MinMaxFloat.nanFeature .max`);
 "`max.xorsign.abs` introduced in PTX ISA version 7.2", "requires `sm_86` or higher"
 (`xorsignFeature`); "`max` with three input arguments introduced in PTX ISA version 8.8",
-"requires `sm_100` or higher" (`threeFeature`). `ptxas` agrees with each on the versions
-6.4, 7.0, 7.1, 7.2, 8.0, 8.6, 8.7, 8.8 and 9.2 and the targets `sm_75`, `sm_80`, `sm_86`,
-`sm_89`, `sm_90`, `sm_100` and `sm_120` (checked once by hand with a script that is not in
-the change), and on the grid of `scripts/probes/gating.py` (`max-nan`, `max-xorsign`,
-`max-three`). The sweep asks PTX 9.2 and `sm_120`, which has all three.
+"requires `sm_100` or higher" (`threeFeature`). The probe asks `ptxas` (`gating` in
+`scripts/probes/max-float.py`, each time it runs) for `.NaN`, `.xorsign.abs`, three sources,
+and `.f32` and `.f64` alone, under the versions 6.4, 7.0, 7.1, 7.2, 7.8, 8.0, 8.6, 8.7, 8.8
+and 9.2 and the targets `sm_75`, `sm_80`, `sm_86`, `sm_89`, `sm_90`, `sm_100` and `sm_120`:
+on the 46 pairs of these the version knows, `ptxas` agrees with the notes for each form,
+also at the boundaries PTX 7.1 and 7.2 and `sm_80` and `sm_86`. On the grid of
+`scripts/probes/gating.py`, which has neither PTX 7.2 nor `sm_86`, the model agrees with
+`ptxas` too (`max-nan`, `max-xorsign`, `max-three`). The sweep asks PTX 9.2 and `sm_120`,
+which has all three.
 
 **The other instructions with this opcode.** Integer `max` (9.7.1.14, `Instructions/MaxInt.lean`)
 is a `max` that names an integer type or no floating-point type; this file has a `max` that
@@ -144,8 +166,8 @@ def decode (i : LInstr) : Except DecodeError Form := MinMaxFloat.decode .max i
 `max with three input arguments` where it has them. -/
 def features (f : Form) : List Feature := MinMaxFloat.features .max f
 
-/-- The value for the bits of the sources, in order; a NaN is written as the canonical NaN
-with `.NaN`, and as the oracle's NaN without. -/
+/-- The value for the bits of the sources, in order; a NaN, with `.NaN` or without, is
+written as the NaN the oracle chooses. -/
 def value (f : Form) (xs : List (BitVec f.t.width)) : FVal := MinMaxFloat.value .max f xs
 
 def exec (f : Form) : Prog Eff Control := MinMaxFloat.exec .max f

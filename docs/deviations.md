@@ -151,7 +151,9 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     leaves the value of `v.x` in `v.y`, for `max.f32`, `max.ftz.NaN.xorsign.abs.f32`,
     `max.NaN.f32`, the three-source `max.ftz.abs.f32` and `max.NaN.f32` with a `.v2 .f32`
     register, and in `v.z` and `v.w` of a `.v4 .f32` register with the same five; and for
-    `max.f64` with a `.v2 .f64` register. With the guard true the maximum is written to the
+    `max.f64` with a `.v2 .f64` register. Each component started with a value of its own,
+    and the value the destination gets is that of `v.x`; the components that are not the
+    destination keep theirs. With the guard true the maximum is written to the
     component, with the others kept, and with the guard false `v.x` keeps its value. A
     scalar destination keeps its value where the guard is false, also where it is the
     first source.

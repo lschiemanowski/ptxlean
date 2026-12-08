@@ -29,15 +29,14 @@ it. Written with `max` (`Instructions/MaxFloat.lean`).
   `.NaN`, `.xorsign` and `.abs` with `.f32` only; with two sources `.xorsign` and `.abs`
   together or neither, with three `.abs` alone and no `.xorsign`; `.f64` with two sources.
 * `valueOf`, `value`: the semantics block, on the encodings of the sources (`.xorsign`
-  takes their sign bits, also of a NaN). A NaN result is `.nan`.
-* `result`: a NaN result with `.NaN` is the canonical NaN (`canonicalNaN`); one without
-  is any NaN, the oracle's choice (`writeFloat`); another result is written as its
-  encoding.
+  takes their sign bits, also of a NaN). A NaN result is `.nan`, with `.NaN` or without.
+* `result`: a NaN result, with `.NaN` or without, is any NaN, the oracle's choice
+  (`writeFloat`); another result is written as its encoding.
 * `features`: the type; `.NaN`, `.xorsign.abs` and three sources a feature each, named with
   the opcode (`nanFeature`, `xorsignFeature`, `threeFeature`); the rows are in
   `Instructions/Features.lean`.
-* the laws of the program (`behaves_exec`, `behaves_exec_nan`, `behaves_exec_canonical`,
-  `not_behaves_exec_nan`), and when the value is a NaN (`value_isNaN_iff`).
+* the laws of the program (`behaves_exec`, `behaves_exec_nan`, `not_behaves_exec_nan`), and
+  when the value is a NaN (`valueOf_isNaN`).
 
 **What the semantics block fixes.** Nothing is rounded: the result is one of the sources,
 flushed with `.ftz`, made non-negative with `.abs`, with the sign of `.xorsign`; or a NaN.
@@ -47,17 +46,19 @@ The comparison of two zeros is fixed by the block, "+0.0 > -0.0 here" for `max` 
 `min` is `-0` (`firstF`). Two equal numbers that are not zeros have one encoding, so
 which of them the result is does not show. Where the result is a NaN without `.NaN`,
 the block says "NaN", and which one is open: the oracle chooses, as for every NaN of a
-floating-point instruction (`Instructions/Floats.lean`). With `.NaN`, "the result is
-canonical NaN if any of the inputs is NaN": one NaN, fixed, and the oracle is not asked.
+floating-point instruction (`Instructions/Floats.lean`).
 
-**The canonical NaN.** The spec gives the encoding of a canonical NaN in double precision
-only: "Input NaNs map to a canonical NaN with encoding `0x7fffffff00000000`" (9.7.3.14 and
-9.7.3.17). For single precision, the only type `.NaN` goes with, it names none. The model
-takes `0x7fffffff` (`canonicalNaN`): it is the NaN every single-precision instruction of
-NVIDIA's devices returns, the upper half of the double-precision canonical NaN of the spec,
-and what an RTX 5090 gives for every case of `max.NaN` with a NaN source in the probe of
-`max` (`scripts/probes/max-float.py`). It is a reading, not the text of the spec; a file
-that uses this for `min` checks it for `min`.
+**With `.NaN`** "the result is canonical NaN if any of the inputs is NaN". The model says
+which values are NaNs exactly as the block does (`valueOf_isNaN`), and leaves the bits of
+that NaN to the oracle too, as for a NaN without `.NaN`. "Canonical" would mean one NaN, the
+same every time; the spec gives no encoding of it for single precision, the only type `.NaN`
+goes with (it names one in double precision only, `0x7fffffff00000000`, for
+`rcp.approx.ftz.f64` and `rsqrt.approx.ftz.f64`), and the general rule of 9.7.3 is that
+"Single-precision instructions return an unspecified NaN" and that programs "should not rely
+on the specific single-precision NaNs being generated". So the model fixes no bits: it asks
+the oracle anew at each instruction, which admits more than one fixed NaN, and a statement
+proved of it holds whatever that NaN is. What the device gives is an observation, in the
+header of the file of each instruction; for `max` on an RTX 5090 it is `0x7fffffff`.
 
 **`.xorsign`** takes "the sign bits of the inputs a and b", before `.abs` and before
 `.ftz` flushes (which keeps the sign), and so also the sign bit of a source that is a NaN,
@@ -258,15 +259,9 @@ def value (dir : Dir) (f : Form) (xs : List (BitVec f.t.width)) : FVal :=
     valueOf dir fmt f.ftz f.nan f.xorsign f.abs a.toNat b.toNat (rest.head?.map BitVec.toNat)
   | _, _ => .nan
 
-/-- The canonical NaN of single precision, which `.NaN` gives: `0x7fffffff` (a reading; the
-spec names the encoding of the double-precision one only, `0x7fffffff00000000`). -/
-def canonicalNaN : Nat := 0x7fffffff
-
-/-- Write the value: with `.NaN` a NaN is the canonical NaN; otherwise a NaN is the one the
-oracle chooses, and another value its encoding. -/
-def result (f : Form) (v : FVal) : Prog Eff Unit :=
-  if f.nan && v.isNaN then Sem.write f.t f.dst (BitVec.ofNat _ canonicalNaN)
-  else writeFloat f.t f.dst v
+/-- Write the value: a NaN, with `.NaN` or without, is the one the oracle chooses
+(`writeFloat`), and another value its encoding. -/
+def result (f : Form) (v : FVal) : Prog Eff Unit := writeFloat f.t f.dst v
 
 def exec (dir : Dir) (f : Form) : Prog Eff Control :=
   (Sem.readAll f.t .exact f.sources).bind fun xs =>
@@ -329,15 +324,12 @@ theorem valueOf_isNaN (dir : Dir) (fmt : FloatFormat) (ftz nan xorsign abs : Boo
 
 The value is `value dir f xs` for the bits `xs` of the sources. A value that is not a NaN is
 written as its encoding; that it has one is a hypothesis here (it has: it is a source, or
-one with its sign changed). A NaN with `.NaN` is the canonical NaN; without, the bits are
-the answer of the oracle. -/
+one with its sign changed). For a NaN, with `.NaN` or without, the bits are the answer of
+the oracle. -/
 
 section Laws
 
 variable {d : Decls} {id : ThreadId}
-
-private theorem isNaN_false {v : FVal} (h : v ≠ .nan) : v.isNaN = false := by
-  cases v <;> simp_all [FVal.isNaN]
 
 /-- **What the instruction does, for a result that is not a NaN.** If the sources read as
 `xs`, the destination can be written, and the value has the encoding `n`, the program has
@@ -351,29 +343,14 @@ theorem behaves_exec {s : Exec} (dir : Dir) (f : Form) {fmt : FloatFormat}
   unfold exec
   rw [Interp.behaves_readAll_bind hr]
   unfold result
-  simp only [isNaN_false hv, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
   rw [behaves_writeFloat_bind hf hv hn hw]
   exact Interp.behaves_pure _ _
 
-/-- **What the instruction does with `.NaN`, for a NaN.** The destination is set to the
-canonical NaN; the oracle is not asked. -/
-theorem behaves_exec_canonical {s : Exec} (dir : Dir) (f : Form) {xs : List (BitVec f.t.width)}
-    (hnan : f.nan = true) (hr : Interp.ReadsAll d id f.t s .exact f.sources xs)
-    (hw : Interp.Writes d id f.t f.dst s) (hv : value dir f xs = .nan) :
-    Interp.Behaves d id (exec dir f) s
-      (.ok (.next, Interp.setDest id f.t f.dst (BitVec.ofNat _ canonicalNaN) s)) := by
-  unfold exec
-  rw [Interp.behaves_readAll_bind hr]
-  unfold result
-  simp only [hnan, hv, FVal.isNaN, Bool.and_self, ↓reduceIte]
-  rw [hw.behaves_bind]
-  exact Interp.behaves_pure _ _
-
-/-- **What the instruction does without `.NaN`, for a NaN.** The oracle is asked for the
-bits; if its answer is a NaN of the type, the destination is set to the answer, the answer
-is used up, and control goes on. -/
+/-- **What the instruction does, for a NaN**, with `.NaN` or without. The oracle is asked for
+the bits; if its answer is a NaN of the type, the destination is set to the answer, the
+answer is used up, and control goes on. -/
 theorem behaves_exec_nan {s s' : Exec} (dir : Dir) (f : Form) {fmt : FloatFormat}
-    {xs : List (BitVec f.t.width)} {bits : BitVec f.t.width} (hnan : f.nan = false)
+    {xs : List (BitVec f.t.width)} {bits : BitVec f.t.width}
     (hf : formatOf f.t = some fmt) (hr : Interp.ReadsAll d id f.t s .exact f.sources xs)
     (hw : Interp.Writes d id f.t f.dst s) (hv : value dir f xs = .nan)
     (hask : Interp.ask (.bits f.t.width) s = .ok (bits, s'))
@@ -382,13 +359,12 @@ theorem behaves_exec_nan {s s' : Exec} (dir : Dir) (f : Form) {fmt : FloatFormat
   unfold exec
   rw [Interp.behaves_readAll_bind hr]
   unfold result
-  simp only [hnan, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
   rw [hv, behaves_writeFloat_nan_bind hf hask hbits hw]
   exact Interp.behaves_pure _ _
 
-/-- Without `.NaN`, for a NaN, an answer of the oracle that is not a NaN is no behaviour. -/
+/-- For a NaN, an answer of the oracle that is not a NaN is no behaviour. -/
 theorem not_behaves_exec_nan {s s' : Exec} (dir : Dir) (f : Form) {fmt : FloatFormat}
-    {xs : List (BitVec f.t.width)} {bits : BitVec f.t.width} (hnan : f.nan = false)
+    {xs : List (BitVec f.t.width)} {bits : BitVec f.t.width}
     (hf : formatOf f.t = some fmt) (hr : Interp.ReadsAll d id f.t s .exact f.sources xs)
     (hv : value dir f xs = .nan) (hask : Interp.ask (.bits f.t.width) s = .ok (bits, s'))
     (hbits : isNaNBits f.t bits = false) (out : Except Failure (Control × Exec)) :
@@ -396,7 +372,6 @@ theorem not_behaves_exec_nan {s s' : Exec} (dir : Dir) (f : Form) {fmt : FloatFo
   unfold exec
   rw [Interp.behaves_readAll_bind hr]
   unfold result
-  simp only [hnan, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
   rw [hv]
   exact not_behaves_writeFloat_nan_bind hf hask hbits _ out
 

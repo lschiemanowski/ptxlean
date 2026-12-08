@@ -34,12 +34,12 @@ the operands, and not the model:
 
 **Which NaN.** With `.NaN` "the result is canonical NaN if any of the inputs is NaN". The
 spec names the encoding of a canonical NaN only in double precision (`0x7fffffff00000000`,
-9.7.3.14 and 9.7.3.17); for single precision it does not. The model takes `0x7fffffff`, the
-canonical NaN of NVIDIA's single-precision arithmetic and what the device gives, and the
-probe asks the device for exactly that. Without `.NaN`, the result is a NaN where every
-source is one (two for two sources; three for three, the NaN of the first two being
-dropped by the second comparison), and the block says only "NaN": any NaN, the oracle's
-choice in the model. The device's NaN is printed beside it.
+for `rcp.approx.ftz.f64` and `rsqrt.approx.ftz.f64`); for single precision it does not, and
+"Single-precision instructions return an unspecified NaN" (9.7.3). So the probe asks only
+that the result is a NaN where the block says, as the model does (the oracle's choice), and
+prints which NaN the device gave. Without `.NaN`, the result is a NaN where every source is
+one (two for two sources; three for three, the NaN of the first two being dropped by the
+second comparison), and the block says only "NaN": any NaN as well.
 
 **What the cases are.** For each of the eight forms with two sources, every pair of the 22
 values `VALUES`: both zeros, the smallest and the largest subnormal number, the smallest
@@ -52,8 +52,12 @@ type; components of vector registers as sources; a guard that holds and one that
 not; the destination as a source; and a component of a vector register as destination,
 without a guard and under one (`docs/deviations.md`, D1).
 
-Before it runs, the probe checks that the cases tell each form from the same form of
-`min` (or `max`), and from the form with each of its modifiers left out or put in.
+Before it runs, the probe checks that the cases tell each form, with its number of sources,
+from the same form of `min` (or `max`), and from the form with each of its modifiers left
+out or put in. And it asks `ptxas` whether it takes `.NaN`, `.xorsign.abs`, three sources,
+and `.f32` and `.f64` alone, under each of ten PTX versions and seven targets from `sm_75`
+to `sm_120` (among them PTX 7.1, 7.2 and `sm_86`, which `scripts/probes/gating.py` does not
+have), and compares with the notes of the section (`gating`).
 
 A register operand is loaded from memory, and a component through a scalar register and a
 `mov`, so that the assembler does not know its value.
@@ -80,7 +84,6 @@ F32, F64, decode, encode, const_bits = af.F32, af.F64, af.decode, af.encode, af.
 TMP = af.TMP
 
 OP = "max"
-CANONICAL = 0x7fffffff
 
 
 # --- The reference ---------------------------------------------------------------------------
@@ -226,7 +229,10 @@ def name(k):
 # What a destination holds before a guarded instruction, and the other components of the
 # vector register.
 BEFORE = {32: 0x0D0C0B0A, 64: 0x0D0C0B0A0D0C0B0A}
-OTHER = {32: 0x11111111, 64: 0x1111111111111111}
+# Each component of a vector register starts with a value of its own, so that a value that
+# turns up in another component shows where it came from.
+COMP = {32: {"x": 0x11111111, "y": 0x22222222, "z": 0x33333333, "w": 0x44444444},
+        64: {"x": 0x1111111111111111, "y": 0x2222222222222222}}
 
 
 def spec(k):
@@ -238,17 +244,16 @@ def spec(k):
 
 
 def agrees(k, want, got):
-    """The device's bits are what the section gives: equal; for the canonical NaN
-    `0x7fffffff`; for another NaN some NaN."""
+    """The device's bits are what the section gives: equal; for a NaN, with `.NaN` (the
+    "canonical NaN", whose encoding the spec does not give for single precision) or
+    without, some NaN. Which NaN the device gives is printed."""
     if want[0] == "bits":
         return got == want[1]
-    if want[0] == "canonical":
-        return got == CANONICAL
     return is_nan(F32 if k["t"] == "f32" else F64, got)
 
 
 def show(want):
-    return {"bits": lambda: f"{want[1]:#x}", "canonical": lambda: f"the canonical NaN {CANONICAL:#x}",
+    return {"bits": lambda: f"{want[1]:#x}", "canonical": lambda: "the canonical NaN (a NaN)",
             "nan": lambda: "a NaN"}[want[0]]()
 
 
@@ -347,11 +352,13 @@ def deviates(k):
     `docs/deviations.md`; or None.
 
     * D1: under a guard that does not hold, the second component of a `.v2` register, and
-      the third and the fourth of a `.v4`, get the value of the first (`OTHER`). The first
-      component keeps its value. Observed on 2026-12-08, CUDA 13.2, for every form tried."""
+      the third and the fourth of a `.v4`, get the value of the first (`COMP`: each
+      component starts with a value of its own). The first component keeps its value, and so
+      do the components that are not the destination. Observed on 2026-12-08, CUDA 13.2,
+      for every form tried, with `-O0` and `-O3`."""
     comp = k["dst"].split(":")[1] if k["dst"].startswith("comp") else None
     if k["guard"] is False and comp in ("y", "z", "w"):
-        return OTHER[width(k["t"])], "D1"
+        return COMP[width(k["t"])]["x"], "D1"
     return None
 
 
@@ -372,6 +379,59 @@ def strict_reading(k):
     return spec(k)
 
 
+# --- Versions and targets ---------------------------------------------------------------------
+
+GATE_VERSIONS = ["6.4", "7.0", "7.1", "7.2", "7.8", "8.0", "8.6", "8.7", "8.8", "9.2"]
+GATE_TARGETS = [75, 80, 86, 89, 90, 100, 120]
+
+
+def gate_forms(op):
+    """The forms whose availability the notes give, with the version and the target from
+    which they are there: `.NaN` from PTX 7.0 on `sm_80`, `.xorsign.abs` from 7.2 on `sm_86`,
+    three sources from 8.8 on `sm_100`; `.f32` and `.f64` with two sources everywhere."""
+    return [(f"{op}.f32 %f, %f, %f;", (1, 0), 0), (f"{op}.f64 %fd, %fd, %fd;", (1, 0), 0),
+            (f"{op}.NaN.f32 %f, %f, %f;", (7, 0), 80),
+            (f"{op}.xorsign.abs.f32 %f, %f, %f;", (7, 2), 86),
+            (f"{op}.f32 %f, %f, %f, %f;", (8, 8), 100)]
+
+
+def ptxas_takes(ver, sm, instr):
+    src = os.path.join(TMP, "gate.ptx")
+    open(src, "w").write(f".version {ver}\n.target sm_{sm}\n.address_size 64\n"
+                         f".visible .entry k() {{\n .reg .f32 %f; .reg .f64 %fd;\n {instr}\n ret;\n}}\n")
+    return subprocess.run([f"{CUDA}/bin/ptxas", f"-arch=sm_{sm}", "-o", "/dev/null", src],
+                          capture_output=True).returncode == 0
+
+
+def gating(op):
+    """Whether `ptxas` takes each form under each pair of `GATE_VERSIONS` and `GATE_TARGETS`
+    as the notes say. A pair whose version does not know the target (`ptxas` rejects a plain
+    `mov`) is left out. Lines to print, and whether all agree."""
+    known = {(v, t): ptxas_takes(v, t, "mov.f32 %f, %f;") for v in GATE_VERSIONS for t in GATE_TARGETS}
+    lines, ok = [], True
+    for instr, since, sm in gate_forms(op):
+        agree, bad = 0, []
+        for v in GATE_VERSIONS:
+            for t in GATE_TARGETS:
+                if not known[(v, t)]:
+                    continue
+                want = tuple(int(x) for x in v.split(".")) >= since and t >= sm
+                if ptxas_takes(v, t, instr) == want:
+                    agree += 1
+                else:
+                    bad.append(f"PTX {v} sm_{t}")
+        if bad:
+            ok = False
+            lines.append(f"FAIL  {instr} ptxas differs from the notes on " + ", ".join(bad))
+        else:
+            lines.append(f"ok    {instr} ptxas agrees with the notes (from PTX {since[0]}.{since[1]}"
+                         + (f", sm_{sm}" if sm else "") + f") on {agree} pairs of version and target")
+    n = sum(known.values())
+    lines.append(f"ok    versions {', '.join(GATE_VERSIONS)} and targets "
+                 + ", ".join(f"sm_{t}" for t in GATE_TARGETS) + f": {n} pairs the version knows")
+    return lines, ok
+
+
 # --- What the cases tell apart ----------------------------------------------------------------
 
 def tells_apart(cases):
@@ -383,7 +443,7 @@ def tells_apart(cases):
     by_form = {}
     for k in cases:
         if k["guard"] is None and k["dst"] == "reg":
-            by_form.setdefault(mods(k), []).append(k)
+            by_form.setdefault(f"{mods(k)} with {len(k['srcs'])} sources", []).append(k)
     for form, ks in by_form.items():
         k0 = ks[0]
         n = len(k0["srcs"])
@@ -439,7 +499,7 @@ def kernel(cases):
             comps = ["x", "y"] if vec == "v2" else ["x", "y", "z", "w"]
             for c in comps:
                 if c != comp:
-                    body.append(f" mov.b{w} {v}.{c}, {OTHER[w]};")
+                    body.append(f" mov.b{w} {v}.{c}, {COMP[w][c]};")
             body.append(f" mov.b{w} {v}.{comp}, {reg};")
             return f"{v}.{comp}"
         return reg
@@ -462,8 +522,9 @@ def kernel(cases):
             vec = f"%v_{rd}" if kind == "comp" else f"%w_{rd}"
             comps = ["x", "y"] if kind == "comp" else ["x", "y", "z", "w"]
             others = [f"{vec}.{c}" for c in comps if c != comp]
-            for o in others:
-                body.append(f" mov.b{w} {o}, {OTHER[w]};")
+            for c in comps:
+                if c != comp:
+                    body.append(f" mov.b{w} {vec}.{c}, {COMP[w][c]};")
             dst = f"{vec}.{comp}"
             body.append(f" mov.b{w} {dst}, {BEFORE[w]};")
         body.append(f" {guard}{mods(k)} {dst}, {', '.join(ops)};")
@@ -509,10 +570,12 @@ def observe(cases=None, opt="-O0"):
 
 
 def kept_others(k, others):
-    """The other components of the vector register keep their values."""
+    """The other components of the vector register keep their values, each its own."""
     if k["dst"].startswith("comp"):
-        n = 1 if k["dst"].startswith("comp:") else 3
-        return all(o == OTHER[width(k["t"])] for o in others[:n])
+        kind, comp = k["dst"].split(":")
+        comps = ["x", "y"] if kind == "comp" else ["x", "y", "z", "w"]
+        rest = [c for c in comps if c != comp]
+        return all(o == COMP[width(k["t"])][c] for o, c in zip(others, rest))
     return True
 
 
@@ -527,6 +590,11 @@ def main():
     if not apart and not record:
         print(f"ok    each of the {len(forms())} forms has cases that tell it from {'min' if OP == 'max' else 'max'} "
               f"and from the form with each modifier changed")
+    if not record:
+        lines, ok = gating(OP)
+        for line in lines:
+            print(line)
+        fail = fail or (0 if ok else 1)
     nans = {}
     for k, (d, others) in observe(opt=opt):
         n, want = name(k), spec(k)
@@ -535,8 +603,8 @@ def main():
             fail = 1
         seen.add(n)
         good = agrees(k, want, d) and kept_others(k, others)
-        if want[0] == "nan":
-            nans.setdefault(k["t"], set()).add(d)
+        if want[0] in ("nan", "canonical") and agrees(k, want, d):
+            nans.setdefault((k["t"], want[0]), set()).add(d)
         if record:
             print(f"    {n!r}: {d:#x},   the section gives {show(want)}" +
                   ("" if kept_others(k, others) else f"; the other components are {[hex(o) for o in others]}") +
@@ -549,13 +617,15 @@ def main():
                 print(f"FAIL  {n}: the device gives {d:#x}, recorded was {rec:#x}, the section gives {show(want)}")
                 fail = 1
         elif good:
-            print(f"ok    {n}" + (f"   (the device's NaN: {d:#x})" if want[0] == "nan" else ""))
+            print(f"ok    {n}" + (f"   (the device's NaN: {d:#x})" if want[0] != "bits" else ""))
         else:
             print(f"FAIL  {n}: the device gives {d:#x}, the section gives {show(want)}" +
                   ("" if kept_others(k, others) else f"; the other components are {[hex(o) for o in others]}"))
             fail = 1
-    for t, ds in sorted(nans.items()):
-        print(f"ok    .{t}: where the section gives any NaN, the device gave " + ", ".join(f"{d:#x}" for d in sorted(ds)))
+    for (t, kind), ds in sorted(nans.items()):
+        what = "the canonical NaN (with .NaN)" if kind == "canonical" else "any NaN (without .NaN)"
+        print(f"ok    .{t}: where the section gives {what}, the device gave " +
+              ", ".join(f"{d:#x}" for d in sorted(ds)))
     for k, (d, _) in observe(strict_cases(OP), opt):
         n, reading = name(k), strict_reading(k)
         if record:

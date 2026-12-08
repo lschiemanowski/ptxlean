@@ -8,9 +8,9 @@ defines, the sources and the result of the local GPU, with the module assembled 
 written in the module. The examples of that file say that the model has the same result: a
 constant read as the core reads one (`Const.toBits?`), and the value computed by
 `PTX.Instructions.MaxFloat.value`. Where the model's value is a number, the device's bits
-must be its encoding; where it is a NaN with `.NaN`, the canonical NaN
-(`MinMaxFloat.canonicalNaN`); where it is a NaN without `.NaN`, any NaN, which is what the
-oracle may answer. The kernel of Lean checks them.
+must be its encoding; where it is a NaN, with `.NaN` or without, any NaN, which is what the
+oracle may answer. The kernel of Lean checks them. The device's NaN is `0x7fffffff`, also
+with `.NaN`; the model does not ask for that.
 
 Left out are the cases the model does not define (`docs/deviations.md`, D1: a component of a
 vector register as destination under a guard, whether the guard holds or not), and those
@@ -52,8 +52,8 @@ component of a vector register as destination under a guard (`docs/deviations.md
 source is a register with the bits it was loaded with (`r`), or a constant as the module has
 it: `0f` (`s`), `0d` (`d`), or a decimal number (`q`, negated: `m`). The model reads a
 constant with `Const.toBits?` for the type of the instruction and computes the value with
-`MaxFloat.value`. A number of the model asks for its encoding; a NaN with `.NaN` for the
-canonical NaN; a NaN without `.NaN` for any NaN, which is what the oracle may answer.
+`MaxFloat.value`. A number of the model asks for its encoding; a NaN, with `.NaN` or without,
+for any NaN, which is what the oracle may answer.
 -/
 
 namespace PTX.Tests.Instructions.MaxFloatVectors
@@ -78,10 +78,10 @@ def Src.read (t : DataType) : Src → Option (BitVec t.width)
   | .const e  => e.eval.bind (·.toBits? t)
 
 /-- The bits `got` of the device are what the value `v` of the model stands for: its
-encoding; for a NaN with `.NaN` the canonical NaN, and without it any NaN. -/
-def agrees (fmt : FloatFormat) (nan : Bool) (v : FVal) (got : Nat) : Bool :=
+encoding, or for a NaN any NaN. -/
+def agrees (fmt : FloatFormat) (v : FVal) (got : Nat) : Bool :=
   match v with
-  | .nan => if nan then got == MinMaxFloat.canonicalNaN else fmt.isNaNCode got
+  | .nan => fmt.isNaNCode got
   | v    => fmt.encode? v == some got
 
 /-- The model has the result of each row of `max{.ftz}{.NaN}{.xorsign.abs}.t`, `(a, b, d)`. -/
@@ -89,7 +89,7 @@ def holds (ftz nan xorsign : Bool) (t : DataType) (rows : List (Src × Src × Na
   rows.all fun (a, b, got) =>
     let f : MaxFloat.Form := ⟨ftz, nan, xorsign, xorsign, t, .bucket, .bucket, .bucket, none⟩
     match a.read t, b.read t, formatOf t with
-    | some x, some y, some fmt => agrees fmt nan (MaxFloat.value f [x, y]) got
+    | some x, some y, some fmt => agrees fmt (MaxFloat.value f [x, y]) got
     | _, _, _ => false
 
 /-- The model has the result of each row of `max{.ftz}{.NaN}{.abs}.f32` with three sources,
@@ -98,7 +98,7 @@ def holds3 (ftz nan abs : Bool) (rows : List (Src × Src × Src × Nat)) : Bool 
   rows.all fun (a, b, c, got) =>
     let f : MaxFloat.Form := ⟨ftz, nan, false, abs, f32, .bucket, .bucket, .bucket, some .bucket⟩
     match a.read f32, b.read f32, c.read f32 with
-    | some x, some y, some z => agrees .binary32 nan (MaxFloat.value f [x, y, z]) got
+    | some x, some y, some z => agrees .binary32 (MaxFloat.value f [x, y, z]) got
     | _, _, _ => false
 '''
 

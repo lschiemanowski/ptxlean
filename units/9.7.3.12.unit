@@ -1,7 +1,6 @@
 # Floating-point `max` (9.7.3.12). It writes what floating-point `min` (9.7.3.11) and `max`
 # share (PTXLean/Instructions/MinMaxFloat.lean): the form, its decoder, value and program,
-# with the direction of the comparison as a parameter (`MinMax.Dir`), and the canonical NaN
-# of `.NaN`. Integer `max` (9.7.1.14) had examples that said the floating-point forms are
+# with the direction of the comparison as a parameter (`MinMax.Dir`). Integer `max` (9.7.1.14) had examples that said the floating-point forms are
 # not defined yet; they are corrected.
 definition = PTXLean/Instructions/MaxFloat.lean
 shares     = PTXLean/Instructions/MinMaxFloat.lean

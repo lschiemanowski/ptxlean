@@ -11,8 +11,8 @@ What the decoder of `PTXLean/Instructions/MaxFloat.lean` says, with one example 
 probe on floating-point `max` of `scripts/probes/instructions.sh`, under the same name
 (`Tests/Instructions/Common.lean` says how to read them); that half-precision `max` is not
 taken for it; the features of `.NaN`, `.xorsign.abs` and three sources; what `max`
-computes; and a kernel in which the oracle chooses a NaN and one in which `.NaN` gives the
-canonical NaN. What the device gives is in `Tests/Instructions/MaxFloatVectors.lean`.
+computes; and a kernel in which the oracle chooses a NaN, with `.NaN` and without. What the
+device gives is in `Tests/Instructions/MaxFloatVectors.lean`.
 -/
 
 namespace PTX.Tests.Instructions.MaxFloat
@@ -310,8 +310,9 @@ example : (maxOn 8 8 100 ["NaN", "f32"] true, maxOn 8 6 100 ["NaN", "f32"] true)
 
 /-! ### What `max` computes
 
-The operands and the result as encodings: `some` the bits, with `.NaN` the canonical NaN
-`0x7fffffff`; `none` a NaN the oracle chooses. `lesser` is the same with the direction of
+The operands and the result as encodings: `some` the bits; `none` a NaN the oracle chooses,
+with `.NaN` or without (review round 1, finding 1: the spec gives no encoding of a
+single-precision canonical NaN, so the model fixes none). `lesser` is the same with the direction of
 `min`, which the file of `min` names: the shared file has both. -/
 
 open PTX.Instructions in
@@ -319,14 +320,14 @@ open PTX.Instructions in
 three encodings. -/
 def single (ftz nan xs abs : Bool) (a b : Nat) (c : Option Nat := none) : Option Nat :=
   match MinMaxFloat.valueOf .max .binary32 ftz nan xs abs a b c with
-  | .nan => if nan then some MinMaxFloat.canonicalNaN else none
+  | .nan => none
   | v    => FloatFormat.binary32.encode? v
 
 open PTX.Instructions in
 /-- The same with the comparison of `min`. -/
 def lesser (ftz nan xs abs : Bool) (a b : Nat) (c : Option Nat := none) : Option Nat :=
   match MinMaxFloat.valueOf .min .binary32 ftz nan xs abs a b c with
-  | .nan => if nan then some MinMaxFloat.canonicalNaN else none
+  | .nan => none
   | v    => FloatFormat.binary32.encode? v
 
 open PTX.Instructions in
@@ -349,8 +350,8 @@ example : [single false false false false 0x3f800000 0xbf800000,
      some 0x80000000, some 0x80000000, some 0xbf800000] := by decide +kernel
 
 -- A NaN and a number: the number, also for a signalling NaN and for one of either sign; two
---   NaNs: a NaN, which the oracle chooses. With `.NaN`: the canonical NaN where either is
---   one.
+--   NaNs: a NaN, which the oracle chooses. With `.NaN`: a NaN where either is one, the
+--   oracle's too (the device gives `0x7fffffff`).
 example : [single false false false false 0x7fc00000 0xbf800000,
     single false false false false 0xbf800000 0xff800001,
     single false false false false 0x7f800001 0x00000001,
@@ -358,8 +359,7 @@ example : [single false false false false 0x7fc00000 0xbf800000,
     single false true false false 0x7fc00000 0xbf800000,
     single false true false false 0x3f800000 0x7f800001,
     single false true false false 0x3f800000 0xbf800000]
-  = [some 0xbf800000, some 0xbf800000, some 0x00000001, none, some 0x7fffffff, some 0x7fffffff,
-     some 0x3f800000] := by decide +kernel
+  = [some 0xbf800000, some 0xbf800000, some 0x00000001, none, none, none, some 0x3f800000] := by decide +kernel
 
 -- `.ftz`: a subnormal source is a zero of its sign. The smallest subnormal number and `-0`
 --   give `+0` with it and the number without; `-0x00000001` and `+0` give `+0` either way.
@@ -375,7 +375,7 @@ example : [single true false false false 0x00000001 0x80000000,
 -- `.xorsign.abs`: the greater magnitude, with the exclusive or of the two signs. `-3` and
 --   `2` give `-3`; `-3` and `-2` give `3`; `-0` and `+0` give `-0`. The sign bit of a NaN
 --   source counts: a negative NaN and `2` give `-2`. A NaN result is a NaN, whatever the
---   signs, the oracle's without `.NaN` and the canonical one with it.
+--   signs, the oracle's, with `.NaN` and without.
 example : [single false false true true 0xc0400000 0x40000000,
     single false false true true 0xc0400000 0xc0000000,
     single false false true true 0x80000000 0x00000000,
@@ -385,11 +385,10 @@ example : [single false false true true 0xc0400000 0x40000000,
     single false true true true 0xffc00000 0x40000000,
     single true false true true 0x80000001 0x00000000]
   = [some 0xc0400000, some 0x40400000, some 0x80000000, some 0xc0000000, some 0x40000000, none,
-     some 0x7fffffff, some 0x80000000] := by decide +kernel
+     none, some 0x80000000] := by decide +kernel
 
 -- Three sources: the greatest; a NaN only where all three are, the first two giving way to
---   the third; with `.abs` the greatest magnitude; with `.NaN` the canonical NaN where any is
---   one.
+--   the third; with `.abs` the greatest magnitude; with `.NaN` a NaN where any is one.
 example : [single false false false false 0x3f800000 0x40000000 (some 0xc0400000),
     single false false false false 0x7fc00000 0xff800001 (some 0x00000001),
     single false false false false 0x7fc00000 0xff800001 (some 0xff800001),
@@ -397,7 +396,7 @@ example : [single false false false false 0x3f800000 0x40000000 (some 0xc0400000
     single false true false true 0xc0a00000 0x40000000 (some 0x7fc00000),
     single false false false false 0x80000000 0x80000000 (some 0x00000000),
     lesser false false false false 0x00000000 0x00000000 (some 0x80000000)]
-  = [some 0x40000000, some 0x00000001, none, some 0x40a00000, some 0x7fffffff, some 0x00000000,
+  = [some 0x40000000, some 0x00000001, none, some 0x40a00000, none, some 0x00000000,
      some 0x80000000] := by decide +kernel
 
 -- Double precision: the same comparison, and any NaN for two NaNs.
@@ -409,7 +408,7 @@ example : [double 0x3ff0000000000000 0xc000000000000000,
   = [some 0x3ff0000000000000, some 0x0000000000000000, some 0x0000000000000001,
      some 0xfff0000000000000, none] := by decide +kernel
 
-/-! ### A NaN result: the oracle chooses, or `.NaN` fixes it
+/-! ### A NaN result: the oracle chooses, with `.NaN` and without
 
 ```
 0  mov.b32 %a, 0x7fc00000              // a quiet NaN
@@ -417,7 +416,7 @@ example : [double 0x3ff0000000000000 0xc000000000000000,
 2  mov.f32 %c, 0f3f800000
 3  max.f32 %d, %a, %b                  // two NaNs: a NaN the oracle chooses
 4  max.f32 %e, %a, %c                  // 1, and nothing is asked
-5  max.NaN.f32 %d, %a, %c              // the canonical NaN, and nothing is asked
+5  max.NaN.f32 %d, %a, %c              // a NaN the oracle chooses
 ``` -/
 
 def kernelNaN : List Stmt :=
@@ -456,11 +455,21 @@ example : withOracle [] 1 = some (.inl .noAnswer) := by decide +kernel
 -- The oracle's NaN is the result: the device's, or another.
 example : withOracle [0x7fffffff] 1 = some (.inr (some 0x7fffffff, none, [])) := by decide +kernel
 example : withOracle [0xffc00123] 1 = some (.inr (some 0xffc00123, none, [])) := by decide +kernel
--- The second `max` has a number as result and asks nothing: the answer stays. So does the
--- third, whose NaN is the canonical one.
+-- The second `max` has a number as result and asks nothing: the answer stays.
 example : withOracle [0x7fffffff, 5] 2 = some (.inr (some 0x7fffffff, some 0x3f800000, [5])) := by
   decide +kernel
-example : withOracle [0xffc00123, 5] 3 = some (.inr (some 0x7fffffff, some 0x3f800000, [5])) := by
-  decide +kernel
+-- The third, with `.NaN`, a NaN and 1, asks the oracle as the first does: its answer is the
+-- result, and the next answer stays. The device gives `0x7fffffff` there; the model takes
+-- another NaN all the same (review round 1, finding 1).
+example : withOracle [0xffc00123, 0x7fc00001, 5] 3
+    = some (.inr (some 0x7fc00001, some 0x3f800000, [5])) := by decide +kernel
+example : withOracle [0x7fffffff, 0x7fffffff] 3
+    = some (.inr (some 0x7fffffff, some 0x3f800000, [])) := by decide +kernel
+-- What the oracle may answer is a NaN (`MinMaxFloat.behaves_exec_nan`; the step itself takes
+-- any bits, and an answer that is not a NaN is no behaviour, `not_behaves_exec_nan`).
+open PTX.Instructions in
+example : [0x7fffffff, 0x7fc00001, 0xff800001, 0x3f800000, 0x7f800000].map
+      (fun x => isNaNBits .f32 (BitVec.ofNat 32 x))
+    = [true, true, true, false, false] := by decide +kernel
 
 end PTX.Tests.Instructions.MaxFloat
