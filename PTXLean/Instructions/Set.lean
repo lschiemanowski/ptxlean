@@ -11,6 +11,7 @@ public import PTXLean.Instructions.DivInt
 public import PTXLean.Instructions.Neg
 public import PTXLean.Instructions.MinInt
 public import PTXLean.Instructions.MaxInt
+public import PTXLean.Instructions.Popc
 public import PTXLean.Instructions.And
 public import PTXLean.Instructions.Or
 public import PTXLean.Instructions.Xor
@@ -107,6 +108,7 @@ inductive Form where
   | neg (f : Neg.Form)
   | minInt (f : MinInt.Form)
   | maxInt (f : MaxInt.Form)
+  | popc (f : Popc.Form)
   | cvt (f : Cvt.Form)
   | szext (f : Szext.Form)
   | bar (f : Bar.Form)
@@ -168,6 +170,7 @@ def Form.typed : Form → Bool
   | .neg f => f.typed
   | .minInt f => f.typed
   | .maxInt f => f.typed
+  | .popc f => f.typed
   | .cvt f => f.typed
   | .szext f => f.typed
   | .bar f => f.typed
@@ -309,6 +312,7 @@ def entries : List Entry :=
     .of Neg.claims Neg.decode .neg (fun h => Neg.typed_of_decode h),
     .of MinInt.claims MinInt.decode .minInt (fun h => MinInt.typed_of_decode h),
     .of MaxInt.claims MaxInt.decode .maxInt (fun h => MaxInt.typed_of_decode h),
+    .of (·.opcode == "popc") Popc.decode .popc (fun h => Popc.typed_of_decode h),
     .of (·.opcode == "szext") Szext.decode .szext (fun h => Szext.typed_of_decode h),
     .of (·.opcode == "addc") Addc.decode .addc (fun h => Addc.typed_of_decode h),
     .of (fun i => i.opcode == "mul" && Mul.claims i) Mul.decode .mul
@@ -398,6 +402,7 @@ def features : Form → List Feature
   | .neg f => Neg.features f
   | .minInt f => MinInt.features f
   | .maxInt f => MaxInt.features f
+  | .popc f => Popc.features f
   | .cvt f => Cvt.features f
   | .szext f => Szext.features f
   | .bar f => Bar.features f
@@ -458,6 +463,7 @@ def exec : Form → Prog Eff Control
   | .neg f => Neg.exec f
   | .minInt f => MinInt.exec f
   | .maxInt f => MaxInt.exec f
+  | .popc f => Popc.exec f
   | .cvt f => Cvt.exec f
   | .szext f => Szext.exec f
   | .bar f => Bar.exec f
