@@ -82,7 +82,7 @@ says, also for `mad.wide.u32` and `mad.wide.s32`, which have 32-bit sources besi
 does not; a component of a `.v2` register as destination, first and second, with a guard
 and without, and for `mad.hi.sat.s32` at the edges of the range; components as the
 sources; the destination as `c` with every mode and as `a` and as `b` with `.hi` and `.lo`;
-one register as both `a` and `b`; and the examples of the section. That is 12,693 cases,
+one register as both `a` and `b`; and the examples of the section. That is 12,697 cases,
 and the device gives what the section says for every one but the seventeen of D1 and the
 eight of D2. With the optimizer on (`mad.py -O3`) it gives the same.
 `scripts/probes/mad-vectors.py` writes what the device gives into

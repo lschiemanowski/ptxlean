@@ -276,6 +276,10 @@ for mode, t, sat in forms():
         CASES += [case(mode, t, r(big), c(k), r(cbig), **K), case(mode, t, c(k), r(odd), r(cbig), **K)]
     for k in consts(dw):
         CASES.append(case(mode, t, r(big), r(odd), c(k), **K))
+    # The constant of the header of `MadInt.lean` as `c` of `.wide`: `0x100000001`, which
+    # `mad.wide.u32` adds as `2^32 + 1` and `mad.wide.u16` cuts to 1.
+    if mode == "wide":
+        CASES.append(case(mode, t, r(big), r(odd), c(0x100000001), **K))
     for k in (-1, 3, 2**(w - 1)) + ((2**w + 5,) if w < 64 else ()):
         for k2 in (-1, 5, 2**(w - 1), 2**w - 1):
             for k3 in (-1, 7, 2**(dw - 1) - 1, 2**(dw - 1)):
