@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov`, integer, floating-point, half-precision and
-mixed-precision `add`, integer `sub`, `mul` and `min`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `selp`, `bra`, `call`, `fma`, `rcp`, and floating-point
+mixed-precision `add`, integer `sub`, `mul`, `div` and `min`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `selp`, `bra`, `call`, `fma`, `rcp`, and floating-point
 and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
 NaNs, infinities and subnormal numbers, loads into wider registers, accesses in every
@@ -70,7 +70,9 @@ the instruction runs. For the NaN an `fma` returns the answer is
 `deviceNaN`. For a half-precision `add` or `mul` with a NaN in an element the answer is
 the whole value as the device has it, with `0x7fff` in that element (`halfWord`). A
 half-precision `add` without `.rn` is logged as the single-precision one is, and the
-model must have its result for a choice of the assembler, one for both elements. The model itself says only that the result is a NaN. For a double-precision
+model must have its result for a choice of the assembler, one for both elements. The model itself says only that the result is a NaN. For an integer `div` by zero the
+answer is what the device gives there (`divAnswer`): all ones, which `scripts/probes/div.py`
+established for each of the six types and every dividend it ran. For a double-precision
 NaN the device has a second answer where the assembler evaluates the instruction itself,
 which the harness cannot foresee. So a program replaces such a NaN at once by a fixed one
 (`genFma`): the choice never shows, no program is set aside, and every difference is an
@@ -381,6 +383,71 @@ def genMadInt (pool : Pool) : Gen Stmt := do
   let c ← if ← chance 1 6 then pure dst.atom else operand dsts
   let mods := if sat then [mode, "sat", typeName t] else [mode, typeName t]
   return ins "mad" mods [dst.atom, a, b, c] (← genGuard pool dst)
+
+/-- The low bits of a constant an instruction of type `t` reads, as the core reads it. -/
+def constBits (t : DataType) (e : ConstExpr) : Option Nat :=
+  (e.eval.bind (·.toBits? t)).map (·.toNat)
+
+/-- Integer `div` (9.7.1.9): the six types. The sources are registers of any integer or
+bit-size type of the size of the instruction type, components of the vector register among
+them (with `.u32` and `.s32`), and one time in three a constant: an edge of a type or any
+integer, negated at times, of which the instruction reads the low bits; one time in six
+both sources are one operand. The destination is such a register.
+
+A divisor of zero, which the model leaves to the oracle, is made to happen often (the
+harness answers as the device does, `divAnswer`): one time in ten the divisor is the
+constant 0, and one time in ten a register that `and.bN b, b, 0` has just set to zero.
+
+The smallest signed number divided by -1 has no defined behaviour, and a program with it
+cannot be compared; the generator never makes it, also with registers whose values it does
+not know. With a signed type:
+* a divisor in a register is first masked, `and.bN b, b, -3`: its bit 1 is then clear, so
+  it is not -1 (it can still be 0 and negative); a divisor in the register of the dividend
+  is masked too, and then the dividend is not the smallest number and -1 at once;
+* a constant divisor whose low bits are all ones (-1) stays only where the dividend is a
+  constant that is not the smallest number; elsewhere it is replaced by 7;
+* one time in ten the divisor is the constant -1 on purpose, with a constant dividend
+  that is not the smallest number one time in two, else with a register dividend that
+  `or.bN a, a, 1` has just made odd (the smallest number is even). -/
+def genDivInt (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick Instructions.IntArith.types
+  let w := t.width
+  let bits := "b" ++ toString w
+  let signed := t.elem.isSignedInt
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let operand : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> genInt
+  let dst ← pick fits
+  let guard ← genGuard pool dst
+  let mk (a b : Atom) : Stmt := ins "div" [typeName t] [dst.atom, a, b] guard
+  let minus1 : Atom := .imm (.un .neg (.int 1))
+  -- A constant dividend that is not the smallest signed number.
+  let notMin (e : ConstExpr) : ConstExpr :=
+    if constBits t e == some (2 ^ (w - 1)) then .int 5 else e
+  let k ← rand 10
+  if k == 0 then
+    return [mk (← operand) (.imm (.int 0))]
+  else if k == 1 then
+    let b ← pick fits
+    return [ins "and" [bits] [b.atom, b.atom, .imm (.int 0)], mk (← operand) b.atom]
+  else if k == 2 && signed then
+    if ← chance 1 2 then
+      return [mk (.imm (notMin (← genInt))) minus1]
+    else
+      let a ← pick fits
+      return [ins "or" [bits] [a.atom, a.atom, .imm (.int 1)], mk a.atom minus1]
+  else
+    let a ← operand
+    let b ← if ← chance 1 6 then pure a else operand
+    if !signed then return [mk a b]
+    match b with
+    | .imm e =>
+      let known := match a with
+        | .imm e' => constBits t e' != some (2 ^ (w - 1))
+        | _       => false
+      if constBits t e == some (2 ^ w - 1) && !known then return [mk a (.imm (.int 7))]
+      else return [mk a b]
+    | _ => return [ins "and" [bits] [b, b, .imm (.un .neg (.int 3))], mk a b]
 
 /-- Integer `min` (9.7.1.13): the six scalar types, `.u16x2` and `.s16x2`, and `.relu` with
 `.s32` and `.s16x2`, before the type or after it. With a scalar type the sources are
@@ -1179,6 +1246,7 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("shr", 2, genShr),
     ("mulInt", 2, one genMulInt),
     ("madInt", 2, one genMadInt),
+    ("divInt", 2, genDivInt),
     ("minInt", 2, one genMinInt),
     ("selp", 2, one genSelp) ]
 
@@ -1609,6 +1677,14 @@ def halfFits (fmt : FloatFormat) (vs : List FVal) (v : Nat) : Bool :=
     | some e => e == c
     | none   => x.isNaN && fmt.isNaNCode c
 
+/-- What an RTX 5090 writes for an integer `div` of type `t` by zero
+(`scripts/probes/div.py`, with `ptxas -O0` and `-O3`): all ones, for each of the six types
+and whatever the dividend. The model asks the oracle for a value of the type there and says
+nothing more of it; the harness answers as the device does, so that the comparison of the
+state at the end of a program stays exact. Where the divisor is not zero the oracle is not
+asked, and the answer is dropped. -/
+def divAnswer (t : DataType) : Nat := 2 ^ t.width - 1
+
 /-- The answer of the oracle that makes the assembler's choice `k` among the choices
 `cs` the launch lists: its place in the list. Nothing if the list has one choice, for
 then the oracle is not asked (`Sem.choice`). -/
@@ -1642,6 +1718,7 @@ structure Replay where
   time the instruction runs: an optimizing assembler fuses one instruction in some of
   its executions and not in others (`docs/design.md`, 8.6). For a module assembled
   without the optimizer the only choice is 0, and nothing is asked.
+* At an integer `div` it says what the device writes by zero (`divAnswer`).
 * An instruction under a guard that fails logged nothing, and no entry is used.
 
 An answer that is not asked for is dropped. -/
@@ -1704,6 +1781,7 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
               { r with log := rest }
         | _, _ => .error "the device logged fewer results than the model asks for"
     | .addMixed _ => step s [0x7fc00000] r
+    | .divInt f => step s [divAnswer f.t] r
     | .mulHalf f =>
       match Instructions.formatOf f.t with
       | some fmt =>

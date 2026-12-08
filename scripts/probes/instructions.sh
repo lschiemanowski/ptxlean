@@ -5161,6 +5161,130 @@ probe madint-guard-sat-component             ok  '@%p mad.hi.sat.s32 %vb.y, %s, 
 # the operands are checked before the guard
 probe madint-guard-not-ptx                   err '@%p mad.lo.u32 %v.y, %r, %r, %f;'
 
+## div: integer (9.7.1.9); examples in Tests/Instructions/DivInt.lean
+
+probe divint-u16                           ok  'div.u16 %h, %h, %h;'
+probe divint-u32                           ok  'div.u32 %r, %r, %r2;'
+probe divint-u64                           ok  'div.u64 %d, %d, %d;'
+probe divint-s16                           ok  'div.s16 %sh, %sh, %sh;'
+# the example of the section, `div.s32 b,n,i;`
+probe divint-s32                           ok  'div.s32 %s, %s, %s;'
+probe divint-s64                           ok  'div.s64 %bd, %d, %bd;'
+probe divint-no-type                       err 'div %r, %r, %r2;'
+probe divint-type-twice                    err 'div.u32.u32 %r, %r, %r2;'
+probe divint-two-types                     err 'div.u32.s32 %r, %r, %r2;'
+probe divint-b16                           err 'div.b16 %bh, %bh, %bh;'
+probe divint-b32                           err 'div.b32 %br, %br, %br;'
+probe divint-b64                           err 'div.b64 %bd, %bd, %bd;'
+probe divint-u8                            err 'div.u8 %b, %b, %b;'
+probe divint-s8                            err 'div.s8 %b, %b, %b;'
+probe divint-pred                          err 'div.pred %p, %p, %p2;'
+probe divint-u128                          err 'div.u128 %q, %q, %q;'
+probe divint-u16x2                         err 'div.u16x2 %br, %br, %br;'
+probe divint-s16x2                         err 'div.s16x2 %br, %br, %br;'
+probe divint-u8x4                          err 'div.u8x4 %br, %br, %br;'
+probe divint-s8x4                          err 'div.s8x4 %br, %br, %br;'
+probe divint-lo                            err 'div.lo.u32 %r, %r, %r2;'
+probe divint-hi                            err 'div.hi.s32 %s, %s, %s;'
+probe divint-wide                          err 'div.wide.u32 %d, %r, %r2;'
+probe divint-sat                           err 'div.sat.s32 %s, %s, %s;'
+probe divint-cc                            err 'div.cc.u32 %r, %r, %r2;'
+probe divint-rounded                       err 'div.rn.u32 %r, %r, %r2;'
+probe divint-rz                            err 'div.rz.s32 %s, %s, %s;'
+probe divint-full                          err 'div.full.u32 %r, %r, %r2;'
+probe divint-approx                        err 'div.approx.u32 %r, %r, %r2;'
+probe divint-ftz                           err 'div.ftz.u32 %r, %r, %r2;'
+probe divint-type-first                    err 'div.u32.rn %r, %r, %r2;'
+probe divint-integer-and-float             err 'div.u32.f32 %r, %r, %r2;'
+probe divint-float-and-integer             err 'div.f32.u32 %r, %r, %r2;'
+probe divint-rounded-integer-and-float     err 'div.rn.f32.s32 %f, %f, %f;'
+probe divint-bits-registers                ok  'div.u32 %br, %br, %r;'
+probe divint-signed-unsigned               ok  'div.s32 %r, %r, %s;'
+probe divint-unsigned-signed-16            ok  'div.u16 %sh, %bh, %h;'
+probe divint-signed-bits-64                ok  'div.s64 %d, %bd, %d;'
+probe divint-wide-destination              err 'div.u32 %d, %r, %r;'
+probe divint-wide-source                   err 'div.u64 %d, %r, %d;'
+probe divint-narrow-source                 err 'div.u32 %r, %h, %r;'
+probe divint-byte-register                 err 'div.u16 %h, %b, %h;'
+probe divint-b128-register                 err 'div.u64 %q, %d, %d;'
+probe divint-predicate-source              err 'div.u32 %r, %p, %r;'
+probe divint-float-register                err 'div.u32 %r, %f, %r;'
+probe divint-float-destination             err 'div.u32 %f, %r, %r;'
+probe divint-double-register               err 'div.u64 %d, %fd, %d;'
+probe divint-half-register                 err 'div.u16 %h, %fh, %h;'
+probe divint-half-destination              err 'div.s16 %fh, %sh, %sh;'
+# STRICTER: 5.2.1 does not make `.f16x2` compatible with an integer type (`DataType.compatible`)
+probe divint-half-pair-register            ok  'div.u32 %r, %hx, %r;'
+# STRICTER
+probe divint-half-pair-destination         ok  'div.s32 %hx, %s, %s;'
+probe divint-constants                     ok  'div.u32 %r, 7, 2;'
+probe divint-constant-first                ok  'div.s64 %d, -7, %d;'
+# the low 32 bits: `0xffffffff`
+probe divint-negative-constant             ok  'div.u32 %r, %r, -1;'
+# a constant is cut to the type: 70000 is 4464 as a `.u16`
+probe divint-constant-too-big              ok  'div.u16 %h, %h, 70000;'
+# the low 16 bits of 65536 are zero: a division by zero
+probe divint-constant-cut-to-zero          ok  'div.u16 %h, %h, 65536;'
+# a constant divisor of zero is assembled, also with a constant dividend
+probe divint-constant-zero                 ok  'div.u32 %r, %r, 0;'
+probe divint-constants-by-zero             ok  'div.s64 %d, 7, 0;'
+# the smallest signed number and -1, as constants
+probe divint-constant-overflow             ok  'div.s32 %s, -2147483648, -1;'
+probe divint-signed-constant               ok  'div.s16 %sh, 65535, %sh;'
+probe divint-warp-size                     ok  'div.u32 %r, %r, WARP_SZ;'
+probe divint-float-constant                err 'div.u32 %r, %r, 1.5;'
+probe divint-single-constant               err 'div.u32 %r, 0f3F800000, %r;'
+probe divint-double-constant               err 'div.u64 %d, 0d3FF0000000000000, %d;'
+probe divint-component-source              ok  'div.u32 %r, %v.x, %v.y;'
+probe divint-bits-component-source         ok  'div.u32 %r, %vb.x, %v.z;'
+probe divint-component-destination         ok  'div.u32 %v.w, %r, %r2;'
+probe divint-16-component                  ok  'div.u16 %vh.y, %vh.x, 7;'
+# with a 64-bit type ptxas takes no component: its `<builtin>` subroutine does not parse it
+probe divint-64-component-destination      err 'div.u64 %vd.x, %d, %d;'
+probe divint-64-component-source           err 'div.s64 %d, %d, %vd.y;'
+probe divint-64-component-dividend         err 'div.u64 %d, %vd.x, %bd;'
+probe divint-64-guard-component            err '@%p div.u64 %vd.y, %d, %d;'
+probe divint-64-u64-component-destination  err '.reg .v2 .u64 %vu; div.u64 %vu.y, %d, %d;'
+probe divint-64-u64-component-source       err '.reg .v2 .u64 %vu; div.u64 %d, %vu.x, %d;'
+probe divint-64-s64-component-source       err '.reg .v2 .s64 %vs; div.s64 %d, %d, %vs.x;'
+probe divint-64-s64-guard-component        err '.reg .v2 .s64 %vs; @!%p div.s64 %vs.x, %d, %d;'
+probe divint-bucket                        err 'div.u32 _, %r, %r;'
+probe divint-special-register              err 'div.u32 %r, %r, %laneid;'
+probe divint-not-predicate                 err 'div.u32 %r, !%p, %r;'
+probe divint-two-operands                  err 'div.u32 %r, %r;'
+probe divint-four-operands                 err 'div.u32 %r, %r, %r, %r;'
+probe divint-address-operand               err 'div.u32 %r, [%r], %r;'
+probe divint-vector-operand                err 'div.u32 %r, {%r, %r2}, %r;'
+probe divint-vector-register               err 'div.u32 %w, %w, %w;'
+probe divint-variable                      err 'div.u64 %d, %d, g;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1, 9.7.10.3)
+probe divint-variable-offset               ok  'div.u32 %r, %r, g+4;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+probe divint-function                      ok  'div.u32 %r, inc, %r;'
+# STRICTER
+probe divint-kernel                        ok  'div.u32 %r, %r, k;'
+probe divint-guard                         ok  '@%p div.u32 %r, %r, 3;'
+probe divint-guard-negated                 ok  '@!%p div.s64 %d, %d, %d;'
+probe divint-guard-component-source        ok  '@%p div.u32 %r, %v.x, %r;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/div.py`).
+probe divint-guard-component               ok  '@%p div.u32 %v.y, %r, %r2;'
+# DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
+probe divint-guard-first-component         ok  '@%p div.s32 %v.x, %r, %r2;'
+# DEVICE: D1
+probe divint-guard-16-component            ok  '@!%p div.u16 %vh.y, %h, %h;'
+# the operands are checked before the guard
+probe divint-guard-not-ptx                 err '@%p div.u32 %v.y, %f, %r;'
+# PART: floating-point `div` (9.7.3.8), an instruction no file defines yet
+probe divint-float                         ok  'div.rn.f32 %f, %f, %f;'
+# PART: floating-point `div` (9.7.3.8)
+probe divint-float-full                    ok  'div.full.f32 %f, %f, %f;'
+# PART: floating-point `div` (9.7.3.8)
+probe divint-float-approx                  ok  'div.approx.ftz.f32 %f, %f, %f;'
+# PART: floating-point `div` (9.7.3.8)
+probe divint-double                        ok  'div.rn.f64 %fd, %fd, %fd;'
+# PART: floating-point `div` (9.7.3.8), whose unit says which of its forms are PTX: this ptxas asks for a rounding modifier or `.approx`
+probe divint-float-no-rounding             err 'div.f32 %f, %f, %f;'
+
 ## min: integer (9.7.1.13); examples in Tests/Instructions/MinInt.lean
 
 probe minint-u16                           ok  'min.u16 %h, %h, %h;'

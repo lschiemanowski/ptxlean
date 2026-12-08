@@ -86,7 +86,7 @@ give "an unspecified, machine-specific value", an answer of the oracle.
 | 9.7.1.6 | `mul24` | | open | |
 | 9.7.1.7 | `mad24` | | open | |
 | 9.7.1.8 | `sad` | | open | |
-| 9.7.1.9 | `div` | | open | by zero: the oracle |
+| 9.7.1.9 | `div` | `DivInt.lean` | done | Every form is defined: the six types, the quotient rounded toward zero; by zero the oracle is asked for a value of the type; the smallest signed number divided by -1 has no defined behaviour (the `/` of C, 9.6). Against the device: random programs for the six forms, with divisors of zero, the harness answering the oracle as the device does (all ones), and without the undefined pair; `scripts/probes/div.py` for each form at every pair of sixteen edge values, every combination of signs, constants within and outside the type and a constant divisor of zero, registers of the integer and bit-size types of the size, registers a floating-point instruction wrote as dividend and divisor, guards and components, at `-O0` and `-O3`, with what the device gives by zero and for the undefined pair recorded as observations; recorded in `Tests/Instructions/DivIntVectors.lean` where the text determines the result. What `div` and `rem` share is in `DivRem.lean`. Invalid, following `ptxas`: a component of a vector register as an operand with `.u64` and `.s64`. Refused: a component of a vector register as destination under a guard (D1) |
 | 9.7.1.10 | `rem` | | open | by zero: the oracle |
 | 9.7.1.11 | `abs` | | open | |
 | 9.7.1.12 | `neg` | | open | |
