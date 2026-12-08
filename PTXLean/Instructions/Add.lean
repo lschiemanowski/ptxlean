@@ -5,52 +5,82 @@ public import PTXLean.Instructions.Common
 /-!
 # `add`, integer (9.7.1.1)
 
-**Status: pilot, defined in part.**
+```
+add.type1        d, a, b;      .type1 = { .u16, .u64, .s16, .s64 }
+add{.sat}.type2  d, a, b;      .type2 = { .u32, .u16x2, .u8x4, .s32, .s16x2, .s8x4 }
+```
 
-| Defined | Not defined (decodes as `unsupported`) |
-|---|---|
-| the types `.u16` `.u32` `.u64` `.s16` `.s32` `.s64`, and `.sat` with `.s32` and `.u32` | the packed types (from PTX 8.0 and 9.2, with target rules); `add.cc` (9.7.2.1), which is an instruction of its own |
+"Performs addition and writes the resulting value into a destination register": `d = a +
+b`, and for `.u16x2` and `.s16x2` the two half words, for `.u8x4` and `.s8x4` the four
+quarter words, of `a` and `b` are added "in parallel", `d[i] = iA[i] + iB[i]`. `.sat`
+"limits result to MININT..MAXINT (no overflow) for the size and signedness of the
+operation. Applies only to `.u32`, `.s32`, `.u16x2`, `.s16x2`, `.u8x4`, `.s8x4` types."
 
-Floating-point `add` (9.7.3.3), half-precision `add` (9.7.4.1) and mixed-precision `add`
-(9.7.5.1) are instructions of their own too, in `Instructions/AddFloat.lean`,
-`Instructions/AddHalf.lean` and `Instructions/AddMixed.lean`; the instruction set sends an
-`add` with a floating-point type, or with more than one type, there
-(`Instructions/Set.lean`).
+| Form | | Checked |
+|---|---|---|
+| `add.u16`, `.u32`, `.u64`, `.s16`, `.s32`, `.s64` | defined: the sum, cut to the type | the device: random programs, and the edges of each type in the probe |
+| `add.sat.s32` | defined: the sum of the two signed numbers, limited to the signed range | the device: random programs; the probe at the ends of the range, with registers and with a constant as either source |
+| `add.sat.s32` with two constants as sources | **refused** (`unsupported`): assembled without the optimizer, the device does not give the limited sum where the first constant is `-2^31` (`docs/deviations.md`, D14). It is refused for any two constants: what the assembler does with them was seen on some pairs only | the probe records what the device does, for 45 pairs of constants (`WARP_SZ` among them, and the 13 pairs of constants of `scripts/probes/add-sat-constants.py`, which found D14); it gives another value than the limited sum for 11 of the 12 whose first constant is `-2^31` or 2147483648 (not with 0 as the second) |
+| `add.sat.u32` | defined: the sum of the two unsigned numbers, limited to `2^32 - 1`; with two constants too | the device, with the target `sm_120f`: the probe |
+| `add.u16x2`, `add.s16x2` | defined: each half word the sum of the two, cut to 16 bits, with no carry from one into the next | the device: random programs, and the probe |
+| `add.sat.u16x2`, `add.sat.s16x2` | defined: each half word the sum, limited to 0..0xffff, or to -0x8000..0x7fff for the signed type | the device, with the target `sm_120f`: the probe |
+| `add.u8x4`, `add.s8x4` | defined: each quarter word the sum of the two, cut to 8 bits, with no carry from one into the next | the device, with the target `sm_120f`: the probe |
+| `add.sat.u8x4`, `add.sat.s8x4` | defined: each quarter word the sum, limited to 0..0xff, or to -0x80..0x7f for the signed type | the device, with the target `sm_120f`: the probe |
+| any of them under a guard, with a component of a vector register as destination | **refused** (`unsupported`), as for `mov`: a guarded write to a component is what the core does not trust (`Sem.guardSafe`; `docs/deviations.md`, D1). Seen for `add`: where the guard is false, the second component of a `.v2` register gets the value of the first. The first component keeps its value, as the spec says, and is refused with the others | the probe records what the device does with the first and the second component, for all sixteen forms |
+| any form with `.sat`, with a component of a vector register as destination | **refused** (`unsupported`): without a guard the device does not limit the sum (`docs/deviations.md`, D2). Seen for the first and the second component of a `.v2` register, for all six forms with `.sat`: the sum, or that of each element, is cut to its width as without `.sat`. Under a guard that holds, the same instructions give the limited sum; under a guard they are refused for D1 all the same | the probe records what the device does, without a guard and under a guard that holds and one that does not |
 
-**`.sat`** "limits result to MININT..MAXINT (no overflow) for the size and signedness of
-the operation": for `.s32` the sum of the two signed numbers limited to the signed range,
-for `.u32` the sum of the two unsigned numbers limited to `2^32 - 1`. `add.sat.u32` is from
-PTX 9.2 and "supported on following family-specific architectures: `sm_107f` or higher in
-the same family, `sm_120f` or higher in the same family"; the form names the feature
-`add.sat.u32` for the feature table.
+The probe is `scripts/probes/add.py`, run on an RTX 5090 with the module assembled by
+`ptxas -O0`. It compares the device with the section as read in Python, not with the
+model. What the device gives for the cases whose form the model defines (3,886 pairs of
+sources; not the cases under a guard that is false, and not the refused forms) is written
+by `scripts/probes/add-int-vectors.py` into `Tests/Instructions/AddIntVectors.lean`, where
+`value` is checked against every row; `Tests/Instructions/Add.lean` has examples chosen by
+hand. Random programs are those of `lake exe instrfuzz`, which has the six scalar types,
+`.u16x2`, `.s16x2` and `add.sat.s32`; the other forms with `.sat` and the packed types of
+four quarter words need a family-specific target, which the fuzzer's module does not have.
+A source in a `.b32` or `.b64` register that a floating-point instruction wrote is read as
+its bits, which the probe shows for each form (for `shl.b64` the assembler converts such a
+register, `docs/deviations.md`, D17).
 
-Follows `ptxas` where it is narrower than the text of the spec: the bit bucket is not a
-destination, a special register is not a source, and `.sat` goes only with `.s32` and
-`.u32`.
+**Versions and targets.** The instruction "Introduced in PTX ISA version 1.0", "Supported
+on all target architectures"; "add.u16x2 and add.s16x2 introduced in PTX ISA version 8.0",
+"require sm_90 or higher"; "add{.sat}.u8x4, add{.sat}.s8x4, add.sat.u16x2, add.sat.s16x2
+and add.sat.u32 introduced in PTX ISA version 9.2" and "supported on following
+family-specific architectures: sm_107f or higher in the same family, sm_120f or higher in
+the same family". A form names the feature `add.u16x2`, `add.s16x2`, `add.u8x4` or
+`add.s8x4` for a packed type, `add.sat.u16x2` or `add.sat.s16x2` for `.sat` with one of two
+half words, and `add.sat.u32` for that form, for the feature table
+(`Instructions/Features.lean`). `ptxas` gives the same verdict as the section on each of
+these forms under the sixteen pairs of version and target the probe asks, from PTX 7.8 with
+`sm_90` to PTX 9.2 with `sm_121f`; `sm_107f` it does not know, so that clause is from the
+spec only.
 
-The forms that are not defined are checked for what makes them invalid all the same: the
-modifiers that go with the type, and operands that fit it. An operand of a packed type is
-a `.b32` register; `add.cc` takes the operands of integer `add`.
+**Where this follows `ptxas`, which is narrower than the text of the section**: the bit
+bucket is not a destination, and an operand of a packed type is a register and not a
+constant (the section says only that it has the type `.b32`). A special register is not a
+source either, which the spec says itself: special registers are "accessed through mov or
+cvt instructions" (chapter 10). That `.sat` goes with the types of `.type2` only is the
+section's, in its syntax and in its notes, and `ptxas` has it so too.
 
-Not defined because the device does not do what the spec says (`docs/deviations.md`):
+**Where this follows the spec, and `ptxas` takes more**: `.sat` twice; `.pred` as a
+modifier; the name of a device function or of the kernel, or a variable with an offset, as
+a source; and an `.f16x2` register as an operand of a packed type, where the section has
+`.b32`. Each is a probe of `scripts/probes/instructions.sh` marked `STRICTER`, or a mark of
+the sweep (`units/9.7.1.1.marks`). What `ptxas` makes of these forms was not looked at.
 
-* D1: an `add` under a guard whose destination is a component of a vector register;
-* D2: `add.sat.s32` or `add.sat.u32` with a component of a vector register as
-  destination;
-* D14: `add.sat.s32` with two constants as sources. Assembled without the optimizer, the
-  device does not give the limited sum where the first constant is `-2^31`. The form is
-  not defined for any two constants: what the assembler does with them was seen on some
-  pairs only. With a register as either source the device does what the spec says.
+**The other instructions with this opcode.** `add.cc` (9.7.2.1) is decoded by
+`Instructions/Addc.lean`; floating-point `add` (9.7.3.3), half-precision `add` (9.7.4.1)
+and mixed-precision `add` (9.7.5.1) by `Instructions/AddFloat.lean`,
+`Instructions/AddHalf.lean` and `Instructions/AddMixed.lean`: the instruction set sends an
+`add` with `.cc`, with a floating-point type, or with more than one type, there first
+(`Instructions/Set.lean`). What this decoder still says of such forms is not reached
+through the instruction set.
 
 The model is of a module assembled without the optimizer (`docs/design.md`, 9.1). With the
 optimizer on, `ptxas` merges an `add` of a constant into an `add.sat` with a constant that
 follows it, and the result is limited where the spec does not limit it, or the other way
-round (`docs/deviations.md`, D10).
-
-Checked: the decoder against `ptxas` (`scripts/probes/instructions.sh`, with an example
-for each probe in `Tests/Instructions/Add.lean`); the program against an RTX 5090 on
-random programs (`lake exe instrfuzz`); `add.sat.u32` on that device with the targets
-`sm_120a` and `sm_120f` (`scripts/probes/add-sat-u32.ptx`).
+round (`docs/deviations.md`, D10); and it gives the limited sum of two constants where
+`ptxas -O0` does not (D14).
 -/
 
 @[expose] public section
@@ -109,7 +139,7 @@ def parse (i : LInstr) : Except DecodeError Form :=
     match typeMods, i.operands.mapM atom? with
     | [name], some [dst, a, b] =>
       if packed.contains name then
-        -- The packed integer types: not defined, and the operands are `.b32` registers.
+        -- The packed integer types, whose operands are `.b32` registers.
         match DataType.ofName? name with
         | none   => invalid "add: not a type"
         | some t =>
@@ -117,8 +147,13 @@ def parse (i : LInstr) : Except DecodeError Form :=
             invalid "add: a modifier that does not go with a packed type"
           else if !([dst, a, b].all isRegister && Sem.canWrite t dst && Sem.canRead t a &&
               Sem.canRead t b) then
+            -- "Operands d, a and b have type `.b32`": registers, as `ptxas` has it.
             invalid "add: an operand does not fit the type"
-          else unsupported "add: the packed types"
+          else if i.guarded && !Sem.guardSafe dst then
+            unsupported "add: a guarded write to a component of a vector register"
+          else if sat && !Sem.guardSafe dst then
+            unsupported "add.sat: a component of a vector register as destination"
+          else .ok ⟨t, sat, dst, a, b⟩
       else if halves.contains name then
         -- Half precision (9.7.4.1), which `Instructions/AddHalf.lean` decodes.
         unsupported "add: half-precision addition"
@@ -161,9 +196,24 @@ def decode (i : LInstr) : Except DecodeError Form := (parse i).bind (checked For
 families). -/
 def satU32Feature : Feature := ⟨"add.sat.u32"⟩
 
-/-- What the form needs to be available: its type, and for `add.sat.u32` that form. -/
+/-- The packed types of `add`, as types. -/
+def packedTypes : List DataType := [.u16x2, .s16x2, .u8x4, .s8x4]
+
+/-- The feature of a packed type, with `.sat` or without: `add.u16x2` and `add.s16x2` ("PTX
+ISA version 8.0", "require `sm_90` or higher"), `add.u8x4` and `add.s8x4` (`add{.sat}.u8x4`
+and `add{.sat}.s8x4`: PTX 9.2, `sm_107f` and `sm_120f` and higher in their families). -/
+def packedFeature (t : DataType) : Feature := ⟨"add." ++ (t.name?.getD "")⟩
+
+/-- The feature of `.sat` with a packed type of two half words: `add.sat.u16x2` and
+`add.sat.s16x2` (PTX 9.2, `sm_107f` and `sm_120f` and higher in their families). -/
+def satPackedFeature (t : DataType) : Feature := ⟨"add.sat." ++ (t.name?.getD "")⟩
+
+/-- What the form needs to be available: its type; for `add.sat.u32` that form; for a packed
+type that type with the opcode, and for `.sat` with `.u16x2` or `.s16x2` that form too. -/
 def features (f : Form) : List Feature :=
-  f.t.feature?.toList ++ (if f.sat && f.t == .u32 then [satU32Feature] else [])
+  f.t.feature?.toList ++ (if f.sat && f.t == .u32 then [satU32Feature] else []) ++
+    (if packedTypes.contains f.t then [packedFeature f.t] else []) ++
+    (if f.sat && (f.t == .u16x2 || f.t == .s16x2) then [satPackedFeature f.t] else [])
 
 /-- The sum of two signed numbers of `w` bits, limited to the range of the type (`.sat`). -/
 def satAdd {w : Nat} (x y : BitVec w) : BitVec w :=
@@ -175,10 +225,17 @@ def satAdd {w : Nat} (x y : BitVec w) : BitVec w :=
 def satAddU {w : Nat} (x y : BitVec w) : BitVec w :=
   BitVec.ofNat w (min (2 ^ w - 1) (x.toNat + y.toNat))
 
+/-- The sum of two numbers of `w` bits: cut to `w` bits, or with `.sat` limited to the range
+of `w` bits, signed or unsigned. -/
+def sum (signed sat : Bool) {w : Nat} (x y : BitVec w) : BitVec w :=
+  if sat then (if signed then satAdd x y else satAddU x y) else x + y
+
 /-- The result of the form for two operands: the sum, cut to the width of the type, or
-with `.sat` limited to its range, signed or unsigned as the type is. -/
+with `.sat` limited to its range, signed or unsigned as the type is; for a packed type the
+sum of each pair of elements, with no carry from one element into the next. -/
 def value (f : Form) (x y : BitVec f.t.width) : BitVec f.t.width :=
-  if f.sat then (if f.t.elem.isSignedInt then satAdd x y else satAddU x y) else x + y
+  if f.t.isScalar then sum f.t.elem.isSignedInt f.sat x y
+  else f.t.pack fun k => sum f.t.elem.isSignedInt f.sat (f.t.lane x k) (f.t.lane y k)
 
 def exec (f : Form) : Prog Eff Control := do
   let x ← Sem.read f.t f.a

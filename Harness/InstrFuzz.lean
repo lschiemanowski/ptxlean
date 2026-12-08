@@ -298,11 +298,21 @@ def genMov (pool : Pool) : Gen Stmt := do
     else (·.atom) <$> pick special
   return ins "mov" [typeName t] [dst.atom, src] (← genGuard pool dst)
 
+/-- Integer `add` (9.7.1.1): the six scalar types, `.u16x2` and `.s16x2`, and `.sat` with
+`.s32`, before the type or after it. With a scalar type the sources are registers of any
+integer or bit-size type of the size of the instruction type, components of the vector
+register among them (with `.u32` and `.s32`), and one time in three a constant: an edge of
+a type or any integer, negated at times, of which the instruction reads the low bits; with
+a packed type they are `.b32` registers, and no constant. `.sat` gets no component of a
+vector register as destination, and not two constants (`docs/deviations.md`, D2 and D14).
+`add.sat.u32`, `.sat` with a packed type, `.u8x4` and `.s8x4` are not generated: they need
+a family-specific target, which the module does not have (`scripts/probes/add.py` runs
+them). -/
 def genAdd (pool : Pool) : Gen Stmt := do
-  let t ← pick Instructions.Add.types
+  let t ← pick (Instructions.Add.types ++ [u16x2, s16x2])
   let fits := pool.places.filter fun p => t.accepts p.type
   let operand : Gen Atom := do
-    if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> genInt
+    if !t.isScalar || (← chance 2 3) then (·.atom) <$> pick fits else .imm <$> genInt
   let dst ← pick fits
   -- `.sat` with a component as destination is not defined.
   let sat ← if t == s32 && !isComponent dst then chance 1 3 else pure false

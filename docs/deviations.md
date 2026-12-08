@@ -57,6 +57,15 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     difference is written, and a scalar destination keeps its value where the guard is
     false. So does `v.x`, for the same eight types: the first component is not
     overwritten.
+  - integer `add` (2026-12-08, with `ptxas -O0` and with the optimizer on):
+    `@q add.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for each of the sixteen forms (`.u16`, `.u32`,
+    `.u64`, `.s16`, `.s32`, `.s64`, `.u16x2`, `.s16x2`, `.u8x4`, `.s8x4`, and `.sat` with
+    `.u32`, `.s32` and the four packed types) with a `.v2` register of the type, or of
+    `.b32` for a packed type (the target `sm_120f` for the forms that need it). With the
+    guard true the sum is written to `v.y` and to `v.x`, with the other component kept, and
+    with the guard false `v.x` keeps its value. A scalar destination keeps its value where
+    the guard is false, also where it is the first source. A `.v4` register was not run in
+    this probe.
   - integer `mul` (2026-12-07, with `ptxas -O0` and with the optimizer on):
     `@q mul.mode.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for each of
     the sixteen forms (`.hi` and `.lo` with `.u16`, `.u32`, `.u64`, `.s16`, `.s32`, `.s64`,
@@ -227,7 +236,8 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   the same two names. For integer `abs`: `scripts/probes/abs.py`, the cases of
   the same two names. For integer `neg`: `scripts/probes/neg.py`, the cases of
   the same two names. For integer `min`: `scripts/probes/min.py`, the cases of
-  the same two names. For integer `max`: `scripts/probes/max.py`, the cases of
+  the same two names. For integer `add`: `scripts/probes/add.py`, the cases of the same two
+  names. For integer `max`: `scripts/probes/max.py`, the cases of
   the same two names. For `popc`: `scripts/probes/popc.py`, the cases of the same two names. For `clz`: `scripts/probes/clz.py`, the cases of the same two
   names. For `selp`: `scripts/probes/selp.py`, the cases of the same
   two names. For `and`: `scripts/probes/and.py`, the
@@ -273,6 +283,19 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     as destination every one of these gives the same as with `x.y`: the first component is
     not limited either. The third and the fourth component of a `.v4` register were not
     written.
+  - `add.sat` with a packed type (2026-12-08, with `ptxas -O0` and with the optimizer on,
+    the target `sm_120f`, a `.v2 .b32` register): `add.sat.u16x2 x.y, a, b` with `a` = `0xcafef00d` and `b` =
+    `0x80000003` gives `0x4afef010`, the two sums cut to 16 bits, where a scalar destination
+    gives `0xfffff010`; with `a` = `b` = `0xffffffff` it gives `0xfffefffe`, where the
+    limited sum is `0xffffffff`. The same `a` and `b` give `0x4afef010` for
+    `add.sat.s16x2`, `add.sat.u8x4` and `add.sat.s8x4` too, and `0xfefefefe` for two
+    `0xffffffff` with `add.sat.u8x4`: each element is cut to its width as without `.sat`.
+    With `x.x` as destination every one of these gives the same as with `x.y`, and so do
+    `add.sat.s32` and `add.sat.u32` (`0x4afef010`, and `0xfffffffe` for two `0xffffffff`).
+    This is without a guard. Under a guard that holds, `@p add.sat.u16x2 x.y, a, b` with
+    the same `a` and `b` gives `0xfffff010`, the limited sum, and so does each of the six
+    forms with `.sat`, with `x.y` and with `x.x` as destination (the decoder refuses a guard
+    with a component as destination for D1 all the same).
   - `mad.hi.sat.s32` (2026-12-08, with `ptxas -O0` and with the optimizer on; `.sat`
     "limits result to MININT..MAXINT (no overflow) for the size of the operation", 9.7.1.4,
     and the result is `t<63..32> + c`): `mad.hi.sat.s32 x.y, a, b, c` with `a` = `b` =
@@ -292,7 +315,8 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   `lake exe instrfuzz`, program 4158 of that day. For `sub`: `scripts/probes/sub.py`, the
   cases `sub.sat. ... to a component` and `to the first component`. For `mad`:
   `scripts/probes/mad.py`, the cases `mad.hi.sat.s32 ... to a component` and
-  `... to the first component` listed under D2 in its `DEVIATES`.
+  `... to the first component` listed under D2 in its `DEVIATES`. For `add`, with every
+  form of `.sat`: `scripts/probes/add.py`, the cases listed under D2 in its `DEVIATES`.
 - **Core.** Not defined: the decoders of `add`, of `sub` and of `cvt` answer
   `unsupported`, for `.sat` with a component as destination whatever the types, and the
   decoder of integer `mad` for `mad.hi.sat.s32` with a component as destination, with a
@@ -574,8 +598,17 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   other instructions with `.sat` on constants, but `sub.sat.s32`: that gives the limited
   difference for every pair of 11 constants, `-2^31` and `2^31 - 1` among them
   (2026-12-07, `scripts/probes/sub.py`), and is defined for two constants.
+  - (2026-12-08, `scripts/probes/add.py`, with `ptxas -O0`) The first constant written as
+    `2147483648`, whose low 32 bits are `-2^31`, gives the same: `7fffffff` with `-1`, `5`
+    and `4294967295` as the second, and 0 with `2147483648`. Of the 45 pairs of constants
+    the probe has for `add.sat.s32` (`WARP_SZ` among them, and the 13 pairs of
+    constants of `scripts/probes/add-sat-constants.py`), 12 have `-2^31` or `2147483648` as the first
+    constant: 11 of them give another value than the limited sum, and the one with 0 as the
+    second gives it. The other 33, and the same 45 pairs with `add.sat.u32`, give the
+    limited sum. With the optimizer on all 45 give it.
 - **Reproduce.** `scripts/probes/add-sat-constants.py`, 20 pairs at `-O0` and `-O3`. Found
-  by `lake exe instrfuzz`, program 217 of seed 31.
+  by `lake exe instrfuzz`, program 217 of seed 31. `scripts/probes/add.py`, the cases
+  listed under D14 in its `DEVIATES`.
 - **Core.** `add.sat.s32` with two constants as sources is not defined, for any two
   constants: what the assembler makes of them was seen on some pairs only, and such an
   instruction is a constant. With a register as either source, and for `.u32`, it is

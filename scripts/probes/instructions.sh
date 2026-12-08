@@ -458,26 +458,55 @@ probet addh-f16-register-only            ok  sm_52 'mov.b16 %bh, %fh;'
 TARGET=sm_80 probe addh-bf16-target      err 'add.bf16 %bh, %bh, %bh;'
 TARGET=sm_86 probe addh-bf16x2-target    err 'add.bf16x2 %br, %br, %br;'
 
-## add: the packed integer types, not defined; more under add above (add.cc is under add.cc and addc)
-# PART
+## add: the packed integer types (9.7.1.1); more under add above (add.cc is under add.cc and addc)
 probe addp-s16x2                         ok  'add.s16x2 %br, %br, %br;'
-# PART
 TARGET=sm_120f probe addp-u8x4           ok  'add.u8x4 %br, %br, %br;'
-# PART
+TARGET=sm_120f probe addp-s8x4           ok  'add.s8x4 %br, %br, %br;'
 TARGET=sm_120f probe addp-sat            ok  'add.sat.u16x2 %br, %br, %br;'
+TARGET=sm_120f probe addp-sat-s16x2      ok  'add.sat.s16x2 %br, %br, %br;'
+TARGET=sm_120f probe addp-sat-u8x4       ok  'add.sat.u8x4 %br, %br, %br;'
+TARGET=sm_120f probe addp-sat-s8x4       ok  'add.sat.s8x4 %br, %br, %br;'
+# the example of the section, with `.sat` after the type
+TARGET=sm_120f probe addp-s8x4-sat       ok  'add.s8x4.sat %br, %br, %br;'
+TARGET=sm_120f probe addp-u16x2-sat      ok  'add.u16x2.sat %br, %br, %br;'
+# TARGET: the decoder accepts them, and the feature table decides: `.u16x2` and `.s16x2`
+# need sm_90; `.sat` with them, and `.u8x4` and `.s8x4`, sm_107f or sm_120f and higher in
+# their families
+TARGET=sm_89 probe addp-u16x2-target     err 'add.u16x2 %br, %br, %br;'
+probe addp-sat-base-target               err 'add.sat.s16x2 %br, %br, %br;'
+probe addp-s8x4-base-target              err 'add.s8x4 %br, %br, %br;'
+TARGET=sm_100f probe addp-u8x4-other-family err 'add.u8x4 %br, %br, %br;'
 # the operands of a packed type are `.b32` registers
 probe addp-u32-register                  err 'add.u16x2 %r, %r, %r2;'
+probe addp-s32-register                  err 'add.s16x2 %s, %s, %s;'
+probe addp-u32-destination               err 'add.u16x2 %r, %br, %br;'
+TARGET=sm_120f probe addp-u32-register-x4 err 'add.u8x4 %r, %r, %r2;'
 probe addp-single-register               err 'add.u16x2 %br, %f, %br;'
 probe addp-narrow                        err 'add.u16x2 %br, %bh, %br;'
+probe addp-wide                          err 'add.u16x2 %br, %bd, %br;'
 probe addp-constant                      err 'add.u16x2 %br, %br, 1;'
-# PART
+TARGET=sm_120f probe addp-constant-x4    err 'add.s8x4 %br, 1, %br;'
 probe addp-component                     ok  'add.u16x2 %vb.x, %vb.y, %br;'
 probe addp-integer-component             err 'add.u16x2 %br, %v.x, %v.y;'
 probe addp-bucket                        err 'add.u16x2 _, %br, %br;'
+probe addp-special-register              err 'add.u16x2 %br, %laneid, %br;'
 probe addp-rounded                       err 'add.rn.u16x2 %br, %br, %br;'
+probe addp-ftz                           err 'add.ftz.s16x2 %br, %br, %br;'
 probe addp-cc                            err 'add.cc.u16x2 %br, %br, %br;'
-# PART
+probe addp-two-types                     err 'add.u16x2.u32 %br, %br, %br;'
+# STRICTER: the syntax of the spec has `.sat` once
+TARGET=sm_120f probe addp-sat-twice      ok  'add.sat.sat.u8x4 %br, %br, %br;'
+# STRICTER: "operands d, a and b have type .b32"; ptxas takes an `.f16x2` register
+probe addp-f16x2-register                ok  'add.u16x2 %hx, %hx, %hx;'
 probe addp-guard                         ok  '@%p add.u16x2 %br, %br, %br;'
+TARGET=sm_120f probe addp-guard-sat      ok  '@!%p add.sat.s8x4 %br, %br, %br;'
+# DEVICE: D1
+probe addp-guard-component               ok  '@%p add.u16x2 %vb.y, %br, %br;'
+# refused with the other components (Sem.guardSafe), though the device keeps its value
+TARGET=sm_120f probe addp-guard-first-component ok '@%p add.s8x4 %vb.x, %br, %br;'
+# DEVICE: D2
+TARGET=sm_120f probe addp-sat-component  ok  'add.sat.u16x2 %vb.y, %br, %br;'
+TARGET=sm_120f probe addp-sat-first-component ok 'add.sat.s8x4 %vb.x, %br, %br;'
 
 ## mov: more forms, valid and malformed
 
