@@ -631,6 +631,37 @@ if `p * p` is below `x`. -/
 def rootCut (x : Rat) (p : Rat) : Ordering :=
   if p * p < x then .lt else if p * p = x then .eq else .gt
 
+/-! ## Results within some units of a rounded result
+
+"The maximum ulp error is 2 ulp from correctly rounded result" (`ex2.approx.f32`, 9.7.3.21)
+measures from a value of the format, the correctly rounded result, and not from the exact
+value: `withinUlpsOf` takes that value, which can also be a zero or an infinity. For a
+number it is `withinUlps` (with `.ftz`, `withinUlpsFtz`) with the number as the exact value,
+so the unit is the larger of the one at it and the one at the result. The other edges:
+
+* an infinity counts as the power of two above the largest number (`beyond`), with its
+  sign, as in `withinUlps`;
+* a zero is within the bound of a zero of the same sign, and, without `.ftz`, so is a
+  number of that sign at most `k` times the smallest subnormal number: the numbers within
+  `k` units of the zero, whose unit is that of the lowest binade; with `.ftz` no such
+  number is a result;
+* a NaN is within the bound only of a NaN. -/
+
+/-- `r` is within `k` units in the last place of `c`, a value already rounded to the format;
+with `ftz` no result is below the smallest normal number. -/
+def withinUlpsOf (fmt : FloatFormat) (k : Nat) (ftz : Bool) : FVal → FVal → Bool
+  | .nan, r      => r.isNaN
+  | .finite c, r => if ftz then withinUlpsFtz fmt k c r else withinUlps fmt k c r
+  | .inf neg, r  =>
+    let q := if neg then -beyond fmt else beyond fmt
+    if ftz then withinUlpsFtz fmt k q r else withinUlps fmt k q r
+  | .zero neg, r =>
+    match r with
+    | .zero n   => n == neg
+    | .finite x =>
+      !ftz && decide (x < 0) == neg && decide (x.abs ≤ k * pow2 (fmt.emin - fmt.manBits))
+    | _         => false
+
 end Instructions
 
 end PTX
