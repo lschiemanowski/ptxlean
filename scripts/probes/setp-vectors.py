@@ -14,7 +14,8 @@ read as the core reads one (`Const.toBits?`), and the two results computed by
 
 Left out are the cases the model does not define (`docs/deviations.md`, D4: a constant third
 source that is not zero and whose low 32 bits are zero; the same register as both
-destinations, of which the section does not say what it holds), those under a guard that
+destinations, of which the section does not say what it holds; a single-precision constant
+with `.f64`, which `ptxas` takes and the spec does not have), those under a guard that
 does not hold, where the instruction is not executed, and those with the bit bucket alone,
 where it writes nothing. The model defines the guarded ones: nothing is written. They are
 not rows here, and `scripts/probes/setp.py` compares them with the spec. A row does not say
@@ -156,7 +157,7 @@ def main():
     rows = {}
     for k, (p, q) in probe.observe():
         n = probe.name(k)
-        if not probe.holds_guard(k) or k["dst"] in ("same", "_") or n in probe.DEVIATES:
+        if not probe.holds_guard(k) or k["dst"] in ("same", "_") or n in probe.DEVIATES or k["wider"]:
             continue
         wp = k["dst"] in ("p", "pq", "p_")
         wq = k["dst"] in ("pq", "_q")

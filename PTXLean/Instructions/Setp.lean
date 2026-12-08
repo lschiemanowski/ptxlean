@@ -28,10 +28,10 @@ operand": `t = (a CmpOp b) ? 1 : 0; p = BoolOp(t, c); q = BoolOp(!t, c)`. "The s
 | `.s16`, `.s32`, `.s64` with `eq`, `ne`, `lt`, `le`, `gt`, `ge` | defined: the comparison of the two signed numbers | the same, for each of the eighteen forms |
 | `.f32` (with `.ftz` and without) and `.f64` with the fourteen floating-point comparisons | defined: the comparison of the values the bits stand for; with `.ftz` a subnormal operand is a zero of its sign | the device: random programs, and the probe with every pair of nineteen edges of the type, for each of the forty-two forms |
 | any of these with `.and`, `.or`, `.xor` and a third source `c` or `!c` | defined: `p = BoolOp(t, c)`, `q = BoolOp(!t, c)` | the device: random programs, and the probe with each operator, a comparison that holds and one that does not, `c` true and false, complemented, a constant, and either destination itself |
-| one destination, the pair `p\|q`, `p\|_`, `_\|q`, `_` | defined: `p` gets the first result, `q` the second, the bit bucket nothing | the device: random programs, and the probe, which reads both predicate registers after each case |
+| one destination, the pair `p\|q`, `p\|_`, `_\|q`, `_` | defined: `p` gets the first result, `q` the second, the bit bucket nothing | the device: random programs for `p`, `p\|q`, `p\|_` and `_\|q`, and the probe for all five, which reads both predicate registers after each case; the bit bucket alone only the probe (the generator does not write it, and the vectors leave it out: nothing is written) |
 | any of them under a guard | defined (the core skips an instruction whose guard does not hold) | the probe: a guard that holds and one that does not, also negated |
 | a constant third source that is not zero and whose low 32 bits are zero (`0x100000000`) | **refused** (`unsupported`): the spec reads it as true (4.5.3), the device as false (`docs/deviations.md`, D4) | the probe records what the device gives for five such constants with each operator |
-| the same register as both destinations (`p\|p`) | **refused** (`unsupported`): the section does not say which of the two results the register holds. `ptxas` takes it without a warning, and the device gives the register the first result | the probe records what the device gives, for nine cases |
+| the same register as both destinations (`p\|p`) | **refused** (`unsupported`) as a form, whatever the operands: the section does not say which of the two results the register holds. It is refused also where the two results are equal (`setp.eq.or.u32 %p\|%p, %r, %r, 1`, both true). `ptxas` takes it without a warning. Seen on the device, of a form that is not defined: the register gets the first result, `BoolOp(t, c)`, also where that is neither the bare comparison nor the second result (`setp.lt.xor.u32 %p\|%p, a, b, 1` with `a < b` gives false) | the probe records what the device gives, for thirteen cases |
 | a guard with the bit bucket as first destination (`@g setp.lt.u32 _, a, b`, `@g setp.lt.u32 _\|q, a, b`) | **refused** (`unsupported`): `ptxas` crashes on it (`docs/deviations.md`, A11), so no program with it reaches a device | `ptxas` (`scripts/probes/instructions.sh`) |
 | `.f16`, `.f16x2`, `.bf16`, `.bf16x2` | **not defined** (`unsupported`): half-precision `setp` is section 9.7.8.2, a unit of its own. Its forms are told apart from what is not PTX all the same: the floating-point comparisons only, `.ftz` with `.f16` and `.f16x2` only, registers of the type as sources, one destination for a scalar type and the pair for a type with two lanes, and the modifiers in the order of its syntax, which is that of this section | `ptxas` |
 
@@ -81,13 +81,17 @@ it is not PTX: the sink symbol stands for "any one of the destination operands",
 **Where this follows the spec, and `ptxas` takes more**: the modifiers in another order
 (`setp.u32.eq`, `setp.ftz.lt.f32`, `setp.lt.f32.ftz`, `setp.and.lt.u32`,
 `setp.lt.u32.and`, `setp.lt.ftz.and.f32`); `.pred` among the modifiers, once or twice and
-anywhere (`setp.eq.pred.u32`); the address of a variable with an offset (`g+4`) and the name
+anywhere (`setp.eq.pred.u32`, `setp.pred.eq.u32`, `setp.eq.u32.pred`,
+`setp.eq.pred.pred.u32`); the address of a variable with an offset (`g+4`) and the name
 of a device function or of the kernel as `a` or `b`, which the spec gives to the memory
 instructions, to `call` and to `mov` (6.4.1, 6.4.4); and a single-precision constant
-(`0f3f800000`) where `.f64` is expected, which `ptxas` zero-extends to a double and so does
-not read as the number it stands for. Each is a probe of
+(`0f3f800000`) where `.f64` is expected, which the device then compares as its 32 bits
+zero-extended, a subnormal double, and not as the number it stands for:
+`setp.eq.f64 p|q, x, 0f3F800000` holds for `x` with the bits `0x000000003F800000` and not for
+`x` 1.0, and the same with `0f3F000000` and 0.5 (the probe, four cases). Each is a probe of
 `scripts/probes/instructions.sh` marked `STRICTER`, and those the sweep tries are marks of
-it (`units/9.7.7.2.marks`). What `ptxas` makes of these forms was not looked at.
+it (`units/9.7.7.2.marks`). What the device does with the other forms of this list was not
+looked at.
 
 **Where this follows `ptxas`, which is narrower than the text of the section**: nowhere
 this unit found. A special register is not a source, which the spec says itself: special
@@ -103,6 +107,13 @@ double is rounded to a single for `.f32`, and a NaN stays a NaN).
 
 **What the probe ran.** `scripts/probes/setp.py`, on an RTX 5090 with the module assembled
 by `ptxas -O0`, compares the device with the section as read in Python, not with the model.
+It reads both predicate registers `p` and `q` after each case. Before the case each is set
+to the complement of what the section gives for it, so that a write shows, and so does a
+missing one; except where a destination is also the third source, where the value before
+is the complement of the bare comparison for `p` and the comparison for `q`, and the result
+can equal it (`setp.lt.and.u32 p|q, a, b, p` with `a < b` starts with `p` false and gives
+false). For each operator, with `p` as `c` and with `q` as `c`, four of the eight cases
+show the write to `p` and four the write to `q`.
 For each of the ninety-six forms without a Boolean operator (each comparison with each
 type it goes with, and `.ftz` with `.f32`), every pair of the edges of the type as `a` and
 `b` from registers: for an integer type of `n` bits 0, 1, 2, `2^(n-1) - 1`, `2^(n-1)`,
@@ -111,8 +122,8 @@ comparison differ; for `.f32` and `.f64` both zeros, 1, -1, 2, the smallest and 
 subnormal number of either sign, the smallest normal number of either sign, the largest
 finite number of either sign, both infinities, a quiet NaN of either sign and a signalling
 NaN of either sign. Each Boolean operator with eight pairs of sources for seven forms of six
-types, for which the comparison holds and for which it does not, with `c` a register that is true or false, its complement, `p` or `q`
-itself, and twelve constants (those of `scripts/probes/pred-const.ptx`); the destinations
+types, for which the comparison holds and for which it does not, with `c` a register that
+is true or false, its complement, `p` or `q` itself, and twelve constants (those of `scripts/probes/pred-const.ptx`); the destinations
 `p`, `p|q`, `p|_`, `_|q` and `_`, reading both predicate registers after each case, so that
 a destination that is not named shows that it kept its value; a guard that holds, one that
 does not, and both negated; integer constants as `a` and `b` within the type and beyond it,
@@ -121,9 +132,11 @@ them NaNs, a signalling double NaN for `.f32`, a subnormal number, an infinity, 
 below the smallest single, and one that is the smallest subnormal single), with `.ftz` and
 without; registers of the other types of the
 size as sources, and components of a `.v2` register; the same register as both
-destinations; and the two examples of the section. That is 19,724 cases, and the device
-gives what the section says for every one but the fifteen of D4; for the nine of `p|p`, of
-which the section says nothing, it gives the register the first result. With the optimizer
+destinations; a single-precision constant with `.f64`; and the two examples of the section.
+That is 19,732 cases, and the device gives what the section says for every one but the
+fifteen of D4; for the thirteen of `p|p`, of which the section says nothing, it gives the
+register the first result; for the four of `0f` with `.f64` it compares the constant's bits
+zero-extended. With the optimizer
 on (`setp.py -O3`) it gives the same. `scripts/probes/setp-vectors.py` writes what the
 device gives into `Tests/Instructions/SetpVectors.lean` for the cases in which the
 instruction is executed and whose form the model defines: 19,010 rows, each a pair of
@@ -134,8 +147,8 @@ of `setp` in `scripts/probes/instructions.sh`.
 **Random programs** are those of `lake exe instrfuzz`, whose generator `genSetp` has every
 type and every comparison that goes with it, registers, components of the `.v4 .u32`
 register and constants as sources (the floating-point ones among them NaNs, infinities,
-zeros and subnormal numbers), one destination, the pair and the bit bucket first and
-second, a Boolean operator with a predicate register, its complement or a constant, `.ftz`,
+zeros and subnormal numbers), one destination, the pair, and the bit bucket first and
+second (not the bit bucket alone), a Boolean operator with a predicate register, its complement or a constant, `.ftz`,
 and guards. Not generated, because not defined: the same register as both destinations, a
 guard with the bit bucket first, and the constants of D4. A program does not record whether
 a guard held, so these programs do not show that a guard that does not hold was compared;

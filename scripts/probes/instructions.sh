@@ -924,6 +924,8 @@ probe setp-pred-mod                ok  'setp.eq.pred.u32 %p, %r, %r2;'
 probe setp-pred-first              ok  'setp.pred.eq.u32 %p, %r, %r2;'
 # STRICTER
 probe setp-pred-last               ok  'setp.eq.u32.pred %p, %r, %r2;'
+# STRICTER
+probe setp-pred-twice              ok  'setp.eq.pred.pred.u32 %p, %r, %r2;'
 # STRICTER: the order of 9.7.8.2 is that of 9.7.7.2
 probe setp-half-type-first         ok  'setp.f16.lt %p, %fh, %fh;'
 
@@ -932,6 +934,8 @@ probe setp-half-type-first         ok  'setp.f16.lt %p, %fh, %fh;'
 probe setp-pair                    ok  'setp.lt.u32 %p|%p2, %r, %r2;'
 # PART: which of the two results the register holds is not said
 probe setp-pair-same               ok  'setp.lt.u32 %p|%p, %r, %r2;'
+# PART: refused as a form, also where the two results are equal (both true here)
+probe setp-pair-same-equal         ok  'setp.eq.or.u32 %p|%p, %r, %r, 1;'
 probe setp-bucket                  ok  'setp.lt.u32 _, %r, %r2;'
 probe setp-bucket-first            ok  'setp.lt.u32 _|%p2, %r, %r2;'
 probe setp-bucket-second           ok  'setp.lt.u32 %p|_, %r, %r2;'

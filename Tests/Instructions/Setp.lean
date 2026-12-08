@@ -371,6 +371,9 @@ example : verdict (ins "setp" ["pred", "eq", "u32"] [r "%p", r "%r", r "%r2"])
 -- setp-pred-last: STRICTER
 example : verdict (ins "setp" ["eq", "u32", "pred"] [r "%p", r "%r", r "%r2"])
     = .invalid := by decide +kernel
+-- setp-pred-twice: STRICTER
+example : verdict (ins "setp" ["eq", "pred", "pred", "u32"] [r "%p", r "%r", r "%r2"])
+    = .invalid := by decide +kernel
 -- setp-half-type-first: STRICTER: the order of 9.7.8.2 is that of 9.7.7.2
 example : verdict (ins "setp" ["f16", "lt"] [r "%p", r "%fh", r "%fh"])
     = .invalid := by decide +kernel
@@ -382,6 +385,9 @@ example : verdict (ins "setp" ["lt", "u32"] [.alt (.ident "%p") (.ident "%p2"), 
     = .accepted := by decide +kernel
 -- setp-pair-same: PART: which of the two results the register holds is not said
 example : verdict (ins "setp" ["lt", "u32"] [.alt (.ident "%p") (.ident "%p"), r "%r", r "%r2"])
+    = .undefined := by decide +kernel
+-- setp-pair-same-equal: PART: refused as a form, also where the two results are equal
+example : verdict (ins "setp" ["eq", "or", "u32"] [.alt (.ident "%p") (.ident "%p"), r "%r", r "%r", n 1])
     = .undefined := by decide +kernel
 -- setp-bucket
 example : verdict (ins "setp" ["lt", "u32"] [.atom .bucket, r "%r", r "%r2"])

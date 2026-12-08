@@ -97,7 +97,7 @@ def dec(text): return ("dec", text)   # a decimal floating-point constant
 WARP = ("warp", 32)                   # the predefined constant `WARP_SZ`
 
 
-def case(cmp, t, a, b, ftz=False, op=None, cc=None, dst="pq", guard=None, regs=None):
+def case(cmp, t, a, b, ftz=False, op=None, cc=None, dst="pq", guard=None, regs=None, wider=False):
     """One instruction: `setp.cmp{.op}{.ftz}.t dst, a, b{, cc}`.
 
     `dst` is `p` (one destination), `pq` (the pair `%p|%q`), `p_` (`%p|_`), `_q` (`_|%q`),
@@ -106,9 +106,11 @@ def case(cmp, t, a, b, ftz=False, op=None, cc=None, dst="pq", guard=None, regs=N
     `("q", None)`, the destination `%p` or `%q` itself; or a constant. `guard` is None, True
     (a guard that holds), False (one that does not), `"!true"` (`@!` of a predicate that is
     false) or `"!false"` (`@!` of one that is true). `regs` are the types of the registers
-    of `a` and `b`, `v2` for a component of a `.v2` register of the type."""
+    of `a` and `b`, `v2` for a component of a `.v2` register of the type. `wider` marks a
+    form that `ptxas` takes and the spec does not have (`STRICTER`): there the reference is
+    a reading of what `ptxas` does, stated where the case is made, and not the spec."""
     return {"cmp": cmp, "t": t, "a": a, "b": b, "ftz": ftz, "op": op, "c": cc, "dst": dst,
-            "guard": guard, "regs": regs or (t, t)}
+            "guard": guard, "regs": regs or (t, t), "wider": wider}
 
 
 # What the instruction reads.
@@ -131,7 +133,8 @@ def bits(t, o):
     if kind in ("reg", "int", "warp"):
         return v & (2**n - 1)       # 4.5.1: "converted to the appropriate size"
     if kind == "f32":
-        assert t == "f32"
+        # With `.f64` only in the cases marked `wider`: the 32 bits zero-extended.
+        assert t == "f32" or t == "f64"
         return v
     x = struct.unpack("<d", struct.pack("<Q", v))[0] if kind == "f64" else float(v)
     if t == "f64":
@@ -255,6 +258,8 @@ def name(k):
           "!true": " under a negated true guard", "!false": " under a negated false guard"}[k["guard"]]
     if k["regs"] != (t, t):
         s += " with registers " + ", ".join("." + x for x in k["regs"])
+    if k["wider"]:
+        s += " (not PTX for the spec; ptxas takes it)"
     return s
 
 
@@ -371,6 +376,22 @@ for (cmp, t, a, b) in [("lt", "u32", r(1), r(2)), ("lt", "u32", r(2), r(1)),
     CASES.append(case(cmp, t, a, b, dst="same"))
     CASES.append(case(cmp, t, a, b, op="and", cc=("preg", 1), dst="same"))
     CASES.append(case(cmp, t, a, b, op="or", cc=("preg", 0), dst="same"))
+# Where the first result differs from the bare comparison, and from the second: with `.xor`
+# and `c` true, `p = !t` and `q = t`. And where the two results are equal (`.or` with `c`
+# true): the form is refused also then.
+CASES += [case("lt", "u32", r(1), r(2), op="xor", cc=("preg", 1), dst="same"),
+          case("lt", "u32", r(2), r(1), op="xor", cc=("preg", 1), dst="same"),
+          case("lt", "u32", r(1), r(2), op="xor", cc=c(1), dst="same"),
+          case("eq", "u32", r(5), r(5), op="or", cc=c(1), dst="same")]
+
+# `ptxas` takes a single-precision constant where `.f64` is expected (`STRICTER`; the
+# decoder refuses it). What the device compares it as: its 32 bits zero-extended (a
+# subnormal double), which is the reference here, or the single converted to a double
+# (1.0 for `0f3F800000`). Each constant against both readings tells them apart.
+for o in (f32(0x3F800000), f32(0x3F000000)):
+    single = struct.unpack("<f", struct.pack("<I", o[1]))[0]
+    as_double = struct.unpack("<Q", struct.pack("<d", single))[0]
+    CASES += [case("eq", "f64", r(o[1]), o, wider=True), case("eq", "f64", r(as_double), o, wider=True)]
 
 # The examples of the section: `setp.lt.and.s32 p|q,a,b,r;` and `@q setp.eq.u32 p,i,n;`.
 CASES += [case("lt", "s32", r(0xFFFFFFFF), r(3), op="and", cc=("preg", 1), dst="pq"),
@@ -399,9 +420,10 @@ DEVIATES = {
 }
 
 # name -> (p, q) the device gives where the section does not say: `p|p`. The model does
-# not define this form. The device gives `%p` the first result, `t` or `BoolOp(t, c)`, as if
-# the second were written first or not at all; `%q`, which the instruction does not name,
-# keeps its value (1).
+# not define this form, whatever the operands, also where the two results are equal. The
+# device gives `%p` the first result, `BoolOp(t, c)` or `t`, as if the second were written
+# first or not at all: with `.xor` and `c` true the first result is `!t`, and the device
+# gives `!t`. `%q`, which the instruction does not name, keeps its value (1).
 SAME = {
     'setp.lt.u32 0x1 0x2 to p|p': (1, 1),
     'setp.lt.and.u32 0x1 0x2 c reg 1 to p|p': (1, 1),
@@ -412,6 +434,10 @@ SAME = {
     'setp.nan.f32 0x7fc00000 0x0 to p|p': (1, 1),
     'setp.nan.and.f32 0x7fc00000 0x0 c reg 1 to p|p': (1, 1),
     'setp.nan.or.f32 0x7fc00000 0x0 c reg 0 to p|p': (1, 1),
+    'setp.lt.xor.u32 0x1 0x2 c reg 1 to p|p': (0, 1),
+    'setp.lt.xor.u32 0x2 0x1 c reg 1 to p|p': (1, 1),
+    'setp.lt.xor.u32 0x1 0x2 c const 0x1 to p|p': (0, 1),
+    'setp.eq.or.u32 0x5 0x5 c const 0x1 to p|p': (1, 1),
 }
 
 
