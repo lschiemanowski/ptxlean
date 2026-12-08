@@ -7,6 +7,8 @@ public import PTXLean.Instructions.Add
 public import PTXLean.Instructions.Addc
 public import PTXLean.Instructions.Subc
 public import PTXLean.Instructions.Sub
+public import PTXLean.Instructions.IntArith
+public import PTXLean.Instructions.MulInt
 public import PTXLean.Instructions.LogicShift
 public import PTXLean.Instructions.And
 public import PTXLean.Instructions.Or
@@ -61,12 +63,12 @@ Instruction definitions, written against the interface in `PTXLean.Core`. See
 `docs/design.md`, 8.3.
 
 * One file for each instruction or family of instructions: `Instructions/Mov.lean`,
-  `Add.lean`, `Sub.lean`, `And.lean`, `Or.lean`, `Xor.lean`, `Not.lean`, `Cnot.lean`, `Lop3.lean`, `Shf.lean`, `Shl.lean`, `Shr.lean`, `Addc.lean`, `Subc.lean`, `Cvt.lean`, `Szext.lean`, `Atom.lean`, `CpAsync.lean`, `Mbarrier.lean`, `Fence.lean`, `Trap.lean`, `Discard.lean`, `Stack.lean`, `Activemask.lean`, `Bar.lean`, `AddFloat.lean`, `AddHalf.lean`, `AddMixed.lean`, `Ld.lean`, `St.lean`, `Ret.lean`,
+  `Add.lean`, `Sub.lean`, `MulInt.lean`, `And.lean`, `Or.lean`, `Xor.lean`, `Not.lean`, `Cnot.lean`, `Lop3.lean`, `Shf.lean`, `Shl.lean`, `Shr.lean`, `Addc.lean`, `Subc.lean`, `Cvt.lean`, `Szext.lean`, `Atom.lean`, `CpAsync.lean`, `Mbarrier.lean`, `Fence.lean`, `Trap.lean`, `Discard.lean`, `Stack.lean`, `Activemask.lean`, `Bar.lean`, `AddFloat.lean`, `AddHalf.lean`, `AddMixed.lean`, `Ld.lean`, `St.lean`, `Ret.lean`,
   `Bra.lean`, `Setp.lean`, `Call.lean`, `Fma.lean`, `Rcp.lean`, `Mul.lean`, `MulHalf.lean`,
   `Shfl.lean`, `Vote.lean`, `Mma.lean`, `MmaFloat.lean`. The header of each says which part of
   the instruction it defines and how it was checked. An instruction is one of the spec's:
   integer, floating-point, half-precision and mixed-precision `add` have one opcode and a
-  file each.
+  file each, and so have integer, floating-point and half-precision `mul`.
 * `Instructions/Common.lean`: what the files share, and the parts each of them has.
 * `Instructions/Address.lean`: what the memory instructions share: the address operand
   and the qualifiers of an access.
@@ -74,6 +76,9 @@ Instruction definitions, written against the interface in `PTXLean.Core`. See
   `.sat`, a NaN result as a choice of the oracle, the results of a packed type written
   together, an approximate result as a choice among those within a bound, and
   multiply-add fusion.
+* `Instructions/IntArith.lean`: what the integer arithmetic instructions (9.7.1) share:
+  their types, the modes of `mul` and the part of a product each keeps, and the rule for
+  their operands.
 * `Instructions/LogicShift.lean`: what the logic and shift instructions (9.7.9) share:
   their types, the rule for their operands, and the form of an instruction with two
   sources of its type.

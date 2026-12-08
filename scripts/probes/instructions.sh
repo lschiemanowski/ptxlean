@@ -1570,9 +1570,9 @@ probe mul-f32x2-sat                      err 'mul.rn.sat.f32x2 %bd, %bd, %bd;'
 probe mul-f32x2-component                ok  'mul.f32x2 %vd.x, %vd.y, %bd;'
 probe mul-f32x2-narrow                   err 'mul.f32x2 %bd, %br, %bd;'
 probe mul-f32x2-constant                 err 'mul.f32x2 %bd, %bd, 1.0;'
-# PART: integer `mul` (9.7.1.3), an instruction no file defines yet
+# integer `mul` (`Tests/Instructions/MulInt.lean`)
 probe mul-lo                             ok  'mul.lo.u32 %r, %r, %r2;'
-# PART
+# integer `mul`
 probe mul-wide                           ok  'mul.wide.u32 %d, %r, %r2;'
 # half-precision `mul` (`Tests/Instructions/MulHalf.lean`)
 probe mul-f16                            ok  'mul.f16 %fh, %fh, %fh;'
@@ -4844,6 +4844,143 @@ probe shr-guard-amount-component         ok  '@%p shr.s16 %sh, %sh, %v.y;'
 probe shr-guard-component                ok  '@%p shr.s32 %v.y, %s, 1;'
 # DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
 probe shr-guard-first-component          ok  '@%p shr.u32 %v.x, %r, 1;'
+
+## mul: integer (9.7.1.3); examples in Tests/Instructions/MulInt.lean
+
+probe mulint-hi-u16                        ok  'mul.hi.u16 %h, %h, %h;'
+probe mulint-hi-u32                        ok  'mul.hi.u32 %r, %r, %r2;'
+probe mulint-hi-u64                        ok  'mul.hi.u64 %d, %d, %d;'
+probe mulint-hi-s16                        ok  'mul.hi.s16 %sh, %sh, %sh;'
+probe mulint-hi-s32                        ok  'mul.hi.s32 %s, %s, %s;'
+probe mulint-hi-s64                        ok  'mul.hi.s64 %bd, %d, %bd;'
+probe mulint-lo-u16                        ok  'mul.lo.u16 %h, %h, %h;'
+probe mulint-lo-u32                        ok  'mul.lo.u32 %r, %r, %r2;'
+probe mulint-lo-u64                        ok  'mul.lo.u64 %d, %d, %d;'
+# the example of the section, `mul.lo.s16 fa,fxs,fys;`
+probe mulint-lo-s16                        ok  'mul.lo.s16 %sh, %sh, %sh;'
+probe mulint-lo-s32                        ok  'mul.lo.s32 %s, %s, %s;'
+probe mulint-lo-s64                        ok  'mul.lo.s64 %bd, %d, %bd;'
+probe mulint-wide-u16                      ok  'mul.wide.u16 %r, %h, %h;'
+probe mulint-wide-u32                      ok  'mul.wide.u32 %d, %r, %r2;'
+# the example of the section, `mul.wide.s16 fa,fxs,fys;`
+probe mulint-wide-s16                      ok  'mul.wide.s16 %s, %sh, %sh;'
+# the example of the section, `mul.wide.s32 z,x,y;`
+probe mulint-wide-s32                      ok  'mul.wide.s32 %d, %s, %s;'
+# "The .wide suffix is supported only for 16- and 32-bit integer types"
+probe mulint-wide-u64                      err 'mul.wide.u64 %d, %d, %d;'
+probe mulint-wide-s64                      err 'mul.wide.s64 %bd, %bd, %d;'
+probe mulint-wide-u64-pair                 err 'mul.wide.u64 %q, %d, %d;'
+probe mulint-no-mode                       err 'mul.u32 %r, %r, %r2;'
+probe mulint-no-mode-s16                   err 'mul.s16 %sh, %sh, %sh;'
+probe mulint-no-type                       err 'mul.lo %r, %r, %r2;'
+probe mulint-no-type-wide                  err 'mul.wide %d, %r, %r2;'
+probe mulint-no-modifier                   err 'mul %r, %r, %r2;'
+probe mulint-type-first                    err 'mul.u32.lo %r, %r, %r2;'
+probe mulint-type-first-wide               err 'mul.s32.wide %d, %s, %s;'
+probe mulint-two-modes                     err 'mul.lo.hi.u32 %r, %r, %r2;'
+probe mulint-mode-twice                    err 'mul.lo.lo.u32 %r, %r, %r2;'
+probe mulint-type-twice                    err 'mul.lo.u32.u32 %r, %r, %r2;'
+probe mulint-two-types                     err 'mul.lo.u32.s32 %r, %r, %r2;'
+probe mulint-wide-after-type               err 'mul.hi.u32.wide %r, %r, %r2;'
+probe mulint-b16                           err 'mul.lo.b16 %bh, %bh, %bh;'
+probe mulint-b32                           err 'mul.lo.b32 %br, %br, %br;'
+probe mulint-b64                           err 'mul.hi.b64 %bd, %bd, %bd;'
+probe mulint-wide-b32                      err 'mul.wide.b32 %bd, %br, %br;'
+probe mulint-u8                            err 'mul.lo.u8 %b, %b, %b;'
+probe mulint-s8                            err 'mul.lo.s8 %b, %b, %b;'
+probe mulint-pred                          err 'mul.lo.pred %p, %p, %p2;'
+probe mulint-u128                          err 'mul.lo.u128 %q, %q, %q;'
+probe mulint-u16x2                         err 'mul.lo.u16x2 %br, %br, %br;'
+probe mulint-s16x2                         err 'mul.lo.s16x2 %br, %br, %br;'
+probe mulint-u8x4                          err 'mul.lo.u8x4 %br, %br, %br;'
+probe mulint-sat                           err 'mul.lo.sat.s32 %s, %s, %s;'
+# `mad` has `.hi.sat.s32`, `mul` does not
+probe mulint-hi-sat                        err 'mul.hi.sat.s32 %s, %s, %s;'
+probe mulint-cc                            err 'mul.lo.cc.u32 %r, %r, %r2;'
+probe mulint-rounded                       err 'mul.lo.rn.u32 %r, %r, %r2;'
+probe mulint-ftz                           err 'mul.lo.ftz.u32 %r, %r, %r2;'
+probe mulint-not-a-mode                    err 'mul.sync.u32 %r, %r, %r2;'
+probe mulint-integer-and-float             err 'mul.lo.u32.f32 %r, %r, %r2;'
+probe mulint-float-and-integer             err 'mul.f32.u32 %r, %r, %r2;'
+probe mulint-lo-mixed                      err 'mul.lo.f32.f16 %f, %fh, %fh;'
+probe mulint-bits-registers                ok  'mul.lo.u32 %br, %br, %r;'
+probe mulint-signed-unsigned               ok  'mul.hi.s32 %r, %r, %s;'
+probe mulint-unsigned-signed-16            ok  'mul.hi.u16 %sh, %bh, %h;'
+probe mulint-wide-bits-destination         ok  'mul.wide.u32 %bd, %r, %r;'
+probe mulint-wide-u16-bits-destination     ok  'mul.wide.u16 %br, %h, %bh;'
+probe mulint-wide-unsigned-destination     ok  'mul.wide.s16 %r, %sh, %h;'
+probe mulint-wide-narrow-destination       err 'mul.wide.u32 %r, %r, %r2;'
+probe mulint-wide-u16-64                   err 'mul.wide.u16 %d, %h, %h;'
+probe mulint-wide-u16-16                   err 'mul.wide.u16 %h, %h, %h;'
+probe mulint-wide-wide-source              err 'mul.wide.u32 %d, %d, %r;'
+probe mulint-wide-wide-second-source       err 'mul.wide.u32 %d, %r, %d;'
+probe mulint-wide-b128                     err 'mul.wide.u32 %q, %r, %r;'
+probe mulint-hi-wide-destination           err 'mul.hi.u32 %d, %r, %r;'
+probe mulint-narrow-source                 err 'mul.lo.u32 %r, %h, %r;'
+probe mulint-byte-register                 err 'mul.lo.u16 %h, %b, %h;'
+probe mulint-b128-register                 err 'mul.lo.u64 %q, %d, %d;'
+probe mulint-predicate-source              err 'mul.lo.u32 %r, %p, %r;'
+probe mulint-float-register                err 'mul.lo.u32 %r, %f, %r;'
+probe mulint-float-destination             err 'mul.lo.u32 %f, %r, %r;'
+probe mulint-double-register               err 'mul.lo.u64 %d, %fd, %d;'
+probe mulint-half-register                 err 'mul.lo.u16 %h, %fh, %h;'
+probe mulint-half-destination              err 'mul.lo.u16 %fh, %h, %h;'
+probe mulint-wide-double-destination       err 'mul.wide.u32 %fd, %r, %r;'
+probe mulint-wide-single-destination       err 'mul.wide.u16 %f, %h, %h;'
+# STRICTER: 5.2.1 does not make `.f16x2` compatible with an integer type (`DataType.compatible`)
+probe mulint-half-pair-register            ok  'mul.lo.u32 %r, %hx, %r;'
+# STRICTER
+probe mulint-half-pair-destination         ok  'mul.hi.s32 %hx, %s, %s;'
+# STRICTER
+probe mulint-wide-half-pair-destination    ok  'mul.wide.u16 %hx, %h, %h;'
+probe mulint-constants                     ok  'mul.lo.u32 %r, 3, 5;'
+probe mulint-constant-first                ok  'mul.hi.s64 %d, -7, %d;'
+# the low 32 bits: `0xffffffff`
+probe mulint-negative-constant             ok  'mul.wide.u32 %d, %r, -1;'
+# a constant is cut to the type
+probe mulint-constant-too-big              ok  'mul.lo.u16 %h, %h, 70000;'
+probe mulint-wide-constant-too-big         ok  'mul.wide.u32 %d, %r, 0x100000001;'
+probe mulint-wide-signed-constant          ok  'mul.wide.s16 %s, %sh, 65535;'
+probe mulint-warp-size                     ok  'mul.lo.u32 %r, WARP_SZ, %r;'
+probe mulint-float-constant                err 'mul.lo.u32 %r, %r, 1.5;'
+probe mulint-single-constant               err 'mul.lo.u32 %r, %r, 0f3F800000;'
+probe mulint-double-constant               err 'mul.lo.u64 %d, 0d3FF0000000000000, %d;'
+probe mulint-component-source              ok  'mul.lo.u32 %r, %v.x, %v.y;'
+probe mulint-component-destination         ok  'mul.hi.u32 %v.w, %r, %r2;'
+probe mulint-wide-component-destination    ok  'mul.wide.u32 %vd.x, %v.y, %r;'
+probe mulint-wide-16-component             ok  'mul.wide.u16 %v.y, %vh.x, 7;'
+probe mulint-wide-component-source-narrow  err 'mul.wide.u32 %d, %vd.x, %r;'
+probe mulint-bucket                        err 'mul.lo.u32 _, %r, %r;'
+probe mulint-wide-bucket                   err 'mul.wide.u32 _, %r, %r;'
+probe mulint-special-register              err 'mul.lo.u32 %r, %r, %laneid;'
+probe mulint-not-predicate                 err 'mul.lo.u32 %r, !%p, %r;'
+probe mulint-two-operands                  err 'mul.lo.u32 %r, %r;'
+probe mulint-four-operands                 err 'mul.lo.u32 %r, %r, %r, %r;'
+probe mulint-address-operand               err 'mul.lo.u32 %r, [%r], %r;'
+probe mulint-vector-operand                err 'mul.lo.u32 %r, {%r, %r2}, %r;'
+probe mulint-vector-register               err 'mul.lo.u32 %w, %w, %w;'
+probe mulint-variable                      err 'mul.lo.u64 %d, %d, g;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1, 9.7.10.3)
+probe mulint-variable-offset               ok  'mul.lo.u64 %d, %d, g+4;'
+# STRICTER
+probe mulint-variable-offset-32            ok  'mul.lo.u32 %r, g+4, %r;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+probe mulint-function                      ok  'mul.lo.u64 %d, inc, %d;'
+# STRICTER
+probe mulint-kernel                        ok  'mul.lo.u32 %r, %r, k;'
+probe mulint-guard                         ok  '@%p mul.lo.u32 %r, %r, 3;'
+probe mulint-guard-negated                 ok  '@!%p mul.wide.s32 %d, %s, %s;'
+probe mulint-guard-component-source        ok  '@%p mul.hi.u32 %r, %v.x, %r;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/mul.py`).
+probe mulint-guard-component               ok  '@%p mul.lo.u32 %v.y, %r, %r2;'
+# DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
+probe mulint-guard-first-component         ok  '@%p mul.hi.u32 %v.x, %r, %r2;'
+# DEVICE: D1
+probe mulint-guard-wide-component          ok  '@!%p mul.wide.u32 %vd.y, %r, %r2;'
+# the operands are checked before the guard
+probe mulint-guard-not-ptx                 err '@%p mul.lo.u32 %v.y, %f, %r;'
+# PART: mixed-precision `mul` (9.7.5.4), an instruction no file defines yet; from PTX 9.4, which this ptxas does not know
+probe mulint-mixed-precision               err 'mul.bf16x2.bf16x2.f16x2 %br, %br, %br;'
 
 rm -rf "$dir"
 exit $fail
