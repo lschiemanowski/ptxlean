@@ -26,7 +26,8 @@ of the probe, or the case fails (`correctly_rounded`). The rules taken from the 
   `RN(2^x)`. The unit is the larger of the one at `RN(2^x)` and the one at the result (the
   reading of `Instructions/Floats.lean`, which allows more at a power of two); where
   `RN(2^x)` is `+Inf` it counts as `2^128`, and where it is `+0` the numbers within two
-  units of it are `+0` and the two smallest subnormal numbers (`within`);
+  units of it are `+0` and the two smallest subnormal numbers (`within`); a result has the
+  sign of `RN(2^x)`, which is positive: no negative number and no `-0`;
 * `.ftz` "flushes subnormal inputs and results to sign-preserving zero": a subnormal
   operand is a zero of its sign, and `2^0 = 1`; no result is subnormal, and `+0` is
   allowed where a subnormal number would be.
@@ -153,7 +154,8 @@ def ulp_at(q):
 
 def within(c, y, ftz):
     """The decoded result `y` is within two units in the last place of the decoded value
-    `c`; with `ftz` no result is subnormal."""
+    `c`, and has its sign: no number and no zero of the other sign; with `ftz` no result is
+    subnormal."""
     if y[0] == "nan":
         return False
     if ftz and y[0] == "num" and abs(y[1]) < F32.minnorm:
@@ -175,6 +177,8 @@ def within(c, y, ftz):
         return abs(q) <= ULPS * F32.minsub
     x = (-BEYOND if y[1] else BEYOND) if y[0] == "inf" else y[1]
     if y[0] == "inf" and y[1] != neg:
+        return False
+    if y[0] == "num" and (y[1] < 0) != neg:
         return False
     return abs(x - q) <= ULPS * max(ulp_at(q), ulp_at(x))
 
