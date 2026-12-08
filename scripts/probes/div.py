@@ -460,7 +460,8 @@ def main():
         for n in sorted(set(DEVIATES) - used):
             print(f"FAIL  {n}: listed as a deviation, and not a case")
             fail = 1
-    print(f"#     {len(CASES)} cases, of which {opened} the section does not determine")
+    if "--record" in sys.argv:
+        print(f"#     {len(CASES)} cases, of which {opened} the section does not determine")
     return fail
 
 
