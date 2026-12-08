@@ -211,11 +211,14 @@ for t in TYPES:
                   case(t, ("creg", x)),
                   case(t, r(x), dst="same"), case(t, r(x), dst="same", guard=True),
                   case(t, r(x), dst="same", guard=False)]
-    # A component of a `.v2` register of the other integer and the bit-size type.
+    # A component of a `.v2` register of the other integer and the bit-size type: the
+    # second and the first as destination, with a guard and without, and as the source.
     for o in same_size(w)[1:]:
-        CASES += [case(t, r(big), dst="comp", regs=(o, t)),
-                  case(t, r(big), dst="comp", guard=True, regs=(o, t)),
-                  case(t, r(big), dst="comp", guard=False, regs=(o, t))]
+        for where in ("comp", "first"):
+            CASES += [case(t, r(big), dst=where, regs=(o, t)),
+                      case(t, r(big), dst=where, guard=True, regs=(o, t)),
+                      case(t, r(big), dst=where, guard=False, regs=(o, t))]
+        CASES += [case(t, ("creg", big), regs=(t, o)), case(t, ("creg", low), regs=(t, o))]
     CASES += [case(t, c(-3), guard=True), case(t, c(-3), guard=False),
               case(t, c(-low), guard=True), case(t, c(-low), dst="comp"),
               case(t, r(neg), dst="same", regs=("u" + t[1:], "u" + t[1:])),

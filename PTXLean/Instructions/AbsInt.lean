@@ -33,10 +33,14 @@ undefined as well. The device gives the smallest number for each of the three ty
 a register, from a constant (`-2^(n-1)`, and `2^(n-1)`, whose low bits are the same), with
 the destination the source, under a guard that holds, to a component of a vector
 register, from a register a floating-point instruction wrote (the bits of `-0.0`), with
-`ptxas -O0` and with the optimizer on (`abs.py -O3`). With both, `ptxas` computes the
-result of a constant itself and the module stores it; a register goes through the
-instruction `IABS` for `.s16` (sign-extended to 32 bits, the low 16 bits kept) and `.s32`,
-and for `.s64` through a negation and a selection on the sign.
+`ptxas -O0` and with the optimizer on (`abs.py -O3`). The probe reads results back and
+does not see the machine code. That was looked at once by hand, and nothing in this
+change repeats it: for each type a module with one `abs` of the constant `-2^(n-1)` and one
+of a register loaded from memory, assembled with `ptxas -O0 -arch=sm_120` and with `-O3`,
+and disassembled with `cuobjdump -sass`. With both, `ptxas` computed the result of the
+constant itself and the module stored it; the register went through the instruction
+`IABS` for `.s16` (sign-extended to 32 bits, the low 16 bits kept) and `.s32`, and for
+`.s64` through a negation and a selection on the sign.
 
 **What the probe ran.** `scripts/probes/abs.py`, on an RTX 5090 with the module assembled
 by `ptxas -O0`, compares the device with the section as read in Python, not with the
@@ -54,9 +58,10 @@ source in a register of the bit-size type that a floating-point instruction wrot
 number and negates where they are a negative one, so that a value converted from the
 floating-point number would show; the device compares the bits as the section says (for
 `shl.b64` it does not, D17); a guard that holds and one that does not; a component of a
-`.v2` register of the three types of the size as destination, the first and the second,
-with a guard and without, and as the source; the destination as the source; and the
-example of the section. That is 279 cases, and the device gives what the section says for
+`.v2` register of each of the three types of the size (`.s`, `.u`, `.b`) as destination,
+the first and the second, with a guard that holds, one that does not and none, and as the
+source; the destination as the source; and the example of the section. That is 309
+cases, and the device gives what the section says for
 every one but the twelve of D1. With the optimizer on (`abs.py -O3`) it gives the same.
 `scripts/probes/abs-vectors.py` writes what the device gives into
 `Tests/Instructions/AbsIntVectors.lean` for the cases in which the instruction is executed
