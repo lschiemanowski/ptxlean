@@ -1,0 +1,47 @@
+# Floating-point `neg` (9.7.3.10), of the group "Floating point" (9.7.3). It adds nothing to
+# what the group shares (PTXLean/Instructions/Floats.lean). Integer `neg` (9.7.1.12) has the
+# opcode: its examples of the probes neg-f32, neg-ftz-f32 and neg-f64 said "not defined" and
+# are accepted now, and those of neg-sat-f32 and neg-relu-f32 said "not defined" (COARSE)
+# and are invalid now.
+definition = PTXLean/Instructions/NegFloat.lean
+tests      = Tests/Instructions/NegFloat.lean Tests/Instructions/NegFloatVectors.lean
+probes     = scripts/probes/neg-float.py
+vectors    = scripts/probes/neg-float-vectors.py
+corrects   = Tests/Instructions/Neg.lean
+# The instruction, and then each kind of form the header of NegFloat.lean says the random
+# programs have: each of the three forms; with each, a guard, registers of the type,
+# registers of the bit-size type, a constant (`0f` and `0d` in single precision, `0d` in
+# double), the destination as the source; with the two single-precision forms a component of
+# the vector register as destination and as the source.
+fuzz = ^\s*(@!?\S+ )?neg\.(ftz\.)?f(32|64) %
+# Each of the three forms.
+fuzz = ^\s*(@!?\S+ )?neg\.f32 %
+fuzz = ^\s*(@!?\S+ )?neg\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?neg\.f64 %
+# A guard.
+fuzz = ^\s*@!?\S+ neg\.f32 %
+fuzz = ^\s*@!?\S+ neg\.ftz\.f32 %
+fuzz = ^\s*@!?\S+ neg\.f64 %
+# Registers of the type, as destination and source.
+fuzz = ^\s*(@!?\S+ )?neg\.f32 %f32[ab], %f32[ab];
+fuzz = ^\s*(@!?\S+ )?neg\.ftz\.f32 %f32[ab], %f32[ab];
+fuzz = ^\s*(@!?\S+ )?neg\.f64 %f64[ab], %f64[ab];
+# Registers of the bit-size type.
+fuzz = ^\s*(@!?\S+ )?neg\.f32 .*%b32
+fuzz = ^\s*(@!?\S+ )?neg\.ftz\.f32 .*%b32
+fuzz = ^\s*(@!?\S+ )?neg\.f64 .*%b64
+# Constants.
+fuzz = ^\s*(@!?\S+ )?neg\.f32 %\S+, 0f
+fuzz = ^\s*(@!?\S+ )?neg\.ftz\.f32 %\S+, 0f
+fuzz = ^\s*(@!?\S+ )?neg\.(ftz\.)?f32 %\S+, 0d
+fuzz = ^\s*(@!?\S+ )?neg\.f64 %\S+, 0d
+# The destination as the source.
+fuzz = ^\s*(?:@!?\S+ )?neg\.(?:ftz\.)?f32 (%\S+), \1;
+fuzz = ^\s*(?:@!?\S+ )?neg\.f64 (%\S+), \1;
+# A component of the vector register, as destination and as the source.
+fuzz = ^\s*neg\.f32 %v\.[xyzw],
+fuzz = ^\s*neg\.ftz\.f32 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?neg\.f32 %\S+, %v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?neg\.ftz\.f32 %\S+, %v\.[xyzw]
+focus      = negFloat
+device     = yes

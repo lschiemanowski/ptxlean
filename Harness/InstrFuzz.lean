@@ -8,8 +8,9 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov`, integer, floating-point, half-precision and
-mixed-precision `add`, integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `selp`, `bra`, `call`, `fma`, `rcp`, `sqrt`, and floating-point
-and half-precision `mul` (with guards,
+mixed-precision `add`, integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `selp`, `bra`, `call`, `fma`, `rcp`, `sqrt`, floating-point `div`, floating-point
+`abs`, floating-point `neg`, floating-point `max`,
+and floating-point and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
 NaNs, infinities and subnormal numbers, loads into wider registers, accesses in every
 state space and through generic addresses, forward branches, counted loops, and calls of
@@ -61,18 +62,22 @@ and looks at no address, so the choice does not show.
 
 **The oracle.** Where the model asks the oracle, the harness answers as the device
 answers, and the comparison stays bit for bit. For an approximate instruction
-(`rcp.approx`, `sqrt.approx`) the answer is what the device computed in this very run: the module for the
-GPU logs each such result, and the model is run with the log; the harness then tests that
-each logged result is one the model allows. The same holds for an `add` without a rounding
+(`rcp.approx`, `sqrt.approx`, `div.approx`, `div.full`) the answer is what the device computed in this very
+run: the module for the GPU logs each such result, and the model is run with the log; the
+harness then tests that each logged result is one the model allows. The device's result is
+not a function the model has, so this is how such a form is in random programs: what they
+show of it is that the device's results are among those the model allows, and that the rest
+of the program agrees whatever the result was. The same holds for an `add` without a rounding
 modifier, which the assembler may have fused with a `mul`: its result is logged, and the
 model must have that result for a choice of the assembler, which may be another each time
 the instruction runs. For the NaN an `fma` returns the answer is
 `deviceNaN`. For a half-precision `add` or `mul` with a NaN in an element the answer is
 the whole value as the device has it, with `0x7fff` in that element (`halfWord`). A
 half-precision `add` without `.rn` is logged as the single-precision one is, and the
-model must have its result for a choice of the assembler, one for both elements. The model itself says only that the result is a NaN. For an integer `div` by zero the
-answer is what the device gives there (`divAnswer`): all ones, which `scripts/probes/div.py`
-established for each of the six types and every dividend it ran. For an integer `rem` the
+model must have its result for a choice of the assembler, one for both elements. The model itself says only that the result is a NaN. For an integer `div` the
+answer is what the device gives (`divAnswer`): all ones by zero, which `scripts/probes/div.py`
+established for each of the six types and every dividend it ran, and where the two
+roundings of the quotient differ, the quotient of C, rounded toward zero. For an integer `rem` the
 answer is what the device gives (`remAnswer`): all ones by zero, and where the section
 leaves the sign of the remainder to the machine, the remainder of C (`scripts/probes/rem.py`). For a double-precision
 NaN the device has a second answer where the assembler evaluates the instruction itself,
@@ -412,6 +417,15 @@ A divisor of zero, which the model leaves to the oracle, is made to happen often
 harness answers as the device does, `divAnswer`): one time in ten the divisor is the
 constant 0, and one time in ten a register that `and.bN b, b, 0` has just set to zero.
 
+With a signed type, where the quotient rounded toward zero and the quotient rounded toward
+negative infinity differ, the model asks the oracle which (the harness answers with the
+first, as the device does, `divAnswer`). Random sources of opposite signs make it happen,
+and one time in ten a branch for it is entered, with two arms of equal chance, as in
+`genRemInt`. In the first, a register that `or.bN a, a, -(2^(n-1) - 1)` has just made
+negative and odd is divided by the constant 2: the two quotients always differ. In the
+second, the constant 5 is divided by a register made negative and odd so: the two
+quotients differ unless the register is -1 or -5, where the division is exact.
+
 The smallest signed number divided by -1 has no defined behaviour, and a program with it
 cannot be compared; the generator never makes it, also with registers whose values it does
 not know. With a signed type:
@@ -422,7 +436,10 @@ not know. With a signed type:
   constant that is not the smallest number; elsewhere it is replaced by 7;
 * one time in ten the divisor is the constant -1 on purpose, with a constant dividend
   that is not the smallest number one time in two, else with a register dividend that
-  `or.bN a, a, 1` has just made odd (the smallest number is even). -/
+  `or.bN a, a, 1` has just made odd (the smallest number is even);
+* a register made negative and odd by `or.bN a, a, -(2^(n-1) - 1)` is not the smallest
+  number either (it is odd), and is a dividend only with the divisor 2 and a divisor only
+  with the dividend 5. -/
 def genDivInt (pool : Pool) : Gen (List Stmt) := do
   let t ← pick Instructions.IntArith.types
   let w := t.width
@@ -435,6 +452,9 @@ def genDivInt (pool : Pool) : Gen (List Stmt) := do
   let guard ← genGuard pool dst
   let mk (a b : Atom) : Stmt := ins "div" [typeName t] [dst.atom, a, b] guard
   let minus1 : Atom := .imm (.un .neg (.int 1))
+  -- Sets the bits of the smallest signed number but one, 1 and the sign: negative and odd.
+  let negOdd (x : Place) : Stmt :=
+    ins "or" [bits] [x.atom, x.atom, .imm (.un .neg (.int (2 ^ (w - 1) - 1)))]
   -- A constant dividend that is not the smallest signed number.
   let notMin (e : ConstExpr) : ConstExpr :=
     if constBits t e == some (2 ^ (w - 1)) then .int 5 else e
@@ -450,6 +470,13 @@ def genDivInt (pool : Pool) : Gen (List Stmt) := do
     else
       let a ← pick fits
       return [ins "or" [bits] [a.atom, a.atom, .imm (.int 1)], mk a.atom minus1]
+  else if k == 3 && signed then
+    if ← chance 1 2 then
+      let a ← pick fits
+      return [negOdd a, mk a.atom (.imm (.int 2))]
+    else
+      let b ← pick fits
+      return [negOdd b, mk (.imm (.int 5)) b.atom]
   else
     let a ← operand
     let b ← if ← chance 1 6 then pure a else operand
@@ -1275,27 +1302,113 @@ def genAddFloat (pool : Pool) : Gen (List Stmt) := do
           ins "setp" ["nan", typeName t] [.ident nanPred, dst.atom, dst.atom],
           ins "mov" [typeName t] [dst.atom, .imm nan] (some { pred := nanPred })]
 
-/-- A floating-point `mul`, with a rounding modifier or without (then in single precision),
-and after it the two instructions that replace a NaN, as for `genAddFloat`: which NaN the
-device gives is not known where the assembler evaluates the instruction itself. That
-other use of the product keeps the assembler from fusing it; the pairs that are fused
-come from `genMulAdd` and `genMulCancel`. -/
-def genMul (pool : Pool) : Gen (List Stmt) := do
-  let rounded ← chance 1 2
-  let t ← if rounded then pick [f32, f64] else pure f32
-  let fits := pool.places.filter fun p => t.accepts p.type && !isComponent p
+/-- Floating-point `max` (9.7.3.12): `.f32` (three times in four) and `.f64`. With `.f32`, three
+sources one time in three (PTX 8.8, `sm_100`: the module is `sm_120`), `.ftz` and `.NaN` one
+time in two each, and one time in two `.xorsign.abs` with two sources or `.abs` with three.
+The operands are registers of the type or of the bit-size type of its size; with `.f32` also
+components of the vector register, as sources and as destination; a source is a constant
+one time in four. A component as destination gets no guard (D1). One time in six the
+second source is the first.
+
+Which NaN a NaN result is: the oracle's, with `.NaN` and without. The harness answers `0x7fffffff`, the device's single-precision NaN
+(`scripts/probes/max-float.py`); a double-precision NaN result, which the device takes from
+a source, is replaced at once by one fixed NaN (`setp.nan` and a guarded `mov`, as after
+`fma`). -/
+def genMaxFloat (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick [f32, f32, f32, f64]
+  let fits := pool.places.filter fun p => t.accepts p.type && (t == f32 || !isComponent p)
   if fits.isEmpty then return [← genMov pool]
   let operand : Gen Atom := do
-    if ← chance 3 4 then (·.atom) <$> pick fits else .imm <$> genImm t
+    if ← chance 1 4 then .imm <$> genImm t else (·.atom) <$> pick fits
   let dst ← pick fits
-  let ftz ← if t == f32 then chance 1 3 else pure false
-  let sat ← if t == f32 then chance 1 6 else pure false
+  let three ← if t == f32 then chance 1 3 else pure false
+  let ftz ← if t == f32 then chance 1 2 else pure false
+  let nan ← if t == f32 then chance 1 2 else pure false
+  let abs ← if t == f32 then chance 1 2 else pure false
+  let mods := (if ftz then ["ftz"] else []) ++ (if nan then ["NaN"] else []) ++
+    (if abs then (if three then ["abs"] else ["xorsign", "abs"]) else []) ++ [typeName t]
+  let a ← operand
+  let b ← if ← chance 1 6 then pure a else operand
+  let c ← if three then (fun x => [x]) <$> operand else pure []
+  let instr := ins "max" mods ([dst.atom, a, b] ++ c) (← genGuard pool dst)
+  if t == f64 then
+    return [instr, ins "setp" ["nan", "f64"] [.ident nanPred, dst.atom, dst.atom],
+            ins "mov" ["f64"] [dst.atom, .imm (.f64Bits 0x7ff8000000000000)]
+              (some { pred := nanPred })]
+  else return [instr]
+
+/-- Floating-point `sub` (9.7.3.4), as `genAddFloat` makes floating-point `add`: `.f32` (one
+time in two), `.f64` and `.f32x2`, with each rounding modifier or none, `.ftz` one time in
+two (single precision) and `.sat` one time in two (`.f32`); registers of the type or of the
+bit-size type of its size, with `.f32` also components of the vector register as sources
+and as destination; with the scalar types a source is a constant one time in four. A
+component as destination gets no guard and no `.sat` (`docs/deviations.md`, D1 and D2), and
+`.f32x2` takes `.b64` registers and no constant. One time in four both sources are one
+register, `x - x`. Without a rounding modifier (one time in three) the result is read from
+the log of the device (`withLog`); with one, a scalar NaN is replaced at once, except in a
+component, where the harness answers the oracle with the device's NaN, `0x7fffffff`, as in
+each element of `.f32x2` (`scripts/probes/sub-float.py`, which checks that it is the one of
+`sub` too). -/
+def genSubFloat (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick [f32, f32, f64, f32x2]
+  let fits := pool.places.filter fun p => t.accepts p.type && (t == f32 || !isComponent p)
+  if fits.isEmpty then return [← genMov pool]
+  let operand : Gen Atom := do
+    if t != f32x2 && (← chance 1 4) then .imm <$> genImm t else (·.atom) <$> pick fits
+  let dst ← pick fits
+  let rnd ← pick ["rn", "rz", "rm", "rp"]
+  let ftz ← if t != f64 then chance 1 2 else pure false
+  let sat ← if t == f32 && !isComponent dst then chance 1 2 else pure false
   let flags := (if ftz then ["ftz"] else []) ++ (if sat then ["sat"] else []) ++ [typeName t]
-  let rnd ← if rounded then pick ["rn", "rz", "rm", "rp"] else pure ""
-  let mods := (if rounded then [rnd] else []) ++ flags
+  let a ← operand
+  let b ← if ← chance 1 4 then pure a else operand
+  if ← chance 1 3 then
+    return [ins "sub" flags [dst.atom, a, b] (← genGuard pool dst)]
+  let instr := ins "sub" ([rnd] ++ flags) [dst.atom, a, b] (← genGuard pool dst)
+  if t == f32x2 || isComponent dst then return [instr]
   let nan : ConstExpr :=
     if t == f64 then .f64Bits 0x7ff8000000000000 else .f32Bits 0x7fc00000
-  return [ins "mul" mods [dst.atom, ← operand, ← operand] (← genGuard pool dst),
+  return [instr,
+          ins "setp" ["nan", typeName t] [.ident nanPred, dst.atom, dst.atom],
+          ins "mov" [typeName t] [dst.atom, .imm nan] (some { pred := nanPred })]
+
+/-- Floating-point `mul` (9.7.3.5): `.f32` (one time in two), `.f64` and `.f32x2`, with each
+rounding modifier or none (one time in three), `.ftz` one time in two (single precision) and
+`.sat` one time in three (`.f32`). The operands are registers of the type or of the
+bit-size type of its size; with `.f32` also components of the vector register, as sources
+and as destination; with the scalar types a source is a constant one time in four. A
+component as destination gets no guard and no `.sat`: those forms are not defined
+(`docs/deviations.md`, D1 and D2). `.f32x2` takes `.b64` registers and no constant.
+
+After a scalar `mul` to a register come two instructions that replace a NaN in the
+destination by one fixed NaN (`setp.nan` and a guarded `mov`), as for `genAddFloat`: which
+NaN the device gives is not known where the assembler evaluates the instruction itself.
+That other use of the product also keeps the assembler from fusing it; the pairs that are
+fused come from `genMulAdd` and `genMulCancel`. In a component of the vector register, where
+a guarded `mov` is not defined, and in each element of `.f32x2` the NaN is not replaced: the
+harness answers the oracle with the device's NaN, `0x7fffffff`
+(`scripts/probes/mul-float.py`). A product left in a component or in a `.b64` register may
+meet a later `add` without a rounding modifier by chance; without the optimizer nothing is
+fused. -/
+def genMul (pool : Pool) : Gen (List Stmt) := do
+  -- `.f32` has twenty of the thirty-five forms, so it is chosen one time in two.
+  let t ← pick [f32, f32, f64, f32x2]
+  let fits := pool.places.filter fun p => t.accepts p.type && (t == f32 || !isComponent p)
+  if fits.isEmpty then return [← genMov pool]
+  let operand : Gen Atom := do
+    if t != f32x2 && (← chance 1 4) then .imm <$> genImm t else (·.atom) <$> pick fits
+  let dst ← pick fits
+  let ftz ← if t != f64 then chance 1 2 else pure false
+  let sat ← if t == f32 && !isComponent dst then chance 1 3 else pure false
+  let rnd ← pick ["rn", "rz", "rm", "rp"]
+  let rounded ← (fun b => !b) <$> chance 1 3
+  let mods := (if rounded then [rnd] else []) ++ (if ftz then ["ftz"] else []) ++
+    (if sat then ["sat"] else []) ++ [typeName t]
+  let instr := ins "mul" mods [dst.atom, ← operand, ← operand] (← genGuard pool dst)
+  if t == f32x2 || isComponent dst then return [instr]
+  let nan : ConstExpr :=
+    if t == f64 then .f64Bits 0x7ff8000000000000 else .f32Bits 0x7fc00000
+  return [instr,
           ins "setp" ["nan", typeName t] [.ident nanPred, dst.atom, dst.atom],
           ins "mov" [typeName t] [dst.atom, .imm nan] (some { pred := nanPred })]
 
@@ -1440,6 +1553,37 @@ def genRcp (pool : Pool) : Gen (List Stmt) := do
   return [rcp, ins "setp" ["nan", typeName t] [.ident nanPred, dst.atom, dst.atom],
           ins "mov" [typeName t] [dst.atom, .imm nan] (some { pred := nanPred })]
 
+/-- A floating-point `div`: `div.approx{.ftz}.f32` or `div.full{.ftz}.f32` (one time in two),
+or `div.rnd{.ftz}.f32` or `div.rnd.f64`. The approximate forms have a set of results in the
+model; which of them the device computed is read from its log (`withLog`), so nothing is
+replaced. The operands are registers of the type or of the bit-size type of its size; with
+`.f32` also components of the vector register, as sources and as destination, but not with
+`.rz`, `.rm` or `.rp`, where `ptxas` takes none; a source is a constant one time in four
+(`genImm`: zeros, infinities, NaNs, subnormal numbers and the ends of the format among
+them). A component as destination gets no guard (`docs/deviations.md`, D1). After a
+rounded form with a register as destination come the two instructions that replace a NaN,
+as for `genAddFloat`; for one written to a component the harness answers the oracle with
+the device's single-precision NaN, `0x7fffffff` (`scripts/probes/div-float.py`). -/
+def genDivFloat (pool : Pool) : Gen (List Stmt) := do
+  let mode ← pick ["approx", "approx", "full", "full", "rn", "rz", "rm", "rp"]
+  let approx := mode == "approx" || mode == "full"
+  let t ← if approx then pure f32 else pick [f32, f32, f64]
+  let directed := mode == "rz" || mode == "rm" || mode == "rp"
+  let fits := pool.places.filter fun p =>
+    t.accepts p.type && (!isComponent p || (t == f32 && !directed))
+  if fits.isEmpty then return [← genMov pool]
+  let operand : Gen Atom := do
+    if ← chance 1 4 then .imm <$> genImm t else (·.atom) <$> pick fits
+  let dst ← pick fits
+  let ftz ← if t == f32 then chance 1 2 else pure false
+  let mods := [mode] ++ (if ftz then ["ftz"] else []) ++ [typeName t]
+  let instr := ins "div" mods [dst.atom, ← operand, ← operand] (← genGuard pool dst)
+  if approx || isComponent dst then return [instr]
+  let nan : ConstExpr :=
+    if t == f64 then .f64Bits 0x7ff8000000000000 else .f32Bits 0x7fc00000
+  return [instr, ins "setp" ["nan", typeName t] [.ident nanPred, dst.atom, dst.atom],
+          ins "mov" [typeName t] [dst.atom, .imm nan] (some { pred := nanPred })]
+
 /-- A square root: `sqrt.approx{.ftz}.f32`, `sqrt.rnd{.ftz}.f32` or `sqrt.rnd.f64`. The
 operands are registers of the type or of the bit-size type of its size, with `.f32` also
 components of the vector register, as the source and as the destination; a source is a
@@ -1462,6 +1606,72 @@ def genSqrt (pool : Pool) : Gen (List Stmt) := do
   let mods := [mode] ++ (if ftz then ["ftz"] else []) ++ [typeName t]
   let instr := ins "sqrt" mods [dst.atom, src] (← genGuard pool dst)
   if approx || isComponent dst then return [instr]
+  let nan : ConstExpr :=
+    if t == f64 then .f64Bits 0x7ff8000000000000 else .f32Bits 0x7fc00000
+  return [instr, ins "setp" ["nan", typeName t] [.ident nanPred, dst.atom, dst.atom],
+          ins "mov" [typeName t] [dst.atom, .imm nan] (some { pred := nanPred })]
+
+/-- Floating-point `abs` (9.7.3.9): `abs{.ftz}.f32` or `abs.f64`. The operands are registers
+of the type or of the bit-size type of its size, with `.f32` also components of the vector
+register, as the source and as the destination; one time in six the destination is the
+source, and a source is a constant one time in four, but not with a component as
+destination. A component as destination gets no guard: under a guard it is not defined
+(`docs/deviations.md`, D1).
+
+A single-precision NaN result in a register is replaced at once by a fixed NaN, as for
+`genAddFloat`: where the operand is a constant the assembler computes another NaN than the
+device, `0x7fffffff`, which is what the harness answers for the NaN in a component
+(`scripts/probes/abs-float.py`). `abs.f64` gets no NaN: the model gives it no meaning there
+(D21). So a NaN in its source register is replaced by `-1.5` just before (`setp.nan` and a
+guarded `mov`), and a NaN constant by `-1.5`. -/
+def genAbsFloat (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick [f32, f32, f64]
+  let fits := pool.places.filter fun p => t.accepts p.type && (t == f32 || !isComponent p)
+  if fits.isEmpty then return [← genMov pool]
+  let dst ← pick fits
+  let ftz ← if t == f32 then chance 1 2 else pure false
+  let mods := (if ftz then ["ftz"] else []) ++ [typeName t]
+  let minus : ConstExpr := .f64Bits 0xbff8000000000000
+  let src : Atom ←
+    if ← chance 1 6 then pure dst.atom
+    else if !isComponent dst && (← chance 1 4) then
+      match ← genImm t with
+      | .f64Bits b =>
+        pure (.imm (if t == f64 && FloatFormat.binary64.isNaNCode b.toNat then minus else .f64Bits b))
+      | c => pure (.imm c)
+    else (·.atom) <$> pick fits
+  let instr := ins "abs" mods [dst.atom, src] (← genGuard pool dst)
+  if t == f64 then
+    match src with
+    | .imm _ => return [instr]
+    | _ =>
+      return [ins "setp" ["nan", "f64"] [.ident nanPred, src, src],
+              ins "mov" ["f64"] [src, .imm minus] (some { pred := nanPred }), instr]
+  if isComponent dst then return [instr]
+  return [instr, ins "setp" ["nan", "f32"] [.ident nanPred, dst.atom, dst.atom],
+          ins "mov" ["f32"] [dst.atom, .imm (.f32Bits 0x7fc00000)] (some { pred := nanPred })]
+
+/-- Floating-point `neg` (9.7.3.10): `neg{.ftz}.f32` and `neg.f64`. The operands are
+registers of the type or of the bit-size type of its size, with `.f32` also components of the
+vector register, as the source and as the destination; one time in six the source is the
+destination. With a register as destination the source is a constant one time in four, and
+then come the two instructions that replace a NaN, as for `genAddFloat`: `ptxas` evaluates
+`neg` of a constant itself, and which NaN it then writes depends on the constant and on
+`.ftz` (`scripts/probes/neg-float.py`). From a register the NaN is the one the device gives at
+run time, which the harness answers (`stepOnce`), and nothing is replaced. A component as
+destination gets no guard (`docs/deviations.md`, D1) and no constant. -/
+def genNegFloat (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick [f32, f64]
+  let fits := pool.places.filter fun p => t.accepts p.type
+  if fits.isEmpty then return [← genMov pool]
+  let dst ← pick fits
+  let ftz ← if t == f32 then chance 1 2 else pure false
+  let constant ← if isComponent dst then pure false else chance 1 4
+  let src : Atom ← if constant then .imm <$> genImm t
+    else if ← chance 1 6 then pure dst.atom else (·.atom) <$> pick fits
+  let instr := ins "neg" ((if ftz then ["ftz"] else []) ++ [typeName t]) [dst.atom, src]
+    (← genGuard pool dst)
+  if !constant then return [instr]
   let nan : ConstExpr :=
     if t == f64 then .f64Bits 0x7ff8000000000000 else .f32Bits 0x7fc00000
   return [instr, ins "setp" ["nan", typeName t] [.ident nanPred, dst.atom, dst.atom],
@@ -1497,6 +1707,37 @@ def genMulAdd (pool : Pool) : Gen (List Stmt) := do
   let clear := ([t] ++ (if via then [u] else [])).filter (fun p => p.atom != d.atom || guard.isSome)
     |>.map fun p => ins "mov" ["b32"] [p.atom, .imm (.int 0x3f800000)]
   return [mul] ++ (if via then [ins "mov" ["b32"] [u.atom, t.atom]] else []) ++ [add] ++ clear
+
+/-- A `mul` and a `sub` without rounding modifiers that the assembler can fuse, as
+`genMulAdd` has them for `add`: the product is the first source of the `sub` (`a * b - c`)
+or the second (`c - a * b`), directly or through a `mov`, and has no other use; the `sub`
+mostly has the `.ftz` of the `mul`. With `ptxas -O0` nothing is fused, and the model's
+choice is 0; with the optimizer on (`INSTRFUZZ_PTXAS`) the device fuses on either side
+(`scripts/probes/fusion.py`), and the model has the three choices. -/
+def genMulSub (pool : Pool) : Gen (List Stmt) := do
+  let fits := pool.places.filter fun p => f32.accepts p.type && !isComponent p
+  if fits.isEmpty then return [← genMov pool]
+  let operand : Gen Atom := do
+    if ← chance 3 4 then (·.atom) <$> pick fits else .imm <$> genImm f32
+  let t ← pick fits
+  let u ← pick fits
+  let d ← pick fits
+  let ftz ← chance 1 3
+  let same ← chance 5 6
+  let sat ← chance 1 8
+  let flag (b : Bool) : List String := if b then ["ftz"] else []
+  let mul := ins "mul" (flag ftz ++ ["f32"]) [t.atom, ← operand, ← operand]
+  let via ← chance 1 3
+  let src := if via then u else t
+  let c ← operand
+  let guard ← genGuard pool d
+  let sub := ins "sub" (flag (ftz == same) ++ (if sat then ["sat"] else []) ++ ["f32"])
+    (if ← chance 1 2 then [d.atom, src.atom, c] else [d.atom, c, src.atom]) guard
+  -- The registers that held the product are written again, unless the `sub` has
+  -- certainly written one of them, as in `genMulAdd`.
+  let clear := ([t] ++ (if via then [u] else [])).filter (fun p => p.atom != d.atom || guard.isSome)
+    |>.map fun p => ins "mov" ["b32"] [p.atom, .imm (.int 0x3f800000)]
+  return [mul] ++ (if via then [ins "mov" ["b32"] [u.atom, t.atom]] else []) ++ [sub] ++ clear
 
 /-- A product and the negated rounded product of the same two registers, added without
 rounding modifiers: `t = a * b` without one, `n = -(a * b)` rounded to nearest, and
@@ -1563,7 +1804,13 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("popc", 2, one genPopc),
     ("clz", 2, genClz),
     ("bfe", 2, genBfe),
-    ("sqrt", 2, genSqrt) ]
+    ("sqrt", 2, genSqrt),
+    ("subFloat", 2, genSubFloat),
+    ("mulSub", 1, genMulSub),
+    ("divFloat", 2, genDivFloat),
+    ("maxFloat", 2, genMaxFloat),
+    ("negFloat", 2, genNegFloat),
+    ("absFloat", 2, genAbsFloat) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
@@ -1842,11 +2089,13 @@ def logReg : String := "%lg"
 /-- An instruction whose result goes into the log: one the model has more than one result
 for. That is an approximate instruction, and a floating-point `add` without a rounding
 modifier (`.f32x2` too) or a half-precision `add` without `.rn`, which the assembler may have
-fused with a product. -/
+fused with a product; and a floating-point `sub` without a rounding modifier. -/
 def isLogged (i : Instr) : Bool :=
   (i.opcode == "rcp" && i.mods.contains "approx") ||
+  (i.opcode == "div" && (i.mods.contains "approx" || i.mods.contains "full")) ||
   (i.opcode == "sqrt" && i.mods.contains "approx") ||
-  (i.opcode == "add" && (i.mods.contains "f32" || i.mods.contains "f64" || i.mods.contains "f32x2") &&
+  ((i.opcode == "add" || i.opcode == "sub") &&
+    (i.mods.contains "f32" || i.mods.contains "f64" || i.mods.contains "f32x2") &&
     !(i.mods.any (["rn", "rz", "rm", "rp", "f16", "bf16"].contains ·))) ||
   (i.opcode == "add" && (i.mods.any (["f16", "f16x2", "bf16", "bf16x2"].contains ·)) &&
     !(i.mods.any (["rn", "f32"].contains ·)))
@@ -1995,8 +2244,8 @@ def halfFits (fmt : FloatFormat) (vs : List FVal) (v : Nat) : Bool :=
     | none   => x.isNaN && fmt.isNaNCode c
 
 /-- What the device writes for the values of the two elements of `add.f32x2` and of
-`fma.f32x2`: in each element the encoding of the value, and `0x7fffffff` where the value is
-a NaN (`scripts/probes/add-float.py`, `scripts/probes/fma.py`). The model asks the oracle for this if an element is a NaN,
+`mul.f32x2` and `fma.f32x2`: in each element the encoding of the value, and `0x7fffffff`
+where the value is a NaN (`scripts/probes/add-float.py`, `mul-float.py`, `fma.py`). The model asks the oracle for this if an element is a NaN,
 and says of that element only that it is a NaN. -/
 def pairWord (vs : List FVal) : Nat :=
   vs.zipIdx.foldl (init := 0) fun acc (v, i) =>
@@ -2011,13 +2260,17 @@ def pairFits (vs : List FVal) (v : Nat) : Bool :=
     | some e => e == c
     | none   => x.isNaN && FloatFormat.binary32.isNaNCode c
 
-/-- What an RTX 5090 writes for an integer `div` of type `t` by zero
-(`scripts/probes/div.py`, with `ptxas -O0` and `-O3`): all ones, for each of the six types
-and whatever the dividend. The model asks the oracle for a value of the type there and says
-nothing more of it; the harness answers as the device does, so that the comparison of the
-state at the end of a program stays exact. Where the divisor is not zero the oracle is not
-asked, and the answer is dropped. -/
-def divAnswer (t : DataType) : Nat := 2 ^ t.width - 1
+/-- What an RTX 5090 writes for an integer `div` of type `t` with the sources `a` and `b`
+where the model asks the oracle (`scripts/probes/div.py`, with `ptxas -O0` and `-O3`): by
+zero all ones, for each of the six types and whatever the dividend; where the quotient
+rounded toward zero and the quotient rounded toward negative infinity differ, the first,
+the `/` of C (`Instructions.DivInt.truncated`). The model says only that the result is a
+value of the type, or one of the two quotients; the harness answers as the device does, so
+that the comparison of the state at the end of a program stays exact. Where the oracle is
+not asked, the answer is dropped. -/
+def divAnswer (t : DataType) (a b : Nat) : Nat :=
+  if b % 2 ^ t.width == 0 then 2 ^ t.width - 1
+  else (Instructions.DivInt.truncated t (BitVec.ofNat _ a) (BitVec.ofNat _ b)).toNat
 
 /-- What an RTX 5090 writes for an integer `rem` of type `t` with the sources `a` and `b`
 where the model asks the oracle (`scripts/probes/rem.py`, with `ptxas -O0` and `-O3`): by
@@ -2056,8 +2309,9 @@ structure Replay where
   register as destination it says a fixed NaN, which the program replaces in the next
   instruction; at a rounded `rcp` with a component as destination the device's NaN,
   `0x7fffffff`.
-* At an approximate instruction it says the next entry of the log of the device, and the
-  step is refused if the model does not allow that result.
+* At an approximate instruction (`rcp.approx`, `sqrt.approx`, `div.approx`, `div.full`) it says the next
+  entry of the log of the device, and the step is refused if the model does not allow
+  that result.
 * At an `add` without a rounding modifier the next entry of the log is the result of the
   device. The model has up to three results there, one for each choice of the assembler
   (not fused, fused with the product in the first source, or in the second). The launch
@@ -2066,7 +2320,8 @@ structure Replay where
   time the instruction runs: an optimizing assembler fuses one instruction in some of
   its executions and not in others (`docs/design.md`, 8.6). For a module assembled
   without the optimizer the only choice is 0, and nothing is asked.
-* At an integer `div` it says what the device writes by zero (`divAnswer`).
+* At an integer `div` it says what the device writes by zero, and which of the two
+  quotients where they differ (`divAnswer`).
 * At an integer `rem` it says what the device writes by zero, and which of the two
   remainders where they differ (`remAnswer`).
 * An instruction under a guard that fails logged nothing, and no entry is used.
@@ -2162,8 +2417,64 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
             step { s with machine := { s.machine with launch } } (picked r.choices k ++ [v])
               { r with log := rest }
         | [] => .error "the device logged fewer results than the model asks for"
+    | .subFloat f =>
+      -- As for `add`: a NaN result of a `sub` with a rounding modifier is replaced at once
+      -- (`genSubFloat`), so any NaN will do as the answer; in a component of the vector
+      -- register it is not, and the answer is the device's single-precision NaN.
+      if f.rounded || !runs then step s [if f.t == f64 then 0x7ff8000000000000 else 0x7fffffff] r
+      else
+        match r.log, Instructions.formatOf f.t with
+        | v :: rest, some fmt =>
+          let a := BitVec.ofNat f.t.width (read f.t f.a)
+          let b := BitVec.ofNat f.t.width (read f.t f.b)
+          let fits (k : Nat) : Bool :=
+            let x := Instructions.SubFloat.fused f k (exactAt f.a) (exactAt f.b) a b
+            match fmt.encode? x with
+            | some c => c == v
+            | none   => x.isNaN && fmt.isNaNCode v
+          match r.choices.filter fits with
+          | [] =>
+            let show_ (k : Nat) : String :=
+              reprStr (fmt.encode? (Instructions.SubFloat.fused f k (exactAt f.a) (exactAt f.b) a b))
+            .error s!"the result {v} of the device for the sub at {site} is none the model has \
+              for a choice of the assembler: the operands are {a.toNat} and {b.toNat}, the \
+              model has {show_ 0}, {show_ 1} and {show_ 2}, and the choices are {r.choices}"
+          | k :: _ =>
+            let launch := { s.machine.launch with choices := [(site, r.choices)] }
+            step { s with machine := { s.machine with launch } } (picked r.choices k ++ [v])
+              { r with log := rest }
+        | _, _ => .error "the device logged fewer results than the model asks for"
+    | .subFloatPair f =>
+      let a := BitVec.ofNat DataType.f32x2.width (read .f32x2 f.a)
+      let b := BitVec.ofNat DataType.f32x2.width (read .f32x2 f.b)
+      -- With a rounding modifier there is one result, and the device's NaN in an element is
+      -- `0x7fffffff`. An instruction under a guard that fails asks nothing.
+      if f.rounded || !runs then step s [pairWord (Instructions.SubFloat.pairValues f a b)] r
+      else
+        -- Without one, the result is read from the log of the device, as for the scalar
+        -- types; the choice of the assembler is one for both elements.
+        match r.log with
+        | v :: rest =>
+          let fits (k : Nat) : Bool :=
+            pairFits (Instructions.SubFloat.pairFused f k (exactAt f.a) (exactAt f.b) a b) v
+          match r.choices.filter fits with
+          | [] =>
+            let show_ (k : Nat) : String :=
+              toString (pairWord (Instructions.SubFloat.pairFused f k (exactAt f.a) (exactAt f.b) a b))
+            .error s!"the result {v} of the device for the sub.f32x2 at {site} is none the \
+              model has for a choice of the assembler: the operands are {a.toNat} and \
+              {b.toNat}, the model has {show_ 0}, {show_ 1} and {show_ 2}, and the choices \
+              are {r.choices}"
+          | k :: _ =>
+            let launch := { s.machine.launch with choices := [(site, r.choices)] }
+            step { s with machine := { s.machine with launch } } (picked r.choices k ++ [v])
+              { r with log := rest }
+        | [] => .error "the device logged fewer results than the model asks for"
     | .addMixed _ => step s [0x7fc00000] r
-    | .divInt f => step s [divAnswer f.t] r
+    -- A NaN result of `max` is the oracle's, with `.NaN` and without: the device's
+    -- single-precision NaN, and a double-precision one is replaced at once (`genMaxFloat`).
+    | .maxFloat f => step s [if f.t == f64 then 0x7ff8000000000000 else 0x7fffffff] r
+    | .divInt f => step s [divAnswer f.t (read f.t f.a) (read f.t f.b)] r
     | .remInt f => step s [remAnswer f.t (read f.t f.a) (read f.t f.b)] r
     | .mulHalf f =>
       match Instructions.formatOf f.t with
@@ -2201,11 +2512,14 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
               step { s with machine := { s.machine with launch } } (picked r.choices k ++ [v])
                 { r with log := rest }
           | [] => .error "the device logged fewer results than the model asks for"
-    -- A single-precision NaN of the device is `0x7fffffff`; after a `mul` with a rounding
-    -- modifier a NaN is replaced (`genMul`).
-    | .mul f =>
-      step s [if f.t == f64 then 0x7ff8000000000000 else if f.rounded then 0x7fc00000
-              else 0x7fffffff] r
+    -- A single-precision NaN of the device is `0x7fffffff`, also in each element of
+    -- `.f32x2`; after a scalar `mul` to a register a NaN is replaced, and in a component it
+    -- is not (`genMul`).
+    | .mul f => step s [if f.t == f64 then 0x7ff8000000000000 else 0x7fffffff] r
+    | .mulPair f =>
+      step s [pairWord (Instructions.Mul.pairValues f
+        (BitVec.ofNat DataType.f32x2.width (read .f32x2 f.a))
+        (BitVec.ofNat DataType.f32x2.width (read .f32x2 f.b)))] r
     -- A NaN of a rounded `rcp` in a register is replaced at once (`genRcp`); in a
     -- component it is not, and the answer is the device's single-precision NaN.
     | .rcp f =>
@@ -2220,6 +2534,26 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
               step s [v] { r with log := rest }
             else .error s!"the result {v} of the device is not one the model allows for rcp.approx"
           | _, _ => .error "the device logged fewer results than the model asks for"
+    | .divFloat f =>
+      match f.mode with
+      -- A NaN of a rounded form is replaced at once, or written to a component, where the
+      -- device's single-precision NaN is `0x7fffffff`.
+      | .rounded _ => step s [if f.t == f64 then 0x7ff8000000000000 else 0x7fffffff] r
+      | _ =>
+        if !runs then step s [] r
+        else
+          match r.log, Instructions.formatOf f.t with
+          | v :: rest, some fmt =>
+            let a := BitVec.ofNat f.t.width (read f.t f.a)
+            let b := BitVec.ofNat f.t.width (read f.t f.b)
+            if Instructions.DivFloat.allows f a b (fmt.decodeNat v) then
+              step s [v] { r with log := rest }
+            else .error s!"the result {v} of the device for the div at {site} is not one the \
+              model allows: the operands are {a.toNat} and {b.toNat}"
+          | _, _ => .error "the device logged fewer results than the model asks for"
+    -- A NaN of `abs.f32` in a register is replaced at once (`genAbsFloat`); in a component
+    -- the answer is the device's NaN. `abs.f64` asks nothing.
+    | .absFloat _ => step s [0x7fffffff] r
     -- A NaN of a rounded `sqrt` in a register is replaced at once (`genSqrt`); in a
     -- component it is not, and the answer is the device's single-precision NaN.
     | .sqrt f =>
@@ -2234,6 +2568,12 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
               step s [v] { r with log := rest }
             else .error s!"the result {v} of the device is not one the model allows for sqrt.approx"
           | _, _ => .error "the device logged fewer results than the model asks for"
+    -- A NaN of `neg` from a register is what the device gives at run time, with `ptxas -O0`:
+    -- `0x7fffffff` in single precision, and in double precision the operand's NaN made
+    -- quiet, its sign kept (`scripts/probes/neg-float.py`). After a constant source a NaN is
+    -- replaced at once (`genNegFloat`), so any NaN will do there.
+    | .negFloat f =>
+      step s [if f.t == f64 then read f.t f.a ||| 0x0008000000000000 else 0x7fffffff] r
     | _ => step s [] r
   | _, _ => step s [] r
 

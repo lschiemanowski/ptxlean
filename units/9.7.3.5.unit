@@ -1,0 +1,60 @@
+# Floating-point `mul` (9.7.3.5), which finishes a pilot (`Mul.lean` was `part`). What the
+# floating-point instructions share (PTXLean/Instructions/Floats.lean) is not changed.
+definition = PTXLean/Instructions/Mul.lean
+tests      = Tests/Instructions/Mul.lean Tests/Instructions/MulFloatVectors.lean
+probes     = scripts/probes/mul-float.py
+vectors    = scripts/probes/mul-float-vectors.py
+# The instruction, and then each kind of form the header of Mul.lean says the random
+# programs have: each of the 35 forms; a guard with each type; a constant as a source, single
+# and double; registers of the bit-size type; a component of the vector register as
+# destination and as a source (`.f32`).
+fuzz = ^\s*(@!?\S+ )?mul\.(r[nzmp]\.)?(ftz\.)?(sat\.)?f(32|64|32x2) %
+# Each of the 35 forms.
+fuzz = ^\s*(@!?\S+ )?mul\.f32 %
+fuzz = ^\s*(@!?\S+ )?mul\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?mul\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?mul\.ftz\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?mul\.rn\.f32 %
+fuzz = ^\s*(@!?\S+ )?mul\.rn\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?mul\.rn\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?mul\.rn\.ftz\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?mul\.rz\.f32 %
+fuzz = ^\s*(@!?\S+ )?mul\.rz\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?mul\.rz\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?mul\.rz\.ftz\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?mul\.rm\.f32 %
+fuzz = ^\s*(@!?\S+ )?mul\.rm\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?mul\.rm\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?mul\.rm\.ftz\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?mul\.rp\.f32 %
+fuzz = ^\s*(@!?\S+ )?mul\.rp\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?mul\.rp\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?mul\.rp\.ftz\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?mul\.f64 %
+fuzz = ^\s*(@!?\S+ )?mul\.rn\.f64 %
+fuzz = ^\s*(@!?\S+ )?mul\.rz\.f64 %
+fuzz = ^\s*(@!?\S+ )?mul\.rm\.f64 %
+fuzz = ^\s*(@!?\S+ )?mul\.rp\.f64 %
+fuzz = ^\s*(@!?\S+ )?mul\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?mul\.ftz\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?mul\.rn\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?mul\.rn\.ftz\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?mul\.rz\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?mul\.rz\.ftz\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?mul\.rm\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?mul\.rm\.ftz\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?mul\.rp\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?mul\.rp\.ftz\.f32x2 %
+# A guard with each type; constants; bit-size registers; components (.f32).
+fuzz = ^\s*@!?\S+ mul\.(r[nzmp]\.)?(ftz\.)?(sat\.)?f32 %
+fuzz = ^\s*@!?\S+ mul\.(r[nzmp]\.)?f64 %
+fuzz = ^\s*@!?\S+ mul\.(r[nzmp]\.)?(ftz\.)?f32x2 %
+fuzz = ^\s*(@!?\S+ )?mul\.(r[nzmp]\.)?(ftz\.)?(sat\.)?f32 %\S+, (\S+, )?0f
+fuzz = ^\s*(@!?\S+ )?mul\.(r[nzmp]\.)?(ftz\.)?(sat\.)?f32 %\S+, (\S+, )?0d
+fuzz = ^\s*(@!?\S+ )?mul\.(r[nzmp]\.)?f64 %\S+, (\S+, )?0d
+fuzz = ^\s*(@!?\S+ )?mul\.(r[nzmp]\.)?(ftz\.)?(sat\.)?f32 .*%b32
+fuzz = ^\s*(@!?\S+ )?mul\.(r[nzmp]\.)?f64 .*%b64
+fuzz = ^\s*mul\.(r[nzmp]\.)?(ftz\.)?f32 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?mul\.(r[nzmp]\.)?(ftz\.)?(sat\.)?f32 %\S+, (\S+, )?%v\.[xyzw]
+focus      = mul
+device     = yes

@@ -2,7 +2,13 @@
 # and `rem` (9.7.1.10) share (PTXLean/Instructions/DivRem.lean): the form, the decoder,
 # and the split into the cases the text determines and those it leaves to the oracle. It
 # uses the types and the rule for the operands of PTXLean/Instructions/IntArith.lean, which
-# it does not change.
+# it does not change. A follow-up of the unit (2026-12-08, decided by the user) reads `div`
+# with the Notes of `rem` on how divide rounds: for a signed type, where the quotient
+# rounded toward zero and the one rounded toward negative infinity differ, the oracle
+# chooses one of the two. In DivRem.lean `div` now uses the program with two candidate
+# results that `rem` added (`execEither`), and the program with one result (`result`,
+# `exec` and their three theorems), which no instruction used any more, is removed; nothing
+# `rem` uses changed.
 definition = PTXLean/Instructions/DivInt.lean
 shares     = PTXLean/Instructions/DivRem.lean
 tests      = Tests/Instructions/DivInt.lean Tests/Instructions/DivIntVectors.lean
@@ -14,11 +20,14 @@ vectors    = scripts/probes/div-vectors.py
 # constant divisor of zero, a register divisor of zero (the `and` that sets it to zero just
 # before), and with a signed type a divisor of -1 (a negated constant is printed as
 # `(-(1))`), among them with a register dividend (the `or` that makes it odd just before).
+# and with a signed type the two quotients made to differ on purpose: the `or` that makes a
+# register negative and odd (the smallest signed number but one, negated), a dividend so
+# made divided by the constant 2, and the constant 5 divided by a divisor so made.
 # The smallest signed number divided by -1 is not made: a register divisor of a signed type
-# is masked just before (`and.bN b, b, (-(3))`), and its count is given too. genAnd and
-# genOr can write a line of the patterns of `and` and `or` as well, rarely (only with the
-# first source as destination and the constant 0, -3 or 1), so those counts are upper
-# bounds.
+# is masked just before (`and.bN b, b, (-(3))`), and its count is given too. genDivInt
+# makes the lines of `and` and `or` with 0, -3 and 1 as well, and genAnd and genOr can
+# write a line of these patterns, rarely, so those counts are upper bounds; a `div` by the
+# constant 2 or of the constant 5 can also come from a random constant.
 fuzz = ^\s*(@!?\S+ )?div\.[us](16|32|64) %
 fuzz = ^\s*(@!?\S+ )?div\.u16 %
 fuzz = ^\s*(@!?\S+ )?div\.u32 %
@@ -36,5 +45,8 @@ fuzz = ^\s*and\.b(16|32|64) (%\S+), \2, 0;
 fuzz = ^\s*(@!?\S+ )?div\.s(16|32|64) %\S+, \S+, \(-\(1\)\);
 fuzz = ^\s*or\.b(16|32|64) (%\S+), \2, 1;
 fuzz = ^\s*and\.b(16|32|64) (%\S+), \2, \(-\(3\)\);
+fuzz = ^\s*or\.b(16|32|64) (%\S+), \2, \(-\((32767|2147483647|9223372036854775807)\)\);
+fuzz = ^\s*(@!?\S+ )?div\.s(16|32|64) %\S+, %\S+, 2;
+fuzz = ^\s*(@!?\S+ )?div\.s(16|32|64) %\S+, 5, %\S+;
 focus      = divInt
 device     = yes
