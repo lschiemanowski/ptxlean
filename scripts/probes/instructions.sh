@@ -328,6 +328,10 @@ probe addf-f32x2-ftz-before-rounding ok 'add.ftz.rm.f32x2 %bd, %bd, %bd;'
 # STRICTER: .ftz after .sat
 probe addf-sat-before-ftz          ok  'add.rn.sat.ftz.f32 %f, %f, %f;'
 probe addf-f64-ftz-after-type      err 'add.rn.f64.ftz %fd, %fd, %fd;'
+# STRICTER: the order of the syntax reversed
+probe addf-reversed                ok  'add.f32.sat.ftz.rn %f, %f, %f;'
+# STRICTER
+probe addf-f32x2-reversed          ok  'add.f32x2.ftz.rz %bd, %bd, %bd;'
 probe addf-f32x2-guard             ok  '@%p add.rn.f32x2 %bd, %bd, %bd;'
 # DEVICE: (D1)
 probe addf-f32x2-component-guard   ok  '@%p add.rn.f32x2 %vd.y, %bd, %bd;'

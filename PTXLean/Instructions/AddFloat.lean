@@ -22,7 +22,7 @@ add{.rnd}.f64              d, a, b;
 | a component of a vector register as destination under a guard | **refused** (`unsupported`): where the guard does not hold the device writes the first component into the second, third or fourth (`docs/deviations.md`, D1); the first keeps its value and is refused with the others | the probe records it, for the three types |
 | `add.sat.f32` with a component of a vector register as destination, without a guard | **refused** (`unsupported`): the device does not clamp there, not even a NaN (D2) | the probe records it |
 | `.sat` with `.f64` or `.f32x2`, `.ftz` with `.f64`, a constant for `.f32x2`, a modifier twice but `.sat`, two rounding modifiers, `.cc`, `.satfinite` | invalid | `ptxas` rejects each |
-| the modifiers in another order than the syntax's, `.rnd`, `.ftz`, `.sat`, the type (a modifier after the type, the rounding modifier after `.ftz` or `.sat`, `.ftz` after `.sat`) | invalid (`STRICTER`) | `ptxas` accepts every order; the model follows the syntax of the section (review round 1, finding 1) |
+| the modifiers in another order than the syntax's, `.rnd`, `.ftz`, `.sat`, the type (a modifier after the type, the rounding modifier after `.ftz` or `.sat`, `.ftz` after `.sat`) | invalid (`STRICTER`) | `ptxas` accepts every order that was tried: the neighbours exchanged, one modifier left out or put in, by the sweep, and in the assembler cases a modifier after the type, the rounding modifier after `.ftz` or `.sat`, `.ftz` after `.sat`, and the whole order reversed (`add.f32.sat.ftz.rn`, `add.f32x2.ftz.rz`). The model follows the syntax of the section (review round 1, finding 1) |
 | `.sat` twice; `.pred` as a modifier; the name of a device function or of the kernel as a source; a single-precision constant (`0f`) for `.f64` | invalid (`STRICTER`) | `ptxas` accepts them; the syntax of the section and 4.5.2 and 6.4.4 do not (`units/9.7.3.3.marks`). The device reads such a constant in `add.f64` as its 32 bits extended with zeros (the probe) |
 | a special register as a source | invalid | the spec says it: special registers are read by `mov` or `cvt` (chapter 10); `ptxas` rejects it |
 | the bit bucket as destination | invalid | `ptxas` is narrower than the text here, and the model follows it |
@@ -80,8 +80,10 @@ constants. With the optimizer on, `ptxas` fuses, and it does two more things to 
 it replaces a saturating sum without a rounding modifier by a constant from the range of
 its operands, also for a NaN, and it rounds a sum of two operands it knows the wrong way at
 a tie, with a rounding modifier too (`docs/deviations.md`, D11 and D13). Neither is among
-the probe's cases: it has no `mul` before an `add.sat`, and its one tie of two constants,
-`1 + 2^-24`, is rounded to even with `-O3` as well.
+the probe's cases: it has no `mul` before an `add.sat`, and its two ties of two constants,
+`1 + 2^-24` in single precision (`0f3f800000` and `0f33800000`, in four forms) and
+`1 + 2^-53` in double precision (`0d3ff0000000000000` and `0d3ca0000000000000`, in
+`add.rn.f64`, `add.rm.f64` and `add.f64`), give what the spec says with `-O3` as well.
 
 **Versions and targets.** "Introduced in PTX ISA version 1.0", "`add.f64` requires `sm_13`
 or higher", the type's feature; "`.rm`, `.rp` ... for `add.f32`, requires `sm_20` or higher"

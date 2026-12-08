@@ -166,6 +166,12 @@ example : verdict (ins "add" ["rn", "sat", "ftz", "f32"] [r "%f", r "%f", r "%f"
 -- addf-f64-ftz-after-type
 example : verdict (ins "add" ["rn", "f64", "ftz"] [r "%fd", r "%fd", r "%fd"])
     = .invalid := by decide +kernel
+-- addf-reversed: STRICTER: the order of the syntax reversed (review round 2)
+example : verdict (ins "add" ["f32", "sat", "ftz", "rn"] [r "%f", r "%f", r "%f"])
+    = .invalid := by decide +kernel
+-- addf-f32x2-reversed: STRICTER
+example : verdict (ins "add" ["f32x2", "ftz", "rz"] [r "%bd", r "%bd", r "%bd"])
+    = .invalid := by decide +kernel
 -- addf-f32x2-guard
 example : verdict (ins "add" ["rn", "f32x2"] [r "%bd", r "%bd", r "%bd"] (gd "%p"))
     = .accepted := by decide +kernel
