@@ -1,0 +1,48 @@
+# Integer `rem` (9.7.1.10), of the group "Integer arithmetic" (9.7.1). It uses what `div`
+# and `rem` share (PTXLean/Instructions/DivRem.lean, written by the unit of `div`,
+# 9.7.1.9). It adds there the program of an operation with two candidate results
+# (`execEither`, `resultEither`, `differ` and their theorems), which `rem` uses with the two
+# remainders and a follow-up unit of `div` will use with the two quotients, and changes
+# nothing that `div` uses. It uses the types and the rule for the operands of
+# PTXLean/Instructions/IntArith.lean, which it does not change.
+definition = PTXLean/Instructions/RemInt.lean
+shares     = PTXLean/Instructions/DivRem.lean
+tests      = Tests/Instructions/RemInt.lean Tests/Instructions/RemIntVectors.lean
+probes     = scripts/probes/rem.py
+vectors    = scripts/probes/rem-vectors.py
+# The instruction, and then each kind of form the header of RemInt.lean says the random
+# programs have: each of the six types, a guard, a component of the vector register as
+# destination and as a source, a constant as a source, a register of a bit-size type, a
+# constant divisor of zero, a register divisor of zero (the `and` that sets it to zero just
+# before), with a signed type a divisor of -1 (a negated constant is printed as `(-(1))`),
+# among them with a register dividend (the `or` that makes it odd just before), and with a
+# signed type the two remainders made to differ on purpose: the `or` that makes a register
+# negative and odd (the smallest signed number but one, negated), a dividend so made by
+# the constant 2, and the constant 5 by a divisor so made. The smallest signed number by -1
+# is not made: a register divisor of a signed type is masked just before
+# (`and.bN b, b, (-(3))`), and its count is given too. genDivInt makes the lines of `and`
+# and `or` with 0, -3 and 1 as well, and genAnd and genOr can write a line of these
+# patterns, rarely, so those counts are upper bounds; a `rem` by the constant 2 or of the
+# constant 5 can also come from a random constant.
+fuzz = ^\s*(@!?\S+ )?rem\.[us](16|32|64) %
+fuzz = ^\s*(@!?\S+ )?rem\.u16 %
+fuzz = ^\s*(@!?\S+ )?rem\.u32 %
+fuzz = ^\s*(@!?\S+ )?rem\.u64 %
+fuzz = ^\s*(@!?\S+ )?rem\.s16 %
+fuzz = ^\s*(@!?\S+ )?rem\.s32 %
+fuzz = ^\s*(@!?\S+ )?rem\.s64 %
+fuzz = ^\s*@!?\S+ rem\.
+fuzz = ^\s*rem\.\S+ %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?rem\.\S+ %\S+, (\S+, )?%v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?rem\.\S+ %\S+, (\S+, )?[-0-9(]
+fuzz = ^\s*(@!?\S+ )?rem\.\S+ .*%[bx]
+fuzz = ^\s*(@!?\S+ )?rem\.\S+ %\S+, \S+, 0;
+fuzz = ^\s*and\.b(16|32|64) (%\S+), \2, 0;
+fuzz = ^\s*(@!?\S+ )?rem\.s(16|32|64) %\S+, \S+, \(-\(1\)\);
+fuzz = ^\s*or\.b(16|32|64) (%\S+), \2, 1;
+fuzz = ^\s*and\.b(16|32|64) (%\S+), \2, \(-\(3\)\);
+fuzz = ^\s*or\.b(16|32|64) (%\S+), \2, \(-\((32767|2147483647|9223372036854775807)\)\);
+fuzz = ^\s*(@!?\S+ )?rem\.s(16|32|64) %\S+, %\S+, 2;
+fuzz = ^\s*(@!?\S+ )?rem\.s(16|32|64) %\S+, 5, %\S+;
+focus      = remInt
+device     = yes

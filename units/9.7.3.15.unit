@@ -1,0 +1,44 @@
+# `sqrt` (9.7.3.15), of the group "Floating point" (9.7.3). It adds to what the group shares
+# (PTXLean/Instructions/Floats.lean) a test for a relative bound (`withinRel`, `rootCut`),
+# at its end. scripts/probes/sqrt-exhaustive.c runs `sqrt.approx` on every operand; it is run
+# by hand (minutes, and a program of C), not by the gate.
+definition = PTXLean/Instructions/Sqrt.lean
+tests      = Tests/Instructions/Sqrt.lean Tests/Instructions/SqrtVectors.lean
+probes     = scripts/probes/sqrt.py
+vectors    = scripts/probes/sqrt-vectors.py
+# The instruction, and then each kind of form the header of Sqrt.lean says the random
+# programs have: each of the 14 forms; a guard with each kind of form; a constant as the
+# source, `0f` and `0d` in single precision, `0d` in double; registers of the bit-size type;
+# a component of the vector register as destination (approximate and rounded) and as the
+# source (`.f32`).
+fuzz = ^\s*(@!?\S+ )?sqrt\.(approx|r[nzmp])\.(ftz\.)?f(32|64) %
+# Each of the 14 forms.
+fuzz = ^\s*(@!?\S+ )?sqrt\.approx\.f32 %
+fuzz = ^\s*(@!?\S+ )?sqrt\.approx\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?sqrt\.rn\.f32 %
+fuzz = ^\s*(@!?\S+ )?sqrt\.rn\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?sqrt\.rz\.f32 %
+fuzz = ^\s*(@!?\S+ )?sqrt\.rz\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?sqrt\.rm\.f32 %
+fuzz = ^\s*(@!?\S+ )?sqrt\.rm\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?sqrt\.rp\.f32 %
+fuzz = ^\s*(@!?\S+ )?sqrt\.rp\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?sqrt\.rn\.f64 %
+fuzz = ^\s*(@!?\S+ )?sqrt\.rz\.f64 %
+fuzz = ^\s*(@!?\S+ )?sqrt\.rm\.f64 %
+fuzz = ^\s*(@!?\S+ )?sqrt\.rp\.f64 %
+# A guard with each kind of form; constants; bit-size registers; components (.f32).
+fuzz = ^\s*@!?\S+ sqrt\.approx\.(ftz\.)?f32 %
+fuzz = ^\s*@!?\S+ sqrt\.r[nzmp]\.(ftz\.)?f32 %
+fuzz = ^\s*@!?\S+ sqrt\.r[nzmp]\.f64 %
+fuzz = ^\s*(@!?\S+ )?sqrt\.approx\.(ftz\.)?f32 %\S+, 0f
+fuzz = ^\s*(@!?\S+ )?sqrt\.r[nzmp]\.(ftz\.)?f32 %\S+, 0f
+fuzz = ^\s*(@!?\S+ )?sqrt\.(approx|r[nzmp])\.(ftz\.)?f32 %\S+, 0d
+fuzz = ^\s*(@!?\S+ )?sqrt\.r[nzmp]\.f64 %\S+, 0d
+fuzz = ^\s*(@!?\S+ )?sqrt\.(approx|r[nzmp])\.(ftz\.)?f32 .*%b32
+fuzz = ^\s*(@!?\S+ )?sqrt\.r[nzmp]\.f64 .*%b64
+fuzz = ^\s*sqrt\.approx\.(ftz\.)?f32 %v\.[xyzw],
+fuzz = ^\s*sqrt\.r[nzmp]\.(ftz\.)?f32 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?sqrt\.(approx|r[nzmp])\.(ftz\.)?f32 %\S+, %v\.[xyzw]
+focus      = sqrt
+device     = yes

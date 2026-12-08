@@ -995,11 +995,13 @@ probe setp-f16x2                   ok  'setp.lt.f16x2 %p|%p2, %br, %br;'
 probe setp-no-cmp                  err 'setp.u32 %p, %r, %r2;'
 probe setp-no-type                 err 'setp.eq %p, %r, %r2;'
 probe setp-two-types               err 'setp.lt.u32.u32 %p, %r, %r2;'
-# modifiers come in any order
+# STRICTER: the syntax has setp.CmpOp{.BoolOp}{.ftz}.type, in this order
 probe setp-type-first              ok  'setp.u32.eq %p, %r, %r2;'
 probe setp-two-cmp                 err 'setp.eq.ne.u32 %p, %r, %r2;'
 probe setp-ftz-f32                 ok  'setp.lt.ftz.f32 %p, %f, %f;'
+# STRICTER
 probe setp-ftz-first               ok  'setp.ftz.lt.f32 %p, %f, %f;'
+# STRICTER
 probe setp-ftz-last                ok  'setp.lt.f32.ftz %p, %f, %f;'
 probe setp-ftz-f64                 err 'setp.lt.ftz.f64 %p, %fd, %fd;'
 probe setp-ftz-u32                 err 'setp.lt.ftz.u32 %p, %r, %r;'
@@ -1007,12 +1009,24 @@ probe setp-ftz-twice               err 'setp.lt.ftz.ftz.f32 %p, %f, %f;'
 # PART
 probe setp-ftz-f16                 ok  'setp.lt.ftz.f16 %p, %fh, %fh;'
 probe setp-rn                      err 'setp.lt.rn.f32 %p, %f, %f;'
+# STRICTER: .pred is no modifier of setp
+probe setp-pred-mod                ok  'setp.eq.pred.u32 %p, %r, %r2;'
+# STRICTER
+probe setp-pred-first              ok  'setp.pred.eq.u32 %p, %r, %r2;'
+# STRICTER
+probe setp-pred-last               ok  'setp.eq.u32.pred %p, %r, %r2;'
+# STRICTER
+probe setp-pred-twice              ok  'setp.eq.pred.pred.u32 %p, %r, %r2;'
+# STRICTER: the order of 9.7.8.2 is that of 9.7.7.2
+probe setp-half-type-first         ok  'setp.f16.lt %p, %fh, %fh;'
 
 ## setp: destinations
 
 probe setp-pair                    ok  'setp.lt.u32 %p|%p2, %r, %r2;'
 # PART: which of the two results the register holds is not said
 probe setp-pair-same               ok  'setp.lt.u32 %p|%p, %r, %r2;'
+# PART: refused as a form, also where the two results are equal (both true here)
+probe setp-pair-same-equal         ok  'setp.eq.or.u32 %p|%p, %r, %r, 1;'
 probe setp-bucket                  ok  'setp.lt.u32 _, %r, %r2;'
 probe setp-bucket-first            ok  'setp.lt.u32 _|%p2, %r, %r2;'
 probe setp-bucket-second           ok  'setp.lt.u32 %p|_, %r, %r2;'
@@ -1034,9 +1048,15 @@ probe setp-xor                     ok  'setp.lt.xor.u32 %p, %r, %r2, %p2;'
 # the third source may be one of the destinations
 probe setp-or-pair                 ok  'setp.lt.or.u32 %p|%p2, %r, %r2, %p2;'
 probe setp-and-not                 ok  'setp.lt.and.u32 %p, %r, %r2, !%p2;'
+# STRICTER: the syntax has setp.CmpOp.BoolOp{.ftz}.type, in this order
 probe setp-bool-first              ok  'setp.and.lt.u32 %p, %r, %r2, %p2;'
+# STRICTER
 probe setp-bool-after-type         ok  'setp.lt.u32.and %p, %r, %r2, %p2;'
 probe setp-ftz-and                 ok  'setp.lt.and.ftz.f32 %p, %f, %f, %p2;'
+# STRICTER
+probe setp-ftz-before-bool         ok  'setp.lt.ftz.and.f32 %p, %f, %f, %p2;'
+# STRICTER
+probe setp-type-ftz-bool           ok  'setp.f32.lt.and.ftz %p, %f, %f, %p2;'
 probe setp-bool-no-c               err 'setp.lt.and.u32 %p, %r, %r2;'
 probe setp-c-no-bool               err 'setp.lt.u32 %p, %r, %r2, %p2;'
 probe setp-two-bool                err 'setp.lt.and.or.u32 %p, %r, %r2, %p2;'
@@ -1070,6 +1090,14 @@ probe setp-comp-src                ok  'setp.lt.u32 %p, %v.x, %v.y;'
 probe setp-sreg                    err 'setp.lt.u32 %p, %tid.x, %r;'
 probe setp-vector                  err 'setp.lt.u32 %p, %w, %w;'
 probe setp-var                     err 'setp.lt.u64 %p, %d, g;'
+# STRICTER: an address is an operand of the memory instructions and of mov (6.4.1)
+probe setp-var-offset              ok  'setp.eq.u32 %p, g+4, %r;'
+# STRICTER: a function name is an operand of call and of mov (6.4.4)
+probe setp-func                    ok  'setp.eq.u64 %p, inc, %d;'
+# STRICTER
+probe setp-kernel                  ok  'setp.eq.u32 %p, k, %r;'
+probe setp-c-var-offset            err 'setp.lt.and.u32 %p, %r, %r2, g+4;'
+probe setp-c-func                  err 'setp.lt.and.u32 %p, %r, %r2, inc;'
 probe setp-two-operands            err 'setp.lt.u32 %p, %r;'
 probe setp-guarded                 ok  '@%p2 setp.lt.u32 %p, %r, %r2;'
 
@@ -1373,14 +1401,13 @@ probe fma-rna                      err 'fma.rna.f32 %f, %f, %f, %f;'
 probe fma-ftz                      ok  'fma.rn.ftz.f32 %f, %f, %f, %f;'
 probe fma-sat                      ok  'fma.rn.sat.f32 %f, %f, %f, %f;'
 probe fma-ftz-sat                  ok  'fma.rn.ftz.sat.f32 %f, %f, %f, %f;'
-# modifiers come in any order
+# STRICTER: ptxas takes the modifiers in any order; the syntax has .rnd, .ftz, .sat, the type
 probe fma-order                    ok  'fma.f32.ftz.rn %f, %f, %f, %f;'
 probe fma-ftz-twice                err 'fma.rn.ftz.ftz.f32 %f, %f, %f, %f;'
 # STRICTER
 probe fma-sat-twice                ok  'fma.rn.sat.sat.f32 %f, %f, %f, %f;'
 probe fma-ftz-f64                  err 'fma.rn.ftz.f64 %fd, %fd, %fd, %fd;'
 probe fma-sat-f64                  err 'fma.rn.sat.f64 %fd, %fd, %fd, %fd;'
-# PART
 probe fma-f32x2                    ok  'fma.rn.f32x2 %bd, %bd, %bd, %bd;'
 # PART: half precision (9.7.4.4)
 probe fma-f16                      ok  'fma.rn.f16 %fh, %fh, %fh, %fh;'
@@ -1414,8 +1441,50 @@ probe fma-three-operands           err 'fma.rn.f32 %f, %f, %f;'
 probe fma-five-operands            err 'fma.rn.f32 %f, %f, %f, %f, %f;'
 probe fma-guarded                  ok  '@%p fma.rn.f32 %f, %f, %f, %f;'
 probe fma-component-source         ok  'fma.rn.f32 %f, %vb.x, %vb.y, %f;'
-# PART: not compared with the device (docs/deviations.md, D1 and D2)
 probe fma-component-destination    ok  'fma.rn.f32 %vb.x, %f, %f, %f;'
+probe fma-component-destination-second ok 'fma.rz.ftz.f32 %vb.y, %f, %f, %f;'
+probe fma-v4-component-destination ok  'fma.rp.f32 %vf.w, %vf.z, %f, %vf.x;'
+probe fma-f64-component-destination ok 'fma.rm.f64 %vd.y, %fd, %fd, %fd;'
+# DEVICE: under a guard that does not hold the device writes the first component into the
+# second (D1)
+probe fma-component-destination-guard ok '@%p fma.rn.f32 %vb.y, %f, %f, %f;'
+# DEVICE: refused with the others (D1)
+probe fma-component-destination-guard-first ok '@!%p fma.rn.f32 %vb.x, %f, %f, %f;'
+# DEVICE: (D1)
+probe fma-f64-component-guard      ok  '@%p fma.rz.f64 %vd.y, %fd, %fd, %fd;'
+# DEVICE: `.sat` does not clamp a result written to a component (D2)
+probe fma-sat-component            ok  'fma.rn.sat.f32 %vb.y, %f, %f, %f;'
+# DEVICE: (D2)
+probe fma-sat-component-ftz        ok  'fma.rm.ftz.sat.f32 %vb.x, %f, %f, %f;'
+probe fma-sat-component-source     ok  'fma.rn.sat.f32 %f, %vb.x, %vb.y, %f;'
+
+## fma: the order of the modifiers, and operands ptxas takes beyond the spec
+
+# STRICTER: .sat after the type
+probe fma-sat-after-type           ok  'fma.rn.f32.sat %f, %f, %f, %f;'
+# STRICTER: the rounding modifier after the type
+probe fma-f64-rounding-after-type  ok  'fma.f64.rz %fd, %fd, %fd, %fd;'
+# STRICTER: the rounding modifier after .ftz
+probe fma-ftz-before-rounding      ok  'fma.ftz.rn.f32 %f, %f, %f, %f;'
+# STRICTER: the rounding modifier after .sat
+probe fma-sat-before-rounding      ok  'fma.sat.rz.f32 %f, %f, %f, %f;'
+# STRICTER: .ftz after .sat
+probe fma-sat-before-ftz           ok  'fma.rn.sat.ftz.f32 %f, %f, %f, %f;'
+# STRICTER: the order of the syntax reversed
+probe fma-reversed                 ok  'fma.f32.sat.ftz.rm %f, %f, %f, %f;'
+probe fma-f64-ftz-after-type       err 'fma.rn.f64.ftz %fd, %fd, %fd, %fd;'
+probe fma-no-rounding-f64          err 'fma.f64 %fd, %fd, %fd, %fd;'
+probe fma-cc                       err 'fma.rn.cc.f32 %f, %f, %f, %f;'
+probe fma-satfinite                err 'fma.rn.satfinite.f32 %f, %f, %f, %f;'
+probe fma-f64-decimal-constant     ok  'fma.rm.f64 %fd, 1.5, %fd, 0d3ff0000000000000;'
+probe fma-predicate                err 'fma.rn.f32 %f, %f, %f, %p;'
+# STRICTER: the name of a device function or of the kernel as a source (6.4.4: a function
+# name is an operand of call and mov)
+probe fma-function                 ok  'fma.rn.f32 %f, %f, inc, %f;'
+# STRICTER
+probe fma-kernel                   ok  'fma.rz.f64 %fd, k, %fd, %fd;'
+# STRICTER: `.pred` as a modifier, which the syntax of 9.7.3.6 does not have
+probe fma-pred-modifier            ok  'fma.rn.pred.f32 %f, %f, %f, %f;'
 
 ## fma: the other families (half precision, packed, mixed precision)
 
@@ -1447,15 +1516,36 @@ probe fma-bf16-relu                ok  'fma.rn.relu.bf16 %bh, %bh, %bh, %bh;'
 probe fma-bf16-f16-register        err 'fma.rn.bf16 %bh, %fh, %bh, %bh;'
 # STRICTER: the spec has .rn only
 probe fma-bf16-rz                  ok  'fma.rz.bf16 %bh, %bh, %bh, %bh;'
-# PART
 probe fma-f32x2-ftz                ok  'fma.rz.ftz.f32x2 %bd, %bd, %bd, %bd;'
 probe fma-f32x2-sat                err 'fma.rn.sat.f32x2 %bd, %bd, %bd, %bd;'
 probe fma-f32x2-f64-register       err 'fma.rn.f32x2 %bd, %fd, %bd, %bd;'
 probe fma-f32x2-constant           err 'fma.rn.f32x2 %bd, %bd, 1.0, %bd;'
-# PART
 probe fma-f32x2-component-source   ok  'fma.rn.f32x2 %bd, %vd.x, %vd.y, %bd;'
-# PART
 probe fma-f32x2-component-destination ok 'fma.rn.f32x2 %vd.x, %bd, %bd, %bd;'
+probe fma-f32x2-rm                 ok  'fma.rm.f32x2 %bd, %bd, %bd, %bd;'
+probe fma-f32x2-rp-ftz             ok  'fma.rp.ftz.f32x2 %bd, %bd, %bd, %bd;'
+probe fma-f32x2-guard              ok  '@%p fma.rn.f32x2 %bd, %bd, %bd, %bd;'
+# DEVICE: (D1)
+probe fma-f32x2-component-guard    ok  '@!%p fma.rz.f32x2 %vd.y, %bd, %bd, %vd.x;'
+probe fma-f32x2-no-rounding        err 'fma.ftz.f32x2 %bd, %bd, %bd, %bd;'
+probe fma-f32x2-rounding-twice     err 'fma.rn.rz.f32x2 %bd, %bd, %bd, %bd;'
+probe fma-f32x2-ftz-twice          err 'fma.rn.ftz.ftz.f32x2 %bd, %bd, %bd, %bd;'
+probe fma-f32x2-relu               err 'fma.rn.relu.f32x2 %bd, %bd, %bd, %bd;'
+probe fma-f32x2-u64-register       err 'fma.rn.f32x2 %bd, %bd, %d, %bd;'
+probe fma-f32x2-f32-destination    err 'fma.rn.f32x2 %f, %bd, %bd, %bd;'
+probe fma-f32x2-bucket             err 'fma.rn.f32x2 _, %bd, %bd, %bd;'
+probe fma-f32x2-three-operands     err 'fma.rn.f32x2 %bd, %bd, %bd;'
+probe fma-f32x2-vector             err 'fma.rn.f32x2 %bd, %vd, %bd, %bd;'
+# STRICTER
+probe fma-f32x2-modifier-order     ok  'fma.f32x2.rn %bd, %bd, %bd, %bd;'
+# STRICTER
+probe fma-f32x2-ftz-before-rounding ok 'fma.ftz.rm.f32x2 %bd, %bd, %bd, %bd;'
+# STRICTER
+probe fma-f32x2-reversed           ok  'fma.f32x2.ftz.rp %bd, %bd, %bd, %bd;'
+# STRICTER
+probe fma-f32x2-function           ok  'fma.rn.f32x2 %bd, %bd, %bd, inc;'
+# STRICTER
+probe fma-f32x2-pred-modifier      ok  'fma.rn.f32x2.pred %bd, %bd, %bd, %bd;'
 probe fma-relu-f32                 err 'fma.rn.relu.f32 %f, %f, %f, %f;'
 probe fma-oob-f32                  err 'fma.rn.oob.f32 %f, %f, %f, %f;'
 # PART
@@ -1604,6 +1694,119 @@ probe rcp-approx-ftz-f64-constant        ok  'rcp.approx.ftz.f64 %fd, 2.0;'
 # PART
 probe rcp-approx-ftz-f64-component       ok  'rcp.approx.ftz.f64 %vd.x, %fd;'
 probe rcp-cc                             err 'rcp.rn.cc.f32 %f, %f;'
+
+## sqrt (9.7.3.15); examples in Tests/Instructions/Sqrt.lean
+
+probe sqrt-approx                        ok  'sqrt.approx.f32 %f, %f;'
+probe sqrt-approx-ftz                    ok  'sqrt.approx.ftz.f32 %f, %f;'
+probe sqrt-rn                            ok  'sqrt.rn.f32 %f, %f;'
+probe sqrt-rz                            ok  'sqrt.rz.f32 %f, %f;'
+probe sqrt-rm                            ok  'sqrt.rm.f32 %f, %f;'
+probe sqrt-rp                            ok  'sqrt.rp.f32 %f, %f;'
+probe sqrt-rn-ftz                        ok  'sqrt.rn.ftz.f32 %f, %f;'
+probe sqrt-rp-ftz                        ok  'sqrt.rp.ftz.f32 %f, %f;'
+probe sqrt-f64                           ok  'sqrt.rn.f64 %fd, %fd;'
+probe sqrt-f64-rz                        ok  'sqrt.rz.f64 %fd, %fd;'
+probe sqrt-f64-rm                        ok  'sqrt.rm.f64 %fd, %fd;'
+probe sqrt-f64-rp                        ok  'sqrt.rp.f64 %fd, %fd;'
+# STRICTER: the syntax of the section has the modifiers in the order `.approx` or `.rnd`, `.ftz`, the type
+probe sqrt-modifier-order                ok  'sqrt.ftz.approx.f32 %f, %f;'
+# STRICTER
+probe sqrt-type-first                    ok  'sqrt.f32.approx %f, %f;'
+# STRICTER
+probe sqrt-ftz-after-type                ok  'sqrt.approx.f32.ftz %f, %f;'
+# STRICTER
+probe sqrt-ftz-before-rounding           ok  'sqrt.ftz.rn.f32 %f, %f;'
+# STRICTER
+probe sqrt-rounding-after-type           ok  'sqrt.f32.rn %f, %f;'
+# STRICTER
+probe sqrt-reversed                      ok  'sqrt.f32.ftz.rz %f, %f;'
+# STRICTER
+probe sqrt-f64-rounding-after-type       ok  'sqrt.f64.rp %fd, %fd;'
+probe sqrt-f64-ftz                       err 'sqrt.rn.ftz.f64 %fd, %fd;'
+probe sqrt-approx-f64                    err 'sqrt.approx.f64 %fd, %fd;'
+probe sqrt-approx-ftz-f64                err 'sqrt.approx.ftz.f64 %fd, %fd;'
+probe sqrt-no-mode                       err 'sqrt.f32 %f, %f;'
+probe sqrt-no-mode-f64                   err 'sqrt.f64 %fd, %fd;'
+probe sqrt-no-mode-ftz                   err 'sqrt.ftz.f32 %f, %f;'
+probe sqrt-approx-rounded                err 'sqrt.approx.rn.f32 %f, %f;'
+# STRICTER: the syntax of the section has `.approx` once
+probe sqrt-approx-twice                  ok  'sqrt.approx.approx.f32 %f, %f;'
+# STRICTER
+probe sqrt-approx-ftz-approx             ok  'sqrt.approx.ftz.approx.f32 %f, %f;'
+probe sqrt-ftz-twice                     err 'sqrt.approx.ftz.ftz.f32 %f, %f;'
+probe sqrt-rn-ftz-twice                  err 'sqrt.rn.ftz.ftz.f32 %f, %f;'
+probe sqrt-rounding-twice                err 'sqrt.rn.rn.f32 %f, %f;'
+probe sqrt-two-roundings                 err 'sqrt.rn.rz.f32 %f, %f;'
+probe sqrt-rna                           err 'sqrt.rna.f32 %f, %f;'
+probe sqrt-approx-sat                    err 'sqrt.approx.sat.f32 %f, %f;'
+probe sqrt-rn-sat                        err 'sqrt.rn.sat.f32 %f, %f;'
+probe sqrt-full                          err 'sqrt.full.f32 %f, %f;'
+probe sqrt-relu                          err 'sqrt.approx.relu.f32 %f, %f;'
+probe sqrt-satfinite                     err 'sqrt.approx.satfinite.f32 %f, %f;'
+probe sqrt-cc                            err 'sqrt.rn.cc.f32 %f, %f;'
+probe sqrt-f16                           err 'sqrt.rn.f16 %fh, %fh;'
+probe sqrt-approx-f16                    err 'sqrt.approx.f16 %fh, %fh;'
+probe sqrt-bf16                          err 'sqrt.approx.bf16 %bh, %bh;'
+probe sqrt-f16x2                         err 'sqrt.approx.f16x2 %hx, %hx;'
+probe sqrt-f32x2                         err 'sqrt.rn.f32x2 %bd, %bd;'
+probe sqrt-integer-type                  err 'sqrt.approx.u32 %r, %r;'
+probe sqrt-bits-type                     err 'sqrt.approx.b32 %br, %br;'
+probe sqrt-type-twice                    err 'sqrt.approx.f32.f32 %f, %f;'
+probe sqrt-bits-registers                ok  'sqrt.approx.f32 %br, %br;'
+probe sqrt-bits-source                   ok  'sqrt.rn.f32 %f, %br;'
+probe sqrt-f64-bits                      ok  'sqrt.rn.f64 %bd, %bd;'
+probe sqrt-integer-destination           err 'sqrt.approx.f32 %r, %f;'
+probe sqrt-integer-source                err 'sqrt.approx.f32 %f, %r;'
+probe sqrt-signed-source                 err 'sqrt.rn.f32 %f, %s;'
+probe sqrt-double-source                 err 'sqrt.approx.f32 %f, %fd;'
+probe sqrt-double-destination            err 'sqrt.approx.f32 %fd, %f;'
+probe sqrt-f64-integer-source            err 'sqrt.rn.f64 %fd, %d;'
+probe sqrt-f64-single-source             err 'sqrt.rn.f64 %fd, %f;'
+probe sqrt-constant                      ok  'sqrt.approx.f32 %f, 2.0;'
+probe sqrt-hex-constant                  ok  'sqrt.rn.f32 %f, 0f40000000;'
+probe sqrt-double-constant               ok  'sqrt.approx.f32 %f, 0d4000000000000000;'
+probe sqrt-integer-constant              err 'sqrt.approx.f32 %f, 2;'
+# STRICTER: a single-precision constant where a double is expected; such a constant keeps its 32-bit value (4.5.2)
+probe sqrt-single-constant-f64           ok  'sqrt.rn.f64 %fd, 0f40000000;'
+probe sqrt-constant-f64                  ok  'sqrt.rn.f64 %fd, 2.0;'
+probe sqrt-hex-constant-f64              ok  'sqrt.rz.f64 %fd, 0d4000000000000000;'
+probe sqrt-component-source              ok  'sqrt.approx.f32 %f, %vf.x;'
+probe sqrt-component-destination         ok  'sqrt.approx.f32 %vf.y, %f;'
+probe sqrt-component-destination-v4      ok  'sqrt.rn.f32 %vf.w, %f;'
+probe sqrt-bits-component-destination    ok  'sqrt.rn.ftz.f32 %vb.y, %br;'
+probe sqrt-f64-component-destination     ok  'sqrt.rn.f64 %vd.y, %fd;'
+probe sqrt-f64-component-source          ok  'sqrt.rn.f64 %fd, %vd.x;'
+# `ptxas` takes no component of a vector register in `sqrt.{rz,rm,rp}.f64`, which it treats as a call; the model follows it
+probe sqrt-f64-directed-component-source err 'sqrt.rm.f64 %fd, %vd.x;'
+probe sqrt-f64-directed-component-destination err 'sqrt.rz.f64 %vd.y, %fd;'
+probe sqrt-f64-directed-bits-component  err 'sqrt.rp.f64 %vd.x, %bd;'
+probe sqrt-f64-directed-constant        ok  'sqrt.rm.f64 %fd, 2.0;'
+probe sqrt-f64-directed-bits            ok  'sqrt.rp.f64 %bd, %bd;'
+probe sqrt-f64-directed-guard           ok  '@%p sqrt.rz.f64 %fd, %fd;'
+# DEVICE: D1. Under a guard that does not hold the device writes the first component into the second (`scripts/probes/sqrt.py`).
+probe sqrt-component-destination-guard   ok  '@%p sqrt.approx.f32 %vf.y, %f;'
+# DEVICE: D1. The first component keeps its value on the device, and is refused with the others (`Sem.guardSafe`).
+probe sqrt-component-destination-guard-first ok '@!%p sqrt.rn.f32 %vf.x, %f;'
+# DEVICE: D1
+probe sqrt-f64-component-destination-guard ok '@%p sqrt.rn.f64 %vd.y, %fd;'
+probe sqrt-vector                        err 'sqrt.approx.f32 %f, %vf;'
+probe sqrt-bucket                        err 'sqrt.approx.f32 _, %f;'
+probe sqrt-special-register              err 'sqrt.approx.f32 %f, %laneid;'
+probe sqrt-special-bits-register         err 'sqrt.approx.f32 %f, %envreg0;'
+probe sqrt-one-operand                   err 'sqrt.approx.f32 %f;'
+probe sqrt-three-operands                err 'sqrt.approx.f32 %f, %f, %f;'
+probe sqrt-address-operand               err 'sqrt.approx.f32 %f, [g];'
+probe sqrt-variable                      err 'sqrt.approx.f32 %f, g;'
+# STRICTER: the name of a device function as a source; the spec has it in `call` and `mov` (6.4.4)
+probe sqrt-function                      ok  'sqrt.approx.f32 %f, inc;'
+# STRICTER: the name of the kernel
+probe sqrt-kernel                        ok  'sqrt.rn.f64 %fd, k;'
+probe sqrt-f64-directed-function        err 'sqrt.rm.f64 %fd, inc;'
+# STRICTER: `.pred` as a modifier, which the syntax does not have
+probe sqrt-pred-modifier                 ok  'sqrt.approx.pred.f32 %f, %f;'
+probe sqrt-guard                         ok  '@%p sqrt.rn.f32 %f, %f;'
+probe sqrt-negated-guard                 ok  '@!%p sqrt.approx.f32 %f, %f;'
 
 ## mul, floating point (9.7.3.5)
 
@@ -5375,6 +5578,128 @@ probe divint-float-approx                  ok  'div.approx.ftz.f32 %f, %f, %f;'
 probe divint-double                        ok  'div.rn.f64 %fd, %fd, %fd;'
 # PART: floating-point `div` (9.7.3.8), whose unit says which of its forms are PTX: this ptxas asks for a rounding modifier or `.approx`
 probe divint-float-no-rounding             err 'div.f32 %f, %f, %f;'
+
+## rem: integer (9.7.1.10); examples in Tests/Instructions/RemInt.lean
+
+probe remint-u16                           ok  'rem.u16 %h, %h, %h;'
+probe remint-u32                           ok  'rem.u32 %r, %r, %r2;'
+probe remint-u64                           ok  'rem.u64 %d, %d, %d;'
+probe remint-s16                           ok  'rem.s16 %sh, %sh, %sh;'
+probe remint-s32                           ok  'rem.s32 %s, %s, %s;'
+# the example of the section, `rem.s32 x,x,8;`
+probe remint-example                       ok  'rem.s32 %s, %s, 8;'
+probe remint-s64                           ok  'rem.s64 %bd, %d, %bd;'
+probe remint-no-type                       err 'rem %r, %r, %r2;'
+probe remint-type-twice                    err 'rem.u32.u32 %r, %r, %r2;'
+probe remint-two-types                     err 'rem.u32.s32 %r, %r, %r2;'
+probe remint-b16                           err 'rem.b16 %bh, %bh, %bh;'
+probe remint-b32                           err 'rem.b32 %br, %br, %br;'
+probe remint-b64                           err 'rem.b64 %bd, %bd, %bd;'
+probe remint-u8                            err 'rem.u8 %b, %b, %b;'
+probe remint-s8                            err 'rem.s8 %b, %b, %b;'
+probe remint-pred                          err 'rem.pred %p, %p, %p2;'
+probe remint-u128                          err 'rem.u128 %q, %q, %q;'
+probe remint-u16x2                         err 'rem.u16x2 %br, %br, %br;'
+probe remint-s16x2                         err 'rem.s16x2 %br, %br, %br;'
+probe remint-u8x4                          err 'rem.u8x4 %br, %br, %br;'
+probe remint-s8x4                          err 'rem.s8x4 %br, %br, %br;'
+probe remint-lo                            err 'rem.lo.u32 %r, %r, %r2;'
+probe remint-hi                            err 'rem.hi.s32 %s, %s, %s;'
+probe remint-wide                          err 'rem.wide.u32 %d, %r, %r2;'
+probe remint-sat                           err 'rem.sat.s32 %s, %s, %s;'
+probe remint-cc                            err 'rem.cc.u32 %r, %r, %r2;'
+probe remint-rounded                       err 'rem.rn.u32 %r, %r, %r2;'
+probe remint-rz                            err 'rem.rz.s32 %s, %s, %s;'
+probe remint-full                          err 'rem.full.u32 %r, %r, %r2;'
+probe remint-approx                        err 'rem.approx.u32 %r, %r, %r2;'
+probe remint-ftz                           err 'rem.ftz.u32 %r, %r, %r2;'
+probe remint-type-first                    err 'rem.u32.rn %r, %r, %r2;'
+probe remint-integer-and-float             err 'rem.u32.f32 %r, %r, %r2;'
+probe remint-float-and-integer             err 'rem.f32.u32 %r, %r, %r2;'
+probe remint-rounded-integer-and-float     err 'rem.rn.f32.s32 %f, %f, %f;'
+probe remint-bits-registers                ok  'rem.u32 %br, %br, %r;'
+probe remint-signed-unsigned               ok  'rem.s32 %r, %r, %s;'
+probe remint-unsigned-signed-16            ok  'rem.u16 %sh, %bh, %h;'
+probe remint-signed-bits-64                ok  'rem.s64 %d, %bd, %d;'
+probe remint-wide-destination              err 'rem.u32 %d, %r, %r;'
+probe remint-wide-source                   err 'rem.u64 %d, %r, %d;'
+probe remint-narrow-source                 err 'rem.u32 %r, %h, %r;'
+probe remint-byte-register                 err 'rem.u16 %h, %b, %h;'
+probe remint-b128-register                 err 'rem.u64 %q, %d, %d;'
+probe remint-predicate-source              err 'rem.u32 %r, %p, %r;'
+probe remint-float-register                err 'rem.u32 %r, %f, %r;'
+probe remint-float-destination             err 'rem.u32 %f, %r, %r;'
+probe remint-double-register               err 'rem.u64 %d, %fd, %d;'
+probe remint-half-register                 err 'rem.u16 %h, %fh, %h;'
+probe remint-half-destination              err 'rem.s16 %fh, %sh, %sh;'
+# STRICTER: 5.2.1 does not make `.f16x2` compatible with an integer type (`DataType.compatible`)
+probe remint-half-pair-register            ok  'rem.u32 %r, %hx, %r;'
+# STRICTER
+probe remint-half-pair-destination         ok  'rem.s32 %hx, %s, %s;'
+probe remint-constants                     ok  'rem.u32 %r, 7, 2;'
+probe remint-constant-first                ok  'rem.s64 %d, -7, %d;'
+# the low 32 bits: `0xffffffff`
+probe remint-negative-constant             ok  'rem.u32 %r, %r, -1;'
+# a constant is cut to the type: 70000 is 4464 as a `.u16`
+probe remint-constant-too-big              ok  'rem.u16 %h, %h, 70000;'
+# the low 16 bits of 65536 are zero: a remainder by zero
+probe remint-constant-cut-to-zero          ok  'rem.u16 %h, %h, 65536;'
+# a constant divisor of zero is assembled, also with a constant dividend
+probe remint-constant-zero                 ok  'rem.u32 %r, %r, 0;'
+probe remint-constants-by-zero             ok  'rem.s64 %d, 7, 0;'
+# the smallest signed number and -1, as constants
+probe remint-constant-overflow             ok  'rem.s32 %s, -2147483648, -1;'
+probe remint-signed-constant               ok  'rem.s16 %sh, 65535, %sh;'
+probe remint-warp-size                     ok  'rem.u32 %r, %r, WARP_SZ;'
+probe remint-float-constant                err 'rem.u32 %r, %r, 1.5;'
+probe remint-single-constant               err 'rem.u32 %r, 0f3F800000, %r;'
+probe remint-double-constant               err 'rem.u64 %d, 0d3FF0000000000000, %d;'
+probe remint-component-source              ok  'rem.u32 %r, %v.x, %v.y;'
+probe remint-bits-component-source         ok  'rem.u32 %r, %vb.x, %v.z;'
+probe remint-component-destination         ok  'rem.u32 %v.w, %r, %r2;'
+probe remint-16-component                  ok  'rem.u16 %vh.y, %vh.x, 7;'
+# with a 64-bit type ptxas takes no component: its `<builtin>` subroutine does not parse it, as for `div`
+probe remint-64-component-destination      err 'rem.u64 %vd.x, %d, %d;'
+probe remint-64-component-source           err 'rem.s64 %d, %d, %vd.y;'
+probe remint-64-component-dividend         err 'rem.u64 %d, %vd.x, %bd;'
+probe remint-64-guard-component            err '@%p rem.u64 %vd.y, %d, %d;'
+probe remint-64-u64-component-destination  err '.reg .v2 .u64 %vu; rem.u64 %vu.y, %d, %d;'
+probe remint-64-u64-component-source       err '.reg .v2 .u64 %vu; rem.u64 %d, %vu.x, %d;'
+probe remint-64-s64-component-source       err '.reg .v2 .s64 %vs; rem.s64 %d, %d, %vs.x;'
+probe remint-64-s64-guard-component        err '.reg .v2 .s64 %vs; @!%p rem.s64 %vs.x, %d, %d;'
+probe remint-bucket                        err 'rem.u32 _, %r, %r;'
+probe remint-special-register              err 'rem.u32 %r, %r, %laneid;'
+probe remint-not-predicate                 err 'rem.u32 %r, !%p, %r;'
+probe remint-two-operands                  err 'rem.u32 %r, %r;'
+probe remint-four-operands                 err 'rem.u32 %r, %r, %r, %r;'
+probe remint-address-operand               err 'rem.u32 %r, [%r], %r;'
+probe remint-vector-operand                err 'rem.u32 %r, {%r, %r2}, %r;'
+probe remint-vector-register               err 'rem.u32 %w, %w, %w;'
+probe remint-variable                      err 'rem.u64 %d, %d, g;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1, 9.7.10.3)
+probe remint-variable-offset               ok  'rem.u32 %r, %r, g+4;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+probe remint-function                      ok  'rem.u32 %r, inc, %r;'
+# STRICTER
+probe remint-kernel                        ok  'rem.u32 %r, %r, k;'
+probe remint-guard                         ok  '@%p rem.u32 %r, %r, 3;'
+probe remint-guard-negated                 ok  '@!%p rem.s64 %d, %d, %d;'
+probe remint-guard-component-source        ok  '@%p rem.u32 %r, %v.x, %r;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/rem.py`).
+probe remint-guard-component               ok  '@%p rem.u32 %v.y, %r, %r2;'
+# DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
+probe remint-guard-first-component         ok  '@%p rem.s32 %v.x, %r, %r2;'
+# DEVICE: D1
+probe remint-guard-16-component            ok  '@!%p rem.u16 %vh.y, %h, %h;'
+# the operands are checked before the guard
+probe remint-guard-not-ptx                 err '@%p rem.u32 %v.y, %f, %r;'
+# `rem` has no floating-point form in chapter 9.7: a floating-point type is no type of it
+probe remint-float                         err 'rem.f32 %f, %f, %f;'
+probe remint-float-rounded                 err 'rem.rn.f32 %f, %f, %f;'
+probe remint-double                        err 'rem.f64 %fd, %fd, %fd;'
+probe remint-half                          err 'rem.f16 %fh, %fh, %fh;'
+probe remint-float-approx                  err 'rem.approx.f32 %f, %f, %f;'
+probe remint-integer-registers-float-type  err 'rem.f32 %r, %r, %r2;'
 
 ## abs: integer (9.7.1.11); examples in Tests/Instructions/AbsInt.lean
 
