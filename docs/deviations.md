@@ -57,6 +57,15 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     difference is written, and a scalar destination keeps its value where the guard is
     false. So does `v.x`, for the same eight types: the first component is not
     overwritten.
+  - integer `add` (2026-12-08, with `ptxas -O0` and with the optimizer on):
+    `@q add.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for each of the sixteen forms (`.u16`, `.u32`,
+    `.u64`, `.s16`, `.s32`, `.s64`, `.u16x2`, `.s16x2`, `.u8x4`, `.s8x4`, and `.sat` with
+    `.u32`, `.s32` and the four packed types) with a `.v2` register of the type, or of
+    `.b32` for a packed type (the target `sm_120f` for the forms that need it). With the
+    guard true the sum is written to `v.y` and to `v.x`, with the other component kept, and
+    with the guard false `v.x` keeps its value. A scalar destination keeps its value where
+    the guard is false, also where it is the first source. A `.v4` register was not run in
+    this probe.
   - integer `mul` (2026-12-07, with `ptxas -O0` and with the optimizer on):
     `@q mul.mode.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for each of
     the sixteen forms (`.hi` and `.lo` with `.u16`, `.u32`, `.u64`, `.s16`, `.s32`, `.s64`,
@@ -72,6 +81,29 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     is written to `v.y` and to `v.x`, with the other component kept, and with the guard
     false `v.x` keeps its value. A scalar destination keeps its value where the guard is
     false, also where it is `a`, `b` or `c`. A `.v4` register was not run for `mad`.
+  - integer `div` (2026-12-08, with `ptxas -O0` and with the optimizer on):
+    `@q div.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for the types
+    `.u16`, `.u32`, `.s16` and `.s32` with a `.v2` register of the type. With the guard true
+    the quotient is written to `v.y` and to `v.x`, with the other component kept, and with
+    the guard false `v.x` keeps its value. A scalar destination keeps its value where the
+    guard is false, also where it is the dividend or the divisor. With `.u64` and `.s64`
+    `ptxas` takes no component of a vector register as an operand (section 4), so the case
+    does not arise. A `.v4` register was not run for `div`.
+  - integer `abs` (2026-12-08, with `ptxas -O0` and with the optimizer on):
+    `@q abs.t v.y, a` with `q` false leaves the value of `v.x` in `v.y`, for each of the
+    three forms (`.s16`, `.s32`, `.s64`) with a `.v2` register of the type, of the unsigned
+    type and of the bit-size type of the size, with a source that is the smallest number of
+    the type and one that is not. With the guard true the absolute value is written to
+    `v.y` and to `v.x`, with the other component kept, and with the guard false `v.x` keeps
+    its value. A scalar destination keeps its value where the guard is false, also where it
+    is the source. A `.v4` register was not run for `abs`.
+  - integer `neg` (2026-12-08, with `ptxas -O0` and with the optimizer on):
+    `@q neg.t v.y, a` with `q` false leaves the value of `v.x` in `v.y`, for each of the
+    four forms (`.s16`, `.s32`, `.s64`, `.s8x4`) with a `.v2` register of the type, or of
+    `.b32` for `.s8x4` (the target `sm_120f`). With the guard true the negation is written
+    to `v.y` and to `v.x`, with the other component kept, and with the guard false `v.x`
+    keeps its value. A scalar destination keeps its value where the guard is false, also
+    where it is the source. A `.v4` register was not run for `neg`.
   - integer `min` (2026-12-08, with `ptxas -O0` and with the optimizer on):
     `@q min.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for each of the
     thirteen forms (`.u16`, `.u32`, `.u64`, `.s16`, `.s32`, `.s64`, `.u16x2`, `.s16x2`,
@@ -81,6 +113,30 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     other component kept, and with the guard false `v.x` keeps its value. A scalar
     destination keeps its value where the guard is false, also where it is the first
     source. A `.v4` register was not run for `min`.
+  - integer `max` (2026-12-08, with `ptxas -O0` and with the optimizer on):
+    `@q max.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for each of the
+    thirteen forms (`.u16`, `.u32`, `.u64`, `.s16`, `.s32`, `.s64`, `.u16x2`, `.s16x2`,
+    `.u8x4`, `.s8x4`, and `.relu` with `.s16x2`, `.s32` and `.s8x4`) with a `.v2` register
+    of the type, or of `.b32` for a packed type (the target `sm_120f` for `.u8x4` and
+    `.s8x4`). With the guard true the maximum is written to `v.y` and to `v.x`, with the
+    other component kept, and with the guard false `v.x` keeps its value. A scalar
+    destination keeps its value where the guard is false, also where it is the first
+    source. A `.v4` register was not run for `max`.
+  - `popc` (2026-12-08, with `ptxas -O0` and with the optimizer on): `@q popc.t v.y, a`
+    with `q` false leaves the value of `v.x` in `v.y`, for `.b32` and `.b64` with a `.v2`
+    register of `.u32`, `.s32` and `.b32` (the destination is `.u32` with either type). With
+    each of the three: with the guard true the count is written to `v.y` and to `v.x`,
+    with the other component kept, and with the guard false `v.x` keeps its value. A scalar
+    destination keeps its value where the guard is false, also where it is `a`. A `.v4`
+    register was not run for `popc`.
+  - `clz` (2026-12-08, with `ptxas -O0` and with the optimizer on): `@q clz.t v.y, a`
+    with `q` false leaves the value of `v.x` in `v.y`, for `.b32` and `.b64` with a
+    `.v2 .u32` register (the destination is `.u32` with both types), with a source that
+    is zero and one that is not. With the guard true the count is written to `v.y` and to
+    `v.x`, with the other component kept, and with the guard false `v.x` keeps its value.
+    A scalar destination keeps its value where the guard is false, also where it is the
+    source (`.b32`, with a `.u32`, `.s32` and `.b32` register). A `.v4` register was not
+    run for `clz`.
   - `bfe` (2026-12-08, with `ptxas -O0` and with the optimizer on): `@q bfe.t v.y, a, b, c`
     with `q` false leaves the value of `v.x` in `v.y`, for each of the four types (`.u32`,
     `.u64`, `.s32`, `.s64`) with a `.v2` register of the type and of the other integer and
@@ -89,6 +145,24 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     and with the guard false `v.x` keeps its value. A scalar destination keeps its value
     where the guard is false, also where it is `a`, and with the 32-bit types where it is
     `b` or `c`. A `.v4` register was not run for `bfe`.
+  - floating-point `add` (2026-12-08, with `ptxas -O0` and with the optimizer on):
+    `@q add.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for `add.rn.f32`,
+    `add.rz.ftz.f32`, `add.sat.f32` and `add.rp.ftz.sat.f32` with a `.v2 .f32` register, and
+    in `v.z` and `v.w` of a `.v4 .f32` register with the same four; for `add.rn.f64`,
+    `add.rm.f64` and `add.f64` with a `.v2 .f64` register; and for `add.rn.f32x2`,
+    `add.rm.ftz.f32x2` and `add.f32x2` with a `.v2 .b64` register. With the guard true the
+    sum is written to the component, with the others kept, and with the guard false `v.x`
+    keeps its value. A scalar destination keeps its value where the guard is false, also
+    where it is the first source.
+  - `selp` (2026-12-08, with `ptxas -O0` and with the optimizer on): `@q selp.t v.y, a, b, c`
+    with `q` false leaves the value of `v.x` in `v.y`, for each of the eleven types, with
+    `c` true and with `c` false, with a `.v2` register of the type and of each other type
+    of the size it takes (`.f16` with `.b16`; `.f32` and `.f16x2` with `.b32`; `.f64` with
+    `.b64`; the bit-size one with `.f32` and `.f64`). With a `.v2` register of the type: with the guard
+    true the source chosen is written to `v.y` and to `v.x`, and with the guard false
+    `v.x` keeps its value. A scalar destination keeps its value where the guard is false
+    (registers of the type, also where the register is `b`). A `.v4` register was not run
+    for `selp`.
   - `and` (2026-12-07, with `ptxas -O0` and with the optimizer on): `@q and.t v.y, a, b`
     with `q` false leaves the value of `v.x` in `v.y`, for the types `.b16`, `.b32` and
     `.b64` with a `.v2` register of the bit-size type and of the two integer types of the
@@ -167,7 +241,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     value where the guard is false (registers of the type, also where the register is the
     first source, and with the 32-bit types a register that is also the amount). A `.v4`
     register was not run for `shr`.
-- **Not checked.** Other instructions than `mov`, `add`, `sub`, `mul`, `mad`, `min`, `bfe`, `and`, `or`, `xor`, `not`, `cnot`,
+- **Not checked.** Other instructions than `mov`, `add` (integer and floating point), `sub`, `mul`, `mad`, `div`, `abs`, `neg`, `min`, `max`, `popc`, `clz`, `bfe`, `selp`, `and`, `or`, `xor`, `not`, `cnot`,
   `lop3`, `shf`, `shl` and `shr`;
   whether the assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
@@ -175,9 +249,15 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   `scripts/probes/sub.py`, the cases `to a component under a false guard` and
   `to the first component under a false guard`. For integer `mul`: `scripts/probes/mul.py`,
   the cases of the same two names. For integer `mad`: `scripts/probes/mad.py`, the cases of
+  the same two names. For integer `div`: `scripts/probes/div.py`, the cases of
+  the same two names. For integer `abs`: `scripts/probes/abs.py`, the cases of
+  the same two names. For integer `neg`: `scripts/probes/neg.py`, the cases of
   the same two names. For integer `min`: `scripts/probes/min.py`, the cases of
-  the same two names. For `bfe`: `scripts/probes/bfe.py`, the cases of the same two names.
-  For `and`: `scripts/probes/and.py`, the
+  the same two names. For integer `add`: `scripts/probes/add.py`, the cases of the same two
+  names. For integer `max`: `scripts/probes/max.py`, the cases of
+  the same two names. For `popc`: `scripts/probes/popc.py`, the cases of the same two names. For `clz`: `scripts/probes/clz.py`, the cases of the same two
+  names. For `bfe`: `scripts/probes/bfe.py`, the cases of the same two names. For `selp`: `scripts/probes/selp.py`, the cases of the same
+  two names. For `and`: `scripts/probes/and.py`, the
   cases of the same two names. For `or`: `scripts/probes/or.py`, the cases of the same two
   names and `to the third component of four under a false guard` and
   `to the last component of four under a false guard`. For `xor`: `scripts/probes/xor.py`,
@@ -189,8 +269,11 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   For `shf`: `scripts/probes/shf.py`, the cases of the same two names.
   For `shl`: `scripts/probes/shl.py`, the cases of the same two names.
   For `shr`: `scripts/probes/shr.py`, the cases of the same two names.
+  For floating-point `add`: `scripts/probes/add-float.py`, the cases
+  `to .y of a .v2 under a false guard`, `to .z of a .v4 under a false guard` and
+  `to .w of a .v4 under a false guard` (D1 in its `deviates`).
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add`, `sub`, integer `mul`, integer `mad`, integer `min`, `bfe`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl` and `shr` answer
+  guard can have; the decoders of `mov`, `add` (integer and floating point), `sub`, integer `mul`, integer `mad`, integer `div`, integer `abs`, integer `neg`, integer `min`, integer `max`, `popc`, `clz`, `bfe`, `selp`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl` and `shr` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination
@@ -220,6 +303,19 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     as destination every one of these gives the same as with `x.y`: the first component is
     not limited either. The third and the fourth component of a `.v4` register were not
     written.
+  - `add.sat` with a packed type (2026-12-08, with `ptxas -O0` and with the optimizer on,
+    the target `sm_120f`, a `.v2 .b32` register): `add.sat.u16x2 x.y, a, b` with `a` = `0xcafef00d` and `b` =
+    `0x80000003` gives `0x4afef010`, the two sums cut to 16 bits, where a scalar destination
+    gives `0xfffff010`; with `a` = `b` = `0xffffffff` it gives `0xfffefffe`, where the
+    limited sum is `0xffffffff`. The same `a` and `b` give `0x4afef010` for
+    `add.sat.s16x2`, `add.sat.u8x4` and `add.sat.s8x4` too, and `0xfefefefe` for two
+    `0xffffffff` with `add.sat.u8x4`: each element is cut to its width as without `.sat`.
+    With `x.x` as destination every one of these gives the same as with `x.y`, and so do
+    `add.sat.s32` and `add.sat.u32` (`0x4afef010`, and `0xfffffffe` for two `0xffffffff`).
+    This is without a guard. Under a guard that holds, `@p add.sat.u16x2 x.y, a, b` with
+    the same `a` and `b` gives `0xfffff010`, the limited sum, and so does each of the six
+    forms with `.sat`, with `x.y` and with `x.x` as destination (the decoder refuses a guard
+    with a component as destination for D1 all the same).
   - `mad.hi.sat.s32` (2026-12-08, with `ptxas -O0` and with the optimizer on; `.sat`
     "limits result to MININT..MAXINT (no overflow) for the size of the operation", 9.7.1.4,
     and the result is `t<63..32> + c`): `mad.hi.sat.s32 x.y, a, b, c` with `a` = `b` =
@@ -232,18 +328,36 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     is limited, and so is every sum of 4,096 triples of edges. `x.x` as destination gives
     the same as `x.y`. A sum within the range is written as it is. Seen with a `.v2 .s32`
     register; a `.v4` register was not run.
-- **Not checked.** Other instructions with `.sat`.
+  - `add.sat.f32` (2026-12-08, with `ptxas -O0` and with the optimizer on; "`add.sat.f32`
+    clamps the result to [0.0, 1.0]. NaN results are flushed to +0.0f", 9.7.3.3): with a
+    component of a vector register as destination and no guard the result is not clamped.
+    `add.sat.f32 x.y, a, b` gives 1.5 (`0x3fc00000`) for 0.75 and 0.75, and 4 for 1.5 and
+    2.5, where the spec gives 1; -0.25 (`0xbe800000`) for -0.5 and 0.25, `-0` for `-0` and
+    `-0`, minus infinity for minus infinity and 1, where it gives `+0`; infinity for the
+    largest number twice, where it gives 1; and the NaN `0x7fffffff` for infinity and minus
+    infinity and for a NaN and 1, where it gives `+0`. Each is the result of the same form
+    without `.sat`. The same with `x.x` of a `.v2 .f32` register and `x.w` of a `.v4 .f32`
+    register, and for `add.rp.ftz.sat.f32`, where `.ftz` is applied as without `.sat`.
+    Within the range the result is what the spec says. Under a guard that holds the result
+    written to `x.x`, `x.y`, `x.z` or `x.w` is clamped (seen for 1.5 and 2.5; a component
+    under a guard is not defined for another reason, D1). With a scalar register as destination every one of
+    these is clamped.
+- **Not checked.** Other instructions with `.sat`; floating-point `mul`, `fma` and `mad`
+  with `.sat` and a component as destination.
 - **Reproduce.** `scripts/probes/component-writes.ptx`, bytes 28 and 32, and
   `scripts/probes/add-sat-u32.ptx`, bytes 24 to 27. Found by `lake exe instrfuzz`,
   program 16. For `cvt`: `scripts/probes/cvt.py`, the kernels `v: sat. ...`; found by
   `lake exe instrfuzz`, program 4158 of that day. For `sub`: `scripts/probes/sub.py`, the
   cases `sub.sat. ... to a component` and `to the first component`. For `mad`:
   `scripts/probes/mad.py`, the cases `mad.hi.sat.s32 ... to a component` and
-  `... to the first component` listed under D2 in its `DEVIATES`.
-- **Core.** Not defined: the decoders of `add`, of `sub` and of `cvt` answer
-  `unsupported`, for `.sat` with a component as destination whatever the types, and the
-  decoder of integer `mad` for `mad.hi.sat.s32` with a component as destination, with a
-  guard or without.
+  `... to the first component` listed under D2 in its `DEVIATES`. For `add`, with every
+  form of `.sat`: `scripts/probes/add.py`, the cases listed under D2 in its `DEVIATES`.
+  For `add.sat.f32`: `scripts/probes/add-float.py`, the cases `add.sat.f32 ... to .x of
+  a .v2` and the like, without a guard (D2 in its `deviates`); found by that probe.
+- **Core.** Not defined: the decoders of `add` (integer and floating point), of `sub` and
+  of `cvt` answer `unsupported`, for `.sat` with a component as destination whatever the
+  types, and the decoder of integer `mad` for `mad.hi.sat.s32` with a component as
+  destination, with a guard or without.
 
 ### D3. A signed load or conversion of less than 64 bits into a `.b128` register
 
@@ -521,8 +635,17 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   other instructions with `.sat` on constants, but `sub.sat.s32`: that gives the limited
   difference for every pair of 11 constants, `-2^31` and `2^31 - 1` among them
   (2026-12-07, `scripts/probes/sub.py`), and is defined for two constants.
+  - (2026-12-08, `scripts/probes/add.py`, with `ptxas -O0`) The first constant written as
+    `2147483648`, whose low 32 bits are `-2^31`, gives the same: `7fffffff` with `-1`, `5`
+    and `4294967295` as the second, and 0 with `2147483648`. Of the 45 pairs of constants
+    the probe has for `add.sat.s32` (`WARP_SZ` among them, and the 13 pairs of
+    constants of `scripts/probes/add-sat-constants.py`), 12 have `-2^31` or `2147483648` as the first
+    constant: 11 of them give another value than the limited sum, and the one with 0 as the
+    second gives it. The other 33, and the same 45 pairs with `add.sat.u32`, give the
+    limited sum. With the optimizer on all 45 give it.
 - **Reproduce.** `scripts/probes/add-sat-constants.py`, 20 pairs at `-O0` and `-O3`. Found
-  by `lake exe instrfuzz`, program 217 of seed 31.
+  by `lake exe instrfuzz`, program 217 of seed 31. `scripts/probes/add.py`, the cases
+  listed under D14 in its `DEVIATES`.
 - **Core.** `add.sat.s32` with two constants as sources is not defined, for any two
   constants: what the assembler makes of them was seen on some pairs only, and such an
   instruction is a constant. With a register as either source, and for `.u32`, it is
@@ -879,6 +1002,13 @@ example in Lean, and the core rejects the module:
   uses.
 - `scripts/probes/instructions.sh`, on `fma`: `.sat` twice (`fma-sat-twice`), and a
   single-precision constant for a double-precision `fma` (`fma-single-constant-f64`).
+- `scripts/probes/instructions.sh`, on floating-point `add` (9.7.3.3): `.sat` twice
+  (`addf-sat-twice`); `.pred` as a modifier (`addf-pred-modifier`,
+  `addf-f32x2-pred-modifier`); the name of a device function or of the kernel as a source
+  (`addf-function`, `addf-kernel`, `addf-f32x2-function`); and a single-precision constant
+  for `add.f64`, whose 32 bits the device reads extended with zeros
+  (`addf-single-constant-f64`, `addf-single-constant-f64-unrounded`;
+  `scripts/probes/add-float.py`).
 
 - `scripts/probes/gating.py`, on versions: `cp.async` with `.shared::cta` under PTX 7.0
   to 7.7, where "support for sub-qualifier `::cta` introduced in PTX ISA version 7.8"
@@ -926,6 +1056,15 @@ reaches a device, so a decoder rejects them too:
   caller passed on as an argument (`call-arg-kernel-param`); a component of a vector
   register or a special register as an argument (`call-arg-component`,
   `call-arg-special-register`);
+- a component of a vector register as an operand of integer `div` with the type `.u64` or
+  `.s64`, as the destination or as either source, with a guard or without,
+  with `.v2 .b64`, `.v2 .u64` and `.v2 .s64` registers (`instructions.sh`,
+  `divint-64-component-destination` and the seven after it).
+  `ptxas` gives `div` of a 64-bit type to a subroutine of its own and copies the operands
+  into it as they are written; there it stops at the component ("Parsing error near '.y':
+  syntax error", in a file it calls `<builtin>`). With the 16- and 32-bit types it takes
+  the component. `rem.u64` and `rem.s64` fail in the same way (seen by hand, not a probe
+  yet). `DivRem.wideComponent` has this rule;
 - the comparisons `lo`, `ls`, `hi` and `hs` of `setp` with a signed, bit or floating-point
   type. The spec says they "may be used instead of" `lt`, `le`, `gt`, `ge` "for unsigned
   values" and does not exclude them elsewhere (`instructions.sh`, `setp-lo-s32` and the

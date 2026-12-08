@@ -36,6 +36,10 @@ example : verdict (ins "add" ["s32", "sat"] [r "%s", r "%s", n 1]) = .accepted :
 example : verdict (ins "add" ["sat", "s32"] [r "%s", neg 2147483648, n 1]) = .undefined := by
   decide +kernel
 example : verdict (ins "add" ["sat", "s32"] [r "%s", n 5, n 7]) = .undefined := by decide +kernel
+-- Review round 1: the pair of `scripts/probes/add-sat-constants.py` that gives 1 at `-O0`,
+--   also a case of `scripts/probes/add.py`.
+example : verdict (ins "add" ["sat", "s32"] [r "%s", neg 2147483648, neg 2147483647])
+    = .undefined := by decide +kernel
 -- add-sat-constant-first: with a register as either source it is defined, and so is the
 --   unsigned form with two constants.
 example : verdict (ins "add" ["sat", "s32"] [r "%s", neg 2147483648, r "%s"]) = .accepted := by
@@ -64,8 +68,8 @@ example : verdict (ins "add" ["sat", "u32"] [sel "%v" 0, r "%r", r "%r2"]) = .un
 example : verdict (ins "add" ["f32"] [r "%f", r "%f", r "%f"]) = .accepted := by decide +kernel
 -- add-rounded: floating-point `add` (`Tests/Instructions/AddFloat.lean`)
 example : verdict (ins "add" ["rn", "f32"] [r "%f", r "%f", r "%f"]) = .accepted := by decide +kernel
--- add-packed: PART
-example : verdict (ins "add" ["u16x2"] [r "%br", r "%br", r "%br"]) = .undefined := by decide +kernel
+-- add-packed
+example : verdict (ins "add" ["u16x2"] [r "%br", r "%br", r "%br"]) = .accepted := by decide +kernel
 -- add-bits-register: a `.b32` register goes with every 32-bit type.
 example : verdict (ins "add" ["u32"] [r "%br", r "%br", r "%r"]) = .accepted := by decide +kernel
 -- add-signed-unsigned
@@ -203,15 +207,15 @@ example : verdict (ins "add" ["u32"] [r "%r", .braces [.ident "%r", .ident "%r2"
     = .invalid := by decide +kernel
 -- add-no-type
 example : verdict (ins "add" [] [r "%r", r "%r", r "%r"]) = .invalid := by decide +kernel
--- add-f32x2: PART
+-- add-f32x2: floating-point `add` (`Tests/Instructions/AddFloat.lean`)
 example : verdict (ins "add" ["rn", "f32x2"] [r "%bd", r "%bd", r "%bd"])
-    = .undefined := by decide +kernel
--- add-f32x2-ftz: PART
+    = .accepted := by decide +kernel
+-- add-f32x2-ftz
 example : verdict (ins "add" ["rn", "ftz", "f32x2"] [r "%bd", r "%bd", r "%bd"])
-    = .undefined := by decide +kernel
--- add-f32x2-unrounded: PART
+    = .accepted := by decide +kernel
+-- add-f32x2-unrounded
 example : verdict (ins "add" ["f32x2"] [r "%bd", r "%bd", r "%bd"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- add-f32x2-sat
 example : verdict (ins "add" ["rn", "sat", "f32x2"] [r "%bd", r "%bd", r "%bd"])
     = .invalid := by decide +kernel
@@ -221,13 +225,13 @@ example : verdict (ins "add" ["rn", "f32x2"] [r "%bd", r "%fd", r "%bd"])
 -- add-f32x2-constant
 example : verdict (ins "add" ["rn", "f32x2"] [r "%bd", r "%bd", dec 1.0])
     = .invalid := by decide +kernel
--- add-f32x2-component-source: PART: a component of a `.v2 .b64` register is a `.b64`
--- register like any other
+-- add-f32x2-component-source: a component of a `.v2 .b64` register is a `.b64` register
+-- like any other
 example : verdict (ins "add" ["rn", "f32x2"] [r "%bd", sel "%vd" 0, sel "%vd" 1])
-    = .undefined := by decide +kernel
--- add-f32x2-component-destination: PART
+    = .accepted := by decide +kernel
+-- add-f32x2-component-destination: without a guard
 example : verdict (ins "add" ["rn", "f32x2"] [sel "%vd" 0, r "%bd", r "%bd"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- add-f32x2-component-narrow
 example : verdict (ins "add" ["rn", "f32x2"] [r "%bd", sel "%vb" 0, r "%bd"])
     = .invalid := by decide +kernel
@@ -237,44 +241,170 @@ example : verdict (ins "add" ["rn", "f32x2"] [r "%bd", r "%vd", r "%bd"])
 
 /-! ### The packed integer types
 
-They are not defined. What is said of them here is which forms are PTX: the modifiers that
-go with the type, and operands that are `.b32` registers. Half-precision `add` has its
+What the decoder says of them, with one example for each probe of the section `add: the
+packed integer types` of `scripts/probes/instructions.sh`. Half-precision `add` has its
 examples in `Tests/Instructions/AddHalf.lean`, and `add.cc` in
 `Tests/Instructions/Addc.lean`. -/
 
--- addp-s16x2: PART
-example : verdict (ins "add" ["s16x2"] [r "%br", r "%br", r "%br"])
-    = .undefined := by decide +kernel
--- addp-u8x4: PART
-example : verdict (ins "add" ["u8x4"] [r "%br", r "%br", r "%br"]) = .undefined := by decide +kernel
--- addp-sat: PART
+-- addp-s16x2
+example : verdict (ins "add" ["s16x2"] [r "%br", r "%br", r "%br"]) = .accepted := by decide +kernel
+-- addp-u8x4
+example : verdict (ins "add" ["u8x4"] [r "%br", r "%br", r "%br"]) = .accepted := by decide +kernel
+-- addp-s8x4
+example : verdict (ins "add" ["s8x4"] [r "%br", r "%br", r "%br"]) = .accepted := by decide +kernel
+-- addp-sat
 example : verdict (ins "add" ["sat", "u16x2"] [r "%br", r "%br", r "%br"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
+-- addp-sat-s16x2
+example : verdict (ins "add" ["sat", "s16x2"] [r "%br", r "%br", r "%br"])
+    = .accepted := by decide +kernel
+-- addp-sat-u8x4
+example : verdict (ins "add" ["sat", "u8x4"] [r "%br", r "%br", r "%br"])
+    = .accepted := by decide +kernel
+-- addp-sat-s8x4
+example : verdict (ins "add" ["sat", "s8x4"] [r "%br", r "%br", r "%br"])
+    = .accepted := by decide +kernel
+-- addp-s8x4-sat: the example of the section, with `.sat` after the type
+example : verdict (ins "add" ["s8x4", "sat"] [r "%br", r "%br", r "%br"])
+    = .accepted := by decide +kernel
+-- addp-u16x2-sat
+example : verdict (ins "add" ["u16x2", "sat"] [r "%br", r "%br", r "%br"])
+    = .accepted := by decide +kernel
+-- addp-u16x2-target, addp-sat-base-target, addp-s8x4-base-target,
+-- addp-u8x4-other-family: TARGET. The decoder accepts them; the feature table decides,
+-- as below under availability.
+example : verdict (ins "add" ["sat", "s16x2"] [r "%br", r "%br", r "%br"])
+    = .accepted := by decide +kernel
 -- addp-u32-register: the operands of a packed type are `.b32` registers
 example : verdict (ins "add" ["u16x2"] [r "%r", r "%r", r "%r2"]) = .invalid := by decide +kernel
+-- addp-s32-register
+example : verdict (ins "add" ["s16x2"] [r "%s", r "%s", r "%s"]) = .invalid := by decide +kernel
+-- addp-u32-destination
+example : verdict (ins "add" ["u16x2"] [r "%r", r "%br", r "%br"]) = .invalid := by decide +kernel
+-- addp-u32-register-x4
+example : verdict (ins "add" ["u8x4"] [r "%r", r "%r", r "%r2"]) = .invalid := by decide +kernel
 -- addp-single-register
 example : verdict (ins "add" ["u16x2"] [r "%br", r "%f", r "%br"]) = .invalid := by decide +kernel
 -- addp-narrow
 example : verdict (ins "add" ["u16x2"] [r "%br", r "%bh", r "%br"]) = .invalid := by decide +kernel
+-- addp-wide
+example : verdict (ins "add" ["u16x2"] [r "%br", r "%bd", r "%br"]) = .invalid := by decide +kernel
 -- addp-constant
 example : verdict (ins "add" ["u16x2"] [r "%br", r "%br", n 1]) = .invalid := by decide +kernel
--- addp-component: PART
+-- addp-constant-x4
+example : verdict (ins "add" ["s8x4"] [r "%br", n 1, r "%br"]) = .invalid := by decide +kernel
+-- addp-component
 example : verdict (ins "add" ["u16x2"] [sel "%vb" 0, sel "%vb" 1, r "%br"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- addp-integer-component
 example : verdict (ins "add" ["u16x2"] [r "%br", sel "%v" 0, sel "%v" 1])
     = .invalid := by decide +kernel
 -- addp-bucket
 example : verdict (ins "add" ["u16x2"] [.atom .bucket, r "%br", r "%br"])
     = .invalid := by decide +kernel
+-- addp-special-register
+example : verdict (ins "add" ["u16x2"] [r "%br", r "%laneid", r "%br"])
+    = .invalid := by decide +kernel
 -- addp-rounded
 example : verdict (ins "add" ["rn", "u16x2"] [r "%br", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addp-ftz
+example : verdict (ins "add" ["ftz", "s16x2"] [r "%br", r "%br", r "%br"])
     = .invalid := by decide +kernel
 -- addp-cc
 example : verdict (ins "add" ["cc", "u16x2"] [r "%br", r "%br", r "%br"])
     = .invalid := by decide +kernel
--- addp-guard: PART
+-- addp-two-types
+example : verdict (ins "add" ["u16x2", "u32"] [r "%br", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addp-sat-twice: STRICTER: the syntax of the spec has `.sat` once
+example : verdict (ins "add" ["sat", "sat", "u8x4"] [r "%br", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addp-f16x2-register: STRICTER: "operands d, a and b have type .b32"
+example : verdict (ins "add" ["u16x2"] [r "%hx", r "%hx", r "%hx"])
+    = .invalid := by decide +kernel
+-- addp-guard
 example : verdict (ins "add" ["u16x2"] [r "%br", r "%br", r "%br"] (gd "%p"))
+    = .accepted := by decide +kernel
+-- addp-guard-sat
+example : verdict (ins "add" ["sat", "s8x4"] [r "%br", r "%br", r "%br"] (gd "%p" true))
+    = .accepted := by decide +kernel
+-- addp-guard-component: DEVICE: D1
+example : verdict (ins "add" ["u16x2"] [sel "%vb" 1, r "%br", r "%br"] (gd "%p"))
     = .undefined := by decide +kernel
+-- addp-guard-first-component: refused with the other components (`Sem.guardSafe`), though
+--   the device keeps its value
+example : verdict (ins "add" ["s8x4"] [sel "%vb" 0, r "%br", r "%br"] (gd "%p"))
+    = .undefined := by decide +kernel
+-- addp-sat-component: DEVICE: D2. The device does not limit the sum of an element.
+example : verdict (ins "add" ["sat", "u16x2"] [sel "%vb" 1, r "%br", r "%br"])
+    = .undefined := by decide +kernel
+-- addp-sat-first-component: DEVICE: D2
+example : verdict (ins "add" ["sat", "s8x4"] [sel "%vb" 0, r "%br", r "%br"])
+    = .undefined := by decide +kernel
+-- Review round 1: under a guard that holds, the device gives the limited sum where the
+--   destination is a component (`docs/deviations.md`, D2), but a guard with a component as
+--   destination is refused for D1 all the same, with `.sat` or without.
+example : verdict (ins "add" ["sat", "u16x2"] [sel "%vb" 1, r "%br", r "%br"] (gd "%p"))
+    = .undefined := by decide +kernel
+example : verdict (ins "add" ["sat", "u32"] [sel "%v" 1, r "%r", r "%r2"] (gd "%p"))
+    = .undefined := by decide +kernel
+
+/-! ### What the packed types compute
+
+Each element is the sum of the two elements, cut to its width, with no carry into the
+next; with `.sat` limited to the range of the element, signed or unsigned. Each value below
+is a case of `scripts/probes/add.py` that an RTX 5090 ran, with the result written here
+(`Tests/Instructions/AddIntVectors.lean` has the row of each). -/
+
+/-- The value of `add{.sat}.t` for two words. -/
+def packedValue (sat : Bool) (t : DataType) (x y : BitVec t.width) : BitVec t.width :=
+  PTX.Instructions.Add.value ⟨t, sat, .bucket, .bucket, .bucket⟩ x y
+
+-- The example of the section, `add.u16x2 u,v,w;`: `0xffff + 0x0003` and `0x0005 + 0xffff`
+-- wrap in their half words.
+example : packedValue false u16x2 (0xffff0005 : BitVec 32) 0x0003ffff = 0x00020004 := by
+  decide +kernel
+-- No carry from one element into the next: the low half word wraps, the high one is 0.
+example : (packedValue false u16x2 (0x0000ffff : BitVec 32) 1,
+    packedValue false s16x2 (0x0000ffff : BitVec 32) 1) = (0, 0) := by decide +kernel
+-- With `.sat`: limited to 0..0xffff, or to -0x8000..0x7fff.
+example : (packedValue true u16x2 (0xffff0001 : BitVec 32) 0x00020001,
+    packedValue true s16x2 (0x7fff8000 : BitVec 32) 0x0001ffff) = (0xffff0002, 0x7fff8000) := by
+  decide +kernel
+-- The example of the section, `add.s8x4.sat p, q, r;`: `0x7f + 0x01`, `-0x80 + -0x01`,
+-- `-0x01 + -0x80` and `0x01 + 0x7f` are limited, as signed numbers.
+example : packedValue true s8x4 (0x7f80ff01 : BitVec 32) 0x01ff807f = 0x7f80807f := by
+  decide +kernel
+-- The same bits as unsigned elements, and without `.sat`.
+example : (packedValue true u8x4 (0x7f80ff01 : BitVec 32) 0x01ff807f,
+    packedValue false u8x4 (0x7f80ff01 : BitVec 32) 0x01ff807f,
+    packedValue false s8x4 (0x7f80ff01 : BitVec 32) 0x01ff807f)
+    = (0x80ffff80, 0x807f7f80, 0x807f7f80) := by decide +kernel
+
+/-! ### Availability of the packed types
+
+`add.u16x2` and `add.s16x2` from PTX 8.0 on `sm_90` or higher; `add{.sat}.u8x4`,
+`add{.sat}.s8x4`, `add.sat.u16x2` and `add.sat.s16x2` from PTX 9.2 on `sm_107f` and `sm_120f`
+or higher in their families (9.7.1.1), with the feature table of the instruction set
+(`Instructions/Features.lean`). -/
+
+def packedOn (version : Version) (arch : Arch) (mods : List String) : Bool :=
+  (check PTX.Instructions.table PTX.Instructions.decoder
+    { modOf [kernel [reg b32 "%br", ins "add" mods [r "%br", r "%br", r "%br"], ret]]
+        version with target := { arch } }).toOption.isSome
+
+-- addp-s16x2, and `.u16x2` from PTX 8.0 on `sm_90`; addp-u16x2-target: not on `sm_89`, and
+-- not before PTX 8.0
+example : (packedOn ⟨9, 2⟩ ⟨120, .base⟩ ["s16x2"], packedOn ⟨8, 0⟩ ⟨90, .base⟩ ["u16x2"],
+    packedOn ⟨9, 2⟩ ⟨89, .base⟩ ["u16x2"], packedOn ⟨7, 8⟩ ⟨90, .base⟩ ["u16x2"])
+    = (true, true, false, false) := by decide +kernel
+-- addp-u8x4, addp-sat, addp-s8x4-sat on `sm_120f`, `sm_120a` and `sm_121f`
+example : (packedOn ⟨9, 2⟩ ⟨120, .f⟩ ["u8x4"], packedOn ⟨9, 2⟩ ⟨120, .a⟩ ["sat", "u16x2"],
+    packedOn ⟨9, 2⟩ ⟨121, .f⟩ ["s8x4", "sat"]) = (true, true, true) := by decide +kernel
+-- addp-sat-base-target, addp-s8x4-base-target, addp-u8x4-other-family, and before PTX 9.2
+example : (packedOn ⟨9, 2⟩ ⟨120, .base⟩ ["sat", "s16x2"], packedOn ⟨9, 2⟩ ⟨120, .base⟩ ["s8x4"],
+    packedOn ⟨9, 2⟩ ⟨100, .f⟩ ["u8x4"], packedOn ⟨9, 1⟩ ⟨120, .f⟩ ["sat", "u8x4"])
+    = (false, false, false, false) := by decide +kernel
 
 end PTX.Tests.Instructions.Add

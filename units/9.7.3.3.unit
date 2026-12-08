@@ -1,0 +1,67 @@
+# Floating-point `add` (9.7.3.3), the first unit of the group "Floating point" (9.7.3), and
+# the first that finishes a pilot. What the floating-point instructions share was written
+# before the protocol (PTXLean/Instructions/Floats.lean, used by seven files); this unit
+# adds nothing to it. Tests/Instructions/AddGpu.lean and its table, from before the
+# protocol, stay as they were; they are named here so that the gate evaluates them.
+definition = PTXLean/Instructions/AddFloat.lean
+tests      = Tests/Instructions/AddFloat.lean Tests/Instructions/AddFloatVectors.lean
+tests      = Tests/Instructions/AddGpu.lean
+probes     = scripts/probes/add-float.py
+vectors    = scripts/probes/add-float-vectors.py
+# Integer `add` (9.7.1.1, a pilot) has the examples of the probes `add-f32x2` and four more
+# on `.f32x2`, which said "not defined" and are accepted now.
+corrects   = Tests/Instructions/Add.lean
+# The instruction, and then each kind of form the header of AddFloat.lean says the random
+# programs have: each of the 35 forms; a guard with each type; a constant as a source, single
+# and double; registers of the bit-size type; a component of the vector register as
+# destination and as a source (`.f32`).
+fuzz = ^\s*(@!?\S+ )?add\.(r[nzmp]\.)?(ftz\.)?(sat\.)?f(32|64|32x2) %
+# Each of the 35 forms.
+fuzz = ^\s*(@!?\S+ )?add\.f32 %
+fuzz = ^\s*(@!?\S+ )?add\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?add\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?add\.ftz\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?add\.rn\.f32 %
+fuzz = ^\s*(@!?\S+ )?add\.rn\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?add\.rn\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?add\.rn\.ftz\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?add\.rz\.f32 %
+fuzz = ^\s*(@!?\S+ )?add\.rz\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?add\.rz\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?add\.rz\.ftz\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?add\.rm\.f32 %
+fuzz = ^\s*(@!?\S+ )?add\.rm\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?add\.rm\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?add\.rm\.ftz\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?add\.rp\.f32 %
+fuzz = ^\s*(@!?\S+ )?add\.rp\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?add\.rp\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?add\.rp\.ftz\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?add\.f64 %
+fuzz = ^\s*(@!?\S+ )?add\.rn\.f64 %
+fuzz = ^\s*(@!?\S+ )?add\.rz\.f64 %
+fuzz = ^\s*(@!?\S+ )?add\.rm\.f64 %
+fuzz = ^\s*(@!?\S+ )?add\.rp\.f64 %
+fuzz = ^\s*(@!?\S+ )?add\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?add\.ftz\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?add\.rn\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?add\.rn\.ftz\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?add\.rz\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?add\.rz\.ftz\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?add\.rm\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?add\.rm\.ftz\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?add\.rp\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?add\.rp\.ftz\.f32x2 %
+# A guard with each type; constants; bit-size registers; components (.f32).
+fuzz = ^\s*@!?\S+ add\.(r[nzmp]\.)?(ftz\.)?(sat\.)?f32 %
+fuzz = ^\s*@!?\S+ add\.(r[nzmp]\.)?f64 %
+fuzz = ^\s*@!?\S+ add\.(r[nzmp]\.)?(ftz\.)?f32x2 %
+fuzz = ^\s*(@!?\S+ )?add\.(r[nzmp]\.)?(ftz\.)?(sat\.)?f32 %\S+, (\S+, )?0f
+fuzz = ^\s*(@!?\S+ )?add\.(r[nzmp]\.)?(ftz\.)?(sat\.)?f32 %\S+, (\S+, )?0d
+fuzz = ^\s*(@!?\S+ )?add\.(r[nzmp]\.)?f64 %\S+, (\S+, )?0d
+fuzz = ^\s*(@!?\S+ )?add\.(r[nzmp]\.)?(ftz\.)?(sat\.)?f32 .*%b32
+fuzz = ^\s*(@!?\S+ )?add\.(r[nzmp]\.)?f64 .*%b64
+fuzz = ^\s*add\.(r[nzmp]\.)?(ftz\.)?f32 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?add\.(r[nzmp]\.)?(ftz\.)?(sat\.)?f32 %\S+, (\S+, )?%v\.[xyzw]
+focus      = addFloat
+device     = yes
