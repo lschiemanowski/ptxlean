@@ -43,7 +43,11 @@ share is written here once, so that the file of each names only its operation:
     `d = a / b`, and in C a quotient that cannot be represented has no defined behaviour;
     the section makes an exception, an unspecified value, for a divisor of zero only. So
     the program has no defined behaviour (`Sem.undefined`, with a reason that names the
-    instruction and the case, `overflowReason`).
+    instruction and the case, `overflowReason`). With `.s16` the semantics of 16-bit code
+    is machine-specific (9.6.1): promoted to 32 bits, -32768 / -1 is 32768, which fits, and
+    its low half-word is `0x8000`, which the device gives for `div`. The pair is undefined
+    for `.s16` too: the reading of a 16-bit data path, which claims nothing about the
+    device (`DivInt.lean` says more).
 * `exec`: the program of the instruction `opcode` for an operation `value`: the two
   sources are read with the type, and `result` does what the case asks.
 * `behaves_determined`, `behaves_byZero` and `behaves_overflow`: what the program does in

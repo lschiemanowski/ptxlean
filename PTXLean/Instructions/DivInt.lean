@@ -46,6 +46,14 @@ by -1 (below).
   section makes an exception, an unspecified value, for a divisor of zero only. So the
   program has no defined behaviour there (`Sem.undefined`, `DivRem.overflowReason`).
 
+  With `.s16` there is more to say. "The semantics of 16-bit instructions in PTX is
+  machine-specific" (9.6.1): on a 32-bit data path "16-bit computations are promoted to
+  32-bit computations", and there -32768 divided by -1 is 32768, which fits, and whose low
+  half-word is `0x8000`. That is what the device gives (`div.py`). The model does not
+  define `div.s16` of this pair either: it keeps the reading of a 16-bit data path, as for
+  the other signed types. It claims nothing about the device there, and a proof that
+  holds of the model does not rest on a value the spec leaves to the machine.
+
 What the device gives in both cases was **observed**, and is not the definition (RTX 5090,
 CUDA 13.2, `ptxas -O0` and `-O3` alike, `scripts/probes/div.py`): by zero all ones,
 `2^n - 1`, for each of the six types and every dividend that was run, also a negative one
