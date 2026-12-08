@@ -1,0 +1,6 @@
+# Marks for the sweep of 9.7.1.14, integer max (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+STRICTER	^max\.(s16x2|s32|s8x4)\.relu[. ]	ptxas accepts .relu after the type; the syntax of 9.7.1.14 has max{.relu}.type2 and its example max.relu.s16x2 t,t,u, .relu before the type and nowhere after it (probes maxint-s16x2-relu, maxint-s32-relu, maxint-s8x4-relu)
+STRICTER	^max\.(\S*\.)?pred[. ]	ptxas accepts .pred as a modifier of max, before the type or after it; the syntax of 9.7.1.14 has no modifier but .relu (probes maxint-pred-modifier, maxint-pred-after)
+STRICTER	^max\.\S*relu\.\S*relu[. ]	ptxas accepts .relu twice; the syntax of 9.7.1.14 has max{.relu}.type2, .relu once (probes maxint-relu-twice, maxint-relu-around, maxint-relu-twice-after)
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as a source of max; the spec has a function name in call and in mov only (6.4.4)
+STRICTER	[ ,]g\+4[,;]	ptxas accepts a variable with an offset as a source of max; the spec has an address as an operand of the memory instructions and of mov (6.4.1)

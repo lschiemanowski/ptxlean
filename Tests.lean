@@ -19,6 +19,7 @@ import Tests.Core.Run
 import Tests.Instructions.Common
 import Tests.Instructions.Mov
 import Tests.Instructions.Add
+import Tests.Instructions.AddIntVectors
 import Tests.Instructions.Addc
 import Tests.Instructions.AddcLaw
 import Tests.Instructions.Subc
@@ -32,8 +33,20 @@ import Tests.Instructions.DivInt
 import Tests.Instructions.DivIntVectors
 import Tests.Instructions.RemInt
 import Tests.Instructions.RemIntVectors
+import Tests.Instructions.AbsInt
+import Tests.Instructions.AbsIntVectors
+import Tests.Instructions.Neg
+import Tests.Instructions.NegVectors
 import Tests.Instructions.MinInt
 import Tests.Instructions.MinIntVectors
+import Tests.Instructions.MaxInt
+import Tests.Instructions.MaxIntVectors
+import Tests.Instructions.Popc
+import Tests.Instructions.PopcVectors
+import Tests.Instructions.Clz
+import Tests.Instructions.ClzVectors
+import Tests.Instructions.Bfe
+import Tests.Instructions.BfeVectors
 import Tests.Instructions.And
 import Tests.Instructions.AndVectors
 import Tests.Instructions.Or
@@ -71,6 +84,7 @@ import Tests.Instructions.OrderlyLaw
 import Tests.Instructions.Atom
 import Tests.Instructions.AtomLaw
 import Tests.Instructions.AddFloat
+import Tests.Instructions.AddFloatVectors
 import Tests.Instructions.AddHalf
 import Tests.Instructions.AddMixed
 import Tests.Instructions.Rcp
@@ -83,6 +97,7 @@ import Tests.Instructions.St
 import Tests.Instructions.Ret
 import Tests.Instructions.Bra
 import Tests.Instructions.Setp
+import Tests.Instructions.SetpVectors
 import Tests.Instructions.Selp
 import Tests.Instructions.SelpVectors
 import Tests.Instructions.Call

@@ -23,9 +23,10 @@ open PTX.Tests.Syntax PTX.Tests.Linked PTX.Tests.Variables PTX.Tests.Instruction
 
 /-! ### Forms -/
 
--- addf-modifier-order
+-- addf-modifier-order: STRICTER: the rounding modifier after the type; the syntax has the
+-- modifiers before it, in the order `.rnd`, `.ftz`, `.sat`. Review round 1, finding 1.
 example : verdict (ins "add" ["f32", "rn"] [r "%f", r "%f", r "%f"])
-    = .accepted := by decide +kernel
+    = .invalid := by decide +kernel
 -- addf-f64
 example : verdict (ins "add" ["rm", "f64"] [r "%fd", r "%fd", r "%fd"])
     = .accepted := by decide +kernel
@@ -68,9 +69,9 @@ example : verdict (ins "add" ["rn", "f64"] [r "%fd", r "%fd", .atom (.imm (.f32B
 -- addf-component-source
 example : verdict (ins "add" ["rn", "f32"] [r "%f", sel "%vb" 0, sel "%vb" 1])
     = .accepted := by decide +kernel
--- addf-component-destination: PART: not compared with the device (D1, D2)
+-- addf-component-destination
 example : verdict (ins "add" ["rn", "f32"] [sel "%vb" 0, r "%f", r "%f"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- addf-special-register
 example : verdict (ins "add" ["rn", "f32"] [r "%f", r "%f", r "%laneid"])
     = .invalid := by decide +kernel
@@ -104,6 +105,132 @@ example : verdict (ins "add" ["rn", "f32"] [r "%f", r "%f"])
 -- addf-predicate
 example : verdict (ins "add" ["rn", "f32"] [r "%f", r "%f", r "%p"])
     = .invalid := by decide +kernel
+-- addf-component-destination-second
+example : verdict (ins "add" ["rz", "ftz", "f32"] [sel "%vb" 1, r "%f", r "%f"])
+    = .accepted := by decide +kernel
+-- addf-v4-component-destination
+example : verdict (ins "add" ["rp", "f32"] [sel "%vf" 3, sel "%vf" 2, r "%f"])
+    = .accepted := by decide +kernel
+-- addf-f64-component-destination
+example : verdict (ins "add" ["rm", "f64"] [sel "%vd" 1, r "%fd", r "%fd"])
+    = .accepted := by decide +kernel
+-- addf-component-destination-guard: DEVICE: under a guard that does not hold the device
+-- writes the first component into the second (D1)
+example : verdict (ins "add" ["rn", "f32"] [sel "%vb" 1, r "%f", r "%f"] (gd "%p"))
+    = .undefined := by decide +kernel
+-- addf-component-destination-guard-first: DEVICE: refused with the others (D1)
+example : verdict (ins "add" ["rn", "f32"] [sel "%vb" 0, r "%f", r "%f"] (gd "%p" true))
+    = .undefined := by decide +kernel
+-- addf-f64-component-guard: DEVICE (D1)
+example : verdict (ins "add" ["f64"] [sel "%vd" 1, r "%fd", r "%fd"] (gd "%p"))
+    = .undefined := by decide +kernel
+-- addf-sat-component: DEVICE: `.sat` does not clamp a result written to a component (D2)
+example : verdict (ins "add" ["rn", "sat", "f32"] [sel "%vb" 1, r "%f", r "%f"])
+    = .undefined := by decide +kernel
+-- addf-sat-component-unrounded: DEVICE (D2)
+example : verdict (ins "add" ["ftz", "sat", "f32"] [sel "%vb" 0, r "%f", r "%f"])
+    = .undefined := by decide +kernel
+-- addf-sat-component-source
+example : verdict (ins "add" ["rn", "sat", "f32"] [r "%f", sel "%vb" 0, sel "%vb" 1])
+    = .accepted := by decide +kernel
+-- addf-f32x2-rz
+example : verdict (ins "add" ["rz", "f32x2"] [r "%bd", r "%bd", r "%bd"])
+    = .accepted := by decide +kernel
+-- addf-f32x2-rm-ftz
+example : verdict (ins "add" ["rm", "ftz", "f32x2"] [r "%bd", r "%bd", r "%bd"])
+    = .accepted := by decide +kernel
+-- addf-f32x2-rp
+example : verdict (ins "add" ["rp", "f32x2"] [r "%bd", r "%bd", r "%bd"])
+    = .accepted := by decide +kernel
+-- addf-f32x2-modifier-order: STRICTER (review round 1, finding 1)
+example : verdict (ins "add" ["f32x2", "rn"] [r "%bd", r "%bd", r "%bd"])
+    = .invalid := by decide +kernel
+-- addf-sat-after-type: STRICTER
+example : verdict (ins "add" ["rn", "f32", "sat"] [r "%f", r "%f", r "%f"])
+    = .invalid := by decide +kernel
+-- addf-f64-rounding-after-type: STRICTER
+example : verdict (ins "add" ["f64", "rz"] [r "%fd", r "%fd", r "%fd"])
+    = .invalid := by decide +kernel
+-- addf-ftz-before-rounding: STRICTER: the rounding modifier after `.ftz`
+example : verdict (ins "add" ["ftz", "rn", "f32"] [r "%f", r "%f", r "%f"])
+    = .invalid := by decide +kernel
+-- addf-sat-before-rounding: STRICTER: the rounding modifier after `.sat`
+example : verdict (ins "add" ["sat", "rz", "f32"] [r "%f", r "%f", r "%f"])
+    = .invalid := by decide +kernel
+-- addf-f32x2-ftz-before-rounding: STRICTER
+example : verdict (ins "add" ["ftz", "rm", "f32x2"] [r "%bd", r "%bd", r "%bd"])
+    = .invalid := by decide +kernel
+-- addf-sat-before-ftz: STRICTER: `.ftz` after `.sat`
+example : verdict (ins "add" ["rn", "sat", "ftz", "f32"] [r "%f", r "%f", r "%f"])
+    = .invalid := by decide +kernel
+-- addf-f64-ftz-after-type
+example : verdict (ins "add" ["rn", "f64", "ftz"] [r "%fd", r "%fd", r "%fd"])
+    = .invalid := by decide +kernel
+-- addf-reversed: STRICTER: the order of the syntax reversed (review round 2)
+example : verdict (ins "add" ["f32", "sat", "ftz", "rn"] [r "%f", r "%f", r "%f"])
+    = .invalid := by decide +kernel
+-- addf-f32x2-reversed: STRICTER
+example : verdict (ins "add" ["f32x2", "ftz", "rz"] [r "%bd", r "%bd", r "%bd"])
+    = .invalid := by decide +kernel
+-- addf-f32x2-guard
+example : verdict (ins "add" ["rn", "f32x2"] [r "%bd", r "%bd", r "%bd"] (gd "%p"))
+    = .accepted := by decide +kernel
+-- addf-f32x2-component-guard: DEVICE (D1)
+example : verdict (ins "add" ["rn", "f32x2"] [sel "%vd" 1, r "%bd", r "%bd"] (gd "%p"))
+    = .undefined := by decide +kernel
+-- addf-f32x2-u64-register
+example : verdict (ins "add" ["rn", "f32x2"] [r "%bd", r "%bd", r "%d"])
+    = .invalid := by decide +kernel
+-- addf-f32x2-f32-register
+example : verdict (ins "add" ["rn", "f32x2"] [r "%bd", r "%f", r "%bd"])
+    = .invalid := by decide +kernel
+-- addf-f32x2-double-constant
+example : verdict (ins "add" ["rn", "f32x2"] [r "%bd", r "%bd", .atom (.imm (.f64Bits 0x3ff0000000000000))])
+    = .invalid := by decide +kernel
+-- addf-f32x2-rounding-twice
+example : verdict (ins "add" ["rn", "rz", "f32x2"] [r "%bd", r "%bd", r "%bd"])
+    = .invalid := by decide +kernel
+-- addf-f32x2-ftz-twice
+example : verdict (ins "add" ["rn", "ftz", "ftz", "f32x2"] [r "%bd", r "%bd", r "%bd"])
+    = .invalid := by decide +kernel
+-- addf-f32x2-cc
+example : verdict (ins "add" ["rn", "cc", "f32x2"] [r "%bd", r "%bd", r "%bd"])
+    = .invalid := by decide +kernel
+-- addf-f32x2-bucket
+example : verdict (ins "add" ["rn", "f32x2"] [.atom .bucket, r "%bd", r "%bd"])
+    = .invalid := by decide +kernel
+-- addf-f32x2-two-operands
+example : verdict (ins "add" ["rn", "f32x2"] [r "%bd", r "%bd"])
+    = .invalid := by decide +kernel
+-- addf-single-constant-f64-unrounded: STRICTER: a single-precision constant where a double
+-- is expected
+example : verdict (ins "add" ["f64"] [r "%fd", .atom (.imm (.f32Bits 0x3f800000)), r "%fd"])
+    = .invalid := by decide +kernel
+-- addf-f64-double-constant
+example : verdict (ins "add" ["rz", "f64"] [r "%fd", r "%fd", .atom (.imm (.f64Bits 0x3ff0000000000000))])
+    = .accepted := by decide +kernel
+-- addf-f64-decimal-constant
+example : verdict (ins "add" ["f64"] [r "%fd", dec (3/2), r "%fd"])
+    = .accepted := by decide +kernel
+-- addf-f64-bits-register
+example : verdict (ins "add" ["rn", "f64"] [r "%bd", r "%bd", r "%bd"])
+    = .accepted := by decide +kernel
+-- addf-function: STRICTER: the name of a device function as a source; the spec has it in
+-- `call` and `mov` (6.4.4)
+example : verdict (ins "add" ["rn", "f32"] [r "%f", r "%f", r "inc"])
+    = .invalid := by decide +kernel
+-- addf-kernel: STRICTER: the name of the kernel
+example : verdict (ins "add" ["f64"] [r "%fd", r "k", r "%fd"])
+    = .invalid := by decide +kernel
+-- addf-f32x2-function: STRICTER
+example : verdict (ins "add" ["rn", "f32x2"] [r "%bd", r "%bd", r "inc"])
+    = .invalid := by decide +kernel
+-- addf-pred-modifier: STRICTER: `.pred` as a modifier, which the syntax does not have
+example : verdict (ins "add" ["rn", "pred", "f32"] [r "%f", r "%f", r "%f"])
+    = .invalid := by decide +kernel
+-- addf-f32x2-pred-modifier: STRICTER
+example : verdict (ins "add" ["f32x2", "pred"] [r "%bd", r "%bd", r "%bd"])
+    = .invalid := by decide +kernel
 
 /-! ### Rounding toward an infinity is a feature for single precision
 
@@ -124,6 +251,20 @@ def addOn (sm : Nat) (rnd : String) : Bool :=
 example : (addOn 75 "rm", addOn 75 "rp", addOn 80 "rm", addOn 80 "rp") = (false, false, true, true) := by
   decide +kernel
 example : (addOn 75 "rn", addOn 75 "rz") = (true, true) := by decide +kernel
+
+/-! ### `add.f32x2`: from PTX 8.6, on `sm_100` and higher
+
+"`add.f32x2` introduced in PTX ISA version 8.6", "requires `sm_100` or higher". The feature
+`add.f32x2` (`AddFloat.pairFeature`); `ptxas` names it so, and agrees on 18 versions and 9
+targets (`scripts/probes/gating.py`, `add-f32x2`). -/
+
+def pairOn (major minor sm : Nat) : Bool :=
+  (check PTX.Instructions.table PTX.Instructions.decoder
+    (modOf [kernel [reg b64 "%bd", ins "add" ["rn", "f32x2"] [r "%bd", r "%bd", r "%bd"], ret]]
+      ⟨major, minor⟩ sm)).toOption.isSome
+
+example : (pairOn 8 5 100, pairOn 8 6 90, pairOn 8 6 100, pairOn 8 8 120, pairOn 9 2 120)
+    = (false, false, true, true, true) := by decide +kernel
 
 /-! ### What `add` computes
 
@@ -201,6 +342,44 @@ example : [double .rn 0x3ff0000000000000 0x3ca0000000000000,
   = [some 0x3ff0000000000000, some 0x3ff0000000000001, some 0x8000000000000000, none,
      some 0x0000000000000002] := by decide +kernel
 
+-- Double precision: ties in the four modes, the sign of a zero sum, an overflow to the
+--   largest number toward zero, a subnormal sum, and a quiet NaN as an operand.
+example : [double .rn 0x3ff0000000000001 0x3ca0000000000000,
+    double .rz 0x3ff0000000000000 0x3ca8000000000000, double .rm 0xbff0000000000000 0xbca0000000000000,
+    double .rp 0xbff0000000000000 0xbca0000000000000, double .rn 0x8000000000000000 0x0000000000000000,
+    double .rz 0x7fefffffffffffff 0x7fefffffffffffff, double .rm 0xffefffffffffffff 0xffefffffffffffff,
+    double .rn 0x0010000000000000 0x8000000000000001, double .rn 0x7ff8000000012345 0x3ff0000000000000]
+  = [some 0x3ff0000000000002, some 0x3ff0000000000000, some 0xbff0000000000001,
+     some 0xbff0000000000000, some 0x0000000000000000, some 0x7fefffffffffffff,
+     some 0xfff0000000000000, some 0x000fffffffffffff, none] := by decide +kernel
+
+open PTX.Instructions in
+/-- The encodings of an `add.f32x2` of two operands, element 0 first; `none` for a NaN. -/
+def pair (rnd : RoundingMode) (ftz : Bool) (a b : Nat) : List (Option Nat) :=
+  (AddFloat.pairValues ⟨rnd, true, ftz, .bucket, .bucket, .bucket⟩ (BitVec.ofNat 64 a)
+    (BitVec.ofNat 64 b)).map fun
+    | .nan => none
+    | v    => FloatFormat.binary32.encode? v
+
+-- Each element is the single-precision sum of its elements: element 0 in the low 32 bits.
+--   `1 + 2^-24` is a tie, and `(1 + 2^-23) + 2^-24` another one, to the even neighbour.
+example : [pair .rn false 0x3f8000013f800000 0x3380000033800000,
+    pair .rp false 0x3f8000013f800000 0x3380000033800000,
+    pair .rz false 0x3f8000013f800000 0x3380000033800000,
+    pair .rm false 0xbf800001bf800000 0xb3800000b3800000]
+  = [[some 0x3f800000, some 0x3f800002], [some 0x3f800001, some 0x3f800002],
+     [some 0x3f800000, some 0x3f800001], [some 0xbf800001, some 0xbf800002]] := by decide +kernel
+
+-- A NaN in one element and a number in the other; infinity minus infinity; `.ftz` in each
+--   element, and a zero sum, `-0` toward minus infinity.
+example : [pair .rn false 0x3f8000007f800000 0x3f800000ff800000,
+    pair .rn false 0x7fc123453f800000 0x3f8000003f800000,
+    pair .rn true 0x0000000100000001 0x3f80000000000001,
+    pair .rn false 0x0000000100000001 0x3f80000000000001,
+    pair .rm false 0x3f8000003f800000 0xbf800000bf800000]
+  = [[none, some 0x40000000], [some 0x40000000, none], [some 0x00000000, some 0x3f800000],
+     [some 0x00000002, some 0x3f800000], [some 0x80000000, some 0x80000000]] := by decide +kernel
+
 /-! ### A NaN result: the oracle chooses
 
 ```
@@ -254,5 +433,56 @@ example : withOracle [0x7fffffff, 5] 2 = some (.inr (some 0x7fffffff, some 0x400
   decide +kernel
 example : withOracle [0x7fffffff, 5] 3 = some (.inr (some 0x00000000, some 0x40000000, [5])) := by
   decide +kernel
+
+/-! ### A NaN in one element of `add.f32x2`
+
+The oracle is asked once, for the whole value: an answer in which the element that is a
+NaN is some NaN and the other element is the encoding of its sum.
+
+```
+0  mov.b64 %a, 0x3f8000007f800000     // 1 and infinity
+1  mov.b64 %b, 0x3f800000ff800000     // 1 and minus infinity
+2  add.rn.f32x2 %d, %a, %b            // 2 and a NaN
+``` -/
+
+def kernelPair : List Stmt :=
+  [reg b64 "%a", reg b64 "%b", reg b64 "%d",
+   ins "mov" ["b64"] [r "%a", n 0x3f8000007f800000],
+   ins "mov" ["b64"] [r "%b", n 0x3f800000ff800000],
+   ins "add" ["rn", "f32x2"] [r "%d", r "%a", r "%b"], ret]
+
+/-- After the two `mov`s and the `add` with these answers of the oracle: the register `%d`
+and the answers that are left; or why a step stopped. -/
+def pairWithOracle (answers : List Nat) :
+    Option (Stop ⊕ (Option Nat × List Nat)) :=
+  ((link PTX.Instructions.decoder (modOf [kernel kernelPair])).toOption.bind fun m =>
+    (Machine.init m launch { shared := [[]], frames := [[[]]] }).map (m, ·)).map fun (m, M) =>
+      match (steps m 2 ⟨M, []⟩).bind fun s => steps m 1 { s with oracle := answers } with
+      | .error e => .inl e
+      | .ok s    =>
+        match s.machine.thread? ⟨0, 0⟩ with
+        | some t => .inr ((t.readReg ⟨2, ⟨b64, 1⟩⟩).map BitVec.toNat, s.oracle)
+        | none   => .inr (none, s.oracle)
+
+-- The device's answer, `0x7fffffff` in the NaN element, and another NaN there.
+example : pairWithOracle [0x400000007fffffff, 7]
+    = some (.inr (some 0x400000007fffffff, [7])) := by decide +kernel
+example : pairWithOracle [0x40000000ffc00001] = some (.inr (some 0x40000000ffc00001, [])) := by
+  decide +kernel
+-- What the oracle may answer is what `fitsValues` admits (`admitted_writeFloats_nan`; the
+-- step itself takes any bits, and a run with an answer that is not admitted is no
+-- behaviour, `not_behaves_execPair_nan`): the element that is a NaN is some NaN, and the
+-- other one is the sum, 2. An answer with 1 there, or with a number for the NaN, is not
+-- admitted.
+open PTX.Instructions in
+example : [0x400000007fffffff, 0x40000000ffc00001, 0x3f8000007fffffff, 0x4000000000000000,
+      0x400000007f800000].map (fun x =>
+      fitsValues .f32x2 .binary32
+        (AddFloat.pairValues ⟨.rn, true, false, .bucket, .bucket, .bucket⟩
+          (BitVec.ofNat 64 0x3f8000007f800000) (BitVec.ofNat 64 0x3f800000ff800000))
+        (BitVec.ofNat 64 x))
+    = [true, true, false, false, false] := by decide +kernel
+-- Without an answer there is no step.
+example : pairWithOracle [] = some (.inl .noAnswer) := by decide +kernel
 
 end PTX.Tests.Instructions.AddFloat

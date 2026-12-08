@@ -11,7 +11,7 @@ The check of a module with the feature table of the instruction library
 (`Instructions.checkModule`, `PTXLean/Instructions/Features.lean`), on kernels of one
 instruction, under twelve PTX versions and six targets. It is a part of the grid on which
 the check was compared with `ptxas` (`scripts/probes/gating.py`, under the same names:
-eighteen versions and nine targets, 10044 cases, all in agreement but the four noted
+eighteen versions and nine targets, 10206 cases, all in agreement but the four noted
 there; `gating.py --model` repeats the comparison on all of them).
 
 Each example gives, for the versions 6.3, 6.4, 7.0, 7.5, 7.6, 7.8, 8.0, 8.1, 8.3, 8.6, 8.8
@@ -31,7 +31,7 @@ open PTX.Tests.Syntax PTX.Tests.Linked PTX.Tests.Variables PTX.Tests.Instruction
 
 def regs : List Stmt :=
   [reg u32 "%r", reg u32 "%r2", reg s32 "%s", reg u64 "%d", reg b16 "%bh", reg b32 "%br",
-   reg f16 "%fh", reg f32 "%f", reg pred "%p", reg pred "%p2"]
+   reg f16 "%fh", reg f32 "%f", reg pred "%p", reg pred "%p2", reg b64 "%bd"]
 
 /-- The kernel of the probes around one instruction, for a version and a target; with `q`
 it also has a `.b128` register `%q`. -/
@@ -64,6 +64,7 @@ example : ([Szext.feature, Shf.feature, Vote.feature, Vote.removedFeature, Vote.
       Bar.feature, Bar.countFeature, Bar.barrierFeature, Bar.ctaFeature, CpAsync.feature,
       CpAsync.ctaFeature, Atom.feature, Atom.wideFeature, Atom.scopeFeature, Atom.semFeature,
       Add.satU32Feature, Addc.wideFeature, Subc.wideFeature, AddFloat.directedFeature,
+      AddFloat.pairFeature,
       Mul.directedFeature, Rcp.roundedFeature, Rcp.directedFeature, halfFeature,
       AddHalf.bf16Feature, AddHalf.bf16x2Feature, MulHalf.bf16Feature, MulHalf.bf16x2Feature,
       AddMixed.feature f16, AddMixed.feature bf16, weakFeature, genericFeature,
@@ -115,6 +116,10 @@ example : (validAt ⟨7, 0⟩ ⟨60, .base⟩ (ins "vote" ["all", "pred"] [.atom
 -- add: `add.s32 %s, %s, %s;`
 example : rows (ins "add" ["s32"] [.atom (.ident "%s"), .atom (.ident "%s"), .atom (.ident "%s")])
     = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- add-f32x2: `add.rn.f32x2 %bd, %bd, %bd;`, from PTX 8.6 on `sm_100` and higher; 8.6 has
+-- no target above `sm_100`.
+example : rows (ins "add" ["rn", "f32x2"] [.atom (.ident "%bd"), .atom (.ident "%bd"), .atom (.ident "%bd")])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000100, 0b000111, 0b000111] := by decide +kernel
 -- cvt: `cvt.u64.u32 %d, %r;`
 example : rows (ins "cvt" ["u64", "u32"] [.atom (.ident "%d"), .atom (.ident "%r")])
     = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
