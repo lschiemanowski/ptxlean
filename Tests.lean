@@ -19,6 +19,7 @@ import Tests.Core.Run
 import Tests.Instructions.Common
 import Tests.Instructions.Mov
 import Tests.Instructions.Add
+import Tests.Instructions.AddIntVectors
 import Tests.Instructions.Addc
 import Tests.Instructions.AddcLaw
 import Tests.Instructions.Subc

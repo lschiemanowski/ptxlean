@@ -69,6 +69,12 @@ def since (major minor : Nat) (rule : TargetRule := .all) : Clause :=
 def named : List (Feature × Availability) :=
   [-- integer arithmetic
    (Add.satU32Feature, [since 9 2 (.family 107), since 9 2 (.family 120)]),
+   (Add.packedFeature .u16x2, [since 8 0 (.atLeast 90)]),
+   (Add.packedFeature .s16x2, [since 8 0 (.atLeast 90)]),
+   (Add.satPackedFeature .u16x2, [since 9 2 (.family 107), since 9 2 (.family 120)]),
+   (Add.satPackedFeature .s16x2, [since 9 2 (.family 107), since 9 2 (.family 120)]),
+   (Add.packedFeature .u8x4, [since 9 2 (.family 107), since 9 2 (.family 120)]),
+   (Add.packedFeature .s8x4, [since 9 2 (.family 107), since 9 2 (.family 120)]),
    (Addc.wideFeature, [since 4 3 (.atLeast 20)]),
    (Subc.wideFeature, [since 4 3 (.atLeast 20)]),
    (Sub.packedFeature .u8x4, [since 9 2 (.family 107), since 9 2 (.family 120)]),
