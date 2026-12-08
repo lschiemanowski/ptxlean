@@ -89,14 +89,19 @@ The instruction always asks the oracle, also where one result is allowed. A stat
 a program with `sqrt.approx` is a statement about every allowed result. What an RTX 5090 does: every result
 the probe saw is allowed, the largest relative error among its operands being 0.73 of the
 bound; on all 2^32 operands (`scripts/probes/sqrt-exhaustive.c`, with and without `.ftz`,
-run by hand on 2026-12-08) every result is allowed, the largest relative error is
+run by hand on 2026-12-08) every result is allowed (that program hands the text of the module to the driver, which
+compiles it with its own settings, not with `ptxas -O0`, the toolchain the model is of: it
+shows what the driver's compiler gives for every operand, and the probe what `-O0` gives on
+its smaller set), the largest relative error is
 0.839 of the bound (at the subnormal operand `0x0021202a` without `.ftz`, and at
 `0x008480a8` with it), and of the 2,139,095,039 positive finite operands without `.ftz`
 1,778,281,860 give the correctly rounded root, 331,824,969 the number below it and 28,988,210
 the number above it. The model does not have that function: another device may have
 another.
 
-**A NaN.** On the RTX 5090 a single-precision NaN result is always `0x7fffffff`. A
+**A NaN.** On the RTX 5090, in the cases of the probe and of its recorded results (`ptxas -O0`),
+a single-precision NaN result is `0x7fffffff`; the check of all operands tests only that a NaN
+is a NaN. A
 double-precision one is, for a NaN operand, that NaN made quiet, and for `-Inf` or a negative
 number `0xfff8000000000000` (the probe prints them). The model leaves the NaN to the oracle.
 
@@ -105,7 +110,8 @@ device does (`Harness/InstrFuzz.lean`, "The oracle"): the module for the GPU log
 of every `sqrt.approx` that runs, the model is run with that log as the answers, and a
 result the model does not allow stops the comparison. So random programs with
 `sqrt.approx` show that each result the device computed there is one the model allows, and
-that the program agrees with the device from there on. A NaN of a rounded form in a
+that the registers and the memory agree at the end of the program; a value overwritten in
+between is not compared. A NaN of a rounded form in a
 register is replaced at once by a fixed NaN, and in a component the harness answers with
 `0x7fffffff`.
 
