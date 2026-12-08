@@ -27,13 +27,17 @@ instruction with the opcode `neg` it is (`claims`), the feature of `.s8x4`, and 
 no saturation, and `neg` has no `.sat`. This file reads `d = -a` of the semantics block as
 the C of the semantics blocks of integer `add`, `sub` and `mul` is read in their files: the
 result of a ring operation (addition, subtraction, multiplication, negation) is its low `n`
-bits where it does not fit the type. So `neg.t d, a` is what `sub.t d, 0, a` is, and `neg`
-of the smallest number is the smallest number: `neg.s32` of `0x80000000` is `0x80000000`,
-and for `.s8x4` an element `0x80` gives `0x80`, the other elements alone. That is a reading
-of the text, decided for the group by the merger of the units (division is read otherwise:
-its unit makes the pair with no quotient of the type undefined); C itself leaves a signed
-overflow undefined. The device gives these bits for every type and every element, from a
-register and from a constant, at `-O0` and with the optimizer on (the probe, below).
+bits where it does not fit the type. So the value of `neg` is that of `sub` with zero as the
+first source (`Sub.value` of zero and `a`, which `Tests/Instructions/Neg.lean` compares for
+256 values of each type): for a scalar type the instruction `sub.t d, 0, a`, and for `.s8x4`
+`sub.s8x4 d, z, a` with `z` a `.b32` register that holds zero, since packed `sub` takes no
+constant. And `neg` of the smallest number is the smallest number: `neg.s32` of
+`0x80000000` is `0x80000000`, and for `.s8x4` an element `0x80` gives `0x80`, the other
+elements alone. That is a reading of the text, decided for the group by the merger of the
+units (division is read otherwise: its unit makes the pair with no quotient of the type
+undefined); C itself leaves a signed overflow undefined. The device gives these bits at
+`-O0` and with the optimizer on (the probe, below): from a register for every type and every
+element, and from a constant for the scalar types (`.s8x4` takes no constant).
 
 **What the probe ran.** `scripts/probes/neg.py`, on an RTX 5090 with the module assembled by
 `ptxas -O0`, compares the device with the section as read in Python, not with the model.

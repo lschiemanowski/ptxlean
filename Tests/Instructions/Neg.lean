@@ -414,7 +414,7 @@ example : (Neg.claims { opcode := "not", mods := ["s32"] },
 
 `d = -a`, and for `.s8x4` each quarter word alone, `d[i] = -iA[i]`. The negation of the
 smallest number of the type, or of an element, is that number: the result is cut to the
-type, as `sub.t d, 0, a` is (the header of `Neg.lean` says why). -/
+type, as the difference of zero and `a` is (the header of `Neg.lean` says why). -/
 
 /-- The value of `neg.t` for an operand. -/
 def value (t : DataType) (x : BitVec t.width) : BitVec t.width :=
@@ -433,8 +433,10 @@ example : (value s16 (0x8000 : BitVec 16), value s32 (0x80000000 : BitVec 32),
 example : (value s8x4 (0x7f80ff01 : BitVec 32), value s8x4 (0x01000100 : BitVec 32),
     value s8x4 (0x00000001 : BitVec 32), value s8x4 (0x80000080 : BitVec 32))
     = (0x818001ff, 0xff00ff00, 0x000000ff, 0x80000080) := by decide +kernel
--- `neg.t d, a` is `sub.t d, 0, a`: for every element value, and for 256 values of each
--- scalar type.
+-- The value of `neg` is that of `sub` with zero as the first source (`Sub.value` of zero
+-- and `a`), for 256 words of `.s8x4` and 256 values of each scalar type. As instructions:
+-- `sub.t d, 0, a` for a scalar type, and for `.s8x4` `sub.s8x4 d, z, a` with `z` a `.b32`
+-- register that holds zero (packed `sub` takes no constant).
 open PTX.Instructions in
 example : ((List.range 256).all fun k =>
       let x := BitVec.ofNat 32 (k * 0x01010101 + k / 3)
