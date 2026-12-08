@@ -4982,5 +4982,176 @@ probe mulint-guard-not-ptx                 err '@%p mul.lo.u32 %v.y, %f, %r;'
 # PART: mixed-precision `mul` (9.7.5.4), an instruction no file defines yet; from PTX 9.4, which this ptxas does not know
 probe mulint-mixed-precision               err 'mul.bf16x2.bf16x2.f16x2 %br, %br, %br;'
 
+## min: integer (9.7.1.13); examples in Tests/Instructions/MinInt.lean
+
+probe minint-u16                           ok  'min.u16 %h, %h, %h;'
+probe minint-u32                           ok  'min.u32 %r, %r, %r2;'
+probe minint-u64                           ok  'min.u64 %d, %d, %d;'
+probe minint-s16                           ok  'min.s16 %sh, %sh, %sh;'
+# the example of the section, `min.s32 r0,a,b;`
+probe minint-s32                           ok  'min.s32 %s, %s, %s;'
+probe minint-s64                           ok  'min.s64 %bd, %d, %bd;'
+probe minint-u16x2                         ok  'min.u16x2 %br, %br, %br;'
+probe minint-s16x2                         ok  'min.s16x2 %br, %br, %br;'
+probe minint-relu-s16x2                    ok  'min.relu.s16x2 %br, %br, %br;'
+# the example of the section, `min.s16x2.relu u,v,w;`: `.relu` after the type
+probe minint-s16x2-relu                    ok  'min.s16x2.relu %br, %br, %br;'
+probe minint-relu-s32                      ok  'min.relu.s32 %s, %s, %s;'
+probe minint-s32-relu                      ok  'min.s32.relu %s, %s, %s;'
+# the packed types of four quarter words: PTX 9.2, on sm_120f and higher in its family;
+# the example of the section, `min.u8x4 p, q, r;`
+TARGET=sm_120f probe minint-u8x4           ok  'min.u8x4 %br, %br, %br;'
+TARGET=sm_120f probe minint-s8x4           ok  'min.s8x4 %br, %br, %br;'
+TARGET=sm_120f probe minint-relu-s8x4      ok  'min.relu.s8x4 %br, %br, %br;'
+TARGET=sm_120f probe minint-s8x4-relu      ok  'min.s8x4.relu %br, %br, %br;'
+# TARGET: the decoder accepts them, and the feature table decides
+probe minint-u8x4-base-target              err 'min.u8x4 %br, %br, %br;'
+# TARGET
+probe minint-relu-s8x4-base-target         err 'min.relu.s8x4 %br, %br, %br;'
+# `.relu` goes with `.type2` only
+probe minint-relu-u16                      err 'min.relu.u16 %h, %h, %h;'
+probe minint-relu-u32                      err 'min.relu.u32 %r, %r, %r2;'
+probe minint-relu-u64                      err 'min.relu.u64 %d, %d, %d;'
+probe minint-relu-s16                      err 'min.relu.s16 %sh, %sh, %sh;'
+probe minint-relu-s64                      err 'min.relu.s64 %d, %d, %d;'
+probe minint-relu-u16x2                    err 'min.relu.u16x2 %br, %br, %br;'
+probe minint-u16x2-relu                    err 'min.u16x2.relu %br, %br, %br;'
+TARGET=sm_120f probe minint-relu-u8x4      err 'min.relu.u8x4 %br, %br, %br;'
+probe minint-u32-relu                      err 'min.u32.relu %r, %r, %r2;'
+# STRICTER: the syntax has `.relu` once
+probe minint-relu-twice                    ok  'min.relu.relu.s32 %s, %s, %s;'
+# STRICTER
+probe minint-relu-around                   ok  'min.relu.s32.relu %s, %s, %s;'
+# STRICTER
+probe minint-relu-twice-after              ok  'min.s32.relu.relu %s, %s, %s;'
+probe minint-relu-only                     err 'min.relu %s, %s, %s;'
+# STRICTER: ptxas accepts `.pred` as a modifier; the syntax has none but `.relu`
+probe minint-pred-modifier                 ok  'min.pred.u32 %r, %r, %r2;'
+# STRICTER
+probe minint-pred-after                    ok  'min.s32.pred %s, %s, %s;'
+probe minint-no-type                       err 'min %r, %r, %r2;'
+probe minint-b16                           err 'min.b16 %bh, %bh, %bh;'
+probe minint-b32                           err 'min.b32 %br, %br, %br;'
+probe minint-b64                           err 'min.b64 %bd, %bd, %bd;'
+probe minint-u8                            err 'min.u8 %b, %b, %b;'
+probe minint-s8                            err 'min.s8 %b, %b, %b;'
+probe minint-pred                          err 'min.pred %p, %p, %p2;'
+probe minint-u128                          err 'min.u128 %q, %q, %q;'
+probe minint-b16x2                         err 'min.b16x2 %br, %br, %br;'
+probe minint-two-types                     err 'min.u32.s32 %r, %r, %r2;'
+probe minint-type-twice                    err 'min.u32.u32 %r, %r, %r2;'
+probe minint-sat                           err 'min.sat.s32 %s, %s, %s;'
+probe minint-ftz                           err 'min.ftz.s32 %s, %s, %s;'
+probe minint-rounded                       err 'min.rn.u32 %r, %r, %r2;'
+probe minint-cc                            err 'min.cc.u32 %r, %r, %r2;'
+probe minint-nan                           err 'min.NaN.s32 %s, %s, %s;'
+probe minint-xorsign                       err 'min.xorsign.abs.s32 %s, %s, %s;'
+probe minint-float-and-integer             err 'min.u32.f32 %r, %r, %r2;'
+probe minint-integer-and-half              err 'min.f16.s16 %sh, %sh, %sh;'
+# the operands: a register of an integer or bit-size type of the size (5.2.1)
+probe minint-bits-registers                ok  'min.u32 %br, %br, %r;'
+probe minint-signed-unsigned               ok  'min.s32 %r, %r, %s;'
+probe minint-unsigned-signed-16            ok  'min.u16 %sh, %bh, %h;'
+probe minint-relu-unsigned-registers       ok  'min.relu.s32 %r, %br, %r2;'
+probe minint-narrow-source                 err 'min.u32 %r, %h, %r;'
+probe minint-wide-source                   err 'min.u32 %r, %d, %r;'
+probe minint-wide-destination              err 'min.u32 %d, %r, %r;'
+probe minint-byte-register                 err 'min.u16 %h, %b, %h;'
+probe minint-predicate-source              err 'min.u32 %r, %p, %r;'
+probe minint-float-register                err 'min.s32 %s, %f, %s;'
+probe minint-float-destination             err 'min.u32 %f, %r, %r;'
+probe minint-double-register               err 'min.s64 %d, %fd, %d;'
+probe minint-half-register                 err 'min.u16 %h, %fh, %h;'
+# STRICTER: 5.2.1 does not make `.f16x2` compatible with an integer type (`DataType.compatible`)
+probe minint-half-pair-register            ok  'min.u32 %r, %hx, %r;'
+# STRICTER
+probe minint-half-pair-destination         ok  'min.s32 %hx, %s, %s;'
+probe minint-constants                     ok  'min.u32 %r, 3, 5;'
+probe minint-constant-first                ok  'min.s64 %d, -7, %d;'
+probe minint-negative-constant             ok  'min.u32 %r, %r, -1;'
+probe minint-constant-too-big              ok  'min.u16 %h, %h, 70000;'
+probe minint-relu-constant                 ok  'min.relu.s32 %s, %s, -5;'
+probe minint-warp-size                     ok  'min.u32 %r, WARP_SZ, %r;'
+probe minint-float-constant                err 'min.u32 %r, %r, 1.0;'
+probe minint-single-constant               err 'min.s32 %s, %s, 0f3F800000;'
+probe minint-double-constant               err 'min.u64 %d, 0d3FF0000000000000, %d;'
+probe minint-component-source              ok  'min.u32 %r, %v.x, %v.y;'
+probe minint-component-destination         ok  'min.s32 %v.w, %s, %s;'
+probe minint-16-component                  ok  'min.u16 %vh.y, %vh.x, 7;'
+probe minint-64-component                  ok  'min.s64 %vd.x, %vd.y, %d;'
+probe minint-bucket                        err 'min.u32 _, %r, %r;'
+probe minint-special-register              err 'min.u32 %r, %r, %laneid;'
+probe minint-not-predicate                 err 'min.u32 %r, !%p, %r;'
+probe minint-two-operands                  err 'min.u32 %r, %r;'
+probe minint-four-operands                 err 'min.u32 %r, %r, %r, %r;'
+probe minint-address-operand               err 'min.u32 %r, [%r], %r;'
+probe minint-vector-operand                err 'min.u32 %r, {%r, %r2}, %r;'
+probe minint-vector-register               err 'min.u32 %w, %w, %w;'
+probe minint-variable                      err 'min.u64 %d, %d, g;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1, 9.7.10.3)
+probe minint-variable-offset               ok  'min.u64 %d, %d, g+4;'
+# STRICTER
+probe minint-variable-offset-32            ok  'min.u32 %r, g+4, %r;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+probe minint-function                      ok  'min.u64 %d, inc, %d;'
+# STRICTER
+probe minint-kernel                        ok  'min.u32 %r, %r, k;'
+# the packed types: "operands d, a and b have type .b32", registers
+probe minint-packed-u32-register           err 'min.u16x2 %r, %r, %r2;'
+probe minint-packed-s32-register           err 'min.s16x2 %s, %s, %s;'
+probe minint-packed-u32-destination        err 'min.u16x2 %r, %br, %br;'
+probe minint-packed-u32-source             err 'min.relu.s16x2 %br, %br, %s;'
+probe minint-packed-float-register         err 'min.u16x2 %br, %f, %br;'
+probe minint-packed-narrow                 err 'min.s16x2 %br, %bh, %br;'
+probe minint-packed-wide                   err 'min.u16x2 %br, %bd, %br;'
+# a packed type takes no constant
+probe minint-packed-constant               err 'min.u16x2 %br, %br, 1;'
+probe minint-packed-two-constants          err 'min.s16x2 %br, 1, 2;'
+probe minint-packed-relu-constant          err 'min.relu.s16x2 %br, -1, %br;'
+probe minint-packed-warp-size              err 'min.s16x2 %br, %br, WARP_SZ;'
+TARGET=sm_120f probe minint-packed-8-constant err 'min.u8x4 %br, %br, 1;'
+probe minint-packed-component              ok  'min.s16x2 %vb.x, %vb.y, %br;'
+probe minint-packed-integer-component      err 'min.u16x2 %br, %v.x, %br;'
+probe minint-packed-bucket                 err 'min.u16x2 _, %br, %br;'
+probe minint-packed-special-register       err 'min.u16x2 %br, %laneid, %br;'
+# STRICTER: `.f16x2` registers where the spec has `.b32`
+probe minint-packed-half-pair              ok  'min.u16x2 %hx, %hx, %hx;'
+# STRICTER
+probe minint-packed-half-pair-source       ok  'min.relu.s16x2 %br, %hx, %br;'
+# STRICTER
+TARGET=sm_120f probe minint-packed-8-half-pair ok 'min.s8x4 %br, %br, %hx;'
+probe minint-guard                         ok  '@%p min.u32 %r, %r, 3;'
+# the example of the section, `@p min.u16 h,i,j;`
+probe minint-guard-u16                     ok  '@%p min.u16 %h, %h, %h;'
+probe minint-guard-negated                 ok  '@!%p min.relu.s32 %s, %s, %s;'
+probe minint-guard-packed                  ok  '@%p min.s16x2 %br, %br, %br;'
+probe minint-guard-component-source        ok  '@%p min.s32 %s, %v.x, %s;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/min.py`).
+probe minint-guard-component               ok  '@%p min.u32 %v.y, %r, %r2;'
+# DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
+probe minint-guard-first-component         ok  '@%p min.s32 %v.x, %s, %s;'
+# DEVICE: D1
+probe minint-guard-packed-component        ok  '@!%p min.relu.s16x2 %vb.y, %br, %br;'
+# DEVICE: D1
+probe minint-guard-64-component            ok  '@%p min.u64 %vd.y, %d, %d;'
+# the operands and `.relu` are checked before the guard
+probe minint-guard-not-ptx                 err '@%p min.u32 %v.y, %f, %r;'
+probe minint-guard-relu-not-ptx            err '@%p min.relu.u32 %v.y, %r, %r;'
+# the other instructions with the opcode: floating point (9.7.3.11), half precision
+# (9.7.4.7). PART: no file defines them yet
+probe minint-f32                           ok  'min.f32 %f, %f, %f;'
+# PART
+probe minint-f64                           ok  'min.f64 %fd, %fd, %fd;'
+# PART
+probe minint-nan-f32                       ok  'min.NaN.f32 %f, %f, %f;'
+# PART
+probe minint-f16                           ok  'min.f16 %fh, %fh, %fh;'
+# PART
+probe minint-bf16x2                        ok  'min.bf16x2 %br, %br, %br;'
+# COARSE: not PTX, and not seen as that until a file defines the floating-point `min`
+probe minint-relu-f32                      err 'min.relu.f32 %f, %f, %f;'
+# COARSE
+probe minint-relu-f16x2                    err 'min.relu.f16x2 %hx, %hx, %hx;'
+
 rm -rf "$dir"
 exit $fail
