@@ -96,6 +96,12 @@ theorem calm_rcp_result (f : Rcp.Form) (a : BitVec f.t.width) : Calm (Rcp.result
 
 macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_rcp_result _ _)
 
+theorem calm_divFloat_result (f : DivFloat.Form) (a b : BitVec f.t.width) :
+    Calm (DivFloat.result f a b) := by
+  unfold DivFloat.result; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_divFloat_result _ _ _)
+
 theorem calm_call_target (f : Call.Form) : Calm (Call.target f) := by unfold Call.target; calm
 
 macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_call_target _)
@@ -256,6 +262,9 @@ theorem calm_fma : ∀ f, Calm (Fma.exec f) := by
 theorem calm_rcp : ∀ f, Calm (Rcp.exec f) := by
   intro f; unfold Rcp.exec; calm
 
+theorem calm_divFloat : ∀ f, Calm (DivFloat.exec f) := by
+  intro f; unfold DivFloat.exec; calm
+
 theorem calm_mul : ∀ f, Calm (Mul.exec f) := by
   intro f; unfold Mul.exec; calm
 
@@ -390,6 +399,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .call f => .of_calm (calm_call f)
   | .fma f => .of_calm (calm_fma f)
   | .rcp f => .of_calm (calm_rcp f)
+  | .divFloat f => .of_calm (calm_divFloat f)
   | .mul f => .of_calm (calm_mul f)
   | .mulHalf f => .of_calm (calm_mulHalf f)
   | .shfl f => .of_calm (calm_shfl f)

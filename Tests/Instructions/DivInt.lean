@@ -325,23 +325,23 @@ example : verdict (ins "div" ["u32"] [sel "%v" 1, r "%f", r "%r"] (gd "%p"))
 /-! ### The other instruction with the opcode `div`
 
 A `div` that names a floating-point type and no integer type is floating-point `div`
-(9.7.3.8), which no file defines yet. -/
+(9.7.3.8, `Instructions/DivFloat.lean`, whose tests have its own probes). -/
 
--- divint-float: PART: floating-point `div` (9.7.3.8), an instruction no file defines yet
+-- divint-float: floating-point `div` (9.7.3.8), which has a file of its own
 example : verdict (ins "div" ["rn", "f32"] [r "%f", r "%f", r "%f"])
-    = .undefined := by decide +kernel
--- divint-float-full: PART: floating-point `div` (9.7.3.8)
+    = .accepted := by decide +kernel
+-- divint-float-full
 example : verdict (ins "div" ["full", "f32"] [r "%f", r "%f", r "%f"])
-    = .undefined := by decide +kernel
--- divint-float-approx: PART: floating-point `div` (9.7.3.8)
+    = .accepted := by decide +kernel
+-- divint-float-approx
 example : verdict (ins "div" ["approx", "ftz", "f32"] [r "%f", r "%f", r "%f"])
-    = .undefined := by decide +kernel
--- divint-double: PART: floating-point `div` (9.7.3.8)
+    = .accepted := by decide +kernel
+-- divint-double
 example : verdict (ins "div" ["rn", "f64"] [r "%fd", r "%fd", r "%fd"])
-    = .undefined := by decide +kernel
--- divint-float-no-rounding: PART: floating-point `div` (9.7.3.8), whose unit says which of its forms are PTX: this ptxas asks for a rounding modifier or `.approx`
+    = .accepted := by decide +kernel
+-- divint-float-no-rounding: floating-point `div` (9.7.3.8): one of `.approx`, `.full` and a rounding modifier is required
 example : verdict (ins "div" ["f32"] [r "%f", r "%f", r "%f"])
-    = .undefined := by decide +kernel
+    = .invalid := by decide +kernel
 
 -- Which instruction a `div` is: integer `div`, unless it names a floating-point type and
 -- no integer type.

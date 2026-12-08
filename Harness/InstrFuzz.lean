@@ -8,8 +8,8 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov`, integer, floating-point, half-precision and
-mixed-precision `add`, integer `sub`, `mul`, `div`, `min` and `max`, `clz`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `selp`, `bra`, `call`, `fma`, `rcp`, and floating-point
-and half-precision `mul` (with guards,
+mixed-precision `add`, integer `sub`, `mul`, `div`, `min` and `max`, `clz`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `selp`, `bra`, `call`, `fma`, `rcp`, floating-point `div`, and
+floating-point and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
 NaNs, infinities and subnormal numbers, loads into wider registers, accesses in every
 state space and through generic addresses, forward branches, counted loops, and calls of
@@ -61,9 +61,12 @@ and looks at no address, so the choice does not show.
 
 **The oracle.** Where the model asks the oracle, the harness answers as the device
 answers, and the comparison stays bit for bit. For an approximate instruction
-(`rcp.approx`) the answer is what the device computed in this very run: the module for the
-GPU logs each such result, and the model is run with the log; the harness then tests that
-each logged result is one the model allows. The same holds for an `add` without a rounding
+(`rcp.approx`, `div.approx`, `div.full`) the answer is what the device computed in this very
+run: the module for the GPU logs each such result, and the model is run with the log; the
+harness then tests that each logged result is one the model allows. The device's result is
+not a function the model has, so this is how such a form is in random programs: what they
+show of it is that the device's results are among those the model allows, and that the rest
+of the program agrees whatever the result was. The same holds for an `add` without a rounding
 modifier, which the assembler may have fused with a `mul`: its result is logged, and the
 model must have that result for a choice of the assembler, which may be another each time
 the instruction runs. For the NaN an `fma` returns the answer is
@@ -1290,6 +1293,37 @@ def genRcp (pool : Pool) : Gen (List Stmt) := do
   return [rcp, ins "setp" ["nan", typeName t] [.ident nanPred, dst.atom, dst.atom],
           ins "mov" [typeName t] [dst.atom, .imm nan] (some { pred := nanPred })]
 
+/-- A floating-point `div`: `div.approx{.ftz}.f32` or `div.full{.ftz}.f32` (one time in two),
+or `div.rnd{.ftz}.f32` or `div.rnd.f64`. The approximate forms have a set of results in the
+model; which of them the device computed is read from its log (`withLog`), so nothing is
+replaced. The operands are registers of the type or of the bit-size type of its size; with
+`.f32` also components of the vector register, as sources and as destination, but not with
+`.rz`, `.rm` or `.rp`, where `ptxas` takes none; a source is a constant one time in four
+(`genImm`: zeros, infinities, NaNs, subnormal numbers and the ends of the format among
+them). A component as destination gets no guard (`docs/deviations.md`, D1). After a
+rounded form with a register as destination come the two instructions that replace a NaN,
+as for `genAddFloat`; for one written to a component the harness answers the oracle with
+the device's single-precision NaN, `0x7fffffff` (`scripts/probes/div-float.py`). -/
+def genDivFloat (pool : Pool) : Gen (List Stmt) := do
+  let mode ← pick ["approx", "approx", "full", "full", "rn", "rz", "rm", "rp"]
+  let approx := mode == "approx" || mode == "full"
+  let t ← if approx then pure f32 else pick [f32, f32, f64]
+  let directed := mode == "rz" || mode == "rm" || mode == "rp"
+  let fits := pool.places.filter fun p =>
+    t.accepts p.type && (!isComponent p || (t == f32 && !directed))
+  if fits.isEmpty then return [← genMov pool]
+  let operand : Gen Atom := do
+    if ← chance 1 4 then .imm <$> genImm t else (·.atom) <$> pick fits
+  let dst ← pick fits
+  let ftz ← if t == f32 then chance 1 2 else pure false
+  let mods := [mode] ++ (if ftz then ["ftz"] else []) ++ [typeName t]
+  let instr := ins "div" mods [dst.atom, ← operand, ← operand] (← genGuard pool dst)
+  if approx || isComponent dst then return [instr]
+  let nan : ConstExpr :=
+    if t == f64 then .f64Bits 0x7ff8000000000000 else .f32Bits 0x7fc00000
+  return [instr, ins "setp" ["nan", typeName t] [.ident nanPred, dst.atom, dst.atom],
+          ins "mov" [typeName t] [dst.atom, .imm nan] (some { pred := nanPred })]
+
 /-- A `mul` and an `add` without rounding modifiers that the assembler can fuse: the
 product is a source of the `add`, directly or through a `mov`, and has no other use. For
 that the registers that held it are written again afterwards, because the module for the
@@ -1383,7 +1417,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("maxInt", 2, one genMaxInt),
     ("selp", 2, one genSelp),
     ("popc", 2, one genPopc),
-    ("clz", 2, genClz) ]
+    ("clz", 2, genClz),
+    ("divFloat", 2, genDivFloat) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
@@ -1665,6 +1700,7 @@ modifier (`.f32x2` too) or a half-precision `add` without `.rn`, which the assem
 fused with a product. -/
 def isLogged (i : Instr) : Bool :=
   (i.opcode == "rcp" && i.mods.contains "approx") ||
+  (i.opcode == "div" && (i.mods.contains "approx" || i.mods.contains "full")) ||
   (i.opcode == "add" && (i.mods.contains "f32" || i.mods.contains "f64" || i.mods.contains "f32x2") &&
     !(i.mods.any (["rn", "rz", "rm", "rp", "f16", "bf16"].contains ·))) ||
   (i.opcode == "add" && (i.mods.any (["f16", "f16x2", "bf16", "bf16x2"].contains ·)) &&
@@ -1861,8 +1897,9 @@ structure Replay where
 * At an `fma` it says which NaN the result is, if it is one: the one the device gives
   (`deviceNaN`). At a floating-point or mixed-precision `add` and at a rounded `rcp` it
   says a fixed NaN, which the program replaces in the next instruction.
-* At an approximate instruction it says the next entry of the log of the device, and the
-  step is refused if the model does not allow that result.
+* At an approximate instruction (`rcp.approx`, `div.approx`, `div.full`) it says the next
+  entry of the log of the device, and the step is refused if the model does not allow
+  that result.
 * At an `add` without a rounding modifier the next entry of the log is the result of the
   device. The model has up to three results there, one for each choice of the assembler
   (not fused, fused with the product in the first source, or in the second). The launch
@@ -2014,6 +2051,23 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
             if Instructions.Rcp.allows f (BitVec.ofNat _ (read f.t f.a)) (fmt.decodeNat v) then
               step s [v] { r with log := rest }
             else .error s!"the result {v} of the device is not one the model allows for rcp.approx"
+          | _, _ => .error "the device logged fewer results than the model asks for"
+    | .divFloat f =>
+      match f.mode with
+      -- A NaN of a rounded form is replaced at once, or written to a component, where the
+      -- device's single-precision NaN is `0x7fffffff`.
+      | .rounded _ => step s [if f.t == f64 then 0x7ff8000000000000 else 0x7fffffff] r
+      | _ =>
+        if !runs then step s [] r
+        else
+          match r.log, Instructions.formatOf f.t with
+          | v :: rest, some fmt =>
+            let a := BitVec.ofNat f.t.width (read f.t f.a)
+            let b := BitVec.ofNat f.t.width (read f.t f.b)
+            if Instructions.DivFloat.allows f a b (fmt.decodeNat v) then
+              step s [v] { r with log := rest }
+            else .error s!"the result {v} of the device for the div at {site} is not one the \
+              model allows: the operands are {a.toNat} and {b.toNat}"
           | _, _ => .error "the device logged fewer results than the model asks for"
     | _ => step s [] r
   | _, _ => step s [] r

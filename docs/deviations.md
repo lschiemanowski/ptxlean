@@ -89,6 +89,14 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     guard is false, also where it is the dividend or the divisor. With `.u64` and `.s64`
     `ptxas` takes no component of a vector register as an operand (section 4), so the case
     does not arise. A `.v4` register was not run for `div`.
+  - floating-point `div` (2026-12-08, with `ptxas -O0`): `@q div.mode.t v.y, a, b` with `q`
+    false leaves the value of `v.x` in `v.y`, and so do `v.z` and `v.w` of a `.v4 .f32`
+    register, for `div.approx.f32`, `div.approx.ftz.f32`, `div.full.f32`,
+    `div.full.ftz.f32` and `div.rn.f32`; for `div.rn.f64` with a `.v2 .f64` register `v.y`
+    the same. With the guard true the result is written, and with the guard false `v.x`
+    keeps its value. A scalar destination keeps its value where the guard is false, also
+    where it is the dividend. With `.rz`, `.rm` and `.rp` `ptxas` takes no component
+    (section 4), so the case does not arise there.
   - integer `abs` (2026-12-08, with `ptxas -O0` and with the optimizer on):
     `@q abs.t v.y, a` with `q` false leaves the value of `v.x` in `v.y`, for each of the
     three forms (`.s16`, `.s32`, `.s64`) with a `.v2` register of the type, of the unsigned
@@ -233,7 +241,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     value where the guard is false (registers of the type, also where the register is the
     first source, and with the 32-bit types a register that is also the amount). A `.v4`
     register was not run for `shr`.
-- **Not checked.** Other instructions than `mov`, `add` (integer and floating point), `sub`, `mul`, `mad`, `div`, `abs`, `neg`, `min`, `max`, `popc`, `clz`, `selp`, `and`, `or`, `xor`, `not`, `cnot`,
+- **Not checked.** Other instructions than `mov`, `add` (integer and floating point), `sub`, `mul`, `mad`, `div` (integer and floating point), `abs`, `neg`, `min`, `max`, `popc`, `clz`, `selp`, `and`, `or`, `xor`, `not`, `cnot`,
   `lop3`, `shf`, `shl` and `shr`;
   whether the assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
@@ -264,8 +272,10 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   For floating-point `add`: `scripts/probes/add-float.py`, the cases
   `to .y of a .v2 under a false guard`, `to .z of a .v4 under a false guard` and
   `to .w of a .v4 under a false guard` (D1 in its `deviates`).
+  For floating-point `div`: `scripts/probes/div-float.py`, the cases of the same three
+  names (D1 in its `deviates`).
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add` (integer and floating point), `sub`, integer `mul`, integer `mad`, integer `div`, integer `abs`, integer `neg`, integer `min`, integer `max`, `popc`, `clz`, `selp`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl` and `shr` answer
+  guard can have; the decoders of `mov`, `add` (integer and floating point), `sub`, integer `mul`, integer `mad`, `div` (integer and floating point), integer `abs`, integer `neg`, integer `min`, integer `max`, `popc`, `clz`, `selp`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl` and `shr` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination
@@ -903,6 +913,15 @@ example in Lean, and the core rejects the module:
   for `add.f64`, whose 32 bits the device reads extended with zeros
   (`addf-single-constant-f64`, `addf-single-constant-f64-unrounded`;
   `scripts/probes/add-float.py`).
+- `scripts/probes/instructions.sh`, on floating-point `div` (9.7.3.8): `.approx` twice
+  (`divf-approx-twice`, `divf-approx-ftz-approx`); `.approx`, a rounding modifier or
+  `.ftz` after the type, and `.ftz` before `.approx` or the rounding modifier
+  (`divf-order-type-approx` and the six after it in the section, `divf-order-ftz-approx`,
+  `divf-order-ftz-rounding`; `ptxas` takes `.full` only right after the opcode); the name
+  of a device function or of the kernel as a source (`divf-function`, `divf-kernel`,
+  `divf-f64-function`); and a single-precision constant for `div.rnd.f64`, whose 32 bits
+  the device reads extended with zeros (`divf-single-constant-f64`,
+  `divf-single-constants-f64`; `scripts/probes/div-float.py`).
 
 - `scripts/probes/gating.py`, on versions: `cp.async` with `.shared::cta` under PTX 7.0
   to 7.7, where "support for sub-qualifier `::cta` introduced in PTX ISA version 7.8"
@@ -959,6 +978,12 @@ reaches a device, so a decoder rejects them too:
   syntax error", in a file it calls `<builtin>`). With the 16- and 32-bit types it takes
   the component. `rem.u64` and `rem.s64` fail in the same way (seen by hand, not a probe
   yet). `DivRem.wideComponent` has this rule;
+- a component of a vector register as an operand of floating-point `div` with `.rz`, `.rm`
+  or `.rp`, with `.f32` (with `.ftz` and without) and with `.f64`, as the destination or as
+  either source (`instructions.sh`, `divf-rz-component-destination` and the six after it;
+  the same message, "Parsing error near '.x': syntax error"). With `.rn`, `.approx` and
+  `.full` it takes the component, of a `.v2` and of a `.v4 .f32` register, and with
+  `div.rn.f64` of a `.v2 .b64` register. `DivFloat.parse` has this rule;
 - the comparisons `lo`, `ls`, `hi` and `hs` of `setp` with a signed, bit or floating-point
   type. The spec says they "may be used instead of" `lt`, `le`, `gt`, `ge` "for unsigned
   values" and does not exclude them elsewhere (`instructions.sh`, `setp-lo-s32` and the

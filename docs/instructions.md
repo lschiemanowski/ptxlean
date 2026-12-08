@@ -131,7 +131,7 @@ result within a bound, fusion).
 | 9.7.3.5 | `mul` | `Mul.lean` | part | |
 | 9.7.3.6 | `fma` | `Fma.lean` | part | |
 | 9.7.3.7 | `mad` | | open | |
-| 9.7.3.8 | `div` | | open | `.approx` and `.full`: a bound |
+| 9.7.3.8 | `div` | `DivFloat.lean` | done | Every form is defined: `div.rnd{.ftz}.f32` and `div.rnd.f64` (twelve forms) as the exact quotient rounded once, with the rules of IEEE 754 for zeros and infinities; `div.approx{.ftz}.f32` and `div.full{.ftz}.f32` as a set of results the oracle chooses from (within 2 units in the last place where the Notes bound it, the stated values for `div.approx` above `2^126`, any value where the text says nothing: `div.approx` by a zero, subnormal, infinite or NaN divisor, `div.full` where the quotient is no number). Against the device (`sm_120`): random programs for the sixteen forms, the approximate ones with the device's result tested against the set; `scripts/probes/div-float.py` on 527 pairs of each type (zeros, infinities and NaNs in every combination, overflow, subnormal quotients and operands, ties among subnormal quotients, quotients beside a tie), 460 more at the edges of the range of `div.approx`, pairs drawn on the device (8,192 for each approximate form and range, 1,024 for each rounded one), constants, bit-size registers, guards and components; largest error seen where the Notes bound it 1.82 units; recorded in `Tests/Instructions/DivFloatVectors.lean`. Refused: a component of a vector register as destination under a guard (D1). Invalid, after `ptxas`: a component as an operand with `.rz`, `.rm`, `.rp` |
 | 9.7.3.9 | `abs` | | open | |
 | 9.7.3.10 | `neg` | | open | |
 | 9.7.3.11 | `min` | | open | |

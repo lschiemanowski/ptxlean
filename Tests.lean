@@ -31,6 +31,8 @@ import Tests.Instructions.MadInt
 import Tests.Instructions.MadIntVectors
 import Tests.Instructions.DivInt
 import Tests.Instructions.DivIntVectors
+import Tests.Instructions.DivFloat
+import Tests.Instructions.DivFloatVectors
 import Tests.Instructions.AbsInt
 import Tests.Instructions.AbsIntVectors
 import Tests.Instructions.Neg

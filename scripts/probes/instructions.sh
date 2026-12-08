@@ -5365,16 +5365,160 @@ probe divint-guard-first-component         ok  '@%p div.s32 %v.x, %r, %r2;'
 probe divint-guard-16-component            ok  '@!%p div.u16 %vh.y, %h, %h;'
 # the operands are checked before the guard
 probe divint-guard-not-ptx                 err '@%p div.u32 %v.y, %f, %r;'
-# PART: floating-point `div` (9.7.3.8), an instruction no file defines yet
+# floating-point `div` (9.7.3.8), which has a file of its own
 probe divint-float                         ok  'div.rn.f32 %f, %f, %f;'
-# PART: floating-point `div` (9.7.3.8)
 probe divint-float-full                    ok  'div.full.f32 %f, %f, %f;'
-# PART: floating-point `div` (9.7.3.8)
 probe divint-float-approx                  ok  'div.approx.ftz.f32 %f, %f, %f;'
-# PART: floating-point `div` (9.7.3.8)
 probe divint-double                        ok  'div.rn.f64 %fd, %fd, %fd;'
-# PART: floating-point `div` (9.7.3.8), whose unit says which of its forms are PTX: this ptxas asks for a rounding modifier or `.approx`
+# floating-point `div` (9.7.3.8): one of `.approx`, `.full` and a rounding modifier is required
 probe divint-float-no-rounding             err 'div.f32 %f, %f, %f;'
+
+## div, floating point (9.7.3.8); examples in Tests/Instructions/DivFloat.lean; more under div, integer
+probe divf-approx                        ok  'div.approx.f32 %f, %f, %f;'
+probe divf-approx-ftz                    ok  'div.approx.ftz.f32 %f, %f, %f;'
+probe divf-full                          ok  'div.full.f32 %f, %f, %f;'
+probe divf-full-ftz                      ok  'div.full.ftz.f32 %f, %f, %f;'
+probe divf-rn                            ok  'div.rn.f32 %f, %f, %f;'
+probe divf-rz                            ok  'div.rz.f32 %f, %f, %f;'
+probe divf-rm                            ok  'div.rm.f32 %f, %f, %f;'
+probe divf-rp                            ok  'div.rp.f32 %f, %f, %f;'
+probe divf-rn-ftz                        ok  'div.rn.ftz.f32 %f, %f, %f;'
+probe divf-rz-ftz                        ok  'div.rz.ftz.f32 %f, %f, %f;'
+probe divf-rm-ftz                        ok  'div.rm.ftz.f32 %f, %f, %f;'
+probe divf-rp-ftz                        ok  'div.rp.ftz.f32 %f, %f, %f;'
+probe divf-f64-rn                        ok  'div.rn.f64 %fd, %fd, %fd;'
+probe divf-f64-rz                        ok  'div.rz.f64 %fd, %fd, %fd;'
+probe divf-f64-rm                        ok  'div.rm.f64 %fd, %fd, %fd;'
+probe divf-f64-rp                        ok  'div.rp.f64 %fd, %fd, %fd;'
+probe divf-f64-ftz                       err 'div.rn.ftz.f64 %fd, %fd, %fd;'
+probe divf-f64-approx                    err 'div.approx.f64 %fd, %fd, %fd;'
+probe divf-f64-approx-ftz                err 'div.approx.ftz.f64 %fd, %fd, %fd;'
+probe divf-f64-full                      err 'div.full.f64 %fd, %fd, %fd;'
+# one of `.approx`, `.full` and a rounding modifier is required (PTX 1.4 and later)
+probe divf-no-mode                       err 'div.f32 %f, %f, %f;'
+probe divf-no-mode-ftz                   err 'div.ftz.f32 %f, %f, %f;'
+probe divf-no-mode-f64                   err 'div.f64 %fd, %fd, %fd;'
+probe divf-approx-rounded                err 'div.approx.rn.f32 %f, %f, %f;'
+probe divf-approx-rounded-ftz            err 'div.approx.rn.ftz.f32 %f, %f, %f;'
+probe divf-full-rounded                  err 'div.full.rz.f32 %f, %f, %f;'
+probe divf-approx-full                   err 'div.approx.full.f32 %f, %f, %f;'
+probe divf-full-approx                   err 'div.full.approx.f32 %f, %f, %f;'
+# STRICTER: the syntax of the spec has `.approx` once
+probe divf-approx-twice                  ok  'div.approx.approx.f32 %f, %f, %f;'
+# STRICTER: the same, with `.ftz` between
+probe divf-approx-ftz-approx             ok  'div.approx.ftz.approx.f32 %f, %f, %f;'
+probe divf-full-twice                    err 'div.full.full.f32 %f, %f, %f;'
+probe divf-ftz-twice                     err 'div.rn.ftz.ftz.f32 %f, %f, %f;'
+probe divf-full-ftz-twice                err 'div.full.ftz.ftz.f32 %f, %f, %f;'
+probe divf-rounding-twice                err 'div.rn.rn.f32 %f, %f, %f;'
+probe divf-two-roundings                 err 'div.rn.rz.f32 %f, %f, %f;'
+probe divf-sat                           err 'div.rn.sat.f32 %f, %f, %f;'
+probe divf-approx-sat                    err 'div.approx.sat.f32 %f, %f, %f;'
+probe divf-cc                            err 'div.rn.cc.f32 %f, %f, %f;'
+probe divf-satfinite                     err 'div.rn.satfinite.f32 %f, %f, %f;'
+probe divf-pred-modifier                 err 'div.rn.pred.f32 %f, %f, %f;'
+probe divf-f16                           err 'div.rn.f16 %fh, %fh, %fh;'
+probe divf-f16x2                         err 'div.rn.f16x2 %hx, %hx, %hx;'
+probe divf-bf16                          err 'div.rn.bf16 %bh, %bh, %bh;'
+probe divf-f32x2                         err 'div.rn.f32x2 %bd, %bd, %bd;'
+probe divf-approx-f16                    err 'div.approx.f16 %fh, %fh, %fh;'
+probe divf-type-twice                    err 'div.rn.f32.f32 %f, %f, %f;'
+probe divf-approx-type-twice             err 'div.approx.f32.f32 %f, %f, %f;'
+probe divf-two-types                     err 'div.rn.f32.f64 %f, %f, %f;'
+# STRICTER: `.ftz` before `.approx`; the syntax has `div.approx{.ftz}.f32`
+probe divf-order-ftz-approx              ok  'div.ftz.approx.f32 %f, %f, %f;'
+# STRICTER: `.approx` after the type
+probe divf-order-type-approx             ok  'div.f32.approx %f, %f, %f;'
+# STRICTER: `.ftz` after the type
+probe divf-order-approx-type-ftz         ok  'div.approx.f32.ftz %f, %f, %f;'
+# STRICTER: the same with `.approx` last
+probe divf-order-ftz-type-approx         ok  'div.ftz.f32.approx %f, %f, %f;'
+probe divf-order-ftz-full                err 'div.ftz.full.f32 %f, %f, %f;'
+probe divf-order-type-full               err 'div.f32.full %f, %f, %f;'
+# STRICTER: `.ftz` after the type, with `.full`
+probe divf-order-full-type-ftz           ok  'div.full.f32.ftz %f, %f, %f;'
+probe divf-reversed                      err 'div.f32.ftz.full %f, %f, %f;'
+# STRICTER: `.ftz` before the rounding modifier; the syntax has `div.rnd{.ftz}.f32`
+probe divf-order-ftz-rounding            ok  'div.ftz.rn.f32 %f, %f, %f;'
+# STRICTER: the rounding modifier after the type
+probe divf-order-type-rounding           ok  'div.f32.rn %f, %f, %f;'
+# STRICTER: `.ftz` after the type
+probe divf-order-type-ftz                ok  'div.rn.f32.ftz %f, %f, %f;'
+# STRICTER: the rounding modifier after the type, with `.f64`
+probe divf-order-f64                     ok  'div.f64.rz %fd, %fd, %fd;'
+probe divf-order-ftz-twice-after-type    err 'div.rz.ftz.f32.ftz %f, %f, %f;'
+probe divf-bits-registers                ok  'div.rn.f32 %br, %br, %br;'
+probe divf-bits-and-float                ok  'div.approx.f32 %f, %br, %f;'
+probe divf-f64-bits-registers            ok  'div.rn.f64 %bd, %bd, %fd;'
+probe divf-integer-register              err 'div.rn.f32 %r, %r, %r;'
+probe divf-integer-source                err 'div.full.f32 %f, %f, %r;'
+probe divf-unsigned-64                   err 'div.rn.f64 %fd, %d, %fd;'
+probe divf-double-register               err 'div.rn.f32 %f, %fd, %f;'
+probe divf-single-register-f64           err 'div.rn.f64 %fd, %f, %fd;'
+probe divf-half-register                 err 'div.approx.f32 %f, %fh, %f;'
+probe divf-constant                      ok  'div.rn.f32 %f, %f, 0f40490fd0;'
+probe divf-decimal-constant              ok  'div.approx.ftz.f32 %f, %f, 3.14159;'
+probe divf-double-constant               ok  'div.full.f32 %f, 0d3ff8000000000000, %f;'
+probe divf-full-constants                ok  'div.full.ftz.f32 %f, 3.14159, 0d400921f9f01b866e;'
+probe divf-integer-constant              err 'div.rn.f32 %f, %f, 3;'
+probe divf-constants                     ok  'div.rn.f32 %f, 1.5, 2.5;'
+probe divf-rz-constant                   ok  'div.rz.f32 %f, 0f3f800000, %f;'
+probe divf-f64-constant                  ok  'div.rn.f64 %fd, %fd, 0d4008000000000000;'
+probe divf-f64-decimal                   ok  'div.rz.f64 %fd, 1.0, %fd;'
+# STRICTER: a single-precision constant where a double is expected
+probe divf-single-constant-f64           ok  'div.rn.f64 %fd, %fd, 0f40400000;'
+# STRICTER: the same, as both sources
+probe divf-single-constants-f64          ok  'div.rn.f64 %fd, 0f40400000, 0f40400000;'
+probe divf-component-source              ok  'div.rn.f32 %f, %vb.x, %vb.y;'
+probe divf-v4-component-source           ok  'div.approx.f32 %f, %vf.z, %vf.w;'
+probe divf-full-component-source         ok  'div.full.ftz.f32 %f, %f, %vb.x;'
+probe divf-component-destination         ok  'div.full.f32 %vb.x, %f, %f;'
+probe divf-component-destination-second  ok  'div.rn.f32 %vb.y, %f, %f;'
+probe divf-v4-component-destination      ok  'div.approx.ftz.f32 %vf.w, %f, %f;'
+probe divf-rn-ftz-components             ok  'div.rn.ftz.f32 %vf.z, %vf.w, %f;'
+probe divf-f64-component-destination     ok  'div.rn.f64 %vd.y, %fd, %fd;'
+probe divf-f64-component-sources         ok  'div.rn.f64 %vd.x, %vd.y, %fd;'
+probe divf-f64-bits-component-source     ok  'div.rn.f64 %bd, %fd, %vd.y;'
+# `ptxas` takes no component of a vector register as an operand of `div` with `.rz`, `.rm`
+# or `.rp`, for either type, with `.ftz` and without ("Parsing error near '.x'")
+probe divf-rz-component-destination      err 'div.rz.f32 %vb.x, %f, %f;'
+probe divf-rm-component-source           err 'div.rm.f32 %f, %vb.y, %f;'
+probe divf-rp-component-source           err 'div.rp.ftz.f32 %f, %f, %vb.x;'
+probe divf-rz-ftz-v4-component           err 'div.rz.ftz.f32 %vf.z, %vf.w, %f;'
+probe divf-f64-rz-component-destination  err 'div.rz.f64 %vd.x, %fd, %fd;'
+probe divf-f64-rm-component-source       err 'div.rm.f64 %fd, %vd.x, %fd;'
+probe divf-f64-rp-component-source       err 'div.rp.f64 %fd, %fd, %vd.y;'
+probe divf-guard                         ok  '@%p div.rn.f32 %f, %f, %f;'
+probe divf-guard-negated                 ok  '@!%p div.approx.f32 %f, %f, %f;'
+probe divf-guard-rz                      ok  '@%p div.rz.f64 %fd, %fd, %fd;'
+probe divf-guard-component-source        ok  '@%p div.full.f32 %f, %vb.y, %f;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/div-float.py`).
+probe divf-guard-component               ok  '@%p div.rn.f32 %vb.y, %f, %f;'
+# DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
+probe divf-guard-first-component         ok  '@%p div.full.f32 %vb.x, %f, %f;'
+# DEVICE: D1, as above
+probe divf-guard-approx-component        ok  '@!%p div.approx.f32 %vf.z, %f, %f;'
+# DEVICE: D1, as above
+probe divf-guard-f64-component           ok  '@%p div.rn.f64 %vd.y, %fd, %fd;'
+probe divf-vector                        err 'div.rn.f32 %f, %vb, %f;'
+probe divf-vector-destination            err 'div.rn.f32 %vb, %f, %f;'
+probe divf-bucket                        err 'div.rn.f32 _, %f, %f;'
+probe divf-special-register              err 'div.rn.f32 %f, %f, %laneid;'
+probe divf-predicate                     err 'div.rn.f32 %f, %f, %p;'
+probe divf-negated-predicate             err 'div.rn.f32 %f, %f, !%p;'
+probe divf-two-operands                  err 'div.rn.f32 %f, %f;'
+probe divf-four-operands                 err 'div.rn.f32 %f, %f, %f, %f;'
+probe divf-address-operand               err 'div.rn.f32 %f, [g], %f;'
+probe divf-variable                      err 'div.rn.f32 %f, g, %f;'
+probe divf-variable-offset               err 'div.approx.f32 %f, g+4, %f;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+probe divf-function                      ok  'div.rn.f32 %f, %f, inc;'
+# STRICTER: the address of the entry function is an operand of `mov` (9.7.10.3)
+probe divf-kernel                        ok  'div.full.f32 %f, k, %f;'
+# STRICTER: the same with `.f64`
+probe divf-f64-function                  ok  'div.rn.f64 %fd, %fd, inc;'
+# the examples of the section
+probe divf-examples                      ok  'div.approx.ftz.f32 %f, %f, 3.14159; div.full.ftz.f32 %f, %f, %f; div.rn.f64 %fd, %fd, %fd;'
 
 ## abs: integer (9.7.1.11); examples in Tests/Instructions/AbsInt.lean
 

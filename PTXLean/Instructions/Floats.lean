@@ -589,6 +589,34 @@ theorem not_behaves_writeAmong_bind {t : DataType} {dst : LAtom} {ok : FVal → 
 
 end Laws
 
+/-! ## A bound from an exact value that is not a number
+
+`withinUlps` measures from an exact value that is a number other than zero. A bound that
+holds "across the full range of inputs" (`div.full`, 9.7.3.8) also has exact values that
+are a zero or an infinity. -/
+
+/-- `r` is within `k` units in the last place of the exact value `v`. For a number other
+than zero as `withinUlps`. For a zero, a zero of either sign (the error is no distance
+between numbers), or a number at most `k` units from zero, the unit at zero being the
+distance between the numbers next to it, the smallest subnormal one. For an infinity, as
+`withinUlps` from the power of two above the largest number with the sign of the
+infinity, which is where `withinUlps` counts an infinity as a result. Nothing is within a
+bound of a NaN. -/
+def withinUlpsOf (fmt : FloatFormat) (k : Nat) : FVal → FVal → Bool
+  | .finite q, r => withinUlps fmt k q r
+  | .zero _, r =>
+    match r with
+    | .zero _   => true
+    | .finite x => decide (x.abs ≤ k * pow2 (fmt.emin - fmt.manBits))
+    | _         => false
+  | .inf neg, r => withinUlps fmt k (if neg then -beyond fmt else beyond fmt) r
+  | .nan, _ => false
+
+/-- The same with `.ftz`: no result is below the smallest normal number. -/
+def withinUlpsOfFtz (fmt : FloatFormat) (k : Nat) : FVal → FVal → Bool
+  | .finite q, r => withinUlpsFtz fmt k q r
+  | v, r => !isTiny fmt r && withinUlpsOf fmt k v r
+
 end Instructions
 
 end PTX
