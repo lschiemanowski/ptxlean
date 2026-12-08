@@ -46,7 +46,9 @@ covers it. The marks are those of `scripts/probes/instructions.sh`, with two mor
              is loose there)
 
 A line of the marks file is `MARK<tab>regular expression<tab>reason`; the expression is
-searched in the text of the instruction. A mark that covers nothing is an error, unless
+searched in the text of the instruction with its operands, as `--dump` prints it. The
+expression of a `SPEC` mark is searched in the form alone, the opcode and its modifiers
+without operands (`mul.wide.u64`). A mark that covers nothing is an error, unless
 the section has more forms than are tried: a sample can leave out what a mark is for.
 
 **The forms of the spec, counted.** For every form of the spec that was tried: is it
