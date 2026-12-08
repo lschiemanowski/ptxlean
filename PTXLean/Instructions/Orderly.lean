@@ -149,6 +149,9 @@ theorem calm_shf : ∀ f, Calm (Shf.exec f) := by
 theorem calm_shl : ∀ f, Calm (Shl.exec f) := by
   intro f; unfold Shl.exec LogicShift.Shift.exec; calm
 
+theorem calm_shr : ∀ f, Calm (Shr.exec f) := by
+  intro f; unfold Shr.exec LogicShift.Shift.exec; calm
+
 theorem calm_cvt : ∀ f, Calm (Cvt.exec f) := by
   intro f; unfold Cvt.exec; calm
 
@@ -334,6 +337,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .lop3 f => .of_calm (calm_lop3 f)
   | .shf f => .of_calm (calm_shf f)
   | .shl f => .of_calm (calm_shl f)
+  | .shr f => .of_calm (calm_shr f)
   | .call f => .of_calm (calm_call f)
   | .fma f => .of_calm (calm_fma f)
   | .rcp f => .of_calm (calm_rcp f)
