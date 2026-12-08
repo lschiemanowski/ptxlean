@@ -54,10 +54,11 @@ rules taken from the spec:
 What random programs (`lake exe instrfuzz`) do not reach, or not for certain, and this
 does, for `.f32`, `.f64` and each element of `.f32x2`, in every form:
 
-* the pairs of operands of the probe of `add` (ties in each mode around 1 and in a high
+* every pair of operands of the probe of `add` (ties in each mode around 1 and in a high
   binade, exact results, cancellation, overflow, subnormal results and operands,
-  infinities, NaNs with payloads as either operand and both, `.sat` at its edges,
-  pseudo-random bits), which for a difference are other cases than for a sum;
+  infinities, NaNs with payloads as either operand and both, `.sat` at its edges, and
+  its pseudo-random pairs, drawn from its seed in its order), which for a difference are
+  other cases than for a sum;
 * and those particular to a difference: `x - x` of numbers, of the largest number, of
   the smallest subnormal number and of zeros of either sign, in every rounding mode (the
   sign of a zero difference); differences of nearly equal numbers of one sign, which are
@@ -73,10 +74,9 @@ and for some forms of each type:
   one that does not (`docs/deviations.md`, D1), and with `.sat` where it clamps (D2); the
   destination as the first source and as the second;
 
-and **`x - (-y)` beside `x + y`** (`PAIRED`): for every pair of operands of a type, every
-rounding modifier and both settings of `.ftz` (single precision, also `.f32x2`), `sub` of
-`x` and the negation of `y` (its sign bit flipped) and `add` of `x` and `y`, in one
-module. Where the result is a number the two must have the same bits, and each what the
+and **`x - (-y)` beside `x + y`** (`PAIRED`): for every pair of operands of a type in each
+of the 35 forms, `sub` of `x` and the negation of `y` (its sign bit flipped) and `add` of
+`x` and `y` with the same modifiers, in one module. Where the result is a number the two must have the same bits, and each what the
 section gives. Where it is a NaN the two results are printed, and whether they are the same
 bits: the section does not say which NaN.
 
@@ -505,8 +505,10 @@ def pairs(f):
                 (x, x), (mz, x)]
     for x, y in zip(nans, nans[1:] + nans[:1]):
         out.append((x, y))
-    # Pairs of pseudo-random bits; nearly equal numbers of opposite sign and of one sign.
-    rng = random.Random(9734 + f.w)
+    # Pairs of pseudo-random bits, and of nearly equal numbers of opposite sign: those of the
+    # probe of `add`, from its seed and drawn in its order; then nearly equal numbers of one
+    # sign, drawn after them.
+    rng = random.Random(9733 + f.w)
     for _ in range(40):
         out.append((rng.getrandbits(f.w), rng.getrandbits(f.w)))
     for flip in (True, False):
@@ -684,21 +686,20 @@ def nan_recorded(k, got):
     return want is not None or got == NAN32
 
 
-# `x - (-y)` beside `x + y`: for every pair of a type, every rounding modifier, `.ftz` on
-# and off for single precision.
+# `x - (-y)` beside `x + y`: for every pair of a type in each of the 35 forms, the two
+# instructions with the same modifiers.
 PAIRED = []
-for t, ps in [("f32", P32), ("f64", P64), ("f32x2", P32)]:
-    for rnd in ROUNDINGS:
-        for ftz in ((False, True) if t != "f64" else (False,)):
-            for i in range(len(ps)):
-                if t == "f32x2":
-                    a, b = pair_operands(ps, i)
-                    nb = b ^ (F32.sign | (F32.sign << 32))
-                else:
-                    a, b = ps[i]
-                    nb = b ^ (F32 if t == "f32" else F64).sign
-                PAIRED.append((case(t, rnd, ftz, False, r(a), r(nb)),
-                               case(t, rnd, ftz, False, r(a), r(b), op="add")))
+for t, rnd, ftz, sat in forms():
+    ps = P64 if t == "f64" else P32
+    for i in range(len(ps)):
+        if t == "f32x2":
+            a, b = pair_operands(ps, i)
+            nb = b ^ (F32.sign | (F32.sign << 32))
+        else:
+            a, b = ps[i]
+            nb = b ^ (F32 if t == "f32" else F64).sign
+        PAIRED.append((case(t, rnd, ftz, sat, r(a), r(nb)),
+                       case(t, rnd, ftz, sat, r(a), r(b), op="add")))
 
 # What `ptxas` accepts and the section does not have: a single-precision constant in
 # `sub.f64`. The model does not define it (`STRICTER`); the device's reading is recorded.

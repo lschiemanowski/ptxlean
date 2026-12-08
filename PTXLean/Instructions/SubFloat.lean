@@ -14,7 +14,7 @@ sub{.rnd}.f64              d, a, b;
 
 | Form | | How it was checked |
 |---|---|---|
-| `sub{.rnd}{.ftz}{.sat}.f32`: the twenty forms, with each rounding modifier or none (`Form`) | defined | against an RTX 5090: each form on the same 339 pairs of operands and on seven `x - x` of one register (`scripts/probes/sub-float.py`, 7,286 cases of `.f32` in all), the results recorded in `Tests/Instructions/SubFloatVectors.lean` (12,153 rows for the three types) and checked there by the kernel; in random programs (`lake exe instrfuzz`) |
+| `sub{.rnd}{.ftz}{.sat}.f32`: the twenty forms, with each rounding modifier or none (`Form`) | defined | against an RTX 5090: each form on the same 339 pairs of operands, among them every one of the 243 of the probe of floating-point `add` (its random ones drawn from its seed), and on seven `x - x` of one register (`scripts/probes/sub-float.py`, 7,286 cases of `.f32` in all), the results recorded in `Tests/Instructions/SubFloatVectors.lean` (12,153 rows for the three types) and checked there by the kernel; in random programs (`lake exe instrfuzz`) |
 | `sub{.rnd}.f64`: five forms (`Form`) | defined | the same, on 339 pairs of double-precision operands (1,847 cases) |
 | `sub{.rnd}{.ftz}.f32x2`: ten forms (`Pair`; PTX 8.6, `sm_100`) | defined | the same, on the 339 single-precision pairs in each element, the two elements with different pairs (3,475 cases); the RTX 5090 is `sm_120` |
 | sources: registers of the type or of the bit-size type of its size, components of a vector register; for `.f32` and `.f64` constants, `0f`, `0d` and decimal | defined | the probe, for three or four forms of each type; random programs |
@@ -54,9 +54,10 @@ for `add`; the probe checks it, because the harness of the fuzzer answers the or
 it. A double-precision one is, where an operand is a NaN, that NaN made quiet, the second
 operand's where both are, the second as it is read and not negated; and for an infinity
 minus the same infinity `0xfff8000000000000` (the probe prints them with `--record`). So
-`x - (-y)` and `x + y` have the same bits wherever the result is a number (the probe, on
-8,475 pairs of instructions of the three types), and where `y` is a double-precision NaN
-they differ in the sign of the NaN (200 of the pairs).
+`x - (-y)` and `x + y` with the same modifiers have the same bits wherever the result is a
+number (the probe, on 11,865 pairs of instructions: every pair of operands of a type, in
+each of the 35 forms, `.sat` included), and where `y` is a double-precision NaN they differ
+in the sign of the NaN (200 of the pairs).
 
 **`.f32x2`** has two single-precision elements in a `.b64` register, element 0 in the low
 32 bits. Each is subtracted as `sub.f32` subtracts, with the rounding mode and `.ftz` of
