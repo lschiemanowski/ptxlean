@@ -13,7 +13,8 @@ probe on floating-point `abs` of `scripts/probes/instructions.sh`, under the sam
 `abs`, and that half-precision `abs` stays not defined; what the forms compute, at the edges
 of the formats, with `.ftz`, and for NaNs; that the value of the result is the absolute value
 of the operand's; when the forms are there; and a kernel, stepped, in which the oracle
-chooses the NaN of `abs.f32` and `abs.f64` of a NaN stops (D21).
+chooses the NaN of `abs.f32`, `abs.f64` of a positive quiet NaN passes it through, and
+`abs.f64` of a negative NaN stops (D21).
 
 What the device gives is in `Tests/Instructions/AbsFloatVectors.lean`, which
 `scripts/probes/abs-float-vectors.py` writes.
@@ -312,21 +313,26 @@ example : [0x0000000000000000, 0x8000000000000000, 0xbff0000000000000, 0xffeffff
   = [some 0, some 0, some 0x3ff0000000000000, some 0x7fefffffffffffff, some 0x7ff0000000000000,
      some 1, some 0x000fffffffffffff, some 0x0010000000000000] := by decide +kernel
 -- "For abs.f64, NaN input is passed through unchanged": the result the section fixes is the
---   operand, sign and payload, quiet or signalling. The model gives it no meaning (below).
+--   operand, sign and payload, quiet or signalling. The model gives a negative or a
+--   signalling one no meaning (below), and writes a positive quiet one as it is.
 example : [0x7ff8000000000000, 0xfff8000000000123, 0x7ff0000000000001,
     0xfff0000000012345].map double
   = [some 0x7ff8000000000000, some 0xfff8000000000123, some 0x7ff0000000000001,
      some 0xfff0000000012345] := by decide +kernel
 
 open PTX.Instructions in
--- `abs.f64` of a NaN is refused, quiet or signalling, of either sign; of a number it is not,
---   and `abs.f32` never is.
-example : ([0x7ff8000000000000, 0xfff8000000000123, 0x7ff0000000000001, 0xfff0000000012345,
-      0x7ff0000000000000, 0xbff0000000000000].map fun a =>
+-- `abs.f64` of a NaN is refused where it is negative (quiet or signalling) or signalling
+--   (positive too), and not where it is positive and quiet, with any payload; of a number or
+--   an infinity it is not; `abs.f32` never is.
+example : ([0xfff8000000000000, 0xfff8000000000123, 0x7ff0000000000001, 0xfff0000000012345,
+      0x7ff4000000000000, 0x7ff7ffffffffffff, 0xffffffffffffffff,
+      0x7ff8000000000000, 0x7ff8000000012345, 0x7fffffffffffffff, 0x7ffc000000000001,
+      0x7ff0000000000000, 0xfff0000000000000, 0xbff0000000000000].map fun a =>
         AbsFloat.refused ⟨false, .f64, .bucket, .bucket⟩ (BitVec.ofNat 64 a),
     [0x7fc00000, 0xff800001].map fun a =>
         AbsFloat.refused ⟨false, .f32, .bucket, .bucket⟩ (BitVec.ofNat 32 a))
-  = ([true, true, true, true, false, false], [false, false]) := by decide +kernel
+  = ([true, true, true, true, true, true, true, false, false, false, false, false, false, false],
+     [false, false]) := by decide +kernel
 
 /-! ### The value of the result
 
@@ -388,8 +394,10 @@ example : (validOn ⟨7, 0⟩ 12 ["f64"] b64, validOn ⟨7, 0⟩ 13 ["f64"] b64,
 3  abs.ftz.f32 %e, %a              // asks the oracle
 4  mov.b64 %x, 0xc008000000000000  // -3
 5  abs.f64 %y, %x                  // 3
-6  mov.b64 %x, 0x7ff8000000000000  // a quiet NaN
-7  abs.f64 %y, %x                  // stops: no meaning in the model (D21)
+6  mov.b64 %x, 0x7ff8000000012345  // a positive quiet NaN
+7  abs.f64 %y, %x                  // the same NaN, passed through
+8  mov.b64 %x, 0xfff8000000012345  // a negative quiet NaN
+9  abs.f64 %y, %x                  // stops: no meaning in the model (D21)
 ```
 -/
 
@@ -398,7 +406,8 @@ def kernelAbs : List Stmt :=
    ins "mov" ["b32"] [r "%a", n 0xbfc00000], ins "abs" ["f32"] [r "%d", r "%a"],
    ins "mov" ["b32"] [r "%a", n 0xff800001], ins "abs" ["ftz", "f32"] [r "%e", r "%a"],
    ins "mov" ["b64"] [r "%x", n 0xc008000000000000], ins "abs" ["f64"] [r "%y", r "%x"],
-   ins "mov" ["b64"] [r "%x", n 0x7ff8000000000000], ins "abs" ["f64"] [r "%y", r "%x"], ret]
+   ins "mov" ["b64"] [r "%x", n 0x7ff8000000012345], ins "abs" ["f64"] [r "%y", r "%x"],
+   ins "mov" ["b64"] [r "%x", n 0xfff8000000012345], ins "abs" ["f64"] [r "%y", r "%x"], ret]
 
 def launch : Launch :=
   { entry := 0, grid := ⟨1, 1, 1⟩, block := ⟨1, 1, 1⟩,
@@ -430,10 +439,13 @@ example : (run [7] 2).map (Sum.map id fun (d, _, _, o) => (d, o)) =
 example : run [] 4 = some (.inl .noAnswer) := by decide +kernel
 example : (run [0x7fffffff] 4).map (Sum.map id fun (_, e, _, o) => (e, o)) =
     some (.inr (some 0x7fffffff, [])) := by decide +kernel
--- `abs.f64` of `-3` is `3`; of a NaN the program stops as unsupported.
+-- `abs.f64` of `-3` is `3`; of a positive quiet NaN that NaN, asking nothing; of a negative
+--   NaN the program stops as unsupported.
 example : (run [0x7fffffff] 6).map (Sum.map id fun (_, _, y, _) => y) =
     some (.inr (some 0x4008000000000000)) := by decide +kernel
-example : run [0x7fffffff] 8 =
+example : (run [0x7fffffff, 5] 8).map (Sum.map id fun (_, _, y, o) => (y, o)) =
+    some (.inr (some 0x7ff8000000012345, [5])) := by decide +kernel
+example : run [0x7fffffff] 10 =
     some (.inl (.failed (.unsupported PTX.Instructions.AbsFloat.nanReason))) := by decide +kernel
 
 end PTX.Tests.Instructions.AbsFloat

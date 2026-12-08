@@ -10,7 +10,8 @@ corrects   = Tests/Instructions/AbsInt.lean
 # The instruction, and then each kind of form the header of AbsFloat.lean says the random
 # programs have: each of the three forms; a guard with each type; a constant as the source,
 # `0f` and `0d` in single precision, `0d` in double; registers of the bit-size type; a
-# component of the vector register as destination and as the source (`.f32`); the
+# component of the vector register as destination and as the source (`.f32`), the source
+# under a guard too; the
 # destination that is the source.
 fuzz = ^\s*(@!?\S+ )?abs\.(ftz\.)?f(32|64) %
 fuzz = ^\s*(@!?\S+ )?abs\.f32 %
@@ -25,6 +26,7 @@ fuzz = ^\s*(@!?\S+ )?abs\.(ftz\.)?f32 .*%b32
 fuzz = ^\s*(@!?\S+ )?abs\.f64 .*%b64
 fuzz = ^\s*abs\.(ftz\.)?f32 %v\.[xyzw],
 fuzz = ^\s*(@!?\S+ )?abs\.(ftz\.)?f32 %\S+, %v\.[xyzw]
+fuzz = ^\s*@!?\S+ abs\.(ftz\.)?f32 %\S+, %v\.[xyzw]
 fuzz = ^\s*(@!?\S+ )?abs\.(ftz\.)?f(32|64) (%\S+), \4;
 focus      = absFloat
 device     = yes

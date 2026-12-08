@@ -15,10 +15,11 @@ abs.f64        d, a;
 
 | Form | | How it was checked |
 |---|---|---|
-| `abs.f32`, `abs.ftz.f32` | defined: for a number, a zero or an infinity the operand with its sign cleared, with `.ftz` `+0` for a subnormal operand; for a NaN some NaN, the oracle's choice | against an RTX 5090: each form on the same 50 operands (`scripts/probes/abs-float.py`, 332 cases in all), the results recorded in `Tests/Instructions/AbsFloatVectors.lean` (195 rows for the three forms) and checked there by the kernel; in random programs (`lake exe instrfuzz`) |
-| `abs.f64` of a number, a zero or an infinity | defined: the operand with its sign cleared | the same, on 50 double-precision operands |
-| `abs.f64` of a NaN | **no meaning in the model**: the program stops as `unsupported` (`nanReason`). The section says the NaN "is passed through unchanged"; the device makes a signalling NaN quiet, and where the assembler knows the operand it clears the sign (`docs/deviations.md`, D21). The decoder accepts the form; the check is at run time, on the operand's bits | the probe: 26 cases with quiet and signalling NaNs of either sign with payloads, from registers, constants and registers a `mov` of a constant wrote, of which 18 differ from the section at `-O0` and 18 at `-O3` |
-| sources: registers of the type or of the bit-size type of its size, components of a vector register, constants `0f`, `0d` and decimal | defined | the probe, for each form; random programs |
+| `abs.f32`, `abs.ftz.f32` | defined: for a number, a zero or an infinity the operand with its sign cleared, with `.ftz` `+0` for a subnormal operand; for a NaN some NaN, the oracle's choice | against an RTX 5090: each form on the same 52 operands (`scripts/probes/abs-float.py`, 423 cases in all), the results recorded in `Tests/Instructions/AbsFloatVectors.lean` (213 rows for the three forms) and checked there by the kernel; in random programs (`lake exe instrfuzz`) |
+| `abs.f64` of a number, a zero or an infinity | defined: the operand with its sign cleared | the same, on 52 double-precision operands |
+| `abs.f64` of a positive quiet NaN | defined: the operand unchanged, as the section says ("passed through unchanged"); the oracle is not asked (`behaves_exec_quiet`) | the probe: 25 cases, four NaNs with different payloads, from loaded registers, constants, registers a `mov` of a constant wrote, `.b64` registers, components and under a guard that holds: each comes out unchanged, at `-O0` and at `-O3`; recorded in the vectors |
+| `abs.f64` of a negative NaN, quiet or signalling, or of a positive signalling NaN | **no meaning in the model**: the program stops as `unsupported` (`nanReason`, `refused`). The section says the NaN "is passed through unchanged"; the device makes a signalling NaN quiet, and where the assembler knows the operand it clears the sign (`docs/deviations.md`, D21). The decoder accepts the form; the check is at run time, on the operand's bits | the probe: 23 cases with such NaNs, with payloads, from the same kinds of source, of which 18 differ from the section at `-O0` and 18 at `-O3` |
+| sources: registers of the type or of the bit-size type of its size, components of a vector register, constants `0f`, `0d` and decimal | defined | the probe, for each form: each kind of source, components without a guard and under one that holds and one that does not; random programs: registers, components (`.f32`, without and with a guard) and `0f`/`0d` constants. A decimal constant is in the probe alone: the fuzzer writes floating-point constants as `0f` and `0d` |
 | a component of a vector register as destination, without a guard | defined | the probe: `.x` and `.y` of a `.v2`, `.z` and `.w` of a `.v4 .f32`, a NaN operand too; random programs (`.f32`) |
 | a guard, with a register as destination | defined (the guard is the core's) | the probe, a guard that holds and one that does not, also with the source as destination; random programs |
 | a component of a vector register as destination under a guard | **refused** (`unsupported`): where the guard does not hold the device writes the first component into the second, third or fourth (`docs/deviations.md`, D1); the first keeps its value and is refused with the others | the probe records it, for the three forms, each component starting with a value of its own |
@@ -37,8 +38,9 @@ value is `|a|`, `FVal.abs` of the core (`decode_value`, for both formats: `decod
 **`.ftz`** "flushes subnormal inputs and results to sign-preserving zero" (Notes, `sm_20+`):
 a subnormal operand, of either sign, is the zero of its sign, and the absolute value of that
 zero is `+0`. So `abs.ftz.f32` of `0x80000001` is `0x00000000`, and so is it of
-`0x00000001`; the device gives that (the probe, from registers, constants and a register a
-`mov` wrote). A result is subnormal only for a subnormal operand, which is flushed before, so
+`0x00000001`; the device gives that (the probe: both from a loaded register, as a constant
+`0f80000001`, `0f00000001`, and from a register a `mov` of the constant wrote; and
+`0x80000003` and the largest subnormal numbers from these sources and from components). A result is subnormal only for a subnormal operand, which is flushed before, so
 there is nothing to flush in a result. Without `.ftz` "subnormal numbers are supported": the
 absolute value of a subnormal number is a subnormal number.
 
@@ -55,20 +57,25 @@ register, assembled with `ptxas -O0`, a quiet NaN comes out unchanged, but a sig
 comes out quiet (`0xfff0000000000001` gives `0xfff8000000000001`); with a constant, at `-O0`,
 and with a register a `mov` of a constant wrote, at `-O3`, the sign is cleared and a
 signalling NaN is not made quiet (`0dfff8000000000123` gives `0x7ff8000000000123`), which is
-what the next sentence of the section has for "future implementations". So which bits a NaN
-operand gives depends on its kind and on what the assembler knows, and on no reading of the
-section is it the operand unchanged. The model gives `abs.f64` of a NaN no meaning: the
-program stops as `unsupported` (`refused`, `behaves_exec_refused`), as `bfe.u64` does for
-D18. A quiet NaN in a register, which the device passes through, is refused with the
-others: in a program the assembler may know the register's value.
+what the next sentence of the section has for "future implementations". A positive quiet NaN
+is left alone by both: neither setting the quiet bit nor clearing the sign changes it, and on
+every path the probe ran it comes out unchanged. So the bits of `abs.f64` of a NaN that is
+negative or signalling depend on its kind and on what the assembler knows, and are not the
+operand's on every path; the model gives exactly those no meaning: the program stops as
+`unsupported` (`refused`, `behaves_exec_refused`), as `bfe.u64` does for D18. A negative
+quiet NaN loaded from memory comes out unchanged at `-O0`, but is refused with the others: in
+a program the assembler may know the register's value, and then it clears the sign. A
+positive quiet NaN is written as it is, and the oracle is not asked (`value_of_nan_f64`,
+`behaves_exec_quiet`).
 
 **What the random programs show.** The harness of the fuzzer answers the oracle as the device
 does (`Harness/InstrFuzz.lean`): for `abs.f32` with `0x7fffffff`. A NaN in a register
 destination is replaced at once by a fixed NaN, and a component as destination gets no
 constant as the source, so the NaN the assembler computes from a constant is not compared.
 An `abs.f64` gets no NaN: the generator replaces a NaN in its source register by a number
-just before, and gives it no NaN constant. So the random programs show that `abs.f64` agrees
-for numbers, zeros and infinities, and that the registers and the memory agree at the end of
+just before, and gives it no NaN constant; a positive quiet NaN, which the model passes
+through, is replaced too, and is checked by the probe alone. So the random programs show that
+`abs.f64` agrees for numbers, zeros and infinities, and that the registers and the memory agree at the end of
 the program; a value overwritten in between is not compared.
 
 **Versions and targets.** "Introduced in PTX ISA version 1.0"; "`abs.f32` supported on all
@@ -88,11 +95,12 @@ defines yet: the instruction set says of them "not defined yet".
 
 The model is of a module assembled without the optimizer (`docs/design.md`, 9.1). On the cases
 of the probe the device gives the same with `-O3` (`abs-float.py -O3`, by hand), but for NaNs:
-14 cases of `abs.f32` of a NaN give another NaN than at `-O0` (the operand's made quiet with
-its sign cleared, for constants under `.ftz` and registers a `mov` of a constant wrote; and
-under a guard that holds `0xff800001` gives `0x7f800001`, its sign cleared and not made
-quiet), which a model of some NaN allows; and `abs.f64` of a NaN that a `mov` of a constant
-wrote has its sign cleared and is not made quiet (refused in the model).
+24 cases of `abs.f32` of a NaN give another NaN than at `-O0` (the operand's made quiet with
+its sign cleared, for constants under `.ftz`, registers a `mov` of a constant wrote and, under
+a guard that holds, positive quiet NaNs; under a guard that holds `0xff800001` gives
+`0x7f800001`, its sign cleared and not made quiet), which a model of some NaN allows; and
+`abs.f64` of a negative NaN that a `mov` of a constant wrote has its sign cleared (refused in
+the model), and of a positive signalling one is not made quiet (refused too).
 
 Checked besides: the decoder against `ptxas` (`scripts/probes/instructions.sh`, with an
 example for each probe in `Tests/Instructions/AbsFloat.lean`) and by the sweep
@@ -187,13 +195,16 @@ def value (f : Form) (x : BitVec f.t.width) : Option (BitVec f.t.width) :=
     else if f.ftz && isTiny fmt v then some 0
     else some (clearSign f.t x)
 
-/-- Where the model gives the instruction no meaning: `abs.f64` of a NaN, whose bits the
-device changes (`docs/deviations.md`, D21). -/
-def refused (f : Form) (x : BitVec f.t.width) : Bool := f.t == .f64 && isNaNBits f.t x
+/-- Where the model gives the instruction no meaning: `abs.f64` of a NaN that is negative
+(its sign bit, the highest, is set) or signalling (its quiet bit, bit 51, the highest of the
+mantissa, is clear), whose bits the device changes (`docs/deviations.md`, D21). A positive
+quiet NaN the device passes through unchanged, as the section says: it is not refused. -/
+def refused (f : Form) (x : BitVec f.t.width) : Bool :=
+  f.t == .f64 && isNaNBits f.t x && (x.msb || !x.getLsbD 51)
 
 /-- Why a program stops where `refused` holds. -/
 def nanReason : String :=
-  "abs.f64 of a NaN: the device makes a signalling NaN quiet, and clears the sign where the assembler knows the operand (docs/deviations.md, D21)"
+  "abs.f64 of a negative or signalling NaN: the device makes a signalling NaN quiet, and clears the sign where the assembler knows the operand (docs/deviations.md, D21)"
 
 /-- Write the result for the bits of the operand: what the section fixes, or a NaN the
 oracle chooses. -/
@@ -372,8 +383,9 @@ theorem behaves_exec_nan {s s' : Exec} (f : Form) {fmt : FloatFormat}
   rw [behaves_writeFloat_nan_bind hf hask hnan hw]
   exact Interp.behaves_pure _ _
 
-/-- **`abs.f64` of a NaN has no meaning in the model** (D21): if the source reads as a NaN of
-`.f64`, the program stops as unsupported, with `nanReason`, and changes nothing. -/
+/-- **`abs.f64` of a negative or signalling NaN has no meaning in the model** (D21): if the
+source reads as such a NaN of `.f64`, the program stops as unsupported, with `nanReason`, and
+changes nothing. -/
 theorem behaves_exec_refused {s : Exec} (f : Form) {x : BitVec f.t.width}
     (ha : Interp.Reads d id f.t f.a s x) (hr : refused f x = true) :
     Interp.Behaves d id (exec f) s (.error (.unsupported nanReason)) := by
@@ -381,6 +393,28 @@ theorem behaves_exec_refused {s : Exec} (f : Form) {x : BitVec f.t.width}
   rw [ha.behaves_bind]
   simp only [hr, ↓reduceIte]
   exact ⟨Interp.admitted_unsupported _ _, Interp.run_fail _ _⟩
+
+/-- The section's result for a NaN of `.f64` is the operand unchanged. -/
+theorem value_of_nan_f64 (f : Form) {fmt : FloatFormat} (hf : formatOf f.t = some fmt)
+    (ht : (f.t == .f64) = true) {x : BitVec f.t.width} (hnan : isNaNBits f.t x = true) :
+    value f x = some x := by
+  unfold isNaNBits at hnan
+  rw [hf] at hnan
+  have h : (fmt.decode x).isNaN = true := hnan
+  unfold value
+  rw [hf]
+  simp [h, ht]
+
+/-- **What `abs.f64` does for a positive quiet NaN**: it is passed through unchanged, as the
+section says, and the oracle is not asked. If the source reads as a NaN `x` of `.f64` whose
+sign bit is clear and whose quiet bit is set, and the destination can be written, the
+program has one behaviour: the destination is set to `x`, and control goes on. -/
+theorem behaves_exec_quiet {s : Exec} (f : Form) {fmt : FloatFormat}
+    (hf : formatOf f.t = some fmt) (ht : (f.t == .f64) = true) {x : BitVec f.t.width}
+    (ha : Interp.Reads d id f.t f.a s x) (hnan : isNaNBits f.t x = true)
+    (hpos : x.msb = false) (hq : x.getLsbD 51 = true) (hw : Interp.Writes d id f.t f.dst s) :
+    Interp.Behaves d id (exec f) s (.ok (.next, Interp.setDest id f.t f.dst x s)) :=
+  behaves_exec f ha (by simp [refused, hpos, hq]) (value_of_nan_f64 f hf ht hnan) hw
 
 /-- Single precision is never refused. -/
 theorem refused_f32 (f : Form) (ht : f.t = .f32) (x : BitVec f.t.width) : refused f x = false := by

@@ -951,7 +951,7 @@ with the device before the form is defined.
   defined as the section says. With the 64-bit types `b` in any component is read as the
   section says (where it is in 0..255; D18 for the rest).
 
-### D21. `abs.f64` of a NaN
+### D21. `abs.f64` of a negative or a signalling NaN
 
 - **Spec.** "For abs.f64, NaN input is passed through unchanged. Future implementations may
   comply with the IEEE 754 standard by preserving payload and modifying only the sign bit"
@@ -967,23 +967,33 @@ with the device before the form is defined.
   (`0dfff8000000000123` gives `0x7ff8000000000123`, `0dfff0000000000001` gives
   `0x7ff0000000000001`). With the optimizer on (`ptxas -O3`) a register a `mov` of a
   constant wrote gives the same as a constant; one loaded from memory the same as with
-  `-O0`. Of the probe's 26 cases of `abs.f64` of a NaN that are executed, 18 differ from the
-  section at `-O0`, and 18 at `-O3` (a signalling NaN a `mov` wrote with its sign clear comes
-  out unchanged there, and a quiet one with its sign set does not). `abs.f32` of a NaN gives some NaN, as the section says
-  ("unspecified NaN").
+  `-O0`. So the NaNs that deviate are those with the sign bit set, quiet or signalling (where
+  the assembler knows them), and the signalling ones of either sign (where it does not, and
+  with `-O3` the negative ones). A positive quiet NaN comes out unchanged on every path: 25
+  cases of four such NaNs with different payloads (`0x7ff8000000000000`,
+  `0x7ff8000000012345`, `0x7ff80000005a5a50`, `0x7fffffffffffffff`), from loaded registers,
+  constants, registers a `mov` of a constant wrote, `.b64` registers, components (also under a
+  guard) and under a guard that holds, at `-O0` and at `-O3`. Of the probe's 23 cases of a
+  negative or a signalling NaN that are executed, 18 differ from the section at `-O0`, and 18
+  at `-O3` (a positive signalling NaN a `mov` wrote comes out unchanged there, and a negative
+  quiet one does not). `abs.f32` of a NaN gives some NaN, as the section says ("unspecified
+  NaN").
 - **Reading.** Where the instruction runs on the device, it handles a NaN as an arithmetic
   operation does (made quiet) and keeps the sign; where the assembler folds it, it clears the
   sign bit, which is the "future" behaviour the section names. Neither is "passed through
-  unchanged" for every NaN.
+  unchanged" for every NaN; both are for a positive quiet NaN.
 - **Not checked.** Other optimization levels than `-O0` and `-O3`; the machine code.
 - **Reproduce.** `scripts/probes/abs-float.py` and `abs-float.py -O3`, the cases of
   `abs.f64` with a NaN operand (D21 in its `deviates`).
-- **Core.** `abs.f64` decodes; its program stops as `unsupported` where the operand is a NaN,
-  any NaN, quiet ones in a register too, since the assembler may know the register's value
-  (`AbsFloat.refused`, `AbsFloat.behaves_exec_refused`). For a number, a zero or an infinity
-  it gives the operand with its sign cleared, as the section says and the device does.
-  The random programs give `abs.f64` no NaN: a NaN in its source register is replaced just
-  before (`genAbsFloat`).
+- **Core.** `abs.f64` decodes; its program stops as `unsupported` where the operand is a NaN
+  whose sign bit is set or whose quiet bit (bit 51) is clear, a negative quiet NaN in a
+  register too, since the assembler may know the register's value (`AbsFloat.refused`,
+  `AbsFloat.behaves_exec_refused`; review round 1 of the unit narrowed it from every NaN). A
+  positive quiet NaN it passes through unchanged, without asking the oracle, as the section
+  says and the device does (`AbsFloat.behaves_exec_quiet`). For a number, a zero or an
+  infinity it gives the operand with its sign cleared. The random programs give `abs.f64` no
+  NaN, a positive quiet one neither: a NaN in its source register is replaced just before
+  (`genAbsFloat`).
 
 ## 2. The assembler does not do what the spec says
 

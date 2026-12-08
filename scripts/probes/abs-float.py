@@ -34,13 +34,16 @@ The cases, for each of the three forms: both zeros; the smallest and the largest
 number of either sign; the smallest normal number of either sign; one and minus one; the
 largest number of either sign; both infinities; quiet and signalling NaNs of either sign,
 with payloads; numbers of pseudo-random bits from a fixed seed. And for each form: constants
-(`0f`, `0d` and decimal; in single precision a double that is not a single and NaNs of
-either kind; in double precision NaNs of either sign); a register that a `mov` of a constant
-wrote just before (a number, a subnormal number, NaNs); registers of the bit-size type of the
+(`0f`, `0d` and decimal; the smallest subnormal number of either sign; in single precision
+a double that is not a single and NaNs of either kind; in double precision NaNs of either sign
+and positive quiet NaNs with payloads); a register that a `mov` of a constant wrote just
+before (a number, subnormal numbers, the smallest of either sign among them, NaNs, positive
+quiet NaNs with payloads); registers of the bit-size type of the
 size as the source and as the destination; the destination the same register as the source,
 without a guard and under one that holds and one that does not; a guard that holds and one
 that does not on a register destination; a component of a vector register as the source
-(`.x` and `.y` of a `.v2`, and `.z` and `.w` of a `.v4` with `.f32`); a component as
+(`.x` and `.y` of a `.v2`, and `.z` and `.w` of a `.v4` with `.f32`), without a guard and
+under one that holds and one that does not; a component as
 destination, the same components, without a guard, under a guard that holds and under one
 that does not (`docs/deviations.md`, D1), with a NaN operand too. Each component of a vector
 register starts with a value of its own (`COMP`), and the destination with `BEFORE`, so that
@@ -184,7 +187,8 @@ def operands(f):
     # NaNs: quiet and signalling, of either sign, with payloads.
     q = f.inf | (1 << (f.m - 1))
     out += [q, q | s, q | 0x12345, q | s | 0x2a5, f.inf | 1, f.inf | s | 1, f.inf | 0x12345,
-            f.inf | s | 0x12345, f.inf | (1 << (f.m - 2)), f.inf | s | ((1 << f.m) - 1)]
+            f.inf | s | 0x12345, f.inf | (1 << (f.m - 2)), f.inf | s | ((1 << f.m) - 1),
+            f.inf | ((1 << f.m) - 1), q | (0x5a5a5 << 4)]
     rng = random.Random(97309 + f.w)
     out += [rng.getrandbits(f.w) for _ in range(24)]
     return list(dict.fromkeys(out))
@@ -207,10 +211,14 @@ for t, ftz in forms():
     x = num(f, -2)
     sub = f.sign | 3                              # a negative subnormal number
     nan = f.inf | f.sign | 1                      # a negative signalling NaN
+    q = f.inf | (1 << (f.m - 1))                  # the positive quiet NaN without payload
+    # Positive quiet NaNs with payloads: the NaNs `abs.f64` passes through on every path.
+    pq = [q, q | 0x12345, f.inf | ((1 << f.m) - 1), q | (0x5a5a5 << 4)]
     bits_reg = f"b{width(t)}"
     # Constants.
     if t == "f32":
-        consts = [k0f(0xc0800000), k0f(0x40000000), k0f(0x80000000), k0f(0x80000003),
+        consts = [k0f(0xc0800000), k0f(0x40000000), k0f(0x80000000), k0f(0x00000001),
+                  k0f(0x80000001), k0f(0x80000003),
                   k0f(0x807fffff), k0f(0xff800000), k0f(0xff7fffff), k0f(0x7fc12345), k0f(0xffc00001),
                   k0f(0xff800001), k0f(0x7f800001), kdec("2.25"), kdec("-2.75"), kdec("0.1"),
                   k0d(0xbfb999999999999a), k0d(0x8000000000000000), k0d(0xfff8000000000123),
@@ -219,12 +227,14 @@ for t, ftz in forms():
         consts = [k0d(0xc010000000000000), k0d(0x4000000000000000), k0d(0x8000000000000000),
                   k0d(0x8000000000000003), k0d(0xfff0000000000000), k0d(0xffefffffffffffff),
                   k0d(0x7ff8000000012345), k0d(0xfff8000000000123), k0d(0xfff0000000000001),
-                  k0d(0x7ff0000000000001), kdec("2.25"), kdec("-2.75"), kdec("0.1")]
+                  k0d(0x7ff0000000000001), k0d(0x0000000000000001), k0d(0x8000000000000001),
+                  kdec("2.25"), kdec("-2.75"), kdec("0.1")] + [k0d(v) for v in pq]
     CASES += [case(a=c, **K) for c in consts]
     # A register that a `mov` of a constant wrote just before: its value is one the assembler
     # knows.
-    CASES += [case(a=kr(v), **K) for v in [x, sub, f.inf | f.sign | (1 << (f.m - 1)) | 0x123,
-                                           f.inf | 1, nan]]
+    CASES += [case(a=kr(v), **K) for v in [x, sub, 1, f.sign | 1,
+                                           f.inf | f.sign | (1 << (f.m - 1)) | 0x123,
+                                           f.inf | 1, nan] + pq]
     # Registers of the bit-size type.
     for regs in [(bits_reg, t), (t, bits_reg), (bits_reg, bits_reg)]:
         CASES += [case(a=r(x), regs=regs, **K), case(a=r(nan), regs=regs, **K)]
@@ -232,6 +242,16 @@ for t, ftz in forms():
     CASES += [case(a=cr(x, "x"), **K), case(a=cr(x, "y"), **K), case(a=cr(nan, "y"), **K)]
     if t == "f32":
         CASES += [case(a=cr(x, "z", "v4"), **K), case(a=cr(sub, "w", "v4"), **K)]
+    # Components as the source under a guard that holds and one that does not.
+    for g in (True, False):
+        CASES += [case(a=cr(x, "x"), guard=g, **K), case(a=cr(x, "y"), guard=g, **K),
+                  case(a=cr(pq[1], "y"), guard=g, **K)]
+        if t == "f32":
+            CASES += [case(a=cr(sub, "w", "v4"), guard=g, **K)]
+    # Positive quiet NaNs from components and registers of the bit-size type, under a guard.
+    CASES += [case(a=cr(v, "x"), **K) for v in pq] + \
+             [case(a=r(v), regs=(bits_reg, bits_reg), **K) for v in pq] + \
+             [case(a=r(v), guard=True, **K) for v in pq]
     # Guards on a register destination; the destination as the source.
     for a in [x, sub, nan]:
         CASES += [case(a=r(a), guard=True, **K), case(a=r(a), guard=False, **K),
