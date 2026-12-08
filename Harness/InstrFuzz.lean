@@ -588,6 +588,50 @@ def genClz (pool : Pool) : Gen (List Stmt) := do
     return [first, ins "clz" ["b32"] [dst2.atom, dst.atom] (← genGuard pool dst2)]
   else return [first]
 
+/-- `bfe` (9.7.1.20): the four types. The destination and `a` are registers of any integer or
+bit-size type of the size of the instruction type, components of the vector register among
+them (with the 32-bit types); `a` is a constant one time in three: an edge of a type or any
+integer, negated at times, of which the instruction reads the low bits. `b` and `c` are one
+time in two a register of a type compatible with `.u32` (`.u32`, `.s32`, `.b32`, a
+component of the vector register); with the 32-bit types it is masked one time in two just
+before the instruction (`and.b32 b, b, 63`), so that starts and lengths within the type are
+run and not only those of the low 8 bits of a random register; with the 64-bit types it is
+always masked just before, by 63 one time in two and else by 255 (`and.b32 b, b, 255`),
+whatever value the register had: a `b` or `c` above 255 of `.u64` and `.s64` has no meaning
+in the model (`docs/deviations.md`, D18), and a program that stops so cannot be compared.
+Else `b` or `c` is a constant in 0..255: an edge (0, 1, the width less one, the width, the
+width and one, twice the width, 31, 32, 33, 63, 64, 65, 100, 128, 255) one time in two, or
+any number of 0..255. With the 32-bit types `b` is no component of the vector register
+other than the first (D20), and a constant outside 0..255 is not PTX. -/
+def genBfe (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick Instructions.Bfe.types
+  let w := t.width
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let fields := pool.places.filter fun p => Instructions.Bfe.fieldType.accepts p.type
+  -- With the 32-bit types `b` in a component other than the first is read as 0 (D20).
+  let starts := if w == 64 then fields else fields.filter fun p =>
+    match p.atom with
+    | .ident _ (some i) => i.val == 0
+    | _ => true
+  let dst ← pick fits
+  let a ← if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> genInt
+  let field (regs : List Place) : Gen (List Stmt × Atom) := do
+    if ← chance 1 2 then
+      let x ← pick regs
+      let k : Option Nat ← if ← chance 1 2 then pure (some 63)
+        else if w == 64 then pure (some 255) else pure none
+      let mask := match k with
+        | some k => [ins "and" ["b32"] [x.atom, x.atom, .imm (.int k)]]
+        | none   => []
+      return (mask, x.atom)
+    else
+      let edge := [0, 1, w - 1, w, w + 1, 2 * w, 31, 32, 33, 63, 64, 65, 100, 128, 255]
+      let k ← if ← chance 1 2 then pick edge else rand 256
+      return ([], .imm (.int k))
+  let (mb, b) ← field starts
+  let (mc, c) ← field fields
+  return mb ++ mc ++ [ins "bfe" [typeName t] [dst.atom, a, b, c] (← genGuard pool dst)]
+
 /-- `and` (9.7.9.1): the four types. The destination and the sources are registers of any
 type of the size of the instruction type, components of the vector register among them
 (with `.b32`), and for `.pred` the predicate registers; a source is a constant one time in
@@ -1383,7 +1427,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("maxInt", 2, one genMaxInt),
     ("selp", 2, one genSelp),
     ("popc", 2, one genPopc),
-    ("clz", 2, genClz) ]
+    ("clz", 2, genClz),
+    ("bfe", 2, genBfe) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the

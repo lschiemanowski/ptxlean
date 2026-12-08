@@ -1,0 +1,34 @@
+# `bfe` (9.7.1.20), of the group "Integer arithmetic" (9.7.1). It uses what the group shares
+# (PTXLean/Instructions/IntArith.lean, `operands`) and the type and guard checks of the logic
+# and shift group (PTXLean/Instructions/LogicShift.lean), and changes neither.
+definition = PTXLean/Instructions/Bfe.lean
+tests      = Tests/Instructions/Bfe.lean Tests/Instructions/BfeVectors.lean
+probes     = scripts/probes/bfe.py
+vectors    = scripts/probes/bfe-vectors.py
+# The instruction, and then each kind of form the header of Bfe.lean says the random
+# programs have: the four types, a guard, a component of the vector register as
+# destination, as `a` and as `b` or `c`, a register as `b` and as `c` (32-bit types, and
+# 64-bit types), an integer constant as `a`, as `b` and as `c`, a register of a bit-size
+# type as `d` or `a`, and a register `b` or `c` masked to below 64, or to 0..255, before
+# the instruction.
+fuzz = ^\s*(@!?\S+ )?bfe\.(u32|u64|s32|s64) %
+fuzz = ^\s*(@!?\S+ )?bfe\.u32 %
+fuzz = ^\s*(@!?\S+ )?bfe\.u64 %
+fuzz = ^\s*(@!?\S+ )?bfe\.s32 %
+fuzz = ^\s*(@!?\S+ )?bfe\.s64 %
+fuzz = ^\s*@!?\S+ bfe\.
+fuzz = ^\s*bfe\.\S+ %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?bfe\.\S+ %\S+, %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?bfe\.[us]32 %\S+, \S+, (\S+, )?%v\.[xyzw][,;]
+fuzz = ^\s*(@!?\S+ )?bfe\.[us]32 %\S+, \S+, %\S+, 
+fuzz = ^\s*(@!?\S+ )?bfe\.[us]32 %\S+, \S+, \S+, %\S+;
+fuzz = ^\s*(@!?\S+ )?bfe\.\S+ %\S+, [-0-9(]
+fuzz = ^\s*(@!?\S+ )?bfe\.\S+ %\S+, \S+, [0-9]
+fuzz = ^\s*(@!?\S+ )?bfe\.\S+ %\S+, \S+, \S+, [0-9]
+fuzz = ^\s*(@!?\S+ )?bfe\.\S+ (%(b32|b64|x|y)\w*, |%\S+, %(b32|b64|x|y)\w*,)
+fuzz = ^\s*(@!?\S+ )?bfe\.[us]64 %\S+, \S+, %\S+, 
+fuzz = ^\s*(@!?\S+ )?bfe\.[us]64 %\S+, \S+, \S+, %\S+;
+fuzz = ^\s*and\.b32 (%\S+), \1, 63;
+fuzz = ^\s*and\.b32 (%\S+), \1, 255;
+focus      = bfe
+device     = yes
