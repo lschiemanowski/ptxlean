@@ -814,8 +814,16 @@ constants as sources, one destination or a pair, the bit bucket, and a Boolean o
 with a predicate, its complement or a constant. Not generated, because not defined: the
 same register as both destinations, and a guard with the bit bucket first. -/
 def genSetp (pool : Pool) : Gen Stmt := do
-  let t ← pick Instructions.Setp.types
-  let cmp ← pick (Instructions.Setp.cmpsOf t)
+  -- Half of the time a type and then a comparison that goes with it, half of the time a
+  -- comparison and then a type it goes with, so that every type and every comparison is
+  -- frequent: `num` goes with two of the eleven types, and `.b16` with two of the
+  -- eighteen comparisons.
+  let (t, cmp) ← if ← chance 1 2 then do
+      let t ← pick Instructions.Setp.types
+      pure (t, ← pick (Instructions.Setp.cmpsOf t))
+    else do
+      let cmp ← pick (Instructions.Setp.cmpNames.map (·.2))
+      pure (← pick (Instructions.Setp.types.filter fun t => (Instructions.Setp.cmpsOf t).contains cmp), cmp)
   let cmpName := ((Instructions.Setp.cmpNames.find? (·.2 == cmp)).map (·.1)).getD "eq"
   let fits := pool.places.filter fun p => t.accepts p.type
   let operand : Gen Atom := do
@@ -841,9 +849,8 @@ def genSetp (pool : Pool) : Gen Stmt := do
                     .int 0x8000000000000001, ConstExpr.un .neg (.int 1),
                     ConstExpr.un .neg (.int 0xffffffff)]
       pure [.atom (if j < 2 then c.atom else if j < 4 then .not (guardName c) else .imm v)]
+  -- The modifiers in the order of the syntax: `setp.CmpOp{.BoolOp}{.ftz}.type`.
   let mods := [cmpName] ++ bool.toList ++ (if ftz then ["ftz"] else []) ++ [typeName t]
-  -- The modifiers come in any order.
-  let mods ← if ← chance 1 4 then pure mods.reverse else pure mods
   -- Under a guard the bit bucket is not the first destination: that form crashes `ptxas`
   -- and is not defined (docs/deviations.md, A11).
   let guard ← if k == 7 then pure none else genAnyGuard pool

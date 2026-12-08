@@ -332,21 +332,21 @@ example : verdict (ins "setp" ["eq"] [r "%p", r "%r", r "%r2"]) = .invalid := by
 -- setp-two-types
 example : verdict (ins "setp" ["lt", "u32", "u32"] [r "%p", r "%r", r "%r2"])
     = .invalid := by decide +kernel
--- setp-type-first: modifiers come in any order
+-- setp-type-first: STRICTER: the syntax has `setp.CmpOp{.BoolOp}{.ftz}.type`, in this order
 example : verdict (ins "setp" ["u32", "eq"] [r "%p", r "%r", r "%r2"])
-    = .accepted := by decide +kernel
+    = .invalid := by decide +kernel
 -- setp-two-cmp
 example : verdict (ins "setp" ["eq", "ne", "u32"] [r "%p", r "%r", r "%r2"])
     = .invalid := by decide +kernel
 -- setp-ftz-f32
 example : verdict (ins "setp" ["lt", "ftz", "f32"] [r "%p", r "%f", r "%f"])
     = .accepted := by decide +kernel
--- setp-ftz-first
+-- setp-ftz-first: STRICTER
 example : verdict (ins "setp" ["ftz", "lt", "f32"] [r "%p", r "%f", r "%f"])
-    = .accepted := by decide +kernel
--- setp-ftz-last
+    = .invalid := by decide +kernel
+-- setp-ftz-last: STRICTER
 example : verdict (ins "setp" ["lt", "f32", "ftz"] [r "%p", r "%f", r "%f"])
-    = .accepted := by decide +kernel
+    = .invalid := by decide +kernel
 -- setp-ftz-f64
 example : verdict (ins "setp" ["lt", "ftz", "f64"] [r "%p", r "%fd", r "%fd"])
     = .invalid := by decide +kernel
@@ -361,6 +361,18 @@ example : verdict (ins "setp" ["lt", "ftz", "f16"] [r "%p", r "%fh", r "%fh"])
     = .undefined := by decide +kernel
 -- setp-rn
 example : verdict (ins "setp" ["lt", "rn", "f32"] [r "%p", r "%f", r "%f"])
+    = .invalid := by decide +kernel
+-- setp-pred-mod: STRICTER: `.pred` is no modifier of `setp`
+example : verdict (ins "setp" ["eq", "pred", "u32"] [r "%p", r "%r", r "%r2"])
+    = .invalid := by decide +kernel
+-- setp-pred-first: STRICTER
+example : verdict (ins "setp" ["pred", "eq", "u32"] [r "%p", r "%r", r "%r2"])
+    = .invalid := by decide +kernel
+-- setp-pred-last: STRICTER
+example : verdict (ins "setp" ["eq", "u32", "pred"] [r "%p", r "%r", r "%r2"])
+    = .invalid := by decide +kernel
+-- setp-half-type-first: STRICTER: the order of 9.7.8.2 is that of 9.7.7.2
+example : verdict (ins "setp" ["f16", "lt"] [r "%p", r "%fh", r "%fh"])
     = .invalid := by decide +kernel
 
 /-! ### Setp: destinations -/
@@ -422,15 +434,21 @@ example : verdict (ins "setp" ["lt", "or", "u32"] [.alt (.ident "%p") (.ident "%
 -- setp-and-not
 example : verdict (ins "setp" ["lt", "and", "u32"] [r "%p", r "%r", r "%r2", .atom (.not "%p2")])
     = .accepted := by decide +kernel
--- setp-bool-first
+-- setp-bool-first: STRICTER: the syntax has `setp.CmpOp.BoolOp{.ftz}.type`, in this order
 example : verdict (ins "setp" ["and", "lt", "u32"] [r "%p", r "%r", r "%r2", r "%p2"])
-    = .accepted := by decide +kernel
--- setp-bool-after-type
+    = .invalid := by decide +kernel
+-- setp-bool-after-type: STRICTER
 example : verdict (ins "setp" ["lt", "u32", "and"] [r "%p", r "%r", r "%r2", r "%p2"])
-    = .accepted := by decide +kernel
+    = .invalid := by decide +kernel
 -- setp-ftz-and
 example : verdict (ins "setp" ["lt", "and", "ftz", "f32"] [r "%p", r "%f", r "%f", r "%p2"])
     = .accepted := by decide +kernel
+-- setp-ftz-before-bool: STRICTER
+example : verdict (ins "setp" ["lt", "ftz", "and", "f32"] [r "%p", r "%f", r "%f", r "%p2"])
+    = .invalid := by decide +kernel
+-- setp-type-ftz-bool: STRICTER
+example : verdict (ins "setp" ["f32", "lt", "and", "ftz"] [r "%p", r "%f", r "%f", r "%p2"])
+    = .invalid := by decide +kernel
 -- setp-bool-no-c
 example : verdict (ins "setp" ["lt", "and", "u32"] [r "%p", r "%r", r "%r2"])
     = .invalid := by decide +kernel
@@ -514,6 +532,21 @@ example : verdict (ins "setp" ["lt", "u32"] [r "%p", r "%w", r "%w"])
     = .invalid := by decide +kernel
 -- setp-var
 example : verdict (ins "setp" ["lt", "u64"] [r "%p", r "%d", r "g"]) = .invalid := by decide +kernel
+-- setp-var-offset: STRICTER: an address is an operand of the memory instructions and of `mov` (6.4.1)
+example : verdict (ins "setp" ["eq", "u32"] [r "%p", .atom (.sum "g" (.int 4)), r "%r"])
+    = .invalid := by decide +kernel
+-- setp-func: STRICTER: a function name is an operand of `call` and of `mov` (6.4.4)
+example : verdict (ins "setp" ["eq", "u64"] [r "%p", r "inc", r "%d"]) = .invalid := by
+  decide +kernel
+-- setp-kernel: STRICTER
+example : verdict (ins "setp" ["eq", "u32"] [r "%p", r "k", r "%r"]) = .invalid := by
+  decide +kernel
+-- setp-c-var-offset
+example : verdict (ins "setp" ["lt", "and", "u32"] [r "%p", r "%r", r "%r2", .atom (.sum "g" (.int 4))])
+    = .invalid := by decide +kernel
+-- setp-c-func
+example : verdict (ins "setp" ["lt", "and", "u32"] [r "%p", r "%r", r "%r2", r "inc"])
+    = .invalid := by decide +kernel
 -- setp-two-operands
 example : verdict (ins "setp" ["lt", "u32"] [r "%p", r "%r"]) = .invalid := by decide +kernel
 -- setp-guarded

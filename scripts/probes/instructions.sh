@@ -904,11 +904,13 @@ probe setp-f16x2                   ok  'setp.lt.f16x2 %p|%p2, %br, %br;'
 probe setp-no-cmp                  err 'setp.u32 %p, %r, %r2;'
 probe setp-no-type                 err 'setp.eq %p, %r, %r2;'
 probe setp-two-types               err 'setp.lt.u32.u32 %p, %r, %r2;'
-# modifiers come in any order
+# STRICTER: the syntax has setp.CmpOp{.BoolOp}{.ftz}.type, in this order
 probe setp-type-first              ok  'setp.u32.eq %p, %r, %r2;'
 probe setp-two-cmp                 err 'setp.eq.ne.u32 %p, %r, %r2;'
 probe setp-ftz-f32                 ok  'setp.lt.ftz.f32 %p, %f, %f;'
+# STRICTER
 probe setp-ftz-first               ok  'setp.ftz.lt.f32 %p, %f, %f;'
+# STRICTER
 probe setp-ftz-last                ok  'setp.lt.f32.ftz %p, %f, %f;'
 probe setp-ftz-f64                 err 'setp.lt.ftz.f64 %p, %fd, %fd;'
 probe setp-ftz-u32                 err 'setp.lt.ftz.u32 %p, %r, %r;'
@@ -916,6 +918,14 @@ probe setp-ftz-twice               err 'setp.lt.ftz.ftz.f32 %p, %f, %f;'
 # PART
 probe setp-ftz-f16                 ok  'setp.lt.ftz.f16 %p, %fh, %fh;'
 probe setp-rn                      err 'setp.lt.rn.f32 %p, %f, %f;'
+# STRICTER: .pred is no modifier of setp
+probe setp-pred-mod                ok  'setp.eq.pred.u32 %p, %r, %r2;'
+# STRICTER
+probe setp-pred-first              ok  'setp.pred.eq.u32 %p, %r, %r2;'
+# STRICTER
+probe setp-pred-last               ok  'setp.eq.u32.pred %p, %r, %r2;'
+# STRICTER: the order of 9.7.8.2 is that of 9.7.7.2
+probe setp-half-type-first         ok  'setp.f16.lt %p, %fh, %fh;'
 
 ## setp: destinations
 
@@ -943,9 +953,15 @@ probe setp-xor                     ok  'setp.lt.xor.u32 %p, %r, %r2, %p2;'
 # the third source may be one of the destinations
 probe setp-or-pair                 ok  'setp.lt.or.u32 %p|%p2, %r, %r2, %p2;'
 probe setp-and-not                 ok  'setp.lt.and.u32 %p, %r, %r2, !%p2;'
+# STRICTER: the syntax has setp.CmpOp.BoolOp{.ftz}.type, in this order
 probe setp-bool-first              ok  'setp.and.lt.u32 %p, %r, %r2, %p2;'
+# STRICTER
 probe setp-bool-after-type         ok  'setp.lt.u32.and %p, %r, %r2, %p2;'
 probe setp-ftz-and                 ok  'setp.lt.and.ftz.f32 %p, %f, %f, %p2;'
+# STRICTER
+probe setp-ftz-before-bool         ok  'setp.lt.ftz.and.f32 %p, %f, %f, %p2;'
+# STRICTER
+probe setp-type-ftz-bool           ok  'setp.f32.lt.and.ftz %p, %f, %f, %p2;'
 probe setp-bool-no-c               err 'setp.lt.and.u32 %p, %r, %r2;'
 probe setp-c-no-bool               err 'setp.lt.u32 %p, %r, %r2, %p2;'
 probe setp-two-bool                err 'setp.lt.and.or.u32 %p, %r, %r2, %p2;'
@@ -979,6 +995,14 @@ probe setp-comp-src                ok  'setp.lt.u32 %p, %v.x, %v.y;'
 probe setp-sreg                    err 'setp.lt.u32 %p, %tid.x, %r;'
 probe setp-vector                  err 'setp.lt.u32 %p, %w, %w;'
 probe setp-var                     err 'setp.lt.u64 %p, %d, g;'
+# STRICTER: an address is an operand of the memory instructions and of mov (6.4.1)
+probe setp-var-offset              ok  'setp.eq.u32 %p, g+4, %r;'
+# STRICTER: a function name is an operand of call and of mov (6.4.4)
+probe setp-func                    ok  'setp.eq.u64 %p, inc, %d;'
+# STRICTER
+probe setp-kernel                  ok  'setp.eq.u32 %p, k, %r;'
+probe setp-c-var-offset            err 'setp.lt.and.u32 %p, %r, %r2, g+4;'
+probe setp-c-func                  err 'setp.lt.and.u32 %p, %r, %r2, inc;'
 probe setp-two-operands            err 'setp.lt.u32 %p, %r;'
 probe setp-guarded                 ok  '@%p2 setp.lt.u32 %p, %r, %r2;'
 

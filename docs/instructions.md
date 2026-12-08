@@ -190,7 +190,7 @@ or as an addition to `Core/Float` that changes nothing there.
 | Section | Instruction | File | State | Note |
 |---|---|---|---|---|
 | 9.7.7.1 | `set` | | open | |
-| 9.7.7.2 | `setp` | `Setp.lean` | part | |
+| 9.7.7.2 | `setp` | `Setp.lean` | done | Every form is defined: each comparison with each type the Notes give it (`lo`, `ls`, `hi`, `hs` unsigned only, `eq` and `ne` for the bit types, the unordered ones, `num` and `nan` for `.f32` and `.f64`), `.ftz` with `.f32`, the three Boolean operators with `c`, `!c` or a constant, one destination, the pair and the bit bucket for one of them; the modifiers in the order of the syntax (another order, which `ptxas` takes, is not PTX: `STRICTER`). Against the device: random programs for every type and comparison; `scripts/probes/setp.py` for each of the ninety-six forms at every pair of the edges of the type (zeros, subnormal numbers, infinities, quiet and signalling NaNs for `.f32` and `.f64`), each operator with each kind of `c`, every shape of destination, constants, registers of the other types of the size, components, guards; recorded in `Tests/Instructions/SetpVectors.lean`. Refused: a constant third source whose low 32 bits are zero and that is not zero (D4), a guard with the bit bucket first (A11), the same register as both destinations (the section does not say which result it holds; the device gives the first). The half-precision types are 9.7.8.2 |
 | 9.7.7.3 | `selp` | | open | |
 | 9.7.7.4 | `slct` | | open | |
 | 9.7.8.1 | half precision `set` | | open | |

@@ -276,8 +276,10 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   `selp.u32 v, 1, 0, 0x100000000` read the same constant as true, as the spec says.
 - **Not checked.** `set`, which has the same third source; whether the assembler or the
   driver's compiler is responsible.
-- **Reproduce.** `scripts/probes/pred-const.ptx` (in `scripts/probes/run.sh`). Found by a
-  review of `setp`; the random programs only had the constants 0, 1 and 2 there.
+- **Reproduce.** `scripts/probes/pred-const.ptx` (in `scripts/probes/run.sh`), and
+  `scripts/probes/setp.py`, which records five such constants with each Boolean operator
+  (2026-12-08, the same with `ptxas -O3`). Found by a review of `setp`; the random programs
+  only had the constants 0, 1 and 2 there.
 - **Core.** Not defined: the decoder of `setp` answers `unsupported` for a constant third
   source that is not zero and whose low 32 bits are zero. For every other constant the
   two readings agree.
