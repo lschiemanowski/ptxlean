@@ -5161,6 +5161,130 @@ probe madint-guard-sat-component             ok  '@%p mad.hi.sat.s32 %vb.y, %s, 
 # the operands are checked before the guard
 probe madint-guard-not-ptx                   err '@%p mad.lo.u32 %v.y, %r, %r, %f;'
 
+## div: integer (9.7.1.9); examples in Tests/Instructions/DivInt.lean
+
+probe divint-u16                           ok  'div.u16 %h, %h, %h;'
+probe divint-u32                           ok  'div.u32 %r, %r, %r2;'
+probe divint-u64                           ok  'div.u64 %d, %d, %d;'
+probe divint-s16                           ok  'div.s16 %sh, %sh, %sh;'
+# the example of the section, `div.s32 b,n,i;`
+probe divint-s32                           ok  'div.s32 %s, %s, %s;'
+probe divint-s64                           ok  'div.s64 %bd, %d, %bd;'
+probe divint-no-type                       err 'div %r, %r, %r2;'
+probe divint-type-twice                    err 'div.u32.u32 %r, %r, %r2;'
+probe divint-two-types                     err 'div.u32.s32 %r, %r, %r2;'
+probe divint-b16                           err 'div.b16 %bh, %bh, %bh;'
+probe divint-b32                           err 'div.b32 %br, %br, %br;'
+probe divint-b64                           err 'div.b64 %bd, %bd, %bd;'
+probe divint-u8                            err 'div.u8 %b, %b, %b;'
+probe divint-s8                            err 'div.s8 %b, %b, %b;'
+probe divint-pred                          err 'div.pred %p, %p, %p2;'
+probe divint-u128                          err 'div.u128 %q, %q, %q;'
+probe divint-u16x2                         err 'div.u16x2 %br, %br, %br;'
+probe divint-s16x2                         err 'div.s16x2 %br, %br, %br;'
+probe divint-u8x4                          err 'div.u8x4 %br, %br, %br;'
+probe divint-s8x4                          err 'div.s8x4 %br, %br, %br;'
+probe divint-lo                            err 'div.lo.u32 %r, %r, %r2;'
+probe divint-hi                            err 'div.hi.s32 %s, %s, %s;'
+probe divint-wide                          err 'div.wide.u32 %d, %r, %r2;'
+probe divint-sat                           err 'div.sat.s32 %s, %s, %s;'
+probe divint-cc                            err 'div.cc.u32 %r, %r, %r2;'
+probe divint-rounded                       err 'div.rn.u32 %r, %r, %r2;'
+probe divint-rz                            err 'div.rz.s32 %s, %s, %s;'
+probe divint-full                          err 'div.full.u32 %r, %r, %r2;'
+probe divint-approx                        err 'div.approx.u32 %r, %r, %r2;'
+probe divint-ftz                           err 'div.ftz.u32 %r, %r, %r2;'
+probe divint-type-first                    err 'div.u32.rn %r, %r, %r2;'
+probe divint-integer-and-float             err 'div.u32.f32 %r, %r, %r2;'
+probe divint-float-and-integer             err 'div.f32.u32 %r, %r, %r2;'
+probe divint-rounded-integer-and-float     err 'div.rn.f32.s32 %f, %f, %f;'
+probe divint-bits-registers                ok  'div.u32 %br, %br, %r;'
+probe divint-signed-unsigned               ok  'div.s32 %r, %r, %s;'
+probe divint-unsigned-signed-16            ok  'div.u16 %sh, %bh, %h;'
+probe divint-signed-bits-64                ok  'div.s64 %d, %bd, %d;'
+probe divint-wide-destination              err 'div.u32 %d, %r, %r;'
+probe divint-wide-source                   err 'div.u64 %d, %r, %d;'
+probe divint-narrow-source                 err 'div.u32 %r, %h, %r;'
+probe divint-byte-register                 err 'div.u16 %h, %b, %h;'
+probe divint-b128-register                 err 'div.u64 %q, %d, %d;'
+probe divint-predicate-source              err 'div.u32 %r, %p, %r;'
+probe divint-float-register                err 'div.u32 %r, %f, %r;'
+probe divint-float-destination             err 'div.u32 %f, %r, %r;'
+probe divint-double-register               err 'div.u64 %d, %fd, %d;'
+probe divint-half-register                 err 'div.u16 %h, %fh, %h;'
+probe divint-half-destination              err 'div.s16 %fh, %sh, %sh;'
+# STRICTER: 5.2.1 does not make `.f16x2` compatible with an integer type (`DataType.compatible`)
+probe divint-half-pair-register            ok  'div.u32 %r, %hx, %r;'
+# STRICTER
+probe divint-half-pair-destination         ok  'div.s32 %hx, %s, %s;'
+probe divint-constants                     ok  'div.u32 %r, 7, 2;'
+probe divint-constant-first                ok  'div.s64 %d, -7, %d;'
+# the low 32 bits: `0xffffffff`
+probe divint-negative-constant             ok  'div.u32 %r, %r, -1;'
+# a constant is cut to the type: 70000 is 4464 as a `.u16`
+probe divint-constant-too-big              ok  'div.u16 %h, %h, 70000;'
+# the low 16 bits of 65536 are zero: a division by zero
+probe divint-constant-cut-to-zero          ok  'div.u16 %h, %h, 65536;'
+# a constant divisor of zero is assembled, also with a constant dividend
+probe divint-constant-zero                 ok  'div.u32 %r, %r, 0;'
+probe divint-constants-by-zero             ok  'div.s64 %d, 7, 0;'
+# the smallest signed number and -1, as constants
+probe divint-constant-overflow             ok  'div.s32 %s, -2147483648, -1;'
+probe divint-signed-constant               ok  'div.s16 %sh, 65535, %sh;'
+probe divint-warp-size                     ok  'div.u32 %r, %r, WARP_SZ;'
+probe divint-float-constant                err 'div.u32 %r, %r, 1.5;'
+probe divint-single-constant               err 'div.u32 %r, 0f3F800000, %r;'
+probe divint-double-constant               err 'div.u64 %d, 0d3FF0000000000000, %d;'
+probe divint-component-source              ok  'div.u32 %r, %v.x, %v.y;'
+probe divint-bits-component-source         ok  'div.u32 %r, %vb.x, %v.z;'
+probe divint-component-destination         ok  'div.u32 %v.w, %r, %r2;'
+probe divint-16-component                  ok  'div.u16 %vh.y, %vh.x, 7;'
+# with a 64-bit type ptxas takes no component: its `<builtin>` subroutine does not parse it
+probe divint-64-component-destination      err 'div.u64 %vd.x, %d, %d;'
+probe divint-64-component-source           err 'div.s64 %d, %d, %vd.y;'
+probe divint-64-component-dividend         err 'div.u64 %d, %vd.x, %bd;'
+probe divint-64-guard-component            err '@%p div.u64 %vd.y, %d, %d;'
+probe divint-64-u64-component-destination  err '.reg .v2 .u64 %vu; div.u64 %vu.y, %d, %d;'
+probe divint-64-u64-component-source       err '.reg .v2 .u64 %vu; div.u64 %d, %vu.x, %d;'
+probe divint-64-s64-component-source       err '.reg .v2 .s64 %vs; div.s64 %d, %d, %vs.x;'
+probe divint-64-s64-guard-component        err '.reg .v2 .s64 %vs; @!%p div.s64 %vs.x, %d, %d;'
+probe divint-bucket                        err 'div.u32 _, %r, %r;'
+probe divint-special-register              err 'div.u32 %r, %r, %laneid;'
+probe divint-not-predicate                 err 'div.u32 %r, !%p, %r;'
+probe divint-two-operands                  err 'div.u32 %r, %r;'
+probe divint-four-operands                 err 'div.u32 %r, %r, %r, %r;'
+probe divint-address-operand               err 'div.u32 %r, [%r], %r;'
+probe divint-vector-operand                err 'div.u32 %r, {%r, %r2}, %r;'
+probe divint-vector-register               err 'div.u32 %w, %w, %w;'
+probe divint-variable                      err 'div.u64 %d, %d, g;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1, 9.7.10.3)
+probe divint-variable-offset               ok  'div.u32 %r, %r, g+4;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+probe divint-function                      ok  'div.u32 %r, inc, %r;'
+# STRICTER
+probe divint-kernel                        ok  'div.u32 %r, %r, k;'
+probe divint-guard                         ok  '@%p div.u32 %r, %r, 3;'
+probe divint-guard-negated                 ok  '@!%p div.s64 %d, %d, %d;'
+probe divint-guard-component-source        ok  '@%p div.u32 %r, %v.x, %r;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/div.py`).
+probe divint-guard-component               ok  '@%p div.u32 %v.y, %r, %r2;'
+# DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
+probe divint-guard-first-component         ok  '@%p div.s32 %v.x, %r, %r2;'
+# DEVICE: D1
+probe divint-guard-16-component            ok  '@!%p div.u16 %vh.y, %h, %h;'
+# the operands are checked before the guard
+probe divint-guard-not-ptx                 err '@%p div.u32 %v.y, %f, %r;'
+# PART: floating-point `div` (9.7.3.8), an instruction no file defines yet
+probe divint-float                         ok  'div.rn.f32 %f, %f, %f;'
+# PART: floating-point `div` (9.7.3.8)
+probe divint-float-full                    ok  'div.full.f32 %f, %f, %f;'
+# PART: floating-point `div` (9.7.3.8)
+probe divint-float-approx                  ok  'div.approx.ftz.f32 %f, %f, %f;'
+# PART: floating-point `div` (9.7.3.8)
+probe divint-double                        ok  'div.rn.f64 %fd, %fd, %fd;'
+# PART: floating-point `div` (9.7.3.8), whose unit says which of its forms are PTX: this ptxas asks for a rounding modifier or `.approx`
+probe divint-float-no-rounding             err 'div.f32 %f, %f, %f;'
+
 ## neg: integer (9.7.1.12); examples in Tests/Instructions/Neg.lean
 
 probe neg-s16                              ok  'neg.s16 %sh, %sh;'
@@ -5492,6 +5616,313 @@ probe minint-bf16x2                        ok  'min.bf16x2 %br, %br, %br;'
 probe minint-relu-f32                      err 'min.relu.f32 %f, %f, %f;'
 # COARSE
 probe minint-relu-f16x2                    err 'min.relu.f16x2 %hx, %hx, %hx;'
+
+## max: integer (9.7.1.14); examples in Tests/Instructions/MaxInt.lean
+
+probe maxint-u16                           ok  'max.u16 %h, %h, %h;'
+# the example of the section, `max.u32 d,a,b;`
+probe maxint-u32                           ok  'max.u32 %r, %r, %r2;'
+probe maxint-u64                           ok  'max.u64 %d, %d, %d;'
+probe maxint-s16                           ok  'max.s16 %sh, %sh, %sh;'
+probe maxint-s32                           ok  'max.s32 %s, %s, %s;'
+# the example of the section, `max.s32 q,q,0;`: a constant
+probe maxint-s32-zero                      ok  'max.s32 %s, %s, 0;'
+probe maxint-s64                           ok  'max.s64 %bd, %d, %bd;'
+probe maxint-u16x2                         ok  'max.u16x2 %br, %br, %br;'
+probe maxint-s16x2                         ok  'max.s16x2 %br, %br, %br;'
+# the example of the section, `max.relu.s16x2 t,t,u;`
+probe maxint-relu-s16x2                    ok  'max.relu.s16x2 %br, %br, %br;'
+probe maxint-relu-s32                      ok  'max.relu.s32 %s, %s, %s;'
+# STRICTER: `.relu` after the type. The syntax of 9.7.1.14 has `max{.relu}.type2` and its
+# example `max.relu.s16x2 t,t,u;`, `.relu` before the type and nowhere after it
+probe maxint-s16x2-relu                    ok  'max.s16x2.relu %br, %br, %br;'
+# STRICTER
+probe maxint-s32-relu                      ok  'max.s32.relu %s, %s, %s;'
+# the packed types of four quarter words: PTX 9.2, on sm_120f and higher in its family;
+# the example of the section, `max.u8x4 p, q, r;`
+TARGET=sm_120f probe maxint-u8x4           ok  'max.u8x4 %br, %br, %br;'
+TARGET=sm_120f probe maxint-s8x4           ok  'max.s8x4 %br, %br, %br;'
+TARGET=sm_120f probe maxint-relu-s8x4      ok  'max.relu.s8x4 %br, %br, %br;'
+# STRICTER: `.relu` after the type
+TARGET=sm_120f probe maxint-s8x4-relu      ok  'max.s8x4.relu %br, %br, %br;'
+# TARGET: the decoder accepts them, and the feature table decides
+probe maxint-u8x4-base-target              err 'max.u8x4 %br, %br, %br;'
+# TARGET
+probe maxint-relu-s8x4-base-target         err 'max.relu.s8x4 %br, %br, %br;'
+# `.relu` goes with `.type2` only
+probe maxint-relu-u16                      err 'max.relu.u16 %h, %h, %h;'
+probe maxint-relu-u32                      err 'max.relu.u32 %r, %r, %r2;'
+probe maxint-relu-u64                      err 'max.relu.u64 %d, %d, %d;'
+probe maxint-relu-s16                      err 'max.relu.s16 %sh, %sh, %sh;'
+probe maxint-relu-s64                      err 'max.relu.s64 %d, %d, %d;'
+probe maxint-relu-u16x2                    err 'max.relu.u16x2 %br, %br, %br;'
+probe maxint-u16x2-relu                    err 'max.u16x2.relu %br, %br, %br;'
+TARGET=sm_120f probe maxint-relu-u8x4      err 'max.relu.u8x4 %br, %br, %br;'
+probe maxint-u32-relu                      err 'max.u32.relu %r, %r, %r2;'
+# STRICTER: the syntax has `.relu` once, before the type
+probe maxint-relu-twice                    ok  'max.relu.relu.s32 %s, %s, %s;'
+# STRICTER
+probe maxint-relu-around                   ok  'max.relu.s32.relu %s, %s, %s;'
+# STRICTER
+probe maxint-relu-twice-after              ok  'max.s32.relu.relu %s, %s, %s;'
+probe maxint-relu-only                     err 'max.relu %s, %s, %s;'
+# STRICTER: ptxas accepts `.pred` as a modifier; the syntax has none but `.relu`
+probe maxint-pred-modifier                 ok  'max.pred.u32 %r, %r, %r2;'
+# STRICTER
+probe maxint-pred-after                    ok  'max.s32.pred %s, %s, %s;'
+probe maxint-no-type                       err 'max %r, %r, %r2;'
+probe maxint-b16                           err 'max.b16 %bh, %bh, %bh;'
+probe maxint-b32                           err 'max.b32 %br, %br, %br;'
+probe maxint-b64                           err 'max.b64 %bd, %bd, %bd;'
+probe maxint-u8                            err 'max.u8 %b, %b, %b;'
+probe maxint-s8                            err 'max.s8 %b, %b, %b;'
+probe maxint-pred                          err 'max.pred %p, %p, %p2;'
+probe maxint-u128                          err 'max.u128 %q, %q, %q;'
+probe maxint-b16x2                         err 'max.b16x2 %br, %br, %br;'
+probe maxint-two-types                     err 'max.u32.s32 %r, %r, %r2;'
+probe maxint-type-twice                    err 'max.u32.u32 %r, %r, %r2;'
+probe maxint-sat                           err 'max.sat.s32 %s, %s, %s;'
+probe maxint-ftz                           err 'max.ftz.s32 %s, %s, %s;'
+probe maxint-rounded                       err 'max.rn.u32 %r, %r, %r2;'
+probe maxint-cc                            err 'max.cc.u32 %r, %r, %r2;'
+probe maxint-nan                           err 'max.NaN.s32 %s, %s, %s;'
+probe maxint-xorsign                       err 'max.xorsign.abs.s32 %s, %s, %s;'
+probe maxint-float-and-integer             err 'max.u32.f32 %r, %r, %r2;'
+probe maxint-integer-and-half              err 'max.f16.s16 %sh, %sh, %sh;'
+# the operands: a register of an integer or bit-size type of the size (5.2.1)
+probe maxint-bits-registers                ok  'max.u32 %br, %br, %r;'
+probe maxint-signed-unsigned               ok  'max.s32 %r, %r, %s;'
+probe maxint-unsigned-signed-16            ok  'max.u16 %sh, %bh, %h;'
+probe maxint-relu-unsigned-registers       ok  'max.relu.s32 %r, %br, %r2;'
+probe maxint-narrow-source                 err 'max.u32 %r, %h, %r;'
+probe maxint-wide-source                   err 'max.u32 %r, %d, %r;'
+probe maxint-wide-destination              err 'max.u32 %d, %r, %r;'
+probe maxint-byte-register                 err 'max.u16 %h, %b, %h;'
+probe maxint-predicate-source              err 'max.u32 %r, %p, %r;'
+probe maxint-float-register                err 'max.s32 %s, %f, %s;'
+probe maxint-float-destination             err 'max.u32 %f, %r, %r;'
+probe maxint-double-register               err 'max.s64 %d, %fd, %d;'
+probe maxint-half-register                 err 'max.u16 %h, %fh, %h;'
+# STRICTER: 5.2.1 does not make `.f16x2` compatible with an integer type (`DataType.compatible`)
+probe maxint-half-pair-register            ok  'max.u32 %r, %hx, %r;'
+# STRICTER
+probe maxint-half-pair-destination         ok  'max.s32 %hx, %s, %s;'
+probe maxint-constants                     ok  'max.u32 %r, 3, 5;'
+probe maxint-constant-first                ok  'max.s64 %d, -7, %d;'
+probe maxint-negative-constant             ok  'max.u32 %r, %r, -1;'
+probe maxint-constant-too-big              ok  'max.u16 %h, %h, 70000;'
+probe maxint-relu-constant                 ok  'max.relu.s32 %s, %s, -5;'
+probe maxint-warp-size                     ok  'max.u32 %r, WARP_SZ, %r;'
+probe maxint-float-constant                err 'max.u32 %r, %r, 1.0;'
+probe maxint-single-constant               err 'max.s32 %s, %s, 0f3F800000;'
+probe maxint-double-constant               err 'max.u64 %d, 0d3FF0000000000000, %d;'
+probe maxint-component-source              ok  'max.u32 %r, %v.x, %v.y;'
+probe maxint-component-destination         ok  'max.s32 %v.w, %s, %s;'
+probe maxint-16-component                  ok  'max.u16 %vh.y, %vh.x, 7;'
+probe maxint-64-component                  ok  'max.s64 %vd.x, %vd.y, %d;'
+probe maxint-bucket                        err 'max.u32 _, %r, %r;'
+probe maxint-special-register              err 'max.u32 %r, %r, %laneid;'
+probe maxint-not-predicate                 err 'max.u32 %r, !%p, %r;'
+probe maxint-two-operands                  err 'max.u32 %r, %r;'
+probe maxint-four-operands                 err 'max.u32 %r, %r, %r, %r;'
+probe maxint-address-operand               err 'max.u32 %r, [%r], %r;'
+probe maxint-vector-operand                err 'max.u32 %r, {%r, %r2}, %r;'
+probe maxint-vector-register               err 'max.u32 %w, %w, %w;'
+probe maxint-variable                      err 'max.u64 %d, %d, g;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1, 9.7.10.3)
+probe maxint-variable-offset               ok  'max.u64 %d, %d, g+4;'
+# STRICTER
+probe maxint-variable-offset-32            ok  'max.u32 %r, g+4, %r;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+probe maxint-function                      ok  'max.u64 %d, inc, %d;'
+# STRICTER
+probe maxint-kernel                        ok  'max.u32 %r, %r, k;'
+# the packed types: "operands d, a and b have type .b32", registers
+probe maxint-packed-u32-register           err 'max.u16x2 %r, %r, %r2;'
+probe maxint-packed-s32-register           err 'max.s16x2 %s, %s, %s;'
+probe maxint-packed-u32-destination        err 'max.u16x2 %r, %br, %br;'
+probe maxint-packed-u32-source             err 'max.relu.s16x2 %br, %br, %s;'
+probe maxint-packed-float-register         err 'max.u16x2 %br, %f, %br;'
+probe maxint-packed-narrow                 err 'max.s16x2 %br, %bh, %br;'
+probe maxint-packed-wide                   err 'max.u16x2 %br, %bd, %br;'
+# a packed type takes no constant
+probe maxint-packed-constant               err 'max.u16x2 %br, %br, 1;'
+probe maxint-packed-two-constants          err 'max.s16x2 %br, 1, 2;'
+probe maxint-packed-relu-constant          err 'max.relu.s16x2 %br, -1, %br;'
+probe maxint-packed-warp-size              err 'max.s16x2 %br, %br, WARP_SZ;'
+TARGET=sm_120f probe maxint-packed-8-constant err 'max.u8x4 %br, %br, 1;'
+probe maxint-packed-component              ok  'max.s16x2 %vb.x, %vb.y, %br;'
+probe maxint-packed-integer-component      err 'max.u16x2 %br, %v.x, %br;'
+probe maxint-packed-bucket                 err 'max.u16x2 _, %br, %br;'
+probe maxint-packed-special-register       err 'max.u16x2 %br, %laneid, %br;'
+# STRICTER: `.f16x2` registers where the spec has `.b32`
+probe maxint-packed-half-pair              ok  'max.u16x2 %hx, %hx, %hx;'
+# STRICTER
+probe maxint-packed-half-pair-source       ok  'max.relu.s16x2 %br, %hx, %br;'
+# STRICTER
+TARGET=sm_120f probe maxint-packed-8-half-pair ok 'max.s8x4 %br, %br, %hx;'
+probe maxint-guard                         ok  '@%p max.u32 %r, %r, 3;'
+probe maxint-guard-u16                     ok  '@%p max.u16 %h, %h, %h;'
+probe maxint-guard-negated                 ok  '@!%p max.relu.s32 %s, %s, %s;'
+probe maxint-guard-packed                  ok  '@%p max.s16x2 %br, %br, %br;'
+probe maxint-guard-component-source        ok  '@%p max.s32 %s, %v.x, %s;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/max.py`).
+probe maxint-guard-component               ok  '@%p max.u32 %v.y, %r, %r2;'
+# DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
+probe maxint-guard-first-component         ok  '@%p max.s32 %v.x, %s, %s;'
+# DEVICE: D1
+probe maxint-guard-packed-component        ok  '@!%p max.relu.s16x2 %vb.y, %br, %br;'
+# DEVICE: D1
+probe maxint-guard-64-component            ok  '@%p max.u64 %vd.y, %d, %d;'
+# the operands and `.relu` are checked before the guard
+probe maxint-guard-not-ptx                 err '@%p max.u32 %v.y, %f, %r;'
+probe maxint-guard-relu-not-ptx            err '@%p max.relu.u32 %v.y, %r, %r;'
+# STRICTER: `.relu` after the type is refused under a guard too
+probe maxint-guard-relu-after               ok  '@%p max.s32.relu %s, %s, %s;'
+# the other instructions with the opcode: floating point (9.7.3.12), half precision
+# (9.7.4.8). PART: no file defines them yet
+probe maxint-f32                           ok  'max.f32 %f, %f, %f;'
+# PART
+probe maxint-f64                           ok  'max.f64 %fd, %fd, %fd;'
+# PART
+probe maxint-nan-f32                       ok  'max.NaN.f32 %f, %f, %f;'
+# PART
+probe maxint-f16                           ok  'max.f16 %fh, %fh, %fh;'
+# PART
+probe maxint-bf16x2                        ok  'max.bf16x2 %br, %br, %br;'
+# COARSE: not PTX, and not seen as that until a file defines the floating-point `max`
+probe maxint-relu-f32                      err 'max.relu.f32 %f, %f, %f;'
+# COARSE
+probe maxint-relu-f16x2                    err 'max.relu.f16x2 %hx, %hx, %hx;'
+
+## selp (9.7.7.3); examples in Tests/Instructions/Selp.lean
+
+probe selp-b16                                 ok  'selp.b16 %bh, %bh, %bh, %p;'
+probe selp-b32                                 ok  'selp.b32 %br, %br, %br, %p;'
+probe selp-b64                                 ok  'selp.b64 %bd, %bd, %bd, %p;'
+probe selp-u16                                 ok  'selp.u16 %h, %h, %h, %p;'
+probe selp-u32                                 ok  'selp.u32 %r, %r, %r2, %p;'
+probe selp-u64                                 ok  'selp.u64 %d, %d, %d, %p;'
+probe selp-s16                                 ok  'selp.s16 %sh, %sh, %sh, %p;'
+probe selp-s32                                 ok  'selp.s32 %s, %s, %s, %p;'
+probe selp-s64                                 ok  'selp.s64 %d, %d, %d, %p;'
+probe selp-f32                                 ok  'selp.f32 %f, %f, %f, %p;'
+probe selp-f64                                 ok  'selp.f64 %fd, %fd, %fd, %p;'
+# the example of the section, `selp.s32 r0,r,g,p;`
+probe selp-example                             ok  'selp.s32 %s, %s, %r, %p;'
+# the example of the section, `@q selp.f32 f0,t,x,xp;`
+probe selp-example-guard                       ok  '@%p2 selp.f32 %f, %f, %f, %p;'
+probe selp-u8                                  err 'selp.u8 %b, %b, %b, %p;'
+probe selp-b8                                  err 'selp.b8 %b, %b, %b, %p;'
+probe selp-pred                                err 'selp.pred %p, %p, %p2, %p;'
+probe selp-f16                                 err 'selp.f16 %fh, %fh, %fh, %p;'
+probe selp-f16x2                               err 'selp.f16x2 %hx, %hx, %hx, %p;'
+probe selp-bf16                                err 'selp.bf16 %bh, %bh, %bh, %p;'
+probe selp-b128                                err 'selp.b128 %q, %q, %q, %p;'
+probe selp-no-type                             err 'selp %r, %r, %r, %p;'
+probe selp-type-twice                          err 'selp.u32.u32 %r, %r, %r, %p;'
+probe selp-two-types                           err 'selp.s32.u32 %s, %s, %s, %p;'
+probe selp-ftz                                 err 'selp.ftz.f32 %f, %f, %f, %p;'
+probe selp-sat                                 err 'selp.sat.s32 %s, %s, %s, %p;'
+probe selp-vector-modifier                     err 'selp.v2.u32 %w, %w, %w, %p;'
+probe selp-not-a-type                          err 'selp.sync %r, %r, %r, %p;'
+probe selp-mixed-registers                     ok  'selp.u32 %s, %r, %br, %p;'
+probe selp-bit-float-registers                 ok  'selp.b32 %f, %br, %r, %p;'
+probe selp-float-bit-registers                 ok  'selp.f32 %br, %f, %br, %p;'
+probe selp-double-bit-registers                ok  'selp.f64 %bd, %fd, %bd, %p;'
+probe selp-half-registers                      ok  'selp.b16 %fh, %sh, %h, %p;'
+probe selp-half-pair-register                  ok  'selp.b32 %hx, %br, %hx, %p;'
+probe selp-float-unsigned                      err 'selp.f32 %f, %r, %f, %p;'
+probe selp-unsigned-float                      err 'selp.u32 %r, %f, %r, %p;'
+probe selp-unsigned-float-destination          err 'selp.u32 %f, %r, %r, %p;'
+probe selp-half-unsigned                       err 'selp.u16 %h, %fh, %h, %p;'
+probe selp-double-unsigned                     err 'selp.u64 %d, %fd, %d, %p;'
+probe selp-f32-half-pair-source                err 'selp.f32 %f, %hx, %f, %p;'
+probe selp-f32-half-pair-destination           err 'selp.f32 %hx, %f, %f, %p;'
+# STRICTER: an `.f16x2` register is not compatible with an integer type (5.2.1)
+probe selp-unsigned-half-pair                  ok  'selp.u32 %r, %hx, %r, %p;'
+# STRICTER: the same as the destination
+probe selp-signed-half-pair-destination        ok  'selp.s32 %hx, %s, %s, %p;'
+probe selp-component-source                    ok  'selp.u32 %r, %v.x, %w.y, %p;'
+probe selp-component-destination               ok  'selp.u32 %v.y, %r, %r, %p;'
+probe selp-component-float                     ok  'selp.f32 %vf.x, %vf.y, %f, %p;'
+probe selp-component-bits                      ok  'selp.b64 %vd.x, %vd.y, %bd, %p;'
+probe selp-wider-source                        err 'selp.u32 %r, %d, %r, %p;'
+probe selp-wider-destination                   err 'selp.u32 %d, %r, %r, %p;'
+probe selp-narrower-source                     err 'selp.u32 %r, %r, %h, %p;'
+probe selp-narrower-type                       err 'selp.u16 %h, %r, %h, %p;'
+probe selp-predicate-source                    err 'selp.u32 %r, %p, %r, %p;'
+probe selp-predicate-destination               err 'selp.u32 %p, %r, %r, %p;'
+probe selp-vector-register                     err 'selp.u32 %w, %w, %w, %p;'
+probe selp-vector-source                       err 'selp.b32 %br, %vb, %br, %p;'
+probe selp-special-register                    err 'selp.u32 %r, %laneid, %r, %p;'
+probe selp-special-register-b                  err 'selp.u32 %r, %r, %tid.x, %p;'
+probe selp-bucket                              err 'selp.u32 _, %r, %r, %p;'
+probe selp-constant-destination                err 'selp.u32 0, %r, %r, %p;'
+probe selp-constants                           ok  'selp.u32 %r, 1, 0, %p;'
+probe selp-negative-constant                   ok  'selp.s32 %s, -1, %s, %p;'
+probe selp-constant-too-big                    ok  'selp.b16 %bh, 70000, %bh, %p;'
+probe selp-constant-wide                       ok  'selp.u32 %r, %r, 0x100000005, %p;'
+probe selp-constant-warp-size                  ok  'selp.u32 %r, WARP_SZ, %r, %p;'
+probe selp-single-constant                     ok  'selp.f32 %f, 0f3F800000, %f, %p;'
+probe selp-single-constant-b32                 ok  'selp.b32 %br, %br, 0f7FC00001, %p;'
+probe selp-double-constant                     ok  'selp.f64 %fd, 0d3FF0000000000000, %fd, %p;'
+probe selp-double-constant-b64                 ok  'selp.b64 %bd, 0d7FF0000000000001, %bd, %p;'
+probe selp-decimal-constants                   ok  'selp.f64 %fd, 1.5, -2.5, %p;'
+probe selp-decimal-constant-f32                ok  'selp.f32 %f, 0.1, %f, %p;'
+probe selp-double-constant-f32                 ok  'selp.f32 %f, %f, 0d3FB999999999999A, %p;'
+probe selp-decimal-constant-b64                ok  'selp.b64 %bd, 1.5, %bd, %p;'
+# STRICTER: a single-precision constant where a double is expected; ptxas zero-extends the 32 bits
+probe selp-single-constant-f64                 ok  'selp.f64 %fd, 0f3F800000, %fd, %p;'
+probe selp-integer-constant-f32                err 'selp.f32 %f, 1, %f, %p;'
+probe selp-integer-constant-f64                err 'selp.f64 %fd, %fd, 0, %p;'
+probe selp-single-constant-u32                 err 'selp.u32 %r, 0f3F800000, %r, %p;'
+probe selp-decimal-constant-b32                err 'selp.b32 %br, 1.5, %br, %p;'
+probe selp-double-constant-b32                 err 'selp.b32 %br, 0d3FF0000000000000, %br, %p;'
+probe selp-single-constant-b64                 err 'selp.b64 %bd, 0f3F800000, %bd, %p;'
+probe selp-single-constant-b16                 err 'selp.b16 %bh, 0f3F800000, %bh, %p;'
+probe selp-decimal-constant-s64                err 'selp.s64 %d, 1.5, %d, %p;'
+# STRICTER: the syntax of 9.7.7.3 has no {!} before c
+probe selp-c-not-pred                          ok  'selp.u32 %r, %r, %r2, !%p;'
+probe selp-c-constant                          ok  'selp.u32 %r, %r, %r2, 1;'
+probe selp-c-zero                              ok  'selp.u32 %r, %r, %r2, 0;'
+probe selp-c-wide                              ok  'selp.u32 %r, %r, %r2, 0x100000000;'
+probe selp-c-negative                          ok  'selp.u32 %r, %r, %r2, -1;'
+probe selp-c-warp-size                         ok  'selp.f32 %f, %f, %f, WARP_SZ;'
+probe selp-c-single                            err 'selp.u32 %r, %r, %r2, 0f3F800000;'
+probe selp-c-decimal                           err 'selp.u32 %r, %r, %r2, 1.0;'
+probe selp-c-u32                               err 'selp.u32 %r, %r, %r2, %r;'
+probe selp-c-u16                               err 'selp.u16 %h, %h, %h, %h;'
+probe selp-c-b32                               err 'selp.b32 %br, %br, %br, %br;'
+probe selp-c-component                         err 'selp.u32 %r, %r, %r2, %v.x;'
+probe selp-c-special-register                  err 'selp.u32 %r, %r, %r2, %is_explicit_cluster;'
+probe selp-c-bucket                            err 'selp.u32 %r, %r, %r2, _;'
+probe selp-c-variable                          err 'selp.u32 %r, %r, %r2, g;'
+probe selp-c-address                           err 'selp.u32 %r, %r, %r2, [%r];'
+probe selp-three-operands                      err 'selp.u32 %r, %r, %p;'
+probe selp-five-operands                       err 'selp.u32 %r, %r, %r, %p, %p;'
+probe selp-pair-destination                    err 'selp.u32 %r|%p, %r, %r, %p;'
+probe selp-address-operand                     err 'selp.u32 %r, [%r], %r, %p;'
+probe selp-vector-operand                      err 'selp.u32 %r, {%r, %r2}, %r, %p;'
+probe selp-variable                            err 'selp.u64 %d, g, %d, %p;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1, 9.7.10.3)
+probe selp-variable-offset                     ok  'selp.u64 %d, g+4, %d, %p;'
+# STRICTER: the same as `b`, with `.u32`
+probe selp-variable-offset-b                   ok  'selp.u32 %r, %r, g+4, %p;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+probe selp-function                            ok  'selp.u64 %d, inc, %d, %p;'
+# STRICTER: the address of the entry function is an operand of `mov` (9.7.10.3)
+probe selp-kernel                              ok  'selp.u64 %d, %d, k, %p;'
+# STRICTER: the same with `.b32`
+probe selp-kernel-b32                          ok  'selp.b32 %br, k, %br, %p;'
+probe selp-guard                               ok  '@%p2 selp.u32 %r, %r, %r2, %p;'
+probe selp-guard-negated                       ok  '@!%p selp.f64 %fd, %fd, %fd, %p;'
+probe selp-guard-same-predicate                ok  '@%p selp.u32 %r, %r, %r2, %p;'
+probe selp-guard-component-source              ok  '@%p selp.u32 %r, %v.x, %r, %p2;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/selp.py`).
+probe selp-guard-component                     ok  '@%p selp.u32 %v.y, %r, %r, %p2;'
+# DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
+probe selp-guard-first-component               ok  '@%p selp.u32 %v.x, %r, %r, %p2;'
 
 rm -rf "$dir"
 exit $fail
