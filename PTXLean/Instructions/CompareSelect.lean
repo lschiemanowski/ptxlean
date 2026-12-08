@@ -22,7 +22,11 @@ own.
   own, chooses which of the two is written. That is the shape of `selp` (`c` a predicate,
   `ct` = `.pred`) and of `slct` (`c` of the type `.s32` or `.f32` that the second type
   modifier names): its form, the check of its operands, and its program for a function of
-  the two sources and of `c`.
+  the two sources and of `c`. `slct` says more of its operands than `selp`: "d, a, and b
+  are treated as a bitsize type of the same width as the first instruction type", and
+  `.ftz` changes how `c` is read. Whether `slct` gives `make` its type or the bit-size type
+  of that width, and how it carries `.ftz`, is for its unit to decide; nothing here was
+  checked for `slct`.
 
 **The operands** (`Select.make`). `d`, `a` and `b` by the rule of the logic and shift
 instructions (`LogicShift.operands`): a register or a component of one, of a type
