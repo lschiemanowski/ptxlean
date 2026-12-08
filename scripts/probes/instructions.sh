@@ -5808,13 +5808,11 @@ probe absint-guard-16-component              ok  '@%p abs.s16 %vh.y, %sh;'
 # the type and the operands are checked before the guard
 probe absint-guard-not-ptx                   err '@%p abs.u32 %v.y, %r;'
 probe absint-guard-float-not-ptx             err '@%p abs.s32 %v.y, %f;'
-# the other instructions with the opcode: floating point (9.7.3.9), half precision (9.7.4.6). PART: no file defines them yet
+# the other instructions with the opcode: floating point (9.7.3.9, `Instructions/AbsFloat.lean`), half precision (9.7.4.6)
 probe absint-f32                             ok  'abs.f32 %f, %f;'
-# PART
 probe absint-ftz-f32                         ok  'abs.ftz.f32 %f, %f;'
-# PART
 probe absint-f64                             ok  'abs.f64 %fd, %fd;'
-# PART
+# PART: no file defines half-precision `abs` yet
 probe absint-f16                             ok  'abs.f16 %fh, %fh;'
 # PART
 probe absint-f16x2                           ok  'abs.f16x2 %hx, %hx;'
@@ -5822,13 +5820,100 @@ probe absint-f16x2                           ok  'abs.f16x2 %hx, %hx;'
 probe absint-bf16                            ok  'abs.bf16 %bh, %bh;'
 # PART
 probe absint-bf16x2                          ok  'abs.bf16x2 %br, %br;'
-# COARSE: not PTX, and not seen as that until a file defines the floating-point `abs`
 probe absint-sat-f32                         err 'abs.sat.f32 %f, %f;'
-# COARSE
 probe absint-relu-f32                        err 'abs.relu.f32 %f, %f;'
 # an integer type beside a floating-point one: this file's, and not PTX
 probe absint-int-and-float                   err 'abs.s32.f32 %s, %s;'
 probe absint-float-and-int                   err 'abs.f32.s32 %f, %f;'
+
+## abs: floating point (9.7.3.9); examples in Tests/Instructions/AbsFloat.lean
+
+probe absf-f32                               ok  'abs.f32 %f, %f;'
+# the example of the section, `abs.ftz.f32 x,f0;`
+probe absf-ftz-f32                           ok  'abs.ftz.f32 %f, %f;'
+probe absf-f64                               ok  'abs.f64 %fd, %fd;'
+probe absf-ftz-f64                           err 'abs.ftz.f64 %fd, %fd;'
+probe absf-ftz-twice                         err 'abs.ftz.ftz.f32 %f, %f;'
+# STRICTER: the syntax of 9.7.3.9 has `.ftz` before the type
+probe absf-type-first                        ok  'abs.f32.ftz %f, %f;'
+probe absf-type-twice                        err 'abs.f32.f32 %f, %f;'
+probe absf-two-types                         err 'abs.f32.f64 %f, %f;'
+# `ptxas`: "Illegal modifier", "Illegal rounding modifier", "Unexpected instruction types"
+probe absf-sat                               err 'abs.sat.f32 %f, %f;'
+probe absf-relu                              err 'abs.relu.f32 %f, %f;'
+probe absf-rounded                           err 'abs.rn.f32 %f, %f;'
+probe absf-rounded-f64                       err 'abs.rn.f64 %fd, %fd;'
+probe absf-approx                            err 'abs.approx.f32 %f, %f;'
+probe absf-cc                                err 'abs.cc.f32 %f, %f;'
+probe absf-nan-modifier                      err 'abs.NaN.f32 %f, %f;'
+probe absf-satfinite                         err 'abs.satfinite.f32 %f, %f;'
+probe absf-vector-modifier                   err 'abs.v2.f32 %f, %f;'
+probe absf-not-a-type                        err 'abs.sync.f32 %f, %f;'
+# STRICTER: the syntax of 9.7.3.9 has no modifier but `.ftz` and the type
+probe absf-pred-modifier                     ok  'abs.pred.f32 %f, %f;'
+# STRICTER
+probe absf-pred-after                        ok  'abs.f32.pred %f, %f;'
+probe absf-f32x2                             err 'abs.f32x2 %bd, %bd;'
+# a half-precision type beside `.f32`: this file's, and not PTX
+probe absf-f16-f32                           err 'abs.f16.f32 %f, %f;'
+# half precision (9.7.4.6). PART: no file defines it yet
+probe absf-ftz-f16                           ok  'abs.ftz.f16 %fh, %fh;'
+probe absf-bits-registers                    ok  'abs.f32 %br, %br;'
+probe absf-bits-source                       ok  'abs.ftz.f32 %f, %br;'
+probe absf-bits-destination                  ok  'abs.f32 %br, %f;'
+probe absf-f64-bits                          ok  'abs.f64 %bd, %bd;'
+probe absf-integer-destination               err 'abs.f32 %r, %f;'
+probe absf-integer-source                    err 'abs.f32 %f, %r;'
+probe absf-signed-source                     err 'abs.f32 %f, %s;'
+probe absf-double-source                     err 'abs.f32 %f, %fd;'
+probe absf-double-destination                err 'abs.f32 %fd, %f;'
+probe absf-f64-single-source                 err 'abs.f64 %fd, %f;'
+probe absf-f64-integer-source                err 'abs.f64 %fd, %d;'
+probe absf-half-register                     err 'abs.f32 %f, %hx;'
+probe absf-constant                          ok  'abs.f32 %f, 0fBF800000;'
+probe absf-decimal-constant                  ok  'abs.f32 %f, -2.5;'
+probe absf-double-constant                   ok  'abs.ftz.f32 %f, 0dBFF0000000000000;'
+probe absf-integer-constant                  err 'abs.f32 %f, 2;'
+probe absf-constant-f64                      ok  'abs.f64 %fd, 0dBFF0000000000000;'
+probe absf-decimal-constant-f64              ok  'abs.f64 %fd, -2.5;'
+# STRICTER: a single-precision constant keeps its 32 bits (4.5.2); the device reads them extended with zeros (`scripts/probes/abs-float.py`)
+probe absf-single-constant-f64               ok  'abs.f64 %fd, 0fBF800000;'
+probe absf-integer-constant-f64              err 'abs.f64 %fd, -2;'
+probe absf-component-source                  ok  'abs.f32 %f, %vf.z;'
+probe absf-component-destination             ok  'abs.f32 %vf.y, %f;'
+probe absf-bits-component                    ok  'abs.ftz.f32 %vb.y, %vb.x;'
+probe absf-f64-component-destination         ok  'abs.f64 %vd.y, %fd;'
+probe absf-f64-component-source              ok  'abs.f64 %fd, %vd.x;'
+# `ptxas`: "Vector operand is not allowed"
+probe absf-vector-register                   err 'abs.f32 %vf, %vf;'
+probe absf-vector-source                     err 'abs.f32 %f, %vf;'
+# `ptxas`: "Result discard mode is not allowed for instruction 'abs'"
+probe absf-bucket                            err 'abs.f32 _, %f;'
+probe absf-constant-destination              err 'abs.f32 0f00000000, %f;'
+# special registers are "accessed through mov or cvt instructions" (chapter 10)
+probe absf-special-register                  err 'abs.f32 %f, %laneid;'
+probe absf-one-operand                       err 'abs.f32 %f;'
+probe absf-three-operands                    err 'abs.f32 %f, %f, %f;'
+probe absf-address-operand                   err 'abs.f32 %f, [%r];'
+probe absf-vector-operand                    err 'abs.f32 %f, {%f, %f};'
+probe absf-variable                          err 'abs.f64 %fd, g;'
+probe absf-variable-offset                   err 'abs.f64 %fd, g+4;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+probe absf-function                          ok  'abs.f32 %f, inc;'
+# STRICTER
+probe absf-kernel                            ok  'abs.f64 %fd, k;'
+probe absf-pred-not                          err 'abs.f32 %f, !%p;'
+probe absf-guard                             ok  '@%p abs.f32 %f, %f;'
+probe absf-guard-negated                     ok  '@!%p abs.f64 %fd, %bd;'
+probe absf-guard-component-source            ok  '@%p abs.ftz.f32 %f, %vf.w;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/abs-float.py`).
+probe absf-guard-component                   ok  '@%p abs.f32 %vf.y, %f;'
+# DEVICE: D1. The first component keeps its value on the device, and is refused with the others (`Sem.guardSafe`).
+probe absf-guard-first-component             ok  '@%p abs.ftz.f32 %vf.x, %f;'
+# DEVICE: D1
+probe absf-guard-f64-component               ok  '@!%p abs.f64 %vd.y, %fd;'
+# the modifiers and the operands are checked before the guard
+probe absf-guard-not-ptx                     err '@%p abs.ftz.f64 %vd.y, %fd;'
 
 ## neg: integer (9.7.1.12); examples in Tests/Instructions/Neg.lean
 

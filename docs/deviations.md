@@ -179,6 +179,14 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     with the others kept, and with the guard false `v.x` keeps its value. A scalar
     destination keeps its value where the guard is false, also where it is the source.
     `sqrt.{rz,rm,rp}.f64` takes no component (section 4).
+  - floating-point `abs` (2026-12-08, with `ptxas -O0` and with the optimizer on):
+    `@q abs.t v.y, a` with `q` false leaves the value of `v.x` in `v.y`, for `abs.f32`,
+    `abs.ftz.f32` and `abs.f64` with a `.v2` register of the type, and in `v.z` and `v.w` of
+    a `.v4 .f32` register for the two single-precision forms, with each component holding a
+    value of its own before (`scripts/probes/abs-float.py`). With the guard true the
+    absolute value is written to the component, with the others kept, and with the guard
+    false `v.x` keeps its value. A scalar destination keeps its value where the guard is
+    false, also where it is the source.
   - `selp` (2026-12-08, with `ptxas -O0` and with the optimizer on): `@q selp.t v.y, a, b, c`
     with `q` false leaves the value of `v.x` in `v.y`, for each of the eleven types, with
     `c` true and with `c` false, with a `.v2` register of the type and of each other type
@@ -298,9 +306,10 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   For floating-point `add`: `scripts/probes/add-float.py`, the cases
   `to .y of a .v2 under a false guard`, `to .z of a .v4 under a false guard` and
   `to .w of a .v4 under a false guard` (D1 in its `deviates`). For `fma`:
-  `scripts/probes/fma.py`, the cases of the same three names.
+  `scripts/probes/fma.py`, the cases of the same three names. For floating-point `abs`:
+  `scripts/probes/abs-float.py`, the cases of the same three names.
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add` (integer and floating point), `fma`, `sub`, integer `mul`, integer `mad`, integer `div`, integer `rem`, integer `abs`, integer `neg`, integer `min`, integer `max`, `popc`, `clz`, `bfe`, `selp`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl` and `shr` answer
+  guard can have; the decoders of `mov`, `add` (integer and floating point), `fma`, `sub`, integer `mul`, integer `mad`, integer `div`, integer `rem`, integer `abs`, floating-point `abs`, integer `neg`, integer `min`, integer `max`, `popc`, `clz`, `bfe`, `selp`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl` and `shr` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination
@@ -942,6 +951,40 @@ with the device before the form is defined.
   defined as the section says. With the 64-bit types `b` in any component is read as the
   section says (where it is in 0..255; D18 for the rest).
 
+### D21. `abs.f64` of a NaN
+
+- **Spec.** "For abs.f64, NaN input is passed through unchanged. Future implementations may
+  comply with the IEEE 754 standard by preserving payload and modifying only the sign bit"
+  (9.7.3.9, Notes). So the result is the bits of the operand, its sign too.
+- **Observed** (2026-12-08). Assembled with `ptxas -O0`, `abs.f64 d, a` with a signalling NaN
+  in a register `a` gives that NaN made quiet, with its sign and payload:
+  `0xfff0000000000001` gives `0xfff8000000000001`, `0x7ff4000000000000` gives
+  `0x7ffc000000000000`; a quiet NaN comes out unchanged, of either sign. Seen with the
+  register loaded from memory and written by a `mov` of a constant, `.f64` and `.b64`
+  registers, a component of a `.v2` register as the source and as the destination, under a
+  guard that holds, and with the destination the source. With a constant as the operand the
+  assembler computes the result: the sign is cleared, and a signalling NaN is not made quiet
+  (`0dfff8000000000123` gives `0x7ff8000000000123`, `0dfff0000000000001` gives
+  `0x7ff0000000000001`). With the optimizer on (`ptxas -O3`) a register a `mov` of a
+  constant wrote gives the same as a constant; one loaded from memory the same as with
+  `-O0`. Of the probe's 26 cases of `abs.f64` of a NaN that are executed, 18 differ from the
+  section at `-O0`, and 18 at `-O3` (a signalling NaN a `mov` wrote with its sign clear comes
+  out unchanged there, and a quiet one with its sign set does not). `abs.f32` of a NaN gives some NaN, as the section says
+  ("unspecified NaN").
+- **Reading.** Where the instruction runs on the device, it handles a NaN as an arithmetic
+  operation does (made quiet) and keeps the sign; where the assembler folds it, it clears the
+  sign bit, which is the "future" behaviour the section names. Neither is "passed through
+  unchanged" for every NaN.
+- **Not checked.** Other optimization levels than `-O0` and `-O3`; the machine code.
+- **Reproduce.** `scripts/probes/abs-float.py` and `abs-float.py -O3`, the cases of
+  `abs.f64` with a NaN operand (D21 in its `deviates`).
+- **Core.** `abs.f64` decodes; its program stops as `unsupported` where the operand is a NaN,
+  any NaN, quiet ones in a register too, since the assembler may know the register's value
+  (`AbsFloat.refused`, `AbsFloat.behaves_exec_refused`). For a number, a zero or an infinity
+  it gives the operand with its sign cleared, as the section says and the device does.
+  The random programs give `abs.f64` no NaN: a NaN in its source register is replaced just
+  before (`genAbsFloat`).
+
 ## 2. The assembler does not do what the spec says
 
 | | Spec | `ptxas` | Core | Reproduce |
@@ -1068,6 +1111,11 @@ example in Lean, and the core rejects the module:
   (`sqrt-function`, `sqrt-kernel`); and a single-precision constant for `sqrt.rnd.f64`, whose
   32 bits the device reads extended with zeros (`sqrt-single-constant-f64`;
   `scripts/probes/sqrt.py`).
+- `scripts/probes/instructions.sh`, on floating-point `abs` (9.7.3.9): the type before
+  `.ftz` (`absf-type-first`); `.pred` as a modifier (`absf-pred-modifier`, `absf-pred-after`);
+  the name of a device function or of the kernel as the source (`absf-function`,
+  `absf-kernel`); and a single-precision constant for `abs.f64`, whose 32 bits the device
+  reads extended with zeros (`absf-single-constant-f64`; `scripts/probes/abs-float.py`).
 
 - `scripts/probes/gating.py`, on versions: `cp.async` with `.shared::cta` under PTX 7.0
   to 7.7, where "support for sub-qualifier `::cta` introduced in PTX ISA version 7.8"

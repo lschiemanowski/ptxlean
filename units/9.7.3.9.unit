@@ -1,0 +1,30 @@
+# Floating-point `abs` (9.7.3.9), of the group "Floating point" (9.7.3). It uses what the
+# group shares (PTXLean/Instructions/Floats.lean) as it is, and changes no shared file of the
+# group. Integer `abs` (9.7.1.11) has the same opcode: its tests had examples saying that
+# `abs.f32` and `abs.f64` are not defined yet, which this unit corrects.
+definition = PTXLean/Instructions/AbsFloat.lean
+tests      = Tests/Instructions/AbsFloat.lean Tests/Instructions/AbsFloatVectors.lean
+probes     = scripts/probes/abs-float.py
+vectors    = scripts/probes/abs-float-vectors.py
+corrects   = Tests/Instructions/AbsInt.lean
+# The instruction, and then each kind of form the header of AbsFloat.lean says the random
+# programs have: each of the three forms; a guard with each type; a constant as the source,
+# `0f` and `0d` in single precision, `0d` in double; registers of the bit-size type; a
+# component of the vector register as destination and as the source (`.f32`); the
+# destination that is the source.
+fuzz = ^\s*(@!?\S+ )?abs\.(ftz\.)?f(32|64) %
+fuzz = ^\s*(@!?\S+ )?abs\.f32 %
+fuzz = ^\s*(@!?\S+ )?abs\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?abs\.f64 %
+fuzz = ^\s*@!?\S+ abs\.(ftz\.)?f32 %
+fuzz = ^\s*@!?\S+ abs\.f64 %
+fuzz = ^\s*(@!?\S+ )?abs\.(ftz\.)?f32 %\S+, 0f
+fuzz = ^\s*(@!?\S+ )?abs\.(ftz\.)?f32 %\S+, 0d
+fuzz = ^\s*(@!?\S+ )?abs\.f64 %\S+, 0d
+fuzz = ^\s*(@!?\S+ )?abs\.(ftz\.)?f32 .*%b32
+fuzz = ^\s*(@!?\S+ )?abs\.f64 .*%b64
+fuzz = ^\s*abs\.(ftz\.)?f32 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?abs\.(ftz\.)?f32 %\S+, %v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?abs\.(ftz\.)?f(32|64) (%\S+), \4;
+focus      = absFloat
+device     = yes

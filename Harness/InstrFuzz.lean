@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov`, integer, floating-point, half-precision and
-mixed-precision `add`, integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `selp`, `bra`, `call`, `fma`, `rcp`, `sqrt`, and floating-point
+mixed-precision `add`, integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `selp`, `bra`, `call`, `fma`, `rcp`, `sqrt`, floating-point `abs`, and floating-point
 and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
 NaNs, infinities and subnormal numbers, loads into wider registers, accesses in every
@@ -1461,6 +1461,46 @@ def genSqrt (pool : Pool) : Gen (List Stmt) := do
   return [instr, ins "setp" ["nan", typeName t] [.ident nanPred, dst.atom, dst.atom],
           ins "mov" [typeName t] [dst.atom, .imm nan] (some { pred := nanPred })]
 
+/-- Floating-point `abs` (9.7.3.9): `abs{.ftz}.f32` or `abs.f64`. The operands are registers
+of the type or of the bit-size type of its size, with `.f32` also components of the vector
+register, as the source and as the destination; one time in six the destination is the
+source, and a source is a constant one time in four, but not with a component as
+destination. A component as destination gets no guard: under a guard it is not defined
+(`docs/deviations.md`, D1).
+
+A single-precision NaN result in a register is replaced at once by a fixed NaN, as for
+`genAddFloat`: where the operand is a constant the assembler computes another NaN than the
+device, `0x7fffffff`, which is what the harness answers for the NaN in a component
+(`scripts/probes/abs-float.py`). `abs.f64` gets no NaN: the model gives it no meaning there
+(D21). So a NaN in its source register is replaced by `-1.5` just before (`setp.nan` and a
+guarded `mov`), and a NaN constant by `-1.5`. -/
+def genAbsFloat (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick [f32, f32, f64]
+  let fits := pool.places.filter fun p => t.accepts p.type && (t == f32 || !isComponent p)
+  if fits.isEmpty then return [← genMov pool]
+  let dst ← pick fits
+  let ftz ← if t == f32 then chance 1 2 else pure false
+  let mods := (if ftz then ["ftz"] else []) ++ [typeName t]
+  let minus : ConstExpr := .f64Bits 0xbff8000000000000
+  let src : Atom ←
+    if ← chance 1 6 then pure dst.atom
+    else if !isComponent dst && (← chance 1 4) then
+      match ← genImm t with
+      | .f64Bits b =>
+        pure (.imm (if t == f64 && FloatFormat.binary64.isNaNCode b.toNat then minus else .f64Bits b))
+      | c => pure (.imm c)
+    else (·.atom) <$> pick fits
+  let instr := ins "abs" mods [dst.atom, src] (← genGuard pool dst)
+  if t == f64 then
+    match src with
+    | .imm _ => return [instr]
+    | _ =>
+      return [ins "setp" ["nan", "f64"] [.ident nanPred, src, src],
+              ins "mov" ["f64"] [src, .imm minus] (some { pred := nanPred }), instr]
+  if isComponent dst then return [instr]
+  return [instr, ins "setp" ["nan", "f32"] [.ident nanPred, dst.atom, dst.atom],
+          ins "mov" ["f32"] [dst.atom, .imm (.f32Bits 0x7fc00000)] (some { pred := nanPred })]
+
 /-- A `mul` and an `add` without rounding modifiers that the assembler can fuse: the
 product is a source of the `add`, directly or through a `mov`, and has no other use. For
 that the registers that held it are written again afterwards, because the module for the
@@ -1557,7 +1597,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("popc", 2, one genPopc),
     ("clz", 2, genClz),
     ("bfe", 2, genBfe),
-    ("sqrt", 2, genSqrt) ]
+    ("sqrt", 2, genSqrt),
+    ("absFloat", 2, genAbsFloat) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
@@ -2210,6 +2251,9 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
               step s [v] { r with log := rest }
             else .error s!"the result {v} of the device is not one the model allows for rcp.approx"
           | _, _ => .error "the device logged fewer results than the model asks for"
+    -- A NaN of `abs.f32` in a register is replaced at once (`genAbsFloat`); in a component
+    -- the answer is the device's NaN. `abs.f64` asks nothing.
+    | .absFloat _ => step s [0x7fffffff] r
     -- A NaN of a rounded `sqrt` in a register is replaced at once (`genSqrt`); in a
     -- component it is not, and the answer is the device's single-precision NaN.
     | .sqrt f =>

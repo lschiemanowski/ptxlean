@@ -113,6 +113,8 @@ import Tests.Instructions.AddMixedVectors
 import Tests.Instructions.AddMixedGpu
 import Tests.Instructions.RcpVectors
 import Tests.Instructions.RcpGpu
+import Tests.Instructions.AbsFloat
+import Tests.Instructions.AbsFloatVectors
 import Tests.Instructions.Sqrt
 import Tests.Instructions.SqrtVectors
 import Tests.Instructions.Laws
