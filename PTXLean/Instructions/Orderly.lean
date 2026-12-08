@@ -135,6 +135,9 @@ theorem calm_madInt : ∀ f, Calm (MadInt.exec f) := by
 theorem calm_divInt : ∀ f, Calm (DivInt.exec f) := by
   intro f; unfold DivInt.exec DivRem.exec DivRem.result; calm
 
+theorem calm_absInt : ∀ f, Calm (AbsInt.exec f) := by
+  intro f; unfold AbsInt.exec LogicShift.Unary.exec; calm
+
 theorem calm_neg : ∀ f, Calm (Neg.exec f) := by
   intro f; unfold Neg.exec LogicShift.Unary.exec; calm
 
@@ -339,6 +342,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .mulInt f => .of_calm (calm_mulInt f)
   | .madInt f => .of_calm (calm_madInt f)
   | .divInt f => .of_calm (calm_divInt f)
+  | .absInt f => .of_calm (calm_absInt f)
   | .neg f => .of_calm (calm_neg f)
   | .minInt f => .of_calm (calm_minInt f)
   | .maxInt f => .of_calm (calm_maxInt f)

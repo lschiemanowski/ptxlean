@@ -449,6 +449,23 @@ def genDivInt (pool : Pool) : Gen (List Stmt) := do
       else return [mk a b]
     | _ => return [ins "and" [bits] [b, b, .imm (.un .neg (.int 3))], mk a b]
 
+/-- Integer `abs` (9.7.1.11): the three types. The source is a register of any integer or
+bit-size type of the size of the instruction type, a component of the vector register
+among them (with `.s32`), and one time in three a constant: one time in four of those the
+smallest number of the type, whose absolute value is no number of the type, and otherwise
+an edge of a type or any integer, negated at times, of which the instruction reads the low
+bits. The destination is such a register; one time in six it is the source. -/
+def genAbsInt (pool : Pool) : Gen Stmt := do
+  let t ← pick Instructions.AbsInt.types
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let dst ← pick fits
+  let a ← if ← chance 1 6 then pure dst.atom
+    else if ← chance 1 3 then
+      if ← chance 1 4 then pure (.imm (.un .neg (.int (2 ^ (t.width - 1)))))
+      else .imm <$> genInt
+    else (·.atom) <$> pick fits
+  return ins "abs" [typeName t] [dst.atom, a] (← genGuard pool dst)
+
 /-- Integer `neg` (9.7.1.12): `.s16`, `.s32` and `.s64`. The source is a register of any
 integer or bit-size type of the size of the instruction type, components of the vector
 register among them (with `.s32`), and one time in three a constant: an edge of a type or
@@ -1334,6 +1351,7 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("mulInt", 2, one genMulInt),
     ("madInt", 2, one genMadInt),
     ("divInt", 2, genDivInt),
+    ("absInt", 2, one genAbsInt),
     ("neg", 2, one genNeg),
     ("minInt", 2, one genMinInt),
     ("maxInt", 2, one genMaxInt),

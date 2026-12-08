@@ -5285,6 +5285,135 @@ probe divint-double                        ok  'div.rn.f64 %fd, %fd, %fd;'
 # PART: floating-point `div` (9.7.3.8), whose unit says which of its forms are PTX: this ptxas asks for a rounding modifier or `.approx`
 probe divint-float-no-rounding             err 'div.f32 %f, %f, %f;'
 
+## abs: integer (9.7.1.11); examples in Tests/Instructions/AbsInt.lean
+
+probe absint-s16                             ok  'abs.s16 %sh, %sh;'
+# the example of the section, `abs.s32 r0,a;`
+probe absint-s32                             ok  'abs.s32 %s, %s;'
+probe absint-s64                             ok  'abs.s64 %d, %bd;'
+# "only for signed integers"; `ptxas`: "Instruction 'abs' applies only to signed numeric types"
+probe absint-u16                             err 'abs.u16 %h, %h;'
+probe absint-u32                             err 'abs.u32 %r, %r;'
+probe absint-u64                             err 'abs.u64 %d, %d;'
+probe absint-b16                             err 'abs.b16 %bh, %bh;'
+probe absint-b32                             err 'abs.b32 %br, %br;'
+probe absint-b64                             err 'abs.b64 %bd, %bd;'
+probe absint-s8                              err 'abs.s8 %b, %b;'
+probe absint-s128                            err 'abs.s128 %q, %q;'
+probe absint-pred                            err 'abs.pred %p, %p2;'
+probe absint-s16x2                           err 'abs.s16x2 %br, %br;'
+probe absint-s8x4                            err 'abs.s8x4 %br, %br;'
+probe absint-no-type                         err 'abs %s, %s;'
+probe absint-type-twice                      err 'abs.s32.s32 %s, %s;'
+probe absint-two-types                       err 'abs.s32.s16 %s, %s;'
+probe absint-sat                             err 'abs.sat.s32 %s, %s;'
+probe absint-ftz                             err 'abs.ftz.s32 %s, %s;'
+probe absint-rounded                         err 'abs.rn.s32 %s, %s;'
+probe absint-cc                              err 'abs.cc.s32 %s, %s;'
+probe absint-relu                            err 'abs.relu.s32 %s, %s;'
+probe absint-vector-modifier                 err 'abs.v2.s32 %w, %w;'
+probe absint-not-a-type                      err 'abs.sync %s, %s;'
+# STRICTER: the syntax of 9.7.1.11 has one modifier, the type
+probe absint-pred-modifier                   ok  'abs.pred.s32 %s, %s;'
+# STRICTER
+probe absint-pred-after                      ok  'abs.s32.pred %s, %s;'
+probe absint-unsigned-registers              ok  'abs.s32 %r, %r2;'
+probe absint-bits-registers                  ok  'abs.s32 %br, %br;'
+probe absint-mixed-registers                 ok  'abs.s32 %r, %br;'
+probe absint-s16-registers                   ok  'abs.s16 %h, %bh;'
+probe absint-s64-registers                   ok  'abs.s64 %bd, %d;'
+probe absint-component-source                ok  'abs.s32 %s, %v.x;'
+probe absint-component-destination           ok  'abs.s32 %v.y, %s;'
+probe absint-component-bits                  ok  'abs.s32 %vb.x, %vb.y;'
+probe absint-component-64                    ok  'abs.s64 %vd.y, %d;'
+probe absint-component-16                    ok  'abs.s16 %vh.x, %sh;'
+# `ptxas`: "Arguments mismatch for instruction 'abs'"
+probe absint-float-registers                 err 'abs.s32 %f, %f;'
+probe absint-float-source                    err 'abs.s32 %s, %f;'
+probe absint-half-register                   err 'abs.s16 %fh, %sh;'
+probe absint-double-register                 err 'abs.s64 %fd, %d;'
+probe absint-float-component                 err 'abs.s32 %r, %vf.x;'
+# STRICTER: 5.2.1 does not make `.f16x2` compatible with an integer type
+probe absint-half-pair-destination           ok  'abs.s32 %hx, %s;'
+# STRICTER
+probe absint-half-pair-source                ok  'abs.s32 %s, %hx;'
+probe absint-wider-source                    err 'abs.s32 %s, %d;'
+probe absint-wider-destination               err 'abs.s32 %d, %s;'
+probe absint-narrower-type                   err 'abs.s16 %sh, %s;'
+probe absint-narrower-source                 err 'abs.s32 %s, %sh;'
+probe absint-byte-source                     err 'abs.s16 %sh, %b;'
+probe absint-predicate-source                err 'abs.s32 %s, %p;'
+probe absint-predicate-destination           err 'abs.s32 %p, %s;'
+probe absint-pred-not                        err 'abs.s32 %s, !%p;'
+# `ptxas`: "Vector operand is not allowed for instruction 'abs'"
+probe absint-vector-register                 err 'abs.s32 %w, %w;'
+probe absint-vector-source                   err 'abs.s32 %r, %w;'
+# special registers are "accessed through mov or cvt instructions" (chapter 10)
+probe absint-special-register                err 'abs.s32 %r, %laneid;'
+# `ptxas`: "Result discard mode is not allowed for instruction 'abs'"
+probe absint-bucket                          err 'abs.s32 _, %s;'
+probe absint-constant-destination            err 'abs.s32 0, %s;'
+probe absint-constant                        ok  'abs.s32 %s, 5;'
+probe absint-negative-constant               ok  'abs.s32 %s, -5;'
+probe absint-smallest-constant               ok  'abs.s32 %s, -2147483648;'
+probe absint-sign-constant                   ok  'abs.s32 %s, 0x80000000;'
+probe absint-smallest-constant-64            ok  'abs.s64 %d, -9223372036854775808;'
+# a constant is cut to the type
+probe absint-constant-too-big                ok  'abs.s16 %sh, 70000;'
+probe absint-wide-constant                   ok  'abs.s32 %s, 0x1ffffffff;'
+probe absint-warp-size                       ok  'abs.s32 %s, WARP_SZ;'
+probe absint-single-constant                 err 'abs.s32 %s, 0f3F800000;'
+probe absint-double-constant                 err 'abs.s64 %d, 0d3FF0000000000000;'
+probe absint-decimal-constant                err 'abs.s64 %d, 1.5;'
+probe absint-one-operand                     err 'abs.s32 %s;'
+probe absint-three-operands                  err 'abs.s32 %s, %s, %s;'
+probe absint-address-operand                 err 'abs.s32 %r, [%r];'
+probe absint-vector-operand                  err 'abs.s32 %r, {%r, %r2};'
+probe absint-variable                        err 'abs.s64 %d, g;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1, 9.7.10.3)
+probe absint-variable-offset                 ok  'abs.s64 %d, g+4;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+probe absint-function                        ok  'abs.s64 %d, inc;'
+# STRICTER: the address of the entry function is an operand of `mov` (9.7.10.3)
+probe absint-kernel                          ok  'abs.s64 %d, k;'
+# STRICTER
+probe absint-kernel-s32                      ok  'abs.s32 %r, k;'
+probe absint-guard                           ok  '@%p abs.s32 %s, %s;'
+probe absint-guard-negated                   ok  '@!%p abs.s16 %sh, %h;'
+probe absint-guard-component-source          ok  '@%p abs.s32 %r, %v.w;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/abs.py`).
+probe absint-guard-component                 ok  '@%p abs.s32 %v.y, %s;'
+# DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
+probe absint-guard-first-component           ok  '@%p abs.s32 %v.x, %s;'
+# DEVICE: D1
+probe absint-guard-64-component              ok  '@!%p abs.s64 %vd.y, %d;'
+# DEVICE: D1
+probe absint-guard-16-component              ok  '@%p abs.s16 %vh.y, %sh;'
+# the type and the operands are checked before the guard
+probe absint-guard-not-ptx                   err '@%p abs.u32 %v.y, %r;'
+probe absint-guard-float-not-ptx             err '@%p abs.s32 %v.y, %f;'
+# the other instructions with the opcode: floating point (9.7.3.9), half precision (9.7.4.6). PART: no file defines them yet
+probe absint-f32                             ok  'abs.f32 %f, %f;'
+# PART
+probe absint-ftz-f32                         ok  'abs.ftz.f32 %f, %f;'
+# PART
+probe absint-f64                             ok  'abs.f64 %fd, %fd;'
+# PART
+probe absint-f16                             ok  'abs.f16 %fh, %fh;'
+# PART
+probe absint-f16x2                           ok  'abs.f16x2 %hx, %hx;'
+# PART
+probe absint-bf16                            ok  'abs.bf16 %bh, %bh;'
+# PART
+probe absint-bf16x2                          ok  'abs.bf16x2 %br, %br;'
+# COARSE: not PTX, and not seen as that until a file defines the floating-point `abs`
+probe absint-sat-f32                         err 'abs.sat.f32 %f, %f;'
+# COARSE
+probe absint-relu-f32                        err 'abs.relu.f32 %f, %f;'
+# an integer type beside a floating-point one: this file's, and not PTX
+probe absint-int-and-float                   err 'abs.s32.f32 %s, %s;'
+probe absint-float-and-int                   err 'abs.f32.s32 %f, %f;'
+
 ## neg: integer (9.7.1.12); examples in Tests/Instructions/Neg.lean
 
 probe neg-s16                              ok  'neg.s16 %sh, %sh;'
