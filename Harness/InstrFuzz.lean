@@ -465,10 +465,11 @@ constant 0, and one time in ten a register that `and.bN b, b, 0` has just set to
 With a signed type, where the remainder of the quotient rounded toward zero and that of the
 quotient rounded toward negative infinity differ, the model asks the oracle which (the
 harness answers with the first, as the device does, `remAnswer`). Random sources of opposite
-signs make it happen; one time in ten it is made on purpose: a register that
-`or.bN a, a, -(2^(n-1) - 1)` has just made negative and odd, by the constant 2 (the two
-remainders are -1 and 1), or the constant 5 by a register made negative and odd so (they
-differ unless the register is -1 or -5).
+signs make it happen, and one time in ten a branch for it is entered, with two arms of
+equal chance. In the first, a register that `or.bN a, a, -(2^(n-1) - 1)` has just made
+negative and odd is taken by the constant 2: the two remainders always differ (-1 and 1).
+In the second, the constant 5 is taken by a register made negative and odd so: the two
+remainders differ unless the register is -1 or -5, where both are 0.
 
 The smallest signed number by -1 has no defined behaviour, and a program with it cannot be
 compared; the generator never makes it, also with registers whose values it does not know,

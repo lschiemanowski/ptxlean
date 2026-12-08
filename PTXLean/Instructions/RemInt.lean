@@ -49,6 +49,21 @@ a value of the type that is one of the two (`Sem.choose` with that test;
 -6 by 4 it is -2 or 2. Unsigned there is one remainder, `a mod b`. The remainder of two
 values of the type is again a value of the type, in either reading.
 
+**The choice is made anew at each execution.** The oracle is asked every time a `rem`
+whose two remainders differ is executed, and nothing ties one answer to the next. So the
+model has executions that no machine has: in one program, `rem.s32` of -7 by 2 can give -1
+once and 1 the next time, while a machine rounds one way, always. The section speaks of a
+machine that rounds one of the two ways; the model has no place for that: the instruction
+layer has nothing that is fixed for a whole launch to hold "how this machine rounds", and
+the core, which would have to hold it, is locked. What this does is admit more executions
+than the section permits, not fewer: every execution of a machine that rounds toward zero,
+and every execution of one that rounds toward negative infinity, is an execution of the
+model. So what is proved of every execution of a program in the model holds on both
+machines, which is the safe side. The price is that a statement which needs two such
+results to agree, such as that two `rem` of the same operands give the same value, is not
+provable in this model, though it holds on either machine. Raised by the reviewer and
+decided by the merger.
+
 **What the text does not determine.**
 
 * **The sign**, where the two remainders differ: the oracle chooses one of the two (above).
@@ -63,9 +78,17 @@ values of the type is again a value of the type, in either reading.
   `DivRem.overflowReason`, whose reason names `rem`), as for `div`. This is the
   conservative choice of the merger: both remainders, of either rounding, are 0 there, the
   device gives 0, and the note of the section, which speaks only of the rounding, could be
-  read to give 0. With `.s16` the semantics of 16-bit code is machine-specific (9.6.1): on
-  a 32-bit data path -32768 % -1 is 0, which fits; the model keeps the pair undefined for
-  `.s16` too, as `DivInt.lean` does for `div`.
+  read to give 0.
+
+  With `.s16` there is more to say. "The semantics of 16-bit instructions in PTX is
+  machine-specific" (9.6.1): on a 32-bit data path "16-bit computations are promoted to
+  32-bit computations", and there -32768 divided by -1 is 32768, which fits, and the
+  remainder is 0 whichever way the quotient is rounded. That is what the device gives
+  (`rem.py`: `rem.s16` of `0x8000` by `0xffff`, from registers and from constants, 0).
+  The model does not define `rem.s16` of this pair either: it keeps the reading of a 16-bit
+  data path, as for the other signed types and as `DivInt.lean` does for `div`. It claims
+  nothing about the device there, and a proof that holds of the model does not rest on a
+  value the spec leaves to the machine.
 
 What the device gives in all three cases was **observed**, and is not the definition (RTX
 5090, CUDA 13.2, `ptxas -O0` and `-O3` alike, `scripts/probes/rem.py`): where the two
@@ -118,8 +141,14 @@ Random programs are those of `lake exe instrfuzz`, which has the six forms, regi
 the integer and bit-size types of the sizes, components of the `.v4 .u32` register as the
 destination and as the sources (with `.u32` and `.s32`), integer constants as either
 source, a divisor of zero as a constant and in a register, with a signed type a divisor of
--1 (with a dividend that is not the smallest number), and with a signed type a negative odd
-dividend by 2, whose two remainders differ, and guards.
+-1 (with a dividend that is not the smallest number), and with a signed type remainders
+whose two readings differ, and guards. These come from random sources of opposite signs,
+and from a branch of `genRemInt` for them, entered one time in ten with a signed type: one
+of its two arms (a register made negative and odd, by the constant 2) always gives two
+different remainders, -1 and 1; the other (the constant 5 by a register made negative and
+odd) does unless the register is -1 or -5, where both remainders are 0. Nothing in the
+change counts the executed `rem` whose two remainders differ in the gate's run; the manifest
+counts the lines of each arm, which a random constant 2 or 5 can match too.
 
 **A guard that does not hold** is compared with the spec by the probe, and not with the
 model. The random programs have `rem` under a guard, plain and negated, and a program that

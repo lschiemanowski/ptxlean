@@ -249,7 +249,11 @@ def differ (value other : (t : DataType) → BitVec t.width → BitVec t.width �
 results `value` and `other`: where the text determines the result and the two agree, it is
 written; where they differ, a value the oracle chooses among the two is written; by zero a
 value of the type that the oracle chooses is written; the smallest signed number and -1
-have no defined behaviour. -/
+have no defined behaviour. The oracle is asked anew at each execution, so one program can
+get the one candidate once and the other the next time, which a machine with one way of
+rounding does not do: the model admits more executions than such a machine has, never
+fewer, and a statement that needs two such results to agree is not provable
+(`RemInt.lean` says more). -/
 def resultEither (opcode : String)
     (value other : (t : DataType) → BitVec t.width → BitVec t.width → BitVec t.width)
     (t : DataType) (dst : LAtom) (x y : BitVec t.width) : Prog Eff Unit :=
