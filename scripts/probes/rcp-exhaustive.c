@@ -26,13 +26,16 @@
 // minutes.
 //
 // Observed on an RTX 5090 (target sm_120, PTX ISA 9.2, CUDA 13.2), 2026-11-29, with the text
-// handed to the driver: every result is allowed. Of the 2^32 results of `rcp.approx.f32`,
-// 3,711,541,618 are the correctly rounded `1/a`, 192,272,544 the number below it and
-// 374,375,920 the number above it, and 16,777,214 are NaNs for NaNs; of `rcp.approx.ftz.f32`,
-// 3,719,494,994, 188,860,392, 369,834,696 and 16,777,214.
+// handed to the driver: every result is allowed, with the counts below.
 //
-// Observed again with the image of `ptxas -O0`, 2026-12-08: every result is allowed, with
-// the same counts as above for both forms, and every NaN result is `0x7fffffff`. The largest
+// Observed again with the image of `ptxas -O0`, 2026-12-08: every result is allowed. Of the
+// 2^32 results of `rcp.approx.f32`, 3,711,541,618 are the correctly rounded `1/a`,
+// 283,324,232 the number below it in value and 283,324,232 the number above it, and
+// 16,777,214 are NaNs for NaNs; of `rcp.approx.ftz.f32`, 3,719,494,994, 279,347,544,
+// 279,347,544 and 16,777,214. (A first version counted below and above by the encoding,
+// which is in the other order for negative numbers, and printed 192,272,544 and 374,375,920,
+// with `.ftz` 188,860,392 and 369,834,696; the sums are the same. Review round 1.) Every NaN
+// result is `0x7fffffff`. The largest
 // error where the result is a number is 0.984809 units in the last place at `1/a` for
 // `rcp.approx.f32` (a = 0x7e81dfff, whose reciprocal is subnormal: 0x007e26ee), and 0.974873
 // for `rcp.approx.ftz.f32` (a = 0x0081cfff, result 0x7e7c6cf6).
@@ -109,6 +112,13 @@ static int allowed(uint32_t a, uint32_t r, int ftz) {
   return within(a, r);
 }
 
+// The place of an encoding that is not a NaN in the order of the values: the encodings of
+// negative numbers count down from -0 (review round 1: the encodings themselves are in the
+// other order for negative numbers, so "below" and "above" were exchanged there).
+static int64_t ord_of(uint32_t w) {
+  return (w >> 31) ? -(int64_t)(w & 0x7fffffffu) : (int64_t)w;
+}
+
 // The error of a result that is a number, in units in the last place at `1/a`, for `a`
 // finite and not zero.
 static double err_of(uint32_t a, uint32_t r) {
@@ -143,7 +153,8 @@ int main(void) {
   CK(cuInit(0)); CK(cuDeviceGet(&dev, 0)); CK(cuCtxCreate(&ctx, NULL, 0, dev));
   CK(cuModuleLoadData(&mod, image)); CK(cuModuleGetFunction(&fn, mod, "k"));
   CK(cuMemAlloc(&d, chunk * 8));
-  // [form][0: equal to the rounded 1/a, 1: one below, 2: one above, 3: a NaN for a NaN,
+  // [form][0: equal to the rounded 1/a, 1: the number below it (smaller in value), 2: the
+  //        number above it (larger in value), 3: a NaN for a NaN,
   //        4: another allowed result, 5: not allowed]
   uint64_t count[2][6]; memset(count, 0, sizeof count);
   int shown = 0; uint64_t othernan[2] = {0, 0};
@@ -163,8 +174,8 @@ int main(void) {
         if (!ok) cls = 5;
         else if (is_nan(a)) cls = 3;
         else if (r == ref) cls = 0;
-        else if (r + 1 == ref) cls = 1;
-        else if (r == ref + 1) cls = 2;
+        else if (ord_of(r) + 1 == ord_of(ref)) cls = 1;
+        else if (ord_of(r) == ord_of(ref) + 1) cls = 2;
         else cls = 4;
         count[ftz][cls]++;
         if (is_nan(r) && r != 0x7fffffffu) othernan[ftz]++;

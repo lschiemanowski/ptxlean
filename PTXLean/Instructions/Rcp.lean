@@ -15,10 +15,10 @@ rcp.rnd.f64           d, a;  // IEEE 754 compliant rounding
 
 | Form | | How it was checked |
 |---|---|---|
-| `rcp.rnd{.ftz}.f32`: the eight forms with a rounding modifier (`Mode.rounded`) | defined | against an RTX 5090: each form on the same 156 operands (`scripts/probes/rcp.py`), the results recorded in `Tests/Instructions/RcpResults.lean` (2,275 rows for the fourteen forms) and checked there by the kernel; the pilot's table, `Tests/Instructions/RcpVectors.lean` (4,965 operands, six of the eight forms; checked by `Tests/Instructions/RcpGpu.lean`); in random programs (`lake exe instrfuzz`) |
-| `rcp.rnd.f64`: four forms | defined | the same, on 155 double-precision operands; the pilot's table, 2,418 operands |
+| `rcp.rnd{.ftz}.f32`: the eight forms with a rounding modifier (`Mode.rounded`) | defined | against an RTX 5090: each form on the same 156 operands (`scripts/probes/rcp.py`), the results recorded in `Tests/Instructions/RcpResults.lean` (2,271 rows for the fourteen forms) and checked there by the kernel; the pilot's table, `Tests/Instructions/RcpVectors.lean` (4,965 operands, six of the eight forms; checked by `Tests/Instructions/RcpGpu.lean`); in random programs (`lake exe instrfuzz`) |
+| `rcp.rnd.f64`: four forms | defined | the same, on 154 double-precision operands; the pilot's table, 2,418 operands |
 | `rcp.approx{.ftz}.f32`: two forms (`Mode.approx`) | defined, as a set of results | the probe: every result of the device is in the set, on the same 156 operands and the kinds of operand below, recorded as such in `Tests/Instructions/RcpResults.lean`; the pilot's table; all 2^32 operands, by hand (`scripts/probes/rcp-exhaustive.c`); random programs, where the oracle is answered with the device's result |
-| sources: registers of the type or of the bit-size type of its size, components of a vector register, constants `0f`, `0d` and decimal | defined | the probe, for seven forms (both approximate ones, `rcp.rn.f32`, `rcp.rz.ftz.f32`, `rcp.rm.f32`, `rcp.rn.f64`, `rcp.rp.f64`, the last without components); random programs |
+| sources: registers of the type or of the bit-size type of its size, components of a vector register, constants `0f`, `0d` and decimal | defined | the probe, for seven forms (both approximate ones, `rcp.rn.f32`, `rcp.rz.ftz.f32`, `rcp.rm.f32`, `rcp.rn.f64`, `rcp.rp.f64`, the last without components), a component as the source also under a guard that holds and one that does not; random programs (components `.f32` only) |
 | a component of a vector register as destination, without a guard | defined | the probe: `.x` and `.y` of a `.v2`, `.z` and `.w` of a `.v4 .f32`, a NaN result too, each other component starting with a value of its own and keeping it; random programs (`.f32`) |
 | a guard, with a register as destination | defined (the guard is the core's) | the probe, a guard that holds and one that does not, also with the source as destination; random programs |
 | a component of a vector register as destination under a guard | **refused** (`unsupported`): where the guard does not hold the device writes the first component into the second, third or fourth (`docs/deviations.md`, D1); the first keeps its value and is refused with the others | the probe records it, for six forms |
@@ -26,7 +26,7 @@ rcp.rnd.f64           d, a;  // IEEE 754 compliant rounding
 | `rcp.approx.ftz.f64` | **refused** (`unsupported`) | it is section 9.7.3.14, a unit of its own, and not a form of the syntax of this section; the sweep of 9.7.3.13 does not count it |
 | `.approx` with `.f64` but without `.ftz`; neither `.approx` nor a rounding modifier, or both; `.rna`; `.ftz` twice; two rounding modifiers; `.sat`, `.relu`, `.full`, `.cc`; another type | invalid | `ptxas` rejects each |
 | the modifiers in another order than the syntax's, `.approx` or `.rnd`, `.ftz`, the type | invalid (`STRICTER`) | `ptxas` accepts every order tried (`units/9.7.3.13.marks`) |
-| `.approx` twice; `.ftz` with `rcp.rnd.f64`; `.pred` as a modifier; the name of a device function or of the kernel as the source; a single-precision constant (`0f`) for `.f64` | invalid (`STRICTER`) | `ptxas` accepts them; the syntax of the section, 4.5.2 and 6.4.4 do not. The device reads such a constant in `rcp.rnd.f64` as its 32 bits extended with zeros (the probe) |
+| `.approx` twice; `.ftz` with `rcp.rnd.f64`; `.pred` as a modifier; the name of a device function or of the kernel as the source, except in `rcp.{rz,rm,rp}.f64`; a single-precision constant (`0f`) for `.f64` | invalid (`STRICTER`) | `ptxas` accepts them; the syntax of the section, 4.5.2 and 6.4.4 do not. In `rcp.{rz,rm,rp}.f64` `ptxas` rejects a function name as the source ("Call argument 'fn' has illegal state space"); the model says invalid to a function name everywhere. The device reads such a constant in `rcp.rnd.f64` as its 32 bits extended with zeros, also with the sign bit set: `rcp.rn.f64` of `0fc0400000` gives `+Inf`, where a sign extension would give a NaN (the probe, `STRICT_CASES`) |
 | a special register as the source | invalid | the spec says it: special registers are read by `mov` or `cvt`; `ptxas` rejects it |
 | the bit bucket as destination | invalid | `ptxas` is narrower than the text here, and the model follows it |
 
@@ -35,8 +35,13 @@ the exact `1 / a` on the value the encoding stands for (`FVal.div`), rounded onc
 mode the instruction names. That is `value`, a function of the operand. If it is a NaN,
 the oracle chooses which (`Instructions/Floats.lean`). The reciprocal of a number of the
 format is never a tie (it is a midpoint only for a power of two whose reciprocal is half the
-smallest subnormal number, and none is a number of the format); the probe has the operands
-whose reciprocals come nearest a midpoint, and those nearest a number of the format.
+smallest subnormal number, and none is a number of the format). The probe has the operands
+whose reciprocals come nearest a midpoint, and those nearest a number of the format: in
+single precision the eight nearest of each among all 2^23 significands of `[1, 2)` (whose
+reciprocals have the significands of every binade with normal reciprocals) and among all of
+`[2^127, 2^128)` (subnormal reciprocals); in double precision, where a binade has 2^52
+significands, the four nearest of each among the 65,536 significands at either end of
+`[1, 2)` and of `[2^1023, 2^1024)`, which are not the nearest of the binade.
 
 **The table of the section** for the special operands: `-Inf` gives `-0`, `-0` gives
 `-Inf`, `+0` gives `+Inf`, `+Inf` gives `+0`, a NaN a NaN. `FVal.div` has it, and so has
@@ -82,8 +87,9 @@ probe saw where the result is a number is printed by it as an observation. On al
 operands (`scripts/probes/rcp-exhaustive.c`, with and without `.ftz`, the module assembled
 by `ptxas -O0` and loaded as an image, run by hand on 2026-12-08) every result is allowed; of
 the 4,278,190,082 operands that are numbers or infinities or zeros, `rcp.approx.f32` gives
-the correctly rounded reciprocal for 3,711,541,618, the number below it for 192,272,544 and
-the number above it for 374,375,920 (`.ftz`: 3,719,494,994, 188,860,392 and 369,834,696); the
+the correctly rounded reciprocal for 3,711,541,618, the number below it in value for
+283,324,232 and the number above it for 283,324,232 (`.ftz`: 3,719,494,994, 279,347,544 and
+279,347,544); the
 largest error where the result is a number is 0.985 units in the last place at `1/a` (at
 `0x7e81dfff`, whose reciprocal is subnormal), with `.ftz` 0.975 (at `0x0081cfff`). The pilot's
 run, with the text handed to the driver, had the same counts. The model does not have that

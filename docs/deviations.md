@@ -1084,9 +1084,11 @@ example in Lean, and the core rejects the module:
   `.rnd`, `.ftz`, the type (`rcp-modifier-order`, `rcp-type-first`, `rcp-ftz-after-type`,
   `rcp-ftz-before-rounding`, `rcp-rounding-after-type`, `rcp-reversed`,
   `rcp-f64-rounding-after-type`); `.pred` as a modifier (`rcp-pred-modifier`); the name of a
-  device function or of the kernel as the source (`rcp-function`, `rcp-kernel`); and a
+  device function or of the kernel as the source (`rcp-function`, `rcp-kernel`; not in
+  `rcp.{rz,rm,rp}.f64`, where `ptxas` rejects it, `rcp-f64-directed-function`); and a
   single-precision constant for `rcp.rnd.f64`, whose 32 bits the device reads extended with
-  zeros (`rcp-single-constant-f64`; `scripts/probes/rcp.py`, `STRICT_CASES`).
+  zeros, also with the sign bit set (`0fc0400000` gives `+Inf`, not the NaN of a sign
+  extension; `rcp-single-constant-f64`; `scripts/probes/rcp.py`, `STRICT_CASES`).
 
 - `scripts/probes/gating.py`, on versions: `cp.async` with `.shared::cta` under PTX 7.0
   to 7.7, where "support for sub-qualifier `::cta` introduced in PTX ISA version 7.8"

@@ -27,8 +27,10 @@ on the operands of the probe and 20,000 more). The rules taken from the spec:
   where the mode rounds toward zero from there. The reciprocal of a number of the format is
   never a tie (`1/x` is a midpoint only if `x` is a power of two whose reciprocal is half the
   smallest subnormal number, and no number of the format is); the probe has the operands
-  whose reciprocals come nearest to a midpoint, found by a search (`nearest`), and those
-  nearest to a number of the format;
+  whose reciprocals come nearest to a midpoint, and those nearest to a number of the format,
+  found by a search (`nearest`): in single precision over every significand of `[1, 2)` and
+  of `[2^127, 2^128)`, in double precision over the 65,536 at either end of the two binades,
+  which are not the nearest of the binade;
 * the table of the section for the special operands: `-Inf` gives `-0`, `-0` gives `-Inf`,
   `+0` gives `+Inf`, `+Inf` gives `+0`, a NaN a NaN. With a rounding modifier the same, from
   IEEE 754;
@@ -317,25 +319,33 @@ def show(want):
             "approx": lambda: "a result within one unit in the last place"}[want[0]]()
 
 
-def nearest(f, lo, hi, scale, count, to_midpoint):
+def nearest(f, lo, hi, scale):
     """The significands `M` in `[lo, hi)` of the operands `M * scale` whose reciprocals come
-    nearest to a midpoint between two numbers of the format (or to a number of it), the
-    reciprocals lying in one binade where the distance between numbers is `g`: `1/x / g` is
-    `N / M` for the integer `N = 1 / (scale * g)`. Its fractional part is `(N mod M) / M`, and
-    its distance from a half is `|2 (N mod M) - M| / 2M`. The `count` nearest, as bits; exact
-    reciprocals left out (they are among the powers of two)."""
+    nearest to a midpoint between two numbers of the format, and those whose reciprocals come
+    nearest to a number of it, nearest first; the reciprocals lie in one binade where the
+    distance between numbers is `g`: `1/x / g` is `N / M` for the integer `N = 1 / (scale * g)`.
+    Its fractional part is `(N mod M) / M`, its distance from a half `|2 (N mod M) - M| / 2M`,
+    and from an integer `min(N mod M, M - N mod M) / M`. Every `M` of the range is tried; exact
+    reciprocals are left out (they are among the powers of two), and so are those farther than
+    1/128 of a unit from a midpoint or a number, which are not near."""
     g = ulp(f, 1 / ((lo + 1) * scale))
     big = 1 / (scale * g)
     assert big.denominator == 1
     n = big.numerator
-    best = []
+    mids, nums = [], []
     for m in range(lo, hi):
         rem = n % m
         if rem == 0:
             continue
-        best.append(((abs(2 * rem - m) if to_midpoint else min(rem, m - rem)) / m, m))
-    best.sort()
-    return [num(f, m * scale) for _, m in best[:count]]
+        dm = abs(2 * rem - m)
+        if dm * 64 < m:
+            mids.append((dm / m, m))
+        dn = 2 * min(rem, m - rem)
+        if dn * 64 < m:
+            nums.append((dn / m, m))
+    mids.sort()
+    nums.sort()
+    return [m for _, m in mids], [m for _, m in nums]
 
 
 def operands(f):
@@ -354,16 +364,27 @@ def operands(f):
     # Reciprocals nearest a midpoint and nearest a number of the format: operands in [1, 2)
     # (reciprocals in (1/2, 1]); the same scaled into a low and a high binade; operands in
     # [2^emax, 2^(emax+1)), whose reciprocals are subnormal; and negative ones.
-    window = 1 << 16
+    # For single precision every significand of the binade is searched, in [1, 2) (the
+    # reciprocals of every binade whose reciprocals are normal have the same significands) and
+    # in [2^emax, 2^(emax+1)); for double precision, which has 2^52 significands in a binade,
+    # 65,536 at each end of the two.
     lo, hi = 1 << f.m, 1 << (f.m + 1)
-    for to_mid in (True, False):
-        for a, b in [(lo, lo + window), (hi - window, hi)]:
-            for scale, count in [(TWO ** -f.m, 4), (TWO ** (f.emax - f.m), 4)]:
-                ms = nearest(f, a, b, scale, count, to_mid)
-                out += ms
-            out += [x | f.sign for x in nearest(f, a, b, TWO ** -f.m, 1, to_mid)]
-        for scale in [TWO ** (-f.m - 40), TWO ** (40 - f.m)]:
-            out += nearest(f, lo, lo + window, scale, 2, to_mid)
+    window = 1 << 16
+    ranges = [(lo, hi)] if f is F32 else [(lo, lo + window), (hi - window, hi)]
+    count = 8 if f is F32 else 4
+    for a, b in ranges:
+        for scale in [TWO ** -f.m, TWO ** (f.emax - f.m)]:
+            mids, nums = nearest(f, a, b, scale)
+            out += [num(f, m * scale) for m in mids[:count] + nums[:count]]
+            if scale == TWO ** -f.m:
+                # The same significands, negative, and in a low and a high binade.
+                out += [num(f, -m * scale) for m in mids[:1] + nums[:1]]
+                for k in (-40, 40):
+                    out += [num(f, m * scale * TWO ** k) for m in mids[:2] + nums[:2]]
+    if f is F32:
+        # An operand of the review (round 1): its reciprocal is `1/13,264,529` of a unit above
+        # a number of the format.
+        out.append(0x3fca6691)
     # Numbers next to 1 and next to 2, whose reciprocals are just above a power of two or just
     # below; next to the powers of two at the ends.
     u = TWO ** -f.m
@@ -429,9 +450,11 @@ for t, mode, ftz in [("f32", "approx", False), ("f32", "approx", True), ("f32", 
     # Components as the source; `ptxas` takes none in `rcp.{rz,rm,rp}.f64`.
     comps = t == "f32" or mode == "rn"
     if comps:
-        CASES += [case(a=cr(x, "x"), **K), case(a=cr(x, "y"), **K)]
+        CASES += [case(a=cr(x, "x"), **K), case(a=cr(x, "y"), **K),
+                  case(a=cr(x, "y"), guard=True, **K), case(a=cr(x, "y"), guard=False, **K)]
     if t == "f32":
-        CASES += [case(a=cr(x, "z", "v4"), **K), case(a=cr(x, "w", "v4"), **K)]
+        CASES += [case(a=cr(x, "z", "v4"), **K), case(a=cr(x, "w", "v4"), **K),
+                  case(a=cr(x, "w", "v4"), guard=True, **K)]
     # Guards on a register destination; the destination as the source.
     CASES += [case(a=r(x), guard=True, **K), case(a=r(x), guard=False, **K),
               case(a=r(x), dst="same", **K), case(a=r(x), dst="same", guard=True, **K),
@@ -461,7 +484,10 @@ def deviates(k):
 
 # What `ptxas` accepts and the section does not have: a single-precision constant in
 # `rcp.rnd.f64`. The model does not define it (`STRICTER`); the device's reading is recorded.
-STRICT_CASES = [case("f64", m, False, k0f(c)) for m in ROUNDINGS for c in [0x40400000, 0x7f800000]]
+# `0fc0400000` has the sign bit set: extended with zeros it is a positive subnormal double, whose
+# reciprocal is beyond the format; extended with its sign bit it would be a NaN.
+STRICT_CASES = [case("f64", m, False, k0f(c)) for m in ROUNDINGS
+                for c in [0x40400000, 0x7f800000, 0xc0400000]]
 
 
 def strict_reading(k):
