@@ -1,0 +1,33 @@
+# Integer `min` (9.7.1.13). It writes what `min` and `max` (9.7.1.14) share
+# (PTXLean/Instructions/MinMax.lean): the types, the form, its decoder and program, with
+# the direction of the comparison as a parameter.
+definition = PTXLean/Instructions/MinInt.lean
+shares     = PTXLean/Instructions/MinMax.lean
+tests      = Tests/Instructions/MinInt.lean Tests/Instructions/MinIntVectors.lean
+probes     = scripts/probes/min.py
+vectors    = scripts/probes/min-vectors.py
+# The instruction, and then each kind of form the header of MinInt.lean says the random
+# programs have: each of the eight types the fuzzer's module takes (`.u8x4` and `.s8x4`
+# need `sm_120f`, and are run by the probe), `.relu` with `.s32` and with `.s16x2`, before
+# the type and after it, a guard, a component of the vector register as destination and as
+# a source, a constant as a source, and a register of a bit-size type.
+fuzz = ^\s*(@!?\S+ )?min\.(relu\.)?[us](16|32|64|16x2)(\.relu)? %
+fuzz = ^\s*(@!?\S+ )?min\.u16 %
+fuzz = ^\s*(@!?\S+ )?min\.u32 %
+fuzz = ^\s*(@!?\S+ )?min\.u64 %
+fuzz = ^\s*(@!?\S+ )?min\.s16 %
+fuzz = ^\s*(@!?\S+ )?min\.s32 %
+fuzz = ^\s*(@!?\S+ )?min\.s64 %
+fuzz = ^\s*(@!?\S+ )?min\.u16x2 %
+fuzz = ^\s*(@!?\S+ )?min\.s16x2 %
+fuzz = ^\s*(@!?\S+ )?min\.(relu\.s32|s32\.relu) %
+fuzz = ^\s*(@!?\S+ )?min\.(relu\.s16x2|s16x2\.relu) %
+fuzz = ^\s*(@!?\S+ )?min\.relu\.s(32|16x2) %
+fuzz = ^\s*(@!?\S+ )?min\.s(32|16x2)\.relu %
+fuzz = ^\s*@!?\S+ min\.
+fuzz = ^\s*min\.\S+ %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?min\.\S+ %\S+, (\S+, )?%v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?min\.\S+ %\S+, (\S+, )?[-0-9(]
+fuzz = ^\s*(@!?\S+ )?min\.\S+ .*%[bx]
+focus      = minInt
+device     = yes

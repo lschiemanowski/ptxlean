@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov`, integer, floating-point, half-precision and
-mixed-precision `add`, integer `sub` and `mul`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `bra`, `call`, `fma`, `rcp`, and floating-point
+mixed-precision `add`, integer `sub`, `mul` and `min`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `bra`, `call`, `fma`, `rcp`, and floating-point
 and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
 NaNs, infinities and subnormal numbers, loads into wider registers, accesses in every
@@ -381,6 +381,29 @@ def genMadInt (pool : Pool) : Gen Stmt := do
   let c ← if ← chance 1 6 then pure dst.atom else operand dsts
   let mods := if sat then [mode, "sat", typeName t] else [mode, typeName t]
   return ins "mad" mods [dst.atom, a, b, c] (← genGuard pool dst)
+
+/-- Integer `min` (9.7.1.13): the six scalar types, `.u16x2` and `.s16x2`, and `.relu` with
+`.s32` and `.s16x2`, before the type or after it. With a scalar type the sources are
+registers of any integer or bit-size type of the size of the instruction type, components
+of the vector register among them (with `.u32` and `.s32`), and one time in three a
+constant: an edge of a type or any integer, negated at times, of which the instruction
+reads the low bits; with a packed type they are `.b32` registers, and no constant. The
+destination is such a register; one time in six both sources are one operand. `.u8x4` and
+`.s8x4` are not generated: they need a family-specific target, which the module does not
+have (`scripts/probes/min.py` runs them). -/
+def genMinInt (pool : Pool) : Gen Stmt := do
+  let t ← pick [u16, u32, u64, s16, s32, s64, u16x2, s16x2]
+  let relu ← if Instructions.MinMax.types2.contains t then chance 1 2 else pure false
+  let mods ← if relu then (if ← chance 1 2 then pure ["relu", typeName t]
+                           else pure [typeName t, "relu"])
+             else pure [typeName t]
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let operand : Gen Atom := do
+    if t.isScalar && (← chance 1 3) then .imm <$> genInt else (·.atom) <$> pick fits
+  let dst ← pick fits
+  let a ← operand
+  let b ← if ← chance 1 6 then pure a else operand
+  return ins "min" mods [dst.atom, a, b] (← genGuard pool dst)
 
 /-- `and` (9.7.9.1): the four types. The destination and the sources are registers of any
 type of the size of the instruction type, components of the vector register among them
@@ -1129,7 +1152,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("shl", 2, genShl),
     ("shr", 2, genShr),
     ("mulInt", 2, one genMulInt),
-    ("madInt", 2, one genMadInt) ]
+    ("madInt", 2, one genMadInt),
+    ("minInt", 2, one genMinInt) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
