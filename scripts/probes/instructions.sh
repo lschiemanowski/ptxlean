@@ -1373,14 +1373,13 @@ probe fma-rna                      err 'fma.rna.f32 %f, %f, %f, %f;'
 probe fma-ftz                      ok  'fma.rn.ftz.f32 %f, %f, %f, %f;'
 probe fma-sat                      ok  'fma.rn.sat.f32 %f, %f, %f, %f;'
 probe fma-ftz-sat                  ok  'fma.rn.ftz.sat.f32 %f, %f, %f, %f;'
-# modifiers come in any order
+# STRICTER: ptxas takes the modifiers in any order; the syntax has .rnd, .ftz, .sat, the type
 probe fma-order                    ok  'fma.f32.ftz.rn %f, %f, %f, %f;'
 probe fma-ftz-twice                err 'fma.rn.ftz.ftz.f32 %f, %f, %f, %f;'
 # STRICTER
 probe fma-sat-twice                ok  'fma.rn.sat.sat.f32 %f, %f, %f, %f;'
 probe fma-ftz-f64                  err 'fma.rn.ftz.f64 %fd, %fd, %fd, %fd;'
 probe fma-sat-f64                  err 'fma.rn.sat.f64 %fd, %fd, %fd, %fd;'
-# PART
 probe fma-f32x2                    ok  'fma.rn.f32x2 %bd, %bd, %bd, %bd;'
 # PART: half precision (9.7.4.4)
 probe fma-f16                      ok  'fma.rn.f16 %fh, %fh, %fh, %fh;'
@@ -1414,8 +1413,50 @@ probe fma-three-operands           err 'fma.rn.f32 %f, %f, %f;'
 probe fma-five-operands            err 'fma.rn.f32 %f, %f, %f, %f, %f;'
 probe fma-guarded                  ok  '@%p fma.rn.f32 %f, %f, %f, %f;'
 probe fma-component-source         ok  'fma.rn.f32 %f, %vb.x, %vb.y, %f;'
-# PART: not compared with the device (docs/deviations.md, D1 and D2)
 probe fma-component-destination    ok  'fma.rn.f32 %vb.x, %f, %f, %f;'
+probe fma-component-destination-second ok 'fma.rz.ftz.f32 %vb.y, %f, %f, %f;'
+probe fma-v4-component-destination ok  'fma.rp.f32 %vf.w, %vf.z, %f, %vf.x;'
+probe fma-f64-component-destination ok 'fma.rm.f64 %vd.y, %fd, %fd, %fd;'
+# DEVICE: under a guard that does not hold the device writes the first component into the
+# second (D1)
+probe fma-component-destination-guard ok '@%p fma.rn.f32 %vb.y, %f, %f, %f;'
+# DEVICE: refused with the others (D1)
+probe fma-component-destination-guard-first ok '@!%p fma.rn.f32 %vb.x, %f, %f, %f;'
+# DEVICE: (D1)
+probe fma-f64-component-guard      ok  '@%p fma.rz.f64 %vd.y, %fd, %fd, %fd;'
+# DEVICE: `.sat` does not clamp a result written to a component (D2)
+probe fma-sat-component            ok  'fma.rn.sat.f32 %vb.y, %f, %f, %f;'
+# DEVICE: (D2)
+probe fma-sat-component-ftz        ok  'fma.rm.ftz.sat.f32 %vb.x, %f, %f, %f;'
+probe fma-sat-component-source     ok  'fma.rn.sat.f32 %f, %vb.x, %vb.y, %f;'
+
+## fma: the order of the modifiers, and operands ptxas takes beyond the spec
+
+# STRICTER: .sat after the type
+probe fma-sat-after-type           ok  'fma.rn.f32.sat %f, %f, %f, %f;'
+# STRICTER: the rounding modifier after the type
+probe fma-f64-rounding-after-type  ok  'fma.f64.rz %fd, %fd, %fd, %fd;'
+# STRICTER: the rounding modifier after .ftz
+probe fma-ftz-before-rounding      ok  'fma.ftz.rn.f32 %f, %f, %f, %f;'
+# STRICTER: the rounding modifier after .sat
+probe fma-sat-before-rounding      ok  'fma.sat.rz.f32 %f, %f, %f, %f;'
+# STRICTER: .ftz after .sat
+probe fma-sat-before-ftz           ok  'fma.rn.sat.ftz.f32 %f, %f, %f, %f;'
+# STRICTER: the order of the syntax reversed
+probe fma-reversed                 ok  'fma.f32.sat.ftz.rm %f, %f, %f, %f;'
+probe fma-f64-ftz-after-type       err 'fma.rn.f64.ftz %fd, %fd, %fd, %fd;'
+probe fma-no-rounding-f64          err 'fma.f64 %fd, %fd, %fd, %fd;'
+probe fma-cc                       err 'fma.rn.cc.f32 %f, %f, %f, %f;'
+probe fma-satfinite                err 'fma.rn.satfinite.f32 %f, %f, %f, %f;'
+probe fma-f64-decimal-constant     ok  'fma.rm.f64 %fd, 1.5, %fd, 0d3ff0000000000000;'
+probe fma-predicate                err 'fma.rn.f32 %f, %f, %f, %p;'
+# STRICTER: the name of a device function or of the kernel as a source (6.4.4: a function
+# name is an operand of call and mov)
+probe fma-function                 ok  'fma.rn.f32 %f, %f, inc, %f;'
+# STRICTER
+probe fma-kernel                   ok  'fma.rz.f64 %fd, k, %fd, %fd;'
+# STRICTER: `.pred` as a modifier, which the syntax of 9.7.3.6 does not have
+probe fma-pred-modifier            ok  'fma.rn.pred.f32 %f, %f, %f, %f;'
 
 ## fma: the other families (half precision, packed, mixed precision)
 
@@ -1447,15 +1488,36 @@ probe fma-bf16-relu                ok  'fma.rn.relu.bf16 %bh, %bh, %bh, %bh;'
 probe fma-bf16-f16-register        err 'fma.rn.bf16 %bh, %fh, %bh, %bh;'
 # STRICTER: the spec has .rn only
 probe fma-bf16-rz                  ok  'fma.rz.bf16 %bh, %bh, %bh, %bh;'
-# PART
 probe fma-f32x2-ftz                ok  'fma.rz.ftz.f32x2 %bd, %bd, %bd, %bd;'
 probe fma-f32x2-sat                err 'fma.rn.sat.f32x2 %bd, %bd, %bd, %bd;'
 probe fma-f32x2-f64-register       err 'fma.rn.f32x2 %bd, %fd, %bd, %bd;'
 probe fma-f32x2-constant           err 'fma.rn.f32x2 %bd, %bd, 1.0, %bd;'
-# PART
 probe fma-f32x2-component-source   ok  'fma.rn.f32x2 %bd, %vd.x, %vd.y, %bd;'
-# PART
 probe fma-f32x2-component-destination ok 'fma.rn.f32x2 %vd.x, %bd, %bd, %bd;'
+probe fma-f32x2-rm                 ok  'fma.rm.f32x2 %bd, %bd, %bd, %bd;'
+probe fma-f32x2-rp-ftz             ok  'fma.rp.ftz.f32x2 %bd, %bd, %bd, %bd;'
+probe fma-f32x2-guard              ok  '@%p fma.rn.f32x2 %bd, %bd, %bd, %bd;'
+# DEVICE: (D1)
+probe fma-f32x2-component-guard    ok  '@!%p fma.rz.f32x2 %vd.y, %bd, %bd, %vd.x;'
+probe fma-f32x2-no-rounding        err 'fma.ftz.f32x2 %bd, %bd, %bd, %bd;'
+probe fma-f32x2-rounding-twice     err 'fma.rn.rz.f32x2 %bd, %bd, %bd, %bd;'
+probe fma-f32x2-ftz-twice          err 'fma.rn.ftz.ftz.f32x2 %bd, %bd, %bd, %bd;'
+probe fma-f32x2-relu               err 'fma.rn.relu.f32x2 %bd, %bd, %bd, %bd;'
+probe fma-f32x2-u64-register       err 'fma.rn.f32x2 %bd, %bd, %d, %bd;'
+probe fma-f32x2-f32-destination    err 'fma.rn.f32x2 %f, %bd, %bd, %bd;'
+probe fma-f32x2-bucket             err 'fma.rn.f32x2 _, %bd, %bd, %bd;'
+probe fma-f32x2-three-operands     err 'fma.rn.f32x2 %bd, %bd, %bd;'
+probe fma-f32x2-vector             err 'fma.rn.f32x2 %bd, %vd, %bd, %bd;'
+# STRICTER
+probe fma-f32x2-modifier-order     ok  'fma.f32x2.rn %bd, %bd, %bd, %bd;'
+# STRICTER
+probe fma-f32x2-ftz-before-rounding ok 'fma.ftz.rm.f32x2 %bd, %bd, %bd, %bd;'
+# STRICTER
+probe fma-f32x2-reversed           ok  'fma.f32x2.ftz.rp %bd, %bd, %bd, %bd;'
+# STRICTER
+probe fma-f32x2-function           ok  'fma.rn.f32x2 %bd, %bd, %bd, inc;'
+# STRICTER
+probe fma-f32x2-pred-modifier      ok  'fma.rn.f32x2.pred %bd, %bd, %bd, %bd;'
 probe fma-relu-f32                 err 'fma.rn.relu.f32 %f, %f, %f, %f;'
 probe fma-oob-f32                  err 'fma.rn.oob.f32 %f, %f, %f, %f;'
 # PART

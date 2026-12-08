@@ -99,6 +99,7 @@ import Tests.Instructions.Call
 import Tests.Instructions.Fma
 import Tests.Instructions.FmaVectors
 import Tests.Instructions.FmaGpu
+import Tests.Instructions.FmaResults
 import Tests.Instructions.AddVectors
 import Tests.Instructions.AddGpu
 import Tests.Instructions.AddHalfVectors

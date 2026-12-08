@@ -103,6 +103,7 @@ def named : List (Feature × Availability) :=
    (Mul.directedFeature, [since 1 0 (.atLeast 20)]),
    (⟨"fma.f32"⟩, [since 2 0 (.atLeast 20)]),
    (⟨"fma.f64"⟩, [since 1 4 (.atLeast 13)]),
+   (Fma.pairFeature, [since 8 6 (.atLeast 100)]),
    (Rcp.roundedFeature, [since 2 0 (.atLeast 20)]),
    (Rcp.directedFeature, [since 2 0 (.atLeast 20)]),
    (halfFeature, [since 4 2 (.atLeast 53)]),

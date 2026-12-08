@@ -11,7 +11,7 @@ The check of a module with the feature table of the instruction library
 (`Instructions.checkModule`, `PTXLean/Instructions/Features.lean`), on kernels of one
 instruction, under twelve PTX versions and six targets. It is a part of the grid on which
 the check was compared with `ptxas` (`scripts/probes/gating.py`, under the same names:
-eighteen versions and nine targets, 10206 cases, all in agreement but the four noted
+eighteen versions and nine targets, 10368 cases, all in agreement but the four noted
 there; `gating.py --model` repeats the comparison on all of them).
 
 Each example gives, for the versions 6.3, 6.4, 7.0, 7.5, 7.6, 7.8, 8.0, 8.1, 8.3, 8.6, 8.8
@@ -64,7 +64,7 @@ example : ([Szext.feature, Shf.feature, Vote.feature, Vote.removedFeature, Vote.
       Bar.feature, Bar.countFeature, Bar.barrierFeature, Bar.ctaFeature, CpAsync.feature,
       CpAsync.ctaFeature, Atom.feature, Atom.wideFeature, Atom.scopeFeature, Atom.semFeature,
       Add.satU32Feature, Addc.wideFeature, Subc.wideFeature, AddFloat.directedFeature,
-      AddFloat.pairFeature,
+      AddFloat.pairFeature, Fma.pairFeature,
       Mul.directedFeature, Rcp.roundedFeature, Rcp.directedFeature, halfFeature,
       AddHalf.bf16Feature, AddHalf.bf16x2Feature, MulHalf.bf16Feature, MulHalf.bf16x2Feature,
       AddMixed.feature f16, AddMixed.feature bf16, weakFeature, genericFeature,
@@ -119,6 +119,10 @@ example : rows (ins "add" ["s32"] [.atom (.ident "%s"), .atom (.ident "%s"), .at
 -- add-f32x2: `add.rn.f32x2 %bd, %bd, %bd;`, from PTX 8.6 on `sm_100` and higher; 8.6 has
 -- no target above `sm_100`.
 example : rows (ins "add" ["rn", "f32x2"] [.atom (.ident "%bd"), .atom (.ident "%bd"), .atom (.ident "%bd")])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000100, 0b000111, 0b000111] := by decide +kernel
+-- fma-f32x2: `fma.rn.f32x2 %bd, %bd, %bd, %bd;`, as `add.f32x2`: from PTX 8.6 on `sm_100` and
+-- higher.
+example : rows (ins "fma" ["rn", "f32x2"] [.atom (.ident "%bd"), .atom (.ident "%bd"), .atom (.ident "%bd"), .atom (.ident "%bd")])
     = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000100, 0b000111, 0b000111] := by decide +kernel
 -- cvt: `cvt.u64.u32 %d, %r;`
 example : rows (ins "cvt" ["u64", "u32"] [.atom (.ident "%d"), .atom (.ident "%r")])

@@ -1065,10 +1065,15 @@ def genSetp (pool : Pool) : Gen Stmt := do
 uses it. -/
 def nanPred : String := "%nanp"
 
-/-- A fused multiply-add: single or double precision, any rounding mode, `.ftz` and `.sat`
-in single precision, registers and constants as sources. The operands are whatever bits
-the registers hold, so NaNs, infinities and subnormal numbers come up through the
-constants at the edges.
+/-- A fused multiply-add (9.7.3.6): `.f32` (one time in two), `.f64` and `.f32x2`, with each
+rounding modifier, `.ftz` one time in two (single precision) and `.sat` one time in three
+(`.f32`). The operands are registers of the type or of the bit-size type of its size; with
+`.f32` also components of the vector register, as sources and as destination; with the
+scalar types a source is a constant one time in four. A component as destination gets no
+guard and no `.sat`: those forms are not defined (`docs/deviations.md`, D1 and D2).
+`.f32x2` takes `.b64` registers and no constant. The operands are whatever bits the
+registers hold, so NaNs, infinities and subnormal numbers come up through the constants at
+the edges.
 
 After a double-precision `fma` come two instructions that replace a NaN in the destination
 by one fixed NaN (`setp.nan` and a guarded `mov`). Which NaN such an `fma` returns the
@@ -1076,17 +1081,20 @@ model leaves to the oracle, and the device has more than one answer: at run time
 of one operand, another where the assembler evaluates the instruction itself
 (`scripts/probes/fma-nan.ptx`). With the NaN replaced at once, that choice never shows,
 and model and device are compared bit for bit as everywhere else; that the result is a
-NaN is still compared. -/
+NaN is still compared. A single-precision NaN, also in a component and in each element of
+`.f32x2`, is `0x7fffffff` on the device (`scripts/probes/fma.py`), and the harness answers
+the oracle with it. -/
 def genFma (pool : Pool) : Gen (List Stmt) := do
-  let t ← pick [f32, f64]
-  let fits := pool.places.filter fun p => t.accepts p.type && !isComponent p
+  -- `.f32` has sixteen of the twenty-eight forms, so it is chosen one time in two.
+  let t ← pick [f32, f32, f64, f32x2]
+  let fits := pool.places.filter fun p => t.accepts p.type && (t == f32 || !isComponent p)
   if fits.isEmpty then return [← genMov pool]
   let operand : Gen Atom := do
-    if ← chance 3 4 then (·.atom) <$> pick fits else .imm <$> genImm t
+    if t != f32x2 && (← chance 1 4) then .imm <$> genImm t else (·.atom) <$> pick fits
   let dst ← pick fits
   let rnd ← pick ["rn", "rz", "rm", "rp"]
-  let ftz ← if t == f32 then chance 1 3 else pure false
-  let sat ← if t == f32 then chance 1 4 else pure false
+  let ftz ← if t != f64 then chance 1 2 else pure false
+  let sat ← if t == f32 && !isComponent dst then chance 1 3 else pure false
   let mods := [rnd] ++ (if ftz then ["ftz"] else []) ++ (if sat then ["sat"] else []) ++ [typeName t]
   let fma := ins "fma" mods [dst.atom, ← operand, ← operand, ← operand] (← genGuard pool dst)
   if t == f64 then
@@ -1813,9 +1821,9 @@ def halfFits (fmt : FloatFormat) (vs : List FVal) (v : Nat) : Bool :=
     | some e => e == c
     | none   => x.isNaN && fmt.isNaNCode c
 
-/-- What the device writes for the values of the two elements of `add.f32x2`: in each
-element the encoding of the value, and `0x7fffffff` where the value is a NaN
-(`scripts/probes/add-float.py`). The model asks the oracle for this if an element is a NaN,
+/-- What the device writes for the values of the two elements of `add.f32x2` and of
+`fma.f32x2`: in each element the encoding of the value, and `0x7fffffff` where the value is
+a NaN (`scripts/probes/add-float.py`, `scripts/probes/fma.py`). The model asks the oracle for this if an element is a NaN,
 and says of that element only that it is a NaN. -/
 def pairWord (vs : List FVal) : Nat :=
   vs.zipIdx.foldl (init := 0) fun acc (v, i) =>
@@ -1859,7 +1867,7 @@ structure Replay where
   allocated, holding zeros (`Step.frameAnswers`). A function does not read a variable
   before it has written it, and does not look at an address, so the choice does not show.
 * At an `fma` it says which NaN the result is, if it is one: the one the device gives
-  (`deviceNaN`). At a floating-point or mixed-precision `add` and at a rounded `rcp` it
+  (`deviceNaN`; for `.f32x2` `0x7fffffff` in an element that is a NaN, `pairWord`). At a floating-point or mixed-precision `add` and at a rounded `rcp` it
   says a fixed NaN, which the program replaces in the next instruction.
 * At an approximate instruction it says the next entry of the log of the device, and the
   step is refused if the model does not allow that result.
@@ -1907,6 +1915,11 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
       | .ok (fn, _) => step s (Step.frameAnswers m t fn) r
       | .error _    => step s [] r
     | .fma f  => step s [deviceNaN f.t (read f.t f.a) (read f.t f.b) (read f.t f.c)] r
+    | .fmaPair f =>
+      -- In each element the device's single-precision NaN, `0x7fffffff`
+      -- (`scripts/probes/fma.py`).
+      step s [pairWord (Instructions.Fma.pairValues f (BitVec.ofNat _ (read .f32x2 f.a))
+        (BitVec.ofNat _ (read .f32x2 f.b)) (BitVec.ofNat _ (read .f32x2 f.c)))] r
     | .addFloat f =>
       -- A NaN result of an `add` with a rounding modifier is replaced at once
       -- (`genAddFloat`), so any NaN will do as the answer; in a component of the vector

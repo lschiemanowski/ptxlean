@@ -68,9 +68,10 @@ example : verdict (ins "fma" ["rn", "sat", "f32"] [r "%f", r "%f", r "%f", r "%f
 -- fma-ftz-sat
 example : verdict (ins "fma" ["rn", "ftz", "sat", "f32"] [r "%f", r "%f", r "%f", r "%f"])
     = .accepted := by decide +kernel
--- fma-order: modifiers come in any order
+-- fma-order: STRICTER: `ptxas` takes the modifiers in any order; the syntax has `.rnd`,
+-- `.ftz`, `.sat`, the type
 example : verdict (ins "fma" ["f32", "ftz", "rn"] [r "%f", r "%f", r "%f", r "%f"])
-    = .accepted := by decide +kernel
+    = .invalid := by decide +kernel
 -- fma-ftz-twice
 example : verdict (ins "fma" ["rn", "ftz", "ftz", "f32"] [r "%f", r "%f", r "%f", r "%f"])
     = .invalid := by decide +kernel
@@ -83,9 +84,9 @@ example : verdict (ins "fma" ["rn", "ftz", "f64"] [r "%fd", r "%fd", r "%fd", r 
 -- fma-sat-f64
 example : verdict (ins "fma" ["rn", "sat", "f64"] [r "%fd", r "%fd", r "%fd", r "%fd"])
     = .invalid := by decide +kernel
--- fma-f32x2: PART
+-- fma-f32x2
 example : verdict (ins "fma" ["rn", "f32x2"] [r "%bd", r "%bd", r "%bd", r "%bd"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- fma-f16: PART: half precision (9.7.4.4)
 example : verdict (ins "fma" ["rn", "f16"] [r "%fh", r "%fh", r "%fh", r "%fh"])
     = .undefined := by decide +kernel
@@ -160,9 +161,86 @@ example : verdict (ins "fma" ["rn", "f32"] [r "%f", r "%f", r "%f", r "%f"] (gd 
 -- fma-component-source
 example : verdict (ins "fma" ["rn", "f32"] [r "%f", sel "%vb" 0, sel "%vb" 1, r "%f"])
     = .accepted := by decide +kernel
--- fma-component-destination: PART: not compared with the device (docs/deviations.md, D1 and D2)
+-- fma-component-destination
 example : verdict (ins "fma" ["rn", "f32"] [sel "%vb" 0, r "%f", r "%f", r "%f"])
+    = .accepted := by decide +kernel
+-- fma-component-destination-second
+example : verdict (ins "fma" ["rz", "ftz", "f32"] [sel "%vb" 1, r "%f", r "%f", r "%f"])
+    = .accepted := by decide +kernel
+-- fma-v4-component-destination
+example : verdict (ins "fma" ["rp", "f32"] [sel "%vf" 3, sel "%vf" 2, r "%f", sel "%vf" 0])
+    = .accepted := by decide +kernel
+-- fma-f64-component-destination
+example : verdict (ins "fma" ["rm", "f64"] [sel "%vd" 1, r "%fd", r "%fd", r "%fd"])
+    = .accepted := by decide +kernel
+-- fma-component-destination-guard: DEVICE: under a guard that does not hold the device
+-- writes the first component into the second (D1)
+example : verdict (ins "fma" ["rn", "f32"] [sel "%vb" 1, r "%f", r "%f", r "%f"] (gd "%p"))
     = .undefined := by decide +kernel
+-- fma-component-destination-guard-first: DEVICE: refused with the others (D1)
+example : verdict (ins "fma" ["rn", "f32"] [sel "%vb" 0, r "%f", r "%f", r "%f"] (gd "%p" true))
+    = .undefined := by decide +kernel
+-- fma-f64-component-guard: DEVICE (D1)
+example : verdict (ins "fma" ["rz", "f64"] [sel "%vd" 1, r "%fd", r "%fd", r "%fd"] (gd "%p"))
+    = .undefined := by decide +kernel
+-- fma-sat-component: DEVICE: `.sat` does not clamp a result written to a component (D2)
+example : verdict (ins "fma" ["rn", "sat", "f32"] [sel "%vb" 1, r "%f", r "%f", r "%f"])
+    = .undefined := by decide +kernel
+-- fma-sat-component-ftz: DEVICE (D2)
+example : verdict (ins "fma" ["rm", "ftz", "sat", "f32"] [sel "%vb" 0, r "%f", r "%f", r "%f"])
+    = .undefined := by decide +kernel
+-- fma-sat-component-source
+example : verdict (ins "fma" ["rn", "sat", "f32"] [r "%f", sel "%vb" 0, sel "%vb" 1, r "%f"])
+    = .accepted := by decide +kernel
+
+/-! ### Fma: the order of the modifiers, and operands `ptxas` takes beyond the spec -/
+
+-- fma-sat-after-type: STRICTER: `.sat` after the type
+example : verdict (ins "fma" ["rn", "f32", "sat"] [r "%f", r "%f", r "%f", r "%f"])
+    = .invalid := by decide +kernel
+-- fma-f64-rounding-after-type: STRICTER: the rounding modifier after the type
+example : verdict (ins "fma" ["f64", "rz"] [r "%fd", r "%fd", r "%fd", r "%fd"])
+    = .invalid := by decide +kernel
+-- fma-ftz-before-rounding: STRICTER: the rounding modifier after `.ftz`
+example : verdict (ins "fma" ["ftz", "rn", "f32"] [r "%f", r "%f", r "%f", r "%f"])
+    = .invalid := by decide +kernel
+-- fma-sat-before-rounding: STRICTER: the rounding modifier after `.sat`
+example : verdict (ins "fma" ["sat", "rz", "f32"] [r "%f", r "%f", r "%f", r "%f"])
+    = .invalid := by decide +kernel
+-- fma-sat-before-ftz: STRICTER: `.ftz` after `.sat`
+example : verdict (ins "fma" ["rn", "sat", "ftz", "f32"] [r "%f", r "%f", r "%f", r "%f"])
+    = .invalid := by decide +kernel
+-- fma-reversed: STRICTER: the order of the syntax reversed
+example : verdict (ins "fma" ["f32", "sat", "ftz", "rm"] [r "%f", r "%f", r "%f", r "%f"])
+    = .invalid := by decide +kernel
+-- fma-f64-ftz-after-type
+example : verdict (ins "fma" ["rn", "f64", "ftz"] [r "%fd", r "%fd", r "%fd", r "%fd"])
+    = .invalid := by decide +kernel
+-- fma-no-rounding-f64
+example : verdict (ins "fma" ["f64"] [r "%fd", r "%fd", r "%fd", r "%fd"])
+    = .invalid := by decide +kernel
+-- fma-cc
+example : verdict (ins "fma" ["rn", "cc", "f32"] [r "%f", r "%f", r "%f", r "%f"])
+    = .invalid := by decide +kernel
+-- fma-satfinite
+example : verdict (ins "fma" ["rn", "satfinite", "f32"] [r "%f", r "%f", r "%f", r "%f"])
+    = .invalid := by decide +kernel
+-- fma-f64-decimal-constant
+example : verdict (ins "fma" ["rm", "f64"] [r "%fd", dec (3/2), r "%fd", .const (.f64Bits 0x3ff0000000000000)])
+    = .accepted := by decide +kernel
+-- fma-predicate
+example : verdict (ins "fma" ["rn", "f32"] [r "%f", r "%f", r "%f", r "%p"])
+    = .invalid := by decide +kernel
+-- fma-function: STRICTER: the name of a device function as a source; the spec has it in
+-- `call` and `mov` (6.4.4)
+example : verdict (ins "fma" ["rn", "f32"] [r "%f", r "%f", r "inc", r "%f"])
+    = .invalid := by decide +kernel
+-- fma-kernel: STRICTER: the name of the kernel
+example : verdict (ins "fma" ["rz", "f64"] [r "%fd", r "k", r "%fd", r "%fd"])
+    = .invalid := by decide +kernel
+-- fma-pred-modifier: STRICTER: `.pred` as a modifier, which the syntax does not have
+example : verdict (ins "fma" ["rn", "pred", "f32"] [r "%f", r "%f", r "%f", r "%f"])
+    = .invalid := by decide +kernel
 
 /-! ### Fma: the other families (half precision, packed, mixed precision)
 
@@ -224,9 +302,9 @@ example : verdict (ins "fma" ["rn", "bf16"] [r "%bh", r "%fh", r "%bh", r "%bh"]
 -- fma-bf16-rz: STRICTER: the spec has `.rn` only
 example : verdict (ins "fma" ["rz", "bf16"] [r "%bh", r "%bh", r "%bh", r "%bh"])
     = .invalid := by decide +kernel
--- fma-f32x2-ftz: PART
+-- fma-f32x2-ftz
 example : verdict (ins "fma" ["rz", "ftz", "f32x2"] [r "%bd", r "%bd", r "%bd", r "%bd"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- fma-f32x2-sat
 example : verdict (ins "fma" ["rn", "sat", "f32x2"] [r "%bd", r "%bd", r "%bd", r "%bd"])
     = .invalid := by decide +kernel
@@ -236,12 +314,66 @@ example : verdict (ins "fma" ["rn", "f32x2"] [r "%bd", r "%fd", r "%bd", r "%bd"
 -- fma-f32x2-constant
 example : verdict (ins "fma" ["rn", "f32x2"] [r "%bd", r "%bd", dec 1.0, r "%bd"])
     = .invalid := by decide +kernel
--- fma-f32x2-component-source: PART
+-- fma-f32x2-component-source
 example : verdict (ins "fma" ["rn", "f32x2"] [r "%bd", sel "%vd" 0, sel "%vd" 1, r "%bd"])
-    = .undefined := by decide +kernel
--- fma-f32x2-component-destination: PART
+    = .accepted := by decide +kernel
+-- fma-f32x2-component-destination
 example : verdict (ins "fma" ["rn", "f32x2"] [sel "%vd" 0, r "%bd", r "%bd", r "%bd"])
+    = .accepted := by decide +kernel
+-- fma-f32x2-rm
+example : verdict (ins "fma" ["rm", "f32x2"] [r "%bd", r "%bd", r "%bd", r "%bd"])
+    = .accepted := by decide +kernel
+-- fma-f32x2-rp-ftz
+example : verdict (ins "fma" ["rp", "ftz", "f32x2"] [r "%bd", r "%bd", r "%bd", r "%bd"])
+    = .accepted := by decide +kernel
+-- fma-f32x2-guard
+example : verdict (ins "fma" ["rn", "f32x2"] [r "%bd", r "%bd", r "%bd", r "%bd"] (gd "%p"))
+    = .accepted := by decide +kernel
+-- fma-f32x2-component-guard: DEVICE (D1)
+example : verdict (ins "fma" ["rz", "f32x2"] [sel "%vd" 1, r "%bd", r "%bd", sel "%vd" 0] (gd "%p" true))
     = .undefined := by decide +kernel
+-- fma-f32x2-no-rounding
+example : verdict (ins "fma" ["ftz", "f32x2"] [r "%bd", r "%bd", r "%bd", r "%bd"])
+    = .invalid := by decide +kernel
+-- fma-f32x2-rounding-twice
+example : verdict (ins "fma" ["rn", "rz", "f32x2"] [r "%bd", r "%bd", r "%bd", r "%bd"])
+    = .invalid := by decide +kernel
+-- fma-f32x2-ftz-twice
+example : verdict (ins "fma" ["rn", "ftz", "ftz", "f32x2"] [r "%bd", r "%bd", r "%bd", r "%bd"])
+    = .invalid := by decide +kernel
+-- fma-f32x2-relu
+example : verdict (ins "fma" ["rn", "relu", "f32x2"] [r "%bd", r "%bd", r "%bd", r "%bd"])
+    = .invalid := by decide +kernel
+-- fma-f32x2-u64-register
+example : verdict (ins "fma" ["rn", "f32x2"] [r "%bd", r "%bd", r "%d", r "%bd"])
+    = .invalid := by decide +kernel
+-- fma-f32x2-f32-destination
+example : verdict (ins "fma" ["rn", "f32x2"] [r "%f", r "%bd", r "%bd", r "%bd"])
+    = .invalid := by decide +kernel
+-- fma-f32x2-bucket
+example : verdict (ins "fma" ["rn", "f32x2"] [.atom .bucket, r "%bd", r "%bd", r "%bd"])
+    = .invalid := by decide +kernel
+-- fma-f32x2-three-operands
+example : verdict (ins "fma" ["rn", "f32x2"] [r "%bd", r "%bd", r "%bd"])
+    = .invalid := by decide +kernel
+-- fma-f32x2-vector
+example : verdict (ins "fma" ["rn", "f32x2"] [r "%bd", r "%vd", r "%bd", r "%bd"])
+    = .invalid := by decide +kernel
+-- fma-f32x2-modifier-order: STRICTER
+example : verdict (ins "fma" ["f32x2", "rn"] [r "%bd", r "%bd", r "%bd", r "%bd"])
+    = .invalid := by decide +kernel
+-- fma-f32x2-ftz-before-rounding: STRICTER
+example : verdict (ins "fma" ["ftz", "rm", "f32x2"] [r "%bd", r "%bd", r "%bd", r "%bd"])
+    = .invalid := by decide +kernel
+-- fma-f32x2-reversed: STRICTER
+example : verdict (ins "fma" ["f32x2", "ftz", "rp"] [r "%bd", r "%bd", r "%bd", r "%bd"])
+    = .invalid := by decide +kernel
+-- fma-f32x2-function: STRICTER
+example : verdict (ins "fma" ["rn", "f32x2"] [r "%bd", r "%bd", r "%bd", r "inc"])
+    = .invalid := by decide +kernel
+-- fma-f32x2-pred-modifier: STRICTER
+example : verdict (ins "fma" ["rn", "f32x2", "pred"] [r "%bd", r "%bd", r "%bd", r "%bd"])
+    = .invalid := by decide +kernel
 -- fma-relu-f32
 example : verdict (ins "fma" ["rn", "relu", "f32"] [r "%f", r "%f", r "%f", r "%f"])
     = .invalid := by decide +kernel
@@ -496,6 +628,41 @@ example : [double .rn 0x7ff8000000000001 0x3ff0000000000000 0x3ff0000000000000,
     double .rn 0x0000000000000000 0x7ff0000000000000 0x7ff8000000000003]
   = List.replicate 10 none := by
   decide +kernel
+
+/-! ### What `fma.f32x2` computes
+
+Each element is the single-precision `fma` of its three elements, element 0 in the low 32
+bits. The operands and the results are cases of `scripts/probes/fma.py`, as an RTX 5090
+gave them (the first is the example of the section, `fma.rp.ftz.f32x2`); `none` is a NaN,
+which the oracle chooses for its element, and the device has `0x7fffffff` there. -/
+
+open PTX.Instructions in
+/-- The encodings of the two elements of `fma.rnd{.ftz}.f32x2` of three 64-bit operands;
+`none` for a NaN. -/
+def pair (rnd : RoundingMode) (ftz : Bool) (a b c : Nat) : List (Option Nat) :=
+  (Fma.pairValues ⟨rnd, ftz, .bucket, .bucket, .bucket, .bucket⟩ (BitVec.ofNat 64 a)
+      (BitVec.ofNat 64 b) (BitVec.ofNat 64 c)).map fun v =>
+    match v with
+    | .nan => none
+    | v    => FloatFormat.binary32.encode? v
+
+-- Element 0: `(1 + 2^-23)^2 - (1 + 2^-22)` is `2^-46`, which a product rounded first loses;
+-- element 1: subnormal inputs flushed, `+0 + -0` rounded upward is `+0`.
+example : pair .rp true 0x000000053f800001 0x3f8000003f800001 0x80000001bf800002
+    = [some 0x28800000, some 0x00000000] := by decide +kernel
+-- A NaN in one element and a number in the other, each way round.
+example : pair .rn false 0x7fc000003f800001 0x7f8000003f800001 0x00000000bf800002
+    = [some 0x28800000, none] := by decide +kernel
+example : pair .rz false 0x3f80000100000000 0x3f7ffffe7f800000 0xbf8000007f800001
+    = [none, some 0xa8800000] := by decide +kernel
+example : pair .rm true 0x7f8000007f7fffff 0x3f8000003f800000 0x7fc1234573000000
+    = [some 0x7f7fffff, none] := by decide +kernel
+-- Pseudo-random bits in one element; in the other of the second, infinity times the
+-- smallest subnormal number, without `.ftz`.
+example : pair .rn true 0x23795a2cc0400000 0x4d0084507e7fffff 0xb0fa5bef80000001
+    = [some 0xff3fffff, some 0xa58a9120] := by decide +kernel
+example : pair .rp false 0x7f8000009d1ca819 0x000000012f537d45 0x0000000008217271
+    = [some 0x8d0142d8, some 0x7f800000] := by decide +kernel
 
 /-! ### A NaN result: the oracle chooses
 
