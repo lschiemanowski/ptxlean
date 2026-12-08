@@ -48,7 +48,7 @@ What the device gives there was **observed**, and is not the definition (RTX 509
 for each of the six types and every dividend that was run, also a negative one with a
 signed type (so -1 whatever the sign); and the smallest signed number divided by -1 gives
 the smallest signed number, the low `n` bits of `2^(n-1)`. Both from registers and from
-constants, a constant divisor of zero too (`div.s32 d, a, 0` and `div.u64 d, 7, 0`; `ptxas`
+constants, a constant divisor of zero too (`div.s32 d, a, 0` and `div.u64 d, 3, 0`; `ptxas`
 assembles them without a word, with the optimizer and without). The random programs teach
 these two answers to the oracle (`Harness/InstrFuzz.lean`, `divAnswer`), so that a program
 with a division by zero or by the overflowing pair is compared bit for bit; what they show

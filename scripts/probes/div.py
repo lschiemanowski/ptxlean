@@ -295,7 +295,15 @@ CASES += [case("s32", r(0xFFFFFF85), r(0x0000000A))]
 CASES = list({name(k): k for k in reversed(CASES)}.values())[::-1]
 
 # name -> (what the device gives, the entry of docs/deviations.md)
-DEVIATES = {}
+DEVIATES = {
+    # D1: under a guard that is false, the second component of a `.v2` register gets the
+    # value of the first. The first component keeps its value, as the spec says. With a
+    # 64-bit type a component is no operand for `ptxas`, so the case is not there.
+    'div.u16 0xf00d by 0x2b5 to a component under a false guard': (0x1111, "D1"),
+    'div.u32 0xcafef00d by 0x2b5 to a component under a false guard': (0x11111111, "D1"),
+    'div.s16 0xf00d by 0x2b5 to a component under a false guard': (0x1111, "D1"),
+    'div.s32 0xcafef00d by 0x2b5 to a component under a false guard': (0x11111111, "D1"),
+}
 
 
 def kernel(cases):
