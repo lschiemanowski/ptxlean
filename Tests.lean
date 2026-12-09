@@ -114,6 +114,8 @@ import Tests.Instructions.Setp
 import Tests.Instructions.SetpVectors
 import Tests.Instructions.Selp
 import Tests.Instructions.SelpVectors
+import Tests.Instructions.Slct
+import Tests.Instructions.SlctVectors
 import Tests.Instructions.Call
 import Tests.Instructions.Fma
 import Tests.Instructions.FmaVectors

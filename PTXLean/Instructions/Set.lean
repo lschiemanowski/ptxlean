@@ -52,6 +52,7 @@ public import PTXLean.Instructions.Bra
 public import PTXLean.Instructions.SetCompare
 public import PTXLean.Instructions.Setp
 public import PTXLean.Instructions.Selp
+public import PTXLean.Instructions.Slct
 public import PTXLean.Instructions.Call
 public import PTXLean.Instructions.Fma
 public import PTXLean.Instructions.DivFloat
@@ -76,7 +77,7 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfe` (9.7.1.20), `testp` (9.7.3.1), `copysign` (9.7.3.2), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `mad` (9.7.3.7), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), floating-point `min` (9.7.3.11), floating-point `max` (9.7.3.12), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `ex2` (9.7.3.21), `tanh` (9.7.3.22), `set` (9.7.7.1, `SetCompare.lean`; its packed types from the spec only), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfe` (9.7.1.20), `testp` (9.7.3.1), `copysign` (9.7.3.2), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `mad` (9.7.3.7), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), floating-point `min` (9.7.3.11), floating-point `max` (9.7.3.12), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `ex2` (9.7.3.21), `tanh` (9.7.3.22), `set` (9.7.7.1, `SetCompare.lean`; its packed types from the spec only), `selp` (9.7.7.3), `slct` (9.7.7.4), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `rcp`, `shfl.sync`, `mma.sync` with integer
@@ -175,6 +176,7 @@ inductive Form where
   | setPacked (f : SetCompare.Packed)
   | setp (f : Setp.Form)
   | selp (f : Selp.Form)
+  | slct (f : Slct.Form)
   | and (f : And.Form)
   | or (f : Or.Form)
   | xor (f : Xor.Form)
@@ -259,6 +261,7 @@ def Form.typed : Form → Bool
   | .setPacked f => f.typed
   | .setp f => f.typed
   | .selp f => f.typed
+  | .slct f => f.typed
   | .and f => f.typed
   | .or f => f.typed
   | .xor f => f.typed
@@ -438,6 +441,7 @@ def entries : List Entry :=
     .of (·.opcode == "set") SetCompare.decode .setCmp (fun h => SetCompare.typed_of_decode h),
     .of (·.opcode == "setp") Setp.decode .setp (fun h => Setp.typed_of_decode h),
     .of (·.opcode == "selp") Selp.decode .selp (fun h => Selp.typed_of_decode h),
+    .of (·.opcode == "slct") Slct.decode .slct (fun h => Slct.typed_of_decode h),
     -- 9.7.9: logic and shift.
     .of (·.opcode == "and") And.decode .and (fun h => And.typed_of_decode h),
     .of (·.opcode == "or") Or.decode .or (fun h => Or.typed_of_decode h),
@@ -553,6 +557,7 @@ def features : Form → List Feature
   | .setPacked f => SetCompare.packedFeatures f
   | .setp f => Setp.features f
   | .selp f => Selp.features f
+  | .slct f => Slct.features f
   | .and f => And.features f
   | .or f => Or.features f
   | .xor f => Xor.features f
@@ -637,6 +642,7 @@ def exec : Form → Prog Eff Control
   | .setPacked f => SetCompare.execPacked f
   | .setp f => Setp.exec f
   | .selp f => Selp.exec f
+  | .slct f => Slct.exec f
   | .and f => And.exec f
   | .or f => Or.exec f
   | .xor f => Xor.exec f

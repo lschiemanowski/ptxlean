@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov`, integer, floating-point, half-precision and
-mixed-precision `add`, integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `selp`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
+mixed-precision `add`, integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `selp`, `slct`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
 `abs`, floating-point `neg`, floating-point `min` and `max`,
 and floating-point and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
@@ -1038,6 +1038,39 @@ def genSelp (pool : Pool) : Gen Stmt := do
   let c : Atom ← if ← chance 2 3 then (·.atom) <$> pick pool.preds else .imm <$> genImm pred
   return ins "selp" [typeName t] [dst.atom, a, b, c] (← genGuard pool dst)
 
+/-- `slct` (9.7.7.4): the eleven `.dtype` with `.s32`, `.f32` and `.ftz .f32`. The
+destination and the sources `a` and `b` are registers of a type `.dtype` takes, components
+of the vector register among them; a source is a constant one time in three, as with
+`selp`. `c` is a register of a type the second type takes two times in three (components
+among them), and else a constant: an integer with `.s32`, its edges among them; with
+`.f32` the edges of single precision, the negative subnormal numbers nearest and farthest
+from zero, and at times a double, which is rounded. -/
+def genSlct (pool : Pool) : Gen Stmt := do
+  let t ← pick Instructions.Slct.types
+  let ct ← pick Instructions.Slct.ctypes
+  let ftz ← if ct == f32 then chance 1 2 else pure false
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let cfits := pool.places.filter fun p => ct.accepts p.type
+  let const : Gen ConstExpr := do
+    if t == b32 && (← chance 1 5) then
+      return .f32Bits (BitVec.ofNat 32 (← if ← chance 1 2 then pick edges32 else rand (2 ^ 32)))
+    else if t == b64 && (← chance 1 5) then
+      return .f64Bits (BitVec.ofNat 64 (← if ← chance 1 2 then pick edges64 else rand (2 ^ 64)))
+    else genImm t
+  let operand : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> const
+  let dst ← pick fits
+  let a ← operand
+  let b ← operand
+  let c : Atom ←
+    if ← chance 2 3 then (·.atom) <$> pick cfits
+    else if ct == f32 && (← chance 1 3) then
+      pure (.imm (.f32Bits (BitVec.ofNat 32 (← pick [0x80000001, 0x807fffff, 0xff800001,
+        0xffbfffff, 0x80000000, 0x7fbfffff]))))
+    else .imm <$> genImm ct
+  let mods := (if ftz then ["ftz"] else []) ++ [typeName t, typeName ct]
+  return ins "slct" mods [dst.atom, a, b, c] (← genGuard pool dst)
+
 /-- `cvt` between two integer types: the registers as wide as the types or wider, a
 special register or a constant as the source at times, and `.sat` where it is allowed. -/
 def genCvt (pool : Pool) : Gen Stmt := do
@@ -1984,7 +2017,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("ex2", 2, genEx2),
     ("copysign", 2, one genCopySign),
     ("madFloat", 2, genMadFloat),
-    ("tanh", 2, genTanh) ]
+    ("tanh", 2, genTanh),
+    ("slct", 2, one genSlct) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
