@@ -11,7 +11,7 @@ The check of a module with the feature table of the instruction library
 (`Instructions.checkModule`, `PTXLean/Instructions/Features.lean`), on kernels of one
 instruction, under twelve PTX versions and six targets. It is a part of the grid on which
 the check was compared with `ptxas` (`scripts/probes/gating.py`, under the same names:
-eighteen versions and nine targets, 11178 cases, all in agreement but the four noted
+eighteen versions and nine targets, 12798 cases, all in agreement but the four noted
 there; `gating.py --model` repeats the comparison on all of them).
 
 Each example gives, for the versions 6.3, 6.4, 7.0, 7.5, 7.6, 7.8, 8.0, 8.1, 8.3, 8.6, 8.8
@@ -65,9 +65,12 @@ example : ([Szext.feature, Shf.feature, Vote.feature, Vote.removedFeature, Vote.
       CpAsync.ctaFeature, Atom.feature, Atom.wideFeature, Atom.scopeFeature, Atom.semFeature,
       Add.satU32Feature, Addc.wideFeature, Subc.wideFeature, AddFloat.directedFeature,
       AddFloat.pairFeature, SubFloat.directedFeature, SubFloat.pairFeature, Fma.pairFeature,
-      MinMaxFloat.nanFeature .max, MinMaxFloat.xorsignFeature .max, MinMaxFloat.threeFeature .max,
+      MadFloat.roundedFeature,
+      MinMaxFloat.nanFeature .min, MinMaxFloat.xorsignFeature .min, MinMaxFloat.threeFeature .min,
+      MinMaxFloat.nanFeature .max, MinMaxFloat.xorsignFeature .max, MinMaxFloat.threeFeature .max, Tanh.feature,
       Mul.directedFeature, Mul.pairFeature, Rcp.roundedFeature, Rcp.directedFeature, Sqrt.roundedFeature,
-      Sqrt.directedFeature, halfFeature,
+      Sqrt.directedFeature, halfFeature, Cvt.bf16FromF32Feature, Cvt.f32FromBf16Feature,
+      Cvt.bf16Feature, Cvt.ftzBf16Feature,
       AddHalf.bf16Feature, AddHalf.bf16x2Feature, MulHalf.bf16Feature, MulHalf.bf16x2Feature,
       AddMixed.feature f16, AddMixed.feature bf16, weakFeature, genericFeature,
       Call.indirectFeature, Mma.feature, MmaFloat.feature, ⟨"fma.f32"⟩, ⟨"fma.f64"⟩, ⟨"::cta"⟩,
@@ -147,6 +150,15 @@ example : rows (ins "sub" ["rn", "f32x2"] [.atom (.ident "%bd"), .atom (.ident "
 -- higher.
 example : rows (ins "fma" ["rn", "f32x2"] [.atom (.ident "%bd"), .atom (.ident "%bd"), .atom (.ident "%bd"), .atom (.ident "%bd")])
     = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000100, 0b000111, 0b000111] := by decide +kernel
+-- min-nan: `min.NaN.f32 %f, %f, %f;`, from PTX 7.0 on `sm_80` and higher.
+example : rows (ins "min" ["NaN", "f32"] [.atom (.ident "%f"), .atom (.ident "%f"), .atom (.ident "%f")])
+    = [0b000000, 0b000000, 0b010000, 0b010000, 0b010000, 0b011000, 0b011000, 0b011000, 0b011000, 0b011100, 0b011111, 0b011111] := by decide +kernel
+-- min-xorsign: `min.xorsign.abs.f32 %f, %f, %f;`, from PTX 7.2 on `sm_86` and higher.
+example : rows (ins "min" ["xorsign", "abs", "f32"] [.atom (.ident "%f"), .atom (.ident "%f"), .atom (.ident "%f")])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b001000, 0b001000, 0b001000, 0b001000, 0b001100, 0b001111, 0b001111] := by decide +kernel
+-- min-three: `min.f32 %f, %f, %f, %f;`, from PTX 8.8 on `sm_100` and higher.
+example : rows (ins "min" ["f32"] [.atom (.ident "%f"), .atom (.ident "%f"), .atom (.ident "%f"), .atom (.ident "%f")])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000111, 0b000111] := by decide +kernel
 -- max-nan: `max.NaN.f32 %f, %f, %f;`, from PTX 7.0 on `sm_80` and higher.
 example : rows (ins "max" ["NaN", "f32"] [.atom (.ident "%f"), .atom (.ident "%f"), .atom (.ident "%f")])
     = [0b000000, 0b000000, 0b010000, 0b010000, 0b010000, 0b011000, 0b011000, 0b011000, 0b011000, 0b011100, 0b011111, 0b011111] := by decide +kernel
@@ -156,6 +168,9 @@ example : rows (ins "max" ["xorsign", "abs", "f32"] [.atom (.ident "%f"), .atom 
 -- max-three: `max.f32 %f, %f, %f, %f;`, from PTX 8.8 on `sm_100` and higher.
 example : rows (ins "max" ["f32"] [.atom (.ident "%f"), .atom (.ident "%f"), .atom (.ident "%f"), .atom (.ident "%f")])
     = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000111, 0b000111] := by decide +kernel
+-- tanh: `tanh.approx.f32 %f, %f;`, from PTX 7.0 on `sm_75` and higher.
+example : rows (ins "tanh" ["approx", "f32"] [.atom (.ident "%f"), .atom (.ident "%f")])
+    = [0b000000, 0b000000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
 -- cvt: `cvt.u64.u32 %d, %r;`
 example : rows (ins "cvt" ["u64", "u32"] [.atom (.ident "%d"), .atom (.ident "%r")])
     = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
@@ -340,6 +355,24 @@ example : rows (ins "mov" ["u32"] [.atom (.ident "%r"), .atom (.ident "%aggr_sme
 -- current-graph-exec: `mov.u64 %d, %current_graph_exec;`
 example : rows (ins "mov" ["u64"] [.atom (.ident "%d"), .atom (.ident "%current_graph_exec")])
     = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- cvt-bf16-f32: `cvt.rn.bf16.f32 %bh, %f;`, from PTX 7.0 on `sm_80` and higher.
+example : rows (ins "cvt" ["rn", "bf16", "f32"] [.atom (.ident "%bh"), .atom (.ident "%f")])
+    = [0b000000, 0b000000, 0b010000, 0b010000, 0b010000, 0b011000, 0b011000, 0b011000, 0b011000, 0b011100, 0b011111, 0b011111] := by decide +kernel
+-- cvt-f32-bf16: `cvt.f32.bf16 %f, %bh;`, from PTX 7.1 on `sm_80` and higher.
+example : rows (ins "cvt" ["f32", "bf16"] [.atom (.ident "%f"), .atom (.ident "%bh")])
+    = [0b000000, 0b000000, 0b000000, 0b010000, 0b010000, 0b011000, 0b011000, 0b011000, 0b011000, 0b011100, 0b011111, 0b011111] := by decide +kernel
+-- cvt-ftz-f32-bf16: `cvt.ftz.f32.bf16 %f, %bh;`, from PTX 7.8 on `sm_90` and higher.
+example : rows (ins "cvt" ["ftz", "f32", "bf16"] [.atom (.ident "%f"), .atom (.ident "%bh")])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b001000, 0b001000, 0b001000, 0b001000, 0b001100, 0b001111, 0b001111] := by decide +kernel
+-- cvt-bf16-f16: `cvt.rn.bf16.f16 %bh, %fh;`, from PTX 7.8 on `sm_90` and higher.
+example : rows (ins "cvt" ["rn", "bf16", "f16"] [.atom (.ident "%bh"), .atom (.ident "%fh")])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b001000, 0b001000, 0b001000, 0b001000, 0b001100, 0b001111, 0b001111] := by decide +kernel
+-- cvt-s32-bf16: `cvt.rzi.s32.bf16 %s, %bh;`, from PTX 7.8 on `sm_90` and higher.
+example : rows (ins "cvt" ["rzi", "s32", "bf16"] [.atom (.ident "%s"), .atom (.ident "%bh")])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b001000, 0b001000, 0b001000, 0b001000, 0b001100, 0b001111, 0b001111] := by decide +kernel
+-- cvt-f32-s32: `cvt.rn.f32.s32 %f, %s;`, on every target.
+example : rows (ins "cvt" ["rn", "f32", "s32"] [.atom (.ident "%f"), .atom (.ident "%s")])
+    = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
 -- kernel-address: `mov.u64 %d, k;`, the address of the kernel (from PTX 3.1 and `sm_35`)
 example : rows (ins "mov" ["u64"] [.atom (.ident "%d"), .atom (.ident "k")])
     = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel

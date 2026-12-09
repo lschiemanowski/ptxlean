@@ -1,0 +1,29 @@
+# `cos` (9.7.3.19), of the group "Floating point" (9.7.3), the second of its trigonometric
+# part. It uses the enclosure of the cosine the unit of `sin` wrote (Enclosure.cos,
+# Enclosure.cosCycles in PTXLean/Instructions/Enclosure.lean, the file `sin` names under
+# `shares`), and from PTXLean/Instructions/Sin.lean, which it imports and does not change, the
+# modifiers and their order, the ends of the ranges, the far bounds and `Sin.within`.
+# scripts/probes/cos-exhaustive.c runs both forms that ptxas takes on every operand, and
+# scripts/probes/cos-width.lean measures the width of the enclosures; both are run by hand
+# (minutes), not by the gate.
+# `.2pi` is from PTX 9.5, which the ptxas at hand does not know: that form is from the spec only.
+definition = PTXLean/Instructions/Cos.lean
+tests      = Tests/Instructions/Cos.lean Tests/Instructions/CosEnclosure.lean Tests/Instructions/CosVectors.lean
+probes     = scripts/probes/cos.py
+vectors    = scripts/probes/cos-vectors.py scripts/probes/cos-enclosure-vectors.py
+# The instruction, and then each kind of form the header of Cos.lean says the random
+# programs have: both forms; a guard with each; a constant as the source, `0f` and `0d`;
+# registers of the bit-size type; a component of the vector register as destination and as
+# the source.
+fuzz = ^\s*(@!?\S+ )?cos\.approx\.(ftz\.)?f32 %
+fuzz = ^\s*(@!?\S+ )?cos\.approx\.f32 %
+fuzz = ^\s*(@!?\S+ )?cos\.approx\.ftz\.f32 %
+fuzz = ^\s*@!?\S+ cos\.approx\.f32 %
+fuzz = ^\s*@!?\S+ cos\.approx\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?cos\.approx\.(ftz\.)?f32 %\S+, 0f
+fuzz = ^\s*(@!?\S+ )?cos\.approx\.(ftz\.)?f32 %\S+, 0d
+fuzz = ^\s*(@!?\S+ )?cos\.approx\.(ftz\.)?f32 .*%b32
+fuzz = ^\s*cos\.approx\.(ftz\.)?f32 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?cos\.approx\.(ftz\.)?f32 %\S+, %v\.[xyzw]
+focus      = cos
+device     = yes

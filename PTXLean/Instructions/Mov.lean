@@ -161,7 +161,8 @@ spaces other than global memory with 32-bit ones, under guards, and load and sto
 through them (`genMovAddr`); and `scripts/probes/mov.py` for what random programs do not
 reach: the kernel parameter, offsets beyond 32 bits and negative ones, the three forms
 compiled kernels use, and the parameters of a device function. Its kernels named `model:`
-are run by the model in `Tests/Instructions/Mov.lean`. From the spec only: the forms
+are run by the model in `Tests/Instructions/Mov.lean`, where the model also gives for each
+space with a window that `cvta.space` of the address is `cvta.space` of the variable. From the spec only: the forms
 under `.address_size 32` (not defined), the address of a variable in a CTA of a cluster
 other than rank 0, and the version and target the address of a kernel needs.
 -/

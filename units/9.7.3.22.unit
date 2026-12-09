@@ -1,0 +1,21 @@
+# `tanh` (9.7.3.22), of the group "Floating point" (9.7.3). It adds to the enclosure the
+# `ex2` unit wrote for the group (PTXLean/Instructions/Enclosure.lean) an enclosure of
+# `tanh` (`Enclosure.tanh`), at its end; nothing that `ex2` uses changes.
+# scripts/probes/tanh-exhaustive.c runs the form on every operand; it is run by hand
+# (minutes, and a program of C), not by the gate.
+definition = PTXLean/Instructions/Tanh.lean
+tests      = Tests/Instructions/Tanh.lean Tests/Instructions/TanhEnclosure.lean Tests/Instructions/TanhVectors.lean
+probes     = scripts/probes/tanh.py
+vectors    = scripts/probes/tanh-vectors.py scripts/probes/tanh-enclosure-vectors.py
+# The instruction, and then each kind of form the header of Tanh.lean says the random
+# programs have: the form; with a guard; a constant as the source, `0f` and `0d`; registers
+# of the bit-size type; a component of the vector register as destination and as the source.
+fuzz = ^\s*(@!?\S+ )?tanh\.approx\.f32 %
+fuzz = ^\s*@!?\S+ tanh\.approx\.f32 %
+fuzz = ^\s*(@!?\S+ )?tanh\.approx\.f32 %\S+, 0f
+fuzz = ^\s*(@!?\S+ )?tanh\.approx\.f32 %\S+, 0d
+fuzz = ^\s*(@!?\S+ )?tanh\.approx\.f32 .*%b32
+fuzz = ^\s*tanh\.approx\.f32 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?tanh\.approx\.f32 %\S+, %v\.[xyzw]
+focus      = tanh
+device     = yes

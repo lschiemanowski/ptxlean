@@ -1009,6 +1009,26 @@ example : run [ins "setp" ["eq", "u64"] [r "%p", r "%buf", n 0],
     = some (.inr [some 7, some 0x48, none, some 0x40, none, none, none, none, none]) := by
   decide +kernel
 
+/-- `cvta.SPACE.u64` of the address `mov` gives for the variable, into `%b`, and of the
+variable itself, into `%x`: the generic address of the variable both times. -/
+def cvtaBody (space var : String) : List Stmt :=
+  [movA "u64" "%a" var, ins "cvta" [space, "u64"] [r "%b", r "%a"],
+   ins "cvta" [space, "u64"] [r "%x", r var]]
+
+/-- The two generic addresses of `cvtaBody`. -/
+def cvtaOf (space var : String) : Option (Option Nat × Option Nat) :=
+  match run (cvtaBody space var) with
+  | some (.inr regs) => some (regs[1]?.join, regs[3]?.join)
+  | _ => none
+
+-- `cvta.space` of what `mov` gives is `cvta.space` of the variable, for each space with a
+-- window (`const` at `0x10000`, `local` at `0x20000`, `shared` at `0x30000`, the kernel
+-- parameters at `0x40000`, `Tests/Core/Variables.lean`).
+example : [cvtaOf "const" "c", cvtaOf "local" "l", cvtaOf "shared" "s", cvtaOf "param" "pbuf"]
+    = [some (some 0x10000, some 0x10000), some (some 0x20100, some 0x20100),
+       some (some 0x30040, some 0x30040), some (some 0x40010, some 0x40010)] := by
+  decide +kernel
+
 -- The address of an opaque variable has no meaning in the model: the decoder cannot see
 -- that `tx` is a `.texref`, and the instruction refuses when it runs.
 example : run [movA "u64" "%a" "tx"]
