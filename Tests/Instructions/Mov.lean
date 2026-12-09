@@ -32,6 +32,9 @@ example : verdict (ins "mov" ["f32"] [r "%f", dec (3 / 2)]) = .accepted := by de
 -- mov-f32-bits
 example : verdict (ins "mov" ["f32"] [r "%f", .const (.f32Bits 0x3f800000)]) = .accepted := by
   decide +kernel
+-- mov-nan-double-const: a double constant with `.f32` (also in `Tests/Instructions/Setp.lean`)
+example : verdict (ins "mov" ["f32"] [r "%f", .const (.f64Bits 0x7ff8000000000000)])
+    = .accepted := by decide +kernel
 -- mov-f64-single-constant: STRICTER
 example : verdict (ins "mov" ["f64"] [r "%fd", .const (.f32Bits 0x3f800000)]) = .invalid := by
   decide +kernel
@@ -117,15 +120,25 @@ example : verdict (ins "mov" ["u64"] [r "%d", .atom (.sum "g" (.int 4))])
     = .accepted := by decide +kernel
 -- mov-function-address
 example : verdict (ins "mov" ["u64"] [r "%d", r "k"]) = .accepted := by decide +kernel
--- mov-function-address-b64: PART: "only `.u32` or `.u64` instruction types are allowed";
--- `ptxas` takes `.b64`
-example : verdict (ins "mov" ["b64"] [r "%bd", r "inc"]) = .undefined := by decide +kernel
--- mov-function-address-u32: PART: `ptxas` takes a function name with every type
+-- mov-function-address-s64: a signed type is allowed, with a warning
+example : verdict (ins "mov" ["s64"] [r "%d", r "inc"]) = .accepted := by decide +kernel
+-- mov-function-address-b64: STRICTER: "only `.u32` or `.u64` instruction types are
+-- allowed"; `ptxas` takes `.b64`
+example : verdict (ins "mov" ["b64"] [r "%bd", r "inc"]) = .invalid := by decide +kernel
+-- mov-function-address-b32: STRICTER
+example : verdict (ins "mov" ["b32"] [r "%br", r "inc"]) = .invalid := by decide +kernel
+-- mov-function-address-u32: PART: a 32-bit type for a 64-bit address
 example : verdict (ins "mov" ["u32"] [r "%r", r "k"]) = .undefined := by decide +kernel
--- mov-function-address-f64: PART
-example : verdict (ins "mov" ["f64"] [r "%fd", r "k"]) = .undefined := by decide +kernel
--- mov-function-address-pred: PART
-example : verdict (ins "mov" ["pred"] [r "%p", r "k"]) = .undefined := by decide +kernel
+-- mov-function-address-s32: PART
+example : verdict (ins "mov" ["s32"] [r "%s", r "inc"]) = .undefined := by decide +kernel
+-- mov-function-address-f64: STRICTER
+example : verdict (ins "mov" ["f64"] [r "%fd", r "k"]) = .invalid := by decide +kernel
+-- mov-function-address-pred: STRICTER
+example : verdict (ins "mov" ["pred"] [r "%p", r "k"]) = .invalid := by decide +kernel
+-- Under `.address_size 32` a function's address with `.u32` is not defined either: the
+-- model defines no 32-bit addressing.
+example : verdictOn { moduleOf (ins "mov" ["u32"] [r "%r", r "k"]) with addressSize := some .a32 }
+    = .undefined := by decide +kernel
 -- mov-function-offset: rejected in linking
 example : verdict (ins "mov" ["u64"] [r "%d", .atom (.sum "inc" (.int 4))])
     = .unlinked := by decide +kernel

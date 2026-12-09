@@ -1110,6 +1110,37 @@ with the device before the form is defined.
   NaN, a positive quiet one neither: a NaN in its source register is replaced just before
   (`genAbsFloat`).
 
+### D24. The address of an element of an array of vectors
+
+- **Spec.** A vector variable has an "overall size (vector length times base-type size)"
+  (5.4.2). An array declaration reserves elements of the declared type: "The size of the
+  array specifies how many elements should be reserved" (5.4.3). "Arrays of all types can
+  be declared, and the identifier becomes an address constant in the space where the array
+  is declared", and "Array elements can be accessed ... by indexing into the array using
+  square-bracket notation" (6.4.2); `mov.u32 ptr, A[5]` moves "the address of A[5]"
+  (9.7.10.3). So an element of `.shared .v4 .u32 sv[4]` is one `.v4 .u32` of 16 bytes, and
+  `sv[1]` is 16 bytes after `sv`.
+- **Observed** (2026-12-09, `ptxas -O0`, CUDA 13.2). `mov.u64 %b, sv[1]` gives the address
+  of `sv` plus 4, the size of the base type. For arrays of scalars of one dimension the
+  index steps by the element, as the spec says (`s[5]` of a `.b8` array is 5 bytes after
+  `s`, `s4[3]` of a `.u32` array 12 bytes after `s4`, with a constant and with a register
+  as index).
+- **Also observed, not a deviation.** For `.shared .u32 s2d[4][4]`, `s2d[1]` is 4 bytes
+  after `s2d`: the base element. A C reading would give the second row, 16 bytes after;
+  the text does not say how one index applies to an array of two dimensions.
+- **Reading.** The assembler indexes the array as if it were an array of its base type.
+- **Not checked.** `ld` and `st` with an array element as address (not defined in the
+  model, `Instructions/Address.lean`); `.v2` and other base types.
+- **Reproduce.** `scripts/probes/mov.py`, `device: array elements` (the check of D24; the
+  other lines of that kernel are observations).
+- **Core.** `mov` of the address of an array element is not defined at all
+  (`unsupported`): a program sees of a variable only the bytes of its declared type
+  (`Ctx.elems`: 16 for `.v4 .u32`, 4 for `.u32 s2d[4][4]`, the same as for `.b128` and
+  `.u32`), so the forms that differ cannot be told from the others. The declarations are
+  visible to the check of the whole module (`Instructions.checkModule`): a later unit can
+  refuse there the address of an element of an array of vectors or of more than one
+  dimension, and define the rest with `Ctx.elems`.
+
 ## 2. The assembler does not do what the spec says
 
 | | Spec | `ptxas` | Core | Reproduce |

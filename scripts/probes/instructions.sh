@@ -591,12 +591,19 @@ probe mov-no-type                        err 'mov %r, %r2;'
 probe mov-b128-other-register            err 'mov.b128 %d, %d;'
 probe mov-address-offset                 ok  'mov.u64 %d, g+4;'
 probe mov-function-address               ok  'mov.u64 %d, k;'
+# "only .u32 or .u64 instruction types are allowed"; a signed type with a warning
+probe mov-function-address-s64           ok  'mov.s64 %d, inc;'
+# STRICTER: ptxas takes a function name with every type
 probe mov-function-address-b64           ok  'mov.b64 %bd, inc;'
-# PART: ptxas takes a function name with every type
+# STRICTER
+probe mov-function-address-b32           ok  'mov.b32 %br, inc;'
+# PART: a 32-bit type for a 64-bit address
 probe mov-function-address-u32           ok  'mov.u32 %r, k;'
 # PART
+probe mov-function-address-s32           ok  'mov.s32 %s, inc;'
+# STRICTER
 probe mov-function-address-f64           ok  'mov.f64 %fd, k;'
-# PART
+# STRICTER
 probe mov-function-address-pred          ok  'mov.pred %p, k;'
 probe mov-function-offset                err 'mov.u64 %d, inc+4;'
 

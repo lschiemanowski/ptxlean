@@ -41,18 +41,23 @@ read through them, never an address itself:
   store through its address is what the caller receives;
 * a guard that holds and one that does not.
 
+**What the device does against the spec**, checked as recorded (`docs/deviations.md`,
+D24): the address of an element of an array of vectors steps by the scalar element
+(`sv[1]` of `.v4 .u32 sv[4]` is 4 bytes after `sv`, where an element has 16). The model
+does not define the address of any array element.
+
 **What is only observed.** What the model does not define, and why: a 16-bit type (the
 address cut to 16 bits; the spec does not say what is left of an address that does not
 fit); a 32-bit type with a `.global` variable and an offset (cut to 32 bits; without an
-offset `ptxas` rejects it); array elements of a vector array and of an array of two
-dimensions, whose index the device steps by the scalar element (`sv[1]` of a `.v4 .u32`
-array is 4 bytes after `sv`), where the spec does not say what an index steps by, while
-the core gives the model the bytes of the declared type only; what the device gives for
-arrays of scalars of one dimension, with a constant index and with an index in a register
-of 32 bits (unsigned and signed) and of 64 bits, for a later unit that defines them; the
-address of a `.texref` and a `.surfref`, which the model gives no meaning;
-and a guarded write to a component of a vector register (`docs/deviations.md`, D1). Such
-a line begins with `ok` whatever it shows.
+offset `ptxas` rejects it); the address of a device function and of the kernel with
+`.u32` (on this device they fit 32 bits, so nothing is cut); an array of two dimensions,
+whose index the device steps by the base element, where the text does not say how one
+index applies to two dimensions; what the device gives for arrays of scalars of one
+dimension, with a constant index and with an index in a register of 32 bits (unsigned and
+signed) and of 64 bits, for a later unit that defines them; the address of a `.texref`
+and a `.surfref`, which the model gives no meaning; and a guarded write to a component of
+a vector register (`docs/deviations.md`, D1). Such a line begins with `ok` whatever it
+shows.
 
   mov.py            compare with the section; exit status 1 on a difference
   mov.py --record   print the values of every kernel
@@ -303,16 +308,25 @@ ARRAYS = (" mov.u64 %a, sv;\n mov.u64 %b, sv[1];\n mov.u64 %x, s2d;\n mov.u64 %y
           "".join(out(11 + i, r) for i, r in enumerate(["%a", "%b", "%x", "%y", "%z", "%o"])))
 
 
+def arrays_check(v):
+    """`docs/deviations.md`, D24: an element of `.v4 .u32 sv[4]` is a vector of 16 bytes
+    (5.4.2, 5.4.3, 6.4.2), and the device steps by 4. Checked as recorded on 2026-12-09: it
+    fails when a later toolkit does something else, so that the form can be looked at
+    again."""
+    return [("D24: sv[1] of a .v4 .u32 array is 4 bytes after sv, where the element is 16 bytes",
+             v[1] - v[0] == 4)]
+
+
 def arrays_observe(v):
-    """An element of an array as `mov` takes its address. Of an array of vectors and of an
-    array of two dimensions the spec does not say what one index steps by (5.4.2, 5.4.3,
-    6.4.2), so these are observations; the model refuses every array element."""
+    """The rest of the array elements, as `mov` takes their address. Of an array of two
+    dimensions the spec does not say how one index applies (a C reading of `s2d[1]` is a
+    row, 16 bytes); the arrays of scalars of one dimension are for a later unit. The model
+    refuses every array element."""
     def rel(x, a):
         d = (x - a) % M64
         return f"{d} bytes after" if d < 2 ** 63 else f"{M64 - d} bytes before"
     s4, g4 = v[6], v[11]
-    return [f"sv[1] of a .v4 .u32 array: {rel(v[1], v[0])} sv (the vector is 16 bytes)",
-            f"s2d[1] of a .u32 array of 4 by 4: {rel(v[3], v[2])} s2d",
+    return [f"s2d[1] of a .u32 array of 4 by 4: {rel(v[3], v[2])} s2d (a row would be 16)",
             f"s[5] of a .b8 array: {rel(v[4], v[5])} s",
             f"s4[3] of a .u32 array: {rel(v[7], s4)} s4",
             f"s4[%w] with a .u32 register holding 3: {rel(v[8], s4)} s4",
@@ -323,6 +337,23 @@ def arrays_observe(v):
             f"g4[%w] with a .u32 register holding 0xffffffff: {rel(v[14], g4)} g4",
             f"g4[%si] with a .s32 register holding -1: {rel(v[15], g4)} g4",
             f"g4[%t] with a .u64 register holding 2^64 - 1: {rel(v[16], g4)} g4"]
+
+
+# The address of a function and of the kernel with a 32-bit type: "only .u32 or .u64
+# instruction types are allowed", and the text does not say what a 32-bit type gives for a
+# 64-bit address. The model does not define it.
+FUNCS = (" mov.u64 %a, fread;\n mov.u32 %w, fread;\n cvt.u64.u32 %t, %w;\n"
+         " mov.u64 %b, k;\n mov.u32 %w, k;\n cvt.u64.u32 %o, %w;\n" + outs(["%a", "%t", "%b", "%o"]))
+
+
+def funcs_observe(v):
+    def what(full, low):
+        if full >= M32:
+            return "the low 32 bits of the 64-bit address" if low == full % M32 else "another value"
+        return (f"{low:#x}, the same as with .u64: the address fits 32 bits here, so the probe "
+                f"does not show what is left of a wider one" if low == full else "another value")
+    return [f"mov.u32 of a device function: {what(v[0], v[1])}",
+            f"mov.u32 of the kernel: {what(v[2], v[3])}"]
 
 
 OPAQUE = " mov.u64 %a, tx;\n mov.u64 %b, sf;\n" + outs(["%a", "%b"])
@@ -353,7 +384,8 @@ TESTS["device: the local depot"] = (DEPOT, depot_check, None)
 TESTS["device: parameters of a device function"] = (PARAMS, params_check, None)
 TESTS["model: guards"] = (GUARDS, guards_check, None)
 TESTS["observed: types narrower than the address"] = (NARROW, None, narrow_observe)
-TESTS["observed: array elements"] = (ARRAYS, None, arrays_observe)
+TESTS["device: array elements"] = (ARRAYS, arrays_check, arrays_observe)
+TESTS["observed: the address of a function with a 32-bit type"] = (FUNCS, None, funcs_observe)
 TESTS["observed: opaque variables"] = (OPAQUE, None, opaque_observe)
 TESTS["observed: a guarded component (D1)"] = (D1, None, d1_observe)
 

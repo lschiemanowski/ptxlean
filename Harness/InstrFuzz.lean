@@ -1187,7 +1187,8 @@ def addrReg32 : String := "%maw"
 a 64-bit type (`.u64`, `.s64`, `.b64`) takes the address of the `.global`, `.shared`,
 `.local` or `.const` array, plain or with an offset; for the three that are not global
 memory, at times with a 32-bit type into `%maw`, which `cvt.u64.u32` widens. Half of the
-time a second `mov` under a guard takes the address with another offset. Then a load or
+time a second `mov` takes the address with another offset, one time in four of those
+under a guard (`genAnyGuard`). Then a load or
 a store of a random type goes through the register, at an offset that keeps the access
 aligned and inside the array: with the state space named, and for the global array at
 times without (its address is its generic address). In a device function, which has no

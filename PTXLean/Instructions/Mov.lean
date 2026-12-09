@@ -12,7 +12,7 @@ vector forms of 6.4.3 and 9.7.10.4 not defined.**
 |---|---|
 | `mov.type d, a` for the types of the spec, with `a` a register, a component of a vector register, a special register, or a constant | the vector forms: `mov.vN.type` (6.4.3), and packing and unpacking (9.7.10.4), with `.b128` |
 | `mov.type d, avar` and `mov.type d, avar+imm`, the address of a variable of `.const`, `.global`, `.local`, `.shared` or `.param` plus an integer offset, with `.u64`, `.s64`, `.b64`, and for a space other than global memory also `.u32`, `.s32`, `.b32` | `mov.type d, A[i]`, the address of an array element; the address of a variable with a 16-bit type, and of a `.global` one with a 32-bit type; the address of a variable under 32-bit addressing; at run time, the address of an opaque variable |
-| `mov.u64`, `.s64` with the name of a function, which gives its address | the address of a function with another type |
+| `mov.u64`, `.s64` with the name of a device function or a kernel, which gives its address; the address of a kernel from PTX 3.1 and `sm_35` | `mov.u32`, `.s32` with the name of a function (every other type with a function name is invalid) |
 
 **The address of a variable.** "For variables declared in `.const`, `.global`, `.local`,
 and `.shared` state spaces, `mov` places the non-generic address of the variable (i.e.,
@@ -65,19 +65,18 @@ addressing.
 
 **Array elements** (6.4.2, `mov.u32 ptr, A[5]`) are not defined. 6.4.2 says "Arrays of all
 types can be declared, and the identifier becomes an address constant in the space where
-the array is declared", and "Array elements can be accessed using an explicitly
-calculated byte address, or by indexing into the array using square-bracket notation";
-5.4.3 counts the elements of an array of scalars as elements of the base type ("19*19 =
-361 halfwords are reserved"). What one index steps by the text does not say for an array
-of vectors or for an array of more than one dimension, and on the device it is the
-scalar element in both: `sv[1]` of `.shared .v4 .u32 sv[4]` is 4 bytes after `sv`, where
-a vector has 16, and `s2d[1]` of `.shared .u32 s2d[4][4]` is 4 bytes after `s2d`
-(`scripts/probes/mov.py`, observations; no deviation, since no sentence fixes another
-answer). For an array of scalars of one dimension the device gives the variable plus the
-index times the size of the element, with a constant and with a register as index; in
+the array is declared", and "Array elements can be accessed ... by indexing into the array
+using square-bracket notation"; an array reserves elements of its declared type (5.4.3),
+and a vector variable has an "overall size (vector length times base-type size)" (5.4.2).
+So an element of `.shared .v4 .u32 sv[4]` has 16 bytes, and the device steps by 4: `sv[1]`
+is 4 bytes after `sv` (`docs/deviations.md`, D24). For `.shared .u32 s2d[4][4]` the device
+steps by the base element too (`s2d[1]` is 4 bytes after `s2d`, where a C reading gives a
+row of 16); the text does not say how one index applies to two dimensions, so that is an
+observation. For an array of scalars of one dimension the device gives the variable plus
+the index times the size of the element, with a constant and with a register as index; in
 global memory the product is taken modulo `2^32` (an index of -1 in a `.s32` register, or
-`2^64 - 1` in a `.u64` one, gives 4 times `2^32 - 1`, cut to 32 bits), which the probe
-records for a later unit.
+`2^64 - 1` in a `.u64` one, gives 4 times `2^32 - 1`, cut to 32 bits), which
+`scripts/probes/mov.py` records for a later unit.
 
 What is missing to define the arrays of scalars of one dimension: a program sees of a
 variable only the bytes of its declared type (`Ctx.elems`), which for `.v4 .u32` is 16
@@ -111,9 +110,25 @@ when it runs (`unsupported`; an opaque variable has no bytes, `VarDecl.elemBytes
 A label is not an operand of `mov` (6.4.4).
 
 **The address of a function** is the one the launch gives the function (`Ctx.funcs`); it
-is what an indirect call looks up (`Instructions/Call.lean`). `ptxas` takes a function
-name with every type of `mov`, `.pred` and `.f32` too, and the spec does not say what a
-type narrower than an address gives; those forms are not defined.
+is what an indirect call looks up (`Instructions/Call.lean`). "When moving address of a
+kernel or a device function, only `.u32` or `.u64` instruction types are allowed. However,
+if a signed type is used, it is not treated as a compilation error. The compiler issues a
+warning in this case." So `.u64` and `.s64` are defined; `ptxas` warns of `.s64`
+("Unexpected instruction types specified for 'mov instruction with function address
+operand'"). `.u32` and `.s32` are PTX and not defined: under `.address_size 64` the text
+does not say what a 32-bit type gives for a 64-bit address (on the test device the
+addresses of functions fit 32 bits, and `.u32` gives the same number as `.u64`,
+`scripts/probes/mov.py`, an observation); under `.address_size 32` the model defines no
+32-bit addressing, as for `ld`, `st` and `cvta`. Every other type is not PTX, though
+`ptxas` takes them all (`.b32` and `.b64` without a warning, the others with the warning
+above): STRICTER in `scripts/probes/instructions.sh` and `units/9.7.10.3.marks`.
+
+"Taking the address of kernel entry functions requires PTX ISA version 3.1 or later" and
+"sm_35 or higher": a `mov` of the name of a kernel uses the feature `kernelFeature`. The
+decoder sees only the index of a function and not whether it is a kernel, so the check of
+the module adds the feature (`Instructions.checkModule`). The `ptxas` at hand has no
+target below `sm_75` and no version below 6.3 with its targets, so the bound is from the
+text only; `scripts/probes/gating.py` has the case where `ptxas` can say something.
 
 A special register may be read with the narrower type it had in early versions of PTX
 (`Fit.legacy`; chapter 10).
@@ -140,8 +155,8 @@ through them (`genMovAddr`); and `scripts/probes/mov.py` for what random program
 reach: the kernel parameter, offsets beyond 32 bits and negative ones, the three forms
 compiled kernels use, and the parameters of a device function. Its kernels named `model:`
 are run by the model in `Tests/Instructions/Mov.lean`. From the spec only: the forms
-under `.address_size 32` (not defined), and the address of a variable in a CTA of a
-cluster other than rank 0.
+under `.address_size 32` (not defined), the address of a variable in a CTA of a cluster
+other than rank 0, and the version and target the address of a kernel needs.
 -/
 
 @[expose] public section
@@ -170,9 +185,13 @@ def packTypes : List DataType := [.b16, .b32, .b64, .b128]
 def vectorSizes : List (String × Nat) := [("v2", 2), ("v4", 4)]
 
 /-- The types with which the address of a function is defined: "when moving address of a
-kernel or a device function, only `.u32` or `.u64` instruction types are allowed", and a
-signed type is taken with a warning (9.7.10.3); of those, the ones of 64 bits, which an
-address has here. Not `.b64`, which `ptxas` takes too (found in a review). -/
+kernel or a device function, only `.u32` or `.u64` instruction types are allowed. However,
+if a signed type is used, it is not treated as a compilation error" (9.7.10.3); of those,
+the ones of 64 bits, which an address has under `.address_size 64`. `.s64` is allowed
+with a warning by the text, and `ptxas` prints one ("Unexpected instruction types
+specified for 'mov instruction with function address operand'"). `.u32` and `.s32` are
+PTX and not defined; every other type is not PTX, though `ptxas` takes them all (`.b32`
+and `.b64` without a warning). -/
 def addrTypes : List DataType := [.u64, .s64]
 
 /-- The types with which the address of a variable is defined: the integer and bit types
@@ -312,8 +331,15 @@ def parse (cfg : Config) (i : LInstr) : Except DecodeError Form :=
             else
               match src with
               | .func _ =>
-                if !addrTypes.contains t then
-                  unsupported "mov: the address of a function with a type that is not 64 bits wide"
+                -- "When moving address of a kernel or a device function, only `.u32` or
+                -- `.u64` instruction types are allowed. However, if a signed type is used,
+                -- it is not treated as a compilation error."
+                if !(addrTypes.contains t || t == .u32 || t == .s32) then
+                  invalid "mov: the address of a function takes .u32 or .u64, or a signed type of their size"
+                else if !addrTypes.contains t then
+                  if cfg.addressSize == .a64 then
+                    unsupported "mov: the address of a function with a 32-bit type: the text does not say what is left of a 64-bit address"
+                  else unsupported "mov: the address of a function under 32-bit addressing"
                 else if i.guarded && !Sem.guardSafe dst then
                   unsupported "mov: a guarded write to a component of a vector register"
                 else .ok ⟨t, dst, src⟩
@@ -361,6 +387,12 @@ def parse (cfg : Config) (i : LInstr) : Except DecodeError Form :=
 
 def decode (cfg : Config) (i : LInstr) : Except DecodeError Form :=
   (parse cfg i).bind (checked Form.typed)
+
+/-- The feature of the address of a kernel: "Taking the address of kernel entry functions
+requires PTX ISA version 3.1 or later" and "requires `sm_35` or higher". A form does not
+know whether a function is a kernel; the check of the module asks for it
+(`Instructions.checkModule`). -/
+def kernelFeature : Feature := ⟨"mov of the address of a kernel"⟩
 
 /-- What the form needs to be available: its type. -/
 def features (f : Form) : List Feature := f.t.feature?.toList

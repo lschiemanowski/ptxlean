@@ -127,6 +127,8 @@ def named : List (Feature × Availability) :=
    -- memory
    (weakFeature, [since 6 0 (.atLeast 70)]),
    (genericFeature, [since 2 0 (.atLeast 20)]),
+   -- the address of a kernel with `mov` (9.7.10.3)
+   (Mov.kernelFeature, [since 3 1 (.atLeast 35)]),
    (⟨"::cta"⟩, [since 7 8 (.atLeast 30)]),
    (⟨"::cluster"⟩, [since 7 8 (.atLeast 90)]),
    (⟨"::entry"⟩, [since 8 3]),
@@ -221,16 +223,45 @@ def listed : List (Feature × Availability) :=
 available nowhere. -/
 def table : FeatureTable := fun f => listed.lookup f
 
+/-- The first `mov` of the module that takes the address of a kernel where the feature of
+that is not there (`Mov.kernelFeature`): a form knows the index of a function, and only
+the module whether it is a kernel. Reported as the core reports an unavailable feature. -/
+def kernelAddressError (lm : LModule Form) : Option CheckError :=
+  lm.funcs.findSome? fun f =>
+    ((f.body.getD []).zipIdx).findSome? fun (s, pc) =>
+      match s.form with
+      | .mov g =>
+        match g.src with
+        | .func fn =>
+          if (lm.funcs[fn]?).any (·.kind == .entry) && !table.available s.config Mov.kernelFeature
+          then some (.unavailable f.name pc Mov.kernelFeature) else none
+        | _ => none
+      | _ => none
+
 /-- **A module of this instruction set, checked**: it links, every instruction decodes,
-every feature it uses is there under its version and target, and it keeps the rules
-around calls. -/
-def checkModule (m : Module) : Except Rejected (LModule Form) := check table m
+every feature it uses is there under its version and target (also the address of a
+kernel, which needs the module, `kernelAddressError`), and it keeps the rules around
+calls. -/
+def checkModule (m : Module) : Except Rejected (LModule Form) :=
+  (check table m).bind fun lm =>
+    match kernelAddressError lm with
+    | some e => .error (.core e)
+    | none   => .ok lm
 
 /-- A module that passes the check is the module linked with the decoder. Linking alone
 asks nothing of versions and targets: a kernel that is proved about should come with the
 fact that its module passes this check (`Kernels`, `checked`). -/
 theorem link_of_checkModule {m : Module} {lm : LModule Form} (h : checkModule m = .ok lm) :
-    link decoder m = .ok lm := link_of_check h
+    link decoder m = .ok lm := by
+  unfold checkModule at h
+  cases hc : check table m with
+  | error e => rw [hc] at h; cases h
+  | ok lm' =>
+    rw [hc] at h
+    simp only [Except.bind] at h
+    split at h
+    · cases h
+    · cases h; exact link_of_check hc
 
 end Instructions
 
