@@ -46,8 +46,11 @@ address cut to 16 bits; the spec does not say what is left of an address that do
 fit); a 32-bit type with a `.global` variable and an offset (cut to 32 bits; without an
 offset `ptxas` rejects it); array elements of a vector array and of an array of two
 dimensions, whose index the device steps by the scalar element (`sv[1]` of a `.v4 .u32`
-array is 4 bytes after `sv`; `docs/deviations.md`, D24, which is checked as recorded),
-while the core gives the model the bytes of the declared type only; the address of a `.texref` and a `.surfref`, which the model gives no meaning;
+array is 4 bytes after `sv`), where the spec does not say what an index steps by, while
+the core gives the model the bytes of the declared type only; what the device gives for
+arrays of scalars of one dimension, with a constant index and with an index in a register
+of 32 bits (unsigned and signed) and of 64 bits, for a later unit that defines them; the
+address of a `.texref` and a `.surfref`, which the model gives no meaning;
 and a guarded write to a component of a vector register (`docs/deviations.md`, D1). Such
 a line begins with `ok` whatever it shows.
 
@@ -79,6 +82,8 @@ HEAD = """.version 9.2
 .shared .align 16 .b8 s[64];
 .shared .align 16 .v4 .u32 sv[4];
 .shared .align 16 .u32 s2d[4][4];
+.shared .align 16 .u32 s4[16];
+.global .align 16 .u32 g4[16];
 .global .texref tx;
 .global .surfref sf;
 .func (.param .u64 r) fread (.param .u64 x) {
@@ -108,6 +113,7 @@ HEAD = """.version 9.2
  .local .align 16 .b8 __local_depot1[32];
  .reg .u64 %%buf, %%a, %%b, %%o, %%x, %%y, %%z, %%t, %%res, %%SP, %%SPL;
  .reg .u32 %%w, %%r19;
+ .reg .s32 %%si;
  .reg .u16 %%h;
  .reg .v2 .u64 %%vd;
  .reg .pred %%p, %%q;
@@ -286,15 +292,37 @@ def narrow_observe(v):
 
 
 ARRAYS = (" mov.u64 %a, sv;\n mov.u64 %b, sv[1];\n mov.u64 %x, s2d;\n mov.u64 %y, s2d[1];\n"
-          " mov.u64 %z, s[5];\n mov.u64 %o, s;\n" + outs(["%a", "%b", "%x", "%y", "%z", "%o"]))
+          " mov.u64 %z, s[5];\n mov.u64 %o, s;\n" + outs(["%a", "%b", "%x", "%y", "%z", "%o"]) +
+          # Arrays of scalars of one dimension, with a constant and with a register index.
+          " mov.u64 %a, s4;\n mov.u64 %b, s4[3];\n mov.u32 %w, 3;\n mov.u64 %x, s4[%w];\n"
+          " mov.s32 %si, -1;\n mov.u64 %y, s4[%si];\n mov.u32 %w, s4[3];\n cvt.u64.u32 %z, %w;\n" +
+          "".join(out(6 + i, r) for i, r in enumerate(["%a", "%b", "%x", "%y", "%z"])) +
+          " mov.u64 %a, g4;\n mov.u64 %b, g4[3];\n mov.u32 %w, 3;\n mov.u64 %x, g4[%w];\n"
+          " mov.u32 %w, 0xffffffff;\n mov.u64 %y, g4[%w];\n mov.s32 %si, -1;\n mov.u64 %z, g4[%si];\n"
+          " mov.u64 %t, 0xffffffffffffffff;\n mov.u64 %o, g4[%t];\n" +
+          "".join(out(11 + i, r) for i, r in enumerate(["%a", "%b", "%x", "%y", "%z", "%o"])))
 
 
-def arrays_check(v):
-    """What the device was seen to do on 2026-12-09 (`docs/deviations.md`, D24): it fails
-    when a later toolkit does something else, so that the form can be looked at again."""
-    return [("D24: sv[1] of a .v4 .u32 array is 4 bytes after sv (an element of the array is 16 bytes)", v[1] - v[0] == 4),
-            ("s2d[1] of a .u32 array of 4 by 4 is 4 bytes after s2d (the spec says nothing)", v[3] - v[2] == 4),
-            ("s[5] of a .b8 array is 5 bytes after s", v[4] - v[5] == 5)]
+def arrays_observe(v):
+    """An element of an array as `mov` takes its address. Of an array of vectors and of an
+    array of two dimensions the spec does not say what one index steps by (5.4.2, 5.4.3,
+    6.4.2), so these are observations; the model refuses every array element."""
+    def rel(x, a):
+        d = (x - a) % M64
+        return f"{d} bytes after" if d < 2 ** 63 else f"{M64 - d} bytes before"
+    s4, g4 = v[6], v[11]
+    return [f"sv[1] of a .v4 .u32 array: {rel(v[1], v[0])} sv (the vector is 16 bytes)",
+            f"s2d[1] of a .u32 array of 4 by 4: {rel(v[3], v[2])} s2d",
+            f"s[5] of a .b8 array: {rel(v[4], v[5])} s",
+            f"s4[3] of a .u32 array: {rel(v[7], s4)} s4",
+            f"s4[%w] with a .u32 register holding 3: {rel(v[8], s4)} s4",
+            f"s4[%si] with a .s32 register holding -1: {rel(v[9], s4)} s4",
+            f"mov.u32 of s4[3], widened: {rel(v[10], s4)} s4",
+            f"g4[3] of a .global .u32 array: {rel(v[12], g4)} g4",
+            f"g4[%w] with a .u32 register holding 3: {rel(v[13], g4)} g4",
+            f"g4[%w] with a .u32 register holding 0xffffffff: {rel(v[14], g4)} g4",
+            f"g4[%si] with a .s32 register holding -1: {rel(v[15], g4)} g4",
+            f"g4[%t] with a .u64 register holding 2^64 - 1: {rel(v[16], g4)} g4"]
 
 
 OPAQUE = " mov.u64 %a, tx;\n mov.u64 %b, sf;\n" + outs(["%a", "%b"])
@@ -325,7 +353,7 @@ TESTS["device: the local depot"] = (DEPOT, depot_check, None)
 TESTS["device: parameters of a device function"] = (PARAMS, params_check, None)
 TESTS["model: guards"] = (GUARDS, guards_check, None)
 TESTS["observed: types narrower than the address"] = (NARROW, None, narrow_observe)
-TESTS["device: array elements (D24)"] = (ARRAYS, arrays_check, None)
+TESTS["observed: array elements"] = (ARRAYS, None, arrays_observe)
 TESTS["observed: opaque variables"] = (OPAQUE, None, opaque_observe)
 TESTS["observed: a guarded component (D1)"] = (D1, None, d1_observe)
 

@@ -45,9 +45,16 @@ parameter", and the rules around calls make such a module invalid
 (`Instructions/Calls.lean`); the decoder does not see which kind a `.param` variable is.
 
 **The types.** An address takes an integer or bit type; `ptxas` rejects the others. Of
-those, the ones an address of the space fits: 64 bits always, and 32 bits for the spaces
-other than global memory (checked when the instruction runs, against the width the
-windows give). A 16-bit type fits no address, and with `.global` a 32-bit type does not:
+those, the ones an address of the space fits: 64 bits always, and 32 bits for `.const`,
+`.local`, `.shared` and `.param`. The text does not give the width of an address of a
+state space (6.4.1 speaks of "the state space address width for the target
+architecture"); the model takes it from the windows of the launch (`Windows.spaceBits`),
+and the instruction checks the type against it when it runs. On the test device it is
+32 bits for these four spaces (`scripts/probes/space-width.ptx`; `scripts/probes/mov.py`:
+the 64-bit address is below `2^32`, and `.u32`, `.s32`, `.b32` give the same number), and
+`ptxas` takes the 32-bit types for them without a warning. For a `.global` variable the
+address has the full address size, 64 bits, and the decoder says not defined of a 32-bit
+type (below). A 16-bit type fits no address, and with `.global` a 32-bit type does not:
 the spec says what is done to an address wider than the register only for the opposite
 case, so these are not defined. `ptxas` takes them, cutting the address (with a warning
 "16-bit address ... conflicting with .address_size 64" for a `.global` variable); without
@@ -56,15 +63,30 @@ on sm_90"), which the decoder cannot tell from an offset of 0 and so also says n
 defined. Under `.address_size 32` none of these is defined; the test device has no 32-bit
 addressing.
 
-**Array elements** (6.4.2, `mov.u32 ptr, A[5]`) are not defined. The index steps by an
-element of the array; on the device it steps by the scalar element, also for an array of
-vectors (`sv[1]` of a `.v4 .u32` array is 4 bytes after `sv`, where an element of the
-array is 16 bytes; `docs/deviations.md`, D24) and for an array of two dimensions. The
-core gives an instruction the bytes of the declared type of a variable (`Ctx.elems`), and
-not whether it is a vector or how many dimensions it has, so the case where the device
-differs cannot be told from the others. To define the arrays of scalars of one dimension
-the core would have to give an instruction the length of the vector (or the base type)
-and the dimensions of each variable it can name.
+**Array elements** (6.4.2, `mov.u32 ptr, A[5]`) are not defined. 6.4.2 says "Arrays of all
+types can be declared, and the identifier becomes an address constant in the space where
+the array is declared", and "Array elements can be accessed using an explicitly
+calculated byte address, or by indexing into the array using square-bracket notation";
+5.4.3 counts the elements of an array of scalars as elements of the base type ("19*19 =
+361 halfwords are reserved"). What one index steps by the text does not say for an array
+of vectors or for an array of more than one dimension, and on the device it is the
+scalar element in both: `sv[1]` of `.shared .v4 .u32 sv[4]` is 4 bytes after `sv`, where
+a vector has 16, and `s2d[1]` of `.shared .u32 s2d[4][4]` is 4 bytes after `s2d`
+(`scripts/probes/mov.py`, observations; no deviation, since no sentence fixes another
+answer). For an array of scalars of one dimension the device gives the variable plus the
+index times the size of the element, with a constant and with a register as index; in
+global memory the product is taken modulo `2^32` (an index of -1 in a `.s32` register, or
+`2^64 - 1` in a `.u64` one, gives 4 times `2^32 - 1`, cut to 32 bits), which the probe
+records for a later unit.
+
+What is missing to define the arrays of scalars of one dimension: a program sees of a
+variable only the bytes of its declared type (`Ctx.elems`), which for `.v4 .u32` is 16
+and for a two-dimensional `.u32` array 4, the same as for a scalar `.b128` or `.u32`; so
+the program cannot refuse the arrays whose step is not fixed. The declarations are visible
+to a check of the whole module (`Instructions.checkModule`, `Instructions/Features.lean`):
+a later unit can refuse there `mov` of an element of an array of vectors or of more than
+one dimension, and then define the rest with `Ctx.elems` (this unit leaves that file
+alone; the unit of `cvta` adds such checks to it).
 
 **Opaque variables** (`.texref`, `.samplerref`, `.surfref`): 5.3 names `mov` as the way to
 take a pointer to one, and `ptxas` takes it with `.u64`. The model gives that pointer no
@@ -333,7 +355,7 @@ def parse (cfg : Config) (i : LInstr) : Except DecodeError Form :=
             else if !addressable.contains v.space then
               invalid "mov: a variable of a state space that is not addressable"
             else
-              unsupported "mov: the address of an array element: the core does not say whether the variable is a vector, and the device steps by the element of a vector"
+              unsupported "mov: the address of an array element: the core does not say whether the variable is a vector or has more than one dimension"
           | _, _ => invalid "mov: each operand is a register or a value"
   | _, _ => invalid "mov: one type and two operands, each a register or a value, are expected"
 

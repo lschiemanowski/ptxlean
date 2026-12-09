@@ -1110,30 +1110,6 @@ with the device before the form is defined.
   NaN, a positive quiet one neither: a NaN in its source register is replaced just before
   (`genAbsFloat`).
 
-### D24. The address of an element of an array of vectors
-
-- **Spec.** "Arrays of all types can be declared, and the identifier becomes an address
-  constant in the space where the array is declared"; "Array elements can be accessed ...
-  by indexing into the array using square-bracket notation", and `mov.u32 ptr, A[5]` moves
-  "the address of A[5]" (6.4.2, 9.7.10.3). An element of an array of `.v4 .u32` is a
-  `.v4 .u32` vector of 16 bytes (5.4.3, 5.4.4).
-- **Observed** (2026-12-09, `ptxas -O0`, CUDA 13.2). With `.shared .align 16 .v4 .u32
-  sv[4]`, `mov.u64 %b, sv[1]` gives the address of `sv` plus 4, the size of the scalar
-  element, not plus 16. For a scalar array the index steps by the element (`s[5]` of a
-  `.b8` array is 5 bytes after `s`, `s4[3]` of a `.u32` array 12 bytes after `s4`), and for
-  an array of two dimensions by the base element too (`s2d[1]` of `.u32 s2d[4][4]` is 4
-  bytes after `s2d`), of which the spec says nothing.
-- **Reading.** The assembler indexes the array as if it were an array of the base type.
-- **Not checked.** `ld` and `st` with an array element as address (not defined in the
-  model either, `Instructions/Address.lean`); other vector types and lengths.
-- **Reproduce.** `scripts/probes/mov.py`, `device: array elements (D24)`.
-- **Core.** `mov` of the address of an array element is not defined at all
-  (`unsupported`): the core gives an instruction the bytes of the declared type of a
-  variable (`Ctx.elems`) and not whether it is a vector or how many dimensions it has, so
-  the forms that differ cannot be told from the others. Defining the scalar arrays of one
-  dimension needs the length of the vector (or the base type) of each variable in the
-  context of an instruction.
-
 ## 2. The assembler does not do what the spec says
 
 | | Spec | `ptxas` | Core | Reproduce |
