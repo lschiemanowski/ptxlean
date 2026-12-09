@@ -97,8 +97,8 @@ the model steps.
 
 Where the arrays and the buffer are differs between the model and the GPU, so a program
 never looks at an address: the address of the buffer, and the addresses of the arrays that
-`mov` takes (`genMovAddr`), stay in registers that are not compared, and are used only to
-load and store through.
+`mov` takes (`genMovAddr`, `genAddr32`), stay in registers that are not compared, and are
+used only to load and store through.
 
 Not generated: accesses that are undefined (not aligned, or outside an area).
 
@@ -1236,6 +1236,39 @@ def genMovAddr (pool : Pool) : Gen (List Stmt) := do
     let dst ← pick fits
     return out ++ [op "ld" mods [.atom dst.atom, addr] (← genGuard pool dst)]
 
+/-- **A load through a 32-bit address register** (6.4.1; `ld`, 9.7.10.8). `%maw` gets the
+address of the `.shared`, `.local` or `.const` array plus an offset, from `mov` of a 32-bit
+type (`.u32`, `.s32`, `.b32`) or from `cvt.u32.u64` of the 64-bit address `mov.u64` gave in
+`%ma`. Then a load of a random type goes through `[%maw]` or `[%maw+off]`, naming the state
+space, at an offset that keeps the access aligned and inside the array, at times under a
+guard. The register is extended with zeros (`Instructions/Address.lean`); `ptxas` takes no
+32-bit register with global memory or a generic address, and the other instructions take
+no narrow register in the model yet, so none of these is generated. In a device function,
+which has no such register, another instruction. -/
+def genAddr32 (pool : Pool) : Gen (List Stmt) := do
+  if !pool.areas.any (·.name == "l") then return [← genMov pool]
+  let area ← pick (areas.filter (·.space != "global"))
+  let t ← pick Instructions.memTypes
+  let n := t.width / 8
+  let first := (← rand (areaBytes / n)) * n
+  let access := (← rand ((areaBytes - n - first) / n + 1)) * n
+  let name : Atom := if first == 0 then .ident area.name else .sum area.name (.int first)
+  let viaCvt ← chance 1 2
+  let fill : List Stmt ←
+    if viaCvt then
+      pure [ins "mov" ["u64"] [.ident addrReg, name] none,
+            ins "cvt" ["u32", "u64"] [.ident addrReg32, .ident addrReg] none]
+    else
+      pure [ins "mov" [← pick ["u32", "s32", "b32"]] [.ident addrReg32, name] none]
+  let mods := [area.space, typeName t]
+  let addr : Operand :=
+    .brackets [.atom (if access == 0 then .ident addrReg32 else .sum addrReg32 (.int access))]
+  let fits := pool.places.filter fun p =>
+    t.acceptsWide p.type && !isComponent p && !(Instructions.Ld.narrowSigned t && p.type == b128)
+  if fits.isEmpty then return fill ++ [← genMov pool]
+  let dst ← pick fits
+  return fill ++ [op "ld" mods [.atom dst.atom, addr] (← genGuard pool dst)]
+
 /-- A comparison: any type and any comparison that goes with it, registers, components and
 constants as sources, one destination or a pair, the bit bucket, and a Boolean operator
 with a predicate, its complement or a constant. Not generated, because not defined: the
@@ -1909,7 +1942,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("absFloat", 2, genAbsFloat),
     ("rsqrt", 2, genRsqrt),
     ("ex2", 2, genEx2),
-    ("movAddr", 2, genMovAddr) ]
+    ("movAddr", 2, genMovAddr),
+    ("ldAddr32", 2, genAddr32) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the

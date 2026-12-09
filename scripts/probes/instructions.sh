@@ -661,9 +661,7 @@ probe ld-space-mismatch-shared       err 'ld.shared.u32 %r, [g];'
 probe ld-space-mismatch-param        err 'ld.global.u32 %r, [pbuf];'
 probe ld-address-bits-register       ok  'ld.global.u32 %r, [%bd];'
 probe ld-address-float-register      err 'ld.global.u32 %r, [%fd];'
-# PART
 probe ld-address-32-bit              err 'ld.global.u32 %r, [%r2];'
-# PART
 probe ld-address-16-bit              ok  'ld.global.u32 %r, [%h];'
 # PART
 probe ld-constant-address            ok  'ld.local.u32 %r, [16];'
@@ -3388,7 +3386,6 @@ probe ld-global-u32-bucket-at-5 err 'ld.global.u32 _, [5];'
 probe ld-global-u32-f-at-5 err 'ld.global.u32 %f, [5];'
 probe ld-global-f32-r-at-5 err 'ld.global.f32 %r, [5];'
 probe ld-global-u32-h-at-5 err 'ld.global.u32 %h, [5];'
-# PART: valid with 32-bit addressing, which the target of the probe does not have
 probe ld-global-u32-r-at-r err 'ld.global.u32 %r, [%r];'
 probe ld-global-u32-p-at-r err 'ld.global.u32 %p, [%r];'
 probe ld-global-u32-h-at-r-plus-4 err 'ld.global.u32 %h, [%r+4];'
@@ -3418,7 +3415,6 @@ probe ld-param-entry-u64-d-pbuf-at-0 err 'ld.param::entry.u64 %d, pbuf[0];'
 probe ld-global-u32-r-at-f err 'ld.global.u32 %r, [%f];'
 probe ld-global-u32-r-at-p err 'ld.global.u32 %r, [%p];'
 probe ld-global-u32-r-at-v-x err 'ld.global.u32 %r, [%v.x];'
-# PART
 probe ld-global-u32-r-at-bh ok 'ld.global.u32 %r, [%bh];'
 probe ld-global-u32-r-at-q err 'ld.global.u32 %r, [%q];'
 probe ld-global-u32-r-at-minus4 err 'ld.global.u32 %r, [-4];'
@@ -3578,11 +3574,8 @@ probe ld-global-u32-r-g-at-minus1 ok 'ld.global.u32 %r, g[-1];'
 probe ld-global-u32-r-g-at-1-5 err 'ld.global.u32 %r, g[1.5];'
 probe ld-global-u32-r-k-at-1 err 'ld.global.u32 %r, k[1];'
 probe ld-global-u32-r-at-q-plus-4 err 'ld.global.u32 %r, [%q+4];'
-# PART
 probe ld-global-u32-r-at-h-plus-4 ok 'ld.global.u32 %r, [%h+4];'
-# PART: valid with 32-bit addressing, which the target of the probe does not have
 probe ld-global-u32-r-at-s err 'ld.global.u32 %r, [%s];'
-# PART
 probe ld-global-u32-r-at-b ok 'ld.global.u32 %r, [%b];'
 probe ld-param-entry-u64-d-at-pbuf-plus-4 ok 'ld.param::entry.u64 %d, [pbuf+4];'
 probe ld-param-entry-u32-r-at-pa err 'ld.param::entry.u32 %r, [pa];'
@@ -4640,7 +4633,6 @@ probe st-cluster-register                  ok  'st.shared::cluster.u32 [%d], %r;
 # PART: a vector with `.shared::cluster`
 probe st-cluster-vector                    ok  'st.shared::cluster.v2.u32 [s], %w;'
 probe st-cluster-guard                     ok  '@%p st.shared::cluster.u32 [%d], %r;'
-# PART: an address register of 32 bits, which `ptxas` takes for shared memory
 probe ld-cluster-narrow-register           ok  'ld.shared::cluster.u32 %r, [%r2];'
 # PART: an address register of 32 bits, which `ptxas` takes for shared memory
 probe st-cluster-narrow-register           ok  'st.shared::cluster.u32 [%r2], %r;'
@@ -7703,6 +7695,44 @@ probe selp-guard-component-source              ok  '@%p selp.u32 %r, %v.x, %r, %
 probe selp-guard-component                     ok  '@%p selp.u32 %v.y, %r, %r, %p2;'
 # DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
 probe selp-guard-first-component               ok  '@%p selp.u32 %v.x, %r, %r, %p2;'
+
+## ld (9.7.10.8): an address register of less than 64 bits; examples in Tests/Instructions/Ld.lean
+#
+# "Addresses are zero-extended to the specified width as needed" (6.4.1). ptxas takes a
+# register of 32, 16 or 8 bits in every named space but global memory, and rejects one of 32
+# bits with global memory and with a generic address under 64-bit addressing ("Program uses
+# 32-bit address ... conflicting with .address_size 64"); it takes 16 and 8 bits there.
+probe ld-shared-r32                            ok  'ld.shared.u32 %r, [%r2];'
+probe ld-shared-b32-r32                        ok  'ld.shared.b32 %r, [%r2];'
+probe ld-shared-cta-r32-offset                 ok  'ld.shared::cta.u32 %r, [%r2+8];'
+probe ld-shared-cluster-r32                    ok  'ld.shared::cluster.u32 %r, [%r2];'
+probe ld-local-s32-negative                    ok  'ld.local.u32 %r, [%s+-4];'
+probe ld-const-b32-offset                      ok  'ld.const.u32 %r, [%br+8];'
+probe ld-shared-r32-offset-max                 ok  'ld.shared.u32 %r, [%r2+2147483647];'
+probe ld-shared-r32-offset-min                 ok  'ld.shared.u32 %r, [%r2+-2147483648];'
+# STRICTER: an offset outside the signed 32-bit range (6.4.1)
+probe ld-shared-r32-offset-too-large           ok  'ld.shared.u32 %r, [%r2+2147483648];'
+# PART: `ld.param` through a register
+probe ld-param-r32                             ok  'ld.param.u32 %r, [%r2];'
+# PART: `ld.param` through a register
+probe ld-param-entry-r32                       ok  'ld.param::entry.u32 %r, [%r2+8];'
+probe ld-generic-r32                           err 'ld.u32 %r, [%r2];'
+probe ld-generic-s32-offset                    err 'ld.u32 %r, [%s+4];'
+probe ld-global-b32-offset                     err 'ld.global.u32 %r, [%br+4];'
+probe ld-shared-v4-r32                         ok  'ld.shared.v4.u32 %v, [%r2+16];'
+probe ld-local-v2-r32                          ok  'ld.local.v2.u32 %w, [%r2];'
+probe ld-global-v2-r32                         err 'ld.global.v2.u32 %w, [%r2];'
+# PART: a vector with `.shared::cluster`
+probe ld-shared-cluster-v2-r32                 ok  'ld.shared::cluster.v2.u32 %w, [%r2];'
+probe ld-shared-u16                            ok  'ld.shared.u32 %r, [%h+8];'
+probe ld-shared-s16                            ok  'ld.shared.u32 %r, [%sh];'
+probe ld-shared-b16                            ok  'ld.shared.u32 %r, [%bh];'
+probe ld-generic-u16                           ok  'ld.u32 %r, [%h];'
+probe ld-const-u8                              ok  'ld.const.u32 %r, [%b+8];'
+probe ld-generic-u8                            ok  'ld.u32 %r, [%b];'
+probe ld-shared-float-register                 err 'ld.shared.u32 %r, [%f];'
+probe ld-shared-b128-register                  err 'ld.shared.u32 %r, [%q];'
+
 
 rm -rf "$dir"
 exit $fail

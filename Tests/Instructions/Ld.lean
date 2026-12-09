@@ -91,13 +91,13 @@ example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.ident 
 -- ld-address-float-register
 example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.ident "%fd")]])
     = .invalid := by decide +kernel
--- ld-address-32-bit: PART: the spec extends a narrower address register with zeros (6.4.1);
---   `ptxas` has no 32-bit addressing
+-- ld-address-32-bit: the spec extends a narrower address register with zeros (6.4.1);
+--   `ptxas` rejects one of 32 bits with global memory under 64-bit addressing
 example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.ident "%r2")]])
-    = .undefined := by decide +kernel
--- ld-address-16-bit: PART
+    = .invalid := by decide +kernel
+-- ld-address-16-bit: extended with zeros
 example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.ident "%h")]])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- ld-constant-address: PART
 example : verdict (ins "ld" ["local", "u32"] [r "%r", .brackets [.atom (.imm (.int 16))]])
     = .undefined := by decide +kernel
@@ -540,8 +540,7 @@ example : stops 3 = some (.failed (.undefined
 
 The candidates of the audit of 2026-11-29, each under the name of its probe, which is the
 instruction spelled out. What makes a load invalid is tested before what makes it not
-defined: a constant address, an array element or an address register of less than 64 bits
-does not hide a destination that does not fit. -/
+defined: a constant address or an array element does not hide a destination that does not fit. -/
 
 -- ld-global-u32-r-at-5
 example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.imm (.int 5))]])
@@ -561,9 +560,9 @@ example : verdict (ins "ld" ["global", "f32"] [.atom (.ident "%r"), .brackets [.
 -- ld-global-u32-h-at-5
 example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%h"), .brackets [.atom (.imm (.int 5))]])
     = .invalid := by decide +kernel
--- ld-global-u32-r-at-r: PART: valid with 32-bit addressing, which the target of the probe does not have
+-- ld-global-u32-r-at-r: `ptxas` rejects a 32-bit address register with global memory
 example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%r")]])
-    = .undefined := by decide +kernel
+    = .invalid := by decide +kernel
 -- ld-global-u32-p-at-r
 example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%p"), .brackets [.atom (.ident "%r")]])
     = .invalid := by decide +kernel
@@ -627,9 +626,9 @@ example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.
 -- ld-global-u32-r-at-v-x
 example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%v" (some 0))]])
     = .invalid := by decide +kernel
--- ld-global-u32-r-at-bh: PART
+-- ld-global-u32-r-at-bh
 example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%bh")]])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- ld-global-u32-r-at-q
 example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%q")]])
     = .invalid := by decide +kernel
@@ -954,15 +953,15 @@ example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .index (.ide
 -- ld-global-u32-r-at-q-plus-4
 example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.sum "%q" (.int 4))]])
     = .invalid := by decide +kernel
--- ld-global-u32-r-at-h-plus-4: PART
+-- ld-global-u32-r-at-h-plus-4
 example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.sum "%h" (.int 4))]])
-    = .undefined := by decide +kernel
--- ld-global-u32-r-at-s: PART: valid with 32-bit addressing, which the target of the probe does not have
+    = .accepted := by decide +kernel
+-- ld-global-u32-r-at-s: `ptxas` rejects a 32-bit address register with global memory
 example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%s")]])
-    = .undefined := by decide +kernel
--- ld-global-u32-r-at-b: PART
+    = .invalid := by decide +kernel
+-- ld-global-u32-r-at-b
 example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%b")]])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- ld-param-entry-u64-d-at-pbuf-plus-4
 example : verdict (ins "ld" ["param::entry", "u64"] [.atom (.ident "%d"), .brackets [.atom (.sum "pbuf" (.int 4))]])
     = .accepted := by decide +kernel
@@ -978,5 +977,92 @@ example : verdict (ins "ld" ["param", "u32"] [.atom (.ident "%r"), .brackets [.a
 -- ld-param-func-u32-r-at-d: COARSE: `.param::func` in a kernel
 example : verdict (ins "ld" ["param::func", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%d")]])
     = .undefined := by decide +kernel
+
+
+/-! ### An address register of less than 64 bits
+
+The cases of `scripts/probes/instructions.sh` under the same names. A register of 32, 16
+or 8 bits is extended with zeros (6.4.1); `ptxas` rejects one of 32 bits with global memory
+and with a generic address under 64-bit addressing, and the decoder follows it. What the
+loads do is in `Tests/Instructions/LdAddr.lean`. -/
+
+-- ld-shared-r32
+example : verdict (ins "ld" ["shared", "u32"] [r "%r", .brackets [.atom (.ident "%r2")]])
+    = .accepted := by decide +kernel
+-- ld-shared-b32-r32
+example : verdict (ins "ld" ["shared", "b32"] [r "%r", .brackets [.atom (.ident "%r2")]])
+    = .accepted := by decide +kernel
+-- ld-shared-cta-r32-offset
+example : verdict (ins "ld" ["shared::cta", "u32"] [r "%r", .brackets [.atom (.sum "%r2" (.int 8))]])
+    = .accepted := by decide +kernel
+-- ld-shared-cluster-r32
+example : verdict (ins "ld" ["shared::cluster", "u32"] [r "%r", .brackets [.atom (.ident "%r2")]])
+    = .accepted := by decide +kernel
+-- ld-local-s32-negative
+example : verdict (ins "ld" ["local", "u32"] [r "%r", .brackets [.atom (.sum "%s" (.un .neg (.int 4)))]])
+    = .accepted := by decide +kernel
+-- ld-const-b32-offset
+example : verdict (ins "ld" ["const", "u32"] [r "%r", .brackets [.atom (.sum "%br" (.int 8))]])
+    = .accepted := by decide +kernel
+-- ld-shared-r32-offset-max
+example : verdict (ins "ld" ["shared", "u32"] [r "%r", .brackets [.atom (.sum "%r2" (.int 2147483647))]])
+    = .accepted := by decide +kernel
+-- ld-shared-r32-offset-min
+example : verdict (ins "ld" ["shared", "u32"] [r "%r", .brackets [.atom (.sum "%r2" (.un .neg (.int 2147483648)))]])
+    = .accepted := by decide +kernel
+-- ld-shared-r32-offset-too-large: STRICTER: an offset outside the signed 32-bit range
+example : verdict (ins "ld" ["shared", "u32"] [r "%r", .brackets [.atom (.sum "%r2" (.int 2147483648))]])
+    = .invalid := by decide +kernel
+-- ld-param-r32: PART: `ld.param` through a register
+example : verdict (ins "ld" ["param", "u32"] [r "%r", .brackets [.atom (.ident "%r2")]])
+    = .undefined := by decide +kernel
+-- ld-param-entry-r32: PART: `ld.param` through a register
+example : verdict (ins "ld" ["param::entry", "u32"] [r "%r", .brackets [.atom (.sum "%r2" (.int 8))]])
+    = .undefined := by decide +kernel
+-- ld-generic-r32: `ptxas` rejects a 32-bit address register with a generic address
+example : verdict (ins "ld" ["u32"] [r "%r", .brackets [.atom (.ident "%r2")]])
+    = .invalid := by decide +kernel
+-- ld-generic-s32-offset
+example : verdict (ins "ld" ["u32"] [r "%r", .brackets [.atom (.sum "%s" (.int 4))]])
+    = .invalid := by decide +kernel
+-- ld-global-b32-offset
+example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.sum "%br" (.int 4))]])
+    = .invalid := by decide +kernel
+-- ld-shared-v4-r32
+example : verdict (ins "ld" ["shared", "v4", "u32"] [r "%v", .brackets [.atom (.sum "%r2" (.int 16))]])
+    = .accepted := by decide +kernel
+-- ld-local-v2-r32
+example : verdict (ins "ld" ["local", "v2", "u32"] [r "%w", .brackets [.atom (.ident "%r2")]])
+    = .accepted := by decide +kernel
+-- ld-global-v2-r32
+example : verdict (ins "ld" ["global", "v2", "u32"] [r "%w", .brackets [.atom (.ident "%r2")]])
+    = .invalid := by decide +kernel
+-- ld-shared-cluster-v2-r32: PART: a vector with `.shared::cluster`
+example : verdict (ins "ld" ["shared::cluster", "v2", "u32"] [r "%w", .brackets [.atom (.ident "%r2")]])
+    = .undefined := by decide +kernel
+-- ld-shared-u16
+example : verdict (ins "ld" ["shared", "u32"] [r "%r", .brackets [.atom (.sum "%h" (.int 8))]])
+    = .accepted := by decide +kernel
+-- ld-shared-s16
+example : verdict (ins "ld" ["shared", "u32"] [r "%r", .brackets [.atom (.ident "%sh")]])
+    = .accepted := by decide +kernel
+-- ld-shared-b16
+example : verdict (ins "ld" ["shared", "u32"] [r "%r", .brackets [.atom (.ident "%bh")]])
+    = .accepted := by decide +kernel
+-- ld-generic-u16
+example : verdict (ins "ld" ["u32"] [r "%r", .brackets [.atom (.ident "%h")]])
+    = .accepted := by decide +kernel
+-- ld-const-u8
+example : verdict (ins "ld" ["const", "u32"] [r "%r", .brackets [.atom (.sum "%b" (.int 8))]])
+    = .accepted := by decide +kernel
+-- ld-generic-u8
+example : verdict (ins "ld" ["u32"] [r "%r", .brackets [.atom (.ident "%b")]])
+    = .accepted := by decide +kernel
+-- ld-shared-float-register
+example : verdict (ins "ld" ["shared", "u32"] [r "%r", .brackets [.atom (.ident "%f")]])
+    = .invalid := by decide +kernel
+-- ld-shared-b128-register
+example : verdict (ins "ld" ["shared", "u32"] [r "%r", .brackets [.atom (.ident "%q")]])
+    = .invalid := by decide +kernel
 
 end PTX.Tests.Instructions.Ld

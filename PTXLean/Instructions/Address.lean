@@ -12,15 +12,40 @@ stands for its place in the state space it is declared in, which the kernel know
 register holds a byte address: a generic one if the instruction names no state space,
 otherwise an offset in the space it names. Offsets are added modulo `2^64`.
 
+**An address register of less than 64 bits, for an instruction to opt into.** "Addresses
+are zero-extended to the specified width as needed, and truncated if the register width
+exceeds the state space address width for the target architecture" (6.4.1). A register of
+32, 16 or 8 bits is parsed: `Parsed.bits` is its width, and `Parsed.narrow?` the address,
+which `Addr.eval` reads extended with zeros to 64 bits; the offset is added modulo `2^64`,
+and where the instruction names a space other than global memory the memory cuts the sum to
+the width of an address of the space (`Windows.route`). `Parsed.get` refuses such a
+register, as before (`unsupported`, "an address register that is not 64 bits wide"); an
+instruction that defines it asks with `Parsed.getNarrow` instead. `ld` does (unit
+9.7.10.8); the other instructions that use this file do not yet.
+
+What a later unit checks before it opts in, for its own instruction, since `ptxas` differs
+between them: which widths `ptxas` takes with each state space and with a generic address
+(`Parsed.wide` is the rule of `ld`: no register of 32 bits with global memory or a generic
+address under 64-bit addressing, "Program uses 32-bit address ... which is conflicting with
+.address_size 64"; `ptxas` takes 16 and 8 bits there for `ld`, `st`, `atom` and
+`mbarrier`, takes 32 bits for the global source of `cp.async` and `cp.async.bulk` and the generic
+address of `cp.async.mbarrier.arrive`, rejects 16 and 8 bits for the latter, and rejects every
+narrower register for `discard`: the observations of `scripts/probes/ld-addr.py`); and what
+the device does with it, as `scripts/probes/ld-addr.py` shows for `ld`. On an RTX 5090, with
+registers of `.u32`, `.s32`, `.b32`, `.u16`, `.s16` and `.u8` that a `mov` of 32 bits
+filled, a load naming `.shared`, `.shared::cta`, `.shared::cluster`, `.local` or `.const`
+reads the variable; a `.s16` register whose top bit is set is extended with zeros, not with
+the sign; a sum that carries out of 32 bits wraps there, which the width of the space (32
+bits on this device) gives either way; and one that carries out of 16 bits does not wrap
+there: `[h+1032]` with `h = 0xfff8` is past the shared memory, and the launch fails.
+
 Not defined: a constant address, which goes with `.local` only, as `ptxas` has it; an
-array element `var[i]` (6.4.2), with an integer or a register as index; 32-bit addressing;
-and an address register of less than 64 bits (the spec extends a narrower one with zeros;
-`ptxas` rejects a 32-bit register under 64-bit addressing for global memory and for a
-generic address, and takes it for the other state spaces). A register of more than 64
-bits is not an address. An operand that is not defined does not hide an instruction that
-is not PTX: `Addr.of` says what the operand names (`Parsed.target`), the instruction
-tests with that everything that makes it invalid, and asks for the address last
-(`Parsed.get`).
+array element `var[i]` (6.4.2), with an integer or a register as index; a register of less
+than 64 bits, for an instruction that does not ask for it; and 32-bit addressing. A
+register of more than 64 bits is not an address ("128-bit addresses are not supported").
+An operand that is not defined does not hide an instruction that is not PTX: `Addr.of` says what the operand names (`Parsed.target`), the
+instruction tests with that everything that makes it invalid, and asks for the address
+last (`Parsed.get`).
 
 The state space of the instruction must match that of a variable it names (6.4.1; a
 static error in `ptxas`). An instruction without a state space takes a `.global`,
@@ -97,13 +122,28 @@ structure Parsed where
   target : Target
   addr?  : Option Addr
   why    : String := ""
+  /-- The width of the address register; 64 for an operand that is not a register. -/
+  bits   : Nat := 64
+  /-- The address in a register of less than 64 bits, which `get` refuses and `getNarrow`
+  gives. -/
+  narrow? : Option Addr := none
 deriving DecidableEq, Repr
 
-/-- The address, or that the form is not defined. -/
+/-- The address, or that the form is not defined. A register of less than 64 bits is not
+defined here. -/
 def Parsed.get (p : Parsed) : Except DecodeError Addr :=
   match p.addr? with
   | some a => .ok a
   | none   => unsupported p.why
+
+/-- The address, a register of less than 64 bits too, extended with zeros: for an
+instruction that defines such a register (`ld`), after it has refused what `ptxas`
+refuses of it (`wide`). -/
+def Parsed.getNarrow (p : Parsed) : Except DecodeError Addr :=
+  match p.addr?, p.narrow? with
+  | some a, _      => .ok a
+  | none,   some a => .ok a
+  | none,   none   => unsupported p.why
 
 /-- The operand names a variable. -/
 def Parsed.named (p : Parsed) : Bool := p.target matches .var _
@@ -121,8 +161,17 @@ def Parsed.goesWith (space : Option StateSpace) (p : Parsed) : Bool :=
   | .reg => true
   | .imm => space == some .local
 
+/-- `ptxas` takes the address with the state space under 64-bit addressing, as it does for
+`ld`: not a register of 32 bits with global memory or a generic address. The spec extends it
+with zeros; `ptxas` says "Program uses 32-bit address ... which is conflicting with
+.address_size 64" and fails ("32-Bit ABI ... is not supported on sm_90 or higher
+architectures"). It takes a register of 16 or 8 bits there. -/
+def Parsed.wide (space : Option StateSpace) (p : Parsed) : Bool :=
+  !(p.bits == 32 && (space == none || space == some .global))
+
 /-- The address an operand stands for. Three forms are PTX and not defined: a register of
-less than 64 bits, a constant address, and an array element (6.4.2). -/
+less than 64 bits, unless the instruction asks for it (`getNarrow`), a constant address,
+and an array element (6.4.2). -/
 def of (o : LOperand) : Except DecodeError Parsed :=
   let offset (c : Const) (k : BitVec 64 → Addr) : Except DecodeError Addr :=
     match c.int? with
@@ -137,14 +186,14 @@ def of (o : LOperand) : Except DecodeError Parsed :=
     -- "128-bit addresses are not supported" (6.4.1).
     else if r.type.base.width > 64 then invalid "an address register of more than 64 bits"
     else if r.type.base.width != 64 then
-      .ok ⟨.reg, none, "an address register that is not 64 bits wide"⟩
-    else .ok ⟨.reg, some k, ""⟩
+      .ok ⟨.reg, none, "an address register that is not 64 bits wide", r.type.base.width, some k⟩
+    else .ok ⟨.reg, some k, "", 64, none⟩
   match o with
-  | .brackets [.atom (.var v off)]    => (offset off (.var v)).map fun a => ⟨.var v, some a, ""⟩
+  | .brackets [.atom (.var v off)]    => (offset off (.var v)).map fun a => ⟨.var v, some a, "", 64, none⟩
   | .brackets [.atom (.reg r none)]   => pointer r (.reg r 0)
   | .brackets [.atom (.regOff r off)] => (offset off (.reg r)).bind (pointer r)
   | .brackets [.atom (.imm c)]        =>
-    if c.int?.isSome then .ok ⟨.imm, none, "a constant address"⟩
+    if c.int?.isSome then .ok ⟨.imm, none, "a constant address", 64, none⟩
     else invalid "a constant address that is not an integer"
   -- "The expression within square brackets is either a constant integer, a register
   -- variable, or a simple register with constant offset expression" (6.4.2).
@@ -155,7 +204,7 @@ def of (o : LOperand) : Except DecodeError Parsed :=
       | .reg r none => isPointer r && r.type.base.width ≤ 64
       | .regOff r c => isPointer r && r.type.base.width ≤ 64 && c.int?.isSome
       | _           => false
-    if off == .s64 0 && index then .ok ⟨.var v, none, "an array element as address"⟩
+    if off == .s64 0 && index then .ok ⟨.var v, none, "an array element as address", 64, none⟩
     else invalid "an array element: the index is an integer or a register"
   | .index _ _                        => invalid "an array element: a variable is expected"
   | _                                 => invalid "an address in brackets is expected"
@@ -169,10 +218,14 @@ def inReg : Addr → Bool
   | .var _ _ => false
   | .reg _ _ => true
 
-/-- The address can be computed: a register is read as 64 bits. -/
+/-- The type an address register is read with: the bit type of its width, so that its
+value is extended with zeros (6.4.1). -/
+def regType (r : RegRef) : DataType := .scalar (.bits r.type.base.width)
+
+/-- The address can be computed: a register is read with the bit type of its width. -/
 def typed : Addr → Bool
   | .var _ _ => true
-  | .reg r _ => Sem.canRead .b64 (.reg r)
+  | .reg r _ => Sem.canRead (regType r) (.reg r)
 
 /-- How to access, and the address: for a variable the memory that holds it, which the
 kernel knows; for a register the space the instruction names, or none.
@@ -210,7 +263,8 @@ def eval (space : Option StateSpace) (entry : Bool := false) : Addr → Prog Eff
             Prog.pure (({ space := some r.1, var := if v.space == .param then some v else none } : Access),
               (r.2 + off.toNat) % 2 ^ 64)
   | .reg r off => do
-    let a ← Sem.read .b64 (.reg r)
+    -- Extended with zeros: a register narrower than 64 bits.
+    let a ← Sem.read (regType r) (.reg r)
     pure ({ space }, (a.toNat + off.toNat) % 2 ^ 64)
 
 end Addr
@@ -411,7 +465,7 @@ theorem EvalsTo.behaves {space : Option StateSpace} {entry : Bool} {a : Addr} {s
       · exact Interp.admitted_fail _ _
       · exact Interp.admitted_pure _ _
   | reg r off =>
-    show Interp.Admitted d id ((Sem.read .b64 (.reg r)).bind fun a =>
+    show Interp.Admitted d id ((Sem.read (regType r) (.reg r)).bind fun a =>
       Prog.pure (({ space } : Access), (a.toNat + off.toNat) % 2 ^ 64)) s
     rw [Interp.admitted_bind]
     exact ⟨Interp.admitted_read _ _ _ _, fun _ _ _ => Interp.admitted_pure _ _⟩
@@ -445,12 +499,12 @@ theorem evalsTo_var {space : Option StateSpace} {entry : Bool} {v : VarRef} {off
   simp only [hk, Bool.false_eq_true, ↓reduceIte]
   rfl
 
-/-- A register that reads as an address evaluates to it plus the offset, in the space the
-instruction names. -/
+/-- A register that reads as an address evaluates to it, extended with zeros, plus the
+offset, in the space the instruction names. -/
 theorem evalsTo_reg {space : Option StateSpace} {entry : Bool} {r : RegRef} {off : BitVec 64}
-    {s : Exec} {a : BitVec DataType.b64.width} (hr : Interp.Reads d id .b64 (.reg r) s a) :
+    {s : Exec} {a : BitVec (regType r).width} (hr : Interp.Reads d id (regType r) (.reg r) s a) :
     EvalsTo d id space entry (.reg r off) s { space } ((a.toNat + off.toNat) % 2 ^ 64) := by
-  show Interp.run d id ((Sem.read .b64 (.reg r)).bind fun a =>
+  show Interp.run d id ((Sem.read (regType r) (.reg r)).bind fun a =>
       Prog.pure (({ space } : Access), (a.toNat + off.toNat) % 2 ^ 64)) s = _
   rw [Interp.run_bind_of_ok _ _ hr]
   rfl
@@ -471,7 +525,7 @@ theorem EvalsTo.enter {space : Option StateSpace} {entry : Bool} {a : Addr} {s :
         · exact Step.enters_fail _ _
         · exact Step.enters_pure _ _
     | reg r off =>
-      show Step.Enters d id id' ((Sem.read .b64 (.reg r)).bind fun a =>
+      show Step.Enters d id id' ((Sem.read (regType r) (.reg r)).bind fun a =>
         Prog.pure (({ space } : Access), (a.toNat + off.toNat) % 2 ^ 64)) s
       exact Step.enters_bind_pure _ (Step.enters_read _ _ _ _)
   unfold EvalsTo at h ⊢

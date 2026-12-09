@@ -5,11 +5,41 @@ public import PTXLean.Instructions.Address
 /-!
 # `ld` (9.7.10.8)
 
-**Status: pilot, defined in part.**
+**Status: defined in part.** The pilot defined the plain loads; unit 9.7.10.8 added an
+address register of less than 64 bits (`Instructions/Address.lean`).
 
 | Defined | Not defined (decodes as `unsupported`) |
 |---|---|
-| `ld{.weak}{.ss}.type d, [a]` for the fifteen types of the spec, in every state space or with a generic address; `a` a variable or a 64-bit register, with an optional offset; `ld.param` of a variable; the same with `.v2` or `.v4` for a vector of at most 128 bits, `d` a vector register or a list of registers in braces | the other synchronizations and their scopes; cache operators, hints and a cache policy; the loads of 256 bits (`.v8` with a 32-bit type, `.v4` with a 64-bit type); a component of a vector register or a 128-bit register in a list; `.shared::cluster`, `.param::func`; `ld.param` through a register; a constant address, an array element; 32-bit addressing (`Instructions/Address.lean`) |
+| `ld{.weak}{.ss}.type d, [a]` for the fifteen types of the spec, in every state space or with a generic address; `a` a variable, or a register of 64, 32, 16 or 8 bits, extended with zeros, with an optional offset; `ld.param` of a variable; `ld.shared::cluster` of a scalar; the same with `.v2` or `.v4` for a vector of at most 128 bits, `d` a vector register or a list of registers in braces | the synchronizations `.volatile`, `.relaxed`, `.acquire` and `.mmio`, with their scopes; the cache operators, the eviction priorities, the prefetch sizes, `.L2::cache_hint` and a cache policy; the loads of 256 bits (`.v8` with a 32-bit type, `.v4` with a 64-bit type); a component of a vector register as destination (A10); a signed type of less than 64 bits into a 128-bit register (D3); a 128-bit register in a list (D7); a vector with `.shared::cluster`; `.param::func`; `ld.param` through a register; a constant address, an array element (`Instructions/Address.lean`); 32-bit addressing |
+
+Invalid, though PTX: `.unified` on the address and `.proxy::readonly` (PTX 9.4), which the
+decoder does not know (`Instructions/Address.lean`).
+
+**An address register of less than 64 bits** (6.4.1). Its value is extended with zeros, the
+offset is added, and the space the instruction names cuts the sum to the width of an
+address of the space (`Addr.eval`, `Windows.route`); `ld` asks for it with
+`Parsed.getNarrow`. Follows `ptxas` where it is narrower than the text: a register of 32
+bits with `.global` or with a generic address is invalid under 64-bit addressing ("Program
+uses 32-bit address ... which is conflicting with .address_size 64", then "32-Bit ABI ...
+is not supported on sm_90 or higher architectures"). `ptxas` takes one of 16 or 8 bits
+there; it is defined, from the spec only: on the test device such an address is below
+`2^16`, where there is nothing, and the launch fails (`scripts/probes/ld-addr.py`,
+observed). `ld.param` through a narrow register is not defined, as through a 64-bit one.
+
+Checked on an RTX 5090 (`scripts/probes/ld-addr.py`; the kernels named `model:` run in the
+model too, in `Tests/Instructions/LdAddr.lean`): `.shared`, `.shared::cta`,
+`.shared::cluster` (a launch without a cluster), `.local` and `.const`, each with a `.u32`,
+a `.s32` and a `.b32` register, through `[r]`, `[r+8]`, `[r+-4]` and with a sum that
+carries out of 32 bits; `ld.shared.v4.u32`, `ld.local.v2.u32` and `ld.const.v2.u64`; a
+`.u16` and a `.s16` register in `.shared`, the `.s16` one with its top bit set; a `.u8`
+register in `.const`; the lines `nvcc` writes for a `.shared` array, `mov.b32 %r19, s`,
+arithmetic, `ld.shared.b32 %r22, [%r20]`, with the store before it through the 64-bit
+address (as written, `st.shared.b32 [%r20], %r21`, on the device only: `st` takes no
+narrow register yet); and a guard that holds and one that does not. The random programs
+load through `%maw`, filled by `mov` of a 32-bit type or by `cvt.u32.u64` (`genAddr32`).
+Not run on the device: a register of 16 or 8 bits with global memory or a generic address
+(above), and `.shared::cluster` through a 32-bit register from the shared memory of
+another CTA.
 
 The destination register may be wider than the type: the value is extended, with the
 sign for a signed integer type and with zeros otherwise (9.4.1, Table 27).
@@ -67,11 +97,13 @@ Not defined because the toolchain does not do what the spec says (`docs/deviatio
   the second element.
 
 Checked: the decoder against `ptxas` (`scripts/probes/instructions.sh`, with an example
-for each probe in `Tests/Instructions/Ld.lean`); the program against an RTX 5090 on
-random programs (`lake exe instrfuzz`); for vector loads, the layout, the extension of
-each element, a register of the address among the destinations, a false guard and the
-fault on an address that is not a multiple of the whole size (`scripts/probes/vectors.ptx`,
-`vector-load.ptx`).
+for each probe in `Tests/Instructions/Ld.lean`, and the sweep of 9.7.10.8 with its marks,
+`units/9.7.10.8.marks`); the program against an RTX 5090 on random programs (`lake exe
+instrfuzz`: `genLd`, `genLdVec`, `genMovAddr`, `genAddr32`); for vector loads, the layout,
+the extension of each element, a register of the address among the destinations, a false
+guard and the fault on an address that is not a multiple of the whole size
+(`scripts/probes/vectors.ptx`, `vector-load.ptx`); for a narrow address register,
+`scripts/probes/ld-addr.py` (above).
 -/
 
 @[expose] public section
@@ -184,7 +216,7 @@ def parseVec (cfg : Config) (q : Quals) (n : Nat) (d : LOperand) (p : Addr.Parse
       else if cfg.addressSize != .a64 then unsupported "ld: 32-bit addressing"
       else if q.space == some .param && !p.named then
         unsupported "ld.param through a register"
-      else p.get.map fun addr => ⟨q.space, q.entry, q.type, dsts, addr, q.needs⟩
+      else p.getNarrow.map fun addr => ⟨q.space, q.entry, q.type, dsts, addr, q.needs⟩
 
 /-- Which form an instruction is, if it is one that is defined: a scalar load or a vector
 load. Everything that makes an instruction invalid is tested before anything that makes
@@ -198,6 +230,9 @@ def parse (cfg : Config) (i : LInstr) : Except DecodeError (Form ⊕ VecForm) :=
       (Addr.of a).bind fun p =>
         if !p.goesWith q.space then
           invalid "ld: the state space does not go with the address"
+        -- `ptxas`: "Program uses 32-bit address ... conflicting with .address_size 64".
+        else if cfg.addressSize == .a64 && !p.wide q.space then
+          invalid "ld: a 32-bit address register with global memory or a generic address"
         else if q.policy && !(i.operands.drop 2).all isPolicy then
           invalid "ld: the cache policy is a 64-bit register or an integer"
         else if let some n := q.vec then (parseVec cfg q n d p).map .inr
@@ -215,7 +250,7 @@ def parse (cfg : Config) (i : LInstr) : Except DecodeError (Form ⊕ VecForm) :=
               unsupported "ld: a component of a vector register as destination"
             else if narrowSigned q.type && is128 dst then
               unsupported "ld: a signed type of less than 64 bits into a 128-bit register"
-            else p.get.map fun addr => .inl ⟨q.space, q.entry, q.type, dst, addr, q.needs⟩
+            else p.getNarrow.map fun addr => .inl ⟨q.space, q.entry, q.type, dst, addr, q.needs⟩
           | _ => invalid "ld: the destination is not a register"
     | _, _ => invalid "ld: a destination and an address are expected, and a cache policy with \
                 .L2::cache_hint"
