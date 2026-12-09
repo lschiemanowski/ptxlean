@@ -131,6 +131,9 @@ example : verdict (ins "mov" ["b32"] [r "%br", r "inc"]) = .invalid := by decide
 example : verdict (ins "mov" ["u32"] [r "%r", r "k"]) = .undefined := by decide +kernel
 -- mov-function-address-s32: PART
 example : verdict (ins "mov" ["s32"] [r "%s", r "inc"]) = .undefined := by decide +kernel
+-- mov-function-address-s16: PART: a signed type is allowed, and 16 bits are narrower than
+-- an address
+example : verdict (ins "mov" ["s16"] [r "%sh", r "inc"]) = .undefined := by decide +kernel
 -- mov-function-address-f64: STRICTER
 example : verdict (ins "mov" ["f64"] [r "%fd", r "k"]) = .invalid := by decide +kernel
 -- mov-function-address-pred: STRICTER
@@ -519,7 +522,8 @@ example : verdict (ins "mov" ["u8"] [.atom (.ident "%b"), .atom (.ident "k")])
 -- mov-b128-q-k: STRICTER
 example : verdict (ins "mov" ["b128"] [.atom (.ident "%q"), .atom (.ident "k")])
     = .invalid := by decide +kernel
--- mov-u32-r-g: PART: valid with 32-bit addressing, which the target of the probe does not have
+-- mov-u32-r-g: COARSE: ptxas rejects it under `.address_size 64`; the decoder cannot tell
+-- `g` from `g+0`, which ptxas takes (`mov-u32-r-g-plus-0`), and says not defined of both
 example : verdict (ins "mov" ["u32"] [.atom (.ident "%r"), .atom (.ident "g")])
     = .undefined := by decide +kernel
 -- mov-f32-f-g
@@ -765,8 +769,16 @@ example : verdict (ins "mov" ["u64"] [.atom (.ident "%d"), .index (.ident "g") (
 -- mov-u64-d-g-at-100: PART
 example : verdict (ins "mov" ["u64"] [.atom (.ident "%d"), .index (.ident "g") (.imm (.int 100))])
     = .undefined := by decide +kernel
--- mov-u32-r-g-at-5: PART: valid with 32-bit addressing, which the target of the probe does not have
+-- mov-u32-r-g-at-5: ptxas rejects a 32-bit address of an element of a `.global` array
+-- under `.address_size 64`, and the decoder sees the form
 example : verdict (ins "mov" ["u32"] [.atom (.ident "%r"), .index (.ident "g") (.imm (.int 5))])
+    = .invalid := by decide +kernel
+-- Under `.address_size 32` the form is PTX, and not defined.
+example : verdictOn { moduleOf (ins "mov" ["u32"] [.atom (.ident "%r"), .index (.ident "g") (.imm (.int 5))])
+      with addressSize := some .a32 }
+    = .undefined := by decide +kernel
+-- An element of a `.global` array with `.u64` stays not defined (array elements).
+example : verdict (ins "mov" ["u64"] [.atom (.ident "%d"), .index (.ident "g") (.imm (.int 5))])
     = .undefined := by decide +kernel
 -- mov-u64-d-pf: a `.param` variable declared in the body: ptxas "Illegal to take address of parameter"; the rules around calls make the module invalid
 example : verdict (ins "mov" ["u64"] [.atom (.ident "%d"), .atom (.ident "pf")])

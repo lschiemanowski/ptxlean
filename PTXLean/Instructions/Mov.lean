@@ -10,9 +10,9 @@ vector forms of 6.4.3 and 9.7.10.4 not defined.**
 
 | Defined | Not defined (decodes as `unsupported`) |
 |---|---|
-| `mov.type d, a` for the types of the spec, with `a` a register, a component of a vector register, a special register, or a constant | the vector forms: `mov.vN.type` (6.4.3), and packing and unpacking (9.7.10.4), with `.b128` |
+| `mov.type d, a` for the types of the spec, with `a` a register, a component of a vector register, or a constant of the type; or a special register, or a component of one, with an integer or bit type its type goes with (not `.f32` or `.f64`, and `.pred` only for a predicate register) | the vector forms: `mov.vN.type` (6.4.3), and packing and unpacking (9.7.10.4), with `.b128` |
 | `mov.type d, avar` and `mov.type d, avar+imm`, the address of a variable of `.const`, `.global`, `.local`, `.shared` or `.param` plus an integer offset, with `.u64`, `.s64`, `.b64`, and for a space other than global memory also `.u32`, `.s32`, `.b32` | `mov.type d, A[i]`, the address of an array element; the address of a variable with a 16-bit type, and of a `.global` one with a 32-bit type; the address of a variable under 32-bit addressing; at run time, the address of an opaque variable |
-| `mov.u64`, `.s64` with the name of a device function or a kernel, which gives its address; the address of a kernel from PTX 3.1 and `sm_35` | `mov.u32`, `.s32` with the name of a function (every other type with a function name is invalid) |
+| `mov.u64`, `.s64` with the name of a device function or a kernel, which gives its address; the address of a kernel from PTX 3.1 and `sm_35` | `mov.u32`, `.s32`, `.s16` with the name of a function (every type that is neither `.u32`, `.u64` nor signed is invalid) |
 
 **The address of a variable.** "For variables declared in `.const`, `.global`, `.local`,
 and `.shared` state spaces, `mov` places the non-generic address of the variable (i.e.,
@@ -60,7 +60,8 @@ case, so these are not defined. `ptxas` takes them, cutting the address (with a 
 "16-bit address ... conflicting with .address_size 64" for a `.global` variable); without
 an offset it rejects a 32-bit type with a `.global` variable ("32-Bit ABI ... not supported
 on sm_90"), which the decoder cannot tell from an offset of 0 and so also says not
-defined. Under `.address_size 32` none of these is defined; the test device has no 32-bit
+defined. With an element of a `.global` array (`mov.u32 r, g[5]`) the decoder sees the
+form, and says invalid as `ptxas` does, on every target it has. Under `.address_size 32` none of these is defined; the test device has no 32-bit
 addressing.
 
 **Array elements** (6.4.2, `mov.u32 ptr, A[5]`) are not defined. 6.4.2 says "Arrays of all
@@ -115,13 +116,16 @@ kernel or a device function, only `.u32` or `.u64` instruction types are allowed
 if a signed type is used, it is not treated as a compilation error. The compiler issues a
 warning in this case." So `.u64` and `.s64` are defined; `ptxas` warns of `.s64`
 ("Unexpected instruction types specified for 'mov instruction with function address
-operand'"). `.u32` and `.s32` are PTX and not defined: under `.address_size 64` the text
-does not say what a 32-bit type gives for a 64-bit address (on the test device the
-addresses of functions fit 32 bits, and `.u32` gives the same number as `.u64`,
-`scripts/probes/mov.py`, an observation); under `.address_size 32` the model defines no
-32-bit addressing, as for `ld`, `st` and `cvta`. Every other type is not PTX, though
-`ptxas` takes them all (`.b32` and `.b64` without a warning, the others with the warning
-above): STRICTER in `scripts/probes/instructions.sh` and `units/9.7.10.3.marks`.
+operand'"). `.u32`, and the signed types `.s32` and `.s16`, are PTX and not defined: under
+`.address_size 64` the section lists the form, and the model does not define the address
+of a function in a type narrower than the addresses of the module (a program cannot rely
+on where the launch puts a function, and an indirect `call` takes a 64-bit register; on
+the test device the addresses of functions fit 32 bits and `.u32` gives the same number
+as `.u64`, `scripts/probes/mov.py`, an observation); under `.address_size 32` the model
+defines no 32-bit addressing, as for `ld`, `st` and `cvta`. Every other type (`.b16`,
+`.b32`, `.b64`, `.u16`, `.f32`, `.f64`, `.pred`) is not PTX, though `ptxas` takes them all
+(`.b32` and `.b64` without a warning, the others with the warning above): STRICTER in
+`scripts/probes/instructions.sh` and `units/9.7.10.3.marks`.
 
 "Taking the address of kernel entry functions requires PTX ISA version 3.1 or later" and
 "sm_35 or higher": a `mov` of the name of a kernel uses the feature `kernelFeature`. The
@@ -130,8 +134,11 @@ the module adds the feature (`Instructions.checkModule`). The `ptxas` at hand ha
 target below `sm_75` and no version below 6.3 with its targets, so the bound is from the
 text only; `scripts/probes/gating.py` has the case where `ptxas` can say something.
 
-A special register may be read with the narrower type it had in early versions of PTX
-(`Fit.legacy`; chapter 10).
+**A special register** is read with a type its declared type goes with (5.2.1), and not
+with `.f32` or `.f64`: `ptxas` takes `mov.b32 f, %envreg0` and rejects `mov.f32 f,
+%envreg0`, for every special register (`Fit.acceptsSreg`; `mov-f32-special-register`).
+So with the integer and bit types of its size, `.pred` for `%is_explicit_cluster`, and
+the narrower type a register had in early versions of PTX (`Fit.legacy`; chapter 10).
 
 Follows `ptxas` where it is narrower than the text of the spec: the bit bucket is not a
 destination; a `.param` variable declared in a body has no address.
@@ -187,11 +194,11 @@ def vectorSizes : List (String × Nat) := [("v2", 2), ("v4", 4)]
 /-- The types with which the address of a function is defined: "when moving address of a
 kernel or a device function, only `.u32` or `.u64` instruction types are allowed. However,
 if a signed type is used, it is not treated as a compilation error" (9.7.10.3); of those,
-the ones of 64 bits, which an address has under `.address_size 64`. `.s64` is allowed
+the ones of 64 bits, the width of an address under `.address_size 64`. `.s64` is allowed
 with a warning by the text, and `ptxas` prints one ("Unexpected instruction types
-specified for 'mov instruction with function address operand'"). `.u32` and `.s32` are
-PTX and not defined; every other type is not PTX, though `ptxas` takes them all (`.b32`
-and `.b64` without a warning). -/
+specified for 'mov instruction with function address operand'"). `.u32`, `.s32` and
+`.s16` are PTX and not defined; every other type is not PTX, though `ptxas` takes them all
+(`.b32` and `.b64` without a warning). -/
 def addrTypes : List DataType := [.u64, .s64]
 
 /-- The types with which the address of a variable is defined: the integer and bit types
@@ -334,11 +341,11 @@ def parse (cfg : Config) (i : LInstr) : Except DecodeError Form :=
                 -- "When moving address of a kernel or a device function, only `.u32` or
                 -- `.u64` instruction types are allowed. However, if a signed type is used,
                 -- it is not treated as a compilation error."
-                if !(addrTypes.contains t || t == .u32 || t == .s32) then
-                  invalid "mov: the address of a function takes .u32 or .u64, or a signed type of their size"
+                if !(t == .u32 || t == .u64 || t.elem.isSignedInt) then
+                  invalid "mov: the address of a function takes .u32 or .u64, or a signed type"
                 else if !addrTypes.contains t then
                   if cfg.addressSize == .a64 then
-                    unsupported "mov: the address of a function with a 32-bit type: the text does not say what is left of a 64-bit address"
+                    unsupported "mov: the address of a function in a type narrower than the addresses of the module: the section lists the form, and the model does not define it"
                   else unsupported "mov: the address of a function under 32-bit addressing"
                 else if i.guarded && !Sem.guardSafe dst then
                   unsupported "mov: a guarded write to a component of a vector register"
@@ -380,6 +387,14 @@ def parse (cfg : Config) (i : LInstr) : Except DecodeError Form :=
               invalid "mov: the index of an array element is an integer or a register"
             else if !addressable.contains v.space then
               invalid "mov: a variable of a state space that is not addressable"
+            -- `ptxas` rejects a 32-bit type with an element of a `.global` array under
+            -- `.address_size 64`, on every target it has: "Program uses 32-bit address
+            -- ... which is conflicting with .address_size 64", then "32-Bit ABI ... is not
+            -- supported on sm_90 or higher architectures" (below `sm_90`: "32-Bit
+            -- compilation is no longer supported"). Without an index (`g`, which the
+            -- decoder cannot tell from `g+0`) the form stays not defined.
+            else if v.space == .global && t.width == 32 && cfg.addressSize == .a64 then
+              invalid "mov: a 32-bit address of an element of a .global array under .address_size 64 (ptxas: \"Program uses 32-bit address ... conflicting with .address_size 64\")"
             else
               unsupported "mov: the address of an array element: the core does not say whether the variable is a vector or has more than one dimension"
           | _, _ => invalid "mov: each operand is a register or a value"

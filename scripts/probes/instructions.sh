@@ -601,6 +601,8 @@ probe mov-function-address-b32           ok  'mov.b32 %br, inc;'
 probe mov-function-address-u32           ok  'mov.u32 %r, k;'
 # PART
 probe mov-function-address-s32           ok  'mov.s32 %s, inc;'
+# PART: a signed type is allowed, and 16 bits are narrower than an address
+probe mov-function-address-s16           ok  'mov.s16 %sh, inc;'
 # STRICTER
 probe mov-function-address-f64           ok  'mov.f64 %fd, k;'
 # STRICTER
@@ -3231,7 +3233,7 @@ probe mov-u32-v-x-k ok 'mov.u32 %v.x, k;'
 probe mov-u8-b-k err 'mov.u8 %b, k;'
 # STRICTER
 probe mov-b128-q-k ok 'mov.b128 %q, k;'
-# PART: valid with 32-bit addressing, which the target of the probe does not have
+# COARSE: ptxas rejects it ("Program uses 32-bit address ... conflicting with .address_size 64"); the decoder cannot tell g from g+0, which ptxas takes (mov-u32-r-g-plus-0), and says not defined of both
 probe mov-u32-r-g err 'mov.u32 %r, g;'
 probe mov-f32-f-g err 'mov.f32 %f, g;'
 probe mov-u64-d-l ok 'mov.u64 %d, l;'
@@ -3349,7 +3351,6 @@ probe mov-b16-bh-g ok 'mov.b16 %bh, g;'
 probe mov-u64-d-g-at-5 ok 'mov.u64 %d, g[5];'
 # PART
 probe mov-u64-d-g-at-100 ok 'mov.u64 %d, g[100];'
-# PART: valid with 32-bit addressing, which the target of the probe does not have
 probe mov-u32-r-g-at-5 err 'mov.u32 %r, g[5];'
 # a `.param` variable declared in the body: the rules around calls make the module invalid
 probe mov-u64-d-pf err 'mov.u64 %d, pf;'
