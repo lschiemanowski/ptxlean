@@ -73,6 +73,27 @@ example : verdict (ins "bfind" ["s16"] [r "%r", r "%sh"]) = .invalid := by decid
 example : verdict (ins "bfind" ["b16"] [r "%r", r "%bh"]) = .invalid := by decide +kernel
 -- bfind-shiftamt-u16
 example : verdict (ins "bfind" ["shiftamt", "u16"] [r "%r", r "%h"]) = .invalid := by decide +kernel
+-- bfind-shiftamt-s16
+example : verdict (ins "bfind" ["shiftamt", "s16"] [r "%r", r "%sh"])
+    = .invalid := by decide +kernel
+-- bfind-shiftamt-b16
+example : verdict (ins "bfind" ["shiftamt", "b16"] [r "%r", r "%bh"])
+    = .invalid := by decide +kernel
+-- bfind-shiftamt-u8
+example : verdict (ins "bfind" ["shiftamt", "u8"] [r "%r", r "%b"]) = .invalid := by decide +kernel
+-- bfind-shiftamt-s8
+example : verdict (ins "bfind" ["shiftamt", "s8"] [r "%r", r "%b"]) = .invalid := by decide +kernel
+-- bfind-shiftamt-b128
+example : verdict (ins "bfind" ["shiftamt", "b128"] [r "%r", r "%q"])
+    = .invalid := by decide +kernel
+-- bfind-shiftamt-f32
+example : verdict (ins "bfind" ["shiftamt", "f32"] [r "%r", r "%f"]) = .invalid := by decide +kernel
+-- bfind-shiftamt-f64
+example : verdict (ins "bfind" ["shiftamt", "f64"] [r "%r", r "%fd"])
+    = .invalid := by decide +kernel
+-- bfind-shiftamt-pred
+example : verdict (ins "bfind" ["shiftamt", "pred"] [r "%r", r "%p"])
+    = .invalid := by decide +kernel
 -- bfind-u8
 example : verdict (ins "bfind" ["u8"] [r "%r", r "%b"]) = .invalid := by decide +kernel
 -- bfind-s8
@@ -192,6 +213,11 @@ example : verdict (ins "bfind" ["u32"] [r "%r", .atom (.not "%p")]) = .invalid :
 example : verdict (ins "bfind" ["u32"] [r "%r", r "%hx"]) = .invalid := by decide +kernel
 -- bfind-s32-half-pair-source: STRICTER
 example : verdict (ins "bfind" ["s32"] [r "%r", r "%hx"]) = .invalid := by decide +kernel
+-- bfind-shiftamt-half-pair-source: STRICTER
+example : verdict (ins "bfind" ["shiftamt", "u32"] [r "%r", r "%hx"])
+    = .invalid := by decide +kernel
+-- bfind-u64-half-pair-source: an `.f16x2` register has 32 bits: not a source of the 64-bit types
+example : verdict (ins "bfind" ["u64"] [r "%r", r "%hx"]) = .invalid := by decide +kernel
 
 /-! ### Constants: an integer constant, its low bits (4.5.1) -/
 
@@ -226,6 +252,28 @@ example : verdict (ins "bfind" ["u64"] [r "%r", .const (.f64Bits 0x3FF0000000000
 example : verdict (ins "bfind" ["u32"] [r "%r", dec 1.5]) = .invalid := by decide +kernel
 -- bfind-u64-decimal-constant
 example : verdict (ins "bfind" ["u64"] [r "%r", dec 1.5]) = .invalid := by decide +kernel
+-- bfind-s32-single-constant
+example : verdict (ins "bfind" ["s32"] [r "%r", .const (.f32Bits 0x3F800000)])
+    = .invalid := by decide +kernel
+-- bfind-s64-double-constant
+example : verdict (ins "bfind" ["s64"] [r "%r", .const (.f64Bits 0x3FF0000000000000)])
+    = .invalid := by decide +kernel
+-- bfind-double-constant-32
+example : verdict (ins "bfind" ["u32"] [r "%r", .const (.f64Bits 0x3FF0000000000000)])
+    = .invalid := by decide +kernel
+-- bfind-single-constant-64
+example : verdict (ins "bfind" ["u64"] [r "%r", .const (.f32Bits 0x3F800000)])
+    = .invalid := by decide +kernel
+-- bfind-shiftamt-single-constant
+example : verdict (ins "bfind" ["shiftamt", "u32"] [r "%r", .const (.f32Bits 0x3F800000)])
+    = .invalid := by decide +kernel
+-- bfind-s32-decimal-constant
+example : verdict (ins "bfind" ["s32"] [r "%r", dec 1.5]) = .invalid := by decide +kernel
+-- bfind-s64-decimal-constant
+example : verdict (ins "bfind" ["s64"] [r "%r", dec 1.5]) = .invalid := by decide +kernel
+-- bfind-shiftamt-decimal-constant
+example : verdict (ins "bfind" ["shiftamt", "s64"] [r "%r", dec 1.5])
+    = .invalid := by decide +kernel
 
 /-! ### Components of a vector register: `a` in each is read as the section says (`scripts/probes/bfind.py`) -/
 

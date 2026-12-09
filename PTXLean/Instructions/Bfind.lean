@@ -114,16 +114,22 @@ hold was compared.
 `bfind.s32 d, -2147483648` gives 30; `ptxas` takes them and the device gives these. A
 constant of more than 64 bits, which `ptxas` takes too (`0x1ffffffffffffffff`), was not run:
 what such a literal is is the core's business (`Const.toBits?`). `ptxas` refuses a
-floating-point constant (`0f...`, `0d...`, `1.5`) with each type, and so does the decoder.
+floating-point constant, and so does the decoder; the cases of
+`scripts/probes/instructions.sh` are `0f...` and `0d...` with `.u32` and with `.u64`,
+`0f...` with `.s32`, `0d...` with `.s64`, `1.5` with each of the four types, and with
+`.shiftamt` `0f...` with `.u32` and `1.5` with `.s64`.
 
 **The operands** (`IntArith.operands`). The source is a register of an integer or
 bit-size type of the size of the type (5.2.1), a component of a vector register of such a
 type, or a constant. The destination is a register of a type compatible with `.u32`
 (`.u32`, `.s32` or `.b32`), or a component of a vector register of such a type, whatever
 the type of the instruction: a 64-bit register is not a destination of `bfind.u64`, and so
-no part of a wider destination is left to say anything of. `ptxas` takes exactly these, and
-refuses a register of another size as either operand (a wider one as well as a narrower
-one), a floating-point register, and a predicate.
+no part of a wider destination is left to say anything of. `ptxas` takes these, and beyond
+them one more: a register of type `.f16x2` as the source of the 32-bit types (with
+`.shiftamt` too, not with the 64-bit types), which the decoder refuses as `invalid` and
+`instructions.sh` marks `STRICTER` (below). It refuses a register of another size as either
+operand (a wider one as well as a narrower one), a floating-point register, and a
+predicate.
 
 **Versions and targets** (`Instructions/Features.lean`). "Introduced in PTX ISA version
 2.0", "requires `sm_20` or higher": a form names its type and the feature `bfind`, which the
@@ -135,8 +141,9 @@ takes each. That the forms are there from PTX 2.0 and on `sm_20` and the targets
 `sm_75` is from the spec only: this `ptxas` assembles for no target below `sm_75`.
 
 **The modifiers.** `.shiftamt`, if it is there, and then the type, in the order of the
-syntax line. `ptxas` refuses every other type (`.b32`, `.b64`, `.u16`, `.s16`, `.b16`,
-`.u8`, `.s8`, `.b128`, `.f32`, `.f64`, `.pred`, also with `.shiftamt`), no type, two types,
+syntax line. `ptxas` refuses the other types `.b32`, `.b64`, `.u16`, `.s16`, `.b16`, `.u8`,
+`.s8`, `.b128`, `.f32`, `.f64` and `.pred`, each alone and each with `.shiftamt` (a case of
+`instructions.sh` for each of the 22), no type, two types,
 `.sat`, `.ftz`, `.cc`, a rounding mode, `.hi`, `.wide`, `.sync`, `.v2` and `.shift`
 ("Unexpected instruction types specified for 'bfind'", "Illegal modifier"), and so does the
 decoder.
