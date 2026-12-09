@@ -13,7 +13,7 @@ sin.approx{.2pi}{.ftz}.f32  d, a;
 | Form | | How it was checked |
 |---|---|---|
 | `sin.approx.f32`, `sin.approx.ftz.f32`, as a set of results | defined | against an RTX 5090: both forms on the same 1,598 operands (`scripts/probes/sin.py`), every result of the device in the set, recorded as such in `Tests/Instructions/SinVectors.lean` (3,228 rows) and checked there by the kernel; all 2^32 operands, by hand (`scripts/probes/sin-exhaustive.c`); random programs, where the oracle is answered with the device's result |
-| `sin.approx.2pi.ftz.f32` (cycles), as a set of results | defined, **from the spec only** | `.2pi` is from PTX 9.5, and the `ptxas` of CUDA 13.2 goes to `.version 9.2` and does not parse it ("Parsing error near 'pi'"; `scripts/probes/sin.py` checks that it still does not, `sin-2pi` in `scripts/probes/instructions.sh`); examples of its results in `Tests/Instructions/Sin.lean`, and its enclosure against `mpmath` |
+| `sin.approx.2pi.ftz.f32` (cycles), as a set of results | defined, **from the spec only** | `.2pi` is from PTX 9.5, and the `ptxas` of CUDA 13.2 goes to `.version 9.2` and does not parse it ("Parsing error near 'pi'"; `scripts/probes/sin.py` checks for that diagnostic, with the same kernel assembling with `sin.approx.ftz.f32`, so that the assembler does not know the qualifier at all rather than gate it by the version; any other rejection fails the probe; `sin-2pi` in `scripts/probes/instructions.sh`); examples of its results in `Tests/Instructions/Sin.lean`, and its enclosure against `mpmath` |
 | `sin.approx.2pi.f32` | invalid: "The `.ftz` qualifier is required when `.2pi` is specified" | the text only; `ptxas` cannot tell |
 | sources: registers of `.f32` and `.b32`, components of a vector register, constants `0f`, `0d` and decimal | defined | the probe, for both forms that run; random programs, for registers, components and `0f` and `0d` constants (a decimal constant only in the probe) |
 | a component of a vector register as destination, without a guard | defined | the probe: `.x` and `.y` of a `.v2`, `.z` and `.w` of a `.v4 .f32`, a NaN result too; random programs |
@@ -55,16 +55,27 @@ integer arithmetic, an enclosure `lo ≤ sin x ≤ hi` (`Enclosure.sin`, `Enclos
 (`Tests/Instructions/SinEnclosure.lean` checks it on each); and at most 23 units of `2^-96`
 (below `2^-91.4`) on every 4,099th encoding of single precision in the ranges, of either sign,
 about 271,000 to 277,000 for each of the four enclosures, as `scripts/probes/sin-width.lean`
-measures by evaluating the model (run by hand, about six minutes), and
-allows a result in `[lo - E, hi + E]`: every result the text allows, and those up to the width
-of the enclosure further, on the safe side. That is the price of the computed enclosure
-(`docs/design.md`, 9.3): measured in the bound's own measure, the model allows errors up to
-`E` plus the width, so up to `E + 23 · 2^-96` on the arguments measured, `E + 2^-88` on those of
-the tests. For instance, with `.2pi`, for `a = 2^-126` the enclosure of `sin (2π · 2^-126)` is
-`[0, 9 · 2^-96]` (the reduced angle is far below a unit of the grid, and its lower end is
-rounded down to `0`), so `-2^-20` is allowed, though its true error is
-`2^-20 + sin (2π · 2^-126)`, slightly more than the bound. That the enclosure holds `sin x` is not proved
-here; it is the proof owed to the library over the reals (`Instructions/Enclosure.lean` says
+measures by evaluating the model (run by hand, about six minutes). It allows a result in
+`[lo - E', hi + E']`, where `E'` is the implemented tolerance: the section's bound `E` where that
+is rational (`2^-20`), and otherwise the rational above it (`errRadiansNear`, `errRadiansFar`,
+`errCyclesFar`; "The bounds" below). So it allows every result the text allows, and more by
+two excesses, kept apart here, both on the safe side and both the price of a computed model
+(`docs/design.md`, 9.3):
+
+* **the excess of the rounded bound**, `E' - E`: `2^-57.38` for `2^-20.5`, `2^-52.04` for
+  `2^-14.7`, `2^-48.96` for `2^-14.2`, none for `2^-20`. For instance `0f284ffd96`
+  (`1.1546 · 10^-14`, on the sample of `scripts/probes/sin-width.lean`) allows `0xb53504f3`,
+  whose error is above `2^-20.5` by about `4.8 · 10^-18`;
+* **the excess of the enclosure**, its width `hi - lo` (what `scripts/probes/sin-width.lean`
+  measures): at most `23 · 2^-96` on the arguments measured, `2^-88` on those of the tests. For
+  instance, with `.2pi`, for `a = 2^-126` the enclosure of `sin (2π · 2^-126)` is `[0, 9 · 2^-96]`
+  (the reduced angle is far below a unit of the grid, and its lower end is rounded down to
+  `0`), so `-2^-20` is allowed, though its true error is `2^-20 + sin (2π · 2^-126)`.
+
+In all, the model allows errors up to `E' + 23 · 2^-96` on the arguments measured: the
+implemented tolerance plus the width, and not the section's `E` plus the width.
+
+That the enclosure holds `sin x` is not proved here; it is the proof owed to the library over the reals (`Instructions/Enclosure.lean` says
 what it is to show). Without it, "every result the text allows is allowed" rests on the
 checks of the enclosure against `mpmath` (`Tests/Instructions/SinEnclosure.lean`, 1,804
 arguments) and on the probe's own reference, which the device's results meet on every case.
