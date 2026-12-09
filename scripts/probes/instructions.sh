@@ -8386,7 +8386,7 @@ probe selp-decimal-constants                   ok  'selp.f64 %fd, 1.5, -2.5, %p;
 probe selp-decimal-constant-f32                ok  'selp.f32 %f, 0.1, %f, %p;'
 probe selp-double-constant-f32                 ok  'selp.f32 %f, %f, 0d3FB999999999999A, %p;'
 probe selp-decimal-constant-b64                ok  'selp.b64 %bd, 1.5, %bd, %p;'
-# STRICTER: a single-precision constant where a double is expected; ptxas zero-extends the 32 bits
+# STRICTER: a single-precision constant where a double is expected; ptxas accepts it, and what it makes of it was not looked at
 probe selp-single-constant-f64                 ok  'selp.f64 %fd, 0f3F800000, %fd, %p;'
 probe selp-integer-constant-f32                err 'selp.f32 %f, 1, %f, %p;'
 probe selp-integer-constant-f64                err 'selp.f64 %fd, %fd, 0, %p;'
@@ -8561,7 +8561,7 @@ probe slct-integer-constant-f32                err 'slct.f32.s32 %f, 1, %f, %s;'
 probe slct-integer-constant-f64                err 'slct.f64.f32 %fd, %fd, 0, %f;'
 probe slct-single-constant-u32                 err 'slct.u32.s32 %r, 0f3F800000, %r, %s;'
 probe slct-decimal-constant-b32                err 'slct.b32.s32 %br, 1.5, %br, %s;'
-# STRICTER: a single-precision constant where a double is expected; ptxas zero-extends the 32 bits
+# STRICTER: a single-precision constant where a double is expected; ptxas accepts it, and what it makes of it was not looked at
 probe slct-single-constant-f64                 ok  'slct.f64.s32 %fd, 0f3F800000, %fd, %s;'
 probe slct-c-u32                               ok  'slct.u32.s32 %r, %r, %r2, %r;'
 probe slct-c-b32                               ok  'slct.u32.s32 %r, %r, %r2, %br;'

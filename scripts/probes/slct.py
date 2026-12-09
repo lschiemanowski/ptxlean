@@ -38,8 +38,9 @@ What it runs (each with the three kinds of the second type, `.s32`, `.f32` and
 * constants outside the type as `a` and `b` (negative ones, ones with bits above the type,
   `WARP_SZ`); with `.f32` double and decimal constants, with `.f64` decimal ones, with
   `.b32` and `.b64` the bits of `0f` and `0d` constants;
-* constants as `c`: with `.s32` integers, among them `2^31 - 2`, `2^31 - 1`, `-2^31`,
-  `-2^31 + 1` and ones with bits above 32 (`2^32`, `2^32 + 2^31`, `2^63`, `-2^32`,
+* constants as `c`: with `.s32` integers, among them `0x7f7fffff`, `0x7f800000`,
+  `0x7f800001`, `0x7fc00000`, `2^31 - 2`, `2^31 - 1`, `-2^31`, `-2^31 + 1`, `-2^31 + 2` and
+  ones with bits above 32 (`2^32`, `2^32 + 2^31`, `2^63`, `-2^32`,
   `0xffffffff80000000`, `0x17fffffff`), and `WARP_SZ`; with `.f32` `0f` constants of the
   list of `c`, `0d` constants (a negative zero, doubles that round to the smallest
   subnormal single of either sign, one that rounds to a negative zero, a NaN, -1 and 1), and
@@ -77,7 +78,8 @@ assembler on only (D30), which is outside the model; `-O3` compares with both li
   slct.py            compare with the spec and the recorded deviations; exit status 1 on a difference
   slct.py -O3        the same, with the module assembled by ptxas -O3
   slct.py --record   print what the device gives beside what the section says
-  slct.py --sass     print the machine code of a guarded slct of each form (no GPU)
+  slct.py --sass     print the machine code of a guarded slct of each form, and with -O3
+                     which source slct.s32.s32 and slct.u32.s32 load for constants of c (no GPU)
 """
 import os, re, struct, subprocess, sys, tempfile
 
@@ -255,7 +257,8 @@ OUTSIDE = {16: [0x12345, 70000, -40000, -1, -32769, 0x10000, 0x1FFFF, 2**63, 2**
 # Constants as `c`.
 CONSTS_S32 = [c(0), c(1), c(-1), c(0x7FFFFFFF), c(0x80000000), c(-0x80000000), c(0xFFFFFFFF),
               c(2**32), c(2**32 + 2**31), c(2**63), c(-2**32), c(0xFFFFFFFF80000000),
-              c(0x17FFFFFFF), c(0x7FFFFFFE), c(0x80000001), c(-0x7FFFFFFF), WARP]
+              c(0x17FFFFFFF), c(0x7FFFFFFE), c(0x80000001), c(-0x7FFFFFFF),
+              c(0x7F7FFFFF), c(0x7F800000), c(0x7F800001), c(0x7FC00000), c(0x80000002), WARP]
 CONSTS_F32 = [f32(v) for v in CF32] + \
              [f64(0x8000000000000000), f64(0xB6A0000000000000), f64(0x8000000000000001),
               f64(0xFFF8000000000000), f64(0xBFF0000000000000), f64(0x3FF0000000000000),
@@ -346,7 +349,8 @@ for t in TYPES:
                           case(t, ct, r(A), r(B), cc, dst="c", guard="p", regs=("b32", "b32", "b32", "b32")),
                           case(t, ct, r(A), r(B), cc, dst="c", guard="q", regs=("b32", "b32", "b32", "b32"))]
         # `c` moved into its register from a constant, which the assembler can follow.
-        for v in ([0, 0xFFFFFFFF, 0x7FFFFFFF, 0x80000000, 0x7FFFFFFE, 0x80000001] if ct == "s32" else
+        for v in ([0, 0xFFFFFFFF, 0x7FFFFFFF, 0x80000000, 0x7FFFFFFE, 0x80000001, 0x7F800000,
+                   0x7F800001] if ct == "s32" else
                   [0x80000000, 0x80000001, 0x807FFFFF, 0x7FC00000, 0xFF800001, 0x3F800000]):
             CASES += [case(t, ct, r(A), r(B), r(v, "mov"))]
         # `c` in a `.b32` register that an instruction of another kind wrote.
@@ -621,9 +625,11 @@ DEVIATES = {
 
 # What differs with the optimizer of the assembler on only (D30), which is outside the
 # model; `-O3` compares with both lists. `slct.s32.s32` with a constant `c`, or one moved
-# into a register from a constant, whose low 32 bits are `0x7ffffffe`, `0x7fffffff` (which
-# select `b`) or `0x80000000` (which selects `a`): the assembler selects as if `c` were a
-# single, a NaN or a negative zero.
+# into a register from a constant, whose low 32 bits are `0x7f800001`, `0x7fc00000`,
+# `0x7ffffffe` or `0x7fffffff` (which select `b`) or `0x80000000` (which selects `a`): the
+# assembler selects as if `c` were a single, a NaN or a negative zero. On both sides of the
+# two changes the probe has `0x7f7fffff`, `0x7f800000` (`a`, as the section says) and
+# `0x80000001`, `0x80000002` (`b`), which are not listed.
 DEVIATES_O3 = {
     'slct.s32.s32 0xcafef00d or 0x0 by const 2147483647': (0x0, "D30"),
     'slct.s32.s32 0xcafef00d or 0x0 by const 2147483648': (0xcafef00d, "D30"),
@@ -632,9 +638,12 @@ DEVIATES_O3 = {
     'slct.s32.s32 0xcafef00d or 0x0 by const 18446744071562067968': (0xcafef00d, "D30"),
     'slct.s32.s32 0xcafef00d or 0x0 by const 6442450943': (0x0, "D30"),
     'slct.s32.s32 0xcafef00d or 0x0 by const 2147483646': (0x0, "D30"),
+    'slct.s32.s32 0xcafef00d or 0x0 by const 2139095041': (0x0, "D30"),
+    'slct.s32.s32 0xcafef00d or 0x0 by const 2143289344': (0x0, "D30"),
     'slct.s32.s32 0xcafef00d or 0x0 by 0x7fffffff moved from a constant': (0x0, "D30"),
     'slct.s32.s32 0xcafef00d or 0x0 by 0x80000000 moved from a constant': (0xcafef00d, "D30"),
     'slct.s32.s32 0xcafef00d or 0x0 by 0x7ffffffe moved from a constant': (0x0, "D30"),
+    'slct.s32.s32 0xcafef00d or 0x0 by 0x7f800001 moved from a constant': (0x0, "D30"),
 }
 
 
@@ -739,6 +748,11 @@ def observe(opt="-O0"):
     return list(zip(CASES, got))
 
 
+# The constants of `c` of the disassembly with the constant in the instruction.
+SASS_CONSTS = [0, 0x7F7FFFFF, 0x7F800000, 0x7F800001, 0x7FC00000, 0x7FFFFFFE, 0x7FFFFFFF,
+               0x80000000, 0x80000001, 0x80000002, 0xFF800000, 0xFFFFFFFF]
+
+
 def sass():
     """The machine code from the first load to the store of the result, of `@q slct d, a, b,
     c` with registers loaded from memory, for each form, with -O0 and -O3: an instruction
@@ -770,6 +784,31 @@ def sass():
                 first = next(i for i, x in enumerate(ins) if x.startswith("LDG"))
                 st = next(i for i, x in enumerate(ins) if x.startswith("STG"))
                 print(f"{opt} {opcode(k):20} " + "; ".join(ins[first:st]))
+    # With the constant `c` in the instruction (D30): which source the code loads into the
+    # destination, with -O3, for the constants on both sides of each change.
+    for t in ("s32", "u32"):
+        for kc in SASS_CONSTS:
+            w = WIDTH[t]
+            src = "\n".join([
+                ".version 9.2", ".target sm_120", ".address_size 64",
+                ".visible .entry k(.param .u64 pbuf) {",
+                f" .reg .u64 %buf; .reg .b{w} %d, %a, %b;",
+                " ld.param.u64 %buf, [pbuf];", f" ld.global.b{w} %a, [%buf+16];",
+                f" ld.global.b{w} %b, [%buf+24];", f" slct.{t}.s32 %d, %a, %b, {kc:#x};",
+                f" st.global.b{w} [%buf+40], %d;", " ret;", "}", ""])
+            path, image = os.path.join(TMP, "g.ptx"), os.path.join(TMP, "g.o")
+            open(path, "w").write(src)
+            subprocess.run([f"{CUDA}/bin/ptxas", "-O3", "-arch=sm_120", "-o", image, path], check=True)
+            dis = subprocess.run([f"{CUDA}/bin/cuobjdump", "-sass", image],
+                                 capture_output=True, text=True, check=True).stdout
+            ins = [re.sub(r"\s+", " ", re.sub(r"/\*.*?\*/", "", l)).strip().rstrip(" ;")
+                   for l in dis.splitlines() if re.match(r"\s+/\*[0-9a-f]{4}\*/", l)]
+            body = [x for x in ins if x.startswith(("LDG", "SEL", "ISETP", "FSETP", "MOV ", "STG"))]
+            loads = "a" if any("+0x10]" in x for x in body) else ""
+            loads += "b" if any("+0x18]" in x for x in body) else ""
+            want = "a" if kc < 2**31 else "b"
+            print(f"-O3 slct.{t}.s32 d, a, b, {kc:#010x}: loads {loads or '?'}, the section {want}   "
+                  + "; ".join(body))
 
 
 def main():

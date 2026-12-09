@@ -1318,25 +1318,36 @@ with the device before the form is defined.
   `b`.
 - **Observed** (2026-12-09). Assembled with the optimizer on (`ptxas -O3`),
   `slct.s32.s32 d, a, b, c` with a constant `c`, or with `c` in a register that `mov.b32`
-  wrote from a constant, selects `b` where the low 32 bits of `c` are `0x7ffffffe` or
-  `0x7fffffff`, and `a` where they are `0x80000000`: the reverse of the section. Ten cases
-  of the probe: the constants `2^31 - 2`, `2^31 - 1`, `0x17fffffff` (low bits
-  `0x7fffffff`), `2^31`, `-2^31`, `0x180000000`, `0xffffffff80000000` (low bits
-  `0x80000000`), and `0x7ffffffe`, `0x7fffffff`, `0x80000000` moved into a register. Not
-  affected, also with the optimizer: the other constants of the probe (0, 1, -1, `0xffffffff`, `0x80000001`,
-  `-2^31 + 1`, `2^32`, `2^63`, `-2^32`, `WARP_SZ`); the same constants as `c` with each of
-  the other ten `.dtype` (`.b16`, `.b32`, `.b64`, `.u16`, `.u32`, `.u64`, `.s16`, `.s64`,
-  `.f32`, `.f64`), all of which were run; the constants of `.f32` as the second type, with
-  and without `.ftz`; and every `c` loaded from memory into a register, with every
-  `.dtype`. With `ptxas -O0` each of the ten cases gives the section's result.
+  wrote from a constant, selects `b` where the low 32 bits of `c` are `0x7f800001`,
+  `0x7fc00000`, `0x7ffffffe` or `0x7fffffff`, and `a` where they are `0x80000000`: the
+  reverse of the section. Thirteen cases of the probe: the constants `0x7f800001`,
+  `0x7fc00000`, `2^31 - 2`, `2^31 - 1`, `0x17fffffff` (low bits `0x7fffffff`), `2^31`,
+  `-2^31`, `0x180000000`, `0xffffffff80000000` (low bits `0x80000000`), and `0x7f800001`,
+  `0x7ffffffe`, `0x7fffffff`, `0x80000000` moved into a register.
+  - **The two changes.** On the device, as constants: `0x7f7fffff` and `0x7f800000` select
+    `a`, as the section says, and `0x7f800001` selects `b`; `0x80000000` selects `a`, and
+    `0x80000001` and `0x80000002` select `b`, as the section says. Moved into a register:
+    `0x7f800000` selects `a`, `0x7f800001` `b`. So the optimizer's result differs from the
+    section from `0x7f800001` on and back again after `0x80000000`; between `0x7fc00000`
+    and `0x7ffffffe` the probe has no case.
+  - **Not affected**, also with the optimizer: the other constants of the probe (0, 1, -1,
+    `0xffffffff`, `-2^31 + 1`, `2^32`, `2^63`, `-2^32`, `WARP_SZ`); the same constants as `c`
+    with each of the other ten `.dtype` (`.b16`, `.b32`, `.b64`, `.u16`, `.u32`, `.u64`,
+    `.s16`, `.s64`, `.f32`, `.f64`), all of which were run; the constants of `.f32` as the
+    second type, with and without `.ftz`; and every `c` loaded from memory into a register,
+    with every `.dtype`. With `ptxas -O0` each of the thirteen cases gives the section's
+    result.
 - **Reading.** The optimizer decides the selection itself where it knows `c`, and for
   `slct.s32.s32` reads the bits of `c` as a single: from `0x7f800001` to `0x7fffffff` they
-  are NaNs, which select `b`, and `0x80000000` is a negative zero, which selects `a`. The
-  disassembly of `slct.s32.s32 d, a, b, K` (`cuobjdump -sass`) has a single load of `a` or
-  of `b` into the destination and no comparison. Bisecting by the disassembly between
-  `0x7f000000`, which it gives `a`, and `0x7fff0000`, which it gives `b`, the boundary is
-  between `0x7f800000` (`a`, an infinity) and `0x7f800001` (`b`); `0x80000001` gives `b`.
-  The bisection was of the disassembly only; the device ran the ten cases above.
+  are NaNs, which select `b`, and `0x80000000` is a negative zero, which selects `a`;
+  `0x7f800000` is an infinity, and the negative numbers that are not `0x80000000` are
+  negative singles or NaNs, which select `b` as the section does. The disassembly with the
+  constant in the instruction (`slct.py --sass`, `-O3`, `slct.s32.s32 d, a, b, K` with `a`
+  and `b` loaded from memory) has no comparison and a single load of `a` or of `b` into the
+  destination: of `a` for `K` = 0, `0x7f7fffff`, `0x7f800000` and `0x80000000`, of `b` for
+  `0x7f800001`, `0x7fc00000`, `0x7ffffffe`, `0x7fffffff`, `0x80000001`, `0x80000002`,
+  `0xff800000` and `0xffffffff`. With `slct.u32.s32` and the same constants it loads the
+  source the section gives.
 - **Not checked.** Other optimization levels than `-O3`; whether other instructions that
   compare with zero are folded in the same way.
 - **Reproduce.** `scripts/probes/slct.py -O3`, the cases listed in its `DEVIATES_O3`.

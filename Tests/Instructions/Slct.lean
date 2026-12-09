@@ -367,7 +367,7 @@ example : verdict (ins "slct" ["u32", "s32"] [r "%r", .const (.f32Bits 0x3F80000
 -- slct-decimal-constant-b32
 example : verdict (ins "slct" ["b32", "s32"] [r "%br", dec 1.5, r "%br", r "%s"])
     = .invalid := by decide +kernel
--- slct-single-constant-f64: STRICTER: a single-precision constant where a double is expected; ptxas zero-extends the 32 bits
+-- slct-single-constant-f64: STRICTER: a single-precision constant where a double is expected; ptxas accepts it, and what it makes of it was not looked at
 example : verdict (ins "slct" ["f64", "s32"] [r "%fd", .const (.f32Bits 0x3F800000), r "%fd", r "%s"])
     = .invalid := by decide +kernel
 

@@ -112,7 +112,7 @@ NaN and a negative subnormal number) over the values before `0x5a5a5a5a`, `0x800
 `0x8000`, `0x3f800000`, `0x5a5a5a5a5a5a5a5a` and `0x8000000000000000` cut to the type (six
 distinct ones for 64 bits, five for 32, three for 16);
 components of a `.v2` register as destination with and without a guard; the destination as
-`a`, `b` and `c`; and the two examples of the section: 8,906 cases.
+`a`, `b` and `c`; and the two examples of the section: 8,983 cases.
 
 **The guard.** `slct` does not share D27 of `set`. The grid of the guard is 2,120 cases:
 each of the eleven `.dtype` with `.s32`, `.f32` and `.ftz .f32`, under each of the four
@@ -135,10 +135,11 @@ of `slct` in `scripts/probes/instructions.sh`.
 **With the optimizer.** What this file defines holds for modules assembled with `ptxas
 -O0`, which the model is of (`docs/design.md`, 9.1). With `ptxas -O3` the device gives the
 same in every case of the probe, except for `slct.s32.s32` with a constant `c`, or one moved
-into a register from a constant, whose low 32 bits are `0x7ffffffe`, `0x7fffffff` or
-`0x80000000` (ten cases): the assembler decides the selection as if `c` were a single, and
-selects `b` for `2^31 - 1` and `a` for `-2^31`. That is what the optimizer changes, D30 of
-`docs/deviations.md`, and outside the model.
+into a register from a constant, whose low 32 bits are `0x7f800001`, `0x7fc00000`,
+`0x7ffffffe`, `0x7fffffff` or `0x80000000` (thirteen cases): the assembler decides the
+selection as if `c` were a single, and selects `b` for `2^31 - 1` and `a` for `-2^31`;
+`0x7f800000` and `0x80000001` on either side give the section's result. That is what the
+optimizer changes, D30 of `docs/deviations.md`, and outside the model.
 
 **Random programs** are those of `lake exe instrfuzz`, whose generator `genSlct` has the
 eleven `.dtype` with `.s32`, `.f32` and `.ftz .f32`; for `d`, `a`, `b` and `c` registers
