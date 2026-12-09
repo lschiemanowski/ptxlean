@@ -3461,6 +3461,144 @@ probe atom-address-bits                        ok  'atom.global.add.u32 %r, [%bd
 probe atom-address-float                       err 'atom.global.add.u32 %r, [%fd], %r2;'
 probe atom-address-negative-offset             ok  'atom.global.add.u32 %r, [%d+-4], %r2;'
 
+## cvta (9.7.10.23); examples in Tests/Instructions/Cvta.lean
+
+probe cvta-global                              ok  'cvta.global.u64 %d, %d;'
+probe cvta-const                               ok  'cvta.const.u64 %d, %d;'
+probe cvta-local                               ok  'cvta.local.u64 %d, %d;'
+probe cvta-shared                              ok  'cvta.shared.u64 %d, %d;'
+probe cvta-shared-cta                          ok  'cvta.shared::cta.u64 %d, %d;'
+probe cvta-shared-cluster                      ok  'cvta.shared::cluster.u64 %d, %d;'
+probe cvta-param                               ok  'cvta.param.u64 %d, %d;'
+probe cvta-param-entry                         ok  'cvta.param::entry.u64 %d, %d;'
+probe cvta-to-global                           ok  'cvta.to.global.u64 %d, %d;'
+probe cvta-to-const                            ok  'cvta.to.const.u64 %d, %d;'
+probe cvta-to-local                            ok  'cvta.to.local.u64 %d, %d;'
+probe cvta-to-shared                           ok  'cvta.to.shared.u64 %d, %d;'
+probe cvta-to-shared-cta                       ok  'cvta.to.shared::cta.u64 %d, %d;'
+probe cvta-to-shared-cluster                   ok  'cvta.to.shared::cluster.u64 %d, %d;'
+probe cvta-to-param                            ok  'cvta.to.param.u64 %d, %d;'
+probe cvta-to-param-entry                      ok  'cvta.to.param::entry.u64 %d, %d;'
+# `.u32` with `.address_size 64`: ptxas takes it as 32-bit addressing, which it does not
+# compile ("32-Bit ABI ... is not supported on sm_90 or higher architectures"); invalid
+probe cvta-global-u32                          err 'cvta.global.u32 %r, %r2;'
+probe cvta-to-shared-u32                       err 'cvta.to.shared.u32 %r, %r2;'
+probe cvta-shared-u32-variable                 err 'cvta.shared.u32 %r, s;'
+probe cvta-u32-wide-source                     err 'cvta.to.shared.u32 %r, %d;'
+probe cvta-u64-narrow-source                   err 'cvta.shared.u64 %d, %r;'
+# the examples of the section with `.u64`, `cvta.param.u64 ptr,pvar;` and
+# `cvta.to.param::entry.u64 epptr, ptr;`
+probe cvta-example-param                       ok  'cvta.param.u64 %d, pbuf;'
+probe cvta-example-to-param-entry              ok  'cvta.to.param::entry.u64 %d, %d;'
+# the other examples of the section, with `.u32`: invalid with `.address_size 64`, as above
+probe cvta-example-const-u32                   err 'cvta.const.u32 %r, c;'
+probe cvta-example-shared-cta-u32              err 'cvta.shared::cta.u32 %r, s+4;'
+
+## cvta: variables
+
+probe cvta-global-variable                     ok  'cvta.global.u64 %d, g;'
+probe cvta-global-variable-offset              ok  'cvta.global.u64 %d, g+8;'
+probe cvta-const-variable                      ok  'cvta.const.u64 %d, c;'
+probe cvta-const-variable-offset               ok  'cvta.const.u64 %d, c+8;'
+probe cvta-local-variable                      ok  'cvta.local.u64 %d, l;'
+probe cvta-local-variable-negative             ok  'cvta.local.u64 %d, l+-8;'
+probe cvta-local-variable-past                 ok  'cvta.local.u64 %d, l+64;'
+probe cvta-shared-variable                     ok  'cvta.shared.u64 %d, s;'
+probe cvta-shared-variable-offset              ok  'cvta.shared.u64 %d, s+4;'
+probe cvta-shared-cta-variable                 ok  'cvta.shared::cta.u64 %d, s+4;'
+probe cvta-shared-cluster-variable             ok  'cvta.shared::cluster.u64 %d, s;'
+probe cvta-param-variable                      ok  'cvta.param.u64 %d, n;'
+probe cvta-param-variable-offset               ok  'cvta.param.u64 %d, pbuf+4;'
+probe cvta-param-entry-variable                ok  'cvta.param::entry.u64 %d, pbuf;'
+# a `.param` variable the kernel declares in its body: the rules around calls refuse it
+# outside a call
+probe cvta-param-body-variable                 err 'cvta.param.u64 %d, pa;'
+# a parameter of a device function: the program says undefined
+probem cvta-param-function-parameter           ok  '.func fp (.param .u64 a) { .reg .u64 %e; cvta.param.u64 %e, a; ret; }' ''
+probe cvta-variable-of-global                  err 'cvta.shared.u64 %d, g;'
+probe cvta-variable-of-shared                  err 'cvta.global.u64 %d, s;'
+probe cvta-variable-of-local                   err 'cvta.const.u64 %d, l;'
+probe cvta-variable-of-const                   err 'cvta.local.u64 %d, c;'
+probe cvta-variable-of-param                   err 'cvta.global.u64 %d, pbuf;'
+probe cvta-to-variable                         err 'cvta.to.global.u64 %d, g;'
+probe cvta-to-shared-variable                  err 'cvta.to.shared.u64 %d, s;'
+# STRICTER: ptxas takes a name with an offset as the source of `cvta.to`, also of another
+# space; the syntax has a register
+probe cvta-to-variable-offset                  ok  'cvta.to.global.u64 %d, s+4;'
+# STRICTER: the same with the name of a function
+probe cvta-to-function                         ok  'cvta.to.global.u64 %d, inc;'
+probe cvta-function                            err 'cvta.global.u64 %d, inc;'
+probe cvta-kernel                              err 'cvta.global.u64 %d, k;'
+probe cvta-offset-negative                     ok  'cvta.shared.u64 %d, s+-4;'
+probe cvta-offset-largest                      ok  'cvta.shared.u64 %d, s+2147483647;'
+# STRICTER: an offset outside the signed 32-bit range (6.4.1)
+probe cvta-offset-2-31                         ok  'cvta.shared.u64 %d, s+2147483648;'
+# STRICTER: the same
+probe cvta-offset-2-32                         ok  'cvta.global.u64 %d, g+4294967296;'
+
+## cvta: operands
+
+probe cvta-bits-registers                      ok  'cvta.global.u64 %bd, %bd;'
+probe cvta-to-bits-registers                   ok  'cvta.to.shared.u64 %bd, %d;'
+probe cvta-component-destination               ok  'cvta.global.u64 %vd.x, %d;'
+probe cvta-component-source                    ok  'cvta.to.global.u64 %d, %vd.y;'
+probe cvta-guard                               ok  '@%p cvta.to.global.u64 %d, %d;'
+probe cvta-guard-negated                       ok  '@!%p cvta.shared.u64 %d, s;'
+probe cvta-guard-component-source              ok  '@%p cvta.global.u64 %d, %vd.x;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/cvta.py`).
+probe cvta-guard-component                     ok  '@%p cvta.to.global.u64 %vd.y, %d;'
+# DEVICE: D1. The first component is refused with the others (`Sem.guardSafe`).
+probe cvta-guard-first-component               ok  '@%p cvta.global.u64 %vd.x, %d;'
+probe cvta-float-register                      err 'cvta.global.u64 %d, %fd;'
+probe cvta-narrow-destination                  err 'cvta.global.u64 %r, %d;'
+probe cvta-wide-register                       err 'cvta.global.u64 %d, %q;'
+probe cvta-vector                              err 'cvta.global.u64 %vd, %vd;'
+probe cvta-special-register                    err 'cvta.global.u64 %d, %clock64;'
+probe cvta-predicate                           err 'cvta.global.u64 %d, %p;'
+probe cvta-bucket-destination                  err 'cvta.global.u64 _, %d;'
+probe cvta-bucket-source                       err 'cvta.global.u64 %d, _;'
+probe cvta-address-operand                     err 'cvta.shared.u64 %d, [s];'
+probe cvta-three-operands                      err 'cvta.global.u64 %d, %d, %d;'
+probe cvta-one-operand                         err 'cvta.global.u64 %d;'
+# STRICTER: `a` is a register (the syntax: "source address in register a")
+probe cvta-constant                            ok  'cvta.global.u64 %d, 4096;'
+# STRICTER: the same with `.to`
+probe cvta-to-constant                         ok  'cvta.to.global.u64 %d, 4096;'
+# STRICTER: a register with an offset is no operand of the syntax
+probe cvta-register-offset                     ok  'cvta.shared.u64 %d, %d+4;'
+# STRICTER: the same with `.to`
+probe cvta-to-register-offset                  ok  'cvta.to.shared.u64 %d, %d+4;'
+# STRICTER: an array element is no operand of the syntax, which has `var` and `var+imm`
+probe cvta-array-element                       ok  'cvta.shared.u64 %d, s[2];'
+
+## cvta: modifiers
+
+probe cvta-no-space                            err 'cvta.u64 %d, %d;'
+probe cvta-to-no-space                         err 'cvta.to.u64 %d, %d;'
+probe cvta-no-size                             err 'cvta.global %d, %d;'
+# STRICTER: the syntax has the state space before the size
+probe cvta-size-first                          ok  'cvta.u64.global %d, %d;'
+# STRICTER: the same with `.to`
+probe cvta-to-size-first                       ok  'cvta.to.u64.global %d, %d;'
+probe cvta-to-after-space                      err 'cvta.global.to.u64 %d, %d;'
+probe cvta-to-twice                            err 'cvta.to.to.global.u64 %d, %d;'
+probe cvta-two-spaces                          err 'cvta.global.shared.u64 %d, %d;'
+probe cvta-space-twice                         err 'cvta.global.global.u64 %d, %d;'
+probe cvta-size-twice                          err 'cvta.global.u64.u64 %d, %d;'
+probe cvta-s64                                 err 'cvta.global.s64 %d, %d;'
+probe cvta-b64                                 err 'cvta.global.b64 %d, %d;'
+probe cvta-param-func                          err 'cvta.param::func.u64 %d, %d;'
+probe cvta-to-param-func                       err 'cvta.to.param::func.u64 %d, %d;'
+probe cvta-global-cta                          err 'cvta.global::cta.u64 %d, %d;'
+probe cvta-shared-cta-cluster                  err 'cvta.shared::cta::cluster.u64 %d, %d;'
+probe cvta-ftz                                 err 'cvta.global.ftz.u64 %d, %d;'
+probe cvta-volatile                            err 'cvta.to.global.volatile.u64 %d, %d;'
+probe cvta-vector-size                         err 'cvta.global.v2.u64 %d, %d;'
+# TARGET: `::cluster` requires `sm_90` (the decoder accepts it and names a feature)
+TARGET=sm_80 probe cvta-shared-cluster-sm80     err 'cvta.shared::cluster.u64 %d, %d;'
+TARGET=sm_90 probe cvta-shared-cluster-sm90     ok  'cvta.shared::cluster.u64 %d, %d;'
+TARGET=sm_80 probe cvta-param-sm80              ok  'cvta.param.u64 %d, %d;'
+
 ## cvt between integer types (9.7.10.24); examples in Tests/Instructions/Cvt.lean
 
 probe cvt-u8-u8                              ok  'cvt.u8.u8 %b, %b;'

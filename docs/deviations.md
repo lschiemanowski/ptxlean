@@ -304,8 +304,12 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     value where the guard is false (registers of the type, also where the register is the
     first source, and with the 32-bit types a register that is also the amount). A `.v4`
     register was not run for `shr`.
+  - `cvta` (2026-12-09, with `ptxas -O0`): `@q cvta.to.global.u64 v.y, a` with `q` false
+    leaves the value of `v.x` in `v.y`, with a `.v2 .u64` register; `v.x` under the same
+    guard keeps its value, and without a guard a component is written as written. Only
+    `cvta.to.global` was run so; a `.v4` register cannot hold an address.
 - **Not checked.** Other instructions than `mov`, `add` (integer and floating point), `fma`, `sub`, `mul` (integer and floating point), `mad`, `div` (integer and floating point), `rem`, `abs`, `neg`, `min`, `max` (integer and floating point), `popc`, `clz`, `bfe`, `selp`, `and`, `or`, `xor`, `not`, `cnot`,
-  `lop3`, `shf`, `shl` and `shr`;
+  `lop3`, `shf`, `shl`, `shr` and `cvta`;
   whether the assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
   bytes 4 and 12. Found by `lake exe instrfuzz`, program 0. For `sub`:
@@ -341,7 +345,8 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   in its `deviates`). For `fma`: `scripts/probes/fma.py`, the cases of the same three names.
   For floating-point `div`: `scripts/probes/div-float.py`, the cases of the same three
   names (D1 in its `deviates`). For floating-point `max`: `scripts/probes/max-float.py`, the
-  cases of the same three names.
+  cases of the same three names. For `cvta`: `scripts/probes/cvta.py`, the observation
+  `observed: a guarded component (D1)`.
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
   guard can have; the decoders of `mov`, `add` (integer and floating point), `fma`, `sub` (integer and floating point), integer and floating-point `mul`, integer `mad`, `div` (integer and floating point), integer `rem`, integer `abs`, integer `neg`, integer `min`, `max` (integer and floating point), `popc`, `clz`, `bfe`, `selp`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl` and `shr` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).

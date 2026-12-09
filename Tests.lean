@@ -70,6 +70,7 @@ import Tests.Instructions.ShlVectors
 import Tests.Instructions.Shr
 import Tests.Instructions.ShrVectors
 import Tests.Instructions.Cvt
+import Tests.Instructions.Cvta
 import Tests.Instructions.CpAsync
 import Tests.Instructions.Mbarrier
 import Tests.Instructions.Fence

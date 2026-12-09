@@ -1,0 +1,40 @@
+# `cvta` (9.7.10.23), the conversion between generic addresses and addresses of a state
+# space. The meaning is the core's (`Windows.generic?`, `toSpace?`, `inSpace`,
+# `inCluster`); the file defines the instruction and its laws.
+definition = PTXLean/Instructions/Cvta.lean
+tests      = Tests/Instructions/Cvta.lean
+probes     = scripts/probes/cvta.py
+# The instruction, and then each kind of form the header of Cvta.lean says the random
+# programs have. The addresses are in registers the harness does not compare (`%cv`, `%cvs`,
+# `%cvb`); what is compared is what the loads and stores through them read and write.
+# `cvta.to.global` of the pointer the host passed; the address of each array by name, for
+# each way of naming its space; a name with an offset; the kernel parameter, by both names;
+# `cvta.to` for each space and spelling; `cvta` from a register; a guard; and loads and
+# stores through the generic address, through the address of the space, and through the
+# pointer loaded through the parameter.
+fuzz = ^\s*(@!?\S+ )?cvta\.
+fuzz = ^\s*cvta\.to\.global\.u64 %cv, %buf
+fuzz = ^\s*cvta\.global\.u64 %cv, g[+;]
+fuzz = ^\s*cvta\.const\.u64 %cv, c[+;]
+fuzz = ^\s*cvta\.local\.u64 %cv, l[+;]
+fuzz = ^\s*cvta\.shared\.u64 %cv, s[+;]
+fuzz = ^\s*cvta\.shared::cta\.u64 %cv, s[+;]
+fuzz = ^\s*cvta\.shared::cluster\.u64 %cv, s[+;]
+fuzz = ^\s*cvta\.\S+ %cv, [gcls]\+
+fuzz = ^\s*cvta\.param\.u64 %cv, pbuf
+fuzz = ^\s*cvta\.param::entry\.u64 %cv, pbuf
+fuzz = ^\s*cvta\.to\.global\.u64 %cvs, %cv
+fuzz = ^\s*cvta\.to\.const\.u64 %cvs, %cv
+fuzz = ^\s*cvta\.to\.local\.u64 %cvs, %cv
+fuzz = ^\s*cvta\.to\.shared\.u64 %cvs, %cv
+fuzz = ^\s*cvta\.to\.shared::cta\.u64 %cvs, %cv
+fuzz = ^\s*cvta\.to\.shared::cluster\.u64 %cvs, %cv
+fuzz = ^\s*cvta\.to\.param(::entry)?\.u64 %cvs, %cv
+fuzz = ^\s*(@!?\S+ )?cvta\.(global|const|local|shared|shared::cta|shared::cluster)\.u64 %cv, %cvs
+fuzz = ^\s*(@!?\S+ )?cvta\.param(::entry)?\.u64 %cv, %cvs
+fuzz = ^\s*@!?\S+ cvta\.
+fuzz = ^\s*(@!?\S+ )?(ld|st)\.[bsuf]\d+ .*\[%cv[\]+]
+fuzz = ^\s*(@!?\S+ )?(ld|st)\.(global|const|local|shared|shared::cluster)\.[bsuf]\d+ .*\[%cvs[\]+]
+fuzz = ^\s*(@!?\S+ )?(ld|st)\.(global\.)?[bsuf]\d+ .*\[%cvb[\]+]
+focus      = cvta
+device     = yes

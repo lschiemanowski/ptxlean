@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov`, integer, floating-point, half-precision and
-mixed-precision `add`, integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `selp`, `bra`, `call`, `fma`, `rcp`, `sqrt`, floating-point `div`, floating-point
+mixed-precision `add`, integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `cvta`, `setp`, `selp`, `bra`, `call`, `fma`, `rcp`, `sqrt`, floating-point `div`, floating-point
 `max`,
 and floating-point and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
@@ -1672,6 +1672,94 @@ def genMulCancel (pool : Pool) : Gen (List Stmt) := do
     (if t.atom != d.atom || guard.isSome then
        [ins "mov" ["b32"] [t.atom, .imm (.int 0x3f800000)]] else [])
 
+/-! ### `cvta`
+
+A generic address and an address of a state space are addresses, and a program never looks
+at an address: the model and the GPU have their memory at other addresses. So `cvta` writes
+to registers that are not compared, and the program loads and stores through what it gives:
+the bytes are compared. A piece converts the address of a place in one of the areas (the
+arrays by name with an offset, the host buffer from the register that holds the pointer the
+host passed), and often converts it to the state space and back through a register; or it
+converts the address of the kernel parameter `pbuf` and loads the pointer through it. Then
+it loads or stores through the generic address, or through the address of the space. -/
+
+/-- The registers `cvta` writes, which are not compared: a generic address, an address of
+a state space, and the pointer loaded through the kernel parameter. -/
+def cvtaRegs : List String := ["%cv", "%cvs", "%cvb"]
+
+/-- The areas whose addresses `cvta` converts: the variable or the register with the
+pointer, how `cvta` may name the space, how `ld` and `st` name it, and whether it can be
+written. -/
+def cvtaAreas : List (String × List String × String × Bool) :=
+  [("g", ["global"], "global", true),
+   ("s", ["shared", "shared::cta", "shared::cluster"], "shared", true),
+   ("l", ["local"], "local", true), ("c", ["const"], "const", false),
+   ("%buf", ["global"], "global", true)]
+
+/-- `name+k`, or `name` for 0. -/
+def plus (name : String) (k : Nat) : Atom :=
+  if k == 0 then .ident name else .sum name (.int k)
+
+/-- A load into a register, or a store from a register or a constant, of a type that is
+loaded and stored, at a place of an area of 64 bytes whose address `reg` holds as the
+address of the place at offset `base`, a multiple of 8 below 64. The place is at `base` or
+after it: the printer writes a negative offset of a register as `%r-8`, which `ptxas` does
+not take. -/
+def cvtaAccess (pool : Pool) (space : List String) (reg : String) (base : Nat)
+    (writable : Bool) : Gen Stmt := do
+  let t ← pick (Instructions.memTypes.filter (· != b128))
+  let k := t.width / 8
+  let pos := (← rand ((areaBytes - k - base) / k + 1)) * k
+  let addr : Operand := .brackets [.atom (plus reg pos)]
+  let mods := space ++ [typeName t]
+  if writable && (← chance 1 2) then
+    let fits := pool.places.filter fun p => t.acceptsWide p.type
+    let src : Atom ←
+      if !fits.isEmpty && (← chance 2 3) then (·.atom) <$> pick fits else .imm <$> genImm t
+    return op "st" mods [addr, .atom src] (← genAnyGuard pool)
+  let fits := pool.places.filter fun p =>
+    t.acceptsWide p.type && !isComponent p && !(Instructions.Ld.narrowSigned t && p.type == b128)
+  if fits.isEmpty then return ← genMov pool
+  let dst ← pick fits
+  return op "ld" mods [.atom dst.atom, addr] (← genGuard pool dst)
+
+def genCvta (pool : Pool) : Gen (List Stmt) := do
+  -- The areas and the parameter are the kernel's.
+  if !pool.areas.any (·.name == "%buf") then return [← genMov pool]
+  let cv := Atom.ident "%cv"
+  let cvs := Atom.ident "%cvs"
+  if ← chance 1 6 then
+    -- The kernel parameter: its generic address, and the pointer loaded through it.
+    let name ← pick ["param", "param::entry"]
+    let first := op "cvta" [name, "u64"] [.atom cv, .atom (.ident "pbuf")]
+    let back : List Stmt ← if ← chance 1 2 then
+        pure [op "cvta" ["to", name, "u64"] [.atom cvs, .atom cv],
+              op "cvta" [name, "u64"] [.atom cv, .atom cvs] (← genAnyGuard pool)]
+      else pure []
+    let load := op "ld" ["u64"] [.atom (.ident "%cvb"), .brackets [.atom cv]]
+    let space ← pick [["global"], []]
+    return [first] ++ back ++ [load, ← cvtaAccess pool space "%cvb" 0 true]
+  -- The shared array twice: it has three ways of naming its space.
+  let (var, names, space, writable) ← pick (cvtaAreas ++ cvtaAreas.filter (·.1 == "s"))
+  let name ← pick names
+  let k ← rand (areaBytes / 8)
+  let base := if var == "%buf" then 0 else 8 * k
+  let first : Stmt :=
+    if var == "%buf" then
+      -- The pointer the host passed, as every compiled kernel converts it.
+      op "cvta" ["to", "global", "u64"] [.atom cv, .atom (.ident var)]
+    else op "cvta" [name, "u64"] [.atom cv, .atom (plus var base)]
+  let round ← chance 2 3
+  let back : List Stmt ← if round then
+      pure [op "cvta" ["to", name, "u64"] [.atom cvs, .atom cv],
+            op "cvta" [name, "u64"] [.atom cv, .atom cvs] (← genAnyGuard pool)]
+    else pure []
+  let ldName := if name == "shared::cluster" then "shared::cluster" else space
+  let named ← chance 1 2
+  let access ← if round && named then cvtaAccess pool [ldName] "%cvs" base writable
+    else cvtaAccess pool [] "%cv" base writable
+  return [first] ++ back ++ [access]
+
 /-- **The generators of an instruction that is not a branch**, each with its name and its
 weight: how often it is chosen among the others. To add an instruction to the fuzzer,
 write its generator and add one line here, at the end; nothing else of the choice
@@ -1713,7 +1801,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("subFloat", 2, genSubFloat),
     ("mulSub", 1, genMulSub),
     ("divFloat", 2, genDivFloat),
-    ("maxFloat", 2, genMaxFloat) ]
+    ("maxFloat", 2, genMaxFloat),
+    ("cvta", 2, genCvta) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
@@ -1934,7 +2023,8 @@ def array (space : StateSpace) (n : String) (init : List InitItem := []) : VarDe
 loops with its predicate. -/
 def decls : List Stmt :=
   [.decl (array .local "l")] ++ callVars.map .decl ++ regs.map (fun (n, t) => reg t n) ++
-    [reg b32 vec 4, reg u64 "%buf", reg u32 counter, reg pred looping, reg pred nanPred]
+    [reg b32 vec 4, reg u64 "%buf", reg u32 counter, reg pred looping, reg pred nanPred] ++
+    cvtaRegs.map (reg u64 ·)
 
 /-- The bytes of the constant array: 1, 8, 15, ... -/
 def constBytes : List Nat := (List.range areaBytes).map fun k => (7 * k + 1) % 256

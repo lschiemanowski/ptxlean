@@ -4,7 +4,7 @@ the model say the same?
 
 The feature table of the instruction library (`PTXLean/Instructions/Features.lean`) says
 when each feature is there. This assembles one-instruction kernels under 18 versions and
-9 targets, 11178 cases, and compares whether `ptxas` takes each with what was recorded on
+9 targets, 12150 cases, and compares whether `ptxas` takes each with what was recorded on
 2026-12-02 (CUDA 13.2). With `--model` it also computes the check of the model
 (`Instructions.checkModule`) for every case and compares it with what `ptxas` answers
 now: they agree on all cases but those of `KNOWN`.
@@ -29,7 +29,9 @@ What the grid shows:
   and `fma.f32x2` from `sm_100` (with PTX 8.6, whose targets of 100 and above are `sm_100` and `sm_100a`),
   floating-point `max` with `.NaN` from `sm_80`, with `.xorsign.abs` from `sm_86` and with three
   sources from `sm_100`,
-  `add.sat.u32` on `sm_120f` and `sm_120a` and not on `sm_120`.
+  `add.sat.u32` on `sm_120f` and `sm_120a` and not on `sm_120`;
+* `cvta.param` from PTX 7.7, `cvta` with `::cta` and `::cluster` from 7.8, `::cluster` from
+  `sm_90`, `cvta.to.param::entry` from 8.3.
 
 The `ptxas` at hand has no target below `sm_75` and takes no version below 6.3 with the
 targets it has. What the table says of older versions and targets is from the text of the
@@ -191,6 +193,18 @@ CASES = [
    'ins "mov" ["u32"] [.atom (.ident "%r"), .atom (.ident "%aggr_smem_size")]'),
   ('current-graph-exec', 'mov.u64 %d, %current_graph_exec;',
    'ins "mov" ["u64"] [.atom (.ident "%d"), .atom (.ident "%current_graph_exec")]'),
+  ('cvta-to-global', 'cvta.to.global.u64 %d, %d;',
+   'ins "cvta" ["to", "global", "u64"] [.atom (.ident "%d"), .atom (.ident "%d")]'),
+  ('cvta-const', 'cvta.const.u64 %d, %d;',
+   'ins "cvta" ["const", "u64"] [.atom (.ident "%d"), .atom (.ident "%d")]'),
+  ('cvta-shared-cta', 'cvta.shared::cta.u64 %d, %d;',
+   'ins "cvta" ["shared::cta", "u64"] [.atom (.ident "%d"), .atom (.ident "%d")]'),
+  ('cvta-shared-cluster', 'cvta.shared::cluster.u64 %d, %d;',
+   'ins "cvta" ["shared::cluster", "u64"] [.atom (.ident "%d"), .atom (.ident "%d")]'),
+  ('cvta-param', 'cvta.param.u64 %d, %d;',
+   'ins "cvta" ["param", "u64"] [.atom (.ident "%d"), .atom (.ident "%d")]'),
+  ('cvta-param-entry', 'cvta.to.param::entry.u64 %d, %d;',
+   'ins "cvta" ["to", "param::entry", "u64"] [.atom (.ident "%d"), .atom (.ident "%d")]'),
 ]
 DECL = '.reg .u32 %r, %r2; .reg .s32 %s; .reg .u64 %d; .reg .b16 %bh; .reg .b32 %br; .reg .f16 %fh; .reg .f32 %f; .reg .pred %p, %p2; .reg .b64 %bd;'
 
@@ -285,6 +299,12 @@ EXPECTED = {
   'reserved-smem': ['000000000', '000000000', '000000000', '000000000', '010000000', '010000000', '011000000', '011100000', '011100000', '011100000', '011100000', '011100000', '011110000', '011110101', '011111111', '011111111', '011111111', '011111111'],
   'aggr-smem-size': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
   'current-graph-exec': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'cvta-to-global': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'cvta-const': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'cvta-shared-cta': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'cvta-shared-cluster': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
+  'cvta-param': ['000000000', '000000000', '000000000', '000000000', '000000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'cvta-param-entry': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
 }
 
 def model():

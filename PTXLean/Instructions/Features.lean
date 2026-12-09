@@ -127,6 +127,9 @@ def named : List (Feature × Availability) :=
    -- memory
    (weakFeature, [since 6 0 (.atLeast 70)]),
    (genericFeature, [since 2 0 (.atLeast 20)]),
+   (Cvta.feature, [since 2 0 (.atLeast 20)]),
+   (Cvta.constFeature, [since 3 1]),
+   (Cvta.paramFeature, [since 7 7 (.atLeast 70)]),
    (⟨"::cta"⟩, [since 7 8 (.atLeast 30)]),
    (⟨"::cluster"⟩, [since 7 8 (.atLeast 90)]),
    (⟨"::entry"⟩, [since 8 3]),
