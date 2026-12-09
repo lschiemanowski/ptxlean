@@ -336,7 +336,7 @@ def laterWellFormed (i : LInstr) (dn an : String) : Bool :=
   | some (base, scalable, list) =>
     let rnds := i.mods.filter (laterRoundings.contains ·)
     let others := i.mods.filter fun m => m != dn && m != an && !laterRoundings.contains m
-    let scaled := others.any fun m => m.startsWith "scaled"
+    let scaled := others.any fun m => m == "scaled::n1::ue8m0" || m == "scaled::n2::ue8m0"
     let rbits := rnds == ["rs"] && ["f16x2", "bf16x2"].contains dn && an == "f32"
     let n := i.operands.length
     let count := base + (if rbits then 1 else 0)
