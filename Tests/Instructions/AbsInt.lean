@@ -300,18 +300,19 @@ example : verdict (ins "abs" ["s32"] [sel "%v" 1, r "%f"] (gd "%p"))
 
 /-! ### The other instructions with the opcode
 
-Floating point (9.7.3.9) and half precision (9.7.4.6), which no file defines yet. -/
+Floating point (9.7.3.9, `Instructions/AbsFloat.lean`), and half precision (9.7.4.6),
+which no file defines yet. -/
 
--- absint-f32: the other instructions with the opcode: floating point (9.7.3.9), half precision (9.7.4.6). PART: no file defines them yet
+-- absint-f32: the other instructions with the opcode: floating point (9.7.3.9, `Instructions/AbsFloat.lean`), half precision (9.7.4.6)
 example : verdict (ins "abs" ["f32"] [r "%f", r "%f"])
-    = .undefined := by decide +kernel
--- absint-ftz-f32: PART
+    = .accepted := by decide +kernel
+-- absint-ftz-f32
 example : verdict (ins "abs" ["ftz", "f32"] [r "%f", r "%f"])
-    = .undefined := by decide +kernel
--- absint-f64: PART
+    = .accepted := by decide +kernel
+-- absint-f64
 example : verdict (ins "abs" ["f64"] [r "%fd", r "%fd"])
-    = .undefined := by decide +kernel
--- absint-f16: PART
+    = .accepted := by decide +kernel
+-- absint-f16: PART: no file defines half-precision `abs` yet
 example : verdict (ins "abs" ["f16"] [r "%fh", r "%fh"])
     = .undefined := by decide +kernel
 -- absint-f16x2: PART
@@ -323,12 +324,12 @@ example : verdict (ins "abs" ["bf16"] [r "%bh", r "%bh"])
 -- absint-bf16x2: PART
 example : verdict (ins "abs" ["bf16x2"] [r "%br", r "%br"])
     = .undefined := by decide +kernel
--- absint-sat-f32: COARSE: not PTX, and not seen as that until a file defines the floating-point `abs`
+-- absint-sat-f32
 example : verdict (ins "abs" ["sat", "f32"] [r "%f", r "%f"])
-    = .undefined := by decide +kernel
--- absint-relu-f32: COARSE
+    = .invalid := by decide +kernel
+-- absint-relu-f32
 example : verdict (ins "abs" ["relu", "f32"] [r "%f", r "%f"])
-    = .undefined := by decide +kernel
+    = .invalid := by decide +kernel
 -- absint-int-and-float: an integer type beside a floating-point one: this file's, and not PTX
 example : verdict (ins "abs" ["s32", "f32"] [r "%s", r "%s"])
     = .invalid := by decide +kernel
@@ -347,7 +348,7 @@ example : ([0, 1, 2, 3].map fun (i : Fin 4) =>
 
 An `abs` that names an integer type, or no floating-point type. One that names a
 floating-point type and no integer type is floating-point or half-precision `abs`
-(9.7.3.9, 9.7.4.6), which no file defines yet. -/
+(9.7.3.9, `Instructions/AbsFloat.lean`; 9.7.4.6, which no file defines yet). -/
 
 open PTX.Instructions in
 example : ([["s32"], ["s16"], ["s64"], ["u32"], ["b32"], ["s8"], [], ["sat"], ["pred", "s32"],

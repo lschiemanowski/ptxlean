@@ -9,12 +9,25 @@ div.type  d, a, b;     .type = { .u16, .u32, .u64, .s16, .s32, .s64 }
 unspecified, machine-specific value." This runs `div` on the local GPU, the module
 assembled by `ptxas -O0`, which is the toolchain the model is of, and compares every
 result with what the section says. The reference is computed here, from the text of the
-spec and not from the model: the quotient of the two values read as signed numbers for a
-signed type and as unsigned ones for an unsigned type, rounded toward zero (the `/` of the
-semantics block is that of C). What the device gives for the cases in which the
-instruction is executed, whose form the model defines and whose result the section
-determines is written into `Tests/Instructions/DivIntVectors.lean`
-(`scripts/probes/div-vectors.py`), where the model's value is checked against it.
+spec and not from the model, of the two values read as signed numbers for a signed type
+and as unsigned ones for an unsigned type:
+
+* the quotient rounded toward zero (`truncated`), the `/` of C, and the quotient rounded
+  toward negative infinity (`floored`). The section of `div` says no more than `d = a / b`;
+  the Notes of `rem` (9.7.1.10) say that "the behavior for negative numbers is
+  machine-dependent and depends on whether divide rounds toward zero or negative
+  infinity", and the model reads `div` with that sentence (decided by the user on
+  2026-12-08). Where the two quotients are the same value the section gives it; where they
+  differ (a signed type, a dividend and a divisor of opposite signs, and a division that
+  is not exact) the section so read allows either, and the device must give one of them.
+  Which one it gives is an observation and not the section: it is compared with
+  `truncated`, what the device was seen to give, so that a later toolkit that changes it is
+  noticed (`two ways`).
+
+What the device gives for the cases in which the instruction is executed, whose form the
+model defines and whose result the section determines or leaves between the two quotients
+is written into `Tests/Instructions/DivIntVectors.lean` (`scripts/probes/div-vectors.py`),
+where the model is checked to allow it.
 
 **The two cases the section does not determine.** A divisor of zero ("an unspecified,
 machine-specific value"), where the model asks the oracle; and for a signed type the
@@ -39,8 +52,8 @@ does:
   neighbours, the edges of half the width, patterns of alternating bits, and two of mixed
   bits; among them a divisor of zero with every dividend of the list, and the smallest
   signed number divided by -1;
-* the rounding toward zero, with every combination of signs: `7`, `-7`, `6`, `-6`, `1`,
-  `-1` divided by `2`, `-2`, `3`, `-3`, `7`, `-7` and `1`, `-1`;
+* every combination of signs: `7`, `-7`, `6`, `-6`, `1`, `-1` divided by `2`, `-2`, `3`,
+  `-3`, `7`, `-7` and `1`, `-1`;
 * constants as either source and as both: within the type, at its edges, and ones that are
   not values of the type (negative ones for an unsigned type, ones of `2^n` or more), of
   which an integer constant gives its low `n` bits ("converted to the appropriate size",
@@ -174,19 +187,34 @@ def is_open(k):
     return y == 0 or (t[0] == "s" and x == -2**(w - 1) and y == -1)
 
 
-def spec(k):
-    """The result the section gives, as the bits of the destination: `d = a / b`, the
-    quotient rounded toward zero; None where the section does not determine it."""
-    if k["guard"] is False:
-        return before(k)
-    if is_open(k):
-        return None
-    t, w = k["t"], WIDTH[k["t"]]
-    x, y = number(t, k["a"]), number(t, divisor(k))
+def quotients(t, x, y):
+    """The two quotients of `x` by `y`, numbers of the type `t`: rounded toward zero (the
+    `/` of C), and rounded toward negative infinity, as bits."""
+    w = WIDTH[t]
     q = abs(x) // abs(y)
     if (x < 0) != (y < 0):
         q = -q
-    return q & (2**w - 1)
+    return q & (2**w - 1), (x // y) & (2**w - 1)
+
+
+def spec(k):
+    """The results the section allows, read with the Notes of `rem`, as the bits of the
+    destination: `d = a / b`, one of the two quotients, which are often one value; None
+    where the section does not determine the result."""
+    if k["guard"] is False:
+        return [before(k)]
+    if is_open(k):
+        return None
+    t = k["t"]
+    return list(dict.fromkeys(quotients(t, number(t, k["a"]), number(t, divisor(k)))))
+
+
+def observed(k):
+    """Where the section allows two quotients, the one the device was seen to give
+    (2026-12-08, RTX 5090, CUDA 13.2, `ptxas -O0`): the quotient rounded toward zero, the
+    `/` of C. An observation, not the definition."""
+    t = k["t"]
+    return quotients(t, number(t, k["a"]), number(t, divisor(k)))[0]
 
 
 def open_result(k):
@@ -229,7 +257,8 @@ for t in TYPES:
     for x in edges(w):
         for y in edges(w):
             CASES.append(case(t, r(x), r(y)))
-    # The rounding toward zero, with every combination of signs.
+    # Every combination of signs: where they differ, the two quotients differ too, unless
+    # the division is exact.
     for x in (7, -7, 6, -6, 1, -1):
         for y in (2, -2, 3, -3, 7, -7, 1, -1):
             CASES.append(case(t, r(x & m), r(y & m)))
@@ -419,22 +448,28 @@ def observe(opt="-O0"):
 
 def main():
     opt = next((a for a in sys.argv[1:] if a.startswith("-O")), "-O0")
-    fail, used, seen_names, opened = 0, set(), set(), 0
+    fail, used, seen_names, opened, two = 0, set(), set(), 0, 0
     for k, (d, other) in observe(opt):
-        n, want = name(k), spec(k)
+        n, allowed = name(k), spec(k)
         if n in seen_names:
             print(f"FAIL  {n}: the case is there twice")
             fail = 1
         seen_names.add(n)
         dw = WIDTH[k["t"]]
         kept = k["dst"] not in ("comp", "first") or other == FIRST & (2**dw - 1)
-        if want is None:
+        if allowed is None:
             # The section does not determine the result: what the device was seen to give.
             opened += 1
-            want = open_result(k)
+            allowed, want = [open_result(k)], open_result(k)
             tag = "   (open: the section does not determine it)"
+        elif len(allowed) == 2:
+            # The section allows either quotient: the device must give one of them, and
+            # gave the one rounded toward zero when this was written.
+            two += 1
+            want = observed(k)
+            tag = f"   (two ways: the section allows {allowed[0]:#x} and {allowed[1]:#x})"
         else:
-            tag = ""
+            want, tag = allowed[0], ""
         if "--record" in sys.argv:
             mark = "" if d == want and kept else "   <-- differs"
             print(f"    {n!r}: {d:#x},   {'recorded' if tag else 'the section gives'} {want:#x}" +
@@ -444,13 +479,13 @@ def main():
             seen, entry = DEVIATES[n]
             # The destination is what was recorded, and the other component keeps its
             # value: a deviation is the one that was seen, and no more.
-            if d == seen and d != want and kept:
+            if d == seen and d not in allowed and kept:
                 print(f"ok    {n}   (the device gives {d:#x}, the section {want:#x}: {entry})")
             else:
                 print(f"FAIL  {n}: the device gives {d:#x}, recorded was {seen:#x}, the section gives {want:#x}" +
                       ("" if kept else f"; the other component is {other:#x}"))
                 fail = 1
-        elif d == want and kept:
+        elif d in allowed and d == want and kept:
             print(f"ok    {n}" + (f"   (the device gives {d:#x}, as recorded)" + tag if tag else ""))
         else:
             what = "was recorded" if tag else "the section gives"
@@ -462,7 +497,7 @@ def main():
             print(f"FAIL  {n}: listed as a deviation, and not a case")
             fail = 1
     if "--record" in sys.argv:
-        print(f"#     {len(CASES)} cases, of which {opened} the section does not determine")
+        print(f"#     {len(CASES)} cases, of which {opened} the section does not determine and {two} it leaves between two quotients")
     return fail
 
 
