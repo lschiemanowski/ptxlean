@@ -459,26 +459,76 @@ probe adda-satfinite-mixed               err 'add.rn.satfinite.f32.f16 %f, %fh, 
 
 ## add: half precision (9.7.4.1); examples in Tests/Instructions/AddHalf.lean
 probe addh-bits-register                 ok  'add.f16 %bh, %bh, %bh;'
+probe addh-bits-destination              ok  'add.f16 %bh, %fh, %fh;'
 probe addh-rn                            ok  'add.rn.f16 %fh, %fh, %fh;'
 probe addh-modifiers                     ok  'add.rn.ftz.sat.f16 %fh, %fh, %fh;'
 # `.rn` is the only rounding mode
 probe addh-rz                            err 'add.rz.f16 %fh, %fh, %fh;'
+probe addh-rm                            err 'add.rm.ftz.f16 %fh, %fh, %fh;'
+probe addh-rp-bf16x2                     err 'add.rp.bf16x2 %br, %br, %br;'
 probe addh-single-register               err 'add.f16 %fh, %fh, %f;'
 probe addh-single-destination            err 'add.f16 %f, %fh, %fh;'
 probe addh-u16-register                  err 'add.f16 %fh, %h, %fh;'
+probe addh-s16-register                  err 'add.f16 %fh, %sh, %fh;'
+probe addh-b32-register                  err 'add.f16 %fh, %br, %fh;'
+# no constant of any kind is an operand of the four types
 probe addh-constant                      err 'add.f16 %fh, %fh, 1.0;'
+probe addh-constant-single               err 'add.f16 %fh, %fh, 0f3f800000;'
+probe addh-constant-double               err 'add.f16 %fh, 0d3ff0000000000000, %fh;'
+probe addh-constant-hex                  err 'add.f16 %fh, %fh, 0x3c00;'
 probe addh-component-source              ok  'add.f16 %fh, %vh.x, %vh.y;'
-# PART: a write to a component was not compared with the device for this instruction
 probe addh-component-destination         ok  'add.f16 %vh.x, %fh, %fh;'
+probe addh-component-destination-rounded ok  'add.rn.ftz.f16 %vh.y, %fh, %fh;'
+# DEVICE: under a guard that does not hold the device writes the first component into the
+# second (D1); the first is refused with the others
+probe addh-component-destination-guard   ok  '@%p add.f16 %vh.y, %fh, %fh;'
+# DEVICE (D1)
+probe addh-component-destination-guard-first ok '@!%p add.rn.f16 %vh.x, %fh, %fh;'
+# DEVICE: `.sat` does not clamp a result written to a component (D2)
+probe addh-sat-component                 ok  'add.sat.f16 %vh.y, %fh, %fh;'
+# DEVICE (D2)
+probe addh-sat-component-rounded         ok  'add.rn.ftz.sat.f16 %vh.x, %fh, %fh;'
+probe addh-sat-component-source          ok  'add.sat.f16 %fh, %vh.x, %vh.y;'
+probe addh-wide-component                err 'add.f16 %fh, %vb.x, %fh;'
 probe addh-special-register              err 'add.f16 %fh, %fh, %laneid;'
 probe addh-bucket                        err 'add.f16 _, %fh, %fh;'
 probe addh-cc                            err 'add.cc.f16 %fh, %fh, %fh;'
+probe addh-satfinite                     err 'add.rn.satfinite.f16 %fh, %fh, %fh;'
 # STRICTER: the syntax of the spec has `.sat` once
 probe addh-sat-twice                     ok  'add.sat.sat.f16 %fh, %fh, %fh;'
+# STRICTER
+probe addh-f16x2-sat-twice               ok  'add.rn.sat.sat.f16x2 %br, %br, %br;'
 probe addh-ftz-twice                     err 'add.ftz.ftz.f16x2 %br, %br, %br;'
 probe addh-rn-twice                      err 'add.rn.rn.f16x2 %br, %br, %br;'
-# modifiers come in any order
+# STRICTER: the syntax of the spec has `{.rnd}{.ftz}{.sat}` before the type, in that order
 probe addh-modifier-order                ok  'add.sat.ftz.f16x2.rn %br, %br, %br;'
+# STRICTER
+probe addh-rn-after-type                 ok  'add.f16.rn %fh, %fh, %fh;'
+# STRICTER
+probe addh-sat-after-type                ok  'add.rn.f16x2.sat %br, %br, %br;'
+# STRICTER
+probe addh-ftz-before-rounding           ok  'add.ftz.rn.f16 %fh, %fh, %fh;'
+# STRICTER
+probe addh-sat-before-rounding           ok  'add.sat.rn.f16x2 %br, %br, %br;'
+# STRICTER
+probe addh-sat-before-ftz                ok  'add.sat.ftz.f16 %fh, %fh, %fh;'
+# STRICTER
+probe addh-reversed                      ok  'add.f16.sat.ftz.rn %fh, %fh, %fh;'
+# STRICTER
+probe addh-bf16-rn-after-type            ok  'add.bf16.rn %bh, %bh, %bh;'
+# STRICTER
+probe addh-bf16x2-rn-after-type          ok  'add.bf16x2.rn %br, %br, %br;'
+# STRICTER: `.pred` as a modifier, which the syntax does not have
+probe addh-pred-modifier                 ok  'add.rn.pred.f16 %fh, %fh, %fh;'
+# STRICTER
+probe addh-bf16x2-pred-modifier          ok  'add.bf16x2.pred %br, %br, %br;'
+# STRICTER: the name of a device function or of the kernel as a source; the spec has a
+# function name as an operand of `call` and `mov` only (6.4.4)
+probe addh-function                      ok  'add.f16 %fh, %fh, inc;'
+# STRICTER
+probe addh-kernel                        ok  'add.bf16 %bh, k, %bh;'
+# STRICTER
+probe addh-f16x2-function                ok  'add.rn.f16x2 %br, inc, %br;'
 probe addh-guard                         ok  '@%p add.f16x2 %br, %br, %br;'
 probe addh-f16x2                         ok  'add.f16x2 %br, %br, %br;'
 probe addh-f16x2-modifiers               ok  'add.rn.ftz.sat.f16x2 %br, %br, %br;'
@@ -487,28 +537,46 @@ probe addh-f16x2-register                ok  'add.f16x2 %hx, %hx, %hx;'
 probe addh-f16x2-register-mixed          ok  'add.f16x2 %br, %hx, %br;'
 probe addh-f16x2-single-register         err 'add.f16x2 %br, %f, %br;'
 probe addh-f16x2-u32-register            err 'add.f16x2 %br, %r, %br;'
+probe addh-f16x2-u32-destination         err 'add.f16x2 %r, %br, %br;'
 probe addh-f16x2-wide                    err 'add.f16x2 %br, %bd, %br;'
+probe addh-f16x2-wide-destination        err 'add.f16x2 %bd, %br, %br;'
 probe addh-f16x2-narrow                  err 'add.f16x2 %br, %bh, %br;'
 probe addh-f16x2-constant                err 'add.f16x2 %br, %br, 1;'
+probe addh-f16x2-constant-single         err 'add.f16x2 %br, %br, 0f3f800000;'
 probe addh-f16x2-rz                      err 'add.rz.f16x2 %br, %br, %br;'
 probe addh-f16x2-bucket                  err 'add.f16x2 _, %br, %br;'
 probe addh-f16x2-special-register        err 'add.f16x2 %br, %br, %laneid;'
 probe addh-f16x2-cc                      err 'add.cc.f16x2 %br, %br, %br;'
 probe addh-f16x2-component               ok  'add.f16x2 %br, %vb.x, %br;'
-# PART
+probe addh-f16x2-integer-component       err 'add.f16x2 %br, %w.x, %br;'
 probe addh-f16x2-component-destination   ok  'add.f16x2 %vb.x, %br, %br;'
+probe addh-f16x2-ftz-component-destination ok 'add.rn.ftz.f16x2 %vb.y, %br, %br;'
+# DEVICE (D1)
+probe addh-f16x2-component-guard         ok  '@%p add.f16x2 %vb.y, %br, %br;'
+# DEVICE (D2)
+probe addh-f16x2-sat-component           ok  'add.sat.f16x2 %vb.x, %br, %br;'
 probe addh-f16-packed-register           err 'add.f16 %fh, %hx, %fh;'
 probe addh-bf16                          ok  'add.bf16 %bh, %bh, %bh;'
 probe addh-bf16-f16-register             err 'add.bf16 %bh, %fh, %bh;'
 probe addh-bf16-f16-destination          err 'add.bf16 %fh, %bh, %bh;'
+probe addh-bf16-u16-register             err 'add.bf16 %bh, %h, %bh;'
 probe addh-bf16-sat                      err 'add.rn.sat.bf16 %bh, %bh, %bh;'
 probe addh-bf16-ftz                      err 'add.rn.ftz.bf16 %bh, %bh, %bh;'
 probe addh-bf16-rz                       err 'add.rz.bf16 %bh, %bh, %bh;'
+probe addh-bf16-constant                 err 'add.bf16 %bh, %bh, 0x3f80;'
+probe addh-bf16-component-destination    ok  'add.bf16 %vh.x, %bh, %bh;'
+# DEVICE (D1)
+probe addh-bf16-component-guard          ok  '@%p add.bf16 %vh.y, %bh, %bh;'
 probe addh-bf16x2                        ok  'add.rn.bf16x2 %br, %br, %br;'
 probe addh-bf16x2-wide                   err 'add.bf16x2 %br, %bd, %br;'
+probe addh-bf16x2-wide-component         err 'add.bf16x2 %br, %vd.x, %br;'
+probe addh-bf16x2-u32-register           err 'add.bf16x2 %br, %r, %br;'
 probe addh-bf16x2-sat                    err 'add.sat.bf16x2 %br, %br, %br;'
+probe addh-bf16x2-constant               err 'add.bf16x2 %br, %br, 0x3f803f80;'
 # a `.bf16x2` operand is a `.b32` register only
 probe addh-bf16x2-packed-register        err 'add.bf16x2 %br, %hx, %br;'
+probe addh-bf16x2-packed-destination     err 'add.bf16x2 %hx, %br, %br;'
+probe addh-bf16x2-component-destination  ok  'add.rn.bf16x2 %vb.y, %br, %br;'
 # TARGET: half-precision arithmetic needs sm_53 ("f16 arithemetic and compare
 # instructions", as ptxas spells it); an `.f16` register does not
 probet addh-f16-target                   err sm_52 'add.f16 %bh, %bh, %bh;'

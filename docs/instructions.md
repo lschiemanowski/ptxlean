@@ -153,7 +153,7 @@ As 9.7.3, in each element of a packed type.
 
 | Section | Instruction | File | State | Note |
 |---|---|---|---|---|
-| 9.7.4.1 | `add` | `AddHalf.lean` | part | |
+| 9.7.4.1 | `add` | `AddHalf.lean` | done | Every form is defined: `add{.rn}{.ftz}{.sat}.f16` and `.f16x2` (eight forms each), `add{.rn}.bf16` and `.bf16x2` (PTX 7.8, `sm_90`). Without `.rn` the assembler may fuse it with a half-precision product (`Floats.lean`); the model is of `ptxas -O0`, where nothing is fused. What the group shares is in `Half.lean`. Against the device (`sm_120`): `scripts/probes/add-half-exhaustive.c`, every one of the 2^32 pairs of operands for each of the twenty forms (each element of a packed type), against a reference in C, run by hand; `scripts/probes/add-half.py` for each form at ties, zero sums, overflow, the boundary of `.ftz`, subnormal operands, infinities, NaNs with payloads, `.sat` at its edges, a grid of kinds of result in the two elements, and for twelve forms each register type, components as sources and as destination, guards; recorded in `Tests/Instructions/AddHalfVectors.lean`; random programs for the four types, guards and components (packed types). Refused: a component of a vector register as destination under a guard (D1), and `add.sat.f16` and `add.sat.f16x2` with a component as destination (D2) |
 | 9.7.4.2 | `sub` | | open | |
 | 9.7.4.3 | `mul` | `MulHalf.lean` | part | |
 | 9.7.4.4 | `fma` | | open | |

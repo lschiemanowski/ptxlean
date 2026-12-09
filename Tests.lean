@@ -115,6 +115,7 @@ import Tests.Instructions.FmaGpu
 import Tests.Instructions.FmaResults
 import Tests.Instructions.AddVectors
 import Tests.Instructions.AddGpu
+import Tests.Instructions.AddHalfTable
 import Tests.Instructions.AddHalfVectors
 import Tests.Instructions.AddHalfGpu
 import Tests.Instructions.AddMixedVectors

@@ -45,6 +45,7 @@ public import PTXLean.Instructions.Discard
 public import PTXLean.Instructions.Stack
 public import PTXLean.Instructions.Activemask
 public import PTXLean.Instructions.AddFloat
+public import PTXLean.Instructions.Half
 public import PTXLean.Instructions.AddHalf
 public import PTXLean.Instructions.AddMixed
 public import PTXLean.Instructions.Ret
@@ -103,6 +104,9 @@ Instruction definitions, written against the interface in `PTXLean.Core`. See
 * `Instructions/Enclosure.lean`: an enclosure of the exponential, `2^a` and `e^x` for a
   rational argument, as two rationals computed in integer arithmetic (`ex2`, and `tanh` to
   come); that it contains the real value is a proof owed to the library over the reals.
+* `Instructions/Half.lean`: what the half-precision instructions (9.7.4) share: their
+  types, the order of their modifiers, their operands, the refusals of a component of a
+  vector register as destination, and the values of a packed type element by element.
 * `Instructions/IntArith.lean`: what the integer arithmetic instructions (9.7.1) share:
   their types, the modes of `mul` and the part of a product each keeps, and the rule for
   their operands.

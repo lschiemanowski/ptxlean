@@ -1,195 +1,112 @@
 #!/usr/bin/env python3
-"""Generate reference results for half-precision `add` on the local GPU.
+"""Record what the device gives for half-precision `add`, for the model to be checked against.
 
-Writes Tests/Instructions/AddHalfVectors.lean: for each pair of 32-bit operands the
-results of `add.f16x2`, `add.rn.ftz.f16x2`, `add.sat.f16x2`, `add.rn.ftz.sat.f16x2` and
-`add.bf16x2`, and for the low halves of the same operands the results of `add.rn.f16`,
-`add.ftz.f16`, `add.rn.sat.f16`, `add.ftz.sat.f16` and `add.rn.bf16`.
-Tests/Instructions/AddHalfGpu.lean checks `AddHalf.values` against them.
+Writes `Tests/Instructions/AddHalfVectors.lean`: for every case of `scripts/probes/add-half.py`
+in which the instruction is executed and whose form the model defines, the bits of the two
+sources and the result of the local GPU, with the module assembled by `ptxas -O0`. The
+examples of that file say that the model has the same result: computed by
+`PTX.Instructions.AddHalf.values` for a form with `.rn`, and by `AddHalf.fused` with the
+choice 0 of an assembler without the optimizer for one without (`Launch.choices`). Where the
+model's value of an element is a NaN the device's bits there only have to be a NaN: that is
+what the oracle may answer (`fitsValues`). The kernel of Lean checks them.
 
-An operand has two 16-bit elements, and the two elements of a record are chosen
-independently, so that an element with a NaN, a flushed or a clamped result meets one
-without. Most elements have their sum near the smallest normal number of `.f16` or of
-`.bf16`, where it shows when `.ftz` flushes an input or a result, near 0 and 1, where
-`.sat` clamps, or halfway between two numbers; the rest are special values of the two
-formats and pseudo-random bits. The operands are loaded from memory, so the assembler
-cannot evaluate an instruction itself.
+Left out are the cases the model does not define (`docs/deviations.md`: D1, a component of a
+vector register as destination under a guard, whether the guard holds or not; D2,
+`add.sat.f16` and `add.sat.f16x2` with a component as destination), and those under a guard
+that does not hold, where the instruction is not executed (the model defines them where the
+destination is a register: nothing is written; `scripts/probes/add-half.py` compares them
+with the spec). A row does not say of which types the registers were, nor whether the
+destination was a register, a component or a source: the result of the model does not
+depend on that, and two cases with the same sources must have the same result on the device,
+or this fails.
 
-The module is assembled by `ptxas -O0`, the toolchain the model is of (docs/design.md,
-9.1). The seed is fixed: a rerun on the same GPU reproduces the file exactly.
+Nothing is random and no date is written: a rerun on the same GPU reproduces the file
+exactly, which the gate of the unit checks (`units/9.7.4.1.unit`, `vectors`).
 
-Usage: scripts/probes/add-half-vectors.py       (needs the CUDA toolkit, gcc, an NVIDIA GPU)
+Usage: scripts/probes/add-half-vectors.py      (needs the CUDA toolkit, gcc, an NVIDIA GPU)
 """
-import os, random, struct, subprocess, tempfile
+import importlib.util, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 OUT = os.path.join(ROOT, "Tests", "Instructions", "AddHalfVectors.lean")
-CUDA = os.environ.get("CUDA_HOME", "/usr/local/cuda")
-ARCH = os.environ.get("PROBE_ARCH", "sm_120")
-TMP = tempfile.mkdtemp()
-RUN = os.path.join(TMP, "kernelrun")
-rng = random.Random(20261201)
-subprocess.check_call(["gcc", "-O1", "-o", RUN, os.path.join(HERE, "kernelrun.c"),
-                       f"-I{CUDA}/include", "-lcuda"])
+spec = importlib.util.spec_from_file_location("add_half_probe", os.path.join(HERE, "add-half.py"))
+probe = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(probe)
 
-WORDS = 12         # a, b, five packed results, five scalar results
-CHUNK = 64
-BATCH = 1024       # records in one launch: the buffer is given on the command line
-SIGN = 0x8000
+HEAD = '''module
 
-
-def half(e, m):
-    """The `.f16` encoding of 1.m * 2^e (10 bits of m)."""
-    return ((e + 15) << 10) | m
-
-
-def brain(e, m):
-    """The `.bf16` encoding of 1.m * 2^e (7 bits of m)."""
-    return ((e + 127) << 7) | m
-
-
-def near_min(norm, emin, mbits, count):
-    """Pairs whose sum is near the smallest normal number of a format."""
-    top = (1 << mbits) - 1
-    mant = [0, 1, 2, 3, top, top - 1, 1 << (mbits - 1)]
-    out = []
-    # Cancellation down to the smallest normal number.
-    while len(out) < count // 3:
-        a = norm(rng.randint(emin, emin + 6), rng.choice(mant + [rng.getrandbits(mbits)]))
-        k = rng.choice([1, 2, 3, 4, top, rng.getrandbits(4), rng.getrandbits(mbits)])
-        b = (a - k) if rng.random() < 0.5 else (a + k)
-        if not (norm(emin, 0) <= b < norm(-emin + 2, 0)):
-            continue
-        b |= SIGN
-        out.append((a, b) if rng.random() < 0.5 else (b, a))
-    # Sums of small numbers of the same sign.
-    while len(out) < 2 * count // 3:
-        a = norm(emin, rng.choice(mant + [rng.getrandbits(mbits)]))
-        b = norm(rng.randint(emin, emin + 2), rng.choice(mant + [rng.getrandbits(mbits)]))
-        s = rng.choice([0, SIGN])
-        out.append((a | s, b | s))
-    # Subnormal operands, which `.ftz` takes as zero.
-    while len(out) < count:
-        a = rng.choice([1, 2, top, 1 << (mbits - 1), rng.getrandbits(mbits) | 1]) | rng.choice([0, SIGN])
-        b = rng.choice([0, SIGN, norm(emin, rng.choice(mant)), norm(emin, 0) | SIGN,
-                        rng.getrandbits(mbits) | 1, (rng.getrandbits(mbits) | 1) | SIGN,
-                        norm(rng.randint(emin, emin + 12), rng.getrandbits(mbits)), norm(0, 0)])
-        out.append((a, b) if rng.random() < 0.5 else (b, a))
-    return out
-
-
-elements = near_min(half, -14, 10, 1500) + near_min(brain, -126, 7, 900)
-# Around 0 and 1, where `.sat` clamps, and halfway between two numbers.
-for norm, mbits in [(half, 10), (brain, 7)]:
-    one, top = norm(0, 0), (1 << mbits) - 1
-    for _ in range(500):
-        x = rng.choice([0, one, norm(-1, 0), norm(-2, 0), norm(-1, 1 << (mbits - 1)), one - 1, one + 1,
-                        norm(0, rng.getrandbits(mbits)), norm(-1, rng.getrandbits(mbits))])
-        y = rng.choice([0, norm(-mbits - 1, 0), norm(-mbits - 2, 0), norm(-mbits, 0),
-                        norm(-mbits - 1, 1), norm(-mbits - 1, top), norm(-1, 0), one,
-                        norm(rng.randint(-mbits - 3, 0), rng.getrandbits(mbits))])
-        elements.append((x | rng.choice([0, 0, SIGN]), y | rng.choice([0, 0, SIGN])))
-# Special values of the two formats, all pairs of them, and random bits.
-SPECIAL = [0x0000, 0x8000, 0x3c00, 0xbc00, 0x7c00, 0xfc00, 0x7e00, 0xfe00, 0x7c01, 0x0001,
-           0x8001, 0x03ff, 0x83ff, 0x0400, 0x8400, 0x7bff, 0xfbff, 0x3800, 0x4000, 0x3bff,
-           0x3f80, 0xbf80, 0x7f80, 0xff80, 0x7fc0, 0x7f81, 0x007f, 0x0080, 0x7f7f, 0xff7f]
-for a in SPECIAL:
-    for b in SPECIAL:
-        elements.append((a, b))
-for _ in range(1300):
-    elements.append((rng.getrandbits(16), rng.getrandbits(16)))
-if len(elements) % 2:
-    elements.append((0, 0))
-rng.shuffle(elements)
-cases = [(elements[i][0] | elements[i + 1][0] << 16, elements[i][1] | elements[i + 1][1] << 16)
-         for i in range(0, len(elements), 2)]
-n = len(cases)
-
-
-def kernel(count):
-    return f""".version 7.8
-.target sm_90
-.address_size 64
-.visible .entry k(.param .u64 pbuf)
-{{
-  .reg .u64 %p; .reg .b32 %a, %b, %d; .reg .b16 %ha, %hb, %hd; .reg .u32 %i; .reg .pred %more;
-  ld.param.u64 %p, [pbuf];
-  mov.u32 %i, 0;
-L:
-  ld.global.b32 %a, [%p]; ld.global.b32 %b, [%p+4];
-  add.f16x2 %d, %a, %b; st.global.b32 [%p+8], %d;
-  add.rn.ftz.f16x2 %d, %a, %b; st.global.b32 [%p+12], %d;
-  add.sat.f16x2 %d, %a, %b; st.global.b32 [%p+16], %d;
-  add.rn.ftz.sat.f16x2 %d, %a, %b; st.global.b32 [%p+20], %d;
-  add.bf16x2 %d, %a, %b; st.global.b32 [%p+24], %d;
-  ld.global.b16 %ha, [%p]; ld.global.b16 %hb, [%p+4];
-  add.rn.f16 %hd, %ha, %hb; st.global.b16 [%p+28], %hd;
-  add.ftz.f16 %hd, %ha, %hb; st.global.b16 [%p+32], %hd;
-  add.rn.sat.f16 %hd, %ha, %hb; st.global.b16 [%p+36], %hd;
-  add.ftz.sat.f16 %hd, %ha, %hb; st.global.b16 [%p+40], %hd;
-  add.rn.bf16 %hd, %ha, %hb; st.global.b16 [%p+44], %hd;
-  add.u64 %p, %p, {4 * WORDS}; add.u32 %i, %i, 1;
-  setp.lt.u32 %more, %i, {count};
-  @%more bra L;
-  ret;
-}}
-"""
-
-
-words = []
-for s in range(0, n, BATCH):
-    batch = cases[s:s + BATCH]
-    src = os.path.join(TMP, f"add{len(batch)}.ptx")
-    image = os.path.join(TMP, f"add{len(batch)}.o")
-    open(src, "w").write(kernel(len(batch)))
-    subprocess.check_call([f"{CUDA}/bin/ptxas", "-O0", f"-arch={ARCH}", "-o", image, src])
-    buf = b"".join(struct.pack(f"<{WORDS}I", a, b, *([0] * (WORDS - 2))) for a, b in batch)
-    out = subprocess.run([RUN, image, "k", buf.hex(), str(len(buf)), "p:0"], capture_output=True,
-                         text=True, check=True).stdout.split()
-    data = bytes(int(x, 16) for x in out[:len(buf)])
-    words += struct.unpack(f"<{WORDS * len(batch)}I", data)
-
-chunks = []
-for s in range(0, n, CHUNK):
-    v = 0
-    for i, w in enumerate(words[s * WORDS:(s + CHUNK) * WORDS]):
-        v |= w << (32 * i)
-    chunks.append(v)
-
-with open(OUT, "w") as f:
-    f.write("""module
-
-public import Tests.Core.FloatVectors
+import PTXLean.Core
+import PTXLean.Instructions
 
 /-!
-# Reference results for half-precision `add` from the GPU (generated)
+# What the device gives for half-precision `add` (generated)
 
-Generated by `scripts/probes/add-half-vectors.py`; do not edit. The table is packed as
-those of `Tests/Core/FloatVectors.lean`. An operand has two 16-bit elements, chosen
-independently; most have their sum near the smallest normal number of `.f16` or `.bf16`,
-near 0 and 1, or halfway between two numbers.
-
-Produced on an NVIDIA GeForce RTX 5090 (target sm_120, PTX ISA 7.8, CUDA 13.2), with the
-module assembled by `ptxas -O0` and the operands loaded from memory.
-`Tests/Instructions/AddHalfGpu.lean` says what the table is compared with.
+Generated by `scripts/probes/add-half-vectors.py`; do not edit. Each row is the bits of the
+two sources of an `add` and the result of an RTX 5090 (CUDA 13.2, the module assembled by
+`ptxas -O0`), for the cases of `scripts/probes/add-half.py` in which the instruction is
+executed and whose form the model defines: not those under a guard that does not hold, not
+those with a component of a vector register as destination under a guard
+(`docs/deviations.md`, D1), and not those of `add.sat.f16` and `add.sat.f16x2` with a
+component as destination (D2). The model computes the result with `AddHalf.values` (with
+`.rn`) or `AddHalf.fused` with the choice 0 of an assembler without the optimizer (without
+it). A NaN of the model in an element only asks for a NaN of the device there: that is what
+the oracle may answer.
 -/
 
-@[expose] public section
+namespace PTX.Tests.Instructions.AddHalfVectors
 
-namespace PTX.Tests.AddHalfVectors
+open DataType PTX.Instructions
 
-open PTX.Tests.FloatVectors
+/-- The model has the result of each row of `add{.rn}{.ftz}{.sat}.t`, `(a, b, d)`: with no
+NaN among the values of the elements their encodings side by side, and otherwise an answer
+the oracle may give. -/
+def holds (rn ftz sat : Bool) (t : DataType) (rows : List (Nat × Nat × Nat)) : Bool :=
+  rows.all fun (a, b, got) =>
+    let f : AddHalf.Form := ⟨rn, ftz, sat, t, .bucket, .bucket, .bucket⟩
+    let x : BitVec t.width := BitVec.ofNat _ a
+    let y : BitVec t.width := BitVec.ofNat _ b
+    match formatOf t with
+    | some fmt =>
+      let vs := if rn then AddHalf.values f x y else AddHalf.fused f 0 none none x y
+      if vs.any (·.isNaN) then fitsValues t fmt vs (BitVec.ofNat _ got)
+      else (vs.mapM fmt.encode?).map (packed t ·) == some (BitVec.ofNat _ got)
+    | none => false
+'''
 
-/-- Words a, b, then `add.f16x2`, `add.rn.ftz.f16x2`, `add.sat.f16x2`,
-`add.rn.ftz.sat.f16x2` and `add.bf16x2` of them, then `add.rn.f16`, `add.ftz.f16`,
-`add.rn.sat.f16`, `add.ftz.sat.f16` and `add.rn.bf16` of their low halves. -/
-def add_half : Table where
-  wordBits := 32
-  words := %d
-  count := %d
-  chunks := [
-""" % (WORDS, n))
-    f.write(",\n".join("    0x%x" % c for c in chunks))
-    f.write("]\n\nend PTX.Tests.AddHalfVectors\n")
-print(f"{n} records, {15 * n} element results written to {OUT}")
+
+def defined(k):
+    """The model defines the case and the instruction is executed."""
+    comp = k["dst"].startswith("comp")
+    return k["guard"] is not False and not (comp and k["guard"] is not None) and not (comp and k["sat"])
+
+
+def main():
+    rows = {}
+    for k, (got, _) in probe.observe():
+        if not defined(k):
+            continue
+        b = k["a"] if k["b"] == "a" else k["b"]
+        ops = (k["a"][1], b[1])
+        seen = rows.setdefault((k["t"], k["rnd"], k["ftz"], k["sat"]), {})
+        if seen.setdefault(ops, got) != got:
+            sys.exit(f"two results for {probe.name(k)}: {seen[ops]:#x} and {got:#x}")
+    out = [HEAD]
+    w = lambda t: 10 if t.endswith("x2") else 6
+    for (t, rnd, ftz, sat), seen in rows.items():
+        items = list(seen.items())
+        form = "add." + ".".join(x for x in [rnd, "ftz" if ftz else None, "sat" if sat else None, t] if x)
+        out.append(f"\n/-! ### `{form}`: {len(items)} pairs of sources -/\n")
+        b = lambda x: "true" if x else "false"
+        for i in range(0, len(items), 16):
+            chunk = items[i:i + 16]
+            body = ",\n".join(f"    ({a:#0{w(t)}x}, {c:#0{w(t)}x}, {g:#0{w(t)}x})" for (a, c), g in chunk)
+            out.append(f"\nexample : holds {b(rnd is not None)} {b(ftz)} {b(sat)} {t} [\n{body}] = true := by\n"
+                       f"  decide +kernel\n")
+    out.append("\nend PTX.Tests.Instructions.AddHalfVectors\n")
+    open(OUT, "w").write("".join(out))
+    print(f"ok    {sum(len(s) for s in rows.values())} rows written to {os.path.relpath(OUT, ROOT)}")
+
+
+if __name__ == "__main__":
+    main()
