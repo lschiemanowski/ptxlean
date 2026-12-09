@@ -17,8 +17,9 @@ section names bits ("sign bit"), and has no NaN rule and no `.ftz`: so a NaN `a`
 sign bit like any other operand, and a NaN `b`, quiet or signalling, gives its exponent and
 its payload; a subnormal `b` stays as it is. `a` and `b` are taken as the text has them: the
 sign from the first source, the value from the second (the reverse of C's `copysign(x, y)`);
-`tells_apart` checks that the cases can tell the two readings apart: of the pairs of
-registers, 904 of `.f32` and 900 of `.f64` give another result read the other way round.
+`tells_apart` checks that the cases can tell the two readings apart: of the 905 pairs of
+registers of each type below (every pair of the 29 operands and the 64 random pairs), 876 give
+another result read the other way round; the 29 pairs of an operand with itself cannot.
 
 A constant: `0f` and `0d` are the bits they spell; a decimal constant is a double; a double
 constant "is converted to the appropriate floating-point size" (4.5.2), to the nearest single
@@ -274,13 +275,17 @@ CASES = list({name(k): k for k in reversed(CASES)}.values())[::-1]
 
 
 def tells_apart():
-    """The register pairs of each form tell the section's reading from the other one."""
+    """For each form: how many of the pairs of registers (every pair of `operands` and the
+    random pairs; a register destination of the type, no guard) give another result read the
+    other way round, and how many such pairs there are."""
     out = {}
     for t in forms():
         f = fmt(t)
-        out[t] = sum(1 for k in CASES if k["t"] == t and k["a"][0] == "reg" and k["b"][0] == "reg"
-                     and k["guard"] is None
-                     and copysign_bits(f, k["a"][1], k["b"][1]) != swapped_bits(f, k["a"][1], k["b"][1]))
+        pairs = [k for k in CASES if k["t"] == t and k["a"][0] == "reg" and k["b"][0] == "reg"
+                 and k["dst"] == "reg" and k["guard"] is None and k["regs"] == (t, t, t)]
+        out[t] = (sum(1 for k in pairs
+                      if copysign_bits(f, k["a"][1], k["b"][1]) != swapped_bits(f, k["a"][1], k["b"][1])),
+                  len(pairs))
     return out
 
 
@@ -464,12 +469,12 @@ def main():
     record = "--record" in sys.argv
     fail, seen = 0, set()
     apart = tells_apart()
-    for t, n in apart.items():
+    for t, (n, of) in apart.items():
         if n < 100:
-            print(f"FAIL  copysign.{t}: only {n} register pairs tell the two readings apart")
+            print(f"FAIL  copysign.{t}: only {n} of {of} register pairs tell the two readings apart")
             fail = 1
         else:
-            print(f"ok    copysign.{t}: {n} register pairs tell the sign of a from the sign of b")
+            print(f"ok    copysign.{t}: {n} of {of} register pairs tell the sign of a from the sign of b")
     for k, (d, others) in observe(opt=opt):
         n, want = name(k), spec(k)
         if n in seen:

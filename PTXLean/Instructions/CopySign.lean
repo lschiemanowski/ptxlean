@@ -25,15 +25,16 @@ copysign.type  d, a, b;
 | a modifier (`.ftz`, a rounding modifier, `.sat`, `.approx`, `.abs`, `.pred`); no type, two types, a type twice; another type (`.f16`, `.bf16`, `.f16x2`, `.f32x2`, `.b32`, `.s32`) | invalid | `ptxas` rejects each (`scripts/probes/instructions.sh`) |
 | the name of a device function or of the kernel as a source; a single-precision constant (`0f`) for `.f64`, as `a` or as `b` | invalid (`STRICTER`) | `ptxas` accepts them; the syntax of the section, 4.5.2 and 6.4.4 do not (`units/9.7.3.2.marks`). The device reads such a constant in `copysign.f64` as its 32 bits extended with zeros (the probe, `STRICT_CASES`) |
 | a special register, a predicate, an integer constant, a variable, an address as a source; a whole vector register | invalid | the spec does not have them as operands of the section; `ptxas` rejects each |
-| the bit bucket as destination | invalid | `ptxas` is narrower than the text here ("Result discard mode is not allowed for instruction 'copysign'"), and the model follows it |
+| the bit bucket as destination | invalid | the spec: "For some instructions the destination operand is optional. A bit bucket operand denoted with an underscore (_) may be used in place of a destination register" (9.2), and the syntax of 9.7.3.2 has `d` as a destination that is not optional; `ptxas` agrees ("Result discard mode is not allowed for instruction 'copysign'") |
 
 **Which source gives the sign.** "Copy sign bit of a into value of b": the sign from `a`,
 the first source, and the rest from `b`, the second, the reverse of the C function
 `copysign(x, y)`, which takes the sign from its second argument. The device does what the
 text says: `copysign.f32 d, a, b` with `-1` in `a` and `2` in `b` gives `-2`, and with `2` in
 `a` and `-1` in `b` gives `1` (and so for `.f64`); of the
-905 pairs of registers of each type in the probe, 904 of `.f32` and 900 of `.f64` give
-another result read the other way round, and every one agrees with the text. Seen once by
+905 pairs of registers of each type in the probe (every pair of its 29 operands and 64 pairs
+of random bits), 876 of each type give another result read the other way round (the 29 pairs
+of an operand with itself cannot), and every one agrees with the text. Seen once by
 hand, and not checked by the gate: in the disassembly of a small module assembled with
 `ptxas -O0 -arch=sm_120` (`cuobjdump -sass`), `copysign.f32` is one logical operation,
 `LOP3.LUT d, b, 0x80000000, a, 0xb8`, which is `(a & 0x80000000) | (b & 0x7fffffff)`.
@@ -75,7 +76,7 @@ bit-size type of its size (5.2.1), or components of a vector register of such a 
 source can also be a constant. A double-precision constant (`0d`, or a decimal number) is
 "converted to the appropriate floating-point size" (4.5.2), to the nearest single for
 `.f32`, a NaN made quiet with the upper bits of its payload; the device gives that (the
-probe: `0d3fb999999999999a`, `0d3690000000000000`, `0dfff8000000000123` among others, as `a`
+probe: `0dbfb999999999999a`, `0d3690000000000000`, `0dfff8000000000123` among others, as `a`
 and as `b`). The form is the two-source form of the logic group (`LogicShift.Binary`, with its
 decoder and its program), whose rules for operands `ptxas` has for `copysign` too.
 

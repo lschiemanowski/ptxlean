@@ -1209,9 +1209,8 @@ reaches a device, so a decoder rejects them too:
   `st-vector-list-component-constant`, `st-vector-list-int-constant-float`,
   `st-vector-list-int-float-constants`);
 - the bit bucket `_` as destination of `mov` or `add` (`instructions.sh`, `mov-bucket`,
-  `add-bucket`), of `and` (`and-bucket`, `and-pred-bucket`), of `or` (`or-bucket`,
-  `or-pred-bucket`) and of `copysign` (`copysign-bucket`: "Result discard mode is not allowed
-  for instruction 'copysign'");
+  `add-bucket`), of `and` (`and-bucket`, `and-pred-bucket`) and of `or` (`or-bucket`,
+  `or-pred-bucket`);
 - a special register as an operand of an instruction other than `mov` and `cvt`
   (`operands.sh`, `sreg-in-add` and the two after it);
 - `.sat` on `add` with a type other than `.s32` (`instructions.sh`, `add-sat-s16`,
