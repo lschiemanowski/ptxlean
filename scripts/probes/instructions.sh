@@ -8361,6 +8361,116 @@ probe clz-guard-b64-component                ok  '@!%p clz.b64 %v.y, %d;'
 # the operands are checked before the guard
 probe clz-guard-not-ptx                      err '@%p clz.b32 %v.y, %h;'
 
+## brev (9.7.1.19); examples in Tests/Instructions/Brev.lean
+
+# the example of the section, `brev.b32  d, a;`
+probe brev-b32                             ok  'brev.b32 %r, %r2;'
+probe brev-b64                             ok  'brev.b64 %d, %d;'
+# `.type = { .b32, .b64 }`, once; no other type, also where ptxas has a reversal of its size
+probe brev-no-type                         err 'brev %r, %r;'
+probe brev-u32                             err 'brev.u32 %r, %r;'
+probe brev-s32                             err 'brev.s32 %r, %r;'
+probe brev-u64                             err 'brev.u64 %d, %d;'
+probe brev-s64                             err 'brev.s64 %d, %d;'
+probe brev-b16                             err 'brev.b16 %bh, %bh;'
+probe brev-u16                             err 'brev.u16 %h, %h;'
+probe brev-b8                              err 'brev.b8 %b, %b;'
+probe brev-b128                            err 'brev.b128 %q, %q;'
+probe brev-pred                            err 'brev.pred %p, %p;'
+probe brev-f32                             err 'brev.f32 %f, %f;'
+probe brev-type-twice                      err 'brev.b32.b32 %r, %r;'
+probe brev-two-types                       err 'brev.b32.b64 %r, %r;'
+probe brev-sat                             err 'brev.sat.b32 %r, %r;'
+probe brev-cc                              err 'brev.cc.b32 %r, %r;'
+# `d` and `a` have the type of the instruction: a register of any type of its size (5.2.1),
+# and none wider or narrower
+probe brev-signed-destination              ok  'brev.b32 %s, %br;'
+probe brev-float-destination               ok  'brev.b32 %f, %r;'
+probe brev-float-source                    ok  'brev.b32 %r, %f;'
+probe brev-half-pair                       ok  'brev.b32 %hx, %hx;'
+probe brev-b64-double                      ok  'brev.b64 %fd, %fd;'
+probe brev-b64-bits                        ok  'brev.b64 %bd, %d;'
+probe brev-wide-destination                err 'brev.b32 %d, %r;'
+probe brev-wide-bits-destination           err 'brev.b32 %bd, %r;'
+probe brev-wide-source                     err 'brev.b32 %r, %d;'
+probe brev-b64-narrow-destination          err 'brev.b64 %r, %d;'
+probe brev-b64-narrow-source               err 'brev.b64 %d, %r;'
+probe brev-narrow-destination              err 'brev.b32 %h, %r;'
+probe brev-narrow-source                   err 'brev.b32 %r, %h;'
+probe brev-half-destination                err 'brev.b32 %fh, %r;'
+probe brev-half-source                     err 'brev.b32 %r, %fh;'
+probe brev-b64-single-destination          err 'brev.b64 %f, %fd;'
+probe brev-b64-single-source               err 'brev.b64 %fd, %f;'
+probe brev-b128-source                     err 'brev.b32 %r, %q;'
+probe brev-b64-b128-destination            err 'brev.b64 %q, %d;'
+probe brev-predicate-destination           err 'brev.b32 %p, %r;'
+probe brev-predicate-source                err 'brev.b32 %r, %p;'
+probe brev-not-predicate                   err 'brev.b32 %r, !%p;'
+# constants: an integer one, its low bits; a floating-point one of the size, its bits
+probe brev-constant                        ok  'brev.b32 %r, 7;'
+probe brev-negative-constant               ok  'brev.b32 %r, -1;'
+probe brev-constant-too-big                ok  'brev.b32 %r, 4294967299;'
+probe brev-constant-64-bits                ok  'brev.b32 %r, 0xffffffffffffffff;'
+probe brev-b64-constant                    ok  'brev.b64 %d, 1;'
+probe brev-b64-negative-constant           ok  'brev.b64 %d, -1;'
+probe brev-b64-largest-constant            ok  'brev.b64 %d, 0xffffffffffffffff;'
+probe brev-warp-size                       ok  'brev.b32 %r, WARP_SZ;'
+probe brev-b64-warp-size                   ok  'brev.b64 %d, WARP_SZ;'
+probe brev-single-constant                 ok  'brev.b32 %r, 0f3F800000;'
+probe brev-double-constant                 ok  'brev.b64 %d, 0d3FF0000000000000;'
+probe brev-decimal-constant                ok  'brev.b64 %d, 1.5;'
+probe brev-decimal-constant-32             err 'brev.b32 %r, 1.5;'
+probe brev-double-constant-32              err 'brev.b32 %r, 0d3FF0000000000000;'
+probe brev-single-constant-64              err 'brev.b64 %d, 0f3F800000;'
+probe brev-constant-destination            err 'brev.b32 7, %r;'
+# components of a vector register, as `d` and as `a`
+probe brev-component                       ok  'brev.b32 %v.x, %v.y;'
+probe brev-last-component                  ok  'brev.b32 %v.w, %r;'
+probe brev-b64-component                   ok  'brev.b64 %vd.y, %vd.x;'
+probe brev-float-component-source          ok  'brev.b32 %r, %vf.z;'
+probe brev-float-component-destination     ok  'brev.b32 %vf.x, %r;'
+probe brev-half-component-destination      err 'brev.b32 %vh.x, %r;'
+probe brev-half-component-source           err 'brev.b32 %r, %vh.x;'
+probe brev-wide-component-destination      err 'brev.b32 %vd.x, %r;'
+probe brev-b64-narrow-component-destination err 'brev.b64 %v.x, %d;'
+probe brev-vector-register                 err 'brev.b32 %r, %vb;'
+probe brev-vector-destination              err 'brev.b32 %w, %r;'
+probe brev-bucket                          err 'brev.b32 _, %r;'
+probe brev-b64-bucket                      err 'brev.b64 _, %d;'
+probe brev-special-register                err 'brev.b32 %r, %laneid;'
+probe brev-special-register-tid            err 'brev.b32 %r, %tid.x;'
+probe brev-special-register-64             err 'brev.b64 %d, %clock64;'
+probe brev-one-operand                     err 'brev.b32 %r;'
+probe brev-three-operands                  err 'brev.b32 %r, %r, %r;'
+probe brev-constant-third                  err 'brev.b32 %r, %r2, 1;'
+probe brev-address-operand                 err 'brev.b32 %r, [%d];'
+probe brev-vector-operand                  err 'brev.b32 %r, {%r};'
+probe brev-variable                        err 'brev.b64 %d, g;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1, 9.7.10.3)
+probe brev-variable-offset                 ok  'brev.b64 %d, g+4;'
+# STRICTER
+probe brev-variable-offset-32              ok  'brev.b32 %r, g+4;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+probe brev-function                        ok  'brev.b64 %d, inc;'
+# STRICTER
+probe brev-function-32                     ok  'brev.b32 %r, inc;'
+# STRICTER
+probe brev-kernel                          ok  'brev.b64 %d, k;'
+# STRICTER
+probe brev-kernel-32                       ok  'brev.b32 %r, k;'
+# guards
+probe brev-guard                           ok  '@%p brev.b32 %r, %r;'
+probe brev-guard-negated                   ok  '@!%p brev.b64 %d, %d;'
+probe brev-guard-component-source          ok  '@%p brev.b32 %r, %v.y;'
+# DEVICE: D1. Where the guard is false a later component gets the value of the first (`scripts/probes/brev.py`).
+probe brev-guard-component                 ok  '@%p brev.b32 %v.y, %r;'
+# DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
+probe brev-guard-first-component           ok  '@%p brev.b32 %v.x, %r;'
+# DEVICE: D1
+probe brev-guard-b64-component             ok  '@!%p brev.b64 %vd.y, %d;'
+# the operands are checked before the guard
+probe brev-guard-not-ptx                   err '@%p brev.b32 %v.y, %d;'
+
 ## bfe (9.7.1.20); examples in Tests/Instructions/Bfe.lean
 
 # The types: `.type = { .u32, .u64, .s32, .s64 }`, one modifier
