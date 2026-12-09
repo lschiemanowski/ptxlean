@@ -36,10 +36,14 @@ reaches shared memory only with an offset.
   checked store or a sentinel written before (var+8, var+40, var+56) and left as it was;
 * *vectors*: `st.shared.v4.u32` of a list, `st.shared.v4.u32` of a vector register,
   `st.shared.v2.u64` and `st.local.v2.u32`, through a 32-bit register with an offset;
+* *a register of 32 bits, where D31 does not apply*: in `.shared` and `.local`, an offset
+  with bits above 8 and above 16 set (`[r+0x12350]`), and registers that a wider operation
+  wrote: `cvt.u32.u64` of a value with high bits, an `add.u32` that wraps, a `shl.b32` that
+  shifts a set bit out;
 * a guard that holds and one that does not.
 
 **A register of 16 or 8 bits** (`device:` and `deviation:`, checked on the device only:
-the model does not define such a register for `st`, `docs/deviations.md`, D30):
+the model does not define such a register for `st`, `docs/deviations.md`, D31):
 
 * *where it works*: a `.u16` register with the address of `s`, plain, with offsets and
   with `st.shared.v2.u32`; a `.s16` register with the address of `hi`, whose top bit is set
@@ -47,7 +51,7 @@ the model does not define such a register for `st`, `docs/deviations.md`, D30):
   16 bits of the address of `l` and the offset `0xff0000`, a sum that carries out of 16
   bits, which lands at `l`. In all of these the hardware register holds nothing above the
   narrow value;
-* *where it does not* (D30): an 8-bit register holding 0 with the offset 1024 stores at
+* *where it does not* (D31): an 8-bit register holding 0 with the offset 1024 stores at
   shared address 0, the offset cut to 8 bits; an 8-bit register that `cvt.u8.u32` wrote
   from 0x408 (it holds 8) is taken as the address 0x408; a 16-bit register that
   `cvt.u16.u32` wrote from 0x10408 (it holds 0x408) is taken as 0x10408, and the launch
@@ -161,6 +165,44 @@ def space_check(var, rty):
     return check
 
 
+# A register of 32 bits: neither fault of D31. Stores through `.u32` registers, each read
+# back through the 64-bit address, with `kept0` at var+8 and `kept2` at var+48 written
+# before:
+# * an offset with bits above 8 and above 16 set: r = var - 0x12340 (modulo 2^32), and
+#   [r+0x12350] is var+16;
+# * a register that `cvt.u32.u64` wrote from var+24 + 0xdeadbeef00000000: [r] is var+24;
+# * a register that an `add.u32` that wraps wrote: var + 0xffffff00, then + 0x120: var+32;
+# * a register that a `shl.b32` wrote, shifting a set bit out: ((var+40) >> 3 | 1 << 29)
+#   << 3 is var+40.
+WIDE_OFF = 0x12350
+
+
+def wide_kernel(space, var):
+    return (f" mov.u64 %a, {var};\n st.{space}.u64 [%a+8], {KEPT[0]};\n st.{space}.u64 [%a+48], {KEPT[2]};\n"
+            f" mov.u32 %r1, {var};\n sub.u32 %r1, %r1, {WIDE_OFF - 16};\n st.{space}.u64 [%r1+{WIDE_OFF}], {STORED[0]};\n"
+            f" add.u64 %b, %a, 0xdeadbeef00000018;\n cvt.u32.u64 %r2, %b;\n st.{space}.u64 [%r2], {STORED[1]};\n"
+            f" mov.u32 %r3, {var};\n add.u32 %r3, %r3, 0xffffff00;\n add.u32 %r3, %r3, 0x120;\n"
+            f" st.{space}.u64 [%r3], {STORED[2]};\n"
+            f" mov.u32 %r4, {var};\n add.u32 %r4, %r4, 40;\n shr.u32 %r4, %r4, 3;\n or.b32 %r4, %r4, 0x20000000;\n"
+            f" shl.b32 %r4, %r4, 3;\n st.{space}.u64 [%r4], {STORED[3]};\n"
+            f" ld.{space}.u64 %x, [%a+8];\n ld.{space}.u64 %y, [%a+16];\n ld.{space}.u64 %z, [%a+24];\n"
+            f" ld.{space}.u64 %t, [%a+32];\n ld.{space}.u64 %e, [%a+40];\n ld.{space}.u64 %k, [%a+48];\n")
+
+
+WIDE_REGS = ["%x", "%y", "%z", "%t", "%e", "%k", "%a", "%b"]
+
+
+def wide_check(var):
+    def check(v):
+        return [(f"[r+{WIDE_OFF:#x}], an offset with bits above 8 and above 16 set, stores at {var}+16", v[1] == STORED[0]),
+                ("a register that cvt.u32.u64 wrote from a value with high bits stores at var+24", v[2] == STORED[1]),
+                ("a register that an add.u32 that wraps wrote stores at var+32", v[3] == STORED[2]),
+                ("a register that a shl.b32 wrote, shifting a set bit out, stores at var+40", v[4] == STORED[3]),
+                ("var+8 and var+48 are left as they were", v[0] == KEPT[0] and v[5] == KEPT[2]),
+                ("the 64-bit value cvt.u32.u64 took has high bits set", v[7] >> 32 == 0xdeadbeef)]
+    return check
+
+
 VECTORS = (" mov.u64 %a, s;\n mov.u32 %r1, s;\n"
            " mov.u32 %r2, 0x01020304;\n mov.u32 %r3, 0x05060708;\n"
            " st.shared.v4.u32 [%r1+16], {%r2, %r3, 7, 9};\n"
@@ -235,7 +277,7 @@ def guards_check(v):
 
 BYTE = " mov.u32 %r1, 8;\n cvt.u8.u32 %c, %r1;\n st.shared.u64 [%c], 1;\n"
 
-# Where the device does not do what 6.4.1 says (`docs/deviations.md`, D30): an address
+# Where the device does not do what 6.4.1 says (`docs/deviations.md`, D31): an address
 # register of 8 or 16 bits. Each check says what the device does instead, so that a
 # change of the toolchain shows.
 #
@@ -250,7 +292,7 @@ DEV8_OFFSET = (" mov.u64 %a, s;\n st.shared.u64 [%a], " + str(KEPT[0]) + ";\n mo
 def dev8_offset_check(v):
     if isinstance(v, str) or v[2] != 0x400:
         return [("s lies at 0x400 and the kernel ends, as the check assumes", False)]
-    return [("D30: an 8-bit register holding 0, [c+1024]: the device stores at shared address 0, "
+    return [("D31: an 8-bit register holding 0, [c+1024]: the device stores at shared address 0, "
              "with the offset cut to 8 bits, and not at s (the text: at s)",
              v[0] == KEPT[0] and v[1] == 0x5a5a1234)]
 
@@ -266,7 +308,7 @@ def dev8_cvt_check(v):
     if isinstance(v, str) or v[3] != 0x400:
         return [("s lies at 0x400 and the kernel ends, as the check assumes", False)]
     return [("the register holds 8 (cvt.u32.u8 of it)", v[2] == 8),
-            ("D30: as an address the device takes 0x408 (s+8), the bits the cvt cut off included, "
+            ("D31: as an address the device takes 0x408 (s+8), the bits the cvt cut off included, "
              "and not 8 (the text: 8)", v[0] == 0x5a5a1234 and v[1] == 0)]
 
 
@@ -276,7 +318,7 @@ DEV16_CVT = (" mov.u32 %r1, 0x10408;\n cvt.u16.u32 %h, %r1;\n st.shared.u32 [%h]
 
 
 def dev16_cvt_check(v):
-    return [("D30: a 16-bit register that cvt.u16.u32 wrote from 0x10408 (it holds 0x408): as an "
+    return [("D31: a 16-bit register that cvt.u16.u32 wrote from 0x10408 (it holds 0x408): as an "
              "address the device takes 0x10408 and the launch fails (the text: s+8)",
              v == "the launch fails")]
 
@@ -305,6 +347,9 @@ for space, var in SPACES:
     for rty in ["u32", "s32", "b32"]:
         TESTS[f"model: {space} through a .{rty} register"] = (space_kernel(space, var, rty), SPACE_REGS,
                                                               space_check(var, rty), None)
+for space, var in [("shared", "s"), ("local", "l")]:
+    TESTS[f"model: {space}: 32-bit registers that wider operations wrote"] = (wide_kernel(space, var), WIDE_REGS,
+                                                                           wide_check(var), None)
 TESTS["model: vectors"] = (VECTORS, VECTOR_REGS, vectors_check, None)
 TESTS["device: 16 bits"] = (NARROW, NARROW_REGS, narrow_check, None)
 TESTS["deviation: the offset of an 8-bit register"] = (DEV8_OFFSET, ["%x", "%y", "%a"], dev8_offset_check, None)

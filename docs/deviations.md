@@ -1141,7 +1141,7 @@ with the device before the form is defined.
   refuse there the address of an element of an array of vectors or of more than one
   dimension, and define the rest with `Ctx.elems`.
 
-### D30. An address register of 16 or 8 bits
+### D31. An address register of 16 or 8 bits
 
 - **Spec.** "[reg]: an integer or bit-size type register reg containing a byte address";
   "[reg+immOff]: a sum of register reg containing a byte address plus a constant integer
@@ -1166,6 +1166,11 @@ with the device before the form is defined.
 - **Reading.** The assembler keeps a narrow register in a 32-bit hardware register without
   clearing the bits above it, uses that register as the address, and for 8 bits folds the
   offset into an 8-bit immediate.
+- **Not affected: a register of 32 bits**, a whole machine register. Checked with `st` in
+  `.shared` and `.local`: an offset with bits above 8 and above 16 set (`[r+0x12350]`, which
+  `ptxas` adds in full), and registers that `cvt.u32.u64` of a value with high bits, an
+  `add.u32` that wraps and a `shl.b32` that shifts a set bit out wrote
+  (`scripts/probes/st-addr.py`, `32-bit registers that wider operations wrote`).
 - **Not checked.** Other ways of writing a narrow register than `cvt`, `mov` of a constant
   and a load; `atom`, `mbarrier` and the other instructions with an address operand.
 - **Reproduce.** `scripts/probes/st-addr.py`, the lines `deviation:` (and `device:` for the

@@ -10,7 +10,7 @@ import Tests.Instructions.Common
 A register of 32 bits holds an address that is extended with zeros (6.4.1;
 `PTXLean/Instructions/Address.lean`, which `st` asks with `Parsed.getNarrow`). Here: the
 kernels of `scripts/probes/st-addr.py` whose names begin with `model:`, run by the model; a
-register of 16 or 8 bits is not defined for `st` (`docs/deviations.md`, D30), and its
+register of 16 or 8 bits is not defined for `st` (`docs/deviations.md`, D31), and its
 kernels run on the device only. What the decoder says of these forms is in
 `Tests/Instructions/St.lean`.
 -/
@@ -142,6 +142,35 @@ example : rtys.map (fun t => run (spaceBody "shared::cluster" "s" t))
 example : rtys.map (fun t => run (spaceBody "local" "l" t))
     = rtys.map fun _ => spaceWant 0x100 := by decide +kernel
 
+/-- `model: SPACE: 32-bit registers that wider operations wrote` of the probe: an offset with
+bits above 8 and above 16 set, and registers that `cvt.u32.u64` of a value with high bits,
+an `add.u32` that wraps and a `shl.b32` that shifts a set bit out wrote; neither fault of
+D31 applies to a register of 32 bits. -/
+def wideBody (space var : String) : List Stmt :=
+  [ins "mov" ["u64"] [r "%a", r var], ins "st" [space, "u64"] [at' "%a" 8, n kept0],
+   ins "st" [space, "u64"] [at' "%a" 48, n kept2],
+   ins "mov" ["u32"] [r "%r1", r var], ins "sub" ["u32"] [r "%r1", r "%r1", n (0x12350 - 16)],
+   ins "st" [space, "u64"] [at' "%r1" 0x12350, n (stored 1)],
+   ins "add" ["u64"] [r "%b", r "%a", n 0xdeadbeef00000018], ins "cvt" ["u32", "u64"] [r "%r2", r "%b"],
+   ins "st" [space, "u64"] [at' "%r2", n (stored 2)],
+   ins "mov" ["u32"] [r "%r3", r var], ins "add" ["u32"] [r "%r3", r "%r3", n 0xffffff00],
+   ins "add" ["u32"] [r "%r3", r "%r3", n 0x120], ins "st" [space, "u64"] [at' "%r3", n (stored 3)],
+   ins "mov" ["u32"] [r "%r4", r var], ins "add" ["u32"] [r "%r4", r "%r4", n 40],
+   ins "shr" ["u32"] [r "%r4", r "%r4", n 3], ins "or" ["b32"] [r "%r4", r "%r4", n 0x20000000],
+   ins "shl" ["b32"] [r "%r4", r "%r4", n 3], ins "st" [space, "u64"] [at' "%r4", n (stored 4)],
+   ins "ld" [space, "u64"] [r "%x", at' "%a" 8], ins "ld" [space, "u64"] [r "%y", at' "%a" 16],
+   ins "ld" [space, "u64"] [r "%z", at' "%a" 24], ins "ld" [space, "u64"] [r "%t", at' "%a" 32],
+   ins "ld" [space, "u64"] [r "%e", at' "%a" 40], ins "ld" [space, "u64"] [r "%k", at' "%a" 48]]
+
+def wideWant (addr : Nat) : Option (Stop ⊕ List (Option Nat)) :=
+  some (.inr [some kept0, some (stored 1), some (stored 2), some (stored 3), some addr,
+    some (addr + 0xdeadbeef00000018), some (stored 4), some kept2, none, none, some buf])
+
+-- model: shared: 32-bit registers that wider operations wrote
+example : run (wideBody "shared" "s") = wideWant 0x400 := by decide +kernel
+-- model: local: 32-bit registers that wider operations wrote
+example : run (wideBody "local" "l") = wideWant 0x100 := by decide +kernel
+
 -- model: compiled kernel: the lines `nvcc` writes for a `.shared` array, as written: the
 -- store and the load through the 32-bit address `%r20`, and the same bytes read through
 -- the 64-bit address of `s`
@@ -176,7 +205,7 @@ example : run [ins "mov" ["u64"] [r "%a", r "s"], ins "mov" ["u32"] [r "%r1", r 
         some 0x0102030405060708, none, some buf]) := by decide +kernel
 
 -- device: 16 bits, in the probe: `st` through a register of 16 bits is not defined
--- (`docs/deviations.md`, D30), so a kernel with one is not linked
+-- (`docs/deviations.md`, D31), so a kernel with one is not linked
 example : (run [ins "mov" ["u64"] [r "%a", r "s"], ins "mov" ["u32"] [r "%r1", r "s"],
       ins "cvt" ["u16", "u32"] [r "%h", r "%r1"],
       ins "st" ["shared", "u64"] [at' "%h" 8, n 77]]).isNone = true := by decide +kernel

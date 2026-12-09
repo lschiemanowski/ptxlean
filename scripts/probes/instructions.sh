@@ -3671,7 +3671,7 @@ probe st-global-L2-cache-hint-u32-at-g-r-fd err 'st.global.L2::cache_hint.u32 [g
 probe st-local-u32-at-5-r ok 'st.local.u32 [5], %r;'
 probe st-local-u32-at-5-p err 'st.local.u32 [5], %p;'
 probe st-global-u32-at-q-r err 'st.global.u32 [%q], %r;'
-# DEVICE: D30, an address register of 16 or 8 bits
+# DEVICE: D31, an address register of 16 or 8 bits
 probe st-global-u32-at-h-r ok 'st.global.u32 [%h], %r;'
 
 ## atom (9.7.15.5): `.add` on global memory with an integer type; examples in Tests/Instructions/Atom.lean
@@ -7774,21 +7774,21 @@ probe st-global-v2-r32                         err 'st.global.v2.u32 [%r2], %w;'
 probe st-generic-v2-r32                        err 'st.v2.u32 [%r2], %w;'
 # PART: a vector with `.shared::cluster`
 probe st-shared-cluster-v2-r32                 ok  'st.shared::cluster.v2.u32 [%r2], %w;'
-# DEVICE: D30, an address register of 16 or 8 bits
+# DEVICE: D31, an address register of 16 or 8 bits
 probe st-shared-u16                            ok  'st.shared.u32 [%h+8], %r;'
-# DEVICE: D30, an address register of 16 or 8 bits
+# DEVICE: D31, an address register of 16 or 8 bits
 probe st-shared-s16                            ok  'st.shared.u32 [%sh], %r;'
-# DEVICE: D30, an address register of 16 or 8 bits
+# DEVICE: D31, an address register of 16 or 8 bits
 probe st-shared-b16                            ok  'st.shared.u32 [%bh], %r;'
-# DEVICE: D30, an address register of 16 or 8 bits
+# DEVICE: D31, an address register of 16 or 8 bits
 probe st-shared-v2-u16                         ok  'st.shared.v2.u32 [%h+8], %w;'
-# DEVICE: D30, an address register of 16 or 8 bits
+# DEVICE: D31, an address register of 16 or 8 bits
 probe st-generic-u16                           ok  'st.u32 [%h], %r;'
-# DEVICE: D30, an address register of 16 or 8 bits
+# DEVICE: D31, an address register of 16 or 8 bits
 probe st-global-u16                            ok  'st.global.u32 [%h], %r;'
-# DEVICE: D30, an address register of 16 or 8 bits
+# DEVICE: D31, an address register of 16 or 8 bits
 probe st-shared-u8                             ok  'st.shared.u32 [%b+8], %r;'
-# DEVICE: D30, an address register of 16 or 8 bits
+# DEVICE: D31, an address register of 16 or 8 bits
 probe st-generic-u8                            ok  'st.u32 [%b], %r;'
 probe st-shared-float-register                 err 'st.shared.u32 [%f], %r;'
 probe st-shared-b128-register                  err 'st.shared.u32 [%q], %r;'
@@ -7834,7 +7834,7 @@ probe st-l2-evict-constant                     ok  'st.global.L2::evict_last.v4.
 probe st-l2-evict-sink                         ok  'st.global.L2::evict_last.v4.u64 [g], {%d, _, %d, %bd};'
 # PART: a store of 256 bits
 probe st-v4-u64-b128-list                      ok  'st.global.v4.u64 [g], {%q, %q, %q, %q};'
-# DEVICE: D30, an address register of 16 or 8 bits
+# DEVICE: D31, an address register of 16 or 8 bits
 probe st-shared-u8-offset                      ok  'st.shared.u32 [%b+1024], %r;'
 
 rm -rf "$dir"

@@ -10,7 +10,7 @@ address register of 32 bits (`Instructions/Address.lean`) and the manifest.
 
 | Defined | Not defined (decodes as `unsupported`) |
 |---|---|
-| `st{.weak}{.ss}.type [a], b` for the fifteen types of the spec, in `.global`, `.local`, `.shared`, `.shared::cta` and `.shared::cluster` space or with a generic address; `st.param` to a `.param` variable of the function, which passes an argument to a call or sets a return value (7.1; where it may stand is a rule on the module, `Instructions/Calls.lean`); `a` a variable, or a register of 64 or 32 bits, a 32-bit one extended with zeros, with an optional offset; `b` a register, a component of a vector register, or a constant; the same with `.v2` or `.v4` for a vector of at most 128 bits, but not with `.shared::cluster`, `b` a vector register or a list in braces of registers, components and constants | the synchronizations `.volatile`, `.relaxed`, `.release` and `.mmio`, with their scopes; the cache operators, the eviction priorities, `.L2::cache_hint` and a cache policy (a 64-bit register, a component of a vector register of 64-bit integers or bits, or an integer); the stores of 256 bits (`.v8` with a 32-bit type, `.v4` with a 64-bit type); a vector with `.shared::cluster`; `.param::func`; `st.param` through a register, and `st.param` from a register wider than the type (D6); a vector of an integer or floating-point type from a wider register of a bit type (D8); an address register of 16 or 8 bits (D30); a constant address, an array element (`Instructions/Address.lean`); 32-bit addressing |
+| `st{.weak}{.ss}.type [a], b` for the fifteen types of the spec, in `.global`, `.local`, `.shared`, `.shared::cta` and `.shared::cluster` space or with a generic address; `st.param` to a `.param` variable of the function, which passes an argument to a call or sets a return value (7.1; where it may stand is a rule on the module, `Instructions/Calls.lean`); `a` a variable, or a register of 64 or 32 bits, a 32-bit one extended with zeros, with an optional offset; `b` a register, a component of a vector register, or a constant; the same with `.v2` or `.v4` for a vector of at most 128 bits, but not with `.shared::cluster`, `b` a vector register or a list in braces of registers, components and constants | the synchronizations `.volatile`, `.relaxed`, `.release` and `.mmio`, with their scopes; the cache operators, the eviction priorities, `.L2::cache_hint` and a cache policy (a 64-bit register, a component of a vector register of 64-bit integers or bits, or an integer); the stores of 256 bits (`.v8` with a 32-bit type, `.v4` with a 64-bit type); a vector with `.shared::cluster`; `.param::func`; `st.param` through a register, and `st.param` from a register wider than the type (D6); a vector of an integer or floating-point type from a wider register of a bit type (D8); an address register of 16 or 8 bits (D31); a constant address, an array element (`Instructions/Address.lean`); 32-bit addressing |
 
 **An address register of less than 64 bits** (6.4.1). A register of 32 bits is defined, as
 for `ld`: its value is extended with zeros, the offset is added, and the space the
@@ -22,7 +22,7 @@ with .address_size 64"). `st.param` through a narrow register is not defined, as
 64-bit one.
 
 Not defined because the device does not do what the text says (`docs/deviations.md`,
-D30): a register of 16 or 8 bits, in every state space. With `ptxas -O0` the address is
+D31): a register of 16 or 8 bits, in every state space. With `ptxas -O0` the address is
 the whole hardware register, which keeps the bits that a `cvt` to the narrow type cut off
 (`cvt.u16.u32` of `0x10408` holds `0x408`, and a store through it goes to `0x10408`), and of
 an 8-bit register the offset is cut to its low 8 bits (`[%c+1024]` is `[%c]`). Whether the
@@ -35,14 +35,18 @@ model too, in `Tests/Instructions/StAddr.lean`): `.shared`, `.shared::cta`,
 `.shared::cluster` (a launch without a cluster) and `.local`, each with a `.u32`, a `.s32`
 and a `.b32` register, through `[r+16]`, `[r+-4]`, `[r]` and with a sum that carries out of
 32 bits, the 8 bytes before and after each store read back (a sentinel or another checked
-store); `st.shared.v4.u32` of a list and of a vector register, `st.shared.v2.u64` and
-`st.local.v2.u32` through a 32-bit register; the lines `nvcc` writes for a `.shared`
+store); in `.shared` and `.local`, an offset with bits above 8 and above 16 set, and 32-bit
+registers that a wider operation wrote (`cvt.u32.u64` of a value with high bits, an
+`add.u32` that wraps, a `shl.b32` that shifts a set bit out): neither fault of D31 applies
+to a register of 32 bits, which is a whole machine register; `st.shared.v4.u32` of a list
+and of a vector register, `st.shared.v2.u64` and `st.local.v2.u32` through a 32-bit
+register; the lines `nvcc` writes for a `.shared`
 array, `mov.b32 %r19, s`, arithmetic, `st.shared.b32 [%r20], %r21`, `ld.shared.b32 %r22,
 [%r20]`, read back through the 64-bit address of `s`; and a guard that holds and one that
 does not. Of 16 and 8 bits, on the device only: where the register holds nothing above its
 value, stores land at the value extended with zeros (a `.u16` and a `.s16` register in
 `.shared`, the latter with its top bit set; `st.shared.v2.u32`; a `.u16` register in `.local`
-with a sum that carries out of 16 bits); and the three cases of D30. The random programs
+with a sum that carries out of 16 bits); and the three cases of D31. The random programs
 store through `%maw`, filled by `mov` of a 32-bit type or by `cvt.u32.u64`, to `.shared` and
 `.local`, scalar and vector, at times under a guard (`genStAddr32`). Not run on the device:
 `.shared::cluster` through a 32-bit register into the shared memory of another CTA.
@@ -202,11 +206,11 @@ def isSreg : LAtom → Bool
   | .sreg _ _ => true
   | _         => false
 
-/-- Why an address register of 16 or 8 bits is not defined (`docs/deviations.md`, D30): on
+/-- Why an address register of 16 or 8 bits is not defined (`docs/deviations.md`, D31): on
 the device the address is the whole hardware register, which holds the bits a `cvt` to
 the narrow type cut off, and of an 8-bit register `ptxas` adds the offset cut to 8 bits. -/
 def narrowWhy : String :=
-  "st: an address register of 16 or 8 bits, which the device does not extend with zeros (D30)"
+  "st: an address register of 16 or 8 bits, which the device does not extend with zeros (D31)"
 
 /-- The cache policy of `st` with `.L2::cache_hint`, "the 64-bit operand `cache_policy`":
 what `isPolicy` takes, and a component of a vector register of 64-bit integers or bits,

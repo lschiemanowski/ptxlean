@@ -456,7 +456,7 @@ example : verdict (ins "st" ["local", "u32"] [.brackets [.atom (.imm (.int 5))],
 -- st-global-u32-at-q-r
 example : verdict (ins "st" ["global", "u32"] [.brackets [.atom (.ident "%q")], .atom (.ident "%r")])
     = .invalid := by decide +kernel
--- st-global-u32-at-h-r: DEVICE: D30, an address register of 16 or 8 bits
+-- st-global-u32-at-h-r: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "st" ["global", "u32"] [.brackets [.atom (.ident "%h")], .atom (.ident "%r")])
     = .undefined := by decide +kernel
 
@@ -524,28 +524,28 @@ example : verdict (ins "st" ["v2", "u32"] [.brackets [.atom (.ident "%r2")], r "
 -- st-shared-cluster-v2-r32: PART: a vector with `.shared::cluster`
 example : verdict (ins "st" ["shared::cluster", "v2", "u32"] [.brackets [.atom (.ident "%r2")], r "%w"])
     = .undefined := by decide +kernel
--- st-shared-u16: DEVICE: D30, an address register of 16 or 8 bits
+-- st-shared-u16: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "st" ["shared", "u32"] [.brackets [.atom (.sum "%h" (.int 8))], r "%r"])
     = .undefined := by decide +kernel
--- st-shared-s16: DEVICE: D30, an address register of 16 or 8 bits
+-- st-shared-s16: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "st" ["shared", "u32"] [.brackets [.atom (.ident "%sh")], r "%r"])
     = .undefined := by decide +kernel
--- st-shared-b16: DEVICE: D30, an address register of 16 or 8 bits
+-- st-shared-b16: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "st" ["shared", "u32"] [.brackets [.atom (.ident "%bh")], r "%r"])
     = .undefined := by decide +kernel
--- st-shared-v2-u16: DEVICE: D30, an address register of 16 or 8 bits
+-- st-shared-v2-u16: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "st" ["shared", "v2", "u32"] [.brackets [.atom (.sum "%h" (.int 8))], r "%w"])
     = .undefined := by decide +kernel
--- st-generic-u16: DEVICE: D30, an address register of 16 or 8 bits
+-- st-generic-u16: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "st" ["u32"] [.brackets [.atom (.ident "%h")], r "%r"])
     = .undefined := by decide +kernel
--- st-global-u16: DEVICE: D30, an address register of 16 or 8 bits
+-- st-global-u16: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "st" ["global", "u32"] [.brackets [.atom (.ident "%h")], r "%r"])
     = .undefined := by decide +kernel
--- st-shared-u8: DEVICE: D30, an address register of 16 or 8 bits
+-- st-shared-u8: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "st" ["shared", "u32"] [.brackets [.atom (.sum "%b" (.int 8))], r "%r"])
     = .undefined := by decide +kernel
--- st-generic-u8: DEVICE: D30, an address register of 16 or 8 bits
+-- st-generic-u8: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "st" ["u32"] [.brackets [.atom (.ident "%b")], r "%r"])
     = .undefined := by decide +kernel
 -- st-shared-float-register
@@ -626,7 +626,7 @@ example : verdict (ins "st" ["global", "L2::evict_last", "v4", "u64"] [.brackets
 -- st-v4-u64-b128-list: PART: a store of 256 bits
 example : verdict (ins "st" ["global", "v4", "u64"] [.brackets [.atom (.ident "g")], .braces [.ident "%q", .ident "%q", .ident "%q", .ident "%q"]])
     = .undefined := by decide +kernel
--- st-shared-u8-offset: DEVICE: D30, an address register of 16 or 8 bits
+-- st-shared-u8-offset: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "st" ["shared", "u32"] [.brackets [.atom (.sum "%b" (.int 1024))], r "%r"])
     = .undefined := by decide +kernel
 
