@@ -51,6 +51,8 @@ import Tests.Instructions.Popc
 import Tests.Instructions.PopcVectors
 import Tests.Instructions.Clz
 import Tests.Instructions.ClzVectors
+import Tests.Instructions.Bfind
+import Tests.Instructions.BfindVectors
 import Tests.Instructions.Bfe
 import Tests.Instructions.BfeVectors
 import Tests.Instructions.And

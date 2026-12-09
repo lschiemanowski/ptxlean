@@ -248,6 +248,9 @@ theorem calm_popc : ∀ f, Calm (Popc.exec f) := by
 theorem calm_clz : ∀ f, Calm (Clz.exec f) := by
   intro f; unfold Clz.exec; calm
 
+theorem calm_bfind : ∀ f, Calm (Bfind.exec f) := by
+  intro f; unfold Bfind.exec; calm
+
 theorem calm_bfe : ∀ f, Calm (Bfe.exec f) := by
   intro f; unfold Bfe.exec; calm
 
@@ -500,6 +503,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .maxFloat f => .of_calm (calm_maxFloat f)
   | .popc f => .of_calm (calm_popc f)
   | .clz f => .of_calm (calm_clz f)
+  | .bfind f => .of_calm (calm_bfind f)
   | .bfe f => .of_calm (calm_bfe f)
   | .cvt f => .of_calm (calm_cvt f)
   | .cvta f => .of_calm (calm_cvta f)

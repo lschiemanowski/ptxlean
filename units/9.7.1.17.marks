@@ -1,0 +1,5 @@
+# Marks for the sweep of 9.7.1.17, bfind (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+STRICTER	^bfind\.(u32|u64|s32|s64)\.shiftamt[. ]	ptxas accepts .shiftamt after the type; the syntax of 9.7.1.17 has bfind.shiftamt.type, .shiftamt before the type, and the order of the syntax is followed (probes bfind-u32-shiftamt, bfind-s64-shiftamt, bfind-shiftamt-around)
+STRICTER	^bfind\.(\S*\.)?shiftamt\.(\S*\.)?shiftamt[. ]	ptxas accepts .shiftamt twice; the syntax of 9.7.1.17 has it once (probes bfind-shiftamt-twice, bfind-shiftamt-around)
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as the source of bfind; the spec has a function name in call and in mov only (6.4.4) (probes bfind-function, bfind-function-32, bfind-kernel)
+STRICTER	[ ,]g\+4[,;]	ptxas accepts a variable with an offset as the source of bfind; the spec has an address as an operand of the memory instructions and of mov (6.4.1) (probe bfind-variable-offset)

@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov`, integer, floating-point, half-precision and
-mixed-precision `add`, integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `cvta`, `setp`, `selp`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
+mixed-precision `add`, integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `cvta`, `setp`, `selp`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
 `abs`, floating-point `neg`, floating-point `min` and `max`,
 and floating-point and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
@@ -699,6 +699,33 @@ def genClz (pool : Pool) : Gen (List Stmt) := do
   if ← chance 1 3 then
     let dst2 ← pick dsts
     return [first, ins "clz" ["b32"] [dst2.atom, dst.atom] (← genGuard pool dst2)]
+  else return [first]
+
+/-- `bfind` (9.7.1.17): the eight forms, the four types with `.shiftamt` and without. The
+source is a register of an integer or bit-size type of the size of the instruction type
+(`.u32`, `.s32`, `.b32`; `.u64`, `.s64`, `.b64`), components of the vector register among
+them (with the 32-bit types), and one time in three an integer constant: an edge of a type
+or any integer, negated at times, of which the instruction reads the low bits. The
+destination is a register of a type `.u32` takes (`.u32`, `.s32`, `.b32`), components of the
+vector register among them, with each type; with a 32-bit type one time in eight it is the
+source. One time in three a second `bfind` of a 32-bit type follows whose source is the
+destination of the first, a position, a shift or `0xffffffff` unless a guard kept the first
+from writing it: so a small number, and `-1`, which a signed type finds no bit in, are
+sources too. -/
+def genBfind (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick Instructions.Bfind.types
+  let mods (t : DataType) : Gen (List String) := do
+    if ← chance 1 2 then return ["shiftamt", typeName t] else return [typeName t]
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let dsts := pool.places.filter fun p => Instructions.Bfind.dstType.accepts p.type
+  let dst ← pick dsts
+  let a ← if t.width == 32 && (← chance 1 8) then pure dst.atom
+          else if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> genInt
+  let first := ins "bfind" (← mods t) [dst.atom, a] (← genGuard pool dst)
+  if ← chance 1 3 then
+    let dst2 ← pick dsts
+    let t2 ← pick [u32, s32]
+    return [first, ins "bfind" (← mods t2) [dst2.atom, dst.atom] (← genGuard pool dst2)]
   else return [first]
 
 /-- `bfe` (9.7.1.20): the four types. The destination and `a` are registers of any integer or
@@ -2119,6 +2146,7 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("selp", 2, one genSelp),
     ("popc", 2, one genPopc),
     ("clz", 2, genClz),
+    ("bfind", 2, genBfind),
     ("bfe", 2, genBfe),
     ("sqrt", 2, genSqrt),
     ("subFloat", 2, genSubFloat),

@@ -8361,6 +8361,155 @@ probe clz-guard-b64-component                ok  '@!%p clz.b64 %v.y, %d;'
 # the operands are checked before the guard
 probe clz-guard-not-ptx                      err '@%p clz.b32 %v.y, %h;'
 
+## bfind (9.7.1.17); examples in Tests/Instructions/Bfind.lean
+
+# The forms: `bfind.type` and `bfind.shiftamt.type`, `.type = { .u32, .u64, .s32, .s64 }`
+# the example of the section, `bfind.u32  d, a;`
+probe bfind-u32                              ok  'bfind.u32 %r, %r2;'
+probe bfind-s32                              ok  'bfind.s32 %r, %s;'
+probe bfind-u64                              ok  'bfind.u64 %r, %d;'
+probe bfind-s64                              ok  'bfind.s64 %r, %d;'
+probe bfind-shiftamt-u32                     ok  'bfind.shiftamt.u32 %r, %r2;'
+probe bfind-shiftamt-s32                     ok  'bfind.shiftamt.s32 %s, %s;'
+probe bfind-shiftamt-u64                     ok  'bfind.shiftamt.u64 %r, %d;'
+# the example of the section, `bfind.shiftamt.s64  cnt, X;  // cnt is .u32`
+probe bfind-shiftamt-s64                     ok  'bfind.shiftamt.s64 %r, %d;'
+# STRICTER: the syntax has `.shiftamt` before the type
+probe bfind-u32-shiftamt                     ok  'bfind.u32.shiftamt %r, %r;'
+# STRICTER
+probe bfind-s64-shiftamt                     ok  'bfind.s64.shiftamt %r, %d;'
+# STRICTER: the syntax has `.shiftamt` once
+probe bfind-shiftamt-twice                   ok  'bfind.shiftamt.shiftamt.u32 %r, %r;'
+# STRICTER
+probe bfind-shiftamt-around                  ok  'bfind.shiftamt.u32.shiftamt %r, %r;'
+probe bfind-b32                              err 'bfind.b32 %r, %r;'
+probe bfind-b64                              err 'bfind.b64 %r, %d;'
+probe bfind-shiftamt-b32                     err 'bfind.shiftamt.b32 %r, %r;'
+probe bfind-shiftamt-b64                     err 'bfind.shiftamt.b64 %r, %d;'
+probe bfind-u16                              err 'bfind.u16 %r, %h;'
+probe bfind-u16-16                           err 'bfind.u16 %h, %h;'
+probe bfind-s16                              err 'bfind.s16 %r, %sh;'
+probe bfind-b16                              err 'bfind.b16 %r, %bh;'
+probe bfind-shiftamt-u16                     err 'bfind.shiftamt.u16 %r, %h;'
+probe bfind-u8                               err 'bfind.u8 %r, %b;'
+probe bfind-s8                               err 'bfind.s8 %r, %b;'
+probe bfind-b128                             err 'bfind.b128 %r, %q;'
+probe bfind-f32                              err 'bfind.f32 %r, %f;'
+probe bfind-f64                              err 'bfind.f64 %r, %fd;'
+probe bfind-pred                             err 'bfind.pred %r, %p;'
+probe bfind-no-type                          err 'bfind %r, %r;'
+probe bfind-shiftamt-no-type                 err 'bfind.shiftamt %r, %r;'
+probe bfind-type-twice                       err 'bfind.u32.u32 %r, %r;'
+probe bfind-two-types                        err 'bfind.u32.s32 %r, %r;'
+probe bfind-shiftamt-two-types               err 'bfind.shiftamt.u32.s32 %r, %r;'
+probe bfind-pred-and-type                    err 'bfind.pred.u32 %r, %r;'
+probe bfind-type-and-pred                    err 'bfind.u32.pred %r, %r;'
+probe bfind-sat                              err 'bfind.sat.u32 %r, %r;'
+probe bfind-sat-after                        err 'bfind.u32.sat %r, %r;'
+probe bfind-shiftamt-sat                     err 'bfind.shiftamt.sat.u32 %r, %r;'
+probe bfind-shift                            err 'bfind.shift.u32 %r, %r;'
+probe bfind-cc                               err 'bfind.cc.u32 %r, %r;'
+probe bfind-ftz                              err 'bfind.ftz.u32 %r, %r;'
+probe bfind-rounded                          err 'bfind.rn.u32 %r, %r;'
+probe bfind-hi                               err 'bfind.hi.u32 %r, %r;'
+probe bfind-wide                             err 'bfind.wide.u32 %r, %r;'
+probe bfind-sync                             err 'bfind.sync.u32 %r, %r;'
+probe bfind-vector-modifier                  err 'bfind.v2.u32 %w, %w;'
+# `d`: "destination d has type .u32", a register of `.u32`, `.s32` or `.b32`, whatever the type
+probe bfind-signed-destination               ok  'bfind.u32 %s, %r;'
+probe bfind-bits-destination                 ok  'bfind.s32 %br, %s;'
+probe bfind-u64-signed-destination           ok  'bfind.u64 %s, %d;'
+probe bfind-u64-bits-destination             ok  'bfind.shiftamt.s64 %br, %bd;'
+probe bfind-wide-destination                 err 'bfind.u32 %d, %r;'
+probe bfind-u64-wide-destination             err 'bfind.u64 %d, %d;'
+probe bfind-u64-bits64-destination           err 'bfind.s64 %bd, %d;'
+probe bfind-16-destination                   err 'bfind.u32 %h, %r;'
+probe bfind-float-destination                err 'bfind.u32 %f, %r;'
+probe bfind-double-destination               err 'bfind.u64 %fd, %d;'
+probe bfind-predicate-destination            err 'bfind.u32 %p, %r;'
+probe bfind-half-pair-destination            err 'bfind.u32 %hx, %r;'
+# `a`: "Operand a has the instruction type", a register of an integer or bit-size type of the size (5.2.1)
+probe bfind-signed-source                    ok  'bfind.u32 %r, %s;'
+probe bfind-unsigned-source                  ok  'bfind.s32 %r, %r;'
+probe bfind-bits-source                      ok  'bfind.s32 %r, %br;'
+probe bfind-u64-bits-source                  ok  'bfind.u64 %r, %bd;'
+probe bfind-wide-source                      err 'bfind.u32 %r, %d;'
+probe bfind-wide-bits-source                 err 'bfind.s32 %r, %bd;'
+probe bfind-u64-32-source                    err 'bfind.u64 %r, %r;'
+probe bfind-16-source                        err 'bfind.u32 %r, %h;'
+probe bfind-s16-source                       err 'bfind.s32 %r, %sh;'
+probe bfind-8-source                         err 'bfind.u32 %r, %b;'
+probe bfind-float-source                     err 'bfind.u32 %r, %f;'
+probe bfind-s32-float-source                 err 'bfind.s32 %r, %f;'
+probe bfind-double-source                    err 'bfind.s64 %r, %fd;'
+probe bfind-half-source                      err 'bfind.u32 %r, %fh;'
+probe bfind-b128-source                      err 'bfind.u64 %r, %q;'
+probe bfind-predicate-source                 err 'bfind.u32 %r, %p;'
+probe bfind-not-predicate                    err 'bfind.u32 %r, !%p;'
+# STRICTER: 5.2.1 does not make `.f16x2` compatible with an integer type (`DataType.compatible`)
+probe bfind-half-pair-source                 ok  'bfind.u32 %r, %hx;'
+# STRICTER
+probe bfind-s32-half-pair-source             ok  'bfind.s32 %r, %hx;'
+# Constants: an integer constant, its low bits (4.5.1)
+probe bfind-constant                         ok  'bfind.u32 %r, 5;'
+# the low 32 bits, `0xffffffff`: no non-sign bit, `0xffffffff` (`scripts/probes/bfind.py`)
+probe bfind-negative-constant                ok  'bfind.s32 %r, -1;'
+probe bfind-u32-negative-constant            ok  'bfind.u32 %r, -1;'
+probe bfind-constant-too-big                 ok  'bfind.u32 %r, 0x100000000;'
+# the most negative number: complemented `0x7fffffff`, bit 30
+probe bfind-most-negative-constant           ok  'bfind.s32 %r, -2147483648;'
+probe bfind-u64-constant                     ok  'bfind.u64 %r, 0xffffffffffffffff;'
+probe bfind-s64-most-negative-constant       ok  'bfind.shiftamt.s64 %r, -9223372036854775808;'
+probe bfind-constant-expression              ok  'bfind.u32 %r, (1+2);'
+probe bfind-warp-size                        ok  'bfind.u32 %r, WARP_SZ;'
+probe bfind-single-constant                  err 'bfind.u32 %r, 0f3F800000;'
+probe bfind-double-constant                  err 'bfind.u64 %r, 0d3FF0000000000000;'
+probe bfind-decimal-constant                 err 'bfind.u32 %r, 1.5;'
+probe bfind-u64-decimal-constant             err 'bfind.u64 %r, 1.5;'
+# Components of a vector register: `a` in each is read as the section says (`scripts/probes/bfind.py`)
+probe bfind-component-source                 ok  'bfind.u32 %r, %v.w;'
+probe bfind-component-source-y               ok  'bfind.s32 %r, %vb.y;'
+probe bfind-u64-component-source             ok  'bfind.s64 %r, %vd.y;'
+probe bfind-component-destination            ok  'bfind.u32 %v.z, %r;'
+probe bfind-u64-component-destination        ok  'bfind.shiftamt.u64 %v.y, %vd.x;'
+probe bfind-bits-component-destination       ok  'bfind.s32 %vb.y, %s;'
+probe bfind-wide-component-destination       err 'bfind.u64 %vd.x, %d;'
+probe bfind-half-component-source            err 'bfind.u32 %r, %vh.x;'
+# Other operands
+probe bfind-same-register                    ok  'bfind.u32 %r, %r;'
+# `ptxas`: "Result discard mode is not allowed for instruction 'bfind'"
+probe bfind-bucket                           err 'bfind.u32 _, %r;'
+probe bfind-constant-destination             err 'bfind.u32 5, %r;'
+probe bfind-special-register                 err 'bfind.u32 %r, %laneid;'
+probe bfind-vector-register                  err 'bfind.u32 %w, %r;'
+probe bfind-vector-register-source           err 'bfind.u32 %r, %w;'
+probe bfind-address-operand                  err 'bfind.u32 %r, [%d];'
+probe bfind-vector-operand                   err 'bfind.u32 %r, {%r};'
+probe bfind-variable                         err 'bfind.u64 %r, g;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1, 9.7.10.3)
+probe bfind-variable-offset                  ok  'bfind.u64 %r, g+4;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+probe bfind-function                         ok  'bfind.u64 %r, inc;'
+# STRICTER
+probe bfind-function-32                      ok  'bfind.u32 %r, inc;'
+# STRICTER
+probe bfind-kernel                           ok  'bfind.u64 %r, k;'
+probe bfind-one-operand                      err 'bfind.u32 %r;'
+probe bfind-three-operands                   err 'bfind.u32 %r, %r, %r;'
+# Guards, and writes to a component of a vector register
+probe bfind-guard                            ok  '@%p bfind.u32 %r, %r2;'
+probe bfind-guard-negated                    ok  '@!%p bfind.shiftamt.s64 %s, %d;'
+probe bfind-guard-same-register              ok  '@%p bfind.s32 %r, %r;'
+probe bfind-guard-component-source           ok  '@%p bfind.s32 %r, %v.y;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/bfind.py`).
+probe bfind-guard-component                  ok  '@%p bfind.u32 %v.y, %r;'
+# DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
+probe bfind-guard-first-component            ok  '@%p bfind.shiftamt.s32 %v.x, %s;'
+# DEVICE: D1
+probe bfind-guard-u64-component              ok  '@!%p bfind.u64 %v.y, %d;'
+# the operands are checked before the guard
+probe bfind-guard-not-ptx                    err '@%p bfind.u32 %v.y, %h;'
+
 ## bfe (9.7.1.20); examples in Tests/Instructions/Bfe.lean
 
 # The types: `.type = { .u32, .u64, .s32, .s64 }`, one modifier
