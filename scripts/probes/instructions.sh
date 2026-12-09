@@ -7734,6 +7734,16 @@ probe ld-const-u8                              ok  'ld.const.u32 %r, [%b+8];'
 probe ld-generic-u8                            ok  'ld.u32 %r, [%b];'
 probe ld-shared-float-register                 err 'ld.shared.u32 %r, [%f];'
 probe ld-shared-b128-register                  err 'ld.shared.u32 %r, [%q];'
+# STRICTER: an L2 eviction priority with a cache operator; the syntax has them on different lines
+probe ld-l2-evict-cache-operator               ok  'ld.global.L2::evict_last.ca.v8.u32 {%r, %r, %r, %r, %r, %r, %r, %r}, [%d];'
+probe ld-l1-evict-cache-operator               err 'ld.global.L1::evict_last.ca.u32 %r, [%d];'
+# STRICTER: `.v8` goes with a 32-bit type and global memory
+probe ld-param-entry-v8-u16                    ok  'ld.param::entry.v8.u16 {%h, %h, %h, %h, %h, %h, %h, %h}, [pbuf];'
+probe ld-global-v8-u16                         err 'ld.global.v8.u16 {%h, %h, %h, %h, %h, %h, %h, %h}, [%d];'
+# PART: `.param::func`
+probef ld-param-func-cg-in-function            ok  'ld.param::func.cg.u32 %x, [a];'
+# PART: `.param::func`
+probef ld-param-func-register-in-function      ok  '.reg .u64 %rd; ld.param::func.u32 %x, [%rd];'
 probe ld-proxy-readonly-shared                 err 'ld.shared.u32.proxy::readonly %r, [%d];'
 probe ld-proxy-readonly-vector                 err 'ld.global.v2.u32.proxy::readonly %w, [%d];'
 probe ld-proxy-readonly-weak                   err 'ld.weak.global.u32.proxy::readonly %r, [%d];'

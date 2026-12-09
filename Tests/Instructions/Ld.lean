@@ -1075,4 +1075,30 @@ example : verdict (ins "ld" ["global", "v2", "u32", "proxy::readonly"] [r "%w", 
 example : verdict (ins "ld" ["weak", "global", "u32", "proxy::readonly"] [r "%r", .brackets [.atom (.ident "%d")]])
     = .invalid := by decide +kernel
 
+-- ld-l2-evict-cache-operator: STRICTER: the syntax has the cache operator and the eviction
+--   priorities on different lines
+example : verdict (ins "ld" ["global", "L2::evict_last", "ca", "v8", "u32"]
+      [.braces [.ident "%r", .ident "%r", .ident "%r", .ident "%r", .ident "%r", .ident "%r", .ident "%r", .ident "%r"],
+       .brackets [.atom (.ident "%d")]])
+    = .invalid := by decide +kernel
+-- ld-l1-evict-cache-operator
+example : verdict (ins "ld" ["global", "L1::evict_last", "ca", "u32"] [r "%r", .brackets [.atom (.ident "%d")]])
+    = .invalid := by decide +kernel
+-- ld-param-entry-v8-u16: STRICTER: `.v8` goes with a 32-bit type and global memory
+example : verdict (ins "ld" ["param::entry", "v8", "u16"]
+      [.braces [.ident "%h", .ident "%h", .ident "%h", .ident "%h", .ident "%h", .ident "%h", .ident "%h", .ident "%h"],
+       .brackets [.atom (.ident "pbuf")]])
+    = .invalid := by decide +kernel
+-- ld-global-v8-u16
+example : verdict (ins "ld" ["global", "v8", "u16"]
+      [.braces [.ident "%h", .ident "%h", .ident "%h", .ident "%h", .ident "%h", .ident "%h", .ident "%h", .ident "%h"],
+       .brackets [.atom (.ident "%d")]])
+    = .invalid := by decide +kernel
+-- ld-param-func-cg-in-function: PART: `.param::func`
+example : verdictInCallee [ins "ld" ["param::func", "cg", "u32"] [r "%x", .brackets [.atom (.ident "a")]]]
+    = .undefined := by decide +kernel
+-- ld-param-func-register-in-function: PART: `.param::func`
+example : verdictInCallee [reg u64 "%rd", ins "ld" ["param::func", "u32"] [r "%x", .brackets [.atom (.ident "%rd")]]]
+    = .undefined := by decide +kernel
+
 end PTX.Tests.Instructions.Ld

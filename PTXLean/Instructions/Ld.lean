@@ -79,9 +79,15 @@ the register is wider.
 
 Stricter than `ptxas` for a vector: it takes a list in which each register goes with the
 next one, where here every two go together; the bit bucket in every list, where the spec
-has it for the loads of 256 bits only; `.v8` with any type, where the spec has the types
-of 32 bits; and a type for a register that a scalar load refuses with it
-(`ld.v2.f32 {r0, r1}` with `.u32` registers).
+has it for the loads of 256 bits only; `.v8` with a type of 8 or 16 bits from `.param`,
+where the spec has the types of 32 bits and global memory (with `.global` or a generic
+address `ptxas` fails with a segmentation fault); and a type for a register that a scalar
+load refuses with it (`ld.v2.f32 {r0, r1}` with `.u32` registers). Stricter for the
+qualifiers: `ptxas` takes an L2 eviction priority together with a cache operator on a load
+of 256 bits (`ld.global.L2::evict_last.ca.v8.u32`), where the syntax has the cache
+operator on one line and the eviction priorities on another (`units/9.7.10.8.marks`).
+`.param::func` in a kernel, which `ptxas` rejects, is not defined here: the decoder does
+not see in which function it stands.
 
 Follows `ptxas` where it is narrower than the text of the spec: the bit bucket is not a
 destination; an instruction without a state space does not take a `.const` variable.
