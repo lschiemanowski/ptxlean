@@ -108,6 +108,9 @@ def named : List (Feature × Availability) :=
    (⟨"fma.f32"⟩, [since 2 0 (.atLeast 20)]),
    (⟨"fma.f64"⟩, [since 1 4 (.atLeast 13)]),
    (Fma.pairFeature, [since 8 6 (.atLeast 100)]),
+   -- PTX 2.0: the version that has `sm_20` (and from which "a rounding modifier is required
+   -- for `mad.f32` for `sm_20` and higher targets"); the section names no other.
+   (MadFloat.roundedFeature, [since 2 0 (.atLeast 20)]),
    (DivFloat.roundedFeature, [since 1 4 (.atLeast 20)]),
    (DivFloat.directedFeature, [since 1 4 (.atLeast 20)]),
    (MinMaxFloat.nanFeature .max, [since 7 0 (.atLeast 80)]),

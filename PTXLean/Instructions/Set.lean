@@ -8,6 +8,7 @@ public import PTXLean.Instructions.Sub
 public import PTXLean.Instructions.SubFloat
 public import PTXLean.Instructions.MulInt
 public import PTXLean.Instructions.MadInt
+public import PTXLean.Instructions.MadFloat
 public import PTXLean.Instructions.DivInt
 public import PTXLean.Instructions.RemInt
 public import PTXLean.Instructions.AbsInt
@@ -66,7 +67,7 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfe` (9.7.1.20), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `div` (9.7.3.8), floating-point `max` (9.7.3.12), `sqrt` (9.7.3.15), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfe` (9.7.1.20), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `mad` (9.7.3.7), floating-point `div` (9.7.3.8), floating-point `max` (9.7.3.12), `sqrt` (9.7.3.15), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `rcp`, `shfl.sync`, `mma.sync` with integer
@@ -76,8 +77,11 @@ a file each, as floating-point `add` and `mul` have (two lines of the table each
 is a form of its own, `addFloatPair` and `mulPair`; so has `fma`, whose `.f32x2` is `fmaPair`); floating-point `sub` has
 the same two (`subFloat`, `subFloatPair`). A
 `mul` that none of the three claims, which has the shape of mixed-precision `mul`, decodes
-as not defined yet, and so does a `mad` with `.cc` (`mad.cc`) or with the shape of
-floating-point `mad`. A `div` with a floating-point type and no integer type is
+as not defined yet, and so does a `mad` with `.cc` (`mad.cc`). A `mad` with a
+floating-point type and neither a mode nor an integer type is floating-point `mad`, which
+has a file of its own (`MadFloat.claims`; `MadInt.claims` leaves it), and whose decoder
+asks the version and the target: without a rounding modifier its forms are of `sm_1x` and
+of PTX before 1.4. A `div` with a floating-point type and no integer type is
 floating-point `div`, which has a file of its own. A
 vector load and a vector
 store are forms of their own (`ldVec`, `stVec`).
@@ -119,6 +123,7 @@ inductive Form where
   | sub (f : Sub.Form)
   | mulInt (f : MulInt.Form)
   | madInt (f : MadInt.Form)
+  | madFloat (f : MadFloat.Form)
   | divInt (f : DivInt.Form)
   | remInt (f : RemInt.Form)
   | absInt (f : AbsInt.Form)
@@ -194,6 +199,7 @@ def Form.typed : Form → Bool
   | .sub f => f.typed
   | .mulInt f => f.typed
   | .madInt f => f.typed
+  | .madFloat f => f.typed
   | .divInt f => f.typed
   | .remInt f => f.typed
   | .absInt f => AbsInt.Form.typed f
@@ -321,7 +327,8 @@ decoder takes the first line that claims an instruction, so where two lines can 
 same one, the narrower stands first: `add` with a floating-point type, and `add.cc`,
 before integer `add`; `sub` with a floating-point type, and `sub.cc`, before integer `sub`; `fma.f32x2` before the other `fma`. Integer `mul` claims no `mul` that
 floating-point or half-precision `mul` claims (`MulInt.claims`), so its line can stand in
-the place of its section, before theirs. Integer `div` claims no `div` that names a
+the place of its section, before theirs; integer `mad` and floating-point `mad` claim no
+`mad` in common (`MadInt.claims`, `MadFloat.claims`), and stand in that order. Integer `div` claims no `div` that names a
 floating-point type and no integer type (`DivInt.claims`), which is floating-point `div`;
 the line of that claims exactly the others (`DivFloat.claims`). Integer `rem` claims every `rem` (`RemInt.claims`): chapter 9.7 has
 no other.
@@ -354,6 +361,7 @@ def entries : List Entry :=
     .of Sub.claims Sub.decode .sub (fun h => Sub.typed_of_decode h),
     .of MulInt.claims MulInt.decode .mulInt (fun h => MulInt.typed_of_decode h),
     .of MadInt.claims MadInt.decode .madInt (fun h => MadInt.typed_of_decode h),
+    .ofCfg MadFloat.claims MadFloat.decode .madFloat (fun h => MadFloat.typed_of_decode h),
     .of DivInt.claims DivInt.decode .divInt (fun h => DivInt.typed_of_decode h),
     .of RemInt.claims RemInt.decode .remInt (fun h => RemInt.typed_of_decode h),
     .of AbsInt.claims AbsInt.decode .absInt (fun h => AbsInt.typed_of_decode h),
@@ -458,6 +466,7 @@ def features : Form → List Feature
   | .sub f => Sub.features f
   | .mulInt f => MulInt.features f
   | .madInt f => MadInt.features f
+  | .madFloat f => MadFloat.features f
   | .divInt f => DivInt.features f
   | .remInt f => RemInt.features f
   | .absInt f => AbsInt.features f
@@ -531,6 +540,7 @@ def exec : Form → Prog Eff Control
   | .sub f => Sub.exec f
   | .mulInt f => MulInt.exec f
   | .madInt f => MadInt.exec f
+  | .madFloat f => MadFloat.exec f
   | .divInt f => DivInt.exec f
   | .remInt f => RemInt.exec f
   | .absInt f => AbsInt.exec f

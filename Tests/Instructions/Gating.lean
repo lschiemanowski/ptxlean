@@ -65,6 +65,7 @@ example : ([Szext.feature, Shf.feature, Vote.feature, Vote.removedFeature, Vote.
       CpAsync.ctaFeature, Atom.feature, Atom.wideFeature, Atom.scopeFeature, Atom.semFeature,
       Add.satU32Feature, Addc.wideFeature, Subc.wideFeature, AddFloat.directedFeature,
       AddFloat.pairFeature, SubFloat.directedFeature, SubFloat.pairFeature, Fma.pairFeature,
+      MadFloat.roundedFeature,
       MinMaxFloat.nanFeature .max, MinMaxFloat.xorsignFeature .max, MinMaxFloat.threeFeature .max,
       Mul.directedFeature, Mul.pairFeature, Rcp.roundedFeature, Rcp.directedFeature, Sqrt.roundedFeature,
       Sqrt.directedFeature, halfFeature,

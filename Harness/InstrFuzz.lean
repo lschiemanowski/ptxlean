@@ -1243,6 +1243,34 @@ def genFma (pool : Pool) : Gen (List Stmt) := do
               (some { pred := nanPred })]
   else return [fma]
 
+/-- Floating-point `mad` (9.7.3.7): `.f32` (three times in four) and `.f64`, with each
+rounding modifier, `.ftz` one time in two and `.sat` one time in three (`.f32`). A form
+without a rounding modifier is not PTX for the target of the programs (`sm_120`). The
+operands are registers of the type or of the bit-size type of its size; with `.f32` also
+components of the vector register, as sources and as destination; a source is a constant
+one time in four. A component as destination gets no guard and no `.sat`: those forms are
+not defined (`docs/deviations.md`, D1 and D2). As after `fma`, a double-precision NaN result
+is replaced at once by one fixed NaN, and a single-precision one is `0x7fffffff` on the device
+(`scripts/probes/mad-float.py`), with which the harness answers the oracle. -/
+def genMadFloat (pool : Pool) : Gen (List Stmt) := do
+  -- `.f32` has sixteen of the twenty forms.
+  let t ← pick [f32, f32, f32, f64]
+  let fits := pool.places.filter fun p => t.accepts p.type && (t == f32 || !isComponent p)
+  if fits.isEmpty then return [← genMov pool]
+  let operand : Gen Atom := do
+    if ← chance 1 4 then .imm <$> genImm t else (·.atom) <$> pick fits
+  let dst ← pick fits
+  let rnd ← pick ["rn", "rz", "rm", "rp"]
+  let ftz ← if t == f32 then chance 1 2 else pure false
+  let sat ← if t == f32 && !isComponent dst then chance 1 3 else pure false
+  let mods := [rnd] ++ (if ftz then ["ftz"] else []) ++ (if sat then ["sat"] else []) ++ [typeName t]
+  let mad := ins "mad" mods [dst.atom, ← operand, ← operand, ← operand] (← genGuard pool dst)
+  if t == f64 then
+    return [mad, ins "setp" ["nan", "f64"] [.ident nanPred, dst.atom, dst.atom],
+            ins "mov" ["f64"] [dst.atom, .imm (.f64Bits 0x7ff8000000000000)]
+              (some { pred := nanPred })]
+  else return [mad]
+
 /-- Floating-point `add` (9.7.3.3): `.f32` (one time in two), `.f64` and `.f32x2`, with each
 rounding modifier or none, `.ftz` one time in two (single precision) and `.sat` one time in
 two (`.f32`). The operands are registers
@@ -1713,7 +1741,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("subFloat", 2, genSubFloat),
     ("mulSub", 1, genMulSub),
     ("divFloat", 2, genDivFloat),
-    ("maxFloat", 2, genMaxFloat) ]
+    ("maxFloat", 2, genMaxFloat),
+    ("madFloat", 2, genMadFloat) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
@@ -2203,7 +2232,7 @@ structure Replay where
 * At a call it says where the frame of the callee is: above everything the thread has
   allocated, holding zeros (`Step.frameAnswers`). A function does not read a variable
   before it has written it, and does not look at an address, so the choice does not show.
-* At an `fma` it says which NaN the result is, if it is one: the one the device gives
+* At an `fma` or a floating-point `mad` it says which NaN the result is, if it is one: the one the device gives
   (`deviceNaN`; for `.f32x2` `0x7fffffff` in an element that is a NaN, `pairWord`). At a floating-point or mixed-precision `add` and at a rounded `rcp` it
   says a fixed NaN, which the program replaces in the next instruction.
 * At an approximate instruction (`rcp.approx`, `sqrt.approx`, `div.approx`, `div.full`) it says the next
@@ -2255,6 +2284,9 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
       | .ok (fn, _) => step s (Step.frameAnswers m t fn) r
       | .error _    => step s [] r
     | .fma f  => step s [deviceNaN f.t (read f.t f.a) (read f.t f.b) (read f.t f.c)] r
+    -- Floating-point `mad` is `fma` (`MadFloat.exec_eq_fma`), and on the device gives the
+    -- same bits, NaNs included (`scripts/probes/mad-float.py`).
+    | .madFloat f => step s [deviceNaN f.t (read f.t f.a) (read f.t f.b) (read f.t f.c)] r
     | .fmaPair f =>
       -- In each element the device's single-precision NaN, `0x7fffffff`
       -- (`scripts/probes/fma.py`).

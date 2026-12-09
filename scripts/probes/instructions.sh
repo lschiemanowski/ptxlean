@@ -107,6 +107,30 @@ P
   if [[ -n "$verbose" && "$got" == err ]]; then echo "ok    $name   ($msg)"; else echo "ok    $name"; fi
 }
 
+# probev NAME ok|err VERSION TARGET INSTRUCTION  -- a module of that PTX version and
+# target, without `.address_size` before PTX 2.3, which does not have it; a kernel with the
+# registers %f (.f32), %p (.pred), and %fd (.f64) if the instruction names it. ptxas is told
+# to assemble for sm_120, and takes a module that names sm_10 to sm_13.
+probev() {
+  local name="$1" want="$2" got msg asz=".address_size 64" fd=""
+  case "$3" in 1.*|2.[0-2]) asz="" ;; esac
+  [[ "$5" == *%fd* ]] && fd=".reg .f64 %fd;"
+  cat > "$dir/$name.ptx" <<P
+.version $3
+.target $4
+$asz
+.entry k() {
+  .reg .f32 %f; .reg .pred %p; $fd
+  $5
+  ret;
+}
+P
+  if msg="$("$PTXAS" -arch=sm_120 -o /dev/null "$dir/$name.ptx" 2>&1)"; then got=ok; else got=err; fi
+  msg="$(grep -oE '(error|fatal) *: .*' <<<"$msg" | head -1)"
+  if [[ "$got" != "$want" ]]; then echo "FAIL  $name: expected $want, got $got   $msg"; fail=1; return; fi
+  if [[ -n "$verbose" && "$got" == err ]]; then echo "ok    $name   ($msg)"; else echo "ok    $name"; fi
+}
+
 # probe NAME ok|err INSTRUCTION  -- the instruction goes into a kernel with these registers;
 # the target is sm_120, or the one TARGET names
 probe() {
@@ -5524,9 +5548,9 @@ probe madint-hi-f32                          err 'mad.hi.f32 %f, %f, %f, %f;'
 probe madint-lo-f64                          err 'mad.lo.f64 %fd, %fd, %fd, %fd;'
 probe madint-integer-and-float               err 'mad.lo.u32.f32 %r, %r, %r2, %r;'
 probe madint-float-and-integer               err 'mad.f32.u32 %r, %r, %r2, %r;'
-# PART: floating-point `mad` (9.7.3.7), an instruction no file defines yet
+# floating-point `mad` (9.7.3.7, `Tests/Instructions/MadFloat.lean`)
 probe madint-float                           ok  'mad.rn.f32 %f, %f, %f, %f;'
-# PART: floating-point `mad` (9.7.3.7)
+# floating-point `mad` (9.7.3.7)
 probe madint-float-sat                       ok  'mad.rn.sat.f32 %f, %f, %f, %f;'
 # PART: `mad.cc` (9.7.2.5), an instruction no file defines yet
 probe madint-cc                              ok  'mad.lo.cc.u32 %r, %r, %r2, %r;'
@@ -5876,6 +5900,149 @@ probe remint-double                        err 'rem.f64 %fd, %fd, %fd;'
 probe remint-half                          err 'rem.f16 %fh, %fh, %fh;'
 probe remint-float-approx                  err 'rem.approx.f32 %f, %f, %f;'
 probe remint-integer-registers-float-type  err 'rem.f32 %r, %r, %r2;'
+
+## mad, floating point (9.7.3.7): rounding, modifiers and types; examples in Tests/Instructions/MadFloat.lean
+probe madf-rn-f32                          ok  'mad.rn.f32 %f, %f, %f, %f;'
+probe madf-rn-f64                          ok  'mad.rn.f64 %fd, %fd, %fd, %fd;'
+probe madf-rz-f32                          ok  'mad.rz.f32 %f, %f, %f, %f;'
+probe madf-rz-f64                          ok  'mad.rz.f64 %fd, %fd, %fd, %fd;'
+probe madf-rm-f32                          ok  'mad.rm.f32 %f, %f, %f, %f;'
+probe madf-rm-f64                          ok  'mad.rm.f64 %fd, %fd, %fd, %fd;'
+probe madf-rp-f32                          ok  'mad.rp.f32 %f, %f, %f, %f;'
+probe madf-rp-f64                          ok  'mad.rp.f64 %fd, %fd, %fd, %fd;'
+probe madf-ftz                             ok  'mad.rn.ftz.f32 %f, %f, %f, %f;'
+probe madf-sat                             ok  'mad.rz.sat.f32 %f, %f, %f, %f;'
+probe madf-ftz-sat                         ok  'mad.rm.ftz.sat.f32 %f, %f, %f, %f;'
+# the form of `.target sm_1x`: for sm_20 and higher a rounding modifier is required from PTX 2.0 (`units/9.7.3.7.marks`, SPEC)
+probe madf-no-rounding                     err 'mad.f32 %f, %f, %f, %f;'
+probe madf-ftz-no-rounding                 err 'mad.ftz.f32 %f, %f, %f, %f;'
+probe madf-sat-no-rounding                 err 'mad.sat.f32 %f, %f, %f, %f;'
+probe madf-ftz-sat-no-rounding             err 'mad.ftz.sat.f32 %f, %f, %f, %f;'
+# a rounding modifier is required for `mad.f64` from PTX 1.4
+probe madf-f64-no-rounding                 err 'mad.f64 %fd, %fd, %fd, %fd;'
+probe madf-two-roundings                   err 'mad.rn.rz.f32 %f, %f, %f, %f;'
+probe madf-rn-twice                        err 'mad.rn.rn.f32 %f, %f, %f, %f;'
+probe madf-rna                             err 'mad.rna.f32 %f, %f, %f, %f;'
+probe madf-approx                          err 'mad.approx.f32 %f, %f, %f, %f;'
+probe madf-ftz-twice                       err 'mad.rn.ftz.ftz.f32 %f, %f, %f, %f;'
+# STRICTER: the syntax has `.sat` once
+probe madf-sat-twice                       ok  'mad.rn.sat.sat.f32 %f, %f, %f, %f;'
+# STRICTER
+probe madf-sat-twice-after-type            ok  'mad.rn.sat.f32.sat %f, %f, %f, %f;'
+# the syntax has `.sat` with `.f32` only
+probe madf-f64-sat                         err 'mad.rn.sat.f64 %fd, %fd, %fd, %fd;'
+probe madf-f64-ftz                         err 'mad.rn.ftz.f64 %fd, %fd, %fd, %fd;'
+probe madf-f64-ftz-after-type              err 'mad.rn.f64.ftz %fd, %fd, %fd, %fd;'
+# no half-precision `mad` (9.7.4)
+probe madf-f16                             err 'mad.rn.f16 %fh, %fh, %fh, %fh;'
+probe madf-f16x2                           err 'mad.rn.f16x2 %hx, %hx, %hx, %hx;'
+probe madf-bf16                            err 'mad.rn.bf16 %bh, %bh, %bh, %bh;'
+# `fma` has `.f32x2`, `mad` does not
+probe madf-f32x2                           err 'mad.rn.f32x2 %bd, %bd, %bd, %bd;'
+probe madf-two-types                       err 'mad.rn.f32.f64 %f, %f, %f, %f;'
+probe madf-mixed                           err 'mad.rn.f32.f16 %f, %fh, %fh, %f;'
+probe madf-relu                            err 'mad.rn.relu.f32 %f, %f, %f, %f;'
+probe madf-satfinite                       err 'mad.rn.satfinite.f32 %f, %f, %f, %f;'
+probe madf-oob                             err 'mad.rn.oob.f32 %f, %f, %f, %f;'
+# `.cc` goes with the integer types of `mad.cc` (9.7.2.5)
+probe madf-cc                              err 'mad.rn.cc.f32 %f, %f, %f, %f;'
+probe madf-pred-modifier                   err 'mad.rn.pred.f32 %f, %f, %f, %f;'
+
+## mad, floating point (9.7.3.7): operands
+# a `.b32` register goes with `.f32`
+probe madf-bits-registers                  ok  'mad.rn.f32 %br, %br, %f, %br;'
+probe madf-b64-registers                   ok  'mad.rz.f64 %bd, %bd, %fd, %bd;'
+probe madf-u32-source                      err 'mad.rn.f32 %f, %r, %f, %f;'
+probe madf-u32-destination                 err 'mad.rn.f32 %r, %f, %f, %f;'
+probe madf-f64-source-in-f32               err 'mad.rn.f32 %f, %f, %fd, %f;'
+probe madf-constants                       ok  'mad.rn.f32 %f, %f, 2.5, 0f3f800000;'
+probe madf-all-constants                   ok  'mad.rp.f32 %f, 1.5, 2.5, 3.5;'
+probe madf-integer-constant                err 'mad.rn.f32 %f, %f, 2, %f;'
+probe madf-double-constant                 ok  'mad.rn.f32 %f, %f, 0d4004000000000000, %f;'
+probe madf-f64-decimal-constant            ok  'mad.rm.f64 %fd, 1.5, %fd, 0d3ff0000000000000;'
+# STRICTER: ptxas zero-extends the 32 bits
+probe madf-single-constant-f64             ok  'mad.rn.f64 %fd, %fd, 0f40200000, %fd;'
+probe madf-special-register                err 'mad.rn.f32 %f, %clock, %f, %f;'
+# ptxas is narrower than the text: no bit bucket as destination
+probe madf-bucket                          err 'mad.rn.f32 _, %f, %f, %f;'
+probe madf-variable                        err 'mad.rn.f32 %f, %f, g, %f;'
+probe madf-predicate                       err 'mad.rn.f32 %f, %f, %f, %p;'
+probe madf-three-operands                  err 'mad.rn.f32 %f, %f, %f;'
+probe madf-five-operands                   err 'mad.rn.f32 %f, %f, %f, %f, %f;'
+probe madf-guarded                         ok  '@%p mad.rn.f32 %f, %f, %f, %f;'
+probe madf-f64-guarded                     ok  '@!%p mad.rp.f64 %fd, %fd, %fd, %fd;'
+probe madf-component-source                ok  'mad.rn.f32 %f, %vb.x, %vb.y, %f;'
+probe madf-component-destination           ok  'mad.rn.f32 %vb.x, %f, %f, %f;'
+probe madf-component-destination-second    ok  'mad.rz.ftz.f32 %vb.y, %f, %f, %f;'
+probe madf-v4-component-destination        ok  'mad.rp.f32 %vf.w, %vf.z, %f, %vf.x;'
+probe madf-f64-component-destination       ok  'mad.rm.f64 %vd.y, %fd, %fd, %fd;'
+# a component with a directed rounding mode, which `ptxas` takes for `mad` (it does not for `div` and `sqrt.f64`)
+probe madf-rz-component-source             ok  'mad.rz.f32 %f, %vf.x, %vf.y, %vf.z;'
+probe madf-rm-f64-component-source         ok  'mad.rm.f64 %fd, %vd.x, %fd, %vd.y;'
+probe madf-rp-f64-component-destination    ok  'mad.rp.f64 %vd.x, %vd.y, %fd, %fd;'
+# DEVICE: under a guard that does not hold the device writes the first component into the second (D1)
+probe madf-component-destination-guard     ok  '@%p mad.rn.f32 %vb.y, %f, %f, %f;'
+# DEVICE: refused with the others (D1)
+probe madf-component-destination-guard-first ok  '@!%p mad.rn.f32 %vb.x, %f, %f, %f;'
+# DEVICE: (D1)
+probe madf-f64-component-guard             ok  '@%p mad.rz.f64 %vd.y, %fd, %fd, %fd;'
+# DEVICE: `.sat` does not clamp a result written to a component (D2)
+probe madf-sat-component                   ok  'mad.rn.sat.f32 %vb.y, %f, %f, %f;'
+# DEVICE: (D2)
+probe madf-sat-component-ftz               ok  'mad.rm.ftz.sat.f32 %vb.x, %f, %f, %f;'
+probe madf-sat-component-source            ok  'mad.rn.sat.f32 %f, %vb.x, %vb.y, %f;'
+# the example of the section, `@p mad.f32 d,a,b,c;`, which is of `.target sm_1x`: on sm_120 a rounding modifier is required
+probe madf-example                         err '@%p mad.f32 %f, %f, %f, %f;'
+
+## mad, floating point (9.7.3.7): the order of the modifiers, and operands ptxas takes beyond the spec
+# STRICTER: .sat after the type
+probe madf-sat-after-type                  ok  'mad.rn.f32.sat %f, %f, %f, %f;'
+# STRICTER: the rounding modifier after the type
+probe madf-rounding-after-type             ok  'mad.f32.rn %f, %f, %f, %f;'
+# STRICTER
+probe madf-f64-rounding-after-type         ok  'mad.f64.rz %fd, %fd, %fd, %fd;'
+# STRICTER: the rounding modifier after .ftz
+probe madf-ftz-before-rounding             ok  'mad.ftz.rn.f32 %f, %f, %f, %f;'
+# STRICTER: the rounding modifier after .sat
+probe madf-sat-before-rounding             ok  'mad.sat.rz.f32 %f, %f, %f, %f;'
+# STRICTER: .ftz after .sat
+probe madf-sat-before-ftz                  ok  'mad.rn.sat.ftz.f32 %f, %f, %f, %f;'
+# STRICTER: the order of the syntax reversed
+probe madf-reversed                        ok  'mad.f32.sat.ftz.rm %f, %f, %f, %f;'
+# STRICTER: the name of a device function or of the kernel as a source (6.4.4: a function name is an operand of call and mov)
+probe madf-function                        ok  'mad.rn.f32 %f, %f, inc, %f;'
+# STRICTER
+probe madf-kernel                          ok  'mad.rz.f32 %f, k, %f, %f;'
+# STRICTER
+probe madf-f64-function                    ok  'mad.rm.f64 %fd, %fd, %fd, inc;'
+
+## mad, floating point (9.7.3.7): other targets and versions. ptxas assembles a module of .target sm_10 to sm_13 for sm_120
+# PART: the form of `sm_1x`, whose result the text does not fix (MadFloat.lean)
+probev madf-sm10-no-rounding              ok  7.0 sm_10 'mad.f32 %f, %f, %f, %f;'
+# PART
+probev madf-sm13-ftz-sat-no-rounding      ok  9.2 sm_13 'mad.ftz.sat.f32 %f, %f, %f, %f;'
+# PART: the example of the section
+probev madf-sm10-example                  ok  9.2 sm_10 '@%p mad.f32 %f, %f, %f, %f;'
+# TARGET: the rounding modifiers of `mad.f32` require sm_20 (a feature)
+probev madf-sm13-rounded                  err 9.2 sm_13 'mad.rn.f32 %f, %f, %f, %f;'
+probev madf-sm20-no-rounding              err 7.0 sm_20 'mad.f32 %f, %f, %f, %f;'
+probev madf-sm20-rounded                  ok  7.0 sm_20 'mad.rz.ftz.sat.f32 %f, %f, %f, %f;'
+probev madf-sm13-f64                      ok  9.2 sm_13 'mad.rn.f64 %fd, %fd, %fd, %fd;'
+# STRICTER: ptxas takes `.f64` on sm_10 in a module without the option `map_f64_to_f32`, and assembles a double-precision DFMA; the section says "mad.f64 requires sm_13 or higher" (the feature of the type)
+probev madf-sm10-f64                      ok  9.2 sm_10 'mad.rn.f64 %fd, %fd, %fd, %fd;'
+probev madf-sm13-f64-no-rounding          err 9.2 sm_13 'mad.f64 %fd, %fd, %fd, %fd;'
+# outside the range of the project (PTX 7.0 to 9.5), from the text; before PTX 1.4 `mad.f64` without a rounding modifier "will map to mad.rn.f64"
+probev madf-v13-f64-no-rounding           ok  1.3 sm_13 'mad.f64 %fd, %fd, %fd, %fd;'
+# outside the range of the project (PTX 7.0 to 9.5), from the text
+probev madf-v14-f64-no-rounding           err 1.4 sm_13 'mad.f64 %fd, %fd, %fd, %fd;'
+# PART: outside the range of the project (PTX 7.0 to 9.5), from the text
+probev madf-v13-sat-no-rounding           ok  1.3 sm_13 'mad.sat.f32 %f, %f, %f, %f;'
+# outside the range of the project (PTX 7.0 to 9.5), from the text; ptxas asks PTX 1.4 for `.ftz` ("Feature '.ftz' requires PTX ISA .version 1.4 or later"), which the section does not say; the model follows ptxas
+probev madf-v13-ftz-no-rounding           err 1.3 sm_13 'mad.ftz.f32 %f, %f, %f, %f;'
+# STRICTER: outside the range of the project (PTX 7.0 to 9.5), from the text; the Errata: "for PTX ISA version 3.0 and earlier, ptxas does not enforce this requirement"
+probev madf-v30-sm20-no-rounding          ok  3.0 sm_20 'mad.f32 %f, %f, %f, %f;'
+# outside the range of the project (PTX 7.0 to 9.5), from the text
+probev madf-v32-sm20-no-rounding          err 3.2 sm_20 'mad.f32 %f, %f, %f, %f;'
 
 ## div, floating point (9.7.3.8); examples in Tests/Instructions/DivFloat.lean; more under div, integer
 probe divf-approx                        ok  'div.approx.f32 %f, %f, %f;'
