@@ -3632,6 +3632,7 @@ probe cvt-rz-narrow                          err 'cvt.rzi.u16.u32 %h, %r;'
 probe cvt-ftz                                err 'cvt.ftz.u64.u32 %d, %r;'
 # STRICTER: the syntax of the spec has `.sat` once
 probe cvt-sat-twice                          ok  'cvt.sat.sat.u8.u32 %b, %r;'
+# STRICTER: the syntax has `.sat` before the types
 probe cvt-sat-after-types                    ok  'cvt.u8.u32.sat %b, %r;'
 probe cvt-sat-wide-registers                 ok  'cvt.sat.s16.u32 %r, %d;'
 probe cvt-relu                               err 'cvt.relu.u8.u32 %b, %r;'
@@ -3748,7 +3749,10 @@ probe cvt-float-double-constant                ok  'cvt.rzi.s32.f32 %s, 0d3ff800
 probe cvt-float-decimal-constant               ok  'cvt.rn.f16.f32 %fh, 0.1;'
 probe cvt-float-integer-constant-source        err 'cvt.rzi.s32.f32 %s, 5;'
 probe cvt-integer-constant-to-float            ok  'cvt.rn.f32.u8 %f, 300;'
-probe cvt-f16-constant                         err 'cvt.f32.f16 %f, 0f3c00;'
+probe cvt-f16-constant                         err 'cvt.f32.f16 %f, 0f00003c00;'
+probe cvt-f16-decimal-constant                 err 'cvt.f32.f16 %f, 1.0;'
+probe cvt-f16-double-constant                  err 'cvt.rzi.s32.f16 %s, 0d3ff0000000000000;'
+probe cvt-bf16-decimal-constant                err 'cvt.f32.bf16 %f, 1.0;'
 probe cvt-float-wide-destination               ok  'cvt.rn.f16.f32 %br, %f;'
 probe cvt-float-wider-float-destination        err 'cvt.rn.f16.f32 %f, %f;'
 probe cvt-float-wide-source                    ok  'cvt.f32.f16 %f, %br;'
@@ -3771,10 +3775,11 @@ probe cvt-float-guard-first-component          ok  '@%p cvt.rzi.u32.f32 %v.x, %f
 # PART: `.sat` to a floating-point type with a component of a vector register as destination (D2)
 probe cvt-float-sat-component                  ok  'cvt.sat.f32.f32 %vf.w, %f;'
 probe cvt-float-to-int-sat-component           ok  'cvt.rzi.sat.u32.f32 %v.y, %f;'
-# PART: a 128-bit register as destination (D3)
 probe cvt-float-b128-destination               ok  'cvt.rn.f32.s32 %q, %s;'
-# PART: a 128-bit register as destination (D3)
 probe cvt-float-to-int-b128-destination        ok  'cvt.rzi.u64.f64 %q, %fd;'
+probe cvt-float-to-s64-b128-destination        ok  'cvt.rzi.s64.f64 %q, %fd;'
+# PART: a 128-bit register as destination of a signed integer type of less than 64 bits (D3)
+probe cvt-float-to-s32-b128-destination        ok  'cvt.rzi.s32.f32 %q, %f;'
 probe cvt-float-b128-source                    ok  'cvt.rn.f32.s32 %f, %q;'
 probe cvt-ftz-b128-source                      ok  'cvt.rzi.ftz.s32.f32 %s, %q;'
 probe cvt-ftz-b128-source-f64                  err 'cvt.ftz.f64.f32 %fd, %q;'
@@ -3790,6 +3795,23 @@ probe cvt-relu-f16-f32                         ok  'cvt.rn.relu.f16.f32 %fh, %f;
 # PART: a form of the lines from the third on, left for a later unit
 probe cvt-satfinite-bf16-f32                   ok  'cvt.rz.satfinite.bf16.f32 %bh, %f;'
 probe cvt-relu-f32-f64                         err 'cvt.rn.relu.f32.f64 %f, %fd;'
+probe cvt-relu-no-source                       err 'cvt.rn.relu.f16.f32 %fh;'
+probe cvt-relu-three-operands                  err 'cvt.rn.relu.f16.f32 %fh, %f, %f;'
+probe cvt-relu-unrounded                       err 'cvt.relu.f16.f32 %fh, %f;'
+probe cvt-relu-ftz                             err 'cvt.rn.ftz.relu.f16.f32 %fh, %f;'
+# STRICTER: the syntax has .relu once
+probe cvt-relu-twice                           ok  'cvt.rn.relu.relu.f16.f32 %fh, %f;'
+probe cvt-f16x2-f32-one-source                 err 'cvt.rn.f16x2.f32 %hx, %f;'
+# PART: a form of the lines from the third on, left for a later unit
+TARGET=sm_100a probe cvt-f16x2-f32-rs                         ok  'cvt.rs.f16x2.f32 %br, %f, %f, %br;'
+probe cvt-f16x2-f32-sat                        err 'cvt.rn.sat.f16x2.f32 %hx, %f, %f;'
+probe cvt-f16x2-f32-unrounded                  err 'cvt.f16x2.f32 %hx, %f, %f;'
+probe cvt-tf32-f32-two-sources                 err 'cvt.rna.tf32.f32 %br, %f, %f;'
+probe cvt-tf32-f32-unrounded                   err 'cvt.tf32.f32 %br, %f;'
+probe cvt-tf32-f16                             err 'cvt.rna.tf32.f16 %br, %fh;'
+# PART: a form of the lines from the third on, left for a later unit
+TARGET=sm_100a probe cvt-e4m3x4-f32-list                      ok  'cvt.rs.satfinite.e4m3x4.f32 %br, {%f, %f, %f, %f}, %br;'
+TARGET=sm_100a probe cvt-e4m3x4-f32-no-list                   err 'cvt.rs.satfinite.e4m3x4.f32 %br, %f, %br;'
 probe cvt-satfinite-f16-f64                    err 'cvt.rn.satfinite.f16.f64 %fh, %fd;'
 # PART: a form of the lines from the third on, left for a later unit
 probe cvt-tf32-f32                             ok  'cvt.rna.tf32.f32 %br, %f;'

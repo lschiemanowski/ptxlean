@@ -3,11 +3,13 @@
 # third on (`.f16x2`, `.bf16x2`, `.tf32`, `.rs`, `.relu`, `.satfinite`, `.pzo`, the 8-, 6- and
 # 4-bit formats, `.ue8m0x2`, `.s2f6x2`, `.ue5m3x2`, `.scaled`) are left for a later unit and
 # refused by name. It adds nothing to what the floating-point group shares.
-# scripts/probes/cvt.py is the pilot's probe of the conversions between integer types.
+# scripts/probes/cvt.py is the pilot's probe of the conversions between integer types;
+# scripts/probes/cvt-classes.py asks ptxas and the decoder about every pair of types with
+# every combination of modifiers (no GPU).
 definition = PTXLean/Instructions/Cvt.lean
 tests      = Tests/Instructions/Cvt.lean Tests/Instructions/CvtToIntVectors.lean
 tests      = Tests/Instructions/CvtFromIntVectors.lean Tests/Instructions/CvtFloatVectors.lean
-probes     = scripts/probes/cvt.py scripts/probes/cvt-float.py
+probes     = scripts/probes/cvt.py scripts/probes/cvt-float.py scripts/probes/cvt-classes.py
 vectors    = scripts/probes/cvt-float-vectors.py
 # The instruction, and then each kind of form the header of Cvt.lean says the random programs
 # have (`genCvt`: between integer types, and with a floating-point type as often).
@@ -50,7 +52,8 @@ fuzz = ^\s*(@!?\S+ )?cvt\.r[nzmp]i\.(ftz\.)?sat\.[us]
 fuzz = ^\s*(@!?\S+ )?cvt\.r[nzmp]\.(ftz\.)?sat\.
 # A guard; constants as the source (0f and 0d; an integer for an integer source); a component
 # of the vector register as destination and as source; registers of the bit-size types as
-# destination and as source; an 8-, 16- or 32-bit type in a wider register; a .b128 source.
+# destination and as source; an 8-, 16- or 32-bit type in a wider register; a .b128 source;
+# a .b128 destination.
 fuzz = ^\s*@!?\S+ cvt\.\S*(bf16|f16|f32|f64)\S*
 fuzz = ^\s*(@!?\S+ )?cvt\.\S*(bf16|f16|f32|f64)\S* %\S+, (0f|0d)
 fuzz = ^\s*(@!?\S+ )?cvt\.r[nzmp]\.\S*(bf16|f16|f32|f64)\.[us](8|16|32|64) %\S+, \(?-?\(?[0-9]
@@ -60,5 +63,6 @@ fuzz = ^\s*(@!?\S+ )?cvt\.\S*(bf16|f16|f32|f64)\S* %b(16|32|64)[ab],
 fuzz = ^\s*(@!?\S+ )?cvt\.\S*(bf16|f16|f32|f64)\S* %\S+, %b(16|32|64|128)[ab]
 fuzz = ^\s*(@!?\S+ )?cvt\.\S*\.(u8|u16|s8|s16|u32|s32|f16)\.\S+ %\S*(32|64)[ab],
 fuzz = ^\s*(@!?\S+ )?cvt\.\S*(bf16|f16|f32|f64)\S* %\S+, %b128[ab]
+fuzz = ^\s*(@!?\S+ )?cvt\.\S*(bf16|f16|f32|f64)\S* %b128[ab],
 focus      = cvt
 device     = yes

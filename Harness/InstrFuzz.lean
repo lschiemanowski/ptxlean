@@ -1034,8 +1034,8 @@ def genCvtInt (pool : Pool) : Gen Stmt := do
   -- `.sat` with a component as destination is not defined (D2).
   let sat ← if Instructions.Cvt.covers d a || isComponent dst then pure false else chance 1 2
   let types := [typeName d, typeName a]
-  let mods ← if sat then (if ← chance 1 2 then pure ("sat" :: types) else pure (types ++ ["sat"]))
-             else pure types
+  -- `.sat` before the types, as the syntax has it (`ptxas` takes it after them too).
+  let mods := if sat then "sat" :: types else types
   return ins "cvt" mods [dst.atom, src] (← genGuard pool dst)
 
 /-- The pairs of types of `cvt` with a floating-point type among them (the first two lines
@@ -1066,15 +1066,16 @@ then modifiers it takes, both at random; registers of the types, of the bit-size
 size or wider, as the decoder allows (none wider with `.bf16`, and none of 8 bits here, so
 `.u8` and `.s8` do not go with `.bf16`), components of the vector register as destination and
 as source, and a constant as the source one time in four (`0f` and `0d` for `.f32`, `0d` for
-`.f64`, an integer for an integer type). Not generated: a 128-bit register as destination
-(D3), `.sat` to a floating-point type with a component as destination (D2), a guard with a
+`.f64`, an integer for an integer type), a `.b128` register as destination. Not generated: a
+`.b128` destination of a signed integer type of less than 64 bits (D3), `.sat` to a floating-point type with a component as destination (D2), a guard with a
 component as destination (D1), and the three forms of D23, whose subnormal sources of one sign the
 model refuses (`Cvt.refused`). A NaN result is answered as the device
 gives it (`cvtNaN`). -/
 def genCvtFloat (pool : Pool) : Gen Stmt := do
   let (d, a) ← pick cvtFloatPairs
   let fit := Instructions.Cvt.fitOf d a
-  let dsts := pool.places.filter fun p => fit.accepts d p.type && p.type != b128
+  let dsts := pool.places.filter fun p =>
+    fit.accepts d p.type && (p.type != b128 || !Instructions.Cvt.narrowSigned d)
   let srcs := pool.places.filter fun p => fit.accepts a p.type
   let mods := cvtFloatModifiers d a
   if dsts.isEmpty || srcs.isEmpty || mods.isEmpty then return (← genCvtInt pool)

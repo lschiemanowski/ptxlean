@@ -173,9 +173,9 @@ example : verdict (ins "cvt" ["ftz", "u64", "u32"] [.atom (.ident "%d"), .atom (
 -- cvt-sat-twice
 example : verdict (ins "cvt" ["sat", "sat", "u8", "u32"] [.atom (.ident "%b"), .atom (.ident "%r")])
     = .invalid := by decide +kernel
--- cvt-sat-after-types
+-- cvt-sat-after-types: STRICTER: the syntax has `.sat` before the types
 example : verdict (ins "cvt" ["u8", "u32", "sat"] [.atom (.ident "%b"), .atom (.ident "%r")])
-    = .accepted := by decide +kernel
+    = .invalid := by decide +kernel
 -- cvt-sat-wide-registers
 example : verdict (ins "cvt" ["sat", "s16", "u32"] [.atom (.ident "%r"), .atom (.ident "%d")])
     = .accepted := by decide +kernel
@@ -473,8 +473,17 @@ example : verdict (ins "cvt" ["rzi", "s32", "f32"] [.atom (.ident "%s"), .atom (
 -- cvt-integer-constant-to-float
 example : verdict (ins "cvt" ["rn", "f32", "u8"] [.atom (.ident "%f"), .atom (.imm (.int 300))])
     = .accepted := by decide +kernel
--- cvt-f16-constant (ptxas: Parsing error near 'f3c00': syntax error)
-example : verdict (ins "cvt" ["f32", "f16"] [.atom (.ident "%f"), .atom (.imm (.f32Bits 0x3c00))])
+-- cvt-f16-constant (ptxas: Arguments mismatch for instruction 'cvt')
+example : verdict (ins "cvt" ["f32", "f16"] [.atom (.ident "%f"), .atom (.imm (.f32Bits 0x00003c00))])
+    = .invalid := by decide +kernel
+-- cvt-f16-decimal-constant (ptxas: Arguments mismatch for instruction 'cvt')
+example : verdict (ins "cvt" ["f32", "f16"] [.atom (.ident "%f"), .atom (.imm (.float 1.0))])
+    = .invalid := by decide +kernel
+-- cvt-f16-double-constant (ptxas: Arguments mismatch for instruction 'cvt')
+example : verdict (ins "cvt" ["rzi", "s32", "f16"] [.atom (.ident "%s"), .atom (.imm (.f64Bits 0x3ff0000000000000))])
+    = .invalid := by decide +kernel
+-- cvt-bf16-decimal-constant (ptxas: Arguments mismatch for instruction 'cvt')
+example : verdict (ins "cvt" ["f32", "bf16"] [.atom (.ident "%f"), .atom (.imm (.float 1.0))])
     = .invalid := by decide +kernel
 -- cvt-float-wide-destination
 example : verdict (ins "cvt" ["rn", "f16", "f32"] [.atom (.ident "%br"), .atom (.ident "%f")])
@@ -533,11 +542,17 @@ example : verdict (ins "cvt" ["sat", "f32", "f32"] [.atom (.ident "%vf" (some 3)
 -- cvt-float-to-int-sat-component
 example : verdict (ins "cvt" ["rzi", "sat", "u32", "f32"] [.atom (.ident "%v" (some 1)), .atom (.ident "%f")])
     = .accepted := by decide +kernel
--- cvt-float-b128-destination: PART: a 128-bit register as destination (D3)
+-- cvt-float-b128-destination
 example : verdict (ins "cvt" ["rn", "f32", "s32"] [.atom (.ident "%q"), .atom (.ident "%s")])
-    = .undefined := by decide +kernel
--- cvt-float-to-int-b128-destination: PART: a 128-bit register as destination (D3)
+    = .accepted := by decide +kernel
+-- cvt-float-to-int-b128-destination
 example : verdict (ins "cvt" ["rzi", "u64", "f64"] [.atom (.ident "%q"), .atom (.ident "%fd")])
+    = .accepted := by decide +kernel
+-- cvt-float-to-s64-b128-destination
+example : verdict (ins "cvt" ["rzi", "s64", "f64"] [.atom (.ident "%q"), .atom (.ident "%fd")])
+    = .accepted := by decide +kernel
+-- cvt-float-to-s32-b128-destination: PART: a 128-bit register as destination of a signed integer type of less than 64 bits (D3)
+example : verdict (ins "cvt" ["rzi", "s32", "f32"] [.atom (.ident "%q"), .atom (.ident "%f")])
     = .undefined := by decide +kernel
 -- cvt-float-b128-source
 example : verdict (ins "cvt" ["rn", "f32", "s32"] [.atom (.ident "%f"), .atom (.ident "%q")])
@@ -577,6 +592,48 @@ example : verdict (ins "cvt" ["rz", "satfinite", "bf16", "f32"] [.atom (.ident "
     = .undefined := by decide +kernel
 -- cvt-relu-f32-f64 (ptxas: Unexpected instruction types specified for 'cvt')
 example : verdict (ins "cvt" ["rn", "relu", "f32", "f64"] [.atom (.ident "%f"), .atom (.ident "%fd")])
+    = .invalid := by decide +kernel
+-- cvt-relu-no-source (ptxas: Arguments mismatch for instruction 'cvt')
+example : verdict (ins "cvt" ["rn", "relu", "f16", "f32"] [.atom (.ident "%fh")])
+    = .invalid := by decide +kernel
+-- cvt-relu-three-operands (ptxas: Arguments mismatch for instruction 'cvt')
+example : verdict (ins "cvt" ["rn", "relu", "f16", "f32"] [.atom (.ident "%fh"), .atom (.ident "%f"), .atom (.ident "%f")])
+    = .invalid := by decide +kernel
+-- cvt-relu-unrounded (ptxas: Rounding modifier required for instruction 'cvt')
+example : verdict (ins "cvt" ["relu", "f16", "f32"] [.atom (.ident "%fh"), .atom (.ident "%f")])
+    = .invalid := by decide +kernel
+-- cvt-relu-ftz (ptxas: Illegal modifier '.ftz' for instruction 'cvt')
+example : verdict (ins "cvt" ["rn", "ftz", "relu", "f16", "f32"] [.atom (.ident "%fh"), .atom (.ident "%f")])
+    = .invalid := by decide +kernel
+-- cvt-relu-twice: STRICTER: the syntax has .relu once
+example : verdict (ins "cvt" ["rn", "relu", "relu", "f16", "f32"] [.atom (.ident "%fh"), .atom (.ident "%f")])
+    = .invalid := by decide +kernel
+-- cvt-f16x2-f32-one-source (ptxas: Arguments mismatch for instruction 'cvt')
+example : verdict (ins "cvt" ["rn", "f16x2", "f32"] [.atom (.ident "%hx"), .atom (.ident "%f")])
+    = .invalid := by decide +kernel
+-- cvt-f16x2-f32-rs (on sm_100a): PART: a form of the lines from the third on, left for a later unit
+example : verdict (ins "cvt" ["rs", "f16x2", "f32"] [.atom (.ident "%br"), .atom (.ident "%f"), .atom (.ident "%f"), .atom (.ident "%br")])
+    = .undefined := by decide +kernel
+-- cvt-f16x2-f32-sat (ptxas: Illegal modifier '.sat' for instruction 'cvt')
+example : verdict (ins "cvt" ["rn", "sat", "f16x2", "f32"] [.atom (.ident "%hx"), .atom (.ident "%f"), .atom (.ident "%f")])
+    = .invalid := by decide +kernel
+-- cvt-f16x2-f32-unrounded (ptxas: Rounding modifier required for instruction 'cvt')
+example : verdict (ins "cvt" ["f16x2", "f32"] [.atom (.ident "%hx"), .atom (.ident "%f"), .atom (.ident "%f")])
+    = .invalid := by decide +kernel
+-- cvt-tf32-f32-two-sources (ptxas: Arguments mismatch for instruction 'cvt')
+example : verdict (ins "cvt" ["rna", "tf32", "f32"] [.atom (.ident "%br"), .atom (.ident "%f"), .atom (.ident "%f")])
+    = .invalid := by decide +kernel
+-- cvt-tf32-f32-unrounded (ptxas: Rounding modifier required for instruction 'cvt')
+example : verdict (ins "cvt" ["tf32", "f32"] [.atom (.ident "%br"), .atom (.ident "%f")])
+    = .invalid := by decide +kernel
+-- cvt-tf32-f16 (ptxas: Unexpected instruction types specified for 'cvt')
+example : verdict (ins "cvt" ["rna", "tf32", "f16"] [.atom (.ident "%br"), .atom (.ident "%fh")])
+    = .invalid := by decide +kernel
+-- cvt-e4m3x4-f32-list (on sm_100a): PART: a form of the lines from the third on, left for a later unit
+example : verdict (ins "cvt" ["rs", "satfinite", "e4m3x4", "f32"] [.atom (.ident "%br"), .braces [(.ident "%f"), (.ident "%f"), (.ident "%f"), (.ident "%f")], .atom (.ident "%br")])
+    = .undefined := by decide +kernel
+-- cvt-e4m3x4-f32-no-list (on sm_100a) (ptxas: Arguments mismatch for instruction 'cvt')
+example : verdict (ins "cvt" ["rs", "satfinite", "e4m3x4", "f32"] [.atom (.ident "%br"), .atom (.ident "%f"), .atom (.ident "%br")])
     = .invalid := by decide +kernel
 -- cvt-satfinite-f16-f64 (ptxas: Unexpected instruction types specified for 'cvt')
 example : verdict (ins "cvt" ["rn", "satfinite", "f16", "f64"] [.atom (.ident "%fh"), .atom (.ident "%fd")])
@@ -740,7 +797,7 @@ abbrev IForm := PTX.Instructions.Form
 
 def regs : List Stmt :=
   [reg u32 "%r", reg u64 "%big", reg u64 "%negd", reg s32 "%neg", reg u16 "%h", vreg 4 "%v",
-   reg b32 "%fb"]
+   reg b32 "%fb", reg b128 "%fq"]
 
 def prologue : List Stmt :=
   [ins "mov" ["u64"] [r "%big", n 0x1234567890abcdef],
@@ -895,4 +952,17 @@ example : [0x3fc00000#32, 0xbf000000, 0x80000000, 0xffc00000, 0xff800000, 0x7f80
 -- after `cvt.rn.f16.f32`.
 example : rfb (ins "cvt" ["rn", "f32", "u32"] [r "%fb", r "%r"]) = some 0x4f000100 := by
   decide +kernel
+
+-- `.b128` destinations: an `.f32` result and an unsigned one extended by zeros, an `.s64` one
+-- by its sign, to 128 bits, as the section says and the device does; `.s32` is refused (D3).
+def rfq (i : Stmt) : Option Nat :=
+  (run i).bind fun r => r.toOption.bind fun s =>
+    (s.machine.thread? ⟨0, 0⟩).bind fun th => (th.readReg ⟨7, ⟨b128, 1⟩⟩).map BitVec.toNat
+
+example : [ins "cvt" ["rn", "f32", "s32"] [r "%fq", r "%neg"],
+      ins "cvt" ["rzi", "u32", "f32"] [r "%fq", .atom (.imm (.f32Bits 0x40200000))],
+      ins "cvt" ["rzi", "s64", "f64"] [r "%fq", .atom (.imm (.f64Bits 0xc004000000000000))]].map rfq
+    = [some 0xbf800000, some 2, some 0xfffffffffffffffffffffffffffffffe] := by decide +kernel
+example : verdict (ins "cvt" ["rzi", "s32", "f32"] [.atom (.ident "%q"), .atom (.ident "%f")])
+    = .undefined := by decide +kernel
 end PTX.Tests.Instructions.Cvt

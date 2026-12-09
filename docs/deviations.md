@@ -537,16 +537,20 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     `cvt.rni.s16.f32` of -2.5 into a `.b128` register give `0xfffffffffffffffe` in the low 64
     bits and zero above, where the section gives ones above. `cvt.rzi.s64.f64` extends by the
     sign to 128 bits, and an unsigned or a floating-point destination type (`cvt.rzi.u32.f32`,
-    `cvt.rn.f32.s32`, `cvt.f64.f32`, `cvt.rn.f16.f32`) is extended by zeros, as the section
-    says; each was run once.
+    `cvt.rn.f32.s32`, `cvt.f64.f32`, `cvt.rn.f16.f32`, `cvt.rni.u8.f64`, `cvt.rn.f16.u64`,
+    `cvt.f64.f16`, `cvt.rpi.u64.f32`; `cvt.rzi.s64.f32` by its sign) is extended as the
+    section says; each was run once by the probe, and in random programs.
 - **Not checked.** Other instructions with a wider destination.
 - **Reproduce.** `scripts/probes/wide-load.ptx` (in `scripts/probes/run.sh`). Found by
   `lake exe instrfuzz`, programs 113, 125 and 170. For `cvt`: `scripts/probes/cvt.py`,
   the kernels `q: ...`.
 - **Core.** Not defined: the decoder of `ld` answers `unsupported` for the signed types
   of less than 64 bits, and the decoder of `cvt` for a `.b128` register as destination
-  with any type, because of the program that was not reduced; so does that of `cvt` with a
-  floating-point type (`scripts/probes/cvt-float.py`, the cases `... to a .b128 register`).
+  with any type, because of the program that was not reduced. From a floating-point type the
+  decoder of `cvt` answers `unsupported` for a signed integer type of less than 64 bits only
+  (`Cvt.narrowSigned`); to `.s64`, to an unsigned type and to a floating-point type the
+  device extends as the section says (`scripts/probes/cvt-float.py`, the cases `... to a .b128
+  register`, ten forms), and the model defines them.
 
 ### D4. A constant as the third source of `setp`
 

@@ -16,7 +16,7 @@ integer types are `scripts/probes/cvt.py`'s) on the local GPU, the module assemb
 `ptxas -O0`, which is the toolchain the model is of, and compares every result with what the
 section says.
 
-**The reference** is computed here, from the text of the spec and not from the model, in
+**The reference** is computed here, from the text of the spec, with no code of the model, in
 exact arithmetic (`fractions`). An operand is decoded into a `Fraction`, a zero with its sign,
 an infinity or a NaN by the helpers of `scripts/probes/add-float.py`, with the formats of
 `.f16` (5 exponent bits, 10 of fraction) and `.bf16` (8 and 7) added to its two. The rules
@@ -41,10 +41,14 @@ taken from the section (`convert`):
   the device gives is printed;
 * `.ftz` "applies only to single precision (`.f32`) inputs and results": a subnormal `.f32`
   source is a zero of its sign; an `.f32` result below the smallest normal number is a zero
-  of its sign, by the rule of the other single-precision instructions of the model: tiny
-  after rounding to 24 bits without a lower bound on the exponent (`roundFtz` of
-  `PTXLean/Instructions/Floats.lean`). An `.f16` or `.bf16` result is not flushed, nor an
-  `.f16` source;
+  of its sign. When an `.f32` result is below the smallest normal number the section does
+  not say: by its exact value, after rounding in the format, or after rounding to 24 bits
+  without a lower bound on the exponent. This reference takes the last, the reading of the
+  model (`roundFtz` of `PTXLean/Instructions/Floats.lean`), so here it is not independent
+  of the model; the device decides it, and the cases of the source `0x380fffffe0000000`
+  (`2^-126 - 2^-150`, which rounds to the smallest normal number in the format) in
+  `cvt.rnd.ftz.f32.f64` show that it flushes there in every mode. An `.f16` or `.bf16`
+  result is not flushed, nor an `.f16` source;
 * `.sat` to a floating-point type "limits the result to the range [0.0, 1.0]. NaN results
   are flushed to positive zero": also `-0` is `+0`;
 * a destination register wider than the type: "sign-extended to the destination register
@@ -570,7 +574,7 @@ def bulk_kernel(batch):
         wa, wd = reg_width(ra), reg_width(rd)
         ld = "u8" if wa == 8 else f"b{wa}"
         st = "u8" if wd == 8 else f"b{wd}"
-        lines += [f" setp.lt.u32 %p, %i, {n};", f" @!%p bra.uni skip{j};",
+        lines += [f" setp.lt.u32 %p, %i, {n};", f" @!%p bra skip{j};",
                   f" add.u64 %ia, %in, {8 * at}; add.u64 %ia, %ia, %i64;",
                   f" ld.global.{ld} %s_{ra}, [%ia];",
                   f" {text(f)} %d_{rd}, %s_{ra};",
@@ -911,8 +915,17 @@ def build_shapes():
     for f, x in [(F("s32", "f32", "rzi"), n("f32", -2.5)), (F("s16", "f32", "rni"), n("f32", -2.5)),
                  (F("s64", "f64", "rzi"), n("f64", -2.5)), (F("u32", "f32", "rzi"), n("f32", 2.5)),
                  (F("f32", "s32", "rn"), 0xfffffff9), (F("f64", "f32"), n("f32", -0.1)),
-                 (F("f16", "f32", "rn"), n("f32", -0.1))]:
-        out += [shape(f, ("reg", x), dst="b128")] * 1
+                 (F("f16", "f32", "rn"), n("f32", -0.1)), (F("s64", "f32", "rzi"), n("f32", -2.5)),
+                 (F("u8", "f64", "rni"), n("f64", 300)), (F("f16", "u64", "rn"), 7),
+                 (F("f64", "f16"), 0xbc00), (F("u64", "f32", "rpi"), 0x00000001)]:
+        out += [shape(f, ("reg", x), dst="b128")]
+    # The boundary of `.ftz` on an `.f32` result: `2^-126 - 2^-150`, which rounds to the
+    # smallest normal number in the format and is below it rounded to 24 bits without a
+    # lower bound on the exponent (`round_ftz32`), in each mode, with `.ftz` and without.
+    for rnd in FRND:
+        for ftz in (False, True):
+            out.append(shape(F("f32", "f64", rnd, ftz), ("reg", 0x380fffffe0000000)))
+            out.append(shape(F("f32", "f64", rnd, ftz), ("reg", 0xb80fffffe0000000)))
     # A guard that holds and one that does not, also where the destination is the source.
     for f, x in [(F("f32", "s32", "rn"), 0xfffffff9), (F("s32", "f32", "rzi"), n("f32", -2.5)),
                  (F("f16", "f32", "rn"), n("f32", 0.1)), (F("f64", "f32"), n("f32", 0.1))]:
