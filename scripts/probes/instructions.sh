@@ -6672,6 +6672,77 @@ probe madint-guard-sat-component             ok  '@%p mad.hi.sat.s32 %vb.y, %s, 
 # the operands are checked before the guard
 probe madint-guard-not-ptx                   err '@%p mad.lo.u32 %v.y, %r, %r, %f;'
 
+## mul24 (9.7.1.6); examples in Tests/Instructions/Mul24.lean
+# Modes and types
+probe mul24-hi-u32                           ok  'mul24.hi.u32 %r, %r, %r;'
+probe mul24-hi-s32                           ok  'mul24.hi.s32 %s, %s, %s;'
+probe mul24-lo-u32                           ok  'mul24.lo.u32 %r, %r, %r;'
+probe mul24-lo-s32                           ok  'mul24.lo.s32 %s, %s, %s;'
+probe mul24-u64                              err 'mul24.lo.u64 %d, %d, %d;'
+probe mul24-s64                              err 'mul24.lo.s64 %d, %d, %d;'
+probe mul24-b32                              err 'mul24.lo.b32 %br, %br, %br;'
+probe mul24-u16                              err 'mul24.lo.u16 %h, %h, %h;'
+probe mul24-s16                              err 'mul24.lo.s16 %sh, %sh, %sh;'
+probe mul24-u8                               err 'mul24.lo.u8 %b, %b, %b;'
+probe mul24-b64                              err 'mul24.lo.b64 %bd, %bd, %bd;'
+probe mul24-f32                              err 'mul24.lo.f32 %f, %f, %f;'
+probe mul24-pred                             err 'mul24.lo.pred %p, %p, %p2;'
+probe mul24-wide                             err 'mul24.wide.u32 %d, %r, %r2;'
+probe mul24-wide-32                          err 'mul24.wide.u32 %r, %r, %r2;'
+probe mul24-no-mode                          err 'mul24.u32 %r, %r, %r2;'
+probe mul24-no-type                          err 'mul24.lo %r, %r, %r2;'
+probe mul24-no-modifier                      err 'mul24 %r, %r, %r2;'
+probe mul24-type-first                       err 'mul24.u32.lo %r, %r, %r2;'
+probe mul24-two-modes                        err 'mul24.lo.hi.u32 %r, %r, %r2;'
+probe mul24-type-twice                       err 'mul24.lo.u32.u32 %r, %r, %r2;'
+probe mul24-two-types                        err 'mul24.lo.u32.s32 %r, %r, %r2;'
+probe mul24-hi-sat                           err 'mul24.hi.sat.s32 %s, %s, %s;'
+probe mul24-cc                               err 'mul24.lo.cc.u32 %r, %r, %r2;'
+probe mul24-rounded                          err 'mul24.lo.rn.u32 %r, %r, %r2;'
+probe mul24-ftz                              err 'mul24.lo.ftz.u32 %r, %r, %r2;'
+# Operands
+probe mul24-bits-registers                   ok  'mul24.lo.u32 %br, %br, %r;'
+probe mul24-signed-unsigned                  ok  'mul24.hi.s32 %r, %br, %s;'
+probe mul24-unsigned-signed                  ok  'mul24.hi.u32 %s, %s, %r;'
+probe mul24-wide-destination                 err 'mul24.lo.u32 %d, %r, %r2;'
+probe mul24-wide-source                      err 'mul24.lo.u32 %r, %d, %r2;'
+probe mul24-bits64-source                    err 'mul24.hi.s32 %s, %s, %bd;'
+probe mul24-narrow-source                    err 'mul24.lo.u32 %r, %h, %r2;'
+probe mul24-narrow-destination               err 'mul24.lo.u32 %h, %r, %r2;'
+probe mul24-float-register                   err 'mul24.lo.u32 %r, %f, %r2;'
+probe mul24-float-destination                err 'mul24.lo.u32 %f, %r, %r2;'
+probe mul24-predicate-source                 err 'mul24.lo.u32 %r, %p, %r2;'
+probe mul24-half-pair-register               ok  'mul24.lo.u32 %r, %hx, %r2;'   # STRICTER
+probe mul24-constants                        ok  'mul24.lo.u32 %r, 3, 5;'
+probe mul24-negative-constant                ok  'mul24.hi.s32 %s, -7, %s;'
+probe mul24-constant-beyond-24               ok  'mul24.lo.u32 %r, %r, 16777216;'
+probe mul24-constant-beyond-32               ok  'mul24.lo.s32 %s, %s, 4294967301;'
+probe mul24-warp-size                        ok  'mul24.lo.u32 %r, WARP_SZ, %r;'
+probe mul24-float-constant                   err 'mul24.lo.u32 %r, %r, 1.5;'
+probe mul24-single-constant                  err 'mul24.lo.u32 %r, %r, 0f3F800000;'
+probe mul24-component-source                 ok  'mul24.lo.u32 %r, %v.x, %v.w;'
+probe mul24-component-source-v2              ok  'mul24.hi.s32 %s, %w.y, %vb.x;'
+probe mul24-component-destination            ok  'mul24.hi.u32 %v.z, %r, %r2;'
+probe mul24-component-destination-wide       err 'mul24.lo.u32 %vd.x, %r, %r2;'
+probe mul24-bucket                           err 'mul24.lo.u32 _, %r, %r2;'
+probe mul24-special-register                 err 'mul24.lo.u32 %r, %laneid, %r2;'
+probe mul24-not-predicate                    err 'mul24.lo.u32 %r, !%p, %r2;'
+probe mul24-two-operands                     err 'mul24.lo.u32 %r, %r2;'
+probe mul24-four-operands                    err 'mul24.lo.u32 %r, %r, %r, %r;'
+probe mul24-vector-register                  err 'mul24.lo.u32 %w, %w, %w;'
+probe mul24-address-operand                  err 'mul24.lo.u32 %r, [%r], %r2;'
+probe mul24-variable                         err 'mul24.lo.u32 %r, g, %r2;'
+probe mul24-variable-offset                  ok  'mul24.lo.u32 %r, g+4, %r2;'   # STRICTER
+probe mul24-function                         ok  'mul24.lo.u32 %r, %r, inc;'   # STRICTER
+probe mul24-kernel                           ok  'mul24.lo.u32 %r, k, %r2;'   # STRICTER
+# Guards, and writes to a component of a vector register
+probe mul24-guard                            ok  '@%p mul24.lo.u32 %r, %r, 3;'
+probe mul24-guard-negated                    ok  '@!%p mul24.hi.s32 %s, %s, %s;'
+probe mul24-guard-component-source           ok  '@%p mul24.hi.u32 %r, %v.y, %r;'
+probe mul24-guard-component                  ok  '@%p mul24.lo.u32 %w.y, %r, %r2;'   # DEVICE: D1
+probe mul24-guard-first-component            ok  '@!%p mul24.hi.s32 %w.x, %s, %s;'   # DEVICE: D1
+probe mul24-guard-not-ptx                    err '@%p mul24.lo.u32 %w.y, %f, %r;'
+
 ## div: integer (9.7.1.9); examples in Tests/Instructions/DivInt.lean
 
 probe divint-u16                           ok  'div.u16 %h, %h, %h;'

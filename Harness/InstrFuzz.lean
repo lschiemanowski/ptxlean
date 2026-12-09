@@ -404,6 +404,42 @@ def genMadInt (pool : Pool) : Gen Stmt := do
   let mods := if sat then [mode, "sat", typeName t] else [mode, typeName t]
   return ins "mad" mods [dst.atom, a, b, c] (← genGuard pool dst)
 
+/-- `mul24` (9.7.1.6): the two modes and the two types. The destination and the sources are
+registers of any integer or bit-size type of 32 bits, components of the vector register among
+them. The model defines `mul24` only where both sources are 24-bit values of the type
+(`Instructions.Mul24.is24`), and a program that stops cannot be compared: so a register
+source is made one just before the instruction, whatever value the register had, with
+`.u32` by `and.b32 x, x, 16777215` and with `.s32` by `shl.b32 x, x, 8` and
+`shr.s32 x, x, 8`, which copy the bit 23 into the bits 31..24. A source is one time in three
+a constant: an edge of 24 bits (0, 1, 2^12, 2^23 - 1, 2^24 - 1 with `.u32`; 0, 1, -1,
+2^23 - 1, -2^23 with `.s32`) one time in two, or any 24-bit value of the type. One time in
+six both sources are one operand. -/
+def genMul24 (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick Instructions.Mul24.types
+  let mode ← pick ["hi", "lo"]
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let signed := t == s32
+  let constant : Gen Atom := do
+    let edges : List Int := if signed then [0, 1, -1, 2 ^ 23 - 1, -(2 ^ 23)]
+      else [0, 1, 2 ^ 12, 2 ^ 23 - 1, 2 ^ 24 - 1]
+    let k : Int ← if ← chance 1 2 then pick edges
+      else do
+        let v := (← rand (2 ^ 24) : Nat)
+        pure (if signed && v ≥ 2 ^ 23 then (v : Int) - 2 ^ 24 else v)
+    return .imm (if k < 0 then .un .neg (.int k.natAbs) else .int k.toNat)
+  let operand : Gen (List Stmt × Atom) := do
+    if ← chance 2 3 then
+      let x := (← pick fits).atom
+      let fit := if signed then
+          [ins "shl" ["b32"] [x, x, .imm (.int 8)], ins "shr" ["s32"] [x, x, .imm (.int 8)]]
+        else [ins "and" ["b32"] [x, x, .imm (.int 16777215)]]
+      return (fit, x)
+    else return ([], ← constant)
+  let dst ← pick fits
+  let (ma, a) ← operand
+  let (mb, b) ← if ← chance 1 6 then pure ([], a) else operand
+  return ma ++ mb ++ [ins "mul24" [mode, typeName t] [dst.atom, a, b] (← genGuard pool dst)]
+
 /-- The low bits of a constant an instruction of type `t` reads, as the core reads it. -/
 def constBits (t : DataType) (e : ConstExpr) : Option Nat :=
   (e.eval.bind (·.toBits? t)).map (·.toNat)
@@ -2110,6 +2146,7 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("shr", 2, genShr),
     ("mulInt", 2, one genMulInt),
     ("madInt", 2, one genMadInt),
+    ("mul24", 2, genMul24),
     ("divInt", 2, genDivInt),
     ("remInt", 2, genRemInt),
     ("absInt", 2, one genAbsInt),

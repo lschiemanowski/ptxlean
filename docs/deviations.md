@@ -81,6 +81,13 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     is written to `v.y` and to `v.x`, with the other component kept, and with the guard
     false `v.x` keeps its value. A scalar destination keeps its value where the guard is
     false, also where it is `a`, `b` or `c`. A `.v4` register was not run for `mad`.
+  - `mul24` (2026-12-09, with `ptxas -O0` and with the optimizer on):
+    `@q mul24.mode.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for each
+    of the four forms (`.hi` and `.lo` with `.u32` and `.s32`) with a `.v2` register of the
+    type. With the guard true the result is written to `v.y` and to `v.x`, with the other
+    component kept, and with the guard false `v.x` keeps its value. A scalar destination
+    keeps its value where the guard is false, also where it is the first source. A `.v4`
+    register as destination was not run for `mul24`.
   - integer `div` (2026-12-08, with `ptxas -O0` and with the optimizer on):
     `@q div.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for the types
     `.u16`, `.u32`, `.s16` and `.s32` with a `.v2` register of the type. With the guard true
@@ -437,6 +444,8 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   For `shf`: `scripts/probes/shf.py`, the cases of the same two names.
   For `shl`: `scripts/probes/shl.py`, the cases of the same two names.
   For `shr`: `scripts/probes/shr.py`, the cases of the same two names.
+  For `mul24`: `scripts/probes/mul24.py`, the cases `to a component under a false guard`
+  (D1 in its `DEVIATES`) and `to the first component under a false guard`.
   For floating-point `add`: `scripts/probes/add-float.py`, the cases
   `to .y of a .v2 under a false guard`, `to .z of a .v4 under a false guard` and
   `to .w of a .v4 under a false guard` (D1 in its `deviates`). For floating-point `sub`:
@@ -456,7 +465,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   false guard` and `... to .w of a .v4 under a false guard` (D1 in its `DEVIATES`). For `cvta`:
   `scripts/probes/cvta.py`, the observation `observed: a guarded component (D1)`.
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add` (integer and floating point), `fma`, `sub` (integer and floating point), integer and floating-point `mul`, integer and floating-point `mad`, `div` (integer and floating point), integer `rem`, `abs` (integer and floating point), `neg` (integer and floating point), `min` and `max` (integer and floating point), `copysign`, `popc`, `clz`, `bfe`, `selp`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr` and `cvt` answer
+  guard can have; the decoders of `mov`, `add` (integer and floating point), `fma`, `sub` (integer and floating point), integer and floating-point `mul`, integer and floating-point `mad`, `mul24`, `div` (integer and floating point), integer `rem`, `abs` (integer and floating point), `neg` (integer and floating point), `min` and `max` (integer and floating point), `copysign`, `popc`, `clz`, `bfe`, `selp`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr` and `cvt` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination
