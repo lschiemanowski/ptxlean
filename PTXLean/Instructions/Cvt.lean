@@ -1,6 +1,6 @@
 module
 
-public import PTXLean.Instructions.Common
+public import PTXLean.Instructions.Floats
 
 /-!
 # `cvt`, between integer types (9.7.10.24, 6.5.1)
@@ -129,7 +129,8 @@ def parse (i : LInstr) : Except DecodeError Form :=
     match typeMods with
     | [dn, an] =>
       if packed.contains dn || packed.contains an then
-        if 2 ≤ i.operands.length && i.operands.length ≤ 4 then unsupported "cvt: the packed forms"
+        if 2 ≤ i.operands.length && i.operands.length ≤ 4 then
+          unsupported "cvt: the packed forms, left for a later unit (the lines of 9.7.10.24 from the third on)"
         else invalid "cvt: a destination and one to three sources are expected"
       else if floats.contains dn || floats.contains an then
         if !((floats.contains dn || (DataType.ofName? dn).any (ints.contains ·)) &&
@@ -144,7 +145,7 @@ def parse (i : LInstr) : Except DecodeError Form :=
         else if !floats.contains dn && floats.contains an &&
             !i.mods.any (intRounding.contains ·) then
           invalid "cvt: from a floating-point type to an integer without an integer rounding mode"
-        else unsupported "cvt: conversions from or to a floating-point type"
+        else unsupported "cvt: .tf32, left for a later unit (the lines of 9.7.10.24 from the third on)"
       else
         match DataType.ofName? dn, DataType.ofName? an, i.operands.mapM atom? with
         | some d, some a, some [dst, src] =>
@@ -218,6 +219,280 @@ theorem convert_unsigned (d a : DataType) (x : BitVec a.width)
     (ha : a.elem.isSignedInt = false) :
     convert d a false x = BitVec.ofNat d.width x.toNat := by
   simp [convert, number, ha]
+
+
+/-! ## With a floating-point type
+
+The first two lines of the syntax with `.bf16`, `.f16`, `.f32` or `.f64` among the types:
+a floating-point number to an integer, an integer to a floating-point number, and between
+two floating-point types. -/
+
+/-- The floating-point types of the first two lines. -/
+def floatTypes : List DataType := [.bf16, .f16, .f32, .f64]
+
+/-- The types of the first two lines, by name. -/
+def scalarNames : List String :=
+  ["u8", "u16", "u32", "u64", "s8", "s16", "s32", "s64", "bf16", "f16", "f32", "f64"]
+
+def intRoundings : List (String × IntRounding) :=
+  [("rni", .rni), ("rzi", .rzi), ("rmi", .rmi), ("rpi", .rpi)]
+
+def floatRoundings : List (String × RoundingMode) :=
+  [("rn", .rn), ("rz", .rz), ("rm", .rm), ("rp", .rp)]
+
+/-- The rounding modifier of a conversion: none, one of `.irnd` or one of `.frnd`. -/
+inductive Rounding where
+  | none
+  | int (m : IntRounding)
+  | float (m : RoundingMode)
+deriving DecidableEq, Repr
+
+/-- `cvt{.rnd}{.ftz}{.sat}.d.a dst, src` with a floating-point type among `d` and `a`. -/
+structure FloatForm where
+  d   : DataType
+  a   : DataType
+  rnd : Rounding
+  ftz : Bool
+  sat : Bool
+  dst : LAtom
+  src : LAtom
+deriving DecidableEq, Repr
+
+/-- How the registers may relate to the types: wider (9.4.1), except where `.bf16` is one of
+the types. Then neither register may be wider: the Notes say so of the operand of `.bf16`,
+and `ptxas` of the other one too. -/
+def fitOf (d a : DataType) : Fit := if d == .bf16 || a == .bf16 then .exact else .wide
+
+def FloatForm.fit (f : FloatForm) : Fit := fitOf f.d f.a
+
+/-- The operands of the form can be read and written with its types. -/
+def FloatForm.typed (f : FloatForm) : Bool :=
+  Sem.canWrite f.d f.dst f.fit && Sem.canRead f.a f.src f.fit
+
+/-- The forms of the third syntax line on that have the types of the first two: `.f16` and
+`.bf16` from `.f32` with `.relu`, `.satfinite` or `.pzo`. -/
+def laterPairs : List (DataType × DataType) := [(.f16, .f32), (.bf16, .f32)]
+
+/-- The modifiers of the lines from the third on. -/
+def laterModifiers : List String := ["relu", "satfinite", "pzo"]
+
+/-- The place of a modifier in the syntax `cvt{.irnd|.frnd}{.ftz}{.sat}.dtype.atype`. -/
+def rank (m : String) : Nat :=
+  if (intRoundings.lookup m).isSome || (floatRoundings.lookup m).isSome then 0
+  else if m == "ftz" then 1 else if m == "sat" then 2 else 3
+
+/-- The modifiers are in the order of the syntax: the rounding modifier, `.ftz`, `.sat`, and
+then the two types. -/
+def inOrder (mods : List String) : Bool :=
+  (mods.zip mods.tail).all fun (a, b) => rank a ≤ rank b
+
+/-- The instruction is one of the first two lines with a floating-point type: it names two
+of the types of those lines, one of them floating point, and no packed type or `.tf32`. -/
+def claimsFloat (i : LInstr) : Bool :=
+  let ts := i.mods.filter (scalarNames.contains ·)
+  ts.length == 2 && ts.any (fun t => ["bf16", "f16", "f32", "f64"].contains t) &&
+    !i.mods.any (fun m => packed.contains m || m == "tf32")
+
+/-- Why the rounding modifier, `.ftz` and `.sat` do not go with the types, if they do not.
+The rules of the Integer and Floating Point Notes, and where `ptxas` is narrower than the
+text, `ptxas` (the header says which). -/
+def misfit (d a : DataType) (rnd : Rounding) (ftz sat : Bool) : Option String :=
+  let dInt := ints.contains d
+  let aInt := ints.contains a
+  let isInt : Rounding → Bool := fun | .int _ => true | _ => false
+  let isFloat : Rounding → Bool := fun | .float _ => true | _ => false
+  if ftz && d != .f32 && a != .f32 then some "cvt: .ftz where neither type is .f32"
+  else if sat && (d == .bf16 || a == .bf16) then some "cvt: .sat with .bf16"
+  else if dInt then
+    if !isInt rnd then some "cvt: to an integer an integer rounding modifier is required"
+    else none
+  else if aInt then
+    if !isFloat rnd then some "cvt: from an integer a floating-point rounding modifier is required"
+    else none
+  else if d == a then
+    if isFloat rnd then some "cvt: floating-point rounding where nothing is lost"
+    else none
+  else if d.width == a.width then
+    if !isFloat rnd then
+      some "cvt: between .f16 and .bf16 a floating-point rounding modifier is required"
+    else none
+  else if d.width < a.width then
+    if !isFloat rnd then some "cvt: a narrowing requires a floating-point rounding modifier"
+    else none
+  else if rnd != .none then some "cvt: rounding in a widening, where nothing is lost"
+  else none
+
+/-- The forms in which the device does not flush a subnormal `.f32` source with `.ftz`
+(`docs/deviations.md`, D21): `cvt.rm.ftz.f16.f32`, `cvt.rp.ftz.f16.f32` and
+`cvt.rp.ftz.sat.f16.f32`. With `.rn` and `.rz` a subnormal source gives a zero either way,
+and so does `cvt.rm.ftz.sat.f16.f32`, where `.sat` makes a negative result `+0`. -/
+def unflushed (d a : DataType) (rnd : Rounding) (ftz sat : Bool) : Bool :=
+  d == .f16 && a == .f32 && ftz &&
+    (rnd == .float .rp || (rnd == .float .rm && !sat))
+
+/-- Which form an instruction with a floating-point type is, if it is one that is defined.
+Everything that makes it invalid is tested before what makes it not defined. -/
+def parseFloat (i : LInstr) : Except DecodeError FloatForm :=
+  let known (m : String) : Bool :=
+    scalarNames.contains m || (intRoundings.lookup m).isSome ||
+      (floatRoundings.lookup m).isSome || ["ftz", "sat"].contains m ||
+      laterModifiers.contains m
+  let rnds := i.mods.filter fun m => (intRoundings.lookup m).isSome ||
+    (floatRoundings.lookup m).isSome
+  if i.mods.length != i.mods.eraseDups.length then invalid "cvt: a modifier twice"
+  else if i.mods.any (fun m => m == "rna" || m == "rs") then
+    invalid "cvt: .rna and .rs are for .tf32 and the packed types"
+  else if !i.mods.all known then invalid "cvt: a modifier the instruction does not have"
+  else
+    match (i.mods.filter (scalarNames.contains ·)).map DataType.ofName? with
+    | [some d, some a] =>
+      if i.mods.any (laterModifiers.contains ·) then
+        if laterPairs.contains (d, a) then
+          unsupported "cvt: .relu, .satfinite and .pzo, left for a later unit (the lines of 9.7.10.24 from the third on)"
+        else invalid "cvt: .relu, .satfinite and .pzo go with .f16 and .bf16 from .f32"
+      else if rnds.length > 1 then invalid "cvt: more than one rounding modifier"
+      else if !inOrder i.mods then
+        invalid "cvt: the modifiers are not in the order of the syntax: the rounding modifier, .ftz, .sat, the types"
+      else
+        let rnd : Rounding :=
+          match rnds with
+          | [m] =>
+            match intRoundings.lookup m, floatRoundings.lookup m with
+            | some r, _ => .int r
+            | _, some r => .float r
+            | _, _ => .none
+          | _ => .none
+        let ftz := i.mods.contains "ftz"
+        let sat := i.mods.contains "sat"
+        match misfit d a rnd ftz sat with
+        | some why => invalid why
+        | none =>
+          match i.operands.mapM atom? with
+          | some [dst, src] =>
+            if !(isRegister dst && Sem.canWrite d dst (fitOf d a) && isValue src &&
+                Sem.canRead a src (fitOf d a)) then
+              invalid "cvt: an operand does not fit the type"
+            else if unflushed d a rnd ftz sat then
+              unsupported "cvt.{rm,rp}.ftz.f16.f32: the device does not flush a subnormal source"
+            else if is128 dst then unsupported "cvt: a 128-bit register as destination"
+            else if i.guarded && !Sem.guardSafe dst then
+              unsupported "cvt: a guarded write to a component of a vector register"
+            else if sat && !ints.contains d && !Sem.guardSafe dst then
+              unsupported "cvt.sat: a component of a vector register as destination"
+            else .ok ⟨d, a, rnd, ftz, sat, dst, src⟩
+          | _ => invalid "cvt: two operands, a register and a value, are expected"
+    | _ => invalid "cvt: two types are expected"
+
+def decodeFloat (i : LInstr) : Except DecodeError FloatForm :=
+  (parseFloat i).bind (checked FloatForm.typed)
+
+/-- The feature of `cvt` to `.bf16` from `.f32`: "`{.f16x2, .bf16, .bf16x2, .tf32}`
+destination formats introduced in PTX ISA version 7.0", "require `sm_80` or higher". -/
+def bf16FromF32Feature : Feature := ⟨"cvt.bf16.f32"⟩
+
+/-- The feature of `cvt.f32.bf16`: "introduced in PTX ISA version 7.1", "requires `sm_80` or
+higher". -/
+def f32FromBf16Feature : Feature := ⟨"cvt.f32.bf16"⟩
+
+/-- The feature of the other conversions with `.bf16`:
+"`cvt.bf16.{u8/s8/u16/s16/u32/s32/u64/s64/f16/f64/bf16}`,
+`cvt.{u8/s8/u16/s16/u32/s32/u64/s64/f16/f64}.bf16` ... introduced in PTX ISA version 7.8",
+"require `sm_90` or higher". -/
+def bf16Feature : Feature := ⟨"cvt with .bf16 and a type other than .f32"⟩
+
+/-- The feature of `cvt.ftz.f32.bf16`: "`.ftz` qualifier for `cvt.f32.bf16` introduced in PTX
+ISA version 7.8", "requires `sm_90` or higher". -/
+def ftzBf16Feature : Feature := ⟨"cvt.ftz.f32.bf16"⟩
+
+/-- What a form needs to be available: its types, and what the notes say of `.bf16`. -/
+def featuresFloat (f : FloatForm) : List Feature :=
+  f.d.feature?.toList ++ f.a.feature?.toList ++
+    (if f.d == .bf16 && f.a == .f32 then [bf16FromF32Feature]
+     else if f.d == .f32 && f.a == .bf16 then
+       [f32FromBf16Feature] ++ (if f.ftz then [ftzBf16Feature] else [])
+     else if f.d == .bf16 || f.a == .bf16 then [bf16Feature]
+     else [])
+
+/-- The value of the source: the integer it is, or what its encoding stands for. With `.ftz`
+a subnormal `.f32` source is a zero of its sign. -/
+def sourceValue (a : DataType) (ftz : Bool) (x : BitVec a.width) : FVal :=
+  match formatOf a with
+  | some fmt => if ftz && a == .f32 then flush fmt (fmt.decode x) else fmt.decode x
+  | none     => FVal.ofRat (number a x)
+
+/-- **A floating-point value to an integer type.** Rounded to an integer in the mode of
+`.irnd` and "clamped to the destination range by default"; an infinity is the end of the
+range on its side. A NaN is 0, or `1 << (BitWidth(dst) - 1)` where `wideNaN` (the source is
+`.f64` or the destination `.s64` or `.u64`). -/
+def toInteger (d : DataType) (wideNaN : Bool) (m : IntRounding) (v : FVal) : BitVec d.width :=
+  let lo : Int := if d.elem.isSignedInt then -(2 ^ (d.width - 1)) else 0
+  let hi : Int := if d.elem.isSignedInt then 2 ^ (d.width - 1) - 1 else 2 ^ d.width - 1
+  match v with
+  | .nan      => if wideNaN then BitVec.ofNat _ (2 ^ (d.width - 1)) else 0
+  | .inf neg  => BitVec.ofInt _ (if neg then lo else hi)
+  | .zero _   => 0
+  | .finite q => BitVec.ofInt _ (max lo (min hi (m.round q)))
+
+/-- A value rounded to an integer, in the format it came in: a zero keeps the sign of the
+value, and an infinity, a zero and a NaN are themselves. -/
+def toIntegral (m : IntRounding) : FVal → FVal
+  | .finite q => FVal.ofRat (m.round q) (decide (q < 0))
+  | v         => v
+
+/-- **The value of a conversion to a floating-point type** `d`, of the value `v` of the
+source: rounded once in the mode of `.frnd` (`.ftz` on an `.f32` result after rounding, as
+in `roundFtz`), rounded to an integer with `.irnd`, or itself without a rounding modifier;
+then `.ftz` on an `.f32` result and `.sat`. -/
+def floatValue (fmt : FloatFormat) (d : DataType) (rnd : Rounding) (ftz sat : Bool) (v : FVal) :
+    FVal :=
+  let ftz32 := ftz && d == .f32
+  let r := match rnd with
+    | .float m => roundFtz fmt m ftz32 v
+    | .int m   => toIntegral m v
+    | .none    => v
+  let r := if ftz32 then flush fmt r else r
+  if sat then saturate r else r
+
+/-- The value of the result of a form with a floating-point destination, for the bits of its
+source; a NaN stands for whichever NaN the oracle chooses. -/
+def value (f : FloatForm) (x : BitVec f.a.width) : FVal :=
+  match formatOf f.d with
+  | some fmt => floatValue fmt f.d f.rnd f.ftz f.sat (sourceValue f.a f.ftz x)
+  | none     => .nan
+
+/-- The bits of the result of a form with an integer destination, for the bits of its
+source. -/
+def intResult (f : FloatForm) (x : BitVec f.a.width) : BitVec f.d.width :=
+  let m := match f.rnd with
+    | .int m => m
+    | _      => .rzi
+  toInteger f.d (f.a == .f64 || f.d.width == 64) m (sourceValue f.a f.ftz x)
+
+/-- Write a floating-point result to the destination, with the registers the form allows:
+its encoding, or for a NaN an encoding the oracle chooses among the NaNs of the type. -/
+def writeValue (f : FloatForm) (v : FVal) : Prog Eff Unit :=
+  match v, formatOf f.d with
+  | .nan, some _ =>
+    (Sem.choose (.bits f.d.width) fun bits => isNaNBits f.d bits = true).bind fun bits =>
+      Sem.write f.d f.dst bits f.fit
+  | v, some fmt =>
+    match fmt.encode? v with
+    | some n => Sem.write f.d f.dst (BitVec.ofNat _ n) f.fit
+    | none   => Sem.unsupported "a floating-point result the format cannot hold"
+  | _, none => Sem.unsupported "a type that is not a floating-point format"
+
+/-- Write the result for the bits of the source. -/
+def resultFloat (f : FloatForm) (x : BitVec f.a.width) : Prog Eff Unit :=
+  if ints.contains f.d then Sem.write f.d f.dst (intResult f x) f.fit
+  else writeValue f (value f x)
+
+def execFloat (f : FloatForm) : Prog Eff Control :=
+  (Sem.read f.a f.src f.fit).bind fun x => (resultFloat f x).bind fun _ => Prog.pure Control.next
+
+/-- What the decoder accepts is well typed. -/
+theorem typed_of_decodeFloat {i : LInstr} {f : FloatForm} (h : decodeFloat i = .ok f) :
+    f.typed = true :=
+  typed_of_bind_checked h
 
 end Cvt
 

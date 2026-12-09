@@ -130,6 +130,8 @@ inductive Form where
   | clz (f : Clz.Form)
   | bfe (f : Bfe.Form)
   | cvt (f : Cvt.Form)
+  /-- `cvt` with a floating-point type (`.bf16`, `.f16`, `.f32`, `.f64`) among its two. -/
+  | cvtFloat (f : Cvt.FloatForm)
   | szext (f : Szext.Form)
   | bar (f : Bar.Form)
   | barMore (f : Bar.More)
@@ -205,6 +207,7 @@ def Form.typed : Form → Bool
   | .clz f => f.typed
   | .bfe f => f.typed
   | .cvt f => f.typed
+  | .cvtFloat f => f.typed
   | .szext f => f.typed
   | .bar f => f.typed
   | .barMore f => f.typed
@@ -319,7 +322,8 @@ theorem typed_of_decodeSt {cfg : Config} {i : LInstr} {f : Form} (h : decodeSt c
 /-- **The table of the decoder**: one line for each instruction that is defined. The
 decoder takes the first line that claims an instruction, so where two lines can claim the
 same one, the narrower stands first: `add` with a floating-point type, and `add.cc`,
-before integer `add`; `sub` with a floating-point type, and `sub.cc`, before integer `sub`; `fma.f32x2` before the other `fma`. Integer `mul` claims no `mul` that
+before integer `add`; `cvt` with a floating-point type of the first two lines of its syntax
+(`Cvt.claimsFloat`) before the other `cvt`; `sub` with a floating-point type, and `sub.cc`, before integer `sub`; `fma.f32x2` before the other `fma`. Integer `mul` claims no `mul` that
 floating-point or half-precision `mul` claims (`MulInt.claims`), so its line can stand in
 the place of its section, before theirs. Integer `div` claims no `div` that names a
 floating-point type and no integer type (`DivInt.claims`), which is floating-point `div`;
@@ -399,6 +403,8 @@ def entries : List Entry :=
     ⟨(·.opcode == "st"), decodeSt, fun _ _ _ h => typed_of_decodeSt h⟩,
     .ofCfg (·.opcode == "discard") Discard.decode .discard
       (fun h => Discard.typed_of_decode h),
+    .of (fun i => i.opcode == "cvt" && Cvt.claimsFloat i) Cvt.decodeFloat .cvtFloat
+      (fun h => Cvt.typed_of_decodeFloat h),
     .of (·.opcode == "cvt") Cvt.decode .cvt (fun h => Cvt.typed_of_decode h),
     .ofCfg CpAsync.claims CpAsync.decode .cp (fun h => CpAsync.typed_of_decode h),
     -- 9.7.14: control flow.
@@ -469,6 +475,7 @@ def features : Form → List Feature
   | .clz f => Clz.features f
   | .bfe f => Bfe.features f
   | .cvt f => Cvt.features f
+  | .cvtFloat f => Cvt.featuresFloat f
   | .szext f => Szext.features f
   | .bar f => Bar.features f
   | .barMore f => Bar.featuresMore f
@@ -542,6 +549,7 @@ def exec : Form → Prog Eff Control
   | .clz f => Clz.exec f
   | .bfe f => Bfe.exec f
   | .cvt f => Cvt.exec f
+  | .cvtFloat f => Cvt.execFloat f
   | .szext f => Szext.exec f
   | .bar f => Bar.exec f
   | .barMore f => Bar.execMore f

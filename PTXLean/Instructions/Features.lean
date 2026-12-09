@@ -149,6 +149,11 @@ def named : List (Feature × Availability) :=
    (Mbarrier.relaxedFeature, [since 8 6 (.atLeast 90)]),
    (Mbarrier.txFeature, [since 8 0 (.atLeast 90)]),
    (Discard.feature, [since 7 4 (.atLeast 80)]),
+   -- conversion
+   (Cvt.bf16FromF32Feature, [since 7 0 (.atLeast 80)]),
+   (Cvt.f32FromBf16Feature, [since 7 1 (.atLeast 80)]),
+   (Cvt.bf16Feature, [since 7 8 (.atLeast 90)]),
+   (Cvt.ftzBf16Feature, [since 7 8 (.atLeast 90)]),
    (Stack.feature, [since 7 3 (.atLeast 52)]),
    (Activemask.feature, [since 6 2 (.atLeast 30)]),
    (Fence.membarFeature, [since 1 4]),
