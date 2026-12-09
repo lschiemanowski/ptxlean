@@ -49,7 +49,8 @@ The grid, for each of the four forms (`.hi` and `.lo` by `.u32` and `.s32`):
   faults of the device there, `docs/deviations.md`, D20 and D26); the destination as a
   source; one register as both sources.
 
-`main` prints the number of cases. A register operand is loaded from memory, and a
+The last line `main` prints is the number of cases, of those with 24-bit values and of
+those with a source beyond them. A register operand is loaded from memory, and a
 component through a scalar register and a `mov`, so that the assembler does not know its
 value; a constant it knows, and with `-O3` it may fold the instruction.
 
@@ -369,7 +370,9 @@ def main():
         for n in sorted(set(DEVIATES) - used):
             print(f"FAIL  {n}: listed as a deviation, and not a case")
             fail = 1
-    print(f"{len(CASES)} cases ({opt}): {n24} with 24-bit values, {nwide} with a source beyond 24 bits")
+    if "--record" not in sys.argv:
+        print(("FAIL" if fail else "ok  ") + f"  {len(CASES)} cases ({opt}): {n24} with 24-bit values, "
+              f"{nwide} with a source beyond 24 bits")
     return fail
 
 
