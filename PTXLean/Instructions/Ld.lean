@@ -96,12 +96,28 @@ qualifiers: `ptxas` takes an L2 eviction priority together with a cache operator
 of 256 bits (`ld.global.L2::evict_last.ca.v8.u32`), where the syntax has the cache
 operator on one line and the eviction priorities on another (`units/9.7.10.8.marks`); and
 registers wider than the type with an L2 eviction priority, where the section asks for
-"vector of 8 registers with type specified with .type". Stricter for the address:
-`ptxas` takes a cache hint, a prefetch size, `.mmio` and `.relaxed` or `.acquire` on a
-generic address formed from a variable whose space the qualifier rules out (`[s]` of a
-`.shared` `s` with `.L2::cache_hint`, "only supported ... for generic addressing where the
-address points to the .global state space"; `Quals.genericTo`), and a constant address
-outside the unsigned 32-bit range (`[-4]`, `[4294967296]` with `.local`).
+"vector of 8 registers with type specified with .type" (asked before what is not defined
+of the list). Stricter for the address: `ptxas` takes a cache hint, a prefetch size,
+`.mmio`, an eviction priority, a load of 256 bits, and `.relaxed` or `.acquire`, on a
+generic address that is the name of a variable whose space the qualifier rules out (`[s]`
+of a `.shared` `s` with `.L2::cache_hint`, "only supported ... for generic addressing
+where the address points to the .global state space"; `Quals.genericTo`). The rule is on
+the name: with an offset, `[s+4]`, which `ptxas` takes too, the sum can be an address of
+another space, which the decoder does not know, and the form is left to what is not
+defined of it. And a constant address outside the unsigned 32-bit range (`[-4]`,
+`[4294967296]` with `.local`).
+
+**The order of the modifiers** is that of the syntax lines (`Quals.place`): the
+synchronization (`.weak`, `.volatile`, `.mmio`, then `.relaxed` or `.acquire` with their
+scope, as in `ld.relaxed.scope` and `ld.mmio.sem.sys`), the state space, the cache operator,
+`.nc` (9.7.10.9), the L1 and the L2 eviction priority, the cache hint, the prefetch size,
+the vector size, the type, and `.proxy::readonly` after it. Each line of 9.7.10.8 and
+9.7.10.9 is a part of this order, and a spelling out of it is invalid. `ptxas` takes any
+order (`ld.u32.global`, `ld.ca.global.u32`, `ld.global.nc.ca.u32`), and so do the examples
+of the section, which write the state space before the synchronization
+(`ld.global.relaxed.gpu.u32`, `ld.local.volatile.u32`, `ld.global.mmio.relaxed.sys.u32`):
+the decoder follows the lines (`STRICTER` in `units/9.7.10.8.marks`). The same order is
+asked of `st`, whose lines are parts of it too.
 `.param::func` in a kernel, which `ptxas` rejects, is not defined here: the decoder does
 not see in which function it stands.
 
@@ -224,6 +240,13 @@ def vecDests (t : DataType) (n : Nat) (sink : Bool := false) :
     else .ok as
   | _ => invalid "ld: a vector is expected as destination"
 
+/-- The registers of a vector destination have the type itself, not a wider one: the bit
+bucket, or registers the ordinary rule takes. Another operand is left to `vecDests`. -/
+def exactDests (t : DataType) : LOperand → Bool
+  | .atom (.reg r none) => r.type.len == 1 || Fit.exact.accepts t r.type.base
+  | .braces as          => as.all fun a => a == .bucket || !isRegister a || Sem.canWrite t a
+  | _                   => true
+
 /-- Which vector form an instruction is, if it is one that is defined: `n` elements, the
 data operand `d`, the address `addr`. -/
 def parseVec (cfg : Config) (q : Quals) (n : Nat) (d : LOperand) (p : Addr.Parsed) :
@@ -236,13 +259,13 @@ def parseVec (cfg : Config) (q : Quals) (n : Nat) (d : LOperand) (p : Addr.Parse
     -- for an element that is not read.
     if !(q.space == none || q.space == some .global) then
       invalid "ld: a load of 256 bits is from global memory"
-    else (vecDests q.type n true d).bind fun dsts =>
-      -- "Qualifier .level2::eviction_priority is supported if: .vec is .v8 and .type is
-      -- .b32 ... AND Operand d is vector of 8 registers with type specified with .type":
-      -- not wider, where `ptxas` takes wider registers.
-      if q.evict2 && !dsts.all (fun x => x == .bucket || Sem.canWrite q.type x) then
-        invalid "ld: with an L2 eviction priority the registers have the type of the instruction"
-      else unsupported "ld: a load of 256 bits"
+    -- "Qualifier .level2::eviction_priority is supported if: .vec is .v8 and .type is
+    -- .b32 ... AND Operand d is vector of 8 registers with type specified with .type": not
+    -- wider, where `ptxas` takes wider registers. Asked before what is not defined of the
+    -- list (a 128-bit register in it).
+    else if q.evict2 && !exactDests q.type d then
+      invalid "ld: with an L2 eviction priority the registers have the type of the instruction"
+    else (vecDests q.type n true d).bind fun _ => unsupported "ld: a load of 256 bits"
   else if bits > 128 then invalid "ld: a vector of more than 128 bits"
   else
     (vecDests q.type n false d).bind fun dsts =>
@@ -265,11 +288,14 @@ def parse (cfg : Config) (i : LInstr) : Except DecodeError (Form ⊕ VecForm) :=
       (Addr.of a).bind fun p =>
         if !p.goesWith q.space then
           invalid "ld: the state space does not go with the address"
-        -- A generic address formed from a variable is of the variable's space, which the
-        -- qualifiers can rule out: a cache hint with a `.shared` variable (`ptxas` takes it).
-        else if q.space.isNone && (match p.target with
-            | .var v => !q.genericTo.contains v.space
-            | _      => false) then
+        -- A generic address formed from the name of a variable is of the variable's space,
+        -- which the qualifiers can rule out: a cache hint with a `.shared` variable
+        -- (`ptxas` takes it). The rule is on the name: with an offset the sum can be an
+        -- address of another space, which the decoder does not know, and the form is left
+        -- to what is not defined of it (`ptxas` takes `[s+4]` as well).
+        else if q.space.isNone && (match p.target, p.addr? with
+            | .var v, some (.var _ x) => x == 0 && !q.genericTo.contains v.space
+            | _, _                    => false) then
           invalid "ld: the qualifiers do not go with the state space of the variable"
         -- `ptxas`: "Program uses 32-bit address ... conflicting with .address_size 64".
         else if cfg.addressSize == .a64 && !p.wide q.space then

@@ -57,7 +57,8 @@ An offset is a signed 32-bit number (6.4.1). `ptxas` also takes a larger one; th
 decoder follows the spec. So does a constant address, "unsigned, 32-bit": `ptxas` takes
 `[-4]` and `[4294967296]` with `.local`, which are invalid here.
 
-**Qualifiers.** Defined are the plain accesses: `.weak` or nothing, one state space or
+**Qualifiers.** They stand in the order of the syntax lines of `ld`, `ld.global.nc` and
+`st` (`Quals.place`), which `ptxas` does not ask. Defined are the plain accesses: `.weak` or nothing, one state space or
 none, a vector size or none, and a type. Valid but not defined: the other synchronizations
 (`.volatile`, `.relaxed`, `.acquire`, `.release`, `.mmio`) with their scopes, cache
 operators and hints, and `.param::func`. `.shared::cluster` is recorded (`Quals.cluster`):
@@ -361,7 +362,8 @@ structure Quals where
   evict2 : Bool := false
   /-- The state spaces a generic address may be of, where the qualifiers say so:
   `.L2::cache_hint` and a prefetch size ("generic addressing where the address points to
-  the .global state space"), `.mmio` (the same), `.relaxed` and `.acquire` (`.global`,
+  the .global state space"), `.mmio` and an access of 256 bits (the same), an eviction
+  priority (global memory only, as `ptxas` has it for a named space), `.relaxed` and `.acquire` (`.global`,
   `.shared`), `.volatile` (`.global`, `.shared`, `.local`), `.proxy::readonly` (`.global`,
   `.const`). An instruction that names no space and a variable checks it against this. -/
   genericTo : List StateSpace := [.global, .shared, .local, .const, .param]
@@ -376,6 +378,33 @@ def isPolicy : LOperand → Bool
   | .atom (.reg r none) => Addr.isPointer r && r.type.base.width == 64
   | .atom (.imm c)      => c.int?.isSome
   | _                   => false
+
+/-- The place of a modifier in the syntax lines of `ld` (9.7.10.8), `ld.global.nc`
+(9.7.10.9) and `st` (9.7.10.11): `.weak`, `.volatile` or `.mmio` first; then `.relaxed`,
+`.acquire` or `.release` (after `.mmio` in `ld.mmio.sem.sys`, first in `ld.relaxed.scope`);
+the scope; the state space; the cache operator; `.nc`; the L1 and then the L2 eviction
+priority; `.L2::cache_hint`; the prefetch size; the vector size; the type; and
+`.proxy::readonly` after it (`ld{.ss}.type.proxy::readonly`). Every line of the three
+sections is a part of this one order. Anything else is taken for the type. -/
+def Quals.place (store : Bool) (m : String) : Nat :=
+  if m == "weak" || m == "volatile" || m == "mmio" then 0
+  else if orders.contains m then 1
+  else if scopes.contains m then 2
+  else if (spaceNames.lookup m).isSome then 3
+  else if (if store then storeCache else loadCache).contains m then 4
+  else if m == "nc" then 5
+  else if l1Hints.contains m then 6
+  else if l2Hints.contains m then 7
+  else if m == "L2::cache_hint" then 8
+  else if prefetchSizes.contains m then 9
+  else if vecSizes.contains m then 10
+  else if m == "proxy::readonly" then 12
+  else 11
+
+/-- Each place after the one before it. -/
+def ascending : List Nat → Bool
+  | a :: b :: rest => decide (a < b) && ascending (b :: rest)
+  | _              => true
 
 /-- Read the modifiers of `ld` (`store` false) or `st` (`store` true). A combination that
 is not PTX is invalid; one that is PTX and not a plain access is recorded in `other`. -/
@@ -405,6 +434,9 @@ def Quals.of (store : Bool) (mods : List String) : Except DecodeError Quals :=
       (mods.filter (· == "mmio")).length > 1 || (mods.filter (· == "nc")).length > 1 ||
       (mods.filter (· == "proxy::readonly")).length > 1 then
     invalid "a qualifier twice"
+  -- The modifiers in the order of the syntax lines (`Quals.place`); `ptxas` takes others.
+  else if !ascending (mods.map (Quals.place store)) then
+    invalid "the qualifiers are not in the order of the syntax"
   else if !weak.isEmpty && (!order.isEmpty || mmio) then invalid "one synchronization is expected"
   else if order.contains (if store then "acquire" else "release") then
     invalid "a synchronization that does not go with this instruction"
@@ -476,7 +508,11 @@ def Quals.of (store : Bool) (mods : List String) : Except DecodeError Quals :=
                   let keep (c : Bool) (ok : List StateSpace) (l : List StateSpace) :=
                     if c then l.filter ok.contains else l
                   [StateSpace.global, .shared, .local, .const, .param]
-                  |> keep (policy || !prefetch.isEmpty || mmio) [.global]
+                  |> keep (policy || !prefetch.isEmpty || mmio || evict) [.global]
+                  -- The loads and stores of 256 bits: "State space is .global or with
+                  -- generic addressing where address points to .global state space".
+                  |> keep ((vec == ["v8"] && t.width == 32) || (vec == ["v4"] && t.width == 64))
+                      [.global]
                   |> keep (order.any (fun o => o == "relaxed" || o == "acquire")) [.global, .shared]
                   |> keep (order.contains "volatile") [.global, .shared, .local]
                   |> keep proxy [.global, .const] }

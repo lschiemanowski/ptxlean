@@ -12,8 +12,9 @@ definition = PTXLean/Instructions/Ld.lean
 shares     = PTXLean/Instructions/Address.lean
 tests      = Tests/Instructions/Ld.lean Tests/Instructions/LdAddr.lean
 probes     = scripts/probes/ld-addr.py scripts/probes/ld-cluster-named.py
-# The example of `ld.shared::cluster` through a 32-bit register, which said not defined.
-corrects   = Tests/Instructions/Cluster.lean
+# The example of `ld.shared::cluster` through a 32-bit register, which said not defined; and
+# one of `st` whose modifiers are out of the order of the syntax lines (Quals.of, review 2).
+corrects   = Tests/Instructions/Cluster.lean Tests/Instructions/St.lean
 # The loads of the random programs (`genLd`, `genLdVec`, `genMovAddr`, `genAddr32`): each
 # state space that the programs name, a generic address, each type, the vectors, a guard;
 # and through a 32-bit address register `%maw`, filled by `mov` of a 32-bit type or by

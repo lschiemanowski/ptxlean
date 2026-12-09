@@ -359,9 +359,9 @@ example : verdict (ins "st" ["global", "L2::cache_hint", "v2", "u32"] [.brackets
 -- st-shared-L2-cache-hint-u32-at-s-r-d
 example : verdict (ins "st" ["shared", "L2::cache_hint", "u32"] [.brackets [.atom (.ident "s")], .atom (.ident "%r"), .atom (.ident "%d")])
     = .invalid := by decide +kernel
--- st-global-L2-cache-hint-L1-evict-last-u32-at-g-r-d: PART
+-- st-global-L2-cache-hint-L1-evict-last-u32-at-g-r-d: STRICTER: not in the order of the syntax lines, which `ptxas` takes
 example : verdict (ins "st" ["global", "L2::cache_hint", "L1::evict_last", "u32"] [.brackets [.atom (.ident "g")], .atom (.ident "%r"), .atom (.ident "%d")])
-    = .undefined := by decide +kernel
+    = .invalid := by decide +kernel
 -- st-global-L1-evict-last-u32-at-g-r: PART
 example : verdict (ins "st" ["global", "L1::evict_last", "u32"] [.brackets [.atom (.ident "g")], .atom (.ident "%r")])
     = .undefined := by decide +kernel

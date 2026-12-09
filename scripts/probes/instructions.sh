@@ -3451,12 +3451,12 @@ probe ld-global-L2-cache-hint-u32-p-at-g-d err 'ld.global.L2::cache_hint.u32 %p,
 # PART
 probe ld-global-L2-cache-hint-v2-u32-list-r-r2-at-g-d ok 'ld.global.L2::cache_hint.v2.u32 {%r, %r2}, [g], %d;'
 probe ld-global-L2-cache-hint-v2-u32-list-r-p-at-g-d err 'ld.global.L2::cache_hint.v2.u32 {%r, %p}, [g], %d;'
-# PART
+# STRICTER: not in the order of the syntax lines
 probe ld-global-L2-cache-hint-L1-evict-last-u32-r-at-g-d ok 'ld.global.L2::cache_hint.L1::evict_last.u32 %r, [g], %d;'
 probe ld-global-L2-cache-hint-L2-evict-last-u32-r-at-g-d err 'ld.global.L2::cache_hint.L2::evict_last.u32 %r, [g], %d;'
 # PART
 probe ld-global-L2-cache-hint-L2-64B-u32-r-at-g-d ok 'ld.global.L2::cache_hint.L2::64B.u32 %r, [g], %d;'
-# PART
+# STRICTER: not in the order of the syntax lines
 probe ld-global-L2-cache-hint-ca-u32-r-at-g-d ok 'ld.global.L2::cache_hint.ca.u32 %r, [g], %d;'
 # PART
 probe ld-relaxed-gpu-global-L2-cache-hint-u32-r-at-g-d ok 'ld.relaxed.gpu.global.L2::cache_hint.u32 %r, [g], %d;'
@@ -3529,7 +3529,7 @@ probe ld-const-ca-u32-r-at-c ok 'ld.const.ca.u32 %r, [c];'
 probe ld-ca-u32-r-at-g ok 'ld.ca.u32 %r, [g];'
 # PART
 probe ld-weak-global-ca-u32-r-at-g ok 'ld.weak.global.ca.u32 %r, [g];'
-# PART
+# STRICTER: not in the order of the syntax lines
 probe ld-global-nc-ca-u32-r-at-g ok 'ld.global.nc.ca.u32 %r, [g];'
 probe ld-global-nc-lu-u32-r-at-g err 'ld.global.nc.lu.u32 %r, [g];'
 # PART
@@ -3622,7 +3622,7 @@ probe st-global-L2-cache-hint-u32-at-g-p-d err 'st.global.L2::cache_hint.u32 [g]
 # PART
 probe st-global-L2-cache-hint-v2-u32-at-g-list-r-r2-d ok 'st.global.L2::cache_hint.v2.u32 [g], {%r, %r2}, %d;'
 probe st-shared-L2-cache-hint-u32-at-s-r-d err 'st.shared.L2::cache_hint.u32 [s], %r, %d;'
-# PART
+# STRICTER: not in the order of the syntax lines
 probe st-global-L2-cache-hint-L1-evict-last-u32-at-g-r-d ok 'st.global.L2::cache_hint.L1::evict_last.u32 [g], %r, %d;'
 # PART
 probe st-global-L1-evict-last-u32-at-g-r ok 'st.global.L1::evict_last.u32 [g], %r;'
@@ -7762,6 +7762,34 @@ probe ld-relaxed-generic-local-var             ok  'ld.relaxed.cta.u32 %r, [l];'
 probe ld-mmio-generic-shared-var               ok  'ld.mmio.relaxed.sys.u32 %r, [s];'
 # STRICTER: a cache hint with a `.shared` variable; with `ptxas -O0` it fails with an internal error (C7907)
 probe ld-relaxed-cache-hint-b128-shared-var    ok  'ld.relaxed.cta.L1::no_allocate.L2::cache_hint.b128 %q, [s], %d;'
+# STRICTER
+probe ld-type-first                            ok  'ld.u32.global %r, [%d];'
+# STRICTER
+probe ld-cop-before-space                      ok  'ld.ca.global.u32 %r, [%d];'
+# STRICTER
+probe ld-vector-before-cop                     ok  'ld.global.v4.ca.u32 %v, [%d];'
+# STRICTER
+probe ld-prefetch-after-type                   ok  'ld.global.v4.u32.L2::64B %v, [%d];'
+# STRICTER
+probe ld-space-before-relaxed                  ok  'ld.global.relaxed.gpu.u32 %r, [%d];'
+# PART
+probe ld-relaxed-before-space                  ok  'ld.relaxed.gpu.global.u32 %r, [%d];'
+# STRICTER
+probe ld-space-before-volatile                 ok  'ld.local.volatile.u32 %r, [%d];'
+# STRICTER
+probe ld-space-before-mmio                     ok  'ld.global.mmio.relaxed.sys.u32 %r, [%d];'
+# PART
+probe ld-mmio-in-order                         ok  'ld.mmio.relaxed.sys.global.u32 %r, [%d];'
+# STRICTER
+probe ld-v4-u64-generic-shared-var             ok  'ld.v4.u64 {%d, %d, %d, %d}, [s];'
+# PART
+probe ld-v4-u64-generic-shared-var-offset      ok  'ld.v4.u64 {%d, %d, %d, %d}, [s+32];'
+# STRICTER
+probe ld-l1-evict-generic-shared-var           ok  'ld.L1::evict_last.u32 %r, [s];'
+# PART
+probe ld-cache-hint-generic-shared-var-offset  ok  'ld.L2::cache_hint.u32 %r, [s+4], %d;'
+# STRICTER
+probe ld-l2-evict-v4-u64-b128-list             ok  'ld.global.L2::evict_last.v4.u64 {%q, %q, %q, %q}, [%d];'
 probe ld-proxy-readonly-shared                 err 'ld.shared.u32.proxy::readonly %r, [%d];'
 probe ld-proxy-readonly-vector                 err 'ld.global.v2.u32.proxy::readonly %w, [%d];'
 probe ld-proxy-readonly-weak                   err 'ld.weak.global.u32.proxy::readonly %r, [%d];'

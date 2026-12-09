@@ -1152,8 +1152,9 @@ with the device before the form is defined.
   rank 1.
 - **Observed** (2026-12-09, RTX 5090, CUDA 13.2, `ptxas -O0`). The launch fails:
   `cuCtxSynchronize` returns error 715, `CUDA_ERROR_ILLEGAL_INSTRUCTION`, "an illegal
-  instruction was encountered"; the same for `[s+-16777216]` in the CTA of rank 1. The
-  control: `ld.shared::cluster.u64 %y, [%so]` with the same address in a register reads
+  instruction was encountered"; the same for `[s+-16777216]` in the CTA of rank 1. Each
+  fails in a launch of its own, the other rank loading through a register; and both in one
+  launch. The control: `ld.shared::cluster.u64 %y, [%so]` with the same address in a register reads
   the other CTA's `s` (101 and 100), and `[s+0]`, `[s+8]` read the CTA's own words.
   `st.shared::cluster` to `[s+16777216]` fails in the same way (an observation, for the
   unit of `st`).

@@ -17,6 +17,8 @@ load. Each kernel is assembled by `ptxas -O0` and run on the local GPU.
 * `named, the other`: `ld.shared::cluster.u64 %y, [s+16777216]` in rank 0 and
   `[s+-16777216]` in rank 1: the launch fails; `cuCtxSynchronize` returns error 715,
   `CUDA_ERROR_ILLEGAL_INSTRUCTION`, "an illegal instruction was encountered" (`RECORDED`). The model refuses exactly this (`Ld.execCluster`): D29;
+* `named in rank 0 only`, `named in rank 1 only`: each of the two in a launch of its own,
+  the other rank loading through the register: each fails in the same way;
 * `register, the other`: the same addresses in a register, `ld.shared::cluster.u64 %y,
   [%so]`: each CTA reads the other's `s`, as the text says (the control);
 * `named, its own`: `ld.shared::cluster.u64 %y, [s+0]` and `[s+8]` after a store of the
@@ -75,6 +77,11 @@ TESTS = {
     "named, the other": " @%p ld.shared::cluster.u64 %y, [s+16777216];\n"
                         " @!%p ld.shared::cluster.u64 %y, [s+-16777216];\n",
     "register, the other": " ld.shared::cluster.u64 %y, [%so];\n",
+    # Each rank alone with the name, the other with the register.
+    "named in rank 0 only": " @%p ld.shared::cluster.u64 %y, [s+16777216];\n"
+                            " @!%p ld.shared::cluster.u64 %y, [%so];\n",
+    "named in rank 1 only": " @%p ld.shared::cluster.u64 %y, [%so];\n"
+                            " @!%p ld.shared::cluster.u64 %y, [s+-16777216];\n",
     "named, its own": " ld.shared::cluster.u64 %y, [s+0];\n ld.shared::cluster.u64 %z, [s+8];\n",
     "named store, the other": " @%p st.shared::cluster.u64 [s+16777216], %x;\n"
                               " @!%p st.shared::cluster.u64 [s+-16777216], %x;\n",
@@ -106,6 +113,10 @@ def main():
         ("named, the other: the launch fails at cuCtxSynchronize with " + RECORDED,
          got["named, the other"][0] == "failed" and "cuCtxSynchronize" in got["named, the other"][1]
          and RECORDED in got["named, the other"][1]),
+        ("named in rank 0 only: [s+16777216] in rank 0, a register in rank 1: the launch fails with " + RECORDED,
+         got["named in rank 0 only"][0] == "failed" and RECORDED in got["named in rank 0 only"][1]),
+        ("named in rank 1 only: [s+-16777216] in rank 1, a register in rank 0: the launch fails with " + RECORDED,
+         got["named in rank 1 only"][0] == "failed" and RECORDED in got["named in rank 1 only"][1]),
         ("register, the other: each CTA reads the other's s (101 in rank 0, 100 in rank 1)",
          got["register, the other"] == ("ok", [101, 150, 100, 151])),
         ("named, its own: [s+0] and [s+8] read the CTA's own words",
