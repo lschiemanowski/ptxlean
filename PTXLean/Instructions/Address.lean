@@ -12,49 +12,59 @@ stands for its place in the state space it is declared in, which the kernel know
 register holds a byte address: a generic one if the instruction names no state space,
 otherwise an offset in the space it names. Offsets are added modulo `2^64`.
 
-**An address register of less than 64 bits, for an instruction to opt into.** "Addresses
-are zero-extended to the specified width as needed, and truncated if the register width
-exceeds the state space address width for the target architecture" (6.4.1). A register of
-32, 16 or 8 bits is parsed: `Parsed.bits` is its width, and `Parsed.narrow?` the address
-(`Addr.narrow`), which `Addr.eval` reads extended with zeros to 64 bits; the offset is added modulo `2^64`,
-and where the instruction names a space other than global memory the memory cuts the sum to
-the width of an address of the space (`Windows.route`). `Parsed.get` refuses such a
-register, as before (`unsupported`, "an address register that is not 64 bits wide"); an
-instruction that defines it asks with `Parsed.getNarrow` instead. `ld` does (unit
-9.7.10.8); the other instructions that use this file do not yet.
+**An address register of 32 bits, for an instruction to opt into.** "Addresses are
+zero-extended to the specified width as needed, and truncated if the register width exceeds
+the state space address width for the target architecture" (6.4.1). A register of 32, 16
+or 8 bits is parsed: `Parsed.bits` is its width, and `Parsed.narrow?` the address
+(`Addr.narrow`), which `Addr.eval` reads extended with zeros to 64 bits; the offset is
+added modulo `2^64`, and where the instruction names a space other than global memory the
+memory cuts the sum to the width of an address of the space (`Windows.route`). `Parsed.get`
+refuses all of them, as before (`unsupported`, "an address register that is not 64 bits
+wide"); an instruction that defines the register of 32 bits asks with `Parsed.getNarrow`
+instead, which takes 32 bits and refuses 16 and 8 for every instruction: the device does
+not do what 6.4.1 says with them (`docs/deviations.md`, D31: `ptxas` keeps only that many
+bits of the offset, and the address is the whole machine register, also where an earlier
+`cvt` left bits above the narrow value). So an instruction that opts in has nothing to add
+for 16 and 8 bits. `ld` opts in (unit 9.7.10.8); the other instructions that use this file
+do not yet.
 
 What a later unit checks before it opts in, for its own instruction, since `ptxas` differs
 between them: which widths `ptxas` takes with each state space and with a generic address
 (`Parsed.wide` is the rule of `ld`: no register of 32 bits with global memory or a generic
 address under 64-bit addressing, "Program uses 32-bit address ... which is conflicting with
 .address_size 64"; `ptxas` takes 16 and 8 bits there for `ld`, `st`, `atom` and
-`mbarrier`, takes 32 bits for the global source of `cp.async` and `cp.async.bulk` and the generic
-address of `cp.async.mbarrier.arrive`, rejects 16 and 8 bits for the latter, and rejects every
-narrower register for `discard`: the observations of `scripts/probes/ld-addr.py`); and what
-the device does with it, as `scripts/probes/ld-addr.py` shows for `ld`. On an RTX 5090, with
-registers of `.u32`, `.s32`, `.b32`, `.u16`, `.s16` and `.u8` that a `mov` of 32 bits
-filled, a load naming `.shared`, `.shared::cta`, `.shared::cluster`, `.local` or `.const`
-reads the variable; a `.s16` register whose top bit is set is extended with zeros, not with
-the sign; a sum that carries out of 32 bits wraps there, which the width of the space (32
-bits on this device) gives either way; and one that carries out of 16 bits does not wrap
-there: `[h+1032]` with `h = 0xfff8` is past the shared memory, and the launch fails.
+`mbarrier`, takes 32 bits for the global source of `cp.async` and `cp.async.bulk` and the
+generic address of `cp.async.mbarrier.arrive`, rejects 16 and 8 bits for the latter, and
+rejects every narrower register for `discard`: the observations of
+`scripts/probes/ld-addr.py`); and what the device does with it, as
+`scripts/probes/ld-addr.py` shows for `ld`. On an RTX 5090, with registers of `.u32`,
+`.s32` and `.b32` that a `mov` of 32 bits filled, a load naming `.shared`, `.shared::cta`,
+`.shared::cluster`, `.local` or `.const` reads the variable; a sum that carries out of 32
+bits wraps there, which the width of the space (32 bits on this device) gives either way;
+an offset with bits above 8 and 16 is added whole, and a register that `cvt.u32.u64` or a
+wrapping `add.u32` wrote is the value.
 
 Not defined: a constant address, which goes with `.local` only, as `ptxas` has it; an
-array element `var[i]` (6.4.2), with an integer or a register as index; a register of less
-than 64 bits, for an instruction that does not ask for it; and 32-bit addressing. A
-register of more than 64 bits is not an address ("128-bit addresses are not supported").
-An operand that is not defined does not hide an instruction that is not PTX: `Addr.of` says what the operand names (`Parsed.target`), the
-instruction tests with that everything that makes it invalid, and asks for the address
-last (`Parsed.get`).
+array element `var[i]` (6.4.2), with an integer or a register as index, also of a variable
+that is not an array, which `ptxas` rejects (`pbuf[0]` of a scalar `pbuf`): a variable
+reference carries no type, so the decoder does not see whether the variable is an
+array; a register of 32 bits, for an instruction that does not ask for it; a register of
+16 or 8 bits (D31); and 32-bit addressing. A register of more than 64 bits is not an
+address ("128-bit addresses are not supported"). An operand that is not defined does not
+hide an instruction that is not PTX: `Addr.of` says what the operand names
+(`Parsed.target`), the instruction tests with that everything that makes it invalid, and
+asks for the address last (`Parsed.get`).
 
 The state space of the instruction must match that of a variable it names (6.4.1; a
 static error in `ptxas`). An instruction without a state space takes a `.global`,
 `.shared` or `.local` variable, not a `.const` or `.param` one.
 
 An offset is a signed 32-bit number (6.4.1). `ptxas` also takes a larger one; the
-decoder follows the spec.
+decoder follows the spec. So does a constant address, "unsigned, 32-bit": `ptxas` takes
+`[-4]` and `[4294967296]` with `.local`, which are invalid here.
 
-**Qualifiers.** Defined are the plain accesses: `.weak` or nothing, one state space or
+**Qualifiers.** They stand in the order of the syntax lines of `ld`, `ld.global.nc` and
+`st` (`Quals.place`), which `ptxas` does not ask. Defined are the plain accesses: `.weak` or nothing, one state space or
 none, a vector size or none, and a type. Valid but not defined: the other synchronizations
 (`.volatile`, `.relaxed`, `.acquire`, `.release`, `.mmio`) with their scopes, cache
 operators and hints, and `.param::func`. `.shared::cluster` is recorded (`Quals.cluster`):
@@ -139,13 +149,16 @@ def Parsed.get (p : Parsed) : Except DecodeError Addr :=
   | some a => .ok a
   | none   => unsupported p.why
 
-/-- The address, a register of less than 64 bits too, extended with zeros: for an
-instruction that defines such a register (`ld`), after it has refused what `ptxas`
-refuses of it (`wide`). -/
+/-- The address, a register of 32 bits too, extended with zeros: for an instruction that
+defines such a register (`ld`), after it has refused what `ptxas` refuses of it (`wide`).
+A register of 16 or 8 bits is not defined: the device does not do what 6.4.1 says
+(`docs/deviations.md`, D31). -/
 def Parsed.getNarrow (p : Parsed) : Except DecodeError Addr :=
   match p.addr?, p.narrow? with
   | some a, _      => .ok a
-  | none,   some a => .ok a
+  | none,   some a =>
+    if p.bits == 32 then .ok a
+    else unsupported "an address register of 16 or 8 bits: ptxas keeps only that many bits of the offset, and the device takes the whole machine register (D31)"
   | none,   none   => unsupported p.why
 
 /-- The operand names a variable. -/
@@ -168,7 +181,8 @@ def Parsed.goesWith (space : Option StateSpace) (p : Parsed) : Bool :=
 `ld`: not a register of 32 bits with global memory or a generic address. The spec extends it
 with zeros; `ptxas` says "Program uses 32-bit address ... which is conflicting with
 .address_size 64" and fails ("32-Bit ABI ... is not supported on sm_90 or higher
-architectures"). It takes a register of 16 or 8 bits there. -/
+architectures"). It takes a register of 16 or 8 bits there, which `getNarrow` refuses
+(D31). -/
 def Parsed.wide (space : Option StateSpace) (p : Parsed) : Bool :=
   !(p.bits == 32 && (space == none || space == some .global))
 
@@ -197,8 +211,13 @@ def of (o : LOperand) : Except DecodeError Parsed :=
   | .brackets [.atom (.reg r none)]   => pointer r 0
   | .brackets [.atom (.regOff r off)] => (offset off).bind (pointer r)
   | .brackets [.atom (.imm c)]        =>
-    if c.int?.isSome then .ok ⟨.imm, none, "a constant address", 64, none⟩
-    else invalid "a constant address that is not an integer"
+    match c.int? with
+    | some (x, signed) =>
+      -- "an immediate absolute byte address (unsigned, 32-bit)" (6.4.1).
+      if (signed && (0 ≤ x.toInt && x.toInt < 2 ^ 32)) || (!signed && x.toNat < 2 ^ 32) then
+        .ok ⟨.imm, none, "a constant address", 64, none⟩
+      else invalid "a constant address outside the unsigned 32-bit range"
+    | none => invalid "a constant address that is not an integer"
   -- "The expression within square brackets is either a constant integer, a register
   -- variable, or a simple register with constant offset expression" (6.4.2).
   | .index (.var v off) idx =>
@@ -208,6 +227,8 @@ def of (o : LOperand) : Except DecodeError Parsed :=
       | .reg r none => isPointer r && r.type.base.width ≤ 64
       | .regOff r c => isPointer r && r.type.base.width ≤ 64 && c.int?.isSome
       | _           => false
+    -- Not defined, also for a variable that is not an array, which `ptxas` rejects: a
+    -- variable reference carries no type, so the decoder does not see whether it is one.
     if off == .s64 0 && index then .ok ⟨.var v, none, "an array element as address", 64, none⟩
     else invalid "an array element: the index is an integer or a register"
   | .index _ _                        => invalid "an array element: a variable is expected"
@@ -346,6 +367,16 @@ structure Quals where
   /-- The space is named as `.shared::cluster`: the address is in the shared memory of the
   cluster, which can be that of another CTA (5.1.7). -/
   cluster : Bool := false
+  /-- An L2 eviction priority is written: the registers of the data have the type of the
+  instruction, and are not wider (9.7.10.8). -/
+  evict2 : Bool := false
+  /-- The state spaces a generic address may be of, where the qualifiers say so:
+  `.L2::cache_hint` and a prefetch size ("generic addressing where the address points to
+  the .global state space"), `.mmio` and an access of 256 bits (the same), an eviction
+  priority (global memory only, as `ptxas` has it for a named space), `.relaxed` and `.acquire` (`.global`,
+  `.shared`), `.volatile` (`.global`, `.shared`, `.local`), `.proxy::readonly` (`.global`,
+  `.const`). An instruction that names no space and a variable checks it against this. -/
+  genericTo : List StateSpace := [.global, .shared, .local, .const, .param]
 deriving DecidableEq, Repr
 
 /-- The instruction says `.shared::cluster`. -/
@@ -357,6 +388,33 @@ def isPolicy : LOperand → Bool
   | .atom (.reg r none) => Addr.isPointer r && r.type.base.width == 64
   | .atom (.imm c)      => c.int?.isSome
   | _                   => false
+
+/-- The place of a modifier in the syntax lines of `ld` (9.7.10.8), `ld.global.nc`
+(9.7.10.9) and `st` (9.7.10.11): `.weak`, `.volatile` or `.mmio` first; then `.relaxed`,
+`.acquire` or `.release` (after `.mmio` in `ld.mmio.sem.sys`, first in `ld.relaxed.scope`);
+the scope; the state space; the cache operator; `.nc`; the L1 and then the L2 eviction
+priority; `.L2::cache_hint`; the prefetch size; the vector size; the type; and
+`.proxy::readonly` after it (`ld{.ss}.type.proxy::readonly`). Every line of the three
+sections is a part of this one order. Anything else is taken for the type. -/
+def Quals.place (store : Bool) (m : String) : Nat :=
+  if m == "weak" || m == "volatile" || m == "mmio" then 0
+  else if orders.contains m then 1
+  else if scopes.contains m then 2
+  else if (spaceNames.lookup m).isSome then 3
+  else if (if store then storeCache else loadCache).contains m then 4
+  else if m == "nc" then 5
+  else if l1Hints.contains m then 6
+  else if l2Hints.contains m then 7
+  else if m == "L2::cache_hint" then 8
+  else if prefetchSizes.contains m then 9
+  else if vecSizes.contains m then 10
+  else if m == "proxy::readonly" then 12
+  else 11
+
+/-- Each place after the one before it. -/
+def ascending : List Nat → Bool
+  | a :: b :: rest => decide (a < b) && ascending (b :: rest)
+  | _              => true
 
 /-- Read the modifiers of `ld` (`store` false) or `st` (`store` true). A combination that
 is not PTX is invalid; one that is PTX and not a plain access is recorded in `other`. -/
@@ -386,6 +444,9 @@ def Quals.of (store : Bool) (mods : List String) : Except DecodeError Quals :=
       (mods.filter (· == "mmio")).length > 1 || (mods.filter (· == "nc")).length > 1 ||
       (mods.filter (· == "proxy::readonly")).length > 1 then
     invalid "a qualifier twice"
+  -- The modifiers in the order of the syntax lines (`Quals.place`); `ptxas` takes others.
+  else if !ascending (mods.map (Quals.place store)) then
+    invalid "the qualifiers are not in the order of the syntax"
   else if !weak.isEmpty && (!order.isEmpty || mmio) then invalid "one synchronization is expected"
   else if order.contains (if store then "acquire" else "release") then
     invalid "a synchronization that does not go with this instruction"
@@ -451,7 +512,20 @@ def Quals.of (store : Bool) (mods : List String) : Except DecodeError Quals :=
                   (if weak.isEmpty then [] else [weakFeature]) ++
                   (if named.isEmpty then [genericFeature] else []),
                 vec := vec.head?.map fun v => if v == "v2" then 2 else if v == "v4" then 4 else 8,
-                other, policy, cluster := named.contains "shared::cluster" }
+                other, policy, cluster := named.contains "shared::cluster",
+                evict2 := !l2.isEmpty,
+                genericTo :=
+                  let keep (c : Bool) (ok : List StateSpace) (l : List StateSpace) :=
+                    if c then l.filter ok.contains else l
+                  [StateSpace.global, .shared, .local, .const, .param]
+                  |> keep (policy || !prefetch.isEmpty || mmio || evict) [.global]
+                  -- The loads and stores of 256 bits: "State space is .global or with
+                  -- generic addressing where address points to .global state space".
+                  |> keep ((vec == ["v8"] && t.width == 32) || (vec == ["v4"] && t.width == 64))
+                      [.global]
+                  |> keep (order.any (fun o => o == "relaxed" || o == "acquire")) [.global, .shared]
+                  |> keep (order.contains "volatile") [.global, .shared, .local]
+                  |> keep proxy [.global, .const] }
     | _ => invalid "one type is expected"
 
 /-! ## What evaluating an address does -/

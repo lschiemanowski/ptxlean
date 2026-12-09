@@ -1141,45 +1141,94 @@ with the device before the form is defined.
   refuse there the address of an element of an array of vectors or of more than one
   dimension, and define the rest with `Ctx.elems`.
 
+### D29. `ld.shared::cluster` from the name of a variable, into another CTA
+
+- **Spec.** "[var+immOff]: a sum of address of addressable variable var containing a byte
+  address plus a constant integer byte offset" (6.4.1); "an address in shared memory can
+  be read and written by any thread in a CTA cluster" (5.1.7), and `ld` with
+  `.shared::cluster` reads at an address of the shared memory of the cluster (9.7.10.8).
+  So in a cluster of two CTAs whose slices of the shared window are 16 MB apart,
+  `ld.shared::cluster.u64 %y, [s+16777216]` in the CTA of rank 0 reads `s` of the CTA of
+  rank 1.
+- **Observed** (2026-12-09, RTX 5090, CUDA 13.2, `ptxas -O0`). The launch fails:
+  `cuCtxSynchronize` returns error 715, `CUDA_ERROR_ILLEGAL_INSTRUCTION`, "an illegal
+  instruction was encountered"; the same for `[s+-16777216]` in the CTA of rank 1. Each
+  fails in a launch of its own, the other rank loading through a register; and both in one
+  launch. The control: `ld.shared::cluster.u64 %y, [%so]` with the same address in a register reads
+  the other CTA's `s` (101 and 100), and `[s+0]`, `[s+8]` read the CTA's own words.
+  `st.shared::cluster` to `[s+16777216]` fails in the same way (an observation, for the
+  unit of `st`).
+- **Reading.** The assembler takes an address formed from the name of a variable as one
+  in the shared memory of the CTA itself, also with `.shared::cluster`.
+- **Not checked.** A named address that leaves the CTA's slice but no CTA of the cluster
+  owns; clusters of more than two CTAs.
+- **Reproduce.** `scripts/probes/ld-cluster-named.py` (and `scripts/probes/cluster.py`,
+  `the other, from the name of its own`).
+- **Core.** Nothing in the core. `ld` with `.shared::cluster` and an address formed from the
+  name of a variable is not defined (`unsupported`) at run time exactly where the address,
+  cut to the width of an address of the space, leaves the slice of the CTA in the shared
+  window (`Ld.ownSlice`, `Windows.keeps`); inside the slice it is defined, and an address
+  in a register is not affected. `st` is not changed by this unit; it is for the unit of
+  `st` to do the same.
+
 ### D31. An address register of 16 or 8 bits
 
-- **Spec.** "[reg]: an integer or bit-size type register reg containing a byte address";
-  "[reg+immOff]: a sum of register reg containing a byte address plus a constant integer
-  byte offset (signed, 32-bit)"; "Addresses are zero-extended to the specified width as
-  needed" (6.4.1). A `.u16` register holds 16 bits and a `.u8` register 8 (`cvt.u16.u32`
-  and `cvt.u8.u32` cut the value, 9.7.10.24); the address is that value extended with
-  zeros, plus the offset.
-- **Observed** (2026-12-09, `ptxas -O0`, CUDA 13.2, RTX 5090), with `st` and `ld`:
-  - the offset of an 8-bit register is cut to its low 8 bits: with `%c` = 0, read from
-    memory, `st.shared.u32 [%c+1024]` stores at shared address 0 and not at 0x400, and
-    `ld.shared.u64 [%c+1024]` does not read 0x400; `ptxas` writes `IADD R0, R0, 0x0` there,
-    and `IADD R0, R0, 0x64` for `+1124` (`0x464` with a 16-bit register);
-  - the address is the whole hardware register, not the narrow value: after
-    `cvt.u8.u32 %c, r` with `r` = 0x408, `cvt.u32.u8` of `%c` gives 8, and
-    `st.shared.u32 [%c]` stores at 0x408; after `cvt.u16.u32 %h, r` with `r` = 0x10408
-    (`%h` holds 0x408), `st.shared.u32 [%h]` goes to 0x10408, past the shared memory, and
-    the launch fails.
-  Where the hardware register holds nothing above the narrow value and an 8-bit offset is
-  below 256, the address is the one the text gives (`.u16` and `.s16` registers that
-  `cvt` filled from a 32-bit address below `2^16`, a `.u16` register with a sum that
-  carries out of 16 bits into local memory).
-- **Reading.** The assembler keeps a narrow register in a 32-bit hardware register without
-  clearing the bits above it, uses that register as the address, and for 8 bits folds the
-  offset into an 8-bit immediate.
-- **Not affected: a register of 32 bits**, a whole machine register. Checked with `st` in
-  `.shared` and `.local`: an offset with bits above 8 and above 16 set (`[r+0x12350]`, which
-  `ptxas` adds in full), and registers that `cvt.u32.u64` of a value with high bits, an
-  `add.u32` that wraps and a `shl.b32` that shifts a set bit out wrote
-  (`scripts/probes/st-addr.py`, `32-bit registers that wider operations wrote`).
-- **Not checked.** Other ways of writing a narrow register than `cvt`, `mov` of a constant
-  and a load; `atom`, `mbarrier` and the other instructions with an address operand.
-- **Reproduce.** `scripts/probes/st-addr.py`, the lines `deviation:` (and `device:` for the
-  cases that agree).
-- **Core.** `st` through a register of 16 or 8 bits is not defined (`unsupported`), in
-  every state space: whether the hardware register holds more than the narrow value
-  depends on how it was written, which the instruction does not see. A register of 32 bits
-  is a whole hardware register and is defined. `ld` (unit 9.7.10.8) defines registers of
-  16 and 8 bits; the same holds for it, and is for that unit.
+- **Spec.** "[reg+immOff]: a sum of register reg containing a byte address plus a constant
+  integer byte offset (signed, 32-bit)"; "Addresses are zero-extended to the specified
+  width as needed" (6.4.1). So the address in `[%h+66568]` with a `.u16` register holding 0
+  is `0x10408`, and `[%c]` with a `.u8` register that `cvt.u8.u32` wrote from `0x408` is
+  the address 8.
+- **Observed** (2026-12-09, RTX 5090, CUDA 13.2, `ptxas -O0`), with `ld.shared.u64` after
+  a store of 77 to `s+8`, at `0x408` (`scripts/probes/ld-addr.py`, the four kernels named
+  `device: D31, ...`), two faults:
+  1. `ptxas` keeps only as many bits of the offset as the register has: `[%c+1032]` with a
+     `.u8` register of 0 assembles to `IADD R0, R0, 0x8` and reads the address 8, not
+     `s+8`; `[%h+66568]` with a `.u16` register of 0 assembles to `IADD R0, R0, 0x408` and
+     reads `s+8` (77), where the text has `0x10408`, past the shared memory.
+  2. The address is the whole machine register, not the narrow value: `cvt.u8.u32 %c` of
+     `0x408` assembles to `MOV R0, R0` with no mask, and `[%c]` reads `s+8` (77), where
+     the text has the address 8; `cvt.u16.u32 %h` of `0x10408` likewise, and `[%h]`
+     reads at `0x10408`: the launch fails.
+  Four cases, all four as described. A register whose value fits its width and an offset
+  that fits it agree with the text: the probe's kernels `device: 16 bits, refused (D31)`
+  (a `.u16` and a `.s16` register with offsets 0, 8, 16, the `.s16` one with its top bit
+  set) and `device: 8 bits, refused (D31)` (a `.u8` register with offsets 0 and 8) pass.
+  A register of 32 bits has neither fault: an offset with bits above 8 and above 16
+  (`[%r1+74504]`, `IADD R0, R0, 0x12308`), a register that `cvt.u32.u64` cut from a value
+  with high bits, and one that an `add.u32` wrapped, each read `s+8` (the kernels
+  `device: 32 bits, ...`).
+- **Reading.** The assembler computes the address in a machine register of 32 bits, adds
+  the offset cut to the width of the PTX register, and does not clear the bits above that
+  width, which an earlier instruction may have left there.
+- **Not checked.** Other state spaces than `.shared`; registers written by other
+  instructions than `cvt` and `mov`.
+- **Reproduce.** `scripts/probes/ld-addr.py`; the disassembly with `cuobjdump -sass` of the
+  kernels.
+- **Core.** Nothing in the core. Every address register of 16 or 8 bits is not defined
+  (`unsupported`) in `ld`, by the decoder (`Parsed.getNarrow` takes 32 bits only): whether
+  the machine register holds more than the value depends on how it was written, which the
+  decoder does not see. A register of 32 bits stays defined. `st` (unit 9.7.10.11) refuses
+  them the same way, through the same `Parsed.getNarrow`.
+- **Observed with `st`** (2026-12-09, the same toolchain; `scripts/probes/st-addr.py`, the
+  three kernels named `deviation: ...`, kept as recorded deviating cases, and the
+  `device:` kernels for the cases that agree). Three cases, all three as described:
+  1. a `.u8` register of 0, read from memory, and `st.shared.u32 [%c+1024]`: the store
+     lands at shared address 0, not at `s` (`0x400`); `ptxas` writes `IADD R0, R0, 0x0`
+     there, and for `[%c+1124]` `IADD R0, R0, 0x64` (a `.u16` register gets `0x464`, the
+     offset fitting 16 bits);
+  2. `cvt.u8.u32 %c` of `0x408` (`cvt.u32.u8` of `%c` gives 8), then `st.shared.u32 [%c]`:
+     the store lands at `0x408`, not at 8;
+  3. `cvt.u16.u32 %h` of `0x10408`, then `st.shared.u32 [%h]`: the launch fails (an illegal
+     address), where the text has `0x408`.
+  Where the value fits the register and the offset fits it, stores land where the text
+  says: `.u16` and `.s16` registers in `.shared` with offsets 8, 16 and 32, also
+  `st.shared.v2.u32`, the `.s16` one with its top bit set; and a `.u16` register with the
+  low bits of the address of `l` (at `0xfffd80`) and the offset `0xff0000` lands at `l`.
+  A register of 32 bits has neither fault with `st` either, in `.shared` and `.local`: an
+  offset with bits above 8 and above 16 (`[r+0x12350]`, `IADD R0, R0, 0x12350`), and
+  registers that `cvt.u32.u64` of a value with high bits, an `add.u32` that wraps and a
+  `shl.b32` that shifts a set bit out wrote (`model: ...: 32-bit registers that wider
+  operations wrote`, which the model runs too).
 
 ## 2. The assembler does not do what the spec says
 

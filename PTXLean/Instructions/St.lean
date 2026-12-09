@@ -27,8 +27,9 @@ the whole hardware register, which keeps the bits that a `cvt` to the narrow typ
 (`cvt.u16.u32` of `0x10408` holds `0x408`, and a store through it goes to `0x10408`), and of
 an 8-bit register the offset is cut to its low 8 bits (`[%c+1024]` is `[%c]`). Whether the
 hardware register holds more than the narrow value depends on how it was written, which
-the store does not see; so no such register is defined. `ptxas` takes them everywhere,
-also with `.global` and a generic address.
+the store does not see; so no such register is defined (`Parsed.getNarrow` refuses it, for
+`ld` as for `st`). `ptxas` takes them everywhere, also with `.global` and a generic
+address.
 
 Checked on an RTX 5090 (`scripts/probes/st-addr.py`; the kernels named `model:` run in the
 model too, in `Tests/Instructions/StAddr.lean`): `.shared`, `.shared::cta`,
@@ -81,7 +82,14 @@ where the section has the types of 32 bits and global memory; and a type for a r
 (`st.v2.f32` from `.u32` registers). Stricter for the qualifiers: `ptxas` takes an L2
 eviction priority together with a cache operator on a store of 256 bits
 (`st.global.L2::evict_last.wb.v8.u32`), where the syntax has the cache operator on one line
-and the eviction priorities on another. Stricter for the source: `ptxas` takes the name of
+and the eviction priorities on another; the qualifiers in another order than that of the
+syntax lines (`Quals.place`: the synchronization and its scope, the state space, the cache
+operator, the L1 and the L2 eviction priority, the cache hint, the vector size, the type),
+which `ptxas` takes in any order, also as the examples of the section write them
+(`st.global.relaxed.sys.u32`, `st.local.volatile.u32`); and, without a state space, a
+qualifier for global memory (`.mmio`, an eviction priority, a store of 256 bits) with the
+name of a variable of another space (`Quals.genericTo`; `ptxas` takes `st.v8.u32 [s]` of a
+`.shared` `s`, and fails with an internal error on `.L2::cache_hint` there). Stricter for the source: `ptxas` takes the name of
 a function, of the kernel, and of a variable with an offset ("Operand b must be in the .reg
 state space"), and a single-precision constant (`0f`) for `.f64`, which keeps its 32-bit
 value (4.5.2) and does not fit the type; a special register in a list (above); and, with an
@@ -92,8 +100,7 @@ the section asks for "vector of 8 registers with type specified with .type" (or 
 Not defined, where `ptxas` rejects for a reason the decoder does not see: `st.param` and
 `.param::func` through a register in a kernel (`ptxas` fails, and takes both in a device
 function), a store to a kernel parameter (which the rule on where `st.param` stands refuses,
-`Instructions/Calls.lean`), and `.L2::cache_hint` through a generic address formed from a
-`.shared` variable (an internal error of `ptxas`).
+`Instructions/Calls.lean`).
 
 Follows `ptxas` where it is narrower for a vector: a list does not have a component
 together with a constant. Not defined because the device does not do what the spec says
@@ -206,12 +213,6 @@ def isSreg : LAtom → Bool
   | .sreg _ _ => true
   | _         => false
 
-/-- Why an address register of 16 or 8 bits is not defined (`docs/deviations.md`, D31): on
-the device the address is the whole hardware register, which holds the bits a `cvt` to
-the narrow type cut off, and of an 8-bit register `ptxas` adds the offset cut to 8 bits. -/
-def narrowWhy : String :=
-  "st: an address register of 16 or 8 bits, which the device does not extend with zeros (D31)"
-
 /-- The cache policy of `st` with `.L2::cache_hint`, "the 64-bit operand `cache_policy`":
 what `isPolicy` takes, and a component of a vector register of 64-bit integers or bits,
 which a register operand can be (6.4.3) and `ptxas` takes (`st.global.L2::cache_hint.b32
@@ -262,8 +263,8 @@ def vecSrcs (t : DataType) (n : Nat) (sink : Bool) : LOperand → Except DecodeE
 
 /-- Which vector form an instruction is, if it is one that is defined: `n` elements, the
 address `addr`, the data operand `b`. -/
-def parseVec (cfg : Config) (q : Quals) (evict2 : Bool) (n : Nat) (p : Addr.Parsed)
-    (b : LOperand) : Except DecodeError VecForm :=
+def parseVec (cfg : Config) (q : Quals) (n : Nat) (p : Addr.Parsed) (b : LOperand) :
+    Except DecodeError VecForm :=
   let bits := n * q.type.width
   if n == 8 && q.type.width != 32 then invalid "st: .v8 goes with a type of 32 bits"
   else if bits == 256 && n != 2 then
@@ -274,7 +275,7 @@ def parseVec (cfg : Config) (q : Quals) (evict2 : Bool) (n : Nat) (p : Addr.Pars
       -- "Qualifier .level2::eviction_priority is supported if ... Operand b is vector of
       -- 8 registers with type specified with .type" (or of 4 with a 64-bit type): no wider
       -- register, and no constant; the sink symbol stands for an element not written.
-      if evict2 && !srcs.all (fun x => x == .bucket || (isRegister x && Sem.canRead q.type x)) then
+      if q.evict2 && !srcs.all (fun x => x == .bucket || (isRegister x && Sem.canRead q.type x)) then
         invalid "st: with an L2 eviction priority the sources are registers of the type of the instruction"
       else unsupported "st: a store of 256 bits"
   else if bits > 128 then invalid "st: a vector of more than 128 bits"
@@ -290,7 +291,6 @@ def parseVec (cfg : Config) (q : Quals) (evict2 : Bool) (n : Nat) (p : Addr.Pars
         unsupported "st: a vector of an integer or floating-point type from a wider \
           register of a bit type"
       else if cfg.addressSize != .a64 then unsupported "st: 32-bit addressing"
-      else if p.bits < 32 then unsupported narrowWhy
       else p.getNarrow.map fun addr => ⟨q.space, q.type, addr, srcs, q.needs⟩
 
 /-- Which form an instruction is, if it is one that is defined: a scalar store or a vector
@@ -308,14 +308,20 @@ def parse (cfg : Config) (i : LInstr) : Except DecodeError (Form ⊕ VecForm) :=
         -- `ptxas`: "Program uses 32-bit address ... conflicting with .address_size 64".
         else if cfg.addressSize == .a64 && !p.wide q.space then
           invalid "st: a 32-bit address register with global memory or a generic address"
+        -- Without a state space, the qualifiers that are for some spaces only ("generic
+        -- addressing where the address points to the .global state space") rule out a
+        -- variable of another space (`Quals.genericTo`), as for `ld`.
+        else if q.space.isNone && (match p.target with
+            | .var v => !q.genericTo.contains v.space
+            | _      => false) then
+          invalid "st: the qualifiers do not go with the state space of the variable"
         else if q.space == some .param && !(match p.target with
             | .var v => v.scope == .function
             | _      => true) then
           invalid "st.param: a .param variable of the function is expected"
         else if q.policy && !(i.operands.drop 2).all policyOperand then
           invalid "st: the cache policy is a 64-bit register or an integer"
-        else if let some n := q.vec then
-          (parseVec cfg q (i.mods.any (l2Hints.contains ·)) n p b).map .inr
+        else if let some n := q.vec then (parseVec cfg q n p b).map .inr
         else
           match b with
           | .atom src =>
@@ -329,7 +335,6 @@ def parse (cfg : Config) (i : LInstr) : Except DecodeError (Form ⊕ VecForm) :=
             else if q.space == some .param && wider q.type src then
               unsupported "st.param: a source register wider than the type"
             else if cfg.addressSize != .a64 then unsupported "st: 32-bit addressing"
-            else if p.bits < 32 then unsupported narrowWhy
             else p.getNarrow.map fun addr => .inl ⟨q.space, q.type, addr, src, q.needs⟩
           | _ => invalid "st: the source is not a register or a constant"
     | _, _ => invalid "st: an address and a source are expected, and a cache policy with \

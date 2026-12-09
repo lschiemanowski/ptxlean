@@ -364,16 +364,18 @@ example : run ([put] ++ meet ++ [ins "mov" ["u64"] [r "%so", n 0x4000400],
       ins "mov" ["u64"] [r "%so", n 0x5000400] (gd "%p"), ldo []] ++ out ++ meet) 1 [c0, c1] =
     some (.inr (true, [some 101, some 100])) := by decide +kernel
 
--- `the other, from the name of its own`: an address formed from the name of a variable
--- is in the shared memory of the CTA itself, with `.shared::cluster` too. On the device
--- the launch fails.
+-- `the other, from the name of its own`: by the text the sum is the address of the
+-- other's `s`; on the device the launch fails (error 715, "an illegal instruction was
+-- encountered"), where a register with the same address reads it. The load is not defined
+-- where it leaves the CTA (`docs/deviations.md`, D29; `scripts/probes/ld-cluster-named.py`).
 example : run ([put] ++ meet ++
       [ins "ld" ["shared::cluster", "u64"] [r "%y", .brackets [.atom (.sum "s" (.int 16777216))]]
         (gd "%p"),
        ins "ld" ["shared::cluster", "u64"]
         [r "%y", .brackets [.atom (.sum "s" (.un .neg (.int 16777216)))]] (gd "%p" true)] ++
       out ++ meet) 1 [c0, c1] =
-    some (.inl (.failed (.undefined (.fault .shared (.unmapped 16778240 8))))) := by
+    some (.inl (.failed (.unsupported
+      "ld.shared::cluster: an address formed from the name of a variable that leaves the shared memory of the CTA (D29)"))) := by
   decide +kernel
 
 -- Without a state space such an address is a generic one, of the shared memory of the

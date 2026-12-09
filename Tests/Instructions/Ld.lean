@@ -95,9 +95,9 @@ example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.ident 
 --   `ptxas` rejects one of 32 bits with global memory under 64-bit addressing
 example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.ident "%r2")]])
     = .invalid := by decide +kernel
--- ld-address-16-bit: extended with zeros
+-- ld-address-16-bit: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.ident "%h")]])
-    = .accepted := by decide +kernel
+    = .undefined := by decide +kernel
 -- ld-constant-address: PART
 example : verdict (ins "ld" ["local", "u32"] [r "%r", .brackets [.atom (.imm (.int 16))]])
     = .undefined := by decide +kernel
@@ -626,9 +626,9 @@ example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.
 -- ld-global-u32-r-at-v-x
 example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%v" (some 0))]])
     = .invalid := by decide +kernel
--- ld-global-u32-r-at-bh
+-- ld-global-u32-r-at-bh: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%bh")]])
-    = .accepted := by decide +kernel
+    = .undefined := by decide +kernel
 -- ld-global-u32-r-at-q
 example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%q")]])
     = .invalid := by decide +kernel
@@ -707,18 +707,18 @@ example : verdict (ins "ld" ["global", "L2::cache_hint", "v2", "u32"] [.braces [
 -- ld-global-L2-cache-hint-v2-u32-list-r-p-at-g-d
 example : verdict (ins "ld" ["global", "L2::cache_hint", "v2", "u32"] [.braces [.ident "%r", .ident "%p"], .brackets [.atom (.ident "g")], .atom (.ident "%d")])
     = .invalid := by decide +kernel
--- ld-global-L2-cache-hint-L1-evict-last-u32-r-at-g-d: PART
+-- ld-global-L2-cache-hint-L1-evict-last-u32-r-at-g-d: STRICTER: not in the order of the syntax lines, which `ptxas` takes
 example : verdict (ins "ld" ["global", "L2::cache_hint", "L1::evict_last", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")], .atom (.ident "%d")])
-    = .undefined := by decide +kernel
+    = .invalid := by decide +kernel
 -- ld-global-L2-cache-hint-L2-evict-last-u32-r-at-g-d
 example : verdict (ins "ld" ["global", "L2::cache_hint", "L2::evict_last", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")], .atom (.ident "%d")])
     = .invalid := by decide +kernel
 -- ld-global-L2-cache-hint-L2-64B-u32-r-at-g-d: PART
 example : verdict (ins "ld" ["global", "L2::cache_hint", "L2::64B", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")], .atom (.ident "%d")])
     = .undefined := by decide +kernel
--- ld-global-L2-cache-hint-ca-u32-r-at-g-d: PART
+-- ld-global-L2-cache-hint-ca-u32-r-at-g-d: STRICTER: not in the order of the syntax lines, which `ptxas` takes
 example : verdict (ins "ld" ["global", "L2::cache_hint", "ca", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")], .atom (.ident "%d")])
-    = .undefined := by decide +kernel
+    = .invalid := by decide +kernel
 -- ld-relaxed-gpu-global-L2-cache-hint-u32-r-at-g-d: PART
 example : verdict (ins "ld" ["relaxed", "gpu", "global", "L2::cache_hint", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")], .atom (.ident "%d")])
     = .undefined := by decide +kernel
@@ -860,9 +860,9 @@ example : verdict (ins "ld" ["ca", "u32"] [.atom (.ident "%r"), .brackets [.atom
 -- ld-weak-global-ca-u32-r-at-g: PART
 example : verdict (ins "ld" ["weak", "global", "ca", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
     = .undefined := by decide +kernel
--- ld-global-nc-ca-u32-r-at-g: PART
+-- ld-global-nc-ca-u32-r-at-g: STRICTER: not in the order of the syntax lines, which `ptxas` takes
 example : verdict (ins "ld" ["global", "nc", "ca", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
-    = .undefined := by decide +kernel
+    = .invalid := by decide +kernel
 -- ld-global-nc-lu-u32-r-at-g
 example : verdict (ins "ld" ["global", "nc", "lu", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
     = .invalid := by decide +kernel
@@ -917,15 +917,15 @@ example : verdict (ins "ld" ["const", "L2::cache_hint", "u32"] [.atom (.ident "%
 -- ld-param-L2-cache-hint-u32-r-at-pa-d
 example : verdict (ins "ld" ["param", "L2::cache_hint", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "pa")], .atom (.ident "%d")])
     = .invalid := by decide +kernel
--- ld-local-u32-r-at-minus4: PART
+-- ld-local-u32-r-at-minus4: STRICTER: a constant address is unsigned, 32 bits (6.4.1)
 example : verdict (ins "ld" ["local", "u32"] [.atom (.ident "%r"), .brackets [.atom (.imm (.un .neg (.int 4)))]])
-    = .undefined := by decide +kernel
+    = .invalid := by decide +kernel
 -- ld-local-u32-r-at-4294967295: PART
 example : verdict (ins "ld" ["local", "u32"] [.atom (.ident "%r"), .brackets [.atom (.imm (.int 4294967295))]])
     = .undefined := by decide +kernel
--- ld-local-u32-r-at-4294967296: PART
+-- ld-local-u32-r-at-4294967296: STRICTER: a constant address is unsigned, 32 bits (6.4.1)
 example : verdict (ins "ld" ["local", "u32"] [.atom (.ident "%r"), .brackets [.atom (.imm (.int 4294967296))]])
-    = .undefined := by decide +kernel
+    = .invalid := by decide +kernel
 -- ld-local-u32-r-at-1-5
 example : verdict (ins "ld" ["local", "u32"] [.atom (.ident "%r"), .brackets [.atom (.imm (.float 1.5))]])
     = .invalid := by decide +kernel
@@ -953,15 +953,15 @@ example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .index (.ide
 -- ld-global-u32-r-at-q-plus-4
 example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.sum "%q" (.int 4))]])
     = .invalid := by decide +kernel
--- ld-global-u32-r-at-h-plus-4
+-- ld-global-u32-r-at-h-plus-4: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.sum "%h" (.int 4))]])
-    = .accepted := by decide +kernel
+    = .undefined := by decide +kernel
 -- ld-global-u32-r-at-s: `ptxas` rejects a 32-bit address register with global memory
 example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%s")]])
     = .invalid := by decide +kernel
--- ld-global-u32-r-at-b
+-- ld-global-u32-r-at-b: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%b")]])
-    = .accepted := by decide +kernel
+    = .undefined := by decide +kernel
 -- ld-param-entry-u64-d-at-pbuf-plus-4
 example : verdict (ins "ld" ["param::entry", "u64"] [.atom (.ident "%d"), .brackets [.atom (.sum "pbuf" (.int 4))]])
     = .accepted := by decide +kernel
@@ -1040,24 +1040,24 @@ example : verdict (ins "ld" ["global", "v2", "u32"] [r "%w", .brackets [.atom (.
 -- ld-shared-cluster-v2-r32: PART: a vector with `.shared::cluster`
 example : verdict (ins "ld" ["shared::cluster", "v2", "u32"] [r "%w", .brackets [.atom (.ident "%r2")]])
     = .undefined := by decide +kernel
--- ld-shared-u16
+-- ld-shared-u16: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "ld" ["shared", "u32"] [r "%r", .brackets [.atom (.sum "%h" (.int 8))]])
-    = .accepted := by decide +kernel
--- ld-shared-s16
+    = .undefined := by decide +kernel
+-- ld-shared-s16: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "ld" ["shared", "u32"] [r "%r", .brackets [.atom (.ident "%sh")]])
-    = .accepted := by decide +kernel
--- ld-shared-b16
+    = .undefined := by decide +kernel
+-- ld-shared-b16: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "ld" ["shared", "u32"] [r "%r", .brackets [.atom (.ident "%bh")]])
-    = .accepted := by decide +kernel
--- ld-generic-u16
+    = .undefined := by decide +kernel
+-- ld-generic-u16: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "ld" ["u32"] [r "%r", .brackets [.atom (.ident "%h")]])
-    = .accepted := by decide +kernel
--- ld-const-u8
+    = .undefined := by decide +kernel
+-- ld-const-u8: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "ld" ["const", "u32"] [r "%r", .brackets [.atom (.sum "%b" (.int 8))]])
-    = .accepted := by decide +kernel
--- ld-generic-u8
+    = .undefined := by decide +kernel
+-- ld-generic-u8: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "ld" ["u32"] [r "%r", .brackets [.atom (.ident "%b")]])
-    = .accepted := by decide +kernel
+    = .undefined := by decide +kernel
 -- ld-shared-float-register
 example : verdict (ins "ld" ["shared", "u32"] [r "%r", .brackets [.atom (.ident "%f")]])
     = .invalid := by decide +kernel
@@ -1100,5 +1100,77 @@ example : verdictInCallee [ins "ld" ["param::func", "cg", "u32"] [r "%x", .brack
 -- ld-param-func-register-in-function: PART: `.param::func`
 example : verdictInCallee [reg u64 "%rd", ins "ld" ["param::func", "u32"] [r "%x", .brackets [.atom (.ident "%rd")]]]
     = .undefined := by decide +kernel
+
+-- ld-l2-evict-v8-u32: PART: a load of 256 bits
+example : verdict (ins "ld" ["global", "L2::evict_last", "v8", "u32"] [.braces [.ident "%r", .ident "%r", .ident "%r", .ident "%r", .ident "%r", .ident "%r", .ident "%r", .ident "%r"], .brackets [.atom (.ident "%d")]])
+    = .undefined := by decide +kernel
+-- ld-l2-evict-v8-u32-wide: STRICTER: "Operand d is vector of 8 registers with type specified with .type"
+example : verdict (ins "ld" ["global", "L2::evict_last", "v8", "u32"] [.braces [.ident "%d", .ident "%d", .ident "%d", .ident "%d", .ident "%d", .ident "%d", .ident "%d", .ident "%d"], .brackets [.atom (.ident "%d")]])
+    = .invalid := by decide +kernel
+-- ld-v8-u32-wide: PART: a load of 256 bits; without an eviction priority a wider register is taken
+example : verdict (ins "ld" ["global", "v8", "u32"] [.braces [.ident "%d", .ident "%d", .ident "%d", .ident "%d", .ident "%d", .ident "%d", .ident "%d", .ident "%d"], .brackets [.atom (.ident "%d")]])
+    = .undefined := by decide +kernel
+
+-- ld-cache-hint-generic-shared-var: STRICTER: ".level::cache_hint ... only supported for .global state space and for generic addressing where the address points to the .global state space"
+example : verdict (ins "ld" ["L2::cache_hint", "u32"] [r "%r", .brackets [.atom (.ident "s")], r "%d"])
+    = .invalid := by decide +kernel
+-- ld-prefetch-generic-local-var: STRICTER: a prefetch size "with generic addressing where the address points to .global state space"
+example : verdict (ins "ld" ["L2::64B", "u32"] [r "%r", .brackets [.atom (.ident "l")]])
+    = .invalid := by decide +kernel
+-- ld-cache-hint-generic-global-var: PART: cache operators and hints
+example : verdict (ins "ld" ["L2::cache_hint", "u32"] [r "%r", .brackets [.atom (.ident "g")], r "%d"])
+    = .undefined := by decide +kernel
+-- ld-relaxed-generic-local-var: STRICTER: .relaxed "with generic addressing where the address points to .global or .shared space"
+example : verdict (ins "ld" ["relaxed", "cta", "u32"] [r "%r", .brackets [.atom (.ident "l")]])
+    = .invalid := by decide +kernel
+-- ld-mmio-generic-shared-var: STRICTER: .mmio "with generic addressing where the address points to .global space"
+example : verdict (ins "ld" ["mmio", "relaxed", "sys", "u32"] [r "%r", .brackets [.atom (.ident "s")]])
+    = .invalid := by decide +kernel
+-- ld-relaxed-cache-hint-b128-shared-var: STRICTER: review, round 1; with `ptxas -O0` it fails with an internal error (C7907)
+example : verdict (ins "ld" ["relaxed", "cta", "L1::no_allocate", "L2::cache_hint", "b128"] [r "%q", .brackets [.atom (.ident "s")], r "%d"])
+    = .invalid := by decide +kernel
+
+-- ld-type-first: STRICTER: the type is last in every syntax line
+example : verdict (ins "ld" ["u32", "global"] [r "%r", .brackets [.atom (.ident "%d")]])
+    = .invalid := by decide +kernel
+-- ld-cop-before-space: STRICTER: `{.ss}{.cop}`
+example : verdict (ins "ld" ["ca", "global", "u32"] [r "%r", .brackets [.atom (.ident "%d")]])
+    = .invalid := by decide +kernel
+-- ld-vector-before-cop: STRICTER: `{.cop}...{.vec}.type`
+example : verdict (ins "ld" ["global", "v4", "ca", "u32"] [r "%v", .brackets [.atom (.ident "%d")]])
+    = .invalid := by decide +kernel
+-- ld-prefetch-after-type: STRICTER: the type is last
+example : verdict (ins "ld" ["global", "v4", "u32", "L2::64B"] [r "%v", .brackets [.atom (.ident "%d")]])
+    = .invalid := by decide +kernel
+-- ld-space-before-relaxed: STRICTER: `ld.relaxed.scope{.ss}`; the examples of the section write the space first
+example : verdict (ins "ld" ["global", "relaxed", "gpu", "u32"] [r "%r", .brackets [.atom (.ident "%d")]])
+    = .invalid := by decide +kernel
+-- ld-relaxed-before-space: PART: a synchronization other than `.weak`
+example : verdict (ins "ld" ["relaxed", "gpu", "global", "u32"] [r "%r", .brackets [.atom (.ident "%d")]])
+    = .undefined := by decide +kernel
+-- ld-space-before-volatile: STRICTER: `ld.volatile{.ss}`; the example `ld.local.volatile.u32` of the section writes the space first
+example : verdict (ins "ld" ["local", "volatile", "u32"] [r "%r", .brackets [.atom (.ident "%d")]])
+    = .invalid := by decide +kernel
+-- ld-space-before-mmio: STRICTER: `ld.mmio.sem.sys{.global}`; the example of the section writes the space first
+example : verdict (ins "ld" ["global", "mmio", "relaxed", "sys", "u32"] [r "%r", .brackets [.atom (.ident "%d")]])
+    = .invalid := by decide +kernel
+-- ld-mmio-in-order: PART: a synchronization other than `.weak`
+example : verdict (ins "ld" ["mmio", "relaxed", "sys", "global", "u32"] [r "%r", .brackets [.atom (.ident "%d")]])
+    = .undefined := by decide +kernel
+-- ld-v4-u64-generic-shared-var: STRICTER: a load of 256 bits "with generic addressing where address points to .global state space"
+example : verdict (ins "ld" ["v4", "u64"] [.braces [.ident "%d", .ident "%d", .ident "%d", .ident "%d"], .brackets [.atom (.ident "s")]])
+    = .invalid := by decide +kernel
+-- ld-v4-u64-generic-shared-var-offset: PART: a load of 256 bits; the sum of a name and an offset can be of another space
+example : verdict (ins "ld" ["v4", "u64"] [.braces [.ident "%d", .ident "%d", .ident "%d", .ident "%d"], .brackets [.atom (.sum "s" (.int 32))]])
+    = .undefined := by decide +kernel
+-- ld-l1-evict-generic-shared-var: STRICTER: an eviction priority is for global memory, as `ptxas` has it for a named space
+example : verdict (ins "ld" ["L1::evict_last", "u32"] [r "%r", .brackets [.atom (.ident "s")]])
+    = .invalid := by decide +kernel
+-- ld-cache-hint-generic-shared-var-offset: PART: cache operators and hints; the rule is on the name, and the sum can be of another space
+example : verdict (ins "ld" ["L2::cache_hint", "u32"] [r "%r", .brackets [.atom (.sum "s" (.int 4))], r "%d"])
+    = .undefined := by decide +kernel
+-- ld-l2-evict-v4-u64-b128-list: STRICTER: the registers have the type of the instruction, asked before a 128-bit register in a list
+example : verdict (ins "ld" ["global", "L2::evict_last", "v4", "u64"] [.braces [.ident "%q", .ident "%q", .ident "%q", .ident "%q"], .brackets [.atom (.ident "%d")]])
+    = .invalid := by decide +kernel
 
 end PTX.Tests.Instructions.Ld
