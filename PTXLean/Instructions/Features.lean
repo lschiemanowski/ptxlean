@@ -93,6 +93,7 @@ def named : List (Feature × Availability) :=
    (Popc.feature, [since 2 0 (.atLeast 20)]),
    (Clz.feature, [since 2 0 (.atLeast 20)]),
    (Bfe.feature, [since 2 0 (.atLeast 20)]),
+   (Bfi.feature, [since 2 0 (.atLeast 20)]),
    (Szext.feature, [since 7 6 (.atLeast 70)]),
    -- logic and shift
    (Lop3.feature, [since 4 3 (.atLeast 50)]),

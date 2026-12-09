@@ -19,6 +19,7 @@ public import PTXLean.Instructions.MaxFloat
 public import PTXLean.Instructions.Popc
 public import PTXLean.Instructions.Clz
 public import PTXLean.Instructions.Bfe
+public import PTXLean.Instructions.Bfi
 public import PTXLean.Instructions.And
 public import PTXLean.Instructions.Or
 public import PTXLean.Instructions.Xor
@@ -70,7 +71,7 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfe` (9.7.1.20), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), floating-point `max` (9.7.3.12), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `ex2` (9.7.3.21), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfe` (9.7.1.20), `bfi` (9.7.1.21), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), floating-point `max` (9.7.3.12), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `ex2` (9.7.3.21), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `rcp`, `shfl.sync`, `mma.sync` with integer
@@ -135,6 +136,7 @@ inductive Form where
   | popc (f : Popc.Form)
   | clz (f : Clz.Form)
   | bfe (f : Bfe.Form)
+  | bfi (f : Bfi.Form)
   | cvt (f : Cvt.Form)
   | szext (f : Szext.Form)
   | bar (f : Bar.Form)
@@ -214,6 +216,7 @@ def Form.typed : Form → Bool
   | .popc f => f.typed
   | .clz f => f.typed
   | .bfe f => f.typed
+  | .bfi f => f.typed
   | .cvt f => f.typed
   | .szext f => f.typed
   | .bar f => f.typed
@@ -384,6 +387,7 @@ def entries : List Entry :=
     .of (·.opcode == "popc") Popc.decode .popc (fun h => Popc.typed_of_decode h),
     .of (·.opcode == "clz") Clz.decode .clz (fun h => Clz.typed_of_decode h),
     .of (·.opcode == "bfe") Bfe.decode .bfe (fun h => Bfe.typed_of_decode h),
+    .of (·.opcode == "bfi") Bfi.decode .bfi (fun h => Bfi.typed_of_decode h),
     .of (·.opcode == "szext") Szext.decode .szext (fun h => Szext.typed_of_decode h),
     .of (·.opcode == "addc") Addc.decode .addc (fun h => Addc.typed_of_decode h),
     .of (fun i => i.opcode == "mul" && Mul.claimsScalar i) Mul.decode .mul
@@ -492,6 +496,7 @@ def features : Form → List Feature
   | .popc f => Popc.features f
   | .clz f => Clz.features f
   | .bfe f => Bfe.features f
+  | .bfi f => Bfi.features f
   | .cvt f => Cvt.features f
   | .szext f => Szext.features f
   | .bar f => Bar.features f
@@ -569,6 +574,7 @@ def exec : Form → Prog Eff Control
   | .popc f => Popc.exec f
   | .clz f => Clz.exec f
   | .bfe f => Bfe.exec f
+  | .bfi f => Bfi.exec f
   | .cvt f => Cvt.exec f
   | .szext f => Szext.exec f
   | .bar f => Bar.exec f

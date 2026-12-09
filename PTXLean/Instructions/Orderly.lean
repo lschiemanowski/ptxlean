@@ -223,6 +223,9 @@ theorem calm_clz : ∀ f, Calm (Clz.exec f) := by
 theorem calm_bfe : ∀ f, Calm (Bfe.exec f) := by
   intro f; unfold Bfe.exec; calm
 
+theorem calm_bfi : ∀ f, Calm (Bfi.exec f) := by
+  intro f; unfold Bfi.exec; calm
+
 theorem calm_and : ∀ f, Calm (And.exec f) := by
   intro f; unfold And.exec LogicShift.Binary.exec; calm
 
@@ -447,6 +450,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .popc f => .of_calm (calm_popc f)
   | .clz f => .of_calm (calm_clz f)
   | .bfe f => .of_calm (calm_bfe f)
+  | .bfi f => .of_calm (calm_bfi f)
   | .cvt f => .of_calm (calm_cvt f)
   | .szext f => .of_calm (calm_szext f)
   | .cp f => .of_calm (calm_cp f)

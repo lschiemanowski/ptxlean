@@ -30,7 +30,7 @@ to NVIDIA.
 | The device computes a value the spec does not allow (section 1) | The form is not defined: its decoder answers `unsupported`. Following the spec would make the model wrong about the device, and following the device would make it wrong about the spec. |
 | The assembler stores another value or gives another meaning (section 2) | The module is rejected, unless the spec's text contradicts itself and `ptxas` settles it; then the core follows `ptxas`. |
 | The assembler accepts what the spec rules out, or is narrower than its text (sections 3, 4) | The core follows the stricter of the two. |
-| The optimizer of the assembler gives another value than the device computes at run time (D9 to D13, D19) | Outside the model. The model is of a module assembled without the optimizer, `ptxas -O0` (decided 2026-11-29; `docs/design.md`, 9.1): there the device does what the spec says in each of these cases, and the core defines them as the spec does. |
+| The optimizer of the assembler gives another value than the device computes at run time (D9 to D13, D19, DO3) | Outside the model. The model is of a module assembled without the optimizer, `ptxas -O0` (decided 2026-11-29; `docs/design.md`, 9.1): there the device does what the spec says in each of these cases, and the core defines them as the spec does. |
 
 D14 is the one case so far in which the device does not do what the spec says with
 `ptxas -O0` and does with the optimizer on; it is in section 1, and its form is not
@@ -161,6 +161,14 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     and with the guard false `v.x` keeps its value. A scalar destination keeps its value
     where the guard is false, also where it is `a`, and with the 32-bit types where it is
     `b` or `c`. A `.v4` register was not run for `bfe`.
+  - `bfi` (2026-12-09, with `ptxas -O0` and with the optimizer on): `@q bfi.t v.y, a, b, c, d`
+    with `q` false leaves the value of `v.x` in `v.y`, for both types (`.b32`, `.b64`) with a
+    `.v2` register of the type and of the other fundamental types of the size (`.u32`,
+    `.s32`, `.f32`; `.u64`, `.s64`, `.f64`), with `c` and `d` from registers and as
+    constants. With the guard true the result is written to `v.y` and to `v.x`, with the
+    other component kept, and with the guard false `v.x` keeps its value. A scalar
+    destination keeps its value where the guard is false, also where it is `a` or `b`, and
+    with `.b32` where it is `c` or `d`. A `.v4` register was not run for `bfi`.
   - floating-point `add` (2026-12-08, with `ptxas -O0` and with the optimizer on):
     `@q add.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for `add.rn.f32`,
     `add.rz.ftz.f32`, `add.sat.f32` and `add.rp.ftz.sat.f32` with a `.v2 .f32` register, and
@@ -348,7 +356,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     value where the guard is false (registers of the type, also where the register is the
     first source, and with the 32-bit types a register that is also the amount). A `.v4`
     register was not run for `shr`.
-- **Not checked.** Other instructions than `mov`, `add` (integer and floating point), `fma`, `sub`, `mul` (integer and floating point), `mad`, `div` (integer and floating point), `rem`, `abs`, `neg`, `min`, `max` (integer and floating point), `popc`, `clz`, `bfe`, `selp`, `and`, `or`, `xor`, `not`, `cnot`,
+- **Not checked.** Other instructions than `mov`, `add` (integer and floating point), `fma`, `sub`, `mul` (integer and floating point), `mad`, `div` (integer and floating point), `rem`, `abs`, `neg`, `min`, `max` (integer and floating point), `popc`, `clz`, `bfe`, `bfi`, `selp`, `and`, `or`, `xor`, `not`, `cnot`,
   `lop3`, `shf`, `shl` and `shr`;
   whether the assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
@@ -364,7 +372,8 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   the same two names. For integer `add`: `scripts/probes/add.py`, the cases of the same two
   names. For integer `max`: `scripts/probes/max.py`, the cases of
   the same two names. For `popc`: `scripts/probes/popc.py`, the cases of the same two names. For `clz`: `scripts/probes/clz.py`, the cases of the same two
-  names. For `bfe`: `scripts/probes/bfe.py`, the cases of the same two names. For `selp`: `scripts/probes/selp.py`, the cases of the same
+  names. For `bfe`: `scripts/probes/bfe.py`, the cases of the same two names. For `bfi`:
+  `scripts/probes/bfi.py`, the cases of the same two names. For `selp`: `scripts/probes/selp.py`, the cases of the same
   two names. For `and`: `scripts/probes/and.py`, the
   cases of the same two names. For `or`: `scripts/probes/or.py`, the cases of the same two
   names and `to the third component of four under a false guard` and
@@ -389,7 +398,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   cases of the same three names. For floating-point `abs`: `scripts/probes/abs-float.py`, the
   cases of the same three names.
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add` (integer and floating point), `fma`, `sub` (integer and floating point), integer and floating-point `mul`, integer `mad`, `div` (integer and floating point), integer `rem`, `abs` (integer and floating point), `neg` (integer and floating point), integer `min`, `max` (integer and floating point), `popc`, `clz`, `bfe`, `selp`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl` and `shr` answer
+  guard can have; the decoders of `mov`, `add` (integer and floating point), `fma`, `sub` (integer and floating point), integer and floating-point `mul`, integer `mad`, `div` (integer and floating point), integer `rem`, `abs` (integer and floating point), `neg` (integer and floating point), integer `min`, `max` (integer and floating point), `popc`, `clz`, `bfe`, `bfi`, `selp`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl` and `shr` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination
@@ -1109,6 +1118,94 @@ with the device before the form is defined.
   infinity it gives the operand with its sign cleared. The random programs give `abs.f64` no
   NaN, a positive quiet one neither: a NaN in its source register is replaced just before
   (`genAbsFloat`).
+
+### DWIDE. `bfi.b64` with a start or a length above 255 in a register
+
+- **Spec.** "Operands c and d are type .u32, but are restricted to the 8-bit value range
+  0..255", and the semantics block keeps the low 8 bits of each: `pos = c & 0xff;`,
+  `len = d & 0xff;` (9.7.1.21). A register holds 32 bits, and nothing keeps a value above
+  255 out of one.
+- **Observed** (2026-12-09, with `ptxas -O0` and with the optimizer on). `bfi.b64 f, a, b,
+  c, d` with `c` or `d` a register whose value is above 255 reads it as an unsigned 32-bit
+  number, all of its bits: with `a` = `0xdeadbeefcafef00d` and `b` = `0x0123456789abcdef`,
+  at `0x100` with length 8 it gives `b` (the start is beyond the most significant bit),
+  where the section inserts at 0 and gives `0x0123456789abcd0d`; at 0 with length `0x100`
+  it gives `a`, where the section has the length 0 and gives `b`; at 60 with length `0x100`
+  `0xd123456789abcdef`, where the section gives `b`. Seen with the values `0x100`, `0x101`,
+  `0x11f`, `0x13f`, `0x140`, `0x1204`, `0x80000000`, `0x80000003`, `0xffffff05` and
+  `0xffffffff` as `c` with four lengths, as `d` with four starts, and the first five as
+  both; with 100 random 32-bit values of each; in `.u32`, `.s32` and `.b32` registers and in
+  components of `.v2` and `.v4` registers of these types; and with the bits of
+  floating-point values that `ld.global.f32` or `add.f32` wrote: 300 cases, of which 179
+  differ from the section, and every one of the 300 is what the semantics block gives
+  without the two masks. For a 64-bit type that is the same as keeping the value but
+  clamping it to 255, as either is beyond the most significant bit. With values 0..255 in
+  registers, and with every constant, `.b64` gives the section's result; `bfi.b32` with the
+  same registers keeps the low 8 bits, as the section says. The same as D18 for `bfe`.
+- **Not checked.** Other values above 255 than those listed; the machine code.
+- **Reproduce.** `scripts/probes/bfi.py`, the cases listed under DWIDE in its `DEVIATES`,
+  at `-O0` and `-O3`; the probe checks every one of the 300 against the semantics block
+  without its two masks too (`nomask`), and prints how many give that.
+- **Core.** As for D18: the forms decode, and the check is at run time. The program of
+  `bfi.b64` reads `c` and `d` as `.u32`, 32 bits each as the device does; where one of them
+  is above 255 it stops as `unsupported` (`Bfi.outside`, `Bfi.behaves_exec_outside`), and
+  otherwise it gives the section's result (`Bfi.behaves_exec`). The rule is a value above
+  255 and nothing more, which is on the safe side: the program also stops where the device
+  gives the section's result (a length above 255 whose low 8 bits are 0 with a start beyond
+  the msb, for one). Only a register can hold such a value: a constant `c` or `d` is in
+  0..255, as `ptxas` asks. `bfi.b32` never stops so (`Bfi.outside_of_width`). The random
+  programs keep a register `c` or `d` of `.b64` in 0..255 with an `and.b32` just before the
+  instruction.
+
+### DCOMP. `bfi.b32` with the start in a component of a vector register other than the first
+
+- **Spec.** "Source c gives the starting bit position for the insertion", a `.u32` operand
+  (9.7.1.21); a component of a vector register is an operand like a scalar register (5.4.2).
+- **Observed** (2026-12-09, with `ptxas -O0` and with the optimizer on). `bfi.b32 f, a, b,
+  v.y, d` (and `v.z`, `v.w`) gives `b`, whatever the start and the length are: `bfi.b32` of
+  `0xcafef00d` into `0x89abcdef` at 0 (in `.y`) with length 32 gives `0x89abcdef`, where the
+  section gives `0xcafef00d`; at 3 with length 8 `0x89abcdef`, where the section gives
+  `0x89abc86f`. Seen for `.y` of a `.v2` register and `.y`, `.z` and `.w` of a `.v4`
+  register, each of type `.u32`, `.s32` and `.b32`, with four starts and lengths and `d` a
+  register and a constant, and with `d` in the next component of the same register: 100
+  cases, every one `b`, of which 76 differ from the section (the others have a length of 0
+  or a start beyond the msb). The start in `.x`, and the length in any component, give the
+  section's result; so does `bfi.b64` with a start or a length of 0..255 in any component.
+  The same as D20 for `bfe`.
+- **Reading.** Not looked at in the machine code. With `bfe` (D20) the assembler takes the
+  start and the length from the zero register for such a component; a length of 0 gives
+  `b`, which is what is seen here.
+- **Not checked.** The machine code; `c` in a component together with `d` in another
+  vector register.
+- **Reproduce.** `scripts/probes/bfi.py`, the cases listed under DCOMP in its `DEVIATES`
+  (`... in component .y of a .v2 ...`), at `-O0` and `-O3`; the probe checks every one of the
+  100 to give `b`, and prints how many do.
+- **Core.** `bfi.b32` with `c` a component other than the first is not defined
+  (`Bfi.laterComponent`). `c` in the first component, and `d` in any component, are defined
+  as the section says. With `.b64` `c` in any component is read as the section says (where
+  it is in 0..255; DWIDE for the rest).
+
+### DO3. `bfi.b32` with a constant start and a constant length of 32 or more, with the optimizer
+
+- **Spec.** `f = b; for (i=0; i<len && pos+i<=msb; i++) f[pos+i] = a[i];` (9.7.1.21): a
+  length that reaches past the most significant bit inserts the bits of `a` from 0 up to
+  `msb - pos` at `pos` to `msb`.
+- **Observed** (2026-12-09). Assembled with the optimizer on (`ptxas -O3`), `bfi.b32 f, a,
+  b, P, N` with constants `P` from 1 to 30 other than 8, 16 and 24, and `N` from 32 to 70
+  (the lengths of the grid run), gives what the block gives with the length `N mod 32`:
+  with `a` = `0xcafef00d` and `b` = `0x89abcdef`, `P` = 1 and `N` = 32 give `0x89abcdef`
+  (`b`), where the section gives `0x95fde01b`; `P` = 30 and `N` = 33 give `0xc9abcdef`,
+  where the section gives `0x49abcdef`. Every case of the grid of constants (every start and
+  length from 0 to 70, `a` and `b` as above) with such a `P` and `N` is so, and 595 of them
+  differ from the section. With the starts 0, 8, 16, 24 and from 31 on, with lengths below
+  32, with `ptxas -O0`, with a start and a length in registers, and with `bfi.b64`, the
+  device gives the section's result.
+- **Not checked.** Other optimization levels than `-O3`; lengths above 70 with constants;
+  a constant start with a length in a register; the machine code.
+- **Reproduce.** `scripts/probes/bfi.py -O3`, the cases listed in its `DEVIATES_O3`.
+- **Core.** Outside the model, which is of a module assembled without the optimizer
+  (`docs/design.md`, 9.1). The core gives the section's result, as the device does with
+  `ptxas -O0`.
 
 ## 2. The assembler does not do what the spec says
 

@@ -51,6 +51,8 @@ import Tests.Instructions.Clz
 import Tests.Instructions.ClzVectors
 import Tests.Instructions.Bfe
 import Tests.Instructions.BfeVectors
+import Tests.Instructions.Bfi
+import Tests.Instructions.BfiVectors
 import Tests.Instructions.And
 import Tests.Instructions.AndVectors
 import Tests.Instructions.Or
