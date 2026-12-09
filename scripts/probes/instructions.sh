@@ -16,6 +16,9 @@
 #           invalid;
 #   TARGET  ptxas rejects the case for the target of the probe; the decoder accepts it
 #           and names a feature, which the feature table decides for a target;
+#   NEWER   ptxas rejects the case because it does not know a form of a later PTX version
+#           that the spec has; the decoder accepts it and names a feature, which the feature
+#           table gives the version of;
 #   COARSE  ptxas rejects the case for a reason the decoder does not see (whether a
 #           `.param` variable is a parameter, whether a variable is an array, whether the
 #           instruction is in a kernel); the decoder says not defined.
@@ -2044,6 +2047,96 @@ probe rsqrt-f64-function                 ok  'rsqrt.approx.f64 %fd, inc;'
 probe rsqrt-kernel                       ok  'rsqrt.approx.f64 %fd, k;'
 probe rsqrt-guard                        ok  '@%p rsqrt.approx.f64 %fd, %fd;'
 probe rsqrt-negated-guard                ok  '@!%p rsqrt.approx.ftz.f32 %f, %f;'
+
+## sin (9.7.3.18); examples in Tests/Instructions/Sin.lean
+
+probe sin-approx                         ok  'sin.approx.f32 %f, %f;'
+probe sin-approx-ftz                     ok  'sin.approx.ftz.f32 %f, %f;'
+# STRICTER: the syntax of the section has the modifiers in the order `.approx`, `.2pi`, `.ftz`, the type
+probe sin-ftz-first                      ok  'sin.ftz.approx.f32 %f, %f;'
+# STRICTER
+probe sin-type-first                     ok  'sin.f32.approx %f, %f;'
+# STRICTER
+probe sin-ftz-after-type                 ok  'sin.approx.f32.ftz %f, %f;'
+# STRICTER
+probe sin-reversed                       ok  'sin.f32.ftz.approx %f, %f;'
+# STRICTER: the syntax of the section has `.approx` once
+probe sin-approx-twice                   ok  'sin.approx.approx.f32 %f, %f;'
+# STRICTER
+probe sin-approx-ftz-approx              ok  'sin.approx.ftz.approx.f32 %f, %f;'
+probe sin-ftz-twice                      err 'sin.approx.ftz.ftz.f32 %f, %f;'
+probe sin-no-approx                      err 'sin.f32 %f, %f;'
+probe sin-ftz-no-approx                  err 'sin.ftz.f32 %f, %f;'
+probe sin-rn                             err 'sin.rn.f32 %f, %f;'
+probe sin-approx-rn                      err 'sin.approx.rn.f32 %f, %f;'
+probe sin-sat                            err 'sin.approx.sat.f32 %f, %f;'
+probe sin-relu                           err 'sin.approx.relu.f32 %f, %f;'
+probe sin-full                           err 'sin.full.f32 %f, %f;'
+probe sin-cc                             err 'sin.approx.cc.f32 %f, %f;'
+probe sin-satfinite                      err 'sin.approx.satfinite.f32 %f, %f;'
+probe sin-f64                            err 'sin.approx.f64 %fd, %fd;'
+probe sin-ftz-f64                        err 'sin.approx.ftz.f64 %fd, %fd;'
+probe sin-f32x2                          err 'sin.approx.f32x2 %bd, %bd;'
+probe sin-integer-type                   err 'sin.approx.u32 %r, %r;'
+probe sin-bits-type                      err 'sin.approx.b32 %br, %br;'
+probe sin-type-twice                     err 'sin.approx.f32.f32 %f, %f;'
+probe sin-single-and-half                err 'sin.approx.f32.f16 %f, %f;'
+probe sin-bits-registers                 ok  'sin.approx.f32 %br, %br;'
+probe sin-bits-source                    ok  'sin.approx.ftz.f32 %f, %br;'
+probe sin-integer-destination            err 'sin.approx.f32 %r, %f;'
+probe sin-integer-source                 err 'sin.approx.f32 %f, %r;'
+probe sin-signed-source                  err 'sin.approx.f32 %f, %s;'
+probe sin-double-source                  err 'sin.approx.f32 %f, %fd;'
+probe sin-double-destination             err 'sin.approx.f32 %fd, %f;'
+probe sin-wide-bits-destination          err 'sin.approx.f32 %bd, %f;'
+probe sin-narrow-bits-source             err 'sin.approx.f32 %f, %bh;'
+probe sin-constant                       ok  'sin.approx.f32 %f, 2.0;'
+probe sin-negative-constant              ok  'sin.approx.ftz.f32 %f, -2.0;'
+probe sin-hex-constant                   ok  'sin.approx.f32 %f, 0f40000000;'
+probe sin-double-constant                ok  'sin.approx.f32 %f, 0d4000000000000000;'
+probe sin-integer-constant               err 'sin.approx.f32 %f, 2;'
+probe sin-hex-integer-constant           err 'sin.approx.f32 %f, 0x40000000;'
+probe sin-component-source               ok  'sin.approx.f32 %f, %vf.x;'
+probe sin-component-destination          ok  'sin.approx.f32 %vf.y, %f;'
+probe sin-component-destination-v4       ok  'sin.approx.ftz.f32 %vf.w, %f;'
+probe sin-bits-component-destination     ok  'sin.approx.f32 %vb.y, %br;'
+probe sin-components                     ok  'sin.approx.f32 %vf.x, %vf.y;'
+# DEVICE: D1. Under a guard that does not hold the device writes the first component into the second (`scripts/probes/sin.py`).
+probe sin-component-destination-guard    ok  '@%p sin.approx.f32 %vf.y, %f;'
+# DEVICE: D1. The first component keeps its value on the device, and is refused with the others (`Sem.guardSafe`).
+probe sin-component-destination-guard-first ok '@!%p sin.approx.ftz.f32 %vf.x, %f;'
+probe sin-vector                         err 'sin.approx.f32 %f, %vf;'
+probe sin-bucket                         err 'sin.approx.f32 _, %f;'
+probe sin-special-register               err 'sin.approx.f32 %f, %laneid;'
+probe sin-special-bits-register          err 'sin.approx.f32 %f, %envreg0;'
+probe sin-one-operand                    err 'sin.approx.f32 %f;'
+probe sin-three-operands                 err 'sin.approx.f32 %f, %f, %f;'
+probe sin-address-operand                err 'sin.approx.f32 %f, [g];'
+probe sin-variable                       err 'sin.approx.f32 %f, g;'
+probe sin-variable-offset                err 'sin.approx.f32 %f, g+4;'
+probe sin-not-predicate                  err 'sin.approx.f32 %f, !%p;'
+# STRICTER: the name of a device function as a source; the spec has it in `call` and `mov` (6.4.4)
+probe sin-function                       ok  'sin.approx.f32 %f, inc;'
+# STRICTER: the name of the kernel
+probe sin-kernel                         ok  'sin.approx.ftz.f32 %f, k;'
+# STRICTER: `.pred` as a modifier, which the syntax does not have
+probe sin-pred-modifier                  ok  'sin.approx.pred.f32 %f, %f;'
+# STRICTER
+probe sin-pred-after-type                ok  'sin.approx.f32.pred %f, %f;'
+probe sin-guard                          ok  '@%p sin.approx.f32 %f, %f;'
+probe sin-negated-guard                  ok  '@!%p sin.approx.ftz.f32 %f, %f;'
+# NEWER: `.2pi` is from PTX 9.5; the ptxas of CUDA 13.2 does not parse it ("Parsing error near 'pi'"); the decoder follows the spec
+probe sin-2pi                            err 'sin.approx.2pi.ftz.f32 %f, %f;'
+probe sin-2pi-no-ftz                     err 'sin.approx.2pi.f32 %f, %f;'
+probe sin-ftz-2pi                        err 'sin.approx.ftz.2pi.f32 %f, %f;'
+probe sin-2pi-first                      err 'sin.2pi.approx.ftz.f32 %f, %f;'
+probe sin-2pi-twice                      err 'sin.approx.2pi.2pi.ftz.f32 %f, %f;'
+probe sin-2pi-no-approx                  err 'sin.2pi.ftz.f32 %f, %f;'
+probe sin-2pi-f64                        err 'sin.approx.2pi.ftz.f64 %fd, %fd;'
+probe sin-f16                            err 'sin.approx.f16 %fh, %fh;'
+probe sin-ftz-f16                        err 'sin.approx.ftz.f16 %fh, %fh;'
+probe sin-bf16                           err 'sin.approx.bf16 %bh, %bh;'
+probe sin-f16x2                          err 'sin.approx.f16x2 %hx, %hx;'
 
 ## ex2 (9.7.3.21); examples in Tests/Instructions/Ex2.lean
 

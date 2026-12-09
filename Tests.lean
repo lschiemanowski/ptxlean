@@ -127,6 +127,9 @@ import Tests.Instructions.Sqrt
 import Tests.Instructions.Rsqrt
 import Tests.Instructions.SqrtVectors
 import Tests.Instructions.RsqrtVectors
+import Tests.Instructions.Sin
+import Tests.Instructions.SinEnclosure
+import Tests.Instructions.SinVectors
 import Tests.Instructions.NegFloat
 import Tests.Instructions.NegFloatVectors
 import Tests.Instructions.Ex2

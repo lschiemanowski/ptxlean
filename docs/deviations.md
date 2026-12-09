@@ -261,6 +261,13 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     to the component, with the others kept, and with the guard false `v.x` keeps its value.
     A scalar destination keeps its value where the guard is false, also where it is the
     source.
+  - `sin` (9.7.3.18; 2026-12-09, with `ptxas -O0`): `@q sin.approx.f32 v.y, a` with `q` false
+    leaves the value of `v.x` in `v.y`, for `sin.approx.f32` and `sin.approx.ftz.f32` with a
+    `.v2 .f32` register, and in `v.z` and `v.w` of a `.v4 .f32` register; each other
+    component started with a value of its own and keeps it (`scripts/probes/sin.py`). With
+    the guard true the result is written to the component, with the others kept, and with the
+    guard false `v.x` keeps its value. A scalar destination keeps its value where the guard is
+    false, also where it is the source.
   - `selp` (2026-12-08, with `ptxas -O0` and with the optimizer on): `@q selp.t v.y, a, b, c`
     with `q` false leaves the value of `v.x` in `v.y`, for each of the eleven types, with
     `c` true and with `c` false, with a `.v2` register of the type and of each other type
@@ -1296,6 +1303,13 @@ example in Lean, and the core rejects the module:
   `ex2-ftz-after-type`, `ex2-reversed`); `.pred` as a modifier (`ex2-pred-modifier`,
   `ex2-pred-after-type`); and the name of a device function or of the kernel as the source
   (`ex2-function`, `ex2-kernel`).
+- `scripts/probes/instructions.sh`, on `sin` (9.7.3.18): `.approx` twice
+  (`sin-approx-twice`, `sin-approx-ftz-approx`); the modifiers in another order than the
+  syntax's, `.approx`, `.2pi`, `.ftz`, the type (`sin-ftz-first`, `sin-type-first`,
+  `sin-ftz-after-type`, `sin-reversed`); `.pred` as a modifier (`sin-pred-modifier`,
+  `sin-pred-after-type`); and the name of a device function or of the kernel as the source
+  (`sin-function`, `sin-kernel`). The other way round, `ptxas` of CUDA 13.2 does not take
+  `.2pi`, from PTX 9.5 (`sin-2pi`); the model follows the spec there.
 
 - `scripts/probes/gating.py`, on versions: `cp.async` with `.shared::cta` under PTX 7.0
   to 7.7, where "support for sub-qualifier `::cta` introduced in PTX ISA version 7.8"
