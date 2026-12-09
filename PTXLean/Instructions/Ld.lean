@@ -114,19 +114,21 @@ another space, which the decoder does not know, and the form is left to what is 
 defined of it. And a constant address outside the unsigned 32-bit range (`[-4]`,
 `[4294967296]` with `.local`).
 
-**The order of the modifiers** is that of the syntax lines (`Quals.place`): the
-synchronization (`.weak`, `.volatile`, `.mmio`, then `.relaxed` or `.acquire` with their
-scope, as in `ld.relaxed.scope` and `ld.mmio.sem.sys`), the state space, the cache operator,
-`.nc` (9.7.10.9), the L1 and the L2 eviction priority, the cache hint, the prefetch size,
-the vector size, the type, and `.proxy::readonly` after it. Each line of 9.7.10.8 and
-9.7.10.9 is a part of this order, and a spelling out of it is invalid. `ptxas` takes any
-order (`ld.u32.global`, `ld.ca.global.u32`, `ld.global.nc.ca.u32`), and so do the examples
-of the section, which write the state space before the synchronization
-(`ld.global.relaxed.gpu.u32`, `ld.local.volatile.u32`, `ld.global.mmio.relaxed.sys.u32`):
-the decoder follows the lines (`STRICTER` in `units/9.7.10.8.marks`). The same order is
-asked of `st`, whose lines are parts of it too.
-`.param::func` in a kernel, which `ptxas` rejects, is not defined here: the decoder does
-not see in which function it stands.
+**The order of the modifiers** is one the section shows (`Quals.place`, `Quals.inOrder`).
+The syntax lines have the synchronization (`.weak`, `.volatile`, `.mmio` with its `.sem`,
+`.relaxed` or `.acquire`) with its scope, the state space, the cache operator, `.nc`
+(9.7.10.9), the L1 and the L2 eviction priority, the cache hint, the prefetch size, the
+vector size, the type, and `.proxy::readonly` after it. The examples of the section show
+three more: the state space before the synchronization (`ld.global.relaxed.gpu.u32`,
+`ld.shared::cta.acquire.gpu.u32`, `ld.local.volatile.u32`, `ld.global.mmio.relaxed.sys.u32`),
+`.acquire` before `.mmio` (`ld.global.acquire.mmio.sys.u32`), and the L2 eviction priority
+before the L1 one (`ld.global.L2::evict_last.L1::evict_last.v4.u64`). These are PTX too (and
+not defined, as their synchronizations and hints are not); a spelling that neither the
+lines nor the examples show is invalid. `ptxas` takes any order (`ld.u32.global`,
+`ld.ca.global.u32`, `ld.global.nc.ca.u32`, `ld.relaxed.global.gpu.u32`,
+`ld.global.weak.u32`): the decoder follows the section (`STRICTER` in
+`units/9.7.10.8.marks`). The same rule is asked of `st`, whose examples show the same
+orders (`st.global.relaxed.sys.u32`, `st.global.release.mmio.sys.u32`).
 
 Follows `ptxas` where it is narrower than the text of the spec: the bit bucket is not a
 destination; an instruction without a state space does not take a `.const` variable.
@@ -153,9 +155,11 @@ Checked: the decoder against `ptxas` (`scripts/probes/instructions.sh`, with an 
 for each probe in `Tests/Instructions/Ld.lean`, and the sweep of 9.7.10.8 with its marks,
 `units/9.7.10.8.marks`); the program against an RTX 5090 on random programs (`lake exe
 instrfuzz`: `genLd`, `genLdVec`, `genMovAddr`, `genAddr32`); for vector loads, the layout,
-the extension of each element, a register of the address among the destinations, a false
-guard and the fault on an address that is not a multiple of the whole size
-(`scripts/probes/vectors.ptx`, `vector-load.ptx`); for a narrow address register,
+the extension of each element, a register of the address among the destinations and a
+false guard (`scripts/probes/vectors.ptx`, `vector-load.ptx`), and the fault on an address
+that is not a multiple of the whole size (`scripts/probes/vector-misaligned.ptx`, the load
+`ld.global.v4.u32` from `[g+4]`, checked by `scripts/probes/run.sh` as `faults
+vector-misaligned "error 716"`); for a narrow address register,
 `scripts/probes/ld-addr.py` (above).
 -/
 

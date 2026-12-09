@@ -1142,18 +1142,18 @@ example : verdict (ins "ld" ["global", "v4", "ca", "u32"] [r "%v", .brackets [.a
 -- ld-prefetch-after-type: STRICTER: the type is last
 example : verdict (ins "ld" ["global", "v4", "u32", "L2::64B"] [r "%v", .brackets [.atom (.ident "%d")]])
     = .invalid := by decide +kernel
--- ld-space-before-relaxed: STRICTER: `ld.relaxed.scope{.ss}`; the examples of the section write the space first
+-- ld-space-before-relaxed: PART: a synchronization other than `.weak`; the order of an example of the section
 example : verdict (ins "ld" ["global", "relaxed", "gpu", "u32"] [r "%r", .brackets [.atom (.ident "%d")]])
-    = .invalid := by decide +kernel
+    = .undefined := by decide +kernel
 -- ld-relaxed-before-space: PART: a synchronization other than `.weak`
 example : verdict (ins "ld" ["relaxed", "gpu", "global", "u32"] [r "%r", .brackets [.atom (.ident "%d")]])
     = .undefined := by decide +kernel
--- ld-space-before-volatile: STRICTER: `ld.volatile{.ss}`; the example `ld.local.volatile.u32` of the section writes the space first
+-- ld-space-before-volatile: PART: a synchronization other than `.weak`; the order of an example of the section
 example : verdict (ins "ld" ["local", "volatile", "u32"] [r "%r", .brackets [.atom (.ident "%d")]])
-    = .invalid := by decide +kernel
--- ld-space-before-mmio: STRICTER: `ld.mmio.sem.sys{.global}`; the example of the section writes the space first
+    = .undefined := by decide +kernel
+-- ld-space-before-mmio: PART: a synchronization other than `.weak`; the order of an example of the section
 example : verdict (ins "ld" ["global", "mmio", "relaxed", "sys", "u32"] [r "%r", .brackets [.atom (.ident "%d")]])
-    = .invalid := by decide +kernel
+    = .undefined := by decide +kernel
 -- ld-mmio-in-order: PART: a synchronization other than `.weak`
 example : verdict (ins "ld" ["mmio", "relaxed", "sys", "global", "u32"] [r "%r", .brackets [.atom (.ident "%d")]])
     = .undefined := by decide +kernel
@@ -1171,6 +1171,20 @@ example : verdict (ins "ld" ["L2::cache_hint", "u32"] [r "%r", .brackets [.atom 
     = .undefined := by decide +kernel
 -- ld-l2-evict-v4-u64-b128-list: STRICTER: the registers have the type of the instruction, asked before a 128-bit register in a list
 example : verdict (ins "ld" ["global", "L2::evict_last", "v4", "u64"] [.braces [.ident "%q", .ident "%q", .ident "%q", .ident "%q"], .brackets [.atom (.ident "%d")]])
+    = .invalid := by decide +kernel
+
+-- ld-acquire-before-mmio: PART: `.acquire` with `.mmio` is PTX 9.3, which this ptxas does not know; the order of an example of the section
+example : verdict (ins "ld" ["global", "acquire", "mmio", "sys", "u32"] [r "%r", .brackets [.atom (.ident "%d")]])
+    = .undefined := by decide +kernel
+-- ld-l2-before-l1-evict: PART: a load of 256 bits; the order of an example of the section
+example : verdict (ins "ld" ["global", "L2::evict_last", "L1::evict_last", "v4", "u64"]
+      [.braces [.ident "%d", .ident "%d", .ident "%d", .ident "%d"], .brackets [.atom (.ident "%d")]])
+    = .undefined := by decide +kernel
+-- ld-relaxed-space-scope: STRICTER: neither the lines nor the examples put the space between the synchronization and its scope
+example : verdict (ins "ld" ["relaxed", "global", "gpu", "u32"] [r "%r", .brackets [.atom (.ident "%d")]])
+    = .invalid := by decide +kernel
+-- ld-space-before-weak: STRICTER: the examples put the space first only before another synchronization than `.weak`
+example : verdict (ins "ld" ["global", "weak", "u32"] [r "%r", .brackets [.atom (.ident "%d")]])
     = .invalid := by decide +kernel
 
 end PTX.Tests.Instructions.Ld
