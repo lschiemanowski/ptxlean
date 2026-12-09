@@ -54,8 +54,8 @@ a statement about the error of a kernel can use that `copysign` has none.
 The group's sentences on NaNs (9.7.3: "Single-precision instructions return an unspecified
 NaN"; "NaN payloads are supported for double-precision instructions") are about the results of
 arithmetic; the section names the bits it copies, and the device copies them: every NaN case of
-the probe, 559 of `.f32` and 524 of `.f64` with a NaN `a`, 566 and 534 with a NaN `b`, gives
-exactly these bits, also at `-O3` and with constants, which the assembler evaluates itself.
+the probe in which the instruction is executed, 551 of `.f32` and 517 of `.f64` with a NaN `a`,
+557 and 525 with a NaN `b`, gives exactly these bits, also at `-O3` and with constants, which the assembler evaluates itself.
 
 **What the random programs show.** The generator (`genCopySign` in `Harness/InstrFuzz.lean`)
 has both forms with registers of the type and of the bit-size type, components of the vector
