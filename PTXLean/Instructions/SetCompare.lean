@@ -36,7 +36,7 @@ The file is `SetCompare.lean`: `Instructions/Set.lean` is the table of the instr
 | any of these with `.and`, `.or`, `.xor` and a third source `c` or `!c` | defined: `BoolOp(t, c)` decides the value | the device: random programs, and the probe with every pair of three edges, each operator, `c` true and false and the complement of either, for each of the ninety-six forms and each destination type; constants as `c` |
 | any of them, against `setp` | `set` writes all ones or 1.0 exactly where `setp` with the same comparison, `.ftz`, type and sources gives its first destination true (`result_eq_setp`, `value_eq_true_iff_setp`) | proved; and on the device in every case of the probe, `setp` run beside `set` |
 | a constant third source that is not zero and whose low 32 bits are zero (`0x100000000`) | **refused** (`unsupported`): the spec reads it as true (4.5.3), the device as false, as with `setp` (`docs/deviations.md`, D4) | the probe records fifteen such cases |
-| a guard with the destination type `.f32`, or with a source type of 16 bits | **refused** (`unsupported`): where the guard does not hold, the device changes the destination (`docs/deviations.md`, D25) | the probe: every source type with every destination type under four guards, with and without a Boolean operator, over seven values before |
+| a guard with the destination type `.f32`, or with a source type of 16 bits | **refused** (`unsupported`): where the guard does not hold, the device changes the destination (`docs/deviations.md`, D27) | the probe: every source type with every destination type under four guards, with and without a Boolean operator, over seven values before |
 | a component of a vector register as destination under a guard | **refused** (`unsupported`, D1) | the probe records what the device gives |
 | `.u16x2`, `.s16x2` with `eq`, `ne`, `lt`, `le`, `gt`, `ge`, and `lo`, `ls`, `hi`, `hs` with `.u16x2`; the same with `.u8x4`, `.s8x4` | defined, **from the spec only** (PTX 9.4, `sm_107f`, which the `ptxas` at hand does not know): each element compared as the element type says, `0xffff` or `0xff` where it holds | examples of the comparisons; the feature table; `scripts/probes/gating.py` shows that `ptxas` refuses `set.ge.s16x2` with every version and target it has |
 | half-precision `set` (9.7.8.1): a destination type `.f16`, `.bf16`, `.f16x2` or `.bf16x2`, `.u16` or `.s16` with `.f16` or `.bf16`, or a source type `.f16`, `.bf16`, `.f16x2` or `.bf16x2` | **not defined** (`unsupported`): section 9.7.8.1, a unit of its own. Its forms are told apart from what is not PTX: the pairs of types of its syntax, its comparisons, `.ftz` not with `.bf16` and `.bf16x2`, registers of the types as operands | `ptxas` |
@@ -128,9 +128,9 @@ under a guard that holds, one that does not, and both negated, with and without 
 over seven values before; integer and floating-point constants as `a` and `b` (`0f`, `0d`
 and decimal), registers of the other types of the size and components of a `.v2` register
 as sources; and the two examples of `set` of the section. The device gives what the section
-says in every case but those of D4 (fifteen), D1 (four) and D25 (the cases under a guard
+says in every case but those of D4 (fifteen), D1 (four) and D27 (the cases under a guard
 that does not hold with the destination type `.f32` or a 16-bit source type, which the
-probe checks against the rule of D25, and eight with a component); with the optimizer on
+probe checks against the rule of D27, and eight with a component); with the optimizer on
 (`set.py -O3`) it gives the same. `scripts/probes/set-vectors.py` writes what the device
 gives into `Tests/Instructions/SetVectors.lean` for the cases without a guard whose three
 destinations are the scalar registers, whose form the model defines: 29,279 rows, each a
@@ -274,7 +274,7 @@ or 64 bits. With CUDA 13.2 on an RTX 5090 a `set` whose guard does not hold chan
 destination where the destination type is `.f32` (to the single nearest to the integer it
 held) or the source type has 16 bits (to the sign extension of its low 16 bits): the
 assembler converts the destination after the guarded write, without the guard
-(`scripts/probes/set.py`; `docs/deviations.md`, D25). -/
+(`scripts/probes/set.py`; `docs/deviations.md`, D27). -/
 def guardAgrees (dt st : DataType) : Bool := dt != .f32 && st.width != 16
 
 /-- The operands of the form, checked: `d` a register or a component of one, of a type

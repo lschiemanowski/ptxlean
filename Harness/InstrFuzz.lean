@@ -1185,7 +1185,7 @@ of a type the destination type takes or a component of the vector register; the 
 are registers of a type the source type takes, components, or constants. A guard one time
 in four, but not with a component as destination (D1), with the destination type `.f32` or
 with a 16-bit source type, where the device changes the destination also where the guard
-does not hold (docs/deviations.md, D25); a constant third source has a bit among its low 32 (D4). Not generated, because not
+does not hold (docs/deviations.md, D27); a constant third source has a bit among its low 32 (D4). Not generated, because not
 defined: the packed types, which need PTX 9.4 and `sm_107f`. -/
 def genSet (pool : Pool) : Gen Stmt := do
   let (st, cmp) ← if ← chance 1 2 then do

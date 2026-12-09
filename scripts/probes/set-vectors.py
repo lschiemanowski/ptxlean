@@ -17,7 +17,7 @@ by `PTX.Instructions.Setp.results`. The kernel of Lean checks them.
 Left out are the cases the model does not define (`docs/deviations.md`, D4: a constant
 third source that is not zero and whose low 32 bits are zero), the cases under a guard
 (with the destination type `.f32` or a 16-bit source type a guarded `set` is not defined,
-D25; the others `scripts/probes/set.py` compares with the spec), and the cases with
+D27; the others `scripts/probes/set.py` compares with the spec), and the cases with
 another destination (a `.b32` register, a component of a vector register, a source
 register): their results are compared with the spec by `scripts/probes/set.py`, and the
 model computes them with the same `result` and `value`. A row does not say of which types

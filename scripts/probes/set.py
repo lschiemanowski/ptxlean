@@ -18,7 +18,12 @@ Notes for the comparisons, "flushes subnormal inputs to sign-preserving zero" fo
 operator, `.ftz`, type and sources into a predicate register, without a guard, and stores
 it. The probe asks of every case in which `set` is executed that the device's `set` wrote
 all ones (or 1.0) exactly where its `setp` gave true, and 0 where it gave false; the model
-has the same as a theorem (`SetCompare.result_eq_setp`).
+has the same as a theorem (`SetCompare.result_eq_setp`). A case with a guard and the three
+scalar destinations also runs that `setp` under the same guard, into a predicate that holds
+the complement of its result before, and asks that it is written where the guard holds and
+keeps its value where it does not: so `setp` is run under a guard that does not hold with
+each of the eleven types, beside the cases where `set` does not keep its destination
+(`docs/deviations.md`, D27).
 
 What the device gives for the cases in which the instruction is executed, whose form the
 model defines and whose destinations are the three scalar registers, is written into
@@ -231,9 +236,17 @@ def slots(k):
     return ["d"]
 
 
+def guarded_setp(k):
+    """A case that also runs `setp` under its guard, beside the three scalar destinations:
+    the predicate holds the complement of what `setp` gives before it, so that a write
+    shows, and must keep it where the guard does not hold."""
+    return k["dst"] == "all" and k["guard"] is not None
+
+
 def spec(k):
-    """What the section gives for each stored word of `set`, and for `setp`'s first
-    destination (1 or 0)."""
+    """What the section gives for each stored word of `set`, for the first destination of
+    `setp` beside it without a guard (1 or 0), and for a case with a guard, for that of
+    `setp` under the same guard."""
     v = truth(k)
     run = holds_guard(k)
     if k["dst"] == "all":
@@ -245,7 +258,7 @@ def spec(k):
         words = [written(k["dt"], v) if run else bits(k["regs"][0 if k["dst"] == "a" else 1], o)]
     else:
         words = [written(k["dt"], v) if run else k["before"]]
-    return tuple(words) + (int(v),)
+    return tuple(words) + (int(v),) + ((int(v) if run else 1 - int(v),) if guarded_setp(k) else ())
 
 
 def text(t, o):
@@ -451,17 +464,17 @@ DEVIATES = {
     'set.lt.u32.u32 0x1 0x2 to v.y under a negated true guard': ((0xa5a5a5a5, 0xa5a5a5a5, 0x1,), 'D1'),
     'set.lt.u32.u32 0x2 0x1 to v.y under a false guard': ((0xa5a5a5a5, 0xa5a5a5a5, 0x0,), 'D1'),
     'set.lt.u32.u32 0x2 0x1 to v.y under a negated true guard': ((0xa5a5a5a5, 0xa5a5a5a5, 0x0,), 'D1'),
-    # D25: with the destination type `.f32`, under a guard that does not hold, a
+    # D27: with the destination type `.f32`, under a guard that does not hold, a
     # component gets the single nearest to the integer it held (`kept`), and not the
     # value of the first component.
-    'set.ltu.f32.f32 0x7f800001 0x3f800000 to v.x under a false guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x1,), 'D25'),
-    'set.ltu.f32.f32 0x7f800001 0x3f800000 to v.y under a false guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x1,), 'D25'),
-    'set.ltu.f32.f32 0x7f800001 0x3f800000 to v.x under a negated true guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x1,), 'D25'),
-    'set.ltu.f32.f32 0x7f800001 0x3f800000 to v.y under a negated true guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x1,), 'D25'),
-    'set.gt.f32.f32 0x3f800000 0x40000000 to v.x under a false guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x0,), 'D25'),
-    'set.gt.f32.f32 0x3f800000 0x40000000 to v.y under a false guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x0,), 'D25'),
-    'set.gt.f32.f32 0x3f800000 0x40000000 to v.x under a negated true guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x0,), 'D25'),
-    'set.gt.f32.f32 0x3f800000 0x40000000 to v.y under a negated true guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x0,), 'D25'),
+    'set.ltu.f32.f32 0x7f800001 0x3f800000 to v.x under a false guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x1,), 'D27'),
+    'set.ltu.f32.f32 0x7f800001 0x3f800000 to v.y under a false guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x1,), 'D27'),
+    'set.ltu.f32.f32 0x7f800001 0x3f800000 to v.x under a negated true guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x1,), 'D27'),
+    'set.ltu.f32.f32 0x7f800001 0x3f800000 to v.y under a negated true guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x1,), 'D27'),
+    'set.gt.f32.f32 0x3f800000 0x40000000 to v.x under a false guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x0,), 'D27'),
+    'set.gt.f32.f32 0x3f800000 0x40000000 to v.y under a false guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x0,), 'D27'),
+    'set.gt.f32.f32 0x3f800000 0x40000000 to v.x under a negated true guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x0,), 'D27'),
+    'set.gt.f32.f32 0x3f800000 0x40000000 to v.y under a negated true guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x0,), 'D27'),
 }
 
 
@@ -476,7 +489,7 @@ def as_float(n):
 
 
 def kept(k, dt, v):
-    """D25: what the destination holds after `set` with destination type `dt` and source
+    """D27: what the destination holds after `set` with destination type `dt` and source
     type `k["t"]` under a guard that does not hold, where it held `v` (observed 2026-12-09,
     RTX 5090, CUDA 13.2, `ptxas -O0` and `-O3`). The assembler makes the result of the
     comparison and writes it under the guard, and then converts the destination without
@@ -497,26 +510,27 @@ signed integer in its low bits, `|-2^15|` being `-2^15`). The
 
 
 def deviation(k):
-    """Where the device does not do what the section says by a rule (D25): the words it
+    """Where the device does not do what the section says by a rule (D27): the words it
     gives for a case with scalar registers as destination under a guard that does not
     hold."""
     if k["dst"] not in ("all", "b32") or holds_guard(k):
         return None
     dts = DTYPES if k["dst"] == "all" else [k["dt"]]
-    words = tuple(kept(k, dt, k["before"]) for dt in dts) + (int(truth(k)),)
-    return (words, "D25") if words != spec(k) else None
+    words = tuple(kept(k, dt, k["before"]) for dt in dts) + spec(k)[len(dts):]
+    return (words, "D27") if words != spec(k) else None
 
 
 def kernel(cases):
     """The module for the cases, the values its registers are loaded with (8 bytes each),
-    and where the results begin. A result has 32 bytes: up to three words of `set` and the
-    first destination of `setp`, each in 8 bytes."""
+    and where the results begin. A result has 40 bytes: up to three words of `set`, the
+    first destination of `setp` without a guard, and that of `setp` under the guard of the
+    case (`guarded_setp`), each in 8 bytes."""
     types = sorted({x for k in cases for x in k["regs"] if x != "v2"} |
                    {k["t"] for k in cases if "v2" in k["regs"]} | {"u32", "s32", "f32", "b32"})
     vecs = sorted({k["t"] for k in cases if "v2" in k["regs"]} | {"u32", "f32"})
     lines = [".version 9.2", ".target sm_120", ".address_size 64",
              ".visible .entry k(.param .u64 pbuf) {",
-             " .reg .u64 %buf; .reg .u32 %one, %w; .reg .pred %p, %c, %gt, %gf;",
+             " .reg .u64 %buf; .reg .u32 %one, %w; .reg .pred %p, %q, %c, %gt, %gf;",
              " .reg .u32 %du; .reg .s32 %ds; .reg .f32 %df; .reg .b32 %db;"]
     for t in types:
         lines.append(f" .reg .{t} %a_{t}, %b_{t};")
@@ -536,7 +550,7 @@ def kernel(cases):
         mem.append(v)
 
     def store(reg, i, slot):
-        body.append(f" st.global.b32 [%buf+OUT+{32 * i + 8 * slot}], {reg};")
+        body.append(f" st.global.b32 [%buf+OUT+{40 * i + 8 * slot}], {reg};")
 
     for i, k in enumerate(cases):
         t = k["t"]
@@ -564,7 +578,11 @@ def kernel(cases):
         guard = {None: "", True: "@%gt ", False: "@%gf ", "!true": "@!%gt ", "!false": "@!%gf "}[k["guard"]]
         # `setp` beside it, without the guard.
         body.append(f" setp.{setp_mods(k)} %p, {src};")
-        body.append(f" selp.u32 %w, 1, 0, %p; st.global.u32 [%buf+OUT+{32 * i + 24}], %w;")
+        body.append(f" selp.u32 %w, 1, 0, %p; st.global.u32 [%buf+OUT+{40 * i + 24}], %w;")
+        if guarded_setp(k):
+            load_pred("%q", 1 - int(truth(k)))
+            body.append(f" {guard}setp.{setp_mods(k)} %q, {src};")
+            body.append(f" selp.u32 %w, 1, 0, %q; st.global.u32 [%buf+OUT+{40 * i + 32}], %w;")
         if k["dst"] == "all":
             for slot, (dt, reg) in enumerate((("u32", "%du"), ("s32", "%ds"), ("f32", "%df"))):
                 body.append(f" mov.b32 {reg}, {k['before']:#x};")
@@ -599,16 +617,17 @@ def run(cases, runner, opt="-O0"):
     code, mem, out = kernel(cases)
     open(src, "w").write(code)
     subprocess.run([f"{CUDA}/bin/ptxas", opt, "-arch=sm_120", "-o", image, src], check=True)
-    size = out + 32 * len(cases)
+    size = out + 40 * len(cases)
     hexin = b"".join(struct.pack("<Q", v & (2**64 - 1)) for v in mem).hex()
     res = subprocess.run([runner, image, "k", hexin, str(size), "p:0"],
                          capture_output=True, text=True, check=True).stdout
     data = bytes(int(x, 16) for x in res.split())
     got = []
     for i, k in enumerate(cases):
-        words = struct.unpack_from("<QQQQ", data, out + 32 * i)
+        words = struct.unpack_from("<QQQQQ", data, out + 40 * i)
         n = len(slots(k))
-        got.append(tuple(w & 0xFFFFFFFF for w in words[:n]) + (words[3] & 0xFFFFFFFF,))
+        got.append(tuple(w & 0xFFFFFFFF for w in words[:n]) + (words[3] & 0xFFFFFFFF,) +
+                   ((words[4] & 0xFFFFFFFF,) if guarded_setp(k) else ()))
     return got
 
 
@@ -629,7 +648,7 @@ def beside(k, got):
     `setp` beside it gave true, and 0 where it gave false."""
     if not holds_guard(k):
         return True
-    p = got[-1]
+    p = got[len(slots(k))]
     if k["dst"] == "all":
         return all(w == written(dt, p) for dt, w in zip(DTYPES, got[:3]))
     return got[0] == written(k["dt"], p)

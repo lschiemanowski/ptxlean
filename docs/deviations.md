@@ -556,7 +556,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   of less than 64 bits, and the decoder of `cvt` for a `.b128` register as destination
   with any type, because of the program that was not reduced.
 
-### D4. A constant as the third source of `setp`
+### D4. A constant as the third source of `setp` and of `set`
 
 - **Spec.** "Integer constants are interpreted as predicates: zero is False, non-zero is
   True" (4.5.3), and the third source of `setp` has type `.pred` (9.7.7.2).
@@ -1113,45 +1113,77 @@ with the device before the form is defined.
   NaN, a positive quiet one neither: a NaN in its source register is replaced just before
   (`genAbsFloat`).
 
-### D25. `set` under a guard that does not hold, with the destination type `.f32` or a 16-bit source type
+### D27. `set` under a guard, with a floating-point destination type or a 16-bit source type
 
 - **Spec.** "Threads with a False guard predicate do nothing" (9.7.14.2): the destination
   of `set` keeps its value.
-- **Observed** (2026-12-09, `ptxas -O0` and `-O3`). Under a guard that does not hold
+- **Observed** (2026-12-09, `ptxas -O0` and `-O3` alike). Under a guard that does not hold
   (`@p` with `p` false, `@!p` with `p` true), with and without a Boolean operator, `set`
   changes its destination where the destination type is `.f32` or the source type is
-  `.b16`, `.u16` or `.s16`, by a fixed rule on the value `v` the destination held:
-  * destination type `.u32` or `.s32` with a 16-bit source type: the sign extension of the
-    low 16 bits of `v` (`0x5a5a5a5a` gives `0x00005a5a`, `0x00008000` gives `0xffff8000`,
-    `0x80000000` gives 0);
-  * destination type `.f32` with a source type of 32 or 64 bits: the single nearest to the
-    absolute value of `v` as a 32-bit signed integer (`0x5a5a5a5a` gives `0x4eb4b4b5`,
-    1515870810.0; `0x3f800000` gives `0x4e7e0000`; `0xffffffff` gives `0x3f800000`, 1.0;
-    `0x80000000` gives `0xcf000000`, -2^31 being its own absolute value);
-  * destination type `.f32` with a 16-bit source type: the same with the 16-bit signed
-    integer in the low bits of `v` (`0x5a5a5a5a` gives `0x46b4b400`, 23130.0; `0x00008000`
-    gives `0xc7000000`, -32768.0);
-  * a `.v2 .f32` component as destination (`.x` or `.y`): the component gets the same from
-    its own value, not the value of the first component (D1 holds for the integer
-    destination types).
-  A value the rule maps to itself comes out unchanged (0 always). The destination types
-  `.u32` and `.s32` with a source type of 32 or 64 bits keep the value. Under a guard that
-  holds, every case gives what the section says. The machine code shows why: `ptxas`
-  makes the 0 or `0xffffffff` of the comparison and selects it into the destination under
-  the guard, and then converts the destination without the guard: `PRMT R, R, 0x9910` (sign
-  extension of 16 bits) for a 16-bit source type, `IABS` and `I2FP.F32.S32` for `.f32`.
-- **Found** by the random programs of the unit of `set` (`@!%preda set.ls.or.s32.u16 %s32b,
-  ...` with `%preda` true changed `%s32b` from `0x80000000` to 0) and by its probe.
+  `.b16`, `.u16` or `.s16`. The value it leaves is a fixed function of the value `v` the
+  destination held, because the assembler emits the comparison and a select of its 0 or
+  `0xffffffff` into the destination under the guard, and then converts the destination
+  with instructions that carry no guard. From the disassembly (`cuobjdump -sass`, `-O0`):
+  * `@!%t set.ls.s32.u16 d, h, h`: `ISETP.LE.U32.AND P1, PT, R4, R5, PT`; `SEL R4, RZ,
+    0xffffffff, !P1`; `PLOP3.LUT P0, ...` (the guard); `SEL R0, R4, R0, P0` (the old value
+    where the guard does not hold); then `PRMT R0, R0, 0x9910, RZ`, without the guard: the
+    sign extension of the low 16 bits of the destination.
+  * `@%f set.lt.f32.u32 d, a, b`: `ISETP.LT.U32.AND P1, PT, R6, R7, PT`; `SEL R0, RZ,
+    0xffffffff, !P1`; `SEL R0, R0, R4, P0` (R4 the old value); then `IABS R0, R0` and
+    `I2FP.F32.S32 R0, R0`, without the guard: the single nearest to the absolute value of
+    the destination as a 32-bit signed integer. With `-O3` the comparison and the first
+    `SEL` carry the guard (`@!P0`), and `IABS` and `I2FP.F32.S32` still do not.
+  * With `.f32` and a 16-bit source type both happen: the sign extension of the low 16
+    bits, then the absolute value and the conversion.
+
+  | destination type, source type | `v` before | after |
+  |---|---|---|
+  | `.u32` or `.s32`, `.b16`/`.u16`/`.s16` | `0x5a5a5a5a` | `0x00005a5a` |
+  | | `0x00008000` | `0xffff8000` |
+  | | `0x80000000`, `0x3f800000` | `0` |
+  | | `0x0000ffff`, `0xffffffff` | `0xffffffff` |
+  | `.f32`, a source type of 32 or 64 bits | `0x5a5a5a5a` | `0x4eb4b4b5`, 1515870810.0, the value of `0x5a5a5a5a` as an integer |
+  | | `0x3f800000` | `0x4e7e0000`, 1065353216.0 |
+  | | `0x00008000` | `0x47000000`, 32768.0 |
+  | | `0xffffffff` | `0x3f800000`, 1.0 (the absolute value of -1) |
+  | | `0x80000000` | `0xcf000000`, -2^31 (its own absolute value as a 32-bit integer) |
+  | `.f32`, `.b16`/`.u16`/`.s16` | `0x5a5a5a5a` | `0x46b4b400`, 23130.0 |
+  | | `0x0000ffff`, `0xffffffff` | `0x3f800000`, 1.0 (the absolute value of -1 of 16 bits) |
+  | | `0x00008000` | `0xc7000000`, -32768.0 (its own absolute value as a 16-bit integer) |
+  | | `0x80000000`, `0x3f800000` | `0` |
+  | any | `0` | `0` |
+
+  A `.v2 .f32` component as destination (`.x` or `.y`) gets the same from its own value,
+  and not the value of the first component as with D1. What stays right: a guarded `set`
+  with the destination type `.u32` or `.s32` and a source type of 32 or 64 bits keeps its
+  destination where the guard does not hold (448 cases) and writes the section's value
+  where it holds; and every guarded `set` with a guard that holds gives what the section
+  says, also with `.f32` and with a 16-bit source type (616 cases with the three
+  destination types, a `.b32` destination with `.f32` and eight `.v2 .f32` components).
+  `setp` with the same comparison and type under the same guard, run beside each case,
+  keeps its predicate where the guard does not hold, with each of the eleven types.
+- **Found** by the random programs of the unit of `set` (`instrfuzz 40 7`, focus `set`,
+  program 29: `@!%preda set.ls.or.s32.u16 %s32b, %b16a, %b16b, (-(4294967295));` with
+  `%preda` true left `%s32b`, which held `0x80000000`, at 0) and by its probe.
+- **The grid.** `scripts/probes/set.py`: each of the eleven source types, a comparison that
+  holds and one that does not, the four guards (two that hold, two that do not), with and
+  without `.xor`, over seven values before (`0x5a5a5a5a`, `0x80000000`, `0x00008000`,
+  `0x3f800000`, `0x0000ffff`, `0xffffffff`, 0), each case with the three destination types:
+  1,232 cases, 616 under a guard that does not hold, of which 528 differ from the section
+  (all but those over 0); the example of the section `@p set.lt.and.f32.s32` with the guard
+  false, which differs too; and `.x` and `.y` of `.v2 .u32` and `.v2 .f32` registers under
+  each guard. `kept` gives the rule, and the probe fails if the device leaves it. The same
+  with `set.py -O3`.
 - **Not checked.** Components as destination with a 16-bit source type and an integer
-  destination type; other optimization levels.
-- **Reproduce.** `scripts/probes/set.py` (and `-O3`): every source type with every
-  destination type, under each of the four guards, with and without `.xor`, over seven
-  values (`kept` gives the rule, and the probe fails if the device leaves it); the
-  components in `DEVIATES`.
+  destination type. The packed types (`.u16x2` and the others, 16-bit elements in a `.b32`
+  operand): this `ptxas` does not take them (PTX 9.4), so whether they share the fault is
+  not known.
+- **Reproduce.** `scripts/probes/set.py` and `set.py -O3`.
 - **Core.** Not defined: the decoder of `set` answers `unsupported` for `set` under a guard
-  with the destination type `.f32` or a source type of 16 bits (`SetCompare.guardAgrees`).
-  Whether the guard holds is not known when the instruction is decoded. The random
-  programs give these forms no guard.
+  with the destination type `.f32` or a source type of 16 bits (`SetCompare.guardAgrees`),
+  also where the guard holds and the device agrees with the section: whether the guard holds
+  is not known when the instruction is decoded (as with `testp`, D22). The random programs
+  give these forms no guard.
 
 ## 2. The assembler does not do what the spec says
 

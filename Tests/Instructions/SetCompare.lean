@@ -331,16 +331,16 @@ example : verdict (ins "set" ["lt", "u32", "u32"] [r "%r", r "%r", r "%r2"] (gd 
 -- set-guarded-negated
 example : verdict (ins "set" ["lt", "s32", "s64"] [r "%s", r "%d", r "%d"] (gd "%p" true))
     = .accepted := by decide +kernel
--- set-guarded-f32: DEVICE: D25, the destination type `.f32`
+-- set-guarded-f32: DEVICE: D27, the destination type `.f32`
 example : verdict (ins "set" ["lt", "f32", "u32"] [r "%f", r "%r", r "%r2"] (gd "%p"))
     = .undefined := by decide +kernel
--- set-guarded-f32-f64: DEVICE: D25
+-- set-guarded-f32-f64: DEVICE: D27
 example : verdict (ins "set" ["lt", "f32", "f64"] [r "%br", r "%fd", r "%fd"] (gd "%p" true))
     = .undefined := by decide +kernel
--- set-guarded-u16: DEVICE: D25, a 16-bit source type
+-- set-guarded-u16: DEVICE: D27, a 16-bit source type
 example : verdict (ins "set" ["lt", "u32", "u16"] [r "%r", r "%h", r "%h"] (gd "%p"))
     = .undefined := by decide +kernel
--- set-guarded-b16: DEVICE: D25
+-- set-guarded-b16: DEVICE: D27
 example : verdict (ins "set" ["eq", "s32", "b16"] [r "%s", r "%bh", r "%bh"] (gd "%p"))
     = .undefined := by decide +kernel
 -- set-guarded-comp: DEVICE: D1
@@ -352,7 +352,7 @@ example : verdict (ins "set" ["lt", "u32", "u32"] [r "%d", r "%r", r "%r2"] (gd 
 
 /-! ### Set: the examples of the section -/
 
--- set-example-and: DEVICE: D25, a guard with the destination type `.f32`
+-- set-example-and: DEVICE: D27, a guard with the destination type `.f32`
 example : verdict (ins "set" ["lt", "and", "f32", "s32"] [r "%f", r "%s", r "%s", r "%p2"] (gd "%p"))
     = .undefined := by decide +kernel
 -- set-example-eq

@@ -1017,13 +1017,13 @@ probe set-kernel                       ok  'set.eq.u32.u64 %r, k, %d;'
 
 probe set-guarded                      ok  '@%p set.lt.u32.u32 %r, %r, %r2;'
 probe set-guarded-negated              ok  '@!%p set.lt.s32.s64 %s, %d, %d;'
-# DEVICE: D25, the destination type `.f32`
+# DEVICE: D27, the destination type `.f32`
 probe set-guarded-f32                  ok  '@%p set.lt.f32.u32 %f, %r, %r2;'
-# DEVICE: D25
+# DEVICE: D27
 probe set-guarded-f32-f64              ok  '@!%p set.lt.f32.f64 %br, %fd, %fd;'
-# DEVICE: D25, a 16-bit source type
+# DEVICE: D27, a 16-bit source type
 probe set-guarded-u16                  ok  '@%p set.lt.u32.u16 %r, %h, %h;'
-# DEVICE: D25
+# DEVICE: D27
 probe set-guarded-b16                  ok  '@%p set.eq.s32.b16 %s, %bh, %bh;'
 # DEVICE: D1
 probe set-guarded-comp                 ok  '@%p set.lt.u32.u32 %v.y, %r, %r2;'
@@ -1032,7 +1032,7 @@ probe set-guarded-invalid              err '@%p set.lt.u32.u32 %d, %r, %r2;'
 
 ## set: the examples of the section
 
-# DEVICE: D25, a guard with the destination type `.f32`
+# DEVICE: D27, a guard with the destination type `.f32`
 probe set-example-and                  ok  '@%p set.lt.and.f32.s32 %f, %s, %s, %p2;'
 probe set-example-eq                   ok  'set.eq.u32.u32 %r, %r, %r2;'
 # TARGET: from PTX 9.4 on `sm_107f` (9.7.7.1); this ptxas takes `.version 9.2` at most. The decoder accepts it and names the feature `set.s16x2`
