@@ -107,7 +107,7 @@ def src(o):
 
 def main():
     rows = {}
-    for k, p in probe.observe():
+    for k, (p, _) in probe.observe():
         n = probe.name(k)
         if k["guard"] is not None or k["op"] is None or k["wider"]:
             continue

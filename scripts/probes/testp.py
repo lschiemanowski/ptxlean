@@ -50,7 +50,10 @@ The cases:
   the result is compared with the spec. Where it does not, the device writes the result of
   the test anyway: `ptxas` drops the guard of `testp` (`docs/deviations.md`, D22). Those 192
   cases are recorded (`deviates`): each must give the result of the test, which in 144 of
-  them is not the value `%p` had; the model does not define a guarded `testp`;
+  them is not the value `%p` had (in 48 it coincides); the model does not define a guarded
+  `testp`. Each case also has a control, a `setp` into `%c` under the same guard just before
+  the `testp`, which must be set exactly where the guard holds; the line `guarded cases: ...`
+  gives the three counts and the controls;
 * the two examples of the section, with the names they have there (`isnan`, `f0`, `p`,
   `X`);
 * forms that `ptxas` takes and the spec does not have (`STRICTER`, refused by the decoder),
@@ -371,10 +374,14 @@ def tells_apart():
 
 def kernel(cases):
     """The module for the cases, the values its registers are loaded with (8 bytes each),
-    and where the results begin. A result has 8 bytes: `%p` after the case."""
+    and where the results begin. A result has 16 bytes: `%p` after the case, and the control
+    `%c`. The guards are predicates set at run time from words of memory (`%gt`, `%gf`, and
+    `%p` itself), so the assembler does not know their values. The control is a
+    `setp.eq.u32 %c, %one, %one` under the same guard, just before the `testp`, with `%c`
+    false before: it must be true exactly where the guard holds."""
     lines = [".version 9.2", ".target sm_120", ".address_size 64",
              ".visible .entry k(.param .u64 pbuf) {",
-             " .reg .u64 %buf; .reg .u32 %one, %w; .reg .pred %p, %gt, %gf, isnan, p;",
+             " .reg .u64 %buf; .reg .u32 %one, %w; .reg .pred %p, %gt, %gf, %c, isnan, p;",
              " .reg .f32 %a_f32, f0, %o_f32; .reg .f64 %a_f64, X, %o_f64; .reg .b32 %a_b32;",
              " .reg .b64 %a_b64; .reg .v2 .f32 %v2f32; .reg .v4 .f32 %v4f32; .reg .v2 .b32 %v2b32;",
              " .reg .v2 .f64 %v2f64; .reg .v2 .b64 %v2b64;"]
@@ -421,8 +428,14 @@ def kernel(cases):
                  "self": f"@{dst} ", "self-skip": f"@{dst} ", "!self": f"@!{dst} ",
                  "!self-skip": f"@!{dst} "}[k["guard"]]
         mods = (f"{k['op']}." if k["op"] else "") + t
+        # The control: `%c` false before, and under the same guard, just before the
+        # `testp` (where the guard is the destination, its value before), an instruction
+        # that sets it true.
+        load_pred("%c", 0)
+        body.append(f" {guard}setp.eq.u32 %c, %one, %one;")
         body.append(f" {guard}testp.{mods} {dst}, {src};")
-        body.append(f" selp.u32 %w, 1, 0, {dst}; st.global.u32 [%buf+OUT+{8 * i}], %w;")
+        body.append(f" selp.u32 %w, 1, 0, {dst}; st.global.u32 [%buf+OUT+{16 * i}], %w;")
+        body.append(f" selp.u32 %w, 1, 0, %c; st.global.u32 [%buf+OUT+{16 * i + 8}], %w;")
     out = 8 * len(mem)
     lines += [l.replace("OUT+", f"{out}+") for l in body] + [" ret;", "}"]
     lines = [re.sub(r"\[%buf\+(\d+)\+(\d+)\]", lambda m: f"[%buf+{int(m.group(1)) + int(m.group(2))}]", l)
@@ -431,21 +444,22 @@ def kernel(cases):
 
 
 def run(cases, runner, opt="-O0"):
-    """What the device gives for each case: `%p`, 0 or 1."""
+    """What the device gives for each case: `%p` and the control `%c`, each 0 or 1."""
     src, image = os.path.join(TMP, "testp.ptx"), os.path.join(TMP, "testp.o")
     code, mem, out = kernel(cases)
     open(src, "w").write(code)
     subprocess.run([f"{CUDA}/bin/ptxas", opt, "-arch=sm_120", "-o", image, src], check=True)
-    size = out + 8 * len(cases)
+    size = out + 16 * len(cases)
     hexin = b"".join(struct.pack("<Q", v & (2**64 - 1)) for v in mem).hex()
     res = subprocess.run([runner, image, "k", hexin, str(size), "p:0"],
                          capture_output=True, text=True, check=True).stdout
     data = bytes(int(x, 16) for x in res.split())
-    return [struct.unpack_from("<Q", data, out + 8 * i)[0] & 0xFFFFFFFF for i in range(len(cases))]
+    return [tuple(x & 0xFFFFFFFF for x in struct.unpack_from("<QQ", data, out + 16 * i))
+            for i in range(len(cases))]
 
 
 def observe(opt="-O0"):
-    """Every case with what the device gives for `%p`."""
+    """Every case with what the device gives for `%p` and for the control `%c`."""
     runner = os.path.join(TMP, "kernelrun")
     subprocess.run(["gcc", "-O1", "-o", runner, os.path.join(HERE, "kernelrun.c"),
                     f"-I{CUDA}/include", "-lcuda"], check=True)
@@ -468,15 +482,30 @@ def main():
     opt = next((a for a in sys.argv[1:] if a.startswith("-O")), "-O0")
     fail = 0 if tells_apart() else 1
     seen_names = set()
-    for k, got in observe(opt):
+    held, differ, coincide, controls = 0, 0, 0, 0
+    for k, (got, ctl) in observe(opt):
         n = name(k)
+        # The control under the same guard: set where the guard holds, kept where it does not.
+        if k["guard"] is not None:
+            controls += 1
+        if "--record" not in sys.argv and ctl != int(executes(k)):
+            print(f"FAIL  {n}: the control under the same guard gives {ctl}, and the guard "
+                  f"{'holds' if executes(k) else 'does not hold'}")
+            fail = 1
+        if k["guard"] is not None and k["op"] is not None:
+            if executes(k):
+                held += got == spec(k)
+            elif got == spec(k):
+                coincide += 1
+            else:
+                differ += 1
         if n in seen_names:
             print(f"FAIL  {n}: the case is there twice")
             fail = 1
         seen_names.add(n)
         want = spec(k)
         if "--record" in sys.argv:
-            print(f"    {n!r}: {got};   the section gives {want}")
+            print(f"    {n!r}: {got};   the section gives {want};   control {ctl}")
         elif k["op"] is None:
             if got == no_test(k):
                 print(f"ok    {n}   (the device gives {got}: p keeps its value; recorded)")
@@ -503,6 +532,14 @@ def main():
         else:
             print(f"FAIL  {n}: the device gives {got}; the section gives {want}")
             fail = 1
+    if "--record" not in sys.argv:
+        guarded = sum(1 for k in CASES if k["guard"] is not None and k["op"] is not None)
+        line = (f"guarded cases: {guarded}; the guard holds in {held}, each as the section says; "
+                f"it does not hold in {differ + coincide}: {differ} differ from the value p had, "
+                f"{coincide} coincide with it (D22); the control under the same guard as the "
+                f"guard says in all {controls}")
+        good = held + differ + coincide == guarded and not fail
+        print(("ok    " if good else "FAIL  ") + line)
     if "--no-exhaustive" not in sys.argv and "--record" not in sys.argv and opt == "-O0":
         lines, ok = exhaustive()
         for l in lines:

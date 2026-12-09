@@ -18,9 +18,9 @@ nothing to round and nothing for the oracle to choose.
 
 | Form | | Checked |
 |---|---|---|
-| `testp.op.f32 p, a` and `testp.op.f64 p, a`, each of the six tests: twelve forms | defined | the device: every one of the 2^32 single-precision operands and 4,128,768 double-precision ones through each test (`scripts/probes/testp-exhaustive.c`); the probe with each form on 65 values of its type from registers; random programs |
+| `testp.op.f32 p, a` and `testp.op.f64 p, a`, each of the six tests, without a guard: twelve forms | defined | the device: every one of the 2^32 single-precision operands and 4,128,768 double-precision ones through each test (`scripts/probes/testp-exhaustive.c`); the probe with each form on 65 values of its type from registers; random programs |
 | sources: registers of the type or of the bit-size type of its size, components of vector registers, constants (`0f` for `.f32`, `0d` for both, decimal for both) | defined | the probe, for each of the twelve forms; random programs (not decimal constants) |
-| any of them under a guard, also one that is the destination itself (`@p testp.op.t p, a`) | **refused** (`unsupported`): `ptxas` drops the guard, and the device writes the result of the test also where the guard does not hold (`docs/deviations.md`, D22) | the probe records it, for each of the twelve forms with four guards that do not hold (192 cases), and checks that where the guard holds the result is the section's (192 cases) |
+| any of them under a guard, also one that is the destination itself (`@p testp.op.t p, a`) | **not defined** (`unsupported`): `ptxas` drops the guard, and the device writes the result of the test also where the guard does not hold (`docs/deviations.md`, D22) | the probe, 384 guarded cases: where the guard holds (192) as the section says; where it does not (192) the result of the test, which differs from the value `p` had in 144 and coincides with it in 48; a guarded `setp` beside each as a control, which keeps its guard |
 | the bit bucket, or a register that is not a predicate, as destination; the pair `p\|q`; an integer constant, `WARP_SZ`, a register of another type (`.u32`, `.s32`, the other float type, `.f16`, `.b128`), a predicate, a special register, a variable or an address as the source; a whole vector register; `.ftz`, `.sat`, a rounding modifier, a vector modifier, another type, a test twice, two tests, no type | invalid | `ptxas` rejects each (`scripts/probes/instructions.sh`) |
 | no test (`testp.f32 p, a`); the type before the test (`testp.f32.finite`); a single-precision constant (`0f`) with `.f64`; the name of a device function or of the kernel as the source | invalid (`STRICTER`) | `ptxas` accepts them; the syntax of the section, 4.5.2 and 6.4.4 do not (`units/9.7.3.1.marks`). What the device gives for the first and the third is recorded by the probe |
 
@@ -49,7 +49,7 @@ or a subnormal number in IEEE 754 either. Every encoding is then exactly one of 
 number (the zeros among them), a subnormal number, an infinity and a NaN. The device confirms
 this reading on every single-precision operand (below).
 
-**The laws** of the six tests, proved for every format with an exponent field
+**The laws** of the six tests (of the forms without a guard, the only ones defined), proved for every format with an exponent field
 (`Op.onFields`, for `0 < top`) and for the operands of `testp` (`test_number`, ...):
 `.number` is the negation of `.notanumber` (`number_eq_not_notanumber`); `.finite` holds
 exactly when `.normal` or `.subnormal` does (`finite_eq_normal_or_subnormal`); no encoding is
@@ -101,8 +101,8 @@ registers are "accessed through mov or cvt instructions" (chapter 10); `ptxas` r
 `sm_120`, compared with the section as read in Python or C from the value, not with the
 model:
 
-* `scripts/probes/testp-exhaustive.c`, built and run by the probe: each of the six tests on
-  every one of the 2^32 single-precision encodings, and on 4,128,768 double-precision ones
+* `scripts/probes/testp-exhaustive.c`, built and run by the probe: each of the six tests,
+  without a guard, on every one of the 2^32 single-precision encodings, and on 4,128,768 double-precision ones
   (each sign and each of the 2,048 exponent fields, with 1,008 fraction fields: 0, 1, 2,
   2^50, 2^51 - 1, 2^51, 2^51 + 1, 2^52 - 1 and 1,000 pseudo-random ones). Each result is
   compared with the section applied to the class the host's `fpclassify` gives the value
@@ -125,8 +125,10 @@ model:
   (`testp.notanumber.f32 isnan, f0`, `testp.infinite.f64 p, X`); `0f` with `.f64` (five
   constants, each test); and `testp` without a test (24 values, `%p` false and true before).
   The destination holds the complement of the result before each case, so that a write shows.
-  Every case without a guard, and with a guard that holds, gives what the section says; the
-  192 with a guard that does not hold give the result of the test (D22); `0f` with `.f64` gives
+  Every case without a guard, and the 192 with a guard that holds, give what the section says;
+  the 192 with a guard that does not hold give the result of the test (D22): 144 differ from
+  the value `p` had, 48 coincide with it. Beside each case a `setp` under the same guard is a
+  control: it is set exactly where the guard holds, in all 384 guarded cases; `0f` with `.f64` gives
   the test of the 32 bits extended with zeros; without a test, `%p` keeps its value. Before it
   runs, the probe checks that its values tell each test from each other test.
 * `scripts/probes/testp-vectors.py` writes what the device gives for the cases whose form the

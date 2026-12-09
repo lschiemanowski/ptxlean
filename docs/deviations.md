@@ -1026,21 +1026,45 @@ with the device before the form is defined.
   execution of the instruction" (9.3, `@{!}p`): where the guard does not hold, the
   instruction is not executed. `testp` "returns a predicate value of 1 if True and 0 if
   False" (9.7.3.1) and says nothing else about guards.
-- **Observed** (2026-12-09, with `ptxas -O0` and with the optimizer on). A guarded `testp`
-  is executed whatever its guard: `@g testp.notanumber.f32 p, a` with `g` false sets `p` to
-  whether `a` is a NaN. Seen for each of the six tests, with `.f32` and `.f64`, with a guard
-  that does not hold (`@g` with `g` false, `@!g` with `g` true) and with the destination as
-  its own guard (`@p testp... p, a` with `p` false, `@!p` with `p` true): 192 cases, each
-  gives the result of the test, which in 144 of them is not the value `p` had. Where the
-  guard holds the result is the section's. The code the assembler makes has no trace of the
-  guard: for `@g testp.notanumber.f32 p, a` it is `LOP3.LUT R4, R4, 0x7fffffff`,
-  `ISETP.GT.U32 P0, R4, 0x7f800000` and the `SEL` of the `selp` after it, and `g` is not
-  computed at all (`cuobjdump -sass`); the same for `.normal`, `.finite` and
-  `.subnormal.f64` with `@!g`, at `-O0` and `-O3`. A guarded `setp` keeps its guard.
+- **Observed** (2026-12-09, results with `ptxas -O0` and with `-O3`). A guarded `testp` is
+  executed whatever its guard: `@g testp.notanumber.f32 p, a` with `g` false sets `p` to
+  whether `a` is a NaN. `scripts/probes/testp.py` has 384 guarded cases: each of the six
+  tests with `.f32` and `.f64`, on four values, under eight guards (`@g` and `@!g` with `g`
+  true and false, and the destination as its own guard, `@p` and `@!p`, with `p` true and
+  false), the guards set at run time from words of memory. In 192 the guard holds, and each
+  gives what the section says. In 192 it does not hold, and each gives the result of the
+  test: in 144 of them that differs from the value `p` had before, which the section says it
+  keeps, and in 48 it coincides with it. The probe prints these three numbers. The same at
+  `-O0` and `-O3`.
+- **The control.** In the same kernel, just before each `testp`, a
+  `setp.eq.u32 c, one, one` under the same guard, with `c` false before: it is set exactly
+  where the guard holds and keeps its value where the guard does not, in all 384 cases, at
+  `-O0` and `-O3`. So the guards and the harness are right, and only `testp` loses its guard.
+- **The code.** `cuobjdump -sass` of a module with `@g setp.eq.u32 c, one, one;` and
+  `@g testp.notanumber.f32 p, a;` (`g` from a word of memory), `ptxas -O0`:
+
+  ```
+  ISETP.EQ.U32.AND P1, PT, R0, RZ, PT          // g
+  ISETP.EQ.U32.AND P2, PT, R0, R0, PT          // the control's comparison
+  PLOP3.LUT P2, PT, P1, P2, PT, 0x80, 0x8      // ... merged with c under g
+  PLOP3.LUT P0, PT, P1, P0, PT, 0x8, 0x80
+  PLOP3.LUT P2, PT, P2, P0, PT, 0xf8, 0x8f
+  LOP3.LUT R4, R4, 0x7fffffff, RZ, 0xc0, !PT   // testp: |a|
+  ISETP.GT.U32.AND P0, PT, R4, R0, PT          //        |a| > 0x7f800000 (R0 = 0x7f800000)
+  SEL R0, RZ, 0x1, !P0                         // selp of p: the test, unguarded
+  ```
+
+  The guard `P1` reaches the control and not the `testp`, and the old value of `p` is not
+  even loaded from memory. With `-O3` the same: `ISETP.GT.U32.AND P1, PT, R4, 0x7f800000`
+  and `SEL R5, RZ, 0x1, !P1` for the `testp`, the guard folded into the control only. SASS
+  was looked at for these two, and before that for `@g`/`@!g` with `.notanumber.f32`,
+  `.normal.f32`, `.finite.f32`, `.subnormal.f64` and `@p testp.notanumber.f32 p, a`, at `-O0`
+  and `-O3`: in none is the guard computed for the `testp`. For the other forms and guards
+  there are only the results of the probe.
 - **Not checked.** Whether the driver's compiler does the same with the PTX text; other
-  targets.
-- **Reproduce.** `scripts/probes/testp.py`, the 192 cases of `deviates`, which must give the
-  result of the test.
+  targets and toolkits.
+- **Reproduce.** `scripts/probes/testp.py` (`deviates`, and the line `guarded cases: ...`),
+  also with `-O3 --no-exhaustive`.
 - **Core.** Not defined: the decoder of `testp` answers `unsupported` for every guarded
   `testp` (whether a guard holds is not known when a module is decoded). Without a guard
   every form is defined, and the device does what the section says.
