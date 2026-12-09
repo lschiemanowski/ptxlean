@@ -64,12 +64,13 @@ P
 
 # probem NAME ok|err FUNCTIONS STATEMENTS  -- a module of its own: the functions, and a
 # kernel with the statements and the registers %r, %r2 (.u32), %d (.u64), %f (.f32),
-# %fd (.f64), %br (.b32), %h (.u16), %p (.pred)
+# %fd (.f64), %br (.b32), %h (.u16), %p (.pred); TEXMODE=texmode_independent adds that
+# option to the target
 probem() {
   local name="$1" want="$2" got msg
   cat > "$dir/$name.ptx" <<P
 .version 9.2
-.target sm_120
+.target sm_120${TEXMODE:+, $TEXMODE}
 .address_size 64
 $3
 .visible .entry k() {
@@ -3531,10 +3532,38 @@ probe cvta-function                            err 'cvta.global.u64 %d, inc;'
 probe cvta-kernel                              err 'cvta.global.u64 %d, k;'
 probe cvta-offset-negative                     ok  'cvta.shared.u64 %d, s+-4;'
 probe cvta-offset-largest                      ok  'cvta.shared.u64 %d, s+2147483647;'
-# STRICTER: an offset outside the signed 32-bit range (6.4.1)
+# An offset outside the signed 32-bit range: the limit of 6.4.1 is that of an address in
+# brackets; the section has "a variable ... with an optional offset"
 probe cvta-offset-2-31                         ok  'cvta.shared.u64 %d, s+2147483648;'
-# STRICTER: the same
 probe cvta-offset-2-32                         ok  'cvta.global.u64 %d, g+4294967296;'
+probe cvta-offset-minus-2-32                   ok  'cvta.global.u64 %d, g+-4294967296;'
+
+## cvta: rules of the module (Cvta.moduleError, applied by Instructions.checkModule)
+
+# A kernel parameter `.ptr.const` forbids `cvta.const` and `cvta.to.const` in the whole module
+probem cvta-ptr-const                          err '.const .u32 cv; .visible .entry k0(.param .u64 .ptr.const .align 4 buf) { ret; }' 'cvta.const.u64 %d, cv;'
+probem cvta-ptr-const-register                 err '.visible .entry k0(.param .u64 .ptr.const .align 4 buf) { ret; }' 'cvta.const.u64 %d, %d;'
+probem cvta-to-ptr-const                       err '.visible .entry k0(.param .u64 .ptr.const .align 4 buf) { ret; }' 'cvta.to.const.u64 %d, %d;'
+probem cvta-ptr-const-later                    err '' 'cvta.const.u64 %d, %d; } .visible .entry k0(.param .u64 .ptr.const .align 4 buf) {'
+probem cvta-ptr-const-global                   ok  '.visible .entry k0(.param .u64 .ptr.const .align 4 buf) { ret; }' 'cvta.global.u64 %d, %d;'
+probem cvta-ptr-const-local                    ok  '.visible .entry k0(.param .u64 .ptr.const .align 4 buf) { ret; }' 'cvta.to.local.u64 %d, %d;'
+probem cvta-ptr-global-const                   ok  '.visible .entry k0(.param .u64 .ptr.global .align 4 buf) { ret; }' 'cvta.const.u64 %d, %d;'
+probem cvta-ptr-generic-const                  ok  '.visible .entry k0(.param .u64 .ptr .align 4 buf) { ret; }' 'cvta.const.u64 %d, %d;'
+# STRICTER: a variable of an opaque type, whose uses 5.3 limits to the texture, surface and
+# query instructions and `mov`
+probem cvta-texref                             ok  '.global .texref tex_a;' 'cvta.global.u64 %d, tex_a;'
+# STRICTER: the same with an offset
+probem cvta-texref-offset                      ok  '.global .texref tex_a;' 'cvta.global.u64 %d, tex_a+8;'
+# STRICTER: the same with a `.surfref`
+probem cvta-surfref                            ok  '.global .surfref surf_a;' 'cvta.global.u64 %d, surf_a;'
+# STRICTER: the same with an offset
+probem cvta-surfref-offset                     ok  '.global .surfref surf_a;' 'cvta.global.u64 %d, surf_a+8;'
+# STRICTER: the same with a `.samplerref`, which needs texmode_independent
+TEXMODE=texmode_independent probem cvta-samplerref ok '.global .samplerref smp_a;' 'cvta.global.u64 %d, smp_a;'
+# STRICTER: the same with an offset
+TEXMODE=texmode_independent probem cvta-samplerref-offset ok '.global .samplerref smp_a;' 'cvta.global.u64 %d, smp_a+8;'
+# STRICTER: a `.samplerref` kernel parameter as the source of `cvta.param`
+TEXMODE=texmode_independent probem cvta-param-samplerref ok '.visible .entry k0(.param .samplerref smp) { .reg .u64 %e; cvta.param.u64 %e, smp; ret; }' ''
 
 ## cvta: operands
 

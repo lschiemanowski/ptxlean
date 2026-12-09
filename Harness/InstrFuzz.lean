@@ -1729,13 +1729,15 @@ def genCvta (pool : Pool) : Gen (List Stmt) := do
   let cv := Atom.ident "%cv"
   let cvs := Atom.ident "%cvs"
   if ← chance 1 6 then
-    -- The kernel parameter: its generic address, and the pointer loaded through it.
+    -- The kernel parameter: its generic address, and the pointer loaded through it. Only
+    -- `pbuf` and `pbuf+k` inside its 8 bytes are defined (a register is not: the model
+    -- cannot tell it is a kernel parameter address); the parameter window is global.
     let name ← pick ["param", "param::entry"]
     let first := op "cvta" [name, "u64"] [.atom cv, .atom (.ident "pbuf")]
     let back : List Stmt ← if ← chance 1 2 then
-        pure [op "cvta" ["to", name, "u64"] [.atom cvs, .atom cv],
-              op "cvta" [name, "u64"] [.atom cv, .atom cvs] (← genAnyGuard pool)]
-      else pure []
+        pure [op "cvta" [name, "u64"] [.atom cvs, .atom (plus "pbuf" (1 + (← rand 7)))]
+               (← genAnyGuard pool)]
+      else pure [op "cvta" ["to", "global", "u64"] [.atom cvs, .atom cv]]
     let load := op "ld" ["u64"] [.atom (.ident "%cvb"), .brackets [.atom cv]]
     let space ← pick [["global"], []]
     return [first] ++ back ++ [load, ← cvtaAccess pool space "%cvb" 0 true]

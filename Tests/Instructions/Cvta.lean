@@ -187,12 +187,107 @@ example : verdict (cvta ["shared", "u64"] (r "%d") (off "s" (-4))) = .accepted :
 -- cvta-offset-largest
 example : verdict (cvta ["shared", "u64"] (r "%d") (off "s" 2147483647)) = .accepted := by
   decide +kernel
--- cvta-offset-2-31: STRICTER: an offset outside the signed 32-bit range (6.4.1)
-example : verdict (cvta ["shared", "u64"] (r "%d") (off "s" 2147483648)) = .invalid := by
+-- cvta-offset-2-31: any integer offset; the limit of 6.4.1 is that of an address operand
+example : verdict (cvta ["shared", "u64"] (r "%d") (off "s" 2147483648)) = .accepted := by
   decide +kernel
--- cvta-offset-2-32: STRICTER: the same
-example : verdict (cvta ["global", "u64"] (r "%d") (off "g" 4294967296)) = .invalid := by
+-- cvta-offset-2-32
+example : verdict (cvta ["global", "u64"] (r "%d") (off "g" 4294967296)) = .accepted := by
   decide +kernel
+-- cvta-offset-minus-2-32
+example : verdict (cvta ["global", "u64"] (r "%d") (off "g" (-4294967296))) = .accepted := by
+  decide +kernel
+
+/-! ### Rules of the module
+
+What `Instructions.checkModule` says: the decoder does not see the declarations, and these
+rules are the module's (`Cvta.moduleError`). The cases of `probem` in
+`scripts/probes/instructions.sh`: other functions, and the kernel `k` with the registers
+of the probes and the statements. -/
+
+/-- What `Instructions.checkModule` says about a module. -/
+def checked (m : Module) : Verdict :=
+  match PTX.Instructions.checkModule m with
+  | .ok _ => .accepted
+  | .error (.core (.link (.decode _ _ (.invalid _))))     => .invalid
+  | .error (.core (.link (.decode _ _ (.unsupported _)))) => .undefined
+  | .error _ => .unlinked
+
+def checkedWith (fns : List Item) (body : List Stmt) : Verdict :=
+  checked (modOf (fns ++ [kernel (decls ++ body ++ [ret])]))
+
+/-- A kernel `k0` with a parameter `buf`, a pointer into `space`. -/
+def k0 (space : Option StateSpace) : Item :=
+  func "k0" (kind := .entry) (body := some [ret])
+    (params := [{ par u64 "buf" with ptr := some { space, align := some 4 } }])
+
+def cv : Item := .var (var .const u32 "cv")
+
+-- cvta-ptr-const
+example : checkedWith [cv, k0 (some .const)] [cvta ["const", "u64"] (r "%d") (r "cv")] =
+    .invalid := by decide +kernel
+-- cvta-ptr-const-register
+example : checkedWith [k0 (some .const)] [cvta ["const", "u64"] (r "%d") (r "%d")] =
+    .invalid := by decide +kernel
+-- cvta-to-ptr-const
+example : checkedWith [k0 (some .const)] [cvta ["to", "const", "u64"] (r "%d") (r "%d")] =
+    .invalid := by decide +kernel
+-- cvta-ptr-const-later: the kernel with the parameter comes after the one with `cvta`
+example : checked (modOf [kernel (decls ++ [cvta ["const", "u64"] (r "%d") (r "%d"), ret]),
+    k0 (some .const)]) = .invalid := by decide +kernel
+-- cvta-ptr-const-global
+example : checkedWith [k0 (some .const)] [cvta ["global", "u64"] (r "%d") (r "%d")] =
+    .accepted := by decide +kernel
+-- cvta-ptr-const-local
+example : checkedWith [k0 (some .const)] [cvta ["to", "local", "u64"] (r "%d") (r "%d")] =
+    .accepted := by decide +kernel
+-- cvta-ptr-global-const
+example : checkedWith [k0 (some .global)] [cvta ["const", "u64"] (r "%d") (r "%d")] =
+    .accepted := by decide +kernel
+-- cvta-ptr-generic-const
+example : checkedWith [k0 none] [cvta ["const", "u64"] (r "%d") (r "%d")] = .accepted := by
+  decide +kernel
+-- the same module without the parameter
+example : checkedWith [cv] [cvta ["const", "u64"] (r "%d") (r "cv")] = .accepted := by
+  decide +kernel
+
+def opaqueVar (t : DeclType) (name : String) : Item := .var { space := .global, type := t, name }
+
+-- cvta-texref: STRICTER: 5.3 limits the uses of an opaque variable
+example : checkedWith [opaqueVar .texref "tex_a"]
+    [cvta ["global", "u64"] (r "%d") (r "tex_a")] = .invalid := by decide +kernel
+-- cvta-texref-offset: STRICTER: the same with an offset
+example : checkedWith [opaqueVar .texref "tex_a"]
+    [cvta ["global", "u64"] (r "%d") (off "tex_a" 8)] = .invalid := by decide +kernel
+-- cvta-surfref: STRICTER: the same with a `.surfref`
+example : checkedWith [opaqueVar .surfref "surf_a"]
+    [cvta ["global", "u64"] (r "%d") (r "surf_a")] = .invalid := by decide +kernel
+-- cvta-surfref-offset: STRICTER: the same with an offset
+example : checkedWith [opaqueVar .surfref "surf_a"]
+    [cvta ["global", "u64"] (r "%d") (off "surf_a" 8)] = .invalid := by decide +kernel
+
+/-- A module with `texmode_independent`, as a `.samplerref` needs. -/
+def independent (items : List Item) : Module :=
+  { modOf items with
+    target := { arch := ⟨120, .base⟩, options := { texMode := some .independent } } }
+
+-- cvta-samplerref: STRICTER: the same with a `.samplerref`
+example : checked (independent [opaqueVar .samplerref "smp_a",
+    kernel (decls ++ [cvta ["global", "u64"] (r "%d") (r "smp_a"), ret])]) = .invalid := by
+  decide +kernel
+-- cvta-samplerref-offset: STRICTER: the same with an offset
+example : checked (independent [opaqueVar .samplerref "smp_a",
+    kernel (decls ++ [cvta ["global", "u64"] (r "%d") (off "smp_a" 8), ret])]) = .invalid := by
+  decide +kernel
+-- the same module with a `.b64` variable is valid
+example : checked (independent [.var (var .global b64 "smp_a"),
+    kernel (decls ++ [cvta ["global", "u64"] (r "%d") (r "smp_a"), ret])]) = .accepted := by
+  decide +kernel
+-- cvta-param-samplerref: STRICTER: a `.samplerref` kernel parameter as the source of
+-- `cvta.param`
+example : checked (independent [func "k0" (kind := .entry)
+      (params := [{ space := .param, type := .samplerref, name := "smp" }])
+      (body := some [reg u64 "%e", cvta ["param", "u64"] (r "%e") (r "smp"), ret]),
+    kernel (decls ++ [ret])]) = .invalid := by decide +kernel
 
 /-! ### Operands -/
 
@@ -558,33 +653,63 @@ example : run (spaceKernel "shared::cluster" "s" "shared" (some sValue) [16, -8,
 
 ```
 cvta.NAME.u64 %a, pbuf
-cvta.to.NAME.u64 %o, %a
-cvta.NAME.u64 %b, %o
 ld.param.u64 %x, [pbuf]
 ld.u64 %y, [%a]
 cvta.to.global.u64 %t, %a           // the parameter window is in the global one
 ld.global.u64 %u, [%t]
 cvta.NAME.u64 %c1, pbuf+4
+cvta.NAME.u64 %c2, pbuf+7
 ```
 
-The probe also loads with `ld.param` through the address `cvta.to.param` gives, which the
-model does not define (`ld.param through a register`), in a kernel of the device alone. -/
+For `.param` the model converts only what a program can show to be a kernel parameter
+address: `pbuf`, and `pbuf+imm` inside its 8 bytes. The probe also runs the round trip
+through a register and loads with `ld.param` through the address `cvta.to.param` gives, in
+a kernel of the device alone. -/
 
 def paramKernel (name : String) : List Stmt :=
-  [cvta [name, "u64"] (r "%a") (r "pbuf"), cvta ["to", name, "u64"] (r "%o") (r "%a"),
-   cvta [name, "u64"] (r "%b") (r "%o"),
+  [cvta [name, "u64"] (r "%a") (r "pbuf"),
    ins "ld" ["param", "u64"] [r "%x", mem "pbuf"], ins "ld" ["u64"] [r "%y", mem "%a"],
    cvta ["to", "global", "u64"] (r "%t") (r "%a"), ins "ld" ["global", "u64"] [r "%u", mem "%t"],
-   cvta [name, "u64"] (r "%c1") (off "pbuf" 4)] ++
-  outs ["%a", "%o", "%b", "%x", "%y", "%t", "%u", "%c1", "%buf"]
+   cvta [name, "u64"] (r "%c1") (off "pbuf" 4), cvta [name, "u64"] (r "%c2") (off "pbuf" 7)] ++
+  outs ["%a", "%x", "%y", "%t", "%u", "%c1", "%c2", "%buf"]
 
 def paramResults : List Nat :=
-  [0x40000, 0, 0x40000, bufferAt, bufferAt, 0x40000, bufferAt, 0x40004, bufferAt]
+  [0x40000, bufferAt, bufferAt, 0x40000, bufferAt, 0x40004, 0x40007, bufferAt]
 
 -- `model: param`
-example : run (paramKernel "param") 9 = some (.inr [paramResults]) := by decide +kernel
+example : run (paramKernel "param") 8 = some (.inr [paramResults]) := by decide +kernel
 -- `model: param::entry`
-example : run (paramKernel "param::entry") 9 = some (.inr [paramResults]) := by decide +kernel
+example : run (paramKernel "param::entry") 8 = some (.inr [paramResults]) := by decide +kernel
+
+/-! What a program cannot show to be a kernel parameter address is not defined for
+`.param`: an address in a register, in both directions, also the one `cvta.param` gave,
+and `pbuf+imm` outside `pbuf` (`observed: beyond the parameters`). -/
+
+def paramRegister : Stop :=
+  .failed (.unsupported
+    "cvta.param, cvta.to.param: an address in a register, which a program cannot tell is a kernel parameter address")
+
+def paramOffset : Stop :=
+  .failed (.unsupported
+    "cvta.param: an offset beyond the first element of the parameter, which a program cannot tell is a kernel parameter address")
+
+example : stops [cvta ["param", "u64"] (r "%a") (r "pbuf"),
+    cvta ["to", "param", "u64"] (r "%o") (r "%a")] = some paramRegister := by decide +kernel
+example : stops [cvta ["param::entry", "u64"] (r "%a") (r "pbuf"),
+    cvta ["to", "param::entry", "u64"] (r "%o") (r "%a")] = some paramRegister := by
+  decide +kernel
+example : stops [cvta ["param", "u64"] (r "%a") (r "%buf")] = some paramRegister := by
+  decide +kernel
+example : stops [cvta ["param::entry", "u64"] (r "%a") (r "%buf")] = some paramRegister := by
+  decide +kernel
+example : stops [cvta ["param", "u64"] (r "%c1") (off "pbuf" 8)] = some paramOffset := by
+  decide +kernel
+example : stops [cvta ["param::entry", "u64"] (r "%c1") (off "pbuf" 8)] = some paramOffset := by
+  decide +kernel
+example : stops [cvta ["param", "u64"] (r "%c2") (off "pbuf" (-1))] = some paramOffset := by
+  decide +kernel
+example : stops [cvta ["param::entry", "u64"] (r "%c2") (off "pbuf" (-1))] =
+    some paramOffset := by decide +kernel
 
 /-! #### The pointer the host passed, the frame, guards and components
 
@@ -728,8 +853,8 @@ example : stops [cvta ["shared", "u64"] (r "%a") (r "s"),
 -- `cvta.to.const` of a local generic address
 example : stops [cvta ["local", "u64"] (r "%c2") (r "l"),
     cvta ["to", "const", "u64"] (r "%x") (r "%c2")] = some undefinedTo := by decide +kernel
--- `cvta.to.param` of a global address
-example : stops [cvta ["to", "param", "u64"] (r "%y") (r "%buf")] = some undefinedTo := by
+-- `cvta.to.param` of a global address: from a register, not defined for `.param`
+example : stops [cvta ["to", "param", "u64"] (r "%y") (r "%buf")] = some paramRegister := by
   decide +kernel
 
 /-- `observed: beyond the window`: an address of the space plus `2^32`. -/
@@ -746,9 +871,27 @@ example : stops (beyond "local" "l") =
 example : stops (beyond "shared" "s") =
     some (.failed (.undefined (.violated "cvta.shared: an address that does not belong to the space"))) := by
   decide +kernel
-example : stops (beyond "param" "pbuf") =
-    some (.failed (.undefined (.violated "cvta.param: an address that is not a kernel parameter address"))) := by
+example : stops (beyond "param" "pbuf") = some paramRegister := by decide +kernel
+/-! `observed: offsets beyond 32 bits`: for `.global` the offset is added in 64 bits, as on
+the device; for the other spaces the sum is outside the window, where the model gives no
+result (the device cuts the offset to 32 bits). -/
+
+example : run ([cvta ["global", "u64"] (r "%a") (off "g" 4294967296),
+    cvta ["global", "u64"] (r "%b") (off "g" (-4294967296))] ++ outs ["%a", "%b"]) 2 =
+    some (.inr [[0x100000 + 4294967296, (0x100000 + 2 ^ 64 - 4294967296) % 2 ^ 64]]) := by
   decide +kernel
+example : stops [cvta ["const", "u64"] (r "%b") (off "c" 4294967296)] =
+    some (.failed (.unsupported "cvta: an address outside the window of the state space")) := by
+  decide +kernel
+example : stops [cvta ["local", "u64"] (r "%b") (off "l" 4294967296)] =
+    some (.failed (.unsupported "cvta: an address outside the window of the state space")) := by
+  decide +kernel
+example : stops [cvta ["shared", "u64"] (r "%b") (off "s" 4294967296)] =
+    some (.failed (.undefined (.violated "cvta.shared: an address that does not belong to the space"))) := by
+  decide +kernel
+example : stops [cvta ["param", "u64"] (r "%b") (off "pbuf" 4294967296)] = some paramOffset := by
+  decide +kernel
+
 -- `c+-8`, before the constant bank
 example : stops [cvta ["const", "u64"] (r "%u") (off "c" (-8))] =
     some (.failed (.unsupported "cvta: an address outside the window of the state space")) := by

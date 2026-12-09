@@ -19,7 +19,9 @@ relations between addresses, and the bytes read through them, never an address i
   reads, and what was stored there (for `.const`, the initializer; for the kernel
   parameter, the address of the host buffer);
 * *offsets*: the generic address of `var+imm` is that of `var` plus `imm`, for an offset
-  inside the variable, a negative one and one just past it;
+  inside the variable, a negative one and one just past it; for the kernel parameter
+  `pbuf` (8 bytes) only offsets inside it, 4 and 7, since the model converts for `.param`
+  only what a program can show to be a kernel parameter address;
 * *global memory*: "an address that does not fall within [the windows] maps to global
   memory" (6.4.1.1), so a global address is its generic address: `cvta.to.global` of the
   pointer the host passed is that pointer, and a load through it reads the host's bytes;
@@ -34,7 +36,11 @@ relations between addresses, and the bytes read through them, never an address i
 ("the resulting address is undefined in cases where the generic address does not fall
 within the address window of the specified state space"; with `.shared`, an address that
 does not belong to the space of the sub-qualifier; with `.param`, an address that is not
-a kernel parameter address), and a guarded write to a component of a vector register
+a kernel parameter address, which the model also refuses where a program cannot tell:
+from a register, or `pbuf+imm` outside `pbuf`), offsets beyond 32 bits (`ptxas` takes them;
+for `.global` the device adds all 64 bits, for the other spaces it cuts the offset to 32
+bits, and the model has no result there, the sum being outside the window), and a guarded
+write to a component of a vector register
 (`docs/deviations.md`, D1), the device's result is printed as an observation and is
 never a check: such a line begins with `ok` whatever it shows. The model gives these no
 result.
@@ -139,24 +145,26 @@ def space_check(var):
 
 
 def param_kernel(name):
-    """The kernel parameter `pbuf`, which holds the address of the host buffer."""
-    return (f" cvta.{name}.u64 %a, pbuf;\n cvta.to.{name}.u64 %o, %a;\n"
-            f" cvta.{name}.u64 %b, %o;\n"
+    """The kernel parameter `pbuf`, which holds the address of the host buffer. The model
+    converts only what a program can show to be a kernel parameter address: `pbuf` and
+    `pbuf+imm` inside its 8 bytes; the round trip through a register is in the kernel of
+    the device alone (`device: mov and cvta.to`)."""
+    return (f" cvta.{name}.u64 %a, pbuf;\n"
             f" ld.param.u64 %x, [pbuf];\n ld.u64 %y, [%a];\n"
             f" cvta.to.global.u64 %t, %a;\n ld.global.u64 %u, [%t];\n"
-            f" cvta.{name}.u64 %c1, pbuf+4;\n" +
+            f" cvta.{name}.u64 %c1, pbuf+4;\n cvta.{name}.u64 %c2, pbuf+7;\n" +
             "".join(out(i, r) for i, r in enumerate(
-                ["%a", "%o", "%b", "%x", "%y", "%t", "%u", "%c1", "%buf"])))
+                ["%a", "%x", "%y", "%t", "%u", "%c1", "%c2", "%buf"])))
 
 
 def param_check(v):
-    a, o, b, x, y, t, u, c1, buf = v[:9]
-    return [("cvta.param of what cvta.to.param gives is the generic address again", b == a),
-            ("ld.param reads the pointer the host passed", x == buf),
+    a, x, y, t, u, c1, c2, buf = v[:8]
+    return [("ld.param reads the pointer the host passed", x == buf),
             ("a load through the generic address reads the same", y == x),
             ("the parameter window is in the global one: cvta.to.global keeps the address", t == a),
             ("and ld.global through it reads the parameter", u == x),
-            ("pbuf+4 is 4 after pbuf", (c1 - a) % M64 == 4)]
+            ("pbuf+4 is 4 after pbuf", (c1 - a) % M64 == 4),
+            ("pbuf+7 is 7 after pbuf", (c2 - a) % M64 == 7)]
 
 
 GLOBAL_PTR = (" cvta.to.global.u64 %a, %buf;\n ld.global.u64 %x, [%a+8];\n ld.u64 %y, [%buf+8];\n"
@@ -197,8 +205,17 @@ MOVS = "".join(f" cvta.{n}.u64 %a, {v};\n cvta.to.{n}.u64 %o, %a;\n mov.u64 %m, 
 MOVS += " mov.u64 %o, l;\n cvta.local.u64 %a, %o;\n cvta.local.u64 %b, l;\n" + out(10, "%a") + out(11, "%b")
 # `ld.param` through a register, which the model does not define, at the address
 # `cvta.to.param` gives.
+# The same for `.param::entry`, and the round trip through a register, which the model
+# does not define for `.param` (it cannot tell that the register holds a kernel parameter
+# address).
 MOVS += (" cvta.param.u64 %a, pbuf;\n cvta.to.param.u64 %o, %a;\n ld.param.u64 %z, [%o];\n"
          " ld.param.u64 %x, [pbuf];\n" + out(12, "%z") + out(13, "%x"))
+MOVS += (" cvta.param::entry.u64 %a, pbuf;\n cvta.to.param::entry.u64 %o, %a;\n ld.param::entry.u64 %z, [%o];\n"
+         + out(14, "%z"))
+MOVS += "".join(f" cvta.{n}.u64 %a, pbuf;\n cvta.to.{n}.u64 %o, %a;\n cvta.{n}.u64 %b, %o;\n"
+                f" ld.u64 %y, [%b];\n {out(15 + 3 * i, '%a').strip()}\n {out(16 + 3 * i, '%b').strip()}\n"
+                f" {out(17 + 3 * i, '%y').strip()}\n"
+                for i, n in enumerate(["param", "param::entry"]))
 
 
 def movs_check(v):
@@ -206,7 +223,11 @@ def movs_check(v):
              for i, (n, var) in enumerate([("global", "g"), ("const", "c"), ("local", "l"),
                                            ("shared", "s"), ("param", "pbuf")])] +
             [("cvta.local of what mov gives for the depot is its generic address", v[10] == v[11]),
-             ("ld.param through the address cvta.to.param gives reads the parameter", v[12] == v[13])])
+             ("ld.param through the address cvta.to.param gives reads the parameter", v[12] == v[13]),
+             ("ld.param::entry through the address cvta.to.param::entry gives reads the parameter", v[14] == v[13])] +
+            [(f"cvta.{n} of what cvta.to.{n} gives is the generic address again, and a load through it reads the parameter",
+              v[16 + 3 * i] == v[15 + 3 * i] and v[17 + 3 * i] == v[13])
+             for i, n in enumerate(["param", "param::entry"])])
 
 
 # Guards and components of a vector register.
@@ -308,6 +329,52 @@ def wide_observe(v):
     return res
 
 
+# Addresses in the parameter window that are not those of a kernel parameter: the kernel has
+# one, `pbuf`, of 8 bytes. "For .param{::entry} state space, operand a must be a kernel
+# parameter address, otherwise behavior is undefined."
+BEYOND_PARAMS = "".join(
+    f" cvta.{n}.u64 %a, pbuf;\n cvta.{n}.u64 %c1, pbuf+8;\n cvta.{n}.u64 %c2, pbuf+-1;\n"
+    f" cvta.to.{n}.u64 %o, %a;\n add.u64 %t, %o, 256;\n cvta.{n}.u64 %c3, %t;\n"
+    f" add.u64 %u, %a, 256;\n cvta.to.{n}.u64 %x, %u;\n" +
+    "".join(out(6 * i + j, r) for j, r in enumerate(["%a", "%c1", "%c2", "%o", "%c3", "%x"]))
+    for i, n in enumerate(["param", "param::entry"]))
+
+
+def beyond_params_observe(v):
+    def rel(x, a):
+        d = (x - a) % M64
+        return f"{d} after" if d < 2 ** 63 else f"{M64 - d} before"
+    res = []
+    for i, n in enumerate(["param", "param::entry"]):
+        a, c1, c2, o, c3, x = v[6 * i: 6 * i + 6]
+        res += [f"cvta.{n} of pbuf+8 (just past the parameter): {rel(c1, a)} the generic address of pbuf",
+                f"cvta.{n} of pbuf+-1: {rel(c2, a)} the generic address of pbuf",
+                f"cvta.{n} of the address of pbuf plus 256: {rel(c3, a)} the generic address of pbuf",
+                f"cvta.to.{n} of the generic address of pbuf plus 256: {rel(x, o)} the address of pbuf"]
+    return res
+
+
+# Offsets beyond the signed 32-bit range in `var+imm`, which ptxas takes.
+BIG = [("global", "g", 2 ** 32), ("global", "g", -2 ** 32), ("global", "g", 2 ** 40 + 16),
+       ("const", "c", 2 ** 32), ("local", "l", 2 ** 32), ("shared", "s", 2 ** 32), ("param", "pbuf", 2 ** 32)]
+WIDE_OFFSETS = "".join(f" cvta.{n}.u64 %a, {v};\n cvta.{n}.u64 %b, {v}+{k};\n"
+                       f" {out(2 * i, '%a').strip()}\n {out(2 * i + 1, '%b').strip()}\n"
+                       for i, (n, v, k) in enumerate(BIG))
+
+
+def wide_offsets_observe(v):
+    res = []
+    for i, (n, var, k) in enumerate(BIG):
+        a, b = v[2 * i], v[2 * i + 1]
+        d = (b - a) % M64
+        what = ("the offset added in 64 bits" if d == k % M64 else
+                "the offset cut to 32 bits" if d == k % 2 ** 32 else
+                "the offset cut to 32 bits, signed" if d == (k % 2 ** 32 - (2 ** 32 if k % 2 ** 32 >= 2 ** 31 else 0)) % M64 else
+                f"{d:#x} after")
+        res.append(f"cvta.{n} of {var}+{k}: {what}")
+    return res
+
+
 CLUSTER_UB = (" cvta.shared.u64 %a, s;\n cvta.to.shared::cluster.u64 %m, %a;\n setp.eq.u32 %p, %rk, 0;\n"
               " add.u64 %oo, %m, -16777216;\n @%p add.u64 %oo, %m, 16777216;\n"
               " cvta.shared::cluster.u64 %b, %oo;\n cvta.to.shared::cta.u64 %o, %b;\n"
@@ -345,6 +412,8 @@ TESTS["observed: a guarded component (D1)"] = (D1, False, None,
                f"the first component under a guard that does not hold: {'kept' if v[2] == 5 and v[3] == 6 else 'another value'}"])
 TESTS["observed: outside the window"] = (OUTSIDE, False, None, outside_observe)
 TESTS["observed: beyond the window"] = (WIDE, False, None, wide_observe)
+TESTS["observed: beyond the parameters"] = (BEYOND_PARAMS, False, None, beyond_params_observe)
+TESTS["observed: offsets beyond 32 bits"] = (WIDE_OFFSETS, False, None, wide_offsets_observe)
 TESTS["observed: the other CTA with ::cta"] = (CLUSTER_UB, True, None, cluster_ub_observe)
 
 
