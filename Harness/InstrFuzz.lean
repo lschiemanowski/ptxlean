@@ -1077,9 +1077,17 @@ def genCvtFloat (pool : Pool) : Gen Stmt := do
   let srcs := pool.places.filter fun p => fit.accepts a p.type
   let mods := cvtFloatModifiers d a
   if dsts.isEmpty || srcs.isEmpty || mods.isEmpty then return (← genCvtInt pool)
+  let (r, ftz, sat) ← pick mods
+  -- Not `.sat` to a floating-point type with a component as destination (D2), and not the
+  -- registers on which `ptxas` fails (`Cvt.assemblerFails`).
+  let dsts := dsts.filter fun p =>
+    !(sat && isComponent p && Instructions.Cvt.floatTypes.contains d) &&
+      !Instructions.Cvt.assemblerFails d a r ftz p.type.width 0
+  if dsts.isEmpty then return (← genCvtInt pool)
   let dst ← pick dsts
-  let (r, ftz, sat) ← pick (mods.filter fun (_, _, sat) =>
-    !(sat && isComponent dst && Instructions.Cvt.floatTypes.contains d) || mods.length == 1)
+  let srcs := srcs.filter fun p =>
+    !Instructions.Cvt.assemblerFails d a r ftz dst.type.width p.type.width
+  if srcs.isEmpty then return (← genCvtInt pool)
   let constOk := a == f32 || a == f64 || Instructions.Cvt.ints.contains a
   let src : Atom ← if constOk && (← chance 1 4) then .imm <$> genImm a else (·.atom) <$> pick srcs
   let names := cvtRoundingName r ++ (if ftz then ["ftz"] else []) ++ (if sat then ["sat"] else []) ++
@@ -2184,11 +2192,14 @@ def deviceNaN (t : DataType) (a b c : Nat) : Nat :=
 
 /-- The NaN the device writes for `cvt` to the floating-point type `d` from the type `a`,
 for the source bits `x` (`scripts/probes/cvt-float.py`): from or to `.f64` the payload kept
-and made quiet, `.f32` from `.bf16` the bits shifted, and otherwise `0x7fff` or
+and made quiet (with `.ftz` an `.f32` source as `0x7fffffff`), `.f32` from `.bf16` without
+`.ftz` the bits shifted, and otherwise `0x7fff` or
 `0x7fffffff`. The model asks the oracle for it and says only that it is a NaN. -/
-def cvtNaN (d a : DataType) (x : Nat) : Nat :=
+def cvtNaN (d a : DataType) (ftz : Bool) (x : Nat) : Nat :=
   let ma : Nat := if a == f64 then 52 else if a == f32 then 23 else if a == f16 then 10 else 7
   let wa : Nat := if a == f64 then 64 else if a == f32 then 32 else 16
+  -- With `.ftz` an `.f32` NaN source is first made the canonical one.
+  let x := if ftz && a == f32 then 0x7fffffff else x
   let sign := x / 2 ^ (wa - 1) % 2
   let payload := x % 2 ^ ma
   if d == f64 then
@@ -2198,7 +2209,7 @@ def cvtNaN (d a : DataType) (x : Nat) : Nat :=
     if d == f32 then sign * 2 ^ 31 + (0x7fc00000 ||| payload / 2 ^ 29)
     else if d == f16 then sign * 2 ^ 15 + (0x7e00 ||| payload / 2 ^ 42)
     else sign * 2 ^ 15 + (0x7fc0 ||| payload / 2 ^ 45)
-  else if d == f32 then (if a == bf16 then x * 2 ^ 16 % 2 ^ 32 else 0x7fffffff)
+  else if d == f32 then (if a == bf16 && !ftz then x * 2 ^ 16 % 2 ^ 32 else 0x7fffffff)
   else 0x7fff
 
 /-- What the device writes for the values of the elements of a half-precision
@@ -2488,7 +2499,7 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
         match Interp.exec m me (Sem.read f.a f.src f.fit) s with
         | .ok (v, _) => v.toNat
         | .error _   => 0
-      step s [cvtNaN f.d f.a x] r
+      step s [cvtNaN f.d f.a f.ftz x] r
     | .mul f => step s [if f.t == f64 then 0x7ff8000000000000 else 0x7fffffff] r
     | .mulPair f =>
       step s [pairWord (Instructions.Mul.pairValues f

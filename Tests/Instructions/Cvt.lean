@@ -536,6 +536,18 @@ example : verdict (ins "cvt" ["ftz", "f64", "f32"] [.atom (.ident "%fd"), .atom 
 -- cvt-ftz-b128-source-s64 (ptxas: Arguments mismatch for instruction 'mov')
 example : verdict (ins "cvt" ["rzi", "ftz", "s64", "f32"] [.atom (.ident "%d"), .atom (.ident "%q")])
     = .invalid := by decide +kernel
+-- cvt-ftz-b128-destination-f32-f64 (ptxas: Arguments mismatch for instruction 'mov')
+example : verdict (ins "cvt" ["rn", "ftz", "f32", "f64"] [.atom (.ident "%q"), .atom (.ident "%fd")])
+    = .invalid := by decide +kernel
+-- cvt-ftz-f32-f64-wide-destination (ptxas: Arguments mismatch for instruction 'mov')
+example : verdict (ins "cvt" ["rz", "ftz", "f32", "f64"] [.atom (.ident "%bd"), .atom (.ident "%fd")])
+    = .invalid := by decide +kernel
+-- cvt-ftz-f32-f64-rn-wide-destination
+example : verdict (ins "cvt" ["rn", "ftz", "f32", "f64"] [.atom (.ident "%bd"), .atom (.ident "%fd")])
+    = .accepted := by decide +kernel
+-- cvt-f32-f64-wide-destination
+example : verdict (ins "cvt" ["rz", "f32", "f64"] [.atom (.ident "%bd"), .atom (.ident "%fd")])
+    = .accepted := by decide +kernel
 -- cvt-float-one-operand (ptxas: Arguments mismatch for instruction 'cvt')
 example : verdict (ins "cvt" ["rn", "f32", "s32"] [.atom (.ident "%f")])
     = .invalid := by decide +kernel

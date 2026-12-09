@@ -330,6 +330,23 @@ def unflushed (d a : DataType) (rnd : Rounding) (ftz sat : Bool) : Bool :=
   d == .f16 && a == .f32 && ftz &&
     (rnd == .float .rp || (rnd == .float .rm && !sat))
 
+/-- The width of the register an operand is, or of the elements of the vector register a
+component is of; 0 for another operand. -/
+def regWidth : LAtom → Nat
+  | .reg r _ => r.type.base.width
+  | _        => 0
+
+/-- Where `ptxas` fails on a form with `.ftz` from a floating-point type, with registers of
+these widths ("Arguments mismatch for instruction 'mov'"): a `.b128` register as either
+operand where one of the types has 64 bits, and `cvt.{rz,rm,rp}.ftz{.sat}.f32.f64` with a
+destination register wider than 32 bits (`.rn` it takes). The text allows wider registers;
+the model follows `ptxas` (`docs/deviations.md`, section 4). -/
+def assemblerFails (d a : DataType) (rnd : Rounding) (ftz : Bool) (dstWidth srcWidth : Nat) :
+    Bool :=
+  ftz && floatTypes.contains a &&
+    (((d.width == 64 || a.width == 64) && (dstWidth == 128 || srcWidth == 128)) ||
+     (d == .f32 && a == .f64 && rnd != .float .rn && dstWidth > 32))
+
 /-- Which form an instruction with a floating-point type is, if it is one that is defined.
 Everything that makes it invalid is tested before what makes it not defined. -/
 def parseFloat (i : LInstr) : Except DecodeError FloatForm :=
@@ -373,10 +390,8 @@ def parseFloat (i : LInstr) : Except DecodeError FloatForm :=
             if !(isRegister dst && Sem.canWrite d dst (fitOf d a) && isValue src &&
                 Sem.canRead a src (fitOf d a)) then
               invalid "cvt: an operand does not fit the type"
-            -- `ptxas` takes no `.b128` source with `.ftz` from a floating-point type where
-            -- one of the types has 64 bits ("Arguments mismatch for instruction 'mov'").
-            else if is128 src && ftz && floatTypes.contains a && (d.width == 64 || a.width == 64) then
-              invalid "cvt.ftz: ptxas takes no 128-bit source here"
+            else if assemblerFails d a rnd ftz (regWidth dst) (regWidth src) then
+              invalid "cvt.ftz: ptxas fails on these registers (\"Arguments mismatch for instruction 'mov'\")"
             else if unflushed d a rnd ftz sat then
               unsupported "cvt.{rm,rp}.ftz.f16.f32: the device does not flush a subnormal source"
             else if is128 dst then unsupported "cvt: a 128-bit register as destination"
