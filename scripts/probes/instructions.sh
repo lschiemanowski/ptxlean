@@ -6475,19 +6475,17 @@ probe minint-guard-64-component            ok  '@%p min.u64 %vd.y, %d, %d;'
 probe minint-guard-not-ptx                 err '@%p min.u32 %v.y, %f, %r;'
 probe minint-guard-relu-not-ptx            err '@%p min.relu.u32 %v.y, %r, %r;'
 # the other instructions with the opcode: floating point (9.7.3.11), half precision
-# (9.7.4.7). PART: no file defines them yet
+# (9.7.4.7). Floating-point `min` is defined (`MinFloat.lean`); half precision: PART, no
+# file defines it yet
 probe minint-f32                           ok  'min.f32 %f, %f, %f;'
-# PART
 probe minint-f64                           ok  'min.f64 %fd, %fd, %fd;'
-# PART
 probe minint-nan-f32                       ok  'min.NaN.f32 %f, %f, %f;'
 # PART
 probe minint-f16                           ok  'min.f16 %fh, %fh, %fh;'
 # PART
 probe minint-bf16x2                        ok  'min.bf16x2 %br, %br, %br;'
-# COARSE: not PTX, and not seen as that until a file defines the floating-point `min`
 probe minint-relu-f32                      err 'min.relu.f32 %f, %f, %f;'
-# COARSE
+# COARSE: not PTX, and not seen as that until a file defines half-precision `min`
 probe minint-relu-f16x2                    err 'min.relu.f16x2 %hx, %hx, %hx;'
 
 ## max: integer (9.7.1.14); examples in Tests/Instructions/MaxInt.lean
@@ -6665,6 +6663,111 @@ probe maxint-bf16x2                        ok  'max.bf16x2 %br, %br, %br;'
 probe maxint-relu-f32                      err 'max.relu.f32 %f, %f, %f;'
 # COARSE: not PTX, and not seen as that until a file defines half-precision `max`
 probe maxint-relu-f16x2                    err 'max.relu.f16x2 %hx, %hx, %hx;'
+
+## min, floating point (9.7.3.11); examples in Tests/Instructions/MinFloat.lean
+
+# the forms of the section, and its examples `min.f64 a,b,c;`, `min.NaN.f32 f0,f1,f2;`
+# and `min.xorsign.abs.f32 Rd, Ra, Rb;` (`@p min.ftz.f32 z,z,x;` is minf-example-guard)
+probe minf-f32                             ok  'min.f32 %f, %f, %f;'
+probe minf-ftz                             ok  'min.ftz.f32 %f, %f, %f;'
+probe minf-nan                             ok  'min.NaN.f32 %f, %f, %f;'
+probe minf-ftz-nan                         ok  'min.ftz.NaN.f32 %f, %f, %f;'
+probe minf-xorsign-abs                     ok  'min.xorsign.abs.f32 %f, %f, %f;'
+probe minf-ftz-xorsign-abs                 ok  'min.ftz.xorsign.abs.f32 %f, %f, %f;'
+probe minf-nan-xorsign-abs                 ok  'min.NaN.xorsign.abs.f32 %f, %f, %f;'
+probe minf-all                             ok  'min.ftz.NaN.xorsign.abs.f32 %f, %f, %f;'
+probe minf-three                           ok  'min.f32 %f, %f, %f, %f;'
+probe minf-three-abs                       ok  'min.abs.f32 %f, %f, %f, %f;'
+probe minf-three-nan                       ok  'min.NaN.f32 %f, %f, %f, %f;'
+probe minf-three-all                       ok  'min.ftz.NaN.abs.f32 %f, %f, %f, %f;'
+probe minf-f64                             ok  'min.f64 %fd, %fd, %fd;'
+# modifiers that do not go together, or not with the type
+probe minf-abs-two                         err 'min.abs.f32 %f, %f, %f;'
+probe minf-ftz-abs-two                     err 'min.ftz.abs.f32 %f, %f, %f;'
+probe minf-xorsign-alone                   err 'min.xorsign.f32 %f, %f, %f;'
+probe minf-three-xorsign                   err 'min.xorsign.abs.f32 %f, %f, %f, %f;'
+probe minf-f64-ftz                         err 'min.ftz.f64 %fd, %fd, %fd;'
+probe minf-f64-nan                         err 'min.NaN.f64 %fd, %fd, %fd;'
+probe minf-f64-abs                         err 'min.xorsign.abs.f64 %fd, %fd, %fd;'
+probe minf-f64-three                       err 'min.f64 %fd, %fd, %fd, %fd;'
+probe minf-ftz-twice                       err 'min.ftz.ftz.f32 %f, %f, %f;'
+probe minf-abs-twice                       err 'min.xorsign.abs.abs.f32 %f, %f, %f;'
+probe minf-xorsign-twice                   err 'min.xorsign.xorsign.abs.f32 %f, %f, %f;'
+probe minf-nan-lower-case                  err 'min.nan.f32 %f, %f, %f;'
+probe minf-rounding                        err 'min.rn.f32 %f, %f, %f;'
+probe minf-sat                             err 'min.sat.f32 %f, %f, %f;'
+probe minf-cc                              err 'min.cc.f32 %f, %f, %f;'
+probe minf-two-types                       err 'min.f32.f64 %f, %f, %f;'
+probe minf-half-and-single                 err 'min.f16.f32 %f, %f, %f;'
+# operands
+probe minf-bits-register                   ok  'min.f32 %br, %br, %br;'
+probe minf-f64-bits-register               ok  'min.f64 %fd, %bd, %fd;'
+probe minf-constant                        ok  'min.f32 %f, %f, 0f3f800000;'
+probe minf-decimal-constant                ok  'min.f32 %f, %f, 1.5;'
+probe minf-double-constant                 ok  'min.f32 %f, %f, 0d3ff8000000000000;'
+probe minf-constants                       ok  'min.f32 %f, 1.5, 2.5, 0f3f800000;'
+probe minf-three-constant                  ok  'min.f32 %f, %f, %f, 1.5;'
+probe minf-f64-decimal-constant            ok  'min.f64 %fd, %fd, 1.5;'
+probe minf-f64-double-constant             ok  'min.f64 %fd, %fd, 0d3ff0000000000000;'
+probe minf-integer-constant                err 'min.f32 %f, %f, 1;'
+probe minf-f64-integer-constant            err 'min.f64 %fd, %fd, 1;'
+probe minf-component-source                ok  'min.f32 %f, %vb.x, %vb.y;'
+probe minf-components                      ok  'min.f32 %vf.y, %vf.x, %vf.z, %vf.w;'
+probe minf-component-destination           ok  'min.NaN.f32 %vb.y, %f, %f;'
+probe minf-integer-register                err 'min.f32 %r, %r, %r;'
+probe minf-double-register                 err 'min.f32 %f, %fd, %f;'
+probe minf-half-register                   err 'min.f32 %f, %fh, %f;'
+probe minf-three-double-register           err 'min.f32 %f, %f, %f, %fd;'
+probe minf-f64-u64-register                err 'min.f64 %fd, %fd, %d;'
+probe minf-predicate                       err 'min.f32 %f, %f, %p;'
+probe minf-not-predicate                   err 'min.f32 %f, %f, !%p;'
+probe minf-special-register                err 'min.f32 %f, %f, %laneid;'
+probe minf-variable                        err 'min.f32 %f, %f, g;'
+probe minf-variable-offset                 err 'min.f32 %f, %f, g+4;'
+probe minf-bucket                          err 'min.f32 _, %f, %f;'
+probe minf-two-operands                    err 'min.f32 %f, %f;'
+probe minf-five-operands                   err 'min.f32 %f, %f, %f, %f, %f;'
+# guards
+probe minf-guard                           ok  '@%p min.f32 %f, %f, %f;'
+probe minf-three-guard                     ok  '@!%p min.abs.f32 %f, %f, %f, %f;'
+# the first example of the section, `@p min.ftz.f32 z,z,x;`: a guard, and the destination the first source
+probe minf-example-guard                   ok  '@%p min.ftz.f32 %f, %f, %f;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/min-float.py`).
+probe minf-guard-component                 ok  '@%p min.f32 %vf.y, %f, %f;'
+# DEVICE: D1. The first component keeps its value on the device, and is refused with the others (`Sem.guardSafe`).
+probe minf-guard-first-component           ok  '@!%p min.NaN.f32 %vb.x, %f, %f;'
+# DEVICE: D1
+probe minf-f64-guard-component             ok  '@%p min.f64 %vd.y, %fd, %fd;'
+# DEVICE: D1
+probe minf-three-guard-component           ok  '@%p min.ftz.abs.f32 %vf.w, %f, %f, %f;'
+# the operands are checked before the guard
+probe minf-guard-not-ptx                   err '@%p min.f32 %vf.y, %f, %r;'
+# STRICTER: the modifiers in another order than the syntax's, `.ftz`, `.NaN`, `.xorsign`, `.abs`, the type
+probe minf-nan-before-ftz                  ok  'min.NaN.ftz.f32 %f, %f, %f;'
+# STRICTER
+probe minf-abs-before-xorsign              ok  'min.abs.xorsign.f32 %f, %f, %f;'
+# STRICTER
+probe minf-xorsign-abs-before-nan          ok  'min.xorsign.abs.NaN.f32 %f, %f, %f;'
+# STRICTER: ptxas takes `.NaN` between `.xorsign` and `.abs`
+probe minf-nan-between                     ok  'min.xorsign.NaN.abs.f32 %f, %f, %f;'
+# STRICTER
+probe minf-ftz-after-type                  ok  'min.f32.ftz %f, %f, %f;'
+# STRICTER
+probe minf-nan-after-type                  ok  'min.f32.NaN %f, %f, %f;'
+# STRICTER
+probe minf-three-abs-after-type            ok  'min.f32.abs %f, %f, %f, %f;'
+# STRICTER
+probe minf-three-abs-before-ftz            ok  'min.abs.ftz.f32 %f, %f, %f, %f;'
+# STRICTER: `.NaN` twice; the syntax has it once
+probe minf-nan-twice                       ok  'min.NaN.NaN.f32 %f, %f, %f;'
+# STRICTER: `.pred` is no modifier of the section
+probe minf-pred-modifier                   ok  'min.pred.f32 %f, %f, %f;'
+# STRICTER: a single-precision constant in `min.f64`; the device reads its 32 bits extended with zeros (`scripts/probes/min-float.py`)
+probe minf-single-constant-f64             ok  'min.f64 %fd, %fd, 0f3f800000;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+probe minf-function                        ok  'min.f32 %f, %f, inc;'
+# STRICTER: the same with the kernel and `.f64`
+probe minf-kernel                          ok  'min.f64 %fd, k, %fd;'
 
 ## max, floating point (9.7.3.12); examples in Tests/Instructions/MaxFloat.lean
 

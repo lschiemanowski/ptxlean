@@ -9,7 +9,7 @@ public import Harness.Print
 
 Generates random programs of `mov`, integer, floating-point, half-precision and
 mixed-precision `add`, integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `selp`, `bra`, `call`, `fma`, `rcp`, `sqrt`, floating-point `div`, floating-point
-`max`,
+`min` and `max`,
 and floating-point and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
 NaNs, infinities and subnormal numbers, loads into wider registers, accesses in every
@@ -1279,7 +1279,8 @@ def genAddFloat (pool : Pool) : Gen (List Stmt) := do
           ins "setp" ["nan", typeName t] [.ident nanPred, dst.atom, dst.atom],
           ins "mov" [typeName t] [dst.atom, .imm nan] (some { pred := nanPred })]
 
-/-- Floating-point `max` (9.7.3.12): `.f32` (three times in four) and `.f64`. With `.f32`, three
+/-- Floating-point `max` (9.7.3.12), and with `op` `min` floating-point `min` (9.7.3.11), whose
+forms are the same: `.f32` (three times in four) and `.f64`. With `.f32`, three
 sources one time in three (PTX 8.8, `sm_100`: the module is `sm_120`), `.ftz` and `.NaN` one
 time in two each, and one time in two `.xorsign.abs` with two sources or `.abs` with three.
 The operands are registers of the type or of the bit-size type of its size; with `.f32` also
@@ -1288,10 +1289,10 @@ one time in four. A component as destination gets no guard (D1). One time in six
 second source is the first.
 
 Which NaN a NaN result is: the oracle's, with `.NaN` and without. The harness answers `0x7fffffff`, the device's single-precision NaN
-(`scripts/probes/max-float.py`); a double-precision NaN result, which the device takes from
-a source, is replaced at once by one fixed NaN (`setp.nan` and a guarded `mov`, as after
-`fma`). -/
-def genMaxFloat (pool : Pool) : Gen (List Stmt) := do
+(`scripts/probes/max-float.py`, `scripts/probes/min-float.py`); a double-precision NaN result,
+which the device takes from a source, is replaced at once by one fixed NaN (`setp.nan` and a
+guarded `mov`, as after `fma`). -/
+def genMinMaxFloat (op : String) (pool : Pool) : Gen (List Stmt) := do
   let t ← pick [f32, f32, f32, f64]
   let fits := pool.places.filter fun p => t.accepts p.type && (t == f32 || !isComponent p)
   if fits.isEmpty then return [← genMov pool]
@@ -1307,12 +1308,16 @@ def genMaxFloat (pool : Pool) : Gen (List Stmt) := do
   let a ← operand
   let b ← if ← chance 1 6 then pure a else operand
   let c ← if three then (fun x => [x]) <$> operand else pure []
-  let instr := ins "max" mods ([dst.atom, a, b] ++ c) (← genGuard pool dst)
+  let instr := ins op mods ([dst.atom, a, b] ++ c) (← genGuard pool dst)
   if t == f64 then
     return [instr, ins "setp" ["nan", "f64"] [.ident nanPred, dst.atom, dst.atom],
             ins "mov" ["f64"] [dst.atom, .imm (.f64Bits 0x7ff8000000000000)]
               (some { pred := nanPred })]
   else return [instr]
+
+def genMaxFloat : Pool → Gen (List Stmt) := genMinMaxFloat "max"
+
+def genMinFloat : Pool → Gen (List Stmt) := genMinMaxFloat "min"
 
 /-- Floating-point `sub` (9.7.3.4), as `genAddFloat` makes floating-point `add`: `.f32` (one
 time in two), `.f64` and `.f32x2`, with each rounding modifier or none, `.ftz` one time in
@@ -1713,7 +1718,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("subFloat", 2, genSubFloat),
     ("mulSub", 1, genMulSub),
     ("divFloat", 2, genDivFloat),
-    ("maxFloat", 2, genMaxFloat) ]
+    ("maxFloat", 2, genMaxFloat),
+    ("minFloat", 2, genMinFloat) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
@@ -2367,8 +2373,9 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
               { r with log := rest }
         | [] => .error "the device logged fewer results than the model asks for"
     | .addMixed _ => step s [0x7fc00000] r
-    -- A NaN result of `max` is the oracle's, with `.NaN` and without: the device's
-    -- single-precision NaN, and a double-precision one is replaced at once (`genMaxFloat`).
+    -- A NaN result of `min` and `max` is the oracle's, with `.NaN` and without: the device's
+    -- single-precision NaN, and a double-precision one is replaced at once (`genMinMaxFloat`).
+    | .minFloat f => step s [if f.t == f64 then 0x7ff8000000000000 else 0x7fffffff] r
     | .maxFloat f => step s [if f.t == f64 then 0x7ff8000000000000 else 0x7fffffff] r
     | .divInt f => step s [divAnswer f.t] r
     | .remInt f => step s [remAnswer f.t (read f.t f.a) (read f.t f.b)] r

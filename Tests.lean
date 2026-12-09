@@ -43,6 +43,8 @@ import Tests.Instructions.MinInt
 import Tests.Instructions.MinIntVectors
 import Tests.Instructions.MaxInt
 import Tests.Instructions.MaxIntVectors
+import Tests.Instructions.MinFloat
+import Tests.Instructions.MinFloatVectors
 import Tests.Instructions.MaxFloat
 import Tests.Instructions.MaxFloatVectors
 import Tests.Instructions.Popc
