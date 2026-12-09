@@ -339,7 +339,8 @@ def parseFloat (i : LInstr) : Except DecodeError FloatForm :=
       laterModifiers.contains m
   let rnds := i.mods.filter fun m => (intRoundings.lookup m).isSome ||
     (floatRoundings.lookup m).isSome
-  if i.mods.length != i.mods.eraseDups.length then invalid "cvt: a modifier twice"
+  let others := i.mods.filter (!scalarNames.contains ·)
+  if others.length != others.eraseDups.length then invalid "cvt: a modifier twice"
   else if i.mods.any (fun m => m == "rna" || m == "rs") then
     invalid "cvt: .rna and .rs are for .tf32 and the packed types"
   else if !i.mods.all known then invalid "cvt: a modifier the instruction does not have"
