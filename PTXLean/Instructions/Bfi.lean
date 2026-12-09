@@ -31,8 +31,8 @@ for (i=0; i<len && pos+i<=msb; i++) {
 |---|---|---|
 | `bfi.b32` | defined: the semantics block, the loop as it is written (`value`), with `c` a register, the first component of a vector register, or a constant, and `d` a register, any component, or a constant | the device: random programs, and the probe: every start and every length from 0 to 70, `c` and `d` in registers with three pairs of `a` and `b` (all ones into all zeros, all zeros into all ones, and a value into another) and as constants with one; the starts and lengths 100, 127, 128, 200, 254 and 255 with those from 0 to 70; walking bits; random operands; registers above 255 as `c` and `d`, of which the low 8 bits are read |
 | `bfi.b64` | defined: the same, where `c` and `d` are in 0..255, which a constant always is; `c` and `d` registers or components of any of them | the device: random programs (a register `c` or `d` kept in 0..255), and the probe with the same grid, `c` and `d` in registers and components of any of them |
-| `bfi.b64` where `c` or `d`, read as `.u32`, is above 255 | **no meaning in the model**: the program stops as `unsupported` (`outside`, `behaves_exec_outside`). The device reads `c` and `d` as unsigned 32-bit numbers, all of their bits, where the semantics keeps their low 8 bits (`c & 0xff`): `bfi.b64` of `a` = `0xdeadbeefcafef00d` into `b` = `0x0123456789abcdef` at `0x100` with length 8 gives `b`, where the section inserts at 0 and gives `0x0123456789abcd0d`; at 0 with length `0x100` it gives `a`, where the section has the length 0 and gives `b` (`docs/deviations.md`, DWIDE). Only a register can hold such a value; the check is at run time, on the 32 bits each operand is read as, and the decoder accepts the form. The rule is a value above 255 and nothing more, as for `bfe` (D18), so the program also stops where the device happens to give the section's result | the probe: 300 cases with a register value above 255 as `c`, as `d` or as both, of which 179 differ from the section; each of the 300 is checked against the block without its two masks too (`nomask`), and the device gives that for each |
-| `bfi.b32` with `c` in a component of a vector register other than the first (`.y`, `.z`, `.w`) | **refused** (`unsupported`, by the decoder): the device gives `b` there, whatever `c` and `d` are: `bfi.b32` of `0xcafef00d` into `0x12345678` at 0 (in `.y`) with length 32 gives `0x12345678`, where the section gives `0xcafef00d` (`docs/deviations.md`, DCOMP). `c` in the first component, and `d` in any component, are read as the section says, and with `.b64` `c` in any component | the probe: `c` and `d` in each component of a `.v2` and a `.v4` register of `.u32`, `.s32` and `.b32`, with four starts and lengths, and `c` and `d` in two components of one register: with `.b32` and `c` in `.y`, `.z` or `.w` the 100 cases give `b`, every one, of which 76 differ from the section; the others give the section's result (with `.b64` and a value above 255, DWIDE) |
+| `bfi.b64` where `c` or `d`, read as `.u32`, is above 255 | **no meaning in the model**: the program stops as `unsupported` (`outside`, `behaves_exec_outside`). The device reads `c` and `d` as unsigned 32-bit numbers, all of their bits, where the semantics keeps their low 8 bits (`c & 0xff`): `bfi.b64` of `a` = `0xdeadbeefcafef00d` into `b` = `0x0123456789abcdef` at `0x100` with length 8 gives `b`, where the section inserts at 0 and gives `0x0123456789abcd0d`; at 0 with length `0x100` it gives `a`, where the section has the length 0 and gives `b` (`docs/deviations.md`, D25). Only a register can hold such a value; the check is at run time, on the 32 bits each operand is read as, and the decoder accepts the form. The rule is a value above 255 and nothing more, as for `bfe` (D18), so the program also stops where the device happens to give the section's result | the probe: 300 cases with a register value above 255 as `c`, as `d` or as both, of which 179 differ from the section; each of the 300 is checked against the block without its two masks too (`nomask`), and the device gives that for each |
+| `bfi.b32` with `c` in a component of a vector register other than the first (`.y`, `.z`, `.w`) | **refused** (`unsupported`, by the decoder): the device gives `b` there, whatever `c` and `d` are: `bfi.b32` of `0xcafef00d` into `0x12345678` at 0 (in `.y`) with length 32 gives `0x12345678`, where the section gives `0xcafef00d` (`docs/deviations.md`, D26). `c` in the first component, and `d` in any component, are read as the section says, and with `.b64` `c` in any component | the probe: `c` and `d` in each component of a `.v2` and a `.v4` register of `.u32`, `.s32` and `.b32`, with four starts and lengths, and `c` and `d` in two components of one register: with `.b32` and `c` in `.y`, `.z` or `.w` the 100 cases give `b`, every one, of which 76 differ from the section; the others give the section's result (with `.b64` and a value above 255, D25) |
 | any of them under a guard, with a component of a vector register as destination | **refused** (`unsupported`), as for `bfe` and the other integer and logic instructions: a guarded write to a component is what the core does not trust (`Sem.guardSafe`; `docs/deviations.md`, D1) | the probe records what the device does with the first and the second component of a `.v2` register |
 | `bfi` with another type (`.u32`, `.s32`, `.u64`, `.s64`, `.b16`, `.u16`, `.b8`, `.b128`, `.f32`, `.f64`, `.pred`), with none, or with two | invalid: not a `.type` of the syntax; `ptxas` agrees ("Unexpected instruction types specified for 'bfi'") | `ptxas` (`scripts/probes/instructions.sh`) |
 | a constant `c` or `d` outside 0..255 | invalid: "restricted to the 8-bit value range 0..255"; `ptxas` agrees ("value '256' out of range, expected to be in range [0..255]"), also for a negative constant and for one with bits above 32 (`fieldConstant`) | `ptxas` |
@@ -64,13 +64,14 @@ fails; as `pos + i` grows with `i`, running it to `len` and skipping the steps w
 **`c` and `d`.** "Operands c and d are type .u32": a register of type `.u32`, `.s32` or
 `.b32`, or a component of a vector register of such a type, by the ordinary rule of 5.2.1
 (`Sem.canRead .u32`), whatever the type of the instruction; `ptxas` refuses 8-, 16- and
-64-bit registers, floating-point ones (also `.f16x2`) and predicates there; `c` in a
-component other than the first is refused with `.b32` (DCOMP, above). A register is read as
+64-bit registers, components of vector registers of those sizes, floating-point
+registers (also `.f16x2`) and predicates there; `c` in a
+component other than the first is refused with `.b32` (D26, above). A register is read as
 its 32 bits, and the semantics keeps the low 8; with `.b32` the device does so, with values
 that have bits above the low 8 (`0x100`, `0x101`, `0x11f`, `0x13f`, `0x140`, `0x1204`,
 `0x80000000`, `0x80000003`, `0xffffff05`, `0xffffffff`) as `c`, as `d` and as both; with
 `.b64` it does not, and where one is above 255 the model has no meaning for the instruction
-(DWIDE, above). "But are restricted to the 8-bit value range 0..255": an integer constant
+(D25, above). "But are restricted to the 8-bit value range 0..255": an integer constant
 is `c` or `d` only if its value is in 0..255 (`fieldConstant`), as `ptxas` asks, as with
 `bfe`; `WARP_SZ` is 32. A floating-point constant is not one (`ptxas` refuses it).
 
@@ -87,7 +88,7 @@ registers of another size and predicates as `a`, `b` and `f`.
 by `ptxas -O0`, compares the device with the section as read in Python, line by line from
 the semantics block, not with the model; its docstring lists the grid. It has 44,849
 cases, 22,357 of `.b32` and 22,492 of `.b64`, and the device gives what the section says
-for every one but the ten of D1, the 179 of DWIDE and the 76 of DCOMP.
+for every one but the ten of D1, the 179 of D25 and the 76 of D26.
 `scripts/probes/bfi-vectors.py` writes what the device gives into
 `Tests/Instructions/BfiVectors.lean` for the cases in which the instruction is executed and
 whose form the model defines (43,732 rows of distinct sources), and there the model's
@@ -96,9 +97,9 @@ result (`closed`, which is `value`) is checked against every row.
 `lake exe instrfuzz`, which has the two types, registers of the integer, bit-size and
 floating-point types of the size, components of the `.v4 .u32` register, constants as `a`
 and `b` (integers, and the bits of a floating-point constant), constants in 0..255 and
-registers as `c` and `d` (with `.b32` `c` no component other than the first, DCOMP), a
+registers as `c` and `d` (with `.b32` `c` no component other than the first, D26), a
 register `c` or `d` masked to below 64 one time in two, and with `.b64` otherwise to 0..255
-(DWIDE), and guards.
+(D25), and guards.
 
 **A guard that does not hold** is compared with the spec by the probe, and not with the
 model. The random programs have `bfi` under a guard, plain and negated, and a program that
@@ -124,11 +125,12 @@ offset (`g+4`) as any source, and the name of a device function or of the kernel
 `scripts/probes/instructions.sh` marked `STRICTER`. What `ptxas` makes of these forms was
 not looked at.
 
-The model is of a module assembled without the optimizer (`docs/design.md`, 9.1). On the
+The definition holds for a module assembled with `ptxas -O0`, which is what the model is of
+(`docs/design.md`, 9.1); D28 is what the optimizer changes. On the
 cases of the probe the device gave the same with the optimizer on, but for 595 cases of
 `bfi.b32` with a constant start from 1 to 30 (not 8, 16 or 24) and a constant length of 32
 or more, where the optimizer inserts as many bits as the length modulo 32
-(`docs/deviations.md`, DO3, outside the model).
+(`docs/deviations.md`, D28, outside the model).
 -/
 
 @[expose] public section
@@ -185,7 +187,7 @@ def field (which : String) (x : LAtom) : Except DecodeError Unit :=
 /-- `bfi.b32` with `c` in a component of a vector register other than the first (`.y`,
 `.z`, `.w`). The device gives `b` there, whatever `c` and `d` are: `bfi.b32` of
 `0xcafef00d` into `0x12345678` at 0 (in `.y`) with length 32 gives `0x12345678`, where the
-section gives `0xcafef00d` (`docs/deviations.md`, DCOMP). `c` in the first component, and
+section gives `0xcafef00d` (`docs/deviations.md`, D26). `c` in the first component, and
 `d` in any component, are read as the section says. With `.b64` the device reads such a
 `c` as the section says. -/
 def laterComponent (f : Form) : Bool :=
@@ -206,7 +208,7 @@ def parse (i : LInstr) : Except DecodeError Form :=
           (field "d" d).bind fun _ =>
             let f : Form := ⟨t, dst, a, b, c, d⟩
             if laterComponent f then
-              unsupported "bfi: c in a component other than the first (docs/deviations.md, DCOMP)"
+              unsupported "bfi: c in a component other than the first (docs/deviations.md, D26)"
             else (LogicShift.guardedDst "bfi" i.guarded dst).bind fun _ => .ok f
   | _ => invalid "bfi: five operands, a register and four values, are expected"
 
@@ -317,7 +319,7 @@ theorem value_eq_closed (t : DataType) (x y : BitVec t.width) (c d : BitVec 32) 
 
 /-- `c` or `d`, read as `.u32`, is above 255, with `.b64`: the device reads them as unsigned
 32-bit numbers, all of their bits, where the semantics keeps their low 8 bits
-(`docs/deviations.md`, DWIDE). `bfi.b64` of `0xdeadbeefcafef00d` into `0x0123456789abcdef`
+(`docs/deviations.md`, D25). `bfi.b64` of `0xdeadbeefcafef00d` into `0x0123456789abcdef`
 at `0x100` (in a register) with length 8 gives `b` on the device, where the section inserts
 at 0 and gives `0x0123456789abcd0d`. With values 0..255 the device gives the section's
 result. A constant `c` or `d` is in 0..255 (`fieldConstant`), so only a register can be
@@ -327,11 +329,11 @@ def outside (t : DataType) (p n : BitVec 32) : Bool :=
 
 /-- Why a program stops where `outside` holds. -/
 def outsideReason : String :=
-  "bfi: c or d of .b64 above 255 (docs/deviations.md, DWIDE)"
+  "bfi: c or d of .b64 above 255 (docs/deviations.md, D25)"
 
 /-- The program: `a`, `b`, `c` and `d` are read, and the result is written to the
 destination; with `.b64`, where `c` or `d` is above 255, the model has no meaning for the
-instruction (DWIDE). -/
+instruction (D25). -/
 def exec (f : Form) : Prog Eff Control := do
   let x ← Sem.read f.t f.a
   let y ← Sem.read f.t f.b
@@ -366,7 +368,7 @@ theorem behaves_exec {dc : Decls} {id : ThreadId} {s : Exec} (f : Form)
   rw [hw.behaves_bind]
   exact Interp.behaves_pure _ _
 
-/-- **`bfi.b64` with `c` or `d` above 255 has no meaning in the model** (DWIDE): if the
+/-- **`bfi.b64` with `c` or `d` above 255 has no meaning in the model** (D25): if the
 sources read as `x`, `y`, `p` and `n` and one of `p` and `n` is above 255 with `.b64`, the
 program stops as unsupported, with `outsideReason`, and changes nothing. -/
 theorem behaves_exec_outside {dc : Decls} {id : ThreadId} {s : Exec} (f : Form)

@@ -32,7 +32,7 @@ example : verdict (ins "bfi" ["b64"] [r "%bd", r "%bd", r "%bd", n 3, n 4])
 -- bfi-example: the example of the section, `bfi.b32 d,a,b,start,len;`
 example : verdict (ins "bfi" ["b32"] [r "%r", r "%r", r "%r2", r "%r", r "%r2"])
     = .accepted := by decide +kernel
--- bfi-b64-registers: with `.b64` a register `c` or `d` above 255 has no meaning in the model, at run time: the device reads all of its bits (DWIDE, `scripts/probes/bfi.py`)
+-- bfi-b64-registers: with `.b64` a register `c` or `d` above 255 has no meaning in the model, at run time: the device reads all of its bits (D25, `scripts/probes/bfi.py`)
 example : verdict (ins "bfi" ["b64"] [r "%bd", r "%bd", r "%d", r "%r", r "%r2"])
     = .accepted := by decide +kernel
 -- bfi-b64-register-start
@@ -44,7 +44,7 @@ example : verdict (ins "bfi" ["b64"] [r "%d", r "%d", r "%d", n 8, r "%s"])
 -- bfi-b64-zero-length
 example : verdict (ins "bfi" ["b64"] [r "%d", r "%d", r "%d", r "%r", n 0])
     = .accepted := by decide +kernel
--- bfi-b64-component-start: with `.b64` `c` in any component is read as the section says (DCOMP is of `.b32`)
+-- bfi-b64-component-start: with `.b64` `c` in any component is read as the section says (D26 is of `.b32`)
 example : verdict (ins "bfi" ["b64"] [r "%d", r "%d", r "%d", sel "%v" 2, n 4])
     = .accepted := by decide +kernel
 -- bfi-u32: not a `.type` of the syntax: "Unexpected instruction types specified for 'bfi'"
@@ -347,7 +347,7 @@ example : verdict (ins "bfi" ["b64"] [r "%d", dec 1.5, r "%d", n 1, n 2])
 
 /-! ### Other operands -/
 
--- bfi-components: DEVICE: DCOMP. With `.b32` the device gives `b` where `c` is in a component other than the first (`scripts/probes/bfi.py`).
+-- bfi-components: DEVICE: D26. With `.b32` the device gives `b` where `c` is in a component other than the first (`scripts/probes/bfi.py`).
 example : verdict (ins "bfi" ["b32"] [sel "%v" 0, sel "%v" 1, sel "%v" 2, sel "%v" 3, sel "%v" 0])
     = .undefined := by decide +kernel
 -- bfi-components-start-first
@@ -356,10 +356,10 @@ example : verdict (ins "bfi" ["b32"] [sel "%v" 1, sel "%v" 2, sel "%v" 3, sel "%
 -- bfi-64-component
 example : verdict (ins "bfi" ["b64"] [sel "%vd" 0, sel "%vd" 1, sel "%vd" 0, n 3, n 7])
     = .accepted := by decide +kernel
--- bfi-component-start: DEVICE: DCOMP
+-- bfi-component-start: DEVICE: D26
 example : verdict (ins "bfi" ["b32"] [r "%r", r "%r", r "%r", sel "%vb" 1, r "%r"])
     = .undefined := by decide +kernel
--- bfi-component-start-w: DEVICE: DCOMP
+-- bfi-component-start-w: DEVICE: D26
 example : verdict (ins "bfi" ["b32"] [r "%r", r "%r", r "%r", sel "%v" 3, n 8])
     = .undefined := by decide +kernel
 -- bfi-component-start-first
@@ -368,6 +368,18 @@ example : verdict (ins "bfi" ["b32"] [r "%r", r "%r", r "%r", sel "%vb" 0, r "%r
 -- bfi-component-length
 example : verdict (ins "bfi" ["b32"] [r "%r", r "%r", r "%r", r "%r", sel "%v" 3])
     = .accepted := by decide +kernel
+-- bfi-start-64-component: `c` and `d` in a component of a vector register of another size: not a `.u32` operand
+example : verdict (ins "bfi" ["b32"] [r "%r", r "%r", r "%r", sel "%vd" 1, r "%r"])
+    = .invalid := by decide +kernel
+-- bfi-length-64-component
+example : verdict (ins "bfi" ["b32"] [r "%r", r "%r", r "%r", r "%r", sel "%vd" 0])
+    = .invalid := by decide +kernel
+-- bfi-start-16-component
+example : verdict (ins "bfi" ["b32"] [r "%r", r "%r", r "%r", sel "%vh" 1, r "%r"])
+    = .invalid := by decide +kernel
+-- bfi-b64-start-64-component
+example : verdict (ins "bfi" ["b64"] [r "%d", r "%d", r "%d", sel "%vd" 0, r "%r"])
+    = .invalid := by decide +kernel
 -- bfi-same-registers
 example : verdict (ins "bfi" ["b32"] [r "%r", r "%r", r "%r", r "%r", r "%r"])
     = .accepted := by decide +kernel
@@ -446,13 +458,13 @@ example : verdict (ins "bfi" ["b32"] [sel "%v" 0, r "%r", r "%r", r "%r", r "%r"
 -- bfi-guard-64-component: DEVICE: D1
 example : verdict (ins "bfi" ["b64"] [sel "%vd" 1, r "%d", r "%d", n 1, n 2] (gd "%p" true))
     = .undefined := by decide +kernel
--- bfi-guard-not-ptx: the operands are checked before the guard and before DCOMP
+-- bfi-guard-not-ptx: the operands are checked before the guard and before D26
 example : verdict (ins "bfi" ["b32"] [sel "%v" 1, r "%d", r "%r", r "%r", r "%r"] (gd "%p"))
     = .invalid := by decide +kernel
 -- bfi-guard-constant-not-ptx
 example : verdict (ins "bfi" ["b32"] [sel "%v" 1, r "%r", r "%r", n 256, r "%r"] (gd "%p"))
     = .invalid := by decide +kernel
--- bfi-guard-component-start: DEVICE: D1 and DCOMP
+-- bfi-guard-component-start: DEVICE: D1 and D26
 example : verdict (ins "bfi" ["b32"] [sel "%v" 0, r "%r", r "%r", sel "%v" 1, r "%r"] (gd "%p"))
     = .undefined := by decide +kernel
 
@@ -543,7 +555,7 @@ example : (value b32 (0xcafef00d : BitVec 32) 0x12345678 8 8,
     = (0x12340d78, 0x123400d8, 0x01234567f00dcdef, 0xf8, 0xffffff07) := by decide +kernel
 
 -- Only the low 8 bits of `c` and `d` count ("pos = c & 0xff", "len = d & 0xff"). With
--- `.b64` the device does not drop the others (`docs/deviations.md`, DWIDE), and the program
+-- `.b64` the device does not drop the others (`docs/deviations.md`, D25), and the program
 -- stops there (below); the value is the section's.
 example : (value b32 (0xcafef00d : BitVec 32) 0x12345678 0x108 0x104,
     value b32 (0xcafef00d : BitVec 32) 0x12345678 0xffffff04 0x80000008,
@@ -654,7 +666,7 @@ example : results = some [some 0xcafef00d, some 0x12345678, some 0x108, some 0x1
     some 0xd123456789abcdef, some 0x12345678] := by
   decide +kernel
 
-/-! ### `.b64` with `c` or `d` above 255 (DWIDE)
+/-! ### `.b64` with `c` or `d` above 255 (D25)
 
 The form decodes; its program stops as unsupported where `c` or `d`, read as `.u32`, is above
 255 with `.b64` (`Bfi.outside`, `Bfi.behaves_exec_outside`), and gives the section's result

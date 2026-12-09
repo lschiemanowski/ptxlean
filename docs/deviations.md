@@ -30,7 +30,7 @@ to NVIDIA.
 | The device computes a value the spec does not allow (section 1) | The form is not defined: its decoder answers `unsupported`. Following the spec would make the model wrong about the device, and following the device would make it wrong about the spec. |
 | The assembler stores another value or gives another meaning (section 2) | The module is rejected, unless the spec's text contradicts itself and `ptxas` settles it; then the core follows `ptxas`. |
 | The assembler accepts what the spec rules out, or is narrower than its text (sections 3, 4) | The core follows the stricter of the two. |
-| The optimizer of the assembler gives another value than the device computes at run time (D9 to D13, D19, DO3) | Outside the model. The model is of a module assembled without the optimizer, `ptxas -O0` (decided 2026-11-29; `docs/design.md`, 9.1): there the device does what the spec says in each of these cases, and the core defines them as the spec does. |
+| The optimizer of the assembler gives another value than the device computes at run time (D9 to D13, D19, D28) | Outside the model. The model is of a module assembled without the optimizer, `ptxas -O0` (decided 2026-11-29; `docs/design.md`, 9.1): there the device does what the spec says in each of these cases, and the core defines them as the spec does. |
 
 D14 is the one case so far in which the device does not do what the spec says with
 `ptxas -O0` and does with the optimizer on; it is in section 1, and its form is not
@@ -1119,93 +1119,112 @@ with the device before the form is defined.
   NaN, a positive quiet one neither: a NaN in its source register is replaced just before
   (`genAbsFloat`).
 
-### DWIDE. `bfi.b64` with a start or a length above 255 in a register
+### D25. `bfi.b64` with a start or a length above 255 in a register
 
 - **Spec.** "Operands c and d are type .u32, but are restricted to the 8-bit value range
   0..255", and the semantics block keeps the low 8 bits of each: `pos = c & 0xff;`,
   `len = d & 0xff;` (9.7.1.21). A register holds 32 bits, and nothing keeps a value above
   255 out of one.
-- **Observed** (2026-12-09, with `ptxas -O0` and with the optimizer on). `bfi.b64 f, a, b,
-  c, d` with `c` or `d` a register whose value is above 255 reads it as an unsigned 32-bit
-  number, all of its bits: with `a` = `0xdeadbeefcafef00d` and `b` = `0x0123456789abcdef`,
-  at `0x100` with length 8 it gives `b` (the start is beyond the most significant bit),
-  where the section inserts at 0 and gives `0x0123456789abcd0d`; at 0 with length `0x100`
-  it gives `a`, where the section has the length 0 and gives `b`; at 60 with length `0x100`
-  `0xd123456789abcdef`, where the section gives `b`. Seen with the values `0x100`, `0x101`,
+- **Observed** (2026-12-09; `ptxas -O0` and `-O3` agree). `bfi.b64 f, a, b, c, d` with `c`
+  or `d` a register whose value is above 255 does the semantics block without the two
+  masks: it reads `c` and `d` as unsigned 32-bit numbers, all of their bits. With
+  `a` = `0xdeadbeefcafef00d` and `b` = `0x0123456789abcdef`: at `0x100` with length 8 it
+  gives `b` (the start is beyond the most significant bit), where the section inserts at 0
+  and gives `0x0123456789abcd0d`; at 0 with length `0x100` it gives `a`, where the section
+  has the length 0 and gives `b`; at 60 with length `0x100` `0xd123456789abcdef`, where the
+  section gives `b`. For a 64-bit type the block without the masks cannot be told from
+  clamping `c` and `d` at 255: a start of 255 is beyond the msb as a larger one is, and a
+  length of 255 reaches the msb as a larger one does. Seen with the values `0x100`, `0x101`,
   `0x11f`, `0x13f`, `0x140`, `0x1204`, `0x80000000`, `0x80000003`, `0xffffff05` and
   `0xffffffff` as `c` with four lengths, as `d` with four starts, and the first five as
   both; with 100 random 32-bit values of each; in `.u32`, `.s32` and `.b32` registers and in
   components of `.v2` and `.v4` registers of these types; and with the bits of
-  floating-point values that `ld.global.f32` or `add.f32` wrote: 300 cases, of which 179
-  differ from the section, and every one of the 300 is what the semantics block gives
-  without the two masks. For a 64-bit type that is the same as keeping the value but
-  clamping it to 255, as either is beyond the most significant bit. With values 0..255 in
-  registers, and with every constant, `.b64` gives the section's result; `bfi.b32` with the
-  same registers keeps the low 8 bits, as the section says. The same as D18 for `bfe`.
-- **Not checked.** Other values above 255 than those listed; the machine code.
-- **Reproduce.** `scripts/probes/bfi.py`, the cases listed under DWIDE in its `DEVIATES`,
+  floating-point values that `ld.global.f32` or `add.f32` wrote: 300 cases of `.b64` with a
+  register above 255, of which 179 differ from the section, and every one of the 300 is the
+  block without the masks. Below the edge, 318 cases of `.b64` with 254 or 255 in a register
+  give the section's result, as do all other cases with values 0..255 in registers and with
+  constants. `bfi.b32` keeps the low 8 bits, as the section says: 306 cases with a register
+  above 255 and 319 with 254 or 255 give the section's result, and in 152 of the 306 the low
+  8 bits and clamping at 255 give different results (`0x101` as the start is 1, not 255),
+  and the device gives the low 8 bits in each. The probe has 44,849 cases in all.
+- **Reading.** The same cause as D18 of `bfe`. The code `ptxas -O0` makes for `bfi.b64`
+  shifts by `c` and `d` as they are, with no mask: the mask of the field is
+  `((1 << d) - 1) << c` built with `SHF.L.U64.HI` and `SHF.L.U32` by the whole 32-bit
+  registers, as the code of `bfe.u64` builds `(1 << c) - 1` and shifts by `b`. For
+  `bfi.b32` it takes the low byte of each (`PRMT ... 0x4`, `PRMT ... 0x5`) before `BMSK`.
+- **Not checked.** Other values above 255 than those listed.
+- **Reproduce.** `scripts/probes/bfi.py`, the cases listed under D25 in its `DEVIATES`,
   at `-O0` and `-O3`; the probe checks every one of the 300 against the semantics block
   without its two masks too (`nomask`), and prints how many give that.
 - **Core.** As for D18: the forms decode, and the check is at run time. The program of
-  `bfi.b64` reads `c` and `d` as `.u32`, 32 bits each as the device does; where one of them
-  is above 255 it stops as `unsupported` (`Bfi.outside`, `Bfi.behaves_exec_outside`), and
-  otherwise it gives the section's result (`Bfi.behaves_exec`). The rule is a value above
-  255 and nothing more, which is on the safe side: the program also stops where the device
-  gives the section's result (a length above 255 whose low 8 bits are 0 with a start beyond
-  the msb, for one). Only a register can hold such a value: a constant `c` or `d` is in
-  0..255, as `ptxas` asks. `bfi.b32` never stops so (`Bfi.outside_of_width`). The random
-  programs keep a register `c` or `d` of `.b64` in 0..255 with an `and.b32` just before the
-  instruction.
+  `bfi.b64` reads `c` and `d` as `.u32`, 32 bits each as the device does; exactly where one
+  of them is above 255 it stops as `unsupported` (`Bfi.outside`, `Bfi.behaves_exec_outside`),
+  and otherwise it gives the section's result (`Bfi.behaves_exec`). The rule is a value
+  above 255 and nothing more, which is on the safe side: the program also stops where the
+  device gives the section's result (a length above 255 whose low 8 bits are 0 with a start
+  beyond the msb, for one). A constant `c` or `d` above 255 is refused by the decoder
+  already, as with `bfe`: it is not PTX for `ptxas` (`Bfi.fieldConstant`). `bfi.b32` never
+  stops so (`Bfi.outside_of_width`). The random programs keep a register `c` or `d` of
+  `.b64` in 0..255 with an `and.b32` just before the instruction.
 
-### DCOMP. `bfi.b32` with the start in a component of a vector register other than the first
+### D26. `bfi.b32` with the start in a component of a vector register other than the first
 
 - **Spec.** "Source c gives the starting bit position for the insertion", a `.u32` operand
   (9.7.1.21); a component of a vector register is an operand like a scalar register (5.4.2).
-- **Observed** (2026-12-09, with `ptxas -O0` and with the optimizer on). `bfi.b32 f, a, b,
-  v.y, d` (and `v.z`, `v.w`) gives `b`, whatever the start and the length are: `bfi.b32` of
-  `0xcafef00d` into `0x89abcdef` at 0 (in `.y`) with length 32 gives `0x89abcdef`, where the
-  section gives `0xcafef00d`; at 3 with length 8 `0x89abcdef`, where the section gives
+- **Observed** (2026-12-09; `ptxas -O0` and `-O3` agree). `bfi.b32 f, a, b, v.y, d` (and
+  `v.z`, `v.w`) gives `b`, whatever the start and the length are: `bfi.b32` of `0xcafef00d`
+  into `0x89abcdef` at 0 (in `.y`) with length 32 gives `0x89abcdef`, where the section
+  gives `0xcafef00d`; at 3 with length 8 `0x89abcdef`, where the section gives
   `0x89abc86f`. Seen for `.y` of a `.v2` register and `.y`, `.z` and `.w` of a `.v4`
   register, each of type `.u32`, `.s32` and `.b32`, with four starts and lengths and `d` a
   register and a constant, and with `d` in the next component of the same register: 100
   cases, every one `b`, of which 76 differ from the section (the others have a length of 0
-  or a start beyond the msb). The start in `.x`, and the length in any component, give the
-  section's result; so does `bfi.b64` with a start or a length of 0..255 in any component.
-  The same as D20 for `bfe`.
-- **Reading.** Not looked at in the machine code. With `bfe` (D20) the assembler takes the
-  start and the length from the zero register for such a component; a length of 0 gives
-  `b`, which is what is seen here.
-- **Not checked.** The machine code; `c` in a component together with `d` in another
-  vector register.
-- **Reproduce.** `scripts/probes/bfi.py`, the cases listed under DCOMP in its `DEVIATES`
+  or a start beyond the msb). Beside them, as the section says: `c` in `.x` (50 cases),
+  `d` in each component with `c` a register, a constant or in `.x` (144 cases), and
+  `bfi.b64` with `c` of 0..255 in each component (132 cases). A component of a
+  register of another size (`.v2 .b64`, `.v2 .b16`) is not a `c` or `d` `ptxas` takes, with
+  either type ("Arguments mismatch"). `ptxas -O0` crashes with a segmentation fault on a
+  small kernel with `mov.b32 %v.x, 0x55; mov.b32 %v.y, %c; bfi.b32 %f, %a, %b, %v.y, %d;`
+  and a `.v2 .u32` register `%v` (in either order of the two `mov`), as it does for `bfe`
+  (D20); with `.x` written again after `.y` it assembles. The probe, whose kernel is larger,
+  assembles. The probe has 44,849 cases in all.
+- **Reading.** The same cause as D20 of `bfe`. For `c` in `.z` of a `.v4 .u32` register the
+  code of `ptxas -O0` takes the start and the length from the zero register
+  (`PRMT R5, RZ, R5, 0x0`, `PRMT R6, RZ, R6, 0x0`) and builds the mask with `BMSK` of
+  length 0, so the result is `b`; with `c` in `.x` it packs the low bytes of `c` and `d`
+  into one register and takes them with `PRMT ... 0x4` and `PRMT ... 0x5`, as for a scalar
+  register.
+- **Not checked.** `c` in a component together with `d` in another vector register.
+- **Reproduce.** `scripts/probes/bfi.py`, the cases listed under D26 in its `DEVIATES`
   (`... in component .y of a .v2 ...`), at `-O0` and `-O3`; the probe checks every one of the
-  100 to give `b`, and prints how many do.
-- **Core.** `bfi.b32` with `c` a component other than the first is not defined
-  (`Bfi.laterComponent`). `c` in the first component, and `d` in any component, are defined
-  as the section says. With `.b64` `c` in any component is read as the section says (where
-  it is in 0..255; DWIDE for the rest).
+  100 to give `b`, and prints how many do. `instructions.sh`, `bfi-start-64-component`.
+- **Core.** `bfi.b32` with `c` a component other than the first is refused by the decoder,
+  exactly that operand shape (`Bfi.laterComponent`). `c` in the first component, and `d` in
+  any component, are defined as the section says. With `.b64` `c` in any component is read
+  as the section says (where it is in 0..255; D25 for the rest).
 
-### DO3. `bfi.b32` with a constant start and a constant length of 32 or more, with the optimizer
+### D28. `bfi.b32` with a constant start and a constant length of 32 or more, with the optimizer
 
 - **Spec.** `f = b; for (i=0; i<len && pos+i<=msb; i++) f[pos+i] = a[i];` (9.7.1.21): a
   length that reaches past the most significant bit inserts the bits of `a` from 0 up to
   `msb - pos` at `pos` to `msb`.
 - **Observed** (2026-12-09). Assembled with the optimizer on (`ptxas -O3`), `bfi.b32 f, a,
-  b, P, N` with constants `P` from 1 to 30 other than 8, 16 and 24, and `N` from 32 to 70
-  (the lengths of the grid run), gives what the block gives with the length `N mod 32`:
-  with `a` = `0xcafef00d` and `b` = `0x89abcdef`, `P` = 1 and `N` = 32 give `0x89abcdef`
-  (`b`), where the section gives `0x95fde01b`; `P` = 30 and `N` = 33 give `0xc9abcdef`,
-  where the section gives `0x49abcdef`. Every case of the grid of constants (every start and
-  length from 0 to 70, `a` and `b` as above) with such a `P` and `N` is so, and 595 of them
-  differ from the section. With the starts 0, 8, 16, 24 and from 31 on, with lengths below
-  32, with `ptxas -O0`, with a start and a length in registers, and with `bfi.b64`, the
-  device gives the section's result.
+  b, P, N` with constants `P` from 1 to 30 and `N` of 32 or more, `P + N > 32`, inserts
+  `N mod 32` bits at `P`, but for `P` = 8, 16 and 24: with `a` = `0xcafef00d` and
+  `b` = `0x89abcdef`, `P` = 1 and `N` = 32 give `0x89abcdef` (`b`), where the section gives
+  `0x95fde01b`; `P` = 30 and `N` = 33 give `0xc9abcdef`, where the section gives
+  `0x49abcdef`. Every case of the grid of constants (every start and length from 0 to 70,
+  `a` and `b` as above) with such a `P` and `N` is what the block gives with the length
+  `N mod 32`, and 595 of them differ from the section. Not affected: `P` = 0, 8, 16, 24 and
+  from 31 on, lengths below 32, a start and a length in registers, and `bfi.b64`. With
+  `ptxas -O0` the 595 cases give the section's result; they are among the 44,435 cases of
+  the probe that give it there, of 44,849.
 - **Not checked.** Other optimization levels than `-O3`; lengths above 70 with constants;
   a constant start with a length in a register; the machine code.
 - **Reproduce.** `scripts/probes/bfi.py -O3`, the cases listed in its `DEVIATES_O3`.
 - **Core.** Outside the model, which is of a module assembled without the optimizer
-  (`docs/design.md`, 9.1). The core gives the section's result, as the device does with
-  `ptxas -O0`.
+  (`docs/design.md`, 9.1), as D19. The core gives the section's result, as the device does
+  with `ptxas -O0`.
 
 ## 2. The assembler does not do what the spec says
 

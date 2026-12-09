@@ -11,8 +11,8 @@ a `bfi` and the result of an RTX 5090 (CUDA 13.2, the module assembled by `ptxas
 the cases of `scripts/probes/bfi.py` in which the instruction is executed and whose form the
 model defines: not those under a guard that does not hold, not those with a component of a
 vector register as destination under a guard (`docs/deviations.md`, D1), not those of
-`.b64` with `c` or `d` above 255 (DWIDE), and not those of `.b32` with `c` in a component
-other than the first (DCOMP). A source is a register with the bits it was loaded with
+`.b64` with `c` or `d` above 255 (D25), and not those of `.b32` with `c` in a component
+other than the first (D26). A source is a register with the bits it was loaded with
 (`r`), or a constant as the module has it: an integer (`c`), a negated one (`m`), the bits
 of a single- or double-precision constant (`fs`, `fd`), the decimal `1.5` (`h`), or
 `WARP_SZ` (`w`). The model reads `a` and `b` with `Const.toBits?` for the type of the

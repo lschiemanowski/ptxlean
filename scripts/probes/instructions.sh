@@ -7561,12 +7561,12 @@ probe bfi-b32                                ok  'bfi.b32 %br, %br, %br, %r, %r2
 probe bfi-b64                                ok  'bfi.b64 %bd, %bd, %bd, 3, 4;'
 # the example of the section, `bfi.b32 d,a,b,start,len;`
 probe bfi-example                            ok  'bfi.b32 %r, %r, %r2, %r, %r2;'
-# with `.b64` a register `c` or `d` above 255 has no meaning in the model, at run time: the device reads all of its bits (DWIDE, `scripts/probes/bfi.py`)
+# with `.b64` a register `c` or `d` above 255 has no meaning in the model, at run time: the device reads all of its bits (D25, `scripts/probes/bfi.py`)
 probe bfi-b64-registers                      ok  'bfi.b64 %bd, %bd, %d, %r, %r2;'
 probe bfi-b64-register-start                 ok  'bfi.b64 %d, %d, %d, %r, 8;'
 probe bfi-b64-register-length                ok  'bfi.b64 %d, %d, %d, 8, %s;'
 probe bfi-b64-zero-length                    ok  'bfi.b64 %d, %d, %d, %r, 0;'
-# with `.b64` `c` in any component is read as the section says (DCOMP is of `.b32`)
+# with `.b64` `c` in any component is read as the section says (D26 is of `.b32`)
 probe bfi-b64-component-start                ok  'bfi.b64 %d, %d, %d, %v.z, 4;'
 # not a `.type` of the syntax: "Unexpected instruction types specified for 'bfi'"
 probe bfi-u32                                err 'bfi.u32 %r, %r, %r, %r, %r;'
@@ -7671,16 +7671,21 @@ probe bfi-single-base                        ok  'bfi.b32 %r, %r, 0f3F800000, %r
 probe bfi-double-constant                    ok  'bfi.b64 %d, 0d3FF0000000000000, %d, 1, 2;'
 probe bfi-decimal-source                     ok  'bfi.b64 %d, 1.5, %d, 1, 2;'
 # Other operands
-# DEVICE: DCOMP. With `.b32` the device gives `b` where `c` is in a component other than the first (`scripts/probes/bfi.py`).
+# DEVICE: D26. With `.b32` the device gives `b` where `c` is in a component other than the first (`scripts/probes/bfi.py`).
 probe bfi-components                         ok  'bfi.b32 %v.x, %v.y, %v.z, %v.w, %v.x;'
 probe bfi-components-start-first             ok  'bfi.b32 %v.y, %v.z, %v.w, %v.x, %v.y;'
 probe bfi-64-component                       ok  'bfi.b64 %vd.x, %vd.y, %vd.x, 3, 7;'
-# DEVICE: DCOMP
+# DEVICE: D26
 probe bfi-component-start                    ok  'bfi.b32 %r, %r, %r, %vb.y, %r;'
-# DEVICE: DCOMP
+# DEVICE: D26
 probe bfi-component-start-w                  ok  'bfi.b32 %r, %r, %r, %v.w, 8;'
 probe bfi-component-start-first              ok  'bfi.b32 %r, %r, %r, %vb.x, %r;'
 probe bfi-component-length                   ok  'bfi.b32 %r, %r, %r, %r, %v.w;'
+# `c` and `d` in a component of a vector register of another size: not a `.u32` operand
+probe bfi-start-64-component                 err 'bfi.b32 %r, %r, %r, %vd.y, %r;'
+probe bfi-length-64-component                err 'bfi.b32 %r, %r, %r, %r, %vd.x;'
+probe bfi-start-16-component                 err 'bfi.b32 %r, %r, %r, %vh.y, %r;'
+probe bfi-b64-start-64-component             err 'bfi.b64 %d, %d, %d, %vd.x, %r;'
 probe bfi-same-registers                     ok  'bfi.b32 %r, %r, %r, %r, %r;'
 probe bfi-bucket                             err 'bfi.b32 _, %r, %r, %r, %r;'
 probe bfi-constant-destination               err 'bfi.b32 0, %r, %r, %r, %r;'
@@ -7717,10 +7722,10 @@ probe bfi-guard-component                    ok  '@%p bfi.b32 %v.y, %r, %r, %r, 
 probe bfi-guard-first-component              ok  '@%p bfi.b32 %v.x, %r, %r, %r, %r;'
 # DEVICE: D1
 probe bfi-guard-64-component                 ok  '@!%p bfi.b64 %vd.y, %d, %d, 1, 2;'
-# the operands are checked before the guard and before DCOMP
+# the operands are checked before the guard and before D26
 probe bfi-guard-not-ptx                      err '@%p bfi.b32 %v.y, %d, %r, %r, %r;'
 probe bfi-guard-constant-not-ptx             err '@%p bfi.b32 %v.y, %r, %r, 256, %r;'
-# DEVICE: D1 and DCOMP
+# DEVICE: D1 and D26
 probe bfi-guard-component-start              ok  '@%p bfi.b32 %v.x, %r, %r, %v.y, %r;'
 # More constants and registers: floating-point constants of another size, floating-point registers, expressions as `c`
 probe bfi-decimal-b32                        err 'bfi.b32 %r, 1.5, %r, %r, %r;'

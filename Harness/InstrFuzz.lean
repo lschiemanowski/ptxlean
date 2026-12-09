@@ -754,17 +754,17 @@ masked one time in two just before the instruction (`and.b32 c, c, 63`), so that
 lengths within the type are run and not only those of the low 8 bits of a random register;
 with `.b64` it is always masked just before, by 63 one time in two and else by 255, whatever
 value the register had: a `c` or `d` above 255 of `.b64` has no meaning in the model
-(`docs/deviations.md`, DWIDE), and a program that stops so cannot be compared. Else `c` or
+(`docs/deviations.md`, D25), and a program that stops so cannot be compared. Else `c` or
 `d` is a constant in 0..255: an edge (0, 1, the width less one, the width, the width and
 one, twice the width, 31, 32, 33, 63, 64, 65, 100, 128, 255) one time in two, or any number
 of 0..255. With `.b32` `c` is no component of the vector register other than the first
-(DCOMP), and a constant outside 0..255 is not PTX. -/
+(D26), and a constant outside 0..255 is not PTX. -/
 def genBfi (pool : Pool) : Gen (List Stmt) := do
   let t ← pick Instructions.Bfi.types
   let w := t.width
   let fits := pool.places.filter fun p => t.accepts p.type
   let fields := pool.places.filter fun p => Instructions.Bfi.fieldType.accepts p.type
-  -- With `.b32` a `c` in a component other than the first gives `b` (DCOMP).
+  -- With `.b32` a `c` in a component other than the first gives `b` (D26).
   let starts := if w == 64 then fields else fields.filter fun p =>
     match p.atom with
     | .ident _ (some i) => i.val == 0
