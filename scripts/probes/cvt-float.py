@@ -1121,9 +1121,9 @@ def main():
             fail = 1
         elif not record:
             print(f"ok    {text(f)}: {len(ops)} operands")
-    print(f"      {total} conversions in {len(forms())} forms")
+    print(f"{'ok' if not fail else 'FAIL'}    {total} conversions in {len(forms())} forms")
     for (d, a), gs in sorted(nans.items()):
-        print(f"      NaN results of cvt.{d}.{a} on the device: " +
+        print(f"ok    (an observation) NaN results of cvt.{d}.{a} on the device: " +
               ", ".join(f"{g:#x}" for g in sorted(gs)[:6]) + (" ..." if len(gs) > 6 else ""))
     # The operand kinds.
     seen = set()
