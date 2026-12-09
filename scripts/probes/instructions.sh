@@ -3599,7 +3599,6 @@ probe st-param-entry-u32-at-5-r err 'st.param::entry.u32 [5], %r;'
 probe st-global-u32-g-at-4-r ok 'st.global.u32 g[4], %r;'
 probe st-global-u32-g-at-4-p err 'st.global.u32 g[4], %p;'
 probe st-shared-u32-g-at-4-r err 'st.shared.u32 g[4], %r;'
-# PART: valid with 32-bit addressing, which the target of the probe does not have
 probe st-global-u32-at-r-r err 'st.global.u32 [%r], %r;'
 probe st-global-u32-at-r-fd err 'st.global.u32 [%r], %fd;'
 probe st-global-u32-at-r-h err 'st.global.u32 [%r], %h;'
@@ -3672,7 +3671,6 @@ probe st-global-L2-cache-hint-u32-at-g-r-fd err 'st.global.L2::cache_hint.u32 [g
 probe st-local-u32-at-5-r ok 'st.local.u32 [5], %r;'
 probe st-local-u32-at-5-p err 'st.local.u32 [5], %p;'
 probe st-global-u32-at-q-r err 'st.global.u32 [%q], %r;'
-# PART
 probe st-global-u32-at-h-r ok 'st.global.u32 [%h], %r;'
 
 ## atom (9.7.15.5): `.add` on global memory with an integer type; examples in Tests/Instructions/Atom.lean
@@ -4636,7 +4634,6 @@ probe st-cluster-register                  ok  'st.shared::cluster.u32 [%d], %r;
 probe st-cluster-vector                    ok  'st.shared::cluster.v2.u32 [s], %w;'
 probe st-cluster-guard                     ok  '@%p st.shared::cluster.u32 [%d], %r;'
 probe ld-cluster-narrow-register           ok  'ld.shared::cluster.u32 %r, [%r2];'
-# PART: an address register of 32 bits, which `ptxas` takes for shared memory
 probe st-cluster-narrow-register           ok  'st.shared::cluster.u32 [%r2], %r;'
 
 ## activemask (9.7.15.12); examples in Tests/Instructions/Activemask.lean
@@ -7748,6 +7745,73 @@ probe ld-proxy-readonly-shared                 err 'ld.shared.u32.proxy::readonl
 probe ld-proxy-readonly-vector                 err 'ld.global.v2.u32.proxy::readonly %w, [%d];'
 probe ld-proxy-readonly-weak                   err 'ld.weak.global.u32.proxy::readonly %r, [%d];'
 
+
+## st (9.7.10.11): an address register of less than 64 bits; examples in Tests/Instructions/St.lean
+#
+# As for `ld`: ptxas takes a register of 32, 16 or 8 bits with `.shared` (and its
+# sub-qualifiers) and `.local`, and rejects one of 32 bits with global memory and with a
+# generic address under 64-bit addressing ("Program uses 32-bit address ... conflicting with
+# .address_size 64"); it takes 16 and 8 bits there.
+probe st-shared-r32                            ok  'st.shared.u32 [%r2], %r;'
+probe st-shared-b32-r32                        ok  'st.shared.b32 [%br], %r;'
+probe st-shared-cta-r32-offset                 ok  'st.shared::cta.u32 [%r2+8], %r;'
+probe st-shared-cluster-r32-offset             ok  'st.shared::cluster.u32 [%r2+8], %r;'
+probe st-local-s32-negative                    ok  'st.local.u32 [%s+-4], %r;'
+probe st-local-r32-constant                    ok  'st.local.u32 [%r2], 5;'
+probe st-shared-r32-offset-max                 ok  'st.shared.u32 [%r2+2147483647], %r;'
+probe st-shared-r32-offset-min                 ok  'st.shared.u32 [%r2+-2147483648], %r;'
+# STRICTER: an offset outside the signed 32-bit range (6.4.1)
+probe st-shared-r32-offset-too-large           ok  'st.shared.u32 [%r2+2147483648], %r;'
+probe st-const-r32                             err 'st.const.u32 [%r2], %r;'
+probe st-generic-r32                           err 'st.u32 [%r2], %r;'
+probe st-generic-s32-offset                    err 'st.u32 [%s+4], %r;'
+probe st-global-b32-offset                     err 'st.global.u32 [%br+4], %r;'
+probe st-shared-v4-r32                         ok  'st.shared.v4.u32 [%r2+16], %v;'
+probe st-shared-v4-r32-list                    ok  'st.shared.v4.u32 [%r2+16], {%r, %r, 7, %r};'
+probe st-local-v2-r32                          ok  'st.local.v2.u32 [%r2], %w;'
+probe st-global-v2-r32                         err 'st.global.v2.u32 [%r2], %w;'
+probe st-generic-v2-r32                        err 'st.v2.u32 [%r2], %w;'
+# PART: a vector with `.shared::cluster`
+probe st-shared-cluster-v2-r32                 ok  'st.shared::cluster.v2.u32 [%r2], %w;'
+probe st-shared-u16                            ok  'st.shared.u32 [%h+8], %r;'
+probe st-shared-s16                            ok  'st.shared.u32 [%sh], %r;'
+probe st-shared-b16                            ok  'st.shared.u32 [%bh], %r;'
+probe st-shared-v2-u16                         ok  'st.shared.v2.u32 [%h+8], %w;'
+probe st-generic-u16                           ok  'st.u32 [%h], %r;'
+probe st-global-u16                            ok  'st.global.u32 [%h], %r;'
+probe st-shared-u8                             ok  'st.shared.u32 [%b+8], %r;'
+probe st-generic-u8                            ok  'st.u32 [%b], %r;'
+probe st-shared-float-register                 err 'st.shared.u32 [%f], %r;'
+probe st-shared-b128-register                  err 'st.shared.u32 [%q], %r;'
+probe st-shared-r32-predicate-source           err 'st.shared.u32 [%r2], %p;'
+probe st-shared-r32-guard                      ok  '@%p st.shared.u32 [%r2], %r;'
+
+# The first sweep of the pilot's `st` (units/9.7.10.11.marks)
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3); "Operand b must be in the .reg state space"
+probe st-function-source                       ok  'st.global.u64 [g], inc;'
+# STRICTER: the address of the entry function is an operand of `mov` (9.7.10.3)
+probe st-kernel-source                         ok  'st.global.u64 [g], k;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1, 9.7.10.3)
+probe st-variable-offset-source                ok  'st.global.u64 [g], g+4;'
+# STRICTER: a single-precision constant keeps its 32-bit value (4.5.2) and does not fit .f64
+probe st-f64-single-constant                   ok  'st.global.f64 [g], 0f3f800000;'
+# STRICTER: an L2 eviction priority with a cache operator; the syntax has them on different lines
+probe st-l2-evict-cache-operator               ok  'st.global.L2::evict_last.wb.v8.u32 [%d], {%r, %r, %r, %r, %r, %r, %r, %r};'
+probe st-l1-evict-cache-operator               err 'st.global.L1::evict_last.wb.u32 [%d], %r;'
+# STRICTER: `.v8` goes with a 32-bit type
+probe st-shared-v8-u16                         ok  'st.shared.v8.u16 [s], {%h, %h, %h, %h, %h, %h, %h, %h};'
+# STRICTER: `.v8` goes with a 32-bit type
+probe st-global-v8-b8                          ok  'st.global.v8.b8 [g], {%b, %b, %b, %b, %b, %b, %b, %b};'
+# PART: `st.param` through a register
+probef st-param-register-in-function           ok  '.reg .u64 %rd; st.param.u32 [%rd], %x;'
+# PART: `.param::func`
+probef st-param-func-register-in-function      ok  '.reg .u64 %rd; st.param::func.u32 [%rd], %x;'
+# COARSE: `.param::func` in a kernel ("Illegal state space for address operand '::func'")
+probe st-param-func-register-in-kernel         err 'st.param::func.u32 [%d], %r;'
+# COARSE: `st.param` through a register in a kernel: ptxas fails with a segmentation fault
+probe st-param-register-in-kernel              err 'st.param.u32 [%d], %r;'
+# COARSE: ptxas fails with an internal error (C7907) on .L2::cache_hint through a generic address formed from a .shared variable
+probe st-cache-hint-generic-shared             err 'st.L2::cache_hint.b32 [s], %r, %d;'
 
 rm -rf "$dir"
 exit $fail

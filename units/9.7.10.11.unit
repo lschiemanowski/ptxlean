@@ -1,0 +1,50 @@
+# `st` (9.7.10.11). The pilot defined the plain stores, and had no manifest; this unit adds an
+# address register of less than 64 bits (`Parsed.getNarrow` of `Instructions/Address.lean`,
+# which unit 9.7.10.8 shares) and writes the manifest for `St.lean` as it now is.
+#
+definition = PTXLean/Instructions/St.lean
+tests      = Tests/Instructions/St.lean Tests/Instructions/StAddr.lean
+probes     = scripts/probes/st-addr.py
+# The example of `st.shared::cluster` through a 32-bit register, which said not defined; and
+# the example of the store of the compiled kernel through `%r20`, which said not linked.
+corrects   = Tests/Instructions/Cluster.lean Tests/Instructions/LdAddr.lean
+# The stores of the random programs (`genSt`, `genStVec`, `genMovAddr`, `genStAddr32`): each
+# state space the programs name, a generic address, each type, the vectors, a guard, a
+# constant and a component as source; and through a 32-bit address register `%maw`, filled
+# by `mov` of a 32-bit type or by `cvt.u32.u64`, a store to `.shared` and to `.local`, with
+# an offset, a vector, and under a guard. The harness stores constants of `.u64` to each
+# area before the program and the results to the host buffer after it, unguarded; the
+# patterns leave these lines out: they ask for an address in an area of the program and a
+# source the harness does not store there (a register, a list, or a type other than `.u64`),
+# or a guard, a vector, or no state space, which the harness never writes.
+fuzz = ^\s*(@!?\S+ )?st\.global\.\S+ \[g(\+\d+)?\], [%{]
+fuzz = ^\s*(@!?\S+ )?st\.shared\.\S+ \[s(\+\d+)?\], [%{]
+fuzz = ^\s*(@!?\S+ )?st\.local\.\S+ \[l(\+\d+)?\], [%{]
+fuzz = ^\s*(@!?\S+ )?st\.(v[24]\.)?[bsuf]\d+
+fuzz = ^\s*(@!?\S+ )?st\.(\S+\.)?v2\.
+fuzz = ^\s*(@!?\S+ )?st\.(\S+\.)?v4\.
+fuzz = ^\s*@!?\S+ st\.\S+ \[(g|s|l|%buf|%maw?)[\]+]
+fuzz = ^\s*(@!?\S+ )?st\.\S*\.(?!u64)[bsuf]\d+ \[[^\]]+\], -?(\d|0[fd])
+fuzz = ^\s*(@!?\S+ )?st\.\S+ \[(g|s|l|%maw?)[\]+][^,]*, %\w+\.[xyzw];
+fuzz = ^\s*(@!?\S+ )?st\.(\S+\.)*b8 \[(g|s|l|%maw?)[\]+]
+fuzz = ^\s*(@!?\S+ )?st\.(\S+\.)*b16 \[(g|s|l|%maw?)[\]+]
+fuzz = ^\s*(@!?\S+ )?st\.(\S+\.)*b32 \[(g|s|l|%maw?)[\]+]
+fuzz = ^\s*(@!?\S+ )?st\.(\S+\.)*b64 \[(g|s|l|%maw?)[\]+]
+fuzz = ^\s*(@!?\S+ )?st\.(\S+\.)*b128 \[(g|s|l|%maw?)[\]+]
+fuzz = ^\s*(@!?\S+ )?st\.(\S+\.)*u8 \[(g|s|l|%maw?)[\]+]
+fuzz = ^\s*(@!?\S+ )?st\.(\S+\.)*u16 \[(g|s|l|%maw?)[\]+]
+fuzz = ^\s*(@!?\S+ )?st\.(\S+\.)*u32 \[(g|s|l|%maw?)[\]+]
+fuzz = ^\s*(@!?\S+ )?st\.(\S+\.)*u64 \[(g|s|l|%maw?)[\]+][^,]*, [%{]
+fuzz = ^\s*(@!?\S+ )?st\.(\S+\.)*s8 \[(g|s|l|%maw?)[\]+]
+fuzz = ^\s*(@!?\S+ )?st\.(\S+\.)*s16 \[(g|s|l|%maw?)[\]+]
+fuzz = ^\s*(@!?\S+ )?st\.(\S+\.)*s32 \[(g|s|l|%maw?)[\]+]
+fuzz = ^\s*(@!?\S+ )?st\.(\S+\.)*s64 \[(g|s|l|%maw?)[\]+]
+fuzz = ^\s*(@!?\S+ )?st\.(\S+\.)*f32 \[(g|s|l|%maw?)[\]+]
+fuzz = ^\s*(@!?\S+ )?st\.(\S+\.)*f64 \[(g|s|l|%maw?)[\]+]
+fuzz = ^\s*(@!?\S+ )?st\.shared\.\S+ \[%maw[\]+]
+fuzz = ^\s*(@!?\S+ )?st\.local\.\S+ \[%maw[\]+]
+fuzz = ^\s*(@!?\S+ )?st\.\S+ \[%maw\+\d+\]
+fuzz = ^\s*(@!?\S+ )?st\.\S+\.v[24]\.\S+ \[%maw[\]+]
+fuzz = ^\s*@!?\S+ st\.\S+ \[%maw[\]+]
+focus      = st stAddr32
+device     = yes

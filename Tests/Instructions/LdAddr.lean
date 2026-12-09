@@ -151,10 +151,10 @@ example : run [ins "mov" ["u32"] [r "%r21", n 0x5a5a1234], ins "mov" ["b32"] [r 
     = some (.inr [some 0x5a5a1234, some 0x5a5a1234, none, none, some 0x400, none, none, none,
         none, none, some buf]) := by decide +kernel
 
--- The store of the compiled kernel as written, through `%r20`: `st` takes no register of
--- less than 64 bits yet, so the module is not linked.
+-- The store of the compiled kernel as written, through `%r20`, which `st` takes since unit
+-- 9.7.10.11 (`Tests/Instructions/StAddr.lean` runs the whole kernel as written).
 example : (run [ins "mov" ["b32"] [r "%r19", r "s"], ins "add" ["s32"] [r "%r20", r "%r19", n 8],
-      ins "st" ["shared", "b32"] [at' "%r20", r "%r21"]]).isNone = true := by decide +kernel
+      ins "st" ["shared", "b32"] [at' "%r20", r "%r21"]]).isNone = false := by decide +kernel
 
 -- model: vectors
 example : run [ins "mov" ["u64"] [r "%a", r "s"],

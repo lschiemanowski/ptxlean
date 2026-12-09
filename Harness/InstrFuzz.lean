@@ -97,7 +97,7 @@ the model steps.
 
 Where the arrays and the buffer are differs between the model and the GPU, so a program
 never looks at an address: the address of the buffer, and the addresses of the arrays that
-`mov` takes (`genMovAddr`, `genAddr32`), stay in registers that are not compared, and are
+`mov` takes (`genMovAddr`, `genAddr32`, `genStAddr32`), stay in registers that are not compared, and are
 used only to load and store through.
 
 Not generated: accesses that are undefined (not aligned, or outside an area).
@@ -1128,24 +1128,16 @@ def genLd (pool : Pool) : Gen Stmt := do
   let dst ← pick fits
   return op "ld" mods [.atom dst.atom, addr] (← genGuard pool dst)
 
-/-- A vector store of at most 128 bits: two or four elements, at an address that is a
-multiple of the size of the whole vector, from the vector register or from a list of
-registers whose types go together, components and constants. -/
-def genStVec (pool : Pool) : Gen Stmt := do
-  let n ← pick [2, 4]
-  let t ← pick (Instructions.memTypes.filter fun t => n * t.width ≤ 128)
-  let area ← pick (pool.areas.filter (·.writable))
-  let bytes := n * (t.width / 8)
-  let off := (← rand ((areaBytes - bytes) / bytes + 1)) * bytes
-  let named ← if area.generic then chance 2 3 else pure true
-  let mods := (if named then [area.space] else []) ++ ["v" ++ toString n, typeName t]
+/-- The source of a vector store of `n` elements of type `t`: the vector register, or a
+list of registers whose types go together, components and constants; none where the pool
+has no fitting registers. -/
+def genStVecSrc (pool : Pool) (t : DataType) (n : Nat) : Gen (Option Operand) := do
   let fits := pool.places.filter fun p => t.acceptsWide p.type
   -- The vector register is `.v4 .b32`: a store of a narrower integer or floating-point
   -- type from it is not defined (D8, below).
   let whole := n == 4 && t.acceptsWide b32 && (t.elem.isBits || t.width == 32) &&
     pool.places.any isComponent
-  if whole && (← chance 1 3) then
-    return op "st" mods [at_ area.name off, .atom (.ident vec)] (← genAnyGuard pool)
+  if whole && (← chance 1 3) then return some (.atom (.ident vec))
   -- Not defined, and so not generated: an integer or floating-point type from a wider
   -- register of a bit type (docs/deviations.md, D8). Not valid: a component together
   -- with a constant, and an integer together with a floating-point number.
@@ -1164,9 +1156,24 @@ def genStVec (pool : Pool) : Gen Stmt := do
       let p ← pick ok
       used := used ++ [p]
       items := items ++ [p.atom]
-    else if t == b128 || !consts then return ← genMov pool
+    else if t == b128 || !consts then return none
     else items := items ++ [.imm (← genImm t)]
-  return op "st" mods [at_ area.name off, .braces items] (← genAnyGuard pool)
+  return some (.braces items)
+
+/-- A vector store of at most 128 bits: two or four elements, at an address that is a
+multiple of the size of the whole vector, from the vector register or from a list of
+registers whose types go together, components and constants. -/
+def genStVec (pool : Pool) : Gen Stmt := do
+  let n ← pick [2, 4]
+  let t ← pick (Instructions.memTypes.filter fun t => n * t.width ≤ 128)
+  let area ← pick (pool.areas.filter (·.writable))
+  let bytes := n * (t.width / 8)
+  let off := (← rand ((areaBytes - bytes) / bytes + 1)) * bytes
+  let named ← if area.generic then chance 2 3 else pure true
+  let mods := (if named then [area.space] else []) ++ ["v" ++ toString n, typeName t]
+  match ← genStVecSrc pool t n with
+  | some src => return op "st" mods [at_ area.name off, src] (← genAnyGuard pool)
+  | none     => genMov pool
 
 def genSt (pool : Pool) : Gen Stmt := do
   if ← chance 1 4 then return ← genStVec pool
@@ -1242,8 +1249,8 @@ type (`.u32`, `.s32`, `.b32`) or from `cvt.u32.u64` of the 64-bit address `mov.u
 `%ma`. Then a load of a random type goes through `[%maw]` or `[%maw+off]`, naming the state
 space, at an offset that keeps the access aligned and inside the array, at times under a
 guard. The register is extended with zeros (`Instructions/Address.lean`); `ptxas` takes no
-32-bit register with global memory or a generic address, and the other instructions take
-no narrow register in the model yet, so none of these is generated. In a device function,
+32-bit register with global memory or a generic address, so none of these is generated;
+the stores through `%maw` are `genStAddr32`'s. In a device function,
 which has no such register, another instruction. -/
 def genAddr32 (pool : Pool) : Gen (List Stmt) := do
   if !pool.areas.any (·.name == "l") then return [← genMov pool]
@@ -1268,6 +1275,44 @@ def genAddr32 (pool : Pool) : Gen (List Stmt) := do
   if fits.isEmpty then return fill ++ [← genMov pool]
   let dst ← pick fits
   return fill ++ [op "ld" mods [.atom dst.atom, addr] (← genGuard pool dst)]
+
+/-- **A store through a 32-bit address register** (6.4.1; `st`, 9.7.10.11), as `genAddr32`
+for loads. `%maw` gets the address of the `.shared` or `.local` array plus an offset, from
+`mov` of a 32-bit type or from `cvt.u32.u64`; then a store of a random type, scalar or a
+vector of two or four elements, goes through `[%maw]` or `[%maw+off]`, naming the state
+space, at an offset that keeps the access aligned to its whole size and inside the array,
+at times under a guard. The memory is compared at the end of the program. `ptxas` takes no
+32-bit register with global memory or a generic address, and a store to constant memory
+is not PTX, so none of these is generated. In a device function, which has no such
+register, another instruction. -/
+def genStAddr32 (pool : Pool) : Gen (List Stmt) := do
+  if !pool.areas.any (·.name == "l") then return [← genMov pool]
+  let area ← pick (areas.filter fun a => a.space == "shared" || a.space == "local")
+  let n ← pick [1, 1, 2, 4]
+  let t ← pick (Instructions.memTypes.filter fun t => n * t.width ≤ 128)
+  let size := n * (t.width / 8)
+  let first := (← rand (areaBytes / size)) * size
+  let access := (← rand ((areaBytes - size - first) / size + 1)) * size
+  let name : Atom := if first == 0 then .ident area.name else .sum area.name (.int first)
+  let viaCvt ← chance 1 2
+  let fill : List Stmt ←
+    if viaCvt then
+      pure [ins "mov" ["u64"] [.ident addrReg, name] none,
+            ins "cvt" ["u32", "u64"] [.ident addrReg32, .ident addrReg] none]
+    else
+      pure [ins "mov" [← pick ["u32", "s32", "b32"]] [.ident addrReg32, name] none]
+  let mods := [area.space] ++ (if n == 1 then [] else ["v" ++ toString n]) ++ [typeName t]
+  let addr : Operand :=
+    .brackets [.atom (if access == 0 then .ident addrReg32 else .sum addrReg32 (.int access))]
+  if n == 1 then
+    let fits := pool.places.filter fun p => t.acceptsWide p.type
+    if fits.isEmpty && t == b128 then return fill ++ [← genMov pool]
+    let src : Atom ←
+      if !fits.isEmpty && (← chance 2 3) then (·.atom) <$> pick fits else .imm <$> genImm t
+    return fill ++ [op "st" mods [addr, .atom src] (← genAnyGuard pool)]
+  match ← genStVecSrc pool t n with
+  | some src => return fill ++ [op "st" mods [addr, src] (← genAnyGuard pool)]
+  | none     => return fill ++ [← genMov pool]
 
 /-- A comparison: any type and any comparison that goes with it, registers, components and
 constants as sources, one destination or a pair, the bit bucket, and a Boolean operator
@@ -1943,7 +1988,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("rsqrt", 2, genRsqrt),
     ("ex2", 2, genEx2),
     ("movAddr", 2, genMovAddr),
-    ("ldAddr32", 2, genAddr32) ]
+    ("ldAddr32", 2, genAddr32),
+    ("stAddr32", 2, genStAddr32) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the

@@ -5,11 +5,42 @@ public import PTXLean.Instructions.Address
 /-!
 # `st` (9.7.10.11)
 
-**Status: pilot, defined in part.**
+**Status: defined in part.** The pilot defined the plain stores; unit 9.7.10.11 added an
+address register of less than 64 bits (`Instructions/Address.lean`) and the manifest.
 
 | Defined | Not defined (decodes as `unsupported`) |
 |---|---|
-| `st{.weak}{.ss}.type [a], b` for the fifteen types of the spec, in `.global`, `.local` and `.shared` space or with a generic address; `st.param` to a `.param` variable of the function, which passes an argument to a call or sets a return value (7.1; where it may stand is a rule on the module, `Instructions/Calls.lean`); `a` a variable or a 64-bit register, with an optional offset; `b` a register, a component of a vector register, or a constant; the same with `.v2` or `.v4` for a vector of at most 128 bits, `b` a vector register or a list in braces of registers, components and constants | the other synchronizations and their scopes; cache operators, hints and a cache policy; the stores of 256 bits (`.v8` with a 32-bit type, `.v4` with a 64-bit type); a special register in a list; a vector of an integer or floating-point type from a wider register of a bit type; `.shared::cluster`; `st.param` through a register, and `st.param` from a register wider than the type; a constant address, an array element; 32-bit addressing (`Instructions/Address.lean`) |
+| `st{.weak}{.ss}.type [a], b` for the fifteen types of the spec, in `.global`, `.local`, `.shared`, `.shared::cta` and `.shared::cluster` space or with a generic address; `st.param` to a `.param` variable of the function, which passes an argument to a call or sets a return value (7.1; where it may stand is a rule on the module, `Instructions/Calls.lean`); `a` a variable, or a register of 64, 32, 16 or 8 bits, extended with zeros, with an optional offset; `b` a register, a component of a vector register, or a constant; the same with `.v2` or `.v4` for a vector of at most 128 bits, but not with `.shared::cluster`, `b` a vector register or a list in braces of registers, components and constants | the synchronizations `.volatile`, `.relaxed`, `.release` and `.mmio`, with their scopes; the cache operators, the eviction priorities, `.L2::cache_hint` and a cache policy; the stores of 256 bits (`.v8` with a 32-bit type, `.v4` with a 64-bit type); a vector with `.shared::cluster`; `.param::func`; `st.param` through a register, and `st.param` from a register wider than the type (D6); a vector of an integer or floating-point type from a wider register of a bit type (D8); a special register in a list; a constant address, an array element (`Instructions/Address.lean`); 32-bit addressing |
+
+**An address register of less than 64 bits** (6.4.1), as for `ld`. Its value is extended
+with zeros, the offset is added, and the space the instruction names cuts the sum to the
+width of an address of the space (`Addr.eval`, `Windows.route`); `st` asks for it with
+`Parsed.getNarrow`. Follows `ptxas` where it is narrower than the text: a register of 32
+bits with `.global` or with a generic address is invalid under 64-bit addressing ("Program
+uses 32-bit address ... which is conflicting with .address_size 64"). `ptxas` takes one of
+16 or 8 bits there; it is defined, from the spec only: on the test device such an address
+is below `2^16`, where there is nothing, and the launch fails (`scripts/probes/st-addr.py`,
+observed). `st.param` through a narrow register is not defined, as through a 64-bit one.
+
+Checked on an RTX 5090 (`scripts/probes/st-addr.py`; the kernels named `model:` run in the
+model too, in `Tests/Instructions/StAddr.lean`): `.shared`, `.shared::cta`,
+`.shared::cluster` (a launch without a cluster) and `.local`, each with a `.u32`, a `.s32`
+and a `.b32` register, through `[r+16]`, `[r+-4]`, `[r]` and with a sum that carries out of
+32 bits, the bytes next to each store left as they were; `st.shared.v4.u32` of a list and of
+a vector register, `st.shared.v2.u64` and `st.local.v2.u32` through a 32-bit register, and
+`st.shared.v2.u32` through a `.u16` register; a `.u16` and a `.s16` register in `.shared`,
+the `.s16` one with its top bit set; a `.u16` register in `.local` with a sum that carries
+out of 16 bits, which lands at the sum extended with zeros (on the device only, as the
+model's layout differs; the model's example says that such a sum is not cut to 16 bits);
+the lines `nvcc` writes for a `.shared` array, `mov.b32 %r19, s`, arithmetic,
+`st.shared.b32 [%r20], %r21`, `ld.shared.b32 %r22, [%r20]`, read back through the 64-bit
+address of `s`; and a guard that holds and one that does not. The random programs store
+through `%maw`, filled by `mov` of a 32-bit type or by `cvt.u32.u64`, to `.shared` and
+`.local`, scalar and vector, at times under a guard (`genStAddr32`). Not run on the device:
+a register of 8 bits (no variable lies below `2^8` on the device; a store to shared address
+8 does not fail the launch, observed), one of 16 bits with global memory or a generic
+address (above), and `.shared::cluster` through a 32-bit register into the shared memory of
+another CTA.
 
 The source register may be wider than the type: its low bits are stored (9.4.1,
 Table 28).
@@ -27,8 +58,22 @@ low bits are stored, as in a scalar store. It is one access to all the bytes
 the bytes lie in one region of memory. The same register can be a source twice.
 
 Stricter than `ptxas` for a vector, as for `ld`: a list in which each register goes with
-the next one, where here every two go together; `.v8` with any type; and a type for a
-register that a scalar store refuses with it (`st.v2.f32` from `.u32` registers).
+the next one, where here every two go together; `.v8` with a type of 8 or 16 bits, which
+`ptxas` takes with `.global`, `.shared`, `.local` and a generic address (the ones tried),
+where the section has the types of 32 bits and global memory; and a type for a register that a scalar store refuses with it
+(`st.v2.f32` from `.u32` registers). Stricter for the qualifiers: `ptxas` takes an L2
+eviction priority together with a cache operator on a store of 256 bits
+(`st.global.L2::evict_last.wb.v8.u32`), where the syntax has the cache operator on one line
+and the eviction priorities on another. Stricter for the source: `ptxas` takes the name of
+a function, of the kernel, and of a variable with an offset ("Operand b must be in the .reg
+state space"), and a single-precision constant (`0f`) for `.f64`, which keeps its 32-bit
+value (4.5.2) and does not fit the type (`units/9.7.10.11.marks`).
+
+Not defined, where `ptxas` rejects for a reason the decoder does not see: `st.param` and
+`.param::func` through a register in a kernel (`ptxas` fails, and takes both in a device
+function), a store to a kernel parameter (which the rule on where `st.param` stands refuses,
+`Instructions/Calls.lean`), and `.L2::cache_hint` through a generic address formed from a
+`.shared` variable (an internal error of `ptxas`).
 
 Follows `ptxas` where it is narrower for a vector: a list does not have a component
 together with a constant. Not defined because the device does not do what the spec says
@@ -54,11 +99,13 @@ a source; an instruction without a state space does not take a `.const` variable
 one with `.const` does not exist ("stores to const memory are illegal").
 
 Checked: the decoder against `ptxas` (`scripts/probes/instructions.sh`, with an example
-for each probe in `Tests/Instructions/St.lean`); the program against an RTX 5090 on
-random programs (`lake exe instrfuzz`); for vector stores, the low bits of each element,
-constants, components and 128-bit registers in a list, a register twice, a false guard,
-and the fault on an address that is not a multiple of the whole size
-(`scripts/probes/vector-store.ptx`, `vector-store-misaligned.ptx`).
+for each probe in `Tests/Instructions/St.lean`, and the sweep of 9.7.10.11 with its marks,
+`units/9.7.10.11.marks`); the program against an RTX 5090 on random programs (`lake exe
+instrfuzz`: `genSt`, `genStVec`, `genMovAddr`, `genStAddr32`); for vector stores, the low
+bits of each element, constants, components and 128-bit registers in a list, a register
+twice, a false guard, and the fault on an address that is not a multiple of the whole size
+(`scripts/probes/vector-store.ptx`, `vector-store-misaligned.ptx`); for a narrow address
+register, `scripts/probes/st-addr.py` (above).
 -/
 
 @[expose] public section
@@ -199,7 +246,7 @@ def parseVec (cfg : Config) (q : Quals) (n : Nat) (p : Addr.Parsed) (b : LOperan
         unsupported "st: a vector of an integer or floating-point type from a wider \
           register of a bit type"
       else if cfg.addressSize != .a64 then unsupported "st: 32-bit addressing"
-      else p.get.map fun addr => ⟨q.space, q.type, addr, srcs, q.needs⟩
+      else p.getNarrow.map fun addr => ⟨q.space, q.type, addr, srcs, q.needs⟩
 
 /-- Which form an instruction is, if it is one that is defined: a scalar store or a vector
 store. Everything that makes an instruction invalid is tested before anything that makes
@@ -213,6 +260,9 @@ def parse (cfg : Config) (i : LInstr) : Except DecodeError (Form ⊕ VecForm) :=
         else if q.entry then invalid "st: a kernel parameter is not written"
         else if !p.goesWith q.space then
           invalid "st: the state space does not go with the address"
+        -- `ptxas`: "Program uses 32-bit address ... conflicting with .address_size 64".
+        else if cfg.addressSize == .a64 && !p.wide q.space then
+          invalid "st: a 32-bit address register with global memory or a generic address"
         else if q.space == some .param && !(match p.target with
             | .var v => v.scope == .function
             | _      => true) then
@@ -232,7 +282,7 @@ def parse (cfg : Config) (i : LInstr) : Except DecodeError (Form ⊕ VecForm) :=
             else if q.space == some .param && wider q.type src then
               unsupported "st.param: a source register wider than the type"
             else if cfg.addressSize != .a64 then unsupported "st: 32-bit addressing"
-            else p.get.map fun addr => .inl ⟨q.space, q.type, addr, src, q.needs⟩
+            else p.getNarrow.map fun addr => .inl ⟨q.space, q.type, addr, src, q.needs⟩
           | _ => invalid "st: the source is not a register or a constant"
     | _, _ => invalid "st: an address and a source are expected, and a cache policy with \
                 .L2::cache_hint"

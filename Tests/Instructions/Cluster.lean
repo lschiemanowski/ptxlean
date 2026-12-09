@@ -163,9 +163,9 @@ example : verdict (ins "st" ["shared::cluster", "u32"] [.brackets [.atom (.ident
 -- ld-cluster-narrow-register: an address register of 32 bits, extended with zeros
 example : verdict (ins "ld" ["shared::cluster", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%r2")]])
     = .accepted := by decide +kernel
--- st-cluster-narrow-register: PART: an address register of 32 bits, which `ptxas` takes for shared memory
+-- st-cluster-narrow-register: an address register of 32 bits, extended with zeros
 example : verdict (ins "st" ["shared::cluster", "u32"] [.brackets [.atom (.ident "%r2")], .atom (.ident "%r")])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 
 /-! ### Kernels
 
