@@ -22,7 +22,9 @@ not define those cases (a register stops the program as unsupported, a constant 
 by the decoder: `Mul24.is24`, `Mul24.constant24`). They (`beyond`) are observations: each is
 printed with what the device gives and what the reading the device was seen to follow
 gives, bits 23..0 of each source as a number of the type (sign-extended from the bit 23 for
-`.s32`), and nothing is asserted of them.
+`.s32`), and nothing is asserted of them. An instruction under a guard that does not hold
+is not executed and shows nothing of how its sources are read: such a case is checked (the
+destination keeps its value) whatever its sources, and is no observation.
 
 What the device gives for the cases in which the instruction is executed and whose form
 and operands the model defines is written into `Tests/Instructions/Mul24Vectors.lean`
@@ -56,8 +58,9 @@ The grid, for each of the four forms (`.hi` and `.lo` by `.u32` and `.s32`):
   four forms).
 
 The last two lines `main` prints are the counts: the cases, those checked against the
-section, those observed and how many of them follow the reading above; and the same of the
-grid. A register operand is loaded from memory, and a
+section (and of them those with a source beyond 24 bits under a guard that does not hold),
+those executed with a source beyond 24 bits and observed, and how many of them follow the
+reading above; and the same of the grid. A register operand is loaded from memory, and a
 component through a scalar register and a `mov`, so that the assembler does not know its
 value; a constant it knows, and with `-O3` it may fold the instruction.
 
@@ -356,14 +359,16 @@ def observe(opt="-O0"):
 
 def main():
     """A case whose sources are 24-bit values of the type is checked against the section (or
-    against a recorded deviation). A case with a source beyond 24 bits is an observation: it
-    is printed with what the device gives and what the reading the device was seen to follow
-    gives, and nothing is asserted of it; the model refuses those cases."""
+    against a recorded deviation), and so is a case under a guard that does not hold, whatever
+    its sources: the destination keeps its value. A case that is executed with a source beyond
+    24 bits is an observation: it is printed with what the device gives and what the reading
+    the device was seen to follow gives, and nothing is asserted of it; the model refuses
+    those cases."""
     opt = next((a for a in sys.argv[1:] if a.startswith("-O")), "-O0")
     record = "--record" in sys.argv
     fail, used, seen = 0, set(), set()
-    count = {"checked": 0, "observed": 0, "reading": 0}
-    grid = {"checked": 0, "observed": 0, "reading": 0}
+    count = {"checked": 0, "observed": 0, "reading": 0, "skipped": 0}
+    grid = {"checked": 0, "observed": 0, "reading": 0, "skipped": 0}
     for k, (d, other) in observe(opt):
         n, want = name(k), reference(k)
         if n in seen:
@@ -372,7 +377,13 @@ def main():
         seen.add(n)
         kept = k["dst"] not in ("comp", "first") or other == FIRST
         tally = [count] + ([grid] if k["grid"] else [])
-        if beyond(k):
+        # Under a guard that does not hold the instruction is not executed, and shows nothing of
+        # how an operand is read: the case is checked against the section (the destination
+        # keeps its value) whatever its sources, and not counted as an observation.
+        if beyond(k) and k["guard"] is False:
+            for c_ in tally:
+                c_["skipped"] += 1
+        if beyond(k) and k["guard"] is not False:
             same = d == want and kept
             for c_ in tally:
                 c_["observed"] += 1
@@ -406,8 +417,10 @@ def main():
             print(f"FAIL  {n}: listed as a deviation, and not a case")
             fail = 1
         lead = "FAIL" if fail else "ok  "
-        print(f"{lead}  {len(CASES)} cases ({opt}): {count['checked']} with 24-bit values, checked against "
-              f"the section; {count['observed']} with a source beyond 24 bits, observed, of which "
+        print(f"{lead}  {len(CASES)} cases ({opt}): {count['checked']} checked against the section "
+              f"({count['checked'] - count['skipped']} with 24-bit values, and {count['skipped']} with a source "
+              f"beyond 24 bits under a guard that does not hold, which keep the destination); "
+              f"{count['observed']} executed with a source beyond 24 bits, observed, of which "
               f"{count['reading']} give bits 23..0 of each source as a number of the type")
         print(f"{lead}  of them the grid of {len(GRID)} values ({opt}): {grid['checked'] + grid['observed']} cases, "
               f"{grid['checked']} checked, {grid['observed']} observed, of which {grid['reading']} give that reading")

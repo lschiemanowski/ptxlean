@@ -14,11 +14,12 @@ destination under a guard, `docs/deviations.md`, D1):
 * where both sources are 24-bit values of the type, a row is the two sources and the result
   of an RTX 5090 (CUDA 13.2, the module assembled by `ptxas -O0`), and the model has that
   result (`holds`);
-* where a source is not, a row is the two sources, and the model does not define the
-  instruction for them (`refuses`): with a register that holds no 24-bit value its program
+* where a source is not, a row is the two sources only, without the device's result, and the
+  model does not define the instruction for them (`refuses`): with a register that holds no 24-bit value its program
   stops as unsupported (`Mul24.behaves_exec_wide_a`, `Mul24.behaves_exec_wide_b`), and a
   constant that is none the decoder refuses (`Mul24.constant24`, the same test of the same
-  32 bits). What the device gives there the probe prints as an observation.
+  32 bits). What the device gives there the probe prints as an observation, and so it does of
+  its run with `-O3`; neither is recorded here.
 
 A source is a register with the bits it was loaded with (`r`), or a constant as the module
 has it: an integer (`c`), a negated one (`m`), or `WARP_SZ` (`w`), read with

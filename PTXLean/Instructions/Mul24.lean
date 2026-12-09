@@ -58,15 +58,19 @@ grid of eighteen values (0, 1, 3, `0x7fffff`, `0x800000`, `0xffffff`, `0x123456`
 for each of the four forms, from two registers, from two constants, and from a register and
 a constant either way: 5,184 cases, all of them giving that reading at `-O0` and at `-O3`.
 The grid is part of the probe (`GRID`). Of its cases, 904 have two 24-bit values and are
-checked; the 4,280 others are observations, and every one gives that reading. On all 5,930
-cases of the probe with a source beyond 24 bits it is the same. The text does not give that
+checked; the 4,280 others are observations, and every one gives that reading. Of the whole
+probe, 5,928 cases are executed with a source beyond 24 bits, and every one gives that
+reading; beside them are 2 cases with a source beyond 24 bits under a guard that does not
+hold (`mul24.hi.u32` and `mul24.lo.u32` of the constants -3 and 7), which are not executed,
+show nothing of how a source is read, and are checked as the section says (the destination
+keeps its value). The text does not give that
 reading, and the model does not add a meaning the text does not give: those cases are
 refused (above).
 
 **What the probe ran.** `scripts/probes/mul24.py`, on an RTX 5090 with the module
 assembled by `ptxas -O0`, checks the device against the section as read in Python, not
-against the model, where both sources are 24-bit values of the type, and prints the cases
-with a source beyond 24 bits as observations, with nothing asserted. For each of the four
+against the model, where both sources are 24-bit values of the type, and where a guard does not hold, and prints the
+cases executed with a source beyond 24 bits as observations, with nothing asserted. For each of the four
 forms: every pair of sixteen 24-bit values of the type (0, 1, 2, 3, 2^12 - 1, 2^12,
 2^12 + 1, 2^23 - 1, 2^23, 2^23 + 1, 2^24 - 1, 2^24 - 2, `0xaaaaaa`, `0x555555`, `0xcafef0`,
 `0xabcdef`, as their 24 bits are a value of the type: for `.s32` those with the bit 23 set
@@ -82,13 +86,18 @@ sources and as the destination; a guard that holds and one that does not; a comp
 `.v2` register as destination, first and second, with a guard and without; each component
 of a `.v2` and of a `.v4` register as `a` and as `b`, and a component that holds no 24-bit
 value; the destination as a source; one register as both sources; and the grid above. That
-is 8,412 cases (the probe prints the counts): 2,482 with 24-bit values, of which the device
-gives the section's result for every one but the four of D1, and 5,930 observed. With the
-optimizer on (`mul24.py -O3`) it gives the same. `scripts/probes/mul24-vectors.py` writes
-what the device gives into `Tests/Instructions/Mul24Vectors.lean` for the cases in which the
-instruction is executed and whose form the model defines: of those with 24-bit values the
-model's result is checked against every row (2,126 pairs of sources), and of those with a
-source beyond 24 bits that the model refuses them (2,818 pairs).
+is 8,412 cases (the probe prints the counts): 2,484 checked, the 2,482 with 24-bit values
+and the 2 under a false guard above, of which the device gives the section's result for every
+one but the four of D1; and 5,928 executed with a source beyond 24 bits, observed. With the
+optimizer on (`mul24.py -O3`) it gives the same, with the same counts.
+`scripts/probes/mul24-vectors.py` runs the probe's cases at `-O0` only and writes
+`Tests/Instructions/Mul24Vectors.lean`, of the cases in which the instruction is executed and
+whose form the model defines (not under a guard that does not hold, not D1): for those with
+24-bit values the two sources and the device's result, which the model's result is checked
+against (2,126 pairs of sources); for those with a source beyond 24 bits the two sources
+only, without the device's result, and the check that the model refuses them (2,818 pairs).
+What the device gives beyond 24 bits, and everything of `-O3`, only the probe has, printed
+when it runs.
 `Tests/Instructions/Mul24.lean` has examples chosen by hand. Random programs are those of
 `lake exe instrfuzz`, which has the four forms, registers of the 32-bit integer and
 bit-size types, components of the `.v4 .b32` register, 24-bit integer constants as either

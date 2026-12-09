@@ -9,7 +9,9 @@ is written in the module. The examples of that file say that the model has the s
 result (a constant read as the core reads one, `Const.toBits?`, and the result computed by
 `PTX.Instructions.Mul24.Mode.value`), and, for the cases with a source beyond 24 bits, that
 the model does not define them (`PTX.Instructions.Mul24.is24` is false for a source: a
-register stops the program, a constant is refused by the decoder). The kernel of Lean
+register stops the program, a constant is refused by the decoder); those rows have the
+sources only, and the device's result for them, like everything of a run with `-O3`, is
+only in what the probe prints. The kernel of Lean
 checks them.
 
 Left out are the cases under a guard that does not hold, where the instruction is not
@@ -51,11 +53,12 @@ destination under a guard, `docs/deviations.md`, D1):
 * where both sources are 24-bit values of the type, a row is the two sources and the result
   of an RTX 5090 (CUDA 13.2, the module assembled by `ptxas -O0`), and the model has that
   result (`holds`);
-* where a source is not, a row is the two sources, and the model does not define the
-  instruction for them (`refuses`): with a register that holds no 24-bit value its program
+* where a source is not, a row is the two sources only, without the device's result, and the
+  model does not define the instruction for them (`refuses`): with a register that holds no 24-bit value its program
   stops as unsupported (`Mul24.behaves_exec_wide_a`, `Mul24.behaves_exec_wide_b`), and a
   constant that is none the decoder refuses (`Mul24.constant24`, the same test of the same
-  32 bits). What the device gives there the probe prints as an observation.
+  32 bits). What the device gives there the probe prints as an observation, and so it does of
+  its run with `-O3`; neither is recorded here.
 
 A source is a register with the bits it was loaded with (`r`), or a constant as the module
 has it: an integer (`c`), a negated one (`m`), or `WARP_SZ` (`w`), read with
