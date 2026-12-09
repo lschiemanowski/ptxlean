@@ -64,12 +64,13 @@ P
 
 # probem NAME ok|err FUNCTIONS STATEMENTS  -- a module of its own: the functions, and a
 # kernel with the statements and the registers %r, %r2 (.u32), %d (.u64), %f (.f32),
-# %fd (.f64), %br (.b32), %h (.u16), %p (.pred)
+# %fd (.f64), %br (.b32), %h (.u16), %p (.pred); TEXMODE=texmode_independent adds that
+# option to the target
 probem() {
   local name="$1" want="$2" got msg
   cat > "$dir/$name.ptx" <<P
 .version 9.2
-.target sm_120
+.target sm_120${TEXMODE:+, $TEXMODE}
 .address_size 64
 $3
 .visible .entry k() {
@@ -2277,6 +2278,88 @@ probe rsqrt-kernel                       ok  'rsqrt.approx.f64 %fd, k;'
 probe rsqrt-guard                        ok  '@%p rsqrt.approx.f64 %fd, %fd;'
 probe rsqrt-negated-guard                ok  '@!%p rsqrt.approx.ftz.f32 %f, %f;'
 
+## lg2 (9.7.3.20); examples in Tests/Instructions/Lg2.lean
+
+probe lg2-approx                         ok  'lg2.approx.f32 %f, %f;'
+probe lg2-approx-ftz                     ok  'lg2.approx.ftz.f32 %f, %f;'
+# STRICTER: the syntax of the section has the modifiers in the order `.approx`, `.ftz`, the type
+probe lg2-ftz-first                      ok  'lg2.ftz.approx.f32 %f, %f;'
+# STRICTER
+probe lg2-type-first                     ok  'lg2.f32.approx %f, %f;'
+# STRICTER
+probe lg2-ftz-after-type                 ok  'lg2.approx.f32.ftz %f, %f;'
+# STRICTER
+probe lg2-reversed                       ok  'lg2.f32.ftz.approx %f, %f;'
+# STRICTER: the syntax of the section has `.approx` once
+probe lg2-approx-twice                   ok  'lg2.approx.approx.f32 %f, %f;'
+# STRICTER
+probe lg2-approx-ftz-approx              ok  'lg2.approx.ftz.approx.f32 %f, %f;'
+probe lg2-ftz-twice                      err 'lg2.approx.ftz.ftz.f32 %f, %f;'
+probe lg2-no-approx                      err 'lg2.f32 %f, %f;'
+probe lg2-ftz-no-approx                  err 'lg2.ftz.f32 %f, %f;'
+probe lg2-rn                             err 'lg2.rn.f32 %f, %f;'
+probe lg2-approx-rn                      err 'lg2.approx.rn.f32 %f, %f;'
+probe lg2-sat                            err 'lg2.approx.sat.f32 %f, %f;'
+probe lg2-relu                           err 'lg2.approx.relu.f32 %f, %f;'
+probe lg2-full                           err 'lg2.full.f32 %f, %f;'
+probe lg2-cc                             err 'lg2.approx.cc.f32 %f, %f;'
+probe lg2-satfinite                      err 'lg2.approx.satfinite.f32 %f, %f;'
+probe lg2-f64                            err 'lg2.approx.f64 %fd, %fd;'
+probe lg2-ftz-f64                        err 'lg2.approx.ftz.f64 %fd, %fd;'
+probe lg2-f32x2                          err 'lg2.approx.f32x2 %bd, %bd;'
+probe lg2-integer-type                   err 'lg2.approx.u32 %r, %r;'
+probe lg2-bits-type                      err 'lg2.approx.b32 %br, %br;'
+probe lg2-type-twice                     err 'lg2.approx.f32.f32 %f, %f;'
+probe lg2-single-and-half                err 'lg2.approx.f32.f16 %f, %f;'
+probe lg2-f16                            err 'lg2.approx.f16 %fh, %fh;'
+probe lg2-f16x2                          err 'lg2.approx.f16x2 %hx, %hx;'
+probe lg2-bf16                           err 'lg2.approx.ftz.bf16 %bh, %bh;'
+probe lg2-bf16x2                         err 'lg2.approx.ftz.bf16x2 %br, %br;'
+probe lg2-bits-registers                 ok  'lg2.approx.f32 %br, %br;'
+probe lg2-bits-source                    ok  'lg2.approx.ftz.f32 %f, %br;'
+probe lg2-integer-destination            err 'lg2.approx.f32 %r, %f;'
+probe lg2-integer-source                 err 'lg2.approx.f32 %f, %r;'
+probe lg2-signed-source                  err 'lg2.approx.f32 %f, %s;'
+probe lg2-double-source                  err 'lg2.approx.f32 %f, %fd;'
+probe lg2-double-destination             err 'lg2.approx.f32 %fd, %f;'
+probe lg2-wide-bits-destination          err 'lg2.approx.f32 %bd, %f;'
+probe lg2-narrow-bits-source             err 'lg2.approx.f32 %f, %bh;'
+probe lg2-constant                       ok  'lg2.approx.f32 %f, 2.0;'
+probe lg2-negative-constant              ok  'lg2.approx.ftz.f32 %f, -2.0;'
+probe lg2-hex-constant                   ok  'lg2.approx.f32 %f, 0f40000000;'
+probe lg2-double-constant                ok  'lg2.approx.f32 %f, 0d4000000000000000;'
+probe lg2-integer-constant               err 'lg2.approx.f32 %f, 2;'
+probe lg2-hex-integer-constant           err 'lg2.approx.f32 %f, 0x40000000;'
+probe lg2-component-source               ok  'lg2.approx.f32 %f, %vf.x;'
+probe lg2-component-destination          ok  'lg2.approx.f32 %vf.y, %f;'
+probe lg2-component-destination-v4       ok  'lg2.approx.ftz.f32 %vf.w, %f;'
+probe lg2-bits-component-destination     ok  'lg2.approx.f32 %vb.y, %br;'
+probe lg2-components                     ok  'lg2.approx.f32 %vf.x, %vf.y;'
+# DEVICE: D1. Under a guard that does not hold the device writes the first component into the second (`scripts/probes/lg2.py`).
+probe lg2-component-destination-guard    ok  '@%p lg2.approx.f32 %vf.y, %f;'
+# DEVICE: D1. The first component keeps its value on the device, and is refused with the others (`Sem.guardSafe`).
+probe lg2-component-destination-guard-first ok '@!%p lg2.approx.ftz.f32 %vf.x, %f;'
+probe lg2-vector                         err 'lg2.approx.f32 %f, %vf;'
+probe lg2-bucket                         err 'lg2.approx.f32 _, %f;'
+probe lg2-special-register               err 'lg2.approx.f32 %f, %laneid;'
+probe lg2-special-bits-register          err 'lg2.approx.f32 %f, %envreg0;'
+probe lg2-one-operand                    err 'lg2.approx.f32 %f;'
+probe lg2-three-operands                 err 'lg2.approx.f32 %f, %f, %f;'
+probe lg2-address-operand                err 'lg2.approx.f32 %f, [g];'
+probe lg2-variable                       err 'lg2.approx.f32 %f, g;'
+probe lg2-variable-offset                err 'lg2.approx.f32 %f, g+4;'
+probe lg2-not-predicate                  err 'lg2.approx.f32 %f, !%p;'
+# STRICTER: the name of a device function as a source; the spec has it in `call` and `mov` (6.4.4)
+probe lg2-function                       ok  'lg2.approx.f32 %f, inc;'
+# STRICTER: the name of the kernel
+probe lg2-kernel                         ok  'lg2.approx.ftz.f32 %f, k;'
+# STRICTER: `.pred` as a modifier, which the syntax does not have
+probe lg2-pred-modifier                  ok  'lg2.approx.pred.f32 %f, %f;'
+# STRICTER
+probe lg2-pred-after-type                ok  'lg2.approx.f32.pred %f, %f;'
+probe lg2-guard                          ok  '@%p lg2.approx.f32 %f, %f;'
+probe lg2-negated-guard                  ok  '@!%p lg2.approx.ftz.f32 %f, %f;'
+
 ## ex2 (9.7.3.21); examples in Tests/Instructions/Ex2.lean
 
 probe ex2-approx                         ok  'ex2.approx.f32 %f, %f;'
@@ -4092,6 +4175,172 @@ probe atom-address-bits                        ok  'atom.global.add.u32 %r, [%bd
 probe atom-address-float                       err 'atom.global.add.u32 %r, [%fd], %r2;'
 probe atom-address-negative-offset             ok  'atom.global.add.u32 %r, [%d+-4], %r2;'
 
+## cvta (9.7.10.23); examples in Tests/Instructions/Cvta.lean
+
+probe cvta-global                              ok  'cvta.global.u64 %d, %d;'
+probe cvta-const                               ok  'cvta.const.u64 %d, %d;'
+probe cvta-local                               ok  'cvta.local.u64 %d, %d;'
+probe cvta-shared                              ok  'cvta.shared.u64 %d, %d;'
+probe cvta-shared-cta                          ok  'cvta.shared::cta.u64 %d, %d;'
+probe cvta-shared-cluster                      ok  'cvta.shared::cluster.u64 %d, %d;'
+probe cvta-param                               ok  'cvta.param.u64 %d, %d;'
+probe cvta-param-entry                         ok  'cvta.param::entry.u64 %d, %d;'
+probe cvta-to-global                           ok  'cvta.to.global.u64 %d, %d;'
+probe cvta-to-const                            ok  'cvta.to.const.u64 %d, %d;'
+probe cvta-to-local                            ok  'cvta.to.local.u64 %d, %d;'
+probe cvta-to-shared                           ok  'cvta.to.shared.u64 %d, %d;'
+probe cvta-to-shared-cta                       ok  'cvta.to.shared::cta.u64 %d, %d;'
+probe cvta-to-shared-cluster                   ok  'cvta.to.shared::cluster.u64 %d, %d;'
+probe cvta-to-param                            ok  'cvta.to.param.u64 %d, %d;'
+probe cvta-to-param-entry                      ok  'cvta.to.param::entry.u64 %d, %d;'
+# `.u32` with `.address_size 64`: ptxas takes it as 32-bit addressing, which it does not
+# compile ("32-Bit ABI ... is not supported on sm_90 or higher architectures"); invalid
+probe cvta-global-u32                          err 'cvta.global.u32 %r, %r2;'
+probe cvta-to-shared-u32                       err 'cvta.to.shared.u32 %r, %r2;'
+probe cvta-shared-u32-variable                 err 'cvta.shared.u32 %r, s;'
+probe cvta-u32-wide-source                     err 'cvta.to.shared.u32 %r, %d;'
+probe cvta-u64-narrow-source                   err 'cvta.shared.u64 %d, %r;'
+# the examples of the section with `.u64`, `cvta.param.u64 ptr,pvar;` and
+# `cvta.to.param::entry.u64 epptr, ptr;`
+probe cvta-example-param                       ok  'cvta.param.u64 %d, pbuf;'
+probe cvta-example-to-param-entry              ok  'cvta.to.param::entry.u64 %d, %d;'
+# the other examples of the section, with `.u32`: invalid with `.address_size 64`, as above
+probe cvta-example-const-u32                   err 'cvta.const.u32 %r, c;'
+probe cvta-example-shared-cta-u32              err 'cvta.shared::cta.u32 %r, s+4;'
+
+## cvta: variables
+
+probe cvta-global-variable                     ok  'cvta.global.u64 %d, g;'
+probe cvta-global-variable-offset              ok  'cvta.global.u64 %d, g+8;'
+probe cvta-const-variable                      ok  'cvta.const.u64 %d, c;'
+probe cvta-const-variable-offset               ok  'cvta.const.u64 %d, c+8;'
+probe cvta-local-variable                      ok  'cvta.local.u64 %d, l;'
+probe cvta-local-variable-negative             ok  'cvta.local.u64 %d, l+-8;'
+probe cvta-local-variable-past                 ok  'cvta.local.u64 %d, l+64;'
+probe cvta-shared-variable                     ok  'cvta.shared.u64 %d, s;'
+probe cvta-shared-variable-offset              ok  'cvta.shared.u64 %d, s+4;'
+probe cvta-shared-cta-variable                 ok  'cvta.shared::cta.u64 %d, s+4;'
+probe cvta-shared-cluster-variable             ok  'cvta.shared::cluster.u64 %d, s;'
+probe cvta-param-variable                      ok  'cvta.param.u64 %d, n;'
+probe cvta-param-variable-offset               ok  'cvta.param.u64 %d, pbuf+4;'
+probe cvta-param-entry-variable                ok  'cvta.param::entry.u64 %d, pbuf;'
+# a `.param` variable the kernel declares in its body: the rules around calls refuse it
+# outside a call
+probe cvta-param-body-variable                 err 'cvta.param.u64 %d, pa;'
+# a parameter of a device function: the program says undefined
+probem cvta-param-function-parameter           ok  '.func fp (.param .u64 a) { .reg .u64 %e; cvta.param.u64 %e, a; ret; }' ''
+probe cvta-variable-of-global                  err 'cvta.shared.u64 %d, g;'
+probe cvta-variable-of-shared                  err 'cvta.global.u64 %d, s;'
+probe cvta-variable-of-local                   err 'cvta.const.u64 %d, l;'
+probe cvta-variable-of-const                   err 'cvta.local.u64 %d, c;'
+probe cvta-variable-of-param                   err 'cvta.global.u64 %d, pbuf;'
+probe cvta-to-variable                         err 'cvta.to.global.u64 %d, g;'
+probe cvta-to-shared-variable                  err 'cvta.to.shared.u64 %d, s;'
+# STRICTER: ptxas takes a name with an offset as the source of `cvta.to`, also of another
+# space; the syntax has a register
+probe cvta-to-variable-offset                  ok  'cvta.to.global.u64 %d, s+4;'
+# STRICTER: the same with the name of a function
+probe cvta-to-function                         ok  'cvta.to.global.u64 %d, inc;'
+probe cvta-function                            err 'cvta.global.u64 %d, inc;'
+probe cvta-kernel                              err 'cvta.global.u64 %d, k;'
+probe cvta-offset-negative                     ok  'cvta.shared.u64 %d, s+-4;'
+probe cvta-offset-largest                      ok  'cvta.shared.u64 %d, s+2147483647;'
+# An offset outside the signed 32-bit range: the limit of 6.4.1 is that of an address in
+# brackets; the section has "a variable ... with an optional offset"
+probe cvta-offset-2-31                         ok  'cvta.shared.u64 %d, s+2147483648;'
+probe cvta-offset-2-32                         ok  'cvta.global.u64 %d, g+4294967296;'
+probe cvta-offset-minus-2-32                   ok  'cvta.global.u64 %d, g+-4294967296;'
+
+## cvta: rules of the module (Cvta.moduleError, applied by Instructions.checkModule)
+
+# A kernel parameter `.ptr.const` forbids `cvta.const` and `cvta.to.const` in the whole module
+probem cvta-ptr-const                          err '.const .u32 cv; .visible .entry k0(.param .u64 .ptr.const .align 4 buf) { ret; }' 'cvta.const.u64 %d, cv;'
+probem cvta-ptr-const-register                 err '.visible .entry k0(.param .u64 .ptr.const .align 4 buf) { ret; }' 'cvta.const.u64 %d, %d;'
+probem cvta-to-ptr-const                       err '.visible .entry k0(.param .u64 .ptr.const .align 4 buf) { ret; }' 'cvta.to.const.u64 %d, %d;'
+probem cvta-ptr-const-later                    err '' 'cvta.const.u64 %d, %d; } .visible .entry k0(.param .u64 .ptr.const .align 4 buf) {'
+probem cvta-ptr-const-global                   ok  '.visible .entry k0(.param .u64 .ptr.const .align 4 buf) { ret; }' 'cvta.global.u64 %d, %d;'
+probem cvta-ptr-const-local                    ok  '.visible .entry k0(.param .u64 .ptr.const .align 4 buf) { ret; }' 'cvta.to.local.u64 %d, %d;'
+probem cvta-ptr-global-const                   ok  '.visible .entry k0(.param .u64 .ptr.global .align 4 buf) { ret; }' 'cvta.const.u64 %d, %d;'
+probem cvta-ptr-generic-const                  ok  '.visible .entry k0(.param .u64 .ptr .align 4 buf) { ret; }' 'cvta.const.u64 %d, %d;'
+# STRICTER: a variable of an opaque type, whose uses 5.3 limits to the texture, surface and
+# query instructions and `mov`
+probem cvta-texref                             ok  '.global .texref tex_a;' 'cvta.global.u64 %d, tex_a;'
+# STRICTER: the same with an offset
+probem cvta-texref-offset                      ok  '.global .texref tex_a;' 'cvta.global.u64 %d, tex_a+8;'
+# STRICTER: the same with a `.surfref`
+probem cvta-surfref                            ok  '.global .surfref surf_a;' 'cvta.global.u64 %d, surf_a;'
+# STRICTER: the same with an offset
+probem cvta-surfref-offset                     ok  '.global .surfref surf_a;' 'cvta.global.u64 %d, surf_a+8;'
+# STRICTER: the same with a `.samplerref`, which needs texmode_independent
+TEXMODE=texmode_independent probem cvta-samplerref ok '.global .samplerref smp_a;' 'cvta.global.u64 %d, smp_a;'
+# STRICTER: the same with an offset
+TEXMODE=texmode_independent probem cvta-samplerref-offset ok '.global .samplerref smp_a;' 'cvta.global.u64 %d, smp_a+8;'
+# STRICTER: a `.samplerref` kernel parameter as the source of `cvta.param`
+TEXMODE=texmode_independent probem cvta-param-samplerref ok '.visible .entry k0(.param .samplerref smp) { .reg .u64 %e; cvta.param.u64 %e, smp; ret; }' ''
+
+## cvta: operands
+
+probe cvta-bits-registers                      ok  'cvta.global.u64 %bd, %bd;'
+probe cvta-to-bits-registers                   ok  'cvta.to.shared.u64 %bd, %d;'
+probe cvta-component-destination               ok  'cvta.global.u64 %vd.x, %d;'
+probe cvta-component-source                    ok  'cvta.to.global.u64 %d, %vd.y;'
+probe cvta-guard                               ok  '@%p cvta.to.global.u64 %d, %d;'
+probe cvta-guard-negated                       ok  '@!%p cvta.shared.u64 %d, s;'
+probe cvta-guard-component-source              ok  '@%p cvta.global.u64 %d, %vd.x;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/cvta.py`).
+probe cvta-guard-component                     ok  '@%p cvta.to.global.u64 %vd.y, %d;'
+# DEVICE: D1. The first component is refused with the others (`Sem.guardSafe`).
+probe cvta-guard-first-component               ok  '@%p cvta.global.u64 %vd.x, %d;'
+probe cvta-float-register                      err 'cvta.global.u64 %d, %fd;'
+probe cvta-narrow-destination                  err 'cvta.global.u64 %r, %d;'
+probe cvta-wide-register                       err 'cvta.global.u64 %d, %q;'
+probe cvta-vector                              err 'cvta.global.u64 %vd, %vd;'
+probe cvta-special-register                    err 'cvta.global.u64 %d, %clock64;'
+probe cvta-predicate                           err 'cvta.global.u64 %d, %p;'
+probe cvta-bucket-destination                  err 'cvta.global.u64 _, %d;'
+probe cvta-bucket-source                       err 'cvta.global.u64 %d, _;'
+probe cvta-address-operand                     err 'cvta.shared.u64 %d, [s];'
+probe cvta-three-operands                      err 'cvta.global.u64 %d, %d, %d;'
+probe cvta-one-operand                         err 'cvta.global.u64 %d;'
+# STRICTER: `a` is a register (the syntax: "source address in register a")
+probe cvta-constant                            ok  'cvta.global.u64 %d, 4096;'
+# STRICTER: the same with `.to`
+probe cvta-to-constant                         ok  'cvta.to.global.u64 %d, 4096;'
+# STRICTER: a register with an offset is no operand of the syntax
+probe cvta-register-offset                     ok  'cvta.shared.u64 %d, %d+4;'
+# STRICTER: the same with `.to`
+probe cvta-to-register-offset                  ok  'cvta.to.shared.u64 %d, %d+4;'
+# STRICTER: an array element is no operand of the syntax, which has `var` and `var+imm`
+probe cvta-array-element                       ok  'cvta.shared.u64 %d, s[2];'
+
+## cvta: modifiers
+
+probe cvta-no-space                            err 'cvta.u64 %d, %d;'
+probe cvta-to-no-space                         err 'cvta.to.u64 %d, %d;'
+probe cvta-no-size                             err 'cvta.global %d, %d;'
+# STRICTER: the syntax has the state space before the size
+probe cvta-size-first                          ok  'cvta.u64.global %d, %d;'
+# STRICTER: the same with `.to`
+probe cvta-to-size-first                       ok  'cvta.to.u64.global %d, %d;'
+probe cvta-to-after-space                      err 'cvta.global.to.u64 %d, %d;'
+probe cvta-to-twice                            err 'cvta.to.to.global.u64 %d, %d;'
+probe cvta-two-spaces                          err 'cvta.global.shared.u64 %d, %d;'
+probe cvta-space-twice                         err 'cvta.global.global.u64 %d, %d;'
+probe cvta-size-twice                          err 'cvta.global.u64.u64 %d, %d;'
+probe cvta-s64                                 err 'cvta.global.s64 %d, %d;'
+probe cvta-b64                                 err 'cvta.global.b64 %d, %d;'
+probe cvta-param-func                          err 'cvta.param::func.u64 %d, %d;'
+probe cvta-to-param-func                       err 'cvta.to.param::func.u64 %d, %d;'
+probe cvta-global-cta                          err 'cvta.global::cta.u64 %d, %d;'
+probe cvta-shared-cta-cluster                  err 'cvta.shared::cta::cluster.u64 %d, %d;'
+probe cvta-ftz                                 err 'cvta.global.ftz.u64 %d, %d;'
+probe cvta-volatile                            err 'cvta.to.global.volatile.u64 %d, %d;'
+probe cvta-vector-size                         err 'cvta.global.v2.u64 %d, %d;'
+# TARGET: `::cluster` requires `sm_90` (the decoder accepts it and names a feature)
+TARGET=sm_80 probe cvta-shared-cluster-sm80     err 'cvta.shared::cluster.u64 %d, %d;'
+TARGET=sm_90 probe cvta-shared-cluster-sm90     ok  'cvta.shared::cluster.u64 %d, %d;'
+TARGET=sm_80 probe cvta-param-sm80              ok  'cvta.param.u64 %d, %d;'
+
 ## cvt between integer types (9.7.10.24); examples in Tests/Instructions/Cvt.lean
 
 probe cvt-u8-u8                              ok  'cvt.u8.u8 %b, %b;'
@@ -4263,6 +4512,7 @@ probe cvt-rz-narrow                          err 'cvt.rzi.u16.u32 %h, %r;'
 probe cvt-ftz                                err 'cvt.ftz.u64.u32 %d, %r;'
 # STRICTER: the syntax of the spec has `.sat` once
 probe cvt-sat-twice                          ok  'cvt.sat.sat.u8.u32 %b, %r;'
+# STRICTER: the syntax has `.sat` before the types
 probe cvt-sat-after-types                    ok  'cvt.u8.u32.sat %b, %r;'
 probe cvt-sat-wide-registers                 ok  'cvt.sat.s16.u32 %r, %d;'
 probe cvt-relu                               err 'cvt.relu.u8.u32 %b, %r;'
@@ -4274,33 +4524,190 @@ probe cvt-sat-component                      ok  'cvt.sat.u8.u32 %v.x, %r;'
 probe cvt-sat-component-source               ok  'cvt.sat.u8.u32 %r, %v.x;'
 probe cvt-label                              err 'cvt.u64.u32 %d, k;'
 probe cvt-memory                             err 'cvt.u64.u32 %d, [%d];'
-# PART: a conversion from or to a floating-point type
-probe cvt-f32-s32                            ok  'cvt.rn.f32.s32 %f, %s;'
-probe cvt-f32-s32-unrounded                  err 'cvt.f32.s32 %f, %s;'
-# PART: a conversion from or to a floating-point type
-probe cvt-s32-f64                            ok  'cvt.rzi.s32.f64 %s, %fd;'
-probe cvt-s32-f64-unrounded                  err 'cvt.s32.f64 %s, %fd;'
-# PART: a conversion from or to a floating-point type
-probe cvt-f32-f32-rni                        ok  'cvt.rni.f32.f32 %f, %f;'
-# PART: a conversion from or to a floating-point type
-probe cvt-f32-f32                            ok  'cvt.f32.f32 %f, %f;'
-# PART: a conversion from or to a floating-point type
-probe cvt-f64-f32                            ok  'cvt.f64.f32 %fd, %f;'
-# PART: a conversion from or to a floating-point type
-probe cvt-f32-f64                            ok  'cvt.rn.f32.f64 %f, %fd;'
-# PART: a conversion from or to a floating-point type
-probe cvt-f16-f32                            ok  'cvt.rn.f16.f32 %fh, %f;'
-# PART: a conversion from or to a floating-point type
-probe cvt-f16x2-f32                          ok  'cvt.rn.f16x2.f32 %hx, %f, %f;'
-# PART: a conversion from or to a floating-point type
-probe cvt-bf16-f32                           ok  'cvt.rn.bf16.f32 %bh, %f;'
-# PART: a conversion from or to a floating-point type
-probe cvt-tf32-f32                           ok  'cvt.rna.tf32.f32 %br, %f;'
 probe cvt-float-three-operands               err 'cvt.rn.f32.s32 %f, %s, %s;'
 probe cvt-float-bad-type                     err 'cvt.rn.f32.b32 %f, %br;'
-# PART: a conversion from or to a floating-point type
-probe cvt-e4m3x2-f32                         ok  'cvt.rn.satfinite.e4m3x2.f32 %bh, %f, %f;'
 probe cvt-packed-one-operand                 err 'cvt.rn.f16x2.f32 %hx;'
+
+## cvt with a floating-point type (9.7.10.24, the first two lines of the syntax); examples in Tests/Instructions/Cvt.lean
+
+probe cvt-f32-s32                              ok  'cvt.rn.f32.s32 %f, %s;'
+probe cvt-f32-s32-unrounded                    err 'cvt.f32.s32 %f, %s;'
+probe cvt-s32-f64                              ok  'cvt.rzi.s32.f64 %s, %fd;'
+probe cvt-s32-f64-unrounded                    err 'cvt.s32.f64 %s, %fd;'
+probe cvt-f32-f32-rni                          ok  'cvt.rni.f32.f32 %f, %f;'
+probe cvt-f32-f32                              ok  'cvt.f32.f32 %f, %f;'
+probe cvt-f64-f32                              ok  'cvt.f64.f32 %fd, %f;'
+probe cvt-f32-f64                              ok  'cvt.rn.f32.f64 %f, %fd;'
+probe cvt-f16-f32                              ok  'cvt.rn.f16.f32 %fh, %f;'
+probe cvt-bf16-f32                             ok  'cvt.rn.bf16.f32 %bh, %f;'
+probe cvt-f32-f64-unrounded                    err 'cvt.f32.f64 %f, %fd;'
+probe cvt-f32-s32-rni                          err 'cvt.rni.f32.s32 %f, %s;'
+probe cvt-s32-f32-rn                           err 'cvt.rn.s32.f32 %s, %f;'
+probe cvt-f32-f32-rn                           err 'cvt.rn.f32.f32 %f, %f;'
+probe cvt-f64-f32-rn                           err 'cvt.rn.f64.f32 %fd, %f;'
+probe cvt-f64-f32-rni                          err 'cvt.rni.f64.f32 %fd, %f;'
+probe cvt-f16-f32-rni                          err 'cvt.rni.f16.f32 %fh, %f;'
+probe cvt-f32-rna                              err 'cvt.rna.f16.f32 %fh, %f;'
+probe cvt-f32-rs                               err 'cvt.rs.f16.f32 %fh, %f;'
+probe cvt-two-roundings                        err 'cvt.rn.rz.f32.s32 %f, %s;'
+probe cvt-f16-f16                              ok  'cvt.f16.f16 %fh, %fh;'
+probe cvt-f16-f16-rpi                          ok  'cvt.rpi.f16.f16 %fh, %fh;'
+probe cvt-u64-f16                              ok  'cvt.rmi.u64.f16 %d, %fh;'
+probe cvt-f64-u64                              ok  'cvt.rp.f64.u64 %fd, %d;'
+probe cvt-f16-u8                               ok  'cvt.rz.f16.u8 %fh, %b;'
+probe cvt-bf16-f16                             ok  'cvt.rn.bf16.f16 %bh, %fh;'
+# STRICTER: precision is lost, and the Floating Point Notes require a rounding modifier
+probe cvt-bf16-f16-unrounded                   ok  'cvt.bf16.f16 %bh, %fh;'
+# STRICTER: precision is lost, and the Floating Point Notes require a rounding modifier
+probe cvt-f16-bf16-unrounded                   ok  'cvt.f16.bf16 %fh, %bh;'
+probe cvt-bf16-f16-rni                         err 'cvt.rni.bf16.f16 %bh, %fh;'
+probe cvt-bf16-bf16-rni                        ok  'cvt.rni.bf16.bf16 %bh, %bh;'
+probe cvt-bf16-bf16                            ok  'cvt.bf16.bf16 %bh, %bh;'
+probe cvt-f32-bf16                             ok  'cvt.f32.bf16 %f, %bh;'
+# STRICTER: nothing is lost, and the Floating Point Notes make rounding illegal there
+probe cvt-f32-bf16-rounded                     ok  'cvt.rn.f32.bf16 %f, %bh;'
+# STRICTER: nothing is lost, and the Floating Point Notes make rounding illegal there
+probe cvt-f64-bf16-rounded                     ok  'cvt.rp.f64.bf16 %fd, %bh;'
+probe cvt-s16-bf16                             ok  'cvt.rzi.s16.bf16 %sh, %bh;'
+probe cvt-bf16-u32                             ok  'cvt.rn.bf16.u32 %bh, %r;'
+probe cvt-bf16-wide-destination                err 'cvt.rn.bf16.f32 %br, %f;'
+probe cvt-bf16-wide-source                     err 'cvt.f32.bf16 %f, %br;'
+probe cvt-bf16-int-wide-destination            err 'cvt.rzi.u16.bf16 %r, %bh;'
+probe cvt-bf16-int-wide-source                 err 'cvt.rn.bf16.u16 %bh, %r;'
+probe cvt-bf16-u8                              ok  'cvt.rzi.u8.bf16 %b, %bh;'
+probe cvt-bf16-u8-wide                         err 'cvt.rzi.u8.bf16 %h, %bh;'
+probe cvt-ftz-f32-s32                          ok  'cvt.rn.ftz.f32.s32 %f, %s;'
+probe cvt-ftz-s32-f32                          ok  'cvt.rzi.ftz.s32.f32 %s, %f;'
+probe cvt-ftz-f32-f32                          ok  'cvt.ftz.f32.f32 %f, %f;'
+probe cvt-ftz-f64-f32                          ok  'cvt.ftz.f64.f32 %fd, %f;'
+probe cvt-ftz-f32-f16                          ok  'cvt.ftz.f32.f16 %f, %fh;'
+probe cvt-ftz-f32-bf16                         ok  'cvt.ftz.f32.bf16 %f, %bh;'
+probe cvt-ftz-bf16-f32                         ok  'cvt.rz.ftz.bf16.f32 %bh, %f;'
+probe cvt-ftz-f16-f32                          ok  'cvt.rn.ftz.f16.f32 %fh, %f;'
+probe cvt-ftz-f16-f64                          err 'cvt.rn.ftz.f16.f64 %fh, %fd;'
+probe cvt-ftz-s32-f16                          err 'cvt.rzi.ftz.s32.f16 %s, %fh;'
+probe cvt-ftz-f64-f64                          err 'cvt.rni.ftz.f64.f64 %fd, %fd;'
+probe cvt-rm-ftz-f16-f32                       ok  'cvt.rm.ftz.f16.f32 %fh, %f;'
+probe cvt-rp-ftz-f16-f32                       ok  'cvt.rp.ftz.f16.f32 %fh, %f;'
+probe cvt-rp-ftz-sat-f16-f32                   ok  'cvt.rp.ftz.sat.f16.f32 %fh, %f;'
+probe cvt-rm-ftz-sat-f16-f32                   ok  'cvt.rm.ftz.sat.f16.f32 %fh, %f;'
+probe cvt-sat-s32-f32                          ok  'cvt.rzi.sat.s32.f32 %s, %f;'
+probe cvt-sat-s16-bf16                         err 'cvt.rzi.sat.s16.bf16 %sh, %bh;'
+probe cvt-sat-bf16-f32                         err 'cvt.rn.sat.bf16.f32 %bh, %f;'
+probe cvt-sat-f32-bf16                         err 'cvt.sat.f32.bf16 %f, %bh;'
+probe cvt-sat-f16-f32                          ok  'cvt.rn.sat.f16.f32 %fh, %f;'
+probe cvt-sat-f32-f32                          ok  'cvt.sat.f32.f32 %f, %f;'
+probe cvt-sat-f64-f64                          ok  'cvt.sat.f64.f64 %fd, %fd;'
+probe cvt-sat-f16-u8                           ok  'cvt.rn.sat.f16.u8 %fh, %b;'
+probe cvt-ftz-sat-f32-f64                      ok  'cvt.rz.ftz.sat.f32.f64 %f, %fd;'
+# STRICTER: the syntax has the rounding modifier before the types
+probe cvt-float-modifier-after-types           ok  'cvt.f32.s32.rn %f, %s;'
+# STRICTER: the syntax has the rounding modifier first
+probe cvt-float-rounding-after-ftz             ok  'cvt.ftz.rn.f32.s32 %f, %s;'
+# STRICTER: the syntax has .ftz before .sat
+probe cvt-float-ftz-after-sat                  ok  'cvt.rn.sat.ftz.f32.s32 %f, %s;'
+probe cvt-float-rounding-twice                 err 'cvt.rn.rn.f32.s32 %f, %s;'
+probe cvt-float-ftz-twice                      err 'cvt.rn.ftz.ftz.f32.s32 %f, %s;'
+# STRICTER: the syntax has .sat once
+probe cvt-float-sat-twice                      ok  'cvt.rzi.sat.sat.f16.f16 %fh, %fh;'
+# STRICTER: the syntax has no such modifier
+probe cvt-pred-modifier                        ok  'cvt.rn.pred.f32.s32 %f, %s;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1)
+probe cvt-variable-offset                      ok  'cvt.u32.u32 %r, g+4;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1)
+probe cvt-float-variable-offset                ok  'cvt.rn.f32.s32 %f, g+4;'
+# STRICTER: a function name is an operand of `call` and `mov` (6.4.4)
+probe cvt-function                             ok  'cvt.rzi.u16.bf16 %h, nop;'
+probe cvt-kernel                               err 'cvt.rn.f32.s32 %f, k;'
+# STRICTER: the name of a kernel is an operand of `mov` (6.4.4)
+probe cvt-kernel-bf16                          ok  'cvt.rzi.u16.bf16 %h, k;'
+# STRICTER: a single-precision constant keeps its 32 bits (4.5.2)
+probe cvt-single-constant-f64                  ok  'cvt.rzi.s32.f64 %s, 0f3f800000;'
+probe cvt-float-special-register               err 'cvt.rn.f32.u32 %f, %tid.x;'
+probe cvt-float-special-register-laneid        err 'cvt.rn.f64.u32 %fd, %laneid;'
+probe cvt-float-bucket                         err 'cvt.rn.f32.s32 _, %s;'
+probe cvt-float-constant                       ok  'cvt.rzi.s32.f32 %s, 0f3fc00000;'
+probe cvt-float-double-constant                ok  'cvt.rzi.s32.f32 %s, 0d3ff8000000000000;'
+probe cvt-float-decimal-constant               ok  'cvt.rn.f16.f32 %fh, 0.1;'
+probe cvt-float-integer-constant-source        err 'cvt.rzi.s32.f32 %s, 5;'
+probe cvt-integer-constant-to-float            ok  'cvt.rn.f32.u8 %f, 300;'
+probe cvt-f16-constant                         err 'cvt.f32.f16 %f, 0f00003c00;'
+probe cvt-f16-decimal-constant                 err 'cvt.f32.f16 %f, 1.0;'
+probe cvt-f16-integer-constant                 err 'cvt.f32.f16 %f, 1;'
+probe cvt-f16-double-constant                  err 'cvt.rzi.s32.f16 %s, 0d3ff0000000000000;'
+probe cvt-bf16-decimal-constant                err 'cvt.f32.bf16 %f, 1.0;'
+probe cvt-float-wide-destination               ok  'cvt.rn.f16.f32 %br, %f;'
+probe cvt-float-wider-float-destination        err 'cvt.rn.f16.f32 %f, %f;'
+probe cvt-float-wide-source                    ok  'cvt.f32.f16 %f, %br;'
+probe cvt-float-int-wide-destination           ok  'cvt.rzi.s8.f32 %r, %f;'
+probe cvt-float-int-wide-source                ok  'cvt.rn.f32.s8 %f, %s;'
+probe cvt-float-bits                           ok  'cvt.rn.f32.s32 %br, %br;'
+probe cvt-nvcc-f32-u32                         ok  'cvt.rn.f32.u32 %br, %br;'
+probe cvt-nvcc-f32-s32                         ok  'cvt.rn.f32.s32 %f, %br;'
+probe cvt-nvcc-f16-f32                         ok  'cvt.rn.f16.f32 %bh, %br;'
+probe cvt-nvcc-f32-f16                         ok  'cvt.f32.f16 %br, %bh;'
+probe cvt-nvcc-sat-f32-f32                     ok  'cvt.sat.f32.f32 %br, %br;'
+probe cvt-float-float-source-register          err 'cvt.rn.f32.s32 %f, %f;'
+probe cvt-float-component-source               ok  'cvt.f64.f32 %fd, %vf.z;'
+probe cvt-float-component-destination          ok  'cvt.rn.f32.s32 %vf.y, %s;'
+probe cvt-float-guard                          ok  '@%p cvt.rn.f32.s32 %f, %s;'
+# PART: a guarded write to a component of a vector register (D1)
+probe cvt-float-guard-component                ok  '@%p cvt.rn.f32.s32 %vf.y, %s;'
+# PART: a guarded write to a component of a vector register (D1)
+probe cvt-float-guard-first-component          ok  '@%p cvt.rzi.u32.f32 %v.x, %f;'
+# PART: `.sat` to a floating-point type with a component of a vector register as destination (D2)
+probe cvt-float-sat-component                  ok  'cvt.sat.f32.f32 %vf.w, %f;'
+probe cvt-float-to-int-sat-component           ok  'cvt.rzi.sat.u32.f32 %v.y, %f;'
+probe cvt-float-b128-destination               ok  'cvt.rn.f32.s32 %q, %s;'
+probe cvt-float-to-int-b128-destination        ok  'cvt.rzi.u64.f64 %q, %fd;'
+probe cvt-float-to-s64-b128-destination        ok  'cvt.rzi.s64.f64 %q, %fd;'
+# PART: a 128-bit register as destination of a signed integer type of less than 64 bits (D3)
+probe cvt-float-to-s32-b128-destination        ok  'cvt.rzi.s32.f32 %q, %f;'
+probe cvt-float-b128-source                    ok  'cvt.rn.f32.s32 %f, %q;'
+probe cvt-ftz-b128-source                      ok  'cvt.rzi.ftz.s32.f32 %s, %q;'
+probe cvt-ftz-b128-source-f64                  err 'cvt.ftz.f64.f32 %fd, %q;'
+probe cvt-ftz-b128-source-s64                  err 'cvt.rzi.ftz.s64.f32 %d, %q;'
+probe cvt-ftz-b128-destination-f32-f64         err 'cvt.rn.ftz.f32.f64 %q, %fd;'
+probe cvt-ftz-f32-f64-wide-destination         err 'cvt.rz.ftz.f32.f64 %bd, %fd;'
+probe cvt-ftz-f32-f64-rn-wide-destination      ok  'cvt.rn.ftz.f32.f64 %bd, %fd;'
+probe cvt-f32-f64-wide-destination             ok  'cvt.rz.f32.f64 %bd, %fd;'
+probe cvt-float-one-operand                    err 'cvt.rn.f32.s32 %f;'
+probe cvt-float-vector                         err 'cvt.rn.f32.s32 %vf, %s;'
+# PART: a form of the lines from the third on, left for a later unit
+probe cvt-relu-f16-f32                         ok  'cvt.rn.relu.f16.f32 %fh, %f;'
+# PART: a form of the lines from the third on, left for a later unit
+probe cvt-satfinite-bf16-f32                   ok  'cvt.rz.satfinite.bf16.f32 %bh, %f;'
+probe cvt-relu-f32-f64                         err 'cvt.rn.relu.f32.f64 %f, %fd;'
+probe cvt-relu-no-source                       err 'cvt.rn.relu.f16.f32 %fh;'
+probe cvt-relu-three-operands                  err 'cvt.rn.relu.f16.f32 %fh, %f, %f;'
+probe cvt-relu-unrounded                       err 'cvt.relu.f16.f32 %fh, %f;'
+probe cvt-relu-ftz                             err 'cvt.rn.ftz.relu.f16.f32 %fh, %f;'
+# STRICTER: the syntax has .relu once
+probe cvt-relu-twice                           ok  'cvt.rn.relu.relu.f16.f32 %fh, %f;'
+probe cvt-f16x2-f32-one-source                 err 'cvt.rn.f16x2.f32 %hx, %f;'
+# PART: a form of the lines from the third on, left for a later unit
+TARGET=sm_100a probe cvt-f16x2-f32-rs                         ok  'cvt.rs.f16x2.f32 %br, %f, %f, %br;'
+probe cvt-f16x2-f32-sat                        err 'cvt.rn.sat.f16x2.f32 %hx, %f, %f;'
+probe cvt-f16x2-f32-unrounded                  err 'cvt.f16x2.f32 %hx, %f, %f;'
+probe cvt-tf32-f32-two-sources                 err 'cvt.rna.tf32.f32 %br, %f, %f;'
+probe cvt-tf32-f32-unrounded                   err 'cvt.tf32.f32 %br, %f;'
+probe cvt-tf32-f16                             err 'cvt.rna.tf32.f16 %br, %fh;'
+# PART: a form of the lines from the third on, left for a later unit
+TARGET=sm_100a probe cvt-e4m3x4-f32-list                      ok  'cvt.rs.satfinite.e4m3x4.f32 %br, {%f, %f, %f, %f}, %br;'
+probe cvt-e4m3x2-f32-without-satfinite         err 'cvt.rn.e4m3x2.f32 %bh, %f, %f;'
+probe cvt-tf32-rna-relu                        err 'cvt.rna.relu.tf32.f32 %br, %f;'
+probe cvt-relu-rp                              err 'cvt.rp.relu.f16.f32 %fh, %f;'
+TARGET=sm_100a probe cvt-f16x2-f32-rs-constant-rbits          err 'cvt.rs.f16x2.f32 %br, %f, %f, 0;'
+probe cvt-f16x2-f32-satfinite-scale            err 'cvt.rn.satfinite.f16x2.f32 %hx, %f, %f, %bh;'
+probe cvt-e4m3x2-f32-scale-without-scaled      err 'cvt.rn.satfinite.e4m3x2.f32 %bh, %f, %f, %b;'
+TARGET=sm_100a probe cvt-e4m3x4-f32-no-list                   err 'cvt.rs.satfinite.e4m3x4.f32 %br, %f, %br;'
+probe cvt-satfinite-f16-f64                    err 'cvt.rn.satfinite.f16.f64 %fh, %fd;'
+# PART: a form of the lines from the third on, left for a later unit
+probe cvt-tf32-f32                             ok  'cvt.rna.tf32.f32 %br, %f;'
+# PART: a form of the lines from the third on, left for a later unit
+probe cvt-f16x2-f32                            ok  'cvt.rn.f16x2.f32 %hx, %f, %f;'
+# PART: a form of the lines from the third on, left for a later unit
+probe cvt-e4m3x2-f32                           ok  'cvt.rn.satfinite.e4m3x2.f32 %bh, %f, %f;'
 
 ## cp.async, commit_group, wait_group, wait_all (9.7.10.28.3); examples in Tests/Instructions/CpAsync.lean
 

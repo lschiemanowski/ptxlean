@@ -285,6 +285,14 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     written to the component, with the others kept, and with the guard false `v.x` keeps its
     value. A scalar destination keeps its value where the guard is false, also where it is the
     source.
+  - `lg2` (9.7.3.20; 2026-12-09, with `ptxas -O0`): `@q lg2.approx.f32 v.y, a` with `q` false
+    leaves the value of `v.x` in `v.y`, for `lg2.approx.f32` and `lg2.approx.ftz.f32` with a
+    `.v2 .f32` register, and in `v.z` and `v.w` of a `.v4 .f32` register; each other
+    component started with a value of its own (`0x11111111` in `v.x`, `0x22222222` in `v.y`,
+    ...), and keeps it (`scripts/probes/lg2.py`). With the guard true the result is written
+    to the component, with the others kept, and with the guard false `v.x` keeps its value.
+    A scalar destination keeps its value where the guard is false, also where it is the
+    source.
   - `ex2` (9.7.3.21; 2026-12-08, with `ptxas -O0`): `@q ex2.approx.f32 v.y, a` with `q` false
     leaves the value of `v.x` in `v.y`, for `ex2.approx.f32` and `ex2.approx.ftz.f32` with a
     `.v2 .f32` register, and in `v.z` and `v.w` of a `.v4 .f32` register; each other
@@ -387,8 +395,21 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     value where the guard is false (registers of the type, also where the register is the
     first source, and with the 32-bit types a register that is also the amount). A `.v4`
     register was not run for `shr`.
+  - `cvta` (2026-12-09, with `ptxas -O0`): `@q cvta.to.global.u64 v.y, a` with `q` false
+    leaves the value of `v.x` in `v.y`, with a `.v2 .u64` register; `v.x` under the same
+    guard keeps its value, and without a guard a component is written as written. Only
+    `cvta.to.global` was run so; a `.v4` register cannot hold an address.
+  - `cvt` (9.7.10.24; between integer types 2026-12-02, with a floating-point type
+    2026-12-09, with `ptxas -O0`): `@q cvt.s16.u16 v.w, h` with `q` false leaves the value of
+    `v.x` in `v.w`; with a floating-point type `@q cvt... v.y, a` and `v.w` the same, for 23
+    forms of every direction (among them `cvt.rn.f32.s32`, `cvt.rzi.s32.f32`,
+    `cvt.rni.u16.f32`, `cvt.rzi.s16.f64`, `cvt.f32.f16`, `cvt.rn.f16.f32`, `cvt.f64.f32`,
+    `cvt.rn.f32.f64`, `cvt.rni.ftz.f32.f32` and nine forms with `.sat`) with `.v2` and `.v4`
+    registers of the type of the destination (`.v2` only for 64 bits). Each component starts
+    with a value of its own. With the guard true the result is written, with the others
+    kept, and with the guard false `v.x` keeps its value.
 - **Not checked.** Other instructions than `mov`, `add` (integer and floating point), `fma`, `sub`, `mul` (integer and floating point), `mad` (integer and floating point), `div` (integer and floating point), `rem`, `abs`, `neg`, `min` and `max` (integer and floating point), `copysign`, `popc`, `clz`, `bfe`, `selp`, `and`, `or`, `xor`, `not`, `cnot`,
-  `lop3`, `shf`, `shl` and `shr`;
+  `lop3`, `shf`, `shl`, `shr`, `cvta` and `cvt`;
   whether the assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
   bytes 4 and 12. Found by `lake exe instrfuzz`, program 0. For `sub`:
@@ -430,9 +451,12 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   cases of the same three names. For floating-point `min`: `scripts/probes/min-float.py`, the cases
   of the same three names (D1 in the `deviates` of `max-float.py`, which it uses). For floating-point `abs`: `scripts/probes/abs-float.py`, the
   cases of the same three names. For `copysign`: `scripts/probes/copysign.py`, the cases of
-  the same three names (D1 in its `deviates`).
+  the same three names (D1 in its `deviates`). For `cvt`: `scripts/probes/cvt.py`, the kernel
+  `v: guard false`, and `scripts/probes/cvt-float.py`, the cases `... to .y of a .v2 under a
+  false guard` and `... to .w of a .v4 under a false guard` (D1 in its `DEVIATES`). For `cvta`:
+  `scripts/probes/cvta.py`, the observation `observed: a guarded component (D1)`.
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add` (integer and floating point), `fma`, `sub` (integer and floating point), integer and floating-point `mul`, integer and floating-point `mad`, `div` (integer and floating point), integer `rem`, `abs` (integer and floating point), `neg` (integer and floating point), `min` and `max` (integer and floating point), `copysign`, `popc`, `clz`, `bfe`, `selp`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl` and `shr` answer
+  guard can have; the decoders of `mov`, `add` (integer and floating point), `fma`, `sub` (integer and floating point), integer and floating-point `mul`, integer and floating-point `mad`, `div` (integer and floating point), integer `rem`, `abs` (integer and floating point), `neg` (integer and floating point), `min` and `max` (integer and floating point), `copysign`, `popc`, `clz`, `bfe`, `selp`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr` and `cvt` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination
@@ -562,6 +586,23 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     `x.y`, `x.z` or `x.w` is clamped (seen for 1.5, 2.5 and -0.25; a component under a guard
     is not defined for D1). With a scalar register as destination every one of these is
     clamped.
+  - `cvt.sat` to a floating-point type (9.7.10.24; 2026-12-09, with `ptxas -O0`; ".sat limits
+    the result to the range [0.0, 1.0]. NaN results are flushed to positive zero"): with a
+    component of a vector register as destination and no guard the result is not limited.
+    `cvt.rn.sat.f32.s32 x.y, a` gives 5 (`0x40a00000`) for 5 and -7 for -7;
+    `cvt.sat.f32.f32 x.y, a` gives 1.5 for 1.5, -0.5 for -0.5 and the NaN `0x7fffffff` for a
+    NaN; `cvt.rn.sat.f16.f32 x.y, a` gives `0x3e00` (1.5), `0xb800` (-0.5) and `0x7fff`;
+    `cvt.sat.f64.f32 x.y, a` gives 2.5 and -0.5. Each is the result of the form without
+    `.sat`. The same with `x.x` of a `.v2` register and `x.w` of a `.v4` register; under a
+    guard that holds the result is limited. A conversion from a floating-point type to an
+    integer type into a component is limited to the range of the destination type, with
+    `.sat` and without, as the Integer Notes say ("clamped to the destination range by
+    default"): `cvt.rzi.s32.f32`, `cvt.rni.s32.f32`, `cvt.rzi.u32.f32`, `cvt.rni.u16.f32`,
+    `cvt.rzi.s16.f64` and, with `.sat`, `cvt.rzi.sat.s32.f32`, `cvt.rzi.sat.u32.f32`,
+    `cvt.rni.sat.u16.f32`, `cvt.rpi.sat.s16.f16`, `cvt.rmi.sat.u64.f64`,
+    `cvt.rni.sat.s64.f32`, `cvt.rzi.sat.u16.f64` and `cvt.rzi.ftz.sat.s32.f32`, each on
+    numbers beyond each end of the range and a NaN, into `.x` and `.y` of a `.v2` and `.w`
+    of a `.v4` register (`.v2` only for 64 bits), with no guard and with one that holds.
 - **Not checked.** Other instructions with `.sat`.
 - **Reproduce.** `scripts/probes/component-writes.ptx`, bytes 28 and 32, and
   `scripts/probes/add-sat-u32.ptx`, bytes 24 to 27. Found by `lake exe instrfuzz`,
@@ -580,11 +621,14 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   `scripts/probes/fma.py`, the cases `fma.rm.sat.f32 ... to .x of a .v2` and the like,
   without a guard (D2 in its `deviates`); found by that probe. For `mad.sat.f32`:
   `scripts/probes/mad-float.py`, the cases `mad.rm.sat.f32 ... to .x of a .v2` and the like,
-  without a guard (D2 in its `deviates`).
+  without a guard (D2 in its `deviates`). For `cvt.sat` to a
+  floating-point type: `scripts/probes/cvt-float.py`, the cases `cvt.rn.sat.f32.s32 ... to .y
+  of a .v2` and the like, without a guard (D2 in its `DEVIATES`); found by that probe.
 - **Core.** Not defined: the decoders of `add` (integer and floating point), of `fma`, of
   floating-point `mad`, of
   `sub` (integer and floating point), of floating-point `mul` and of `cvt` answer `unsupported`, for `.sat` with a
-  component as destination whatever the types, and the decoder of integer `mad` for
+  component as destination whatever the types (for `cvt` but from a floating-point type to
+  an integer type, which the device limits as the section says, and the model defines), and the decoder of integer `mad` for
   `mad.hi.sat.s32` with a component as
   destination, with a guard or without.
 
@@ -609,13 +653,24 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     runs (forty of each, the same day) the upper half was all ones, which is what the
     spec says, with the same kernel and the same input. So the device does not always
     give the same upper half, and the probe accepts both.
+  - `cvt` from a floating-point type (2026-12-09, with `ptxas -O0`): `cvt.rzi.s32.f32` and
+    `cvt.rni.s16.f32` of -2.5 into a `.b128` register give `0xfffffffffffffffe` in the low 64
+    bits and zero above, where the section gives ones above. `cvt.rzi.s64.f64` extends by the
+    sign to 128 bits, and an unsigned or a floating-point destination type (`cvt.rzi.u32.f32`,
+    `cvt.rn.f32.s32`, `cvt.f64.f32`, `cvt.rn.f16.f32`, `cvt.rni.u8.f64`, `cvt.rn.f16.u64`,
+    `cvt.f64.f16`, `cvt.rpi.u64.f32`; `cvt.rzi.s64.f32` by its sign) is extended as the
+    section says; each was run once by the probe, and in random programs.
 - **Not checked.** Other instructions with a wider destination.
 - **Reproduce.** `scripts/probes/wide-load.ptx` (in `scripts/probes/run.sh`). Found by
   `lake exe instrfuzz`, programs 113, 125 and 170. For `cvt`: `scripts/probes/cvt.py`,
   the kernels `q: ...`.
 - **Core.** Not defined: the decoder of `ld` answers `unsupported` for the signed types
   of less than 64 bits, and the decoder of `cvt` for a `.b128` register as destination
-  with any type, because of the program that was not reduced.
+  with any type, because of the program that was not reduced. From a floating-point type the
+  decoder of `cvt` answers `unsupported` for a signed integer type of less than 64 bits only
+  (`Cvt.narrowSigned`); to `.s64`, to an unsigned type and to a floating-point type the
+  device extends as the section says (`scripts/probes/cvt-float.py`, the cases `... to a .b128
+  register`, ten forms), and the model defines them.
 
 ### D4. A constant as the third source of `setp`
 
@@ -1220,6 +1275,38 @@ with the device before the form is defined.
   `testp` (whether a guard holds is not known when a module is decoded). Without a guard
   every form is defined, and the device does what the section says.
 
+### D23. `cvt.rm.ftz.f16.f32` and `cvt.rp.ftz.f16.f32`: a subnormal source is not flushed
+
+- **Spec.** "Modifier .ftz may be specified to flush single-precision subnormal inputs and
+  results to sign-preserving zero. Modifier .ftz can only be specified when either .dtype
+  or .atype is .f32 and applies only to single precision (.f32) inputs and results"
+  (Floating Point Notes of 9.7.10.24). A subnormal `.f32` source is a zero of its sign, and
+  a zero converts to that zero.
+- **Observed** (2026-12-09, with `ptxas -O0`). `cvt.rp.ftz.f16.f32` of `0x00000001`, the
+  smallest subnormal number, gives `0x0001`, the smallest subnormal `.f16` number, where the
+  section gives `+0`; `cvt.rm.ftz.f16.f32` of `0x80000001` gives `0x8001`, where the section
+  gives `-0`; `cvt.rp.ftz.sat.f16.f32` of `0x007fffff` gives `0x0001`. On every one of the
+  probe's 377 sources each of `cvt.rm.ftz.f16.f32`, `cvt.rp.ftz.f16.f32`,
+  `cvt.rp.ftz.sat.f16.f32` and `cvt.rm.ftz.sat.f16.f32` gives what the same form without
+  `.ftz` gives: the source is not flushed. That differs from the section on the positive
+  subnormal sources under `.rp` (with `.sat` and without) and the negative ones under `.rm`,
+  23 of the 46 subnormal sources of each of the three forms, and on no other source. A
+  negative subnormal source under `.rp` and a positive one under `.rm` give a zero of the
+  sign either way, and so does `cvt.rm.ftz.sat.f16.f32`, where `.sat` makes the negative
+  result `+0`. With `.rn` and `.rz` a subnormal `.f32` number, far below half the smallest
+  `.f16` number, is a zero of its sign either way. `.ftz` with the other conversions from
+  `.f32` in the directed modes flushes as the section says (`cvt.{rm,rp}.ftz.bf16.f32`,
+  `cvt.ftz.f64.f32`, `cvt.{rmi,rpi}.ftz` to each integer type: `cvt.rpi.ftz.s32.f32` of
+  `0x00000001` is 0, and 1 without `.ftz`), and so does `.ftz` on an `.f32` result.
+- **Not checked.** Whether the optimizer of the assembler does the same.
+- **Reproduce.** `scripts/probes/cvt-float.py`, the forms of `UNSUPPORTED`: each is compared
+  on all its sources with the form without `.ftz`, and the sources on which it differs from
+  the section with the set the model refuses.
+- **Core.** Not defined: the program of `cvt.rp.ftz{.sat}.f16.f32` with a positive subnormal
+  source and of `cvt.rm.ftz.f16.f32` with a negative one stops as `unsupported`
+  (`Cvt.refused`); every other source of these forms is defined.
+
+
 ## 2. The assembler does not do what the spec says
 
 | | Spec | `ptxas` | Core | Reproduce |
@@ -1417,6 +1504,12 @@ example in Lean, and the core rejects the module:
   kernel as the source (`rsqrt-function`, `rsqrt-f64-function`, `rsqrt-kernel`); and a
   single-precision constant for `rsqrt.approx.f64`, whose 32 bits the device reads extended
   with zeros (`rsqrt-single-constant-f64`; `scripts/probes/rsqrt.py`).
+- `scripts/probes/instructions.sh`, on `lg2` (9.7.3.20): `.approx` twice
+  (`lg2-approx-twice`, `lg2-approx-ftz-approx`); the modifiers in another order than the
+  syntax's, `.approx`, `.ftz`, the type (`lg2-ftz-first`, `lg2-type-first`,
+  `lg2-ftz-after-type`, `lg2-reversed`); `.pred` as a modifier (`lg2-pred-modifier`,
+  `lg2-pred-after-type`); and the name of a device function or of the kernel as the source
+  (`lg2-function`, `lg2-kernel`).
 - `scripts/probes/instructions.sh`, on `ex2` (9.7.3.21): `.approx` twice
   (`ex2-approx-twice`, `ex2-approx-ftz-approx`); the modifiers in another order than the
   syntax's, `.approx`, `.ftz`, the type (`ex2-ftz-first`, `ex2-type-first`,
@@ -1428,6 +1521,21 @@ example in Lean, and the core rejects the module:
   modifier (`tanh-pred-modifier`, `tanh-pred-after-type`); and the name of a device function
   or of the kernel as the source (`tanh-function`, `tanh-kernel`).
 
+- `scripts/probes/instructions.sh`, on `cvt` (9.7.10.24): a conversion between `.f16` and
+  `.bf16` without a rounding modifier, which loses precision either way and for which the
+  Floating Point Notes require one (`cvt-bf16-f16-unrounded`, `cvt-f16-bf16-unrounded`); a
+  rounding modifier in `cvt.f32.bf16` and `cvt.f64.bf16`, where nothing is lost and the
+  Notes make it illegal (`cvt-f32-bf16-rounded`, `cvt-f64-bf16-rounded`; the spec's own
+  example `cvt.f64.bf16.rp` has one); the modifiers of a conversion with a floating-point
+  type in another order than the syntax's (`cvt-float-modifier-after-types`,
+  `cvt-float-rounding-after-ftz`, `cvt-float-ftz-after-sat`; the spec's examples
+  `cvt.f64.bf16.rp`, `cvt.bf16.f16.rz` and `cvt.s8.bf16.rpi` have the rounding modifier last;
+  between two integer types the pilot takes `.sat` after the types, as `ptxas` does);
+  `.sat` twice (`cvt-sat-twice`, `cvt-float-sat-twice`); `.pred` as a modifier
+  (`cvt-pred-modifier`); the address of a variable with an offset as the source
+  (`cvt-variable-offset`, `cvt-float-variable-offset`); the name of a device function as the
+  source (`cvt-function`); and a single-precision constant as the source of a conversion
+  from `.f64` (`cvt-single-constant-f64`).
 - `scripts/probes/gating.py`, on versions: `cp.async` with `.shared::cta` under PTX 7.0
   to 7.7, where "support for sub-qualifier `::cta` introduced in PTX ISA version 7.8"
   (`cp-async-cta`; `ptxas` asks for 7.8 where a load names `.shared::cta`).
@@ -1511,6 +1619,31 @@ reaches a device, so a decoder rejects them too:
   `madf-v13-ftz-no-rounding`: "Feature '.ftz' requires PTX ISA .version 1.4 or later"); the
   section does not say so. `MadFloat.parse` has this rule; it matters only for the forms of
   `sm_1x`, which the model refuses by name anyway;
+- in `cvt` with `.bf16` (9.7.10.24): a register wider than the type, on either side. The
+  Notes say "A source register wider than the specified type may be used, except when the
+  source operand has .bf16" and the same of a destination of `.bf16`; `ptxas` also takes no
+  wider register for the other operand of such a conversion, and for `.u8` and `.s8` none
+  but one of 8 bits (`instructions.sh`, `cvt-bf16-wide-destination` and the four after it).
+  `Cvt.fitOf` has this rule;
+- in `cvt` with `.bf16` as the source, `.sat` to an integer type: the Integer Notes allow
+  `.sat` where saturation is possible and call it redundant for a floating-point source;
+  `ptxas` rejects it with `.bf16` ("Illegal modifier '.sat'"; `cvt-sat-s16-bf16`), as it does
+  `.sat` to `.bf16` and from `.bf16` to `.f32` and `.f64`, which the Floating Point Notes do
+  not allow (".sat ... Applies to .f16, .f32, and .f64 types");
+- in `cvt` between `.f16` and `.bf16`, which have one size, an integer rounding modifier: the
+  Notes give integer rounding to "same-size float-to-float conversions"; `ptxas` takes it
+  only between a type and itself (`cvt-bf16-f16-rni`);
+- in `cvt` with `.ftz` from a floating-point type where one of the types has 64 bits, a
+  `.b128` register as either operand (26 forms: `cvt.ftz.f64.f32`, `cvt.rnd.ftz.f32.f64`,
+  `cvt.irnd.ftz.{s64,u64}.f32`, each with `.sat` and without), and in
+  `cvt.{rz,rm,rp}.ftz{.sat}.f32.f64` a destination register wider than 32 bits: `ptxas`
+  stops with "Arguments mismatch for instruction 'mov'", an instruction the line does not
+  have (`cvt-ftz-b128-source-f64` and the three after it). With `.rn`, and without `.ftz`, the
+  same registers are taken. Found by `lake exe instrfuzz`. `Cvt.assemblerFails` has this rule;
+- the spec's own examples `cvt.f32.s32 f,i` and `cvt.s32.f64 j,r` without a rounding
+  modifier: the Notes require one there, and `ptxas` asks for it ("Rounding modifier
+  required"; `cvt-f32-s32-unrounded`, `cvt-s32-f64-unrounded`), so the examples are what is
+  wrong, and the model follows the Notes and `ptxas`;
 - the comparisons `lo`, `ls`, `hi` and `hs` of `setp` with a signed, bit or floating-point
   type. The spec says they "may be used instead of" `lt`, `le`, `gt`, `ge` "for unsigned
   values" and does not exclude them elsewhere (`instructions.sh`, `setp-lo-s32` and the

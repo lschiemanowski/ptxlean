@@ -136,6 +136,9 @@ def named : List (Feature × Availability) :=
    -- memory
    (weakFeature, [since 6 0 (.atLeast 70)]),
    (genericFeature, [since 2 0 (.atLeast 20)]),
+   (Cvta.feature, [since 2 0 (.atLeast 20)]),
+   (Cvta.constFeature, [since 3 1]),
+   (Cvta.paramFeature, [since 7 7 (.atLeast 70)]),
    (⟨"::cta"⟩, [since 7 8 (.atLeast 30)]),
    (⟨"::cluster"⟩, [since 7 8 (.atLeast 90)]),
    (⟨"::entry"⟩, [since 8 3]),
@@ -158,6 +161,11 @@ def named : List (Feature × Availability) :=
    (Mbarrier.relaxedFeature, [since 8 6 (.atLeast 90)]),
    (Mbarrier.txFeature, [since 8 0 (.atLeast 90)]),
    (Discard.feature, [since 7 4 (.atLeast 80)]),
+   -- conversion
+   (Cvt.bf16FromF32Feature, [since 7 0 (.atLeast 80)]),
+   (Cvt.f32FromBf16Feature, [since 7 1 (.atLeast 80)]),
+   (Cvt.bf16Feature, [since 7 8 (.atLeast 90)]),
+   (Cvt.ftzBf16Feature, [since 7 8 (.atLeast 90)]),
    (Stack.feature, [since 7 3 (.atLeast 52)]),
    (Activemask.feature, [since 6 2 (.atLeast 30)]),
    (Fence.membarFeature, [since 1 4]),
@@ -230,16 +238,38 @@ def listed : List (Feature × Availability) :=
 available nowhere. -/
 def table : FeatureTable := fun f => listed.lookup f
 
+/-- The form of a `cvta` instruction. -/
+def cvta? : Form → Option Cvta.Form
+  | .cvta f => some f
+  | _       => none
+
+/-- The rules of instructions that need the module, not one instruction: a `cvta` that
+breaks one is invalid where it stands (`Cvta.moduleError`). -/
+def moduleRules (lm : LModule Form) : Except Rejected (LModule Form) :=
+  match Cvta.moduleError cvta? lm with
+  | some (fn, pc, why) => .error (.core (.link (.decode fn pc (.invalid why))))
+  | none               => .ok lm
+
 /-- **A module of this instruction set, checked**: it links, every instruction decodes,
-every feature it uses is there under its version and target, and it keeps the rules
-around calls. -/
-def checkModule (m : Module) : Except Rejected (LModule Form) := check table m
+every feature it uses is there under its version and target, it keeps the rules around
+calls, and the rules of instructions that need the module (`moduleRules`). -/
+def checkModule (m : Module) : Except Rejected (LModule Form) :=
+  (check table m).bind moduleRules
 
 /-- A module that passes the check is the module linked with the decoder. Linking alone
 asks nothing of versions and targets: a kernel that is proved about should come with the
 fact that its module passes this check (`Kernels`, `checked`). -/
 theorem link_of_checkModule {m : Module} {lm : LModule Form} (h : checkModule m = .ok lm) :
-    link decoder m = .ok lm := link_of_check h
+    link decoder m = .ok lm := by
+  unfold checkModule at h
+  cases hc : check table m with
+  | error e => rw [hc] at h; cases h
+  | ok lm' =>
+    rw [hc] at h
+    simp only [Except.bind, moduleRules] at h
+    split at h
+    · cases h
+    · cases h; exact link_of_check hc
 
 end Instructions
 
