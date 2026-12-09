@@ -1178,8 +1178,11 @@ with the device before the form is defined.
   `0x89abc86f`. Seen for `.y` of a `.v2` register and `.y`, `.z` and `.w` of a `.v4`
   register, each of type `.u32`, `.s32` and `.b32`, with four starts and lengths and `d` a
   register and a constant, and with `d` in the next component of the same register: 100
-  cases, every one `b`, of which 76 differ from the section (the others have a length of 0
-  or a start beyond the msb). Beside them, as the section says: `c` in `.x` (50 cases),
+  cases, every one `b`, of which 76 differ from the section. The 24 others agree with it
+  because the bits inserted are the bits they replace: all have the start 8 and the length
+  5 (or `0x105`, whose low 8 bits are 5), and the low five bits of `a` (`0x0d`) are bits 8
+  to 12 of `b` (`0x89abcdef`), so `b` is the section's result there too; twelve such cases
+  for each of the two lengths. Beside them, as the section says: `c` in `.x` (50 cases),
   `d` in each component with `c` a register, a constant or in `.x` (144 cases), and
   `bfi.b64` with `c` of 0..255 in each component (132 cases). A component of a
   register of another size (`.v2 .b64`, `.v2 .b16`) is not a `c` or `d` `ptxas` takes, with
@@ -1188,12 +1191,27 @@ with the device before the form is defined.
   and a `.v2 .u32` register `%v` (in either order of the two `mov`), as it does for `bfe`
   (D20); with `.x` written again after `.y` it assembles. The probe, whose kernel is larger,
   assembles. The probe has 44,849 cases in all.
-- **Reading.** The same cause as D20 of `bfe`. For `c` in `.z` of a `.v4 .u32` register the
-  code of `ptxas -O0` takes the start and the length from the zero register
-  (`PRMT R5, RZ, R5, 0x0`, `PRMT R6, RZ, R6, 0x0`) and builds the mask with `BMSK` of
-  length 0, so the result is `b`; with `c` in `.x` it packs the low bytes of `c` and `d`
-  into one register and takes them with `PRMT ... 0x4` and `PRMT ... 0x5`, as for a scalar
-  register.
+- **Reading.** The same cause as D20 of `bfe`, seen in the machine code of `bfi`
+  (`cuobjdump -sass` of a module assembled with `ptxas -O0`). With `c` in `.y` of a
+  `.v4 .u32` register, in `.z` of one, and in `.y` of a `.v2 .u32` register (with `.x`
+  written again after `.y`, so that `ptxas` does not crash), the code loads `a` and `b` and
+  neither `c` nor `d`, and is:
+
+  ```
+  MOV R5, 0x4
+  PRMT R5, RZ, R5, 0x0
+  MOV R6, 0x5
+  PRMT R6, RZ, R6, 0x0
+  BMSK R6, R5, R6
+  SHF.L.U32 R0, R0, R5, RZ
+  LOP3.LUT R4, R0, R6, R4, 0xe2, !PT
+  ```
+
+  The start (`R5`) and the length (`R6`) are bytes of the zero register `RZ`, so both are 0,
+  the mask `BMSK` builds is empty, and the result is `b` (`R4`). With `c` in `.x`, and with
+  scalar registers, the code packs the low bytes of `c` and `d` into one register
+  (`SHF.L.U32 R4, R4, 0x8, RZ`; `LOP3.LUT R7, R4, 0xff00, R7, 0xe2, !PT`) and takes them with
+  `PRMT R4, RZ, 0x4, R7` and `PRMT R7, RZ, 0x5, R7` before `BMSK`.
 - **Not checked.** `c` in a component together with `d` in another vector register.
 - **Reproduce.** `scripts/probes/bfi.py`, the cases listed under D26 in its `DEVIATES`
   (`... in component .y of a .v2 ...`), at `-O0` and `-O3`; the probe checks every one of the
@@ -1217,7 +1235,7 @@ with the device before the form is defined.
   `a` and `b` as above) with such a `P` and `N` is what the block gives with the length
   `N mod 32`, and 595 of them differ from the section. Not affected: `P` = 0, 8, 16, 24 and
   from 31 on, lengths below 32, a start and a length in registers, and `bfi.b64`. With
-  `ptxas -O0` the 595 cases give the section's result; they are among the 44,435 cases of
+  `ptxas -O0` the 595 cases give the section's result; they are among the 44,584 cases of
   the probe that give it there, of 44,849.
 - **Not checked.** Other optimization levels than `-O3`; lengths above 70 with constants;
   a constant start with a length in a register; the machine code.
