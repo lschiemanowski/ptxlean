@@ -314,6 +314,16 @@ example : (among false 0x00000003 [0xc3136a40, 0xff800000],
     among true 0x007fffff [0xff800000, 0xc2fc0000])
   = ([true, false], [true, false], [true, false]) := by decide +kernel
 
+-- `.ftz`: the input is flushed, then the table. On either side of the smallest normal number
+--   of either sign: the largest subnormal number gives `-Inf` through `+0`, and its negative
+--   `-Inf` through `-0`; `2^-126` is not flushed and gives `-126` within the bound, and
+--   `-2^-126` is a negative number and gives a NaN, not `-Inf`.
+example : (among true 0x007fffff [0xff800000, 0xc2fc0000, 0x7fffffff],
+    among true 0x00800000 [0xc2fc0000, 0xff800000],
+    among true 0x807fffff [0xff800000, 0x7fffffff],
+    among true 0x80800000 [0x7fffffff, 0xff800000])
+  = ([true, false, false], [true, false], [true, false], [true, false]) := by decide +kernel
+
 /-! ### The parts of `allowed` -/
 
 open PTX.Instructions in

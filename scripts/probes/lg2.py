@@ -494,6 +494,7 @@ def main():
     special = {f: {"zero": 0, "subnormal": 0} for f in (False, True)}
     if not record:
         fail = check_reference()
+        print(f"ok    {len(OPS)} operands, each with both forms; {len(CASES)} cases in all")
     for k, (d, others) in observe(opt=opt):
         n, want = name(k), spec(k)
         if n in seen:

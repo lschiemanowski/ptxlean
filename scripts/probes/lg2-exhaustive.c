@@ -5,7 +5,9 @@
 //
 //   the table of the section for the special operands (-Inf and a negative number give a
 //   NaN, a zero gives -Inf, +Inf gives +Inf, a NaN a NaN); a negative subnormal number
-//   without `.ftz` is a negative number, and gives a NaN. For a positive number x, with
+//   without `.ftz` is a negative number, and gives a NaN; with `.ftz` the operand is flushed
+//   first and the table applied to the zero: a subnormal operand of either sign gives -Inf.
+//   The negative subnormal operands are counted as a class of their own. For a positive number x, with
 //   y = log2 x and B = 2^-22 if 0.5 < x < 2 (the absolute bound) and B = 2^-22 * |y|
 //   otherwise (the relative bound): a number r with |r - y| <= B, and a zero of either sign
 //   where |y| <= B. With `.ftz` a subnormal operand is a zero of its sign, no result is
@@ -33,20 +35,22 @@
 // status 0 if every result is allowed.
 //
 // Observed on an RTX 5090 (target sm_120, PTX ISA 9.2, CUDA 13.2, `ptxas -O0`), 2026-12-09, in
-// 27 s: every result is allowed. What it printed:
+// 52 s: every result is allowed. What it printed:
 //
 //   lg2.approx.f32:
 //     in (0.5, 2), absolute bound: 16777215 operands, 16777215 allowed, 0 NOT ALLOWED; zero results 1, subnormal results 0; largest error 0.902732 of the bound (a=3f075fff, result=bf6b4f8a)
 //     normal, at most 0.5, relative bound: 1048576001 operands, 1048576001 allowed, 0 NOT ALLOWED; zero results 0, subnormal results 0; largest error 0.961525 of the bound (a=3ef3ffde, result=bf88ddb1)
 //     normal, at least 2, relative bound: 1065353216 operands, 1065353216 allowed, 0 NOT ALLOWED; zero results 0, subnormal results 0; largest error 0.637599 of the bound (a=40028060, result=3f8392f3)
 //     subnormal (without .ftz), relative bound: 8388607 operands, 8388607 allowed, 0 NOT ALLOWED; zero results 0, subnormal results 0; largest error 0.502897 of the bound (a=001e7e33, result=c30011d0)
-//     special: a zero, an infinity, a NaN, a negative number: 2155872257 operands, 2155872257 allowed, 0 NOT ALLOWED; zero results 0, subnormal results 0
+//     negative subnormal, as the operand was before `.ftz` (a NaN without it, -Inf with it): 8388607 operands, 8388607 allowed, 0 NOT ALLOWED; zero results 0, subnormal results 0
+//     special: a zero, an infinity, a NaN, a negative normal number, and with .ftz a positive subnormal one: 2147483650 operands, 2147483650 allowed, 0 NOT ALLOWED; zero results 0, subnormal results 0
 //     NaN results other than 0x7fffffff: 0; infinite results: 3
 //   lg2.approx.ftz.f32:
 //     in (0.5, 2), absolute bound: 16777215 operands, 16777215 allowed, 0 NOT ALLOWED; zero results 1, subnormal results 0; largest error 0.902732 of the bound (a=3f075fff, result=bf6b4f8a)
 //     normal, at most 0.5, relative bound: 1048576001 operands, 1048576001 allowed, 0 NOT ALLOWED; zero results 0, subnormal results 0; largest error 0.961525 of the bound (a=3ef3ffde, result=bf88ddb1)
 //     normal, at least 2, relative bound: 1065353216 operands, 1065353216 allowed, 0 NOT ALLOWED; zero results 0, subnormal results 0; largest error 0.637599 of the bound (a=40028060, result=3f8392f3)
-//     special: a zero, an infinity, a NaN, a negative number: 2164260864 operands, 2164260864 allowed, 0 NOT ALLOWED; zero results 0, subnormal results 0
+//     negative subnormal, as the operand was before `.ftz` (a NaN without it, -Inf with it): 8388607 operands, 8388607 allowed, 0 NOT ALLOWED; zero results 0, subnormal results 0
+//     special: a zero, an infinity, a NaN, a negative normal number, and with .ftz a positive subnormal one: 2155872257 operands, 2155872257 allowed, 0 NOT ALLOWED; zero results 0, subnormal results 0
 //     NaN results other than 0x7fffffff: 0; infinite results: 16777217
 //   comparisons decided with log2q: 0; undecided even there: 0
 //
@@ -126,11 +130,12 @@ static int allowed_pos(float x, double ld, uint32_t r, int ftz) {
 }
 
 // The classes of an operand (after `.ftz`) the counts are kept by.
-enum { C_IN, C_LOW, C_HIGH, C_SUB, C_SPECIAL, NCLASS };
+enum { C_IN, C_LOW, C_HIGH, C_SUB, C_NEGSUB, C_SPECIAL, NCLASS };
 static const char *cname[NCLASS] = {
   "in (0.5, 2), absolute bound", "normal, at most 0.5, relative bound",
   "normal, at least 2, relative bound", "subnormal (without .ftz), relative bound",
-  "special: a zero, an infinity, a NaN, a negative number"};
+  "negative subnormal, as the operand was before `.ftz` (a NaN without it, -Inf with it)",
+  "special: a zero, an infinity, a NaN, a negative normal number, and with .ftz a positive subnormal one"};
 
 // Assemble the module with `ptxas -O0` and read the image.
 static void *assemble(void) {
@@ -186,10 +191,14 @@ int main(void) {
         #pragma omp for schedule(static)
         for (size_t i = 0; i < chunk; i++) {
           uint32_t a = b + (uint32_t)i, r = buf[2 * i + ftz];
+          int negsub = is_sub(a) && (a >> 31);
           if (ftz && is_sub(a)) a &= 0x80000000u;
           float x = f_of(a);
           int cls, good;
-          if (is_nan(a) || (a >> 31 && !is_zero(a))) { cls = C_SPECIAL; good = is_nan(r); }
+          // A negative subnormal operand: without `.ftz` a negative number (a NaN); with it
+          // flushed to -0 first, and then the table (-Inf).
+          if (negsub) { cls = C_NEGSUB; good = ftz ? r == 0xff800000u : is_nan(r); }
+          else if (is_nan(a) || (a >> 31 && !is_zero(a))) { cls = C_SPECIAL; good = is_nan(r); }
           else if (is_zero(a)) { cls = C_SPECIAL; good = r == 0xff800000u; }
           else if (is_inf(a)) { cls = C_SPECIAL; good = r == 0x7f800000u; }
           else {
@@ -242,7 +251,7 @@ int main(void) {
       printf("  %s: %llu operands, %llu allowed, %llu NOT ALLOWED; zero results %llu, subnormal results %llu",
              cname[c], (unsigned long long)total[ftz][c], (unsigned long long)ok[ftz][c],
              (unsigned long long)bad[ftz][c], (unsigned long long)zeros[ftz][c], (unsigned long long)subs[ftz][c]);
-      if (c != C_SPECIAL)
+      if (c != C_SPECIAL && c != C_NEGSUB)
         printf("; largest error %.6f of the bound (a=%08x, result=%08x)", worst[ftz][c], worst_a[ftz][c], worst_r[ftz][c]);
       printf("\n");
       notok += bad[ftz][c];

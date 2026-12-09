@@ -34,9 +34,13 @@ the section, and "The maximum absolute error is 2^-22 when the input operand is 
 
 * **the table of the section** for the special operands is part of the definition, exactly:
   `-Inf` and a negative number give a NaN, `-0.0` and `+0.0` give `-Inf`, `+Inf` gives
-  `+Inf`, a NaN gives a NaN (which NaN is the oracle's). The table says "-normal"; a negative
-  subnormal number without `.ftz` is read as the negative number it is, whose `log2` is no
-  real number: a NaN. The device agrees (`scripts/probes/lg2.py`; all 2^32 operands).
+  `+Inf`, a NaN gives a NaN (which NaN is the oracle's).
+* **a negative subnormal operand without `.ftz`** gives a NaN (any NaN the oracle picks).
+  This is a reading, not the table: the table has "-normal" only, and the semantics line
+  `d = log(a) / log(2)` has no value for a negative number. The device gives a NaN
+  (`0x7fffffff`) for each of the 8,388,607 negative subnormal operands
+  (`scripts/probes/lg2-exhaustive.c`), and the probe records three of them
+  (`0x80000001`, `0x80400000`, `0x807fffff`, in `Tests/Instructions/Lg2Vectors.lean`).
 * **for a positive number `x`**, a result `r` with `|r - y| ≤ 2^-22` for some `y` in the
   enclosure of `log2 x` where `0.5 < x < 2`, and with `|r - y| ≤ 2^-22 · |y|` for some such
   `y` otherwise (`reach`: the set is the interval from `lo - 2^-22` to `hi + 2^-22`, and from
@@ -83,15 +87,24 @@ bound, and is not made separately.
   format on either side of 127, at `2^-149` two on either side of -149.
 * a subnormal operand without `.ftz` is a positive number like any other, outside the range,
   with the relative bound.
-* a subnormal result: only where the interval reaches zero, which is next to `x = 1` (where
-  `|log2 x| ≤ 2^-22`); it is allowed there without `.ftz`. The device gives none: on all
-  2^32 operands its only zero results are at `x = 1`, and no result is subnormal.
+* a subnormal result: the bound inside the range is absolute, so where `log2 x` is within
+  `2^-22` of zero, next to `x = 1`, the text allows results down to zero and of either sign,
+  subnormal numbers among them. Without `.ftz` the model allows them there, of either sign;
+  with `.ftz` it allows no subnormal result, and in its place a zero of the sign the
+  subnormal number has (`flushedIn`). This is what the text allows, not what the device
+  does: on all 2^32 operands the device gives no subnormal result in either form (counted by
+  `scripts/probes/lg2-exhaustive.c`, 0 and 0), and its only zero result is `+0` at
+  `x = 1`. So the model allows more than the device gives there, which is the safe side.
 
-**`.ftz`** "flushes subnormal inputs and results to sign-preserving zero": a subnormal
-operand is a zero of its sign, and the table gives `-Inf`, also for a negative subnormal one
-(`-0.0` gives `-Inf`; the device gives `-Inf` for both signs); no result is subnormal, and a
-zero of a sign is a result where a subnormal number of that sign, or zero, would be one
-(`flushedIn`). The text does not say whether a result is flushed before or after the bound is
+**`.ftz`** "flushes subnormal inputs and results to sign-preserving zero". The order is:
+flush the input, then the table. A subnormal operand is a zero of its sign, and the table
+gives `-Inf` for either zero: so a positive subnormal operand gives `-Inf` through `+0.0`, and
+a negative one `-Inf` through `-0.0` (and not the NaN it gives without `.ftz`). The device
+gives `-Inf` for every subnormal operand of either sign with `.ftz`
+(`scripts/probes/lg2-exhaustive.c`); the smallest normal numbers of either sign are not
+flushed (`2^-126` gives `-126` within the bound, `-2^-126` a NaN). No result is subnormal,
+and a zero of a sign is a result where a subnormal number of that sign, or zero, would be
+one (`flushedIn`). The text does not say whether a result is flushed before or after the bound is
 applied; the model flushes the allowed results, as the group does for `rcp` and `ex2`.
 
 The instruction always asks the oracle, also where one result is allowed. A statement about
@@ -104,8 +117,10 @@ precision, with `log2q` in 128-bit floating point near the edge of the bound) ev
 allowed. The largest error, in units of the bound of the range, is 0.9027 in `(0.5, 2)` (at
 `x = 0x3f075fff`, absolute), 0.9615 for normal `x ≤ 0.5` (at `0x3ef3ffde`, relative), 0.6376
 for `x ≥ 2` (at `0x40028060`) and 0.5029 for subnormal `x` without `.ftz` (at `0x001e7e33`),
-the same with `.ftz` for normal operands. The only zero result is `+0` at `x = 1`; no result
-is subnormal; every NaN result is `0x7fffffff`; the infinite results are those of the table.
+the same with `.ftz` for normal operands. Every negative subnormal operand gives
+`0x7fffffff` without `.ftz` and `-Inf` with it. The only zero result is `+0` at `x = 1`; no
+result is subnormal, in either form; every NaN result is `0x7fffffff`; the infinite results
+are those of the table, and with `.ftz` those of the subnormal operands.
 The probe's operands give the same largest errors. The model does not have the device's
 function: another device may have another.
 
