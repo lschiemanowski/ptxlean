@@ -1,0 +1,5 @@
+# Marks for the sweep of 9.7.3.10, floating-point neg (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+STRICTER	^neg\.(\S+\.)?f(32|64)\.(\S+\.)?ftz[. ]	ptxas accepts .ftz after the type; the syntax of 9.7.3.10 has it before the type (neg{.ftz}.f32), and the order of the syntax is followed (negf-ftz-after-type)
+STRICTER	^neg\.(\S*\.)?pred[. ]	ptxas accepts .pred as a modifier of neg, before the type or after it; the syntax of 9.7.3.10 has no modifier but .ftz and the type (negf-pred-modifier, negf-pred-after, negf-ftz-pred)
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as the source of floating-point neg; the spec has a function name as an operand of call and of mov only (6.4.4) (negf-function, negf-kernel)
+STRICTER	^neg\.f64 .*\b0f[0-9a-f]{8}[,;]	ptxas accepts a single-precision constant (0f) as the source of neg.f64; such values "retain their exact 32-bit single-precision value", and only a 64-bit constant "is converted to the appropriate floating-point size" (4.5.2); the device reads its 32 bits extended with zeros (scripts/probes/neg-float.py) (negf-single-constant-f64)

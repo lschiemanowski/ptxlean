@@ -3768,6 +3768,23 @@ is given a second time for the real number a value stands for.
   later instruction reads the destination as the number it holds.
 - The first use on a kernel is the dot product (9.4), through the value of `fma` and not
   through the laws of steps.
+- **Results that are not rational: computed enclosures** (2026-12-08, decided with the
+  user). The spec bounds `ex2`, `tanh`, `lg2`, `sin` and `cos` against a real function
+  whose values are not rational, and the instruction library has no real numbers. Such an
+  instruction computes, in exact integer arithmetic, a narrow rational interval that
+  contains the exact value (`PTXLean/Instructions/Enclosure.lean`, written by the unit of
+  `ex2`; a later unit of the group extends it), and allows a result if it is within the
+  bound of the spec of some point of the interval. Where the interval is not a point this
+  allows slightly more than the spec, the safe side. The other way was considered and not
+  taken: the instruction allows what is near "some value" that is not computed, and the
+  bound is a hypothesis in this library. The enclosure keeps what every unit has: the
+  model can be evaluated, recorded device results are checked by the kernel, and the
+  random programs test a device result for membership. **Owed here:** the proof that an
+  enclosure contains the real value (`Enclosure.lean` states it for each function); until
+  it is there, the enclosures are checked against high-precision references in the tests
+  and probes, and a theorem over the reals about such an instruction has that containment
+  as a hypothesis. `sqrt` and `rsqrt` need none of this: their bounds are rewritten
+  exactly with squares.
 
 ### 9.4 `Kernels`: theorems about programs
 
@@ -4558,3 +4575,4 @@ All on 2026-11-16.
 | A unit is merged on the merge pass the merger runs on its tree, brought up to date with `main`: the gates of the unit and the full check once, on one build (2026-12-07; protocol version 4). CI runs on pushes to `main` only and no merge waits for it: it checks a part of what the gate checks, on another machine. The pull request stays, as the record of the unit. Before, each unit waited 40 minutes for CI and was built and checked a second time after the merge | 8.3 |
 | A file that the first unit of a group writes for the group is named under `shares` in its manifest, and later units may change it, with the change listed by the gate for the merger and the reviewer (2026-12-07; protocol version 5). The sweep's operands include what `ptxas` was seen to take as a value against the spec: the complement of a predicate, the names of a device function and of the kernel, and a variable with an offset | 8.3 |
 | From the unit of `not` (9.7.9.4) on, units are implemented by Claude Opus 5.5 and no longer by Fable 5.2 (2026-12-07, decided with the user, who expects to run out of Fable credits at the pace of the loop): its first unit passed the gate on the first run and the review found no wrong meaning, as with the Fable units; its report on the protocol was thinner. The reviewer and the merger are unchanged. To be looked at again with the first unit of a harder family | 8.3 |
+| An instruction whose exact result is not rational (`ex2`, `tanh`, `lg2`, `sin`, `cos`) states the bound of the spec through a computed rational enclosure of the exact value in the instruction library (`PTXLean/Instructions/Enclosure.lean`), not through a hypothesis over the reals (2026-12-08, decided with the user). It allows slightly more than the spec. The proof that an enclosure contains the real value is owed in `PTXLean.Reals` | 8.3, 9.3 |

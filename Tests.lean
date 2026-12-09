@@ -43,6 +43,8 @@ import Tests.Instructions.MinInt
 import Tests.Instructions.MinIntVectors
 import Tests.Instructions.MaxInt
 import Tests.Instructions.MaxIntVectors
+import Tests.Instructions.MinFloat
+import Tests.Instructions.MinFloatVectors
 import Tests.Instructions.MaxFloat
 import Tests.Instructions.MaxFloatVectors
 import Tests.Instructions.Popc
@@ -79,6 +81,8 @@ import Tests.Instructions.Activemask
 import Tests.Instructions.Discard
 import Tests.Instructions.Stack
 import Tests.Instructions.Szext
+import Tests.Instructions.CopySign
+import Tests.Instructions.CopySignVectors
 import Tests.Instructions.Vote
 import Tests.Instructions.Gating
 import Tests.Instructions.SubcLaw
@@ -94,6 +98,7 @@ import Tests.Instructions.SubFloatVectors
 import Tests.Instructions.AddHalf
 import Tests.Instructions.AddMixed
 import Tests.Instructions.Rcp
+import Tests.Instructions.RcpResults
 import Tests.Instructions.Mul
 import Tests.Instructions.MulFloatVectors
 import Tests.Instructions.MulHalf
@@ -112,6 +117,8 @@ import Tests.Instructions.Fma
 import Tests.Instructions.FmaVectors
 import Tests.Instructions.FmaGpu
 import Tests.Instructions.FmaResults
+import Tests.Instructions.MadFloat
+import Tests.Instructions.MadFloatVectors
 import Tests.Instructions.AddVectors
 import Tests.Instructions.AddGpu
 import Tests.Instructions.AddHalfVectors
@@ -120,8 +127,16 @@ import Tests.Instructions.AddMixedVectors
 import Tests.Instructions.AddMixedGpu
 import Tests.Instructions.RcpVectors
 import Tests.Instructions.RcpGpu
+import Tests.Instructions.AbsFloat
+import Tests.Instructions.AbsFloatVectors
 import Tests.Instructions.Sqrt
+import Tests.Instructions.Rsqrt
 import Tests.Instructions.SqrtVectors
+import Tests.Instructions.Testp
+import Tests.Instructions.TestpVectors
+import Tests.Instructions.RsqrtVectors
+import Tests.Instructions.NegFloat
+import Tests.Instructions.NegFloatVectors
 import Tests.Instructions.Ex2
 import Tests.Instructions.Ex2Enclosure
 import Tests.Instructions.Ex2Vectors
