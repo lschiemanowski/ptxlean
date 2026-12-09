@@ -446,6 +446,9 @@ example : verdict (ins "cvt" ["rzi", "u16", "bf16"] [.atom (.ident "%h"), .atom 
 -- cvt-kernel (ptxas: )
 example : verdict (ins "cvt" ["rn", "f32", "s32"] [.atom (.ident "%f"), .atom (.ident "k")])
     = .invalid := by decide +kernel
+-- cvt-kernel-bf16: STRICTER: the name of a kernel is an operand of `mov` (6.4.4)
+example : verdict (ins "cvt" ["rzi", "u16", "bf16"] [.atom (.ident "%h"), .atom (.ident "k")])
+    = .invalid := by decide +kernel
 -- cvt-single-constant-f64: STRICTER: a single-precision constant keeps its 32 bits (4.5.2)
 example : verdict (ins "cvt" ["rzi", "s32", "f64"] [.atom (.ident "%s"), .atom (.imm (.f32Bits 0x3f800000))])
     = .invalid := by decide +kernel
@@ -478,6 +481,9 @@ example : verdict (ins "cvt" ["f32", "f16"] [.atom (.ident "%f"), .atom (.imm (.
     = .invalid := by decide +kernel
 -- cvt-f16-decimal-constant (ptxas: Arguments mismatch for instruction 'cvt')
 example : verdict (ins "cvt" ["f32", "f16"] [.atom (.ident "%f"), .atom (.imm (.float 1.0))])
+    = .invalid := by decide +kernel
+-- cvt-f16-integer-constant (ptxas: Arguments mismatch for instruction 'cvt')
+example : verdict (ins "cvt" ["f32", "f16"] [.atom (.ident "%f"), .atom (.imm (.int 1))])
     = .invalid := by decide +kernel
 -- cvt-f16-double-constant (ptxas: Arguments mismatch for instruction 'cvt')
 example : verdict (ins "cvt" ["rzi", "s32", "f16"] [.atom (.ident "%s"), .atom (.imm (.f64Bits 0x3ff0000000000000))])
@@ -632,6 +638,24 @@ example : verdict (ins "cvt" ["rna", "tf32", "f16"] [.atom (.ident "%br"), .atom
 -- cvt-e4m3x4-f32-list (on sm_100a): PART: a form of the lines from the third on, left for a later unit
 example : verdict (ins "cvt" ["rs", "satfinite", "e4m3x4", "f32"] [.atom (.ident "%br"), .braces [(.ident "%f"), (.ident "%f"), (.ident "%f"), (.ident "%f")], .atom (.ident "%br")])
     = .undefined := by decide +kernel
+-- cvt-e4m3x2-f32-without-satfinite (ptxas: '.satfinite' modifier required for instruction 'cvt' with destination type '.e4m3x2')
+example : verdict (ins "cvt" ["rn", "e4m3x2", "f32"] [.atom (.ident "%bh"), .atom (.ident "%f"), .atom (.ident "%f")])
+    = .invalid := by decide +kernel
+-- cvt-tf32-rna-relu (ptxas: Modifier '.relu' cannot be combined with modifier '.rna')
+example : verdict (ins "cvt" ["rna", "relu", "tf32", "f32"] [.atom (.ident "%br"), .atom (.ident "%f")])
+    = .invalid := by decide +kernel
+-- cvt-relu-rp (ptxas: Illegal rounding modifier for instruction 'cvt')
+example : verdict (ins "cvt" ["rp", "relu", "f16", "f32"] [.atom (.ident "%fh"), .atom (.ident "%f")])
+    = .invalid := by decide +kernel
+-- cvt-f16x2-f32-rs-constant-rbits (on sm_100a) (ptxas: Arguments mismatch for instruction 'cvt')
+example : verdict (ins "cvt" ["rs", "f16x2", "f32"] [.atom (.ident "%br"), .atom (.ident "%f"), .atom (.ident "%f"), .atom (.imm (.int 0))])
+    = .invalid := by decide +kernel
+-- cvt-f16x2-f32-satfinite-scale (ptxas: Arguments mismatch for instruction 'cvt')
+example : verdict (ins "cvt" ["rn", "satfinite", "f16x2", "f32"] [.atom (.ident "%hx"), .atom (.ident "%f"), .atom (.ident "%f"), .atom (.ident "%bh")])
+    = .invalid := by decide +kernel
+-- cvt-e4m3x2-f32-scale-without-scaled (ptxas: Arguments mismatch for instruction 'cvt')
+example : verdict (ins "cvt" ["rn", "satfinite", "e4m3x2", "f32"] [.atom (.ident "%bh"), .atom (.ident "%f"), .atom (.ident "%f"), .atom (.ident "%b")])
+    = .invalid := by decide +kernel
 -- cvt-e4m3x4-f32-no-list (on sm_100a) (ptxas: Arguments mismatch for instruction 'cvt')
 example : verdict (ins "cvt" ["rs", "satfinite", "e4m3x4", "f32"] [.atom (.ident "%br"), .atom (.ident "%f"), .atom (.ident "%br")])
     = .invalid := by decide +kernel

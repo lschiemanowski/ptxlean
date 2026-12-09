@@ -10,8 +10,9 @@ without `.ftz` and `.sat`, with either and with both), 5,760 instructions in all
 types (`.b16` for `.bf16`), and the model's decoder (`.lake/build/bin/sweepmodel`) what it
 says, and compares. No GPU.
 
-They agree on every instruction but those where the model is stricter than `ptxas` on
-purpose (`STRICTER`, `units/9.7.10.24.marks`), which are listed in `STRICTER` here and must be
+The verdicts are compared apart: an instruction `ptxas` takes must be defined by the model
+(`ok`; none of these is refused by name), one it rejects invalid. They agree on every
+instruction but those where the model is stricter than `ptxas` on purpose (`STRICTER`, `units/9.7.10.24.marks`), which are listed in `STRICTER` here and must be
 exactly the instructions where they differ:
 
 * `cvt.bf16.f16` and `cvt.f16.bf16` without a rounding modifier: precision is lost either
@@ -67,10 +68,18 @@ def main():
     fail = 0
     by_pair = {}
     for (key, _), m, p in zip(rows, model, ptxas):
-        takes = m[0] in ("ok", "unsupported")
+        # The three verdicts apart: every instruction here is of the first two lines, with
+        # registers of its types, so what is PTX must be defined (`ok`), not refused by name.
+        takes = m[0] == "ok"
         ptx = p is None
+        if m[0] not in ("ok", "invalid"):
+            st_bad = f"{m[2]}: the model says {m[0]} ({m[1]}), where only defined or invalid is expected"
+        else:
+            st_bad = None
         d, a, rnd, ftz, sat = key
         st = by_pair.setdefault((d, a), {"agree": 0, "strict": 0, "taken": 0, "bad": []})
+        if st_bad:
+            st["bad"].append(st_bad)
         if ptx == takes:
             st["agree"] += 1
             st["taken"] += takes
@@ -91,7 +100,8 @@ def main():
         else:
             extra = f", and the model is stricter on {st['strict']} (STRICTER)" if st["strict"] else ""
             print(f"ok    cvt.{d}.{a}: ptxas and the model agree on {st['agree']} of {len(ROUNDINGS) * len(EXTRAS)}"
-                  f" combinations of modifiers, {st['taken']} taken{extra}")
+                  f" combinations of modifiers: {st['taken']} taken by ptxas and defined by the model, the"
+                  f" others invalid for both{extra}")
     print(f"{'ok' if not fail else 'FAIL'}    {len(rows)} instructions: {total['agree']} agree, "
           f"{total['strict']} STRICTER")
     return fail

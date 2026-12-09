@@ -18,10 +18,11 @@ cvt{.frnd}{.ftz}{.sat}.dtype.atype         d, a;  // fp rounding
 `.rs`, `.relu`, `.satfinite`, `.pzo`, the 8-, 6- and 4-bit formats, `.ue8m0x2`, `.s2f6x2`,
 `.ue5m3x2`, `.scaled`) are left for a later unit (`docs/instructions.md`). A well-formed
 instruction of those lines decodes as `unsupported`, with a reason that says so; one that is
-not well formed as `invalid` (`laterWellFormed`: a pair of types the lines have, one rounding
-modifier of theirs, no other modifier than `.relu`, `.satfinite`, `.pzo` and `.scaled`, and
-the operands its line asks for). `.f16.f32` and `.bf16.f32` with `.relu`, `.satfinite` or
-`.pzo` are of those lines too.
+not well formed as `invalid` (`laterWellFormed`, by the line it belongs to: `laterLines` has
+one entry for each line, with its types, its rounding modifiers, the modifiers it requires and
+allows, and its operands). The order of the modifiers and the types of the registers are not
+checked there. `.f16.f32` and `.bf16.f32` with `.relu`, `.satfinite` or `.pzo` are of those
+lines too.
 
 | Form | | How it was checked |
 |---|---|---|
@@ -30,7 +31,7 @@ the operands its line asks for). `.f16.f32` and `.bf16.f32` with `.relu`, `.satf
 | an integer to a floating-point number: `cvt.frnd{.ftz}{.sat}.float.int` (288 forms) | defined (`value`) | the same; `Tests/Instructions/CvtFromIntVectors.lean` |
 | between floating-point types: a widening and the same type without a rounding modifier, a narrowing and between `.f16` and `.bf16` with `.frnd`, the same type with `.irnd` (118 forms) | defined (`value`) | the same; `Tests/Instructions/CvtFloatVectors.lean` |
 | `cvt.rp.ftz{.sat}.f16.f32` with a positive subnormal source, `cvt.rm.ftz.f16.f32` with a negative one | **refused** at execution (`refused`, `unsupported`): the device does not flush the source and gives the smallest subnormal `.f16` number of that sign, where the section gives a zero (`docs/deviations.md`, D23). Every other source of these forms is defined | the probe: on all its sources the three forms give what the form without `.ftz` gives, which differs from the section on exactly the refused ones; kernel-checked examples on both sides in `Tests/Instructions/Cvt.lean` |
-| sources: registers of the type, of the bit-size type of its size and wider (not with `.bf16`), components of a vector register, `.b128` registers, constants (`0f`, `0d`, decimal, and integers for an integer type) | defined | the probe; random programs |
+| sources: registers of the type, of the bit-size type of its size and wider (not with `.bf16`), components of a vector register, `.b128` registers, constants (`0f`, `0d`, decimal, and integers for an integer type) | defined | the probe (a `.b128` source in three forms); random programs |
 | destinations: registers of the type, of the bit-size type and wider (not with `.bf16`), a component of a vector register without a guard; with `.sat` only from a floating-point to an integer type | defined | the probe, at each end of the range and with a NaN: a conversion from a floating-point to an integer type into a component is limited as the section says, with `.sat` (eight forms) and without (five), so D2 is about `.sat` between integer types and `.sat` to a floating-point type; random programs |
 | a guard, with a register as destination | defined (the guard is the core's) | the probe, a guard that holds and one that does not, also with the source as destination; random programs |
 | a component of a vector register as destination under a guard | **refused**: the device writes the first component into the others where the guard does not hold (D1) | the probe, 23 forms |
@@ -40,17 +41,18 @@ the operands its line asks for). `.f16.f32` and `.bf16.f32` with `.relu`, `.satf
 | the modifiers that do not go with the types (`misfit`, below) | invalid | `ptxas`, on every pair of types and every class of modifiers (`scripts/probes/instructions.sh`, the sweep) |
 | the modifiers in another order than the syntax's; `.sat` twice; `.pred` as a modifier; `g+4`, the name of a function, a `0f` constant for `.f64` as the source; `.bf16.f16` and `.f16.bf16` without `.frnd`; `.frnd` in `.f32.bf16` and `.f64.bf16` | invalid (`STRICTER`) | `ptxas` accepts them (`units/9.7.10.24.marks`) |
 | where `ptxas` is narrower than the text: a wider register with `.bf16` on either side, `.sat` with `.bf16`, `.irnd` between `.f16` and `.bf16`, a special register as the source, `.ftz` with a 64-bit type and a `.b128` register, `cvt.{rz,rm,rp}.ftz.f32.f64` into a register of more than 32 bits | invalid | `ptxas` rejects them (`docs/deviations.md`, section 4) |
-| a constant as the source of `.f16` or `.bf16` (`0f`, `0d`, decimal or integer) | invalid: the core reads no constant as `.f16` or `.bf16` (`Const.toBits?`) | `ptxas` rejects each (`cvt-f16-constant` and the three after it) |
+| a constant as the source of `.f16` or `.bf16` (`0f`, `0d`, decimal or integer) | invalid: the core reads no constant as `.f16` or `.bf16` (`Const.toBits?`) | `ptxas` rejects each (`cvt-f16-constant`, `cvt-f16-decimal-constant`, `cvt-f16-integer-constant`, `cvt-f16-double-constant`, `cvt-bf16-decimal-constant`) |
 | the bit bucket as destination | invalid | `ptxas` rejects it |
 
 **Which modifiers a pair of types takes** (`misfit`). From the Notes of the section, and
 where `ptxas` is narrower than the text, from `ptxas`. `scripts/probes/cvt-classes.py`, which
 the gate runs, asks `ptxas` and the decoder about each of the 144 pairs of types with each of
 40 combinations of modifiers (none, each `.irnd`, each `.frnd`, `.rna`, each with and without
-`.ftz` and `.sat`), 5,760 instructions: they agree on 5,746, and on the other 14 the model is
-stricter on purpose (`.f16`/`.bf16` without rounding, `.frnd` from `.bf16` to `.f32` and
-`.f64`); and for every pair with a floating-point type the decoder takes exactly the forms the
-device probe runs:
+`.ftz` and `.sat`), 5,760 instructions, with registers of the types. The verdicts are
+compared apart: what `ptxas` takes the decoder defines (none is refused by name), what it
+rejects is invalid, on 5,746; on the other 14 the model is stricter on purpose
+(`.f16`/`.bf16` without rounding, `.frnd` from `.bf16` to `.f32` and `.f64`). And for every
+pair with a floating-point type the decoder defines exactly the forms the device probe runs:
 
 * *to an integer from a floating-point type*: an integer rounding modifier is "required
   for float-to-integer conversions"; floating-point rounding is "illegal" there.
@@ -162,7 +164,7 @@ overflow and underflow of each narrowing, a double-rounding trap of `.f64` to `.
 `.bf16`, pseudo-random bits), denser for `cvt.rn.f32.{s8,u8,s32,u32}`, `cvt.rzi.s32.f32`,
 `cvt.rni.s32.f32`, `cvt.f32.f16`, `cvt.rn.f16.f32`, `cvt.f64.f32`, `cvt.rn.f32.f64`
 (every operand of 8 and 16 bits, and tens of thousands at the boundaries), and operand
-kinds on 535 cases; at `-O0`, the toolchain the model is of. A choice of 10,739 of these
+kinds on 637 cases; at `-O0`, the toolchain the model is of. A choice of 10,739 of these
 results is recorded (`scripts/probes/cvt-float-vectors.py`), and the kernel of Lean checks
 that the model has each. Random programs (`lake exe instrfuzz`, `genCvt`) have every
 direction, each rounding modifier, `.ftz`, `.sat`, guards, `0f` and `0d` and integer
@@ -291,66 +293,94 @@ def Form.typed (f : Form) : Bool :=
 
 /-! ### The lines from the third on: which instructions are well formed
 
-The forms of these lines are left for a later unit and decode as `unsupported`. Only a
-well-formed one does: its pair of types is one the lines have, it has one rounding modifier
-of those the lines name, no modifier the lines do not have, and the operands its line asks
-for (a register as destination; values as sources; for the types of four elements a list of
-four in braces). Which combinations of `.relu`, `.satfinite`, `.pzo` and `.scaled` a line
-takes, in which order, and which rounding modifier goes with which line, is for that unit
-to settle. -/
+The forms of these lines are left for a later unit and decode as `unsupported`. Only an
+instruction that is well formed by one of the lines does (`laterLines`, one entry for each
+line of the syntax, with the type lists it names written out): its two types are those of
+the line, its rounding modifier one of the line's, it has the modifiers the line requires
+(`.satfinite` with the 8-, 6- and 4-bit formats and `.s2f6x2`, `.scaled::n1::ue8m0` in two
+lines of `.ue5m3x2`) and no other than those the line allows, and the operands the line
+asks for: a register as destination, values as sources, a list of four in braces for the
+types of four elements, a register as `rbits`, and a scale factor where the line has one
+(only with `.scaled`, where it is optional). Not checked: the order of the modifiers, and
+the types of the registers, which are for the unit of these lines to settle. -/
 
-/-- What a pair of types (destination, source, by name) of the lines from the third on asks
-of its operands: how many there are without a scale factor, whether a scale factor
-(`{, scale-factor}`) may follow, and whether the second is a list of four. None for a pair
-the lines do not have. -/
-def laterShape (dn an : String) : Option (Nat × Bool × Bool) :=
+/-- A line of the syntax from the third on: destination and source types, rounding
+modifiers, required and optional modifiers, the operands without a scale factor, whether a
+scale factor is optional (1) or required (2), whether the second operand is a list of four,
+and whether the last is `rbits`. -/
+structure Line where
+  dsts     : List String
+  srcs     : List String
+  rnds     : List String
+  required : List String := []
+  optional : List String := []
+  base     : Nat
+  scale    : Nat := 0
+  list     : Bool := false
+  rbits    : Bool := false
+
+/-- The lines from the third on, as the syntax block gives them. -/
+def laterLines : List Line :=
+  let frnd2 := ["rn", "rz"]
   let x2 := ["e4m3x2", "e5m2x2", "e2m1x2", "e2m3x2", "e3m2x2"]
   let x4 := ["e4m3x4", "e5m2x4", "e2m1x4", "e2m3x4", "e3m2x4"]
   let h2 := ["f16x2", "bf16x2"]
-  if (dn == "f16" || dn == "bf16" || dn == "tf32") && an == "f32" then some (2, false, false)
-  else if h2.contains dn && an == "f32" then some (3, false, false)
-  else if (x2.contains dn || dn == "s2f6x2" || dn == "ue5m3x2") && an == "f32" then
-    some (3, true, false)
-  else if dn == "ue8m0x2" && an == "f32" then some (3, false, false)
-  else if (x2.contains dn || dn == "ue5m3x2") && h2.contains an then some (2, true, false)
-  else if (dn == "s2f6x2" || dn == "ue8m0x2") && an == "bf16x2" then some (2, dn == "s2f6x2", false)
-  else if dn == "f16x2" && (x2.contains an || an == "ue5m3x2") then some (2, false, false)
-  else if dn == "bf16x2" && (x2.contains an || ["ue5m3x2", "s2f6x2"].contains an) then
-    some (2, true, false)
-  else if dn == "bf16x2" && an == "ue8m0x2" then some (2, false, false)
-  else if x4.contains dn && an == "f32" then some (3, false, true)
-  else none
+  let n1 := "scaled::n1::ue8m0"
+  let n2 := "scaled::n2::ue8m0"
+  [ ⟨["f16", "bf16"], ["f32"], frnd2, [], ["relu", "satfinite", "pzo"], 2, 0, false, false⟩,
+    ⟨h2, ["f32"], frnd2, [], ["relu", "satfinite", "pzo"], 3, 0, false, false⟩,
+    ⟨h2, ["f32"], ["rs"], [], ["relu", "satfinite"], 4, 0, false, true⟩,
+    ⟨["tf32"], ["f32"], ["rna"], [], ["satfinite"], 2, 0, false, false⟩,
+    ⟨["tf32"], ["f32"], frnd2, [], ["satfinite", "relu", "pzo"], 2, 0, false, false⟩,
+    ⟨x2, ["f32"], frnd2, ["satfinite"], ["relu", "pzo", n1], 3, 1, false, false⟩,
+    ⟨x2, h2, frnd2, ["satfinite"], ["relu", "pzo", n1], 2, 1, false, false⟩,
+    ⟨["f16x2"], x2, ["rn"], [], ["relu"], 2, 0, false, false⟩,
+    ⟨["bf16x2"], x2, ["rn"], [], ["relu", "satfinite", n2], 2, 1, false, false⟩,
+    ⟨x4, ["f32"], ["rs"], ["satfinite"], ["relu"], 3, 0, true, true⟩,
+    ⟨["ue8m0x2"], ["f32"], ["rz", "rp"], [], ["satfinite"], 3, 0, false, false⟩,
+    ⟨["ue8m0x2"], ["bf16x2"], ["rz", "rp"], [], ["satfinite"], 2, 0, false, false⟩,
+    ⟨["bf16x2"], ["ue8m0x2"], ["rn"], [], [], 2, 0, false, false⟩,
+    ⟨["s2f6x2"], ["f32"], frnd2, ["satfinite"], ["relu", n2], 3, 1, false, false⟩,
+    ⟨["s2f6x2"], ["bf16x2"], frnd2, ["satfinite"], ["relu", n2], 2, 1, false, false⟩,
+    ⟨["bf16x2"], ["s2f6x2"], ["rn"], [], ["satfinite", "relu", n2], 2, 1, false, false⟩,
+    ⟨["ue5m3x2"], ["f32"], ["rn", "rz", "rp"], [], ["satfinite"], 3, 0, false, false⟩,
+    ⟨["ue5m3x2"], ["f32"], frnd2, [n1], ["satfinite"], 3, 2, false, false⟩,
+    ⟨["ue5m3x2"], h2, ["rn", "rz", "rp"], [], ["satfinite"], 2, 0, false, false⟩,
+    ⟨["ue5m3x2"], h2, frnd2, [n1], ["satfinite"], 2, 2, false, false⟩,
+    ⟨["f16x2"], ["ue5m3x2"], ["rn"], [], [], 2, 0, false, false⟩,
+    ⟨["bf16x2"], ["ue5m3x2"], ["rn"], [], ["satfinite", n2], 2, 1, false, false⟩ ]
 
-/-- The rounding modifiers of the lines from the third on. -/
-def laterRoundings : List String := ["rn", "rz", "rp", "rna", "rs"]
+/-- The operands are those of the line: a register as destination, values as sources, a list
+of four in braces as the second where the line has one, a register as `rbits`. -/
+def Line.operandsFit (l : Line) (ops : List LOperand) : Bool :=
+  match ops with
+  | .atom d :: rest =>
+    isRegister d && (rest.zipIdx.all fun (o, k) =>
+      match o with
+      | .atom a    =>
+        !(l.list && k == 0) && (if l.rbits && k + 2 == ops.length then isRegister a else isValue a)
+      | .braces as => l.list && k == 0 && as.length == 4 && as.all isValue
+      | _          => false)
+  | _ => false
 
-/-- The other modifiers of those lines. -/
-def laterFlags : List String :=
-  ["relu", "satfinite", "pzo", "scaled::n1::ue8m0", "scaled::n2::ue8m0"]
+/-- The instruction, with the types `dn` and `an`, is well formed by the line. -/
+def Line.takes (l : Line) (i : LInstr) (dn an : String) : Bool :=
+  let mods := i.mods.filter fun m => m != dn && m != an
+  let rnds := mods.filter (l.rnds.contains ·)
+  let flags := mods.filter (!l.rnds.contains ·)
+  let scaled := flags.any fun m => m == "scaled::n1::ue8m0" || m == "scaled::n2::ue8m0"
+  let n := i.operands.length
+  l.dsts.contains dn && l.srcs.contains an && rnds.length == 1 &&
+    l.required.all (flags.contains ·) &&
+    flags.all (fun m => l.required.contains m || l.optional.contains m) &&
+    (if l.scale == 2 then n == l.base + 1
+     else if l.scale == 1 then n == l.base || (scaled && n == l.base + 1)
+     else n == l.base) &&
+    l.operandsFit i.operands
 
-/-- The instruction, with the types `dn` and `an`, is a well-formed instruction of the lines
-from the third on. `.rs` with `.f16x2` and `.bf16x2` from `.f32` adds the operand `rbits`. -/
+/-- The instruction is well formed by one of the lines from the third on. -/
 def laterWellFormed (i : LInstr) (dn an : String) : Bool :=
-  match laterShape dn an with
-  | none => false
-  | some (base, scalable, list) =>
-    let rnds := i.mods.filter (laterRoundings.contains ·)
-    let others := i.mods.filter fun m => m != dn && m != an && !laterRoundings.contains m
-    let scaled := others.any fun m => m == "scaled::n1::ue8m0" || m == "scaled::n2::ue8m0"
-    let rbits := rnds == ["rs"] && ["f16x2", "bf16x2"].contains dn && an == "f32"
-    let n := i.operands.length
-    let count := base + (if rbits then 1 else 0)
-    let shapeOk : Bool :=
-      match i.operands with
-      | .atom d :: rest =>
-        isRegister d && (rest.zipIdx.all fun (o, k) =>
-          match o with
-          | .atom a      => isValue a && !(list && k == 0)
-          | .braces as   => list && k == 0 && as.length == 4 && as.all isValue
-          | _            => false)
-      | _ => false
-    rnds.length == 1 && others.all (laterFlags.contains ·) && (!scaled || scalable) &&
-      (n == count || (scaled && n == count + 1)) && shapeOk
+  laterLines.any fun l => l.takes i dn an
 
 /-- Which form an instruction is, if it is one that is defined. -/
 def parse (i : LInstr) : Except DecodeError Form :=
