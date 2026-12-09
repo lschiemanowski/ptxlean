@@ -1,0 +1,11 @@
+# Marks for the sweep of 9.7.3.16, rsqrt (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+# rsqrt.approx.ftz.f64 is section 9.7.3.17, an instruction of its own: it is not a form of the syntax of this section, so
+# the closing sweep does not count it, and where the sweep makes it as a form near one of this section (.ftz put into
+# rsqrt.approx.f64) the decoder says "rsqrt.approx.ftz.f64: not defined yet" (unsupported), which agrees with ptxas,
+# which accepts it. It needs no mark.
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as the source of rsqrt, single and double precision; the spec has a function name as an operand of call and of mov only (6.4.4) (rsqrt-function, rsqrt-f64-function, rsqrt-kernel)
+STRICTER	^rsqrt\.(\S*\.)?pred[. ]	ptxas accepts .pred as a modifier of rsqrt; the syntax of 9.7.3.16 has no modifier but .approx and .ftz (rsqrt-pred-modifier, rsqrt-f64-pred-modifier)
+STRICTER	^rsqrt\.\S*approx\.\S*approx[. ]	ptxas takes .approx twice, also once before and once after .ftz; the syntax of 9.7.3.16 has it once (rsqrt-approx-twice, rsqrt-approx-ftz-approx, rsqrt-f64-approx-twice)
+STRICTER	^rsqrt\.approx\.f64 .*\b0f[0-9a-f]{8}[,;]	ptxas accepts a single-precision constant (0f) as the source of rsqrt.approx.f64; such values "retain their exact 32-bit single-precision value", and only a 64-bit constant "is converted to the appropriate floating-point size" (4.5.2); the device reads its 32 bits extended with zeros (scripts/probes/rsqrt.py) (rsqrt-single-constant-f64)
+STRICTER	^rsqrt\.(\S+\.)?f(32|64)\.(\S+\.)?(approx|ftz)[. ]	ptxas accepts .approx or .ftz after the type; the syntax of 9.7.3.16 has them before it (rsqrt.approx{.ftz}.f32, rsqrt.approx.f64), and the order of the syntax is followed (rsqrt-type-first, rsqrt-ftz-after-type, rsqrt-f64-type-first)
+STRICTER	^rsqrt\.(\S+\.)?ftz\.(\S+\.)?approx[. ]	ptxas accepts .approx after .ftz; the syntax of 9.7.3.16 has it first (rsqrt-modifier-order)

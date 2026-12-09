@@ -1,0 +1,30 @@
+# `rsqrt` (9.7.3.16), of the group "Floating point" (9.7.3). It uses what the group shares
+# (PTXLean/Instructions/Floats.lean: `withinRel`, `writeAmong`) and changes nothing there.
+# scripts/probes/rsqrt-exhaustive.c runs `rsqrt.approx{.ftz}.f32` on every operand and
+# `rsqrt.approx.f64` on a sample; it is run by hand (minutes, and a program of C), not by the
+# gate.
+definition = PTXLean/Instructions/Rsqrt.lean
+tests      = Tests/Instructions/Rsqrt.lean Tests/Instructions/RsqrtVectors.lean
+probes     = scripts/probes/rsqrt.py
+vectors    = scripts/probes/rsqrt-vectors.py
+# The instruction, and then each kind of form the header of Rsqrt.lean says the random
+# programs have: each of the three forms; a guard with each type; a constant as the source,
+# `0f` and `0d` in single precision, `0d` in double; registers of the bit-size type; a
+# component of the vector register (`.f32`) as destination and as the source.
+fuzz = ^\s*(@!?\S+ )?rsqrt\.approx\.(ftz\.)?f(32|64) %
+# Each of the three forms.
+fuzz = ^\s*(@!?\S+ )?rsqrt\.approx\.f32 %
+fuzz = ^\s*(@!?\S+ )?rsqrt\.approx\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?rsqrt\.approx\.f64 %
+# A guard with each type; constants; bit-size registers; components (.f32).
+fuzz = ^\s*@!?\S+ rsqrt\.approx\.(ftz\.)?f32 %
+fuzz = ^\s*@!?\S+ rsqrt\.approx\.f64 %
+fuzz = ^\s*(@!?\S+ )?rsqrt\.approx\.(ftz\.)?f32 %\S+, 0f
+fuzz = ^\s*(@!?\S+ )?rsqrt\.approx\.(ftz\.)?f32 %\S+, 0d
+fuzz = ^\s*(@!?\S+ )?rsqrt\.approx\.f64 %\S+, 0d
+fuzz = ^\s*(@!?\S+ )?rsqrt\.approx\.(ftz\.)?f32 .*%b32
+fuzz = ^\s*(@!?\S+ )?rsqrt\.approx\.f64 .*%b64
+fuzz = ^\s*rsqrt\.approx\.(ftz\.)?f32 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?rsqrt\.approx\.(ftz\.)?f32 %\S+, %v\.[xyzw]
+focus      = rsqrt
+device     = yes

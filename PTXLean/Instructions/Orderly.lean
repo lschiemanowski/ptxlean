@@ -109,6 +109,17 @@ theorem calm_minMaxFloat_result (f : MinMaxFloat.Form) (v : FVal) :
 
 macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_minMaxFloat_result _ _)
 
+theorem calm_cvt_writeValue (f : Cvt.FloatForm) (v : FVal) : Calm (Cvt.writeValue f v) := by
+  unfold Cvt.writeValue; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_cvt_writeValue _ _)
+
+theorem calm_cvt_resultFloat (f : Cvt.FloatForm) (x : BitVec f.a.width) :
+    Calm (Cvt.resultFloat f x) := by
+  unfold Cvt.resultFloat; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_cvt_resultFloat _ _)
+
 theorem calm_rcp_result (f : Rcp.Form) (a : BitVec f.t.width) : Calm (Rcp.result f a) := by
   unfold Rcp.result; calm
 
@@ -119,10 +130,37 @@ theorem calm_divFloat_result (f : DivFloat.Form) (a b : BitVec f.t.width) :
   unfold DivFloat.result; calm
 
 macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_divFloat_result _ _ _)
+
+theorem calm_absFloat_result (f : AbsFloat.Form) (a : BitVec f.t.width) :
+    Calm (AbsFloat.result f a) := by
+  unfold AbsFloat.result; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_absFloat_result _ _)
+
 theorem calm_sqrt_result (f : Sqrt.Form) (a : BitVec f.t.width) : Calm (Sqrt.result f a) := by
   unfold Sqrt.result; calm
 
 macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_sqrt_result _ _)
+
+theorem calm_rsqrt_result (f : Rsqrt.Form) (a : BitVec f.t.width) : Calm (Rsqrt.result f a) := by
+  unfold Rsqrt.result; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_rsqrt_result _ _)
+
+theorem calm_lg2_result (f : Lg2.Form) (a : BitVec f.t.width) : Calm (Lg2.result f a) := by
+  unfold Lg2.result; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_lg2_result _ _)
+
+theorem calm_ex2_result (f : Ex2.Form) (a : BitVec f.t.width) : Calm (Ex2.result f a) := by
+  unfold Ex2.result; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_ex2_result _ _)
+
+theorem calm_tanh_result (f : Tanh.Form) (a : BitVec f.t.width) : Calm (Tanh.result f a) := by
+  unfold Tanh.result; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_tanh_result _ _)
 
 theorem calm_call_target (f : Call.Form) : Calm (Call.target f) := by unfold Call.target; calm
 
@@ -176,7 +214,7 @@ theorem calm_madInt : ∀ f, Calm (MadInt.exec f) := by
   intro f; unfold MadInt.exec; calm
 
 theorem calm_divInt : ∀ f, Calm (DivInt.exec f) := by
-  intro f; unfold DivInt.exec DivRem.exec DivRem.result; calm
+  intro f; unfold DivInt.exec DivRem.execEither DivRem.resultEither; calm
 
 theorem calm_remInt : ∀ f, Calm (RemInt.exec f) := by
   intro f; unfold RemInt.exec DivRem.execEither DivRem.resultEither; calm
@@ -186,14 +224,24 @@ theorem calm_absInt : ∀ f, Calm (AbsInt.exec f) := by
 theorem calm_neg : ∀ f, Calm (Neg.exec f) := by
   intro f; unfold Neg.exec LogicShift.Unary.exec; calm
 
+theorem calm_negFloat : ∀ f, Calm (NegFloat.exec f) := by
+  intro f; unfold NegFloat.exec; calm
+
 theorem calm_minInt : ∀ f, Calm (MinInt.exec f) := by
   intro f; unfold MinInt.exec MinMax.exec LogicShift.Binary.exec; calm
 
 theorem calm_maxInt : ∀ f, Calm (MaxInt.exec f) := by
   intro f; unfold MaxInt.exec MinMax.exec LogicShift.Binary.exec; calm
 
+theorem calm_minFloat : ∀ f, Calm (MinFloat.exec f) := by
+  intro f; unfold MinFloat.exec MinMaxFloat.exec; calm
+
 theorem calm_maxFloat : ∀ f, Calm (MaxFloat.exec f) := by
   intro f; unfold MaxFloat.exec MinMaxFloat.exec; calm
+
+theorem calm_copysign : ∀ f, Calm (CopySign.exec f) := by
+  intro f; unfold CopySign.exec LogicShift.Binary.exec; calm
+
 theorem calm_popc : ∀ f, Calm (Popc.exec f) := by
   intro f; unfold Popc.exec; calm
 
@@ -241,6 +289,9 @@ theorem calm_cvta_inParam : ∀ l x, Calm (Cvta.inParam l x) := by
 theorem calm_cvta : ∀ f, Calm (Cvta.exec f) := by
   intro f; unfold Cvta.exec Cvta.source Cvta.place Cvta.refuse Cvta.admits; calm
   all_goals exact calm_cvta_inParam _ _
+
+theorem calm_cvtFloat : ∀ f, Calm (Cvt.execFloat f) := by
+  intro f; unfold Cvt.execFloat; calm
 
 theorem calm_szext : ∀ f, Calm (Szext.exec f) := by
   intro f; unfold Szext.exec; calm
@@ -308,13 +359,34 @@ theorem calm_fma : ∀ f, Calm (Fma.exec f) := by
 theorem calm_fmaPair : ∀ f, Calm (Fma.execPair f) := by
   intro f; unfold Fma.execPair; calm
 
+theorem calm_madFloat : ∀ f, Calm (MadFloat.exec f) := fun f => calm_fma f.toFma
+
 theorem calm_rcp : ∀ f, Calm (Rcp.exec f) := by
   intro f; unfold Rcp.exec; calm
 
 theorem calm_divFloat : ∀ f, Calm (DivFloat.exec f) := by
   intro f; unfold DivFloat.exec; calm
+
+theorem calm_absFloat : ∀ f, Calm (AbsFloat.exec f) := by
+  intro f; unfold AbsFloat.exec; calm
+
 theorem calm_sqrt : ∀ f, Calm (Sqrt.exec f) := by
   intro f; unfold Sqrt.exec; calm
+
+theorem calm_testp : ∀ f, Calm (Testp.exec f) := by
+  intro f; unfold Testp.exec; calm
+
+theorem calm_rsqrt : ∀ f, Calm (Rsqrt.exec f) := by
+  intro f; unfold Rsqrt.exec; calm
+
+theorem calm_lg2 : ∀ f, Calm (Lg2.exec f) := by
+  intro f; unfold Lg2.exec; calm
+
+theorem calm_ex2 : ∀ f, Calm (Ex2.exec f) := by
+  intro f; unfold Ex2.exec; calm
+
+theorem calm_tanh : ∀ f, Calm (Tanh.exec f) := by
+  intro f; unfold Tanh.exec; calm
 
 theorem calm_mul : ∀ f, Calm (Mul.exec f) := by
   intro f; unfold Mul.exec; calm
@@ -416,19 +488,24 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .sub f => .of_calm (calm_sub f)
   | .mulInt f => .of_calm (calm_mulInt f)
   | .madInt f => .of_calm (calm_madInt f)
+  | .madFloat f => .of_calm (calm_madFloat f)
   | .divInt f => .of_calm (calm_divInt f)
   | .remInt f => .of_calm (calm_remInt f)
   | .absInt f => .of_calm (calm_absInt f)
   | .neg f => .of_calm (calm_neg f)
+  | .negFloat f => .of_calm (calm_negFloat f)
   | .minInt f => .of_calm (calm_minInt f)
   | .maxInt f => .of_calm (calm_maxInt f)
+  | .minFloat f => .of_calm (calm_minFloat f)
   | .maxFloat f => .of_calm (calm_maxFloat f)
   | .popc f => .of_calm (calm_popc f)
   | .clz f => .of_calm (calm_clz f)
   | .bfe f => .of_calm (calm_bfe f)
   | .cvt f => .of_calm (calm_cvt f)
   | .cvta f => .of_calm (calm_cvta f)
+  | .cvtFloat f => .of_calm (calm_cvtFloat f)
   | .szext f => .of_calm (calm_szext f)
+  | .copysign f => .of_calm (calm_copysign f)
   | .cp f => .of_calm (calm_cp f)
   | .mbar f => .of_calm (calm_mbar f)
   | .fence f => .of_calm (calm_fence f)
@@ -461,7 +538,13 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .fmaPair f => .of_calm (calm_fmaPair f)
   | .rcp f => .of_calm (calm_rcp f)
   | .divFloat f => .of_calm (calm_divFloat f)
+  | .absFloat f => .of_calm (calm_absFloat f)
   | .sqrt f => .of_calm (calm_sqrt f)
+  | .testp f => .of_calm (calm_testp f)
+  | .rsqrt f => .of_calm (calm_rsqrt f)
+  | .lg2 f => .of_calm (calm_lg2 f)
+  | .ex2 f => .of_calm (calm_ex2 f)
+  | .tanh f => .of_calm (calm_tanh f)
   | .mul f => .of_calm (calm_mul f)
   | .mulPair f => .of_calm (calm_mulPair f)
   | .mulHalf f => .of_calm (calm_mulHalf f)
