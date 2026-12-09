@@ -62,7 +62,7 @@ and looks at no address, so the choice does not show.
 
 **The oracle.** Where the model asks the oracle, the harness answers as the device
 answers, and the comparison stays bit for bit. For an approximate instruction
-(`rcp.approx`, `sqrt.approx`, `div.approx`, `div.full`, `ex2.approx`) the answer is what the device computed in this very
+(`rcp.approx`, `sqrt.approx`, `div.approx`, `div.full`, `ex2.approx`, `tanh.approx`) the answer is what the device computed in this very
 run: the module for the GPU logs each such result, and the model is run with the log; the
 harness then tests that each logged result is one the model allows. The device's result is
 not a function the model has, so this is how such a form is in random programs: what they
@@ -1603,6 +1603,28 @@ def genEx2 (pool : Pool) : Gen (List Stmt) := do
   let mods := ["approx"] ++ (if ← chance 1 2 then ["ftz"] else []) ++ ["f32"]
   return [ins "ex2" mods [dst.atom, src] (← genGuard pool dst)]
 
+/-- A hyperbolic tangent: `tanh.approx.f32`. The operands are registers of `.f32` or
+`.b32` and components of the vector register, as the source and as the destination; a
+source is a constant one time in four, half of these from `genImm` and half a number of
+either sign with a magnitude from `2^-27` up to below `2^8` (a biased exponent from 100 to
+134), which has the small operands, where `tanh a` is next to `a`, those near 1, and those
+where it is 1 when rounded. A component as destination
+gets no guard: under a guard it is not defined (`docs/deviations.md`, D1). The model has a
+set of results; which of them the device computed is read from its log (`withLog`), so
+nothing is replaced. -/
+def genTanh (pool : Pool) : Gen (List Stmt) := do
+  let fits := pool.places.filter fun p => f32.accepts p.type
+  if fits.isEmpty then return [← genMov pool]
+  let dst ← pick fits
+  let src : Atom ←
+    if ← chance 1 4 then
+      if ← chance 1 2 then .imm <$> genImm f32
+      else
+        let bits := (← rand 2) * 2 ^ 31 + (100 + (← rand 35)) * 2 ^ 23 + (← rand (2 ^ 23))
+        pure (.imm (.f32Bits (BitVec.ofNat 32 bits)))
+    else (·.atom) <$> pick fits
+  return [ins "tanh" ["approx", "f32"] [dst.atom, src] (← genGuard pool dst)]
+
 /-- A `mul` and an `add` without rounding modifiers that the assembler can fuse: the
 product is a source of the `add`, directly or through a `mov`, and has no other use. For
 that the registers that held it are written again afterwards, because the module for the
@@ -1735,7 +1757,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("mulSub", 1, genMulSub),
     ("divFloat", 2, genDivFloat),
     ("maxFloat", 2, genMaxFloat),
-    ("ex2", 2, genEx2) ]
+    ("ex2", 2, genEx2),
+    ("tanh", 2, genTanh) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
@@ -2020,6 +2043,7 @@ def isLogged (i : Instr) : Bool :=
   (i.opcode == "div" && (i.mods.contains "approx" || i.mods.contains "full")) ||
   (i.opcode == "sqrt" && i.mods.contains "approx") ||
   i.opcode == "ex2" ||
+  i.opcode == "tanh" ||
   ((i.opcode == "add" || i.opcode == "sub") &&
     (i.mods.contains "f32" || i.mods.contains "f64" || i.mods.contains "f32x2") &&
     !(i.mods.any (["rn", "rz", "rm", "rp", "f16", "bf16"].contains ·))) ||
@@ -2492,6 +2516,17 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
           if Instructions.Ex2.allows f (BitVec.ofNat _ (read f.t f.a)) (fmt.decodeNat v) then
             step s [v] { r with log := rest }
           else .error s!"the result {v} of the device is not one the model allows for ex2.approx"
+        | _, _ => .error "the device logged fewer results than the model asks for"
+    -- `tanh.approx` has a set of results: the device's is read from its log, as for
+    -- `ex2.approx`.
+    | .tanh f =>
+      if !runs then step s [] r
+      else
+        match r.log, Instructions.formatOf f.t with
+        | v :: rest, some fmt =>
+          if Instructions.Tanh.allows f (BitVec.ofNat _ (read f.t f.a)) (fmt.decodeNat v) then
+            step s [v] { r with log := rest }
+          else .error s!"the result {v} of the device is not one the model allows for tanh.approx"
         | _, _ => .error "the device logged fewer results than the model asks for"
     | _ => step s [] r
   | _, _ => step s [] r

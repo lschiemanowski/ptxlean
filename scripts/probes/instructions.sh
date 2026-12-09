@@ -1894,6 +1894,82 @@ probe ex2-pred-after-type                ok  'ex2.approx.f32.pred %f, %f;'
 probe ex2-guard                          ok  '@%p ex2.approx.f32 %f, %f;'
 probe ex2-negated-guard                  ok  '@!%p ex2.approx.ftz.f32 %f, %f;'
 
+## tanh (9.7.3.22); examples in Tests/Instructions/Tanh.lean
+
+probe tanh-approx                        ok  'tanh.approx.f32 %f, %f;'
+# STRICTER: the syntax of the section has `.approx` before the type
+probe tanh-type-first                    ok  'tanh.f32.approx %f, %f;'
+# STRICTER: the syntax of the section has `.approx` once
+probe tanh-approx-twice                  ok  'tanh.approx.approx.f32 %f, %f;'
+probe tanh-ftz                           err  'tanh.approx.ftz.f32 %f, %f;'
+probe tanh-ftz-first                     err  'tanh.ftz.approx.f32 %f, %f;'
+probe tanh-no-approx                     err 'tanh.f32 %f, %f;'
+probe tanh-rn                            err 'tanh.rn.f32 %f, %f;'
+probe tanh-approx-rn                     err 'tanh.approx.rn.f32 %f, %f;'
+probe tanh-sat                           err 'tanh.approx.sat.f32 %f, %f;'
+probe tanh-relu                          err 'tanh.approx.relu.f32 %f, %f;'
+probe tanh-full                          err 'tanh.full.f32 %f, %f;'
+probe tanh-cc                            err 'tanh.approx.cc.f32 %f, %f;'
+probe tanh-satfinite                     err 'tanh.approx.satfinite.f32 %f, %f;'
+probe tanh-f64                           err 'tanh.approx.f64 %fd, %fd;'
+probe tanh-f32x2                         err 'tanh.approx.f32x2 %bd, %bd;'
+probe tanh-integer-type                  err 'tanh.approx.u32 %r, %r;'
+probe tanh-bits-type                     err 'tanh.approx.b32 %br, %br;'
+probe tanh-type-twice                    err 'tanh.approx.f32.f32 %f, %f;'
+probe tanh-single-and-half               err 'tanh.approx.f32.f16 %f, %f;'
+# PART: half-precision `tanh` (9.7.4.9), an instruction of its own, not defined yet
+probe tanh-f16                           ok  'tanh.approx.f16 %fh, %fh;'
+# PART
+probe tanh-f16x2                         ok  'tanh.approx.f16x2 %hx, %hx;'
+# PART
+probe tanh-bf16                          ok  'tanh.approx.bf16 %bh, %bh;'
+# PART
+probe tanh-bf16x2                        ok  'tanh.approx.bf16x2 %br, %br;'
+probe tanh-bits-registers                ok  'tanh.approx.f32 %br, %br;'
+probe tanh-bits-source                   ok  'tanh.approx.f32 %f, %br;'
+probe tanh-integer-destination           err 'tanh.approx.f32 %r, %f;'
+probe tanh-integer-source                err 'tanh.approx.f32 %f, %r;'
+probe tanh-signed-source                 err 'tanh.approx.f32 %f, %s;'
+probe tanh-double-source                 err 'tanh.approx.f32 %f, %fd;'
+probe tanh-double-destination            err 'tanh.approx.f32 %fd, %f;'
+probe tanh-wide-bits-destination         err 'tanh.approx.f32 %bd, %f;'
+probe tanh-narrow-bits-source            err 'tanh.approx.f32 %f, %bh;'
+probe tanh-constant                      ok  'tanh.approx.f32 %f, 0.5;'
+probe tanh-negative-constant             ok  'tanh.approx.f32 %f, -2.0;'
+probe tanh-hex-constant                  ok  'tanh.approx.f32 %f, 0f3f000000;'
+probe tanh-double-constant               ok  'tanh.approx.f32 %f, 0d3fe0000000000000;'
+probe tanh-integer-constant              err 'tanh.approx.f32 %f, 2;'
+probe tanh-hex-integer-constant          err 'tanh.approx.f32 %f, 0x3f000000;'
+probe tanh-component-source              ok  'tanh.approx.f32 %f, %vf.x;'
+probe tanh-component-destination         ok  'tanh.approx.f32 %vf.y, %f;'
+probe tanh-component-destination-v4      ok  'tanh.approx.f32 %vf.w, %f;'
+probe tanh-bits-component-destination    ok  'tanh.approx.f32 %vb.y, %br;'
+probe tanh-components                    ok  'tanh.approx.f32 %vf.x, %vf.y;'
+# DEVICE: D1. Every guarded write to a component of a vector register is refused (`scripts/probes/tanh.py` records what the device does).
+probe tanh-component-destination-guard   ok  '@%p tanh.approx.f32 %vf.y, %f;'
+# DEVICE: D1. The first component is refused with the others (`Sem.guardSafe`).
+probe tanh-component-destination-guard-first ok '@!%p tanh.approx.f32 %vf.x, %f;'
+probe tanh-vector                        err 'tanh.approx.f32 %f, %vf;'
+probe tanh-bucket                        err 'tanh.approx.f32 _, %f;'
+probe tanh-special-register              err 'tanh.approx.f32 %f, %laneid;'
+probe tanh-special-bits-register         err 'tanh.approx.f32 %f, %envreg0;'
+probe tanh-one-operand                   err 'tanh.approx.f32 %f;'
+probe tanh-three-operands                err 'tanh.approx.f32 %f, %f, %f;'
+probe tanh-address-operand               err 'tanh.approx.f32 %f, [g];'
+probe tanh-variable                      err 'tanh.approx.f32 %f, g;'
+probe tanh-variable-offset               err 'tanh.approx.f32 %f, g+4;'
+probe tanh-not-predicate                 err 'tanh.approx.f32 %f, !%p;'
+# STRICTER: the name of a device function as a source; the spec has it in `call` and `mov` (6.4.4)
+probe tanh-function                      ok  'tanh.approx.f32 %f, inc;'
+# STRICTER: the name of the kernel
+probe tanh-kernel                        ok  'tanh.approx.f32 %f, k;'
+# STRICTER: `.pred` as a modifier, which the syntax does not have
+probe tanh-pred-modifier                 ok  'tanh.approx.pred.f32 %f, %f;'
+# STRICTER
+probe tanh-pred-after-type               ok  'tanh.approx.f32.pred %f, %f;'
+probe tanh-guard                         ok  '@%p tanh.approx.f32 %f, %f;'
+probe tanh-negated-guard                 ok  '@!%p tanh.approx.f32 %f, %f;'
+
 ## mul, floating point (9.7.3.5)
 
 # without a rounding modifier: its product may be fused with a later addition

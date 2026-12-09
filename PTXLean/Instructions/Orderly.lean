@@ -129,6 +129,11 @@ theorem calm_ex2_result (f : Ex2.Form) (a : BitVec f.t.width) : Calm (Ex2.result
 
 macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_ex2_result _ _)
 
+theorem calm_tanh_result (f : Tanh.Form) (a : BitVec f.t.width) : Calm (Tanh.result f a) := by
+  unfold Tanh.result; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_tanh_result _ _)
+
 theorem calm_call_target (f : Call.Form) : Calm (Call.target f) := by unfold Call.target; calm
 
 macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_call_target _)
@@ -314,6 +319,9 @@ theorem calm_sqrt : ∀ f, Calm (Sqrt.exec f) := by
 theorem calm_ex2 : ∀ f, Calm (Ex2.exec f) := by
   intro f; unfold Ex2.exec; calm
 
+theorem calm_tanh : ∀ f, Calm (Tanh.exec f) := by
+  intro f; unfold Tanh.exec; calm
+
 theorem calm_mul : ∀ f, Calm (Mul.exec f) := by
   intro f; unfold Mul.exec; calm
 
@@ -460,6 +468,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .divFloat f => .of_calm (calm_divFloat f)
   | .sqrt f => .of_calm (calm_sqrt f)
   | .ex2 f => .of_calm (calm_ex2 f)
+  | .tanh f => .of_calm (calm_tanh f)
   | .mul f => .of_calm (calm_mul f)
   | .mulPair f => .of_calm (calm_mulPair f)
   | .mulHalf f => .of_calm (calm_mulHalf f)
