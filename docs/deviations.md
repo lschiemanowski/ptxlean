@@ -206,6 +206,23 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     with the others kept, and with the guard false `v.x` keeps its value. A scalar
     destination keeps its value where the guard is false, also where it is the source.
     `sqrt.{rz,rm,rp}.f64` takes no component (section 4).
+  - floating-point `abs` (2026-12-08, with `ptxas -O0` and with the optimizer on):
+    `@q abs.t v.y, a` with `q` false leaves the value of `v.x` in `v.y`, for `abs.f32`,
+    `abs.ftz.f32` and `abs.f64` with a `.v2` register of the type, and in `v.z` and `v.w` of
+    a `.v4 .f32` register for the two single-precision forms, with each component holding a
+    value of its own before (`scripts/probes/abs-float.py`). With the guard true the
+    absolute value is written to the component, with the others kept, and with the guard
+    false `v.x` keeps its value. A scalar destination keeps its value where the guard is
+    false, also where it is the source.
+  - floating-point `neg` (9.7.3.10; 2026-12-08, with `ptxas -O0` and with the optimizer on):
+    `@q neg.t v.y, a` with `q` false leaves the value of `v.x` in `v.y`, for `neg.f32` and
+    `neg.ftz.f32` with a `.v2 .f32` register, and in `v.z` and `v.w` of a `.v4 .f32` register
+    with the same two, and for `neg.f64` with a `.v2 .f64` register; each component had a
+    starting value of its own, so the value is that of `v.x` and not the result or the old
+    value (`scripts/probes/neg-float.py`). With the guard true the result is written to the
+    component, a NaN too, with the others kept, and with the guard false `v.x` keeps its
+    value. A scalar destination keeps its value where the guard is false, also where it is
+    the source.
   - floating-point `max` (2026-12-08, with `ptxas -O0` and with the optimizer on):
     `@q max.t v.y, a, b` (and with three sources `@q max.t v.y, a, b, c`) with `q` false
     leaves the value of `v.x` in `v.y`, for `max.f32`, `max.ftz.NaN.xorsign.abs.f32`,
@@ -229,6 +246,33 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     kept, and with the guard false `v.x` keeps its value. A scalar destination keeps its value
     where the guard is false, also where it is the first source (the section's example
     `@p min.ftz.f32 z,z,x;`).
+  - `rcp` (9.7.3.13; 2026-12-08, with `ptxas -O0`): `@q rcp.t v.y, a` with `q` false leaves
+    the value of `v.x` in `v.y`, for `rcp.approx.f32`, `rcp.approx.ftz.f32`, `rcp.rn.f32`,
+    `rcp.rz.ftz.f32` and `rcp.rm.f32` with a `.v2 .f32` register, and in `v.z` and `v.w` of a
+    `.v4 .f32` register with the same five, and for `rcp.rn.f64` with a `.v2 .f64` register,
+    also where the result would be a NaN (`scripts/probes/rcp.py`). Each component starts with
+    a value of its own, so the value written is that of `v.x`, and not of another component.
+    With the guard true the reciprocal is written to the component, with the others kept, and
+    with the guard false `v.x` keeps its value; without a guard the reciprocal is written,
+    with the others kept. A scalar destination keeps its value where the guard is false, also
+    where it is the source. `rcp.{rz,rm,rp}.f64` takes no component (section 4).
+  - `rsqrt` (9.7.3.16; 2026-12-08, with `ptxas -O0`): `@q rsqrt.approx.t v.y, a` with `q`
+    false leaves the value of `v.x` in `v.y`, for `rsqrt.approx.f32` and
+    `rsqrt.approx.ftz.f32` with a `.v2 .f32` register, and in `v.z` or `v.w` of a `.v4 .f32`
+    register with the same two, and for `rsqrt.approx.f64` with a `.v2 .f64` register
+    (`scripts/probes/rsqrt.py`). Each component started with a value of its own, and only the
+    destination changed: the other components keep theirs. With the guard true the result is
+    written to the component, with the others kept, and with the guard false `v.x` keeps its
+    value. A scalar destination keeps its value where the guard is false, also where it is the
+    source.
+  - `ex2` (9.7.3.21; 2026-12-08, with `ptxas -O0`): `@q ex2.approx.f32 v.y, a` with `q` false
+    leaves the value of `v.x` in `v.y`, for `ex2.approx.f32` and `ex2.approx.ftz.f32` with a
+    `.v2 .f32` register, and in `v.z` and `v.w` of a `.v4 .f32` register; each other
+    component started with a value of its own (`0x11111111` in `v.x`, `0x22222222` in `v.y`,
+    ...), and keeps it (`scripts/probes/ex2.py`). With the guard true the result is written
+    to the component, with the others kept, and with the guard false `v.x` keeps its value.
+    A scalar destination keeps its value where the guard is false, also where it is the
+    source.
   - `selp` (2026-12-08, with `ptxas -O0` and with the optimizer on): `@q selp.t v.y, a, b, c`
     with `q` false leaves the value of `v.x` in `v.y`, for each of the eleven types, with
     `c` true and with `c` false, with a `.v2` register of the type and of each other type
@@ -352,11 +396,13 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   floating-point `mul`: `scripts/probes/mul-float.py`, the cases of the same three names (D1
   in its `deviates`). For `fma`: `scripts/probes/fma.py`, the cases of the same three names.
   For floating-point `div`: `scripts/probes/div-float.py`, the cases of the same three
-  names (D1 in its `deviates`). For floating-point `max`: `scripts/probes/max-float.py`, the
-  cases of the same three names. For floating-point `min`: `scripts/probes/min-float.py`, the
-  cases of the same three names (D1 in the `deviates` of `max-float.py`, which it uses).
+  names (D1 in its `deviates`). For floating-point `neg`: `scripts/probes/neg-float.py`, the cases of the same
+  three names. For floating-point `max`: `scripts/probes/max-float.py`, the
+  cases of the same three names. For floating-point `min`: `scripts/probes/min-float.py`, the cases
+  of the same three names (D1 in the `deviates` of `max-float.py`, which it uses). For floating-point `abs`: `scripts/probes/abs-float.py`, the
+  cases of the same three names.
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add` (integer and floating point), `fma`, `sub` (integer and floating point), integer and floating-point `mul`, integer `mad`, `div` (integer and floating point), integer `rem`, integer `abs`, integer `neg`, `min` and `max` (integer and floating point), `popc`, `clz`, `bfe`, `selp`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl` and `shr` answer
+  guard can have; the decoders of `mov`, `add` (integer and floating point), `fma`, `sub` (integer and floating point), integer and floating-point `mul`, integer `mad`, `div` (integer and floating point), integer `rem`, `abs` (integer and floating point), `neg` (integer and floating point), `min` and `max` (integer and floating point), `popc`, `clz`, `bfe`, `selp`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl` and `shr` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination
@@ -1033,6 +1079,50 @@ with the device before the form is defined.
   defined as the section says. With the 64-bit types `b` in any component is read as the
   section says (where it is in 0..255; D18 for the rest).
 
+### D21. `abs.f64` of a negative or a signalling NaN
+
+- **Spec.** "For abs.f64, NaN input is passed through unchanged. Future implementations may
+  comply with the IEEE 754 standard by preserving payload and modifying only the sign bit"
+  (9.7.3.9, Notes). So the result is the bits of the operand, its sign too.
+- **Observed** (2026-12-08). Assembled with `ptxas -O0`, `abs.f64 d, a` with a signalling NaN
+  in a register `a` gives that NaN made quiet, with its sign and payload:
+  `0xfff0000000000001` gives `0xfff8000000000001`, `0x7ff4000000000000` gives
+  `0x7ffc000000000000`; a quiet NaN comes out unchanged, of either sign. Seen with the
+  register loaded from memory and written by a `mov` of a constant, `.f64` and `.b64`
+  registers, a component of a `.v2` register as the source and as the destination, under a
+  guard that holds, and with the destination the source. With a constant as the operand the
+  assembler computes the result: the sign is cleared, and a signalling NaN is not made quiet
+  (`0dfff8000000000123` gives `0x7ff8000000000123`, `0dfff0000000000001` gives
+  `0x7ff0000000000001`). With the optimizer on (`ptxas -O3`) a register a `mov` of a
+  constant wrote gives the same as a constant; one loaded from memory the same as with
+  `-O0`. So the NaNs that deviate are those with the sign bit set, quiet or signalling (where
+  the assembler knows them), and the signalling ones of either sign (where it does not, and
+  with `-O3` the negative ones). A positive quiet NaN comes out unchanged on every path: 25
+  cases of four such NaNs with different payloads (`0x7ff8000000000000`,
+  `0x7ff8000000012345`, `0x7ff80000005a5a50`, `0x7fffffffffffffff`), from loaded registers,
+  constants, registers a `mov` of a constant wrote, `.b64` registers, components (also under a
+  guard) and under a guard that holds, at `-O0` and at `-O3`. Of the probe's 23 cases of a
+  negative or a signalling NaN that are executed, 18 differ from the section at `-O0`, and 18
+  at `-O3` (a positive signalling NaN a `mov` wrote comes out unchanged there, and a negative
+  quiet one does not). `abs.f32` of a NaN gives some NaN, as the section says ("unspecified
+  NaN").
+- **Reading.** Where the instruction runs on the device, it handles a NaN as an arithmetic
+  operation does (made quiet) and keeps the sign; where the assembler folds it, it clears the
+  sign bit, which is the "future" behaviour the section names. Neither is "passed through
+  unchanged" for every NaN; both are for a positive quiet NaN.
+- **Not checked.** Other optimization levels than `-O0` and `-O3`; the machine code.
+- **Reproduce.** `scripts/probes/abs-float.py` and `abs-float.py -O3`, the cases of
+  `abs.f64` with a NaN operand (D21 in its `deviates`).
+- **Core.** `abs.f64` decodes; its program stops as `unsupported` where the operand is a NaN
+  whose sign bit is set or whose quiet bit (bit 51) is clear, a negative quiet NaN in a
+  register too, since the assembler may know the register's value (`AbsFloat.refused`,
+  `AbsFloat.behaves_exec_refused`; review round 1 of the unit narrowed it from every NaN). A
+  positive quiet NaN it passes through unchanged, without asking the oracle, as the section
+  says and the device does (`AbsFloat.behaves_exec_quiet`). For a number, a zero or an
+  infinity it gives the operand with its sign cleared. The random programs give `abs.f64` no
+  NaN, a positive quiet one neither: a NaN in its source register is replaced just before
+  (`genAbsFloat`).
+
 ## 2. The assembler does not do what the spec says
 
 | | Spec | `ptxas` | Core | Reproduce |
@@ -1183,6 +1273,42 @@ example in Lean, and the core rejects the module:
   (`sqrt-function`, `sqrt-kernel`); and a single-precision constant for `sqrt.rnd.f64`, whose
   32 bits the device reads extended with zeros (`sqrt-single-constant-f64`;
   `scripts/probes/sqrt.py`).
+- `scripts/probes/instructions.sh`, on floating-point `abs` (9.7.3.9): the type before
+  `.ftz` (`absf-type-first`); `.pred` as a modifier (`absf-pred-modifier`, `absf-pred-after`);
+  the name of a device function or of the kernel as the source (`absf-function`,
+  `absf-kernel`); and a single-precision constant for `abs.f64`, whose 32 bits the device
+  reads extended with zeros (`absf-single-constant-f64`; `scripts/probes/abs-float.py`).
+- `scripts/probes/instructions.sh`, on floating-point `neg` (9.7.3.10): `.ftz` after the type
+  (`negf-ftz-after-type`); `.pred` as a modifier (`negf-pred-modifier`, `negf-pred-after`,
+  `negf-ftz-pred`); the name of a device function or of the kernel as the source
+  (`negf-function`, `negf-kernel`); and a single-precision constant for `neg.f64`, whose 32
+  bits the device reads extended with zeros (`negf-single-constant-f64`;
+  `scripts/probes/neg-float.py`).
+- `scripts/probes/instructions.sh`, on `rcp` (9.7.3.13): `.approx` twice
+  (`rcp-approx-twice`, `rcp-approx-ftz-approx`); `.ftz` with a rounding modifier in double
+  precision (`rcp-f64-ftz`); the modifiers in another order than the syntax's, `.approx` or
+  `.rnd`, `.ftz`, the type (`rcp-modifier-order`, `rcp-type-first`, `rcp-ftz-after-type`,
+  `rcp-ftz-before-rounding`, `rcp-rounding-after-type`, `rcp-reversed`,
+  `rcp-f64-rounding-after-type`); `.pred` as a modifier (`rcp-pred-modifier`); the name of a
+  device function or of the kernel as the source (`rcp-function`, `rcp-kernel`; not in
+  `rcp.{rz,rm,rp}.f64`, where `ptxas` rejects it, `rcp-f64-directed-function`); and a
+  single-precision constant for `rcp.rnd.f64`, whose 32 bits the device reads extended with
+  zeros, also with the sign bit set (`0fc0400000` gives `+Inf`, not the NaN of a sign
+  extension; `rcp-single-constant-f64`; `scripts/probes/rcp.py`, `STRICT_CASES`).
+- `scripts/probes/instructions.sh`, on `rsqrt` (9.7.3.16): `.approx` twice
+  (`rsqrt-approx-twice`, `rsqrt-approx-ftz-approx`, `rsqrt-f64-approx-twice`); the modifiers in
+  another order than the syntax's, `.approx`, `.ftz`, the type (`rsqrt-modifier-order`,
+  `rsqrt-type-first`, `rsqrt-ftz-after-type`, `rsqrt-f64-type-first`); `.pred` as a modifier
+  (`rsqrt-pred-modifier`, `rsqrt-f64-pred-modifier`); the name of a device function or of the
+  kernel as the source (`rsqrt-function`, `rsqrt-f64-function`, `rsqrt-kernel`); and a
+  single-precision constant for `rsqrt.approx.f64`, whose 32 bits the device reads extended
+  with zeros (`rsqrt-single-constant-f64`; `scripts/probes/rsqrt.py`).
+- `scripts/probes/instructions.sh`, on `ex2` (9.7.3.21): `.approx` twice
+  (`ex2-approx-twice`, `ex2-approx-ftz-approx`); the modifiers in another order than the
+  syntax's, `.approx`, `.ftz`, the type (`ex2-ftz-first`, `ex2-type-first`,
+  `ex2-ftz-after-type`, `ex2-reversed`); `.pred` as a modifier (`ex2-pred-modifier`,
+  `ex2-pred-after-type`); and the name of a device function or of the kernel as the source
+  (`ex2-function`, `ex2-kernel`).
 
 - `scripts/probes/gating.py`, on versions: `cp.async` with `.shared::cta` under PTX 7.0
   to 7.7, where "support for sub-qualifier `::cta` introduced in PTX ISA version 7.8"
@@ -1254,8 +1380,15 @@ reaches a device, so a decoder rejects them too:
   it): "Parsing error near '.x'", as for `div.u64`. `ptxas` treats these three forms as a
   call (the name of a function as their source gives "Call argument 'fn' has illegal state
   space", `sqrt-f64-directed-function`). `sqrt.rn.f64` and the single-precision forms take a
-  component. Seen by hand and not a probe yet: `rcp.rm.f64` stops at a
-  component in the same way (for `div.rm.f64` see the entry above). `Sqrt.parse` has this rule;
+  component (for `div.rm.f64` see the entry above, for `rcp.rm.f64` the next). `Sqrt.parse` has this rule;
+- a component of a vector register as an operand of `rcp.rz.f64`, `rcp.rm.f64` and
+  `rcp.rp.f64`, as the destination or as the source, without a guard and under a guard that
+  holds or is negated, with `.v2 .f64` and `.v2 .b64` registers (`instructions.sh`,
+  `rcp-f64-directed-component-source` and the four after it): "Parsing error near '.x'", as
+  for `sqrt`, and the name of a function as their source is refused
+  (`rcp-f64-directed-function`). `rcp.rn.f64` and the single-precision forms, with each
+  rounding modifier and with `.approx`, take a component, of a `.v2` and of a `.v4 .f32`
+  register. `Rcp.parse` has this rule;
 - the comparisons `lo`, `ls`, `hi` and `hs` of `setp` with a signed, bit or floating-point
   type. The spec says they "may be used instead of" `lt`, `le`, `gt`, `ge` "for unsigned
   values" and does not exclude them elsewhere (`instructions.sh`, `setp-lo-s32` and the

@@ -357,16 +357,16 @@ example : verdict (ins "neg" ["s32"] [sel "%v" 1, r "%f"] (gd "%p"))
 -- neg-guard-unsigned-not-ptx
 example : verdict (ins "neg" ["u32"] [sel "%v" 1, r "%r"] (gd "%p"))
     = .invalid := by decide +kernel
--- neg-f32: the other instructions with the opcode: floating point (9.7.3.10), half precision (9.7.4.5). PART: no file defines them yet
+-- neg-f32: the other instructions with the opcode: floating point (9.7.3.10, `NegFloat.lean`), half precision (9.7.4.5)
 example : verdict (ins "neg" ["f32"] [r "%f", r "%f"])
-    = .undefined := by decide +kernel
--- neg-ftz-f32: PART
+    = .accepted := by decide +kernel
+-- neg-ftz-f32
 example : verdict (ins "neg" ["ftz", "f32"] [r "%f", r "%f"])
-    = .undefined := by decide +kernel
--- neg-f64: PART
+    = .accepted := by decide +kernel
+-- neg-f64
 example : verdict (ins "neg" ["f64"] [r "%fd", r "%fd"])
-    = .undefined := by decide +kernel
--- neg-f16: PART
+    = .accepted := by decide +kernel
+-- neg-f16: PART: half precision, which no file defines yet
 example : verdict (ins "neg" ["f16"] [r "%fh", r "%fh"])
     = .undefined := by decide +kernel
 -- neg-f16x2: PART
@@ -378,12 +378,12 @@ example : verdict (ins "neg" ["bf16"] [r "%bh", r "%bh"])
 -- neg-bf16x2: PART
 example : verdict (ins "neg" ["bf16x2"] [r "%br", r "%br"])
     = .undefined := by decide +kernel
--- neg-sat-f32: COARSE: not PTX, and not seen as that until a file defines the floating-point `neg`
+-- neg-sat-f32: not PTX, and floating-point `neg` says so
 example : verdict (ins "neg" ["sat", "f32"] [r "%f", r "%f"])
-    = .undefined := by decide +kernel
--- neg-relu-f32: COARSE
+    = .invalid := by decide +kernel
+-- neg-relu-f32
 example : verdict (ins "neg" ["relu", "f32"] [r "%f", r "%f"])
-    = .undefined := by decide +kernel
+    = .invalid := by decide +kernel
 
 -- A guarded write to any component is refused, and without a guard a component is a
 -- destination like any other.
@@ -395,8 +395,8 @@ example : ([0, 1, 2, 3].map fun (i : Fin 4) =>
 /-! ### Which `neg` is integer `neg`
 
 A `neg` that names an integer type, scalar or packed, or no floating-point type. One that
-names a floating-point type and no integer type is floating-point or half-precision `neg`
-(9.7.3.10, 9.7.4.5), which no file defines yet. -/
+names a floating-point type and no integer type is floating-point `neg` (9.7.3.10,
+`NegFloat.lean`) or half-precision `neg` (9.7.4.5), which no file defines yet. -/
 
 open PTX.Instructions in
 example : ([["s32"], ["s8x4"], ["u32"], ["b32"], ["s16x2"], [], ["pred", "s32"], ["sat", "s32"],
