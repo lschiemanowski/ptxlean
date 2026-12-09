@@ -60,7 +60,7 @@ and infinite (`not_finite_and_infinite`); and of `.normal`, `.subnormal`, `.infi
 infinities and NaNs of IEEE 754 (proved): `.notanumber` holds exactly for the encodings of a
 NaN (`notanumber_iff_isNaN`), and `.infinite` exactly for those of an infinity
 (`infinite_iff`). That `.subnormal` is `isTiny` of the value and `.normal` a finite value that
-is not, is checked by the kernel on seventeen single-precision and sixteen double-precision
+is not, is checked by the kernel on eighteen single-precision and sixteen double-precision
 edges (`Tests/Instructions/Testp.lean`), not proved.
 
 **The operands.** `a` is a register of the type, or of the bit-size type of its size (5.2.1:
@@ -84,13 +84,15 @@ holds is not known when the module is decoded, so every guarded `testp` is refus
 
 **Where this follows the spec, and `ptxas` takes more**: `testp.f32 p, a` and `testp.f64 p, a`
 without a test; the type before the test (`testp.f32.finite`); a single-precision constant
-(`0f`) as the source of `testp.f64`, which the device reads as its 32 bits extended with
-zeros, a subnormal double or zero, and not as the number it stands for
-(`testp.infinite.f64 p, 0f7f800000` is false and `testp.subnormal.f64` of it true); and the
+(`0f`) as the source of `testp.f64`, which the device does not read as the number it stands
+for (`testp.infinite.f64 p, 0f7f800000` is false and `testp.subnormal.f64` of it true): its
+results agree with the 32 bits extended with zeros, a subnormal double or zero, but any other
+subnormal double would give the same six results, so which encoding the device reads is not
+established; and the
 name of a device function or of the kernel as the source. Each is a probe of
 `scripts/probes/instructions.sh` marked `STRICTER`, and those the sweep tries are marks of it
-(`units/9.7.3.1.marks`). What the device gives without a test is recorded by the probe
-(`NO_TEST` in `scripts/probes/testp.py`).
+(`units/9.7.3.1.marks`). Without a test the device leaves `%p` as it was, false or true
+(`no_test` in `scripts/probes/testp.py`).
 
 **Where this follows `ptxas`, which is narrower than the text of the section**: nowhere this
 unit found. A special register is not a source, which the spec says itself: special
@@ -109,7 +111,7 @@ model:
   (NaN, infinity, zero, subnormal, normal), not to the fields of the encoding. No result
   differs: 16,777,214 NaNs, 2 infinities, 2 zeros, 16,777,214 subnormal and 4,261,412,864
   normal single-precision operands; 2,014, 2, 2, 2,014 and 4,124,736 double-precision ones.
-* `scripts/probes/testp.py`, 2,340 cases: each of the twelve forms on 65 values of its type
+* `scripts/probes/testp.py`, 2,364 cases: each of the twelve forms on 65 values of its type
   from a register (both zeros, the smallest and the largest subnormal and normal number of
   either sign, 1 and -1, both infinities, quiet NaNs with three payloads of either sign,
   signalling NaNs with three positive and two negative payloads, twenty values of any bits, ten subnormal numbers and ten
@@ -119,21 +121,26 @@ model:
   value for which the test gives the other result; on constants, for `.f32` fourteen `0f`,
   seventeen `0d` (doubles that round to `+0`, to the smallest and the largest subnormal
   number, to the smallest normal and the largest number, to infinity at a tie, and a
-  signalling NaN) and eleven decimal ones (`1e40`, `1e-45`, `1e-50`, `-0.0`, ...), for `.f64`
-  fourteen `0d` and six decimal ones; under eight guards each, four that hold and four that
+  signalling NaN), eleven decimal ones (`1e40`, `1e-45`, `1e-50`, `-0.0`, ...) and two
+  constant expressions (`(1.0 + 1.0)`, `(1e30 * 1e30)`), for `.f64` fourteen `0d`, six decimal
+  ones and the same two expressions; under eight guards each, four that hold and four that
   do not (D22); the two examples of the section with the names they have there
   (`testp.notanumber.f32 isnan, f0`, `testp.infinite.f64 p, X`); `0f` with `.f64` (five
   constants, each test); and `testp` without a test (24 values, `%p` false and true before).
-  The destination holds the complement of the result before each case, so that a write shows.
+  The destination holds the complement of the result before each case, so that a write shows,
+  except where it is its own guard: there it holds what the guard asks (true for `@p`, false
+  for `@!p`), and in 48 of the 2,094 executed cases of defined forms (18 under `@p` with the
+  result true, 30 under `@!p` with the result false) a missing write would not show.
   Every case without a guard, and the 192 with a guard that holds, give what the section says;
   the 192 with a guard that does not hold give the result of the test (D22): 144 differ from
   the value `p` had, 48 coincide with it. Beside each case a `setp` under the same guard is a
   control: it is set exactly where the guard holds, in all 384 guarded cases; `0f` with `.f64` gives
-  the test of the 32 bits extended with zeros; without a test, `%p` keeps its value. Before it
+  results that agree with the 32 bits extended with zeros; without a test, `%p` keeps its
+  value, false or true. Before it
   runs, the probe checks that its values tell each test from each other test.
 * `scripts/probes/testp-vectors.py` writes what the device gives for the cases whose form the
   model defines (no guard, no `STRICTER` form) into `Tests/Instructions/TestpVectors.lean`:
-  1,152 rows, a source and the result, against which the model's `test` is checked by the
+  1,176 rows, a source and the result, against which the model's `test` is checked by the
   kernel, the constants read with `Const.toBits?`.
 
 **Random programs** are those of `lake exe instrfuzz` (`genTestp`): each of the six tests

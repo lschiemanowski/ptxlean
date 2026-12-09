@@ -26,7 +26,11 @@ A predicate cannot be stored: each case gives the destination `%p` a value befor
 instruction (by `setp.ne.u32` from a word of memory) and reads it back after it with
 `selp.u32` into memory. The value before is the complement of what the section gives, so
 that a write shows, and so does a missing one; where the instruction is not executed, it
-must keep that value.
+must keep that value. The exception is the destination as its own guard: there the value
+before is what the guard asks (`%p` true for `@%p`, false for `@!%p`), and where the guard
+holds and the result is that same value, a missing write would not show: 48 of the 2,070
+executed cases of defined forms (18 under `@%p` with the result true, 30 under `@!%p` with
+the result false).
 
 The cases:
 
@@ -58,9 +62,10 @@ The cases:
   `X`);
 * forms that `ptxas` takes and the spec does not have (`STRICTER`, refused by the decoder),
   whose results are recorded and not compared with the spec: a single-precision constant
-  (`0f`) with `.f64`, which the device reads as its 32 bits extended with zeros (a
-  subnormal double, or zero), and `testp` without a test (`testp.f32 p, a`), with `%p`
-  false and true before, which the device leaves as it was (`no_test`).
+  (`0f`) with `.f64`, whose results agree with its 32 bits extended with zeros (a subnormal
+  double, or zero; any other subnormal double gives the same results, so the encoding is not
+  established), and `testp` without a test (`testp.f32 p, a`), with `%p` false and true
+  before, where `%p` keeps the value it had (`no_test`).
 
 Every case is also run with each of the six tests, so that the cases tell the tests apart:
 `tells_apart` checks before it runs that for each test some case has a result that each of
@@ -97,6 +102,7 @@ def r(v): return ("reg", v)           # a register loaded with these bits
 def f32(bits): return ("f32", bits)   # `0f` and eight hex digits
 def f64(bits): return ("f64", bits)   # `0d` and sixteen hex digits
 def dec(text): return ("dec", text)   # a decimal floating-point constant
+def expr(text, x): return ("expr", (text, x))   # a constant expression, and its value as a double
 
 
 def case(op, t, a, reg=None, guard=None, wider=False, example=None, pre=0):
@@ -137,7 +143,8 @@ def bits(k):
     if kind == "f32":
         # With `.f64` only in the cases marked `wider`: the 32 bits extended with zeros.
         return v
-    x = struct.unpack("<d", struct.pack("<Q", v))[0] if kind == "f64" else float(v)
+    x = (struct.unpack("<d", struct.pack("<Q", v))[0] if kind == "f64" else
+         v[1] if kind == "expr" else float(v))
     if t == "f64":
         return struct.unpack("<Q", struct.pack("<d", x))[0]
     return to_single(x)
@@ -199,7 +206,8 @@ def spec(k):
 
 def text(o):
     kind, v = o
-    return {"f32": lambda: f"0f{v:08X}", "f64": lambda: f"0d{v:016X}", "dec": lambda: v}[kind]()
+    return {"f32": lambda: f"0f{v:08X}", "f64": lambda: f"0d{v:016X}", "dec": lambda: v,
+            "expr": lambda: v[0]}[kind]()
 
 
 def name(k):
@@ -298,9 +306,13 @@ CONSTS = {
                0x7FF4000000000000,   # a signalling double NaN: a NaN as a single
                0xFFF0000000000001]] +
            [dec(x) for x in ["1.5", "0.0", "-0.0", "-2.5", "1e40", "-1e40", "3.4028235e38",
-                             "1e-45", "1e-50", "1.1754942e-38", "1.17549435e-38"]],
+                             "1e-45", "1e-50", "1.1754942e-38", "1.17549435e-38"]] +
+           # Constant expressions, evaluated in double precision (4.5.2) and then rounded:
+           # 1e60 is a double, and beyond the largest single.
+           [expr("(1.0 + 1.0)", 2.0), expr("(1e30 * 1e30)", 1e60)],
     "f64": [f64(v) for v in SOME["f64"]] + [f64(0x000FFFFFFFFFFFFF), f64(0x7FEFFFFFFFFFFFFF)] +
-           [dec(x) for x in ["1.5", "0.0", "-0.0", "1e40", "1e-300", "1.7976931348623157e308"]],
+           [dec(x) for x in ["1.5", "0.0", "-0.0", "1e40", "1e-300", "1.7976931348623157e308"]] +
+           [expr("(1.0 + 1.0)", 2.0), expr("(1e30 * 1e30)", 1e60)],
 }
 for t in TYPES:
     for op in OPS:
@@ -322,8 +334,9 @@ for v in (0x7FC00000, 0x3F800000, 0x7F800001):
 for v in (0xFFF0000000000000, 0x7FF0000000000001, 0x3FF0000000000000):
     CASES.append(case("infinite", "f64", r(v), example=("p", "X")))
 
-# STRICTER: `0f` with `.f64`, read as its 32 bits extended with zeros: a subnormal double,
-# or zero. The reference is that reading.
+# STRICTER: `0f` with `.f64`. The reference is the reading as its 32 bits extended with
+# zeros, a subnormal double or zero; the results agree with it, and with any other subnormal
+# double in place of the nonzero ones.
 WIDER = [0x7F800000, 0x3F800000, 0x7FC00000, 0x00000000, 0x80000000]
 for op in OPS:
     for v in WIDER:
@@ -337,15 +350,18 @@ for t in TYPES:
 
 
 def wider_spec(k):
-    """What the device gives for `0f` with `.f64`, as recorded: the test of the 32 bits
-    extended with zeros."""
+    """What the device gives for `0f` with `.f64`, as recorded: the results agree with the
+    test of the 32 bits extended with zeros (a subnormal double, or zero). Any other subnormal
+    double gives the same six results, so they do not establish which encoding the device
+    reads."""
     return int(test(k["op"], klass("f64", k["a"][1])))
 
 
 def no_test(k):
     """What `testp.t p, a` without a test gave on an RTX 5090 (CUDA 13.2, 2026-12-09), for each
-    of the 24 cases: `%p` keeps the value it had, false or true, whatever the operand; nothing
-    is written. Not a form of the section, and not defined by the model."""
+    of the 24 values and both values of `%p` before (48 cases): `%p` keeps the value it had,
+    false or true, whatever the operand. Not a form of the section, and not defined by the
+    model."""
     return k["pre"]
 
 
@@ -523,7 +539,7 @@ def main():
         elif k["wider"]:
             w = wider_spec(k)
             if got == w:
-                print(f"ok    {n}   (the device gives {got}: the 32 bits extended with zeros)")
+                print(f"ok    {n}   (the device gives {got}, as for the 32 bits extended with zeros)")
             else:
                 print(f"FAIL  {n}: the device gives {got}; the 32 bits extended with zeros give {w}")
                 fail = 1

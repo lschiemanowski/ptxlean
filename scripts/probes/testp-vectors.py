@@ -48,8 +48,8 @@ the cases of `scripts/probes/testp.py` whose form the model defines: not those u
 (`docs/deviations.md`, D22), and not the forms that `ptxas` takes and the spec does not
 have. A source is a register with the bits it was
 loaded with (`r`), or a constant as the module has it: a single (`s`, `0f`) or a double
-(`d`, `0d`) by its bits, or a decimal number (`q`, the exact number written; `qn` with a
-minus sign before it). A result is 1 for true and 0 for false. The model reads the source
+(`d`, `0d`) by its bits, a decimal number (`q`, the exact number written; `qn` with a
+minus sign before it), or a constant expression (`e`). A result is 1 for true and 0 for false. The model reads the source
 with `Const.toBits?` for the type of the instruction, computes the result with
 `PTX.Instructions.Testp.test`, and has the result of the device for every row.
 -/
@@ -68,6 +68,7 @@ def s (bits : BitVec 32) : Src := .const (.f32Bits bits)
 def d (bits : BitVec 64) : Src := .const (.f64Bits bits)
 def q (x : Rat) : Src := .const (.float x)
 def qn (x : Rat) : Src := .const (.un .neg (.float x))
+def e (x : ConstExpr) : Src := .const x
 
 /-- The source as an instruction reads it with type `t`: the bits of the register, or the
 constant as the core reads one where a value of the type is expected. -/
@@ -92,6 +93,11 @@ def decimal(text):
     return f"qn {lit}" if neg else f"q {lit}"
 
 
+# The constant expressions of the probe, as terms: `ConstExpr.bin op a b`.
+EXPRS = {"(1.0 + 1.0)": "e (.bin .add (.float 1) (.float 1))",
+         "(1e30 * 1e30)": "e (.bin .mul (.float (10 ^ 30)) (.float (10 ^ 30)))"}
+
+
 def src(o):
     """A source as a term of the generated file."""
     kind, v = o
@@ -101,6 +107,8 @@ def src(o):
         return f"s {v:#010x}"
     if kind == "f64":
         return f"d {v:#018x}"
+    if kind == "expr":
+        return EXPRS[v[0]]
     assert kind == "dec"
     return decimal(v)
 

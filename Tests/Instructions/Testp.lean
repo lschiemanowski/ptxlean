@@ -97,10 +97,19 @@ example : verdict (ins "testp" ["subnormal", "f64"] [r "%p", .atom (.imm (.f64Bi
 -- testp-f64-decimal-constant
 example : verdict (ins "testp" ["finite", "f64"] [r "%p", dec (3/2)])
     = .accepted := by decide +kernel
--- testp-constant-expression
+-- testp-parenthesized-constant: a single-precision constant in parentheses: the same constant
 example : verdict (ins "testp" ["number", "f32"] [r "%p", .const (.f32Bits 0x3f800000)])
     = .accepted := by decide +kernel
--- testp-f64-single-constant: STRICTER: a single-precision constant where `.f64` is expected; such a constant keeps "its exact 32-bit single-precision value" (4.5.2), and the device reads its bits extended with zeros (`scripts/probes/testp.py`)
+-- testp-constant-expression: constant expressions: double-precision arithmetic (4.5.2), the result then rounded to a single for `.f32`
+example : verdict (ins "testp" ["number", "f32"] [r "%p", .const (.bin .add (.float 1) (.float 1))])
+    = .accepted := by decide +kernel
+-- testp-constant-expression-beyond-single
+example : verdict (ins "testp" ["infinite", "f32"] [r "%p", .const (.bin .mul (.float (10 ^ 30)) (.float (10 ^ 30)))])
+    = .accepted := by decide +kernel
+-- testp-f64-constant-expression
+example : verdict (ins "testp" ["normal", "f64"] [r "%p", .const (.bin .mul (.float (10 ^ 30)) (.float (10 ^ 30)))])
+    = .accepted := by decide +kernel
+-- testp-f64-single-constant: STRICTER: a single-precision constant where `.f64` is expected; such a constant keeps "its exact 32-bit single-precision value" (4.5.2), and the device's results agree with its 32 bits extended with zeros, a subnormal double or zero (`scripts/probes/testp.py`); they do not establish the encoding
 example : verdict (ins "testp" ["infinite", "f64"] [r "%p", .atom (.imm (.f32Bits 0x7f800000))])
     = .invalid := by decide +kernel
 -- testp-integer-constant
@@ -347,11 +356,11 @@ example : six .f64 0x7fffffffffffffff = [false, false, false, true, false, false
 /-! ### The tests and the value of the encoding
 
 `.subnormal` is the encoding of a number below the smallest normal number that is not zero
-(`isTiny`, which `.ftz` flushes), and `.normal` a finite value that is not: checked on the
-edges of each type. -/
+(`isTiny`, which `.ftz` flushes), and `.normal` a finite value that is not: checked on these
+eighteen single-precision and sixteen double-precision encodings, not on every one. -/
 
 def edges32 : List Nat :=
-  [0x00000000, 0x80000000, 0x00000001, 0x007fffff, 0x80000001, 0x807fffff, 0x00800000,
+  [0x00000000, 0x80000000, 0x00000001, 0x00000002, 0x007fffff, 0x80000001, 0x807fffff, 0x00800000,
    0x80800000, 0x00800001, 0x7f7fffff, 0x3f800000, 0x7f800000, 0xff800000, 0x7fc00000,
    0x7f800001, 0xffc00000, 0xff800001]
 
@@ -389,6 +398,15 @@ example : ofConst .f64 (.f64Bits 0x0000000000000001) .subnormal = some true := b
 example : ofConst .f32 (.f64Bits 0x7ff4000000000000) .notanumber = some true := by decide +kernel
 -- A single-precision constant is not one of `.f64` (`testp-f64-single-constant`).
 example : ofConst .f64 (.f32Bits 0x7f800000) .infinite = none := by decide +kernel
+-- A constant expression is evaluated in double precision (4.5.2), and then rounded for `.f32`
+-- (`testp-constant-expression`, `testp-constant-expression-beyond-single`,
+-- `testp-f64-constant-expression`): 1e60 is a double, and beyond the largest single.
+example : ofConst .f32 (.bin .add (.float 1) (.float 1)) .number = some true := by decide +kernel
+example : ofConst .f32 (.bin .add (.float 1) (.float 1)) .normal = some true := by decide +kernel
+example : ofConst .f32 (.bin .mul (.float (10 ^ 30)) (.float (10 ^ 30))) .infinite = some true := by
+  decide +kernel
+example : ofConst .f64 (.bin .mul (.float (10 ^ 30)) (.float (10 ^ 30))) .normal = some true := by
+  decide +kernel
 -- An integer is not a constant of either type (`testp-integer-constant`).
 example : ofConst .f32 (.int 1) .finite = none := by decide +kernel
 

@@ -1838,8 +1838,13 @@ probe testp-decimal-beyond-single          ok  'testp.infinite.f32 %p, 1e40;'
 probe testp-negative-decimal               ok  'testp.finite.f32 %p, -1.5;'
 probe testp-f64-constant                   ok  'testp.subnormal.f64 %p, 0d0000000000000001;'
 probe testp-f64-decimal-constant           ok  'testp.finite.f64 %p, 1.5;'
-probe testp-constant-expression            ok  'testp.number.f32 %p, (0f3f800000);'
-# STRICTER: a single-precision constant where `.f64` is expected; such a constant keeps "its exact 32-bit single-precision value" (4.5.2), and the device reads its bits extended with zeros (`scripts/probes/testp.py`)
+# a single-precision constant in parentheses: the same constant
+probe testp-parenthesized-constant         ok  'testp.number.f32 %p, (0f3f800000);'
+# constant expressions: double-precision arithmetic (4.5.2), the result then rounded to a single for `.f32`
+probe testp-constant-expression            ok  'testp.number.f32 %p, (1.0 + 1.0);'
+probe testp-constant-expression-beyond-single ok  'testp.infinite.f32 %p, (1e30 * 1e30);'
+probe testp-f64-constant-expression        ok  'testp.normal.f64 %p, (1e30 * 1e30);'
+# STRICTER: a single-precision constant where `.f64` is expected; such a constant keeps "its exact 32-bit single-precision value" (4.5.2), and the device's results agree with its 32 bits extended with zeros, a subnormal double or zero (`scripts/probes/testp.py`); they do not establish the encoding
 probe testp-f64-single-constant            ok  'testp.infinite.f64 %p, 0f7f800000;'
 probe testp-integer-constant               err 'testp.finite.f32 %p, 1;'
 probe testp-f64-integer-constant           err 'testp.finite.f64 %p, 1;'
