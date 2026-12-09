@@ -11,8 +11,10 @@ What the decoder of `PTXLean/Instructions/Rcp.lean` says, with one example for e
 on `rcp` of `scripts/probes/instructions.sh`, under the same name
 (`Tests/Instructions/Common.lean` says how to read them); when the instruction is
 available; what the rounded forms compute and which results the approximate form allows;
-and a kernel in which the oracle chooses the approximate result. The model is compared
-with an RTX 5090 in `Tests/Instructions/RcpGpu.lean`.
+witnesses that the set of the approximate form has no subnormal result with `.ftz`, no result
+of the wrong sign next to zero and no number where the exact result is an infinity; and a
+kernel in which the oracle chooses the approximate result. The model is compared with an
+RTX 5090 in `Tests/Instructions/RcpResults.lean` and `Tests/Instructions/RcpGpu.lean`.
 -/
 
 namespace PTX.Tests.Instructions.Rcp
@@ -27,11 +29,6 @@ example : verdict (ins "rcp" ["approx", "f32"] [r "%f", r "%f"]) = .accepted := 
 -- rcp-approx-ftz
 example : verdict (ins "rcp" ["approx", "ftz", "f32"] [r "%f", r "%f"])
     = .accepted := by decide +kernel
--- rcp-modifier-order
-example : verdict (ins "rcp" ["ftz", "approx", "f32"] [r "%f", r "%f"])
-    = .accepted := by decide +kernel
--- rcp-type-first
-example : verdict (ins "rcp" ["f32", "approx"] [r "%f", r "%f"]) = .accepted := by decide +kernel
 -- rcp-rn
 example : verdict (ins "rcp" ["rn", "f32"] [r "%f", r "%f"]) = .accepted := by decide +kernel
 -- rcp-rz
@@ -42,10 +39,32 @@ example : verdict (ins "rcp" ["rm", "f32"] [r "%f", r "%f"]) = .accepted := by d
 example : verdict (ins "rcp" ["rp", "f32"] [r "%f", r "%f"]) = .accepted := by decide +kernel
 -- rcp-rn-ftz
 example : verdict (ins "rcp" ["rn", "ftz", "f32"] [r "%f", r "%f"]) = .accepted := by decide +kernel
+-- rcp-rm-ftz
+example : verdict (ins "rcp" ["rm", "ftz", "f32"] [r "%f", r "%f"]) = .accepted := by decide +kernel
 -- rcp-f64
 example : verdict (ins "rcp" ["rn", "f64"] [r "%fd", r "%fd"]) = .accepted := by decide +kernel
 -- rcp-f64-rz
 example : verdict (ins "rcp" ["rz", "f64"] [r "%fd", r "%fd"]) = .accepted := by decide +kernel
+-- rcp-f64-rm
+example : verdict (ins "rcp" ["rm", "f64"] [r "%fd", r "%fd"]) = .accepted := by decide +kernel
+-- rcp-f64-rp
+example : verdict (ins "rcp" ["rp", "f64"] [r "%fd", r "%fd"]) = .accepted := by decide +kernel
+-- rcp-modifier-order: STRICTER: the syntax of the section has the modifiers in the order `.approx` or `.rnd`, `.ftz`, the type
+example : verdict (ins "rcp" ["ftz", "approx", "f32"] [r "%f", r "%f"])
+    = .invalid := by decide +kernel
+-- rcp-type-first: STRICTER
+example : verdict (ins "rcp" ["f32", "approx"] [r "%f", r "%f"]) = .invalid := by decide +kernel
+-- rcp-ftz-after-type: STRICTER
+example : verdict (ins "rcp" ["approx", "f32", "ftz"] [r "%f", r "%f"])
+    = .invalid := by decide +kernel
+-- rcp-ftz-before-rounding: STRICTER
+example : verdict (ins "rcp" ["ftz", "rn", "f32"] [r "%f", r "%f"]) = .invalid := by decide +kernel
+-- rcp-rounding-after-type: STRICTER
+example : verdict (ins "rcp" ["f32", "rz"] [r "%f", r "%f"]) = .invalid := by decide +kernel
+-- rcp-reversed: STRICTER
+example : verdict (ins "rcp" ["f32", "ftz", "rp"] [r "%f", r "%f"]) = .invalid := by decide +kernel
+-- rcp-f64-rounding-after-type: STRICTER
+example : verdict (ins "rcp" ["f64", "rm"] [r "%fd", r "%fd"]) = .invalid := by decide +kernel
 -- rcp-f64-ftz: STRICTER: the syntax of the spec has no `.ftz` on `rcp.rnd.f64`
 example : verdict (ins "rcp" ["rn", "ftz", "f64"] [r "%fd", r "%fd"])
     = .invalid := by decide +kernel
@@ -66,13 +85,21 @@ example : verdict (ins "rcp" ["approx", "rn", "f32"] [r "%f", r "%f"])
 -- rcp-approx-twice: STRICTER: the syntax of the spec has `.approx` once
 example : verdict (ins "rcp" ["approx", "approx", "f32"] [r "%f", r "%f"])
     = .invalid := by decide +kernel
+-- rcp-approx-ftz-approx: STRICTER
+example : verdict (ins "rcp" ["approx", "ftz", "approx", "f32"] [r "%f", r "%f"])
+    = .invalid := by decide +kernel
 -- rcp-ftz-twice
 example : verdict (ins "rcp" ["approx", "ftz", "ftz", "f32"] [r "%f", r "%f"])
+    = .invalid := by decide +kernel
+-- rcp-rn-ftz-twice
+example : verdict (ins "rcp" ["rn", "ftz", "ftz", "f32"] [r "%f", r "%f"])
     = .invalid := by decide +kernel
 -- rcp-rounding-twice
 example : verdict (ins "rcp" ["rn", "rn", "f32"] [r "%f", r "%f"]) = .invalid := by decide +kernel
 -- rcp-two-roundings
 example : verdict (ins "rcp" ["rn", "rz", "f32"] [r "%f", r "%f"]) = .invalid := by decide +kernel
+-- rcp-rna
+example : verdict (ins "rcp" ["rna", "f32"] [r "%f", r "%f"]) = .invalid := by decide +kernel
 -- rcp-approx-sat
 example : verdict (ins "rcp" ["approx", "sat", "f32"] [r "%f", r "%f"])
     = .invalid := by decide +kernel
@@ -80,16 +107,26 @@ example : verdict (ins "rcp" ["approx", "sat", "f32"] [r "%f", r "%f"])
 example : verdict (ins "rcp" ["rn", "sat", "f32"] [r "%f", r "%f"]) = .invalid := by decide +kernel
 -- rcp-full
 example : verdict (ins "rcp" ["full", "f32"] [r "%f", r "%f"]) = .invalid := by decide +kernel
+-- rcp-relu
+example : verdict (ins "rcp" ["approx", "relu", "f32"] [r "%f", r "%f"])
+    = .invalid := by decide +kernel
 -- rcp-f16
 example : verdict (ins "rcp" ["rn", "f16"] [r "%fh", r "%fh"]) = .invalid := by decide +kernel
 -- rcp-integer-type
 example : verdict (ins "rcp" ["approx", "u32"] [r "%r", r "%r"]) = .invalid := by decide +kernel
+-- rcp-bits-type
+example : verdict (ins "rcp" ["approx", "b32"] [r "%br", r "%br"]) = .invalid := by decide +kernel
 -- rcp-f32x2
 example : verdict (ins "rcp" ["approx", "f32x2"] [r "%bd", r "%bd"]) = .invalid := by decide +kernel
+-- rcp-type-twice
+example : verdict (ins "rcp" ["approx", "f32", "f32"] [r "%f", r "%f"])
+    = .invalid := by decide +kernel
 -- rcp-bits-registers
 example : verdict (ins "rcp" ["approx", "f32"] [r "%br", r "%br"]) = .accepted := by decide +kernel
 -- rcp-bits-source
 example : verdict (ins "rcp" ["approx", "f32"] [r "%f", r "%br"]) = .accepted := by decide +kernel
+-- rcp-f64-bits
+example : verdict (ins "rcp" ["rm", "f64"] [r "%bd", r "%bd"]) = .accepted := by decide +kernel
 -- rcp-integer-destination
 example : verdict (ins "rcp" ["approx", "f32"] [r "%r", r "%f"]) = .invalid := by decide +kernel
 -- rcp-integer-source
@@ -98,6 +135,8 @@ example : verdict (ins "rcp" ["approx", "f32"] [r "%f", r "%r"]) = .invalid := b
 example : verdict (ins "rcp" ["approx", "f32"] [r "%f", r "%fd"]) = .invalid := by decide +kernel
 -- rcp-double-destination
 example : verdict (ins "rcp" ["approx", "f32"] [r "%fd", r "%f"]) = .invalid := by decide +kernel
+-- rcp-f64-single-source
+example : verdict (ins "rcp" ["rn", "f64"] [r "%fd", r "%f"]) = .invalid := by decide +kernel
 -- rcp-constant
 example : verdict (ins "rcp" ["approx", "f32"] [r "%f", dec 2.0]) = .accepted := by decide +kernel
 -- rcp-hex-constant
@@ -108,19 +147,57 @@ example : verdict (ins "rcp" ["approx", "f32"] [r "%f", .atom (.imm (.f64Bits 0x
     = .accepted := by decide +kernel
 -- rcp-integer-constant
 example : verdict (ins "rcp" ["approx", "f32"] [r "%f", n 2]) = .invalid := by decide +kernel
--- rcp-single-constant-f64: STRICTER: a single-precision constant where a double is expected
+-- rcp-single-constant-f64: STRICTER: a single-precision constant where a double is expected; such a constant keeps its 32-bit value (4.5.2)
 example : verdict (ins "rcp" ["rn", "f64"] [r "%fd", .atom (.imm (.f32Bits 0x40000000))])
     = .invalid := by decide +kernel
 -- rcp-constant-f64
 example : verdict (ins "rcp" ["rn", "f64"] [r "%fd", dec 2.0]) = .accepted := by decide +kernel
+-- rcp-hex-constant-f64
+example : verdict (ins "rcp" ["rp", "f64"] [r "%fd", .atom (.imm (.f64Bits 0x4000000000000000))])
+    = .accepted := by decide +kernel
 -- rcp-component-source
 example : verdict (ins "rcp" ["approx", "f32"] [r "%f", sel "%vb" 0])
     = .accepted := by decide +kernel
--- rcp-component-destination: PART: not compared with the device (D1, D2)
+-- rcp-component-destination
 example : verdict (ins "rcp" ["approx", "f32"] [sel "%vb" 0, r "%f"])
+    = .accepted := by decide +kernel
+-- rcp-rounded-component-destination
+example : verdict (ins "rcp" ["rn", "f32"] [sel "%vb" 0, r "%f"]) = .accepted := by decide +kernel
+-- rcp-component-destination-v4
+example : verdict (ins "rcp" ["rz", "ftz", "f32"] [sel "%vf" 3, r "%f"])
+    = .accepted := by decide +kernel
+-- rcp-directed-component-source
+example : verdict (ins "rcp" ["rm", "f32"] [r "%f", sel "%vf" 2]) = .accepted := by decide +kernel
+-- rcp-f64-component-destination
+example : verdict (ins "rcp" ["rn", "f64"] [sel "%vd" 1, r "%fd"]) = .accepted := by decide +kernel
+-- rcp-f64-component-source
+example : verdict (ins "rcp" ["rn", "f64"] [r "%fd", sel "%vd" 0]) = .accepted := by decide +kernel
+-- rcp-f64-directed-component-source: `ptxas` takes no component of a vector register in `rcp.{rz,rm,rp}.f64`; the model follows it
+example : verdict (ins "rcp" ["rm", "f64"] [r "%fd", sel "%vd" 0]) = .invalid := by decide +kernel
+-- rcp-f64-directed-component-destination
+example : verdict (ins "rcp" ["rz", "f64"] [sel "%vd" 1, r "%fd"]) = .invalid := by decide +kernel
+-- rcp-f64-directed-bits-component
+example : verdict (ins "rcp" ["rp", "f64"] [sel "%vd" 0, r "%bd"]) = .invalid := by decide +kernel
+-- rcp-f64-directed-guard-component-destination
+example : verdict (ins "rcp" ["rm", "f64"] [sel "%vd" 0, r "%fd"] (gd "%p"))
+    = .invalid := by decide +kernel
+-- rcp-f64-directed-guard-component-source
+example : verdict (ins "rcp" ["rp", "f64"] [r "%fd", sel "%vd" 1] (gd "%p" true))
+    = .invalid := by decide +kernel
+-- rcp-f64-directed-constant
+example : verdict (ins "rcp" ["rm", "f64"] [r "%fd", dec 2.0]) = .accepted := by decide +kernel
+-- rcp-f64-directed-guard
+example : verdict (ins "rcp" ["rz", "f64"] [r "%fd", r "%fd"] (gd "%p"))
+    = .accepted := by decide +kernel
+-- rcp-guard-component: DEVICE: D1
+example : verdict (ins "rcp" ["approx", "f32"] [sel "%vb" 1, r "%f"] (gd "%p"))
     = .undefined := by decide +kernel
--- rcp-rounded-component-destination: PART
-example : verdict (ins "rcp" ["rn", "f32"] [sel "%vb" 0, r "%f"]) = .undefined := by decide +kernel
+-- rcp-guard-component-first: DEVICE: D1; the first component is refused with the others
+example : verdict (ins "rcp" ["rn", "f32"] [sel "%vb" 0, r "%f"] (gd "%p" true))
+    = .undefined := by decide +kernel
+-- rcp-f64-guard-component: DEVICE: D1
+example : verdict (ins "rcp" ["rn", "f64"] [sel "%vd" 1, r "%fd"] (gd "%p"))
+    = .undefined := by decide +kernel
 -- rcp-vector
 example : verdict (ins "rcp" ["approx", "f32"] [r "%f", r "%vb"]) = .invalid := by decide +kernel
 -- rcp-bucket
@@ -142,13 +219,22 @@ example : verdict (ins "rcp" ["approx", "f32"] [r "%f", .brackets [.atom (.ident
     = .invalid := by decide +kernel
 -- rcp-variable
 example : verdict (ins "rcp" ["approx", "f32"] [r "%f", r "g"]) = .invalid := by decide +kernel
+-- rcp-function: STRICTER
+example : verdict (ins "rcp" ["approx", "f32"] [r "%f", r "inc"]) = .invalid := by decide +kernel
+-- rcp-kernel: STRICTER
+example : verdict (ins "rcp" ["rn", "f64"] [r "%fd", r "k"]) = .invalid := by decide +kernel
+-- rcp-f64-directed-function
+example : verdict (ins "rcp" ["rm", "f64"] [r "%fd", r "inc"]) = .invalid := by decide +kernel
+-- rcp-pred-modifier: STRICTER
+example : verdict (ins "rcp" ["approx", "pred", "f32"] [r "%f", r "%f"])
+    = .invalid := by decide +kernel
 -- rcp-guard
 example : verdict (ins "rcp" ["approx", "f32"] [r "%f", r "%f"] (gd "%p"))
     = .accepted := by decide +kernel
--- rcp-guard-component: PART
-example : verdict (ins "rcp" ["approx", "f32"] [sel "%vb" 1, r "%f"] (gd "%p"))
-    = .undefined := by decide +kernel
--- rcp-approx-ftz-f64-bits: PART
+-- rcp-negated-guard
+example : verdict (ins "rcp" ["rn", "f32"] [r "%f", r "%f"] (gd "%p" true))
+    = .accepted := by decide +kernel
+-- rcp-approx-ftz-f64-bits: PART: 9.7.3.14
 example : verdict (ins "rcp" ["approx", "ftz", "f64"] [r "%bd", r "%bd"])
     = .undefined := by decide +kernel
 -- rcp-approx-ftz-f64-integer
@@ -292,6 +378,43 @@ example : among true 0x7f7fffff [0x00000000, 0x80000000, 0x00200000, 0x00800000]
 example : among true 0x7e800000 [0x00800000, 0x00800001, 0x007fffff, 0x00000000]
     = [true, true, false, true] := by decide +kernel
 example : among true 0x00000001 [0x7f800000, 0x7f7fffff, 0xff800000] = [true, false, false] := by
+  decide +kernel
+
+/-! ### Where the sets of floating-point `div` were narrowed
+
+The review of floating-point `div` (9.7.3.8) narrowed its sets where they allowed a subnormal
+result with `.ftz`, a result of the wrong sign next to zero, or a number where the exact
+result is an infinity. The set of `rcp.approx` allows none of the three, and these are the
+witnesses. Every result of the device recorded in `Tests/Instructions/RcpResults.lean` and
+`Tests/Instructions/RcpVectors.lean` is in the set. -/
+
+-- `.ftz`: the reciprocal of `2^127` is the subnormal `2^-127` (`0x00400000`). Without
+--   `.ftz` it is the one allowed number besides its neighbours; with `.ftz` no subnormal
+--   number is allowed, only the zero of its sign, and not the smallest normal number.
+example : among false 0x7f000000 [0x00400000, 0x003fffff, 0x00400001, 0x00000000, 0x00800000]
+    = [true, true, true, false, false] := by decide +kernel
+example : among true 0x7f000000 [0x00000000, 0x00400000, 0x003fffff, 0x80000000, 0x00800000]
+    = [true, false, false, false, false] := by decide +kernel
+-- `.ftz` and a subnormal operand of either sign: the infinity of its sign, nothing else.
+example : among true 0x807fffff [0xff800000, 0x7f800000, 0xff7fffff, 0x80000000]
+    = [true, false, false, false] := by decide +kernel
+
+-- The sign next to zero: the reciprocal of `-2^127` is `-2^-127`. Neither the number of the
+--   other sign nor a zero of either sign is allowed without `.ftz`; with `.ftz` the zero of
+--   the operand's sign is, and not the other.
+example : among false 0xff000000 [0x80400000, 0x00400000, 0x80000000, 0x00000000, 0x80000001]
+    = [true, false, false, false, false] := by decide +kernel
+example : among true 0xff000000 [0x80000000, 0x00000000, 0x80400000, 0x00400000]
+    = [true, false, false, false] := by decide +kernel
+-- The largest negative number: its reciprocal is just below `-2^-128` in size.
+example : among false 0xff7fffff [0x80200000, 0x80200001, 0x00200000, 0x80000000, 0x00000000]
+    = [true, true, false, false, false] := by decide +kernel
+
+-- An exact infinity: the reciprocal of a zero is the infinity of its sign (the table of the
+--   section), not the largest number nor the other infinity.
+example : among false 0x00000000 [0x7f800000, 0x7f7fffff, 0xff800000, 0x7fc00000]
+    = [true, false, false, false] := by decide +kernel
+example : among true 0x80000000 [0xff800000, 0xff7fffff, 0x7f800000] = [true, false, false] := by
   decide +kernel
 
 /-! ### The oracle chooses the approximate result
