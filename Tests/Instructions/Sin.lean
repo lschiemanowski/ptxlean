@@ -311,6 +311,15 @@ example : among false false 0x43960000 [0xbf7ff277, 0xbf7ff276, 0xbf7fed8a, 0xbf
 -- Far beyond the ranges, the largest number: any encoding.
 example : among false false 0x7f7fffff [0x7fffffff, 0x7f800000, 0x4f000000] = [true, true, true] := by
   decide +kernel
+-- Beyond the ranges with `.ftz` (review, round 1): any encoding but a subnormal one, which
+--   "flushes subnormal ... results" forbids for every operand; zeros of both signs are allowed.
+--   Without `.ftz` a subnormal result is allowed there. `400` in radians, `51` in cycles.
+example : (among false true 0x43c80000 [0x00000001, 0x807fffff, 0x00000000, 0x80000000, 0x00800000,
+      0x7fffffff],
+    among false false 0x43c80000 [0x00000001, 0x807fffff],
+    among true true 0x424c0000 [0x00000001, 0x80000001, 0x00000000, 0x80000000, 0x3f800000])
+  = ([false, false, true, true, true, true], [true, true], [false, false, true, true, true]) := by
+  decide +kernel
 
 -- The table of the section: an infinity gives a NaN (any NaN); a zero gives itself; a NaN a
 --   NaN; exactly these.

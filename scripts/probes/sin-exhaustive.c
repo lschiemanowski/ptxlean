@@ -8,7 +8,8 @@
 //   the table of the section for the special operands (-Inf and +Inf give a NaN, a zero gives
 //   itself, a NaN gives a NaN); for a number x with |x| <= 2π a result y with
 //   |y - sin x| <= 2^-20.5, for 2π < |x| <= 100π one with |y - sin x| <= 2^-14.7 (no infinity
-//   and no NaN; a zero of either sign where 0 is within the bound); beyond 100π any result.
+//   and no NaN; a zero of either sign where 0 is within the bound); beyond 100π any result,
+//   but with `.ftz` none that is subnormal.
 //   With `.ftz` a subnormal operand is a zero of its sign, no result is subnormal, and a zero
 //   of a sign is allowed where a subnormal number of that sign is within the bound.
 //
@@ -34,14 +35,17 @@
 // NaN results that are not `0x7fffffff`. Exit status 0 if every result is allowed.
 //
 // Observed on an RTX 5090 (target sm_120, PTX ISA 9.2, CUDA 13.2, `ptxas -O0`), 2026-12-09:
-// every result is allowed, in both forms, in 8 s of the GPU and 340 s of the host's cores.
+// every result is allowed, in both forms.
 // Of `sin.approx.f32`: the largest error on |x| <= 2π is 2^-20.552 (a = 0x40527e14, the result
 // 0xbe1657c8), against the bound 2^-20.5; on 2π < |x| <= 100π 2^-14.740 (a = 0x439b846e, the
-// result 0xbc8a6b53), against 2^-14.7. No result in the ranges is subnormal; 877,203,530 are -0,
-// and 100 are numbers of the other sign than sin x. No decision needed `sinq`. Beyond 100π
-// (2,009,454,394 operands of each form) no result is a NaN or infinite, none is outside
-// [-1, 1]. Every NaN result is `0x7fffffff`. Of `sin.approx.ftz.f32` the same, but 868,814,923
-// results -0 (the subnormal operands give a zero of their sign by the table).
+// result 0xbc8a6b53), against 2^-14.7. No result in the ranges is subnormal, and 100 are
+// numbers of the other sign than sin x; of the operands in [-100π, 100π], the zeros and the
+// subnormal ones included, 877,203,531 give -0. No decision needed `sinq`. Beyond 100π
+// (2,009,454,394 operands of each form) no result is a NaN, infinite or subnormal (with `.ftz`
+// a subnormal one would not be allowed), none is outside [-1, 1]. Every NaN result is
+// `0x7fffffff`. Of `sin.approx.ftz.f32` the same, the count of -0 too. Rerun after review
+// round 1 (the rule of `.ftz` beyond 100π, the count of -0 over every operand of the range),
+// in 21 s of the GPU and 385 s of the host's cores; the first run found the same.
 //
 //   gcc -O2 -fopenmp -o sin-exhaustive sin-exhaustive.c -I$CUDA_HOME/include -lcuda -lquadmath -lm
 //   scripts/gpu.sh ./sin-exhaustive
@@ -85,7 +89,7 @@ typedef struct {
   uint64_t allowed[2], not_allowed[2], special[2], beyond[2];
   uint64_t subnormal[2], negzero[2], other_sign[2], nan_other[2];
   uint64_t quad[2], undecided[2];
-  uint64_t b_nan[2], b_inf[2], b_out[2];
+  uint64_t b_nan[2], b_inf[2], b_out[2], b_sub[2];
   double worst[2][2]; uint32_t worst_a[2][2], worst_r[2][2];   // [form][near, far]
   double b_max[2]; uint32_t b_max_a[2];
   uint32_t bad_a[2][8], bad_r[2][8]; int bad_n[2];
@@ -99,6 +103,7 @@ static void merge(Tally *t, const Tally *u) {
     t->other_sign[f] += u->other_sign[f]; t->nan_other[f] += u->nan_other[f];
     t->quad[f] += u->quad[f]; t->undecided[f] += u->undecided[f];
     t->b_nan[f] += u->b_nan[f]; t->b_inf[f] += u->b_inf[f]; t->b_out[f] += u->b_out[f];
+    t->b_sub[f] += u->b_sub[f];
     for (int g = 0; g < 2; g++)
       if (u->worst[f][g] > t->worst[f][g]) {
         t->worst[f][g] = u->worst[f][g]; t->worst_a[f][g] = u->worst_a[f][g]; t->worst_r[f][g] = u->worst_r[f][g];
@@ -133,6 +138,9 @@ static int within(double d, int far, float x, double v, int f, Tally *t) {
 
 static void check(uint32_t a, uint32_t r, int f, Tally *t) {
   if (is_nan(r) && r != 0x7fffffffu) t->nan_other[f]++;
+  // -0 among the results of every operand in [-100π, 100π], the zeros and the subnormal ones
+  // (which `.ftz` flushes) included.
+  if (r == 0x80000000u && !is_nan(a) && !is_inf(a) && fabs((double)f_of(a)) <= HUNDRED_PI) t->negzero[f]++;
   uint32_t af = (f && is_sub(a)) ? (a & 0x80000000u) : a;
   int ok;
   if (is_nan(af) || is_inf(af)) { ok = is_nan(r); t->special[f]++; }
@@ -141,12 +149,13 @@ static void check(uint32_t a, uint32_t r, int f, Tally *t) {
     float x = f_of(af);
     double ax = fabs((double)x), s = sin((double)x);
     if (ax > HUNDRED_PI) {
-      ok = 1; t->beyond[f]++;
+      ok = !(f && is_sub(r)); t->beyond[f]++;        // any result, but with `.ftz` none subnormal
       if (is_nan(r)) t->b_nan[f]++;
       else if (is_inf(r)) t->b_inf[f]++;
       else {
         double y = fabs((double)f_of(r));
         if (y > 1) t->b_out[f]++;
+        if (is_sub(r)) t->b_sub[f]++;
         if (y > t->b_max[f]) { t->b_max[f] = y; t->b_max_a[f] = a; }
       }
     } else {
@@ -155,7 +164,6 @@ static void check(uint32_t a, uint32_t r, int f, Tally *t) {
       else {
         double y = (double)f_of(r), d = fabs(y - s);
         if (is_sub(r)) t->subnormal[f]++;
-        if (r == 0x80000000u) t->negzero[f]++;
         if (!is_zero(r) && ((r >> 31) != (s < 0))) t->other_sign[f]++;
         ok = within(d, far, x, y, f, t);
         if (!ok && f && is_zero(r)) {                // a subnormal number of its sign, flushed
@@ -213,7 +221,7 @@ int main(void) {
   }
   for (int f = 0; f < 2; f++) {
     const char *form = f ? "sin.approx.ftz.f32" : "sin.approx.f32";
-    printf("%s: %llu allowed, %llu NOT ALLOWED (of them %llu special operands, %llu beyond 100pi)\n", form,
+    printf("%s: %llu allowed, %llu NOT ALLOWED; operands: %llu special, %llu beyond 100pi\n", form,
            (unsigned long long)all.allowed[f], (unsigned long long)all.not_allowed[f],
            (unsigned long long)all.special[f], (unsigned long long)all.beyond[f]);
     for (int k = 0; k < all.bad_n[f]; k++)
@@ -223,13 +231,15 @@ int main(void) {
       printf("  largest error on %s: 2^%.4f = %.6g (a=%08x, result=%08x)\n",
              g ? "2pi < |x| <= 100pi (bound 2^-14.7)" : "|x| <= 2pi (bound 2^-20.5)",
              log2(all.worst[f][g]), all.worst[f][g], all.worst_a[f][g], all.worst_r[f][g]);
-    printf("  results in the ranges: %llu subnormal, %llu -0, %llu numbers of the other sign than sin x\n",
-           (unsigned long long)all.subnormal[f], (unsigned long long)all.negzero[f],
-           (unsigned long long)all.other_sign[f]);
+    printf("  results in the ranges: %llu subnormal, %llu numbers of the other sign than sin x; "
+           "%llu -0 of the operands in [-100pi, 100pi], zeros and subnormal ones included\n",
+           (unsigned long long)all.subnormal[f], (unsigned long long)all.other_sign[f],
+           (unsigned long long)all.negzero[f]);
     printf("  decided with sinq: %llu; undecided even there: %llu\n",
            (unsigned long long)all.quad[f], (unsigned long long)all.undecided[f]);
-    printf("  beyond 100pi: %llu NaN, %llu infinite, %llu outside [-1, 1]; largest |y| %.9g (a=%08x)\n",
-           (unsigned long long)all.b_nan[f], (unsigned long long)all.b_inf[f], (unsigned long long)all.b_out[f],
+    printf("  beyond 100pi: %llu NaN, %llu infinite, %llu subnormal, %llu outside [-1, 1]; largest |y| %.9g (a=%08x)\n",
+           (unsigned long long)all.b_nan[f], (unsigned long long)all.b_inf[f], (unsigned long long)all.b_sub[f],
+           (unsigned long long)all.b_out[f],
            all.b_max[f], all.b_max_a[f]);
     printf("  NaN results other than 0x7fffffff: %llu\n", (unsigned long long)all.nan_other[f]);
   }

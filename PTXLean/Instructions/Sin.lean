@@ -19,7 +19,7 @@ sin.approx{.2pi}{.ftz}.f32  d, a;
 | a component of a vector register as destination, without a guard | defined | the probe: `.x` and `.y` of a `.v2`, `.z` and `.w` of a `.v4 .f32`, a NaN result too; random programs |
 | a guard, with a register as destination | defined (the guard is the core's) | the probe, a guard that holds and one that does not, also with the source as destination; random programs |
 | a component of a vector register as destination under a guard | **refused** (`unsupported`): where the guard does not hold the device writes the first component into the second, third or fourth (`docs/deviations.md`, D1); the first keeps its value and is refused with the others | the probe records it, for both forms that run |
-| no `.approx`; a modifier twice; a rounding modifier, `.sat`, `.relu`, `.satfinite`, `.full`, `.cc`; `.f64`, a half-precision or another type; two types | invalid | `ptxas` rejects each (`.2pi` with these: from the text) |
+| no `.approx`; `.ftz` or `.2pi` twice; a rounding modifier, `.sat`, `.relu`, `.satfinite`, `.full`, `.cc`; `.f64`, a half-precision or another type; two types | invalid | `ptxas` rejects each (`.2pi` with these: from the text) |
 | the modifiers in another order than the syntax's, `.approx`, `.2pi`, `.ftz`, the type | invalid (`STRICTER` where `ptxas` accepts) | `ptxas` accepts every order of `.approx`, `.ftz` and the type tried (`units/9.7.3.18.marks`) and parses no `.2pi` |
 | `.approx` twice; `.pred` as a modifier; the name of a device function or of the kernel as the source | invalid (`STRICTER`) | `ptxas` accepts them; the syntax of the section and 6.4.4 do not |
 | a special register as the source; the bit bucket as destination | invalid | `ptxas` rejects them ("Special register argument not allowed", "Result discard mode is not allowed"), the second narrower than the text, and the model follows it |
@@ -43,18 +43,27 @@ oracle chooses one of them (`writeAmong`), as for `ex2`:
   the sign is for relative bounds);
 * **for a number beyond `[-100π, 100π]`** (beyond `[-50, 50]` in cycles), where "only best
   effort is provided. There are no defined error guarantees": any encoding of the type,
-  chosen by the oracle, a NaN or an infinity among them. This is not undefined behaviour and
-  not a refusal: the instruction has a result, of which nothing is known.
+  chosen by the oracle, a NaN or an infinity among them; but with `.ftz` none that is
+  subnormal, since "flushes subnormal inputs and results to sign-preserving zero" holds for
+  every operand (a zero of either sign is allowed there). This is not undefined behaviour and
+  not a refusal: the instruction has a result, of which nothing is known but that.
 
 **How the model knows `sin x`** without the real numbers: the exact value is not rational
 (but at `x = 0`, and in cycles at a multiple of a quarter turn). The model computes, in
 integer arithmetic, an enclosure `lo ≤ sin x ≤ hi` (`Enclosure.sin`, `Enclosure.sinCycles`,
-`Instructions/Enclosure.lean`, at most `2^-88` wide on every argument the tests run; below
-`2^-91` on every 4,099th encoding of single precision in the ranges, about 276,000 for each
-of `sin` on the positive and on the negative ones, `cos` on the positive ones, `sinCycles` on the
-positive and `cosCycles` on the negative ones, measured by evaluating the model), and
+`Instructions/Enclosure.lean`), at most `2^-88` wide on every argument the tests run
+(`Tests/Instructions/SinEnclosure.lean` checks it on each); and at most 23 units of `2^-96`
+(below `2^-91.4`) on every 4,099th encoding of single precision in the ranges, of either sign,
+about 271,000 to 277,000 for each of the four enclosures, as `scripts/probes/sin-width.lean`
+measures by evaluating the model (run by hand, about six minutes), and
 allows a result in `[lo - E, hi + E]`: every result the text allows, and those up to the width
-of the enclosure further, on the safe side. That the enclosure holds `sin x` is not proved
+of the enclosure further, on the safe side. That is the price of the computed enclosure
+(`docs/design.md`, 9.3): measured in the bound's own measure, the model allows errors up to
+`E` plus the width, so up to `E + 23 · 2^-96` on the arguments measured, `E + 2^-88` on those of
+the tests. For instance, with `.2pi`, for `a = 2^-126` the enclosure of `sin (2π · 2^-126)` is
+`[0, 9 · 2^-96]` (the reduced angle is far below a unit of the grid, and its lower end is
+rounded down to `0`), so `-2^-20` is allowed, though its true error is
+`2^-20 + sin (2π · 2^-126)`, slightly more than the bound. That the enclosure holds `sin x` is not proved
 here; it is the proof owed to the library over the reals (`Instructions/Enclosure.lean` says
 what it is to show). Without it, "every result the text allows is allowed" rests on the
 checks of the enclosure against `mpmath` (`Tests/Instructions/SinEnclosure.lean`, 1,804
@@ -62,9 +71,11 @@ arguments) and on the probe's own reference, which the device's results meet on 
 
 **The bounds.** `2^-20` is rational; `2^-20.5`, `2^-14.7` and `2^-14.2` are not, and each is
 replaced by the least `m · 2^-52` or `m · 2^-47` with an integer `m` above it
-(`errRadiansNear`, `errRadiansFar`, `errCyclesFar`): above by less than `2^-34` relative, which
-`errRadiansNear_above` and the others check by the kernel (a square, a tenth power). So the
-model allows at least what the text allows.
+(`errRadiansNear`, `errRadiansFar`, `errCyclesFar`): above, which `errRadiansNear_above` and
+the others check by the kernel (a square, a tenth power), and by less than `2^-34` relative,
+which `errRadiansNear_close` and the others check the same way. So the model allows at least
+what the text allows, and more by `2^-57.38`, `2^-52.04` and `2^-48.96` absolutely (the
+section on the bounds below has a witness).
 
 **The ranges.** In cycles they are rational, and an operand is put in one exactly, the ends
 included. In radians `|x| ≤ 2π` is a comparison with an irrational number, never an
@@ -94,8 +105,8 @@ assembled by `ptxas -O0`; the reference the host's `sin` in double precision, wi
 largest error is `2^-20.552` on `[-2π, 2π]` (at `a = 0x40527e14`), against `2^-20.5`, and
 `2^-14.740` on the rest of `[-100π, 100π]` (at `a = 0x439b846e`), against `2^-14.7`. No result in
 the ranges is subnormal, without `.ftz` too: on the tiny operands of the probe, up to `2^-30`,
-the device gives a zero of the sign of `a` (877,203,530 results in the ranges are `-0` without
-`.ftz`, 868,814,923 with it);
+the device gives a zero of the sign of `a` (of the operands in `[-100π, 100π]`, the zeros and the
+subnormal ones included, 877,203,531 give `-0`, with `.ftz` and without);
 100 results are numbers of the other sign than `sin a`, near its zeros. Beyond `100π`
 (2,009,454,394 operands) no result is a NaN or an infinity, and none is outside `[-1, 1]`; the
 error there is as large as it can be (`0.995` on the operands of the probe). A NaN result is
@@ -204,8 +215,14 @@ def features (f : Form) : List Feature :=
 `[-2π, 2π]` and `2^-14.7` on `[-100π, 100π]`; for cycles `2^-20` on `[-1, 1]` and `2^-14.2` on
 `[-50, 50]`. Three of the four are not rational. Each is replaced by the least rational
 `m · 2^-k` with a 32-bit `m` that is at least it, so that the model allows at least what
-the text allows; the theorems below check by the kernel that it is at least the bound, and
-that `m - 1` would not be (so it is above by less than `2^-32` relative). -/
+the text allows. The theorems below check by the kernel, each as a power of integers, that
+it is at least the bound and that `m - 1` would not be (`_above`), and that it is at most the
+bound times `1 + 2^-34` (`_close`). By how much each is above, absolutely: `2^-57.38` for
+`2^-20.5`, `2^-52.04` for `2^-14.7`, `2^-48.96` for `2^-14.2` (`7.9`, `5.8` and `34.4` parts in
+`10^12` of the bound). A result whose distance from the exact value lies in that margin is
+allowed by the model and not by the text; for instance, for `a = 52 · 2^-52`
+(`sin a ≈ 1.15 · 10^-14`), `0xb53504f3`, `-2^-20.5 · (1 - 1.7 · 10^-8)`, is at a distance
+between `2^-20.5` and `errRadiansNear` from `sin a` and is allowed. -/
 
 /-- `2^-20.5` from above: `3037000500 · 2^-52`, `7.9 · 10^-12` relative above it. -/
 def errRadiansNear : Rat := 3037000500 * pow2 (-52)
@@ -232,6 +249,24 @@ theorem errRadiansFar_above :
 less. -/
 theorem errCyclesFar_above :
     2 ^ 328 ≤ (7477972398 : Nat) ^ 10 ∧ (7477972397 : Nat) ^ 10 < 2 ^ 328 := by decide +kernel
+
+/-- `3037000500 · 2^-52 ≤ 2^-20.5 · (1 + 2^-34)`: squared and multiplied by `2^172`,
+`3037000500² · 2^68 ≤ 2^131 · (2^34 + 1)² / 2^68 · 2^68`, that is
+`3037000500² · 2^5 ≤ (2^34 + 1)²`. -/
+theorem errRadiansNear_close :
+    (3037000500 : Nat) ^ 2 * 2 ^ 5 ≤ (2 ^ 34 + 1) ^ 2 := by decide +kernel
+
+/-- `5287724992 · 2^-47 ≤ 2^-14.7 · (1 + 2^-34)`: to the tenth power,
+`5287724992^10 · 2^-470 ≤ 2^-147 · (2^34 + 1)^10 · 2^-340`, that is
+`5287724992^10 · 2^17 ≤ (2^34 + 1)^10`. -/
+theorem errRadiansFar_close :
+    (5287724992 : Nat) ^ 10 * 2 ^ 17 ≤ (2 ^ 34 + 1) ^ 10 := by decide +kernel
+
+/-- `7477972398 · 2^-47 ≤ 2^-14.2 · (1 + 2^-34)`: to the tenth power,
+`7477972398^10 · 2^-470 ≤ 2^-142 · (2^34 + 1)^10 · 2^-340`, that is
+`7477972398^10 · 2^12 ≤ (2^34 + 1)^10`. -/
+theorem errCyclesFar_close :
+    (7477972398 : Nat) ^ 10 * 2 ^ 12 ≤ (2 ^ 34 + 1) ^ 10 := by decide +kernel
 
 /-- `2π` from below: `4 · halfPiLo · 2^-128`. -/
 def twoPiLo : Rat := ((4 * Enclosure.halfPiLo : Nat) : Rat) * pow2 (-(Enclosure.piPrec : Int))
@@ -287,7 +322,8 @@ def enclosure (cycles : Bool) (x : Rat) : Rat × Rat :=
 operands, a NaN for an infinity or a NaN, a zero of its sign for a zero; for a number `x` in
 a range of the section, a result within its bound `E` of some point of the enclosure
 `[lo, hi]` of the exact value, that is in `[lo - E, hi + E]`; for a number outside the ranges,
-any encoding. With `ftz` the input is flushed first. -/
+any encoding, but with `ftz` none that is subnormal ("flushes subnormal inputs and results to
+sign-preserving zero" holds for every operand). With `ftz` the input is flushed first. -/
 def allowed (fmt : FloatFormat) (cycles ftz : Bool) (a r : FVal) : Bool :=
   match if ftz then flush fmt a else a with
   | .nan      => r.isNaN
@@ -295,7 +331,7 @@ def allowed (fmt : FloatFormat) (cycles ftz : Bool) (a r : FVal) : Bool :=
   | .zero neg => r == .zero neg
   | .finite x =>
     match bound cycles x with
-    | none   => true
+    | none   => !(ftz && isTiny fmt r)
     | some e =>
       let c := enclosure cycles x
       within fmt ftz (c.1 - e) (c.2 + e) r

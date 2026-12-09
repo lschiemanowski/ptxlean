@@ -32,7 +32,8 @@ from the spec:
   is allowed where its value is within it;
 * "Outside of the range [-100pi .. +100pi] ... only best effort is provided. There are no
   defined error guarantees": there every result is allowed (the model has any encoding,
-  `Instructions/Sin.lean`), and the probe only observes what the device gives;
+  `Instructions/Sin.lean`), but with `.ftz` none that is subnormal ("flushes subnormal inputs
+  and results" holds for every operand); the probe observes what the device gives;
 * "By default, subnormal numbers are supported. `sin.ftz.f32` flushes subnormal inputs and
   results to sign-preserving zero": without `.ftz` a subnormal operand is a number like any
   other, and a subnormal result is allowed where it is within the bound; with `.ftz` a
@@ -185,7 +186,7 @@ def allows(ftz, a, got):
         return y == x
     rng = range_of(x[1])
     if rng is None:
-        return True
+        return not (ftz and y[0] == "num" and abs(y[1]) < F32.minnorm)
     if y[0] in ("nan", "inf"):
         return False
     lo, hi = sin_interval(x[1])

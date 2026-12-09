@@ -324,8 +324,10 @@ the reduced argument is off by at most two units of the grid `2^-96` and `|n| ·
 of the argument by `d` moves `sin` and `cos` by at most `d`; each of the 28 terms is rounded
 by at most a unit, and a rounding error in one term is carried into the next ones scaled
 down by `y / (k + 1) ≤ 1`; the rest after 28 terms is at most `2 / 28! < 2^-96`. In all a
-few dozen units of `2^-96`. Not proved here: neither is needed for the instructions to be
-right, since a wider interval only allows more. -/
+few dozen units of `2^-96`; measured, at most 23 on every 4,099th number of single precision
+in the ranges of the instructions (`scripts/probes/sin-width.lean`, run by hand). Not proved
+here: neither is needed for the instructions to be right, since a wider interval only allows
+more. -/
 
 /-! ### `π/2`
 
