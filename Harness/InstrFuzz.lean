@@ -7,8 +7,8 @@ public import Harness.Print
 /-!
 # `lake exe instrfuzz`: the instructions against a GPU
 
-Generates random programs of `mov`, integer, floating-point, half-precision and
-mixed-precision `add`, integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `selp`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
+Generates random programs of `mov` (also of the address of a variable), integer, floating-point, half-precision and
+mixed-precision `add`, integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `cvta`, `setp`, `selp`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
 `abs`, floating-point `neg`, floating-point `min` and `max`,
 and floating-point and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
@@ -62,7 +62,7 @@ and looks at no address, so the choice does not show.
 
 **The oracle.** Where the model asks the oracle, the harness answers as the device
 answers, and the comparison stays bit for bit. For an approximate instruction
-(`rcp.approx`, `sqrt.approx`, `rsqrt`, `div.approx`, `div.full`, `ex2.approx`, `tanh.approx`) the answer is what the device computed in this very
+(`rcp.approx`, `sqrt.approx`, `rsqrt`, `div.approx`, `div.full`, `ex2.approx`, `sin.approx`, `cos.approx`, `lg2.approx`, `tanh.approx`) the answer is what the device computed in this very
 run: the module for the GPU logs each such result, and the model is run with the log; the
 harness then tests that each logged result is one the model allows. The device's result is
 not a function the model has, so this is how such a form is in random programs: what they
@@ -96,8 +96,9 @@ The launch has 3 by 2 CTAs of 5 by 3 threads. On the GPU only thread (3, 2, 0) o
 the model steps.
 
 Where the arrays and the buffer are differs between the model and the GPU, so a program
-never looks at an address: the address of the buffer stays in a register that is not
-compared.
+never looks at an address: the address of the buffer, and the addresses of the arrays that
+`mov` takes (`genMovAddr`), stay in registers that are not compared, and are used only to
+load and store through.
 
 Not generated: accesses that are undefined (not aligned, or outside an area).
 
@@ -134,6 +135,7 @@ instance : Inhabited Place := ⟨⟨.bucket, u32⟩⟩
 instance : Inhabited DataType := ⟨u32⟩
 instance : Inhabited Instructions.Setp.Cmp := ⟨.eq⟩
 instance : Inhabited ConstExpr := ⟨.int 0⟩
+instance : Inhabited Instructions.Cvt.Rounding := ⟨.none⟩
 
 def pick {α : Type} [Inhabited α] (l : List α) : Gen α := do return l[(← rand l.length)]!
 
@@ -744,6 +746,59 @@ def genBfe (pool : Pool) : Gen (List Stmt) := do
   let (mc, c) ← field fields
   return mb ++ mc ++ [ins "bfe" [typeName t] [dst.atom, a, b, c] (← genGuard pool dst)]
 
+/-- `bfi` (9.7.1.21): the two types. The destination, `a` and `b` are registers of any type of
+the size of the instruction type, components of the vector register among them (with
+`.b32`); `a` and `b` are each a constant one time in three: an integer, negated at times, of
+which the instruction reads the low bits, and one time in five the bits of a floating-point
+constant of the size. `c` and `d` are one time in two a register of a type compatible with
+`.u32` (`.u32`, `.s32`, `.b32`, a component of the vector register); with `.b32` it is
+masked one time in two just before the instruction (`and.b32 c, c, 63`), so that starts and
+lengths within the type are run and not only those of the low 8 bits of a random register;
+with `.b64` it is always masked just before, by 63 one time in two and else by 255, whatever
+value the register had: a `c` or `d` above 255 of `.b64` has no meaning in the model
+(`docs/deviations.md`, D25), and a program that stops so cannot be compared. Else `c` or
+`d` is a constant in 0..255: an edge (0, 1, the width less one, the width, the width and
+one, twice the width, 31, 32, 33, 63, 64, 65, 100, 128, 255) one time in two, or any number
+of 0..255. With `.b32` `c` is no component of the vector register other than the first
+(D26), and a constant outside 0..255 is not PTX. -/
+def genBfi (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick Instructions.Bfi.types
+  let w := t.width
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let fields := pool.places.filter fun p => Instructions.Bfi.fieldType.accepts p.type
+  -- With `.b32` a `c` in a component other than the first gives `b` (D26).
+  let starts := if w == 64 then fields else fields.filter fun p =>
+    match p.atom with
+    | .ident _ (some i) => i.val == 0
+    | _ => true
+  let const : Gen ConstExpr := do
+    if t == b32 && (← chance 1 5) then
+      return .f32Bits (BitVec.ofNat 32 (← if ← chance 1 2 then pick edges32 else rand (2 ^ 32)))
+    else if t == b64 && (← chance 1 5) then
+      return .f64Bits (BitVec.ofNat 64 (← if ← chance 1 2 then pick edges64 else rand (2 ^ 64)))
+    else genInt
+  let src : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> const
+  let dst ← pick fits
+  let a ← src
+  let b ← src
+  let field (regs : List Place) : Gen (List Stmt × Atom) := do
+    if ← chance 1 2 then
+      let x ← pick regs
+      let k : Option Nat ← if ← chance 1 2 then pure (some 63)
+        else if w == 64 then pure (some 255) else pure none
+      let mask := match k with
+        | some k => [ins "and" ["b32"] [x.atom, x.atom, .imm (.int k)]]
+        | none   => []
+      return (mask, x.atom)
+    else
+      let edge := [0, 1, w - 1, w, w + 1, 2 * w, 31, 32, 33, 63, 64, 65, 100, 128, 255]
+      let k ← if ← chance 1 2 then pick edge else rand 256
+      return ([], .imm (.int k))
+  let (mc, c) ← field starts
+  let (md, d) ← field fields
+  return mc ++ md ++ [ins "bfi" [typeName t] [dst.atom, a, b, c, d] (← genGuard pool dst)]
+
 /-- `and` (9.7.9.1): the four types. The destination and the sources are registers of any
 type of the size of the instruction type, components of the vector register among them
 (with `.b32`), and for `.pred` the predicate registers; a source is a constant one time in
@@ -1040,7 +1095,7 @@ def genSelp (pool : Pool) : Gen Stmt := do
 
 /-- `cvt` between two integer types: the registers as wide as the types or wider, a
 special register or a constant as the source at times, and `.sat` where it is allowed. -/
-def genCvt (pool : Pool) : Gen Stmt := do
+def genCvtInt (pool : Pool) : Gen Stmt := do
   let d ← pick Instructions.Cvt.ints
   let a ← pick Instructions.Cvt.ints
   -- A 128-bit register as destination is not defined (`docs/deviations.md`, D3).
@@ -1056,9 +1111,71 @@ def genCvt (pool : Pool) : Gen Stmt := do
   -- `.sat` with a component as destination is not defined (D2).
   let sat ← if Instructions.Cvt.covers d a || isComponent dst then pure false else chance 1 2
   let types := [typeName d, typeName a]
-  let mods ← if sat then (if ← chance 1 2 then pure ("sat" :: types) else pure (types ++ ["sat"]))
-             else pure types
+  -- `.sat` before the types, as the syntax has it (`ptxas` takes it after them too).
+  let mods := if sat then "sat" :: types else types
   return ins "cvt" mods [dst.atom, src] (← genGuard pool dst)
+
+/-- The pairs of types of `cvt` with a floating-point type among them (the first two lines
+of its syntax), destination first. -/
+def cvtFloatPairs : List (DataType × DataType) :=
+  let all := Instructions.Cvt.ints ++ Instructions.Cvt.floatTypes
+  all.flatMap fun d => (all.filter fun a =>
+    Instructions.Cvt.floatTypes.contains d || Instructions.Cvt.floatTypes.contains a).map (d, ·)
+
+/-- The modifiers a pair of types of `cvt` takes, among those the model defines: the rounding
+modifier, `.ftz`, `.sat`. -/
+def cvtFloatModifiers (d a : DataType) : List (Instructions.Cvt.Rounding × Bool × Bool) :=
+  let rnds : List Instructions.Cvt.Rounding :=
+    [.none] ++ [IntRounding.rni, .rzi, .rmi, .rpi].map .int ++
+      [RoundingMode.rn, .rz, .rm, .rp].map .float
+  rnds.flatMap fun r => [false, true].flatMap fun ftz => [false, true].filterMap fun sat =>
+    if (Instructions.Cvt.misfit d a r ftz sat).isNone && !Instructions.Cvt.unflushed d a r ftz sat
+    then some (r, ftz, sat) else none
+
+def cvtRoundingName : Instructions.Cvt.Rounding → List String
+  | .none => []
+  | .int m => [match m with | .rni => "rni" | .rzi => "rzi" | .rmi => "rmi" | .rpi => "rpi"]
+  | .float m =>
+    [match m with | .rn => "rn" | .rz => "rz" | .rm => "rm" | .rp => "rp" | .rna => "rna"]
+
+/-- `cvt` with a floating-point type (the first two lines of its syntax): a pair of types,
+then modifiers it takes, both at random; registers of the types, of the bit-size type of the
+size or wider, as the decoder allows (none wider with `.bf16`, and none of 8 bits here, so
+`.u8` and `.s8` do not go with `.bf16`), components of the vector register as destination and
+as source, and a constant as the source one time in four (`0f` and `0d` for `.f32`, `0d` for
+`.f64`, an integer for an integer type), a `.b128` register as destination. Not generated: a
+`.b128` destination of a signed integer type of less than 64 bits (D3), `.sat` to a floating-point type with a component as destination (D2), a guard with a
+component as destination (D1), and the three forms of D23, whose subnormal sources of one sign the
+model refuses (`Cvt.refused`). A NaN result is answered as the device
+gives it (`cvtNaN`). -/
+def genCvtFloat (pool : Pool) : Gen Stmt := do
+  let (d, a) ← pick cvtFloatPairs
+  let fit := Instructions.Cvt.fitOf d a
+  let dsts := pool.places.filter fun p =>
+    fit.accepts d p.type && (p.type != b128 || !Instructions.Cvt.narrowSigned d)
+  let srcs := pool.places.filter fun p => fit.accepts a p.type
+  let mods := cvtFloatModifiers d a
+  if dsts.isEmpty || srcs.isEmpty || mods.isEmpty then return (← genCvtInt pool)
+  let (r, ftz, sat) ← pick mods
+  -- Not `.sat` to a floating-point type with a component as destination (D2), and not the
+  -- registers on which `ptxas` fails (`Cvt.assemblerFails`).
+  let dsts := dsts.filter fun p =>
+    !(sat && isComponent p && Instructions.Cvt.floatTypes.contains d) &&
+      !Instructions.Cvt.assemblerFails d a r ftz p.type.width 0
+  if dsts.isEmpty then return (← genCvtInt pool)
+  let dst ← pick dsts
+  let srcs := srcs.filter fun p =>
+    !Instructions.Cvt.assemblerFails d a r ftz dst.type.width p.type.width
+  if srcs.isEmpty then return (← genCvtInt pool)
+  let constOk := a == f32 || a == f64 || Instructions.Cvt.ints.contains a
+  let src : Atom ← if constOk && (← chance 1 4) then .imm <$> genImm a else (·.atom) <$> pick srcs
+  let names := cvtRoundingName r ++ (if ftz then ["ftz"] else []) ++ (if sat then ["sat"] else []) ++
+    [typeName d, typeName a]
+  return ins "cvt" names [dst.atom, src] (← genGuard pool dst)
+
+/-- `cvt`: between two integer types, or with a floating-point type, as often. -/
+def genCvt (pool : Pool) : Gen Stmt := do
+  if ← chance 1 2 then genCvtInt pool else genCvtFloat pool
 
 /-- `szext`: both modes and both types; the number of bits from a register, or a constant
 that is often near 0, 32 or beyond. -/
@@ -1216,6 +1333,64 @@ def genSet (pool : Pool) : Gen Stmt := do
     [typeName dt, typeName st]
   let guard ← if Instructions.SetCompare.guardAgrees dt st then genGuard pool dst else pure none
   return op "set" mods ([.atom dst.atom, .atom (← operand), .atom (← operand)] ++ third) guard
+
+/-- The registers that hold an address `mov` took, 64 and 32 bits wide. They are not
+compared: where the arrays are differs between the model and the GPU. -/
+def addrReg : String := "%ma"
+def addrReg32 : String := "%maw"
+
+/-- **The address of an array with `mov`** (9.7.10.3), and an access through it. `mov` of
+a 64-bit type (`.u64`, `.s64`, `.b64`) takes the address of the `.global`, `.shared`,
+`.local` or `.const` array, plain or with an offset; for the three that are not global
+memory, at times with a 32-bit type into `%maw`, which `cvt.u64.u32` widens. Half of the
+time a second `mov` takes the address with another offset, one time in four of those
+under a guard (`genAnyGuard`). Then a load or
+a store of a random type goes through the register, at an offset that keeps the access
+aligned and inside the array: with the state space named, and for the global array at
+times without (its address is its generic address). In a device function, which has no
+such register, another instruction. -/
+def genMovAddr (pool : Pool) : Gen (List Stmt) := do
+  if !pool.areas.any (·.name == "l") then return [← genMov pool]
+  let area ← pick (areas.filter (·.name != "%buf"))
+  let t ← pick Instructions.memTypes
+  let store ← if area.writable then chance 1 2 else pure false
+  let n := t.width / 8
+  -- The offsets of the two `mov`s and of the access, each a multiple of the size, with
+  -- the sum inside the array.
+  let slots := areaBytes / n
+  let first := (← rand slots) * n
+  let second := (← rand slots) * n
+  let room := areaBytes - n - max first second
+  let access := (← rand (room / n + 1)) * n
+  let narrow ← if area.space != "global" then chance 1 3 else pure false
+  let name (off : Nat) : Atom := if off == 0 then .ident area.name else .sum area.name (.int off)
+  let movOf (off : Nat) (guard : Option Guard) : Gen (List Stmt) := do
+    if narrow then
+      let ty ← pick ["u32", "s32", "b32"]
+      return [ins "mov" [ty] [.ident addrReg32, name off] guard,
+              ins "cvt" ["u64", "u32"] [.ident addrReg, .ident addrReg32] guard]
+    else
+      let ty ← pick ["u64", "s64", "b64"]
+      return [ins "mov" [ty] [.ident addrReg, name off] guard]
+  let mut out ← movOf first none
+  if ← chance 1 2 then
+    out := out ++ (← movOf second (← genAnyGuard pool))
+  let named ← if area.space == "global" then chance 2 3 else pure true
+  let mods := (if named then [area.space] else []) ++ [typeName t]
+  let addr : Operand :=
+    .brackets [.atom (if access == 0 then .ident addrReg else .sum addrReg (.int access))]
+  if store then
+    let fits := pool.places.filter fun p => t.acceptsWide p.type
+    if fits.isEmpty && t == b128 then return out ++ [← genMov pool]
+    let src : Atom ←
+      if !fits.isEmpty && (← chance 2 3) then (·.atom) <$> pick fits else .imm <$> genImm t
+    return out ++ [op "st" mods [addr, .atom src] (← genAnyGuard pool)]
+  else
+    let fits := pool.places.filter fun p =>
+      t.acceptsWide p.type && !isComponent p && !(Instructions.Ld.narrowSigned t && p.type == b128)
+    if fits.isEmpty then return out ++ [← genMov pool]
+    let dst ← pick fits
+    return out ++ [op "ld" mods [.atom dst.atom, addr] (← genGuard pool dst)]
 
 /-- A comparison: any type and any comparison that goes with it, registers, components and
 constants as sources, one destination or a pair, the bit bucket, and a Boolean operator
@@ -1801,6 +1976,30 @@ def genRsqrt (pool : Pool) : Gen (List Stmt) := do
   let mods := ["approx"] ++ (if ftz then ["ftz"] else []) ++ [typeName t]
   return [ins "rsqrt" mods [dst.atom, src] (← genGuard pool dst)]
 
+/-- A logarithm: `lg2.approx{.ftz}.f32`. The operands are registers of `.f32` or `.b32` and
+components of the vector register, as the source and as the destination; a source is a
+constant one time in four, half of these from `genImm` and half a positive number of any
+exponent, one in four of them next to 1, where the bound is absolute (a register mostly holds
+bits of either sign, and a negative operand gives a NaN). A component as destination gets no
+guard: under a guard it is not defined (`docs/deviations.md`, D1). The model has a set of
+results; which of them the device computed is read from its log (`withLog`), so nothing is
+replaced. -/
+def genLg2 (pool : Pool) : Gen (List Stmt) := do
+  let fits := pool.places.filter fun p => f32.accepts p.type
+  if fits.isEmpty then return [← genMov pool]
+  let dst ← pick fits
+  let src : Atom ←
+    if ← chance 1 4 then
+      if ← chance 1 2 then .imm <$> genImm f32
+      else
+        let bits ←
+          if ← chance 1 4 then pure (0x3f800000 + (← rand 4097) - 2048)
+          else pure ((← rand 255) * 2 ^ 23 + (← rand (2 ^ 23)))
+        pure (.imm (.f32Bits (BitVec.ofNat 32 bits)))
+    else (·.atom) <$> pick fits
+  let mods := ["approx"] ++ (if ← chance 1 2 then ["ftz"] else []) ++ ["f32"]
+  return [ins "lg2" mods [dst.atom, src] (← genGuard pool dst)]
+
 /-- An exponential: `ex2.approx{.ftz}.f32`. The operands are registers of `.f32` or `.b32`
 and components of the vector register, as the source and as the destination; a source is a
 constant one time in four, half of these from `genImm` and half a number between -256 and
@@ -1821,6 +2020,48 @@ def genEx2 (pool : Pool) : Gen (List Stmt) := do
     else (·.atom) <$> pick fits
   let mods := ["approx"] ++ (if ← chance 1 2 then ["ftz"] else []) ++ ["f32"]
   return [ins "ex2" mods [dst.atom, src] (← genGuard pool dst)]
+
+/-- A sine: `sin.approx{.ftz}.f32` (not `.2pi`, which needs PTX 9.5). The operands are
+registers of `.f32` or `.b32` and components of the vector register, as the source and as
+the destination; a source is a constant one time in four, half of these from `genImm` and
+half a number of magnitude between `2^-27` and `2^9`, most of them within `[-100π, 100π]`,
+where the section bounds the error. A component as destination gets no guard: under a guard
+it is not defined (`docs/deviations.md`, D1). The model has a set of results; which of them
+the device computed is read from its log (`withLog`), so nothing is replaced. -/
+def genSin (pool : Pool) : Gen (List Stmt) := do
+  let fits := pool.places.filter fun p => f32.accepts p.type
+  if fits.isEmpty then return [← genMov pool]
+  let dst ← pick fits
+  let src : Atom ←
+    if ← chance 1 4 then
+      if ← chance 1 2 then .imm <$> genImm f32
+      else
+        let bits := (← rand 2) * 2 ^ 31 + (100 + (← rand 36)) * 2 ^ 23 + (← rand (2 ^ 23))
+        pure (.imm (.f32Bits (BitVec.ofNat 32 bits)))
+    else (·.atom) <$> pick fits
+  let mods := ["approx"] ++ (if ← chance 1 2 then ["ftz"] else []) ++ ["f32"]
+  return [ins "sin" mods [dst.atom, src] (← genGuard pool dst)]
+
+/-- A cosine: `cos.approx{.ftz}.f32` (not `.2pi`, which needs PTX 9.5), with the operands of
+`genSin`: registers of `.f32` or `.b32` and components of the vector register, as the source
+and as the destination; a source is a constant one time in four, half of these from `genImm`
+and half a number of magnitude between `2^-27` and `2^9`, most of them within `[-100π, 100π]`,
+where the section bounds the error. A component as destination gets no guard: under a guard
+it is not defined (`docs/deviations.md`, D1). The model has a set of results; which of them
+the device computed is read from its log (`withLog`). -/
+def genCos (pool : Pool) : Gen (List Stmt) := do
+  let fits := pool.places.filter fun p => f32.accepts p.type
+  if fits.isEmpty then return [← genMov pool]
+  let dst ← pick fits
+  let src : Atom ←
+    if ← chance 1 4 then
+      if ← chance 1 2 then .imm <$> genImm f32
+      else
+        let bits := (← rand 2) * 2 ^ 31 + (100 + (← rand 36)) * 2 ^ 23 + (← rand (2 ^ 23))
+        pure (.imm (.f32Bits (BitVec.ofNat 32 bits)))
+    else (·.atom) <$> pick fits
+  let mods := ["approx"] ++ (if ← chance 1 2 then ["ftz"] else []) ++ ["f32"]
+  return [ins "cos" mods [dst.atom, src] (← genGuard pool dst)]
 
 /-- A hyperbolic tangent: `tanh.approx.f32`. The operands are registers of `.f32` or
 `.b32` and components of the vector register, as the source and as the destination; a
@@ -1934,6 +2175,108 @@ def genMulCancel (pool : Pool) : Gen (List Stmt) := do
     (if t.atom != d.atom || guard.isSome then
        [ins "mov" ["b32"] [t.atom, .imm (.int 0x3f800000)]] else [])
 
+/-! ### `cvta`
+
+A generic address and an address of a state space are addresses, and a program never looks
+at an address: the model and the GPU have their memory at other addresses. So `cvta` writes
+to registers that are not compared, and the program loads and stores through what it gives:
+the bytes are compared. A piece converts the address of a place in one of the areas (the
+arrays by name with an offset, the host buffer from the register that holds the pointer the
+host passed), and often converts it to the state space and back through a register; or it
+converts the address of the kernel parameter `pbuf` and loads the pointer through it. Then
+it loads or stores through the generic address, or through the address of the space. -/
+
+/-- The registers `cvta` writes, which are not compared: a generic address, an address of
+a state space, and the pointer loaded through the kernel parameter. -/
+def cvtaRegs : List String := ["%cv", "%cvs", "%cvb"]
+
+/-- The areas whose addresses `cvta` converts: the variable or the register with the
+pointer, how `cvta` may name the space, how `ld` and `st` name it, and whether it can be
+written. -/
+def cvtaAreas : List (String × List String × String × Bool) :=
+  [("g", ["global"], "global", true),
+   ("s", ["shared", "shared::cta", "shared::cluster"], "shared", true),
+   ("l", ["local"], "local", true), ("c", ["const"], "const", false),
+   ("%buf", ["global"], "global", true)]
+
+/-- `name+k`, or `name` for 0. -/
+def plus (name : String) (k : Nat) : Atom :=
+  if k == 0 then .ident name else .sum name (.int k)
+
+/-- A load into a register, or a store from a register or a constant, of a type that is
+loaded and stored, at a place of an area of 64 bytes whose address `reg` holds as the
+address of the place at offset `base`, a multiple of 8 below 64. The place is at `base` or
+after it: the printer writes a negative offset of a register as `%r-8`, which `ptxas` does
+not take. -/
+def cvtaAccess (pool : Pool) (space : List String) (reg : String) (base : Nat)
+    (writable : Bool) : Gen Stmt := do
+  let t ← pick (Instructions.memTypes.filter (· != b128))
+  let k := t.width / 8
+  let pos := (← rand ((areaBytes - k - base) / k + 1)) * k
+  let addr : Operand := .brackets [.atom (plus reg pos)]
+  let mods := space ++ [typeName t]
+  if writable && (← chance 1 2) then
+    let fits := pool.places.filter fun p => t.acceptsWide p.type
+    let src : Atom ←
+      if !fits.isEmpty && (← chance 2 3) then (·.atom) <$> pick fits else .imm <$> genImm t
+    return op "st" mods [addr, .atom src] (← genAnyGuard pool)
+  let fits := pool.places.filter fun p =>
+    t.acceptsWide p.type && !isComponent p && !(Instructions.Ld.narrowSigned t && p.type == b128)
+  if fits.isEmpty then return ← genMov pool
+  let dst ← pick fits
+  return op "ld" mods [.atom dst.atom, addr] (← genGuard pool dst)
+
+def genCvta (pool : Pool) : Gen (List Stmt) := do
+  -- The areas and the parameter are the kernel's.
+  if !pool.areas.any (·.name == "%buf") then return [← genMov pool]
+  let cv := Atom.ident "%cv"
+  let cvs := Atom.ident "%cvs"
+  if ← chance 1 6 then
+    -- The kernel parameter: its generic address, and the pointer loaded through it. For
+    -- `.param` only an address in `pbuf` is defined (the model cannot tell another of the
+    -- window from one of a later element of an array parameter). Each converted address is
+    -- the one the pointer is loaded through, so that a wrong one shows in what is read:
+    -- `pbuf+k` and back by `k`; the round trip through `cvta.to.param`; or the global
+    -- address, since the parameter window is global.
+    let name ← pick ["param", "param::entry"]
+    let first := op "cvta" [name, "u64"] [.atom cv, .atom (.ident "pbuf")]
+    let way ← rand 3
+    let body : List Stmt ←
+      if way == 0 then do
+        let k := 1 + (← rand 7)
+        pure [op "cvta" [name, "u64"] [.atom cvs, .atom (plus "pbuf" k)],
+              op "sub" ["u64"] [.atom cvs, .atom cvs, .atom (.imm (.int k))],
+              op "ld" ["u64"] [.atom (.ident "%cvb"), .brackets [.atom cvs]]]
+      else if way == 1 then do
+        pure [op "cvta" ["to", name, "u64"] [.atom cvs, .atom cv],
+              op "cvta" [name, "u64"] [.atom cv, .atom cvs] (← genAnyGuard pool),
+              op "ld" ["u64"] [.atom (.ident "%cvb"), .brackets [.atom cv]]]
+      else
+        pure [op "cvta" ["to", "global", "u64"] [.atom cvs, .atom cv],
+              op "ld" ["global", "u64"] [.atom (.ident "%cvb"), .brackets [.atom cvs]]]
+    let space ← pick [["global"], []]
+    return [first] ++ body ++ [← cvtaAccess pool space "%cvb" 0 true]
+  -- The shared array twice: it has three ways of naming its space.
+  let (var, names, space, writable) ← pick (cvtaAreas ++ cvtaAreas.filter (·.1 == "s"))
+  let name ← pick names
+  let k ← rand (areaBytes / 8)
+  let base := if var == "%buf" then 0 else 8 * k
+  let first : Stmt :=
+    if var == "%buf" then
+      -- The pointer the host passed, as every compiled kernel converts it.
+      op "cvta" ["to", "global", "u64"] [.atom cv, .atom (.ident var)]
+    else op "cvta" [name, "u64"] [.atom cv, .atom (plus var base)]
+  let round ← chance 2 3
+  let back : List Stmt ← if round then
+      pure [op "cvta" ["to", name, "u64"] [.atom cvs, .atom cv],
+            op "cvta" [name, "u64"] [.atom cv, .atom cvs] (← genAnyGuard pool)]
+    else pure []
+  let ldName := if name == "shared::cluster" then "shared::cluster" else space
+  let named ← chance 1 2
+  let access ← if round && named then cvtaAccess pool [ldName] "%cvs" base writable
+    else cvtaAccess pool [] "%cv" base writable
+  return [first] ++ back ++ [access]
+
 /-- **The generators of an instruction that is not a branch**, each with its name and its
 weight: how often it is chosen among the others. To add an instruction to the fuzzer,
 write its generator and add one line here, at the end; nothing else of the choice
@@ -1984,7 +2327,13 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("ex2", 2, genEx2),
     ("copysign", 2, one genCopySign),
     ("madFloat", 2, genMadFloat),
-    ("tanh", 2, genTanh) ]
+    ("lg2", 2, genLg2),
+    ("tanh", 2, genTanh),
+    ("cvta", 2, genCvta),
+    ("sin", 2, genSin),
+    ("cos", 2, genCos),
+    ("movAddr", 2, genMovAddr),
+    ("bfi", 2, genBfi) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
@@ -2201,11 +2550,14 @@ def reg (t : DataType) (n : String) (len : Nat := 1) : Stmt :=
 def array (space : StateSpace) (n : String) (init : List InitItem := []) : VarDecl :=
   { space, align := some 16, type := .data ⟨b8, 1⟩, name := n, dims := [some areaBytes], init }
 
-/-- The registers of a program: those that are compared, then `%buf` and the counter of the
-loops with its predicate. -/
+/-- The registers of a program: those that are compared, then `%buf`, the counter of the
+loops with its predicate, the predicate of `genFma`, and the two registers of the addresses
+`mov` takes. -/
 def decls : List Stmt :=
   [.decl (array .local "l")] ++ callVars.map .decl ++ regs.map (fun (n, t) => reg t n) ++
-    [reg b32 vec 4, reg u64 "%buf", reg u32 counter, reg pred looping, reg pred nanPred]
+    [reg b32 vec 4, reg u64 "%buf", reg u32 counter, reg pred looping, reg pred nanPred,
+     reg u64 addrReg, reg u32 addrReg32] ++
+    cvtaRegs.map (reg u64 ·)
 
 /-- The bytes of the constant array: 1, 8, 15, ... -/
 def constBytes : List Nat := (List.range areaBytes).map fun k => (7 * k + 1) % 256
@@ -2270,7 +2622,10 @@ def isLogged (i : Instr) : Bool :=
   (i.opcode == "sqrt" && i.mods.contains "approx") ||
   i.opcode == "rsqrt" ||
   i.opcode == "ex2" ||
+  i.opcode == "lg2" ||
   i.opcode == "tanh" ||
+  i.opcode == "sin" ||
+  i.opcode == "cos" ||
   ((i.opcode == "add" || i.opcode == "sub") &&
     (i.mods.contains "f32" || i.mods.contains "f64" || i.mods.contains "f32x2") &&
     !(i.mods.any (["rn", "rz", "rm", "rp", "f16", "bf16"].contains ·))) ||
@@ -2402,6 +2757,28 @@ def deviceNaN (t : DataType) (a b c : Nat) : Nat :=
     match [b, c, a].find? fun x => FloatFormat.binary64.isNaNCode x with
     | some x => x ||| 0x0008000000000000
     | none   => 0xfff8000000000000
+
+/-- The NaN the device writes for `cvt` to the floating-point type `d` from the type `a`,
+for the source bits `x` (`scripts/probes/cvt-float.py`): from or to `.f64` the payload kept
+and made quiet (with `.ftz` an `.f32` source as `0x7fffffff`), `.f32` from `.bf16` without
+`.ftz` the bits shifted, and otherwise `0x7fff` or
+`0x7fffffff`. The model asks the oracle for it and says only that it is a NaN. -/
+def cvtNaN (d a : DataType) (ftz : Bool) (x : Nat) : Nat :=
+  let ma : Nat := if a == f64 then 52 else if a == f32 then 23 else if a == f16 then 10 else 7
+  let wa : Nat := if a == f64 then 64 else if a == f32 then 32 else 16
+  -- With `.ftz` an `.f32` NaN source is first made the canonical one.
+  let x := if ftz && a == f32 then 0x7fffffff else x
+  let sign := x / 2 ^ (wa - 1) % 2
+  let payload := x % 2 ^ ma
+  if d == f64 then
+    if a == f64 then x ||| 0x0008000000000000
+    else sign * 2 ^ 63 + (0x7ff8000000000000 ||| payload * 2 ^ (52 - ma))
+  else if a == f64 then
+    if d == f32 then sign * 2 ^ 31 + (0x7fc00000 ||| payload / 2 ^ 29)
+    else if d == f16 then sign * 2 ^ 15 + (0x7e00 ||| payload / 2 ^ 42)
+    else sign * 2 ^ 15 + (0x7fc0 ||| payload / 2 ^ 45)
+  else if d == f32 then (if a == bf16 && !ftz then x * 2 ^ 16 % 2 ^ 32 else 0x7fffffff)
+  else 0x7fff
 
 /-- What the device writes for the values of the elements of a half-precision
 instruction: in each element the encoding of the value, and `0x7fff` where the value is a
@@ -2696,6 +3073,12 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
     -- A single-precision NaN of the device is `0x7fffffff`, also in each element of
     -- `.f32x2`; after a scalar `mul` to a register a NaN is replaced, and in a component it
     -- is not (`genMul`).
+    | .cvtFloat f =>
+      let x : Nat :=
+        match Interp.exec m me (Sem.read f.a f.src f.fit) s with
+        | .ok (v, _) => v.toNat
+        | .error _   => 0
+      step s [cvtNaN f.d f.a f.ftz x] r
     | .mul f => step s [if f.t == f64 then 0x7ff8000000000000 else 0x7fffffff] r
     | .mulPair f =>
       step s [pairWord (Instructions.Mul.pairValues f
@@ -2759,6 +3142,17 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
             step s [v] { r with log := rest }
           else .error s!"the result {v} of the device is not one the model allows for rsqrt"
         | _, _ => .error "the device logged fewer results than the model asks for"
+    -- `lg2.approx` has a set of results: the device's is read from its log, as for
+    -- `ex2.approx`.
+    | .lg2 f =>
+      if !runs then step s [] r
+      else
+        match r.log, Instructions.formatOf f.t with
+        | v :: rest, some fmt =>
+          if Instructions.Lg2.allows f (BitVec.ofNat _ (read f.t f.a)) (fmt.decodeNat v) then
+            step s [v] { r with log := rest }
+          else .error s!"the result {v} of the device is not one the model allows for lg2.approx"
+        | _, _ => .error "the device logged fewer results than the model asks for"
     -- `ex2.approx` has a set of results: the device's is read from its log, as for
     -- `sqrt.approx`.
     | .ex2 f =>
@@ -2769,6 +3163,26 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
           if Instructions.Ex2.allows f (BitVec.ofNat _ (read f.t f.a)) (fmt.decodeNat v) then
             step s [v] { r with log := rest }
           else .error s!"the result {v} of the device is not one the model allows for ex2.approx"
+        | _, _ => .error "the device logged fewer results than the model asks for"
+    -- `sin.approx` has a set of results: the device's is read from its log, as for `ex2`.
+    | .sin f =>
+      if !runs then step s [] r
+      else
+        match r.log, Instructions.formatOf f.t with
+        | v :: rest, some fmt =>
+          if Instructions.Sin.allows f (BitVec.ofNat _ (read f.t f.a)) (fmt.decodeNat v) then
+            step s [v] { r with log := rest }
+          else .error s!"the result {v} of the device is not one the model allows for sin.approx"
+        | _, _ => .error "the device logged fewer results than the model asks for"
+    -- `cos.approx` has a set of results: the device's is read from its log, as for `sin`.
+    | .cos f =>
+      if !runs then step s [] r
+      else
+        match r.log, Instructions.formatOf f.t with
+        | v :: rest, some fmt =>
+          if Instructions.Cos.allows f (BitVec.ofNat _ (read f.t f.a)) (fmt.decodeNat v) then
+            step s [v] { r with log := rest }
+          else .error s!"the result {v} of the device is not one the model allows for cos.approx"
         | _, _ => .error "the device logged fewer results than the model asks for"
     -- `tanh.approx` has a set of results: the device's is read from its log, as for
     -- `ex2.approx`.

@@ -109,6 +109,17 @@ theorem calm_minMaxFloat_result (f : MinMaxFloat.Form) (v : FVal) :
 
 macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_minMaxFloat_result _ _)
 
+theorem calm_cvt_writeValue (f : Cvt.FloatForm) (v : FVal) : Calm (Cvt.writeValue f v) := by
+  unfold Cvt.writeValue; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_cvt_writeValue _ _)
+
+theorem calm_cvt_resultFloat (f : Cvt.FloatForm) (x : BitVec f.a.width) :
+    Calm (Cvt.resultFloat f x) := by
+  unfold Cvt.resultFloat; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_cvt_resultFloat _ _)
+
 theorem calm_rcp_result (f : Rcp.Form) (a : BitVec f.t.width) : Calm (Rcp.result f a) := by
   unfold Rcp.result; calm
 
@@ -135,6 +146,21 @@ theorem calm_rsqrt_result (f : Rsqrt.Form) (a : BitVec f.t.width) : Calm (Rsqrt.
   unfold Rsqrt.result; calm
 
 macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_rsqrt_result _ _)
+
+theorem calm_sin_result (f : Sin.Form) (a : BitVec f.t.width) : Calm (Sin.result f a) := by
+  unfold Sin.result; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_sin_result _ _)
+
+theorem calm_cos_result (f : Cos.Form) (a : BitVec f.t.width) : Calm (Cos.result f a) := by
+  unfold Cos.result; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_cos_result _ _)
+
+theorem calm_lg2_result (f : Lg2.Form) (a : BitVec f.t.width) : Calm (Lg2.result f a) := by
+  unfold Lg2.result; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_lg2_result _ _)
 
 theorem calm_ex2_result (f : Ex2.Form) (a : BitVec f.t.width) : Calm (Ex2.result f a) := by
   unfold Ex2.result; calm
@@ -235,6 +261,9 @@ theorem calm_clz : ∀ f, Calm (Clz.exec f) := by
 theorem calm_bfe : ∀ f, Calm (Bfe.exec f) := by
   intro f; unfold Bfe.exec; calm
 
+theorem calm_bfi : ∀ f, Calm (Bfi.exec f) := by
+  intro f; unfold Bfi.exec; calm
+
 theorem calm_and : ∀ f, Calm (And.exec f) := by
   intro f; unfold And.exec LogicShift.Binary.exec; calm
 
@@ -263,6 +292,19 @@ theorem calm_shr : ∀ f, Calm (Shr.exec f) := by
 
 theorem calm_cvt : ∀ f, Calm (Cvt.exec f) := by
   intro f; unfold Cvt.exec; calm
+
+theorem calm_cvta_inParam : ∀ l x, Calm (Cvta.inParam l x) := by
+  intro l x
+  induction l with
+  | nil => unfold Cvta.inParam; calm
+  | cons e rest ih => obtain ⟨v, n⟩ := e; unfold Cvta.inParam; calm <;> exact ih
+
+theorem calm_cvta : ∀ f, Calm (Cvta.exec f) := by
+  intro f; unfold Cvta.exec Cvta.source Cvta.place Cvta.refuse Cvta.admits; calm
+  all_goals exact calm_cvta_inParam _ _
+
+theorem calm_cvtFloat : ∀ f, Calm (Cvt.execFloat f) := by
+  intro f; unfold Cvt.execFloat; calm
 
 theorem calm_szext : ∀ f, Calm (Szext.exec f) := by
   intro f; unfold Szext.exec; calm
@@ -355,6 +397,15 @@ theorem calm_testp : ∀ f, Calm (Testp.exec f) := by
 
 theorem calm_rsqrt : ∀ f, Calm (Rsqrt.exec f) := by
   intro f; unfold Rsqrt.exec; calm
+
+theorem calm_sin : ∀ f, Calm (Sin.exec f) := by
+  intro f; unfold Sin.exec; calm
+
+theorem calm_cos : ∀ f, Calm (Cos.exec f) := by
+  intro f; unfold Cos.exec; calm
+
+theorem calm_lg2 : ∀ f, Calm (Lg2.exec f) := by
+  intro f; unfold Lg2.exec; calm
 
 theorem calm_ex2 : ∀ f, Calm (Ex2.exec f) := by
   intro f; unfold Ex2.exec; calm
@@ -475,7 +526,10 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .popc f => .of_calm (calm_popc f)
   | .clz f => .of_calm (calm_clz f)
   | .bfe f => .of_calm (calm_bfe f)
+  | .bfi f => .of_calm (calm_bfi f)
   | .cvt f => .of_calm (calm_cvt f)
+  | .cvta f => .of_calm (calm_cvta f)
+  | .cvtFloat f => .of_calm (calm_cvtFloat f)
   | .szext f => .of_calm (calm_szext f)
   | .copysign f => .of_calm (calm_copysign f)
   | .cp f => .of_calm (calm_cp f)
@@ -516,6 +570,9 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .sqrt f => .of_calm (calm_sqrt f)
   | .testp f => .of_calm (calm_testp f)
   | .rsqrt f => .of_calm (calm_rsqrt f)
+  | .sin f => .of_calm (calm_sin f)
+  | .cos f => .of_calm (calm_cos f)
+  | .lg2 f => .of_calm (calm_lg2 f)
   | .ex2 f => .of_calm (calm_ex2 f)
   | .tanh f => .of_calm (calm_tanh f)
   | .mul f => .of_calm (calm_mul f)
