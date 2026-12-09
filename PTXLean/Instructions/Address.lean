@@ -63,8 +63,9 @@ An offset is a signed 32-bit number (6.4.1). `ptxas` also takes a larger one; th
 decoder follows the spec. So does a constant address, "unsigned, 32-bit": `ptxas` takes
 `[-4]` and `[4294967296]` with `.local`, which are invalid here.
 
-**Qualifiers.** They stand in the order of the syntax lines of `ld`, `ld.global.nc` and
-`st` (`Quals.place`), which `ptxas` does not ask. Defined are the plain accesses: `.weak` or nothing, one state space or
+**Qualifiers.** They stand in an order the sections of `ld`, `ld.global.nc` and `st` show,
+in their syntax lines or their examples (`Quals.place`, `Quals.inOrder`), which `ptxas`
+does not ask. Defined are the plain accesses: `.weak` or nothing, one state space or
 none, a vector size or none, and a type. Valid but not defined: the other synchronizations
 (`.volatile`, `.relaxed`, `.acquire`, `.release`, `.mmio`) with their scopes, cache
 operators and hints, and `.param::func`. `.shared::cluster` is recorded (`Quals.cluster`):
@@ -389,32 +390,43 @@ def isPolicy : LOperand → Bool
   | .atom (.imm c)      => c.int?.isSome
   | _                   => false
 
-/-- The place of a modifier in the syntax lines of `ld` (9.7.10.8), `ld.global.nc`
-(9.7.10.9) and `st` (9.7.10.11): `.weak`, `.volatile` or `.mmio` first; then `.relaxed`,
-`.acquire` or `.release` (after `.mmio` in `ld.mmio.sem.sys`, first in `ld.relaxed.scope`);
-the scope; the state space; the cache operator; `.nc`; the L1 and then the L2 eviction
-priority; `.L2::cache_hint`; the prefetch size; the vector size; the type; and
-`.proxy::readonly` after it (`ld{.ss}.type.proxy::readonly`). Every line of the three
-sections is a part of this one order. Anything else is taken for the type. -/
-def Quals.place (store : Bool) (m : String) : Nat :=
-  if m == "weak" || m == "volatile" || m == "mmio" then 0
-  else if orders.contains m then 1
+/-- The place of a modifier in the orders the sections of `ld` (9.7.10.8), `ld.global.nc`
+(9.7.10.9) and `st` (9.7.10.11) show, in their syntax lines and in their examples. The
+lines: `.weak`, `.volatile`, `.mmio` and `.relaxed`, `.acquire`, `.release` first (the
+synchronization), then the scope; the state space; the cache operator; `.nc`; the eviction
+priorities; `.L2::cache_hint`; the prefetch size; the vector size; the type; and
+`.proxy::readonly` after it. The examples show three more orders: the state space before a
+synchronization other than `.weak` (`ld.global.relaxed.gpu.u32`, `ld.local.volatile.u32`,
+`ld.global.mmio.relaxed.sys.u32`, `st.shared.release.cta.u32`; `spaceFirst`), `.mmio` after
+the `.sem` it goes with (`ld.global.acquire.mmio.sys.u32`, `st.global.release.mmio.sys.u32`)
+as well as before it (the lines), and the L2 eviction priority before the L1 one
+(`ld.global.L2::evict_last.L1::evict_last.v4.u64`) as well as after it. So the
+synchronization and `.sem` share a place, and so do the two eviction priorities. Anything
+else is taken for the type. -/
+def Quals.place (store spaceFirst : Bool) (m : String) : Nat :=
+  if m == "weak" || m == "volatile" || m == "mmio" || orders.contains m then 1
   else if scopes.contains m then 2
-  else if (spaceNames.lookup m).isSome then 3
+  else if (spaceNames.lookup m).isSome then (if spaceFirst then 0 else 3)
   else if (if store then storeCache else loadCache).contains m then 4
   else if m == "nc" then 5
-  else if l1Hints.contains m then 6
-  else if l2Hints.contains m then 7
+  else if l1Hints.contains m || l2Hints.contains m then 6
   else if m == "L2::cache_hint" then 8
   else if prefetchSizes.contains m then 9
   else if vecSizes.contains m then 10
   else if m == "proxy::readonly" then 12
   else 11
 
-/-- Each place after the one before it. -/
+/-- Each place not before the one before it. Two modifiers of one place are the two of a
+pair the sections show in either order, or a qualifier twice, which is refused before. -/
 def ascending : List Nat → Bool
-  | a :: b :: rest => decide (a < b) && ascending (b :: rest)
+  | a :: b :: rest => decide (a ≤ b) && ascending (b :: rest)
   | _              => true
+
+/-- The modifiers stand in an order the sections show: that of the lines, or with the state
+space first where the instruction has a synchronization other than `.weak`. -/
+def Quals.inOrder (store : Bool) (mods : List String) : Bool :=
+  ascending (mods.map (Quals.place store false)) ||
+    (!mods.contains "weak" && ascending (mods.map (Quals.place store true)))
 
 /-- Read the modifiers of `ld` (`store` false) or `st` (`store` true). A combination that
 is not PTX is invalid; one that is PTX and not a plain access is recorded in `other`. -/
@@ -444,9 +456,9 @@ def Quals.of (store : Bool) (mods : List String) : Except DecodeError Quals :=
       (mods.filter (· == "mmio")).length > 1 || (mods.filter (· == "nc")).length > 1 ||
       (mods.filter (· == "proxy::readonly")).length > 1 then
     invalid "a qualifier twice"
-  -- The modifiers in the order of the syntax lines (`Quals.place`); `ptxas` takes others.
-  else if !ascending (mods.map (Quals.place store)) then
-    invalid "the qualifiers are not in the order of the syntax"
+  -- The modifiers in an order the sections show (`Quals.inOrder`); `ptxas` takes others.
+  else if !Quals.inOrder store mods then
+    invalid "the qualifiers are not in an order the section shows"
   else if !weak.isEmpty && (!order.isEmpty || mmio) then invalid "one synchronization is expected"
   else if order.contains (if store then "acquire" else "release") then
     invalid "a synchronization that does not go with this instruction"

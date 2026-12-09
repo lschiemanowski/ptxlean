@@ -7778,13 +7778,13 @@ probe ld-cop-before-space                      ok  'ld.ca.global.u32 %r, [%d];'
 probe ld-vector-before-cop                     ok  'ld.global.v4.ca.u32 %v, [%d];'
 # STRICTER
 probe ld-prefetch-after-type                   ok  'ld.global.v4.u32.L2::64B %v, [%d];'
-# STRICTER
+# PART: a synchronization other than `.weak`; the order of an example of the section
 probe ld-space-before-relaxed                  ok  'ld.global.relaxed.gpu.u32 %r, [%d];'
 # PART
 probe ld-relaxed-before-space                  ok  'ld.relaxed.gpu.global.u32 %r, [%d];'
-# STRICTER
+# PART: a synchronization other than `.weak`; the order of an example of the section
 probe ld-space-before-volatile                 ok  'ld.local.volatile.u32 %r, [%d];'
-# STRICTER
+# PART: a synchronization other than `.weak`; the order of an example of the section
 probe ld-space-before-mmio                     ok  'ld.global.mmio.relaxed.sys.u32 %r, [%d];'
 # PART
 probe ld-mmio-in-order                         ok  'ld.mmio.relaxed.sys.global.u32 %r, [%d];'
@@ -7798,6 +7798,14 @@ probe ld-l1-evict-generic-shared-var           ok  'ld.L1::evict_last.u32 %r, [s
 probe ld-cache-hint-generic-shared-var-offset  ok  'ld.L2::cache_hint.u32 %r, [s+4], %d;'
 # STRICTER
 probe ld-l2-evict-v4-u64-b128-list             ok  'ld.global.L2::evict_last.v4.u64 {%q, %q, %q, %q}, [%d];'
+# PART: `.acquire` with `.mmio` is PTX 9.3, which this ptxas does not know; the order of an example of the section
+probe ld-acquire-before-mmio                   err 'ld.global.acquire.mmio.sys.u32 %r, [%d];'
+# PART: a load of 256 bits; the order of an example of the section
+probe ld-l2-before-l1-evict                    ok  'ld.global.L2::evict_last.L1::evict_last.v4.u64 {%d, %d, %d, %d}, [%d];'
+# STRICTER: the space between the synchronization and its scope
+probe ld-relaxed-space-scope                   ok  'ld.relaxed.global.gpu.u32 %r, [%d];'
+# STRICTER: the space before `.weak`
+probe ld-space-before-weak                     ok  'ld.global.weak.u32 %r, [%d];'
 probe ld-proxy-readonly-shared                 err 'ld.shared.u32.proxy::readonly %r, [%d];'
 probe ld-proxy-readonly-vector                 err 'ld.global.v2.u32.proxy::readonly %w, [%d];'
 probe ld-proxy-readonly-weak                   err 'ld.weak.global.u32.proxy::readonly %r, [%d];'
