@@ -99,6 +99,7 @@ def named : List (Feature × Availability) :=
    (Lop3.boolOpFeature, [since 8 2 (.atLeast 70)]),
    (Shf.feature, [since 3 1 (.atLeast 32)]),
    -- floating point
+   (CopySign.feature, [since 2 0 (.atLeast 20)]),
    (AddFloat.directedFeature, [since 1 0 (.atLeast 20)]),
    (AddFloat.pairFeature, [since 8 6 (.atLeast 100)]),
    (SubFloat.directedFeature, [since 1 0 (.atLeast 20)]),
@@ -113,6 +114,9 @@ def named : List (Feature × Availability) :=
    (MadFloat.roundedFeature, [since 2 0 (.atLeast 20)]),
    (DivFloat.roundedFeature, [since 1 4 (.atLeast 20)]),
    (DivFloat.directedFeature, [since 1 4 (.atLeast 20)]),
+   (MinMaxFloat.nanFeature .min, [since 7 0 (.atLeast 80)]),
+   (MinMaxFloat.xorsignFeature .min, [since 7 2 (.atLeast 86)]),
+   (MinMaxFloat.threeFeature .min, [since 8 8 (.atLeast 100)]),
    (MinMaxFloat.nanFeature .max, [since 7 0 (.atLeast 80)]),
    (MinMaxFloat.xorsignFeature .max, [since 7 2 (.atLeast 86)]),
    (MinMaxFloat.threeFeature .max, [since 8 8 (.atLeast 100)]),

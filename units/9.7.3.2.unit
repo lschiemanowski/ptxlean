@@ -1,0 +1,32 @@
+# `copysign` (9.7.3.2), of the group "Floating point" (9.7.3). Its form is the two-source form
+# of the logic group (`LogicShift.Binary`, PTXLean/Instructions/LogicShift.lean), used as it is;
+# it changes no shared file of a group. No other unit's tests say anything of `copysign`.
+definition = PTXLean/Instructions/CopySign.lean
+tests      = Tests/Instructions/CopySign.lean Tests/Instructions/CopySignVectors.lean
+probes     = scripts/probes/copysign.py
+vectors    = scripts/probes/copysign-vectors.py
+# The instruction, and then each kind of form the header of CopySign.lean says the random
+# programs have: each of the two forms; a guard with each type; a constant as `a` and as `b`,
+# `0f` and `0d` in single precision, `0d` in double; registers of the bit-size type; a
+# component of the vector register as destination, as `a` and as `b` (`.f32`); the same
+# register as both sources; the destination that is `a`.
+fuzz = ^\s*(@!?\S+ )?copysign\.f(32|64) %
+fuzz = ^\s*(@!?\S+ )?copysign\.f32 %
+fuzz = ^\s*(@!?\S+ )?copysign\.f64 %
+fuzz = ^\s*@!?\S+ copysign\.f32 %
+fuzz = ^\s*@!?\S+ copysign\.f64 %
+fuzz = ^\s*(@!?\S+ )?copysign\.f32 %\S+, 0f
+fuzz = ^\s*(@!?\S+ )?copysign\.f32 %\S+, \S+, 0f
+fuzz = ^\s*(@!?\S+ )?copysign\.f32 %\S+, 0d
+fuzz = ^\s*(@!?\S+ )?copysign\.f32 %\S+, \S+, 0d
+fuzz = ^\s*(@!?\S+ )?copysign\.f64 %\S+, 0d
+fuzz = ^\s*(@!?\S+ )?copysign\.f64 %\S+, \S+, 0d
+fuzz = ^\s*(@!?\S+ )?copysign\.f32 .*%b32
+fuzz = ^\s*(@!?\S+ )?copysign\.f64 .*%b64
+fuzz = ^\s*copysign\.f32 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?copysign\.f32 %\S+, %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?copysign\.f32 %\S+, \S+, %v\.[xyzw];
+fuzz = ^\s*(@!?\S+ )?copysign\.f(32|64) %\S+, (\S+), \3;
+fuzz = ^\s*(@!?\S+ )?copysign\.f(32|64) (%\S+), \3,
+focus      = copysign
+device     = yes
