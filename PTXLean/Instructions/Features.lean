@@ -99,6 +99,7 @@ def named : List (Feature × Availability) :=
    (Lop3.boolOpFeature, [since 8 2 (.atLeast 70)]),
    (Shf.feature, [since 3 1 (.atLeast 32)]),
    -- floating point
+   (CopySign.feature, [since 2 0 (.atLeast 20)]),
    (AddFloat.directedFeature, [since 1 0 (.atLeast 20)]),
    (AddFloat.pairFeature, [since 8 6 (.atLeast 100)]),
    (SubFloat.directedFeature, [since 1 0 (.atLeast 20)]),
@@ -108,8 +109,14 @@ def named : List (Feature × Availability) :=
    (⟨"fma.f32"⟩, [since 2 0 (.atLeast 20)]),
    (⟨"fma.f64"⟩, [since 1 4 (.atLeast 13)]),
    (Fma.pairFeature, [since 8 6 (.atLeast 100)]),
+   -- PTX 2.0: the version that has `sm_20` (and from which "a rounding modifier is required
+   -- for `mad.f32` for `sm_20` and higher targets"); the section names no other.
+   (MadFloat.roundedFeature, [since 2 0 (.atLeast 20)]),
    (DivFloat.roundedFeature, [since 1 4 (.atLeast 20)]),
    (DivFloat.directedFeature, [since 1 4 (.atLeast 20)]),
+   (MinMaxFloat.nanFeature .min, [since 7 0 (.atLeast 80)]),
+   (MinMaxFloat.xorsignFeature .min, [since 7 2 (.atLeast 86)]),
+   (MinMaxFloat.threeFeature .min, [since 8 8 (.atLeast 100)]),
    (MinMaxFloat.nanFeature .max, [since 7 0 (.atLeast 80)]),
    (MinMaxFloat.xorsignFeature .max, [since 7 2 (.atLeast 86)]),
    (MinMaxFloat.threeFeature .max, [since 8 8 (.atLeast 100)]),
@@ -117,6 +124,8 @@ def named : List (Feature × Availability) :=
    (Rcp.directedFeature, [since 2 0 (.atLeast 20)]),
    (Sqrt.roundedFeature, [since 2 0 (.atLeast 20)]),
    (Sqrt.directedFeature, [since 2 0 (.atLeast 20)]),
+   (Tanh.feature, [since 7 0 (.atLeast 75)]),
+   (Testp.feature, [since 2 0 (.atLeast 20)]),
    (halfFeature, [since 4 2 (.atLeast 53)]),
    (AddHalf.bf16Feature, [since 7 8 (.atLeast 90)]),
    (AddHalf.bf16x2Feature, [since 7 8 (.atLeast 90)]),
