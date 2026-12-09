@@ -374,7 +374,7 @@ structure Quals where
   /-- The state spaces a generic address may be of, where the qualifiers say so:
   `.L2::cache_hint` and a prefetch size ("generic addressing where the address points to
   the .global state space"), `.mmio` and an access of 256 bits (the same), an eviction
-  priority (global memory only, as `ptxas` has it for a named space), `.relaxed` and `.acquire` (`.global`,
+  priority (global memory only, as `ptxas` has it for a named space), `.relaxed`, `.acquire` and `.release` (`.global`,
   `.shared`), `.volatile` (`.global`, `.shared`, `.local`), `.proxy::readonly` (`.global`,
   `.const`). An instruction that names no space and a variable checks it against this. -/
   genericTo : List StateSpace := [.global, .shared, .local, .const, .param]
@@ -535,7 +535,11 @@ def Quals.of (store : Bool) (mods : List String) : Except DecodeError Quals :=
                   -- generic addressing where address points to .global state space".
                   |> keep ((vec == ["v8"] && t.width == 32) || (vec == ["v4"] && t.width == 64))
                       [.global]
-                  |> keep (order.any (fun o => o == "relaxed" || o == "acquire")) [.global, .shared]
+                  -- `.relaxed`, `.acquire` and `.release`: "May be used with .global,
+                  -- .shared spaces or with generic addressing where the address points to
+                  -- .global or .shared space" (9.7.10.8, 9.7.10.11).
+                  |> keep (order.any (fun o => o == "relaxed" || o == "acquire" || o == "release"))
+                      [.global, .shared]
                   |> keep (order.contains "volatile") [.global, .shared, .local]
                   |> keep proxy [.global, .const] }
     | _ => invalid "one type is expected"

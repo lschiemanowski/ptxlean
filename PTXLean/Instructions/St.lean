@@ -10,7 +10,7 @@ address register of 32 bits (`Instructions/Address.lean`) and the manifest.
 
 | Defined | Not defined (decodes as `unsupported`) |
 |---|---|
-| `st{.weak}{.ss}.type [a], b` for the fifteen types of the spec, in `.global`, `.local`, `.shared`, `.shared::cta` and `.shared::cluster` space or with a generic address; `st.param` to a `.param` variable of the function, which passes an argument to a call or sets a return value (7.1; where it may stand is a rule on the module, `Instructions/Calls.lean`); `a` a variable, or a register of 64 or 32 bits, a 32-bit one extended with zeros, with an optional offset; `b` a register, a component of a vector register, or a constant; the same with `.v2` or `.v4` for a vector of at most 128 bits, but not with `.shared::cluster`, `b` a vector register or a list in braces of registers, components and constants | the synchronizations `.volatile`, `.relaxed`, `.release` and `.mmio`, with their scopes; the cache operators, the eviction priorities, `.L2::cache_hint` and a cache policy (a 64-bit register, a component of a vector register of 64-bit integers or bits, or an integer); the stores of 256 bits (`.v8` with a 32-bit type, `.v4` with a 64-bit type); a vector with `.shared::cluster`; `.param::func`; `st.param` through a register, and `st.param` from a register wider than the type (D6); a vector of an integer or floating-point type from a wider register of a bit type (D8); an address register of 16 or 8 bits (D31); a constant address, an array element (`Instructions/Address.lean`); 32-bit addressing |
+| `st{.weak}{.ss}.type [a], b` for the fifteen types of the spec, in `.global`, `.local`, `.shared`, `.shared::cta` and `.shared::cluster` space or with a generic address; `st.param` to a `.param` variable of the function, which passes an argument to a call or sets a return value (7.1; where it may stand is a rule on the module, `Instructions/Calls.lean`); `a` a variable, or a register of 64 or 32 bits, a 32-bit one extended with zeros, with an optional offset; `b` a register, a component of a vector register, or a constant; the same with `.v2` or `.v4` for a vector of at most 128 bits, but not with `.shared::cluster`, `b` a vector register or a list in braces of registers and components | the synchronizations `.volatile`, `.relaxed`, `.release` and `.mmio`, with their scopes; the cache operators, the eviction priorities, `.L2::cache_hint` and a cache policy (a 64-bit register, a component of a vector register of 64-bit integers or bits, or an integer); the stores of 256 bits (`.v8` with a 32-bit type, `.v4` with a 64-bit type); a vector with `.shared::cluster`; `.param::func`; `st.param` through a register, and `st.param` from a register wider than the type (D6); a vector of an integer or floating-point type from a wider register of a bit type (D8); an address register of 16 or 8 bits (D31); a constant address, an array element (`Instructions/Address.lean`); 32-bit addressing |
 
 **An address register of less than 64 bits** (6.4.1). A register of 32 bits is defined, as
 for `ld`: its value is extended with zeros, the offset is added, and the space the
@@ -53,10 +53,13 @@ store through `%maw`, filled by `mov` of a 32-bit type or by `cvt.u32.u64`, to `
 `.shared::cluster` through a 32-bit register into the shared memory of another CTA.
 
 **A constant as the source.** The Notes say "Operand b must be in the .reg state space";
-the examples of 11.3.2 store constants ("`st.param.u32 [N], 2;`", "`st.param.b32 [numbers +
-0], 5;`"), `ptxas` takes them and the device stores them. The spec is not one thing here,
-and the model takes a constant, as the examples have it (`docs/deviations.md`, "Where the
-spec contradicts itself"). A special register is in `.sreg`, not `.reg`, and no example
+the examples of 11.3.2 store constants as the scalar source ("`st.param.u32 [N], 2;`",
+"`st.param.b32 [numbers + 0], 5;`"), `ptxas` takes them and the device stores them. The
+spec is not one thing here, and the model takes a constant as the scalar source, as the
+examples have it (`docs/deviations.md`, "Where the spec contradicts itself"). That is the
+boundary: the elements of a source list are registers ("a brace-enclosed list of similarly
+typed scalars", 6.4.3; no example has a constant in a list), and a constant there is
+`invalid` (`ptxas` takes it). A special register is in `.sreg`, not `.reg`, and no example
 speaks for it: it is `invalid` as the source, as a scalar (where `ptxas` rejects it too)
 and in a list (where `ptxas` takes it).
 
@@ -67,10 +70,16 @@ Where the bytes go is the kernel's to say (`Eff.store`). A store that faults is 
 behaviour: bytes that are not allocated or are read-only, as constant memory and the
 kernel parameters are, or an address that is not a multiple of the size (6.4.1).
 
+**`.shared::cluster` and the name of a variable** (`docs/deviations.md`, D29). An address
+formed from the name of a variable is in the CTA's own shared memory; where the sum leaves
+it (`[s+16777216]` towards the next CTA of the cluster) the store is not defined at run
+time (`ownSlice`): on the device the launch fails, where a register with the same address
+writes the other CTA's variable (`scripts/probes/st-cluster-named.py`).
+
 **Vector stores** (`VecForm`, `execVec`), as the vector loads (`Instructions/Ld.lean`).
 `st.v4.u32 [a], b` stores four values of type `.u32` in the sixteen bytes at `a`, the
 first at the lowest address: the components of a vector register, or the items of a list
-`{b0, b1, b2, b3}`, each a register, a component or a constant (6.4.3). Of each source the
+`{b0, b1, b2, b3}`, each a register or a component (6.4.3). Of each source the
 low bits are stored, as in a scalar store. It is one access to all the bytes
 (`Sem.storeVec`): the address is a multiple of the size of the whole vector (5.4.2), and
 the bytes lie in one region of memory. The same register can be a source twice.
@@ -88,16 +97,19 @@ synchronization and its scope, the state space, the cache operator, the eviction
 priorities, the cache hint, the vector size, the type) and, in its examples, the state
 space first before a synchronization other than `.weak` (`st.global.relaxed.sys.u32`,
 `st.shared.release.cta.u32`, `st.local.volatile.u32`), `.mmio` after `.release`
-(`st.global.release.mmio.sys.u32`) and the L2 eviction priority before the L1 one; the
-decoder takes these (`Quals.inOrder`) and refuses the rest (`st.u32.global`,
-`st.relaxed.global.gpu.u32`, `st.global.weak.u32`); and, without a state space, a
-qualifier for global memory (`.mmio`, an eviction priority, a store of 256 bits) with the
-name of a variable of another space (`Quals.genericTo`; `ptxas` takes `st.v8.u32 [s]` of a
+(`st.global.release.mmio.sys.u32`); the decoder takes these (`Quals.inOrder`) and refuses
+the rest (`st.u32.global`, `st.relaxed.global.gpu.u32`, `st.global.weak.u32`), and the L2
+eviction priority before the L1 one, which the syntax of `st` and its examples do not show
+(the example with that order is of `ld`); and, without a state space, a qualifier for
+global memory (`.mmio`, an eviction priority, a store of 256 bits) or `.release` (global or
+shared memory) with the name of a variable of another space (`st.release.gpu.u32 [l]` of a
+`.local` `l`) (`Quals.genericTo`; `ptxas` takes `st.v8.u32 [s]` of a
 `.shared` `s`, and fails with an internal error on `.L2::cache_hint` there). Stricter for the source: `ptxas` takes the name of
 a function, of the kernel, and of a variable with an offset ("Operand b must be in the .reg
 state space"), and a single-precision constant (`0f`) for `.f64`, which keeps its 32-bit
-value (4.5.2) and does not fit the type; a special register in a list (above); and, with an
-L2 eviction priority, a register wider than the type or a constant among the sources, where
+value (4.5.2) and does not fit the type; a special register or a constant in a list
+(above); and, with an L2 eviction priority, a register wider than the type among the
+sources, where
 the section asks for "vector of 8 registers with type specified with .type" (or of 4)
 (`units/9.7.10.11.marks`, `scripts/probes/instructions.sh`).
 
@@ -106,8 +118,7 @@ Not defined, where `ptxas` rejects for a reason the decoder does not see: `st.pa
 function), a store to a kernel parameter (which the rule on where `st.param` stands refuses,
 `Instructions/Calls.lean`).
 
-Follows `ptxas` where it is narrower for a vector: a list does not have a component
-together with a constant. Not defined because the device does not do what the spec says
+Not defined because the device does not do what the spec says
 (`docs/deviations.md`, D8): a vector store of an integer or floating-point type from a
 register of a bit type that is wider than the type. The spec cuts the source to the size
 of the type. The device converts it instead, from what the assembler takes the register
@@ -125,8 +136,10 @@ arrives as the integer 3 through `st.param.u32`
 (`scripts/probes/param-store.ptx`). A store to other memory, and a store of the same
 width, are not affected.
 
-Follows `ptxas` where it is narrower than the text of the spec: an instruction without a
-state space does not take a `.const` variable, as the
+Follows `ptxas` where it is narrower than the text of the spec: a component of a vector
+register is not the address register (6.4.3 lets a component stand for a scalar; `ptxas`:
+"Parsing error near '.x': syntax error", `st-shared-component-address`); an instruction
+without a state space does not take a `.const` variable, as the
 one with `.const` does not exist ("stores to const memory are illegal").
 
 Checked: the decoder against `ptxas` (`scripts/probes/instructions.sh`, with an example
@@ -247,6 +260,11 @@ def vecSrcs (t : DataType) (n : Nat) (sink : Bool) : LOperand → Except DecodeE
     -- `.sreg`. `ptxas` takes one in a list, and not as the source of a scalar store; the
     -- decoder refuses both on the Note.
     else if as.any isSreg then invalid "st: a special register is not a source"
+    -- "A brace-enclosed list of similarly typed scalars" (6.4.3) as the vector operand,
+    -- and "Operand b must be in the .reg state space": the elements of a source list are
+    -- registers. The examples of the spec store a constant as a scalar source only
+    -- (11.3.2), which is kept; `ptxas` takes constants in a list too.
+    else if as.any isConst then invalid "st: a constant is not an element of a source list"
     else if !as.all (fun a => isValue a || a == .bucket) then
       invalid "st: a source that is not a register or a constant"
     else if !(as.filter fun a => isValue a).all (Sem.canRead t · .wide) then
@@ -258,10 +276,6 @@ def vecSrcs (t : DataType) (n : Nat) (sink : Bool) : LOperand → Except DecodeE
     -- register of a bit type stands with both. `ptxas` says so for neighbours.
     else if (as.filterMap floatKind).contains true && (as.filterMap floatKind).contains false then
       invalid "st: integers and floating-point numbers in one list"
-    -- `ptxas` refuses a list with a component and a constant ("must be register or
-    -- constant"), though it takes each with a register. The core follows it.
-    else if as.any isComponent && as.any isConst then
-      invalid "st: a component and a constant in one list"
     else .ok as
   | _ => invalid "st: a vector is expected as source"
 
@@ -302,6 +316,12 @@ store. Everything that makes an instruction invalid is tested before anything th
 it not defined; the address is asked for last. -/
 def parse (cfg : Config) (i : LInstr) : Except DecodeError (Form ⊕ VecForm) :=
   (Quals.of true i.mods).bind fun q =>
+    -- The syntax of `st` has the L1 eviction priority before the L2 one, and no example of
+    -- 9.7.10.11 the other order (`Quals.inOrder` takes it for `ld`, whose example shows it).
+    if (i.mods.findIdx? (l2Hints.contains ·)).any fun j =>
+        (i.mods.findIdx? (l1Hints.contains ·)).any (j < ·) then
+      invalid "st: the L2 eviction priority before the L1 one"
+    else
     match i.operands, q.policy with
     | [a, b], false | [a, b, _], true =>
       (Addr.of a).bind fun p =>
@@ -361,11 +381,27 @@ def exec (f : Form) : Prog Eff Control := do
   Sem.store acc f.t a v
   pure .next
 
+/-- An address formed from the name of a variable stays in the shared memory of the CTA
+itself, as for `ld` (`Ld.ownSlice`): by the text the sum is an address of the cluster, which
+can be in another CTA; on an RTX 5090 the launch then fails, where a register with the same
+address writes the other CTA's variable (`docs/deviations.md`, D29;
+`scripts/probes/st-cluster-named.py`). So such a store is not defined (`unsupported`)
+exactly where it leaves the CTA. An address in a register passes. -/
+def ownSlice : Addr → Nat → Prog Eff Unit
+  | .var v _, a =>
+    (Sem.addrOf v).bind fun r => Sem.ctx.bind fun c =>
+      if c.windows.keeps .shared r.2 (a % 2 ^ c.windows.spaceBits) then Prog.pure ()
+      else Sem.unsupported
+        "st.shared::cluster: an address formed from the name of a variable that leaves the shared memory of the CTA (D29)"
+  | _, _ => Prog.pure ()
+
 /-- `st.shared::cluster`: the same, and for an address in a register the access says that
-it is in the shared memory of the cluster (`Access.cluster`, `Ld.execCluster`). -/
+it is in the shared memory of the cluster (`Access.cluster`, `Ld.execCluster`); an address
+formed from the name of a variable that would leave the CTA is not defined (`ownSlice`). -/
 def execCluster (f : Form) : Prog Eff Control := do
   let v ← Sem.read f.t f.src .wide
   let (acc, a) ← f.addr.eval f.space
+  ownSlice f.addr a
   Sem.store { acc with cluster := f.addr.inReg } f.t a v
   pure .next
 
@@ -436,18 +472,20 @@ theorem behaves_exec {s : Exec} (f : Form) {acc : Access} {a : Nat} {v : BitVec 
   exact Interp.behaves_pure _ _
 
 /-- **What `st.shared::cluster` does**: as `st`, with the store one to the shared memory of
-the cluster. -/
+the cluster, where the address stays in the CTA if it is formed from a name. -/
 theorem behaves_execCluster {s : Exec} (f : Form) {acc : Access} {a : Nat} {v : BitVec f.t.width}
     (hr : Interp.Reads d id f.t f.src s v .wide)
     (he : Addr.EvalsTo d id f.space false f.addr s acc a)
+    (ho : Interp.Behaves d id (ownSlice f.addr a) s (.ok ((), s)))
     (hs : Interp.Stores d id { acc with cluster := f.addr.inReg } f.t a s) :
     Interp.Behaves d id (execCluster f) s
       (.ok (.next, Interp.storeAt id { acc with cluster := f.addr.inReg } f.t a v s)) := by
   show Interp.Behaves d id ((Sem.read f.t f.src .wide).bind fun v =>
     (f.addr.eval f.space).bind fun r =>
+      (ownSlice f.addr r.2).bind fun _ =>
       (Sem.store { r.1 with cluster := f.addr.inReg } f.t r.2 v).bind fun _ =>
         Prog.pure Control.next) s _
-  rw [hr.behaves_bind, he.behaves_bind, hs.behaves_bind]
+  rw [hr.behaves_bind, he.behaves_bind, Interp.behaves_bind_of_ok ho, hs.behaves_bind]
   exact Interp.behaves_pure _ _
 
 /-- **What a vector `st` does.** If the sources read as the values `vs`, the address

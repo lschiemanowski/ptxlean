@@ -293,6 +293,11 @@ macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_ownSlice _ _)
 theorem calm_ldCluster : ∀ f, Calm (Ld.execCluster f) := by
   intro f; unfold Ld.execCluster; calm
 
+theorem calm_stOwnSlice (a : Addr) (n : Nat) : Calm (St.ownSlice a n) := by
+  cases a <;> (unfold St.ownSlice; calm)
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_stOwnSlice _ _)
+
 theorem calm_st : ∀ f, Calm (St.exec f) := by
   intro f; unfold St.exec; calm
 

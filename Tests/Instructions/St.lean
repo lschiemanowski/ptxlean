@@ -172,12 +172,12 @@ example : verdict (ins "st" ["global", "v4", "u32"] [.brackets [.atom (.ident "g
 -- st-vector-list-twice
 example : verdict (ins "st" ["global", "v2", "u32"] [.brackets [.atom (.ident "g")], .braces [.ident "%r", .ident "%r"]])
     = .accepted := by decide +kernel
--- st-vector-list-constant
+-- st-vector-list-constant: STRICTER: a constant is not an element of a source list (6.4.3, Notes), which `ptxas` takes
 example : verdict (ins "st" ["global", "v2", "u32"] [.brackets [.atom (.ident "g")], .braces [.ident "%r", .imm (.int 7)]])
-    = .accepted := by decide +kernel
--- st-vector-list-constants
+    = .invalid := by decide +kernel
+-- st-vector-list-constants: STRICTER: a constant is not an element of a source list (6.4.3, Notes), which `ptxas` takes
 example : verdict (ins "st" ["global", "v2", "u32"] [.brackets [.atom (.ident "g")], .braces [.imm (.int 1), .imm (.int 2)]])
-    = .accepted := by decide +kernel
+    = .invalid := by decide +kernel
 -- st-vector-list-float-constant-int-type
 example : verdict (ins "st" ["global", "v2", "u32"] [.brackets [.atom (.ident "g")], .braces [.ident "%r", .imm (.float (3/2))]])
     = .invalid := by decide +kernel
@@ -228,9 +228,9 @@ example : verdict (ins "st" ["global", "v2", "u32"] [.brackets [.atom (.ident "g
 -- st-vector-list-int-constant-float
 example : verdict (ins "st" ["global", "v2", "b32"] [.brackets [.atom (.ident "g")], .braces [.ident "%f", .imm (.int 5)]])
     = .invalid := by decide +kernel
--- st-vector-list-bits-float-constant
+-- st-vector-list-bits-float-constant: STRICTER: a constant is not an element of a source list (6.4.3, Notes), which `ptxas` takes
 example : verdict (ins "st" ["global", "v2", "b32"] [.brackets [.atom (.ident "g")], .braces [.ident "%br", .imm (.f32Bits 0x3f800000)]])
-    = .accepted := by decide +kernel
+    = .invalid := by decide +kernel
 -- st-vector-list-int-float-constants
 example : verdict (ins "st" ["global", "v2", "b32"] [.brackets [.atom (.ident "g")], .braces [.imm (.int 5), .imm (.f32Bits 0x3f800000)]])
     = .invalid := by decide +kernel
@@ -510,7 +510,7 @@ example : verdict (ins "st" ["global", "u32"] [.brackets [.atom (.sum "%br" (.in
 example : verdict (ins "st" ["shared", "v4", "u32"] [.brackets [.atom (.sum "%r2" (.int 16))], r "%v"])
     = .accepted := by decide +kernel
 -- st-shared-v4-r32-list
-example : verdict (ins "st" ["shared", "v4", "u32"] [.brackets [.atom (.sum "%r2" (.int 16))], .braces [.ident "%r", .ident "%r", .imm (.int 7), .ident "%r"]])
+example : verdict (ins "st" ["shared", "v4", "u32"] [.brackets [.atom (.sum "%r2" (.int 16))], .braces [.ident "%r", .ident "%r", .ident "%r2", .ident "%r"]])
     = .accepted := by decide +kernel
 -- st-local-v2-r32
 example : verdict (ins "st" ["local", "v2", "u32"] [.brackets [.atom (.ident "%r2")], r "%w"])
@@ -667,9 +667,10 @@ example : verdict (ins "st" ["local", "volatile", "u32"] [atv "%d", r "%r"])
 -- st-space-before-mmio: PART: a synchronization other than `.weak`; the order of an example of the section
 example : verdict (ins "st" ["global", "mmio", "relaxed", "sys", "u32"] [atv "%d", r "%r"])
     = .undefined := by decide +kernel
--- st-l2-before-l1: PART: a store of 256 bits; the order of an example of the section (the L2 eviction priority before the L1 one)
+-- st-l2-before-l1: STRICTER: the syntax of `st` has the L1 eviction priority before the L2
+--   one, and no example of 9.7.10.11 the other order
 example : verdict (ins "st" ["global", "L2::evict_last", "L1::evict_first", "v8", "u32"] [atv "%d", r8])
-    = .undefined := by decide +kernel
+    = .invalid := by decide +kernel
 -- st-cache-hint-before-cop: STRICTER: not in the order of the syntax lines, which `ptxas` takes
 example : verdict (ins "st" ["global", "L2::cache_hint", "wb", "u32"] [atv "%d", r "%r", r "%d"])
     = .invalid := by decide +kernel
@@ -710,5 +711,23 @@ example : verdict (ins "st" ["v4", "u64"] [atv "s", .braces [.ident "%d", .ident
 -- st-relaxed-generic-shared: PART: a synchronization other than `.weak`; `.relaxed` goes with `.shared`
 example : verdict (ins "st" ["relaxed", "gpu", "u32"] [atv "s", r "%r"])
     = .undefined := by decide +kernel
+
+/-! ### Review round 2 -/
+
+-- st-shared-v4-list-constants: STRICTER: a constant is not an element of a source list
+--   (6.4.3, Notes), which `ptxas` takes
+example : verdict (ins "st" ["shared", "v4", "u32"] [atv "s", .braces [.ident "%r", .imm (.int 1), .ident "%r", .imm (.int 2)]])
+    = .invalid := by decide +kernel
+-- st-release-generic-local: STRICTER: `.release` goes with a generic address that points to
+--   `.global` or `.shared` memory, and `l` is `.local` (`Quals.genericTo`)
+example : verdict (ins "st" ["release", "gpu", "u32"] [atv "l", r "%r"])
+    = .invalid := by decide +kernel
+-- st-release-generic-shared: PART: a synchronization other than `.weak`
+example : verdict (ins "st" ["release", "gpu", "u32"] [atv "s", r "%r"])
+    = .undefined := by decide +kernel
+-- st-shared-component-address: a component of a vector register as the address; `ptxas`:
+--   "Parsing error near '.x': syntax error"
+example : verdict (ins "st" ["shared", "u32"] [.brackets [.atom (.ident "%w" (some 0))], r "%r"])
+    = .invalid := by decide +kernel
 
 end PTX.Tests.Instructions.St

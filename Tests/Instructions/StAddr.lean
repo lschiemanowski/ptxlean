@@ -188,20 +188,20 @@ example : run [ins "mov" ["u32"] [r "%r21", n 0x5a5a1234], ins "mov" ["b32"] [r 
 example : run [ins "mov" ["u64"] [r "%a", r "s"], ins "mov" ["u32"] [r "%r1", r "s"],
       ins "mov" ["u32"] [r "%r2", n 0x01020304], ins "mov" ["u32"] [r "%r3", n 0x05060708],
       ins "st" ["shared", "v4", "u32"] [at' "%r1" 16,
-        .braces [.ident "%r2", .ident "%r3", .imm (.int 7), .imm (.int 9)]],
+        .braces [.ident "%r2", .ident "%r3", .ident "%r3", .ident "%r2"]],
       ins "mov" ["u32"] [sel "%v4" 0, n 11], ins "mov" ["u32"] [sel "%v4" 1, n 12],
       ins "mov" ["u32"] [sel "%v4" 2, n 13], ins "mov" ["u32"] [sel "%v4" 3, n 14],
       ins "st" ["shared", "v4", "u32"] [at' "%r1" 32, r "%v4"],
       ins "add" ["u32"] [r "%r1", r "%r1", n 8],
-      ins "st" ["shared", "v2", "u64"] [at' "%r1" 40, .braces [.ident "%buf", .imm (.int 21)]],
+      ins "st" ["shared", "v2", "u64"] [at' "%r1" 40, .braces [.ident "%buf", .ident "%a"]],
       ins "ld" ["shared", "u64"] [r "%x", at' "%a" 16], ins "ld" ["shared", "u64"] [r "%y", at' "%a" 24],
       ins "ld" ["shared", "u64"] [r "%z", at' "%a" 32], ins "ld" ["shared", "u64"] [r "%t", at' "%a" 40],
       ins "ld" ["shared", "u64"] [r "%b", at' "%a" 48], ins "ld" ["shared", "u64"] [r "%e", at' "%a" 56],
       ins "mov" ["u32"] [r "%r4", r "l"], ins "mov" ["u64"] [r "%k", r "l"],
       ins "st" ["local", "v2", "u32"] [at' "%r4" 8, .braces [.ident "%r3", .ident "%r2"]],
       ins "ld" ["local", "u64"] [r "%m", at' "%k" 8]]
-    = some (.inr [some 0x0506070801020304, some 0x0000000900000007, some 0x0000000c0000000b,
-        some 0x0000000e0000000d, some 0x400, some buf, some 21, some 0x100,
+    = some (.inr [some 0x0506070801020304, some 0x0102030405060708, some 0x0000000c0000000b,
+        some 0x0000000e0000000d, some 0x400, some buf, some 0x400, some 0x100,
         some 0x0102030405060708, none, some buf]) := by decide +kernel
 
 -- device: 16 bits, in the probe: `st` through a register of 16 bits is not defined

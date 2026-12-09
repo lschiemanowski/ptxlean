@@ -863,7 +863,9 @@ probe st-vector-v8                     ok  'st.global.v8.u32 [g], {%r, %r2, %r, 
 probe st-vector-v8-narrow              ok  'st.global.v8.u8 [g], {%r, %r2, %r, %r2, %r, %r2, %r, %r2};'
 probe st-vector-list-short             err 'st.global.v4.u32 [g], {%r, %r2};'
 probe st-vector-list-twice             ok  'st.global.v2.u32 [g], {%r, %r};'
+# STRICTER: a constant is not an element of a source list (6.4.3, Notes)
 probe st-vector-list-constant          ok  'st.global.v2.u32 [g], {%r, 7};'
+# STRICTER: a constant is not an element of a source list (6.4.3, Notes)
 probe st-vector-list-constants         ok  'st.global.v2.u32 [g], {1, 2};'
 probe st-vector-list-float-constant-int-type err 'st.global.v2.u32 [g], {%r, 1.5};'
 probe st-vector-list-mixed             ok  'st.global.v2.u32 [g], {%r, %s};'
@@ -885,6 +887,7 @@ probe st-vector-list-special           ok  'st.global.v2.u32 [g], {%r, %laneid};
 probe st-vector-list-float-type        ok  'st.global.v2.f32 [g], {%r, %r2};'
 probe st-vector-list-component-constant  err 'st.global.v2.u32 [g], {%v.y, 5};'
 probe st-vector-list-int-constant-float  err 'st.global.v2.b32 [g], {%f, 5};'
+# STRICTER: a constant is not an element of a source list (6.4.3, Notes)
 probe st-vector-list-bits-float-constant ok  'st.global.v2.b32 [g], {%br, 0f3f800000};'
 probe st-vector-list-int-float-constants err 'st.global.v2.b32 [g], {5, 0f3f800000};'
 # DEVICE: D8
@@ -7832,7 +7835,7 @@ probe st-generic-r32                           err 'st.u32 [%r2], %r;'
 probe st-generic-s32-offset                    err 'st.u32 [%s+4], %r;'
 probe st-global-b32-offset                     err 'st.global.u32 [%br+4], %r;'
 probe st-shared-v4-r32                         ok  'st.shared.v4.u32 [%r2+16], %v;'
-probe st-shared-v4-r32-list                    ok  'st.shared.v4.u32 [%r2+16], {%r, %r, 7, %r};'
+probe st-shared-v4-r32-list                    ok  'st.shared.v4.u32 [%r2+16], {%r, %r, %r2, %r};'
 probe st-local-v2-r32                          ok  'st.local.v2.u32 [%r2], %w;'
 probe st-global-v2-r32                         err 'st.global.v2.u32 [%r2], %w;'
 probe st-generic-v2-r32                        err 'st.v2.u32 [%r2], %w;'
@@ -7922,7 +7925,7 @@ probe st-space-before-release                  ok  'st.shared.release.cta.u32 [%
 probe st-space-before-volatile                 ok  'st.local.volatile.u32 [%d], %r;'
 # PART: a synchronization other than .weak; the order of an example of the section
 probe st-space-before-mmio                     ok  'st.global.mmio.relaxed.sys.u32 [%d], %r;'
-# PART: a store of 256 bits; the order of an example of the section (the L2 eviction priority before the L1 one)
+# STRICTER: the syntax of st has the L1 eviction priority before the L2 one, and no example the other order
 probe st-l2-before-l1                          ok  'st.global.L2::evict_last.L1::evict_first.v8.u32 [%d], {%r, %r, %r, %r, %r, %r, %r, %r};'
 # STRICTER: not in the order of the syntax lines, which ptxas takes
 probe st-cache-hint-before-cop                 ok  'st.global.L2::cache_hint.wb.u32 [%d], %r, %d;'
@@ -7949,6 +7952,15 @@ probe st-v8-generic-shared                     ok  'st.v8.u32 [s], {%r, %r, %r, 
 probe st-v4-u64-generic-shared                 ok  'st.v4.u64 [s], {%d, %d, %d, %d};'
 # PART: a synchronization other than .weak; .relaxed goes with .shared
 probe st-relaxed-generic-shared                ok  'st.relaxed.gpu.u32 [s], %r;'
+
+# Review round 2 of unit 9.7.10.11
+# STRICTER: a constant is not an element of a source list (6.4.3, Notes)
+probe st-shared-v4-list-constants              ok  'st.shared.v4.u32 [s], {%r, 1, %r, 2};'
+# STRICTER: .release goes with a generic address that points to .global or .shared memory, and l is .local
+probe st-release-generic-local                 ok  'st.release.gpu.u32 [l], %r;'
+probe st-release-generic-shared                ok  'st.release.gpu.u32 [s], %r;'
+# a component of a vector register as the address: ptxas "Parsing error near '.x': syntax error"
+probe st-shared-component-address              err 'st.shared.u32 [%w.x], %r;'
 
 rm -rf "$dir"
 exit $fail

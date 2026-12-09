@@ -39,7 +39,8 @@ reaches shared memory only with an offset.
 * *a register of 32 bits, where D31 does not apply*: in `.shared` and `.local`, an offset
   with bits above 8 and above 16 set (`[r+0x12350]`), and registers that a wider operation
   wrote: `cvt.u32.u64` of a value with high bits, an `add.u32` that wraps, a `shl.b32` that
-  shifts a set bit out;
+  shifts a set bit out; and that `ptxas -O0` keeps that arithmetic (the lines `sass:`, from
+  the disassembly by `cuobjdump -sass`);
 * a guard that holds and one that does not.
 
 **A register of 16 or 8 bits** (`device:` and `deviation:`, checked on the device only:
@@ -205,10 +206,10 @@ def wide_check(var):
 
 VECTORS = (" mov.u64 %a, s;\n mov.u32 %r1, s;\n"
            " mov.u32 %r2, 0x01020304;\n mov.u32 %r3, 0x05060708;\n"
-           " st.shared.v4.u32 [%r1+16], {%r2, %r3, 7, 9};\n"
+           " st.shared.v4.u32 [%r1+16], {%r2, %r3, %r3, %r2};\n"
            " mov.u32 %v4.x, 11;\n mov.u32 %v4.y, 12;\n mov.u32 %v4.z, 13;\n mov.u32 %v4.w, 14;\n"
            " st.shared.v4.u32 [%r1+32], %v4;\n"
-           " add.u32 %r1, %r1, 8;\n st.shared.v2.u64 [%r1+40], {%buf, 21};\n"
+           " add.u32 %r1, %r1, 8;\n st.shared.v2.u64 [%r1+40], {%buf, %a};\n"
            " ld.shared.u64 %x, [%a+16];\n ld.shared.u64 %y, [%a+24];\n ld.shared.u64 %z, [%a+32];\n"
            " ld.shared.u64 %t, [%a+40];\n ld.shared.u64 %b, [%a+48];\n ld.shared.u64 %e, [%a+56];\n"
            " mov.u32 %r4, l;\n mov.u64 %k, l;\n st.local.v2.u32 [%r4+8], {%r3, %r2};\n ld.local.u64 %m, [%k+8];\n")
@@ -217,12 +218,12 @@ VECTOR_REGS = ["%x", "%y", "%z", "%t", "%b", "%e", "%m", "%n", "%buf"]
 
 def vectors_check(v):
     buf = v[8]
-    return [("st.shared.v4.u32 of {r2, r3, 7, 9} through [r+16] stores the four words at s+16, the first lowest",
-             v[0] == 0x0506070801020304 and v[1] == 0x0000000900000007),
+    return [("st.shared.v4.u32 of {r2, r3, r3, r2} through [r+16] stores the four words at s+16, the first lowest",
+             v[0] == 0x0506070801020304 and v[1] == 0x0102030405060708),
             ("st.shared.v4.u32 of a vector register through [r+32] stores its components at s+32",
              v[2] == 0x0000000c0000000b and v[3] == 0x0000000e0000000d),
             ("st.shared.v2.u64 through [r+40] with r = s+8 stores at s+48 and s+56",
-             v[4] == buf and v[5] == 21),
+             v[4] == buf and v[5] == 0x400),
             ("st.local.v2.u32 through [r+8] stores the two words at l+8, the first lowest", v[6] == 0x0102030405060708)]
 
 
@@ -396,10 +397,28 @@ def run(name):
     return list(struct.unpack_from(f"<{SLOTS}Q", data, 64))
 
 
+def sass_checks():
+    """The address arithmetic of `model: shared: 32-bit registers that wider operations
+    wrote` survives assembly with `ptxas -O0` and runs: the disassembly has the offset added
+    whole, the 64-bit add of the high bits that `cvt.u32.u64` then drops, the add that
+    wraps, and the shift that drops a set bit."""
+    src, image = os.path.join(TMP, "w.ptx"), os.path.join(TMP, "w.o")
+    open(src, "w").write(HEAD + wide_kernel("shared", "s") + TAIL)
+    subprocess.run([f"{CUDA}/bin/ptxas", "-O0", "-arch=sm_120", "-o", image, src], check=True)
+    sass = subprocess.run([f"{CUDA}/bin/cuobjdump", "-sass", image], capture_output=True, text=True).stdout
+    return [(f"sass: the offset {WIDE_OFF:#x} is added whole (IADD ..., {WIDE_OFF:#x})", f", {WIDE_OFF:#x} ;" in sass),
+            ("sass: the 64-bit add of 0xdeadbeef00000018 is there (IADD.64)",
+             "0xdeadbeef00000018" in sass and "IADD.64" in sass),
+            ("sass: the add that wraps is there (IADD ..., -0x100)", ", -0x100 ;" in sass),
+            ("sass: the shift that drops the set bit is there (SHF.L.U32 ..., 0x3)", "SHF.L.U32" in sass and "0x20000000" in sass)]
+
+
 def main():
     subprocess.run(["gcc", "-O1", "-o", RUN, os.path.join(HERE, "ptxrun.c"), f"-I{CUDA}/include", "-lcuda"],
                    check=True)
     fail = 0
+    for what, ok in sass_checks():
+        print(("ok    " if ok else "FAIL  ") + what); fail |= not ok
     for line in ASM:
         print(f"ok    observed: ptxas {assemble(line)} `{line}` (an observation, not a check)")
     for name, (_, _, check, observe) in TESTS.items():

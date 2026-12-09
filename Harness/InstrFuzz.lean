@@ -1129,8 +1129,9 @@ def genLd (pool : Pool) : Gen Stmt := do
   return op "ld" mods [.atom dst.atom, addr] (← genGuard pool dst)
 
 /-- The source of a vector store of `n` elements of type `t`: the vector register, or a
-list of registers whose types go together, components and constants; none where the pool
-has no fitting registers. -/
+list of registers whose types go together and components; none where the pool has no
+fitting registers. A constant is not an element of a source list (6.4.3; unit 9.7.10.11),
+and is not generated there. -/
 def genStVecSrc (pool : Pool) (t : DataType) (n : Nat) : Gen (Option Operand) := do
   let fits := pool.places.filter fun p => t.acceptsWide p.type
   -- The vector register is `.v4 .b32`: a store of a narrower integer or floating-point
@@ -1139,30 +1140,23 @@ def genStVecSrc (pool : Pool) (t : DataType) (n : Nat) : Gen (Option Operand) :=
     pool.places.any isComponent
   if whole && (← chance 1 3) then return some (.atom (.ident vec))
   -- Not defined, and so not generated: an integer or floating-point type from a wider
-  -- register of a bit type (docs/deviations.md, D8). Not valid: a component together
-  -- with a constant, and an integer together with a floating-point number.
+  -- register of a bit type (docs/deviations.md, D8). Not valid: an integer together with a
+  -- floating-point number.
   let fits := fits.filter fun p =>
     !(!t.elem.isBits && p.type.elem.isBits && t.width < p.type.width)
-  let consts ← chance 1 2
-  let fits := if consts then fits.filter (!isComponent ·) else fits
   let mut items : List Atom := []
   let mut used : List Place := []
   for _ in List.range n do
-    let ok := fits.filter fun p =>
-      used.all (·.type.compatible p.type) &&
-      -- a constant of the type is an integer or a floating-point number as the type is
-      !(consts && (p.type.elem.isFloat != t.elem.isFloat) && !p.type.elem.isBits)
-    if !ok.isEmpty && (!consts || (← chance 2 3)) then
-      let p ← pick ok
-      used := used ++ [p]
-      items := items ++ [p.atom]
-    else if t == b128 || !consts then return none
-    else items := items ++ [.imm (← genImm t)]
+    let ok := fits.filter fun p => used.all (·.type.compatible p.type)
+    if ok.isEmpty then return none
+    let p ← pick ok
+    used := used ++ [p]
+    items := items ++ [p.atom]
   return some (.braces items)
 
 /-- A vector store of at most 128 bits: two or four elements, at an address that is a
 multiple of the size of the whole vector, from the vector register or from a list of
-registers whose types go together, components and constants. -/
+registers whose types go together and components. -/
 def genStVec (pool : Pool) : Gen Stmt := do
   let n ← pick [2, 4]
   let t ← pick (Instructions.memTypes.filter fun t => n * t.width ≤ 128)

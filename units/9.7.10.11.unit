@@ -4,10 +4,12 @@
 #
 definition = PTXLean/Instructions/St.lean
 tests      = Tests/Instructions/St.lean Tests/Instructions/StAddr.lean
-probes     = scripts/probes/st-addr.py
+probes     = scripts/probes/st-addr.py scripts/probes/st-cluster-named.py
 # The example of `st.shared::cluster` through a 32-bit register, which said not defined; and
-# the example of the store of the compiled kernel through `%r20`, which said not linked.
-corrects   = Tests/Instructions/Cluster.lean Tests/Instructions/LdAddr.lean
+# the example of the store of the compiled kernel through `%r20`, which said not linked;
+# in Cluster.lean also the store of D29; and the example of a list with a constant in
+# Laws.lean, which is not linked now (review round 2).
+corrects   = Tests/Instructions/Cluster.lean Tests/Instructions/LdAddr.lean Tests/Instructions/Laws.lean
 # The stores of the random programs (`genSt`, `genStVec`, `genMovAddr`, `genStAddr32`): each
 # state space the programs name, a generic address, each type, the vectors, a guard, a
 # constant and a component as source; and through a 32-bit address register `%maw`, filled

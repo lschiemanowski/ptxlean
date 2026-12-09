@@ -1168,8 +1168,13 @@ with the device before the form is defined.
   name of a variable is not defined (`unsupported`) at run time exactly where the address,
   cut to the width of an address of the space, leaves the slice of the CTA in the shared
   window (`Ld.ownSlice`, `Windows.keeps`); inside the slice it is defined, and an address
-  in a register is not affected. `st` is not changed by this unit; it is for the unit of
-  `st` to do the same.
+  in a register is not affected. `st` with `.shared::cluster` the same (unit 9.7.10.11,
+  `St.ownSlice`).
+- **Observed with `st`** (2026-12-10, the same toolchain; `scripts/probes/st-cluster-named.py`):
+  `st.shared::cluster.u64 [s+16777216], %w` in rank 0 and `[s+-16777216]` in rank 1 fail
+  the launch with error 715, both in one launch and each in a launch of its own, the other
+  rank storing through a register; the same addresses in a register write the other CTA's
+  `s`, and `[s+8]` writes the CTA's own.
 
 ### D31. An address register of 16 or 8 bits
 
@@ -1516,13 +1521,17 @@ sentence against the spec's own examples; it takes what the examples, `ptxas` an
 device agree on, and says so here.
 
 * **A constant as the source of `st`** (9.7.10.11). The Notes of the section say "Operand
-  `b` must be in the `.reg` state space"; the examples of 11.3.2 (`.func`) store constants:
-  "`st.param.u32 [N], 2;`" and "`st.param.b32 [numbers + 0], 5;`". `ptxas` takes a constant
-  as the source of every `st` (`scripts/probes/instructions.sh`, `st-constant`,
-  `st-local-r32-constant`), and the device stores it (the random programs store constants
-  with `genSt`, `genStVec` and `genStAddr32`). The model takes a constant
-  (`Instructions/St.lean`). A special register as the source, of which no example speaks,
-  is refused on the Note (`invalid`), also in a list, where `ptxas` takes it.
+  `b` must be in the `.reg` state space"; the examples of 11.3.2 (`.func`) store constants
+  as the scalar source: "`st.param.u32 [N], 2;`" and "`st.param.b32 [numbers + 0], 5;`".
+  `ptxas` takes a constant as the source of every `st` (`scripts/probes/instructions.sh`,
+  `st-constant`, `st-local-r32-constant`), and the device stores it (the random programs
+  store constants with `genSt` and `genStAddr32`). The model takes a constant as the scalar
+  source, on these examples (`Instructions/St.lean`). The boundary is the examples: for a
+  vector, 6.4.3 has a vector register or "a brace-enclosed list of similarly typed
+  scalars", and no example of the manual has a constant in a list, so the Note decides
+  there: a constant as an element of a source list is `invalid` (`ptxas` takes it:
+  STRICTER, `st-vector-list-constant`, `st-shared-v4-list-constants`); so is a special
+  register as the source, scalar and in a list, of which no example speaks.
 
 ## Where the spec is silent
 

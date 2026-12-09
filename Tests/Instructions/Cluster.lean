@@ -378,6 +378,19 @@ example : run ([put] ++ meet ++
       "ld.shared::cluster: an address formed from the name of a variable that leaves the shared memory of the CTA (D29)"))) := by
   decide +kernel
 
+-- `named store, the other`: the same with `st.shared::cluster`; on the device the launch
+-- fails in the same way. The store is not defined where it leaves the CTA (D29, unit
+-- 9.7.10.11; `St.ownSlice`, `scripts/probes/st-cluster-named.py`).
+example : run ([put] ++ meet ++
+      [ins "st" ["shared::cluster", "u64"] [.brackets [.atom (.sum "s" (.int 16777216))], r "%x"]
+        (gd "%p"),
+       ins "st" ["shared::cluster", "u64"]
+        [.brackets [.atom (.sum "s" (.un .neg (.int 16777216)))], r "%x"] (gd "%p" true)] ++
+      out ++ meet) 1 [c0, c1] =
+    some (.inl (.failed (.unsupported
+      "st.shared::cluster: an address formed from the name of a variable that leaves the shared memory of the CTA (D29)"))) := by
+  decide +kernel
+
 -- Without a state space such an address is a generic one, of the shared memory of the
 -- other CTA, which the access to the variable's own memory is not: the form is not
 -- defined (`Addr.eval`, `Windows.keeps`). Not probed on the device.
