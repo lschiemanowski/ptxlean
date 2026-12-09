@@ -1,0 +1,46 @@
+# Floating-point `min` (9.7.3.11), on what it shares with floating-point `max` (9.7.3.12):
+# PTXLean/Instructions/MinMaxFloat.lean, written by the unit of `max` with the direction of
+# the comparison as a parameter, which needed no change for `min`. Integer `min` (9.7.1.13)
+# had examples that said the floating-point forms are not defined yet; they are corrected.
+# The fuzzer's generator of `max` takes the opcode now (`genMinMaxFloat`), with `max` as before.
+definition = PTXLean/Instructions/MinFloat.lean
+tests      = Tests/Instructions/MinFloat.lean Tests/Instructions/MinFloatVectors.lean
+probes     = scripts/probes/min-float.py
+vectors    = scripts/probes/min-float-vectors.py
+corrects   = Tests/Instructions/MinInt.lean
+# The instruction, and then each kind of form the header of MinFloat.lean says the random
+# programs have: each of the 17 forms (eight with two sources, eight with three, `.f64`); a
+# guard with each type and with three sources; a constant as a source, `0f` and `0d` with
+# `.f32`, `0d` with `.f64`; registers of the bit-size type; a component of the vector
+# register as destination and as a source (`.f32`).
+fuzz = ^\s*(@!?\S+ )?min\.(ftz\.)?(NaN\.)?(xorsign\.)?(abs\.)?f(32|64) %
+fuzz = ^\s*(@!?\S+ )?min\.f32 [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?min\.ftz\.f32 [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?min\.NaN\.f32 [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?min\.ftz\.NaN\.f32 [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?min\.xorsign\.abs\.f32 [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?min\.ftz\.xorsign\.abs\.f32 [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?min\.NaN\.xorsign\.abs\.f32 [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?min\.ftz\.NaN\.xorsign\.abs\.f32 [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?min\.f32 [^,]+, [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?min\.ftz\.f32 [^,]+, [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?min\.NaN\.f32 [^,]+, [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?min\.ftz\.NaN\.f32 [^,]+, [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?min\.abs\.f32 [^,]+, [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?min\.ftz\.abs\.f32 [^,]+, [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?min\.NaN\.abs\.f32 [^,]+, [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?min\.ftz\.NaN\.abs\.f32 [^,]+, [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*(@!?\S+ )?min\.f64 %
+# A guard with each type, and with three sources; constants; bit-size registers; components.
+fuzz = ^\s*@!?\S+ min\.\S*f32 [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*@!?\S+ min\.\S*f32 [^,]+, [^,]+, [^,]+, [^,]+;
+fuzz = ^\s*@!?\S+ min\.f64 %
+fuzz = ^\s*(@!?\S+ )?min\.\S*f32 %\S+, (\S+, )*0f
+fuzz = ^\s*(@!?\S+ )?min\.\S*f32 %\S+, (\S+, )*0d
+fuzz = ^\s*(@!?\S+ )?min\.f64 %\S+, (\S+, )?0d
+fuzz = ^\s*(@!?\S+ )?min\.\S*f32 .*%b32
+fuzz = ^\s*(@!?\S+ )?min\.f64 .*%b64
+fuzz = ^\s*min\.\S*f32 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?min\.\S*f32 %\S+, (\S+, )*%v\.[xyzw]
+focus      = minFloat
+device     = yes

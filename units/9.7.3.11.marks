@@ -1,0 +1,9 @@
+# Marks for the sweep of 9.7.3.11, floating-point min (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as a source of floating-point min; the spec has a function name as an operand of call and of mov only (6.4.4) (minf-function, minf-kernel)
+STRICTER	^min\.(\S*\.)?pred[. ]	ptxas accepts .pred as a modifier of floating-point min, before the type or after it; the syntax of 9.7.3.11 has no modifier but .ftz, .NaN, .xorsign and .abs (minf-pred-modifier)
+STRICTER	^min\.\S*NaN\.\S*NaN[. ]	ptxas accepts .NaN twice; the syntax of 9.7.3.11 has {.NaN}, once (minf-nan-twice)
+STRICTER	^min\.f64 .*\b0f[0-9a-f]{8}[,;]	ptxas accepts a single-precision constant (0f) as a source of min.f64, and the device reads its 32 bits extended with zeros (scripts/probes/min-float.py); such values "retain their exact 32-bit single-precision value", and only a 64-bit constant "is converted to the appropriate floating-point size" (4.5.2) (minf-single-constant-f64)
+STRICTER	^min\.(\S+\.)?f(32|64)\.(ftz|NaN|xorsign|abs)[. ]	ptxas accepts .ftz, .NaN, .xorsign or .abs after the type; the syntax of 9.7.3.11 has them before it (min{.ftz}{.NaN}{.xorsign.abs}.f32, min{.ftz}{.NaN}{.abs}.f32), and the order of the syntax is followed (minf-ftz-after-type, minf-nan-after-type, minf-three-abs-after-type)
+STRICTER	^min\.(\S+\.)?(NaN|xorsign|abs)\.(\S+\.)?ftz[. ]	ptxas accepts .ftz after .NaN, .xorsign or .abs; the syntax of 9.7.3.11 has .ftz first (minf-nan-before-ftz, minf-three-abs-before-ftz)
+STRICTER	^min\.(\S+\.)?(xorsign|abs)\.(\S+\.)?NaN[. ]	ptxas accepts .NaN after .xorsign or .abs, also between the two; the syntax of 9.7.3.11 has {.NaN}{.xorsign.abs} and {.NaN}{.abs} (minf-xorsign-abs-before-nan, minf-nan-between)
+STRICTER	^min\.(\S+\.)?abs\.(\S+\.)?xorsign[. ]	ptxas accepts .abs before .xorsign; the syntax of 9.7.3.11 has .xorsign.abs (minf-abs-before-xorsign)
