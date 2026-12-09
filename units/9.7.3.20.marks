@@ -1,0 +1,6 @@
+# Marks for the sweep of 9.7.3.20, lg2 (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as the source of lg2; the spec has a function name as an operand of call and of mov only (6.4.4) (lg2-function, lg2-kernel)
+STRICTER	^lg2\.(\S*\.)?pred[. ]	ptxas accepts .pred as a modifier of lg2, before the type or after it; the syntax of 9.7.3.20 has no modifier but .approx and .ftz (lg2-pred-modifier, lg2-pred-after-type)
+STRICTER	^lg2\.\S*approx\.\S*approx[. ]	ptxas takes .approx twice, also once before and once after .ftz; the syntax of 9.7.3.20 has it once (lg2-approx-twice, lg2-approx-ftz-approx)
+STRICTER	^lg2\.(\S+\.)?f32\.(\S+\.)?(approx|ftz)[. ]	ptxas accepts .approx or .ftz after the type; the syntax of 9.7.3.20, lg2.approx{.ftz}.f32, has them before it, and the order of the syntax is followed (lg2-type-first, lg2-ftz-after-type, lg2-reversed)
+STRICTER	^lg2\.(\S+\.)?ftz\.(\S+\.)?approx[. ]	ptxas accepts .approx after .ftz; the syntax of 9.7.3.20 has it first (lg2-ftz-first)

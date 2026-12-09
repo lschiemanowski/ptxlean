@@ -1,0 +1,49 @@
+# `mad`, floating point (9.7.3.7), a unit of the group "Floating point" (9.7.3). It adds
+# nothing to what the group shares (PTXLean/Instructions/Floats.lean): the rounded forms are
+# `fma` (PTXLean/Instructions/Fma.lean, imported, not changed). Integer `mad` (9.7.1.4,
+# MadInt.lean) has the opcode, and its tests had two examples that said floating-point `mad`
+# is not defined yet (`corrects`).
+definition = PTXLean/Instructions/MadFloat.lean
+tests      = Tests/Instructions/MadFloat.lean Tests/Instructions/MadFloatVectors.lean
+probes     = scripts/probes/mad-float.py
+vectors    = scripts/probes/mad-float-vectors.py
+corrects   = Tests/Instructions/MadInt.lean
+# The instruction, and then each kind of form the header of MadFloat.lean says the random
+# programs have: each of the 20 forms; a guard with each type; a constant as a source,
+# single and double; registers of the bit-size type; a component of the vector register as
+# destination and as a source (`.f32`). A floating-point immediate is printed as `0f` or
+# `0d` bits only.
+fuzz = ^\s*(@!?\S+ )?mad\.r[nzmp]\.(ftz\.)?(sat\.)?f(32|64) %
+# Each of the 20 forms.
+fuzz = ^\s*(@!?\S+ )?mad\.rn\.f32 %
+fuzz = ^\s*(@!?\S+ )?mad\.rn\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?mad\.rn\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?mad\.rn\.ftz\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?mad\.rn\.f64 %
+fuzz = ^\s*(@!?\S+ )?mad\.rz\.f32 %
+fuzz = ^\s*(@!?\S+ )?mad\.rz\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?mad\.rz\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?mad\.rz\.ftz\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?mad\.rz\.f64 %
+fuzz = ^\s*(@!?\S+ )?mad\.rm\.f32 %
+fuzz = ^\s*(@!?\S+ )?mad\.rm\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?mad\.rm\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?mad\.rm\.ftz\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?mad\.rm\.f64 %
+fuzz = ^\s*(@!?\S+ )?mad\.rp\.f32 %
+fuzz = ^\s*(@!?\S+ )?mad\.rp\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?mad\.rp\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?mad\.rp\.ftz\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?mad\.rp\.f64 %
+# A guard with each type; constants; bit-size registers; components (.f32).
+fuzz = ^\s*@!?\S+ mad\.r[nzmp]\.(ftz\.)?(sat\.)?f32 %
+fuzz = ^\s*@!?\S+ mad\.r[nzmp]\.f64 %
+fuzz = ^\s*(@!?\S+ )?mad\.r[nzmp]\.(ftz\.)?(sat\.)?f32 %\S+, (\S+, )*0f
+fuzz = ^\s*(@!?\S+ )?mad\.r[nzmp]\.(ftz\.)?(sat\.)?f32 %\S+, (\S+, )*0d
+fuzz = ^\s*(@!?\S+ )?mad\.r[nzmp]\.f64 %\S+, (\S+, )*0d
+fuzz = ^\s*(@!?\S+ )?mad\.r[nzmp]\.(ftz\.)?(sat\.)?f32 .*%b32
+fuzz = ^\s*(@!?\S+ )?mad\.r[nzmp]\.f64 .*%b64
+fuzz = ^\s*mad\.r[nzmp]\.(ftz\.)?f32 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?mad\.r[nzmp]\.(ftz\.)?(sat\.)?f32 %\S+, (\S+, )*%v\.[xyzw]
+focus      = madFloat
+device     = yes

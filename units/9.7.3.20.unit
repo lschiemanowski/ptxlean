@@ -1,0 +1,27 @@
+# `lg2` (9.7.3.20), of the group "Floating point" (9.7.3). It adds to the enclosure the group
+# shares (PTXLean/Instructions/Enclosure.lean) an enclosure of log2 a, in a section of its
+# own at the end.
+# scripts/probes/lg2-exhaustive.c runs both forms on every operand; it is run by hand
+# (seconds, but a program of C), not by the gate. scripts/probes/lg2-width.py and
+# scripts/probes/lg2-width.lean measure the width of the enclosure; run by hand.
+definition = PTXLean/Instructions/Lg2.lean
+shares     = PTXLean/Instructions/Enclosure.lean
+tests      = Tests/Instructions/Lg2.lean Tests/Instructions/Lg2Enclosure.lean Tests/Instructions/Lg2Vectors.lean
+probes     = scripts/probes/lg2.py
+vectors    = scripts/probes/lg2-vectors.py scripts/probes/lg2-enclosure-vectors.py
+# The instruction, and then each kind of form the header of Lg2.lean says the random
+# programs have: both forms; a guard with each; a constant as the source, `0f` and `0d`;
+# registers of the bit-size type; a component of the vector register as destination and as
+# the source.
+fuzz = ^\s*(@!?\S+ )?lg2\.approx\.(ftz\.)?f32 %
+fuzz = ^\s*(@!?\S+ )?lg2\.approx\.f32 %
+fuzz = ^\s*(@!?\S+ )?lg2\.approx\.ftz\.f32 %
+fuzz = ^\s*@!?\S+ lg2\.approx\.f32 %
+fuzz = ^\s*@!?\S+ lg2\.approx\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?lg2\.approx\.(ftz\.)?f32 %\S+, 0f
+fuzz = ^\s*(@!?\S+ )?lg2\.approx\.(ftz\.)?f32 %\S+, 0d
+fuzz = ^\s*(@!?\S+ )?lg2\.approx\.(ftz\.)?f32 .*%b32
+fuzz = ^\s*lg2\.approx\.(ftz\.)?f32 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?lg2\.approx\.(ftz\.)?f32 %\S+, %v\.[xyzw]
+focus      = lg2
+device     = yes

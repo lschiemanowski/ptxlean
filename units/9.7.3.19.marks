@@ -1,0 +1,8 @@
+# Marks for the sweep of 9.7.3.19, cos (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as the source of cos; the spec has a function name as an operand of call and of mov only (6.4.4) (cos-function, cos-kernel)
+STRICTER	^cos\.(\S*\.)?pred[. ]	ptxas accepts .pred as a modifier of cos, before the type or after it; the syntax of 9.7.3.19 has no modifier but .approx, .2pi and .ftz (cos-pred-modifier, cos-pred-after-type)
+STRICTER	^cos\.\S*approx\.\S*approx[. ]	ptxas takes .approx twice, also once before and once after .ftz; the syntax of 9.7.3.19 has it once (cos-approx-twice, cos-approx-ftz-approx)
+STRICTER	^cos\.(\S+\.)?f32\.(\S+\.)?(approx|ftz)[. ]	ptxas accepts .approx or .ftz after the type; the syntax of 9.7.3.19, cos.approx{.2pi}{.ftz}.f32, has them before it, and the order of the syntax is followed (cos-type-first, cos-ftz-after-type, cos-reversed)
+STRICTER	^cos\.(\S+\.)?ftz\.(\S+\.)?approx[. ]	ptxas accepts .approx after .ftz; the syntax of 9.7.3.19 has it first (cos-ftz-first)
+NEWER	^cos\.approx\.2pi\.ftz\.f32[ ;]	.2pi is from PTX 9.5 ("Support for .2pi qualifier introduced in PTX ISA version 9.5"); the ptxas of CUDA 13.2 goes to .version 9.2 and does not parse it ("Parsing error near 'pi'"); the decoder accepts it and names the feature, which needs PTX 9.5 (cos-2pi)
+SPEC	^cos\.approx\.2pi\.f32$	"The .ftz qualifier is required when .2pi is specified": the expansion of cos.approx{.2pi}{.ftz}.f32 gives .2pi without .ftz, which the text says is not PTX (cos-2pi-no-ftz)

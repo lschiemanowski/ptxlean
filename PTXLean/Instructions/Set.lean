@@ -8,6 +8,7 @@ public import PTXLean.Instructions.Sub
 public import PTXLean.Instructions.SubFloat
 public import PTXLean.Instructions.MulInt
 public import PTXLean.Instructions.MadInt
+public import PTXLean.Instructions.MadFloat
 public import PTXLean.Instructions.DivInt
 public import PTXLean.Instructions.RemInt
 public import PTXLean.Instructions.AbsInt
@@ -15,10 +16,13 @@ public import PTXLean.Instructions.Neg
 public import PTXLean.Instructions.NegFloat
 public import PTXLean.Instructions.MinInt
 public import PTXLean.Instructions.MaxInt
+public import PTXLean.Instructions.MinFloat
 public import PTXLean.Instructions.MaxFloat
+public import PTXLean.Instructions.CopySign
 public import PTXLean.Instructions.Popc
 public import PTXLean.Instructions.Clz
 public import PTXLean.Instructions.Bfe
+public import PTXLean.Instructions.Bfi
 public import PTXLean.Instructions.And
 public import PTXLean.Instructions.Or
 public import PTXLean.Instructions.Xor
@@ -29,6 +33,7 @@ public import PTXLean.Instructions.Shf
 public import PTXLean.Instructions.Shl
 public import PTXLean.Instructions.Shr
 public import PTXLean.Instructions.Cvt
+public import PTXLean.Instructions.Cvta
 public import PTXLean.Instructions.Szext
 public import PTXLean.Instructions.Bar
 public import PTXLean.Instructions.Atom
@@ -46,6 +51,7 @@ public import PTXLean.Instructions.Ret
 public import PTXLean.Instructions.Ld
 public import PTXLean.Instructions.St
 public import PTXLean.Instructions.Bra
+public import PTXLean.Instructions.SetCompare
 public import PTXLean.Instructions.Setp
 public import PTXLean.Instructions.Selp
 public import PTXLean.Instructions.Call
@@ -54,8 +60,13 @@ public import PTXLean.Instructions.DivFloat
 public import PTXLean.Instructions.Rcp
 public import PTXLean.Instructions.AbsFloat
 public import PTXLean.Instructions.Sqrt
+public import PTXLean.Instructions.Testp
 public import PTXLean.Instructions.Rsqrt
+public import PTXLean.Instructions.Sin
+public import PTXLean.Instructions.Cos
+public import PTXLean.Instructions.Lg2
 public import PTXLean.Instructions.Ex2
+public import PTXLean.Instructions.Tanh
 public import PTXLean.Instructions.Mul
 public import PTXLean.Instructions.MulHalf
 public import PTXLean.Instructions.Shfl
@@ -70,7 +81,7 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfe` (9.7.1.20), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), floating-point `max` (9.7.3.12), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `ex2` (9.7.3.21), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfe` (9.7.1.20), `bfi` (9.7.1.21), `testp` (9.7.3.1), `copysign` (9.7.3.2), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `mad` (9.7.3.7), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), floating-point `min` (9.7.3.11), floating-point `max` (9.7.3.12), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `sin` (9.7.3.18), `cos` (9.7.3.19), `lg2` (9.7.3.20), `ex2` (9.7.3.21), `tanh` (9.7.3.22), `set` (9.7.7.1, `SetCompare.lean`; its packed types from the spec only), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8), `shr` (9.7.9.9) and `cvta` (9.7.10.23) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `rcp`, `shfl.sync`, `mma.sync` with integer
@@ -80,8 +91,11 @@ a file each, as floating-point `add` and `mul` have (two lines of the table each
 is a form of its own, `addFloatPair` and `mulPair`; so has `fma`, whose `.f32x2` is `fmaPair`); floating-point `sub` has
 the same two (`subFloat`, `subFloatPair`). A
 `mul` that none of the three claims, which has the shape of mixed-precision `mul`, decodes
-as not defined yet, and so does a `mad` with `.cc` (`mad.cc`) or with the shape of
-floating-point `mad`. A `div` with a floating-point type and no integer type is
+as not defined yet, and so does a `mad` with `.cc` (`mad.cc`). A `mad` with a
+floating-point type and neither a mode nor an integer type is floating-point `mad`, which
+has a file of its own (`MadFloat.claims`; `MadInt.claims` leaves it), and whose decoder
+asks the version and the target: without a rounding modifier its forms are of `sm_1x` and
+of PTX before 1.4. A `div` with a floating-point type and no integer type is
 floating-point `div`, which has a file of its own. A
 vector load and a vector
 store are forms of their own (`ldVec`, `stVec`).
@@ -123,6 +137,7 @@ inductive Form where
   | sub (f : Sub.Form)
   | mulInt (f : MulInt.Form)
   | madInt (f : MadInt.Form)
+  | madFloat (f : MadFloat.Form)
   | divInt (f : DivInt.Form)
   | remInt (f : RemInt.Form)
   | absInt (f : AbsInt.Form)
@@ -131,12 +146,18 @@ inductive Form where
   | negFloat (f : NegFloat.Form)
   | minInt (f : MinInt.Form)
   | maxInt (f : MaxInt.Form)
+  | minFloat (f : MinFloat.Form)
   | maxFloat (f : MaxFloat.Form)
   | popc (f : Popc.Form)
   | clz (f : Clz.Form)
   | bfe (f : Bfe.Form)
+  | bfi (f : Bfi.Form)
   | cvt (f : Cvt.Form)
+  | cvta (f : Cvta.Form)
+  /-- `cvt` with a floating-point type (`.bf16`, `.f16`, `.f32`, `.f64`) among its two. -/
+  | cvtFloat (f : Cvt.FloatForm)
   | szext (f : Szext.Form)
+  | copysign (f : CopySign.Form)
   | bar (f : Bar.Form)
   | barMore (f : Bar.More)
   | cp (f : CpAsync.Form)
@@ -157,6 +178,10 @@ inductive Form where
   | stCluster (f : St.Form)
   | ret (f : Ret.Form)
   | bra (f : Bra.Form)
+  /-- `set` (9.7.7.1), whose file is `SetCompare.lean`. -/
+  | setCmp (f : SetCompare.Form)
+  /-- `set` of a packed type (`.u16x2`, `.s16x2`, `.u8x4`, `.s8x4`). -/
+  | setPacked (f : SetCompare.Packed)
   | setp (f : Setp.Form)
   | selp (f : Selp.Form)
   | and (f : And.Form)
@@ -176,8 +201,13 @@ inductive Form where
   | rcp (f : Rcp.Form)
   | absFloat (f : AbsFloat.Form)
   | sqrt (f : Sqrt.Form)
+  | testp (f : Testp.Form)
   | rsqrt (f : Rsqrt.Form)
+  | sin (f : Sin.Form)
+  | cos (f : Cos.Form)
+  | lg2 (f : Lg2.Form)
   | ex2 (f : Ex2.Form)
+  | tanh (f : Tanh.Form)
   | mul (f : Mul.Form)
   | mulPair (f : Mul.Pair)
   | mulHalf (f : MulHalf.Form)
@@ -203,6 +233,7 @@ def Form.typed : Form → Bool
   | .sub f => f.typed
   | .mulInt f => f.typed
   | .madInt f => f.typed
+  | .madFloat f => f.typed
   | .divInt f => f.typed
   | .remInt f => f.typed
   | .absInt f => AbsInt.Form.typed f
@@ -210,12 +241,17 @@ def Form.typed : Form → Bool
   | .negFloat f => f.typed
   | .minInt f => f.typed
   | .maxInt f => f.typed
+  | .minFloat f => f.typed
   | .maxFloat f => f.typed
   | .popc f => f.typed
   | .clz f => f.typed
   | .bfe f => f.typed
+  | .bfi f => f.typed
   | .cvt f => f.typed
+  | .cvta f => f.typed
+  | .cvtFloat f => f.typed
   | .szext f => f.typed
+  | .copysign f => f.typed
   | .bar f => f.typed
   | .barMore f => f.typed
   | .cp f => f.typed
@@ -234,6 +270,8 @@ def Form.typed : Form → Bool
   | .stCluster f => f.typed
   | .ret _ => true
   | .bra _ => true
+  | .setCmp f => f.typed
+  | .setPacked f => f.typed
   | .setp f => f.typed
   | .selp f => f.typed
   | .and f => f.typed
@@ -252,8 +290,13 @@ def Form.typed : Form → Bool
   | .rcp f => f.typed
   | .absFloat f => f.typed
   | .sqrt f => f.typed
+  | .testp f => f.typed
   | .rsqrt f => f.typed
+  | .sin f => f.typed
+  | .cos f => f.typed
+  | .lg2 f => f.typed
   | .ex2 f => f.typed
+  | .tanh f => f.typed
   | .mul f => f.typed
   | .mulPair f => f.typed
   | .mulHalf f => f.typed
@@ -332,9 +375,11 @@ theorem typed_of_decodeSt {cfg : Config} {i : LInstr} {f : Form} (h : decodeSt c
 /-- **The table of the decoder**: one line for each instruction that is defined. The
 decoder takes the first line that claims an instruction, so where two lines can claim the
 same one, the narrower stands first: `add` with a floating-point type, and `add.cc`,
-before integer `add`; `sub` with a floating-point type, and `sub.cc`, before integer `sub`; `fma.f32x2` before the other `fma`. Integer `mul` claims no `mul` that
+before integer `add`; `cvt` with a floating-point type of the first two lines of its syntax
+(`Cvt.claimsFloat`) before the other `cvt`; `sub` with a floating-point type, and `sub.cc`, before integer `sub`; `fma.f32x2` before the other `fma`. Integer `mul` claims no `mul` that
 floating-point or half-precision `mul` claims (`MulInt.claims`), so its line can stand in
-the place of its section, before theirs. Integer `div` claims no `div` that names a
+the place of its section, before theirs; integer `mad` and floating-point `mad` claim no
+`mad` in common (`MadInt.claims`, `MadFloat.claims`), and stand in that order. Integer `div` claims no `div` that names a
 floating-point type and no integer type (`DivInt.claims`), which is floating-point `div`;
 the line of that claims exactly the others (`DivFloat.claims`). Integer `abs` claims no `abs` that names a floating-point type and
 no integer type (`AbsInt.claims`); of those, floating-point `abs` claims the ones that name
@@ -352,8 +397,8 @@ def entries : List Entry :=
   [ -- 9.7.1 to 9.7.6: arithmetic. With the opcode `add`: the floating-point ones and
     -- `add.cc` before integer `add`; with `sub`: the floating-point ones and `sub.cc` before
     -- integer `sub`. Integer `mul` leaves to the floating-point ones what they claim. With
-    -- `max`: integer `max` claims no `max` that names a floating-point type and no integer
-    -- one, and floating-point `max` (`.f32`, `.f64`) no `max` that names an integer type.
+    -- `min` and `max`: the integer one claims none that names a floating-point type and no
+    -- integer one, and the floating-point one (`.f32`, `.f64`) none that names an integer type.
     .of (fun i => i.opcode == "add" && AddFloat.claims i) AddFloat.decode .addFloat
       (fun h => AddFloat.typed_of_decode h),
     .of (fun i => i.opcode == "add" && AddFloat.claimsPair i) AddFloat.decodePair .addFloatPair
@@ -373,6 +418,7 @@ def entries : List Entry :=
     .of Sub.claims Sub.decode .sub (fun h => Sub.typed_of_decode h),
     .of MulInt.claims MulInt.decode .mulInt (fun h => MulInt.typed_of_decode h),
     .of MadInt.claims MadInt.decode .madInt (fun h => MadInt.typed_of_decode h),
+    .ofCfg MadFloat.claims MadFloat.decode .madFloat (fun h => MadFloat.typed_of_decode h),
     .of DivInt.claims DivInt.decode .divInt (fun h => DivInt.typed_of_decode h),
     .of RemInt.claims RemInt.decode .remInt (fun h => RemInt.typed_of_decode h),
     .of AbsInt.claims AbsInt.decode .absInt (fun h => AbsInt.typed_of_decode h),
@@ -380,12 +426,16 @@ def entries : List Entry :=
     .of NegFloat.claims NegFloat.decode .negFloat (fun h => NegFloat.typed_of_decode h),
     .of MinInt.claims MinInt.decode .minInt (fun h => MinInt.typed_of_decode h),
     .of MaxInt.claims MaxInt.decode .maxInt (fun h => MaxInt.typed_of_decode h),
+    .of MinFloat.claims MinFloat.decode .minFloat (fun h => MinFloat.typed_of_decode h),
     .of MaxFloat.claims MaxFloat.decode .maxFloat (fun h => MaxFloat.typed_of_decode h),
     .of (·.opcode == "popc") Popc.decode .popc (fun h => Popc.typed_of_decode h),
     .of (·.opcode == "clz") Clz.decode .clz (fun h => Clz.typed_of_decode h),
     .of (·.opcode == "bfe") Bfe.decode .bfe (fun h => Bfe.typed_of_decode h),
+    .of (·.opcode == "bfi") Bfi.decode .bfi (fun h => Bfi.typed_of_decode h),
     .of (·.opcode == "szext") Szext.decode .szext (fun h => Szext.typed_of_decode h),
     .of (·.opcode == "addc") Addc.decode .addc (fun h => Addc.typed_of_decode h),
+    .of (·.opcode == "testp") Testp.decode .testp (fun h => Testp.typed_of_decode h),
+    .of CopySign.claims CopySign.decode .copysign (fun h => CopySign.typed_of_decode h),
     .of (fun i => i.opcode == "mul" && Mul.claimsScalar i) Mul.decode .mul
       (fun h => Mul.typed_of_decode h),
     .of (fun i => i.opcode == "mul" && Mul.claimsPair i) Mul.decodePair .mulPair
@@ -400,8 +450,15 @@ def entries : List Entry :=
     .of (·.opcode == "rcp") Rcp.decode .rcp (fun h => Rcp.typed_of_decode h),
     .of (·.opcode == "sqrt") Sqrt.decode .sqrt (fun h => Sqrt.typed_of_decode h),
     .of (·.opcode == "rsqrt") Rsqrt.decode .rsqrt (fun h => Rsqrt.typed_of_decode h),
+    .of (·.opcode == "sin") Sin.decode .sin (fun h => Sin.typed_of_decode h),
+    .of (·.opcode == "cos") Cos.decode .cos (fun h => Cos.typed_of_decode h),
+    .of (·.opcode == "lg2") Lg2.decode .lg2 (fun h => Lg2.typed_of_decode h),
     .of Ex2.claims Ex2.decode .ex2 (fun h => Ex2.typed_of_decode h),
-    -- 9.7.7: comparison and selection.
+    .of Tanh.claims Tanh.decode .tanh (fun h => Tanh.typed_of_decode h),
+    -- 9.7.7: comparison and selection. With `set`: the packed types before the others.
+    .of SetCompare.claimsPacked SetCompare.decodePacked .setPacked
+      (fun h => SetCompare.typed_of_decodePacked h),
+    .of (·.opcode == "set") SetCompare.decode .setCmp (fun h => SetCompare.typed_of_decode h),
     .of (·.opcode == "setp") Setp.decode .setp (fun h => Setp.typed_of_decode h),
     .of (·.opcode == "selp") Selp.decode .selp (fun h => Selp.typed_of_decode h),
     -- 9.7.9: logic and shift.
@@ -415,13 +472,16 @@ def entries : List Entry :=
     .of (·.opcode == "shl") Shl.decode .shl (fun h => Shl.typed_of_decode h),
     .of (·.opcode == "shr") Shr.decode .shr (fun h => Shr.typed_of_decode h),
     -- 9.7.10: data movement and conversion.
-    .of (·.opcode == "mov") Mov.decode .mov (fun h => Mov.typed_of_decode h),
+    .ofCfg (·.opcode == "mov") Mov.decode .mov (fun h => Mov.typed_of_decode h),
     .of Shfl.claimsLegacy Shfl.decodeLegacy .shflOld (fun h => Shfl.typed_of_decodeLegacy h),
     .of (·.opcode == "shfl") Shfl.decode .shfl (fun h => Shfl.typed_of_decode h),
     ⟨(·.opcode == "ld"), decodeLd, fun _ _ _ h => typed_of_decodeLd h⟩,
     ⟨(·.opcode == "st"), decodeSt, fun _ _ _ h => typed_of_decodeSt h⟩,
     .ofCfg (·.opcode == "discard") Discard.decode .discard
       (fun h => Discard.typed_of_decode h),
+    .ofCfg (·.opcode == "cvta") Cvta.decode .cvta (fun h => Cvta.typed_of_decode h),
+    .of (fun i => i.opcode == "cvt" && Cvt.claimsFloat i) Cvt.decodeFloat .cvtFloat
+      (fun h => Cvt.typed_of_decodeFloat h),
     .of (·.opcode == "cvt") Cvt.decode .cvt (fun h => Cvt.typed_of_decode h),
     .ofCfg CpAsync.claims CpAsync.decode .cp (fun h => CpAsync.typed_of_decode h),
     -- 9.7.14: control flow.
@@ -481,6 +541,7 @@ def features : Form → List Feature
   | .sub f => Sub.features f
   | .mulInt f => MulInt.features f
   | .madInt f => MadInt.features f
+  | .madFloat f => MadFloat.features f
   | .divInt f => DivInt.features f
   | .remInt f => RemInt.features f
   | .absInt f => AbsInt.features f
@@ -488,12 +549,17 @@ def features : Form → List Feature
   | .negFloat f => NegFloat.features f
   | .minInt f => MinInt.features f
   | .maxInt f => MaxInt.features f
+  | .minFloat f => MinFloat.features f
   | .maxFloat f => MaxFloat.features f
   | .popc f => Popc.features f
   | .clz f => Clz.features f
   | .bfe f => Bfe.features f
+  | .bfi f => Bfi.features f
   | .cvt f => Cvt.features f
+  | .cvta f => Cvta.features f
+  | .cvtFloat f => Cvt.featuresFloat f
   | .szext f => Szext.features f
+  | .copysign f => CopySign.features f
   | .bar f => Bar.features f
   | .barMore f => Bar.featuresMore f
   | .cp f => CpAsync.features f
@@ -512,6 +578,8 @@ def features : Form → List Feature
   | .stCluster f => St.features f
   | .ret f => Ret.features f
   | .bra f => Bra.features f
+  | .setCmp f => SetCompare.features f
+  | .setPacked f => SetCompare.packedFeatures f
   | .setp f => Setp.features f
   | .selp f => Selp.features f
   | .and f => And.features f
@@ -530,8 +598,13 @@ def features : Form → List Feature
   | .rcp f => Rcp.features f
   | .absFloat f => AbsFloat.features f
   | .sqrt f => Sqrt.features f
+  | .testp f => Testp.features f
   | .rsqrt f => Rsqrt.features f
+  | .sin f => Sin.features f
+  | .cos f => Cos.features f
+  | .lg2 f => Lg2.features f
   | .ex2 f => Ex2.features f
+  | .tanh f => Tanh.features f
   | .mul f => Mul.features f
   | .mulPair f => Mul.pairFeatures f
   | .mulHalf f => MulHalf.features f
@@ -558,6 +631,7 @@ def exec : Form → Prog Eff Control
   | .sub f => Sub.exec f
   | .mulInt f => MulInt.exec f
   | .madInt f => MadInt.exec f
+  | .madFloat f => MadFloat.exec f
   | .divInt f => DivInt.exec f
   | .remInt f => RemInt.exec f
   | .absInt f => AbsInt.exec f
@@ -565,12 +639,17 @@ def exec : Form → Prog Eff Control
   | .negFloat f => NegFloat.exec f
   | .minInt f => MinInt.exec f
   | .maxInt f => MaxInt.exec f
+  | .minFloat f => MinFloat.exec f
   | .maxFloat f => MaxFloat.exec f
   | .popc f => Popc.exec f
   | .clz f => Clz.exec f
   | .bfe f => Bfe.exec f
+  | .bfi f => Bfi.exec f
   | .cvt f => Cvt.exec f
+  | .cvta f => Cvta.exec f
+  | .cvtFloat f => Cvt.execFloat f
   | .szext f => Szext.exec f
+  | .copysign f => CopySign.exec f
   | .bar f => Bar.exec f
   | .barMore f => Bar.execMore f
   | .cp f => CpAsync.exec f
@@ -589,6 +668,8 @@ def exec : Form → Prog Eff Control
   | .stCluster f => St.execCluster f
   | .ret f => Ret.exec f
   | .bra f => Bra.exec f
+  | .setCmp f => SetCompare.exec f
+  | .setPacked f => SetCompare.execPacked f
   | .setp f => Setp.exec f
   | .selp f => Selp.exec f
   | .and f => And.exec f
@@ -607,8 +688,13 @@ def exec : Form → Prog Eff Control
   | .rcp f => Rcp.exec f
   | .absFloat f => AbsFloat.exec f
   | .sqrt f => Sqrt.exec f
+  | .testp f => Testp.exec f
   | .rsqrt f => Rsqrt.exec f
+  | .sin f => Sin.exec f
+  | .cos f => Cos.exec f
+  | .lg2 f => Lg2.exec f
   | .ex2 f => Ex2.exec f
+  | .tanh f => Tanh.exec f
   | .mul f => Mul.exec f
   | .mulPair f => Mul.execPair f
   | .mulHalf f => MulHalf.exec f
