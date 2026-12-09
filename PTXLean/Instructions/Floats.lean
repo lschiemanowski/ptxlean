@@ -589,6 +589,68 @@ theorem not_behaves_writeAmong_bind {t : DataType} {dst : LAtom} {ok : FVal → 
 
 end Laws
 
+/-! ## Multiply-subtract fusion
+
+A `sub` without a rounding modifier may be fused with a product as an `add` is
+(9.7.3.4), and the product can be either operand: `a * b - c` is a multiply-add of the
+product and `-c`, and `c - a * b` one of `-(a * b)` and `c`. So the choices of the
+assembler are those of an addition (`fuseLeft`, `fuseRight`), with the exact product used
+in place of the operand it is the value of, and the difference taken as `FVal.sub` takes
+it: the first value plus the negated second, rounded once. On an RTX 5090 `ptxas -O3`
+fuses a `mul` with a later `sub` on either side, and `-O0` with neither
+(`scripts/probes/fusion.py`, `sub d,t,-c` and `sub d,-c,t`). -/
+
+/-- The exact difference a subtraction without a rounding modifier rounds, for element `i`
+of its operands, whose values there are `a` and `b`. With the choice to fuse on a side, and
+that operand holding an exact product for the element, it is the product minus the other
+operand, or the other operand minus the product. Otherwise it is the difference of the two
+operands. With `ftz` the operands are flushed; an exact product is used as it is. -/
+def fusedDiff (fmt : FloatFormat) (ftz : Bool) (tag choice : Nat) (ea eb : Option Exact)
+    (i : Nat) (a b : FVal) : FVal :=
+  let input (v : FVal) : FVal := if ftz then flush fmt v else v
+  if choice == fuseLeft then
+    match usable tag ea i with
+    | some p => p.sub (input b)
+    | none   => (input a).sub (input b)
+  else if choice == fuseRight then
+    match usable tag eb i with
+    | some p => (input a).sub p
+    | none   => (input a).sub (input b)
+  else (input a).sub (input b)
+
+/-- **The difference is one of three**: that of the two operands, or the exact product of
+the first operand minus the second, or the first minus the exact product of the second. -/
+theorem fusedDiff_cases (fmt : FloatFormat) (ftz : Bool) (tag choice : Nat)
+    (ea eb : Option Exact) (i : Nat) (a b : FVal) :
+    let input (v : FVal) : FVal := if ftz then flush fmt v else v
+    fusedDiff fmt ftz tag choice ea eb i a b = (input a).sub (input b) ∨
+    (∃ p, usable tag ea i = some p ∧
+      fusedDiff fmt ftz tag choice ea eb i a b = p.sub (input b)) ∨
+    (∃ p, usable tag eb i = some p ∧
+      fusedDiff fmt ftz tag choice ea eb i a b = (input a).sub p) := by
+  intro input
+  unfold fusedDiff
+  by_cases h1 : (choice == fuseLeft) = true
+  · simp only [h1, ↓reduceIte]
+    cases h : usable tag ea i with
+    | none => exact .inl rfl
+    | some p => exact .inr (.inl ⟨p, rfl, rfl⟩)
+  · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+    by_cases h2 : (choice == fuseRight) = true
+    · simp only [h2, ↓reduceIte]
+      cases h : usable tag eb i with
+      | none => exact .inl rfl
+      | some p => exact .inr (.inr ⟨p, rfl, rfl⟩)
+    · simp only [h2, Bool.false_eq_true, ↓reduceIte]
+      exact .inl rfl
+
+/-- Where the assembler chose no fusion, the difference is that of the two operands. -/
+theorem fusedDiff_plain (fmt : FloatFormat) (ftz : Bool) (tag : Nat) (ea eb : Option Exact)
+    (i : Nat) (a b : FVal) :
+    fusedDiff fmt ftz tag 0 ea eb i a b =
+      (if ftz then flush fmt a else a).sub (if ftz then flush fmt b else b) := by
+  simp [fusedDiff, fuseLeft, fuseRight]
+
 /-! ## Results within a relative bound
 
 Some approximate instructions are bounded by a relative error and not in units in the last
@@ -630,46 +692,61 @@ def withinRel (fmt : FloatFormat) (e : Rat) (neg : Bool) (cut : Rat → Ordering
 if `p * p` is below `x`. -/
 def rootCut (x : Rat) (p : Rat) : Ordering :=
   if p * p < x then .lt else if p * p = x then .eq else .gt
+/-! ## A bound from an exact value that is not a number
+
+`withinUlps` measures from an exact value that is a number other than zero. A bound that
+holds "across the full range of inputs" (`div.full`, 9.7.3.8) also has exact values that
+are a zero or an infinity. -/
+
+/-- `r` is within `k` units in the last place of the exact value `v`. For a number other
+than zero as `withinUlps`. For a zero, a zero of either sign (the error is no distance
+between numbers), or a number at most `k` units from zero, the unit at zero being the
+distance between the numbers next to it, the smallest subnormal one. For an infinity, as
+`withinUlps` from the power of two above the largest number with the sign of the
+infinity, which is where `withinUlps` counts an infinity as a result. Nothing is within a
+bound of a NaN. -/
+def withinUlpsOf (fmt : FloatFormat) (k : Nat) : FVal → FVal → Bool
+  | .finite q, r => withinUlps fmt k q r
+  | .zero _, r =>
+    match r with
+    | .zero _   => true
+    | .finite x => decide (x.abs ≤ k * pow2 (fmt.emin - fmt.manBits))
+    | _         => false
+  | .inf neg, r => withinUlps fmt k (if neg then -beyond fmt else beyond fmt) r
+  | .nan, _ => false
+
+/-- The same with `.ftz`: no result is below the smallest normal number. -/
+def withinUlpsOfFtz (fmt : FloatFormat) (k : Nat) : FVal → FVal → Bool
+  | .finite q, r => withinUlpsFtz fmt k q r
+  | v, r => !isTiny fmt r && withinUlpsOf fmt k v r
 
 /-! ## Results within some units of a rounded result
 
 "The maximum ulp error is 2 ulp from correctly rounded result" (`ex2.approx.f32`, 9.7.3.21)
 measures from a value of the format, the correctly rounded result, and not from the exact
-value: `withinUlpsOfRounded` takes that value, which can also be a zero or an infinity. For
-a number it is `withinUlps` (with `.ftz`, `withinUlpsFtz`) with the number as the exact
-value, so the unit is the larger of the one at it and the one at the result; and the result
-has the sign of the value, as the correctly rounded result of an exact value has. The other
-edges:
+value: `withinUlpsOfRounded` takes that value, which can also be a zero or an infinity. It
+is `withinUlpsOf` (with `.ftz`, `withinUlpsOfFtz`) of the section before, with the value as
+the exact one, and with the sign of the value asked of the result, as the correctly rounded
+result of an exact value has it. So:
 
+* for a number, `withinUlps` (with `.ftz`, `withinUlpsFtz`): the unit is the larger of the
+  one at the value and the one at the result;
 * an infinity counts as the power of two above the largest number (`beyond`), with its
   sign, as in `withinUlps`; so it is within the bound of the numbers near that power of two,
   by the rule of every power of two, and they of it;
-* a zero is within the bound of a zero of the same sign, and, without `.ftz`, so is a
-  number of that sign at most `k` times the smallest subnormal number: the numbers within
-  `k` units of the zero, whose unit is that of the lowest binade; with `.ftz` no such
-  number is a result;
-* a NaN is within the bound only of a NaN.
-
-So every result has the sign of the value it is measured from: no number of the other
-sign, and no zero of the other sign. (Floating-point `div` has a test of its own for a
-reference that is a rounded value, for other edges.) -/
+* a zero is within the bound of a zero of its sign only, where `withinUlpsOf` takes either;
+  without `.ftz` so is a number of that sign at most `k` times the smallest subnormal
+  number; with `.ftz` no such number is a result;
+* no number and no zero of the other sign is within the bound;
+* a NaN is within the bound of a NaN, where `withinUlpsOf` has nothing within it. -/
 
 /-- `r` is within `k` units in the last place of `c`, a value already rounded to the format,
 and has its sign; with `ftz` no result is below the smallest normal number. -/
 def withinUlpsOfRounded (fmt : FloatFormat) (k : Nat) (ftz : Bool) : FVal → FVal → Bool
-  | .nan, r      => r.isNaN
-  | .finite c, r =>
-    !r.isNaN && r.isNeg == decide (c < 0) &&
-      if ftz then withinUlpsFtz fmt k c r else withinUlps fmt k c r
-  | .inf neg, r  =>
-    let q := if neg then -beyond fmt else beyond fmt
-    !r.isNaN && r.isNeg == neg && if ftz then withinUlpsFtz fmt k q r else withinUlps fmt k q r
-  | .zero neg, r =>
-    match r with
-    | .zero n   => n == neg
-    | .finite x =>
-      !ftz && decide (x < 0) == neg && decide (x.abs ≤ k * pow2 (fmt.emin - fmt.manBits))
-    | _         => false
+  | .nan, r => r.isNaN
+  | c, r    =>
+    !r.isNaN && r.isNeg == c.isNeg &&
+      if ftz then withinUlpsOfFtz fmt k c r else withinUlpsOf fmt k c r
 
 end Instructions
 

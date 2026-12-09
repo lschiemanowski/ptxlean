@@ -10,8 +10,8 @@ import Tests.Instructions.Common
 What the decoder of `PTXLean/Instructions/DivInt.lean` says, with one example for each probe
 on integer `div` of `scripts/probes/instructions.sh`, under the same name
 (`Tests/Instructions/Common.lean` says how to read them); which `div` is integer `div`; what
-the forms compute where the text determines it, and where the oracle is asked; and a
-kernel, stepped.
+the forms compute where the text determines it, where it leaves the result between the two
+quotients, and where the oracle is asked for any value of the type; and kernels, stepped.
 
 What the device gives for the forms, at the edges of the types, is in
 `Tests/Instructions/DivIntVectors.lean`, which `scripts/probes/div-vectors.py` writes.
@@ -325,23 +325,23 @@ example : verdict (ins "div" ["u32"] [sel "%v" 1, r "%f", r "%r"] (gd "%p"))
 /-! ### The other instruction with the opcode `div`
 
 A `div` that names a floating-point type and no integer type is floating-point `div`
-(9.7.3.8), which no file defines yet. -/
+(9.7.3.8, `Instructions/DivFloat.lean`, whose tests have its own probes). -/
 
--- divint-float: PART: floating-point `div` (9.7.3.8), an instruction no file defines yet
+-- divint-float: floating-point `div` (9.7.3.8), which has a file of its own
 example : verdict (ins "div" ["rn", "f32"] [r "%f", r "%f", r "%f"])
-    = .undefined := by decide +kernel
--- divint-float-full: PART: floating-point `div` (9.7.3.8)
+    = .accepted := by decide +kernel
+-- divint-float-full
 example : verdict (ins "div" ["full", "f32"] [r "%f", r "%f", r "%f"])
-    = .undefined := by decide +kernel
--- divint-float-approx: PART: floating-point `div` (9.7.3.8)
+    = .accepted := by decide +kernel
+-- divint-float-approx
 example : verdict (ins "div" ["approx", "ftz", "f32"] [r "%f", r "%f", r "%f"])
-    = .undefined := by decide +kernel
--- divint-double: PART: floating-point `div` (9.7.3.8)
+    = .accepted := by decide +kernel
+-- divint-double
 example : verdict (ins "div" ["rn", "f64"] [r "%fd", r "%fd", r "%fd"])
-    = .undefined := by decide +kernel
--- divint-float-no-rounding: PART: floating-point `div` (9.7.3.8), whose unit says which of its forms are PTX: this ptxas asks for a rounding modifier or `.approx`
+    = .accepted := by decide +kernel
+-- divint-float-no-rounding: floating-point `div` (9.7.3.8): one of `.approx`, `.full` and a rounding modifier is required
 example : verdict (ins "div" ["f32"] [r "%f", r "%f", r "%f"])
-    = .undefined := by decide +kernel
+    = .invalid := by decide +kernel
 
 -- Which instruction a `div` is: integer `div`, unless it names a floating-point type and
 -- no integer type.
@@ -358,44 +358,141 @@ example : (DivInt.claims { opcode := "rem", mods := ["u32"] },
 
 /-! ### What the forms compute
 
-"d = a / b;": the quotient, rounded toward zero as the `/` of C, of the two read as signed
-numbers for a signed type and as unsigned ones for an unsigned type. -/
+"d = a / b;", of the two read as signed numbers for a signed type and as unsigned ones for
+an unsigned type. Read with the Notes of `rem` (9.7.1.10), "the behavior for negative
+numbers is machine-dependent and depends on whether divide rounds toward zero or negative
+infinity": the quotient rounded toward zero (the `/` of C) and the quotient rounded toward
+negative infinity. Where they differ the oracle chooses; the harness answers with the first,
+which the device gives (`scripts/probes/div.py`). -/
 
-/-- The quotient `div.t` writes for two operands where the text determines it. -/
-def quotient (t : DataType) (x y : BitVec t.width) : BitVec t.width :=
-  PTX.Instructions.DivInt.quotient t x y
+/-- The quotient rounded toward zero. -/
+def truncated (t : DataType) (x y : BitVec t.width) : BitVec t.width :=
+  PTX.Instructions.DivInt.truncated t x y
 
-/-- Whether the text determines the result. -/
+/-- The quotient rounded toward negative infinity. -/
+def floored (t : DataType) (x y : BitVec t.width) : BitVec t.width :=
+  PTX.Instructions.DivInt.floored t x y
+
+/-- Whether the two differ, and the oracle chooses. -/
+def twoWays (t : DataType) (x y : BitVec t.width) : Bool :=
+  PTX.Instructions.DivInt.twoWays t x y
+
+/-- Whether the oracle is not asked for any value of the type. -/
 def determined (t : DataType) (x y : BitVec t.width) : Bool :=
   PTX.Instructions.DivRem.determined t x y
 
--- Rounded toward zero, with every combination of signs: 7 / 2 = 3, -7 / 2 = -3,
--- 7 / -2 = -3, -7 / -2 = 3.
-example : (quotient s32 (7 : BitVec 32) 2, quotient s32 (0xfffffff9 : BitVec 32) 2,
-    quotient s32 (7 : BitVec 32) 0xfffffffe, quotient s32 (0xfffffff9 : BitVec 32) 0xfffffffe)
-    = (3, 0xfffffffd, 0xfffffffd, 3) := by decide +kernel
-example : (quotient s16 (0xfff9 : BitVec 16) 3, quotient s16 (6 : BitVec 16) 0xfffd,
-    quotient s16 (0xfffa : BitVec 16) 0xfffd, quotient s16 (1 : BitVec 16) 0xffff,
-    quotient s16 (0xffff : BitVec 16) 7)
-    = (0xfffe, 0xfffe, 2, 0xffff, 0) := by decide +kernel
--- The type says whether the operands are signed: the same bits unsigned.
-example : (quotient u32 (0xfffffff9 : BitVec 32) 2, quotient u32 (7 : BitVec 32) 0xfffffffe,
-    quotient u32 (0xfffffff9 : BitVec 32) 0xfffffffe, quotient u16 (0xfff9 : BitVec 16) 3)
-    = (0x7ffffffc, 0, 0, 0x5553) := by decide +kernel
--- The example of the section, `div.s32 b,n,i;`, with -123 and 10: -12.
-example : quotient s32 (0xffffff85 : BitVec 32) 10 = 0xfffffff4 := by decide +kernel
--- 64 bits.
-example : (quotient u64 (0xffffffffffffffff : BitVec 64) 3,
-    quotient s64 (0x8000000000000000 : BitVec 64) 2,
-    quotient s64 (0x8000000000000001 : BitVec 64) 0xffffffffffffffff,
-    quotient u64 (0xdeadbeefcafef00d : BitVec 64) 0x0123456789abcdef,
-    quotient s64 (0xdeadbeefcafef00d : BitVec 64) 0x2b5)
-    = (0x5555555555555555, 0xc000000000000000, 0x7fffffffffffffff, 0xc3,
-       0xfff3b0da4c058a23) := by decide +kernel
--- The smallest signed number by 1 is itself, and the largest by -1 is its negation.
-example : (quotient s16 (0x8000 : BitVec 16) 1, quotient s16 (0x7fff : BitVec 16) 0xffff,
-    quotient u16 (0x8000 : BitVec 16) 0xffff)
-    = (0x8000, 0x8001, 0) := by decide +kernel
+-- Every combination of signs. 7 / 2 = 3 and -7 / -2 = 3, one value each; -7 by 2 is -3
+-- (toward zero) or -4 (toward negative infinity), 7 by -2 is -3 or -4.
+example : ((truncated s32 (7 : BitVec 32) 2, floored s32 (7 : BitVec 32) 2),
+    (truncated s32 (0xfffffff9 : BitVec 32) 0xfffffffe, floored s32 (0xfffffff9 : BitVec 32) 0xfffffffe),
+    (truncated s32 (0xfffffff9 : BitVec 32) 2, floored s32 (0xfffffff9 : BitVec 32) 2),
+    (truncated s32 (7 : BitVec 32) 0xfffffffe, floored s32 (7 : BitVec 32) 0xfffffffe))
+    = ((3, 3), (3, 3), (0xfffffffd, 0xfffffffc), (0xfffffffd, 0xfffffffc)) := by decide +kernel
+example : [twoWays s32 (7 : BitVec 32) 2, twoWays s32 (0xfffffff9 : BitVec 32) 0xfffffffe,
+    twoWays s32 (0xfffffff9 : BitVec 32) 2, twoWays s32 (7 : BitVec 32) 0xfffffffe]
+    = [false, false, true, true] := by decide +kernel
+-- 16 bits: -7 by 3 is -2 or -3, -1 by 7 is 0 or -1; an exact division has one quotient,
+-- whatever the signs: 6 / -3 = -2, -6 / -3 = 2, 1 / -1 = -1.
+example : ((truncated s16 (0xfff9 : BitVec 16) 3, floored s16 (0xfff9 : BitVec 16) 3),
+    (truncated s16 (0xffff : BitVec 16) 7, floored s16 (0xffff : BitVec 16) 7),
+    truncated s16 (6 : BitVec 16) 0xfffd, truncated s16 (0xfffa : BitVec 16) 0xfffd,
+    truncated s16 (1 : BitVec 16) 0xffff)
+    = ((0xfffe, 0xfffd), (0, 0xffff), 0xfffe, 2, 0xffff) := by decide +kernel
+example : [twoWays s16 (0xfff9 : BitVec 16) 3, twoWays s16 (0xffff : BitVec 16) 7,
+    twoWays s16 (6 : BitVec 16) 0xfffd, twoWays s16 (0xfffa : BitVec 16) 0xfffd,
+    twoWays s16 (1 : BitVec 16) 0xffff]
+    = [true, true, false, false, false] := by decide +kernel
+-- The type says whether the operands are signed: the same bits unsigned, one quotient.
+example : (truncated u32 (0xfffffff9 : BitVec 32) 2, floored u32 (0xfffffff9 : BitVec 32) 2,
+    truncated u32 (7 : BitVec 32) 0xfffffffe, truncated u32 (0xfffffff9 : BitVec 32) 0xfffffffe,
+    truncated u16 (0xfff9 : BitVec 16) 3, twoWays u32 (0xfffffff9 : BitVec 32) 2,
+    twoWays u64 (0xfffffffffffffff9 : BitVec 64) 2)
+    = (0x7ffffffc, 0x7ffffffc, 0, 0, 0x5553, false, false) := by decide +kernel
+-- The example of the section, `div.s32 b,n,i;`, with -123 and 10: -12 or -13.
+example : (truncated s32 (0xffffff85 : BitVec 32) 10, floored s32 (0xffffff85 : BitVec 32) 10,
+    twoWays s32 (0xffffff85 : BitVec 32) 10)
+    = (0xfffffff4, 0xfffffff3, true) := by decide +kernel
+-- 64 bits, unsigned, and signed with a negative dividend that is not divided exactly.
+example : (truncated u64 (0xffffffffffffffff : BitVec 64) 3,
+    truncated u64 (0xdeadbeefcafef00d : BitVec 64) 0x0123456789abcdef,
+    truncated s64 (0xdeadbeefcafef00d : BitVec 64) 0x2b5,
+    floored s64 (0xdeadbeefcafef00d : BitVec 64) 0x2b5)
+    = (0x5555555555555555, 0xc3, 0xfff3b0da4c058a23, 0xfff3b0da4c058a22) := by decide +kernel
+
+-- The edges of each signed type, where the two quotients differ: the smallest number but
+-- one by 2, the largest by -2, the smallest by 3 and by 7, the largest by the smallest
+-- (0 or -1), the smallest by the largest (-1 or -2), -1 by the largest and 1 by the
+-- smallest (0 or -1). The first of each pair is the harness's answer, the device's.
+example : [(truncated s16 (0x8001 : BitVec 16) 2, floored s16 (0x8001 : BitVec 16) 2),
+    (truncated s16 (0x7fff : BitVec 16) 0xfffe, floored s16 (0x7fff : BitVec 16) 0xfffe),
+    (truncated s16 (0x8000 : BitVec 16) 3, floored s16 (0x8000 : BitVec 16) 3),
+    (truncated s16 (0x8000 : BitVec 16) 7, floored s16 (0x8000 : BitVec 16) 7),
+    (truncated s16 (0x7fff : BitVec 16) 0x8000, floored s16 (0x7fff : BitVec 16) 0x8000),
+    (truncated s16 (0x8000 : BitVec 16) 0x7fff, floored s16 (0x8000 : BitVec 16) 0x7fff),
+    (truncated s16 (0xffff : BitVec 16) 0x7fff, floored s16 (0xffff : BitVec 16) 0x7fff),
+    (truncated s16 (1 : BitVec 16) 0x8000, floored s16 (1 : BitVec 16) 0x8000)]
+    = [(0xc001, 0xc000), (0xc001, 0xc000), (0xd556, 0xd555), (0xedb7, 0xedb6), (0, 0xffff),
+       (0xffff, 0xfffe), (0, 0xffff), (0, 0xffff)] := by decide +kernel
+example : [(truncated s32 (0x80000001 : BitVec 32) 2, floored s32 (0x80000001 : BitVec 32) 2),
+    (truncated s32 (0x7fffffff : BitVec 32) 0xfffffffe, floored s32 (0x7fffffff : BitVec 32) 0xfffffffe),
+    (truncated s32 (0x80000000 : BitVec 32) 3, floored s32 (0x80000000 : BitVec 32) 3),
+    (truncated s32 (0x80000000 : BitVec 32) 7, floored s32 (0x80000000 : BitVec 32) 7),
+    (truncated s32 (0x7fffffff : BitVec 32) 0x80000000, floored s32 (0x7fffffff : BitVec 32) 0x80000000),
+    (truncated s32 (0x80000000 : BitVec 32) 0x7fffffff, floored s32 (0x80000000 : BitVec 32) 0x7fffffff),
+    (truncated s32 (0xffffffff : BitVec 32) 0x7fffffff, floored s32 (0xffffffff : BitVec 32) 0x7fffffff),
+    (truncated s32 (1 : BitVec 32) 0x80000000, floored s32 (1 : BitVec 32) 0x80000000)]
+    = [(0xc0000001, 0xc0000000), (0xc0000001, 0xc0000000), (0xd5555556, 0xd5555555),
+       (0xedb6db6e, 0xedb6db6d), (0, 0xffffffff), (0xffffffff, 0xfffffffe), (0, 0xffffffff),
+       (0, 0xffffffff)] := by decide +kernel
+example : [(truncated s64 (0x8000000000000001 : BitVec 64) 2,
+      floored s64 (0x8000000000000001 : BitVec 64) 2),
+    (truncated s64 (0x7fffffffffffffff : BitVec 64) 0xfffffffffffffffe,
+      floored s64 (0x7fffffffffffffff : BitVec 64) 0xfffffffffffffffe),
+    (truncated s64 (0x8000000000000000 : BitVec 64) 3,
+      floored s64 (0x8000000000000000 : BitVec 64) 3),
+    (truncated s64 (0x8000000000000000 : BitVec 64) 7,
+      floored s64 (0x8000000000000000 : BitVec 64) 7),
+    (truncated s64 (0x7fffffffffffffff : BitVec 64) 0x8000000000000000,
+      floored s64 (0x7fffffffffffffff : BitVec 64) 0x8000000000000000),
+    (truncated s64 (0x8000000000000000 : BitVec 64) 0x7fffffffffffffff,
+      floored s64 (0x8000000000000000 : BitVec 64) 0x7fffffffffffffff),
+    (truncated s64 (0xffffffffffffffff : BitVec 64) 0x7fffffffffffffff,
+      floored s64 (0xffffffffffffffff : BitVec 64) 0x7fffffffffffffff),
+    (truncated s64 (1 : BitVec 64) 0x8000000000000000,
+      floored s64 (1 : BitVec 64) 0x8000000000000000)]
+    = [(0xc000000000000001, 0xc000000000000000), (0xc000000000000001, 0xc000000000000000),
+       (0xd555555555555556, 0xd555555555555555), (0xedb6db6db6db6db7, 0xedb6db6db6db6db6),
+       (0, 0xffffffffffffffff), (0xffffffffffffffff, 0xfffffffffffffffe),
+       (0, 0xffffffffffffffff), (0, 0xffffffffffffffff)] := by decide +kernel
+-- The edges where they agree: the smallest number by 2, by itself, by 1 and by -2, the
+-- largest by -1, -1 by -1, and the smallest number but one by -1. Unsigned, the same bits
+-- have one quotient.
+example : [twoWays s16 (0x8000 : BitVec 16) 2, twoWays s16 (0x8000 : BitVec 16) 0x8000,
+    twoWays s16 (0x8000 : BitVec 16) 1, twoWays s16 (0x8000 : BitVec 16) 0xfffe,
+    twoWays s16 (0x7fff : BitVec 16) 0xffff, twoWays s16 (0xffff : BitVec 16) 0xffff,
+    twoWays s16 (0x8001 : BitVec 16) 0xffff, twoWays u16 (0x8001 : BitVec 16) 2]
+    = [false, false, false, false, false, false, false, false] := by decide +kernel
+example : [twoWays s32 (0x80000000 : BitVec 32) 2, twoWays s32 (0x80000000 : BitVec 32) 0x80000000,
+    twoWays s32 (0x80000000 : BitVec 32) 1, twoWays s32 (0x80000000 : BitVec 32) 0xfffffffe,
+    twoWays s32 (0x7fffffff : BitVec 32) 0xffffffff, twoWays s32 (0xffffffff : BitVec 32) 0xffffffff,
+    twoWays s32 (0x80000001 : BitVec 32) 0xffffffff, twoWays u32 (0x80000001 : BitVec 32) 2]
+    = [false, false, false, false, false, false, false, false] := by decide +kernel
+example : [twoWays s64 (0x8000000000000000 : BitVec 64) 2,
+    twoWays s64 (0x8000000000000000 : BitVec 64) 0x8000000000000000,
+    twoWays s64 (0x8000000000000000 : BitVec 64) 1,
+    twoWays s64 (0x8000000000000000 : BitVec 64) 0xfffffffffffffffe,
+    twoWays s64 (0x7fffffffffffffff : BitVec 64) 0xffffffffffffffff,
+    twoWays s64 (0xffffffffffffffff : BitVec 64) 0xffffffffffffffff,
+    twoWays s64 (0x8000000000000001 : BitVec 64) 0xffffffffffffffff,
+    twoWays u64 (0x8000000000000001 : BitVec 64) 2]
+    = [false, false, false, false, false, false, false, false] := by decide +kernel
+example : (truncated s16 (0x8000 : BitVec 16) 1, truncated s16 (0x7fff : BitVec 16) 0xffff,
+    truncated s16 (0x8000 : BitVec 16) 0xfffe, truncated u16 (0x8000 : BitVec 16) 0xffff,
+    truncated s32 (0x80000000 : BitVec 32) 0xfffffffe,
+    truncated s64 (0x8000000000000000 : BitVec 64) 2,
+    truncated s64 (0x8000000000000001 : BitVec 64) 0xffffffffffffffff)
+    = (0x8000, 0x8001, 0x4000, 0, 0x40000000, 0xc000000000000000, 0x7fffffffffffffff) := by
+  decide +kernel
 
 -- What the text determines: not a divisor of zero, and not the smallest signed number and
 -- -1. The same bits unsigned are determined.
@@ -441,25 +538,27 @@ example : ([(⟨7, 0⟩, ⟨80, .base⟩), (⟨8, 0⟩, ⟨90, .a⟩), (⟨9, 2�
 
 /-! ### A kernel, stepped
 
-The decoded forms, executed by `Step.thread` for one thread, with the answers `0x1234` and
-`0x9abc` for the oracle:
+The decoded forms, executed by `Step.thread` for one thread, with the answers `-3` (the
+harness's: what the device gives), `0x1234` and `0x9abc` for the oracle:
 
 ```
 0  mov.s32 %a, -7
 1  mov.s32 %b, 2
-2  div.s32 %c, %a, %b              // -7 / 2 = -3
-3  div.u32 %d, %a, %b              // 0xfffffff9 / 2 = 0x7ffffffc
-4  div.s32 %e, %a, 0               // by zero: the first answer of the oracle
+2  div.s32 %c, %a, %b              // -3 or -4: the first answer of the oracle, -3
+3  div.u32 %d, %a, %b              // 0xfffffff9 / 2 = 0x7ffffffc: not asked
+4  div.s32 %e, %a, 0               // by zero: the second answer
 5  mov.s32 %f, -2147483647
-6  div.s32 %f, %f, -1              // the smallest number but one by -1: 2147483647
+6  div.s32 %f, %f, -1              // the smallest number but one by -1: 2147483647, exact
 7  div.u16 %h, %h, 65539           // 0xfffe / 3, the constant cut to 16 bits
 8  div.s32 %b, %b, %b              // the destination is a source: 1
 9  setp.eq.s32 %q, %a, 0           // false
 10 @%q div.s32 %a, %a, 0           // not executed: the oracle is not asked
 ```
 
-The second answer is left. On the device the instruction at 4 writes all ones
-(`scripts/probes/div.py`); the model leaves it to the oracle.
+The third answer is left. On the device the instruction at 2 writes -3, the quotient of C,
+and the one at 4 all ones (`scripts/probes/div.py`); the model leaves both to the oracle,
+the first among the two quotients. With the answer -4 at 2, the quotient rounded toward
+negative infinity, the run is the same but for `%c`.
 -/
 
 def regs : List Stmt :=
@@ -481,23 +580,27 @@ def body : List Stmt :=
 def kernelModule : Module :=
   modOf [kernel (regs ++ [ins "mov" ["u16"] [r "%h", n 0xfffe]] ++ body ++ [ret])]
 
-/-- The registers 0 to 6 (`%a` to `%h`) after the body, run by one thread, and the answers
-of the oracle that are left; nothing if the module is not valid or a step stops. -/
-def results : Option (List (Option Nat) × List Nat) :=
+/-- The registers 0 to 6 (`%a` to `%h`) after the body, run by one thread with the answers
+`answers` for the oracle, and the answers that are left; nothing if the module is not valid
+or a step stops. -/
+def results (answers : List Nat) : Option (List (Option Nat) × List Nat) :=
   ((PTX.Instructions.checkModule kernelModule).toOption.bind fun m =>
     (Machine.init m
       { entry := 0, grid := ⟨1, 1, 1⟩, block := ⟨1, 1, 1⟩,
         layout := { windows, vars := [], funcVars := [[]], funcs := [0x80000000] } }
       { shared := [[]], frames := [[[]]] }).map (m, ·)).bind fun (m, M) =>
     (Run.exec PTX.Instructions.semantics m (List.replicate (body.length + 1) ⟨0, 0⟩)
-      ⟨M, [0x1234, 0x9abc]⟩).toOption.map fun s =>
+      ⟨M, answers⟩).toOption.map fun s =>
       ((List.range 7).map fun k =>
         (s.machine.thread? ⟨0, 0⟩).bind fun th =>
           (th.readReg ⟨k, ⟨[s32, s32, s32, u32, s32, s32, u16].getD k u32, 1⟩⟩).map
             BitVec.toNat, s.oracle)
 
-example : results = some ([some 0xfffffff9, some 1, some 0xfffffffd, some 0x7ffffffc,
-    some 0x1234, some 0x7fffffff, some 0x5554], [0x9abc]) := by
+example : results [0xfffffffd, 0x1234, 0x9abc] = some ([some 0xfffffff9, some 1,
+    some 0xfffffffd, some 0x7ffffffc, some 0x1234, some 0x7fffffff, some 0x5554], [0x9abc]) := by
+  decide +kernel
+example : results [0xfffffffc, 0x1234, 0x9abc] = some ([some 0xfffffff9, some 1,
+    some 0xfffffffc, some 0x7ffffffc, some 0x1234, some 0x7fffffff, some 0x5554], [0x9abc]) := by
   decide +kernel
 
 /-! ### The smallest signed number divided by -1

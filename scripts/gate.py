@@ -3,7 +3,7 @@
 
   gate.py SECTION [--closing] [--base REF] [--no-device] [--only N,...]
   gate.py SECTION --merge [--base REF]
-  gate.py --stack SECTION=REF,SECTION=REF,... [--base REF]
+  gate.py --stack SECTION=REF,SECTION=REF,... [--base REF] [--only N,...]
   gate.py --full [--no-device]
   gate.py --status
 
@@ -50,7 +50,10 @@ once, run on the tree of the last of them. The units stand on each other: each `
 the head of its unit's branch, the branch of a unit contains the one before it, and the
 tree that is checked contains them all and `--base`. For each unit, gate 1 compares its
 `REF` with the place where it left the unit before it (or `--base`, for the first), and
-gates 2 to 6 run on the tree with `--closing`; then gate 7 runs once, without what those
+gates 2 to 6 run on the tree with `--closing`. A branch can contain more of `--base` than
+the branch of the unit before it: a file it has exactly as `--base` has it there is not
+counted as a change of the unit, and gate 1 names such files. With `--only` the gates
+named run for each unit and the pass is not complete; then gate 7 runs once, without what those
 covered. So every gate of every unit runs, and the full check once and not once for each.
 The tree that passes is the tree `main` gets by merging the last branch.
 
@@ -222,8 +225,28 @@ class Gate:
         return ok
 
 
-def gate_scope(g, m, base, head=None):
+def main_in(head, base, main):
+    """The commits where `head` left `main` that `base`, the unit before, does not contain.
+    There can be several: a stack that was merged into `main` is such a place too."""
+    code, out = sh(["git", "merge-base", "--all", head, main])
+    xs = out.split() if code == 0 else []
+    return [x for x in xs if sh(["git", "merge-base", "--is-ancestor", x, base])[0] != 0]
+
+
+def from_main(files, base, head, main):
+    """In a stack: the files among `files` that the unit's branch only took from `main`.
+    The branch of a unit can contain more of `main` than the branch of the unit before it;
+    what it differs in from that unit and has exactly as `main` has it, where the branch
+    left `main`, is not a change of the unit."""
+    xs = main_in(head, base, main)
+    blob = lambda c, f: sh(["git", "rev-parse", "--verify", "-q", f"{c}:{f}"])[1].strip()
+    return [f for f in files if any(blob(head, f) == blob(x, f) for x in xs)]
+
+
+def gate_scope(g, m, base, head=None, main=None):
     files = changed(base, head)
+    taken = from_main(files, base, head, main) if head and main else []
+    files = [f for f in files if f not in taken]
     own = set(m["definition"] + m["tests"] + m["probes"] + m["vectors"])
     own |= {f"units/{g.section}.unit", f"units/{g.section}.marks"}
     claims = other_claims(g.section)
@@ -252,13 +275,23 @@ def gate_scope(g, m, base, head=None):
     # In the work list a unit changes its own rows.
     if "docs/instructions.md" in files:
         _, diff = sh(["git", "diff", "-U0", base] + ([head] if head else []) + ["--", "docs/instructions.md"])
+        theirs = None
+        if head and main:   # rows that `main` changed, which the unit before did not have yet
+            for x in main_in(head, base, main):
+                theirs = (theirs or set()) | set(
+                    sh(["git", "show", f"{x}:docs/instructions.md"])[1].split("\n"))
         for l in diff.split("\n"):
+            if theirs is not None and re.match(r"^[+-](?![+-])", l) and (l[1:] in theirs) == (l[0] == "+"):
+                continue
             if re.match(r"^[+-](?![+-])", l) and not re.match(rf"^[+-]\| {re.escape(g.section)}\b", l):
                 bad.append(f"docs/instructions.md: a line that is not a row of {g.section}: {l[:70]}")
     for f in m["definition"] + m["shares"] + m["tests"] + m["probes"] + m["vectors"]:
         if not os.path.exists(os.path.join(TREE, f)):
             bad.append(f"{f}: named in the manifest and not there")
     lines = bad + ([f"shared files changed, for the merger to read: {', '.join(shared)}"] if shared else [])
+    if taken:
+        lines.append("not counted, as the branch has them from main and the unit before it did "
+                     "not yet: " + ", ".join(taken))
     if grouped:
         lines.append("files a group shares changed, for the merger and the reviewer to read: "
                      + ", ".join(grouped))
@@ -419,10 +452,10 @@ def gate_device(g, m):
     return g.report(6, "device", ok, lines)
 
 
-def unit(section, closing, base, device, only, head=None):
+def unit(section, closing, base, device, only, head=None, main=None):
     """The gates of a unit. With `head`, in a stack pass: gate 1 compares the commit `head`,
-    the head of the unit's branch, with the place where it left `base`; the other gates
-    run on the tree as it is."""
+    the head of the unit's branch, with the place where it left `base`, without what the
+    branch only took from `main`; the other gates run on the tree as it is."""
     m = read_manifest(section)
     if m is None:
         sys.exit(f"units/{section}.unit is missing: the manifest of the unit")
@@ -433,7 +466,7 @@ def unit(section, closing, base, device, only, head=None):
     else:
         base = fork_point(base)
     want = lambda n: only is None or n in only
-    if want(1): gate_scope(g, m, base, head)
+    if want(1): gate_scope(g, m, base, head, main)
     if want(2) and not gate_examples(g, m) and want(3):
         print("gate 3 build: not run, because an example is false")
         only = [n for n in (only or range(1, 7)) if n not in (3, 4, 5, 6)]
@@ -561,7 +594,7 @@ def merge_pass(section, base, device):
     return 0
 
 
-def stack_pass(pairs, base, device):
+def stack_pass(pairs, base, device, only=None):
     """The merge pass for units that stand on each other, run on the tree of the last:
     `pairs` is the units in order, each with the head of its branch. Gate 1 of each unit
     compares its head with the place where it left the unit before it; gates 2 to 6 of
@@ -596,10 +629,13 @@ def stack_pass(pairs, base, device):
     for section, ref in pairs:
         print(f"--- unit {section}, head {ref}, on {prev}")
         sys.stdout.flush()
-        if unit(section, True, prev, device, None, head=ref) != 0:
+        if unit(section, True, prev, device, only, head=ref, main=base) != 0:
             print(f"stack pass: FAIL in the gates of unit {section}")
             return 1
         prev = ref
+    if only is not None:
+        print("stack pass: not complete, with --only; nothing can be merged on this")
+        return 1
     if full(device, done=[s for s, _ in pairs]) != 0:
         print("stack pass: FAIL in the full check")
         return 1
@@ -643,7 +679,8 @@ def main():
         pairs = [tuple(x.split("=", 1)) for x in a.stack.split(",")]
         if any(len(x) != 2 for x in pairs):
             ap.error("--stack takes SECTION=REF,SECTION=REF,...")
-        sys.exit(stack_pass(pairs, a.base, not a.no_device))
+        sys.exit(stack_pass(pairs, a.base, not a.no_device,
+                            [int(x) for x in a.only.split(",")] if a.only else None))
     if not a.section:
         ap.error("a section, --full, --stack or --status")
     if a.merge:

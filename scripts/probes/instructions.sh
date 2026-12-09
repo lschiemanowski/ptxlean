@@ -1623,19 +1623,34 @@ probe bra-unknown-label            err 'bra Lx;'
 probe opcode-not-defined                 ok  'brkpt;'
 probe opcode-unknown                     err 'frobnicate.u32 %r, %r;'
 
-## rcp (9.7.3.13)
+## rcp (9.7.3.13); examples in Tests/Instructions/Rcp.lean
 
 probe rcp-approx                         ok  'rcp.approx.f32 %f, %f;'
 probe rcp-approx-ftz                     ok  'rcp.approx.ftz.f32 %f, %f;'
-probe rcp-modifier-order                 ok  'rcp.ftz.approx.f32 %f, %f;'
-probe rcp-type-first                     ok  'rcp.f32.approx %f, %f;'
 probe rcp-rn                             ok  'rcp.rn.f32 %f, %f;'
 probe rcp-rz                             ok  'rcp.rz.f32 %f, %f;'
 probe rcp-rm                             ok  'rcp.rm.f32 %f, %f;'
 probe rcp-rp                             ok  'rcp.rp.f32 %f, %f;'
 probe rcp-rn-ftz                         ok  'rcp.rn.ftz.f32 %f, %f;'
+probe rcp-rm-ftz                         ok  'rcp.rm.ftz.f32 %f, %f;'
 probe rcp-f64                            ok  'rcp.rn.f64 %fd, %fd;'
 probe rcp-f64-rz                         ok  'rcp.rz.f64 %fd, %fd;'
+probe rcp-f64-rm                         ok  'rcp.rm.f64 %fd, %fd;'
+probe rcp-f64-rp                         ok  'rcp.rp.f64 %fd, %fd;'
+# STRICTER: the syntax of the section has the modifiers in the order `.approx` or `.rnd`, `.ftz`, the type
+probe rcp-modifier-order                 ok  'rcp.ftz.approx.f32 %f, %f;'
+# STRICTER
+probe rcp-type-first                     ok  'rcp.f32.approx %f, %f;'
+# STRICTER
+probe rcp-ftz-after-type                 ok  'rcp.approx.f32.ftz %f, %f;'
+# STRICTER
+probe rcp-ftz-before-rounding            ok  'rcp.ftz.rn.f32 %f, %f;'
+# STRICTER
+probe rcp-rounding-after-type            ok  'rcp.f32.rz %f, %f;'
+# STRICTER
+probe rcp-reversed                       ok  'rcp.f32.ftz.rp %f, %f;'
+# STRICTER
+probe rcp-f64-rounding-after-type        ok  'rcp.f64.rm %fd, %fd;'
 # STRICTER: the syntax of the spec has no `.ftz` on `rcp.rnd.f64`
 probe rcp-f64-ftz                        ok  'rcp.rn.ftz.f64 %fd, %fd;'
 # one of `.approx` and a rounding modifier is required (PTX 1.4 and later)
@@ -1648,33 +1663,59 @@ probe rcp-approx-ftz-f64                 ok  'rcp.approx.ftz.f64 %fd, %fd;'
 probe rcp-approx-rounded                 err 'rcp.approx.rn.f32 %f, %f;'
 # STRICTER: the syntax of the spec has `.approx` once
 probe rcp-approx-twice                   ok  'rcp.approx.approx.f32 %f, %f;'
+# STRICTER
+probe rcp-approx-ftz-approx              ok  'rcp.approx.ftz.approx.f32 %f, %f;'
 probe rcp-ftz-twice                      err 'rcp.approx.ftz.ftz.f32 %f, %f;'
+probe rcp-rn-ftz-twice                   err 'rcp.rn.ftz.ftz.f32 %f, %f;'
 probe rcp-rounding-twice                 err 'rcp.rn.rn.f32 %f, %f;'
 probe rcp-two-roundings                  err 'rcp.rn.rz.f32 %f, %f;'
+probe rcp-rna                            err 'rcp.rna.f32 %f, %f;'
 probe rcp-approx-sat                     err 'rcp.approx.sat.f32 %f, %f;'
 probe rcp-rn-sat                         err 'rcp.rn.sat.f32 %f, %f;'
 probe rcp-full                           err 'rcp.full.f32 %f, %f;'
+probe rcp-relu                           err 'rcp.approx.relu.f32 %f, %f;'
 probe rcp-f16                            err 'rcp.rn.f16 %fh, %fh;'
 probe rcp-integer-type                   err 'rcp.approx.u32 %r, %r;'
+probe rcp-bits-type                      err 'rcp.approx.b32 %br, %br;'
 probe rcp-f32x2                          err 'rcp.approx.f32x2 %bd, %bd;'
+probe rcp-type-twice                     err 'rcp.approx.f32.f32 %f, %f;'
 probe rcp-bits-registers                 ok  'rcp.approx.f32 %br, %br;'
 probe rcp-bits-source                    ok  'rcp.approx.f32 %f, %br;'
+probe rcp-f64-bits                       ok  'rcp.rm.f64 %bd, %bd;'
 probe rcp-integer-destination            err 'rcp.approx.f32 %r, %f;'
 probe rcp-integer-source                 err 'rcp.approx.f32 %f, %r;'
 probe rcp-double-source                  err 'rcp.approx.f32 %f, %fd;'
 probe rcp-double-destination             err 'rcp.approx.f32 %fd, %f;'
+probe rcp-f64-single-source              err 'rcp.rn.f64 %fd, %f;'
 probe rcp-constant                       ok  'rcp.approx.f32 %f, 2.0;'
 probe rcp-hex-constant                   ok  'rcp.approx.f32 %f, 0f40000000;'
 probe rcp-double-constant                ok  'rcp.approx.f32 %f, 0d4000000000000000;'
 probe rcp-integer-constant               err 'rcp.approx.f32 %f, 2;'
-# STRICTER: a single-precision constant where a double is expected
+# STRICTER: a single-precision constant where a double is expected; such a constant keeps its 32-bit value (4.5.2)
 probe rcp-single-constant-f64            ok  'rcp.rn.f64 %fd, 0f40000000;'
 probe rcp-constant-f64                   ok  'rcp.rn.f64 %fd, 2.0;'
+probe rcp-hex-constant-f64               ok  'rcp.rp.f64 %fd, 0d4000000000000000;'
 probe rcp-component-source               ok  'rcp.approx.f32 %f, %vb.x;'
-# PART: not compared with the device (D1, D2)
 probe rcp-component-destination          ok  'rcp.approx.f32 %vb.x, %f;'
-# PART
 probe rcp-rounded-component-destination  ok  'rcp.rn.f32 %vb.x, %f;'
+probe rcp-component-destination-v4       ok  'rcp.rz.ftz.f32 %vf.w, %f;'
+probe rcp-directed-component-source      ok  'rcp.rm.f32 %f, %vf.z;'
+probe rcp-f64-component-destination      ok  'rcp.rn.f64 %vd.y, %fd;'
+probe rcp-f64-component-source           ok  'rcp.rn.f64 %fd, %vd.x;'
+# `ptxas` takes no component of a vector register in `rcp.{rz,rm,rp}.f64`, as destination or as source, guarded or not; the model follows it
+probe rcp-f64-directed-component-source  err 'rcp.rm.f64 %fd, %vd.x;'
+probe rcp-f64-directed-component-destination err 'rcp.rz.f64 %vd.y, %fd;'
+probe rcp-f64-directed-bits-component    err 'rcp.rp.f64 %vd.x, %bd;'
+probe rcp-f64-directed-guard-component-destination err '@%p rcp.rm.f64 %vd.x, %fd;'
+probe rcp-f64-directed-guard-component-source err '@!%p rcp.rp.f64 %fd, %vd.y;'
+probe rcp-f64-directed-constant          ok  'rcp.rm.f64 %fd, 2.0;'
+probe rcp-f64-directed-guard             ok  '@%p rcp.rz.f64 %fd, %fd;'
+# DEVICE: D1. Under a guard that does not hold the device writes the first component into the second (`scripts/probes/rcp.py`).
+probe rcp-guard-component                ok  '@%p rcp.approx.f32 %vb.y, %f;'
+# DEVICE: D1. The first component keeps its value on the device, and is refused with the others (`Sem.guardSafe`).
+probe rcp-guard-component-first          ok  '@!%p rcp.rn.f32 %vb.x, %f;'
+# DEVICE: D1
+probe rcp-f64-guard-component            ok  '@%p rcp.rn.f64 %vd.y, %fd;'
 probe rcp-vector                         err 'rcp.approx.f32 %f, %vb;'
 probe rcp-bucket                         err 'rcp.approx.f32 _, %f;'
 probe rcp-special-register               err 'rcp.approx.f32 %f, %laneid;'
@@ -1683,10 +1724,16 @@ probe rcp-one-operand                    err 'rcp.approx.f32 %f;'
 probe rcp-three-operands                 err 'rcp.approx.f32 %f, %f, %f;'
 probe rcp-address-operand                err 'rcp.approx.f32 %f, [g];'
 probe rcp-variable                       err 'rcp.approx.f32 %f, g;'
+# STRICTER: the name of a device function as a source; the spec has it in `call` and `mov` (6.4.4)
+probe rcp-function                       ok  'rcp.approx.f32 %f, inc;'
+# STRICTER: the name of the kernel
+probe rcp-kernel                         ok  'rcp.rn.f64 %fd, k;'
+probe rcp-f64-directed-function          err 'rcp.rm.f64 %fd, inc;'
+# STRICTER: `.pred` as a modifier, which the syntax does not have
+probe rcp-pred-modifier                  ok  'rcp.approx.pred.f32 %f, %f;'
 probe rcp-guard                          ok  '@%p rcp.approx.f32 %f, %f;'
-# PART
-probe rcp-guard-component                ok  '@%p rcp.approx.f32 %vb.y, %f;'
-# PART
+probe rcp-negated-guard                  ok  '@!%p rcp.rn.f32 %f, %f;'
+# PART: 9.7.3.14
 probe rcp-approx-ftz-f64-bits            ok  'rcp.approx.ftz.f64 %bd, %bd;'
 probe rcp-approx-ftz-f64-integer         err 'rcp.approx.ftz.f64 %fd, %d;'
 # PART
@@ -1694,6 +1741,103 @@ probe rcp-approx-ftz-f64-constant        ok  'rcp.approx.ftz.f64 %fd, 2.0;'
 # PART
 probe rcp-approx-ftz-f64-component       ok  'rcp.approx.ftz.f64 %vd.x, %fd;'
 probe rcp-cc                             err 'rcp.rn.cc.f32 %f, %f;'
+
+## neg: floating point (9.7.3.10); examples in Tests/Instructions/NegFloat.lean
+
+probe negf-f32                                 ok  'neg.f32 %f, %f;'
+# the example of the section, `neg.ftz.f32 x,f0;`
+probe negf-ftz-f32                             ok  'neg.ftz.f32 %f, %f;'
+probe negf-f64                                 ok  'neg.f64 %fd, %fd;'
+# `.ftz` is single precision: "Illegal modifier '.ftz' for instruction 'neg'"
+probe negf-ftz-f64                             err 'neg.ftz.f64 %fd, %fd;'
+# STRICTER: the syntax of the section has `.ftz` before the type
+probe negf-ftz-after-type                      ok  'neg.f32.ftz %f, %f;'
+probe negf-ftz-twice                           err 'neg.ftz.ftz.f32 %f, %f;'
+probe negf-ftz-around-type                     err 'neg.ftz.f32.ftz %f, %f;'
+# nothing is rounded: no rounding modifier, `.sat`, `.approx`, `.full` or `.cc`
+probe negf-rn                                  err 'neg.rn.f32 %f, %f;'
+probe negf-rn-f64                              err 'neg.rn.f64 %fd, %fd;'
+probe negf-rz-f64                              err 'neg.rz.f64 %fd, %fd;'
+probe negf-sat-f64                             err 'neg.sat.f64 %fd, %fd;'
+probe negf-ftz-sat                             err 'neg.ftz.sat.f32 %f, %f;'
+probe negf-approx                              err 'neg.approx.f32 %f, %f;'
+probe negf-full                                err 'neg.full.f32 %f, %f;'
+probe negf-cc                                  err 'neg.cc.f32 %f, %f;'
+# STRICTER: the syntax of the section has no modifier but `.ftz` and the type
+probe negf-pred-modifier                       ok  'neg.pred.f32 %f, %f;'
+# STRICTER
+probe negf-pred-after                          ok  'neg.f64.pred %fd, %fd;'
+# STRICTER
+probe negf-ftz-pred                            ok  'neg.ftz.pred.f32 %f, %f;'
+# one type of the section
+probe negf-two-types                           err 'neg.f32.f64 %f, %f;'
+probe negf-type-twice                          err 'neg.f32.f32 %f, %f;'
+# a half-precision type beside `.f32` is this file's, and not PTX
+probe negf-half-and-single                     err 'neg.f16.f32 %f, %f;'
+probe negf-single-and-bits                     err 'neg.f32.b32 %f, %f;'
+# PART: half-precision `neg` (9.7.4.5), which no file defines yet; `neg.f16`, `.f16x2`, `.bf16`, `.bf16x2` are probes of integer `neg` above
+probe negf-ftz-f16                             ok  'neg.ftz.f16 %fh, %fh;'
+# COARSE: `.f32x2` is no type of a `neg` of any section, and ptxas rejects it ("Unexpected instruction types specified for 'neg'"); floating-point `neg` claims only a `neg` that names `.f32` or `.f64`, so no file claims this one and it decodes as not defined
+probe negf-f32x2                               err 'neg.f32x2 %bd, %bd;'
+# the operands: registers of the type or of the bit-size type of its size
+probe negf-bits-registers                      ok  'neg.f32 %br, %br;'
+probe negf-bits-source                         ok  'neg.ftz.f32 %f, %br;'
+probe negf-f64-bits                            ok  'neg.f64 %bd, %bd;'
+probe negf-integer-registers                   err 'neg.f32 %r, %r;'
+probe negf-integer-source                      err 'neg.f32 %f, %r;'
+probe negf-signed-registers                    err 'neg.f32 %s, %s;'
+probe negf-f64-integer                         err 'neg.f64 %d, %d;'
+probe negf-double-source                       err 'neg.f32 %f, %fd;'
+probe negf-double-destination                  err 'neg.f32 %fd, %f;'
+probe negf-f64-single                          err 'neg.f64 %f, %f;'
+probe negf-half-register                       err 'neg.f32 %fh, %fh;'
+probe negf-packed-half-register                err 'neg.f32 %hx, %hx;'
+probe negf-b16                                 err 'neg.f32 %bh, %bh;'
+# constants: `0f`, `0d` and decimal; a double constant "is converted to the appropriate floating-point size" (4.5.2)
+probe negf-constant                            ok  'neg.f32 %f, 0f3f800000;'
+probe negf-ftz-subnormal-constant              ok  'neg.ftz.f32 %f, 0f00000001;'
+probe negf-double-constant                     ok  'neg.f32 %f, 0d3ff0000000000000;'
+probe negf-decimal-constant                    ok  'neg.f32 %f, 1.5;'
+probe negf-integer-constant                    err 'neg.f32 %f, 1;'
+probe negf-hex-integer-constant                err 'neg.f32 %f, 0x3f800000;'
+probe negf-warp-size                           err 'neg.f32 %f, WARP_SZ;'
+probe negf-f64-constant                        ok  'neg.f64 %fd, 0d7ff8000000000000;'
+probe negf-f64-decimal-constant                ok  'neg.f64 %fd, 1.5;'
+probe negf-f64-integer-constant                err 'neg.f64 %fd, 1;'
+# STRICTER: a single-precision constant "retains its exact 32-bit single-precision value"; only a 64-bit one "is converted to the appropriate floating-point size" (4.5.2). The device reads its 32 bits extended with zeros (scripts/probes/neg-float.py)
+probe negf-single-constant-f64                 ok  'neg.f64 %fd, 0f3f800000;'
+# components of a vector register
+probe negf-component-source                    ok  'neg.f32 %f, %vf.x;'
+probe negf-component-destination               ok  'neg.f32 %vf.y, %f;'
+probe negf-component-both                      ok  'neg.ftz.f32 %vf.w, %vf.w;'
+probe negf-bits-component-destination          ok  'neg.f32 %vb.y, %br;'
+probe negf-f64-component-destination           ok  'neg.f64 %vd.x, %fd;'
+probe negf-f64-component-source                ok  'neg.f64 %bd, %vd.y;'
+# DEVICE: D1
+probe negf-component-destination-guard         ok  '@%p neg.f32 %vf.y, %f;'
+# DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
+probe negf-component-destination-guard-first   ok  '@!%p neg.ftz.f32 %vf.x, %f;'
+# DEVICE: D1
+probe negf-f64-component-destination-guard     ok  '@%p neg.f64 %vd.y, %fd;'
+# the operands are checked before the guard
+probe negf-guard-not-ptx                       err '@%p neg.f32 %vf.y, %fd;'
+# a guard, with a register as destination
+probe negf-guard                               ok  '@%p neg.f32 %f, %f;'
+probe negf-negated-guard                       ok  '@!%p neg.f64 %fd, %fd;'
+probe negf-vector                              err 'neg.f32 %f, %vf;'
+# the bit bucket as destination: "Result discard mode is not allowed for instruction 'neg'"
+probe negf-bucket                              err 'neg.f32 _, %f;'
+probe negf-special-register                    err 'neg.f32 %f, %laneid;'
+probe negf-special-bits-register               err 'neg.f32 %f, %envreg0;'
+probe negf-one-operand                         err 'neg.f32 %f;'
+probe negf-three-operands                      err 'neg.f32 %f, %f, %f;'
+probe negf-address-operand                     err 'neg.f32 %f, [g];'
+probe negf-variable                            err 'neg.f32 %f, g;'
+probe negf-variable-offset                     err 'neg.f32 %f, g+4;'
+# STRICTER: the spec has a function name as an operand of call and of mov only (6.4.4)
+probe negf-function                            ok  'neg.f32 %f, inc;'
+# STRICTER
+probe negf-kernel                              ok  'neg.f64 %fd, k;'
 
 ## sqrt (9.7.3.15); examples in Tests/Instructions/Sqrt.lean
 
@@ -1808,6 +1952,99 @@ probe sqrt-pred-modifier                 ok  'sqrt.approx.pred.f32 %f, %f;'
 probe sqrt-guard                         ok  '@%p sqrt.rn.f32 %f, %f;'
 probe sqrt-negated-guard                 ok  '@!%p sqrt.approx.f32 %f, %f;'
 
+## rsqrt (9.7.3.16); examples in Tests/Instructions/Rsqrt.lean
+
+probe rsqrt-approx                       ok  'rsqrt.approx.f32 %f, %f;'
+probe rsqrt-approx-ftz                   ok  'rsqrt.approx.ftz.f32 %f, %f;'
+probe rsqrt-f64                          ok  'rsqrt.approx.f64 %fd, %fd;'
+# PART: `rsqrt.approx.ftz.f64` is section 9.7.3.17, an instruction of its own, not defined yet
+probe rsqrt-approx-ftz-f64               ok  'rsqrt.approx.ftz.f64 %fd, %fd;'
+# PART
+probe rsqrt-approx-ftz-f64-component     ok  'rsqrt.approx.ftz.f64 %vd.x, %fd;'
+probe rsqrt-no-approx                    err 'rsqrt.f32 %f, %f;'
+probe rsqrt-no-approx-f64                err 'rsqrt.f64 %fd, %fd;'
+probe rsqrt-ftz-only                     err 'rsqrt.ftz.f32 %f, %f;'
+# STRICTER: the syntax of the section has the modifiers in the order `.approx`, `.ftz`, the type
+probe rsqrt-modifier-order               ok  'rsqrt.ftz.approx.f32 %f, %f;'
+# STRICTER
+probe rsqrt-type-first                   ok  'rsqrt.f32.approx %f, %f;'
+# STRICTER
+probe rsqrt-ftz-after-type               ok  'rsqrt.approx.f32.ftz %f, %f;'
+# STRICTER
+probe rsqrt-f64-type-first               ok  'rsqrt.f64.approx %fd, %fd;'
+# STRICTER: the syntax of the section has `.approx` once
+probe rsqrt-approx-twice                 ok  'rsqrt.approx.approx.f32 %f, %f;'
+# STRICTER
+probe rsqrt-approx-ftz-approx            ok  'rsqrt.approx.ftz.approx.f32 %f, %f;'
+# STRICTER
+probe rsqrt-f64-approx-twice             ok  'rsqrt.approx.approx.f64 %fd, %fd;'
+probe rsqrt-ftz-twice                    err 'rsqrt.approx.ftz.ftz.f32 %f, %f;'
+probe rsqrt-rn                           err 'rsqrt.rn.f32 %f, %f;'
+probe rsqrt-approx-rn                    err 'rsqrt.approx.rn.f32 %f, %f;'
+probe rsqrt-rn-f64                       err 'rsqrt.rn.f64 %fd, %fd;'
+probe rsqrt-sat                          err 'rsqrt.approx.sat.f32 %f, %f;'
+probe rsqrt-full                         err 'rsqrt.approx.full.f32 %f, %f;'
+probe rsqrt-relu                         err 'rsqrt.approx.relu.f32 %f, %f;'
+probe rsqrt-cc                           err 'rsqrt.approx.cc.f32 %f, %f;'
+probe rsqrt-f16                          err 'rsqrt.approx.f16 %fh, %fh;'
+probe rsqrt-bf16                         err 'rsqrt.approx.bf16 %bh, %bh;'
+probe rsqrt-f16x2                        err 'rsqrt.approx.f16x2 %hx, %hx;'
+probe rsqrt-f32x2                        err 'rsqrt.approx.f32x2 %bd, %bd;'
+probe rsqrt-integer-type                 err 'rsqrt.approx.u32 %r, %r;'
+probe rsqrt-bits-type                    err 'rsqrt.approx.b32 %br, %br;'
+probe rsqrt-type-twice                   err 'rsqrt.approx.f32.f32 %f, %f;'
+# STRICTER: `.pred` as a modifier, which the syntax does not have
+probe rsqrt-pred-modifier                ok  'rsqrt.approx.pred.f32 %f, %f;'
+# STRICTER
+probe rsqrt-f64-pred-modifier            ok  'rsqrt.approx.pred.f64 %fd, %fd;'
+probe rsqrt-bits-registers               ok  'rsqrt.approx.f32 %br, %br;'
+probe rsqrt-bits-source                  ok  'rsqrt.approx.ftz.f32 %f, %br;'
+probe rsqrt-f64-bits                     ok  'rsqrt.approx.f64 %bd, %bd;'
+probe rsqrt-integer-destination          err 'rsqrt.approx.f32 %r, %f;'
+probe rsqrt-integer-source               err 'rsqrt.approx.f32 %f, %r;'
+probe rsqrt-signed-source                err 'rsqrt.approx.f32 %f, %s;'
+probe rsqrt-double-source                err 'rsqrt.approx.f32 %f, %fd;'
+probe rsqrt-double-destination           err 'rsqrt.approx.f32 %fd, %f;'
+probe rsqrt-f64-integer-source           err 'rsqrt.approx.f64 %fd, %d;'
+probe rsqrt-f64-single-source            err 'rsqrt.approx.f64 %fd, %f;'
+probe rsqrt-constant                     ok  'rsqrt.approx.f32 %f, 2.0;'
+probe rsqrt-hex-constant                 ok  'rsqrt.approx.f32 %f, 0f40000000;'
+probe rsqrt-double-constant              ok  'rsqrt.approx.ftz.f32 %f, 0d4000000000000000;'
+probe rsqrt-integer-constant             err 'rsqrt.approx.f32 %f, 2;'
+# STRICTER: a single-precision constant where a double is expected; such a constant keeps its 32-bit value (4.5.2)
+probe rsqrt-single-constant-f64          ok  'rsqrt.approx.f64 %fd, 0f40000000;'
+probe rsqrt-constant-f64                 ok  'rsqrt.approx.f64 %fd, 2.0;'
+probe rsqrt-hex-constant-f64             ok  'rsqrt.approx.f64 %fd, 0d4000000000000000;'
+probe rsqrt-component-source             ok  'rsqrt.approx.f32 %f, %vf.x;'
+probe rsqrt-component-destination        ok  'rsqrt.approx.f32 %vf.y, %f;'
+probe rsqrt-component-destination-v4     ok  'rsqrt.approx.ftz.f32 %vf.w, %f;'
+probe rsqrt-bits-component-destination   ok  'rsqrt.approx.ftz.f32 %vb.y, %br;'
+probe rsqrt-f64-component-destination    ok  'rsqrt.approx.f64 %vd.y, %fd;'
+probe rsqrt-f64-component-source         ok  'rsqrt.approx.f64 %fd, %vd.x;'
+# DEVICE: D1. Under a guard that does not hold the device writes the first component into the second (`scripts/probes/rsqrt.py`).
+probe rsqrt-component-destination-guard  ok  '@%p rsqrt.approx.f32 %vf.y, %f;'
+# DEVICE: D1. The first component keeps its value on the device, and is refused with the others (`Sem.guardSafe`).
+probe rsqrt-component-destination-guard-first ok '@!%p rsqrt.approx.ftz.f32 %vf.x, %f;'
+# DEVICE: D1
+probe rsqrt-f64-component-destination-guard ok '@%p rsqrt.approx.f64 %vd.y, %fd;'
+probe rsqrt-vector                       err 'rsqrt.approx.f32 %f, %vf;'
+probe rsqrt-bucket                       err 'rsqrt.approx.f32 _, %f;'
+probe rsqrt-f64-bucket                   err 'rsqrt.approx.f64 _, %fd;'
+probe rsqrt-special-register             err 'rsqrt.approx.f32 %f, %laneid;'
+probe rsqrt-special-bits-register        err 'rsqrt.approx.f32 %f, %envreg0;'
+probe rsqrt-one-operand                  err 'rsqrt.approx.f32 %f;'
+probe rsqrt-three-operands               err 'rsqrt.approx.f32 %f, %f, %f;'
+probe rsqrt-address-operand              err 'rsqrt.approx.f32 %f, [g];'
+probe rsqrt-variable                     err 'rsqrt.approx.f32 %f, g;'
+# STRICTER: the name of a device function as a source; the spec has it in `call` and `mov` (6.4.4)
+probe rsqrt-function                     ok  'rsqrt.approx.f32 %f, inc;'
+# STRICTER
+probe rsqrt-f64-function                 ok  'rsqrt.approx.f64 %fd, inc;'
+# STRICTER: the name of the kernel
+probe rsqrt-kernel                       ok  'rsqrt.approx.f64 %fd, k;'
+probe rsqrt-guard                        ok  '@%p rsqrt.approx.f64 %fd, %fd;'
+probe rsqrt-negated-guard                ok  '@!%p rsqrt.approx.ftz.f32 %f, %f;'
+
 ## ex2 (9.7.3.21); examples in Tests/Instructions/Ex2.lean
 
 probe ex2-approx                         ok  'ex2.approx.f32 %f, %f;'
@@ -1903,6 +2140,8 @@ probe mul-rn                             ok  'mul.rn.f32 %f, %f, %f;'
 probe mul-rz                             ok  'mul.rz.f32 %f, %f, %f;'
 probe mul-rm                             ok  'mul.rm.f32 %f, %f, %f;'
 probe mul-rp                             ok  'mul.rp.f32 %f, %f, %f;'
+# STRICTER: the rounding modifier after the type; the syntax has the modifiers before it, in
+# the order .rnd, .ftz, .sat
 probe mul-modifier-order                 ok  'mul.f32.rn %f, %f, %f;'
 probe mul-ftz                            ok  'mul.ftz.f32 %f, %f, %f;'
 probe mul-sat                            ok  'mul.sat.f32 %f, %f, %f;'
@@ -1922,7 +2161,6 @@ probe mul-constants                      ok  'mul.rn.f32 %f, 1.5, 2.5;'
 # STRICTER: a single-precision constant where a double is expected
 probe mul-single-constant-f64            ok  'mul.rn.f64 %fd, %fd, 0f3f800000;'
 probe mul-component-source               ok  'mul.f32 %f, %vb.x, %vb.y;'
-# PART: not compared with the device (D1, D2)
 probe mul-component-destination          ok  'mul.f32 %vb.x, %f, %f;'
 probe mul-vector                         err 'mul.f32 %f, %vb, %f;'
 probe mul-special-register               err 'mul.rn.f32 %f, %f, %laneid;'
@@ -1941,12 +2179,9 @@ probe mul-cc                             err 'mul.cc.f32 %f, %f, %f;'
 probe mul-satfinite                      err 'mul.rn.satfinite.f32 %f, %f, %f;'
 probe mul-approx                         err 'mul.approx.f32 %f, %f, %f;'
 probe mul-predicate                      err 'mul.rn.f32 %f, %f, %p;'
-# PART: the packed type
 probe mul-f32x2                          ok  'mul.rn.f32x2 %bd, %bd, %bd;'
-# PART
 probe mul-f32x2-ftz                      ok  'mul.ftz.f32x2 %bd, %bd, %bd;'
 probe mul-f32x2-sat                      err 'mul.rn.sat.f32x2 %bd, %bd, %bd;'
-# PART
 probe mul-f32x2-component                ok  'mul.f32x2 %vd.x, %vd.y, %bd;'
 probe mul-f32x2-narrow                   err 'mul.f32x2 %bd, %br, %bd;'
 probe mul-f32x2-constant                 err 'mul.f32x2 %bd, %bd, 1.0;'
@@ -1956,6 +2191,80 @@ probe mul-lo                             ok  'mul.lo.u32 %r, %r, %r2;'
 probe mul-wide                           ok  'mul.wide.u32 %d, %r, %r2;'
 # half-precision `mul` (`Tests/Instructions/MulHalf.lean`)
 probe mul-f16                            ok  'mul.f16 %fh, %fh, %fh;'
+probe mulf-component-destination-second  ok  'mul.rz.ftz.f32 %vb.y, %f, %f;'
+probe mulf-v4-component-destination      ok  'mul.rp.f32 %vf.w, %vf.z, %f;'
+probe mulf-f64-component-destination     ok  'mul.rm.f64 %vd.y, %fd, %fd;'
+# DEVICE: under a guard that does not hold the device writes the first component into the
+# second (D1)
+probe mulf-component-destination-guard   ok  '@%p mul.rn.f32 %vb.y, %f, %f;'
+# DEVICE: refused with the others (D1)
+probe mulf-component-destination-guard-first ok '@!%p mul.rn.f32 %vb.x, %f, %f;'
+# DEVICE: (D1)
+probe mulf-f64-component-guard           ok  '@%p mul.f64 %vd.y, %fd, %fd;'
+# DEVICE: `.sat` does not clamp a result written to a component (D2)
+probe mulf-sat-component                 ok  'mul.rn.sat.f32 %vb.y, %f, %f;'
+# DEVICE: (D2)
+probe mulf-sat-component-unrounded       ok  'mul.ftz.sat.f32 %vb.x, %f, %f;'
+probe mulf-sat-component-source          ok  'mul.rn.sat.f32 %f, %vb.x, %vb.y;'
+probe mulf-f32x2-rz                      ok  'mul.rz.f32x2 %bd, %bd, %bd;'
+probe mulf-f32x2-rm-ftz                  ok  'mul.rm.ftz.f32x2 %bd, %bd, %bd;'
+probe mulf-f32x2-rp                      ok  'mul.rp.f32x2 %bd, %bd, %bd;'
+probe mulf-f32x2-unrounded               ok  'mul.f32x2 %bd, %bd, %bd;'
+# STRICTER
+probe mulf-f32x2-modifier-order          ok  'mul.f32x2.rn %bd, %bd, %bd;'
+# STRICTER
+probe mulf-sat-after-type                ok  'mul.rn.f32.sat %f, %f, %f;'
+# STRICTER
+probe mulf-ftz-after-type                ok  'mul.f32.ftz %f, %f, %f;'
+# STRICTER
+probe mulf-f64-rounding-after-type       ok  'mul.f64.rz %fd, %fd, %fd;'
+# STRICTER: the rounding modifier after .ftz
+probe mulf-ftz-before-rounding           ok  'mul.ftz.rn.f32 %f, %f, %f;'
+# STRICTER: the rounding modifier after .sat
+probe mulf-sat-before-rounding           ok  'mul.sat.rz.f32 %f, %f, %f;'
+# STRICTER
+probe mulf-f32x2-ftz-before-rounding     ok  'mul.ftz.rm.f32x2 %bd, %bd, %bd;'
+# STRICTER: .ftz after .sat
+probe mulf-sat-before-ftz                ok  'mul.rn.sat.ftz.f32 %f, %f, %f;'
+probe mulf-f64-ftz-after-type            err 'mul.rn.f64.ftz %fd, %fd, %fd;'
+# STRICTER: the order of the syntax reversed
+probe mulf-reversed                      ok  'mul.f32.sat.ftz.rn %f, %f, %f;'
+# STRICTER
+probe mulf-f32x2-reversed                ok  'mul.f32x2.ftz.rz %bd, %bd, %bd;'
+probe mulf-f32x2-guard                   ok  '@%p mul.rn.f32x2 %bd, %bd, %bd;'
+probe mulf-f32x2-component-destination   ok  'mul.rz.f32x2 %vd.y, %bd, %bd;'
+# DEVICE: (D1)
+probe mulf-f32x2-component-guard         ok  '@%p mul.rn.f32x2 %vd.y, %bd, %bd;'
+probe mulf-f32x2-u64-register            err 'mul.rn.f32x2 %bd, %bd, %d;'
+probe mulf-f32x2-f32-register            err 'mul.rn.f32x2 %bd, %f, %bd;'
+probe mulf-f32x2-double-constant         err 'mul.rn.f32x2 %bd, %bd, 0d3ff0000000000000;'
+probe mulf-f32x2-rounding-twice          err 'mul.rn.rz.f32x2 %bd, %bd, %bd;'
+probe mulf-f32x2-ftz-twice               err 'mul.rn.ftz.ftz.f32x2 %bd, %bd, %bd;'
+probe mulf-f32x2-cc                      err 'mul.rn.cc.f32x2 %bd, %bd, %bd;'
+probe mulf-f32x2-bucket                  err 'mul.rn.f32x2 _, %bd, %bd;'
+probe mulf-f32x2-two-operands            err 'mul.rn.f32x2 %bd, %bd;'
+# STRICTER: a single-precision constant where a double is expected; the device reads its 32
+# bits extended with zeros (scripts/probes/mul-float.py)
+probe mulf-single-constant-f64-unrounded ok  'mul.f64 %fd, 0f3f800000, %fd;'
+probe mulf-f64-double-constant           ok  'mul.rz.f64 %fd, %fd, 0d3ff0000000000000;'
+probe mulf-f64-decimal-constant          ok  'mul.f64 %fd, 1.5, %fd;'
+probe mulf-f64-bits-register             ok  'mul.rn.f64 %bd, %bd, %bd;'
+# STRICTER: the name of a device function or of the kernel as a source (6.4.4: a function
+# name is an operand of call and mov)
+probe mulf-function                      ok  'mul.rn.f32 %f, %f, inc;'
+# STRICTER
+probe mulf-kernel                        ok  'mul.f64 %fd, k, %fd;'
+# STRICTER
+probe mulf-f32x2-function                ok  'mul.rn.f32x2 %bd, %bd, inc;'
+# STRICTER: `.pred` as a modifier, which the syntax of 9.7.3.5 does not have
+probe mulf-pred-modifier                 ok  'mul.rn.pred.f32 %f, %f, %f;'
+# STRICTER
+probe mulf-f32x2-pred-modifier           ok  'mul.f32x2.pred %bd, %bd, %bd;'
+# two types: no `mul` of the spec has two (mixed-precision `mul` has three)
+probe mulf-two-types                     err 'mul.f32.f32 %f, %f, %f;'
+probe mulf-bits-type                     err 'mul.rn.b32.f32 %f, %f, %f;'
+probe mulf-half-and-single               err 'mul.f16.f32 %f, %f, %f;'
+probe mulf-f64-and-f32x2                 err 'mul.f64.f32x2 %fd, %fd, %fd;'
 
 ## mul: half precision (9.7.4.3); examples in Tests/Instructions/MulHalf.lean
 probe mulh-bits-register                 ok  'mul.f16 %bh, %bh, %bh;'
@@ -2171,13 +2480,120 @@ TARGET=sm_120f probe subp-sat-component  ok  'sub.sat.u8x4 %vb.y, %br, %br;'
 TARGET=sm_120f probe subp-sat-first-component ok 'sub.sat.u8x4 %vb.x, %br, %br;'
 # refused with the other components (Sem.guardSafe), though the device keeps its value
 TARGET=sm_120f probe subp-guard-first-component ok '@%p sub.s8x4 %vb.x, %br, %br;'
-# the other instructions with the opcode: floating point (9.7.3.4), half precision
-# (9.7.4.2), mixed precision (9.7.5.2). PART: no file defines them yet
+# the other instructions with the opcode: floating point (9.7.3.4, Tests/Instructions/SubFloat.lean)
 probe sub-f32                            ok  'sub.f32 %f, %f, %f;'
+# half precision (9.7.4.2), mixed precision (9.7.5.2). PART: no file defines them yet
 probe sub-f16                            ok  'sub.f16 %fh, %fh, %fh;'
 probe sub-mixed-precision                ok  'sub.rn.f32.f16 %f, %fh, %f;'
-# COARSE: not PTX, and not seen as that until a file defines the floating-point `sub`
+# not PTX: a floating-point type of 9.7.3.4 with an integer type (Instructions/SubFloat.lean)
 probe sub-float-and-integer              err 'sub.f32.s32 %s, %s, %s;'
+
+## sub, floating point (9.7.3.4); examples in Tests/Instructions/SubFloat.lean
+# STRICTER: the rounding modifier after the type; the syntax has the modifiers before it, in
+# the order .rnd, .ftz, .sat
+probe subf-modifier-order            ok  'sub.f32.rn %f, %f, %f;'
+probe subf-f64                       ok  'sub.rm.f64 %fd, %fd, %fd;'
+probe subf-f64-sat                   err 'sub.rn.sat.f64 %fd, %fd, %fd;'
+probe subf-f64-rounded-ftz           err 'sub.rn.ftz.f64 %fd, %fd, %fd;'
+probe subf-bits-register             ok  'sub.rn.f32 %br, %br, %br;'
+probe subf-bits-and-float            ok  'sub.rn.f32 %f, %br, %f;'
+probe subf-integer-register          err 'sub.rn.f32 %r, %r, %r;'
+probe subf-double-register           err 'sub.rn.f32 %f, %fd, %f;'
+probe subf-constant                  ok  'sub.rn.f32 %f, %f, 0f3f800000;'
+probe subf-decimal-constant          ok  'sub.rn.f32 %f, %f, 1.5;'
+probe subf-double-constant           ok  'sub.rn.f32 %f, %f, 0d3ff8000000000000;'
+probe subf-integer-constant          err 'sub.rn.f32 %f, %f, 1;'
+probe subf-constants                 ok  'sub.rn.f32 %f, 1.5, 2.5;'
+# STRICTER: a single-precision constant where a double is expected
+probe subf-single-constant-f64       ok  'sub.rn.f64 %fd, %fd, 0f3f800000;'
+probe subf-component-source          ok  'sub.rn.f32 %f, %vb.x, %vb.y;'
+probe subf-component-destination     ok  'sub.rn.f32 %vb.x, %f, %f;'
+probe subf-special-register          err 'sub.rn.f32 %f, %f, %laneid;'
+probe subf-bucket                    err 'sub.rn.f32 _, %f, %f;'
+probe subf-rounding-twice            err 'sub.rn.rn.f32 %f, %f, %f;'
+probe subf-ftz-twice                 err 'sub.rn.ftz.ftz.f32 %f, %f, %f;'
+# STRICTER: the syntax of the spec has `.sat` once
+probe subf-sat-twice                 ok  'sub.rn.sat.sat.f32 %f, %f, %f;'
+probe subf-cc                        err 'sub.rn.cc.f32 %f, %f, %f;'
+probe subf-unrounded-ftz             ok  'sub.ftz.f32 %f, %f, %f;'
+probe subf-unrounded-f64             ok  'sub.f64 %fd, %fd, %fd;'
+probe subf-guard                     ok  '@%p sub.rn.f32 %f, %f, %f;'
+probe subf-two-operands              err 'sub.rn.f32 %f, %f;'
+probe subf-predicate                 err 'sub.rn.f32 %f, %f, %p;'
+probe subf-component-destination-second ok 'sub.rz.ftz.f32 %vb.y, %f, %f;'
+probe subf-v4-component-destination  ok  'sub.rp.f32 %vf.w, %vf.z, %f;'
+probe subf-f64-component-destination ok  'sub.rm.f64 %vd.y, %fd, %fd;'
+# DEVICE: under a guard that does not hold the device writes the first component into the
+# second (D1)
+probe subf-component-destination-guard ok '@%p sub.rn.f32 %vb.y, %f, %f;'
+# DEVICE: refused with the others (D1)
+probe subf-component-destination-guard-first ok '@!%p sub.rn.f32 %vb.x, %f, %f;'
+# DEVICE: (D1)
+probe subf-f64-component-guard       ok  '@%p sub.f64 %vd.y, %fd, %fd;'
+# DEVICE: `.sat` does not clamp a result written to a component (D2)
+probe subf-sat-component             ok  'sub.rn.sat.f32 %vb.y, %f, %f;'
+# DEVICE: (D2)
+probe subf-sat-component-unrounded   ok  'sub.ftz.sat.f32 %vb.x, %f, %f;'
+probe subf-sat-component-source      ok  'sub.rn.sat.f32 %f, %vb.x, %vb.y;'
+probe subf-f32x2-rz                  ok  'sub.rz.f32x2 %bd, %bd, %bd;'
+probe subf-f32x2-rm-ftz              ok  'sub.rm.ftz.f32x2 %bd, %bd, %bd;'
+probe subf-f32x2-rp                  ok  'sub.rp.f32x2 %bd, %bd, %bd;'
+# STRICTER
+probe subf-f32x2-modifier-order      ok  'sub.f32x2.rn %bd, %bd, %bd;'
+# STRICTER
+probe subf-sat-after-type            ok  'sub.rn.f32.sat %f, %f, %f;'
+# STRICTER
+probe subf-f64-rounding-after-type   ok  'sub.f64.rz %fd, %fd, %fd;'
+# STRICTER: the rounding modifier after .ftz
+probe subf-ftz-before-rounding       ok  'sub.ftz.rn.f32 %f, %f, %f;'
+# STRICTER: the rounding modifier after .sat
+probe subf-sat-before-rounding       ok  'sub.sat.rz.f32 %f, %f, %f;'
+# STRICTER
+probe subf-f32x2-ftz-before-rounding ok  'sub.ftz.rm.f32x2 %bd, %bd, %bd;'
+# STRICTER: .ftz after .sat
+probe subf-sat-before-ftz            ok  'sub.rn.sat.ftz.f32 %f, %f, %f;'
+probe subf-f64-ftz-after-type        err 'sub.rn.f64.ftz %fd, %fd, %fd;'
+# STRICTER: the order of the syntax reversed
+probe subf-reversed                  ok  'sub.f32.sat.ftz.rn %f, %f, %f;'
+# STRICTER
+probe subf-f32x2-reversed            ok  'sub.f32x2.ftz.rz %bd, %bd, %bd;'
+probe subf-f32x2-guard               ok  '@%p sub.rn.f32x2 %bd, %bd, %bd;'
+# DEVICE: (D1)
+probe subf-f32x2-component-guard     ok  '@%p sub.rn.f32x2 %vd.y, %bd, %bd;'
+probe subf-f32x2-u64-register        err 'sub.rn.f32x2 %bd, %bd, %d;'
+probe subf-f32x2-f32-register        err 'sub.rn.f32x2 %bd, %f, %bd;'
+probe subf-f32x2-double-constant     err 'sub.rn.f32x2 %bd, %bd, 0d3ff0000000000000;'
+probe subf-f32x2-rounding-twice      err 'sub.rn.rz.f32x2 %bd, %bd, %bd;'
+probe subf-f32x2-ftz-twice           err 'sub.rn.ftz.ftz.f32x2 %bd, %bd, %bd;'
+probe subf-f32x2-cc                  err 'sub.rn.cc.f32x2 %bd, %bd, %bd;'
+probe subf-f32x2-bucket              err 'sub.rn.f32x2 _, %bd, %bd;'
+probe subf-f32x2-two-operands        err 'sub.rn.f32x2 %bd, %bd;'
+# STRICTER: a single-precision constant where a double is expected; the device reads its 32
+# bits extended with zeros (scripts/probes/sub-float.py)
+probe subf-single-constant-f64-unrounded ok 'sub.f64 %fd, 0f3f800000, %fd;'
+probe subf-f64-double-constant       ok  'sub.rz.f64 %fd, %fd, 0d3ff0000000000000;'
+probe subf-f64-decimal-constant      ok  'sub.f64 %fd, 1.5, %fd;'
+probe subf-f64-bits-register         ok  'sub.rn.f64 %bd, %bd, %bd;'
+# STRICTER: the name of a device function or of the kernel as a source (6.4.4: a function
+# name is an operand of call and mov)
+probe subf-function                  ok  'sub.rn.f32 %f, %f, inc;'
+# STRICTER
+probe subf-kernel                    ok  'sub.f64 %fd, k, %fd;'
+# STRICTER
+probe subf-f32x2-function            ok  'sub.rn.f32x2 %bd, %bd, inc;'
+# STRICTER: `.pred` as a modifier, which the syntax of 9.7.3.4 does not have
+probe subf-pred-modifier             ok  'sub.rn.pred.f32 %f, %f, %f;'
+# STRICTER
+probe subf-f32x2-pred-modifier       ok  'sub.f32x2.pred %bd, %bd, %bd;'
+
+# a floating-point type of the section with another type that is not half precision
+probe subf-f32-f64                   err 'sub.f32.f64 %f, %f, %f;'
+probe subf-f32x2-f32                 err 'sub.f32x2.f32 %bd, %bd, %bd;'
+probe subf-satfinite                 err 'sub.rn.satfinite.f32 %f, %f, %f;'
+# the examples of the section
+probe subf-example                   ok  'sub.f32 %f, %f, %br;'
+probe subf-example-ftz               ok  'sub.rn.ftz.f32 %f, %f, %f;'
+probe subf-same-register             ok  'sub.rm.f64 %fd, %fd, %fd;'
 
 ## sub.cc and subc (9.7.2.3, 9.7.2.4); examples in Tests/Instructions/Subc.lean
 
@@ -5654,15 +6070,12 @@ probe divint-guard-first-component         ok  '@%p div.s32 %v.x, %r, %r2;'
 probe divint-guard-16-component            ok  '@!%p div.u16 %vh.y, %h, %h;'
 # the operands are checked before the guard
 probe divint-guard-not-ptx                 err '@%p div.u32 %v.y, %f, %r;'
-# PART: floating-point `div` (9.7.3.8), an instruction no file defines yet
+# floating-point `div` (9.7.3.8), which has a file of its own
 probe divint-float                         ok  'div.rn.f32 %f, %f, %f;'
-# PART: floating-point `div` (9.7.3.8)
 probe divint-float-full                    ok  'div.full.f32 %f, %f, %f;'
-# PART: floating-point `div` (9.7.3.8)
 probe divint-float-approx                  ok  'div.approx.ftz.f32 %f, %f, %f;'
-# PART: floating-point `div` (9.7.3.8)
 probe divint-double                        ok  'div.rn.f64 %fd, %fd, %fd;'
-# PART: floating-point `div` (9.7.3.8), whose unit says which of its forms are PTX: this ptxas asks for a rounding modifier or `.approx`
+# floating-point `div` (9.7.3.8): one of `.approx`, `.full` and a rounding modifier is required
 probe divint-float-no-rounding             err 'div.f32 %f, %f, %f;'
 
 ## rem: integer (9.7.1.10); examples in Tests/Instructions/RemInt.lean
@@ -5787,6 +6200,158 @@ probe remint-half                          err 'rem.f16 %fh, %fh, %fh;'
 probe remint-float-approx                  err 'rem.approx.f32 %f, %f, %f;'
 probe remint-integer-registers-float-type  err 'rem.f32 %r, %r, %r2;'
 
+## div, floating point (9.7.3.8); examples in Tests/Instructions/DivFloat.lean; more under div, integer
+probe divf-approx                        ok  'div.approx.f32 %f, %f, %f;'
+probe divf-approx-ftz                    ok  'div.approx.ftz.f32 %f, %f, %f;'
+probe divf-full                          ok  'div.full.f32 %f, %f, %f;'
+probe divf-full-ftz                      ok  'div.full.ftz.f32 %f, %f, %f;'
+probe divf-rn                            ok  'div.rn.f32 %f, %f, %f;'
+probe divf-rz                            ok  'div.rz.f32 %f, %f, %f;'
+probe divf-rm                            ok  'div.rm.f32 %f, %f, %f;'
+probe divf-rp                            ok  'div.rp.f32 %f, %f, %f;'
+probe divf-rn-ftz                        ok  'div.rn.ftz.f32 %f, %f, %f;'
+probe divf-rz-ftz                        ok  'div.rz.ftz.f32 %f, %f, %f;'
+probe divf-rm-ftz                        ok  'div.rm.ftz.f32 %f, %f, %f;'
+probe divf-rp-ftz                        ok  'div.rp.ftz.f32 %f, %f, %f;'
+probe divf-f64-rn                        ok  'div.rn.f64 %fd, %fd, %fd;'
+probe divf-f64-rz                        ok  'div.rz.f64 %fd, %fd, %fd;'
+probe divf-f64-rm                        ok  'div.rm.f64 %fd, %fd, %fd;'
+probe divf-f64-rp                        ok  'div.rp.f64 %fd, %fd, %fd;'
+probe divf-f64-ftz                       err 'div.rn.ftz.f64 %fd, %fd, %fd;'
+probe divf-f64-approx                    err 'div.approx.f64 %fd, %fd, %fd;'
+probe divf-f64-approx-ftz                err 'div.approx.ftz.f64 %fd, %fd, %fd;'
+probe divf-f64-full                      err 'div.full.f64 %fd, %fd, %fd;'
+# one of `.approx`, `.full` and a rounding modifier is required (PTX 1.4 and later)
+probe divf-no-mode                       err 'div.f32 %f, %f, %f;'
+probe divf-no-mode-ftz                   err 'div.ftz.f32 %f, %f, %f;'
+probe divf-no-mode-f64                   err 'div.f64 %fd, %fd, %fd;'
+probe divf-approx-rounded                err 'div.approx.rn.f32 %f, %f, %f;'
+probe divf-approx-rounded-ftz            err 'div.approx.rn.ftz.f32 %f, %f, %f;'
+probe divf-full-rounded                  err 'div.full.rz.f32 %f, %f, %f;'
+probe divf-approx-full                   err 'div.approx.full.f32 %f, %f, %f;'
+probe divf-full-approx                   err 'div.full.approx.f32 %f, %f, %f;'
+# STRICTER: the syntax of the spec has `.approx` once
+probe divf-approx-twice                  ok  'div.approx.approx.f32 %f, %f, %f;'
+# STRICTER: the same, with `.ftz` between
+probe divf-approx-ftz-approx             ok  'div.approx.ftz.approx.f32 %f, %f, %f;'
+probe divf-full-twice                    err 'div.full.full.f32 %f, %f, %f;'
+probe divf-ftz-twice                     err 'div.rn.ftz.ftz.f32 %f, %f, %f;'
+probe divf-full-ftz-twice                err 'div.full.ftz.ftz.f32 %f, %f, %f;'
+probe divf-rounding-twice                err 'div.rn.rn.f32 %f, %f, %f;'
+probe divf-two-roundings                 err 'div.rn.rz.f32 %f, %f, %f;'
+probe divf-sat                           err 'div.rn.sat.f32 %f, %f, %f;'
+probe divf-approx-sat                    err 'div.approx.sat.f32 %f, %f, %f;'
+probe divf-cc                            err 'div.rn.cc.f32 %f, %f, %f;'
+probe divf-satfinite                     err 'div.rn.satfinite.f32 %f, %f, %f;'
+probe divf-pred-modifier                 err 'div.rn.pred.f32 %f, %f, %f;'
+probe divf-f16                           err 'div.rn.f16 %fh, %fh, %fh;'
+probe divf-f16x2                         err 'div.rn.f16x2 %hx, %hx, %hx;'
+probe divf-bf16                          err 'div.rn.bf16 %bh, %bh, %bh;'
+probe divf-f32x2                         err 'div.rn.f32x2 %bd, %bd, %bd;'
+probe divf-approx-f16                    err 'div.approx.f16 %fh, %fh, %fh;'
+probe divf-type-twice                    err 'div.rn.f32.f32 %f, %f, %f;'
+probe divf-approx-type-twice             err 'div.approx.f32.f32 %f, %f, %f;'
+probe divf-two-types                     err 'div.rn.f32.f64 %f, %f, %f;'
+# STRICTER: `.ftz` before `.approx`; the syntax has `div.approx{.ftz}.f32`
+probe divf-order-ftz-approx              ok  'div.ftz.approx.f32 %f, %f, %f;'
+# STRICTER: `.approx` after the type
+probe divf-order-type-approx             ok  'div.f32.approx %f, %f, %f;'
+# STRICTER: `.ftz` after the type
+probe divf-order-approx-type-ftz         ok  'div.approx.f32.ftz %f, %f, %f;'
+# STRICTER: the same with `.approx` last
+probe divf-order-ftz-type-approx         ok  'div.ftz.f32.approx %f, %f, %f;'
+probe divf-order-ftz-full                err 'div.ftz.full.f32 %f, %f, %f;'
+probe divf-order-type-full               err 'div.f32.full %f, %f, %f;'
+# STRICTER: `.ftz` after the type, with `.full`
+probe divf-order-full-type-ftz           ok  'div.full.f32.ftz %f, %f, %f;'
+probe divf-reversed                      err 'div.f32.ftz.full %f, %f, %f;'
+# STRICTER: `.ftz` before the rounding modifier; the syntax has `div.rnd{.ftz}.f32`
+probe divf-order-ftz-rounding            ok  'div.ftz.rn.f32 %f, %f, %f;'
+# STRICTER: the rounding modifier after the type
+probe divf-order-type-rounding           ok  'div.f32.rn %f, %f, %f;'
+# STRICTER: `.ftz` after the type
+probe divf-order-type-ftz                ok  'div.rn.f32.ftz %f, %f, %f;'
+# STRICTER: the rounding modifier after the type, with `.f64`
+probe divf-order-f64                     ok  'div.f64.rz %fd, %fd, %fd;'
+probe divf-order-ftz-twice-after-type    err 'div.rz.ftz.f32.ftz %f, %f, %f;'
+probe divf-bits-registers                ok  'div.rn.f32 %br, %br, %br;'
+probe divf-bits-and-float                ok  'div.approx.f32 %f, %br, %f;'
+probe divf-f64-bits-registers            ok  'div.rn.f64 %bd, %bd, %fd;'
+probe divf-integer-register              err 'div.rn.f32 %r, %r, %r;'
+probe divf-integer-source                err 'div.full.f32 %f, %f, %r;'
+probe divf-unsigned-64                   err 'div.rn.f64 %fd, %d, %fd;'
+probe divf-double-register               err 'div.rn.f32 %f, %fd, %f;'
+probe divf-single-register-f64           err 'div.rn.f64 %fd, %f, %fd;'
+probe divf-half-register                 err 'div.approx.f32 %f, %fh, %f;'
+probe divf-constant                      ok  'div.rn.f32 %f, %f, 0f40490fd0;'
+probe divf-decimal-constant              ok  'div.approx.ftz.f32 %f, %f, 3.14159;'
+probe divf-double-constant               ok  'div.full.f32 %f, 0d3ff8000000000000, %f;'
+probe divf-full-constants                ok  'div.full.ftz.f32 %f, 3.14159, 0d400921f9f01b866e;'
+probe divf-integer-constant              err 'div.rn.f32 %f, %f, 3;'
+probe divf-constants                     ok  'div.rn.f32 %f, 1.5, 2.5;'
+probe divf-rz-constant                   ok  'div.rz.f32 %f, 0f3f800000, %f;'
+probe divf-f64-constant                  ok  'div.rn.f64 %fd, %fd, 0d4008000000000000;'
+probe divf-f64-decimal                   ok  'div.rz.f64 %fd, 1.0, %fd;'
+# STRICTER: a single-precision constant where a double is expected
+probe divf-single-constant-f64           ok  'div.rn.f64 %fd, %fd, 0f40400000;'
+# STRICTER: the same, as both sources
+probe divf-single-constants-f64          ok  'div.rn.f64 %fd, 0f40400000, 0f40400000;'
+probe divf-component-source              ok  'div.rn.f32 %f, %vb.x, %vb.y;'
+probe divf-v4-component-source           ok  'div.approx.f32 %f, %vf.z, %vf.w;'
+probe divf-full-component-source         ok  'div.full.ftz.f32 %f, %f, %vb.x;'
+probe divf-component-destination         ok  'div.full.f32 %vb.x, %f, %f;'
+probe divf-component-destination-second  ok  'div.rn.f32 %vb.y, %f, %f;'
+probe divf-v4-component-destination      ok  'div.approx.ftz.f32 %vf.w, %f, %f;'
+probe divf-rn-ftz-components             ok  'div.rn.ftz.f32 %vf.z, %vf.w, %f;'
+probe divf-f64-component-destination     ok  'div.rn.f64 %vd.y, %fd, %fd;'
+probe divf-f64-component-sources         ok  'div.rn.f64 %vd.x, %vd.y, %fd;'
+probe divf-f64-bits-component-source     ok  'div.rn.f64 %bd, %fd, %vd.y;'
+# `ptxas` takes no component of a vector register as an operand of `div` with `.rz`, `.rm`
+# or `.rp`, for either type, with `.ftz` and without ("Parsing error near '.x'")
+probe divf-rz-component-destination      err 'div.rz.f32 %vb.x, %f, %f;'
+probe divf-rm-component-source           err 'div.rm.f32 %f, %vb.y, %f;'
+probe divf-rp-component-source           err 'div.rp.ftz.f32 %f, %f, %vb.x;'
+probe divf-rz-ftz-v4-component           err 'div.rz.ftz.f32 %vf.z, %vf.w, %f;'
+probe divf-f64-rz-component-destination  err 'div.rz.f64 %vd.x, %fd, %fd;'
+probe divf-f64-rm-component-source       err 'div.rm.f64 %fd, %vd.x, %fd;'
+probe divf-f64-rp-component-source       err 'div.rp.f64 %fd, %fd, %vd.y;'
+# the same under a guard, holding or negated
+probe divf-guard-rz-component-destination  err '@%p div.rz.f32 %vb.x, %f, %f;'
+probe divf-guard-rm-f64-component-source   err '@!%p div.rm.f64 %fd, %vd.y, %fd;'
+probe divf-guard-rp-ftz-v4-component       err '@%p div.rp.ftz.f32 %vf.w, %f, %f;'
+probe divf-guard-rz-f64-component-destination err '@!%p div.rz.f64 %vd.y, %fd, %fd;'
+probe divf-guard                         ok  '@%p div.rn.f32 %f, %f, %f;'
+probe divf-guard-negated                 ok  '@!%p div.approx.f32 %f, %f, %f;'
+probe divf-guard-rz                      ok  '@%p div.rz.f64 %fd, %fd, %fd;'
+probe divf-guard-component-source        ok  '@%p div.full.f32 %f, %vb.y, %f;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/div-float.py`).
+probe divf-guard-component               ok  '@%p div.rn.f32 %vb.y, %f, %f;'
+# DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
+probe divf-guard-first-component         ok  '@%p div.full.f32 %vb.x, %f, %f;'
+# DEVICE: D1, as above
+probe divf-guard-approx-component        ok  '@!%p div.approx.f32 %vf.z, %f, %f;'
+# DEVICE: D1, as above
+probe divf-guard-f64-component           ok  '@%p div.rn.f64 %vd.y, %fd, %fd;'
+probe divf-vector                        err 'div.rn.f32 %f, %vb, %f;'
+probe divf-vector-destination            err 'div.rn.f32 %vb, %f, %f;'
+probe divf-bucket                        err 'div.rn.f32 _, %f, %f;'
+probe divf-special-register              err 'div.rn.f32 %f, %f, %laneid;'
+probe divf-predicate                     err 'div.rn.f32 %f, %f, %p;'
+probe divf-negated-predicate             err 'div.rn.f32 %f, %f, !%p;'
+probe divf-two-operands                  err 'div.rn.f32 %f, %f;'
+probe divf-four-operands                 err 'div.rn.f32 %f, %f, %f, %f;'
+probe divf-address-operand               err 'div.rn.f32 %f, [g], %f;'
+probe divf-variable                      err 'div.rn.f32 %f, g, %f;'
+probe divf-variable-offset               err 'div.approx.f32 %f, g+4, %f;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+probe divf-function                      ok  'div.rn.f32 %f, %f, inc;'
+# STRICTER: the address of the entry function is an operand of `mov` (9.7.10.3)
+probe divf-kernel                        ok  'div.full.f32 %f, k, %f;'
+# STRICTER: the same with `.f64`
+probe divf-f64-function                  ok  'div.rn.f64 %fd, %fd, inc;'
+# the examples of the section
+probe divf-examples                      ok  'div.approx.ftz.f32 %f, %f, 3.14159; div.full.ftz.f32 %f, %f, %f; div.rn.f64 %fd, %fd, %fd;'
+
 ## abs: integer (9.7.1.11); examples in Tests/Instructions/AbsInt.lean
 
 probe absint-s16                             ok  'abs.s16 %sh, %sh;'
@@ -5894,13 +6459,11 @@ probe absint-guard-16-component              ok  '@%p abs.s16 %vh.y, %sh;'
 # the type and the operands are checked before the guard
 probe absint-guard-not-ptx                   err '@%p abs.u32 %v.y, %r;'
 probe absint-guard-float-not-ptx             err '@%p abs.s32 %v.y, %f;'
-# the other instructions with the opcode: floating point (9.7.3.9), half precision (9.7.4.6). PART: no file defines them yet
+# the other instructions with the opcode: floating point (9.7.3.9, `Instructions/AbsFloat.lean`), half precision (9.7.4.6)
 probe absint-f32                             ok  'abs.f32 %f, %f;'
-# PART
 probe absint-ftz-f32                         ok  'abs.ftz.f32 %f, %f;'
-# PART
 probe absint-f64                             ok  'abs.f64 %fd, %fd;'
-# PART
+# PART: no file defines half-precision `abs` yet
 probe absint-f16                             ok  'abs.f16 %fh, %fh;'
 # PART
 probe absint-f16x2                           ok  'abs.f16x2 %hx, %hx;'
@@ -5908,13 +6471,100 @@ probe absint-f16x2                           ok  'abs.f16x2 %hx, %hx;'
 probe absint-bf16                            ok  'abs.bf16 %bh, %bh;'
 # PART
 probe absint-bf16x2                          ok  'abs.bf16x2 %br, %br;'
-# COARSE: not PTX, and not seen as that until a file defines the floating-point `abs`
 probe absint-sat-f32                         err 'abs.sat.f32 %f, %f;'
-# COARSE
 probe absint-relu-f32                        err 'abs.relu.f32 %f, %f;'
 # an integer type beside a floating-point one: this file's, and not PTX
 probe absint-int-and-float                   err 'abs.s32.f32 %s, %s;'
 probe absint-float-and-int                   err 'abs.f32.s32 %f, %f;'
+
+## abs: floating point (9.7.3.9); examples in Tests/Instructions/AbsFloat.lean
+
+probe absf-f32                               ok  'abs.f32 %f, %f;'
+# the example of the section, `abs.ftz.f32 x,f0;`
+probe absf-ftz-f32                           ok  'abs.ftz.f32 %f, %f;'
+probe absf-f64                               ok  'abs.f64 %fd, %fd;'
+probe absf-ftz-f64                           err 'abs.ftz.f64 %fd, %fd;'
+probe absf-ftz-twice                         err 'abs.ftz.ftz.f32 %f, %f;'
+# STRICTER: the syntax of 9.7.3.9 has `.ftz` before the type
+probe absf-type-first                        ok  'abs.f32.ftz %f, %f;'
+probe absf-type-twice                        err 'abs.f32.f32 %f, %f;'
+probe absf-two-types                         err 'abs.f32.f64 %f, %f;'
+# `ptxas`: "Illegal modifier", "Illegal rounding modifier", "Unexpected instruction types"
+probe absf-sat                               err 'abs.sat.f32 %f, %f;'
+probe absf-relu                              err 'abs.relu.f32 %f, %f;'
+probe absf-rounded                           err 'abs.rn.f32 %f, %f;'
+probe absf-rounded-f64                       err 'abs.rn.f64 %fd, %fd;'
+probe absf-approx                            err 'abs.approx.f32 %f, %f;'
+probe absf-cc                                err 'abs.cc.f32 %f, %f;'
+probe absf-nan-modifier                      err 'abs.NaN.f32 %f, %f;'
+probe absf-satfinite                         err 'abs.satfinite.f32 %f, %f;'
+probe absf-vector-modifier                   err 'abs.v2.f32 %f, %f;'
+probe absf-not-a-type                        err 'abs.sync.f32 %f, %f;'
+# STRICTER: the syntax of 9.7.3.9 has no modifier but `.ftz` and the type
+probe absf-pred-modifier                     ok  'abs.pred.f32 %f, %f;'
+# STRICTER
+probe absf-pred-after                        ok  'abs.f32.pred %f, %f;'
+probe absf-f32x2                             err 'abs.f32x2 %bd, %bd;'
+# a half-precision type beside `.f32`: this file's, and not PTX
+probe absf-f16-f32                           err 'abs.f16.f32 %f, %f;'
+# half precision (9.7.4.6). PART: no file defines it yet
+probe absf-ftz-f16                           ok  'abs.ftz.f16 %fh, %fh;'
+probe absf-bits-registers                    ok  'abs.f32 %br, %br;'
+probe absf-bits-source                       ok  'abs.ftz.f32 %f, %br;'
+probe absf-bits-destination                  ok  'abs.f32 %br, %f;'
+probe absf-f64-bits                          ok  'abs.f64 %bd, %bd;'
+probe absf-integer-destination               err 'abs.f32 %r, %f;'
+probe absf-integer-source                    err 'abs.f32 %f, %r;'
+probe absf-signed-source                     err 'abs.f32 %f, %s;'
+probe absf-double-source                     err 'abs.f32 %f, %fd;'
+probe absf-double-destination                err 'abs.f32 %fd, %f;'
+probe absf-f64-single-source                 err 'abs.f64 %fd, %f;'
+probe absf-f64-integer-source                err 'abs.f64 %fd, %d;'
+probe absf-half-register                     err 'abs.f32 %f, %hx;'
+probe absf-constant                          ok  'abs.f32 %f, 0fBF800000;'
+probe absf-decimal-constant                  ok  'abs.f32 %f, -2.5;'
+probe absf-double-constant                   ok  'abs.ftz.f32 %f, 0dBFF0000000000000;'
+probe absf-integer-constant                  err 'abs.f32 %f, 2;'
+probe absf-constant-f64                      ok  'abs.f64 %fd, 0dBFF0000000000000;'
+probe absf-decimal-constant-f64              ok  'abs.f64 %fd, -2.5;'
+# STRICTER: a single-precision constant keeps its 32 bits (4.5.2); the device reads them extended with zeros (`scripts/probes/abs-float.py`)
+probe absf-single-constant-f64               ok  'abs.f64 %fd, 0fBF800000;'
+probe absf-integer-constant-f64              err 'abs.f64 %fd, -2;'
+probe absf-component-source                  ok  'abs.f32 %f, %vf.z;'
+probe absf-component-destination             ok  'abs.f32 %vf.y, %f;'
+probe absf-bits-component                    ok  'abs.ftz.f32 %vb.y, %vb.x;'
+probe absf-f64-component-destination         ok  'abs.f64 %vd.y, %fd;'
+probe absf-f64-component-source              ok  'abs.f64 %fd, %vd.x;'
+# `ptxas`: "Vector operand is not allowed"
+probe absf-vector-register                   err 'abs.f32 %vf, %vf;'
+probe absf-vector-source                     err 'abs.f32 %f, %vf;'
+# `ptxas`: "Result discard mode is not allowed for instruction 'abs'"
+probe absf-bucket                            err 'abs.f32 _, %f;'
+probe absf-constant-destination              err 'abs.f32 0f00000000, %f;'
+# special registers are "accessed through mov or cvt instructions" (chapter 10)
+probe absf-special-register                  err 'abs.f32 %f, %laneid;'
+probe absf-one-operand                       err 'abs.f32 %f;'
+probe absf-three-operands                    err 'abs.f32 %f, %f, %f;'
+probe absf-address-operand                   err 'abs.f32 %f, [%r];'
+probe absf-vector-operand                    err 'abs.f32 %f, {%f, %f};'
+probe absf-variable                          err 'abs.f64 %fd, g;'
+probe absf-variable-offset                   err 'abs.f64 %fd, g+4;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+probe absf-function                          ok  'abs.f32 %f, inc;'
+# STRICTER
+probe absf-kernel                            ok  'abs.f64 %fd, k;'
+probe absf-pred-not                          err 'abs.f32 %f, !%p;'
+probe absf-guard                             ok  '@%p abs.f32 %f, %f;'
+probe absf-guard-negated                     ok  '@!%p abs.f64 %fd, %bd;'
+probe absf-guard-component-source            ok  '@%p abs.ftz.f32 %f, %vf.w;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/abs-float.py`).
+probe absf-guard-component                   ok  '@%p abs.f32 %vf.y, %f;'
+# DEVICE: D1. The first component keeps its value on the device, and is refused with the others (`Sem.guardSafe`).
+probe absf-guard-first-component             ok  '@%p abs.ftz.f32 %vf.x, %f;'
+# DEVICE: D1
+probe absf-guard-f64-component               ok  '@!%p abs.f64 %vd.y, %fd;'
+# the modifiers and the operands are checked before the guard
+probe absf-guard-not-ptx                     err '@%p abs.ftz.f64 %vd.y, %fd;'
 
 ## neg: integer (9.7.1.12); examples in Tests/Instructions/Neg.lean
 
@@ -6057,14 +6707,12 @@ probe neg-guard-64-component               ok  '@%p neg.s64 %vd.y, %d;'
 # the operands and the type are checked before the guard
 probe neg-guard-not-ptx                    err '@%p neg.s32 %v.y, %f;'
 probe neg-guard-unsigned-not-ptx           err '@%p neg.u32 %v.y, %r;'
-# the other instructions with the opcode: floating point (9.7.3.10), half precision
-# (9.7.4.5). PART: no file defines them yet
+# the other instructions with the opcode: floating point (9.7.3.10, `NegFloat.lean`), half
+# precision (9.7.4.5)
 probe neg-f32                              ok  'neg.f32 %f, %f;'
-# PART
 probe neg-ftz-f32                          ok  'neg.ftz.f32 %f, %f;'
-# PART
 probe neg-f64                              ok  'neg.f64 %fd, %fd;'
-# PART
+# PART: half precision, which no file defines yet
 probe neg-f16                              ok  'neg.f16 %fh, %fh;'
 # PART
 probe neg-f16x2                            ok  'neg.f16x2 %hx, %hx;'
@@ -6072,9 +6720,8 @@ probe neg-f16x2                            ok  'neg.f16x2 %hx, %hx;'
 probe neg-bf16                             ok  'neg.bf16 %bh, %bh;'
 # PART
 probe neg-bf16x2                           ok  'neg.bf16x2 %br, %br;'
-# COARSE: not PTX, and not seen as that until a file defines the floating-point `neg`
+# not PTX, and floating-point `neg` says so
 probe neg-sat-f32                          err 'neg.sat.f32 %f, %f;'
-# COARSE
 probe neg-relu-f32                         err 'neg.relu.f32 %f, %f;'
 
 ## min: integer (9.7.1.13); examples in Tests/Instructions/MinInt.lean
@@ -6411,20 +7058,121 @@ probe maxint-guard-relu-not-ptx            err '@%p max.relu.u32 %v.y, %r, %r;'
 # STRICTER: `.relu` after the type is refused under a guard too
 probe maxint-guard-relu-after               ok  '@%p max.s32.relu %s, %s, %s;'
 # the other instructions with the opcode: floating point (9.7.3.12), half precision
-# (9.7.4.8). PART: no file defines them yet
+# (9.7.4.8). Floating-point `max` is defined (`MaxFloat.lean`); half precision: PART, no
+# file defines it yet
 probe maxint-f32                           ok  'max.f32 %f, %f, %f;'
-# PART
 probe maxint-f64                           ok  'max.f64 %fd, %fd, %fd;'
-# PART
 probe maxint-nan-f32                       ok  'max.NaN.f32 %f, %f, %f;'
 # PART
 probe maxint-f16                           ok  'max.f16 %fh, %fh, %fh;'
 # PART
 probe maxint-bf16x2                        ok  'max.bf16x2 %br, %br, %br;'
-# COARSE: not PTX, and not seen as that until a file defines the floating-point `max`
 probe maxint-relu-f32                      err 'max.relu.f32 %f, %f, %f;'
-# COARSE
+# COARSE: not PTX, and not seen as that until a file defines half-precision `max`
 probe maxint-relu-f16x2                    err 'max.relu.f16x2 %hx, %hx, %hx;'
+
+## max, floating point (9.7.3.12); examples in Tests/Instructions/MaxFloat.lean
+
+# the forms of the section, and its examples `max.ftz.f32 f0,f1,f2;`, `max.f64 a,b,c;`,
+# `max.NaN.f32 f0,f1,f2;` and `max.xorsign.abs.f32 Rd, Ra, Rb;`
+probe maxf-f32                             ok  'max.f32 %f, %f, %f;'
+probe maxf-ftz                             ok  'max.ftz.f32 %f, %f, %f;'
+probe maxf-nan                             ok  'max.NaN.f32 %f, %f, %f;'
+probe maxf-ftz-nan                         ok  'max.ftz.NaN.f32 %f, %f, %f;'
+probe maxf-xorsign-abs                     ok  'max.xorsign.abs.f32 %f, %f, %f;'
+probe maxf-ftz-xorsign-abs                 ok  'max.ftz.xorsign.abs.f32 %f, %f, %f;'
+probe maxf-nan-xorsign-abs                 ok  'max.NaN.xorsign.abs.f32 %f, %f, %f;'
+probe maxf-all                             ok  'max.ftz.NaN.xorsign.abs.f32 %f, %f, %f;'
+probe maxf-three                           ok  'max.f32 %f, %f, %f, %f;'
+probe maxf-three-abs                       ok  'max.abs.f32 %f, %f, %f, %f;'
+probe maxf-three-nan                       ok  'max.NaN.f32 %f, %f, %f, %f;'
+probe maxf-three-all                       ok  'max.ftz.NaN.abs.f32 %f, %f, %f, %f;'
+probe maxf-f64                             ok  'max.f64 %fd, %fd, %fd;'
+# modifiers that do not go together, or not with the type
+probe maxf-abs-two                         err 'max.abs.f32 %f, %f, %f;'
+probe maxf-ftz-abs-two                     err 'max.ftz.abs.f32 %f, %f, %f;'
+probe maxf-xorsign-alone                   err 'max.xorsign.f32 %f, %f, %f;'
+probe maxf-three-xorsign                   err 'max.xorsign.abs.f32 %f, %f, %f, %f;'
+probe maxf-f64-ftz                         err 'max.ftz.f64 %fd, %fd, %fd;'
+probe maxf-f64-nan                         err 'max.NaN.f64 %fd, %fd, %fd;'
+probe maxf-f64-abs                         err 'max.xorsign.abs.f64 %fd, %fd, %fd;'
+probe maxf-f64-three                       err 'max.f64 %fd, %fd, %fd, %fd;'
+probe maxf-ftz-twice                       err 'max.ftz.ftz.f32 %f, %f, %f;'
+probe maxf-abs-twice                       err 'max.xorsign.abs.abs.f32 %f, %f, %f;'
+probe maxf-xorsign-twice                   err 'max.xorsign.xorsign.abs.f32 %f, %f, %f;'
+probe maxf-nan-lower-case                  err 'max.nan.f32 %f, %f, %f;'
+probe maxf-rounding                        err 'max.rn.f32 %f, %f, %f;'
+probe maxf-sat                             err 'max.sat.f32 %f, %f, %f;'
+probe maxf-cc                              err 'max.cc.f32 %f, %f, %f;'
+probe maxf-two-types                       err 'max.f32.f64 %f, %f, %f;'
+probe maxf-half-and-single                 err 'max.f16.f32 %f, %f, %f;'
+# operands
+probe maxf-bits-register                   ok  'max.f32 %br, %br, %br;'
+probe maxf-f64-bits-register               ok  'max.f64 %fd, %bd, %fd;'
+probe maxf-constant                        ok  'max.f32 %f, %f, 0f3f800000;'
+probe maxf-decimal-constant                ok  'max.f32 %f, %f, 1.5;'
+probe maxf-double-constant                 ok  'max.f32 %f, %f, 0d3ff8000000000000;'
+probe maxf-constants                       ok  'max.f32 %f, 1.5, 2.5, 0f3f800000;'
+probe maxf-three-constant                  ok  'max.f32 %f, %f, %f, 1.5;'
+probe maxf-f64-decimal-constant            ok  'max.f64 %fd, %fd, 1.5;'
+probe maxf-f64-double-constant             ok  'max.f64 %fd, %fd, 0d3ff0000000000000;'
+probe maxf-integer-constant                err 'max.f32 %f, %f, 1;'
+probe maxf-f64-integer-constant            err 'max.f64 %fd, %fd, 1;'
+probe maxf-component-source                ok  'max.f32 %f, %vb.x, %vb.y;'
+probe maxf-components                      ok  'max.f32 %vf.y, %vf.x, %vf.z, %vf.w;'
+probe maxf-component-destination           ok  'max.NaN.f32 %vb.y, %f, %f;'
+probe maxf-integer-register                err 'max.f32 %r, %r, %r;'
+probe maxf-double-register                 err 'max.f32 %f, %fd, %f;'
+probe maxf-half-register                   err 'max.f32 %f, %fh, %f;'
+probe maxf-three-double-register           err 'max.f32 %f, %f, %f, %fd;'
+probe maxf-f64-u64-register                err 'max.f64 %fd, %fd, %d;'
+probe maxf-predicate                       err 'max.f32 %f, %f, %p;'
+probe maxf-not-predicate                   err 'max.f32 %f, %f, !%p;'
+probe maxf-special-register                err 'max.f32 %f, %f, %laneid;'
+probe maxf-variable                        err 'max.f32 %f, %f, g;'
+probe maxf-variable-offset                 err 'max.f32 %f, %f, g+4;'
+probe maxf-bucket                          err 'max.f32 _, %f, %f;'
+probe maxf-two-operands                    err 'max.f32 %f, %f;'
+probe maxf-five-operands                   err 'max.f32 %f, %f, %f, %f, %f;'
+# guards
+probe maxf-guard                           ok  '@%p max.f32 %f, %f, %f;'
+probe maxf-three-guard                     ok  '@!%p max.abs.f32 %f, %f, %f, %f;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/max-float.py`).
+probe maxf-guard-component                 ok  '@%p max.f32 %vf.y, %f, %f;'
+# DEVICE: D1. The first component keeps its value on the device, and is refused with the others (`Sem.guardSafe`).
+probe maxf-guard-first-component           ok  '@!%p max.NaN.f32 %vb.x, %f, %f;'
+# DEVICE: D1
+probe maxf-f64-guard-component             ok  '@%p max.f64 %vd.y, %fd, %fd;'
+# DEVICE: D1
+probe maxf-three-guard-component           ok  '@%p max.ftz.abs.f32 %vf.w, %f, %f, %f;'
+# the operands are checked before the guard
+probe maxf-guard-not-ptx                   err '@%p max.f32 %vf.y, %f, %r;'
+# STRICTER: the modifiers in another order than the syntax's, `.ftz`, `.NaN`, `.xorsign`, `.abs`, the type
+probe maxf-nan-before-ftz                  ok  'max.NaN.ftz.f32 %f, %f, %f;'
+# STRICTER
+probe maxf-abs-before-xorsign              ok  'max.abs.xorsign.f32 %f, %f, %f;'
+# STRICTER
+probe maxf-xorsign-abs-before-nan          ok  'max.xorsign.abs.NaN.f32 %f, %f, %f;'
+# STRICTER: ptxas takes `.NaN` between `.xorsign` and `.abs`
+probe maxf-nan-between                     ok  'max.xorsign.NaN.abs.f32 %f, %f, %f;'
+# STRICTER
+probe maxf-ftz-after-type                  ok  'max.f32.ftz %f, %f, %f;'
+# STRICTER
+probe maxf-nan-after-type                  ok  'max.f32.NaN %f, %f, %f;'
+# STRICTER
+probe maxf-three-abs-after-type            ok  'max.f32.abs %f, %f, %f, %f;'
+# STRICTER
+probe maxf-three-abs-before-ftz            ok  'max.abs.ftz.f32 %f, %f, %f, %f;'
+# STRICTER: `.NaN` twice; the syntax has it once
+probe maxf-nan-twice                       ok  'max.NaN.NaN.f32 %f, %f, %f;'
+# STRICTER: `.pred` is no modifier of the section
+probe maxf-pred-modifier                   ok  'max.pred.f32 %f, %f, %f;'
+# STRICTER: a single-precision constant in `max.f64`; the device reads its 32 bits extended with zeros (`scripts/probes/max-float.py`)
+probe maxf-single-constant-f64             ok  'max.f64 %fd, %fd, 0f3f800000;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+probe maxf-function                        ok  'max.f32 %f, %f, inc;'
+# STRICTER: the same with the kernel and `.f64`
+probe maxf-kernel                          ok  'max.f64 %fd, k, %fd;'
 
 ## popc (9.7.1.15); examples in Tests/Instructions/Popc.lean
 

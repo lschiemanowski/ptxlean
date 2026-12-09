@@ -85,21 +85,56 @@ theorem calm_addFloat_pairResult (f : AddFloat.Pair) (a b : BitVec DataType.f32x
 
 macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_addFloat_pairResult _ _ _)
 
+theorem calm_subFloat_result (f : SubFloat.Form) (a b : BitVec f.t.width) :
+    Calm (SubFloat.result f a b) := by
+  unfold SubFloat.result; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_subFloat_result _ _ _)
+
+theorem calm_subFloat_pairResult (f : SubFloat.Pair) (a b : BitVec DataType.f32x2.width) :
+    Calm (SubFloat.pairResult f a b) := by
+  unfold SubFloat.pairResult; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_subFloat_pairResult _ _ _)
+
 theorem calm_addHalf_result (f : AddHalf.Form) (a b : BitVec f.t.width) :
     Calm (AddHalf.result f a b) := by
   unfold AddHalf.result; calm
 
 macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_addHalf_result _ _ _)
 
+theorem calm_minMaxFloat_result (f : MinMaxFloat.Form) (v : FVal) :
+    Calm (MinMaxFloat.result f v) := by
+  unfold MinMaxFloat.result; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_minMaxFloat_result _ _)
+
 theorem calm_rcp_result (f : Rcp.Form) (a : BitVec f.t.width) : Calm (Rcp.result f a) := by
   unfold Rcp.result; calm
 
 macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_rcp_result _ _)
 
+theorem calm_divFloat_result (f : DivFloat.Form) (a b : BitVec f.t.width) :
+    Calm (DivFloat.result f a b) := by
+  unfold DivFloat.result; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_divFloat_result _ _ _)
+
+theorem calm_absFloat_result (f : AbsFloat.Form) (a : BitVec f.t.width) :
+    Calm (AbsFloat.result f a) := by
+  unfold AbsFloat.result; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_absFloat_result _ _)
+
 theorem calm_sqrt_result (f : Sqrt.Form) (a : BitVec f.t.width) : Calm (Sqrt.result f a) := by
   unfold Sqrt.result; calm
 
 macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_sqrt_result _ _)
+
+theorem calm_rsqrt_result (f : Rsqrt.Form) (a : BitVec f.t.width) : Calm (Rsqrt.result f a) := by
+  unfold Rsqrt.result; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_rsqrt_result _ _)
 
 theorem calm_ex2_result (f : Ex2.Form) (a : BitVec f.t.width) : Calm (Ex2.result f a) := by
   unfold Ex2.result; calm
@@ -130,6 +165,12 @@ theorem calm_addFloat : ∀ f, Calm (AddFloat.exec f) := by
 theorem calm_addFloatPair : ∀ f, Calm (AddFloat.execPair f) := by
   intro f; unfold AddFloat.execPair; calm
 
+theorem calm_subFloat : ∀ f, Calm (SubFloat.exec f) := by
+  intro f; unfold SubFloat.exec; calm
+
+theorem calm_subFloatPair : ∀ f, Calm (SubFloat.execPair f) := by
+  intro f; unfold SubFloat.execPair; calm
+
 theorem calm_addHalf : ∀ f, Calm (AddHalf.exec f) := by
   intro f; unfold AddHalf.exec; calm
 
@@ -152,7 +193,7 @@ theorem calm_madInt : ∀ f, Calm (MadInt.exec f) := by
   intro f; unfold MadInt.exec; calm
 
 theorem calm_divInt : ∀ f, Calm (DivInt.exec f) := by
-  intro f; unfold DivInt.exec DivRem.exec DivRem.result; calm
+  intro f; unfold DivInt.exec DivRem.execEither DivRem.resultEither; calm
 
 theorem calm_remInt : ∀ f, Calm (RemInt.exec f) := by
   intro f; unfold RemInt.exec DivRem.execEither DivRem.resultEither; calm
@@ -162,11 +203,17 @@ theorem calm_absInt : ∀ f, Calm (AbsInt.exec f) := by
 theorem calm_neg : ∀ f, Calm (Neg.exec f) := by
   intro f; unfold Neg.exec LogicShift.Unary.exec; calm
 
+theorem calm_negFloat : ∀ f, Calm (NegFloat.exec f) := by
+  intro f; unfold NegFloat.exec; calm
+
 theorem calm_minInt : ∀ f, Calm (MinInt.exec f) := by
   intro f; unfold MinInt.exec MinMax.exec LogicShift.Binary.exec; calm
 
 theorem calm_maxInt : ∀ f, Calm (MaxInt.exec f) := by
   intro f; unfold MaxInt.exec MinMax.exec LogicShift.Binary.exec; calm
+
+theorem calm_maxFloat : ∀ f, Calm (MaxFloat.exec f) := by
+  intro f; unfold MaxFloat.exec MinMaxFloat.exec; calm
 theorem calm_popc : ∀ f, Calm (Popc.exec f) := by
   intro f; unfold Popc.exec; calm
 
@@ -274,14 +321,26 @@ theorem calm_fmaPair : ∀ f, Calm (Fma.execPair f) := by
 theorem calm_rcp : ∀ f, Calm (Rcp.exec f) := by
   intro f; unfold Rcp.exec; calm
 
+theorem calm_divFloat : ∀ f, Calm (DivFloat.exec f) := by
+  intro f; unfold DivFloat.exec; calm
+
+theorem calm_absFloat : ∀ f, Calm (AbsFloat.exec f) := by
+  intro f; unfold AbsFloat.exec; calm
+
 theorem calm_sqrt : ∀ f, Calm (Sqrt.exec f) := by
   intro f; unfold Sqrt.exec; calm
+
+theorem calm_rsqrt : ∀ f, Calm (Rsqrt.exec f) := by
+  intro f; unfold Rsqrt.exec; calm
 
 theorem calm_ex2 : ∀ f, Calm (Ex2.exec f) := by
   intro f; unfold Ex2.exec; calm
 
 theorem calm_mul : ∀ f, Calm (Mul.exec f) := by
   intro f; unfold Mul.exec; calm
+
+theorem calm_mulPair : ∀ f, Calm (Mul.execPair f) := by
+  intro f; unfold Mul.execPair; calm
 
 theorem calm_mulHalf : ∀ f, Calm (MulHalf.exec f) := by
   intro f; unfold MulHalf.exec; calm
@@ -372,6 +431,8 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .addMixed f => .of_calm (calm_addMixed f)
   | .addc f => .of_calm (calm_addc f)
   | .subc f => .of_calm (calm_subc f)
+  | .subFloat f => .of_calm (calm_subFloat f)
+  | .subFloatPair f => .of_calm (calm_subFloatPair f)
   | .sub f => .of_calm (calm_sub f)
   | .mulInt f => .of_calm (calm_mulInt f)
   | .madInt f => .of_calm (calm_madInt f)
@@ -379,8 +440,10 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .remInt f => .of_calm (calm_remInt f)
   | .absInt f => .of_calm (calm_absInt f)
   | .neg f => .of_calm (calm_neg f)
+  | .negFloat f => .of_calm (calm_negFloat f)
   | .minInt f => .of_calm (calm_minInt f)
   | .maxInt f => .of_calm (calm_maxInt f)
+  | .maxFloat f => .of_calm (calm_maxFloat f)
   | .popc f => .of_calm (calm_popc f)
   | .clz f => .of_calm (calm_clz f)
   | .bfe f => .of_calm (calm_bfe f)
@@ -417,9 +480,13 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .fma f => .of_calm (calm_fma f)
   | .fmaPair f => .of_calm (calm_fmaPair f)
   | .rcp f => .of_calm (calm_rcp f)
+  | .divFloat f => .of_calm (calm_divFloat f)
+  | .absFloat f => .of_calm (calm_absFloat f)
   | .sqrt f => .of_calm (calm_sqrt f)
+  | .rsqrt f => .of_calm (calm_rsqrt f)
   | .ex2 f => .of_calm (calm_ex2 f)
   | .mul f => .of_calm (calm_mul f)
+  | .mulPair f => .of_calm (calm_mulPair f)
   | .mulHalf f => .of_calm (calm_mulHalf f)
   | .shfl f => .of_calm (calm_shfl f)
   | .shflOld f => .of_calm (calm_shflOld f)

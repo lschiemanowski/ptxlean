@@ -1,0 +1,69 @@
+# Floating-point `sub` (9.7.3.4), the twin of floating-point `add` (9.7.3.3). It adds to
+# PTXLean/Instructions/Floats.lean, at its end, the difference a `sub` without a rounding
+# modifier rounds where the assembler fuses it with a product (`fusedDiff`).
+definition = PTXLean/Instructions/SubFloat.lean
+tests      = Tests/Instructions/SubFloat.lean Tests/Instructions/SubFloatVectors.lean
+probes     = scripts/probes/sub-float.py
+vectors    = scripts/probes/sub-float-vectors.py
+# Integer `sub` (9.7.1.2) has the examples of the probes `sub-f32` and `sub-float-and-integer`,
+# which said "not defined yet": `sub.f32` is accepted now, and `sub.f32.s32` invalid.
+corrects   = Tests/Instructions/Sub.lean
+# The instruction, and then each kind of form the header of SubFloat.lean says the random
+# programs have: each of the 35 forms; a guard with each type; a constant as a source, single
+# and double; registers of the bit-size type; a component of the vector register as
+# destination and as a source (`.f32`); one register as both sources. The pairs of a `mul`
+# and a `sub` that may be fused (`genMulSub`, also in focus) are among the lines without a
+# rounding modifier; a pattern of one line cannot tell them from the others.
+fuzz = ^\s*(@!?\S+ )?sub\.(r[nzmp]\.)?(ftz\.)?(sat\.)?f(32|64|32x2) %
+# Each of the 35 forms.
+fuzz = ^\s*(@!?\S+ )?sub\.f32 %
+fuzz = ^\s*(@!?\S+ )?sub\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?sub\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?sub\.ftz\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?sub\.rn\.f32 %
+fuzz = ^\s*(@!?\S+ )?sub\.rn\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?sub\.rn\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?sub\.rn\.ftz\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?sub\.rz\.f32 %
+fuzz = ^\s*(@!?\S+ )?sub\.rz\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?sub\.rz\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?sub\.rz\.ftz\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?sub\.rm\.f32 %
+fuzz = ^\s*(@!?\S+ )?sub\.rm\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?sub\.rm\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?sub\.rm\.ftz\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?sub\.rp\.f32 %
+fuzz = ^\s*(@!?\S+ )?sub\.rp\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?sub\.rp\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?sub\.rp\.ftz\.sat\.f32 %
+fuzz = ^\s*(@!?\S+ )?sub\.f64 %
+fuzz = ^\s*(@!?\S+ )?sub\.rn\.f64 %
+fuzz = ^\s*(@!?\S+ )?sub\.rz\.f64 %
+fuzz = ^\s*(@!?\S+ )?sub\.rm\.f64 %
+fuzz = ^\s*(@!?\S+ )?sub\.rp\.f64 %
+fuzz = ^\s*(@!?\S+ )?sub\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?sub\.ftz\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?sub\.rn\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?sub\.rn\.ftz\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?sub\.rz\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?sub\.rz\.ftz\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?sub\.rm\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?sub\.rm\.ftz\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?sub\.rp\.f32x2 %
+fuzz = ^\s*(@!?\S+ )?sub\.rp\.ftz\.f32x2 %
+# A guard with each type; constants; bit-size registers; components (.f32); one register
+# twice.
+fuzz = ^\s*@!?\S+ sub\.(r[nzmp]\.)?(ftz\.)?(sat\.)?f32 %
+fuzz = ^\s*@!?\S+ sub\.(r[nzmp]\.)?f64 %
+fuzz = ^\s*@!?\S+ sub\.(r[nzmp]\.)?(ftz\.)?f32x2 %
+fuzz = ^\s*(@!?\S+ )?sub\.(r[nzmp]\.)?(ftz\.)?(sat\.)?f32 %\S+, (\S+, )?0f
+fuzz = ^\s*(@!?\S+ )?sub\.(r[nzmp]\.)?(ftz\.)?(sat\.)?f32 %\S+, (\S+, )?0d
+fuzz = ^\s*(@!?\S+ )?sub\.(r[nzmp]\.)?f64 %\S+, (\S+, )?0d
+fuzz = ^\s*(@!?\S+ )?sub\.(r[nzmp]\.)?(ftz\.)?(sat\.)?f32 .*%b32
+fuzz = ^\s*(@!?\S+ )?sub\.(r[nzmp]\.)?f64 .*%b64
+fuzz = ^\s*sub\.(r[nzmp]\.)?(ftz\.)?f32 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?sub\.(r[nzmp]\.)?(ftz\.)?(sat\.)?f32 %\S+, (\S+, )?%v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?sub\.(r[nzmp]\.)?(ftz\.)?(sat\.)?f(32|64|32x2) %\S+, (?P<a>%\S+), (?P=a);
+focus      = subFloat
+focus      = mulSub
+device     = yes

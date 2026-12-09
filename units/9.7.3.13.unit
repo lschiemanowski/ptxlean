@@ -1,0 +1,55 @@
+# `rcp` (9.7.3.13), of the group "Floating point" (9.7.3), and one that finishes a pilot. It
+# adds nothing to what the group shares (PTXLean/Instructions/Floats.lean).
+# Tests/Instructions/RcpGpu.lean and its table Tests/Instructions/RcpVectors.lean, from before
+# the protocol, stay as they were; they are named here so that the gate evaluates them, and
+# the generator of the table, scripts/probes/rcp-vectors.py, so that the gate checks that a
+# rerun reproduces it. scripts/probes/rcp-exhaustive.c runs `rcp.approx` on every operand; it
+# is run by hand (minutes, and a program of C), not by the gate.
+# `rcp.approx.ftz.f64` is section 9.7.3.14, a unit of its own: it decodes as `unsupported`
+# and is not among the forms the sweep of 9.7.3.13 counts.
+definition = PTXLean/Instructions/Rcp.lean
+# The pilot's scripts/probes/rcp-exhaustive.c is changed by this unit (it now runs the module
+# as `ptxas -O0` assembles it, and prints the largest error and the NaNs); the scope gate lets a
+# unit change an existing file only if its manifest names it, and `probes` would have the gate
+# run it, so it is named here. It is not part of the definition.
+definition = scripts/probes/rcp-exhaustive.c
+tests      = Tests/Instructions/Rcp.lean Tests/Instructions/RcpResults.lean
+tests      = Tests/Instructions/RcpGpu.lean Tests/Instructions/RcpVectors.lean
+probes     = scripts/probes/rcp.py
+vectors    = scripts/probes/rcp-results.py scripts/probes/rcp-vectors.py
+# The instruction, and then each kind of form the header of Rcp.lean says the random
+# programs have: each of the 14 forms; a guard with each kind of form; a constant as the
+# source, `0f` and `0d` in single precision, `0d` in double; registers of the bit-size type;
+# a component of the vector register as destination (approximate and rounded) and as the
+# source (`.f32`).
+fuzz = ^\s*(@!?\S+ )?rcp\.(approx|r[nzmp])\.(ftz\.)?f(32|64) %
+# Each of the 14 forms.
+fuzz = ^\s*(@!?\S+ )?rcp\.approx\.f32 %
+fuzz = ^\s*(@!?\S+ )?rcp\.approx\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?rcp\.rn\.f32 %
+fuzz = ^\s*(@!?\S+ )?rcp\.rn\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?rcp\.rz\.f32 %
+fuzz = ^\s*(@!?\S+ )?rcp\.rz\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?rcp\.rm\.f32 %
+fuzz = ^\s*(@!?\S+ )?rcp\.rm\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?rcp\.rp\.f32 %
+fuzz = ^\s*(@!?\S+ )?rcp\.rp\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?rcp\.rn\.f64 %
+fuzz = ^\s*(@!?\S+ )?rcp\.rz\.f64 %
+fuzz = ^\s*(@!?\S+ )?rcp\.rm\.f64 %
+fuzz = ^\s*(@!?\S+ )?rcp\.rp\.f64 %
+# A guard with each kind of form; constants; bit-size registers; components (.f32).
+fuzz = ^\s*@!?\S+ rcp\.approx\.(ftz\.)?f32 %
+fuzz = ^\s*@!?\S+ rcp\.r[nzmp]\.(ftz\.)?f32 %
+fuzz = ^\s*@!?\S+ rcp\.r[nzmp]\.f64 %
+fuzz = ^\s*(@!?\S+ )?rcp\.approx\.(ftz\.)?f32 %\S+, 0f
+fuzz = ^\s*(@!?\S+ )?rcp\.r[nzmp]\.(ftz\.)?f32 %\S+, 0f
+fuzz = ^\s*(@!?\S+ )?rcp\.(approx|r[nzmp])\.(ftz\.)?f32 %\S+, 0d
+fuzz = ^\s*(@!?\S+ )?rcp\.r[nzmp]\.f64 %\S+, 0d
+fuzz = ^\s*(@!?\S+ )?rcp\.(approx|r[nzmp])\.(ftz\.)?f32 .*%b32
+fuzz = ^\s*(@!?\S+ )?rcp\.r[nzmp]\.f64 .*%b64
+fuzz = ^\s*rcp\.approx\.(ftz\.)?f32 %v\.[xyzw],
+fuzz = ^\s*rcp\.r[nzmp]\.(ftz\.)?f32 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?rcp\.(approx|r[nzmp])\.(ftz\.)?f32 %\S+, %v\.[xyzw]
+focus      = rcp
+device     = yes
