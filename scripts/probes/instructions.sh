@@ -662,6 +662,7 @@ probe ld-space-mismatch-param        err 'ld.global.u32 %r, [pbuf];'
 probe ld-address-bits-register       ok  'ld.global.u32 %r, [%bd];'
 probe ld-address-float-register      err 'ld.global.u32 %r, [%fd];'
 probe ld-address-32-bit              err 'ld.global.u32 %r, [%r2];'
+# DEVICE: D31, an address register of 16 or 8 bits
 probe ld-address-16-bit              ok  'ld.global.u32 %r, [%h];'
 # PART
 probe ld-constant-address            ok  'ld.local.u32 %r, [16];'
@@ -3415,6 +3416,7 @@ probe ld-param-entry-u64-d-pbuf-at-0 err 'ld.param::entry.u64 %d, pbuf[0];'
 probe ld-global-u32-r-at-f err 'ld.global.u32 %r, [%f];'
 probe ld-global-u32-r-at-p err 'ld.global.u32 %r, [%p];'
 probe ld-global-u32-r-at-v-x err 'ld.global.u32 %r, [%v.x];'
+# DEVICE: D31, an address register of 16 or 8 bits
 probe ld-global-u32-r-at-bh ok 'ld.global.u32 %r, [%bh];'
 probe ld-global-u32-r-at-q err 'ld.global.u32 %r, [%q];'
 probe ld-global-u32-r-at-minus4 err 'ld.global.u32 %r, [-4];'
@@ -3576,8 +3578,10 @@ probe ld-global-u32-r-g-at-minus1 ok 'ld.global.u32 %r, g[-1];'
 probe ld-global-u32-r-g-at-1-5 err 'ld.global.u32 %r, g[1.5];'
 probe ld-global-u32-r-k-at-1 err 'ld.global.u32 %r, k[1];'
 probe ld-global-u32-r-at-q-plus-4 err 'ld.global.u32 %r, [%q+4];'
+# DEVICE: D31, an address register of 16 or 8 bits
 probe ld-global-u32-r-at-h-plus-4 ok 'ld.global.u32 %r, [%h+4];'
 probe ld-global-u32-r-at-s err 'ld.global.u32 %r, [%s];'
+# DEVICE: D31, an address register of 16 or 8 bits
 probe ld-global-u32-r-at-b ok 'ld.global.u32 %r, [%b];'
 probe ld-param-entry-u64-d-at-pbuf-plus-4 ok 'ld.param::entry.u64 %d, [pbuf+4];'
 probe ld-param-entry-u32-r-at-pa err 'ld.param::entry.u32 %r, [pa];'
@@ -7726,11 +7730,17 @@ probe ld-local-v2-r32                          ok  'ld.local.v2.u32 %w, [%r2];'
 probe ld-global-v2-r32                         err 'ld.global.v2.u32 %w, [%r2];'
 # PART: a vector with `.shared::cluster`
 probe ld-shared-cluster-v2-r32                 ok  'ld.shared::cluster.v2.u32 %w, [%r2];'
+# DEVICE: D31, an address register of 16 or 8 bits
 probe ld-shared-u16                            ok  'ld.shared.u32 %r, [%h+8];'
+# DEVICE: D31, an address register of 16 or 8 bits
 probe ld-shared-s16                            ok  'ld.shared.u32 %r, [%sh];'
+# DEVICE: D31, an address register of 16 or 8 bits
 probe ld-shared-b16                            ok  'ld.shared.u32 %r, [%bh];'
+# DEVICE: D31, an address register of 16 or 8 bits
 probe ld-generic-u16                           ok  'ld.u32 %r, [%h];'
+# DEVICE: D31, an address register of 16 or 8 bits
 probe ld-const-u8                              ok  'ld.const.u32 %r, [%b+8];'
+# DEVICE: D31, an address register of 16 or 8 bits
 probe ld-generic-u8                            ok  'ld.u32 %r, [%b];'
 probe ld-shared-float-register                 err 'ld.shared.u32 %r, [%f];'
 probe ld-shared-b128-register                  err 'ld.shared.u32 %r, [%q];'

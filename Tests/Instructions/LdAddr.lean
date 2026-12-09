@@ -7,8 +7,9 @@ import Tests.Instructions.Common
 /-!
 # Checked examples for `ld` through an address register of less than 64 bits
 
-A register of 32, 16 or 8 bits holds an address that is extended with zeros (6.4.1;
-`PTXLean/Instructions/Address.lean`, which `ld` asks with `Parsed.getNarrow`). Here: the
+A register of 32 bits holds an address that is extended with zeros (6.4.1;
+`PTXLean/Instructions/Address.lean`, which `ld` asks with `Parsed.getNarrow`); one of 16 or
+8 bits is refused (`docs/deviations.md`, D31). Here: the
 kernels of `scripts/probes/ld-addr.py` whose names begin with `model:`, run by the model.
 What the decoder says of these forms is in `Tests/Instructions/Ld.lean`.
 -/
@@ -174,25 +175,16 @@ example : run [ins "mov" ["u64"] [r "%a", r "s"],
         some 0x01020304, some 0x05060708, some 0xa29b948d867f7871, some 0xdad3ccc5beb7b0a9,
         some buf]) := by decide +kernel
 
--- model: 16 bits: a `.u16` register with the address of `s`, and a `.s16` register with
--- the address of `hi`, whose top bit is set: extended with zeros, it is `hi`
-example : run [ins "mov" ["u64"] [r "%a", r "s"], ins "st" ["shared", "u64"] [at' "%a" 8, n 77],
-      ins "st" ["shared", "u64"] [at' "%a", n 66], ins "st" ["shared", "u64"] [at' "%a" 16, n 55],
-      ins "mov" ["u32"] [r "%r1", r "s"],
-      ins "cvt" ["u16", "u32"] [r "%h", r "%r1"], ins "ld" ["shared", "u64"] [r "%x", at' "%h" 8],
-      ins "ld" ["shared", "u64"] [r "%y", at' "%h"], ins "ld" ["shared", "u64"] [r "%z", at' "%h" 16],
-      ins "mov" ["u64"] [r "%e", r "pad"], ins "mov" ["u64"] [r "%b", r "hi"],
-      ins "st" ["shared", "u64"] [at' "%b", n 88], ins "mov" ["u32"] [r "%r2", r "hi"],
-      ins "cvt" ["u16", "u32"] [r "%hs", r "%r2"], ins "ld" ["shared", "u64"] [r "%t", at' "%hs"]]
-    = some (.inr [some 77, some 66, some 55, some 88, some 0x400, some 0x8440, some 0x440, none,
-        none, none, some buf]) := by decide +kernel
-
--- model: 8 bits: a `.u8` register with the address `c+8`
-example : run [ins "mov" ["u32"] [r "%r1", r "c"], ins "add" ["u32"] [r "%r1", r "%r1", n 8],
-      ins "cvt" ["u8", "u32"] [r "%c", r "%r1"], ins "ld" ["const", "u64"] [r "%x", at' "%c"],
-      ins "ld" ["const", "u64"] [r "%y", at' "%c" 8], ins "mov" ["u64"] [r "%a", r "c"]]
-    = some (.inr [some 0x6a635c554e474039, some 0xa29b948d867f7871, none, none, some 0, none,
-        none, none, none, none, some buf]) := by decide +kernel
+-- device: 16 bits, refused (D31), and device: 8 bits, refused (D31): the probe runs these
+-- kernels on the device, where they agree with the text; the model refuses a register of
+-- 16 or 8 bits, as the device does not do what the text says with an offset beyond those
+-- bits or a register written by a wider operation (`docs/deviations.md`, D31). The module
+-- is not linked.
+example : (run [ins "mov" ["u32"] [r "%r1", r "s"], ins "cvt" ["u16", "u32"] [r "%h", r "%r1"],
+      ins "ld" ["shared", "u64"] [r "%x", at' "%h" 8]]).isNone = true := by decide +kernel
+example : (run [ins "mov" ["u32"] [r "%r1", r "c"], ins "add" ["u32"] [r "%r1", r "%r1", n 8],
+      ins "cvt" ["u8", "u32"] [r "%c", r "%r1"], ins "ld" ["const", "u64"] [r "%x", at' "%c"]]).isNone
+    = true := by decide +kernel
 
 -- model: guards: `%buf` is not zero
 example : run [ins "mov" ["u64"] [r "%a", r "s"], ins "st" ["shared", "u64"] [at' "%a", n 5],

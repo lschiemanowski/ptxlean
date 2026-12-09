@@ -95,9 +95,9 @@ example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.ident 
 --   `ptxas` rejects one of 32 bits with global memory under 64-bit addressing
 example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.ident "%r2")]])
     = .invalid := by decide +kernel
--- ld-address-16-bit: extended with zeros
+-- ld-address-16-bit: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "ld" ["global", "u32"] [r "%r", .brackets [.atom (.ident "%h")]])
-    = .accepted := by decide +kernel
+    = .undefined := by decide +kernel
 -- ld-constant-address: PART
 example : verdict (ins "ld" ["local", "u32"] [r "%r", .brackets [.atom (.imm (.int 16))]])
     = .undefined := by decide +kernel
@@ -626,9 +626,9 @@ example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.
 -- ld-global-u32-r-at-v-x
 example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%v" (some 0))]])
     = .invalid := by decide +kernel
--- ld-global-u32-r-at-bh
+-- ld-global-u32-r-at-bh: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%bh")]])
-    = .accepted := by decide +kernel
+    = .undefined := by decide +kernel
 -- ld-global-u32-r-at-q
 example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%q")]])
     = .invalid := by decide +kernel
@@ -953,15 +953,15 @@ example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .index (.ide
 -- ld-global-u32-r-at-q-plus-4
 example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.sum "%q" (.int 4))]])
     = .invalid := by decide +kernel
--- ld-global-u32-r-at-h-plus-4
+-- ld-global-u32-r-at-h-plus-4: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.sum "%h" (.int 4))]])
-    = .accepted := by decide +kernel
+    = .undefined := by decide +kernel
 -- ld-global-u32-r-at-s: `ptxas` rejects a 32-bit address register with global memory
 example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%s")]])
     = .invalid := by decide +kernel
--- ld-global-u32-r-at-b
+-- ld-global-u32-r-at-b: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "ld" ["global", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "%b")]])
-    = .accepted := by decide +kernel
+    = .undefined := by decide +kernel
 -- ld-param-entry-u64-d-at-pbuf-plus-4
 example : verdict (ins "ld" ["param::entry", "u64"] [.atom (.ident "%d"), .brackets [.atom (.sum "pbuf" (.int 4))]])
     = .accepted := by decide +kernel
@@ -1040,24 +1040,24 @@ example : verdict (ins "ld" ["global", "v2", "u32"] [r "%w", .brackets [.atom (.
 -- ld-shared-cluster-v2-r32: PART: a vector with `.shared::cluster`
 example : verdict (ins "ld" ["shared::cluster", "v2", "u32"] [r "%w", .brackets [.atom (.ident "%r2")]])
     = .undefined := by decide +kernel
--- ld-shared-u16
+-- ld-shared-u16: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "ld" ["shared", "u32"] [r "%r", .brackets [.atom (.sum "%h" (.int 8))]])
-    = .accepted := by decide +kernel
--- ld-shared-s16
+    = .undefined := by decide +kernel
+-- ld-shared-s16: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "ld" ["shared", "u32"] [r "%r", .brackets [.atom (.ident "%sh")]])
-    = .accepted := by decide +kernel
--- ld-shared-b16
+    = .undefined := by decide +kernel
+-- ld-shared-b16: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "ld" ["shared", "u32"] [r "%r", .brackets [.atom (.ident "%bh")]])
-    = .accepted := by decide +kernel
--- ld-generic-u16
+    = .undefined := by decide +kernel
+-- ld-generic-u16: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "ld" ["u32"] [r "%r", .brackets [.atom (.ident "%h")]])
-    = .accepted := by decide +kernel
--- ld-const-u8
+    = .undefined := by decide +kernel
+-- ld-const-u8: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "ld" ["const", "u32"] [r "%r", .brackets [.atom (.sum "%b" (.int 8))]])
-    = .accepted := by decide +kernel
--- ld-generic-u8
+    = .undefined := by decide +kernel
+-- ld-generic-u8: DEVICE: D31, an address register of 16 or 8 bits
 example : verdict (ins "ld" ["u32"] [r "%r", .brackets [.atom (.ident "%b")]])
-    = .accepted := by decide +kernel
+    = .undefined := by decide +kernel
 -- ld-shared-float-register
 example : verdict (ins "ld" ["shared", "u32"] [r "%r", .brackets [.atom (.ident "%f")]])
     = .invalid := by decide +kernel

@@ -1171,6 +1171,45 @@ with the device before the form is defined.
   in a register is not affected. `st` is not changed by this unit; it is for the unit of
   `st` to do the same.
 
+### D31. An address register of 16 or 8 bits
+
+- **Spec.** "[reg+immOff]: a sum of register reg containing a byte address plus a constant
+  integer byte offset (signed, 32-bit)"; "Addresses are zero-extended to the specified
+  width as needed" (6.4.1). So the address in `[%h+66568]` with a `.u16` register holding 0
+  is `0x10408`, and `[%c]` with a `.u8` register that `cvt.u8.u32` wrote from `0x408` is
+  the address 8.
+- **Observed** (2026-12-09, RTX 5090, CUDA 13.2, `ptxas -O0`), with `ld.shared.u64` after
+  a store of 77 to `s+8`, at `0x408` (`scripts/probes/ld-addr.py`, the four kernels named
+  `device: D31, ...`), two faults:
+  1. `ptxas` keeps only as many bits of the offset as the register has: `[%c+1032]` with a
+     `.u8` register of 0 assembles to `IADD R0, R0, 0x8` and reads the address 8, not
+     `s+8`; `[%h+66568]` with a `.u16` register of 0 assembles to `IADD R0, R0, 0x408` and
+     reads `s+8` (77), where the text has `0x10408`, past the shared memory.
+  2. The address is the whole machine register, not the narrow value: `cvt.u8.u32 %c` of
+     `0x408` assembles to `MOV R0, R0` with no mask, and `[%c]` reads `s+8` (77), where
+     the text has the address 8; `cvt.u16.u32 %h` of `0x10408` likewise, and `[%h]`
+     reads at `0x10408`: the launch fails.
+  Four cases, all four as described. A register whose value fits its width and an offset
+  that fits it agree with the text: the probe's kernels `device: 16 bits, refused (D31)`
+  (a `.u16` and a `.s16` register with offsets 0, 8, 16, the `.s16` one with its top bit
+  set) and `device: 8 bits, refused (D31)` (a `.u8` register with offsets 0 and 8) pass.
+  A register of 32 bits has neither fault: an offset with bits above 8 and above 16
+  (`[%r1+74504]`, `IADD R0, R0, 0x12308`), a register that `cvt.u32.u64` cut from a value
+  with high bits, and one that an `add.u32` wrapped, each read `s+8` (the kernels
+  `device: 32 bits, ...`).
+- **Reading.** The assembler computes the address in a machine register of 32 bits, adds
+  the offset cut to the width of the PTX register, and does not clear the bits above that
+  width, which an earlier instruction may have left there.
+- **Not checked.** Other state spaces than `.shared`; registers written by other
+  instructions than `cvt` and `mov`.
+- **Reproduce.** `scripts/probes/ld-addr.py`; the disassembly with `cuobjdump -sass` of the
+  kernels.
+- **Core.** Nothing in the core. Every address register of 16 or 8 bits is not defined
+  (`unsupported`) in `ld`, by the decoder (`Parsed.getNarrow` takes 32 bits only): whether
+  the machine register holds more than the value depends on how it was written, which the
+  decoder does not see. A register of 32 bits stays defined. The unit of `st` adds its store
+  cases here.
+
 ## 2. The assembler does not do what the spec says
 
 | | Spec | `ptxas` | Core | Reproduce |

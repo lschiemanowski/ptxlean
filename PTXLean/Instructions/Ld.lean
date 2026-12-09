@@ -10,7 +10,7 @@ address register of less than 64 bits (`Instructions/Address.lean`).
 
 | Defined | Not defined (decodes as `unsupported`) |
 |---|---|
-| `ld{.weak}{.ss}.type d, [a]` for the fifteen types of the spec, in every state space or with a generic address; `a` a variable, or a register of 64, 32, 16 or 8 bits, extended with zeros, with an optional offset; `ld.param` of a variable; `ld.shared::cluster` of a scalar; the same with `.v2` or `.v4` for a vector of at most 128 bits, `d` a vector register or a list of registers in braces | the synchronizations `.volatile`, `.relaxed`, `.acquire` and `.mmio`, with their scopes; the cache operators, the eviction priorities, the prefetch sizes, `.L2::cache_hint` and a cache policy; the loads of 256 bits (`.v8` with a 32-bit type, `.v4` with a 64-bit type); a component of a vector register as destination (A10); a signed type of less than 64 bits into a 128-bit register (D3); a 128-bit register in a list (D7); a vector with `.shared::cluster`; `.param::func`; `ld.param` through a register; a constant address, an array element (`Instructions/Address.lean`); `.proxy::readonly`; 32-bit addressing |
+| `ld{.weak}{.ss}.type d, [a]` for the fifteen types of the spec, in every state space or with a generic address; `a` a variable, or a register of 64 or 32 bits, extended with zeros, with an optional offset; `ld.param` of a variable; `ld.shared::cluster` of a scalar; the same with `.v2` or `.v4` for a vector of at most 128 bits, `d` a vector register or a list of registers in braces | the synchronizations `.volatile`, `.relaxed`, `.acquire` and `.mmio`, with their scopes; the cache operators, the eviction priorities, the prefetch sizes, `.L2::cache_hint` and a cache policy; the loads of 256 bits (`.v8` with a 32-bit type, `.v4` with a 64-bit type); a component of a vector register as destination (A10); a signed type of less than 64 bits into a 128-bit register (D3); a 128-bit register in a list (D7); a vector with `.shared::cluster`; `.param::func`; `ld.param` through a register; an address register of 16 or 8 bits (D31); a constant address, an array element (`Instructions/Address.lean`); `.proxy::readonly`; 32-bit addressing |
 
 Invalid, though PTX: `.unified` on the address, which the decoder does not know
 (`Instructions/Address.lean`). That is the scope of the core, whose operand has no place
@@ -19,7 +19,7 @@ by its decision log), and not a claim about PTX. `.proxy::readonly` (PTX 9.4) is
 state space than `.global`, or with any other qualifier, it is invalid ("may only be used
 with global state space or with generic addressing").
 
-**An address register of less than 64 bits** (6.4.1). Its value is extended with zeros, the
+**An address register of 32 bits** (6.4.1). Its value is extended with zeros, the
 offset is added, and the space the instruction names cuts the sum to the width of an
 address of the space (`Addr.eval`, `Windows.route`); `ld` asks for it with
 `Parsed.getNarrow`. Follows `ptxas` where it is narrower than the text: a register of 32
@@ -27,27 +27,34 @@ bits with `.global` or with a generic address is invalid under 64-bit addressing
 target: `ptxas` warns "Program uses 32-bit address ... which is conflicting with
 .address_size 64" and then fails with "32-Bit ABI (--machine 32 or 32-Bit addressing) is
 not supported on sm_90 or higher architectures" for `sm_120`, and with "32-Bit compilation
-is no longer supported" for `sm_80` and `sm_75` (`scripts/probes/ld-addr.py`). `ptxas` takes
-one of 16 or 8 bits there; it is defined, from the spec only: such a register holds less
-than `2^16`, so the address is at most that plus the offset, where the test device has
-nothing; a load from global memory and through a generic address with a 16-bit and with an
-8-bit register holding 64 makes the launch fail (`scripts/probes/ld-addr.py`, observed).
-`ld.param` through a narrow register is not defined, as through a 64-bit one.
+is no longer supported" for `sm_80` and `sm_75` (`scripts/probes/ld-addr.py`). `ld.param`
+through a narrow register is not defined, as through a 64-bit one.
+
+**A register of 16 or 8 bits is not defined** (`unsupported`, `Parsed.getNarrow`), in
+every state space: the device does not do what 6.4.1 says (`docs/deviations.md`, D31).
+`ptxas` keeps only that many bits of the offset (`[%c+1032]` with a `.u8` register adds
+8), and the address is the whole machine register, not the narrow value (after
+`cvt.u8.u32 %c` of `0x408`, `[%c]` reads at `0x408`). Whether the machine register holds
+more than the value depends on how it was written, which the decoder does not see. The
+probe keeps the cases that agree with the text (a register whose value fits and an offset
+that fits), as checks of the device, though the form is refused; a load from global memory
+and through a generic address with a 16-bit and with an 8-bit register holding 64 makes the
+launch fail (observed).
 
 Checked on an RTX 5090 (`scripts/probes/ld-addr.py`; the kernels named `model:` run in the
 model too, in `Tests/Instructions/LdAddr.lean`): `.shared`, `.shared::cta`,
 `.shared::cluster` (a launch without a cluster), `.local` and `.const`, each with a `.u32`,
 a `.s32` and a `.b32` register, through `[r]`, `[r+8]`, `[r+-4]` and with a sum that
-carries out of 32 bits; `ld.shared.v4.u32`, `ld.local.v2.u32` and `ld.const.v2.u64`; a
-`.u16` and a `.s16` register in `.shared`, the `.s16` one with its top bit set; a `.u8`
-register in `.const`; the lines `nvcc` writes for a `.shared` array, `mov.b32 %r19, s`,
+carries out of 32 bits; an offset with bits above 8 and above 16, and a register that
+`cvt.u32.u64` cut from a value with high bits or a wrapping `add.u32` wrote (neither fault
+of D31 applies); `ld.shared.v4.u32`, `ld.local.v2.u32` and `ld.const.v2.u64`; the lines
+`nvcc` writes for a `.shared` array, `mov.b32 %r19, s`,
 arithmetic, `ld.shared.b32 %r22, [%r20]`, with the store before it through the 64-bit
 address (as written, `st.shared.b32 [%r20], %r21`, on the device only: `st` takes no
 narrow register yet); and a guard that holds and one that does not. The random programs
 load through `%maw`, filled by `mov` of a 32-bit type or by `cvt.u32.u64` (`genAddr32`).
-Not run on the device: a register of 16 or 8 bits with global memory or a generic address
-at an address where there is memory (above), and `.shared::cluster` through a 32-bit
-register from the shared memory of another CTA.
+Not run on the device: `.shared::cluster` through a 32-bit register from the shared memory
+of another CTA.
 
 The destination register may be wider than the type: the value is extended, with the
 sign for a signed integer type and with zeros otherwise (9.4.1, Table 27).
@@ -135,6 +142,7 @@ Not defined because the toolchain does not do what the spec says (`docs/deviatio
 * D7: a vector load into a list with a `.b128` register. The device writes the first
   element into both halves of the first register, and the second register does not get
   the second element.
+* D31: an address register of 16 or 8 bits (above);
 * D29: `ld.shared::cluster` from an address formed from the name of a variable that leaves
   the shared memory of the CTA. By the text it is the shared memory of another CTA of the
   cluster; on the device the launch fails (error 715, "an illegal instruction was

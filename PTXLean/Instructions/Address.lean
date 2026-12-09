@@ -12,42 +12,48 @@ stands for its place in the state space it is declared in, which the kernel know
 register holds a byte address: a generic one if the instruction names no state space,
 otherwise an offset in the space it names. Offsets are added modulo `2^64`.
 
-**An address register of less than 64 bits, for an instruction to opt into.** "Addresses
-are zero-extended to the specified width as needed, and truncated if the register width
-exceeds the state space address width for the target architecture" (6.4.1). A register of
-32, 16 or 8 bits is parsed: `Parsed.bits` is its width, and `Parsed.narrow?` the address
-(`Addr.narrow`), which `Addr.eval` reads extended with zeros to 64 bits; the offset is added modulo `2^64`,
-and where the instruction names a space other than global memory the memory cuts the sum to
-the width of an address of the space (`Windows.route`). `Parsed.get` refuses such a
-register, as before (`unsupported`, "an address register that is not 64 bits wide"); an
-instruction that defines it asks with `Parsed.getNarrow` instead. `ld` does (unit
-9.7.10.8); the other instructions that use this file do not yet.
+**An address register of 32 bits, for an instruction to opt into.** "Addresses are
+zero-extended to the specified width as needed, and truncated if the register width exceeds
+the state space address width for the target architecture" (6.4.1). A register of 32, 16
+or 8 bits is parsed: `Parsed.bits` is its width, and `Parsed.narrow?` the address
+(`Addr.narrow`), which `Addr.eval` reads extended with zeros to 64 bits; the offset is
+added modulo `2^64`, and where the instruction names a space other than global memory the
+memory cuts the sum to the width of an address of the space (`Windows.route`). `Parsed.get`
+refuses all of them, as before (`unsupported`, "an address register that is not 64 bits
+wide"); an instruction that defines the register of 32 bits asks with `Parsed.getNarrow`
+instead, which takes 32 bits and refuses 16 and 8 for every instruction: the device does
+not do what 6.4.1 says with them (`docs/deviations.md`, D31: `ptxas` keeps only that many
+bits of the offset, and the address is the whole machine register, also where an earlier
+`cvt` left bits above the narrow value). So an instruction that opts in has nothing to add
+for 16 and 8 bits. `ld` opts in (unit 9.7.10.8); the other instructions that use this file
+do not yet.
 
 What a later unit checks before it opts in, for its own instruction, since `ptxas` differs
 between them: which widths `ptxas` takes with each state space and with a generic address
 (`Parsed.wide` is the rule of `ld`: no register of 32 bits with global memory or a generic
 address under 64-bit addressing, "Program uses 32-bit address ... which is conflicting with
 .address_size 64"; `ptxas` takes 16 and 8 bits there for `ld`, `st`, `atom` and
-`mbarrier`, takes 32 bits for the global source of `cp.async` and `cp.async.bulk` and the generic
-address of `cp.async.mbarrier.arrive`, rejects 16 and 8 bits for the latter, and rejects every
-narrower register for `discard`: the observations of `scripts/probes/ld-addr.py`); and what
-the device does with it, as `scripts/probes/ld-addr.py` shows for `ld`. On an RTX 5090, with
-registers of `.u32`, `.s32`, `.b32`, `.u16`, `.s16` and `.u8` that a `mov` of 32 bits
-filled, a load naming `.shared`, `.shared::cta`, `.shared::cluster`, `.local` or `.const`
-reads the variable; a `.s16` register whose top bit is set is extended with zeros, not with
-the sign; a sum that carries out of 32 bits wraps there, which the width of the space (32
-bits on this device) gives either way; and one that carries out of 16 bits does not wrap
-there: `[h+1032]` with `h = 0xfff8` is past the shared memory, and the launch fails.
+`mbarrier`, takes 32 bits for the global source of `cp.async` and `cp.async.bulk` and the
+generic address of `cp.async.mbarrier.arrive`, rejects 16 and 8 bits for the latter, and
+rejects every narrower register for `discard`: the observations of
+`scripts/probes/ld-addr.py`); and what the device does with it, as
+`scripts/probes/ld-addr.py` shows for `ld`. On an RTX 5090, with registers of `.u32`,
+`.s32` and `.b32` that a `mov` of 32 bits filled, a load naming `.shared`, `.shared::cta`,
+`.shared::cluster`, `.local` or `.const` reads the variable; a sum that carries out of 32
+bits wraps there, which the width of the space (32 bits on this device) gives either way;
+an offset with bits above 8 and 16 is added whole, and a register that `cvt.u32.u64` or a
+wrapping `add.u32` wrote is the value.
 
 Not defined: a constant address, which goes with `.local` only, as `ptxas` has it; an
 array element `var[i]` (6.4.2), with an integer or a register as index, also of a variable
 that is not an array, which `ptxas` rejects (`pbuf[0]` of a scalar `pbuf`): a variable
-reference carries no type, so the decoder does not see whether the variable is an array; a register of less
-than 64 bits, for an instruction that does not ask for it; and 32-bit addressing. A
-register of more than 64 bits is not an address ("128-bit addresses are not supported").
-An operand that is not defined does not hide an instruction that is not PTX: `Addr.of` says what the operand names (`Parsed.target`), the
-instruction tests with that everything that makes it invalid, and asks for the address
-last (`Parsed.get`).
+reference carries no type, so the decoder does not see whether the variable is an
+array; a register of 32 bits, for an instruction that does not ask for it; a register of
+16 or 8 bits (D31); and 32-bit addressing. A register of more than 64 bits is not an
+address ("128-bit addresses are not supported"). An operand that is not defined does not
+hide an instruction that is not PTX: `Addr.of` says what the operand names
+(`Parsed.target`), the instruction tests with that everything that makes it invalid, and
+asks for the address last (`Parsed.get`).
 
 The state space of the instruction must match that of a variable it names (6.4.1; a
 static error in `ptxas`). An instruction without a state space takes a `.global`,
@@ -143,13 +149,16 @@ def Parsed.get (p : Parsed) : Except DecodeError Addr :=
   | some a => .ok a
   | none   => unsupported p.why
 
-/-- The address, a register of less than 64 bits too, extended with zeros: for an
-instruction that defines such a register (`ld`), after it has refused what `ptxas`
-refuses of it (`wide`). -/
+/-- The address, a register of 32 bits too, extended with zeros: for an instruction that
+defines such a register (`ld`), after it has refused what `ptxas` refuses of it (`wide`).
+A register of 16 or 8 bits is not defined: the device does not do what 6.4.1 says
+(`docs/deviations.md`, D31). -/
 def Parsed.getNarrow (p : Parsed) : Except DecodeError Addr :=
   match p.addr?, p.narrow? with
   | some a, _      => .ok a
-  | none,   some a => .ok a
+  | none,   some a =>
+    if p.bits == 32 then .ok a
+    else unsupported "an address register of 16 or 8 bits: ptxas keeps only that many bits of the offset, and the device takes the whole machine register (D31)"
   | none,   none   => unsupported p.why
 
 /-- The operand names a variable. -/
@@ -172,7 +181,8 @@ def Parsed.goesWith (space : Option StateSpace) (p : Parsed) : Bool :=
 `ld`: not a register of 32 bits with global memory or a generic address. The spec extends it
 with zeros; `ptxas` says "Program uses 32-bit address ... which is conflicting with
 .address_size 64" and fails ("32-Bit ABI ... is not supported on sm_90 or higher
-architectures"). It takes a register of 16 or 8 bits there. -/
+architectures"). It takes a register of 16 or 8 bits there, which `getNarrow` refuses
+(D31). -/
 def Parsed.wide (space : Option StateSpace) (p : Parsed) : Bool :=
   !(p.bits == 32 && (space == none || space == some .global))
 

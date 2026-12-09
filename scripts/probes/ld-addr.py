@@ -28,10 +28,19 @@ variable is written through its 64-bit address before it is read through a narro
   through `[r+8]`, `[r+-4]`, `[r]`, and `[r+2147483632]` where the sum carries out of 32 bits;
 * *vectors*: `ld.shared.v4.u32`, `ld.local.v2.u32` and `ld.const.v2.u64` through a 32-bit
   register with an offset;
-* *a register of 16 bits*: a `.u16` register with the address of `s`, plain and with
-  offsets; a `.s16` register with the address of `hi`, whose top bit is set: extended with
-  zeros it is `hi`, sign-extended it is not;
-* *a register of 8 bits*: a `.u8` register with an address of `c`;
+* *32 bits against the faults of D31*: an offset with bits above 8 and above 16, a register
+  that `cvt.u32.u64` cut from a value with high bits, and one a wrapping `add.u32` wrote,
+  each reading `s+8` (`device:`);
+* *D31* (`docs/deviations.md`), as recorded, `device:`: with an 8-bit register of 0 the
+  offset 1032 is cut to 8 bits (`IADD R0, R0, 0x8`) and the load does not read `s+8`; with a
+  16-bit register of 0 the offset 66568 is cut to 16 bits (`IADD R0, R0, 0x408`) and the
+  load reads `s+8`, where the text has `0x10408`; `cvt.u8.u32` of `0x408` leaves the
+  machine register as it is (`MOV R0, R0`) and `[%c]` reads `s+8`, where the text has 8;
+  `cvt.u16.u32` of `0x10408` likewise, and the launch fails. The model refuses every
+  register of 16 or 8 bits; the cases where the value and the offset fit agree with the
+  text and are kept as checks of the device (`device: 16 bits, refused (D31)`: a `.u16`
+  and a `.s16` register with the address of `s` and of `hi`, whose top bit is set, offsets
+  0, 8, 16; `device: 8 bits, refused (D31)`: a `.u8` register with an address of `c`);
 * a guard that holds and one that does not;
 * *the assembler*: `ld.global.u32` and `ld.u32` through a 32-bit register are rejected
   under 64-bit addressing for `sm_120`, `sm_80` and `sm_75`, with the warning "Program uses
@@ -226,6 +235,57 @@ def narrow_check(v):
             ("a .s16 register holding it is extended with zeros: [hs] reads hi", v[3] == 88)]
 
 
+# D31: what the device does with a register of 16 or 8 bits, against 6.4.1. Each kernel first
+# stores 77 to s+8 (at 0x408 on this device) and then loads through the narrow register;
+# `%x` is what the load gives, `failed` where the launch fails.
+PUT = " mov.u64 %a, s;\n st.shared.u64 [%a+8], 77;\n"
+D31 = {
+    # (1) `ptxas` keeps only the low 8 (16) bits of the offset. A clean register of 0, as
+    # `cvt` of 0 writes it: by the text `[c+1032]` is 0x408, s+8; the device adds 0x08.
+    "device: D31, an 8-bit register and an offset with bits above 8":
+        (PUT + " mov.u32 %r1, 0;\n cvt.u8.u32 %c, %r1;\n ld.shared.u64 %x, [%c+1032];\n",
+         lambda v: v != "failed" and v[0] != 77),
+    # By the text `[h+66568]` is 0x10408, past the shared memory; the device adds 0x408.
+    "device: D31, a 16-bit register and an offset with bits above 16":
+        (PUT + " mov.u32 %r1, 0;\n cvt.u16.u32 %h, %r1;\n ld.shared.u64 %x, [%h+66568];\n",
+         lambda v: v != "failed" and v[0] == 77),
+    # (2) The address is the whole machine register. `cvt.u8.u32` of 0x408 is 8 by the text
+    # (the address 8); the device reads at 0x408, s+8.
+    "device: D31, an 8-bit register written by cvt from a wider value":
+        (PUT + " mov.u32 %r1, 0x408;\n cvt.u8.u32 %c, %r1;\n ld.shared.u64 %x, [%c];\n",
+         lambda v: v != "failed" and v[0] == 77),
+    # `cvt.u16.u32` of 0x10408 is 0x408 by the text, s+8; the device takes 0x10408 and the
+    # launch fails.
+    "device: D31, a 16-bit register written by cvt from a wider value":
+        (PUT + " mov.u32 %r1, 0x10408;\n cvt.u16.u32 %h, %r1;\n ld.shared.u64 %x, [%h];\n",
+         lambda v: v == "failed"),
+}
+# Neither fault with a register of 32 bits: offsets with bits above 8 and above 16, a value
+# that `cvt.u32.u64` cut from 64 bits with high bits set, and one an `add.u32` wrapped. Each
+# reads s+8.
+WIDE32 = {
+    "device: 32 bits, offsets with bits above 8 and 16":
+        (PUT + " mov.u32 %r1, s;\n sub.u32 %r1, %r1, 0x12300;\n ld.shared.u64 %x, [%r1+74504];\n",
+         lambda v: v != "failed" and v[0] == 77),
+    "device: 32 bits, written by cvt.u32.u64 of a value with high bits":
+        (PUT + " mov.u64 %b, s;\n add.u64 %b, %b, 0xabcd000000000008;\n cvt.u32.u64 %r1, %b;\n"
+               " ld.shared.u64 %x, [%r1];\n",
+         lambda v: v != "failed" and v[0] == 77),
+    "device: 32 bits, written by an add.u32 that wraps":
+        (PUT + " mov.u32 %r1, s;\n add.u32 %r1, %r1, 0xffffff08;\n add.u32 %r1, %r1, 0x100;\n"
+               " ld.shared.u64 %x, [%r1];\n",
+         lambda v: v != "failed" and v[0] == 77),
+}
+
+
+def d31_check(test):
+    return lambda v: [(f"as recorded on 2026-12-09", test(v))]
+
+
+for _k in D31: D31[_k] = (D31[_k][0], d31_check(D31[_k][1]))
+for _k in WIDE32: WIDE32[_k] = (WIDE32[_k][0], d31_check(WIDE32[_k][1]))
+
+
 # A sum that carries out of 16 bits: 0xfff8 + 1032 is 0x10400 extended with zeros, past the
 # shared memory of the kernel, and 0x400, the address of `s`, if cut to 16 bits.
 CARRY16 = (" mov.u64 %a, s;\n st.shared.u64 [%a], 66;\n mov.u16 %h, 0xfff8;\n ld.shared.u64 %x, [%h+1032];\n")
@@ -315,9 +375,13 @@ for space, var, store in SPACES:
                                                               ["%x", "%y", "%z", "%t", "%a"],
                                                               space_check(space, var, store, rty), None)
 TESTS["model: vectors"] = (VECTORS, VECTOR_REGS, vectors_check, None)
-TESTS["model: 16 bits"] = (NARROW, NARROW_REGS, narrow_check, None)
+TESTS["device: 16 bits, refused (D31)"] = (NARROW, NARROW_REGS, narrow_check, None)
 TESTS["observed: a sum that carries out of 16 bits"] = (CARRY16, X, None, carry16_observe)
-TESTS["model: 8 bits"] = (BYTE, ["%x", "%y", "%a"], byte_check, None)
+TESTS["device: 8 bits, refused (D31)"] = (BYTE, ["%x", "%y", "%a"], byte_check, None)
+for name, (body, check) in D31.items():
+    TESTS[name] = (body, ["%x"], check, None)
+for name, (body, check) in WIDE32.items():
+    TESTS[name] = (body, ["%x"], check, None)
 TESTS["model: guards"] = (GUARDS, ["%x", "%y"], guards_check, None)
 TESTS["observed: ld.param through a 32-bit register"] = (PARAM, ["%x", "%buf"], None, param_observe)
 TESTS["observed: ld.global through a 16-bit register"] = (GLOBAL16, X, None, value_observe("ld.global.u64 from [%h] with %h = 64"))
@@ -400,6 +464,12 @@ def main():
         got = run(name)
         if "--record" in sys.argv:
             print(f"{name}: {got if isinstance(got, str) else [hex(x) for x in got[:12]]}")
+        if isinstance(got, str) and got == "failed" and (name in D31 or name in WIDE32):
+            got_ = got
+            for what, ok in check(got_):
+                print(("ok    " if ok else "FAIL  ") + f"{name}: {'the launch fails; ' if got_ == 'failed' else ''}{what}")
+                fail |= not ok
+            continue
         if isinstance(got, str):
             if check is None:
                 print(f"ok    {name}: {got} (an observation, not a check)"); continue
