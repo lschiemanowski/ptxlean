@@ -63,12 +63,14 @@ run in one data-parallel kernel: thread `i` converts the `i`-th operand of every
 
 The forms the inference engine uses are run denser (`DENSE`): `cvt.rn.f32.{s8,u8,s32,u32}`,
 `cvt.rzi.s32.f32`, `cvt.rni.s32.f32`, `cvt.f32.f16`, `cvt.rn.f16.f32`, `cvt.f64.f32` and
-`cvt.rn.f32.f64`, and `cvt.f32.bf16`, `cvt.rn.f16.s8`, `cvt.rn.bf16.f32`, `cvt.rni.s32.f16`:
+`cvt.rn.f32.f64`, and `cvt.f32.bf16`, `cvt.rn.f16.s8`, `cvt.rn.bf16.f32`, `cvt.rni.s32.f16`
+and `cvt.sat.f32.f32` (which the library's `expf` uses):
 every operand of 8 bits, and of 16 bits for `cvt.f32.f16` and `cvt.f32.bf16`; for the wider
 sources tens of thousands of operands at the boundaries that matter: top fraction patterns of
 every exponent near the range of the narrower format with the bits that are cut off at a
 tie, beside it, at zero and full (`.f32` to `.f16`, `.f64` to `.f32`), every exponent of
-`.f32` and the integers up to 300 with their halves and quarters (to `.s32` and `.f64`), and
+`.f32` and the integers up to 300 with their halves and quarters (to `.s32`, `.f64` and with
+`.sat` to `.f32`), and
 integers of every bit length with patterns of low bits (`.s32`, `.u32` to `.f32`).
 
 The operand kinds (`SHAPES`, a kernel of one thread): constants (`0f`, `0d`, a decimal
@@ -84,9 +86,11 @@ and the entry of `docs/deviations.md`; the model does not define those forms. Su
 it. These are D1 (a component under a guard that does not hold gets the value of the first
 one), D2 (`.sat` to a floating-point type with a component as destination is not limited)
 and D3 (a signed result of less than 64 bits in a `.b128` register), as for the conversions
-between integer types; and D21, three forms of `UNSUPPORTED`: `cvt.rm.ftz.f16.f32`,
+between integer types; and D23, the forms of `UNSUPPORTED`: `cvt.rm.ftz.f16.f32`,
 `cvt.rp.ftz.f16.f32` and `cvt.rp.ftz.sat.f16.f32` do not flush a subnormal source, and give
-on every operand what the form without `.ftz` gives.
+on every operand what the form without `.ftz` gives. That differs from the section on a
+positive subnormal source under `.rp` and a negative one under `.rm`, and on no other operand
+(also not for `cvt.rm.ftz.sat.f16.f32`); the model refuses exactly those operands.
 
 Not run: the registers on which `ptxas` fails (`Cvt.assemblerFails`), which no module can
 have, and a special register as the source, which `ptxas` rejects.
@@ -501,7 +505,9 @@ DENSE = [("f32", "s8", "rn", False, False), ("f32", "u8", "rn", False, False),
          ("f64", "f32", None, False, False), ("f32", "f64", "rn", False, False),
          # Also every operand of 8 and 16 bits in these.
          ("f32", "bf16", None, False, False), ("f16", "s8", "rn", False, False),
-         ("bf16", "f32", "rn", False, False), ("s32", "f16", "rni", False, False)]
+         ("bf16", "f32", "rn", False, False), ("s32", "f16", "rni", False, False),
+         # `cvt.sat.f32.f32`, which the library's `expf` uses.
+         ("f32", "f32", None, False, True)]
 
 
 def runs():
@@ -853,7 +859,16 @@ def build_shapes():
             shape(F("bf16", "f32", "rn"), ("reg", n("f32", 0.1)), rs="b32"),
             shape(F("f32", "bf16"), ("reg", 0xbfc0)),
             shape(F("s16", "bf16", "rni"), ("reg", 0xc2fe), rd="s16"),
-            shape(F("bf16", "u32", "rn"), ("reg", 0x01000001), rs="b32")]
+            shape(F("bf16", "u32", "rn"), ("reg", 0x01000001), rs="b32"),
+            # As `nvcc -ptx` writes them: the operands in registers of the bit-size types.
+            shape(F("f32", "u32", "rn"), ("reg", 0xffffffff), rs="b32", rd="b32"),
+            shape(F("f32", "s32", "rn"), ("reg", 0x80000001), rs="b32", rd="b32"),
+            shape(F("f16", "f32", "rn"), ("reg", n("f32", 0.1)), rs="b32", rd="b16"),
+            shape(F("f32", "f16"), ("reg", 0x3555), rs="b16", rd="b32"),
+            shape(F("f32", "f32", None, False, True), ("reg", n("f32", 1.5)), rs="b32", rd="b32"),
+            shape(F("f32", "f32", None, False, True), ("reg", 0xbf000000), rs="b32", rd="b32"),
+            shape(F("f32", "f32", None, False, True), ("reg", 0x80000000), rs="b32", rd="b32"),
+            shape(F("f32", "f32", None, False, True), ("reg", 0xffc00000), rs="b32", rd="b32")]
     # Components of a vector register as the source.
     for f, x, rs in [(F("f32", "s32", "rn"), 0xfffffff9, "s32"), (F("s32", "f32", "rni"), n("f32", 2.5), "f32"),
                      (F("f64", "f32"), n("f32", 0.1), "f32"), (F("f32", "f64", "rn"), n("f64", 0.1), "f64"),
@@ -1085,16 +1100,20 @@ def main():
                 nans.setdefault((f[0], f[1]), set()).add(g)
         if f in UNSUPPORTED:
             # The device gives what the same form without `.ftz` gives: the source is not
-            # flushed. That differs from the section on some subnormal sources.
-            entry = UNSUPPORTED[f]
+            # flushed. That differs from the section on exactly the operands of `refused`,
+            # which the model does not define; on every other operand the form is defined.
+            entry, refused = UNSUPPORTED[f]
             plain = (f[0], f[1], f[2], False, f[4])
             off = [x for x, g in zip(ops, res) if not agrees(plain, x, g)]
-            if not off and bad:
-                print(f"ok    {text(f)}: {len(ops)} operands; as {text(plain)} on every one, which "
-                      f"differs from the section on {len(bad)} subnormal sources ({entry})")
+            want = [x for x in ops if refused(x)]
+            if not off and [x for x, _ in bad] == want:
+                sub = [x for x in ops if subnormal32(x)]
+                print(f"ok    {text(f)}: {len(ops)} operands; as {text(plain)} on every one; "
+                      f"differs from the section on the {len(want)} of the {len(sub)} subnormal "
+                      f"sources the model refuses, and on no other ({entry})")
             else:
                 print(f"FAIL  {text(f)}: {len(off)} operands differ from {text(plain)}, "
-                      f"{len(bad)} from the section ({entry})")
+                      f"{len(bad)} from the section, {len(want)} refused ({entry})")
                 fail = 1
         elif bad:
             print(f"FAIL  {text(f)}: {len(bad)} of {len(ops)} operands differ, e.g. " +
@@ -1135,12 +1154,21 @@ def main():
     return fail
 
 
-# Forms where the device does not do what the section says, with the entry of
-# `docs/deviations.md`. The model does not define these forms.
+def subnormal32(x):
+    return (x >> 23) & 0xff == 0 and x & 0x7fffff != 0
+
+
+# Forms where the device does not do what the section says on some operands, with the entry
+# of `docs/deviations.md` and the operands on which it differs: a subnormal `.f32` source
+# that rounding up (`.rp`) or down (`.rm`) takes away from zero, a positive one under `.rp`
+# and a negative one under `.rm`. The model does not define those operands (`Cvt.unflushed`).
+# A negative subnormal source under `.rp` and a positive one under `.rm` give a zero of the
+# sign without flushing too; with `.rm` and `.sat` a negative result is `+0` either way.
 UNSUPPORTED = {
-    F("f16", "f32", "rm", True): "D21: .ftz does not flush a subnormal .f32 source",
-    F("f16", "f32", "rp", True): "D21: .ftz does not flush a subnormal .f32 source",
-    F("f16", "f32", "rp", True, True): "D21: .ftz does not flush a subnormal .f32 source",
+    F("f16", "f32", "rm", True): ("D23", lambda x: subnormal32(x) and x >> 31 == 1),
+    F("f16", "f32", "rp", True): ("D23", lambda x: subnormal32(x) and x >> 31 == 0),
+    F("f16", "f32", "rp", True, True): ("D23", lambda x: subnormal32(x) and x >> 31 == 0),
+    F("f16", "f32", "rm", True, True): ("D23", lambda x: False),
 }
 
 

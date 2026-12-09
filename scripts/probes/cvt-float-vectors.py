@@ -13,10 +13,12 @@ assembled by `ptxas -O0`; and every case of the probe with a constant as the sou
 examples of those files say that the model has the same result: for an integer destination
 `Cvt.intResult`, for a floating-point one `Cvt.value`, where a NaN of the model only asks
 for a NaN of the device, which is what the oracle may answer. The kernel of Lean checks
-them. The probe compares every one of its 475,678 conversions with the section; these rows
+them. The probe compares every one of its 491,865 conversions with the section; these rows
 are what the model itself is checked on.
 
-Left out: the three forms the model does not define (`docs/deviations.md`, D21). A row is the
+Left out: the sources the model refuses (`docs/deviations.md`, D23), a positive subnormal
+`.f32` number in `cvt.rp.ftz{.sat}.f16.f32` and a negative one in `cvt.rm.ftz.f16.f32`; the
+other sources of these forms are recorded as of any other. A row is the
 result in the width of the destination type, not of the register: the probe compares the
 widening to the register, and the model's widening is the core's (`Sem.write`).
 
@@ -161,10 +163,11 @@ def kind(f):
 def main():
     blocks = {k: [] for k in FILES}
     for f, ops, res in probe.bulk():
-        if f in probe.UNSUPPORTED:
-            continue
         mask = (1 << probe.WIDTH[f[0]]) - 1
         got = dict(zip(ops, res))
+        if f in probe.UNSUPPORTED:
+            # Not the sources the model refuses (D23); the others it defines.
+            ops = [x for x in ops if not probe.UNSUPPORTED[f][1](x)]
         rows = [(("reg", x), got[x] & mask) for x in pick(f, ops)]
         blocks[kind(f)].append((f, rows))
     # The constants of the probe.

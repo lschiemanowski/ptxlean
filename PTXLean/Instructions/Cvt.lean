@@ -25,13 +25,13 @@ cvt{.frnd}{.ftz}{.sat}.dtype.atype         d, a;  // fp rounding
 | between two integer types: `cvt{.sat}.dtype.atype` (the pilot, `Form`, `convert`) | defined, unchanged | against an RTX 5090: `scripts/probes/cvt.py`; random programs |
 | a floating-point number to an integer: `cvt.irnd{.ftz}{.sat}.int.float` (288 forms) | defined (`FloatForm`, `intResult`) | against an RTX 5090: `scripts/probes/cvt-float.py` runs every form against the section (below); random programs; recorded results in `Tests/Instructions/CvtToIntVectors.lean` |
 | an integer to a floating-point number: `cvt.frnd{.ftz}{.sat}.float.int` (288 forms) | defined (`value`) | the same; `Tests/Instructions/CvtFromIntVectors.lean` |
-| between floating-point types: a widening and the same type without a rounding modifier, a narrowing and between `.f16` and `.bf16` with `.frnd`, the same type with `.irnd` (118 forms) | defined (`value`), but for D21 | the same; `Tests/Instructions/CvtFloatVectors.lean` |
-| `cvt.rm.ftz.f16.f32`, `cvt.rp.ftz.f16.f32`, `cvt.rp.ftz.sat.f16.f32` | **refused** (`unsupported`): the device does not flush a subnormal `.f32` source (`docs/deviations.md`, D21) | the probe records it on every source |
+| between floating-point types: a widening and the same type without a rounding modifier, a narrowing and between `.f16` and `.bf16` with `.frnd`, the same type with `.irnd` (118 forms) | defined (`value`) | the same; `Tests/Instructions/CvtFloatVectors.lean` |
+| `cvt.rp.ftz{.sat}.f16.f32` with a positive subnormal source, `cvt.rm.ftz.f16.f32` with a negative one | **refused** at execution (`refused`, `unsupported`): the device does not flush the source and gives the smallest subnormal `.f16` number of that sign, where the section gives a zero (`docs/deviations.md`, D23). Every other source of these forms is defined | the probe: on all its sources the three forms give what the form without `.ftz` gives, which differs from the section on exactly the refused ones; kernel-checked examples on both sides in `Tests/Instructions/Cvt.lean` |
 | sources: registers of the type, of the bit-size type of its size and wider (not with `.bf16`), components of a vector register, `.b128` registers, constants (`0f`, `0d`, decimal, and integers for an integer type) | defined | the probe; random programs |
-| destinations: registers of the type, of the bit-size type and wider (not with `.bf16`), a component of a vector register without a guard; with `.sat` only from a floating-point to an integer type | defined | the probe, at each end of the range and with a NaN; random programs |
+| destinations: registers of the type, of the bit-size type and wider (not with `.bf16`), a component of a vector register without a guard; with `.sat` only from a floating-point to an integer type | defined | the probe, at each end of the range and with a NaN: a conversion from a floating-point to an integer type into a component is limited as the section says, with `.sat` (eight forms) and without (five), so D2 is about `.sat` between integer types and `.sat` to a floating-point type; random programs |
 | a guard, with a register as destination | defined (the guard is the core's) | the probe, a guard that holds and one that does not, also with the source as destination; random programs |
 | a component of a vector register as destination under a guard | **refused**: the device writes the first component into the others where the guard does not hold (D1) | the probe, 23 forms |
-| `.sat` to a floating-point type with a component as destination | **refused**: the device does not limit the result (D2) | the probe, four forms |
+| `.sat` to a floating-point type with a component as destination | **refused**: the device does not limit the result (D2) | the probe, four forms (`... to .y of a .v2` and the like, without a guard) |
 | a `.b128` register as destination | **refused**: a signed result of less than 64 bits is extended by its sign only to 64 bits (D3), and the decoder refuses the form for every type, as for the integer forms | the probe, seven forms |
 | the modifiers that do not go with the types (`misfit`, below) | invalid | `ptxas`, on every pair of types and every class of modifiers (`scripts/probes/instructions.sh`, the sweep) |
 | the modifiers in another order than the syntax's; `.sat` twice; `.pred` as a modifier; `g+4`, the name of a function, a `0f` constant for `.f64` as the source; `.bf16.f16` and `.f16.bf16` without `.frnd`; `.frnd` in `.f32.bf16` and `.f64.bf16` | invalid (`STRICTER`) | `ptxas` accepts them (`units/9.7.10.24.marks`) |
@@ -109,8 +109,32 @@ rounded once:
   `Fit.wide` (`Sem.read`, `Sem.write`); with `.bf16` the registers fit exactly
   (`fitOf`).
 
-The probe checked the reading of every rule on the device: every result of 475,678
-conversions of the 694 forms but those of D21 is the section's (`scripts/probes/cvt-float.py`,
+**D23: `.ftz` with `.rm` and `.rp` to `.f16`.** In `cvt.rm.ftz.f16.f32`,
+`cvt.rp.ftz.f16.f32` and `cvt.rp.ftz.sat.f16.f32` the device does not flush a subnormal
+`.f32` source: on every source of the probe each gives what the form without `.ftz` gives.
+That shows only where rounding takes the source away from zero: under `.rp` a positive
+subnormal number gives `0x0001`, the smallest subnormal `.f16` number, where the section
+gives `+0`, and under `.rm` a negative one gives `0x8001` for `-0`. Those sources are refused
+at execution (`refused`, the probe's 23 positive or negative of its 46 subnormal sources per
+form); every other source is defined. A negative subnormal number under `.rp` and a positive
+one under `.rm` give a zero of the sign whether flushed or not; `.rn` and `.rz` do too, a
+subnormal `.f32` number being far below half the smallest `.f16` number (`2^-25`); and in
+`cvt.rm.ftz.sat.f16.f32` `.sat` makes the negative result `+0` either way. With `.ftz` in the
+directed modes the other conversions from `.f32` flush as the section says, the probe's
+cases of `cvt.rp.ftz.bf16.f32`, `cvt.rm.ftz.bf16.f32`, `cvt.ftz.f64.f32`,
+`cvt.rpi.ftz.s32.f32` (1 unflushed, 0 flushed) and `cvt.rmi.ftz.s32.f32` among them, on the
+same subnormal sources; and so does `.ftz` on an `.f32` result (`cvt.rnd.ftz.f32.f64`).
+
+**The forms compiled kernels use** (`nvcc -ptx`, as the merger found in ten sample kernels):
+`cvt.sat.f32.f32` (the library's `expf`: the same type with `.sat` and no rounding modifier,
+which the Floating Point Notes allow, ".sat ... Applies to .f16, .f32, and .f64 types";
+1.5 is 1, `-0`, a NaN and minus infinity are `+0`, infinity is 1), `cvt.rn.f32.u32` and
+`cvt.rn.f32.s32` with `.b32` registers, `cvt.rn.f16.f32` from a `.b32` into a `.b16`
+register and `cvt.f32.f16` from a `.b16` into a `.b32` register: all defined, and run on the
+device in these spellings (the probe; `cvt.sat.f32.f32` among its densest forms).
+
+The probe checked the reading of every rule on the device: every result of 491,865
+conversions of the 694 forms but the refused sources of D23 is the section's (`scripts/probes/cvt-float.py`,
 whose reference is written from the text with Python's exact fractions and shares nothing
 with the model), the NaN only asked to be a NaN.
 
@@ -123,7 +147,7 @@ overflow and underflow of each narrowing, a double-rounding trap of `.f64` to `.
 `.bf16`, pseudo-random bits), denser for `cvt.rn.f32.{s8,u8,s32,u32}`, `cvt.rzi.s32.f32`,
 `cvt.rni.s32.f32`, `cvt.f32.f16`, `cvt.rn.f16.f32`, `cvt.f64.f32`, `cvt.rn.f32.f64`
 (every operand of 8 and 16 bits, and tens of thousands at the boundaries), and operand
-kinds on 527 cases; at `-O0`, the toolchain the model is of. A choice of 10,631 of these
+kinds on 535 cases; at `-O0`, the toolchain the model is of. A choice of 10,739 of these
 results is recorded (`scripts/probes/cvt-float-vectors.py`), and the kernel of Lean checks
 that the model has each. Random programs (`lake exe instrfuzz`, `genCvt`) have every
 direction, each rounding modifier, `.ftz`, `.sat`, guards, `0f` and `0d` and integer
@@ -452,10 +476,12 @@ def misfit (d a : DataType) (rnd : Rounding) (ftz sat : Bool) : Option String :=
   else if rnd != .none then some "cvt: rounding in a widening, where nothing is lost"
   else none
 
-/-- The forms in which the device does not flush a subnormal `.f32` source with `.ftz`
-(`docs/deviations.md`, D21): `cvt.rm.ftz.f16.f32`, `cvt.rp.ftz.f16.f32` and
-`cvt.rp.ftz.sat.f16.f32`. With `.rn` and `.rz` a subnormal source gives a zero either way,
-and so does `cvt.rm.ftz.sat.f16.f32`, where `.sat` makes a negative result `+0`. -/
+/-- The forms in which the device does not flush a subnormal `.f32` source with `.ftz`, in a
+way that shows (`docs/deviations.md`, D23): `cvt.rm.ftz.f16.f32`, `cvt.rp.ftz.f16.f32` and
+`cvt.rp.ftz.sat.f16.f32`. The device gives what the form without `.ftz` gives. With `.rn`
+and `.rz` a subnormal `.f32` number, far below the smallest `.f16` number, becomes a zero of
+its sign either way; so does a negative one under `.rp` and a positive one under `.rm`; and
+under `.rm` with `.sat` a negative result is `+0` either way. -/
 def unflushed (d a : DataType) (rnd : Rounding) (ftz sat : Bool) : Bool :=
   d == .f16 && a == .f32 && ftz &&
     (rnd == .float .rp || (rnd == .float .rm && !sat))
@@ -522,8 +548,6 @@ def parseFloat (i : LInstr) : Except DecodeError FloatForm :=
               invalid "cvt: an operand does not fit the type"
             else if assemblerFails d a rnd ftz (regWidth dst) (regWidth src) then
               invalid "cvt.ftz: ptxas fails on these registers (\"Arguments mismatch for instruction 'mov'\")"
-            else if unflushed d a rnd ftz sat then
-              unsupported "cvt.{rm,rp}.ftz.f16.f32: the device does not flush a subnormal source"
             else if is128 dst then unsupported "cvt: a 128-bit register as destination"
             else if i.guarded && !Sem.guardSafe dst then
               unsupported "cvt: a guarded write to a component of a vector register"
@@ -631,9 +655,25 @@ def writeValue (f : FloatForm) (v : FVal) : Prog Eff Unit :=
     | none   => Sem.unsupported "a floating-point result the format cannot hold"
   | _, none => Sem.unsupported "a type that is not a floating-point format"
 
-/-- Write the result for the bits of the source. -/
+/-- The source is one on which the device does not do what the section says (D23): in
+`cvt.rp.ftz{.sat}.f16.f32` a positive subnormal number, which the device rounds up to the
+smallest subnormal `.f16` number instead of flushing it to `+0`, and in `cvt.rm.ftz.f16.f32`
+a negative one, which it rounds down to the negative one instead of `-0`. Every other
+source of these forms is defined, as the section says. -/
+def refused (f : FloatForm) (x : BitVec f.a.width) : Bool :=
+  unflushed f.d f.a f.rnd f.ftz f.sat &&
+    match formatOf f.a with
+    | some fmt =>
+      let v := fmt.decode x
+      isTiny fmt v && (if f.rnd == .float .rp then !v.isNeg else v.isNeg)
+    | none => false
+
+/-- Write the result for the bits of the source; a source the device converts otherwise
+than the section says (`refused`) is not defined. -/
 def resultFloat (f : FloatForm) (x : BitVec f.a.width) : Prog Eff Unit :=
-  if ints.contains f.d then Sem.write f.d f.dst (intResult f x) f.fit
+  if refused f x then
+    Sem.unsupported "cvt.{rm,rp}.ftz.f16.f32: the device does not flush this subnormal source"
+  else if ints.contains f.d then Sem.write f.d f.dst (intResult f x) f.fit
   else writeValue f (value f x)
 
 def execFloat (f : FloatForm) : Prog Eff Control :=
@@ -648,7 +688,9 @@ theorem typed_of_decodeFloat {i : LInstr} {f : FloatForm} (h : decodeFloat i = .
 /-! ### What executing a form with a floating-point type does
 
 To an integer type the destination is set to `intResult`; to a floating-point type to the
-encoding of `value`, or for a NaN to the answer of the oracle, if it is a NaN. -/
+encoding of `value`, or for a NaN to the answer of the oracle, if it is a NaN; each for a
+source that is not `refused` (D23). On a refused source the program stops as
+`unsupported` (the examples in `Tests/Instructions/Cvt.lean` show both sides). -/
 
 section FloatLaws
 
@@ -658,14 +700,14 @@ variable {d : Decls} {id : ThreadId}
 be written, the program has one behaviour: the destination is set to `intResult f x`,
 nothing else changes, and control goes on. -/
 theorem behaves_execFloat_int {s : Exec} (f : FloatForm) {x : BitVec f.a.width}
-    (hi : ints.contains f.d = true) (ha : Interp.Reads d id f.a f.src s x f.fit)
-    (hw : Interp.Writes d id f.d f.dst s f.fit) :
+    (hi : ints.contains f.d = true) (hr : refused f x = false)
+    (ha : Interp.Reads d id f.a f.src s x f.fit) (hw : Interp.Writes d id f.d f.dst s f.fit) :
     Interp.Behaves d id (execFloat f) s
       (.ok (.next, Interp.setDest id f.d f.dst (intResult f x) s)) := by
   unfold execFloat
   rw [ha.behaves_bind]
   unfold resultFloat
-  simp only [hi, ↓reduceIte]
+  simp only [hr, hi, Bool.false_eq_true, ↓reduceIte]
   rw [hw.behaves_bind]
   exact Interp.behaves_pure _ _
 
@@ -674,6 +716,7 @@ source reads as `x`, the destination can be written, and the value has the encod
 destination is set to `n`, and control goes on. -/
 theorem behaves_execFloat_value {s : Exec} (f : FloatForm) {fmt : FloatFormat}
     {x : BitVec f.a.width} {n : Nat} (hi : ints.contains f.d = false)
+    (hr : refused f x = false)
     (hf : formatOf f.d = some fmt) (ha : Interp.Reads d id f.a f.src s x f.fit)
     (hw : Interp.Writes d id f.d f.dst s f.fit) (hv : value f x ≠ .nan)
     (hn : fmt.encode? (value f x) = some n) :
@@ -682,7 +725,7 @@ theorem behaves_execFloat_value {s : Exec} (f : FloatForm) {fmt : FloatFormat}
   unfold execFloat
   rw [ha.behaves_bind]
   unfold resultFloat
-  simp only [hi, Bool.false_eq_true, ↓reduceIte]
+  simp only [hr, hi, Bool.false_eq_true, ↓reduceIte]
   have : writeValue f (value f x) = Sem.write f.d f.dst (BitVec.ofNat _ n) f.fit := by
     unfold writeValue
     cases hval : value f x <;> simp_all
@@ -694,7 +737,7 @@ the bits; if its answer is a NaN of the type, the destination is set to it, the 
 used up, and control goes on. -/
 theorem behaves_execFloat_nan {s s' : Exec} (f : FloatForm) {fmt : FloatFormat}
     {x : BitVec f.a.width} {bits : BitVec f.d.width} (hi : ints.contains f.d = false)
-    (hf : formatOf f.d = some fmt) (ha : Interp.Reads d id f.a f.src s x f.fit)
+    (hr : refused f x = false) (hf : formatOf f.d = some fmt) (ha : Interp.Reads d id f.a f.src s x f.fit)
     (hw : Interp.Writes d id f.d f.dst s f.fit) (hv : value f x = .nan)
     (hask : Interp.ask (.bits f.d.width) s = .ok (bits, s'))
     (hnan : isNaNBits f.d bits = true) :
@@ -702,7 +745,7 @@ theorem behaves_execFloat_nan {s s' : Exec} (f : FloatForm) {fmt : FloatFormat}
   unfold execFloat
   rw [ha.behaves_bind]
   unfold resultFloat
-  simp only [hi, Bool.false_eq_true, ↓reduceIte]
+  simp only [hr, hi, Bool.false_eq_true, ↓reduceIte]
   rw [hv]
   simp only [writeValue, hf]
   rw [Prog.bind_assoc, Interp.behaves_choose_bind hask hnan,

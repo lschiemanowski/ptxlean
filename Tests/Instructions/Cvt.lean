@@ -374,15 +374,15 @@ example : verdict (ins "cvt" ["rzi", "ftz", "s32", "f16"] [.atom (.ident "%s"), 
 -- cvt-ftz-f64-f64 (ptxas: Modifier '.ftz' does not apply to this type of convert operation)
 example : verdict (ins "cvt" ["rni", "ftz", "f64", "f64"] [.atom (.ident "%fd"), .atom (.ident "%fd")])
     = .invalid := by decide +kernel
--- cvt-rm-ftz-f16-f32: DEVICE: `.ftz` with `.rm` or `.rp` from `.f32` to `.f16`: the device does not flush a subnormal source (D21)
+-- cvt-rm-ftz-f16-f32
 example : verdict (ins "cvt" ["rm", "ftz", "f16", "f32"] [.atom (.ident "%fh"), .atom (.ident "%f")])
-    = .undefined := by decide +kernel
--- cvt-rp-ftz-f16-f32: DEVICE: `.ftz` with `.rm` or `.rp` from `.f32` to `.f16`: the device does not flush a subnormal source (D21)
+    = .accepted := by decide +kernel
+-- cvt-rp-ftz-f16-f32
 example : verdict (ins "cvt" ["rp", "ftz", "f16", "f32"] [.atom (.ident "%fh"), .atom (.ident "%f")])
-    = .undefined := by decide +kernel
--- cvt-rp-ftz-sat-f16-f32: DEVICE: `.ftz` with `.rm` or `.rp` from `.f32` to `.f16`: the device does not flush a subnormal source (D21)
+    = .accepted := by decide +kernel
+-- cvt-rp-ftz-sat-f16-f32
 example : verdict (ins "cvt" ["rp", "ftz", "sat", "f16", "f32"] [.atom (.ident "%fh"), .atom (.ident "%f")])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- cvt-rm-ftz-sat-f16-f32
 example : verdict (ins "cvt" ["rm", "ftz", "sat", "f16", "f32"] [.atom (.ident "%fh"), .atom (.ident "%f")])
     = .accepted := by decide +kernel
@@ -493,6 +493,21 @@ example : verdict (ins "cvt" ["rn", "f32", "s8"] [.atom (.ident "%f"), .atom (.i
     = .accepted := by decide +kernel
 -- cvt-float-bits
 example : verdict (ins "cvt" ["rn", "f32", "s32"] [.atom (.ident "%br"), .atom (.ident "%br")])
+    = .accepted := by decide +kernel
+-- cvt-nvcc-f32-u32
+example : verdict (ins "cvt" ["rn", "f32", "u32"] [.atom (.ident "%br"), .atom (.ident "%br")])
+    = .accepted := by decide +kernel
+-- cvt-nvcc-f32-s32
+example : verdict (ins "cvt" ["rn", "f32", "s32"] [.atom (.ident "%f"), .atom (.ident "%br")])
+    = .accepted := by decide +kernel
+-- cvt-nvcc-f16-f32
+example : verdict (ins "cvt" ["rn", "f16", "f32"] [.atom (.ident "%bh"), .atom (.ident "%br")])
+    = .accepted := by decide +kernel
+-- cvt-nvcc-f32-f16
+example : verdict (ins "cvt" ["f32", "f16"] [.atom (.ident "%br"), .atom (.ident "%bh")])
+    = .accepted := by decide +kernel
+-- cvt-nvcc-sat-f32-f32
+example : verdict (ins "cvt" ["sat", "f32", "f32"] [.atom (.ident "%br"), .atom (.ident "%br")])
     = .accepted := by decide +kernel
 -- cvt-float-float-source-register (ptxas: Arguments mismatch for instruction 'cvt')
 example : verdict (ins "cvt" ["rn", "f32", "s32"] [.atom (.ident "%f"), .atom (.ident "%f")])
@@ -724,7 +739,8 @@ One thread, as in `scripts/probes/cvt.py`, under the same names. The registers a
 abbrev IForm := PTX.Instructions.Form
 
 def regs : List Stmt :=
-  [reg u32 "%r", reg u64 "%big", reg u64 "%negd", reg s32 "%neg", reg u16 "%h", vreg 4 "%v"]
+  [reg u32 "%r", reg u64 "%big", reg u64 "%negd", reg s32 "%neg", reg u16 "%h", vreg 4 "%v",
+   reg b32 "%fb"]
 
 def prologue : List Stmt :=
   [ins "mov" ["u64"] [r "%big", n 0x1234567890abcdef],
@@ -824,4 +840,59 @@ example : [ins "cvt" ["rzi", "u32", "f32"] [vx 1, .atom (.imm (.f32Bits 0x4f8000
 -- `d: rni.s64.f64`: a decimal constant, the nearest double, rounded to an integer.
 example : r64 (ins "cvt" ["rni", "s64", "f64"] [r "%big", .atom (.imm (.float (-5/2)))])
     = some 0xfffffffffffffffe := by decide +kernel
+
+/-! ### D23: the sources the model refuses, and their neighbours
+
+`cvt.rp.ftz{.sat}.f16.f32` of a positive subnormal number and `cvt.rm.ftz.f16.f32` of a
+negative one stop the program (`Cvt.refused`): the device does not flush them. Their
+neighbours are defined as the section says: a subnormal number of the other sign, the
+smallest normal number, and both zeros. `%fb` is a `.b32` register; an `.f16` result in it is
+extended by zeros. -/
+
+/-- The program stopped. -/
+def stopped (i : Stmt) : Bool :=
+  match run i with
+  | some (.error _) => true
+  | _               => false
+
+/-- `%fb` at the end. -/
+def rfb (i : Stmt) : Option Nat :=
+  (run i).bind fun r => r.toOption.bind fun s =>
+    (s.machine.thread? ⟨0, 0⟩).bind fun th => (th.readReg ⟨6, ⟨b32, 1⟩⟩).map BitVec.toNat
+
+def h16 (mods : List String) (bits : BitVec 32) : Stmt :=
+  ins "cvt" (mods ++ ["f16", "f32"]) [r "%fb", .atom (.imm (.f32Bits bits))]
+
+-- Refused: a positive subnormal source under `.rp`, with `.sat` and without; a negative one
+-- under `.rm`.
+example : [h16 ["rp", "ftz"] 0x00000001, h16 ["rp", "ftz"] 0x007fffff,
+      h16 ["rp", "ftz", "sat"] 0x007fffff, h16 ["rm", "ftz"] 0x80000001,
+      h16 ["rm", "ftz"] 0x807fffff].map stopped = [true, true, true, true, true] := by
+  decide +kernel
+-- Defined: a negative subnormal source under `.rp` is `-0`, a positive one under `.rm` `+0`,
+-- and under `.rm` with `.sat` a negative one is `+0`.
+example : [h16 ["rp", "ftz"] 0x80000001, h16 ["rm", "ftz"] 0x00000001,
+      h16 ["rm", "ftz", "sat"] 0x80000001, h16 ["rp", "ftz", "sat"] 0x80000001].map rfb
+    = [some 0x8000, some 0, some 0, some 0] := by decide +kernel
+-- Defined: the smallest normal number rounds up to the smallest subnormal `.f16` number and
+-- down to a zero; both zeros are themselves; `.rn` and `.rz` flush as the section says.
+example : [h16 ["rp", "ftz"] 0x00800000, h16 ["rm", "ftz"] 0x80800000,
+      h16 ["rm", "ftz"] 0x00800000, h16 ["rp", "ftz"] 0x00000000, h16 ["rp", "ftz"] 0x80000000,
+      h16 ["rm", "ftz"] 0x80000000, h16 ["rn", "ftz"] 0x00000001, h16 ["rz", "ftz"] 0x80000001].map
+      rfb
+    = [some 0x0001, some 0x8001, some 0, some 0, some 0x8000, some 0x8000, some 0, some 0x8000] := by
+  decide +kernel
+
+/-! ### The forms compiled kernels use, as `nvcc -ptx` writes them -/
+
+-- `cvt.sat.f32.f32` (the library's `expf`) in `.b32` registers: 1.5 is 1, -0.5 and `-0`
+-- are `+0`, a NaN is `+0`, minus infinity `+0`, infinity 1.
+example : [0x3fc00000#32, 0xbf000000, 0x80000000, 0xffc00000, 0xff800000, 0x7f800000, 0x3e800000].map
+      (fun x => rfb (ins "cvt" ["sat", "f32", "f32"] [r "%fb", .atom (.imm (.f32Bits x))]))
+    = [some 0x3f800000, some 0, some 0, some 0, some 0, some 0x3f800000, some 0x3e800000] := by
+  decide +kernel
+-- `cvt.rn.f32.u32 %fb, %r` with `%r` = `0x8000ff80`, and `cvt.f32.f16` of the `.f16` in `%fb`
+-- after `cvt.rn.f16.f32`.
+example : rfb (ins "cvt" ["rn", "f32", "u32"] [r "%fb", r "%r"]) = some 0x4f000100 := by
+  decide +kernel
 end PTX.Tests.Instructions.Cvt

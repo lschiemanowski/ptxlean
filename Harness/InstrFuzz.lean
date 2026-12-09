@@ -1068,7 +1068,8 @@ size or wider, as the decoder allows (none wider with `.bf16`, and none of 8 bit
 as source, and a constant as the source one time in four (`0f` and `0d` for `.f32`, `0d` for
 `.f64`, an integer for an integer type). Not generated: a 128-bit register as destination
 (D3), `.sat` to a floating-point type with a component as destination (D2), a guard with a
-component as destination (D1), and the forms of D21. A NaN result is answered as the device
+component as destination (D1), and the three forms of D23, whose subnormal sources of one sign the
+model refuses (`Cvt.refused`). A NaN result is answered as the device
 gives it (`cvtNaN`). -/
 def genCvtFloat (pool : Pool) : Gen Stmt := do
   let (d, a) ← pick cvtFloatPairs

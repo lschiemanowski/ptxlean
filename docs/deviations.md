@@ -1058,7 +1058,7 @@ with the device before the form is defined.
   defined as the section says. With the 64-bit types `b` in any component is read as the
   section says (where it is in 0..255; D18 for the rest).
 
-### D21. `cvt.rm.ftz.f16.f32` and `cvt.rp.ftz.f16.f32`: a subnormal source is not flushed
+### D23. `cvt.rm.ftz.f16.f32` and `cvt.rp.ftz.f16.f32`: a subnormal source is not flushed
 
 - **Spec.** "Modifier .ftz may be specified to flush single-precision subnormal inputs and
   results to sign-preserving zero. Modifier .ftz can only be specified when either .dtype
@@ -1068,18 +1068,26 @@ with the device before the form is defined.
 - **Observed** (2026-12-09, with `ptxas -O0`). `cvt.rp.ftz.f16.f32` of `0x00000001`, the
   smallest subnormal number, gives `0x0001`, the smallest subnormal `.f16` number, where the
   section gives `+0`; `cvt.rm.ftz.f16.f32` of `0x80000001` gives `0x8001`, where the section
-  gives `-0`; `cvt.rp.ftz.sat.f16.f32` of a positive subnormal number gives `0x0001`. On
-  every one of the probe's 377 sources each of the three forms gives what the same form
-  without `.ftz` gives: the source is not flushed. With `.rn` and `.rz` a subnormal `.f32`
-  number gives a zero of its sign either way, and `cvt.rm.ftz.sat.f16.f32` gives `+0` either
-  way, so those agree with the section. `.ftz` with the other conversions from `.f32`
-  (`.bf16`, `.f32`, `.f64` and the integer types) flushes as the section says, and so does
-  `.ftz` on an `.f32` result.
+  gives `-0`; `cvt.rp.ftz.sat.f16.f32` of `0x007fffff` gives `0x0001`. On every one of the
+  probe's 377 sources each of `cvt.rm.ftz.f16.f32`, `cvt.rp.ftz.f16.f32`,
+  `cvt.rp.ftz.sat.f16.f32` and `cvt.rm.ftz.sat.f16.f32` gives what the same form without
+  `.ftz` gives: the source is not flushed. That differs from the section on the positive
+  subnormal sources under `.rp` (with `.sat` and without) and the negative ones under `.rm`,
+  23 of the 46 subnormal sources of each of the three forms, and on no other source. A
+  negative subnormal source under `.rp` and a positive one under `.rm` give a zero of the
+  sign either way, and so does `cvt.rm.ftz.sat.f16.f32`, where `.sat` makes the negative
+  result `+0`. With `.rn` and `.rz` a subnormal `.f32` number, far below half the smallest
+  `.f16` number, is a zero of its sign either way. `.ftz` with the other conversions from
+  `.f32` in the directed modes flushes as the section says (`cvt.{rm,rp}.ftz.bf16.f32`,
+  `cvt.ftz.f64.f32`, `cvt.{rmi,rpi}.ftz` to each integer type: `cvt.rpi.ftz.s32.f32` of
+  `0x00000001` is 0, and 1 without `.ftz`), and so does `.ftz` on an `.f32` result.
 - **Not checked.** Whether the optimizer of the assembler does the same.
 - **Reproduce.** `scripts/probes/cvt-float.py`, the forms of `UNSUPPORTED`: each is compared
-  on all its sources with the form without `.ftz`.
-- **Core.** Not defined: the decoder of `cvt` answers `unsupported` for
-  `cvt.rm.ftz.f16.f32`, `cvt.rp.ftz.f16.f32` and `cvt.rp.ftz.sat.f16.f32` (`Cvt.unflushed`).
+  on all its sources with the form without `.ftz`, and the sources on which it differs from
+  the section with the set the model refuses.
+- **Core.** Not defined: the program of `cvt.rp.ftz{.sat}.f16.f32` with a positive subnormal
+  source and of `cvt.rm.ftz.f16.f32` with a negative one stops as `unsupported`
+  (`Cvt.refused`); every other source of these forms is defined.
 
 ## 2. The assembler does not do what the spec says
 
