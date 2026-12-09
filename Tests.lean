@@ -122,6 +122,9 @@ import Tests.Instructions.RcpVectors
 import Tests.Instructions.RcpGpu
 import Tests.Instructions.Sqrt
 import Tests.Instructions.SqrtVectors
+import Tests.Instructions.Ex2
+import Tests.Instructions.Ex2Enclosure
+import Tests.Instructions.Ex2Vectors
 import Tests.Instructions.Laws
 import Tests.Instructions.Run
 import Tests.Instructions.Loop

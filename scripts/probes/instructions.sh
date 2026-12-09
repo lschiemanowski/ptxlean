@@ -1808,6 +1808,92 @@ probe sqrt-pred-modifier                 ok  'sqrt.approx.pred.f32 %f, %f;'
 probe sqrt-guard                         ok  '@%p sqrt.rn.f32 %f, %f;'
 probe sqrt-negated-guard                 ok  '@!%p sqrt.approx.f32 %f, %f;'
 
+## ex2 (9.7.3.21); examples in Tests/Instructions/Ex2.lean
+
+probe ex2-approx                         ok  'ex2.approx.f32 %f, %f;'
+probe ex2-approx-ftz                     ok  'ex2.approx.ftz.f32 %f, %f;'
+# STRICTER: the syntax of the section has the modifiers in the order `.approx`, `.ftz`, the type
+probe ex2-ftz-first                      ok  'ex2.ftz.approx.f32 %f, %f;'
+# STRICTER
+probe ex2-type-first                     ok  'ex2.f32.approx %f, %f;'
+# STRICTER
+probe ex2-ftz-after-type                 ok  'ex2.approx.f32.ftz %f, %f;'
+# STRICTER
+probe ex2-reversed                       ok  'ex2.f32.ftz.approx %f, %f;'
+# STRICTER: the syntax of the section has `.approx` once
+probe ex2-approx-twice                   ok  'ex2.approx.approx.f32 %f, %f;'
+# STRICTER
+probe ex2-approx-ftz-approx              ok  'ex2.approx.ftz.approx.f32 %f, %f;'
+probe ex2-ftz-twice                      err 'ex2.approx.ftz.ftz.f32 %f, %f;'
+probe ex2-no-approx                      err 'ex2.f32 %f, %f;'
+probe ex2-ftz-no-approx                  err 'ex2.ftz.f32 %f, %f;'
+probe ex2-rn                             err 'ex2.rn.f32 %f, %f;'
+probe ex2-approx-rn                      err 'ex2.approx.rn.f32 %f, %f;'
+probe ex2-sat                            err 'ex2.approx.sat.f32 %f, %f;'
+probe ex2-relu                           err 'ex2.approx.relu.f32 %f, %f;'
+probe ex2-full                           err 'ex2.full.f32 %f, %f;'
+probe ex2-cc                             err 'ex2.approx.cc.f32 %f, %f;'
+probe ex2-satfinite                      err 'ex2.approx.satfinite.f32 %f, %f;'
+probe ex2-f64                            err 'ex2.approx.f64 %fd, %fd;'
+probe ex2-ftz-f64                        err 'ex2.approx.ftz.f64 %fd, %fd;'
+probe ex2-f32x2                          err 'ex2.approx.f32x2 %bd, %bd;'
+probe ex2-integer-type                   err 'ex2.approx.u32 %r, %r;'
+probe ex2-bits-type                      err 'ex2.approx.b32 %br, %br;'
+probe ex2-type-twice                     err 'ex2.approx.f32.f32 %f, %f;'
+probe ex2-single-and-half                err 'ex2.approx.f32.f16 %f, %f;'
+# PART: half-precision `ex2` (9.7.4.10), an instruction of its own, not defined yet
+probe ex2-f16                            ok  'ex2.approx.f16 %fh, %fh;'
+# PART
+probe ex2-f16x2                          ok  'ex2.approx.f16x2 %hx, %hx;'
+# PART
+probe ex2-bf16                           ok  'ex2.approx.ftz.bf16 %bh, %bh;'
+# PART
+probe ex2-bf16x2                         ok  'ex2.approx.ftz.bf16x2 %br, %br;'
+probe ex2-bits-registers                 ok  'ex2.approx.f32 %br, %br;'
+probe ex2-bits-source                    ok  'ex2.approx.ftz.f32 %f, %br;'
+probe ex2-integer-destination            err 'ex2.approx.f32 %r, %f;'
+probe ex2-integer-source                 err 'ex2.approx.f32 %f, %r;'
+probe ex2-signed-source                  err 'ex2.approx.f32 %f, %s;'
+probe ex2-double-source                  err 'ex2.approx.f32 %f, %fd;'
+probe ex2-double-destination             err 'ex2.approx.f32 %fd, %f;'
+probe ex2-wide-bits-destination          err 'ex2.approx.f32 %bd, %f;'
+probe ex2-narrow-bits-source             err 'ex2.approx.f32 %f, %bh;'
+probe ex2-constant                       ok  'ex2.approx.f32 %f, 2.0;'
+probe ex2-negative-constant              ok  'ex2.approx.ftz.f32 %f, -2.0;'
+probe ex2-hex-constant                   ok  'ex2.approx.f32 %f, 0f40000000;'
+probe ex2-double-constant                ok  'ex2.approx.f32 %f, 0d4000000000000000;'
+probe ex2-integer-constant               err 'ex2.approx.f32 %f, 2;'
+probe ex2-hex-integer-constant           err 'ex2.approx.f32 %f, 0x40000000;'
+probe ex2-component-source               ok  'ex2.approx.f32 %f, %vf.x;'
+probe ex2-component-destination          ok  'ex2.approx.f32 %vf.y, %f;'
+probe ex2-component-destination-v4       ok  'ex2.approx.ftz.f32 %vf.w, %f;'
+probe ex2-bits-component-destination     ok  'ex2.approx.f32 %vb.y, %br;'
+probe ex2-components                     ok  'ex2.approx.f32 %vf.x, %vf.y;'
+# DEVICE: D1. Under a guard that does not hold the device writes the first component into the second (`scripts/probes/ex2.py`).
+probe ex2-component-destination-guard    ok  '@%p ex2.approx.f32 %vf.y, %f;'
+# DEVICE: D1. The first component keeps its value on the device, and is refused with the others (`Sem.guardSafe`).
+probe ex2-component-destination-guard-first ok '@!%p ex2.approx.ftz.f32 %vf.x, %f;'
+probe ex2-vector                         err 'ex2.approx.f32 %f, %vf;'
+probe ex2-bucket                         err 'ex2.approx.f32 _, %f;'
+probe ex2-special-register               err 'ex2.approx.f32 %f, %laneid;'
+probe ex2-special-bits-register          err 'ex2.approx.f32 %f, %envreg0;'
+probe ex2-one-operand                    err 'ex2.approx.f32 %f;'
+probe ex2-three-operands                 err 'ex2.approx.f32 %f, %f, %f;'
+probe ex2-address-operand                err 'ex2.approx.f32 %f, [g];'
+probe ex2-variable                       err 'ex2.approx.f32 %f, g;'
+probe ex2-variable-offset                err 'ex2.approx.f32 %f, g+4;'
+probe ex2-not-predicate                  err 'ex2.approx.f32 %f, !%p;'
+# STRICTER: the name of a device function as a source; the spec has it in `call` and `mov` (6.4.4)
+probe ex2-function                       ok  'ex2.approx.f32 %f, inc;'
+# STRICTER: the name of the kernel
+probe ex2-kernel                         ok  'ex2.approx.ftz.f32 %f, k;'
+# STRICTER: `.pred` as a modifier, which the syntax does not have
+probe ex2-pred-modifier                  ok  'ex2.approx.pred.f32 %f, %f;'
+# STRICTER
+probe ex2-pred-after-type                ok  'ex2.approx.f32.pred %f, %f;'
+probe ex2-guard                          ok  '@%p ex2.approx.f32 %f, %f;'
+probe ex2-negated-guard                  ok  '@!%p ex2.approx.ftz.f32 %f, %f;'
+
 ## mul, floating point (9.7.3.5)
 
 # without a rounding modifier: its product may be fused with a later addition
