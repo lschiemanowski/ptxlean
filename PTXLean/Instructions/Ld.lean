@@ -10,10 +10,12 @@ address register of less than 64 bits (`Instructions/Address.lean`).
 
 | Defined | Not defined (decodes as `unsupported`) |
 |---|---|
-| `ld{.weak}{.ss}.type d, [a]` for the fifteen types of the spec, in every state space or with a generic address; `a` a variable, or a register of 64, 32, 16 or 8 bits, extended with zeros, with an optional offset; `ld.param` of a variable; `ld.shared::cluster` of a scalar; the same with `.v2` or `.v4` for a vector of at most 128 bits, `d` a vector register or a list of registers in braces | the synchronizations `.volatile`, `.relaxed`, `.acquire` and `.mmio`, with their scopes; the cache operators, the eviction priorities, the prefetch sizes, `.L2::cache_hint` and a cache policy; the loads of 256 bits (`.v8` with a 32-bit type, `.v4` with a 64-bit type); a component of a vector register as destination (A10); a signed type of less than 64 bits into a 128-bit register (D3); a 128-bit register in a list (D7); a vector with `.shared::cluster`; `.param::func`; `ld.param` through a register; a constant address, an array element (`Instructions/Address.lean`); 32-bit addressing |
+| `ld{.weak}{.ss}.type d, [a]` for the fifteen types of the spec, in every state space or with a generic address; `a` a variable, or a register of 64, 32, 16 or 8 bits, extended with zeros, with an optional offset; `ld.param` of a variable; `ld.shared::cluster` of a scalar; the same with `.v2` or `.v4` for a vector of at most 128 bits, `d` a vector register or a list of registers in braces | the synchronizations `.volatile`, `.relaxed`, `.acquire` and `.mmio`, with their scopes; the cache operators, the eviction priorities, the prefetch sizes, `.L2::cache_hint` and a cache policy; the loads of 256 bits (`.v8` with a 32-bit type, `.v4` with a 64-bit type); a component of a vector register as destination (A10); a signed type of less than 64 bits into a 128-bit register (D3); a 128-bit register in a list (D7); a vector with `.shared::cluster`; `.param::func`; `ld.param` through a register; a constant address, an array element (`Instructions/Address.lean`); `.proxy::readonly`; 32-bit addressing |
 
-Invalid, though PTX: `.unified` on the address and `.proxy::readonly` (PTX 9.4), which the
-decoder does not know (`Instructions/Address.lean`).
+Invalid, though PTX: `.unified` on the address, which the decoder does not know
+(`Instructions/Address.lean`). `.proxy::readonly` (PTX 9.4) is not defined; with another
+state space than `.global`, or with any other qualifier, it is invalid ("may only be used
+with global state space or with generic addressing").
 
 **An address register of less than 64 bits** (6.4.1). Its value is extended with zeros, the
 offset is added, and the space the instruction names cuts the sum to the width of an

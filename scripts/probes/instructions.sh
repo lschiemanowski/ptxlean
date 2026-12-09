@@ -3544,7 +3544,9 @@ probe ld-weak-global-nc-u32-r-at-g err 'ld.weak.global.nc.u32 %r, [g];'
 probe ld-volatile-global-nc-u32-r-at-g err 'ld.volatile.global.nc.u32 %r, [g];'
 probe ld-relaxed-gpu-global-nc-u32-r-at-g err 'ld.relaxed.gpu.global.nc.u32 %r, [g];'
 probe ld-nc-u32-r-at-g err 'ld.nc.u32 %r, [g];'
+# PART: `.proxy::readonly` is PTX 9.4, which this ptxas does not know
 probe ld-global-u32-proxy-readonly-r-at-g err 'ld.global.u32.proxy::readonly %r, [g];'
+# PART: `.proxy::readonly` is PTX 9.4, which this ptxas does not know
 probe ld-u32-proxy-readonly-r-at-g err 'ld.u32.proxy::readonly %r, [g];'
 probe ld-shared-u32-proxy-readonly-r-at-s err 'ld.shared.u32.proxy::readonly %r, [s];'
 # PART
@@ -7732,6 +7734,9 @@ probe ld-const-u8                              ok  'ld.const.u32 %r, [%b+8];'
 probe ld-generic-u8                            ok  'ld.u32 %r, [%b];'
 probe ld-shared-float-register                 err 'ld.shared.u32 %r, [%f];'
 probe ld-shared-b128-register                  err 'ld.shared.u32 %r, [%q];'
+probe ld-proxy-readonly-shared                 err 'ld.shared.u32.proxy::readonly %r, [%d];'
+probe ld-proxy-readonly-vector                 err 'ld.global.v2.u32.proxy::readonly %w, [%d];'
+probe ld-proxy-readonly-weak                   err 'ld.weak.global.u32.proxy::readonly %r, [%d];'
 
 
 rm -rf "$dir"

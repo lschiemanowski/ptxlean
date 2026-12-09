@@ -69,10 +69,10 @@ only, by its name or through generic addressing; eviction priorities or a cache 
 not both; an L2 eviction priority with an access of 256 bits only; `.volatile` with a
 prefetch size and no other hint; `.mmio` with no hint and no vector; `.nc` with `.ca`,
 `.cg` or `.cs` and without `.weak`. `.L2::cache_hint` goes with a third operand, the
-cache policy, and the other way round (`Quals.policy`, `isPolicy`). Two qualifiers of
-`ld` are not known here and make an instruction invalid, though they are PTX:
-`.proxy::readonly` (PTX 9.4) and `.unified` on the address operand (PTX 8.0), which the
-syntax has no place for.
+cache policy, and the other way round (`Quals.policy`, `isPolicy`). `.proxy::readonly`
+(PTX 9.4) is recorded as not defined, with a type and `.global` or no state space only.
+`.unified` on the address operand (PTX 8.0) is not known here, which the syntax has no
+place for, and makes an instruction invalid though it is PTX.
 
 A form keeps what its spelling needs to be available (`Quals.needs`): `.shared::cta` is
 PTX 7.8 and `.param::entry` is PTX 8.3, although the accesses they spell are older; a
@@ -376,18 +376,20 @@ def Quals.of (store : Bool) (mods : List String) : Except DecodeError Quals :=
   let policy := mods.contains "L2::cache_hint"
   let prefetch := mods.filter (prefetchSizes.contains ·)
   let vec := mods.filter (vecSizes.contains ·)
-  let known := (spaceNames.map (·.1)) ++ ["weak", "mmio", "nc"] ++ orders ++ scopes ++ cache ++
-    hints ++ prefetchSizes ++ vecSizes
+  let proxy := mods.contains "proxy::readonly"
+  let known := (spaceNames.map (·.1)) ++ ["weak", "mmio", "nc", "proxy::readonly"] ++ orders ++
+    scopes ++ cache ++ hints ++ prefetchSizes ++ vecSizes
   let space := named.head?.bind fun n => List.lookup n spaceNames
   if named.length > 1 || weak.length > 1 || order.length > 1 || scope.length > 1 ||
       cops.length > 1 || vec.length > 1 || l1.length > 1 || l2.length > 1 || prefetch.length > 1 ||
       (mods.filter (· == "L2::cache_hint")).length > 1 ||
-      (mods.filter (· == "mmio")).length > 1 || (mods.filter (· == "nc")).length > 1 then
+      (mods.filter (· == "mmio")).length > 1 || (mods.filter (· == "nc")).length > 1 ||
+      (mods.filter (· == "proxy::readonly")).length > 1 then
     invalid "a qualifier twice"
   else if !weak.isEmpty && (!order.isEmpty || mmio) then invalid "one synchronization is expected"
   else if order.contains (if store then "acquire" else "release") then
     invalid "a synchronization that does not go with this instruction"
-  else if store && (mods.any (prefetchSizes.contains ·) || nc) then
+  else if store && (mods.any (prefetchSizes.contains ·) || nc || proxy) then
     invalid "a qualifier of a load on a store"
   else if order.contains "volatile" && (!scope.isEmpty || mmio) then
     invalid ".volatile takes no scope"
@@ -421,6 +423,11 @@ def Quals.of (store : Bool) (mods : List String) : Except DecodeError Quals :=
   else if order.contains "volatile" && (evict || policy) then
     invalid "a cache hint that does not go with .volatile"
   else if mmio && (hinted || !vec.isEmpty) then invalid ".mmio takes no cache hint and no vector"
+  -- `ld{.ss}.type.proxy::readonly d, [a]`: "may only be used with global state space or
+  -- with generic addressing".
+  else if proxy && (!weak.isEmpty || !order.isEmpty || mmio || !cops.isEmpty || nc || hinted ||
+      !vec.isEmpty || !(space == none || space == some .global)) then
+    invalid ".proxy::readonly goes with .global or no state space, a type and nothing else"
   else
     match mods.filter (!known.contains ·) with
     | [name] =>
@@ -434,7 +441,8 @@ def Quals.of (store : Bool) (mods : List String) : Except DecodeError Quals :=
           invalid "an L2 eviction priority goes with an access of 256 bits"
         else
           let other : Option String :=
-            if !order.isEmpty then some "an access with a synchronization other than .weak"
+            if proxy then some ".proxy::readonly"
+            else if !order.isEmpty then some "an access with a synchronization other than .weak"
             else if !cops.isEmpty || nc || hinted then some "cache operators and hints"
             else if named.contains "param::func" then some ".param::func"
             else none

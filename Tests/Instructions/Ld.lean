@@ -890,12 +890,12 @@ example : verdict (ins "ld" ["relaxed", "gpu", "global", "nc", "u32"] [.atom (.i
 -- ld-nc-u32-r-at-g
 example : verdict (ins "ld" ["nc", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
     = .invalid := by decide +kernel
--- ld-global-u32-proxy-readonly-r-at-g
+-- ld-global-u32-proxy-readonly-r-at-g: PART: `.proxy::readonly` is PTX 9.4, which this ptxas does not know
 example : verdict (ins "ld" ["global", "u32", "proxy::readonly"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
-    = .invalid := by decide +kernel
--- ld-u32-proxy-readonly-r-at-g
+    = .undefined := by decide +kernel
+-- ld-u32-proxy-readonly-r-at-g: PART: `.proxy::readonly` is PTX 9.4, which this ptxas does not know
 example : verdict (ins "ld" ["u32", "proxy::readonly"] [.atom (.ident "%r"), .brackets [.atom (.ident "g")]])
-    = .invalid := by decide +kernel
+    = .undefined := by decide +kernel
 -- ld-shared-u32-proxy-readonly-r-at-s
 example : verdict (ins "ld" ["shared", "u32", "proxy::readonly"] [.atom (.ident "%r"), .brackets [.atom (.ident "s")]])
     = .invalid := by decide +kernel
@@ -1063,6 +1063,16 @@ example : verdict (ins "ld" ["shared", "u32"] [r "%r", .brackets [.atom (.ident 
     = .invalid := by decide +kernel
 -- ld-shared-b128-register
 example : verdict (ins "ld" ["shared", "u32"] [r "%r", .brackets [.atom (.ident "%q")]])
+    = .invalid := by decide +kernel
+
+-- ld-proxy-readonly-shared: "may only be used with global state space or with generic addressing"
+example : verdict (ins "ld" ["shared", "u32", "proxy::readonly"] [r "%r", .brackets [.atom (.ident "%d")]])
+    = .invalid := by decide +kernel
+-- ld-proxy-readonly-vector: the syntax has no vector with it
+example : verdict (ins "ld" ["global", "v2", "u32", "proxy::readonly"] [r "%w", .brackets [.atom (.ident "%d")]])
+    = .invalid := by decide +kernel
+-- ld-proxy-readonly-weak
+example : verdict (ins "ld" ["weak", "global", "u32", "proxy::readonly"] [r "%r", .brackets [.atom (.ident "%d")]])
     = .invalid := by decide +kernel
 
 end PTX.Tests.Instructions.Ld
