@@ -6715,7 +6715,13 @@ probe mul24-predicate-source                 err 'mul24.lo.u32 %r, %p, %r2;'
 probe mul24-half-pair-register               ok  'mul24.lo.u32 %r, %hx, %r2;'   # STRICTER
 probe mul24-constants                        ok  'mul24.lo.u32 %r, 3, 5;'
 probe mul24-negative-constant                ok  'mul24.hi.s32 %s, -7, %s;'
-probe mul24-constant-beyond-24               ok  'mul24.lo.u32 %r, %r, 16777216;'
+probe mul24-constant-beyond-24               ok  'mul24.lo.u32 %r, %r, 16777216;'   # PART: not a 24-bit value of the type
+probe mul24-constant-first-beyond-24         ok  'mul24.hi.u32 %r, 16777216, %r;'   # PART: not a 24-bit value of the type
+probe mul24-negative-constant-u32            ok  'mul24.lo.u32 %r, %r, -1;'   # PART: not a 24-bit value of the type
+probe mul24-constant-s32-bit23               ok  'mul24.lo.s32 %s, %s, 8388608;'   # PART: not a 24-bit value of the type
+probe mul24-constant-u32-bit23               ok  'mul24.lo.u32 %r, %r, 8388608;'
+probe mul24-constant-s32-min                 ok  'mul24.hi.s32 %s, -8388608, %s;'
+probe mul24-constant-beyond-not-ptx          err 'mul24.lo.u32 %r, %f, 16777216;'
 probe mul24-constant-beyond-32               ok  'mul24.lo.s32 %s, %s, 4294967301;'
 probe mul24-warp-size                        ok  'mul24.lo.u32 %r, WARP_SZ, %r;'
 probe mul24-float-constant                   err 'mul24.lo.u32 %r, %r, 1.5;'

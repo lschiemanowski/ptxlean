@@ -150,9 +150,27 @@ example : verdict (ins "mul24" ["lo", "u32"] [r "%r", n 3, n 5])
 -- mul24-negative-constant
 example : verdict (ins "mul24" ["hi", "s32"] [r "%s", neg 7, r "%s"])
     = .accepted := by decide +kernel
--- mul24-constant-beyond-24: it decodes; its value is no 24-bit value, and the program stops as unsupported where it runs
+-- mul24-constant-beyond-24: PART: 2^24 is no 24-bit value, and the section gives no result for it (`Mul24.constant24`)
 example : verdict (ins "mul24" ["lo", "u32"] [r "%r", r "%r", n 16777216])
+    = .undefined := by decide +kernel
+-- mul24-constant-first-beyond-24: PART
+example : verdict (ins "mul24" ["hi", "u32"] [r "%r", n 16777216, r "%r"])
+    = .undefined := by decide +kernel
+-- mul24-negative-constant-u32: PART: -1 is `0xffffffff` for `.u32`, no 24-bit value
+example : verdict (ins "mul24" ["lo", "u32"] [r "%r", r "%r", neg 1])
+    = .undefined := by decide +kernel
+-- mul24-constant-s32-bit23: PART: 2^23 is a 24-bit value of `.u32` and not of `.s32`
+example : verdict (ins "mul24" ["lo", "s32"] [r "%s", r "%s", n 8388608])
+    = .undefined := by decide +kernel
+-- mul24-constant-u32-bit23
+example : verdict (ins "mul24" ["lo", "u32"] [r "%r", r "%r", n 8388608])
     = .accepted := by decide +kernel
+-- mul24-constant-s32-min: -2^23, the smallest 24-bit value of `.s32`
+example : verdict (ins "mul24" ["hi", "s32"] [r "%s", neg 8388608, r "%s"])
+    = .accepted := by decide +kernel
+-- mul24-constant-beyond-not-ptx: the operands are checked before the constants
+example : verdict (ins "mul24" ["lo", "u32"] [r "%r", r "%f", n 16777216])
+    = .invalid := by decide +kernel
 -- mul24-constant-beyond-32: a constant is cut to the type, its low 32 bits: 5
 example : verdict (ins "mul24" ["lo", "s32"] [r "%s", r "%s", n 4294967301])
     = .accepted := by decide +kernel
@@ -323,7 +341,8 @@ The decoded forms, executed by `Step.thread` for one thread:
 5  mul24.lo.u32 %f, %a, 3            // a constant: 0x17ffffd
 6  mul24.lo.u32 %a, %a, %a           // the destination is a source: 0xff000001
 7  setp.eq.u32 %q, %a, 0             // false
-8  @%q mul24.lo.u32 %a, %a, 0x1000000   // not executed, so it does not stop
+8  @%q mul24.lo.u32 %a, %a, %b      // not executed, so it does not stop: %b, 0xff800000,
+                                    // is no 24-bit value of .u32
 ```
 -/
 
@@ -339,7 +358,7 @@ def body : List Stmt :=
    ins "mul24" ["lo", "u32"] [r "%f", r "%a", n 3],
    ins "mul24" ["lo", "u32"] [r "%a", r "%a", r "%a"],
    ins "setp" ["eq", "u32"] [r "%q", r "%a", n 0],
-   ins "mul24" ["lo", "u32"] [r "%a", r "%a", n 0x1000000] (gd "%q")]
+   ins "mul24" ["lo", "u32"] [r "%a", r "%a", r "%b"] (gd "%q")]
 
 def kernelModule : Module := modOf [kernel (regs ++ body ++ [ret])]
 
@@ -363,31 +382,55 @@ example : results = some [some 0xff000001, some 0xff800000, some 0xc0000080, som
 
 /-! ### A source that is not a 24-bit value
 
-The form decodes; its program stops as unsupported where a source, as it is read, is not a
-24-bit value of the type (`Mul24.is24`, `Mul24.behaves_exec_wide`): the section does not say
-what the instruction makes of the bits above 23.
+The section gives no result where a source, as it is read, is not a 24-bit value of the type
+(`Mul24.is24`): it does not say what the instruction makes of the bits above 23. A constant
+that is none the decoder refuses, naming the source (`Mul24.constant24`); with a register
+that holds none the form decodes, and its program stops as unsupported naming the first
+source that is none (`Mul24.behaves_exec_wide_a`, `Mul24.behaves_exec_wide_b`).
 
 ```
 0  mov.u32 %a, A
-1  mul24.MODE.T %a, %a, 1
+1  mul24.MODE.T %a, %a, 1     or     mul24.MODE.T %a, 1, %a
 ```
 -/
 
-/-- The module with `A` in `%a`. -/
-def wideModule (mode t : String) (a : Nat) : Module :=
-  modOf [kernel [reg u32 "%a", ins "mov" ["u32"] [r "%a", n a],
-    ins "mul24" [mode, t] [r "%a", r "%a", n 1], ret]]
+/-- What the decoder of `mul24` says of `mul24.lo.u32` with these operands: `accepted`, or
+the reason it gives for `unsupported`. -/
+def decodeWhy (ops : List LAtom) : String :=
+  let i : LInstr := ⟨"mul24", ["lo", "u32"], ops.map OperandOf.atom, false⟩
+  match PTX.Instructions.Mul24.decode i with
+  | .error (.unsupported why) => why
+  | .ok _ => "accepted"
+  | .error _ => "other"
 
-/-- How the run ended: with this value in `%a`, or stopped as unsupported. -/
+/-- A `.u32` register. -/
+def dr : LAtom := .reg ⟨0, ⟨u32, 1⟩⟩
+
+-- The decoder names the constant: `a` where `a` is none (whatever `b` is), else `b`. A
+-- constant with bits above 32 is read as its low 32 bits: `0x100000005` is 5.
+open PTX.Instructions in
+example : [[dr, .imm (.u64 0x1000000), dr], [dr, dr, .imm (.s64 (-1))],
+      [dr, .imm (.u64 5), .imm (.u64 0x1000000)],
+      [dr, .imm (.u64 0x1000000), .imm (.u64 0x1000000)], [dr, .imm (.u64 0x100000005), dr]].map
+      decodeWhy
+    = [Mul24.wideReason "a", Mul24.wideReason "b", Mul24.wideReason "b", Mul24.wideReason "a",
+       "accepted"] := by decide +kernel
+
+/-- The module with `A` in `%a`, which is `a`, or `b` with `first` false. -/
+def wideModule (mode t : String) (a : Nat) (first : Bool := true) : Module :=
+  modOf [kernel [reg u32 "%a", ins "mov" ["u32"] [r "%a", n a],
+    ins "mul24" [mode, t] (if first then [r "%a", r "%a", n 1] else [r "%a", n 1, r "%a"]), ret]]
+
+/-- How the run ended: with this value in `%a`, or stopped as unsupported for this reason. -/
 inductive Outcome where
   | value (v : Nat)
-  | stopped
+  | stopped (why : String)
 deriving DecidableEq
 
 /-- After the two instructions, run by one thread: `%a`, or `stopped` if the program stopped
 as unsupported; nothing if the module is not valid or the run stops otherwise. -/
-def wideResult (mode t : String) (a : Nat) : Option Outcome :=
-  ((PTX.Instructions.checkModule (wideModule mode t a)).toOption.bind fun m =>
+def wideResult (mode t : String) (a : Nat) (first : Bool := true) : Option Outcome :=
+  ((PTX.Instructions.checkModule (wideModule mode t a first)).toOption.bind fun m =>
     (Machine.init m
       { entry := 0, grid := ⟨1, 1, 1⟩, block := ⟨1, 1, 1⟩,
         layout := { windows, vars := [], funcVars := [[]], funcs := [0x80000000] } }
@@ -395,16 +438,18 @@ def wideResult (mode t : String) (a : Nat) : Option Outcome :=
     match Run.exec PTX.Instructions.semantics m (List.replicate 2 ⟨0, 0⟩) ⟨M, []⟩ with
     | .ok s => ((s.machine.thread? ⟨0, 0⟩).bind fun th =>
         (th.readReg ⟨0, ⟨u32, 1⟩⟩).map fun v => .value v.toNat)
-    | .error (.failed (.unsupported _)) => some .stopped
+    | .error (.failed (.unsupported why)) => some (.stopped why)
     | .error _ => none
 
 -- `0x800000` is `2^23` with `.u32` and no 24-bit value with `.s32` (whose bits 31..24 would
 -- be ones); `0xff800000` is `-2^23` with `.s32` and no 24-bit value with `.u32`; `0x1000000`
--- is none with either.
+-- is none with either. The program names the source.
+open PTX.Instructions in
 example : (wideResult "lo" "u32" 0x800000, wideResult "lo" "s32" 0x800000,
     wideResult "hi" "s32" 0xff800000, wideResult "hi" "u32" 0xff800000,
-    wideResult "lo" "u32" 0x1000000, wideResult "hi" "s32" 0x1000000)
-    = (some (.value 0x800000), some .stopped, some (.value 0xffffff80), some .stopped,
-       some .stopped, some .stopped) := by decide +kernel
+    wideResult "lo" "u32" 0x1000000, wideResult "hi" "s32" 0x1000000 false)
+    = (some (.value 0x800000), some (.stopped (Mul24.wideReason "a")), some (.value 0xffffff80),
+       some (.stopped (Mul24.wideReason "a")), some (.stopped (Mul24.wideReason "a")),
+       some (.stopped (Mul24.wideReason "b"))) := by decide +kernel
 
 end PTX.Tests.Instructions.Mul24

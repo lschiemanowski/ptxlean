@@ -24,7 +24,8 @@ d = t<31..0>;     // for .lo variant
 | Form | | Checked |
 |---|---|---|
 | `mul24.hi` and `mul24.lo` with `.u32` and `.s32`, where both sources hold 24-bit values of the type | defined: the product of the two numbers, exact, as 48 bits (two's complement for `.s32`); `.hi` writes its bits 47..16 and `.lo` its bits 31..0 | the device: random programs, and the probe for each of the four forms |
-| the same, where a source does not hold a 24-bit value of the type | **refused at run time** (`unsupported`): the program stops (`behaves_exec_wide`). The section speaks of "24-bit integer values held in 32-bit source registers" and does not say what the instruction makes of a register that holds anything else | the probe records what the device does with such sources |
+| the same, where a register source does not hold a 24-bit value of the type | **refused at run time** (`unsupported`): the program stops, naming the first source that is none, `a` or `b` (`behaves_exec_wide_a`, `behaves_exec_wide_b`, `wideReason`). The section speaks of "24-bit integer values held in 32-bit source registers" and does not say what the instruction makes of a register that holds anything else | the probe prints what the device gives for such sources, as observations |
+| the same, with a constant source that is not a 24-bit value of the type (`2^24`, `-1` with `.u32`, `2^23` with `.s32`) | **refused** (`unsupported`) by the decoder, naming the source (`constant24`), for the same reason; as `bfe` refuses a constant start or length outside 0..255, but `ptxas` takes these, so they are PTX | the probe prints what the device gives, as observations |
 | any of them under a guard, with a component of a vector register as destination | **refused** (`unsupported`), as for `mul` and the other instructions of the group: a guarded write to a component is what the core does not trust (`Sem.guardSafe`; `docs/deviations.md`, D1). Seen for `mul24`: where the guard is false, the second component of a `.v2` register gets the value of the first, with each of the four forms. The first component keeps its value, as the spec says, and is refused with the others | the probe records what the device does with the first and the second component of a `.v2` register |
 | a type other than `.u32` and `.s32`, `.wide`, no mode, the type before the mode | invalid: not in the syntax of the section; `ptxas` agrees | `ptxas` (`scripts/probes/instructions.sh`) |
 
@@ -45,38 +46,49 @@ unsigned, and `t` is that product exact (`full`). For `.s32`, `t<47..16>` is the
 `mul24.lo` is `mul.lo` of the same type (`lo_eq_mul_u32`, `lo_eq_mul_s32`): the product of
 the two registers modulo 2^32.
 
-**What the device does with a source beyond 24 bits.** With `ptxas -O0` and with `-O3`,
-the device reads such a source as its bits 23..0, a 24-bit number (sign-extended from the
-bit 23 for `.s32`), and computes the product of those, on every case the probe has: it
-takes neither the whole 32-bit value nor, for `.s32`, the low 24 bits as an unsigned number.
-The model does not take that reading: the text does not give it, and it is only what this
-device was seen to do.
+**What the device does with a source beyond 24 bits** (an observation; the model does not
+take it). With `ptxas -O0` and with `-O3`, the device reads such a source as its bits 23..0,
+a 24-bit number, sign-extended from the bit 23 for `.s32`, and computes the product of
+those. It takes neither the whole 32-bit value nor, for `.s32`, the low 24 bits as an
+unsigned number. So `mul24.lo.s32` of `0x01000000` and 1 gives 0, of `0xff7fffff` and 1
+gives `0x7fffff`, and of `0x00800000` and 1 gives `0xff800000`. This was seen first on a
+grid of eighteen values (0, 1, 3, `0x7fffff`, `0x800000`, `0xffffff`, `0x123456`,
+`0xabcdef`, `0x01000000`, `0xff800000`, `0xff7fffff`, `0x80000000`, `0xffffffff`,
+`0x7fffffff`, `0x7f800000`, `0xff000001`, `0x12345678`, `0xfedcba98`), every ordered pair,
+for each of the four forms, from two registers, from two constants, and from a register and
+a constant either way: 5,184 cases, all of them giving that reading at `-O0` and at `-O3`.
+The grid is part of the probe (`GRID`). Of its cases, 904 have two 24-bit values and are
+checked; the 4,280 others are observations, and every one gives that reading. On all 5,930
+cases of the probe with a source beyond 24 bits it is the same. The text does not give that
+reading, and the model does not add a meaning the text does not give: those cases are
+refused (above).
 
 **What the probe ran.** `scripts/probes/mul24.py`, on an RTX 5090 with the module
-assembled by `ptxas -O0`, compares the device with the section as read in Python, not with
-the model, and the cases with a source beyond 24 bits with the reading the device was seen
-to follow. For each of the four forms: every pair of sixteen 24-bit values of the type (0,
-1, 2, 3, 2^12 - 1, 2^12, 2^12 + 1, 2^23 - 1, 2^23, 2^23 + 1, 2^24 - 1, 2^24 - 2, `0xaaaaaa`,
-`0x555555`, `0xcafef0`, `0xabcdef`, as their 24 bits are a value of the type: for `.s32`
-those with the bit 23 set are negative), among them the four products of `.s32` above; each
-of eight values that are not 24-bit values of the type (for `.u32` `0x01000000`,
-`0xff000000`, `0x80000000`, `0xffffffff`, `0xff7fffff`, `0x7fffffff`, `0x12345678`,
-`0xdeadbeef`; for `.s32` `0x00800000`, `0x00ffffff`, `0x01000000`, `0xff7fffff`,
-`0x80000000`, `0x7fffffff`, `0x12345678`, `0xdeadbeef`) with each of the sixteen as `a` and
-as `b`, and every pair of the eight; 64 random pairs of 24-bit values and 64 random pairs of
-32-bit values (a fixed seed); integer constants as either source and as both, 24-bit values
-and not (`2^24`, `-2^23 - 1`, `2^32 - 1`, `2^32 + 5`), and `WARP_SZ`; registers of `.u32`,
-`.s32` and `.b32` as the sources and as the destination; a guard that holds and one that
-does not; a component of a `.v2` register as destination, first and second, with a guard
-and without; each component of a `.v2` and of a `.v4` register as `a` and as `b`, and a
-component that holds no 24-bit value; the destination as a source; one register as both
-sources. That is 3,228 cases (the probe prints the count), 1,578 with 24-bit values and
-1,650 with a source beyond them, and the device gives the reference for every one but the
-four of D1. With the optimizer on (`mul24.py -O3`) it gives the same.
-`scripts/probes/mul24-vectors.py` writes what the device gives into
-`Tests/Instructions/Mul24Vectors.lean` for the cases in which the instruction is executed
-and whose form the model defines: of those with 24-bit values the model's result is checked
-against every row, and of those with a source beyond 24 bits that the model refuses them.
+assembled by `ptxas -O0`, checks the device against the section as read in Python, not
+against the model, where both sources are 24-bit values of the type, and prints the cases
+with a source beyond 24 bits as observations, with nothing asserted. For each of the four
+forms: every pair of sixteen 24-bit values of the type (0, 1, 2, 3, 2^12 - 1, 2^12,
+2^12 + 1, 2^23 - 1, 2^23, 2^23 + 1, 2^24 - 1, 2^24 - 2, `0xaaaaaa`, `0x555555`, `0xcafef0`,
+`0xabcdef`, as their 24 bits are a value of the type: for `.s32` those with the bit 23 set
+are negative), among them the four products of `.s32` above; each of eight values that are
+not 24-bit values of the type (for `.u32` `0x01000000`, `0xff000000`, `0x80000000`,
+`0xffffffff`, `0xff7fffff`, `0x7fffffff`, `0x12345678`, `0xdeadbeef`; for `.s32`
+`0x00800000`, `0x00ffffff`, `0x01000000`, `0xff7fffff`, `0x80000000`, `0x7fffffff`,
+`0x12345678`, `0xdeadbeef`) with each of the sixteen as `a` and as `b`, and every pair of the
+eight; 64 random pairs of 24-bit values and 64 random pairs of 32-bit values (a fixed seed);
+integer constants as either source and as both, 24-bit values and not (`2^24`, `-2^23 - 1`,
+`2^32 - 1`, `2^32 + 5`), and `WARP_SZ`; registers of `.u32`, `.s32` and `.b32` as the
+sources and as the destination; a guard that holds and one that does not; a component of a
+`.v2` register as destination, first and second, with a guard and without; each component
+of a `.v2` and of a `.v4` register as `a` and as `b`, and a component that holds no 24-bit
+value; the destination as a source; one register as both sources; and the grid above. That
+is 8,412 cases (the probe prints the counts): 2,482 with 24-bit values, of which the device
+gives the section's result for every one but the four of D1, and 5,930 observed. With the
+optimizer on (`mul24.py -O3`) it gives the same. `scripts/probes/mul24-vectors.py` writes
+what the device gives into `Tests/Instructions/Mul24Vectors.lean` for the cases in which the
+instruction is executed and whose form the model defines: of those with 24-bit values the
+model's result is checked against every row (2,126 pairs of sources), and of those with a
+source beyond 24 bits that the model refuses them (2,818 pairs).
 `Tests/Instructions/Mul24.lean` has examples chosen by hand. Random programs are those of
 `lake exe instrfuzz`, which has the four forms, registers of the 32-bit integer and
 bit-size types, components of the `.v4 .b32` register, 24-bit integer constants as either
@@ -91,8 +103,10 @@ does not record whether a guard held, so this does not show that a guard that do
 hold was compared.
 
 **The operands** (`IntArith.operands`). A source is a register of `.u32`, `.s32` or `.b32`
-(5.2.1), a component of a vector register of such a type, or an integer constant; the
-destination is such a register. `ptxas` refuses a register of another size, a
+(5.2.1), a component of a vector register of such a type, or an integer constant, whose low
+32 bits are read (4.5.1) and must be a 24-bit value of the type (`constant24`; `2^32 + 5` is
+5 and is one); the destination is such a register. The operands are checked before the
+constants, so a form that is not PTX is invalid whatever its constants. `ptxas` refuses a register of another size, a
 floating-point or predicate register, a floating-point constant, the bit bucket ("Result
 discard mode is not allowed for instruction 'mul24.lo'", where this follows `ptxas`, which
 is narrower than the text), a special register and a whole vector register.
@@ -189,7 +203,27 @@ deriving DecidableEq, Repr
 def Form.typed (f : Form) : Bool :=
   Sem.canWrite f.t f.dst && Sem.canRead f.t f.a && Sem.canRead f.t f.b
 
-/-- Which form an instruction is: a mode and then a type, and three operands. -/
+/-- An operand that is no constant, or a constant whose value as the type reads it (its low
+32 bits, `Const.toBits?`) is a 24-bit value of the type. `ptxas` takes any integer constant;
+for one that is not a 24-bit value the section gives no result, as for a register that holds
+none, and the decoder refuses it, as `bfe` refuses a start or a length outside 0..255
+(`Bfe.fieldConstant`). A constant with no value of the type is left to `Form.typed`. -/
+def constant24 (t : DataType) : LAtom → Bool
+  | .imm c =>
+    match c.toBits? t with
+    | some v => is24 t v
+    | none   => true
+  | _ => true
+
+/-- Why an instruction is not defined where the source `which` (`a` or `b`) does not hold a
+24-bit integer value of the type: a constant, when it is decoded, and a register, when the
+program runs. -/
+def wideReason (which : String) : String :=
+  "mul24: " ++ which ++ " does not hold a 24-bit integer value of the type"
+
+/-- Which form an instruction is: a mode and then a type, and three operands; a constant
+source is a 24-bit value of the type. The operands are checked before the constants, so
+that a form that is not PTX is invalid whatever its constants. -/
 def parse (i : LInstr) : Except DecodeError Form :=
   match i.operands.mapM atom? with
   | some [dst, a, b] =>
@@ -200,7 +234,9 @@ def parse (i : LInstr) : Except DecodeError Form :=
         if !types.contains t then invalid "mul24: a type the instruction does not have"
         else
           (operands "mul24" t t i.guarded dst [a, b]).bind fun _ =>
-            .ok ⟨mode, t, dst, a, b⟩
+            if !constant24 t a then unsupported (wideReason "a")
+            else if !constant24 t b then unsupported (wideReason "b")
+            else .ok ⟨mode, t, dst, a, b⟩
       | _, _ => invalid "mul24: a mode (.hi or .lo) and then a type (.u32 or .s32) are expected"
     | _ => invalid "mul24: two modifiers, a mode and then a type, are expected"
   | _ => invalid "mul24: three operands, a register and two values, are expected"
@@ -211,17 +247,14 @@ def decode (i : LInstr) : Except DecodeError Form := (parse i).bind (checked For
 "supported on all target architectures". -/
 def features (f : Form) : List Feature := f.t.feature?.toList
 
-/-- Why a program stops where a source does not hold a 24-bit value of the type. -/
-def wideReason : String :=
-  "mul24: a source that is not a 24-bit integer value of the type"
-
 /-- The program: `a` and `b` are read; where both hold 24-bit values of the type, the part of
 their product the mode keeps is written; where one does not, the model has no meaning for the
-instruction. -/
+instruction, and the program stops naming the first source that does not. -/
 def exec (f : Form) : Prog Eff Control := do
   let x ← Sem.read f.t f.a
   let y ← Sem.read f.t f.b
-  if !(is24 f.t x && is24 f.t y) then Sem.unsupported wideReason
+  if !is24 f.t x then Sem.unsupported (wideReason "a")
+  else if !is24 f.t y then Sem.unsupported (wideReason "b")
   else do
     Sem.write f.t f.dst (f.mode.value f.t x y)
     pure .next
@@ -241,26 +274,44 @@ theorem behaves_exec {d : Decls} {id : ThreadId} {s : Exec} (f : Form) {x y : Bi
     Interp.Behaves d id (exec f) s
       (.ok (.next, Interp.setDest id f.t f.dst (f.mode.value f.t x y) s)) := by
   show Interp.Behaves d id ((Sem.read f.t f.a).bind fun x => (Sem.read f.t f.b).bind fun y =>
-    if !(is24 f.t x && is24 f.t y) then Sem.unsupported wideReason
+    if !is24 f.t x then Sem.unsupported (wideReason "a")
+    else if !is24 f.t y then Sem.unsupported (wideReason "b")
     else (Sem.write f.t f.dst (f.mode.value f.t x y)).bind fun _ => Prog.pure Control.next) s _
   rw [ha.behaves_bind, hb.behaves_bind]
-  simp only [hx, hy, Bool.and_self, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  simp only [hx, hy, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   rw [hw.behaves_bind]
   exact Interp.behaves_pure _ _
 
-/-- **A source that is not a 24-bit value has no meaning in the model**: if the sources read
-as `x` and `y` and one of them is not a 24-bit value of the type, the program stops as
-unsupported, with `wideReason`, and changes nothing. -/
-theorem behaves_exec_wide {d : Decls} {id : ThreadId} {s : Exec} (f : Form)
+/-- **`a` not a 24-bit value has no meaning in the model**: if `a` reads as `x`, which is not
+a 24-bit value of the type, and `b` can be read, the program stops as unsupported naming `a`,
+and changes nothing. -/
+theorem behaves_exec_wide_a {d : Decls} {id : ThreadId} {s : Exec} (f : Form)
     {x y : BitVec f.t.width}
     (ha : Interp.Reads d id f.t f.a s x) (hb : Interp.Reads d id f.t f.b s y)
-    (hw : (is24 f.t x && is24 f.t y) = false) :
-    Interp.Behaves d id (exec f) s (.error (.unsupported wideReason)) := by
+    (hx : is24 f.t x = false) :
+    Interp.Behaves d id (exec f) s (.error (.unsupported (wideReason "a"))) := by
   show Interp.Behaves d id ((Sem.read f.t f.a).bind fun x => (Sem.read f.t f.b).bind fun y =>
-    if !(is24 f.t x && is24 f.t y) then Sem.unsupported wideReason
+    if !is24 f.t x then Sem.unsupported (wideReason "a")
+    else if !is24 f.t y then Sem.unsupported (wideReason "b")
     else (Sem.write f.t f.dst (f.mode.value f.t x y)).bind fun _ => Prog.pure Control.next) s _
   rw [ha.behaves_bind, hb.behaves_bind]
-  simp only [hw, Bool.not_false, ↓reduceIte]
+  simp only [hx, Bool.not_false, ↓reduceIte]
+  exact ⟨Interp.admitted_unsupported _ _, Interp.run_fail _ _⟩
+
+/-- **`b` not a 24-bit value has no meaning in the model**: if `a` reads as a 24-bit value of
+the type and `b` as `y`, which is not one, the program stops as unsupported naming `b`, and
+changes nothing. -/
+theorem behaves_exec_wide_b {d : Decls} {id : ThreadId} {s : Exec} (f : Form)
+    {x y : BitVec f.t.width}
+    (ha : Interp.Reads d id f.t f.a s x) (hb : Interp.Reads d id f.t f.b s y)
+    (hx : is24 f.t x = true) (hy : is24 f.t y = false) :
+    Interp.Behaves d id (exec f) s (.error (.unsupported (wideReason "b"))) := by
+  show Interp.Behaves d id ((Sem.read f.t f.a).bind fun x => (Sem.read f.t f.b).bind fun y =>
+    if !is24 f.t x then Sem.unsupported (wideReason "a")
+    else if !is24 f.t y then Sem.unsupported (wideReason "b")
+    else (Sem.write f.t f.dst (f.mode.value f.t x y)).bind fun _ => Prog.pure Control.next) s _
+  rw [ha.behaves_bind, hb.behaves_bind]
+  simp only [hx, hy, Bool.not_true, Bool.not_false, Bool.false_eq_true, ↓reduceIte]
   exact ⟨Interp.admitted_unsupported _ _, Interp.run_fail _ _⟩
 
 /-- Bits 31..0 of a product as 48 bits are those of the product as 32 bits. -/

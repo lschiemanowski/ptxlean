@@ -8,8 +8,9 @@ in which the instruction is executed, the two sources, and for those whose sourc
 is written in the module. The examples of that file say that the model has the same
 result (a constant read as the core reads one, `Const.toBits?`, and the result computed by
 `PTX.Instructions.Mul24.Mode.value`), and, for the cases with a source beyond 24 bits, that
-the model does not define them (`PTX.Instructions.Mul24.is24` is false for a source). The
-kernel of Lean checks them.
+the model does not define them (`PTX.Instructions.Mul24.is24` is false for a source: a
+register stops the program, a constant is refused by the decoder). The kernel of Lean
+checks them.
 
 Left out are the cases under a guard that does not hold, where the instruction is not
 executed, and those with a component of a vector register as destination under a guard
@@ -51,8 +52,10 @@ destination under a guard, `docs/deviations.md`, D1):
   of an RTX 5090 (CUDA 13.2, the module assembled by `ptxas -O0`), and the model has that
   result (`holds`);
 * where a source is not, a row is the two sources, and the model does not define the
-  instruction for them (`refuses`): its program stops as unsupported
-  (`Mul24.behaves_exec_wide`). What the device gives there is compared by the probe.
+  instruction for them (`refuses`): with a register that holds no 24-bit value its program
+  stops as unsupported (`Mul24.behaves_exec_wide_a`, `Mul24.behaves_exec_wide_b`), and a
+  constant that is none the decoder refuses (`Mul24.constant24`, the same test of the same
+  32 bits). What the device gives there the probe prints as an observation.
 
 A source is a register with the bits it was loaded with (`r`), or a constant as the module
 has it: an integer (`c`), a negated one (`m`), or `WARP_SZ` (`w`), read with

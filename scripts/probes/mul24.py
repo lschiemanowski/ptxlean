@@ -16,11 +16,13 @@ with the section as read here, in Python, and not with the model.
 of the type: for `.u32` a number 0..2^24-1, whose bits 31..24 are 0; for `.s32` a number
 -2^23..2^23-1, whose bits 31..24 are copies of the bit 23. For those the reference is the
 exact product of the two numbers as 48 bits, two's complement for `.s32`, and its bits
-47..16 or 31..0. A register that holds anything else is not a 24-bit value, and the text
-does not say what the instruction makes of it. Those cases (`beyond`) are compared here
-with what the device was seen to do, its bits 23..0 read as a 24-bit number (sign-extended
-from the bit 23 for `.s32`), so that a later toolkit that does otherwise fails the probe;
-the model does not define them (it stops as unsupported, `Mul24.is24`).
+47..16 or 31..0, and those cases are checked. A source that holds anything else is not a
+24-bit value, and the text does not say what the instruction makes of it; the model does
+not define those cases (a register stops the program as unsupported, a constant is refused
+by the decoder: `Mul24.is24`, `Mul24.constant24`). They (`beyond`) are observations: each is
+printed with what the device gives and what the reading the device was seen to follow
+gives, bits 23..0 of each source as a number of the type (sign-extended from the bit 23 for
+`.s32`), and nothing is asserted of them.
 
 What the device gives for the cases in which the instruction is executed and whose form
 and operands the model defines is written into `Tests/Instructions/Mul24Vectors.lean`
@@ -47,10 +49,15 @@ The grid, for each of the four forms (`.hi` and `.lo` by `.u32` and `.s32`):
   destination, the first and the second, with a guard and without; each component of a
   `.v2` and of a `.v4` register as `a` and as `b` (the units of `bfe` and `bfi` found
   faults of the device there, `docs/deviations.md`, D20 and D26); the destination as a
-  source; one register as both sources.
+  source; one register as both sources;
+* the grid that was run first to see what the device makes of a source beyond 24 bits
+  (`GRID`, its cases named `[grid]`): eighteen values, every ordered pair, from two
+  registers, two constants, and a register and a constant either way (5,184 cases for the
+  four forms).
 
-The last line `main` prints is the number of cases, of those with 24-bit values and of
-those with a source beyond them. A register operand is loaded from memory, and a
+The last two lines `main` prints are the counts: the cases, those checked against the
+section, those observed and how many of them follow the reading above; and the same of the
+grid. A register operand is loaded from memory, and a
 component through a scalar register and a `mov`, so that the assembler does not know its
 value; a constant it knows, and with `-O3` it may fold the instruction.
 
@@ -80,13 +87,14 @@ def comp(n, i, v): return ("creg", v & M32, n, "xyzw"[i])   # component i of a .
 WARP = ("warp", 32)                  # the predefined constant `WARP_SZ`
 
 
-def case(mode, t, a, b, dst="reg", guard=None, regs=None):
+def case(mode, t, a, b, dst="reg", guard=None, regs=None, grid=False):
     """One instruction: `mul24.mode.t dst, a, b`. `dst` is a register (`reg`), the second
     component of a `.v2` register (`comp`), its first component (`first`), or the register
     of `a` (`same`). `b` may be `"a"`: the register of `a`. `guard` is None, True or
-    False. `regs` are the types of the registers of `dst`, `a` and `b`."""
+    False. `regs` are the types of the registers of `dst`, `a` and `b`. `grid` marks a case of
+    `GRID`."""
     return {"mode": mode, "t": t, "a": a, "b": b, "dst": dst, "guard": guard,
-            "regs": regs or (t, t, t)}
+            "regs": regs or (t, t, t), "grid": grid}
 
 
 def bits(o):
@@ -136,7 +144,8 @@ def name(k):
              "same": " to the source"}[k["dst"]]
     g = {None: "", True: " under a true guard", False: " under a false guard"}[k["guard"]]
     types = "" if k["regs"] == (t, t, t) else " with registers " + ", ".join("." + x for x in k["regs"])
-    return f"mul24.{mode}.{t} {op(k['a'])} by {op(k['b'])}{where}{g}{types}"
+    tag = " [grid]" if k["grid"] else ""
+    return f"mul24.{mode}.{t} {op(k['a'])} by {op(k['b'])}{where}{g}{types}{tag}"
 
 
 # What a destination holds before a guarded instruction, and the other component of the
@@ -235,6 +244,18 @@ for t in TYPES:
                 CASES += [case(mode, t, comp(n, i, neg), r(mid)), case(mode, t, r(neg), comp(n, i, mid))]
         # A component beyond 24 bits, as either source.
         CASES += [case(mode, t, comp(4, 3, 0xDEADBEEF), r(mid)), case(mode, t, r(neg), comp(2, 1, 0x80000000))]
+# The grid that was run first, to see what the device makes of a source beyond 24 bits:
+# eighteen values, within 24 bits and beyond, every ordered pair, for each form, from two
+# registers, from two constants, and from a register and a constant either way.
+GRID = [0, 1, 3, 0x7FFFFF, 0x800000, 0xFFFFFF, 0x123456, 0xABCDEF, 0x01000000, 0xFF800000,
+        0xFF7FFFFF, 0x80000000, 0xFFFFFFFF, 0x7FFFFFFF, 0x7F800000, 0xFF000001, 0x12345678,
+        0xFEDCBA98]
+for t in TYPES:
+    for mode in MODES:
+        for x in GRID:
+            for y in GRID:
+                for fa, fb in ((r, r), (c, c), (r, c), (c, r)):
+                    CASES.append(case(mode, t, fa(x), fb(y), grid=True))
 # The example of the section: `mul24.lo.s32 d,a,b;`.
 CASES += [case("lo", "s32", r(0xFF800001), r(0x7FFFFF))]
 
@@ -334,23 +355,37 @@ def observe(opt="-O0"):
 
 
 def main():
+    """A case whose sources are 24-bit values of the type is checked against the section (or
+    against a recorded deviation). A case with a source beyond 24 bits is an observation: it
+    is printed with what the device gives and what the reading the device was seen to follow
+    gives, and nothing is asserted of it; the model refuses those cases."""
     opt = next((a for a in sys.argv[1:] if a.startswith("-O")), "-O0")
+    record = "--record" in sys.argv
     fail, used, seen = 0, set(), set()
-    n24 = nwide = 0
+    count = {"checked": 0, "observed": 0, "reading": 0}
+    grid = {"checked": 0, "observed": 0, "reading": 0}
     for k, (d, other) in observe(opt):
         n, want = name(k), reference(k)
         if n in seen:
             print(f"FAIL  {n}: the case is there twice")
             fail = 1
         seen.add(n)
-        wide = beyond(k)
-        n24, nwide = n24 + (not wide), nwide + wide
-        tag = "   (beyond 24 bits: the device's reading)" if wide else ""
         kept = k["dst"] not in ("comp", "first") or other == FIRST
-        if "--record" in sys.argv:
+        tally = [count] + ([grid] if k["grid"] else [])
+        if beyond(k):
+            same = d == want and kept
+            for c_ in tally:
+                c_["observed"] += 1
+                c_["reading"] += same
+            print(f"{'    ' if record else 'ok  '}  observed  {n}: the device gives {d:#x}; bits 23..0 of each "
+                  f"source as a number of the type give {want:#x}" + ("" if same else ", NOT that reading"))
+            continue
+        for c_ in tally:
+            c_["checked"] += 1
+        if record:
             mark = "" if d == want and kept else "   <-- differs"
-            print(f"    {n!r}: {d:#x},   the reference gives {want:#x}" +
-                  ("" if kept else f"; the other component is {other:#x}") + tag + mark)
+            print(f"    {n!r}: {d:#x},   the section gives {want:#x}" +
+                  ("" if kept else f"; the other component is {other:#x}") + mark)
         elif n in DEVIATES:
             used.add(n)
             got, entry = DEVIATES[n]
@@ -361,18 +396,21 @@ def main():
                       ("" if kept else f"; the other component is {other:#x}"))
                 fail = 1
         elif d == want and kept:
-            print(f"ok    {n}{tag}")
+            print(f"ok    {n}")
         else:
-            print(f"FAIL  {n}: the device gives {d:#x}, the reference gives {want:#x}" +
-                  ("" if kept else f"; the other component is {other:#x}") + tag)
+            print(f"FAIL  {n}: the device gives {d:#x}, the section gives {want:#x}" +
+                  ("" if kept else f"; the other component is {other:#x}"))
             fail = 1
-    if "--record" not in sys.argv:
+    if not record:
         for n in sorted(set(DEVIATES) - used):
             print(f"FAIL  {n}: listed as a deviation, and not a case")
             fail = 1
-    if "--record" not in sys.argv:
-        print(("FAIL" if fail else "ok  ") + f"  {len(CASES)} cases ({opt}): {n24} with 24-bit values, "
-              f"{nwide} with a source beyond 24 bits")
+        lead = "FAIL" if fail else "ok  "
+        print(f"{lead}  {len(CASES)} cases ({opt}): {count['checked']} with 24-bit values, checked against "
+              f"the section; {count['observed']} with a source beyond 24 bits, observed, of which "
+              f"{count['reading']} give bits 23..0 of each source as a number of the type")
+        print(f"{lead}  of them the grid of {len(GRID)} values ({opt}): {grid['checked'] + grid['observed']} cases, "
+              f"{grid['checked']} checked, {grid['observed']} observed, of which {grid['reading']} give that reading")
     return fail
 
 
