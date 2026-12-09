@@ -102,25 +102,37 @@ subnormal single and to a negative zero); `c` moved into its register from a con
 registers of each type `.dtype` and the second type take, components as `a`, `b` and `c`;
 sources written by an instruction of another kind; every guard (`@p`, `@q`, `@!p`, `@!q`,
 two that hold and two that do not) with `c` not negative and negative (and with `.f32` a
-NaN and a negative subnormal number) over six values before (`0x5a5a5a5a`, `0x80000000`,
-`0x8000`, `0x3f800000`, `0x5a5a5a5a5a5a5a5a`, `0x8000000000000000`, cut to the type);
+NaN and a negative subnormal number) over the values before `0x5a5a5a5a`, `0x80000000`,
+`0x8000`, `0x3f800000`, `0x5a5a5a5a5a5a5a5a` and `0x8000000000000000` cut to the type (six
+distinct ones for 64 bits, five for 32, three for 16);
 components of a `.v2` register as destination with and without a guard; the destination as
-`a`, `b` and `c`; and the two examples of the section. Under a guard that does not hold the
-destination kept its value in every case but those of D1, also with `.f32` as `.dtype` and
-with the 16-bit types, where `set` changes it (D27): the assembler guards the whole of
-what it emits for `slct` (`slct.py --sass` prints it for each form, at `-O0` and `-O3`).
+`a`, `b` and `c`; and the two examples of the section: 8,906 cases.
+
+**The guard.** `slct` does not share D27 of `set`. The grid of the guard is 2,120 cases:
+each of the eleven `.dtype` with `.s32`, `.f32` and `.ftz .f32`, under each of the four
+guards, with each `c` above, over each value before; 1,060 of them under a guard that does
+not hold, where the destination kept its value in every case, also with `.f32` as `.dtype`
+and with the 16-bit types, and 1,060 under one that holds, where it got the section's value;
+the same at `-O0` and at `-O3`. Beside it 264 cases with constants as `a` and `b` under the
+four guards. The reason is in the disassembly (`slct.py --sass`, each form at `-O0` and
+`-O3`): where `set` converts the destination after the guarded select with instructions
+that carry no guard, the code of `slct` ends in the select that the guard decides (`-O0`:
+`SEL d, new, old, P`; `-O3`: loads of `a` or `b` into the destination predicated on the
+comparison and on the guard), and nothing after it writes the destination.
+
 `scripts/probes/slct-vectors.py` writes what the device gives into
 `Tests/Instructions/SlctVectors.lean` for the cases of the probe in which the instruction
 is executed and whose form the model defines, where the model's result is checked against
 every row. `Tests/Instructions/Slct.lean` has examples chosen by hand, and one for each case
 of `slct` in `scripts/probes/instructions.sh`.
 
-**With the optimizer** (`slct.py -O3`) the device gives the same, except for
-`slct.s32.s32` with a constant `c` (or one moved into a register from a constant) whose
-low 32 bits are from `0x7f800001` to `0x80000000`: the assembler decides the selection as if
-`c` were a single, and selects `b` for `2^31 - 1` and `a` for `-2^31`
-(`docs/deviations.md`, D29). That is outside the model, which is of a module assembled
-without the optimizer (`docs/design.md`, 9.1); there the device does what the section says.
+**With the optimizer.** What this file defines holds for modules assembled with `ptxas
+-O0`, which the model is of (`docs/design.md`, 9.1). With `ptxas -O3` the device gives the
+same in every case of the probe, except for `slct.s32.s32` with a constant `c`, or one moved
+into a register from a constant, whose low 32 bits are `0x7ffffffe`, `0x7fffffff` or
+`0x80000000` (ten cases): the assembler decides the selection as if `c` were a single, and
+selects `b` for `2^31 - 1` and `a` for `-2^31`. That is what the optimizer changes, D30 of
+`docs/deviations.md`, and outside the model.
 
 **Random programs** are those of `lake exe instrfuzz`, whose generator `genSlct` has the
 eleven `.dtype` with `.s32`, `.f32` and `.ftz .f32`, registers of the types each takes,

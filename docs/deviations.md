@@ -30,7 +30,7 @@ to NVIDIA.
 | The device computes a value the spec does not allow (section 1) | The form is not defined: its decoder answers `unsupported`. Following the spec would make the model wrong about the device, and following the device would make it wrong about the spec. |
 | The assembler stores another value or gives another meaning (section 2) | The module is rejected, unless the spec's text contradicts itself and `ptxas` settles it; then the core follows `ptxas`. |
 | The assembler accepts what the spec rules out, or is narrower than its text (sections 3, 4) | The core follows the stricter of the two. |
-| The optimizer of the assembler gives another value than the device computes at run time (D9 to D13, D19, D29) | Outside the model. The model is of a module assembled without the optimizer, `ptxas -O0` (decided 2026-11-29; `docs/design.md`, 9.1): there the device does what the spec says in each of these cases, and the core defines them as the spec does. |
+| The optimizer of the assembler gives another value than the device computes at run time (D9 to D13, D19, D30) | Outside the model. The model is of a module assembled without the optimizer, `ptxas -O0` (decided 2026-11-29; `docs/design.md`, 9.1): there the device does what the spec says in each of these cases, and the core defines them as the spec does. |
 
 D14 is the one case so far in which the device does not do what the spec says with
 `ptxas -O0` and does with the optimizer on; it is in section 1, and its form is not
@@ -317,9 +317,11 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     `.f32`, `.f16x2` with `.b32`; `.u64`, `.s64`, `.f64` with `.b64`; the other integer and
     the bit-size type with the integer types; the bit-size one with `.f32` and `.f64`): 210
     cases. With a `.v2` register of the type: with the guard true the source chosen is
-    written to `v.y` and to `v.x`, and with the guard false `v.x` keeps its value. A scalar
+    written to the component named, `v.y` or `v.x`, and the other keeps its value; with the
+    guard false `v.x` keeps its value. A scalar
     destination keeps its value where the guard is false (with every `.dtype` and second
-    type, over six values before, and where the register is `b` or `c`). A `.v4` register
+    type, over the values before of the probe cut to the type, and where the register is
+    `b` or `c`). A `.v4` register
     was not run for `slct`.
   - `and` (2026-12-07, with `ptxas -O0` and with the optimizer on): `@q and.t v.y, a, b`
     with `q` false leaves the value of `v.x` in `v.y`, for the types `.b16`, `.b32` and
@@ -1308,7 +1310,7 @@ with the device before the form is defined.
   is not known when the instruction is decoded (as with `testp`, D22). The random programs
   give these forms no guard.
 
-### D29. `slct.s32.s32` with a constant `c` near the sign bit, with the optimizer
+### D30. `slct.s32.s32` with a constant `c` near the sign bit, with the optimizer
 
 - **Spec.** "If c >= 0, a is stored in d, otherwise b is stored in d", with `c` of the type
   `.s32` (9.7.7.4); an integer constant is "converted to the appropriate size" (4.5.1), its
@@ -1316,15 +1318,17 @@ with the device before the form is defined.
   `b`.
 - **Observed** (2026-12-09). Assembled with the optimizer on (`ptxas -O3`),
   `slct.s32.s32 d, a, b, c` with a constant `c`, or with `c` in a register that `mov.b32`
-  wrote from a constant, selects `b` where the low 32 bits of `c` are from `0x7f800001` to
-  `0x7fffffff`, and `a` where they are `0x80000000`: the reverse of the section. Seen in ten
-  cases of the probe: the constants `2^31 - 2`, `2^31 - 1`, `0x17fffffff` (low bits
-  `0x7fffffff`), `2^31`, `-2^31`, `0x180000000`, `0xffffffff80000000`, and `0x7ffffffe`,
-  `0x7fffffff`, `0x80000000` moved into a register. The other constants of the probe give
-  the section's result (0, 1, -1, `-2^31 + 1`, `2^32`, `2^63`, `WARP_SZ` and the others), and
-  so do the same constants with the other ten `.dtype` and the constants of `.f32` as the
-  second type, also with the optimizer. With `ptxas -O0` every case gives the section's
-  result, and with the optimizer every case whose `c` is loaded from memory.
+  wrote from a constant, selects `b` where the low 32 bits of `c` are `0x7ffffffe` or
+  `0x7fffffff`, and `a` where they are `0x80000000`: the reverse of the section. Ten cases
+  of the probe: the constants `2^31 - 2`, `2^31 - 1`, `0x17fffffff` (low bits
+  `0x7fffffff`), `2^31`, `-2^31`, `0x180000000`, `0xffffffff80000000` (low bits
+  `0x80000000`), and `0x7ffffffe`, `0x7fffffff`, `0x80000000` moved into a register. Not
+  affected, also with the optimizer: the other constants of the probe (0, 1, -1, `0xffffffff`, `0x80000001`,
+  `-2^31 + 1`, `2^32`, `2^63`, `-2^32`, `WARP_SZ`); the same constants as `c` with each of
+  the other ten `.dtype` (`.b16`, `.b32`, `.b64`, `.u16`, `.u32`, `.u64`, `.s16`, `.s64`,
+  `.f32`, `.f64`), all of which were run; the constants of `.f32` as the second type, with
+  and without `.ftz`; and every `c` loaded from memory into a register, with every
+  `.dtype`. With `ptxas -O0` each of the ten cases gives the section's result.
 - **Reading.** The optimizer decides the selection itself where it knows `c`, and for
   `slct.s32.s32` reads the bits of `c` as a single: from `0x7f800001` to `0x7fffffff` they
   are NaNs, which select `b`, and `0x80000000` is a negative zero, which selects `a`. The

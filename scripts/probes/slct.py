@@ -72,7 +72,7 @@ with what was observed (2026-12-09, RTX 5090, CUDA 13.2) and the entry of
 `docs/deviations.md`; the model does not define those forms. Such a case is `ok` as long as
 the device gives what was recorded, and fails when a later toolkit changes it, so that the
 form can then be defined. `DEVIATES_O3` lists what differs with the optimizer of the
-assembler on only (D29), which is outside the model; `-O3` compares with both lists.
+assembler on only (D30), which is outside the model; `-O3` compares with both lists.
 
   slct.py            compare with the spec and the recorded deviations; exit status 1 on a difference
   slct.py -O3        the same, with the module assembled by ptxas -O3
@@ -619,21 +619,22 @@ DEVIATES = {
     'slct.ftz.f64.f32 0x7ff8000000000001 or 0x7ff0000000000001 by 0xbf800000 to a component under @q with registers .b64, .b64, .b64, .f32': (0x1111111111111111, "D1"),
 }
 
-# What differs with the optimizer of the assembler on only (D29), which is outside the
+# What differs with the optimizer of the assembler on only (D30), which is outside the
 # model; `-O3` compares with both lists. `slct.s32.s32` with a constant `c`, or one moved
-# into a register from a constant, whose low 32 bits are from `0x7f800001` to `0x80000000`:
-# the assembler selects as if `c` were a single (a NaN selects `b`, a negative zero `a`).
+# into a register from a constant, whose low 32 bits are `0x7ffffffe`, `0x7fffffff` (which
+# select `b`) or `0x80000000` (which selects `a`): the assembler selects as if `c` were a
+# single, a NaN or a negative zero.
 DEVIATES_O3 = {
-    'slct.s32.s32 0xcafef00d or 0x0 by const 2147483647': (0x0, "D29"),
-    'slct.s32.s32 0xcafef00d or 0x0 by const 2147483648': (0xcafef00d, "D29"),
-    'slct.s32.s32 0xcafef00d or 0x0 by const -2147483648': (0xcafef00d, "D29"),
-    'slct.s32.s32 0xcafef00d or 0x0 by const 6442450944': (0xcafef00d, "D29"),
-    'slct.s32.s32 0xcafef00d or 0x0 by const 18446744071562067968': (0xcafef00d, "D29"),
-    'slct.s32.s32 0xcafef00d or 0x0 by const 6442450943': (0x0, "D29"),
-    'slct.s32.s32 0xcafef00d or 0x0 by const 2147483646': (0x0, "D29"),
-    'slct.s32.s32 0xcafef00d or 0x0 by 0x7fffffff moved from a constant': (0x0, "D29"),
-    'slct.s32.s32 0xcafef00d or 0x0 by 0x80000000 moved from a constant': (0xcafef00d, "D29"),
-    'slct.s32.s32 0xcafef00d or 0x0 by 0x7ffffffe moved from a constant': (0x0, "D29"),
+    'slct.s32.s32 0xcafef00d or 0x0 by const 2147483647': (0x0, "D30"),
+    'slct.s32.s32 0xcafef00d or 0x0 by const 2147483648': (0xcafef00d, "D30"),
+    'slct.s32.s32 0xcafef00d or 0x0 by const -2147483648': (0xcafef00d, "D30"),
+    'slct.s32.s32 0xcafef00d or 0x0 by const 6442450944': (0xcafef00d, "D30"),
+    'slct.s32.s32 0xcafef00d or 0x0 by const 18446744071562067968': (0xcafef00d, "D30"),
+    'slct.s32.s32 0xcafef00d or 0x0 by const 6442450943': (0x0, "D30"),
+    'slct.s32.s32 0xcafef00d or 0x0 by const 2147483646': (0x0, "D30"),
+    'slct.s32.s32 0xcafef00d or 0x0 by 0x7fffffff moved from a constant': (0x0, "D30"),
+    'slct.s32.s32 0xcafef00d or 0x0 by 0x80000000 moved from a constant': (0xcafef00d, "D30"),
+    'slct.s32.s32 0xcafef00d or 0x0 by 0x7ffffffe moved from a constant': (0x0, "D30"),
 }
 
 
