@@ -4,7 +4,7 @@ the model say the same?
 
 The feature table of the instruction library (`PTXLean/Instructions/Features.lean`) says
 when each feature is there. This assembles one-instruction kernels under 18 versions and
-9 targets, 11178 cases, and compares whether `ptxas` takes each with what was recorded on
+9 targets, 11340 cases, and compares whether `ptxas` takes each with what was recorded on
 2026-12-02 (CUDA 13.2). With `--model` it also computes the check of the model
 (`Instructions.checkModule`) for every case and compares it with what `ptxas` answers
 now: they agree on all cases but those of `KNOWN`.
@@ -29,7 +29,11 @@ What the grid shows:
   and `fma.f32x2` from `sm_100` (with PTX 8.6, whose targets of 100 and above are `sm_100` and `sm_100a`),
   floating-point `max` with `.NaN` from `sm_80`, with `.xorsign.abs` from `sm_86` and with three
   sources from `sm_100`,
-  `add.sat.u32` on `sm_120f` and `sm_120a` and not on `sm_120`.
+  `add.sat.u32` on `sm_120f` and `sm_120a` and not on `sm_120`;
+* a form of a later version: `set` of a packed type (`set.ge.s16x2`), "introduced in PTX ISA
+  version 9.4" on `sm_107f`, which no version and no target here has; the model agrees from
+  the feature table, and what it says of PTX 9.4 is checked in
+  `Tests/Instructions/SetCompare.lean`.
 
 The `ptxas` at hand has no target below `sm_75` and takes no version below 6.3 with the
 targets it has. What the table says of older versions and targets is from the text of the
@@ -179,6 +183,8 @@ CASES = [
    'ins "max" ["f32"] [.atom (.ident "%f"), .atom (.ident "%f"), .atom (.ident "%f"), .atom (.ident "%f")]'),
   ('mma-s8', 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};',
    'ins "mma" ["sync", "aligned", "m16n8k16", "row", "col", "s32", "s8", "s8", "s32"] [.braces [.ident "%s", .ident "%s", .ident "%s", .ident "%s"], .braces [.ident "%br", .ident "%br"], .braces [.ident "%br"], .braces [.ident "%s", .ident "%s", .ident "%s", .ident "%s"]]'),
+  ('set-packed', 'set.ge.s16x2 %br, %br, %br;',
+   'ins "set" ["ge", "s16x2"] [.atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br")]'),
   ('laneid', 'mov.u32 %r, %laneid;',
    'ins "mov" ["u32"] [.atom (.ident "%r"), .atom (.ident "%laneid")]'),
   ('cluster-ctarank', 'mov.u32 %r, %cluster_ctarank;',
@@ -279,6 +285,7 @@ EXPECTED = {
   'max-xorsign': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
   'max-three': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000011111', '000011111', '000011111', '000011111'],
   'mma-s8': ['000000000', '000000000', '010000000', '010000000', '010000000', '010000000', '011000000', '011100000', '011100000', '011100000', '011100000', '011100000', '011110000', '011110101', '011111111', '011111111', '011111111', '011111111'],
+  'set-packed': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000'],
   'laneid': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
   'cluster-ctarank': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
   'is-explicit-cluster': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],

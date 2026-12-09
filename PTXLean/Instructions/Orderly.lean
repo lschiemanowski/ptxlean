@@ -303,6 +303,12 @@ theorem calm_ret : ∀ f, Calm (Ret.exec f) := by
 theorem calm_bra : ∀ f, Calm (Bra.exec f) := by
   intro f; unfold Bra.exec; calm
 
+theorem calm_setCmp : ∀ f, Calm (SetCompare.exec f) := by
+  intro f; unfold SetCompare.exec; calm
+
+theorem calm_setPacked : ∀ f, Calm (SetCompare.execPacked f) := by
+  intro f; unfold SetCompare.execPacked; calm
+
 theorem calm_setp : ∀ f, Calm (Setp.exec f) := by
   intro f; unfold Setp.exec; calm
 
@@ -465,6 +471,8 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .stCluster f => .of_calm (calm_stCluster f)
   | .ret f => .of_calm (calm_ret f)
   | .bra f => .of_calm (calm_bra f)
+  | .setCmp f => .of_calm (calm_setCmp f)
+  | .setPacked f => .of_calm (calm_setPacked f)
   | .setp f => .of_calm (calm_setp f)
   | .selp f => .of_calm (calm_selp f)
   | .and f => .of_calm (calm_and f)

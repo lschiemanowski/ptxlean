@@ -883,6 +883,205 @@ probe ret-type                           err 'ret.u32;'
 probe mov-not-pred                   ok  'mov.pred %p, !%p2;'
 probe mov-not-u32                    err 'mov.u32 %r, !%r2;'
 
+## set: the types
+
+probe set-u32-u32                      ok  'set.eq.u32.u32 %r, %r, %r2;'
+probe set-dtype-s32                    ok  'set.lt.s32.s32 %s, %s, %s;'
+probe set-dtype-f32                    ok  'set.lt.f32.f32 %f, %f, %f;'
+probe set-b16                          ok  'set.eq.u32.b16 %r, %bh, %bh;'
+probe set-b32                          ok  'set.ne.u32.b32 %r, %br, %br;'
+probe set-b64                          ok  'set.eq.s32.b64 %s, %bd, %bd;'
+probe set-u16                          ok  'set.hi.u32.u16 %r, %h, %h;'
+probe set-u64                          ok  'set.lo.f32.u64 %f, %d, %d;'
+probe set-s16                          ok  'set.ge.s32.s16 %s, %sh, %sh;'
+probe set-s64                          ok  'set.lt.u32.s64 %r, %d, %d;'
+probe set-f64                          ok  'set.nan.u32.f64 %r, %fd, %fd;'
+probe set-u8                           err 'set.eq.u32.u8 %r, %b, %b;'
+probe set-pred-type                    err 'set.eq.u32.pred %r, %p, %p2;'
+probe set-b128                         err 'set.eq.u32.b128 %r, %q, %q;'
+probe set-dtype-b32                    err 'set.eq.b32.u32 %br, %r, %r2;'
+probe set-dtype-u64                    err 'set.eq.u64.u32 %d, %r, %r2;'
+probe set-dtype-f64                    err 'set.eq.f64.u32 %fd, %r, %r2;'
+# `.u16` is a destination type of half-precision `set` only, with `.f16` or `.bf16`
+probe set-dtype-u16                    err 'set.eq.u16.u32 %h, %r, %r2;'
+probe set-one-type                     err 'set.lt.u32 %r, %r, %r2;'
+probe set-three-types                  err 'set.lt.u32.u32.u32 %r, %r, %r2;'
+
+## set: comparisons
+
+probe set-lt-b32                       err 'set.lt.u32.b32 %r, %br, %br;'
+probe set-lo-s32                       err 'set.lo.u32.s32 %r, %s, %s;'
+probe set-lo-f32                       err 'set.lo.u32.f32 %r, %f, %f;'
+probe set-equ-u32                      err 'set.equ.u32.u32 %r, %r, %r2;'
+probe set-num-f64                      ok  'set.num.f32.f64 %f, %fd, %fd;'
+probe set-no-cmp                       err 'set.u32.u32 %r, %r, %r2;'
+probe set-two-cmps                     err 'set.lt.gt.u32.u32 %r, %r, %r2;'
+probe set-ftz-f32                      ok  'set.lt.ftz.u32.f32 %r, %f, %f;'
+probe set-ftz-f64                      err 'set.lt.ftz.u32.f64 %r, %fd, %fd;'
+probe set-ftz-u32                      err 'set.eq.ftz.u32.u32 %r, %r, %r2;'
+probe set-ftz-twice                    err 'set.lt.ftz.ftz.f32.f32 %f, %f, %f;'
+probe set-rn                           err 'set.lt.rn.u32.f32 %r, %f, %f;'
+probe set-sat                          err 'set.lt.sat.u32.u32 %r, %r, %r2;'
+
+## set: the order of the modifiers, set.CmpOp.BoolOp{.ftz}.dtype.stype
+
+# STRICTER
+probe set-bool-first                   ok  'set.and.lt.u32.u32 %r, %r, %r2, %p;'
+# STRICTER
+probe set-type-first                   ok  'set.u32.lt.u32 %r, %r, %r2;'
+# STRICTER
+probe set-ftz-first                    ok  'set.ftz.lt.u32.f32 %r, %f, %f;'
+# STRICTER
+probe set-ftz-before-bool              ok  'set.lt.ftz.and.u32.f32 %r, %f, %f, %p;'
+# STRICTER
+probe set-ftz-last                     ok  'set.lt.u32.f32.ftz %r, %f, %f;'
+# STRICTER
+probe set-bool-after-type              ok  'set.lt.u32.and.u32 %r, %r, %r2, %p;'
+# STRICTER: the syntax has no `.pred` among the modifiers
+probe set-pred-mod                     ok  'set.lt.pred.u32.u32 %r, %r, %r2;'
+
+## set: the Boolean operators and the third source
+
+probe set-and                          ok  'set.lt.and.u32.u32 %r, %r, %r2, %p;'
+probe set-or                           ok  'set.lt.or.s32.u32 %s, %r, %r2, %p;'
+probe set-xor                          ok  'set.lt.xor.f32.u32 %f, %r, %r2, !%p;'
+probe set-two-bools                    err 'set.lt.and.or.u32.u32 %r, %r, %r2, %p;'
+probe set-bool-no-c                    err 'set.lt.and.u32.u32 %r, %r, %r2;'
+probe set-c-no-bool                    err 'set.lt.u32.u32 %r, %r, %r2, %p;'
+probe set-not-c-no-bool                err 'set.lt.u32.u32 %r, %r, %r2, !%p;'
+probe set-c-u32                        err 'set.lt.and.u32.u32 %r, %r, %r2, %r;'
+probe set-c-var-offset                 err 'set.lt.and.u32.u32 %r, %r, %r2, g+4;'
+probe set-c-float                      err 'set.lt.and.u32.u32 %r, %r, %r2, 1.5;'
+probe set-c-sreg                       err 'set.lt.and.u32.u32 %r, %r, %r2, %tid.x;'
+probe set-five-operands                err 'set.lt.and.u32.u32 %r, %r, %r2, %p, %p2;'
+probe set-c-const-zero                 ok  'set.lt.and.u32.u32 %r, %r, %r2, 0;'
+probe set-c-const-32                   ok  'set.lt.and.u32.u32 %r, %r, %r2, 0xffffffff;'
+probe set-c-const-low-bits             ok  'set.lt.and.u32.u32 %r, %r, %r2, 0x100000001;'
+# DEVICE: D4, true by the spec and false on the device
+probe set-c-const-high-only            ok  'set.lt.and.u32.u32 %r, %r, %r2, 0x100000000;'
+# DEVICE: D4
+probe set-c-const-high-negative        ok  'set.lt.or.u32.u32 %r, %r, %r2, -0x100000000;'
+
+## set: the destination
+
+probe set-dst-b32                      ok  'set.eq.u32.u32 %br, %r, %r2;'
+probe set-dst-s32                      ok  'set.eq.u32.u32 %s, %r, %r2;'
+probe set-dst-f32-int                  err 'set.eq.u32.u32 %f, %r, %r2;'
+probe set-dst-b32-f32                  ok  'set.eq.f32.u32 %br, %r, %r2;'
+probe set-dst-u32-f32                  err 'set.eq.f32.u32 %r, %r, %r2;'
+# a register wider than the destination type is not a destination (5.2.1)
+probe set-dst-wide                     err 'set.eq.u32.u32 %d, %r, %r2;'
+probe set-dst-wide-b64                 err 'set.eq.u32.u32 %bd, %r, %r2;'
+probe set-dst-f64                      err 'set.eq.f32.u32 %fd, %r, %r2;'
+probe set-dst-narrow                   err 'set.eq.u32.u32 %h, %r, %r2;'
+probe set-dst-pred                     err 'set.eq.u32.u32 %p, %r, %r2;'
+probe set-dst-bucket                   err 'set.eq.u32.u32 _, %r, %r2;'
+probe set-dst-comp                     ok  'set.eq.u32.u32 %v.x, %r, %r2;'
+probe set-dst-comp-f32                 ok  'set.eq.f32.u32 %vf.y, %r, %r2;'
+probe set-dst-vector                   err 'set.eq.u32.u32 %w, %r, %r2;'
+# STRICTER: `.f16x2` is not compatible with `.s32` (5.2.1)
+probe set-dst-f16x2                    ok  'set.eq.s32.u32 %hx, %r, %r2;'
+probe set-dst-f16x2-f32                err 'set.eq.f32.f32 %hx, %f, %f;'
+probe set-two-operands                 err 'set.lt.u32.u32 %r, %r;'
+
+## set: the sources
+
+probe set-const                        ok  'set.lt.u32.u32 %r, 5, %r2;'
+probe set-consts                       ok  'set.lt.u32.u32 %r, 3, 5;'
+probe set-hexfloat                     ok  'set.lt.u32.f32 %r, 0f3f800000, %f;'
+probe set-double-const-f32             ok  'set.eq.u32.f32 %r, 0d3ff0000000000000, %f;'
+probe set-decimal-f64                  ok  'set.lt.f32.f64 %f, 1.5, %fd;'
+# STRICTER: a single-precision constant where `.f64` is expected
+probe set-single-const-f64             ok  'set.lt.f32.f64 %f, 0f3f800000, %fd;'
+probe set-float-const-u32              err 'set.eq.u32.u32 %r, 0f3f800000, %r2;'
+probe set-float-const-b32              ok  'set.eq.u32.b32 %r, 0f3f800000, %br;'
+probe set-int-const-f32                err 'set.lt.u32.f32 %r, %f, 1;'
+# STRICTER: `.f16x2` is not compatible with `.u32` (5.2.1)
+probe set-src-f16x2                    ok  'set.eq.u32.u32 %r, %r, %hx;'
+probe set-src-b32-f32                  ok  'set.lt.u32.f32 %r, %br, %f;'
+probe set-src-u32-f32                  err 'set.lt.u32.f32 %r, %r, %f;'
+probe set-src-f32-u32                  err 'set.lt.u32.u32 %r, %f, %br;'
+probe set-src-narrow                   err 'set.lt.u32.u32 %r, %h, %r2;'
+probe set-src-comp                     ok  'set.lt.u32.u32 %r, %v.x, %r2;'
+probe set-sreg                         err 'set.lt.u32.u32 %r, %tid.x, %r2;'
+probe set-vector                       err 'set.lt.u32.u32 %r, %w, %r2;'
+probe set-var                          err 'set.lt.u32.u64 %r, g, %d;'
+# STRICTER: an address is an operand of the memory instructions and of `mov` (6.4.1)
+probe set-var-offset                   ok  'set.lt.u32.u32 %r, g+4, %r2;'
+# STRICTER: a function name is an operand of `call` and `mov` (6.4.4)
+probe set-func                         ok  'set.lt.u32.u64 %r, inc, %d;'
+# STRICTER
+probe set-kernel                       ok  'set.eq.u32.u64 %r, k, %d;'
+
+## set: guards
+
+probe set-guarded                      ok  '@%p set.lt.u32.u32 %r, %r, %r2;'
+probe set-guarded-negated              ok  '@!%p set.lt.s32.s64 %s, %d, %d;'
+# DEVICE: D25, the destination type `.f32`
+probe set-guarded-f32                  ok  '@%p set.lt.f32.u32 %f, %r, %r2;'
+# DEVICE: D25
+probe set-guarded-f32-f64              ok  '@!%p set.lt.f32.f64 %br, %fd, %fd;'
+# DEVICE: D25, a 16-bit source type
+probe set-guarded-u16                  ok  '@%p set.lt.u32.u16 %r, %h, %h;'
+# DEVICE: D25
+probe set-guarded-b16                  ok  '@%p set.eq.s32.b16 %s, %bh, %bh;'
+# DEVICE: D1
+probe set-guarded-comp                 ok  '@%p set.lt.u32.u32 %v.y, %r, %r2;'
+# a form that is not PTX is invalid under a guard too
+probe set-guarded-invalid              err '@%p set.lt.u32.u32 %d, %r, %r2;'
+
+## set: the examples of the section
+
+# DEVICE: D25, a guard with the destination type `.f32`
+probe set-example-and                  ok  '@%p set.lt.and.f32.s32 %f, %s, %s, %p2;'
+probe set-example-eq                   ok  'set.eq.u32.u32 %r, %r, %r2;'
+# TARGET: from PTX 9.4 on `sm_107f` (9.7.7.1); this ptxas takes `.version 9.2` at most. The decoder accepts it and names the feature `set.s16x2`
+probe set-example-packed               err 'set.ge.s16x2 %br, %br, %br;'
+
+## set: the packed types, from PTX 9.4 on sm_107f, which this ptxas does not know
+
+# TARGET
+probe set-packed-u16x2                 err 'set.lt.u16x2 %br, %br, %br;'
+# TARGET
+probe set-packed-u8x4                  err 'set.hs.u8x4 %br, %br, %br;'
+# TARGET
+probe set-packed-s8x4                  err 'set.ne.s8x4 %br, %br, %br;'
+# TARGET
+probe set-packed-comp                  err 'set.lt.u16x2 %vb.x, %vb.y, %br;'
+# `lo`, `ls`, `hi`, `hs` are for unsigned values (Integer Notes)
+probe set-packed-lo-s16x2              err 'set.lo.s16x2 %br, %br, %br;'
+probe set-packed-ltu                   err 'set.ltu.u16x2 %br, %br, %br;'
+probe set-packed-ftz                   err 'set.lt.ftz.u16x2 %br, %br, %br;'
+probe set-packed-bool                  err 'set.lt.and.u16x2 %br, %br, %br, %p;'
+probe set-packed-dtype                 err 'set.ge.u32.s16x2 %br, %br, %br;'
+probe set-packed-type-first            err 'set.u16x2.lt %br, %br, %br;'
+# "all operands must be of type .b32"
+probe set-packed-u32-reg               err 'set.lt.u16x2 %r, %r, %r2;'
+# the core gives no constant a value of a packed type; ptxas refuses one with add.u16x2 (addp-constant)
+probe set-packed-constant                err 'set.lt.u16x2 %br, %br, 1;'
+# TARGET; under a guard a component is not defined (D1)
+probe set-packed-guarded-comp          err '@%p set.lt.u16x2 %vb.y, %br, %br;'
+
+## set: half precision (9.7.8.1), a unit of its own
+
+# PART
+probe set-half-f16-dtype               ok  'set.eq.f16.u32 %fh, %r, %r2;'
+# PART
+probe set-half-u32-f16                 ok  'set.eq.u32.f16 %r, %fh, %fh;'
+# PART
+probe set-half-u16-f16                 ok  'set.eq.u16.f16 %h, %fh, %fh;'
+# PART
+probe set-half-f16x2                   ok  'set.eq.f16x2.f16x2 %br, %br, %br;'
+# PART
+probe set-half-ftz                     ok  'set.lt.ftz.u32.f16 %r, %fh, %fh;'
+# PART
+probe set-half-and                     ok  'set.eq.and.u32.f16 %r, %fh, %fh, !%p;'
+probe set-half-f32-f16                 err 'set.eq.f32.f16 %f, %fh, %fh;'
+probe set-half-const                   err 'set.eq.u32.f16 %r, %fh, 1.0;'
+probe set-half-u32-reg                 err 'set.eq.u32.f16 %r, %r, %r2;'
+# STRICTER: the comparisons of 9.7.8.1 are those for floating point
+probe set-half-lo                      ok  'set.lo.f16.u32 %fh, %r, %r2;'
+
 ## setp: comparisons and types
 
 probe setp-eq-u32                  ok  'setp.eq.u32 %p, %r, %r;'

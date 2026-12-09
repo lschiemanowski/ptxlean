@@ -565,14 +565,17 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   zero is read as false (`0x200000000`, `0x8000000000000000`, `-0x100000000`); one with a
   bit among the low 32 is read as true. `mov.pred p, 0x100000000` and
   `selp.u32 v, 1, 0, 0x100000000` read the same constant as true, as the spec says.
-- **Not checked.** `set`, which has the same third source; whether the assembler or the
-  driver's compiler is responsible.
+- **`set`** (9.7.7.1) reads its third source the same way (2026-12-09): with each Boolean
+  operator and each of the five constants above, `set` with each of the destination types
+  `.u32`, `.s32` and `.f32` writes what `BoolOp(t, false)` gives, and the `setp` beside it
+  gives the same (`scripts/probes/set.py`, fifteen cases, the same with `ptxas -O3`).
+- **Not checked.** Whether the assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/pred-const.ptx` (in `scripts/probes/run.sh`), and
-  `scripts/probes/setp.py`, which records five such constants with each Boolean operator
-  (2026-12-08, the same with `ptxas -O3`). Found by a review of `setp`; the random programs
+  `scripts/probes/setp.py` and `scripts/probes/set.py`, which record five such constants
+  with each Boolean operator (2026-12-08 and 2026-12-09, the same with `ptxas -O3`). Found by a review of `setp`; the random programs
   only had the constants 0, 1 and 2 there.
-- **Core.** Not defined: the decoder of `setp` answers `unsupported` for a constant third
-  source that is not zero and whose low 32 bits are zero. For every other constant the
+- **Core.** Not defined: the decoders of `setp` and of `set` answer `unsupported` for a
+  constant third source that is not zero and whose low 32 bits are zero. For every other constant the
   two readings agree.
 
 ### D5. A return with several threads of a warp in the function
@@ -1109,6 +1112,46 @@ with the device before the form is defined.
   infinity it gives the operand with its sign cleared. The random programs give `abs.f64` no
   NaN, a positive quiet one neither: a NaN in its source register is replaced just before
   (`genAbsFloat`).
+
+### D25. `set` under a guard that does not hold, with the destination type `.f32` or a 16-bit source type
+
+- **Spec.** "Threads with a False guard predicate do nothing" (9.7.14.2): the destination
+  of `set` keeps its value.
+- **Observed** (2026-12-09, `ptxas -O0` and `-O3`). Under a guard that does not hold
+  (`@p` with `p` false, `@!p` with `p` true), with and without a Boolean operator, `set`
+  changes its destination where the destination type is `.f32` or the source type is
+  `.b16`, `.u16` or `.s16`, by a fixed rule on the value `v` the destination held:
+  * destination type `.u32` or `.s32` with a 16-bit source type: the sign extension of the
+    low 16 bits of `v` (`0x5a5a5a5a` gives `0x00005a5a`, `0x00008000` gives `0xffff8000`,
+    `0x80000000` gives 0);
+  * destination type `.f32` with a source type of 32 or 64 bits: the single nearest to the
+    absolute value of `v` as a 32-bit signed integer (`0x5a5a5a5a` gives `0x4eb4b4b5`,
+    1515870810.0; `0x3f800000` gives `0x4e7e0000`; `0xffffffff` gives `0x3f800000`, 1.0;
+    `0x80000000` gives `0xcf000000`, -2^31 being its own absolute value);
+  * destination type `.f32` with a 16-bit source type: the same with the 16-bit signed
+    integer in the low bits of `v` (`0x5a5a5a5a` gives `0x46b4b400`, 23130.0; `0x00008000`
+    gives `0xc7000000`, -32768.0);
+  * a `.v2 .f32` component as destination (`.x` or `.y`): the component gets the same from
+    its own value, not the value of the first component (D1 holds for the integer
+    destination types).
+  A value the rule maps to itself comes out unchanged (0 always). The destination types
+  `.u32` and `.s32` with a source type of 32 or 64 bits keep the value. Under a guard that
+  holds, every case gives what the section says. The machine code shows why: `ptxas`
+  makes the 0 or `0xffffffff` of the comparison and selects it into the destination under
+  the guard, and then converts the destination without the guard: `PRMT R, R, 0x9910` (sign
+  extension of 16 bits) for a 16-bit source type, `IABS` and `I2FP.F32.S32` for `.f32`.
+- **Found** by the random programs of the unit of `set` (`@!%preda set.ls.or.s32.u16 %s32b,
+  ...` with `%preda` true changed `%s32b` from `0x80000000` to 0) and by its probe.
+- **Not checked.** Components as destination with a 16-bit source type and an integer
+  destination type; other optimization levels.
+- **Reproduce.** `scripts/probes/set.py` (and `-O3`): every source type with every
+  destination type, under each of the four guards, with and without `.xor`, over seven
+  values (`kept` gives the rule, and the probe fails if the device leaves it); the
+  components in `DEVIATES`.
+- **Core.** Not defined: the decoder of `set` answers `unsupported` for `set` under a guard
+  with the destination type `.f32` or a source type of 16 bits (`SetCompare.guardAgrees`).
+  Whether the guard holds is not known when the instruction is decoded. The random
+  programs give these forms no guard.
 
 ## 2. The assembler does not do what the spec says
 

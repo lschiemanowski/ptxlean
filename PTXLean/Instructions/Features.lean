@@ -94,6 +94,13 @@ def named : List (Feature × Availability) :=
    (Clz.feature, [since 2 0 (.atLeast 20)]),
    (Bfe.feature, [since 2 0 (.atLeast 20)]),
    (Szext.feature, [since 7 6 (.atLeast 70)]),
+   -- comparison and selection: `set` of a packed type, "introduced in PTX ISA version 9.4",
+   -- "supported on following family-specific architectures: sm_107f or higher in the same
+   -- family" (9.7.7.1)
+   (SetCompare.packedFeature .u16x2, [since 9 4 (.family 107)]),
+   (SetCompare.packedFeature .s16x2, [since 9 4 (.family 107)]),
+   (SetCompare.packedFeature .u8x4, [since 9 4 (.family 107)]),
+   (SetCompare.packedFeature .s8x4, [since 9 4 (.family 107)]),
    -- logic and shift
    (Lop3.feature, [since 4 3 (.atLeast 50)]),
    (Lop3.boolOpFeature, [since 8 2 (.atLeast 70)]),

@@ -1177,6 +1177,46 @@ def genSt (pool : Pool) : Gen Stmt := do
     if !fits.isEmpty && (← chance 2 3) then (·.atom) <$> pick fits else .imm <$> genImm t
   return op "st" mods [addr, .atom src] (← genAnyGuard pool)
 
+/-- `set` (9.7.7.1): every source type with every comparison that goes with it (chosen as
+for `setp`), each of the three destination types `.u32`, `.s32` and `.f32`, `.ftz` one time
+in two with `.f32` sources, and a Boolean operator one time in three with a third source
+that is a predicate register, its complement or a constant. The destination is a register
+of a type the destination type takes or a component of the vector register; the sources
+are registers of a type the source type takes, components, or constants. A guard one time
+in four, but not with a component as destination (D1), with the destination type `.f32` or
+with a 16-bit source type, where the device changes the destination also where the guard
+does not hold (docs/deviations.md, D25); a constant third source has a bit among its low 32 (D4). Not generated, because not
+defined: the packed types, which need PTX 9.4 and `sm_107f`. -/
+def genSet (pool : Pool) : Gen Stmt := do
+  let (st, cmp) ← if ← chance 1 2 then do
+      let t ← pick Instructions.SetCompare.types
+      pure (t, ← pick (Instructions.Setp.cmpsOf t))
+    else do
+      let cmp ← pick (Instructions.Setp.cmpNames.map (·.2))
+      pure (← pick (Instructions.SetCompare.types.filter fun t => (Instructions.Setp.cmpsOf t).contains cmp), cmp)
+  let cmpName := ((Instructions.Setp.cmpNames.find? (·.2 == cmp)).map (·.1)).getD "eq"
+  let dt ← pick Instructions.SetCompare.dtypes
+  let fits := pool.places.filter fun p => st.accepts p.type
+  let operand : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> genImm st
+  let dst ← pick (pool.places.filter fun p => dt.accepts p.type)
+  let ftz ← if st == f32 then chance 1 2 else pure false
+  let bool ← if ← chance 1 3 then some <$> pick ["and", "or", "xor"] else pure none
+  let third : List Operand ← match bool with
+    | none   => pure []
+    | some _ => do
+      let j ← rand 5
+      let c ← pick pool.preds
+      let v ← pick [.int 0, .int 1, .int 2, .int 0x80000000, .int 0xffffffff, .int 0x100000001,
+                    .int 0x8000000000000001, ConstExpr.un .neg (.int 1),
+                    ConstExpr.un .neg (.int 0xffffffff)]
+      pure [.atom (if j < 2 then c.atom else if j < 4 then .not (guardName c) else .imm v)]
+  -- The modifiers in the order of the syntax: `set.CmpOp{.BoolOp}{.ftz}.dtype.stype`.
+  let mods := [cmpName] ++ bool.toList ++ (if ftz then ["ftz"] else []) ++
+    [typeName dt, typeName st]
+  let guard ← if Instructions.SetCompare.guardAgrees dt st then genGuard pool dst else pure none
+  return op "set" mods ([.atom dst.atom, .atom (← operand), .atom (← operand)] ++ third) guard
+
 /-- A comparison: any type and any comparison that goes with it, registers, components and
 constants as sources, one destination or a pair, the bit bucket, and a Boolean operator
 with a predicate, its complement or a constant. Not generated, because not defined: the
@@ -1811,7 +1851,7 @@ changes. The name is what a focus names. -/
 def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
   let one (g : Pool → Gen Stmt) : Pool → Gen (List Stmt) := fun p => do return [← g p]
   [ ("mov", 1, one genMov), ("add", 1, one genAdd), ("ld", 1, one genLd),
-    ("st", 1, one genSt), ("setp", 1, one genSetp),
+    ("st", 1, one genSt), ("setp", 1, one genSetp), ("set", 2, one genSet),
     ("fma", 1, genFma), ("addFloat", 2, genAddFloat), ("addMixed", 1, genAddMixed),
     ("rcp", 1, genRcp), ("mul", 1, genMul), ("mulAdd", 1, genMulAdd),
     ("mulCancel", 1, genMulCancel),

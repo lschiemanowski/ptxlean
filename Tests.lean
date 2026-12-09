@@ -104,6 +104,8 @@ import Tests.Instructions.Ld
 import Tests.Instructions.St
 import Tests.Instructions.Ret
 import Tests.Instructions.Bra
+import Tests.Instructions.SetCompare
+import Tests.Instructions.SetVectors
 import Tests.Instructions.Setp
 import Tests.Instructions.SetpVectors
 import Tests.Instructions.Selp
