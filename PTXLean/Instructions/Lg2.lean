@@ -62,9 +62,21 @@ inside the range; outside it `|y| ≥ 1`, so the width relative to `y` is at mos
 against the relative `2^-22`. That the enclosure holds `log2 x` is not proved here; it is the
 proof owed to the library over the reals (`Instructions/Enclosure.lean` says what it is to
 show). Without it, the statement "every result the text allows is allowed" rests on the
-checks of the enclosure against `decimal` and `mpmath` (`Tests/Instructions/Lg2Enclosure.lean`,
-2,085 arguments, each against both) and on the probe's own reference, which agrees with the
-model on every result the device gave.
+checks of the enclosure in `Tests/Instructions/Lg2Enclosure.lean`, on 2,085 arguments of two
+kinds: at 1,807 against both `decimal` and `mpmath`, and at the 278 powers of two (`2^-149` to
+`2^127`, and `2^-1000`) against the exact integer, where neither library is asked; and on the
+probe's own reference, which agrees with the model on every result the device gave.
+
+**The price of the enclosure.** `reach` applies the bound to the ends of the enclosure, and
+the spec applies it to `log2 x` itself. So where an end of the set the text allows falls
+between the bound taken at `log2 x` and the bound taken at an end of the enclosure, the model
+allows numbers of the format the text does not: the safe side. They lie beyond an end of the
+text's set by at most the width of the enclosure times `1 + 2^-22` (the relative bound moves
+with `y`), below `2^-88` by the measured width `111 · 2^-96`; against the bound `2^-22` that is
+an excess below `2^-66`. Mostly that is no number at all, sometimes one, and several only
+where an end lies next to zero, among the subnormal numbers. Given that the enclosure holds
+`log2 x`, a result the text allows is never refused. Where the enclosure is exact, at a power
+of two, the model's set is the text's.
 
 **The sign.** The rule of the group is that a result of an approximate instruction has the
 sign of the exact value. Inside the range the bound is absolute, and `log2 x` is within
