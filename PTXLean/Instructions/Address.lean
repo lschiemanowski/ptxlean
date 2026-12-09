@@ -40,7 +40,9 @@ bits on this device) gives either way; and one that carries out of 16 bits does 
 there: `[h+1032]` with `h = 0xfff8` is past the shared memory, and the launch fails.
 
 Not defined: a constant address, which goes with `.local` only, as `ptxas` has it; an
-array element `var[i]` (6.4.2), with an integer or a register as index; a register of less
+array element `var[i]` (6.4.2), with an integer or a register as index, also of a variable
+that is not an array, which `ptxas` rejects (`pbuf[0]` of a scalar `pbuf`): a variable
+reference carries no type, so the decoder does not see whether the variable is an array; a register of less
 than 64 bits, for an instruction that does not ask for it; and 32-bit addressing. A
 register of more than 64 bits is not an address ("128-bit addresses are not supported").
 An operand that is not defined does not hide an instruction that is not PTX: `Addr.of` says what the operand names (`Parsed.target`), the
@@ -52,7 +54,8 @@ static error in `ptxas`). An instruction without a state space takes a `.global`
 `.shared` or `.local` variable, not a `.const` or `.param` one.
 
 An offset is a signed 32-bit number (6.4.1). `ptxas` also takes a larger one; the
-decoder follows the spec.
+decoder follows the spec. So does a constant address, "unsigned, 32-bit": `ptxas` takes
+`[-4]` and `[4294967296]` with `.local`, which are invalid here.
 
 **Qualifiers.** Defined are the plain accesses: `.weak` or nothing, one state space or
 none, a vector size or none, and a type. Valid but not defined: the other synchronizations
@@ -197,8 +200,13 @@ def of (o : LOperand) : Except DecodeError Parsed :=
   | .brackets [.atom (.reg r none)]   => pointer r 0
   | .brackets [.atom (.regOff r off)] => (offset off).bind (pointer r)
   | .brackets [.atom (.imm c)]        =>
-    if c.int?.isSome then .ok ⟨.imm, none, "a constant address", 64, none⟩
-    else invalid "a constant address that is not an integer"
+    match c.int? with
+    | some (x, signed) =>
+      -- "an immediate absolute byte address (unsigned, 32-bit)" (6.4.1).
+      if (signed && (0 ≤ x.toInt && x.toInt < 2 ^ 32)) || (!signed && x.toNat < 2 ^ 32) then
+        .ok ⟨.imm, none, "a constant address", 64, none⟩
+      else invalid "a constant address outside the unsigned 32-bit range"
+    | none => invalid "a constant address that is not an integer"
   -- "The expression within square brackets is either a constant integer, a register
   -- variable, or a simple register with constant offset expression" (6.4.2).
   | .index (.var v off) idx =>
@@ -208,6 +216,8 @@ def of (o : LOperand) : Except DecodeError Parsed :=
       | .reg r none => isPointer r && r.type.base.width ≤ 64
       | .regOff r c => isPointer r && r.type.base.width ≤ 64 && c.int?.isSome
       | _           => false
+    -- Not defined, also for a variable that is not an array, which `ptxas` rejects: a
+    -- variable reference carries no type, so the decoder does not see whether it is one.
     if off == .s64 0 && index then .ok ⟨.var v, none, "an array element as address", 64, none⟩
     else invalid "an array element: the index is an integer or a register"
   | .index _ _                        => invalid "an array element: a variable is expected"
@@ -346,6 +356,15 @@ structure Quals where
   /-- The space is named as `.shared::cluster`: the address is in the shared memory of the
   cluster, which can be that of another CTA (5.1.7). -/
   cluster : Bool := false
+  /-- An L2 eviction priority is written: the registers of the data have the type of the
+  instruction, and are not wider (9.7.10.8). -/
+  evict2 : Bool := false
+  /-- The state spaces a generic address may be of, where the qualifiers say so:
+  `.L2::cache_hint` and a prefetch size ("generic addressing where the address points to
+  the .global state space"), `.mmio` (the same), `.relaxed` and `.acquire` (`.global`,
+  `.shared`), `.volatile` (`.global`, `.shared`, `.local`), `.proxy::readonly` (`.global`,
+  `.const`). An instruction that names no space and a variable checks it against this. -/
+  genericTo : List StateSpace := [.global, .shared, .local, .const, .param]
 deriving DecidableEq, Repr
 
 /-- The instruction says `.shared::cluster`. -/
@@ -451,7 +470,16 @@ def Quals.of (store : Bool) (mods : List String) : Except DecodeError Quals :=
                   (if weak.isEmpty then [] else [weakFeature]) ++
                   (if named.isEmpty then [genericFeature] else []),
                 vec := vec.head?.map fun v => if v == "v2" then 2 else if v == "v4" then 4 else 8,
-                other, policy, cluster := named.contains "shared::cluster" }
+                other, policy, cluster := named.contains "shared::cluster",
+                evict2 := !l2.isEmpty,
+                genericTo :=
+                  let keep (c : Bool) (ok : List StateSpace) (l : List StateSpace) :=
+                    if c then l.filter ok.contains else l
+                  [StateSpace.global, .shared, .local, .const, .param]
+                  |> keep (policy || !prefetch.isEmpty || mmio) [.global]
+                  |> keep (order.any (fun o => o == "relaxed" || o == "acquire")) [.global, .shared]
+                  |> keep (order.contains "volatile") [.global, .shared, .local]
+                  |> keep proxy [.global, .const] }
     | _ => invalid "one type is expected"
 
 /-! ## What evaluating an address does -/

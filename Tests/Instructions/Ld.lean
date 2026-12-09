@@ -917,15 +917,15 @@ example : verdict (ins "ld" ["const", "L2::cache_hint", "u32"] [.atom (.ident "%
 -- ld-param-L2-cache-hint-u32-r-at-pa-d
 example : verdict (ins "ld" ["param", "L2::cache_hint", "u32"] [.atom (.ident "%r"), .brackets [.atom (.ident "pa")], .atom (.ident "%d")])
     = .invalid := by decide +kernel
--- ld-local-u32-r-at-minus4: PART
+-- ld-local-u32-r-at-minus4: STRICTER: a constant address is unsigned, 32 bits (6.4.1)
 example : verdict (ins "ld" ["local", "u32"] [.atom (.ident "%r"), .brackets [.atom (.imm (.un .neg (.int 4)))]])
-    = .undefined := by decide +kernel
+    = .invalid := by decide +kernel
 -- ld-local-u32-r-at-4294967295: PART
 example : verdict (ins "ld" ["local", "u32"] [.atom (.ident "%r"), .brackets [.atom (.imm (.int 4294967295))]])
     = .undefined := by decide +kernel
--- ld-local-u32-r-at-4294967296: PART
+-- ld-local-u32-r-at-4294967296: STRICTER: a constant address is unsigned, 32 bits (6.4.1)
 example : verdict (ins "ld" ["local", "u32"] [.atom (.ident "%r"), .brackets [.atom (.imm (.int 4294967296))]])
-    = .undefined := by decide +kernel
+    = .invalid := by decide +kernel
 -- ld-local-u32-r-at-1-5
 example : verdict (ins "ld" ["local", "u32"] [.atom (.ident "%r"), .brackets [.atom (.imm (.float 1.5))]])
     = .invalid := by decide +kernel
@@ -1100,5 +1100,34 @@ example : verdictInCallee [ins "ld" ["param::func", "cg", "u32"] [r "%x", .brack
 -- ld-param-func-register-in-function: PART: `.param::func`
 example : verdictInCallee [reg u64 "%rd", ins "ld" ["param::func", "u32"] [r "%x", .brackets [.atom (.ident "%rd")]]]
     = .undefined := by decide +kernel
+
+-- ld-l2-evict-v8-u32: PART: a load of 256 bits
+example : verdict (ins "ld" ["global", "L2::evict_last", "v8", "u32"] [.braces [.ident "%r", .ident "%r", .ident "%r", .ident "%r", .ident "%r", .ident "%r", .ident "%r", .ident "%r"], .brackets [.atom (.ident "%d")]])
+    = .undefined := by decide +kernel
+-- ld-l2-evict-v8-u32-wide: STRICTER: "Operand d is vector of 8 registers with type specified with .type"
+example : verdict (ins "ld" ["global", "L2::evict_last", "v8", "u32"] [.braces [.ident "%d", .ident "%d", .ident "%d", .ident "%d", .ident "%d", .ident "%d", .ident "%d", .ident "%d"], .brackets [.atom (.ident "%d")]])
+    = .invalid := by decide +kernel
+-- ld-v8-u32-wide: PART: a load of 256 bits; without an eviction priority a wider register is taken
+example : verdict (ins "ld" ["global", "v8", "u32"] [.braces [.ident "%d", .ident "%d", .ident "%d", .ident "%d", .ident "%d", .ident "%d", .ident "%d", .ident "%d"], .brackets [.atom (.ident "%d")]])
+    = .undefined := by decide +kernel
+
+-- ld-cache-hint-generic-shared-var: STRICTER: ".level::cache_hint ... only supported for .global state space and for generic addressing where the address points to the .global state space"
+example : verdict (ins "ld" ["L2::cache_hint", "u32"] [r "%r", .brackets [.atom (.ident "s")], r "%d"])
+    = .invalid := by decide +kernel
+-- ld-prefetch-generic-local-var: STRICTER: a prefetch size "with generic addressing where the address points to .global state space"
+example : verdict (ins "ld" ["L2::64B", "u32"] [r "%r", .brackets [.atom (.ident "l")]])
+    = .invalid := by decide +kernel
+-- ld-cache-hint-generic-global-var: PART: cache operators and hints
+example : verdict (ins "ld" ["L2::cache_hint", "u32"] [r "%r", .brackets [.atom (.ident "g")], r "%d"])
+    = .undefined := by decide +kernel
+-- ld-relaxed-generic-local-var: STRICTER: .relaxed "with generic addressing where the address points to .global or .shared space"
+example : verdict (ins "ld" ["relaxed", "cta", "u32"] [r "%r", .brackets [.atom (.ident "l")]])
+    = .invalid := by decide +kernel
+-- ld-mmio-generic-shared-var: STRICTER: .mmio "with generic addressing where the address points to .global space"
+example : verdict (ins "ld" ["mmio", "relaxed", "sys", "u32"] [r "%r", .brackets [.atom (.ident "s")]])
+    = .invalid := by decide +kernel
+-- ld-relaxed-cache-hint-b128-shared-var: STRICTER: review, round 1; with `ptxas -O0` it fails with an internal error (C7907)
+example : verdict (ins "ld" ["relaxed", "cta", "L1::no_allocate", "L2::cache_hint", "b128"] [r "%q", .brackets [.atom (.ident "s")], r "%d"])
+    = .invalid := by decide +kernel
 
 end PTX.Tests.Instructions.Ld

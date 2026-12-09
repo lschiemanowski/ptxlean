@@ -285,6 +285,11 @@ theorem calm_ld : ∀ f, Calm (Ld.exec f) := by
 theorem calm_ldVec : ∀ f, Calm (Ld.execVec f) := by
   intro f; unfold Ld.execVec; calm
 
+theorem calm_ownSlice (a : Addr) (n : Nat) : Calm (Ld.ownSlice a n) := by
+  cases a <;> (unfold Ld.ownSlice; calm)
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_ownSlice _ _)
+
 theorem calm_ldCluster : ∀ f, Calm (Ld.execCluster f) := by
   intro f; unfold Ld.execCluster; calm
 

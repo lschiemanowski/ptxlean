@@ -11,7 +11,7 @@
 definition = PTXLean/Instructions/Ld.lean
 shares     = PTXLean/Instructions/Address.lean
 tests      = Tests/Instructions/Ld.lean Tests/Instructions/LdAddr.lean
-probes     = scripts/probes/ld-addr.py
+probes     = scripts/probes/ld-addr.py scripts/probes/ld-cluster-named.py
 # The example of `ld.shared::cluster` through a 32-bit register, which said not defined.
 corrects   = Tests/Instructions/Cluster.lean
 # The loads of the random programs (`genLd`, `genLdVec`, `genMovAddr`, `genAddr32`): each

@@ -1141,6 +1141,35 @@ with the device before the form is defined.
   refuse there the address of an element of an array of vectors or of more than one
   dimension, and define the rest with `Ctx.elems`.
 
+### D29. `ld.shared::cluster` from the name of a variable, into another CTA
+
+- **Spec.** "[var+immOff]: a sum of address of addressable variable var containing a byte
+  address plus a constant integer byte offset" (6.4.1); "an address in shared memory can
+  be read and written by any thread in a CTA cluster" (5.1.7), and `ld` with
+  `.shared::cluster` reads at an address of the shared memory of the cluster (9.7.10.8).
+  So in a cluster of two CTAs whose slices of the shared window are 16 MB apart,
+  `ld.shared::cluster.u64 %y, [s+16777216]` in the CTA of rank 0 reads `s` of the CTA of
+  rank 1.
+- **Observed** (2026-12-09, RTX 5090, CUDA 13.2, `ptxas -O0`). The launch fails:
+  `cuCtxSynchronize` returns error 715, `CUDA_ERROR_ILLEGAL_INSTRUCTION`, "an illegal
+  instruction was encountered"; the same for `[s+-16777216]` in the CTA of rank 1. The
+  control: `ld.shared::cluster.u64 %y, [%so]` with the same address in a register reads
+  the other CTA's `s` (101 and 100), and `[s+0]`, `[s+8]` read the CTA's own words.
+  `st.shared::cluster` to `[s+16777216]` fails in the same way (an observation, for the
+  unit of `st`).
+- **Reading.** The assembler takes an address formed from the name of a variable as one
+  in the shared memory of the CTA itself, also with `.shared::cluster`.
+- **Not checked.** A named address that leaves the CTA's slice but no CTA of the cluster
+  owns; clusters of more than two CTAs.
+- **Reproduce.** `scripts/probes/ld-cluster-named.py` (and `scripts/probes/cluster.py`,
+  `the other, from the name of its own`).
+- **Core.** Nothing in the core. `ld` with `.shared::cluster` and an address formed from the
+  name of a variable is not defined (`unsupported`) at run time exactly where the address,
+  cut to the width of an address of the space, leaves the slice of the CTA in the shared
+  window (`Ld.ownSlice`, `Windows.keeps`); inside the slice it is defined, and an address
+  in a register is not affected. `st` is not changed by this unit; it is for the unit of
+  `st` to do the same.
+
 ## 2. The assembler does not do what the spec says
 
 | | Spec | `ptxas` | Core | Reproduce |

@@ -3558,11 +3558,11 @@ probe ld-acquire-gpu-global-L2-cache-hint-u32-r-at-g-d ok 'ld.acquire.gpu.global
 probe ld-mmio-relaxed-sys-global-L2-cache-hint-u32-r-at-g-d err 'ld.mmio.relaxed.sys.global.L2::cache_hint.u32 %r, [g], %d;'
 probe ld-const-L2-cache-hint-u32-r-at-c-d err 'ld.const.L2::cache_hint.u32 %r, [c], %d;'
 probe ld-param-L2-cache-hint-u32-r-at-pa-d err 'ld.param.L2::cache_hint.u32 %r, [pa], %d;'
-# PART
+# STRICTER: a constant address is unsigned, 32 bits (6.4.1)
 probe ld-local-u32-r-at-minus4 ok 'ld.local.u32 %r, [-4];'
 # PART
 probe ld-local-u32-r-at-4294967295 ok 'ld.local.u32 %r, [4294967295];'
-# PART
+# STRICTER: a constant address is unsigned, 32 bits (6.4.1)
 probe ld-local-u32-r-at-4294967296 ok 'ld.local.u32 %r, [4294967296];'
 probe ld-local-u32-r-at-1-5 err 'ld.local.u32 %r, [1.5];'
 probe ld-local-u32-p-at-5 err 'ld.local.u32 %p, [5];'
@@ -7744,6 +7744,24 @@ probe ld-global-v8-u16                         err 'ld.global.v8.u16 {%h, %h, %h
 probef ld-param-func-cg-in-function            ok  'ld.param::func.cg.u32 %x, [a];'
 # PART: `.param::func`
 probef ld-param-func-register-in-function      ok  '.reg .u64 %rd; ld.param::func.u32 %x, [%rd];'
+# PART: a load of 256 bits
+probe ld-l2-evict-v8-u32                       ok  'ld.global.L2::evict_last.v8.u32 {%r, %r, %r, %r, %r, %r, %r, %r}, [%d];'
+# STRICTER: with an L2 eviction priority the registers have the type of the instruction
+probe ld-l2-evict-v8-u32-wide                  ok  'ld.global.L2::evict_last.v8.u32 {%d, %d, %d, %d, %d, %d, %d, %d}, [%d];'
+# PART: a load of 256 bits
+probe ld-v8-u32-wide                           ok  'ld.global.v8.u32 {%d, %d, %d, %d, %d, %d, %d, %d}, [%d];'
+# STRICTER: a cache hint goes with a generic address of global memory, and `s` is `.shared`
+probe ld-cache-hint-generic-shared-var         ok  'ld.L2::cache_hint.u32 %r, [s], %d;'
+# STRICTER: a prefetch size goes with a generic address of global memory, and `l` is `.local`
+probe ld-prefetch-generic-local-var            ok  'ld.L2::64B.u32 %r, [l];'
+# PART: cache operators and hints
+probe ld-cache-hint-generic-global-var         ok  'ld.L2::cache_hint.u32 %r, [g], %d;'
+# STRICTER: `.relaxed` goes with global or shared memory, and `l` is `.local`
+probe ld-relaxed-generic-local-var             ok  'ld.relaxed.cta.u32 %r, [l];'
+# STRICTER: `.mmio` goes with global memory, and `s` is `.shared`
+probe ld-mmio-generic-shared-var               ok  'ld.mmio.relaxed.sys.u32 %r, [s];'
+# STRICTER: a cache hint with a `.shared` variable; with `ptxas -O0` it fails with an internal error (C7907)
+probe ld-relaxed-cache-hint-b128-shared-var    ok  'ld.relaxed.cta.L1::no_allocate.L2::cache_hint.b128 %q, [s], %d;'
 probe ld-proxy-readonly-shared                 err 'ld.shared.u32.proxy::readonly %r, [%d];'
 probe ld-proxy-readonly-vector                 err 'ld.global.v2.u32.proxy::readonly %w, [%d];'
 probe ld-proxy-readonly-weak                   err 'ld.weak.global.u32.proxy::readonly %r, [%d];'
