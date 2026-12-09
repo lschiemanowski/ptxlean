@@ -96,8 +96,9 @@ components of vector registers as sources, guards that hold and that do not, the
 as a source (also under a guard), one register twice, and components as destination without
 a guard and under one, also with a NaN result. Then the four examples of the section; the
 first of them, `@p min.ftz.f32 z,z,x;`, on six pairs of sources with no guard, a guard that
-holds and one that does not; and `min.ftz.f32` and `min.ftz.NaN.f32` to each component of a
-`.v2` and a `.v4` register under a guard that holds and one that does not. Where the
+holds and one that does not; and `min.ftz.f32` and `min.ftz.NaN.f32` to `.x` and `.y` of a
+`.v2` register and to `.z` and `.w` of a `.v4` register (not its `.x` and `.y`), under a guard
+that holds and one that does not. Where the
 destination is a component, it starts with `0x0d0c0b0a` and each other component with a
 value of its own (`.x` `0x11111111`, `.y` `0x22222222`, `.z` `0x33333333`, `.w`
 `0x44444444`); so D1 shows which component the device copies: the first. Five more cases

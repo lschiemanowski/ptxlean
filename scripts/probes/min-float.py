@@ -28,8 +28,9 @@ components as destination, each component starting with a value of its own (`COM
 the examples of the section. Added here (`EXTRA`): the first example of the section of `min`
 is `@p min.ftz.f32 z,z,x;`, a guard and the destination as the first source, which the
 section of `max` does not have; it is run with the guard true and false, on subnormal and
-normal sources, and so are `min.ftz.f32` and `min.ftz.NaN.f32` to a component under a guard
-that holds and one that does not.
+normal sources, and so are `min.ftz.f32` and `min.ftz.NaN.f32` to `.x` and `.y` of a `.v2`
+register and to `.z` and `.w` of a `.v4` register (not its `.x` and `.y`), under a guard that
+holds and one that does not.
 
 Before it runs, the probe checks that the cases tell each form, with its number of sources,
 from the same form of `max` and from the form with each of its modifiers left out or put in
