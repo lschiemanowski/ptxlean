@@ -71,9 +71,9 @@ of the program agrees whatever the result was. The same holds for an `add` witho
 modifier, which the assembler may have fused with a `mul`: its result is logged, and the
 model must have that result for a choice of the assembler, which may be another each time
 the instruction runs. For the NaN an `fma` returns the answer is
-`deviceNaN`. For a half-precision `add` or `mul` with a NaN in an element the answer is
-the whole value as the device has it, with `0x7fff` in that element (`halfWord`). A
-half-precision `add` without `.rn` is logged as the single-precision one is, and the
+`deviceNaN`. For a half-precision `add`, `sub` or `mul` with a NaN in an element the answer
+is the whole value as the device has it, with `0x7fff` in that element (`halfWord`). A
+half-precision `add` or `sub` without `.rn` is logged as the single-precision one is, and the
 model must have its result for a choice of the assembler, one for both elements. The model itself says only that the result is a NaN. For an integer `div` the
 answer is what the device gives (`divAnswer`): all ones by zero, which `scripts/probes/div.py`
 established for each of the six types and every dividend it ran, and where the two
@@ -1531,6 +1531,52 @@ def genMulCancelHalf (pool : Pool) : Gen (List Stmt) := do
     (if t.atom != d.atom || guard.isSome then
        [ins "mov" [bits] [t.atom, .imm (.int 0x3c00)]] else [])
 
+/-- A half-precision `sub` (9.7.4.2), as `genAddHalf`: `.f16` or `.bf16` on 16-bit
+registers, `.f16x2` or `.bf16x2` on 32-bit ones and on the components of the vector
+register, with `.rn` or without, and for the `.f16` types `.ftz` one time in two and `.sat`
+one time in two. A component as destination gets no guard and no `.sat`: those forms are
+not defined (`docs/deviations.md`, D1 and D2). One time in six the second source is the
+first, `x - x`. Where an element is a NaN the harness answers the oracle with the NaN of
+the device (`halfWord`); without `.rn` the result is logged, as for `add`. -/
+def genSubHalf (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick [f16, f16x2, bf16, bf16x2]
+  let fits := pool.places.filter fun p => t.accepts p.type
+  if fits.isEmpty then return [← genMov pool]
+  let dst ← pick fits
+  let brain := t == bf16 || t == bf16x2
+  let rn ← chance 1 2
+  let ftz ← if brain then pure false else chance 1 2
+  let sat ← if brain || isComponent dst then pure false else chance 1 2
+  let mods := (if rn then ["rn"] else []) ++ (if ftz then ["ftz"] else []) ++
+    (if sat then ["sat"] else []) ++ [typeName t]
+  let a ← pick fits
+  let b ← if ← chance 1 6 then pure a else pick fits
+  return [ins "sub" mods [dst.atom, a.atom, b.atom] (← genGuard pool dst)]
+
+/-- A half-precision product and the rounded product of the same two registers, subtracted
+without `.rn`: `t = a * b` without it, `n = a * b` with it, and `sub d, t, n` or
+`sub d, n, t`. Not fused it is zero; fused on the side of `t` it is what rounding the
+product lost, or its negative, in each element (`scripts/probes/sub-half-fusion.py`). -/
+def genMulSubHalf (pool : Pool) : Gen (List Stmt) := do
+  let ty ← pick [f16, f16x2, bf16, bf16x2]
+  let fits := pool.places.filter fun p => ty.accepts p.type && !isComponent p
+  let a ← pick fits
+  let b ← pick fits
+  let free := fits.filter fun p => p.atom != a.atom && p.atom != b.atom
+  if free.isEmpty then return [← genMov pool]
+  let n ← pick free
+  let t ← pick (fits.filter fun p => p.atom != n.atom)
+  let d ← pick fits
+  let guard ← genGuard pool d
+  let name := typeName ty
+  let bits := if ty.width == 16 then "b16" else "b32"
+  return [ins "mul" ["rn", name] [n.atom, a.atom, b.atom],
+          ins "mul" [name] [t.atom, a.atom, b.atom],
+          ins "sub" [name]
+            (if ← chance 1 2 then [d.atom, t.atom, n.atom] else [d.atom, n.atom, t.atom]) guard] ++
+    (if t.atom != d.atom || guard.isSome then
+       [ins "mov" [bits] [t.atom, .imm (.int 0x3c00)]] else [])
+
 /-- A reciprocal: `rcp.approx{.ftz}.f32`, `rcp.rnd{.ftz}.f32` or `rcp.rnd.f64`. The operands
 are registers of the type or of the bit-size type of its size, with `.f32` also components of
 the vector register, as the source and as the destination; a source is a constant one time in
@@ -1854,7 +1900,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("negFloat", 2, genNegFloat),
     ("absFloat", 2, genAbsFloat),
     ("rsqrt", 2, genRsqrt),
-    ("ex2", 2, genEx2) ]
+    ("ex2", 2, genEx2),
+    ("subHalf", 1, genSubHalf), ("mulSubHalf", 1, genMulSubHalf) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
@@ -2133,7 +2180,7 @@ def logReg : String := "%lg"
 /-- An instruction whose result goes into the log: one the model has more than one result
 for. That is an approximate instruction, and a floating-point `add` without a rounding
 modifier (`.f32x2` too) or a half-precision `add` without `.rn`, which the assembler may have
-fused with a product; and a floating-point `sub` without a rounding modifier. -/
+fused with a product; and a floating-point or half-precision `sub` without one. -/
 def isLogged (i : Instr) : Bool :=
   (i.opcode == "rcp" && i.mods.contains "approx") ||
   (i.opcode == "div" && (i.mods.contains "approx" || i.mods.contains "full")) ||
@@ -2143,7 +2190,8 @@ def isLogged (i : Instr) : Bool :=
   ((i.opcode == "add" || i.opcode == "sub") &&
     (i.mods.contains "f32" || i.mods.contains "f64" || i.mods.contains "f32x2") &&
     !(i.mods.any (["rn", "rz", "rm", "rp", "f16", "bf16"].contains ·))) ||
-  (i.opcode == "add" && (i.mods.any (["f16", "f16x2", "bf16", "bf16x2"].contains ·)) &&
+  ((i.opcode == "add" || i.opcode == "sub") &&
+    (i.mods.any (["f16", "f16x2", "bf16", "bf16x2"].contains ·)) &&
     !(i.mods.any (["rn", "f32"].contains ·)))
 
 /-- The type a result is stored into the log with: the type of the instruction, or for a
@@ -2550,6 +2598,36 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
               let show_ (k : Nat) : String :=
                 toString (halfWord fmt (Instructions.AddHalf.fused f k (exactAt f.a) (exactAt f.b) a b))
               .error s!"the result {v} of the device for the half-precision add at {site} is \
+                none the model has for a choice of the assembler: the operands are {a.toNat} \
+                and {b.toNat}, the model has {show_ 0}, {show_ 1} and {show_ 2}, and the \
+                choices are {r.choices}"
+            | k :: _ =>
+              let launch := { s.machine.launch with choices := [(site, r.choices)] }
+              step { s with machine := { s.machine with launch } } (picked r.choices k ++ [v])
+                { r with log := rest }
+          | [] => .error "the device logged fewer results than the model asks for"
+    | .subHalf f =>
+      match Instructions.formatOf f.t with
+      | none => step s [] r
+      | some fmt =>
+        let a := BitVec.ofNat f.t.width (read f.t f.a)
+        let b := BitVec.ofNat f.t.width (read f.t f.b)
+        -- With `.rn` there is one result, and the NaN of the device is known. An
+        -- instruction under a guard that fails asks nothing.
+        if f.rounded || !runs then step s [halfWord fmt (Instructions.SubHalf.values f a b)] r
+        else
+          -- Without `.rn` the result is read from the log of the device, and must be the
+          -- one the model has for a choice of the assembler, as for half-precision `add`;
+          -- the choice is one for both elements.
+          match r.log with
+          | v :: rest =>
+            let fits (k : Nat) : Bool :=
+              halfFits fmt (Instructions.SubHalf.fused f k (exactAt f.a) (exactAt f.b) a b) v
+            match r.choices.filter fits with
+            | [] =>
+              let show_ (k : Nat) : String :=
+                toString (halfWord fmt (Instructions.SubHalf.fused f k (exactAt f.a) (exactAt f.b) a b))
+              .error s!"the result {v} of the device for the half-precision sub at {site} is \
                 none the model has for a choice of the assembler: the operands are {a.toNat} \
                 and {b.toNat}, the model has {show_ 0}, {show_ 1} and {show_ 2}, and the \
                 choices are {r.choices}"

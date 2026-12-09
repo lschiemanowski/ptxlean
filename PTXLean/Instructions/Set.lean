@@ -41,6 +41,7 @@ public import PTXLean.Instructions.Stack
 public import PTXLean.Instructions.Activemask
 public import PTXLean.Instructions.AddFloat
 public import PTXLean.Instructions.AddHalf
+public import PTXLean.Instructions.SubHalf
 public import PTXLean.Instructions.AddMixed
 public import PTXLean.Instructions.Ret
 public import PTXLean.Instructions.Ld
@@ -120,6 +121,8 @@ inductive Form where
   | subFloat (f : SubFloat.Form)
   /-- `sub.f32x2`: floating-point `sub` of the packed type. -/
   | subFloatPair (f : SubFloat.Pair)
+  /-- Half-precision `sub` (9.7.4.2). -/
+  | subHalf (f : SubHalf.Form)
   | sub (f : Sub.Form)
   | mulInt (f : MulInt.Form)
   | madInt (f : MadInt.Form)
@@ -200,6 +203,7 @@ def Form.typed : Form → Bool
   | .subc f => f.typed
   | .subFloat f => f.typed
   | .subFloatPair f => f.typed
+  | .subHalf f => f.typed
   | .sub f => f.typed
   | .mulInt f => f.typed
   | .madInt f => f.typed
@@ -369,6 +373,8 @@ def entries : List Entry :=
       (fun h => SubFloat.typed_of_decode h),
     .of (fun i => i.opcode == "sub" && SubFloat.claimsPair i) SubFloat.decodePair .subFloatPair
       (fun h => SubFloat.typed_of_decodePair h),
+    .of (fun i => i.opcode == "sub" && SubHalf.claims i) SubHalf.decode .subHalf
+      (fun h => SubHalf.typed_of_decode h),
     .of Subc.claims Subc.decode .subc (fun h => Subc.typed_of_decode h),
     .of Sub.claims Sub.decode .sub (fun h => Sub.typed_of_decode h),
     .of MulInt.claims MulInt.decode .mulInt (fun h => MulInt.typed_of_decode h),
@@ -478,6 +484,7 @@ def features : Form → List Feature
   | .subc f => Subc.features f
   | .subFloat f => SubFloat.features f
   | .subFloatPair f => SubFloat.pairFeatures f
+  | .subHalf f => SubHalf.features f
   | .sub f => Sub.features f
   | .mulInt f => MulInt.features f
   | .madInt f => MadInt.features f
@@ -555,6 +562,7 @@ def exec : Form → Prog Eff Control
   | .subc f => Subc.exec f
   | .subFloat f => SubFloat.exec f
   | .subFloatPair f => SubFloat.execPair f
+  | .subHalf f => SubHalf.exec f
   | .sub f => Sub.exec f
   | .mulInt f => MulInt.exec f
   | .madInt f => MadInt.exec f
@@ -658,6 +666,7 @@ def Form.unrounded : Form → Bool
   | .subFloat f => !f.rounded
   | .subFloatPair f => !f.rounded
   | .addHalf f  => !f.rounded
+  | .subHalf f  => !f.rounded
   | _           => false
 
 /-- **Every floating-point instruction of the module names its rounding mode.** In such a

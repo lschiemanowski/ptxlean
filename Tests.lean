@@ -92,6 +92,8 @@ import Tests.Instructions.AddFloatVectors
 import Tests.Instructions.SubFloat
 import Tests.Instructions.SubFloatVectors
 import Tests.Instructions.AddHalf
+import Tests.Instructions.SubHalf
+import Tests.Instructions.SubHalfVectors
 import Tests.Instructions.AddMixed
 import Tests.Instructions.Rcp
 import Tests.Instructions.RcpResults

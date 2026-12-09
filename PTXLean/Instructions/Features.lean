@@ -120,6 +120,8 @@ def named : List (Feature × Availability) :=
    (halfFeature, [since 4 2 (.atLeast 53)]),
    (AddHalf.bf16Feature, [since 7 8 (.atLeast 90)]),
    (AddHalf.bf16x2Feature, [since 7 8 (.atLeast 90)]),
+   (SubHalf.bf16Feature, [since 7 8 (.atLeast 90)]),
+   (SubHalf.bf16x2Feature, [since 7 8 (.atLeast 90)]),
    (MulHalf.bf16Feature, [since 7 8 (.atLeast 90)]),
    (MulHalf.bf16x2Feature, [since 7 8 (.atLeast 90)]),
    (AddMixed.feature .f16, [since 8 6 (.atLeast 100)]),

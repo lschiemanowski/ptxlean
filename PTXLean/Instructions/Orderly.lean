@@ -103,6 +103,12 @@ theorem calm_addHalf_result (f : AddHalf.Form) (a b : BitVec f.t.width) :
 
 macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_addHalf_result _ _ _)
 
+theorem calm_subHalf_result (f : SubHalf.Form) (a b : BitVec f.t.width) :
+    Calm (SubHalf.result f a b) := by
+  unfold SubHalf.result; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_subHalf_result _ _ _)
+
 theorem calm_minMaxFloat_result (f : MinMaxFloat.Form) (v : FVal) :
     Calm (MinMaxFloat.result f v) := by
   unfold MinMaxFloat.result; calm
@@ -173,6 +179,9 @@ theorem calm_subFloatPair : ∀ f, Calm (SubFloat.execPair f) := by
 
 theorem calm_addHalf : ∀ f, Calm (AddHalf.exec f) := by
   intro f; unfold AddHalf.exec; calm
+
+theorem calm_subHalf : ∀ f, Calm (SubHalf.exec f) := by
+  intro f; unfold SubHalf.exec; calm
 
 theorem calm_addMixed : ∀ f, Calm (AddMixed.exec f) := by
   intro f; unfold AddMixed.exec; calm
@@ -433,6 +442,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .subc f => .of_calm (calm_subc f)
   | .subFloat f => .of_calm (calm_subFloat f)
   | .subFloatPair f => .of_calm (calm_subFloatPair f)
+  | .subHalf f => .of_calm (calm_subHalf f)
   | .sub f => .of_calm (calm_sub f)
   | .mulInt f => .of_calm (calm_mulInt f)
   | .madInt f => .of_calm (calm_madInt f)

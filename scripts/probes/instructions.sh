@@ -718,6 +718,272 @@ probet addh-f16-register-only            ok  sm_52 'mov.b16 %bh, %fh;'
 TARGET=sm_80 probe addh-bf16-target      err 'add.bf16 %bh, %bh, %bh;'
 TARGET=sm_86 probe addh-bf16x2-target    err 'add.bf16x2 %br, %br, %br;'
 
+## sub: half precision (9.7.4.2); examples in Tests/Instructions/SubHalf.lean
+probe subh-bits-register                 ok  'sub.f16 %bh, %bh, %bh;'
+probe subh-bits-destination              ok  'sub.f16 %bh, %fh, %fh;'
+probe subh-rn                            ok  'sub.rn.f16 %fh, %fh, %fh;'
+probe subh-modifiers                     ok  'sub.rn.ftz.sat.f16 %fh, %fh, %fh;'
+# `.rn` is the only rounding mode
+probe subh-rz                            err 'sub.rz.f16 %fh, %fh, %fh;'
+probe subh-rm                            err 'sub.rm.ftz.f16 %fh, %fh, %fh;'
+probe subh-rp-bf16x2                     err 'sub.rp.bf16x2 %br, %br, %br;'
+probe subh-single-register               err 'sub.f16 %fh, %fh, %f;'
+probe subh-single-destination            err 'sub.f16 %f, %fh, %fh;'
+probe subh-u16-register                  err 'sub.f16 %fh, %h, %fh;'
+probe subh-s16-register                  err 'sub.f16 %fh, %sh, %fh;'
+probe subh-b32-register                  err 'sub.f16 %fh, %br, %fh;'
+# no constant of any kind is an operand of the four types
+probe subh-constant                      err 'sub.f16 %fh, %fh, 1.0;'
+probe subh-constant-single               err 'sub.f16 %fh, %fh, 0f3f800000;'
+probe subh-constant-double               err 'sub.f16 %fh, 0d3ff0000000000000, %fh;'
+probe subh-constant-hex                  err 'sub.f16 %fh, %fh, 0x3c00;'
+probe subh-constant-integer              err 'sub.f16 %fh, %fh, 1;'
+probe subh-component-source              ok  'sub.f16 %fh, %vh.x, %vh.y;'
+probe subh-component-destination         ok  'sub.f16 %vh.x, %fh, %fh;'
+probe subh-component-destination-rounded ok  'sub.rn.ftz.f16 %vh.y, %fh, %fh;'
+# DEVICE: under a guard that does not hold the device writes the first component into the
+# second (D1); the first is refused with the others
+probe subh-component-destination-guard   ok  '@%p sub.f16 %vh.y, %fh, %fh;'
+# DEVICE (D1)
+probe subh-component-destination-guard-first ok '@!%p sub.rn.f16 %vh.x, %fh, %fh;'
+# DEVICE: `.sat` does not clamp a result written to a component (D2)
+probe subh-sat-component                 ok  'sub.sat.f16 %vh.y, %fh, %fh;'
+# DEVICE (D2)
+probe subh-sat-component-rounded         ok  'sub.rn.ftz.sat.f16 %vh.x, %fh, %fh;'
+probe subh-sat-component-source          ok  'sub.sat.f16 %fh, %vh.x, %vh.y;'
+probe subh-wide-component                err 'sub.f16 %fh, %vb.x, %fh;'
+probe subh-special-register              err 'sub.f16 %fh, %fh, %laneid;'
+probe subh-bucket                        err 'sub.f16 _, %fh, %fh;'
+probe subh-cc                            err 'sub.cc.f16 %fh, %fh, %fh;'
+# a half-precision type with another type: this file's, and not PTX (`SubHalf.claims`)
+probe subh-two-types                     err 'sub.f16.s32 %fh, %fh, %fh;'
+probe subh-type-twice                    err 'sub.f16.f16 %fh, %fh, %fh;'
+probe subh-packed-and-integer            err 'sub.f16x2.u32 %br, %br, %br;'
+probe subh-integer-first                 err 'sub.s16.f16 %fh, %fh, %fh;'
+# `.f32` with a packed type is not the shape of mixed-precision `sub` (9.7.5.2)
+probe subh-single-and-packed             err 'sub.f32.f16x2 %br, %br, %br;'
+# PART: `.f32` with `.f16` is the shape of mixed-precision `sub` (9.7.5.2), which no file
+# defines yet; ptxas rejects an `.f16` register as its destination
+probe subh-mixed-shape-operands          err 'sub.f32.f16 %fh, %fh, %fh;'
+probe subh-satfinite                     err 'sub.rn.satfinite.f16 %fh, %fh, %fh;'
+# STRICTER: the syntax of the spec has `.sat` once
+probe subh-sat-twice                     ok  'sub.sat.sat.f16 %fh, %fh, %fh;'
+# STRICTER
+probe subh-f16x2-sat-twice               ok  'sub.rn.sat.sat.f16x2 %br, %br, %br;'
+probe subh-ftz-twice                     err 'sub.ftz.ftz.f16x2 %br, %br, %br;'
+probe subh-rn-twice                      err 'sub.rn.rn.f16x2 %br, %br, %br;'
+# STRICTER: the syntax of the spec has `{.rnd}{.ftz}{.sat}` before the type, in that order
+probe subh-modifier-order                ok  'sub.sat.ftz.f16x2.rn %br, %br, %br;'
+# STRICTER
+probe subh-rn-after-type                 ok  'sub.f16.rn %fh, %fh, %fh;'
+# STRICTER
+probe subh-sat-after-type                ok  'sub.rn.f16x2.sat %br, %br, %br;'
+# STRICTER
+probe subh-ftz-before-rounding           ok  'sub.ftz.rn.f16 %fh, %fh, %fh;'
+# STRICTER
+probe subh-sat-before-rounding           ok  'sub.sat.rn.f16x2 %br, %br, %br;'
+# STRICTER
+probe subh-sat-before-ftz                ok  'sub.sat.ftz.f16 %fh, %fh, %fh;'
+# STRICTER
+probe subh-reversed                      ok  'sub.f16.sat.ftz.rn %fh, %fh, %fh;'
+# STRICTER
+probe subh-bf16-rn-after-type            ok  'sub.bf16.rn %bh, %bh, %bh;'
+# STRICTER
+probe subh-bf16x2-rn-after-type          ok  'sub.bf16x2.rn %br, %br, %br;'
+# STRICTER: `.pred` as a modifier, which the syntax does not have
+probe subh-pred-modifier                 ok  'sub.rn.pred.f16 %fh, %fh, %fh;'
+# STRICTER
+probe subh-bf16x2-pred-modifier          ok  'sub.bf16x2.pred %br, %br, %br;'
+# STRICTER: the name of a device function or of the kernel as a source; the spec has a
+# function name as an operand of `call` and `mov` only (6.4.4)
+probe subh-function                      ok  'sub.f16 %fh, %fh, inc;'
+# STRICTER
+probe subh-kernel                        ok  'sub.bf16 %bh, k, %bh;'
+# STRICTER
+probe subh-f16x2-function                ok  'sub.rn.f16x2 %br, inc, %br;'
+probe subh-guard                         ok  '@%p sub.f16x2 %br, %br, %br;'
+probe subh-f16x2                         ok  'sub.f16x2 %br, %br, %br;'
+probe subh-f16x2-modifiers               ok  'sub.rn.ftz.sat.f16x2 %br, %br, %br;'
+# STRICTER: the operands of `.f16x2` "have `.b32` type" (9.7.4.2); ptxas takes an `.f16x2`
+# register too (as for `add`, 9.7.4.1, review round 1, finding 1)
+probe subh-f16x2-register                ok  'sub.f16x2 %hx, %hx, %hx;'
+# STRICTER
+probe subh-f16x2-register-mixed          ok  'sub.f16x2 %br, %hx, %br;'
+# STRICTER
+probe subh-f16x2-register-destination    ok  'sub.f16x2 %hx, %br, %br;'
+probe subh-f16x2-half-register           err 'sub.f16x2 %br, %fh, %br;'
+probe subh-f16x2-single-register         err 'sub.f16x2 %br, %f, %br;'
+probe subh-f16x2-u32-register            err 'sub.f16x2 %br, %r, %br;'
+probe subh-f16x2-u32-destination         err 'sub.f16x2 %r, %br, %br;'
+probe subh-f16x2-wide                    err 'sub.f16x2 %br, %bd, %br;'
+probe subh-f16x2-wide-destination        err 'sub.f16x2 %bd, %br, %br;'
+probe subh-f16x2-narrow                  err 'sub.f16x2 %br, %bh, %br;'
+probe subh-f16x2-constant                err 'sub.f16x2 %br, %br, 1;'
+probe subh-f16x2-constant-single         err 'sub.f16x2 %br, %br, 0f3f800000;'
+probe subh-f16x2-constant-double         err 'sub.f16x2 %br, 0d3ff0000000000000, %br;'
+probe subh-f16x2-constant-decimal        err 'sub.f16x2 %br, %br, 1.0;'
+probe subh-f16x2-constant-hex            err 'sub.f16x2 %br, %br, 0x3c003c00;'
+probe subh-f16x2-rz                      err 'sub.rz.f16x2 %br, %br, %br;'
+probe subh-f16x2-bucket                  err 'sub.f16x2 _, %br, %br;'
+probe subh-f16x2-special-register        err 'sub.f16x2 %br, %br, %laneid;'
+probe subh-f16x2-cc                      err 'sub.cc.f16x2 %br, %br, %br;'
+probe subh-f16x2-component               ok  'sub.f16x2 %br, %vb.x, %br;'
+probe subh-f16x2-integer-component       err 'sub.f16x2 %br, %w.x, %br;'
+probe subh-f16x2-component-destination   ok  'sub.f16x2 %vb.x, %br, %br;'
+probe subh-f16x2-ftz-component-destination ok 'sub.rn.ftz.f16x2 %vb.y, %br, %br;'
+# DEVICE (D1)
+probe subh-f16x2-component-guard         ok  '@%p sub.f16x2 %vb.y, %br, %br;'
+# DEVICE (D2)
+probe subh-f16x2-sat-component           ok  'sub.sat.f16x2 %vb.x, %br, %br;'
+probe subh-f16-packed-register           err 'sub.f16 %fh, %hx, %fh;'
+probe subh-bf16                          ok  'sub.bf16 %bh, %bh, %bh;'
+probe subh-bf16-f16-register             err 'sub.bf16 %bh, %fh, %bh;'
+probe subh-bf16-f16-destination          err 'sub.bf16 %fh, %bh, %bh;'
+probe subh-bf16-u16-register             err 'sub.bf16 %bh, %h, %bh;'
+probe subh-bf16-sat                      err 'sub.rn.sat.bf16 %bh, %bh, %bh;'
+probe subh-bf16-ftz                      err 'sub.rn.ftz.bf16 %bh, %bh, %bh;'
+probe subh-bf16-rz                       err 'sub.rz.bf16 %bh, %bh, %bh;'
+probe subh-bf16-constant                 err 'sub.bf16 %bh, %bh, 0x3f80;'
+probe subh-bf16-constant-single          err 'sub.bf16 %bh, %bh, 0f3f800000;'
+probe subh-bf16-constant-double          err 'sub.bf16 %bh, 0d3ff0000000000000, %bh;'
+probe subh-bf16-constant-decimal         err 'sub.bf16 %bh, %bh, 1.0;'
+probe subh-bf16-constant-integer         err 'sub.bf16 %bh, %bh, 1;'
+probe subh-bf16-packed-register          err 'sub.bf16 %bh, %hx, %bh;'
+probe subh-bf16-wide                     err 'sub.bf16 %bh, %br, %bh;'
+probe subh-bf16-component-destination    ok  'sub.bf16 %vh.x, %bh, %bh;'
+# DEVICE (D1)
+probe subh-bf16-component-guard          ok  '@%p sub.bf16 %vh.y, %bh, %bh;'
+probe subh-bf16x2                        ok  'sub.rn.bf16x2 %br, %br, %br;'
+probe subh-bf16x2-wide                   err 'sub.bf16x2 %br, %bd, %br;'
+probe subh-bf16x2-wide-component         err 'sub.bf16x2 %br, %vd.x, %br;'
+probe subh-bf16x2-u32-register           err 'sub.bf16x2 %br, %r, %br;'
+probe subh-bf16x2-sat                    err 'sub.sat.bf16x2 %br, %br, %br;'
+probe subh-bf16x2-constant               err 'sub.bf16x2 %br, %br, 0x3f803f80;'
+probe subh-bf16x2-constant-single        err 'sub.bf16x2 %br, %br, 0f3f800000;'
+probe subh-bf16x2-constant-double        err 'sub.bf16x2 %br, 0d3ff0000000000000, %br;'
+probe subh-bf16x2-constant-decimal       err 'sub.bf16x2 %br, %br, 1.0;'
+probe subh-bf16x2-constant-integer       err 'sub.bf16x2 %br, %br, 1;'
+probe subh-bf16x2-half-register          err 'sub.bf16x2 %br, %fh, %br;'
+# a `.bf16x2` operand is a `.b32` register only
+probe subh-bf16x2-packed-register        err 'sub.bf16x2 %br, %hx, %br;'
+probe subh-bf16x2-packed-destination     err 'sub.bf16x2 %hx, %br, %br;'
+probe subh-bf16x2-component-destination  ok  'sub.rn.bf16x2 %vb.y, %br, %br;'
+# The declared type of each operand against the instruction type, for a register and for
+# a component of a `.v2` register of each element type, as the second source and as the
+# destination (as for `add`: 9.7.4.1, review round 2, finding 3). The section allows `.f16`
+# and `.b16` for `.f16`, `.b32` for `.f16x2`, `.b16` for `.bf16`, `.b32` for `.bf16x2`; there
+# is no `.bf16` or `.bf16x2` register type.
+probeh subh-m-f16-f16-src                 ok  'sub.f16 %fh, %fh, %fh;'
+probeh subh-m-f16-f16-dst                 ok  'sub.f16 %fh, %fh, %fh;'
+probeh subh-m-f16-b16-src                 ok  'sub.f16 %fh, %fh, %bh;'
+probeh subh-m-f16-b16-dst                 ok  'sub.f16 %bh, %fh, %fh;'
+probeh subh-m-f16-u16-src                 err 'sub.f16 %fh, %fh, %h;'
+probeh subh-m-f16-u16-dst                 err 'sub.f16 %h, %fh, %fh;'
+probeh subh-m-f16-b32-src                 err 'sub.f16 %fh, %fh, %br;'
+probeh subh-m-f16-b32-dst                 err 'sub.f16 %br, %fh, %fh;'
+probeh subh-m-f16-f16x2-src               err 'sub.f16 %fh, %fh, %hx;'
+probeh subh-m-f16-f16x2-dst               err 'sub.f16 %hx, %fh, %fh;'
+probeh subh-m-f16-b64-src                 err 'sub.f16 %fh, %fh, %bd;'
+probeh subh-m-f16-b64-dst                 err 'sub.f16 %bd, %fh, %fh;'
+probeh subh-m-f16-vf16-src                ok  'sub.f16 %fh, %fh, %vfh.y;'
+probeh subh-m-f16-vf16-dst                ok  'sub.f16 %vfh.y, %fh, %fh;'
+probeh subh-m-f16-vb16-src                ok  'sub.f16 %fh, %fh, %vh.y;'
+probeh subh-m-f16-vb16-dst                ok  'sub.f16 %vh.y, %fh, %fh;'
+probeh subh-m-f16-vb32-src                err 'sub.f16 %fh, %fh, %vb.y;'
+probeh subh-m-f16-vb32-dst                err 'sub.f16 %vb.y, %fh, %fh;'
+probeh subh-m-f16-vf16x2-src              err 'sub.f16 %fh, %fh, %vhx.y;'
+probeh subh-m-f16-vf16x2-dst              err 'sub.f16 %vhx.y, %fh, %fh;'
+probeh subh-m-f16-vb64-src                err 'sub.f16 %fh, %fh, %vd.y;'
+probeh subh-m-f16-vb64-dst                err 'sub.f16 %vd.y, %fh, %fh;'
+probeh subh-m-f16-vu32-src                err 'sub.f16 %fh, %fh, %w.y;'
+probeh subh-m-f16-vu32-dst                err 'sub.f16 %w.y, %fh, %fh;'
+probeh subh-m-f16x2-f16-src               err 'sub.f16x2 %br, %br, %fh;'
+probeh subh-m-f16x2-f16-dst               err 'sub.f16x2 %fh, %br, %br;'
+probeh subh-m-f16x2-b16-src               err 'sub.f16x2 %br, %br, %bh;'
+probeh subh-m-f16x2-b16-dst               err 'sub.f16x2 %bh, %br, %br;'
+probeh subh-m-f16x2-u16-src               err 'sub.f16x2 %br, %br, %h;'
+probeh subh-m-f16x2-u16-dst               err 'sub.f16x2 %h, %br, %br;'
+probeh subh-m-f16x2-b32-src               ok  'sub.f16x2 %br, %br, %br;'
+probeh subh-m-f16x2-b32-dst               ok  'sub.f16x2 %br, %br, %br;'
+# STRICTER: not a type the section names for the operands
+probeh subh-m-f16x2-f16x2-src             ok  'sub.f16x2 %br, %br, %hx;'
+# STRICTER: not a type the section names for the operands
+probeh subh-m-f16x2-f16x2-dst             ok  'sub.f16x2 %hx, %br, %br;'
+probeh subh-m-f16x2-b64-src               err 'sub.f16x2 %br, %br, %bd;'
+probeh subh-m-f16x2-b64-dst               err 'sub.f16x2 %bd, %br, %br;'
+probeh subh-m-f16x2-vf16-src              err 'sub.f16x2 %br, %br, %vfh.y;'
+probeh subh-m-f16x2-vf16-dst              err 'sub.f16x2 %vfh.y, %br, %br;'
+probeh subh-m-f16x2-vb16-src              err 'sub.f16x2 %br, %br, %vh.y;'
+probeh subh-m-f16x2-vb16-dst              err 'sub.f16x2 %vh.y, %br, %br;'
+probeh subh-m-f16x2-vb32-src              ok  'sub.f16x2 %br, %br, %vb.y;'
+probeh subh-m-f16x2-vb32-dst              ok  'sub.f16x2 %vb.y, %br, %br;'
+# STRICTER: not a type the section names for the operands
+probeh subh-m-f16x2-vf16x2-src            ok  'sub.f16x2 %br, %br, %vhx.y;'
+# STRICTER: not a type the section names for the operands
+probeh subh-m-f16x2-vf16x2-dst            ok  'sub.f16x2 %vhx.y, %br, %br;'
+probeh subh-m-f16x2-vb64-src              err 'sub.f16x2 %br, %br, %vd.y;'
+probeh subh-m-f16x2-vb64-dst              err 'sub.f16x2 %vd.y, %br, %br;'
+probeh subh-m-f16x2-vu32-src              err 'sub.f16x2 %br, %br, %w.y;'
+probeh subh-m-f16x2-vu32-dst              err 'sub.f16x2 %w.y, %br, %br;'
+probeh subh-m-bf16-f16-src                err 'sub.bf16 %bh, %bh, %fh;'
+probeh subh-m-bf16-f16-dst                err 'sub.bf16 %fh, %bh, %bh;'
+probeh subh-m-bf16-b16-src                ok  'sub.bf16 %bh, %bh, %bh;'
+probeh subh-m-bf16-b16-dst                ok  'sub.bf16 %bh, %bh, %bh;'
+probeh subh-m-bf16-u16-src                err 'sub.bf16 %bh, %bh, %h;'
+probeh subh-m-bf16-u16-dst                err 'sub.bf16 %h, %bh, %bh;'
+probeh subh-m-bf16-b32-src                err 'sub.bf16 %bh, %bh, %br;'
+probeh subh-m-bf16-b32-dst                err 'sub.bf16 %br, %bh, %bh;'
+probeh subh-m-bf16-f16x2-src              err 'sub.bf16 %bh, %bh, %hx;'
+probeh subh-m-bf16-f16x2-dst              err 'sub.bf16 %hx, %bh, %bh;'
+probeh subh-m-bf16-b64-src                err 'sub.bf16 %bh, %bh, %bd;'
+probeh subh-m-bf16-b64-dst                err 'sub.bf16 %bd, %bh, %bh;'
+probeh subh-m-bf16-vf16-src               err 'sub.bf16 %bh, %bh, %vfh.y;'
+probeh subh-m-bf16-vf16-dst               err 'sub.bf16 %vfh.y, %bh, %bh;'
+probeh subh-m-bf16-vb16-src               ok  'sub.bf16 %bh, %bh, %vh.y;'
+probeh subh-m-bf16-vb16-dst               ok  'sub.bf16 %vh.y, %bh, %bh;'
+probeh subh-m-bf16-vb32-src               err 'sub.bf16 %bh, %bh, %vb.y;'
+probeh subh-m-bf16-vb32-dst               err 'sub.bf16 %vb.y, %bh, %bh;'
+probeh subh-m-bf16-vf16x2-src             err 'sub.bf16 %bh, %bh, %vhx.y;'
+probeh subh-m-bf16-vf16x2-dst             err 'sub.bf16 %vhx.y, %bh, %bh;'
+probeh subh-m-bf16-vb64-src               err 'sub.bf16 %bh, %bh, %vd.y;'
+probeh subh-m-bf16-vb64-dst               err 'sub.bf16 %vd.y, %bh, %bh;'
+probeh subh-m-bf16-vu32-src               err 'sub.bf16 %bh, %bh, %w.y;'
+probeh subh-m-bf16-vu32-dst               err 'sub.bf16 %w.y, %bh, %bh;'
+probeh subh-m-bf16x2-f16-src              err 'sub.bf16x2 %br, %br, %fh;'
+probeh subh-m-bf16x2-f16-dst              err 'sub.bf16x2 %fh, %br, %br;'
+probeh subh-m-bf16x2-b16-src              err 'sub.bf16x2 %br, %br, %bh;'
+probeh subh-m-bf16x2-b16-dst              err 'sub.bf16x2 %bh, %br, %br;'
+probeh subh-m-bf16x2-u16-src              err 'sub.bf16x2 %br, %br, %h;'
+probeh subh-m-bf16x2-u16-dst              err 'sub.bf16x2 %h, %br, %br;'
+probeh subh-m-bf16x2-b32-src              ok  'sub.bf16x2 %br, %br, %br;'
+probeh subh-m-bf16x2-b32-dst              ok  'sub.bf16x2 %br, %br, %br;'
+probeh subh-m-bf16x2-f16x2-src            err 'sub.bf16x2 %br, %br, %hx;'
+probeh subh-m-bf16x2-f16x2-dst            err 'sub.bf16x2 %hx, %br, %br;'
+probeh subh-m-bf16x2-b64-src              err 'sub.bf16x2 %br, %br, %bd;'
+probeh subh-m-bf16x2-b64-dst              err 'sub.bf16x2 %bd, %br, %br;'
+probeh subh-m-bf16x2-vf16-src             err 'sub.bf16x2 %br, %br, %vfh.y;'
+probeh subh-m-bf16x2-vf16-dst             err 'sub.bf16x2 %vfh.y, %br, %br;'
+probeh subh-m-bf16x2-vb16-src             err 'sub.bf16x2 %br, %br, %vh.y;'
+probeh subh-m-bf16x2-vb16-dst             err 'sub.bf16x2 %vh.y, %br, %br;'
+probeh subh-m-bf16x2-vb32-src             ok  'sub.bf16x2 %br, %br, %vb.y;'
+probeh subh-m-bf16x2-vb32-dst             ok  'sub.bf16x2 %vb.y, %br, %br;'
+probeh subh-m-bf16x2-vf16x2-src           err 'sub.bf16x2 %br, %br, %vhx.y;'
+probeh subh-m-bf16x2-vf16x2-dst           err 'sub.bf16x2 %vhx.y, %br, %br;'
+probeh subh-m-bf16x2-vb64-src             err 'sub.bf16x2 %br, %br, %vd.y;'
+probeh subh-m-bf16x2-vb64-dst             err 'sub.bf16x2 %vd.y, %br, %br;'
+probeh subh-m-bf16x2-vu32-src             err 'sub.bf16x2 %br, %br, %w.y;'
+probeh subh-m-bf16x2-vu32-dst             err 'sub.bf16x2 %w.y, %br, %br;'
+# TARGET: half-precision arithmetic needs sm_53 ("f16 arithemetic and compare
+# instructions", as ptxas spells it); an `.f16` register does not
+probet subh-f16-target                   err sm_52 'sub.f16 %bh, %bh, %bh;'
+probet subh-f16x2-target                 err sm_52 'sub.f16x2 %br, %br, %br;'
+probet subh-f16-target-53                ok  sm_53 'sub.f16 %bh, %bh, %bh;'
+probet subh-f16x2-target-53              ok  sm_53 'sub.f16x2 %br, %br, %br;'
+probet subh-f16-register-only            ok  sm_52 'mov.b16 %bh, %fh;'
+# TARGET: `sub.bf16` and `sub.bf16x2` are from PTX 7.8 and need sm_90
+TARGET=sm_80 probe subh-bf16-target      err 'sub.bf16 %bh, %bh, %bh;'
+TARGET=sm_86 probe subh-bf16x2-target    err 'sub.bf16x2 %br, %br, %br;'
+
 ## add: the packed integer types (9.7.1.1); more under add above (add.cc is under add.cc and addc)
 probe addp-s16x2                         ok  'add.s16x2 %br, %br, %br;'
 TARGET=sm_120f probe addp-u8x4           ok  'add.u8x4 %br, %br, %br;'
@@ -2680,8 +2946,9 @@ TARGET=sm_120f probe subp-sat-first-component ok 'sub.sat.u8x4 %vb.x, %br, %br;'
 TARGET=sm_120f probe subp-guard-first-component ok '@%p sub.s8x4 %vb.x, %br, %br;'
 # the other instructions with the opcode: floating point (9.7.3.4, Tests/Instructions/SubFloat.lean)
 probe sub-f32                            ok  'sub.f32 %f, %f, %f;'
-# half precision (9.7.4.2), mixed precision (9.7.5.2). PART: no file defines them yet
+# half precision (9.7.4.2, Tests/Instructions/SubHalf.lean)
 probe sub-f16                            ok  'sub.f16 %fh, %fh, %fh;'
+# mixed precision (9.7.5.2). PART: no file defines it yet
 probe sub-mixed-precision                ok  'sub.rn.f32.f16 %f, %fh, %f;'
 # not PTX: a floating-point type of 9.7.3.4 with an integer type (Instructions/SubFloat.lean)
 probe sub-float-and-integer              err 'sub.f32.s32 %s, %s, %s;'
