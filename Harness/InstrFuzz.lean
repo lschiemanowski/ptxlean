@@ -133,6 +133,7 @@ instance : Inhabited Place := ⟨⟨.bucket, u32⟩⟩
 instance : Inhabited DataType := ⟨u32⟩
 instance : Inhabited Instructions.Setp.Cmp := ⟨.eq⟩
 instance : Inhabited ConstExpr := ⟨.int 0⟩
+instance : Inhabited Instructions.Cvt.Rounding := ⟨.none⟩
 
 def pick {α : Type} [Inhabited α] (l : List α) : Gen α := do return l[(← rand l.length)]!
 
@@ -1017,7 +1018,7 @@ def genSelp (pool : Pool) : Gen Stmt := do
 
 /-- `cvt` between two integer types: the registers as wide as the types or wider, a
 special register or a constant as the source at times, and `.sat` where it is allowed. -/
-def genCvt (pool : Pool) : Gen Stmt := do
+def genCvtInt (pool : Pool) : Gen Stmt := do
   let d ← pick Instructions.Cvt.ints
   let a ← pick Instructions.Cvt.ints
   -- A 128-bit register as destination is not defined (`docs/deviations.md`, D3).
@@ -1036,6 +1037,58 @@ def genCvt (pool : Pool) : Gen Stmt := do
   let mods ← if sat then (if ← chance 1 2 then pure ("sat" :: types) else pure (types ++ ["sat"]))
              else pure types
   return ins "cvt" mods [dst.atom, src] (← genGuard pool dst)
+
+/-- The pairs of types of `cvt` with a floating-point type among them (the first two lines
+of its syntax), destination first. -/
+def cvtFloatPairs : List (DataType × DataType) :=
+  let all := Instructions.Cvt.ints ++ Instructions.Cvt.floatTypes
+  all.flatMap fun d => (all.filter fun a =>
+    Instructions.Cvt.floatTypes.contains d || Instructions.Cvt.floatTypes.contains a).map (d, ·)
+
+/-- The modifiers a pair of types of `cvt` takes, among those the model defines: the rounding
+modifier, `.ftz`, `.sat`. -/
+def cvtFloatModifiers (d a : DataType) : List (Instructions.Cvt.Rounding × Bool × Bool) :=
+  let rnds : List Instructions.Cvt.Rounding :=
+    [.none] ++ [IntRounding.rni, .rzi, .rmi, .rpi].map .int ++
+      [RoundingMode.rn, .rz, .rm, .rp].map .float
+  rnds.flatMap fun r => [false, true].flatMap fun ftz => [false, true].filterMap fun sat =>
+    if (Instructions.Cvt.misfit d a r ftz sat).isNone && !Instructions.Cvt.unflushed d a r ftz sat
+    then some (r, ftz, sat) else none
+
+def cvtRoundingName : Instructions.Cvt.Rounding → List String
+  | .none => []
+  | .int m => [match m with | .rni => "rni" | .rzi => "rzi" | .rmi => "rmi" | .rpi => "rpi"]
+  | .float m =>
+    [match m with | .rn => "rn" | .rz => "rz" | .rm => "rm" | .rp => "rp" | .rna => "rna"]
+
+/-- `cvt` with a floating-point type (the first two lines of its syntax): a pair of types,
+then modifiers it takes, both at random; registers of the types, of the bit-size type of the
+size or wider, as the decoder allows (none wider with `.bf16`, and none of 8 bits here, so
+`.u8` and `.s8` do not go with `.bf16`), components of the vector register as destination and
+as source, and a constant as the source one time in four (`0f` and `0d` for `.f32`, `0d` for
+`.f64`, an integer for an integer type). Not generated: a 128-bit register as destination
+(D3), `.sat` to a floating-point type with a component as destination (D2), a guard with a
+component as destination (D1), and the forms of D21. A NaN result is answered as the device
+gives it (`cvtNaN`). -/
+def genCvtFloat (pool : Pool) : Gen Stmt := do
+  let (d, a) ← pick cvtFloatPairs
+  let fit := Instructions.Cvt.fitOf d a
+  let dsts := pool.places.filter fun p => fit.accepts d p.type && p.type != b128
+  let srcs := pool.places.filter fun p => fit.accepts a p.type
+  let mods := cvtFloatModifiers d a
+  if dsts.isEmpty || srcs.isEmpty || mods.isEmpty then return (← genCvtInt pool)
+  let dst ← pick dsts
+  let (r, ftz, sat) ← pick (mods.filter fun (_, _, sat) =>
+    !(sat && isComponent dst && Instructions.Cvt.floatTypes.contains d) || mods.length == 1)
+  let constOk := a == f32 || a == f64 || Instructions.Cvt.ints.contains a
+  let src : Atom ← if constOk && (← chance 1 4) then .imm <$> genImm a else (·.atom) <$> pick srcs
+  let names := cvtRoundingName r ++ (if ftz then ["ftz"] else []) ++ (if sat then ["sat"] else []) ++
+    [typeName d, typeName a]
+  return ins "cvt" names [dst.atom, src] (← genGuard pool dst)
+
+/-- `cvt`: between two integer types, or with a floating-point type, as often. -/
+def genCvt (pool : Pool) : Gen Stmt := do
+  if ← chance 1 2 then genCvtInt pool else genCvtFloat pool
 
 /-- `szext`: both modes and both types; the number of bits from a register, or a constant
 that is often near 0, 32 or beyond. -/
@@ -2129,6 +2182,25 @@ def deviceNaN (t : DataType) (a b c : Nat) : Nat :=
     | some x => x ||| 0x0008000000000000
     | none   => 0xfff8000000000000
 
+/-- The NaN the device writes for `cvt` to the floating-point type `d` from the type `a`,
+for the source bits `x` (`scripts/probes/cvt-float.py`): from or to `.f64` the payload kept
+and made quiet, `.f32` from `.bf16` the bits shifted, and otherwise `0x7fff` or
+`0x7fffffff`. The model asks the oracle for it and says only that it is a NaN. -/
+def cvtNaN (d a : DataType) (x : Nat) : Nat :=
+  let ma : Nat := if a == f64 then 52 else if a == f32 then 23 else if a == f16 then 10 else 7
+  let wa : Nat := if a == f64 then 64 else if a == f32 then 32 else 16
+  let sign := x / 2 ^ (wa - 1) % 2
+  let payload := x % 2 ^ ma
+  if d == f64 then
+    if a == f64 then x ||| 0x0008000000000000
+    else sign * 2 ^ 63 + (0x7ff8000000000000 ||| payload * 2 ^ (52 - ma))
+  else if a == f64 then
+    if d == f32 then sign * 2 ^ 31 + (0x7fc00000 ||| payload / 2 ^ 29)
+    else if d == f16 then sign * 2 ^ 15 + (0x7e00 ||| payload / 2 ^ 42)
+    else sign * 2 ^ 15 + (0x7fc0 ||| payload / 2 ^ 45)
+  else if d == f32 then (if a == bf16 then x * 2 ^ 16 % 2 ^ 32 else 0x7fffffff)
+  else 0x7fff
+
 /-- What the device writes for the values of the elements of a half-precision
 instruction: in each element the encoding of the value, and `0x7fff` where the value is a
 NaN (`scripts/probes/add-half-vectors.py`, `mul-half-vectors.py`). The model asks the
@@ -2411,6 +2483,12 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
     -- A single-precision NaN of the device is `0x7fffffff`, also in each element of
     -- `.f32x2`; after a scalar `mul` to a register a NaN is replaced, and in a component it
     -- is not (`genMul`).
+    | .cvtFloat f =>
+      let x : Nat :=
+        match Interp.exec m me (Sem.read f.a f.src f.fit) s with
+        | .ok (v, _) => v.toNat
+        | .error _   => 0
+      step s [cvtNaN f.d f.a x] r
     | .mul f => step s [if f.t == f64 then 0x7ff8000000000000 else 0x7fffffff] r
     | .mulPair f =>
       step s [pairWord (Instructions.Mul.pairValues f

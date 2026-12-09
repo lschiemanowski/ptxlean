@@ -3643,33 +3643,154 @@ probe cvt-sat-component                      ok  'cvt.sat.u8.u32 %v.x, %r;'
 probe cvt-sat-component-source               ok  'cvt.sat.u8.u32 %r, %v.x;'
 probe cvt-label                              err 'cvt.u64.u32 %d, k;'
 probe cvt-memory                             err 'cvt.u64.u32 %d, [%d];'
-# PART: a conversion from or to a floating-point type
-probe cvt-f32-s32                            ok  'cvt.rn.f32.s32 %f, %s;'
-probe cvt-f32-s32-unrounded                  err 'cvt.f32.s32 %f, %s;'
-# PART: a conversion from or to a floating-point type
-probe cvt-s32-f64                            ok  'cvt.rzi.s32.f64 %s, %fd;'
-probe cvt-s32-f64-unrounded                  err 'cvt.s32.f64 %s, %fd;'
-# PART: a conversion from or to a floating-point type
-probe cvt-f32-f32-rni                        ok  'cvt.rni.f32.f32 %f, %f;'
-# PART: a conversion from or to a floating-point type
-probe cvt-f32-f32                            ok  'cvt.f32.f32 %f, %f;'
-# PART: a conversion from or to a floating-point type
-probe cvt-f64-f32                            ok  'cvt.f64.f32 %fd, %f;'
-# PART: a conversion from or to a floating-point type
-probe cvt-f32-f64                            ok  'cvt.rn.f32.f64 %f, %fd;'
-# PART: a conversion from or to a floating-point type
-probe cvt-f16-f32                            ok  'cvt.rn.f16.f32 %fh, %f;'
-# PART: a conversion from or to a floating-point type
-probe cvt-f16x2-f32                          ok  'cvt.rn.f16x2.f32 %hx, %f, %f;'
-# PART: a conversion from or to a floating-point type
-probe cvt-bf16-f32                           ok  'cvt.rn.bf16.f32 %bh, %f;'
-# PART: a conversion from or to a floating-point type
-probe cvt-tf32-f32                           ok  'cvt.rna.tf32.f32 %br, %f;'
 probe cvt-float-three-operands               err 'cvt.rn.f32.s32 %f, %s, %s;'
 probe cvt-float-bad-type                     err 'cvt.rn.f32.b32 %f, %br;'
-# PART: a conversion from or to a floating-point type
-probe cvt-e4m3x2-f32                         ok  'cvt.rn.satfinite.e4m3x2.f32 %bh, %f, %f;'
 probe cvt-packed-one-operand                 err 'cvt.rn.f16x2.f32 %hx;'
+
+## cvt with a floating-point type (9.7.10.24, the first two lines of the syntax); examples in Tests/Instructions/Cvt.lean
+
+probe cvt-f32-s32                              ok  'cvt.rn.f32.s32 %f, %s;'
+probe cvt-f32-s32-unrounded                    err 'cvt.f32.s32 %f, %s;'
+probe cvt-s32-f64                              ok  'cvt.rzi.s32.f64 %s, %fd;'
+probe cvt-s32-f64-unrounded                    err 'cvt.s32.f64 %s, %fd;'
+probe cvt-f32-f32-rni                          ok  'cvt.rni.f32.f32 %f, %f;'
+probe cvt-f32-f32                              ok  'cvt.f32.f32 %f, %f;'
+probe cvt-f64-f32                              ok  'cvt.f64.f32 %fd, %f;'
+probe cvt-f32-f64                              ok  'cvt.rn.f32.f64 %f, %fd;'
+probe cvt-f16-f32                              ok  'cvt.rn.f16.f32 %fh, %f;'
+probe cvt-bf16-f32                             ok  'cvt.rn.bf16.f32 %bh, %f;'
+probe cvt-f32-f64-unrounded                    err 'cvt.f32.f64 %f, %fd;'
+probe cvt-f32-s32-rni                          err 'cvt.rni.f32.s32 %f, %s;'
+probe cvt-s32-f32-rn                           err 'cvt.rn.s32.f32 %s, %f;'
+probe cvt-f32-f32-rn                           err 'cvt.rn.f32.f32 %f, %f;'
+probe cvt-f64-f32-rn                           err 'cvt.rn.f64.f32 %fd, %f;'
+probe cvt-f64-f32-rni                          err 'cvt.rni.f64.f32 %fd, %f;'
+probe cvt-f16-f32-rni                          err 'cvt.rni.f16.f32 %fh, %f;'
+probe cvt-f32-rna                              err 'cvt.rna.f16.f32 %fh, %f;'
+probe cvt-f32-rs                               err 'cvt.rs.f16.f32 %fh, %f;'
+probe cvt-two-roundings                        err 'cvt.rn.rz.f32.s32 %f, %s;'
+probe cvt-f16-f16                              ok  'cvt.f16.f16 %fh, %fh;'
+probe cvt-f16-f16-rpi                          ok  'cvt.rpi.f16.f16 %fh, %fh;'
+probe cvt-u64-f16                              ok  'cvt.rmi.u64.f16 %d, %fh;'
+probe cvt-f64-u64                              ok  'cvt.rp.f64.u64 %fd, %d;'
+probe cvt-f16-u8                               ok  'cvt.rz.f16.u8 %fh, %b;'
+probe cvt-bf16-f16                             ok  'cvt.rn.bf16.f16 %bh, %fh;'
+# STRICTER: precision is lost, and the Floating Point Notes require a rounding modifier
+probe cvt-bf16-f16-unrounded                   ok  'cvt.bf16.f16 %bh, %fh;'
+# STRICTER: precision is lost, and the Floating Point Notes require a rounding modifier
+probe cvt-f16-bf16-unrounded                   ok  'cvt.f16.bf16 %fh, %bh;'
+probe cvt-bf16-f16-rni                         err 'cvt.rni.bf16.f16 %bh, %fh;'
+probe cvt-bf16-bf16-rni                        ok  'cvt.rni.bf16.bf16 %bh, %bh;'
+probe cvt-bf16-bf16                            ok  'cvt.bf16.bf16 %bh, %bh;'
+probe cvt-f32-bf16                             ok  'cvt.f32.bf16 %f, %bh;'
+# STRICTER: nothing is lost, and the Floating Point Notes make rounding illegal there
+probe cvt-f32-bf16-rounded                     ok  'cvt.rn.f32.bf16 %f, %bh;'
+# STRICTER: nothing is lost, and the Floating Point Notes make rounding illegal there
+probe cvt-f64-bf16-rounded                     ok  'cvt.rp.f64.bf16 %fd, %bh;'
+probe cvt-s16-bf16                             ok  'cvt.rzi.s16.bf16 %sh, %bh;'
+probe cvt-bf16-u32                             ok  'cvt.rn.bf16.u32 %bh, %r;'
+probe cvt-bf16-wide-destination                err 'cvt.rn.bf16.f32 %br, %f;'
+probe cvt-bf16-wide-source                     err 'cvt.f32.bf16 %f, %br;'
+probe cvt-bf16-int-wide-destination            err 'cvt.rzi.u16.bf16 %r, %bh;'
+probe cvt-bf16-int-wide-source                 err 'cvt.rn.bf16.u16 %bh, %r;'
+probe cvt-bf16-u8                              ok  'cvt.rzi.u8.bf16 %b, %bh;'
+probe cvt-bf16-u8-wide                         err 'cvt.rzi.u8.bf16 %h, %bh;'
+probe cvt-ftz-f32-s32                          ok  'cvt.rn.ftz.f32.s32 %f, %s;'
+probe cvt-ftz-s32-f32                          ok  'cvt.rzi.ftz.s32.f32 %s, %f;'
+probe cvt-ftz-f32-f32                          ok  'cvt.ftz.f32.f32 %f, %f;'
+probe cvt-ftz-f64-f32                          ok  'cvt.ftz.f64.f32 %fd, %f;'
+probe cvt-ftz-f32-f16                          ok  'cvt.ftz.f32.f16 %f, %fh;'
+probe cvt-ftz-f32-bf16                         ok  'cvt.ftz.f32.bf16 %f, %bh;'
+probe cvt-ftz-bf16-f32                         ok  'cvt.rz.ftz.bf16.f32 %bh, %f;'
+probe cvt-ftz-f16-f32                          ok  'cvt.rn.ftz.f16.f32 %fh, %f;'
+probe cvt-ftz-f16-f64                          err 'cvt.rn.ftz.f16.f64 %fh, %fd;'
+probe cvt-ftz-s32-f16                          err 'cvt.rzi.ftz.s32.f16 %s, %fh;'
+probe cvt-ftz-f64-f64                          err 'cvt.rni.ftz.f64.f64 %fd, %fd;'
+# DEVICE: `.ftz` with `.rm` or `.rp` from `.f32` to `.f16`: the device does not flush a subnormal source (D21)
+probe cvt-rm-ftz-f16-f32                       ok  'cvt.rm.ftz.f16.f32 %fh, %f;'
+# DEVICE: `.ftz` with `.rm` or `.rp` from `.f32` to `.f16`: the device does not flush a subnormal source (D21)
+probe cvt-rp-ftz-f16-f32                       ok  'cvt.rp.ftz.f16.f32 %fh, %f;'
+# DEVICE: `.ftz` with `.rm` or `.rp` from `.f32` to `.f16`: the device does not flush a subnormal source (D21)
+probe cvt-rp-ftz-sat-f16-f32                   ok  'cvt.rp.ftz.sat.f16.f32 %fh, %f;'
+probe cvt-rm-ftz-sat-f16-f32                   ok  'cvt.rm.ftz.sat.f16.f32 %fh, %f;'
+probe cvt-sat-s32-f32                          ok  'cvt.rzi.sat.s32.f32 %s, %f;'
+probe cvt-sat-s16-bf16                         err 'cvt.rzi.sat.s16.bf16 %sh, %bh;'
+probe cvt-sat-bf16-f32                         err 'cvt.rn.sat.bf16.f32 %bh, %f;'
+probe cvt-sat-f32-bf16                         err 'cvt.sat.f32.bf16 %f, %bh;'
+probe cvt-sat-f16-f32                          ok  'cvt.rn.sat.f16.f32 %fh, %f;'
+probe cvt-sat-f32-f32                          ok  'cvt.sat.f32.f32 %f, %f;'
+probe cvt-sat-f64-f64                          ok  'cvt.sat.f64.f64 %fd, %fd;'
+probe cvt-sat-f16-u8                           ok  'cvt.rn.sat.f16.u8 %fh, %b;'
+probe cvt-ftz-sat-f32-f64                      ok  'cvt.rz.ftz.sat.f32.f64 %f, %fd;'
+# STRICTER: the syntax has the rounding modifier before the types
+probe cvt-float-modifier-after-types           ok  'cvt.f32.s32.rn %f, %s;'
+# STRICTER: the syntax has the rounding modifier first
+probe cvt-float-rounding-after-ftz             ok  'cvt.ftz.rn.f32.s32 %f, %s;'
+# STRICTER: the syntax has .ftz before .sat
+probe cvt-float-ftz-after-sat                  ok  'cvt.rn.sat.ftz.f32.s32 %f, %s;'
+probe cvt-float-rounding-twice                 err 'cvt.rn.rn.f32.s32 %f, %s;'
+probe cvt-float-ftz-twice                      err 'cvt.rn.ftz.ftz.f32.s32 %f, %s;'
+# STRICTER: the syntax has .sat once
+probe cvt-float-sat-twice                      ok  'cvt.rzi.sat.sat.f16.f16 %fh, %fh;'
+# STRICTER: the syntax has no such modifier
+probe cvt-pred-modifier                        ok  'cvt.rn.pred.f32.s32 %f, %s;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1)
+probe cvt-variable-offset                      ok  'cvt.u32.u32 %r, g+4;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1)
+probe cvt-float-variable-offset                ok  'cvt.rn.f32.s32 %f, g+4;'
+# STRICTER: a function name is an operand of `call` and `mov` (6.4.4)
+probe cvt-function                             ok  'cvt.rzi.u16.bf16 %h, nop;'
+probe cvt-kernel                               err 'cvt.rn.f32.s32 %f, k;'
+# STRICTER: a single-precision constant keeps its 32 bits (4.5.2)
+probe cvt-single-constant-f64                  ok  'cvt.rzi.s32.f64 %s, 0f3f800000;'
+probe cvt-float-special-register               err 'cvt.rn.f32.u32 %f, %tid.x;'
+probe cvt-float-special-register-laneid        err 'cvt.rn.f64.u32 %fd, %laneid;'
+probe cvt-float-bucket                         err 'cvt.rn.f32.s32 _, %s;'
+probe cvt-float-constant                       ok  'cvt.rzi.s32.f32 %s, 0f3fc00000;'
+probe cvt-float-double-constant                ok  'cvt.rzi.s32.f32 %s, 0d3ff8000000000000;'
+probe cvt-float-decimal-constant               ok  'cvt.rn.f16.f32 %fh, 0.1;'
+probe cvt-float-integer-constant-source        err 'cvt.rzi.s32.f32 %s, 5;'
+probe cvt-integer-constant-to-float            ok  'cvt.rn.f32.u8 %f, 300;'
+probe cvt-f16-constant                         err 'cvt.f32.f16 %f, 0f3c00;'
+probe cvt-float-wide-destination               ok  'cvt.rn.f16.f32 %br, %f;'
+probe cvt-float-wider-float-destination        err 'cvt.rn.f16.f32 %f, %f;'
+probe cvt-float-wide-source                    ok  'cvt.f32.f16 %f, %br;'
+probe cvt-float-int-wide-destination           ok  'cvt.rzi.s8.f32 %r, %f;'
+probe cvt-float-int-wide-source                ok  'cvt.rn.f32.s8 %f, %s;'
+probe cvt-float-bits                           ok  'cvt.rn.f32.s32 %br, %br;'
+probe cvt-float-float-source-register          err 'cvt.rn.f32.s32 %f, %f;'
+probe cvt-float-component-source               ok  'cvt.f64.f32 %fd, %vf.z;'
+probe cvt-float-component-destination          ok  'cvt.rn.f32.s32 %vf.y, %s;'
+probe cvt-float-guard                          ok  '@%p cvt.rn.f32.s32 %f, %s;'
+# PART: a guarded write to a component of a vector register (D1)
+probe cvt-float-guard-component                ok  '@%p cvt.rn.f32.s32 %vf.y, %s;'
+# PART: a guarded write to a component of a vector register (D1)
+probe cvt-float-guard-first-component          ok  '@%p cvt.rzi.u32.f32 %v.x, %f;'
+# PART: `.sat` to a floating-point type with a component of a vector register as destination (D2)
+probe cvt-float-sat-component                  ok  'cvt.sat.f32.f32 %vf.w, %f;'
+probe cvt-float-to-int-sat-component           ok  'cvt.rzi.sat.u32.f32 %v.y, %f;'
+# PART: a 128-bit register as destination (D3)
+probe cvt-float-b128-destination               ok  'cvt.rn.f32.s32 %q, %s;'
+# PART: a 128-bit register as destination (D3)
+probe cvt-float-to-int-b128-destination        ok  'cvt.rzi.u64.f64 %q, %fd;'
+probe cvt-float-b128-source                    ok  'cvt.rn.f32.s32 %f, %q;'
+probe cvt-ftz-b128-source                      ok  'cvt.rzi.ftz.s32.f32 %s, %q;'
+probe cvt-ftz-b128-source-f64                  err 'cvt.ftz.f64.f32 %fd, %q;'
+probe cvt-ftz-b128-source-s64                  err 'cvt.rzi.ftz.s64.f32 %d, %q;'
+probe cvt-float-one-operand                    err 'cvt.rn.f32.s32 %f;'
+probe cvt-float-vector                         err 'cvt.rn.f32.s32 %vf, %s;'
+# PART: a form of the lines from the third on, left for a later unit
+probe cvt-relu-f16-f32                         ok  'cvt.rn.relu.f16.f32 %fh, %f;'
+# PART: a form of the lines from the third on, left for a later unit
+probe cvt-satfinite-bf16-f32                   ok  'cvt.rz.satfinite.bf16.f32 %bh, %f;'
+probe cvt-relu-f32-f64                         err 'cvt.rn.relu.f32.f64 %f, %fd;'
+probe cvt-satfinite-f16-f64                    err 'cvt.rn.satfinite.f16.f64 %fh, %fd;'
+# PART: a form of the lines from the third on, left for a later unit
+probe cvt-tf32-f32                             ok  'cvt.rna.tf32.f32 %br, %f;'
+# PART: a form of the lines from the third on, left for a later unit
+probe cvt-f16x2-f32                            ok  'cvt.rn.f16x2.f32 %hx, %f, %f;'
+# PART: a form of the lines from the third on, left for a later unit
+probe cvt-e4m3x2-f32                           ok  'cvt.rn.satfinite.e4m3x2.f32 %bh, %f, %f;'
 
 ## cp.async, commit_group, wait_group, wait_all (9.7.10.28.3); examples in Tests/Instructions/CpAsync.lean
 

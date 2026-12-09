@@ -373,6 +373,10 @@ def parseFloat (i : LInstr) : Except DecodeError FloatForm :=
             if !(isRegister dst && Sem.canWrite d dst (fitOf d a) && isValue src &&
                 Sem.canRead a src (fitOf d a)) then
               invalid "cvt: an operand does not fit the type"
+            -- `ptxas` takes no `.b128` source with `.ftz` from a floating-point type where
+            -- one of the types has 64 bits ("Arguments mismatch for instruction 'mov'").
+            else if is128 src && ftz && floatTypes.contains a && (d.width == 64 || a.width == 64) then
+              invalid "cvt.ftz: ptxas takes no 128-bit source here"
             else if unflushed d a rnd ftz sat then
               unsupported "cvt.{rm,rp}.ftz.f16.f32: the device does not flush a subnormal source"
             else if is128 dst then unsupported "cvt: a 128-bit register as destination"
