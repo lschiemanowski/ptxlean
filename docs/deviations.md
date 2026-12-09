@@ -253,6 +253,14 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     written to the component, with the others kept, and with the guard false `v.x` keeps its
     value. A scalar destination keeps its value where the guard is false, also where it is the
     source.
+  - `lg2` (9.7.3.20; 2026-12-09, with `ptxas -O0`): `@q lg2.approx.f32 v.y, a` with `q` false
+    leaves the value of `v.x` in `v.y`, for `lg2.approx.f32` and `lg2.approx.ftz.f32` with a
+    `.v2 .f32` register, and in `v.z` and `v.w` of a `.v4 .f32` register; each other
+    component started with a value of its own (`0x11111111` in `v.x`, `0x22222222` in `v.y`,
+    ...), and keeps it (`scripts/probes/lg2.py`). With the guard true the result is written
+    to the component, with the others kept, and with the guard false `v.x` keeps its value.
+    A scalar destination keeps its value where the guard is false, also where it is the
+    source.
   - `ex2` (9.7.3.21; 2026-12-08, with `ptxas -O0`): `@q ex2.approx.f32 v.y, a` with `q` false
     leaves the value of `v.x` in `v.y`, for `ex2.approx.f32` and `ex2.approx.ftz.f32` with a
     `.v2 .f32` register, and in `v.z` and `v.w` of a `.v4 .f32` register; each other
@@ -1290,6 +1298,12 @@ example in Lean, and the core rejects the module:
   kernel as the source (`rsqrt-function`, `rsqrt-f64-function`, `rsqrt-kernel`); and a
   single-precision constant for `rsqrt.approx.f64`, whose 32 bits the device reads extended
   with zeros (`rsqrt-single-constant-f64`; `scripts/probes/rsqrt.py`).
+- `scripts/probes/instructions.sh`, on `lg2` (9.7.3.20): `.approx` twice
+  (`lg2-approx-twice`, `lg2-approx-ftz-approx`); the modifiers in another order than the
+  syntax's, `.approx`, `.ftz`, the type (`lg2-ftz-first`, `lg2-type-first`,
+  `lg2-ftz-after-type`, `lg2-reversed`); `.pred` as a modifier (`lg2-pred-modifier`,
+  `lg2-pred-after-type`); and the name of a device function or of the kernel as the source
+  (`lg2-function`, `lg2-kernel`).
 - `scripts/probes/instructions.sh`, on `ex2` (9.7.3.21): `.approx` twice
   (`ex2-approx-twice`, `ex2-approx-ftz-approx`); the modifiers in another order than the
   syntax's, `.approx`, `.ftz`, the type (`ex2-ftz-first`, `ex2-type-first`,

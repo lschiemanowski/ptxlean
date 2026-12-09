@@ -274,6 +274,133 @@ theorem exp_lo_le_hi (x : Rat) : (exp x).1 ≤ (exp x).2 := by
   exact Rat.le_trans (Rat.floor_le _) (Rat.le_trans
     (Rat.mul_le_mul_of_nonneg_right (le_add_natCast _ _) (pow2_nonneg _)) Rat.le_ceil)
 
+/-! ## `log2 a`
+
+Written for `lg2` (9.7.3.20). For a rational `a > 0` an enclosure of `log2 a`, in four exact
+or outward steps, each with the claim it makes:
+
+1. **The reduction, exact.** `e = ⌊log2 a⌋` (`ilog2`, exact on the rationals) and
+   `m = a / 2^e`, so `1 ≤ m < 2` and `log2 a = e + ln m / ln 2`. With
+   `z = (m - 1) / (m + 1) = (a - 2^e) / (a + 2^e)`: `0 ≤ z < 1/3`, and
+   `ln m = 2 · atanh z = 2 · Σ_{k ≥ 0} z^(2k+1) / (2k+1)`, every term positive.
+2. **`z` on the grid.** `zLo = ⌊z · 2^96⌋ ≤ z · 2^96 ≤ ⌈z · 2^96⌉ = zHi`.
+3. **The series of `atanh`, rounded outward** (`atanhLo`, `atanhHi`, the claims at
+   `atanhLoGo` and `atanhHiGo`), with 32 terms and a bound for the rest:
+   `atanhLo zLo ≤ atanh z · 2^96 ≤ atanhHi zHi`. So `lnLo = 2 · atanhLo zLo ≤ ln m · 2^96`
+   and `ln m · 2^96 ≤ 2 · atanhHi zHi = lnHi`.
+4. **The division by `ln 2`, rounded outward.** `ln2Lo ≤ ln 2 · 2^112 ≤ ln2Hi` (the claim of
+   the constants, above) and `ln m ≥ 0`, so
+   `fLo = ⌊lnLo · 2^112 / ln2Hi⌋ ≤ ln m / ln 2 · 2^96 ≤ ⌈lnHi · 2^112 / ln2Lo⌉ = fHi`.
+
+Then `e + fLo / 2^96 ≤ log2 a ≤ e + fHi / 2^96`; `e` is added exactly.
+
+**What is owed: the proof that the interval contains the real value**, in the library over
+the reals: for every rational `a > 0`,
+
+    (log2 a).1 ≤ Real.logb 2 a ≤ (log2 a).2,
+
+from the four claims: that `ilog2` is `⌊log2⌋` on the positive rationals, the series of
+`atanh` for `0 ≤ z < 1/3` with its rest (step 3), the claim of the constants of `ln 2`, and
+`ln m ≥ 0` for `m ≥ 1`. For `a ≤ 0` the function gives `(0, 0)`, which encloses nothing;
+`lg2` does not call it there.
+
+**How narrow.** The interval is a width in the units of the grid around `e + ln m / ln 2`,
+and does not depend on `e`: the absolute width `hi - lo` is a function of `m` alone. At
+`m = 1` (`a` a power of two) it is zero: `z = 0`, every term is 0 rounded either way, and the
+enclosure is the integer `e` exactly. Otherwise each of the 32 terms of the upper sum is at
+least one unit above the lower one's (a term rounded up is at least 1 once it is positive),
+and the ends of `z` differ by one unit: about a hundred units of `2^-96` in `ln m`, divided by
+`ln 2`. Measured with a copy of these steps in Python on every `m` of single precision (all
+`2^23` fractions; `scripts/probes/lg2-width.py`) and with the definition itself on a sample
+of them (`scripts/probes/lg2-width.lean`): the absolute width is at most `111 · 2^-96`, below
+`2^-89`, on every positive number of single precision, normal or subnormal, since their
+`m` are these. The relative width `(hi - lo) / min(|lo|, |hi|)` is largest where `log2 a` is nearest zero, at the numbers
+next to 1 (`|log2 a| ≥ 2^-24`, at `1 - 2^-24`): below `2^-65` there; where `|log2 a| ≥ 1`
+(`a ≤ 1/2` or `a ≥ 2`) it is at most the absolute width. The bound `2^-89` on the absolute
+width is also checked on every argument of `Tests/Instructions/Lg2Enclosure.lean` (2,085);
+neither width is proved here.
+
+**Proved here:** that the lower end is not above the upper end (`log2_lo_le_hi`). -/
+
+/-- The number of terms of the series of `atanh`. -/
+def atanhTerms : Nat := 32
+
+/-- The terms of `atanh z` rounded down, summed: `p` is `z^(2k+1)` on the grid, `z2` is `z²`
+on the grid rounded down, `acc` the sum of the terms before.
+
+The claim: if `p ≤ z^(2k+1) · 2^96` and `z2 ≤ z² · 2^96`, then the next power
+`⌊p · z2 / 2^96⌋ ≤ z^(2k+3) · 2^96`, and the term `⌊p / (2k+1)⌋ ≤ z^(2k+1) / (2k+1) · 2^96`.
+Started at `k = 0` with `p = zLo ≤ z · 2^96`, the result is at most the sum of the first 32
+terms, which is at most `atanh z · 2^96`, the terms left out being positive. -/
+def atanhLoGo (z2 : Nat) : Nat → Nat → Nat → Nat → Nat
+  | 0,     _, _, acc => acc
+  | n + 1, k, p, acc => atanhLoGo z2 n (k + 1) (p * z2 / one) (acc + p / (2 * k + 1))
+
+/-- The terms of `atanh z` rounded up, summed, and the bound of the rest added.
+
+The claim: if `p ≥ z^(2k+1) · 2^96` and `z2 ≥ z² · 2^96`, then `divUp (p · z2) 2^96 ≥
+z^(2k+3) · 2^96` and `divUp p (2k+1) ≥ z^(2k+1) / (2k+1) · 2^96`. Started at `k = 0` with
+`p = zHi ≥ z · 2^96`, after 32 terms `p ≥ z^65 · 2^96`, and the rest of the series is at most
+that: `Σ_{k ≥ 32} z^(2k+1) / (2k+1) ≤ z^65 / 65 · Σ_{j ≥ 0} z^(2j) = z^65 / (65 · (1 - z²)) ≤ z^65`
+for `z² ≤ 1/9`. (`z^65 < 3^-65 < 2^-103`: the rest is below a unit of the grid.) So the
+result is at least `atanh z · 2^96`. -/
+def atanhHiGo (z2 : Nat) : Nat → Nat → Nat → Nat → Nat
+  | 0,     _, p, acc => acc + p
+  | n + 1, k, p, acc =>
+    atanhHiGo z2 n (k + 1) (divUp (p * z2) one) (acc + divUp p (2 * k + 1))
+
+/-- At most `atanh (z / 2^96) · 2^96`, for `z / 2^96 < 1/3`. -/
+def atanhLo (z : Nat) : Nat := atanhLoGo (z * z / one) atanhTerms 0 z 0
+
+/-- At least `atanh (z / 2^96) · 2^96`, for `z / 2^96` at least the exact argument, which is
+below `1/3`. -/
+def atanhHi (z : Nat) : Nat := atanhHiGo (divUp (z * z) one) atanhTerms 0 z 0
+
+/-- An enclosure of `log2 a` for `a > 0`: `(lo, hi)` with `lo ≤ log2 a ≤ hi` (the claim owed;
+see above). `(0, 0)` for `a ≤ 0`. -/
+def log2 (a : Rat) : Rat × Rat :=
+  if a ≤ 0 then (0, 0)
+  else
+    let e := ilog2 a
+    let z := (a - pow2 e) / (a + pow2 e) * (one : Rat)
+    let lnLo := 2 * atanhLo z.floor.toNat
+    let lnHi := 2 * atanhHi z.ceil.toNat
+    let fLo := lnLo * 2 ^ ln2Prec / ln2Hi
+    let fHi := divUp (lnHi * 2 ^ ln2Prec) ln2Lo
+    ((e : Rat) + (fLo : Rat) * pow2 (-(prec : Int)), (e : Rat) + (fHi : Rat) * pow2 (-(prec : Int)))
+
+/-! ### The lower end is not above the upper end -/
+
+theorem atanhLoGo_le_atanhHiGo {z2 z2' : Nat} (hz : z2 ≤ z2') :
+    ∀ (n k p p' acc acc' : Nat), p ≤ p' → acc ≤ acc' →
+      atanhLoGo z2 n k p acc ≤ atanhHiGo z2' n k p' acc'
+  | 0, _, _, _, _, _, _, ha => by
+    simp only [atanhLoGo, atanhHiGo]; omega
+  | n + 1, k, p, p', acc, acc', hp, ha => by
+    simp only [atanhLoGo, atanhHiGo]
+    apply atanhLoGo_le_atanhHiGo hz n (k + 1)
+    · exact Nat.le_trans (Nat.div_le_div_right (Nat.mul_le_mul hp hz)) (div_le_divUp _ _)
+    · exact Nat.add_le_add ha (Nat.le_trans (Nat.div_le_div_right hp) (div_le_divUp _ _))
+
+theorem atanhLo_le_atanhHi {z z' : Nat} (hz : z ≤ z') : atanhLo z ≤ atanhHi z' :=
+  atanhLoGo_le_atanhHiGo
+    (Nat.le_trans (Nat.div_le_div_right (Nat.mul_le_mul hz hz)) (div_le_divUp _ _))
+    _ _ _ _ _ _ hz (Nat.le_refl _)
+
+theorem log2_lo_le_hi (a : Rat) : (log2 a).1 ≤ (log2 a).2 := by
+  unfold log2
+  split
+  · exact Rat.le_refl
+  · simp only
+    apply Rat.add_le_add_left.mpr
+    apply Rat.mul_le_mul_of_nonneg_right _ (pow2_nonneg _)
+    apply Rat.natCast_le_natCast.mpr
+    refine Nat.le_trans ?_ (div_le_divUp _ _)
+    apply Nat.div_le_div _ (by simp [ln2Hi]) (by simp [ln2Lo])
+    apply Nat.mul_le_mul_right
+    apply Nat.mul_le_mul_left
+    exact atanhLo_le_atanhHi (Int.toNat_le_toNat (floor_le_ceil _))
+
 end Enclosure
 
 end Instructions

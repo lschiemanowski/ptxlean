@@ -55,6 +55,7 @@ public import PTXLean.Instructions.Rcp
 public import PTXLean.Instructions.AbsFloat
 public import PTXLean.Instructions.Sqrt
 public import PTXLean.Instructions.Rsqrt
+public import PTXLean.Instructions.Lg2
 public import PTXLean.Instructions.Ex2
 public import PTXLean.Instructions.Mul
 public import PTXLean.Instructions.MulHalf
@@ -70,7 +71,7 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfe` (9.7.1.20), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), floating-point `max` (9.7.3.12), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `ex2` (9.7.3.21), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfe` (9.7.1.20), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), floating-point `max` (9.7.3.12), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `lg2` (9.7.3.20), `ex2` (9.7.3.21), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `rcp`, `shfl.sync`, `mma.sync` with integer
@@ -177,6 +178,7 @@ inductive Form where
   | absFloat (f : AbsFloat.Form)
   | sqrt (f : Sqrt.Form)
   | rsqrt (f : Rsqrt.Form)
+  | lg2 (f : Lg2.Form)
   | ex2 (f : Ex2.Form)
   | mul (f : Mul.Form)
   | mulPair (f : Mul.Pair)
@@ -253,6 +255,7 @@ def Form.typed : Form → Bool
   | .absFloat f => f.typed
   | .sqrt f => f.typed
   | .rsqrt f => f.typed
+  | .lg2 f => f.typed
   | .ex2 f => f.typed
   | .mul f => f.typed
   | .mulPair f => f.typed
@@ -400,6 +403,7 @@ def entries : List Entry :=
     .of (·.opcode == "rcp") Rcp.decode .rcp (fun h => Rcp.typed_of_decode h),
     .of (·.opcode == "sqrt") Sqrt.decode .sqrt (fun h => Sqrt.typed_of_decode h),
     .of (·.opcode == "rsqrt") Rsqrt.decode .rsqrt (fun h => Rsqrt.typed_of_decode h),
+    .of (·.opcode == "lg2") Lg2.decode .lg2 (fun h => Lg2.typed_of_decode h),
     .of Ex2.claims Ex2.decode .ex2 (fun h => Ex2.typed_of_decode h),
     -- 9.7.7: comparison and selection.
     .of (·.opcode == "setp") Setp.decode .setp (fun h => Setp.typed_of_decode h),
@@ -531,6 +535,7 @@ def features : Form → List Feature
   | .absFloat f => AbsFloat.features f
   | .sqrt f => Sqrt.features f
   | .rsqrt f => Rsqrt.features f
+  | .lg2 f => Lg2.features f
   | .ex2 f => Ex2.features f
   | .mul f => Mul.features f
   | .mulPair f => Mul.pairFeatures f
@@ -608,6 +613,7 @@ def exec : Form → Prog Eff Control
   | .absFloat f => AbsFloat.exec f
   | .sqrt f => Sqrt.exec f
   | .rsqrt f => Rsqrt.exec f
+  | .lg2 f => Lg2.exec f
   | .ex2 f => Ex2.exec f
   | .mul f => Mul.exec f
   | .mulPair f => Mul.execPair f

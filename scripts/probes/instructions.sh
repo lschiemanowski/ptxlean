@@ -2045,6 +2045,88 @@ probe rsqrt-kernel                       ok  'rsqrt.approx.f64 %fd, k;'
 probe rsqrt-guard                        ok  '@%p rsqrt.approx.f64 %fd, %fd;'
 probe rsqrt-negated-guard                ok  '@!%p rsqrt.approx.ftz.f32 %f, %f;'
 
+## lg2 (9.7.3.20); examples in Tests/Instructions/Lg2.lean
+
+probe lg2-approx                         ok  'lg2.approx.f32 %f, %f;'
+probe lg2-approx-ftz                     ok  'lg2.approx.ftz.f32 %f, %f;'
+# STRICTER: the syntax of the section has the modifiers in the order `.approx`, `.ftz`, the type
+probe lg2-ftz-first                      ok  'lg2.ftz.approx.f32 %f, %f;'
+# STRICTER
+probe lg2-type-first                     ok  'lg2.f32.approx %f, %f;'
+# STRICTER
+probe lg2-ftz-after-type                 ok  'lg2.approx.f32.ftz %f, %f;'
+# STRICTER
+probe lg2-reversed                       ok  'lg2.f32.ftz.approx %f, %f;'
+# STRICTER: the syntax of the section has `.approx` once
+probe lg2-approx-twice                   ok  'lg2.approx.approx.f32 %f, %f;'
+# STRICTER
+probe lg2-approx-ftz-approx              ok  'lg2.approx.ftz.approx.f32 %f, %f;'
+probe lg2-ftz-twice                      err 'lg2.approx.ftz.ftz.f32 %f, %f;'
+probe lg2-no-approx                      err 'lg2.f32 %f, %f;'
+probe lg2-ftz-no-approx                  err 'lg2.ftz.f32 %f, %f;'
+probe lg2-rn                             err 'lg2.rn.f32 %f, %f;'
+probe lg2-approx-rn                      err 'lg2.approx.rn.f32 %f, %f;'
+probe lg2-sat                            err 'lg2.approx.sat.f32 %f, %f;'
+probe lg2-relu                           err 'lg2.approx.relu.f32 %f, %f;'
+probe lg2-full                           err 'lg2.full.f32 %f, %f;'
+probe lg2-cc                             err 'lg2.approx.cc.f32 %f, %f;'
+probe lg2-satfinite                      err 'lg2.approx.satfinite.f32 %f, %f;'
+probe lg2-f64                            err 'lg2.approx.f64 %fd, %fd;'
+probe lg2-ftz-f64                        err 'lg2.approx.ftz.f64 %fd, %fd;'
+probe lg2-f32x2                          err 'lg2.approx.f32x2 %bd, %bd;'
+probe lg2-integer-type                   err 'lg2.approx.u32 %r, %r;'
+probe lg2-bits-type                      err 'lg2.approx.b32 %br, %br;'
+probe lg2-type-twice                     err 'lg2.approx.f32.f32 %f, %f;'
+probe lg2-single-and-half                err 'lg2.approx.f32.f16 %f, %f;'
+probe lg2-f16                            err 'lg2.approx.f16 %fh, %fh;'
+probe lg2-f16x2                          err 'lg2.approx.f16x2 %hx, %hx;'
+probe lg2-bf16                           err 'lg2.approx.ftz.bf16 %bh, %bh;'
+probe lg2-bf16x2                         err 'lg2.approx.ftz.bf16x2 %br, %br;'
+probe lg2-bits-registers                 ok  'lg2.approx.f32 %br, %br;'
+probe lg2-bits-source                    ok  'lg2.approx.ftz.f32 %f, %br;'
+probe lg2-integer-destination            err 'lg2.approx.f32 %r, %f;'
+probe lg2-integer-source                 err 'lg2.approx.f32 %f, %r;'
+probe lg2-signed-source                  err 'lg2.approx.f32 %f, %s;'
+probe lg2-double-source                  err 'lg2.approx.f32 %f, %fd;'
+probe lg2-double-destination             err 'lg2.approx.f32 %fd, %f;'
+probe lg2-wide-bits-destination          err 'lg2.approx.f32 %bd, %f;'
+probe lg2-narrow-bits-source             err 'lg2.approx.f32 %f, %bh;'
+probe lg2-constant                       ok  'lg2.approx.f32 %f, 2.0;'
+probe lg2-negative-constant              ok  'lg2.approx.ftz.f32 %f, -2.0;'
+probe lg2-hex-constant                   ok  'lg2.approx.f32 %f, 0f40000000;'
+probe lg2-double-constant                ok  'lg2.approx.f32 %f, 0d4000000000000000;'
+probe lg2-integer-constant               err 'lg2.approx.f32 %f, 2;'
+probe lg2-hex-integer-constant           err 'lg2.approx.f32 %f, 0x40000000;'
+probe lg2-component-source               ok  'lg2.approx.f32 %f, %vf.x;'
+probe lg2-component-destination          ok  'lg2.approx.f32 %vf.y, %f;'
+probe lg2-component-destination-v4       ok  'lg2.approx.ftz.f32 %vf.w, %f;'
+probe lg2-bits-component-destination     ok  'lg2.approx.f32 %vb.y, %br;'
+probe lg2-components                     ok  'lg2.approx.f32 %vf.x, %vf.y;'
+# DEVICE: D1. Under a guard that does not hold the device writes the first component into the second (`scripts/probes/lg2.py`).
+probe lg2-component-destination-guard    ok  '@%p lg2.approx.f32 %vf.y, %f;'
+# DEVICE: D1. The first component keeps its value on the device, and is refused with the others (`Sem.guardSafe`).
+probe lg2-component-destination-guard-first ok '@!%p lg2.approx.ftz.f32 %vf.x, %f;'
+probe lg2-vector                         err 'lg2.approx.f32 %f, %vf;'
+probe lg2-bucket                         err 'lg2.approx.f32 _, %f;'
+probe lg2-special-register               err 'lg2.approx.f32 %f, %laneid;'
+probe lg2-special-bits-register          err 'lg2.approx.f32 %f, %envreg0;'
+probe lg2-one-operand                    err 'lg2.approx.f32 %f;'
+probe lg2-three-operands                 err 'lg2.approx.f32 %f, %f, %f;'
+probe lg2-address-operand                err 'lg2.approx.f32 %f, [g];'
+probe lg2-variable                       err 'lg2.approx.f32 %f, g;'
+probe lg2-variable-offset                err 'lg2.approx.f32 %f, g+4;'
+probe lg2-not-predicate                  err 'lg2.approx.f32 %f, !%p;'
+# STRICTER: the name of a device function as a source; the spec has it in `call` and `mov` (6.4.4)
+probe lg2-function                       ok  'lg2.approx.f32 %f, inc;'
+# STRICTER: the name of the kernel
+probe lg2-kernel                         ok  'lg2.approx.ftz.f32 %f, k;'
+# STRICTER: `.pred` as a modifier, which the syntax does not have
+probe lg2-pred-modifier                  ok  'lg2.approx.pred.f32 %f, %f;'
+# STRICTER
+probe lg2-pred-after-type                ok  'lg2.approx.f32.pred %f, %f;'
+probe lg2-guard                          ok  '@%p lg2.approx.f32 %f, %f;'
+probe lg2-negated-guard                  ok  '@!%p lg2.approx.ftz.f32 %f, %f;'
+
 ## ex2 (9.7.3.21); examples in Tests/Instructions/Ex2.lean
 
 probe ex2-approx                         ok  'ex2.approx.f32 %f, %f;'

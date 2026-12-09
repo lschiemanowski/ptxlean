@@ -129,6 +129,9 @@ import Tests.Instructions.SqrtVectors
 import Tests.Instructions.RsqrtVectors
 import Tests.Instructions.NegFloat
 import Tests.Instructions.NegFloatVectors
+import Tests.Instructions.Lg2
+import Tests.Instructions.Lg2Enclosure
+import Tests.Instructions.Lg2Vectors
 import Tests.Instructions.Ex2
 import Tests.Instructions.Ex2Enclosure
 import Tests.Instructions.Ex2Vectors

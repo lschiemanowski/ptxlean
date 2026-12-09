@@ -62,7 +62,7 @@ and looks at no address, so the choice does not show.
 
 **The oracle.** Where the model asks the oracle, the harness answers as the device
 answers, and the comparison stays bit for bit. For an approximate instruction
-(`rcp.approx`, `sqrt.approx`, `rsqrt`, `div.approx`, `div.full`, `ex2.approx`) the answer is what the device computed in this very
+(`rcp.approx`, `sqrt.approx`, `rsqrt`, `div.approx`, `div.full`, `ex2.approx`, `lg2.approx`) the answer is what the device computed in this very
 run: the module for the GPU logs each such result, and the model is run with the log; the
 harness then tests that each logged result is one the model allows. The device's result is
 not a function the model has, so this is how such a form is in random programs: what they
@@ -1693,6 +1693,30 @@ def genRsqrt (pool : Pool) : Gen (List Stmt) := do
   let mods := ["approx"] ++ (if ftz then ["ftz"] else []) ++ [typeName t]
   return [ins "rsqrt" mods [dst.atom, src] (← genGuard pool dst)]
 
+/-- A logarithm: `lg2.approx{.ftz}.f32`. The operands are registers of `.f32` or `.b32` and
+components of the vector register, as the source and as the destination; a source is a
+constant one time in four, half of these from `genImm` and half a positive number of any
+exponent, one in four of them next to 1, where the bound is absolute (a register mostly holds
+bits of either sign, and a negative operand gives a NaN). A component as destination gets no
+guard: under a guard it is not defined (`docs/deviations.md`, D1). The model has a set of
+results; which of them the device computed is read from its log (`withLog`), so nothing is
+replaced. -/
+def genLg2 (pool : Pool) : Gen (List Stmt) := do
+  let fits := pool.places.filter fun p => f32.accepts p.type
+  if fits.isEmpty then return [← genMov pool]
+  let dst ← pick fits
+  let src : Atom ←
+    if ← chance 1 4 then
+      if ← chance 1 2 then .imm <$> genImm f32
+      else
+        let bits ←
+          if ← chance 1 4 then pure (0x3f800000 + (← rand 4097) - 2048)
+          else pure ((← rand 255) * 2 ^ 23 + (← rand (2 ^ 23)))
+        pure (.imm (.f32Bits (BitVec.ofNat 32 bits)))
+    else (·.atom) <$> pick fits
+  let mods := ["approx"] ++ (if ← chance 1 2 then ["ftz"] else []) ++ ["f32"]
+  return [ins "lg2" mods [dst.atom, src] (← genGuard pool dst)]
+
 /-- An exponential: `ex2.approx{.ftz}.f32`. The operands are registers of `.f32` or `.b32`
 and components of the vector register, as the source and as the destination; a source is a
 constant one time in four, half of these from `genImm` and half a number between -256 and
@@ -1849,7 +1873,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("negFloat", 2, genNegFloat),
     ("absFloat", 2, genAbsFloat),
     ("rsqrt", 2, genRsqrt),
-    ("ex2", 2, genEx2) ]
+    ("ex2", 2, genEx2),
+    ("lg2", 2, genLg2) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
@@ -2135,6 +2160,7 @@ def isLogged (i : Instr) : Bool :=
   (i.opcode == "sqrt" && i.mods.contains "approx") ||
   i.opcode == "rsqrt" ||
   i.opcode == "ex2" ||
+  i.opcode == "lg2" ||
   ((i.opcode == "add" || i.opcode == "sub") &&
     (i.mods.contains "f32" || i.mods.contains "f64" || i.mods.contains "f32x2") &&
     !(i.mods.any (["rn", "rz", "rm", "rp", "f16", "bf16"].contains ·))) ||
@@ -2618,6 +2644,17 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
           if Instructions.Rsqrt.allows f (BitVec.ofNat _ (read f.t f.a)) (fmt.decodeNat v) then
             step s [v] { r with log := rest }
           else .error s!"the result {v} of the device is not one the model allows for rsqrt"
+        | _, _ => .error "the device logged fewer results than the model asks for"
+    -- `lg2.approx` has a set of results: the device's is read from its log, as for
+    -- `ex2.approx`.
+    | .lg2 f =>
+      if !runs then step s [] r
+      else
+        match r.log, Instructions.formatOf f.t with
+        | v :: rest, some fmt =>
+          if Instructions.Lg2.allows f (BitVec.ofNat _ (read f.t f.a)) (fmt.decodeNat v) then
+            step s [v] { r with log := rest }
+          else .error s!"the result {v} of the device is not one the model allows for lg2.approx"
         | _, _ => .error "the device logged fewer results than the model asks for"
     -- `ex2.approx` has a set of results: the device's is read from its log, as for
     -- `sqrt.approx`.
