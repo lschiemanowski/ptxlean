@@ -66,13 +66,13 @@ for SM 2.0 devices; and `mad.rn.f64` of `.target sm_13`, which the section gives
 not fixed for every operand by the text. A module of these targets has no semantics in the
 model (`Config.hasSemantics`, `sm_70`).
 
-**The assembler**, without the GPU (`TARGET_CASES`): which of `mad.f32`, `mad.sat.f32`,
-`mad.ftz.sat.f32`, `mad.rn.f32`, `mad.rz.ftz.sat.f32`, `mad.f64` and `mad.rn.f64` `ptxas` takes, under the
+**The assembler**, without the GPU (`TARGET_CASES`): which of `mad.f32`, `mad.ftz.f32`,
+`mad.sat.f32`, `mad.ftz.sat.f32`, `mad.rn.f32`, `mad.rz.ftz.sat.f32`, `mad.f64` and `mad.rn.f64` `ptxas` takes, under the
 versions 7.0, 7.8, 8.6 and 9.2 with the targets `sm_10`, `sm_11`, `sm_12`, `sm_13`, `sm_20`,
-`sm_75` and (from 7.8) `sm_90` and (9.2) `sm_120` (196 cases), and, outside the range of the
+`sm_75` and (from 7.8) `sm_90` and (9.2) `sm_120` (224 cases), and, outside the range of the
 project and from the text only, under older versions with `sm_13` and `sm_20` (1.3, 1.4,
 2.0, 3.0, 3.1, 3.2, the module without `.address_size` before 2.3, which those versions
-lack; 84 cases). Every module names its `.target` and is assembled with
+lack; 96 cases). Every module names its `.target` and is assembled with
 `ptxas -O0 -arch=sm_120`. Each answer is compared with what was recorded on 2026-12-09 (CUDA
 13.2), and beside it is printed what the section says.
 
@@ -86,6 +86,7 @@ is `ok` as long as the device gives what was recorded.
   mad-float.py            compare with the spec and the recorded deviations; exit status 1 on a difference
   mad-float.py --record   print what the device gives beside what the section says
   mad-float.py -O3        the same with the optimizer of the assembler on, which is not the model's
+  mad-float.py --levels   compare the bits of every case with -O0 and with -O3 with each other
 """
 import importlib.util, os, re, struct, subprocess, sys, tempfile
 from fractions import Fraction
@@ -313,7 +314,7 @@ STRICT_CASES.append(case("f64", "rn", False, False, k0f(0x3f800000), k0f(0x40000
 
 # --- The assembler ---------------------------------------------------------------------------
 
-TARGET_INSTRS = ["mad.f32 %f1, %f2, %f3, %f0;", "mad.sat.f32 %f1, %f2, %f3, %f0;",
+TARGET_INSTRS = ["mad.f32 %f1, %f2, %f3, %f0;", "mad.ftz.f32 %f1, %f2, %f3, %f0;", "mad.sat.f32 %f1, %f2, %f3, %f0;",
                  "mad.ftz.sat.f32 %f1, %f2, %f3, %f0;",
                  "mad.rn.f32 %f1, %f2, %f3, %f0;", "mad.rz.ftz.sat.f32 %f1, %f2, %f3, %f0;",
                  "mad.f64 %fd1, %fd2, %fd3, %fd0;", "mad.rn.f64 %fd1, %fd2, %fd3, %fd0;"]
@@ -518,7 +519,33 @@ def observe(cases, opt="-O0"):
     return [(k, got[i]) for i, k in enumerate(cases)]
 
 
+def levels():
+    """The bits of every case of `mad`, of `fma` beside it and of `STRICT_CASES`, with
+    `ptxas -O0` and with `-O3`, compared with each other: the destination and the other
+    components. A run at one level compared with the section does not show this where the
+    result is a NaN, for which the section takes any NaN. Exit status 1 if a case differs."""
+    fail, same, nan_diff = 0, 0, 0
+    cases = CASES + OLD + TWINS + STRICT_CASES
+    for (k, (d0, o0)), (_, (d3, o3)) in zip(observe(cases, "-O0"), observe(cases, "-O3")):
+        if d0 == d3 and o0 == o3:
+            same += 1
+            continue
+        f = F32 if k["t"] == "f32" else F64
+        if o0 == o3 and fp.is_nan(f, d0) and fp.is_nan(f, d3):
+            nan_diff += 1
+            print(f"FAIL  {name(k)}: another NaN, {d0:#x} with -O0 and {d3:#x} with -O3")
+        else:
+            print(f"FAIL  {name(k)}: {d0:#x} {[hex(x) for x in o0]} with -O0, {d3:#x} {[hex(x) for x in o3]} with -O3")
+        fail = 1
+    print(("ok    " if not fail else "FAIL  ") + f"{same} of {len(cases)} cases give the same bits with -O0 and "
+          f"-O3 ({len(CASES + OLD)} of mad, {len(TWINS)} of fma beside them, {len(STRICT_CASES)} STRICTER); "
+          f"{nan_diff} give another NaN; {len(cases) - same - nan_diff} differ otherwise")
+    return fail
+
+
 def main():
+    if "--levels" in sys.argv:
+        return levels()
     opt = next((a for a in sys.argv[1:] if a.startswith("-O")), "-O0")
     record = "--record" in sys.argv
     fail, seen = 0, set()
@@ -554,11 +581,12 @@ def main():
                   ("" if kept_others(k, others) else f"; the other components are {[hex(o) for o in others]}"))
             fail = 1
     # `fma` beside `mad`: the same bits, NaNs included.
-    same, nans, other = 0, 0, []
+    same, nans, ref_nans, other = 0, 0, 0, []
     for (k, got), (_, twin) in zip(mads, fmas):
         if got == twin:
             same += 1
-            nans += spec(k) is None
+            nans += fp.is_nan(F32 if k["t"] == "f32" else F64, got[0])
+            ref_nans += spec(k) is None
         else:
             other.append((k, got, twin))
     for k, got, twin in other:
@@ -567,7 +595,7 @@ def main():
     if not record:
         print(("ok    " if not other else "FAIL  ") + f"mad and fma with the same modifiers and operands give "
               f"the same bits in {same} of {len(CASES)} cases (the destination and the other components; "
-              f"{nans} of them NaN results)")
+              f"in {nans} of them the device's destination is a NaN, in {ref_nans} the section gives one)")
     fail |= 1 if other else 0
     # What `ptxas` accepts beyond the section: recorded, not defined.
     for k, (d, _) in observe(STRICT_CASES, opt):

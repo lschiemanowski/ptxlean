@@ -23,7 +23,7 @@ mad.rnd.f64              d, a, b, c;    // .target sm_13 and higher
 | a guard, with a register as destination | defined (the guard is the core's) | the probe, a guard that holds and one that does not; random programs |
 | a component of a vector register as destination under a guard | **refused** (`unsupported`): where the guard does not hold the device writes the first component into the second, third or fourth (`docs/deviations.md`, D1); the first keeps its value and is refused with the others | the probe records it, for both types (16 cases) |
 | `mad.sat.f32` with a component of a vector register as destination, without a guard | **refused** (`unsupported`): the device does not clamp there, not even a NaN (D2), as for `fma` | the probe records it (58 cases) |
-| `mad{.ftz}{.sat}.f32` without a rounding modifier, on a target below `sm_20` (the syntax line of `sm_1x`) | **refused** (`unsupported`): the text does not fix the result for every operand (below) | `ptxas -O0 -arch=sm_120` takes the four forms in a module with `.version 7.0`, `7.8`, `8.6` or `9.2` and `.target sm_10`, `sm_11`, `sm_12` or `sm_13`; the device then computes `fma.rn.ftz.f32` (with `.sat` where the form has it) on every case run, 2,380 (the probe, an observation) |
+| `mad{.ftz}{.sat}.f32` without a rounding modifier, on a target below `sm_20` (the syntax line of `sm_1x`) | **refused** (`unsupported`): the text does not fix the result for every operand (below) | `ptxas -O0 -arch=sm_120` takes each of the four spellings (`mad.f32`, `mad.ftz.f32`, `mad.sat.f32`, `mad.ftz.sat.f32`) in a module with `.version 7.0`, `7.8`, `8.6` or `9.2` and `.target sm_10`, `sm_11`, `sm_12` or `sm_13` (the probe's assembler cases); run on the device under `.version 9.2` with `.target sm_10` and `sm_13`, the four compute `fma.rn.ftz.f32` (with `.sat` where the form has it) on every case run, 2,380 (the probe, an observation) |
 | the same on `sm_20` and higher | invalid: "In PTX ISA versions 2.0 and later, a rounding modifier is required for `mad.f32` for `sm_20` and higher targets" | `ptxas` rejects them under PTX 7.0 to 9.2. Outside the range of the project, from the text: `ptxas` rejects them from PTX 3.2 on and takes them under 2.0 to 3.1, as the Errata say (`STRICTER`) |
 | `mad.f64` without a rounding modifier, under a PTX version before 1.4 | defined, from the text and outside the range of the project (PTX 7.0 to 9.5): "Legacy `mad.f64` instructions having no rounding modifier will map to `mad.rn.f64`" | not a check of the unit; `ptxas` takes it under PTX 1.3 (`madf-v13-f64-no-rounding`); not run |
 | `mad.f64` without a rounding modifier, from PTX 1.4 on | invalid: "a rounding modifier is required" | `ptxas` rejects it |
@@ -56,15 +56,20 @@ twenty forms and for operands of each kind).
 On the device the probe compares each case with the section read in Python, with the exact
 reference of the probe of `fma` (`scripts/probes/fma.py`), and runs the same case with
 `fma` beside it: the two instructions gave the same bits in all 6,490 cases, the
-destination and the other components, 1,072 of them NaN results: the NaN of a `mad` is the
-NaN of its `fma`, bit for bit, in each case of the probe. The triples have results a product rounded first would not give (560 cases of the
+destination and the other components. In 1,090 of them the device's destination is a NaN
+(1,072 where the section gives a NaN, and 18 of `mad.sat.f32` to a component, D2), and the
+NaN of a `mad` is the NaN of its `fma`, bit for bit, in each of them. The triples have results a product rounded first would not give (560 cases of the
 probe), ties of the four modes and beside them, exact results, cancellation to zero and the
 sign of the zero in each mode, overflow, subnormal results and the boundary of `.ftz`,
 subnormal operands with `.ftz` and without, zeros and infinities of either sign,
 `0 * Inf + c`, `Inf - Inf`, quiet and signalling NaNs with payloads, and `.sat` at its
 edges: at 0 and 1, above and below, on `-0`, a NaN and an infinity, and with `.ftz` on a
-subnormal result. The probe was also run with `-O3`, by hand: every case gave what it gives
-with `-O0`, compared with the section and with `fma` the same way.
+subnormal result. Run by hand, not by the gate: the probe with `-O3`, which compared each
+case with the section and with `fma` as with `-O0` (9,525 `ok` lines), and
+`mad-float.py --levels`, which compares the bits of the two levels with each other: all
+15,694 cases (the 9,167 of `mad`, the 6,490 of `fma` beside them and the 37 `STRICTER`
+ones) gave the same bits with `-O0` and `-O3`, the destination and the other components,
+NaN results included.
 
 **The forms of `sm_1x`.** The section gives `mad{.ftz}{.sat}.f32` without a rounding
 modifier to ".target sm_1x", with a meaning of its own: "`mad.f32` computes the product of
@@ -107,14 +112,14 @@ target architectures", "`mad.f64` requires `sm_13` or higher" (the feature of `.
 "`.rn`, `.rz`, `.rm`, `.rp` for `mad.f32`, requires `sm_20` or higher" (`roundedFeature`,
 from PTX 2.0, the version that has `sm_20`; the section names no other for the
 modifiers). So over the range of the project, PTX 7.0 to 9.5, the twenty forms are there
-on every target the model runs. `ptxas -O0 -arch=sm_120` was asked, for seven forms
-(`mad.f32`, `mad.sat.f32`, `mad.ftz.sat.f32`, `mad.rn.f32`, `mad.rz.ftz.sat.f32`,
+on every target the model runs. `ptxas -O0 -arch=sm_120` was asked, for eight forms
+(`mad.f32`, `mad.ftz.f32`, `mad.sat.f32`, `mad.ftz.sat.f32`, `mad.rn.f32`, `mad.rz.ftz.sat.f32`,
 `mad.f64`, `mad.rn.f64`), of modules with `.version 7.0`, `7.8`, `8.6` and `9.2` and
 `.target sm_10`, `sm_11`, `sm_12`, `sm_13`, `sm_20`, `sm_75`, `sm_90` (7.8 on) and `sm_120`
-(9.2): 196 cases. Each is compared with what was recorded and printed beside what the
+(9.2): 224 cases. Each is compared with what was recorded and printed beside what the
 section says (the probe). Within the range it differs from the section in one place: `.f64`
 below `sm_13`, which `ptxas` takes in a module without the option `map_f64_to_f32` and
-assembles to a double-precision `DFMA`. The probe also asks 84 cases outside the range,
+assembles to a double-precision `DFMA`. The probe also asks 96 cases outside the range,
 from the text and not counted among the checks of the unit: `.version 1.3`, `1.4`, `2.0`,
 `3.0`, `3.1` and `3.2` with `.target sm_13` and `sm_20` (before 2.3 without
 `.address_size`). There `ptxas` takes `mad.f32` without a rounding modifier on `sm_20`
