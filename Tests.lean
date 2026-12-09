@@ -33,6 +33,8 @@ import Tests.Instructions.DivInt
 import Tests.Instructions.DivIntVectors
 import Tests.Instructions.RemInt
 import Tests.Instructions.RemIntVectors
+import Tests.Instructions.DivFloat
+import Tests.Instructions.DivFloatVectors
 import Tests.Instructions.AbsInt
 import Tests.Instructions.AbsIntVectors
 import Tests.Instructions.Neg
@@ -41,6 +43,8 @@ import Tests.Instructions.MinInt
 import Tests.Instructions.MinIntVectors
 import Tests.Instructions.MaxInt
 import Tests.Instructions.MaxIntVectors
+import Tests.Instructions.MaxFloat
+import Tests.Instructions.MaxFloatVectors
 import Tests.Instructions.Popc
 import Tests.Instructions.PopcVectors
 import Tests.Instructions.Clz
@@ -85,10 +89,14 @@ import Tests.Instructions.Atom
 import Tests.Instructions.AtomLaw
 import Tests.Instructions.AddFloat
 import Tests.Instructions.AddFloatVectors
+import Tests.Instructions.SubFloat
+import Tests.Instructions.SubFloatVectors
 import Tests.Instructions.AddHalf
 import Tests.Instructions.AddMixed
 import Tests.Instructions.Rcp
+import Tests.Instructions.RcpResults
 import Tests.Instructions.Mul
+import Tests.Instructions.MulFloatVectors
 import Tests.Instructions.MulHalf
 import Tests.Instructions.MulHalfVectors
 import Tests.Instructions.MulHalfGpu
@@ -113,10 +121,14 @@ import Tests.Instructions.AddMixedVectors
 import Tests.Instructions.AddMixedGpu
 import Tests.Instructions.RcpVectors
 import Tests.Instructions.RcpGpu
+import Tests.Instructions.AbsFloat
+import Tests.Instructions.AbsFloatVectors
 import Tests.Instructions.Sqrt
 import Tests.Instructions.Rsqrt
 import Tests.Instructions.SqrtVectors
 import Tests.Instructions.RsqrtVectors
+import Tests.Instructions.NegFloat
+import Tests.Instructions.NegFloatVectors
 import Tests.Instructions.Laws
 import Tests.Instructions.Run
 import Tests.Instructions.Loop
