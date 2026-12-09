@@ -7914,20 +7914,24 @@ probe st-type-before-cop                       ok  'st.global.u32.wb [%d], %r;'
 probe st-scope-before-relaxed                  ok  'st.gpu.relaxed.global.u32 [%d], %r;'
 # STRICTER: not in the order of the syntax lines, which ptxas takes
 probe st-space-before-weak                     ok  'st.global.weak.u32 [%d], %r;'
-# STRICTER: not in the order of the syntax lines, which ptxas takes (an example of the section)
+# PART: a synchronization other than .weak; the order of an example of the section
 probe st-space-before-relaxed                  ok  'st.global.relaxed.sys.u32 [%d], %r;'
-# STRICTER: not in the order of the syntax lines, which ptxas takes (an example of the section)
+# PART: a synchronization other than .weak; the order of an example of the section
 probe st-space-before-release                  ok  'st.shared.release.cta.u32 [%d], %r;'
-# STRICTER: not in the order of the syntax lines, which ptxas takes (an example of the section)
+# PART: a synchronization other than .weak; the order of an example of the section
 probe st-space-before-volatile                 ok  'st.local.volatile.u32 [%d], %r;'
-# STRICTER: not in the order of the syntax lines, which ptxas takes (an example of the section)
+# PART: a synchronization other than .weak; the order of an example of the section
 probe st-space-before-mmio                     ok  'st.global.mmio.relaxed.sys.u32 [%d], %r;'
-# STRICTER: not in the order of the syntax lines, which ptxas takes
+# PART: a store of 256 bits; the order of an example of the section (the L2 eviction priority before the L1 one)
 probe st-l2-before-l1                          ok  'st.global.L2::evict_last.L1::evict_first.v8.u32 [%d], {%r, %r, %r, %r, %r, %r, %r, %r};'
 # STRICTER: not in the order of the syntax lines, which ptxas takes
 probe st-cache-hint-before-cop                 ok  'st.global.L2::cache_hint.wb.u32 [%d], %r, %d;'
 # STRICTER: not in the order of the syntax lines, which ptxas takes
 probe st-vector-before-cache-hint              ok  'st.global.v2.L2::cache_hint.u32 [%d], %w, %d;'
+# STRICTER: the space between the synchronization and its scope
+probe st-relaxed-space-scope                   ok  'st.relaxed.global.gpu.u32 [%d], %r;'
+# PART: .release with .mmio is PTX 9.3, which this ptxas does not know; the order of an example of the section
+probe st-release-before-mmio                   err 'st.global.release.mmio.sys.u32 [%d], %r;'
 probe st-weak-in-order                         ok  'st.weak.global.u32 [%d], %r;'
 # PART: a synchronization other than .weak
 probe st-relaxed-in-order                      ok  'st.relaxed.gpu.global.u32 [%d], %r;'

@@ -82,11 +82,15 @@ where the section has the types of 32 bits and global memory; and a type for a r
 (`st.v2.f32` from `.u32` registers). Stricter for the qualifiers: `ptxas` takes an L2
 eviction priority together with a cache operator on a store of 256 bits
 (`st.global.L2::evict_last.wb.v8.u32`), where the syntax has the cache operator on one line
-and the eviction priorities on another; the qualifiers in another order than that of the
-syntax lines (`Quals.place`: the synchronization and its scope, the state space, the cache
-operator, the L1 and the L2 eviction priority, the cache hint, the vector size, the type),
-which `ptxas` takes in any order, also as the examples of the section write them
-(`st.global.relaxed.sys.u32`, `st.local.volatile.u32`); and, without a state space, a
+and the eviction priorities on another; the qualifiers in an order the section does not show,
+which `ptxas` takes in any order. The section shows that of its syntax lines (the
+synchronization and its scope, the state space, the cache operator, the eviction
+priorities, the cache hint, the vector size, the type) and, in its examples, the state
+space first before a synchronization other than `.weak` (`st.global.relaxed.sys.u32`,
+`st.shared.release.cta.u32`, `st.local.volatile.u32`), `.mmio` after `.release`
+(`st.global.release.mmio.sys.u32`) and the L2 eviction priority before the L1 one; the
+decoder takes these (`Quals.inOrder`) and refuses the rest (`st.u32.global`,
+`st.relaxed.global.gpu.u32`, `st.global.weak.u32`); and, without a state space, a
 qualifier for global memory (`.mmio`, an eviction priority, a store of 256 bits) with the
 name of a variable of another space (`Quals.genericTo`; `ptxas` takes `st.v8.u32 [s]` of a
 `.shared` `s`, and fails with an internal error on `.L2::cache_hint` there). Stricter for the source: `ptxas` takes the name of

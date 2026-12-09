@@ -655,27 +655,34 @@ example : verdict (ins "st" ["gpu", "relaxed", "global", "u32"] [atv "%d", r "%r
 -- st-space-before-weak: STRICTER: not in the order of the syntax lines, which `ptxas` takes
 example : verdict (ins "st" ["global", "weak", "u32"] [atv "%d", r "%r"])
     = .invalid := by decide +kernel
--- st-space-before-relaxed: STRICTER: not in the order of the syntax lines, which `ptxas` takes (an example of the section)
+-- st-space-before-relaxed: PART: a synchronization other than `.weak`; the order of an example of the section
 example : verdict (ins "st" ["global", "relaxed", "sys", "u32"] [atv "%d", r "%r"])
-    = .invalid := by decide +kernel
--- st-space-before-release: STRICTER: not in the order of the syntax lines, which `ptxas` takes (an example of the section)
+    = .undefined := by decide +kernel
+-- st-space-before-release: PART: a synchronization other than `.weak`; the order of an example of the section
 example : verdict (ins "st" ["shared", "release", "cta", "u32"] [atv "%d", r "%r"])
-    = .invalid := by decide +kernel
--- st-space-before-volatile: STRICTER: not in the order of the syntax lines, which `ptxas` takes (an example of the section)
+    = .undefined := by decide +kernel
+-- st-space-before-volatile: PART: a synchronization other than `.weak`; the order of an example of the section
 example : verdict (ins "st" ["local", "volatile", "u32"] [atv "%d", r "%r"])
-    = .invalid := by decide +kernel
--- st-space-before-mmio: STRICTER: not in the order of the syntax lines, which `ptxas` takes (an example of the section)
+    = .undefined := by decide +kernel
+-- st-space-before-mmio: PART: a synchronization other than `.weak`; the order of an example of the section
 example : verdict (ins "st" ["global", "mmio", "relaxed", "sys", "u32"] [atv "%d", r "%r"])
-    = .invalid := by decide +kernel
--- st-l2-before-l1: STRICTER: not in the order of the syntax lines, which `ptxas` takes
+    = .undefined := by decide +kernel
+-- st-l2-before-l1: PART: a store of 256 bits; the order of an example of the section (the L2 eviction priority before the L1 one)
 example : verdict (ins "st" ["global", "L2::evict_last", "L1::evict_first", "v8", "u32"] [atv "%d", r8])
-    = .invalid := by decide +kernel
+    = .undefined := by decide +kernel
 -- st-cache-hint-before-cop: STRICTER: not in the order of the syntax lines, which `ptxas` takes
 example : verdict (ins "st" ["global", "L2::cache_hint", "wb", "u32"] [atv "%d", r "%r", r "%d"])
     = .invalid := by decide +kernel
 -- st-vector-before-cache-hint: STRICTER: not in the order of the syntax lines, which `ptxas` takes
 example : verdict (ins "st" ["global", "v2", "L2::cache_hint", "u32"] [atv "%d", r "%w", r "%d"])
     = .invalid := by decide +kernel
+-- st-relaxed-space-scope: STRICTER: the space between the synchronization and its scope
+example : verdict (ins "st" ["relaxed", "global", "gpu", "u32"] [atv "%d", r "%r"])
+    = .invalid := by decide +kernel
+-- st-release-before-mmio: PART: `.release` with `.mmio` is PTX 9.3, which this ptxas does not
+--   know; the order of an example of the section
+example : verdict (ins "st" ["global", "release", "mmio", "sys", "u32"] [atv "%d", r "%r"])
+    = .undefined := by decide +kernel
 -- st-weak-in-order
 example : verdict (ins "st" ["weak", "global", "u32"] [atv "%d", r "%r"])
     = .accepted := by decide +kernel
