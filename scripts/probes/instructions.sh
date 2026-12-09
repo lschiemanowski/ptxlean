@@ -2466,64 +2466,267 @@ probe mulf-f64-and-f32x2                 err 'mul.f64.f32x2 %fd, %fd, %fd;'
 
 ## mul: half precision (9.7.4.3); examples in Tests/Instructions/MulHalf.lean
 probe mulh-bits-register                 ok  'mul.f16 %bh, %bh, %bh;'
+probe mulh-bits-destination              ok  'mul.f16 %bh, %fh, %fh;'
 probe mulh-rn                            ok  'mul.rn.f16 %fh, %fh, %fh;'
 probe mulh-modifiers                     ok  'mul.rn.ftz.sat.f16 %fh, %fh, %fh;'
 # `.rn` is the only rounding mode
 probe mulh-rz                            err 'mul.rz.f16 %fh, %fh, %fh;'
+probe mulh-rm                            err 'mul.rm.ftz.f16 %fh, %fh, %fh;'
+probe mulh-rp-bf16x2                     err 'mul.rp.bf16x2 %br, %br, %br;'
 probe mulh-single-register               err 'mul.f16 %fh, %fh, %f;'
 probe mulh-single-destination            err 'mul.f16 %f, %fh, %fh;'
 probe mulh-u16-register                  err 'mul.f16 %fh, %h, %fh;'
+probe mulh-s16-register                  err 'mul.f16 %fh, %sh, %fh;'
+probe mulh-b32-register                  err 'mul.f16 %fh, %br, %fh;'
+# no constant of any kind is an operand of the four types
 probe mulh-constant                      err 'mul.f16 %fh, %fh, 1.0;'
+probe mulh-constant-single               err 'mul.f16 %fh, %fh, 0f3f800000;'
+probe mulh-constant-double               err 'mul.f16 %fh, 0d3ff0000000000000, %fh;'
+probe mulh-constant-hex                  err 'mul.f16 %fh, %fh, 0x3c00;'
+probe mulh-constant-integer              err 'mul.f16 %fh, %fh, 1;'
 probe mulh-component-source              ok  'mul.f16 %fh, %vh.x, %vh.y;'
-# PART: a write to a component was not compared with the device for this instruction
 probe mulh-component-destination         ok  'mul.f16 %vh.x, %fh, %fh;'
+probe mulh-component-destination-rounded ok  'mul.rn.ftz.f16 %vh.y, %fh, %fh;'
+# DEVICE: under a guard that does not hold the device writes the first component into the
+# second (D1); the first is refused with the others
+probe mulh-component-destination-guard   ok  '@%p mul.f16 %vh.y, %fh, %fh;'
+# DEVICE (D1)
+probe mulh-component-destination-guard-first ok '@!%p mul.rn.f16 %vh.x, %fh, %fh;'
+# DEVICE: `.sat` does not clamp a result written to a component (D2)
+probe mulh-sat-component                 ok  'mul.sat.f16 %vh.y, %fh, %fh;'
+# DEVICE (D2)
+probe mulh-sat-component-rounded         ok  'mul.rn.ftz.sat.f16 %vh.x, %fh, %fh;'
+probe mulh-sat-component-source          ok  'mul.sat.f16 %fh, %vh.x, %vh.y;'
+probe mulh-wide-component                err 'mul.f16 %fh, %vb.x, %fh;'
 probe mulh-special-register              err 'mul.f16 %fh, %fh, %laneid;'
 probe mulh-bucket                        err 'mul.f16 _, %fh, %fh;'
-# STRICTER: the syntax of the spec has `.sat` once
-probe mulh-sat-twice                     ok  'mul.sat.sat.f16 %fh, %fh, %fh;'
-# modifiers a half-precision `mul` does not have
+probe mulh-cc                            err 'mul.cc.f16 %fh, %fh, %fh;'
+probe mulh-satfinite                     err 'mul.rn.satfinite.f16 %fh, %fh, %fh;'
+# modifiers a half-precision `mul` does not have: the modes of integer `mul`, `.approx`
 probe mulh-hi                            err 'mul.hi.f16 %fh, %fh, %fh;'
 probe mulh-lo-packed                     err 'mul.lo.f16x2 %br, %br, %br;'
 probe mulh-wide                          err 'mul.wide.bf16 %bh, %bh, %bh;'
-probe mulh-cc                            err 'mul.cc.f16x2 %br, %br, %br;'
-probe mulh-satfinite                     err 'mul.satfinite.bf16x2 %br, %br, %br;'
 probe mulh-approx                        err 'mul.approx.f16 %fh, %fh, %fh;'
+probe mulh-satfinite-bf16x2              err 'mul.satfinite.bf16x2 %br, %br, %br;'
+# STRICTER: the syntax of the spec has `.sat` once
+probe mulh-sat-twice                     ok  'mul.sat.sat.f16 %fh, %fh, %fh;'
+# STRICTER
+probe mulh-f16x2-sat-twice               ok  'mul.rn.sat.sat.f16x2 %br, %br, %br;'
 probe mulh-ftz-twice                     err 'mul.ftz.ftz.f16x2 %br, %br, %br;'
 probe mulh-rn-twice                      err 'mul.rn.rn.f16x2 %br, %br, %br;'
-# modifiers come in any order
+# STRICTER: the syntax of the spec has `{.rnd}{.ftz}{.sat}` before the type, in that order
 probe mulh-modifier-order                ok  'mul.sat.ftz.f16x2.rn %br, %br, %br;'
+# STRICTER
+probe mulh-rn-after-type                 ok  'mul.f16.rn %fh, %fh, %fh;'
+# STRICTER
+probe mulh-sat-after-type                ok  'mul.rn.f16x2.sat %br, %br, %br;'
+# STRICTER
+probe mulh-ftz-before-rounding           ok  'mul.ftz.rn.f16 %fh, %fh, %fh;'
+# STRICTER
+probe mulh-sat-before-rounding           ok  'mul.sat.rn.f16x2 %br, %br, %br;'
+# STRICTER
+probe mulh-sat-before-ftz                ok  'mul.sat.ftz.f16 %fh, %fh, %fh;'
+# STRICTER
+probe mulh-reversed                      ok  'mul.f16.sat.ftz.rn %fh, %fh, %fh;'
+# STRICTER
+probe mulh-bf16-rn-after-type            ok  'mul.bf16.rn %bh, %bh, %bh;'
+# STRICTER
+probe mulh-bf16x2-rn-after-type          ok  'mul.bf16x2.rn %br, %br, %br;'
+# STRICTER: `.pred` as a modifier, which the syntax does not have
+probe mulh-pred-modifier                 ok  'mul.rn.pred.f16 %fh, %fh, %fh;'
+# STRICTER
+probe mulh-bf16x2-pred-modifier          ok  'mul.bf16x2.pred %br, %br, %br;'
+# two types: no `mul` of the spec has two (mixed-precision `mul` has three)
+probe mulh-two-half-types                err 'mul.bf16.f16 %bh, %bh, %bh;'
+probe mulh-type-twice                    err 'mul.f16.f16 %fh, %fh, %fh;'
+probe mulh-half-and-bits                 err 'mul.f16x2.b32 %br, %br, %br;'
+# STRICTER: the name of a device function or of the kernel as a source; the spec has a
+# function name as an operand of `call` and `mov` only (6.4.4)
+probe mulh-function                      ok  'mul.f16 %fh, %fh, inc;'
+# STRICTER
+probe mulh-kernel                        ok  'mul.bf16 %bh, k, %bh;'
+# STRICTER
+probe mulh-f16x2-function                ok  'mul.rn.f16x2 %br, inc, %br;'
 probe mulh-guard                         ok  '@%p mul.f16x2 %br, %br, %br;'
 probe mulh-f16x2                         ok  'mul.f16x2 %br, %br, %br;'
 probe mulh-f16x2-modifiers               ok  'mul.rn.ftz.sat.f16x2 %br, %br, %br;'
+# STRICTER: the operands of `.f16x2` "have `.b32` type" (9.7.4.3); ptxas takes an `.f16x2`
+# register too (as for half-precision `add`; the pilot accepted it)
 probe mulh-f16x2-register                ok  'mul.f16x2 %hx, %hx, %hx;'
+# STRICTER
 probe mulh-f16x2-register-mixed          ok  'mul.f16x2 %br, %hx, %br;'
+# STRICTER
+probe mulh-f16x2-register-destination    ok  'mul.f16x2 %hx, %br, %br;'
+probe mulh-f16x2-half-register           err 'mul.f16x2 %br, %fh, %br;'
 probe mulh-f16x2-single-register         err 'mul.f16x2 %br, %f, %br;'
 probe mulh-f16x2-u32-register            err 'mul.f16x2 %br, %r, %br;'
+probe mulh-f16x2-u32-destination         err 'mul.f16x2 %r, %br, %br;'
 probe mulh-f16x2-wide                    err 'mul.f16x2 %br, %bd, %br;'
+probe mulh-f16x2-wide-destination        err 'mul.f16x2 %bd, %br, %br;'
 probe mulh-f16x2-narrow                  err 'mul.f16x2 %br, %bh, %br;'
 probe mulh-f16x2-constant                err 'mul.f16x2 %br, %br, 1;'
+probe mulh-f16x2-constant-single         err 'mul.f16x2 %br, %br, 0f3f800000;'
+probe mulh-f16x2-constant-double         err 'mul.f16x2 %br, 0d3ff0000000000000, %br;'
+probe mulh-f16x2-constant-decimal        err 'mul.f16x2 %br, %br, 1.0;'
+probe mulh-f16x2-constant-hex            err 'mul.f16x2 %br, %br, 0x3c003c00;'
 probe mulh-f16x2-rz                      err 'mul.rz.f16x2 %br, %br, %br;'
 probe mulh-f16x2-bucket                  err 'mul.f16x2 _, %br, %br;'
 probe mulh-f16x2-special-register        err 'mul.f16x2 %br, %br, %laneid;'
+probe mulh-f16x2-cc                      err 'mul.cc.f16x2 %br, %br, %br;'
 probe mulh-f16x2-component               ok  'mul.f16x2 %br, %vb.x, %br;'
-# PART
+probe mulh-f16x2-integer-component       err 'mul.f16x2 %br, %w.x, %br;'
 probe mulh-f16x2-component-destination   ok  'mul.f16x2 %vb.x, %br, %br;'
+probe mulh-f16x2-ftz-component-destination ok 'mul.rn.ftz.f16x2 %vb.y, %br, %br;'
+# DEVICE (D1)
+probe mulh-f16x2-component-guard         ok  '@%p mul.f16x2 %vb.y, %br, %br;'
+# DEVICE (D2)
+probe mulh-f16x2-sat-component           ok  'mul.sat.f16x2 %vb.x, %br, %br;'
 probe mulh-f16-packed-register           err 'mul.f16 %fh, %hx, %fh;'
 probe mulh-bf16                          ok  'mul.bf16 %bh, %bh, %bh;'
 probe mulh-bf16-f16-register             err 'mul.bf16 %bh, %fh, %bh;'
 probe mulh-bf16-f16-destination          err 'mul.bf16 %fh, %bh, %bh;'
+probe mulh-bf16-u16-register             err 'mul.bf16 %bh, %h, %bh;'
 probe mulh-bf16-sat                      err 'mul.rn.sat.bf16 %bh, %bh, %bh;'
 probe mulh-bf16-ftz                      err 'mul.rn.ftz.bf16 %bh, %bh, %bh;'
 probe mulh-bf16-rz                       err 'mul.rz.bf16 %bh, %bh, %bh;'
+probe mulh-bf16-constant                 err 'mul.bf16 %bh, %bh, 0x3f80;'
+probe mulh-bf16-constant-single          err 'mul.bf16 %bh, %bh, 0f3f800000;'
+probe mulh-bf16-constant-double          err 'mul.bf16 %bh, 0d3ff0000000000000, %bh;'
+probe mulh-bf16-constant-decimal         err 'mul.bf16 %bh, %bh, 1.0;'
+probe mulh-bf16-constant-integer         err 'mul.bf16 %bh, %bh, 1;'
+probe mulh-bf16-packed-register          err 'mul.bf16 %bh, %hx, %bh;'
+probe mulh-bf16-wide                     err 'mul.bf16 %bh, %br, %bh;'
+probe mulh-bf16-component-destination    ok  'mul.bf16 %vh.x, %bh, %bh;'
+# DEVICE (D1)
+probe mulh-bf16-component-guard          ok  '@%p mul.bf16 %vh.y, %bh, %bh;'
 probe mulh-bf16x2                        ok  'mul.rn.bf16x2 %br, %br, %br;'
 probe mulh-bf16x2-wide                   err 'mul.bf16x2 %br, %bd, %br;'
+probe mulh-bf16x2-wide-component         err 'mul.bf16x2 %br, %vd.x, %br;'
+probe mulh-bf16x2-u32-register           err 'mul.bf16x2 %br, %r, %br;'
 probe mulh-bf16x2-sat                    err 'mul.sat.bf16x2 %br, %br, %br;'
+probe mulh-bf16x2-constant               err 'mul.bf16x2 %br, %br, 0x3f803f80;'
+probe mulh-bf16x2-constant-single        err 'mul.bf16x2 %br, %br, 0f3f800000;'
+probe mulh-bf16x2-constant-double        err 'mul.bf16x2 %br, 0d3ff0000000000000, %br;'
+probe mulh-bf16x2-constant-decimal       err 'mul.bf16x2 %br, %br, 1.0;'
+probe mulh-bf16x2-constant-integer       err 'mul.bf16x2 %br, %br, 1;'
+probe mulh-bf16x2-half-register          err 'mul.bf16x2 %br, %fh, %br;'
+# a `.bf16x2` operand is a `.b32` register only
 probe mulh-bf16x2-packed-register        err 'mul.bf16x2 %br, %hx, %br;'
-# TARGET: half-precision arithmetic needs sm_53; `mul.bf16` and `mul.bf16x2` are from
-# PTX 7.8 and need sm_90
+probe mulh-bf16x2-packed-destination     err 'mul.bf16x2 %hx, %br, %br;'
+probe mulh-bf16x2-component-destination  ok  'mul.rn.bf16x2 %vb.y, %br, %br;'
+# The declared type of each operand against the instruction type, for a register and for
+# a component of a `.v2` register of each element type, as the second source and as the
+# destination (as for half-precision `add`). The section allows `.f16` and `.b16` for `.f16`,
+# `.b32` for `.f16x2`, `.b16` for `.bf16`, `.b32` for `.bf16x2`; there is no `.bf16` or
+# `.bf16x2` register type.
+probeh mulh-m-f16-f16-src                 ok  'mul.f16 %fh, %fh, %fh;'
+probeh mulh-m-f16-f16-dst                 ok  'mul.f16 %fh, %fh, %fh;'
+probeh mulh-m-f16-b16-src                 ok  'mul.f16 %fh, %fh, %bh;'
+probeh mulh-m-f16-b16-dst                 ok  'mul.f16 %bh, %fh, %fh;'
+probeh mulh-m-f16-u16-src                 err 'mul.f16 %fh, %fh, %h;'
+probeh mulh-m-f16-u16-dst                 err 'mul.f16 %h, %fh, %fh;'
+probeh mulh-m-f16-b32-src                 err 'mul.f16 %fh, %fh, %br;'
+probeh mulh-m-f16-b32-dst                 err 'mul.f16 %br, %fh, %fh;'
+probeh mulh-m-f16-f16x2-src               err 'mul.f16 %fh, %fh, %hx;'
+probeh mulh-m-f16-f16x2-dst               err 'mul.f16 %hx, %fh, %fh;'
+probeh mulh-m-f16-b64-src                 err 'mul.f16 %fh, %fh, %bd;'
+probeh mulh-m-f16-b64-dst                 err 'mul.f16 %bd, %fh, %fh;'
+probeh mulh-m-f16-vf16-src                ok  'mul.f16 %fh, %fh, %vfh.y;'
+probeh mulh-m-f16-vf16-dst                ok  'mul.f16 %vfh.y, %fh, %fh;'
+probeh mulh-m-f16-vb16-src                ok  'mul.f16 %fh, %fh, %vh.y;'
+probeh mulh-m-f16-vb16-dst                ok  'mul.f16 %vh.y, %fh, %fh;'
+probeh mulh-m-f16-vb32-src                err 'mul.f16 %fh, %fh, %vb.y;'
+probeh mulh-m-f16-vb32-dst                err 'mul.f16 %vb.y, %fh, %fh;'
+probeh mulh-m-f16-vf16x2-src              err 'mul.f16 %fh, %fh, %vhx.y;'
+probeh mulh-m-f16-vf16x2-dst              err 'mul.f16 %vhx.y, %fh, %fh;'
+probeh mulh-m-f16-vb64-src                err 'mul.f16 %fh, %fh, %vd.y;'
+probeh mulh-m-f16-vb64-dst                err 'mul.f16 %vd.y, %fh, %fh;'
+probeh mulh-m-f16-vu32-src                err 'mul.f16 %fh, %fh, %w.y;'
+probeh mulh-m-f16-vu32-dst                err 'mul.f16 %w.y, %fh, %fh;'
+probeh mulh-m-f16x2-f16-src               err 'mul.f16x2 %br, %br, %fh;'
+probeh mulh-m-f16x2-f16-dst               err 'mul.f16x2 %fh, %br, %br;'
+probeh mulh-m-f16x2-b16-src               err 'mul.f16x2 %br, %br, %bh;'
+probeh mulh-m-f16x2-b16-dst               err 'mul.f16x2 %bh, %br, %br;'
+probeh mulh-m-f16x2-u16-src               err 'mul.f16x2 %br, %br, %h;'
+probeh mulh-m-f16x2-u16-dst               err 'mul.f16x2 %h, %br, %br;'
+probeh mulh-m-f16x2-b32-src               ok  'mul.f16x2 %br, %br, %br;'
+probeh mulh-m-f16x2-b32-dst               ok  'mul.f16x2 %br, %br, %br;'
+# STRICTER: not a type the section names for the operands
+probeh mulh-m-f16x2-f16x2-src             ok  'mul.f16x2 %br, %br, %hx;'
+# STRICTER: not a type the section names for the operands
+probeh mulh-m-f16x2-f16x2-dst             ok  'mul.f16x2 %hx, %br, %br;'
+probeh mulh-m-f16x2-b64-src               err 'mul.f16x2 %br, %br, %bd;'
+probeh mulh-m-f16x2-b64-dst               err 'mul.f16x2 %bd, %br, %br;'
+probeh mulh-m-f16x2-vf16-src              err 'mul.f16x2 %br, %br, %vfh.y;'
+probeh mulh-m-f16x2-vf16-dst              err 'mul.f16x2 %vfh.y, %br, %br;'
+probeh mulh-m-f16x2-vb16-src              err 'mul.f16x2 %br, %br, %vh.y;'
+probeh mulh-m-f16x2-vb16-dst              err 'mul.f16x2 %vh.y, %br, %br;'
+probeh mulh-m-f16x2-vb32-src              ok  'mul.f16x2 %br, %br, %vb.y;'
+probeh mulh-m-f16x2-vb32-dst              ok  'mul.f16x2 %vb.y, %br, %br;'
+# STRICTER: not a type the section names for the operands
+probeh mulh-m-f16x2-vf16x2-src            ok  'mul.f16x2 %br, %br, %vhx.y;'
+# STRICTER: not a type the section names for the operands
+probeh mulh-m-f16x2-vf16x2-dst            ok  'mul.f16x2 %vhx.y, %br, %br;'
+probeh mulh-m-f16x2-vb64-src              err 'mul.f16x2 %br, %br, %vd.y;'
+probeh mulh-m-f16x2-vb64-dst              err 'mul.f16x2 %vd.y, %br, %br;'
+probeh mulh-m-f16x2-vu32-src              err 'mul.f16x2 %br, %br, %w.y;'
+probeh mulh-m-f16x2-vu32-dst              err 'mul.f16x2 %w.y, %br, %br;'
+probeh mulh-m-bf16-f16-src                err 'mul.bf16 %bh, %bh, %fh;'
+probeh mulh-m-bf16-f16-dst                err 'mul.bf16 %fh, %bh, %bh;'
+probeh mulh-m-bf16-b16-src                ok  'mul.bf16 %bh, %bh, %bh;'
+probeh mulh-m-bf16-b16-dst                ok  'mul.bf16 %bh, %bh, %bh;'
+probeh mulh-m-bf16-u16-src                err 'mul.bf16 %bh, %bh, %h;'
+probeh mulh-m-bf16-u16-dst                err 'mul.bf16 %h, %bh, %bh;'
+probeh mulh-m-bf16-b32-src                err 'mul.bf16 %bh, %bh, %br;'
+probeh mulh-m-bf16-b32-dst                err 'mul.bf16 %br, %bh, %bh;'
+probeh mulh-m-bf16-f16x2-src              err 'mul.bf16 %bh, %bh, %hx;'
+probeh mulh-m-bf16-f16x2-dst              err 'mul.bf16 %hx, %bh, %bh;'
+probeh mulh-m-bf16-b64-src                err 'mul.bf16 %bh, %bh, %bd;'
+probeh mulh-m-bf16-b64-dst                err 'mul.bf16 %bd, %bh, %bh;'
+probeh mulh-m-bf16-vf16-src               err 'mul.bf16 %bh, %bh, %vfh.y;'
+probeh mulh-m-bf16-vf16-dst               err 'mul.bf16 %vfh.y, %bh, %bh;'
+probeh mulh-m-bf16-vb16-src               ok  'mul.bf16 %bh, %bh, %vh.y;'
+probeh mulh-m-bf16-vb16-dst               ok  'mul.bf16 %vh.y, %bh, %bh;'
+probeh mulh-m-bf16-vb32-src               err 'mul.bf16 %bh, %bh, %vb.y;'
+probeh mulh-m-bf16-vb32-dst               err 'mul.bf16 %vb.y, %bh, %bh;'
+probeh mulh-m-bf16-vf16x2-src             err 'mul.bf16 %bh, %bh, %vhx.y;'
+probeh mulh-m-bf16-vf16x2-dst             err 'mul.bf16 %vhx.y, %bh, %bh;'
+probeh mulh-m-bf16-vb64-src               err 'mul.bf16 %bh, %bh, %vd.y;'
+probeh mulh-m-bf16-vb64-dst               err 'mul.bf16 %vd.y, %bh, %bh;'
+probeh mulh-m-bf16-vu32-src               err 'mul.bf16 %bh, %bh, %w.y;'
+probeh mulh-m-bf16-vu32-dst               err 'mul.bf16 %w.y, %bh, %bh;'
+probeh mulh-m-bf16x2-f16-src              err 'mul.bf16x2 %br, %br, %fh;'
+probeh mulh-m-bf16x2-f16-dst              err 'mul.bf16x2 %fh, %br, %br;'
+probeh mulh-m-bf16x2-b16-src              err 'mul.bf16x2 %br, %br, %bh;'
+probeh mulh-m-bf16x2-b16-dst              err 'mul.bf16x2 %bh, %br, %br;'
+probeh mulh-m-bf16x2-u16-src              err 'mul.bf16x2 %br, %br, %h;'
+probeh mulh-m-bf16x2-u16-dst              err 'mul.bf16x2 %h, %br, %br;'
+probeh mulh-m-bf16x2-b32-src              ok  'mul.bf16x2 %br, %br, %br;'
+probeh mulh-m-bf16x2-b32-dst              ok  'mul.bf16x2 %br, %br, %br;'
+probeh mulh-m-bf16x2-f16x2-src            err 'mul.bf16x2 %br, %br, %hx;'
+probeh mulh-m-bf16x2-f16x2-dst            err 'mul.bf16x2 %hx, %br, %br;'
+probeh mulh-m-bf16x2-b64-src              err 'mul.bf16x2 %br, %br, %bd;'
+probeh mulh-m-bf16x2-b64-dst              err 'mul.bf16x2 %bd, %br, %br;'
+probeh mulh-m-bf16x2-vf16-src             err 'mul.bf16x2 %br, %br, %vfh.y;'
+probeh mulh-m-bf16x2-vf16-dst             err 'mul.bf16x2 %vfh.y, %br, %br;'
+probeh mulh-m-bf16x2-vb16-src             err 'mul.bf16x2 %br, %br, %vh.y;'
+probeh mulh-m-bf16x2-vb16-dst             err 'mul.bf16x2 %vh.y, %br, %br;'
+probeh mulh-m-bf16x2-vb32-src             ok  'mul.bf16x2 %br, %br, %vb.y;'
+probeh mulh-m-bf16x2-vb32-dst             ok  'mul.bf16x2 %vb.y, %br, %br;'
+probeh mulh-m-bf16x2-vf16x2-src           err 'mul.bf16x2 %br, %br, %vhx.y;'
+probeh mulh-m-bf16x2-vf16x2-dst           err 'mul.bf16x2 %vhx.y, %br, %br;'
+probeh mulh-m-bf16x2-vb64-src             err 'mul.bf16x2 %br, %br, %vd.y;'
+probeh mulh-m-bf16x2-vb64-dst             err 'mul.bf16x2 %vd.y, %br, %br;'
+probeh mulh-m-bf16x2-vu32-src             err 'mul.bf16x2 %br, %br, %w.y;'
+probeh mulh-m-bf16x2-vu32-dst             err 'mul.bf16x2 %w.y, %br, %br;'
+# TARGET: half-precision arithmetic needs sm_53 ("f16 arithemetic and compare
+# instructions", as ptxas spells it); an `.f16` register does not
 probet mulh-f16-target                   err sm_52 'mul.f16 %bh, %bh, %bh;'
 probet mulh-f16x2-target                 err sm_52 'mul.f16x2 %br, %br, %br;'
 probet mulh-f16-target-53                ok  sm_53 'mul.f16 %bh, %bh, %bh;'
+probet mulh-f16x2-target-53              ok  sm_53 'mul.f16x2 %br, %br, %br;'
+probet mulh-f16-register-only            ok  sm_52 'mov.b16 %bh, %fh;'
+# TARGET: `mul.bf16` and `mul.bf16x2` are from PTX 7.8 and need sm_90
 TARGET=sm_80 probe mulh-bf16-target      err 'mul.bf16 %bh, %bh, %bh;'
 TARGET=sm_86 probe mulh-bf16x2-target    err 'mul.bf16x2 %br, %br, %br;'
 

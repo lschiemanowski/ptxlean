@@ -1453,22 +1453,29 @@ def genAddHalf (pool : Pool) : Gen (List Stmt) := do
   let b ← if ← chance 1 6 then pure a else pick fits
   return [ins "add" mods [dst.atom, a.atom, b.atom] (← genGuard pool dst)]
 
-/-- A half-precision `mul`, as `genAddHalf`. Without `.rn` and `.sat` it leaves its exact
-products with the destination, which a later half-precision `add` may meet by chance. An
-optimizing assembler fuses such a pair in some executions of the `add` and not in others
-(`scripts/probes/fusion-packed.py`, `f16-loop`); the model has a choice for each. -/
+/-- A half-precision `mul` (9.7.4.3), as `genAddHalf`: `.f16` or `.bf16` on 16-bit registers,
+`.f16x2` or `.bf16x2` on 32-bit ones and on the components of the vector register, with
+`.rn` or without, and for the `.f16` types `.ftz` one time in two and `.sat` one time in two.
+A component as destination gets no guard and no `.sat`: those forms are not defined
+(`docs/deviations.md`, D1 and D2). One time in six the second source is the first. Without
+`.rn` and `.sat` it leaves its exact products with the destination, which a later
+half-precision `add` may meet by chance. An optimizing assembler fuses such a pair in some
+executions of the `add` and not in others (`scripts/probes/fusion-packed.py`, `f16-loop`);
+the model has a choice for each. -/
 def genMulHalf (pool : Pool) : Gen (List Stmt) := do
   let t ← pick [f16, f16x2, bf16, bf16x2]
-  let fits := pool.places.filter fun p => t.accepts p.type && !isComponent p
+  let fits := pool.places.filter fun p => t.accepts p.type
   if fits.isEmpty then return [← genMov pool]
   let dst ← pick fits
   let brain := t == bf16 || t == bf16x2
   let rn ← chance 1 2
-  let ftz ← if brain then pure false else chance 1 3
-  let sat ← if brain then pure false else chance 1 4
+  let ftz ← if brain then pure false else chance 1 2
+  let sat ← if brain || isComponent dst then pure false else chance 1 2
   let mods := (if rn then ["rn"] else []) ++ (if ftz then ["ftz"] else []) ++
     (if sat then ["sat"] else []) ++ [typeName t]
-  return [ins "mul" mods [dst.atom, (← pick fits).atom, (← pick fits).atom] (← genGuard pool dst)]
+  let a ← pick fits
+  let b ← if ← chance 1 6 then pure a else pick fits
+  return [ins "mul" mods [dst.atom, a.atom, b.atom] (← genGuard pool dst)]
 
 /-- A half-precision `mul` and `add` without `.rn`, of one type: what an assembler may
 fuse, in both elements of a packed type. Sometimes the product goes through a `mov`,

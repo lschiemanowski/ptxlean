@@ -3,12 +3,12 @@ module
 meta import PTXLean.Core
 meta import PTXLean.Instructions
 meta import Tests.Core.FloatVectors
-meta import Tests.Instructions.MulHalfVectors
+meta import Tests.Instructions.MulHalfTable
 
 /-!
 # Half-precision `mul` against the GPU
 
-Every result in `Tests/Instructions/MulHalfVectors.lean` was computed by an RTX 5090, with
+Every result in `Tests/Instructions/MulHalfTable.lean` was computed by an RTX 5090, with
 the module assembled by `ptxas -O0` and the operands loaded from memory. Here
 `MulHalf.values` is run on the same operands and must give the same bits in every
 element; an element that is a NaN only has to be some NaN.
@@ -27,7 +27,7 @@ The check is run by the evaluator (`#guard`), not proved in the kernel, as in
 
 namespace PTX.Tests.MulHalfGpu
 
-open PTX PTX.Instructions PTX.Tests.FloatVectors PTX.Tests.MulHalfVectors
+open PTX PTX.Instructions PTX.Tests.FloatVectors PTX.Tests.MulHalfTable
 
 meta section
 

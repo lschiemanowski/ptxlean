@@ -98,6 +98,7 @@ import Tests.Instructions.RcpResults
 import Tests.Instructions.Mul
 import Tests.Instructions.MulFloatVectors
 import Tests.Instructions.MulHalf
+import Tests.Instructions.MulHalfTable
 import Tests.Instructions.MulHalfVectors
 import Tests.Instructions.MulHalfGpu
 import Tests.Instructions.Ld
