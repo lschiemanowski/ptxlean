@@ -23,12 +23,12 @@ window of the specified state space."
 | Form | | Checked |
 |---|---|---|
 | `cvta.space.u64 p, a`, `a` a 64-bit register or a component of one, of an integer or bit type, for each space and spelling but `.param` and `.param::entry` | defined: the generic address of the address `a` of the space (`toGeneric`) | the device: the probe, for every such space and spelling; random programs, for every such space and spelling, and under a guard |
-| `cvta.space.u64 p, var` and `p, var+imm`, `var` of that space, `imm` any integer, added modulo `2^64`, for each space and spelling but `.param` and `.param::entry` | defined: the same, of the address of `var` plus `imm` | the device: the probe, for every such space and spelling, with an offset inside the variable, a negative one and one just past it; random programs, with offsets inside the variable |
-| `cvta.param.u64 p, var` and `p, var+imm`, `cvta.param::entry` the same, `var` a kernel parameter and `0 ≤ imm` less than the bytes of its first element (`Ctx.elems`) | defined: the generic address of the parameter plus `imm` | the device: the probe, `pbuf` and `pbuf+4`, by both names; random programs, `pbuf` by both names |
+| `cvta.space.u64 p, var` and `p, var+imm`, `var` of that space, `imm` any integer, added modulo `2^64`, for each space and spelling but `.param` and `.param::entry` | defined: the same, of the address of `var` plus `imm` | the device: the probe, for every such space and spelling, with an offset inside the variable, a negative one and one just past it, but for `.const` (`c+16`, `c+8`, `c+64`: `c` is at the start of the constant bank, and `c+-8` is only observed); random programs, with offsets inside the variable |
+| `cvta.param.u64 p, var` and `p, var+imm`, `cvta.param::entry` the same, `var` a kernel parameter and `0 ≤ imm` less than the bytes of its first element (`Ctx.elems`) | defined: the generic address of the parameter plus `imm` | the device: the probe, `pbuf`, `pbuf+4` and `pbuf+7`, by both names; random programs, `pbuf` and `pbuf+k` by both names, each followed by a load through the result |
+| `cvta.param.u64 p, a` and `cvta.to.param.u64 p, a`, the same with `::entry`, `a` a register, where the address of parameter memory (`a`, or what `cvta.to.param` gives) is in the first element of a kernel parameter of the kernel (`inParam`) | defined: `toGeneric` and `fromGeneric` | the device: the probe, the round trip through a register by both names; random programs, the same, with a load through the result |
 | `cvta.to.space.u64 p, a`, for each space and spelling but `.param` and `.param::entry` | defined: the address in the space of the generic address `a` (`fromGeneric`) | the device: the probe, for every such space and spelling; random programs, for every such space and spelling |
-| `cvta.param.u64 p, a`, `cvta.to.param.u64 p, a` and the same with `::entry`, `a` a register | **refused** (`unsupported`): whether `a` is a kernel parameter address, which the section asks, a program cannot tell (below) | the device: the probe, `cvta.to.param` and `ld.param` through its result, by both names, on the device only; what the device gives for other addresses of the window, as an observation |
-| `cvta.param.u64 p, var+imm` with `imm` negative or beyond the first element of `var` | **refused** (`unsupported`): the same | the probe records what the device gives for `pbuf+8` and `pbuf+-1` |
-| a generic address outside the window of the space for `cvta.to`; for `.shared` and `.shared::cta` an address not of the CTA's own shared memory, for `.shared::cluster` one not of its cluster's; for `.param` an address that is not a kernel parameter address | **undefined behaviour**, as the section says | the probe records what the device gives, as an observation |
+| the same register forms with an address in the window of the kernel parameters but in the first element of none; `cvta.param.u64 p, var+imm` with `imm` negative or beyond the first element of `var` | **refused** (`unsupported`): the address may be one that is no kernel parameter's, which the section makes undefined, or one in a later element of an array parameter, and a program cannot tell which (below) | the probe records what the device gives for `pbuf+8`, `pbuf+-1` and the address of `pbuf` plus 256, by both names |
+| a generic address outside the window of the space for `cvta.to`; for `.shared` and `.shared::cta` an address not of the CTA's own shared memory, for `.shared::cluster` one not of its cluster's; for `.param` an address outside the window of the kernel parameters, or a variable that is not a kernel parameter | **undefined behaviour**, as the section says | the probe records what the device gives, as an observation |
 | `cvta.const.u64` and `cvta.local.u64` of an address outside the window of the space | **refused** (`unsupported`): the section does not say what its generic address is, and the device does not cut it to the width of the space as it does for `.shared` | the probe records what the device gives |
 | `cvta.const` and `cvta.to.const` in a module with a kernel parameter `.ptr.const`; a variable of an opaque type as the source | **invalid**, a rule of the module (below) | `ptxas` |
 | `cvta.space.u32`, `cvta.to.space.u32` in a module with `.address_size 64` | **invalid**, following `ptxas` (below) | `ptxas` |
@@ -61,16 +61,23 @@ instruction that names a state space cuts the address to the width of the space 
 parameter address, otherwise behavior is undefined." The window of the kernel parameters
 in the core can be larger than the bytes the parameters take (`Launch.paramsOk` asks only
 that each lies in it), and no effect gives a program where the parameters are: `Ctx` has
-the windows and the bytes of one element of each variable (`elems`), `Eff.addrOf` the
-offset of a parameter it names. So a program can show an address to be a kernel parameter
-address only as a parameter it names plus an offset inside the parameter's first element;
-those are converted, and every other `.param` conversion is refused, an address in a
-register in both directions and `var+imm` with another offset. Defining the whole window
-would define what the section calls undefined. On the device the window is linear
+the windows and, for each variable the instruction can name, the bytes of one element
+(`elems`), and `Eff.addrOf` gives the offset of a kernel parameter in parameter memory. So
+a program can show an address of parameter memory to be a kernel parameter address when
+it lies in the first element of a kernel parameter (`inParam`, which asks `addrOf` for each
+`.param` variable of `elems`): for `cvta.param` of a register the address in the register,
+for `cvta.to.param` the address it converts the generic address to, and for `var+imm` the
+parameter plus the offset. Those are converted. Outside the window of the kernel
+parameters the address is none of a parameter, and the behaviour is undefined. In the
+window but outside the first element of every kernel parameter it may be an address that
+is no kernel parameter's, which the section makes undefined, or one in a later element of
+an array parameter, and a program cannot tell which: such a conversion is refused
+(`unsupported`). Defining the whole window would define what the section calls undefined. On the device the window is linear
 (`pbuf+8` is 8 after `pbuf`, the address of `pbuf` plus 256 converts to 256 after its
 generic address, both ways) and `pbuf+-1` is `2^32 - 1` after `pbuf`, the offset cut to 32
 bits; the probe records it as an observation. A core that gave a program the placements of
-the kernel's parameters would bring back the register forms and the rest of the offsets.
+the kernel's parameters with their whole size would bring back the later elements of array
+parameters.
 
 **The shared memory of a cluster.** `.shared` and `.shared::cta` are the shared memory of
 the CTA that executes the instruction: of the shared window only its own slice, as
@@ -136,7 +143,11 @@ follows `ptxas` where it is narrower: `cvta.to.const` is invalid there as well. 
 source of `cvta`: 5.3 limits their use to the texture and surface instructions, the query
 instructions and `mov` to take a pointer; `ptxas` takes it (`STRICTER`). The decoder does
 not see the declarations, so these are rules of the module (`moduleError`), which
-`Instructions.checkModule` applies: the instruction is invalid.
+`Instructions.checkModule` applies: the instruction is invalid. The order is that of the
+layer: a module is decoded first and the check of the whole module comes after, so a
+module that does not decode is never asked these rules. In a module with
+`.address_size 32` and a `.ptr.const` kernel parameter, `cvta.const.u32 %r, c` is refused
+as 32-bit addressing (`unsupported`, not defined), not called invalid by the rule.
 
 Checked: the decoder against `ptxas` (`scripts/sweep.py`, and the cases of
 `scripts/probes/instructions.sh`, each with an example in `Tests/Instructions/Cvta.lean`);
@@ -148,12 +159,17 @@ in a register the random programs do not compare, since the model and the device
 their memory elsewhere: what they compare is the bytes. They have no component of a
 vector register as an operand of `cvta` (their vector register is `.v4 .b32`): that the
 probe runs. The round trip and the accesses through a converted address are also the
-laws at the end of this file: `cvta.to.space` after `cvta.space` gives the address back
-wherever `cvta.space` gives a result, except for `.global` of an address in the window of
-another space (`cvta.global` of the base of the constant window gives it unchanged, and
-`cvta.to.global` of that is undefined), so `fromGeneric_toGeneric` asks for a global
-address to be in global memory (`Windows.inSpace .global`); `cvta.space` after
-`cvta.to.space` gives the generic address back wherever `cvta.to.space` gives a result.
+laws at the end of this file, which are about the two conversions `toGeneric` and
+`fromGeneric`, not about the instructions where one of them refuses.
+`fromGeneric_toGeneric`: the conversion back after `toGeneric` gives the address back
+wherever `toGeneric` gives one, for `.global` only of an address in global memory
+(`Windows.inSpace .global`): `cvta.global` of the base of the constant window gives it
+unchanged, and `cvta.to.global` of that is undefined. `toGeneric_fromGeneric`: `toGeneric`
+after `fromGeneric` gives the generic address back wherever `fromGeneric` gives a result.
+For the instructions the same holds where both convert: for `.param` from a register only
+for an address of parameter memory in the first element of a kernel parameter (`inParam`);
+there `cvta.to.param` after `cvta.param`, and `cvta.param` after `cvta.to.param`, give the
+address back; elsewhere in the window of the kernel parameters both are refused.
 -/
 
 @[expose] public section
@@ -370,19 +386,33 @@ def moduleError {F : Type} (get : F → Option Form) (m : LModule F) :
 
 /-! ## The program -/
 
+/-- Why a `.param` conversion is not defined where the address is not in the first element
+of a kernel parameter: the section makes an address that is no kernel parameter's
+undefined, and a program cannot tell such an address from one in a later element of an
+array parameter (`Ctx.elems` gives the bytes of one element). -/
+def paramReason : String :=
+  "cvta.param: an address outside the first element of every kernel parameter, which a program cannot tell from one in a later element of an array parameter"
+
+/-- **Whether an address of parameter memory is in the first element of a kernel
+parameter** of the kernel: of the variables the instruction can name (`Ctx.elems`), each
+`.param` variable of the function whose address is in parameter memory (`Eff.addrOf`; a
+`.param` variable of a device function, or one a kernel declares in its body, is in its
+frame), with the bytes of its first element. -/
+def inParam : List (VarRef × Nat) → Nat → Prog Eff Bool
+  | [], _ => Prog.pure false
+  | (v, n) :: rest, x =>
+    if v.scope == .function && v.space == .param then
+      (Sem.addrOf v).bind fun r =>
+        if r.1 == .param && r.2 ≤ x && x < r.2 + n then Prog.pure true else inParam rest x
+    else inParam rest x
+
 /-- The address the source stands for: the value of the register, or the address of the
 variable plus the offset. The variable of `.param` must be a kernel parameter, which is in
-parameter memory; otherwise the behaviour is undefined. For `.param` only what a program
-can show to be a kernel parameter address is converted: a kernel parameter plus an offset
-inside its first element (`Ctx.elems`); an address in a register, and an offset beyond, are
-not defined. -/
+parameter memory; otherwise the behaviour is undefined. For `.param` with a variable only
+an offset inside the parameter's first element is taken (`Ctx.elems`); see `inParam`. -/
 def source (f : Form) : Prog Eff Nat :=
   match f.src with
-  | .reg a     =>
-    if f.space == .param then
-      Sem.unsupported
-        "cvta.param, cvta.to.param: an address in a register, which a program cannot tell is a kernel parameter address"
-    else (Sem.read .u64 a).bind fun x => Prog.pure x.toNat
+  | .reg a     => (Sem.read .u64 a).bind fun x => Prog.pure x.toNat
   | .var v off =>
     (Sem.addrOf v).bind fun r =>
       if r.1 != f.space.state then
@@ -392,8 +422,7 @@ def source (f : Form) : Prog Eff Nat :=
       else if f.space == .param then
         Sem.ctx.bind fun c =>
           if off.toNat < ((c.elems.lookup v).getD 0) then Prog.pure (r.2 + off.toNat)
-          else Sem.unsupported
-            "cvta.param: an offset beyond the first element of the parameter, which a program cannot tell is a kernel parameter address"
+          else Sem.unsupported paramReason
       else Prog.pure ((r.2 + off.toNat) % 2 ^ 64)
 
 /-- The rank of the CTA in its cluster, for `.shared`, and the number of CTAs of the
@@ -414,12 +443,23 @@ def refuse (f : Form) : Prog Eff Control :=
     Sem.undefined (.violated "cvta.param: an address that is not a kernel parameter address")
   else Sem.unsupported "cvta: an address outside the window of the state space"
 
-/-- Convert the address and write it. -/
+/-- Whether the address of parameter memory `x` may be converted: for `.param` from a
+register, only in the first element of a kernel parameter (`inParam`). -/
+def admits (f : Form) (c : Ctx) (x : Nat) : Prog Eff Bool :=
+  match f.space, f.src with
+  | .param, .reg _ => inParam c.elems x
+  | _, _           => Prog.pure true
+
+/-- Convert the address and write it. For `.param` from a register the address of
+parameter memory is tested: the source of `cvta.param`, the result of `cvta.to.param`. -/
 def exec (f : Form) : Prog Eff Control :=
   (source f).bind fun x => Sem.ctx.bind fun c => (place f.space).bind fun rn =>
     match (if f.back then fromGeneric c.windows f.space rn.1 rn.2 x
            else toGeneric c.windows f.space rn.1 rn.2 x) with
-    | some y => (Sem.write .u64 f.dst (BitVec.ofNat 64 y)).bind fun _ => Prog.pure Control.next
+    | some y =>
+      (admits f c (if f.back then y else x)).bind fun ok =>
+        if ok then (Sem.write .u64 f.dst (BitVec.ofNat 64 y)).bind fun _ => Prog.pure Control.next
+        else Sem.unsupported paramReason
     | none   => refuse f
 
 /-! ## Laws

@@ -653,6 +653,8 @@ example : run (spaceKernel "shared::cluster" "s" "shared" (some sValue) [16, -8,
 
 ```
 cvta.NAME.u64 %a, pbuf
+cvta.to.NAME.u64 %o, %a
+cvta.NAME.u64 %b, %o
 ld.param.u64 %x, [pbuf]
 ld.u64 %y, [%a]
 cvta.to.global.u64 %t, %a           // the parameter window is in the global one
@@ -662,54 +664,66 @@ cvta.NAME.u64 %c2, pbuf+7
 ```
 
 For `.param` the model converts only what a program can show to be a kernel parameter
-address: `pbuf`, and `pbuf+imm` inside its 8 bytes. The probe also runs the round trip
-through a register and loads with `ld.param` through the address `cvta.to.param` gives, in
+address: an address in the first element of a kernel parameter (`Cvta.inParam`), here in
+the 8 bytes of `pbuf`. The probe also loads with `ld.param` through the address
+`cvta.to.param` gives, which the model does not define (`ld.param` through a register), in
 a kernel of the device alone. -/
 
 def paramKernel (name : String) : List Stmt :=
-  [cvta [name, "u64"] (r "%a") (r "pbuf"),
+  [cvta [name, "u64"] (r "%a") (r "pbuf"), cvta ["to", name, "u64"] (r "%o") (r "%a"),
+   cvta [name, "u64"] (r "%b") (r "%o"),
    ins "ld" ["param", "u64"] [r "%x", mem "pbuf"], ins "ld" ["u64"] [r "%y", mem "%a"],
    cvta ["to", "global", "u64"] (r "%t") (r "%a"), ins "ld" ["global", "u64"] [r "%u", mem "%t"],
    cvta [name, "u64"] (r "%c1") (off "pbuf" 4), cvta [name, "u64"] (r "%c2") (off "pbuf" 7)] ++
-  outs ["%a", "%x", "%y", "%t", "%u", "%c1", "%c2", "%buf"]
+  outs ["%a", "%o", "%b", "%x", "%y", "%t", "%u", "%c1", "%c2", "%buf"]
 
 def paramResults : List Nat :=
-  [0x40000, bufferAt, bufferAt, 0x40000, bufferAt, 0x40004, 0x40007, bufferAt]
+  [0x40000, 0, 0x40000, bufferAt, bufferAt, 0x40000, bufferAt, 0x40004, 0x40007, bufferAt]
 
 -- `model: param`
-example : run (paramKernel "param") 8 = some (.inr [paramResults]) := by decide +kernel
+example : run (paramKernel "param") 10 = some (.inr [paramResults]) := by decide +kernel
 -- `model: param::entry`
-example : run (paramKernel "param::entry") 8 = some (.inr [paramResults]) := by decide +kernel
+example : run (paramKernel "param::entry") 10 = some (.inr [paramResults]) := by decide +kernel
 
-/-! What a program cannot show to be a kernel parameter address is not defined for
-`.param`: an address in a register, in both directions, also the one `cvta.param` gave,
-and `pbuf+imm` outside `pbuf` (`observed: beyond the parameters`). -/
+/-! From a register, inside `pbuf` in both directions (`cvta.to.param` of the generic
+address of `pbuf+7` is 7); outside the window of the kernel parameters undefined; in the
+window but outside the first element of every kernel parameter not defined, since a program
+cannot tell such an address from one in a later element of an array parameter; the same
+for `pbuf+imm` with another offset (`observed: beyond the parameters`). -/
 
-def paramRegister : Stop :=
+def paramOutside : Stop :=
   .failed (.unsupported
-    "cvta.param, cvta.to.param: an address in a register, which a program cannot tell is a kernel parameter address")
+    "cvta.param: an address outside the first element of every kernel parameter, which a program cannot tell from one in a later element of an array parameter")
 
-def paramOffset : Stop :=
-  .failed (.unsupported
-    "cvta.param: an offset beyond the first element of the parameter, which a program cannot tell is a kernel parameter address")
+def notParam : Stop :=
+  .failed (.undefined (.violated "cvta.param: an address that is not a kernel parameter address"))
 
-example : stops [cvta ["param", "u64"] (r "%a") (r "pbuf"),
-    cvta ["to", "param", "u64"] (r "%o") (r "%a")] = some paramRegister := by decide +kernel
+example : run ([cvta ["param", "u64"] (r "%a") (off "pbuf" 7),
+    cvta ["to", "param", "u64"] (r "%o") (r "%a"), ins "mov" ["u64"] [r "%t", n 3],
+    cvta ["param::entry", "u64"] (r "%b") (r "%t")] ++ outs ["%o", "%b"]) 2 =
+    some (.inr [[7, 0x40003]]) := by decide +kernel
+-- the address 8, just past `pbuf`, both ways
+example : stops [ins "mov" ["u64"] [r "%t", n 8], cvta ["param", "u64"] (r "%a") (r "%t")] =
+    some paramOutside := by decide +kernel
+example : stops [ins "mov" ["u64"] [r "%t", n 8],
+    cvta ["param::entry", "u64"] (r "%a") (r "%t")] = some paramOutside := by decide +kernel
+example : stops [cvta ["param", "u64"] (r "%a") (r "pbuf"), ins "add" ["u64"] [r "%a", r "%a", n 8],
+    cvta ["to", "param", "u64"] (r "%o") (r "%a")] = some paramOutside := by decide +kernel
 example : stops [cvta ["param::entry", "u64"] (r "%a") (r "pbuf"),
-    cvta ["to", "param::entry", "u64"] (r "%o") (r "%a")] = some paramRegister := by
+    ins "add" ["u64"] [r "%a", r "%a", n 256],
+    cvta ["to", "param::entry", "u64"] (r "%o") (r "%a")] = some paramOutside := by
   decide +kernel
-example : stops [cvta ["param", "u64"] (r "%a") (r "%buf")] = some paramRegister := by
+-- the pointer the host passed is outside the window of the kernel parameters
+example : stops [cvta ["param", "u64"] (r "%a") (r "%buf")] = some notParam := by
   decide +kernel
-example : stops [cvta ["param::entry", "u64"] (r "%a") (r "%buf")] = some paramRegister := by
+example : stops [cvta ["param", "u64"] (r "%c1") (off "pbuf" 8)] = some paramOutside := by
   decide +kernel
-example : stops [cvta ["param", "u64"] (r "%c1") (off "pbuf" 8)] = some paramOffset := by
+example : stops [cvta ["param::entry", "u64"] (r "%c1") (off "pbuf" 8)] = some paramOutside := by
   decide +kernel
-example : stops [cvta ["param::entry", "u64"] (r "%c1") (off "pbuf" 8)] = some paramOffset := by
-  decide +kernel
-example : stops [cvta ["param", "u64"] (r "%c2") (off "pbuf" (-1))] = some paramOffset := by
+example : stops [cvta ["param", "u64"] (r "%c2") (off "pbuf" (-1))] = some paramOutside := by
   decide +kernel
 example : stops [cvta ["param::entry", "u64"] (r "%c2") (off "pbuf" (-1))] =
-    some paramOffset := by decide +kernel
+    some paramOutside := by decide +kernel
 
 /-! #### The pointer the host passed, the frame, guards and components
 
@@ -853,8 +867,8 @@ example : stops [cvta ["shared", "u64"] (r "%a") (r "s"),
 -- `cvta.to.const` of a local generic address
 example : stops [cvta ["local", "u64"] (r "%c2") (r "l"),
     cvta ["to", "const", "u64"] (r "%x") (r "%c2")] = some undefinedTo := by decide +kernel
--- `cvta.to.param` of a global address: from a register, not defined for `.param`
-example : stops [cvta ["to", "param", "u64"] (r "%y") (r "%buf")] = some paramRegister := by
+-- `cvta.to.param` of a global address
+example : stops [cvta ["to", "param", "u64"] (r "%y") (r "%buf")] = some undefinedTo := by
   decide +kernel
 
 /-- `observed: beyond the window`: an address of the space plus `2^32`. -/
@@ -871,7 +885,7 @@ example : stops (beyond "local" "l") =
 example : stops (beyond "shared" "s") =
     some (.failed (.undefined (.violated "cvta.shared: an address that does not belong to the space"))) := by
   decide +kernel
-example : stops (beyond "param" "pbuf") = some paramRegister := by decide +kernel
+example : stops (beyond "param" "pbuf") = some notParam := by decide +kernel
 /-! `observed: offsets beyond 32 bits`: for `.global` the offset is added in 64 bits, as on
 the device; for the other spaces the sum is outside the window, where the model gives no
 result (the device cuts the offset to 32 bits). -/
@@ -889,7 +903,7 @@ example : stops [cvta ["local", "u64"] (r "%b") (off "l" 4294967296)] =
 example : stops [cvta ["shared", "u64"] (r "%b") (off "s" 4294967296)] =
     some (.failed (.undefined (.violated "cvta.shared: an address that does not belong to the space"))) := by
   decide +kernel
-example : stops [cvta ["param", "u64"] (r "%b") (off "pbuf" 4294967296)] = some paramOffset := by
+example : stops [cvta ["param", "u64"] (r "%b") (off "pbuf" 4294967296)] = some paramOutside := by
   decide +kernel
 
 -- `c+-8`, before the constant bank

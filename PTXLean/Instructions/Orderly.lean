@@ -232,8 +232,15 @@ theorem calm_shr : ∀ f, Calm (Shr.exec f) := by
 theorem calm_cvt : ∀ f, Calm (Cvt.exec f) := by
   intro f; unfold Cvt.exec; calm
 
+theorem calm_cvta_inParam : ∀ l x, Calm (Cvta.inParam l x) := by
+  intro l x
+  induction l with
+  | nil => unfold Cvta.inParam; calm
+  | cons e rest ih => obtain ⟨v, n⟩ := e; unfold Cvta.inParam; calm <;> exact ih
+
 theorem calm_cvta : ∀ f, Calm (Cvta.exec f) := by
-  intro f; unfold Cvta.exec Cvta.source Cvta.place Cvta.refuse; calm
+  intro f; unfold Cvta.exec Cvta.source Cvta.place Cvta.refuse Cvta.admits; calm
+  all_goals exact calm_cvta_inParam _ _
 
 theorem calm_szext : ∀ f, Calm (Szext.exec f) := by
   intro f; unfold Szext.exec; calm

@@ -1729,18 +1729,30 @@ def genCvta (pool : Pool) : Gen (List Stmt) := do
   let cv := Atom.ident "%cv"
   let cvs := Atom.ident "%cvs"
   if ← chance 1 6 then
-    -- The kernel parameter: its generic address, and the pointer loaded through it. Only
-    -- `pbuf` and `pbuf+k` inside its 8 bytes are defined (a register is not: the model
-    -- cannot tell it is a kernel parameter address); the parameter window is global.
+    -- The kernel parameter: its generic address, and the pointer loaded through it. For
+    -- `.param` only an address in `pbuf` is defined (the model cannot tell another of the
+    -- window from one of a later element of an array parameter). Each converted address is
+    -- the one the pointer is loaded through, so that a wrong one shows in what is read:
+    -- `pbuf+k` and back by `k`; the round trip through `cvta.to.param`; or the global
+    -- address, since the parameter window is global.
     let name ← pick ["param", "param::entry"]
     let first := op "cvta" [name, "u64"] [.atom cv, .atom (.ident "pbuf")]
-    let back : List Stmt ← if ← chance 1 2 then
-        pure [op "cvta" [name, "u64"] [.atom cvs, .atom (plus "pbuf" (1 + (← rand 7)))]
-               (← genAnyGuard pool)]
-      else pure [op "cvta" ["to", "global", "u64"] [.atom cvs, .atom cv]]
-    let load := op "ld" ["u64"] [.atom (.ident "%cvb"), .brackets [.atom cv]]
+    let way ← rand 3
+    let body : List Stmt ←
+      if way == 0 then do
+        let k := 1 + (← rand 7)
+        pure [op "cvta" [name, "u64"] [.atom cvs, .atom (plus "pbuf" k)],
+              op "sub" ["u64"] [.atom cvs, .atom cvs, .atom (.imm (.int k))],
+              op "ld" ["u64"] [.atom (.ident "%cvb"), .brackets [.atom cvs]]]
+      else if way == 1 then do
+        pure [op "cvta" ["to", name, "u64"] [.atom cvs, .atom cv],
+              op "cvta" [name, "u64"] [.atom cv, .atom cvs] (← genAnyGuard pool),
+              op "ld" ["u64"] [.atom (.ident "%cvb"), .brackets [.atom cv]]]
+      else
+        pure [op "cvta" ["to", "global", "u64"] [.atom cvs, .atom cv],
+              op "ld" ["global", "u64"] [.atom (.ident "%cvb"), .brackets [.atom cvs]]]
     let space ← pick [["global"], []]
-    return [first] ++ back ++ [load, ← cvtaAccess pool space "%cvb" 0 true]
+    return [first] ++ body ++ [← cvtaAccess pool space "%cvb" 0 true]
   -- The shared array twice: it has three ways of naming its space.
   let (var, names, space, writable) ← pick (cvtaAreas ++ cvtaAreas.filter (·.1 == "s"))
   let name ← pick names

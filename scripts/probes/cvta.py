@@ -21,7 +21,8 @@ relations between addresses, and the bytes read through them, never an address i
 * *offsets*: the generic address of `var+imm` is that of `var` plus `imm`, for an offset
   inside the variable, a negative one and one just past it; for the kernel parameter
   `pbuf` (8 bytes) only offsets inside it, 4 and 7, since the model converts for `.param`
-  only what a program can show to be a kernel parameter address;
+  only what a program can show to be a kernel parameter address, one in the first element
+  of a kernel parameter;
 * *global memory*: "an address that does not fall within [the windows] maps to global
   memory" (6.4.1.1), so a global address is its generic address: `cvta.to.global` of the
   pointer the host passed is that pointer, and a load through it reads the host's bytes;
@@ -37,7 +38,7 @@ relations between addresses, and the bytes read through them, never an address i
 within the address window of the specified state space"; with `.shared`, an address that
 does not belong to the space of the sub-qualifier; with `.param`, an address that is not
 a kernel parameter address, which the model also refuses where a program cannot tell:
-from a register, or `pbuf+imm` outside `pbuf`), offsets beyond 32 bits (`ptxas` takes them;
+an address of the parameter window outside `pbuf`, from a register or as `pbuf+imm`), offsets beyond 32 bits (`ptxas` takes them;
 for `.global` the device adds all 64 bits, for the other spaces it cuts the offset to 32
 bits, and the model has no result there, the sum being outside the window), and a guarded
 write to a component of a vector register
@@ -145,21 +146,22 @@ def space_check(var):
 
 
 def param_kernel(name):
-    """The kernel parameter `pbuf`, which holds the address of the host buffer. The model
-    converts only what a program can show to be a kernel parameter address: `pbuf` and
-    `pbuf+imm` inside its 8 bytes; the round trip through a register is in the kernel of
-    the device alone (`device: mov and cvta.to`)."""
-    return (f" cvta.{name}.u64 %a, pbuf;\n"
+    """The kernel parameter `pbuf`, which holds the address of the host buffer. For `.param`
+    the model converts only what a program can show to be a kernel parameter address, an
+    address in the first element of a kernel parameter: here in the 8 bytes of `pbuf`."""
+    return (f" cvta.{name}.u64 %a, pbuf;\n cvta.to.{name}.u64 %o, %a;\n"
+            f" cvta.{name}.u64 %b, %o;\n"
             f" ld.param.u64 %x, [pbuf];\n ld.u64 %y, [%a];\n"
             f" cvta.to.global.u64 %t, %a;\n ld.global.u64 %u, [%t];\n"
             f" cvta.{name}.u64 %c1, pbuf+4;\n cvta.{name}.u64 %c2, pbuf+7;\n" +
             "".join(out(i, r) for i, r in enumerate(
-                ["%a", "%x", "%y", "%t", "%u", "%c1", "%c2", "%buf"])))
+                ["%a", "%o", "%b", "%x", "%y", "%t", "%u", "%c1", "%c2", "%buf"])))
 
 
 def param_check(v):
-    a, x, y, t, u, c1, c2, buf = v[:8]
-    return [("ld.param reads the pointer the host passed", x == buf),
+    a, o, b, x, y, t, u, c1, c2, buf = v[:10]
+    return [("cvta.param of what cvta.to.param gives is the generic address again", b == a),
+            ("ld.param reads the pointer the host passed", x == buf),
             ("a load through the generic address reads the same", y == x),
             ("the parameter window is in the global one: cvta.to.global keeps the address", t == a),
             ("and ld.global through it reads the parameter", u == x),
@@ -205,9 +207,8 @@ MOVS = "".join(f" cvta.{n}.u64 %a, {v};\n cvta.to.{n}.u64 %o, %a;\n mov.u64 %m, 
 MOVS += " mov.u64 %o, l;\n cvta.local.u64 %a, %o;\n cvta.local.u64 %b, l;\n" + out(10, "%a") + out(11, "%b")
 # `ld.param` through a register, which the model does not define, at the address
 # `cvta.to.param` gives.
-# The same for `.param::entry`, and the round trip through a register, which the model
-# does not define for `.param` (it cannot tell that the register holds a kernel parameter
-# address).
+# The same for `.param::entry`, and the round trip through a register with a load through
+# its result.
 MOVS += (" cvta.param.u64 %a, pbuf;\n cvta.to.param.u64 %o, %a;\n ld.param.u64 %z, [%o];\n"
          " ld.param.u64 %x, [pbuf];\n" + out(12, "%z") + out(13, "%x"))
 MOVS += (" cvta.param::entry.u64 %a, pbuf;\n cvta.to.param::entry.u64 %o, %a;\n ld.param::entry.u64 %z, [%o];\n"
