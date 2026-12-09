@@ -1,0 +1,64 @@
+# `cvt` (9.7.10.24), closing in part: the first two lines of the syntax, with the integer
+# types (the pilot, unchanged) and with `.bf16`, `.f16`, `.f32`, `.f64`. The lines from the
+# third on (`.f16x2`, `.bf16x2`, `.tf32`, `.rs`, `.relu`, `.satfinite`, `.pzo`, the 8-, 6- and
+# 4-bit formats, `.ue8m0x2`, `.s2f6x2`, `.ue5m3x2`, `.scaled`) are left for a later unit and
+# refused by name. It adds nothing to what the floating-point group shares.
+# scripts/probes/cvt.py is the pilot's probe of the conversions between integer types.
+definition = PTXLean/Instructions/Cvt.lean
+tests      = Tests/Instructions/Cvt.lean Tests/Instructions/CvtToIntVectors.lean
+tests      = Tests/Instructions/CvtFromIntVectors.lean Tests/Instructions/CvtFloatVectors.lean
+probes     = scripts/probes/cvt.py scripts/probes/cvt-float.py
+vectors    = scripts/probes/cvt-float-vectors.py
+# The instruction, and then each kind of form the header of Cvt.lean says the random programs
+# have (`genCvt`: between integer types, and with a floating-point type as often).
+fuzz = ^\s*(@!?\S+ )?cvt\.
+# Between two integer types: with .sat, a special register as the source, a constant.
+fuzz = ^\s*(@!?\S+ )?cvt\.(\S+\.)?sat(\.\S+)?\.[us](8|16|32|64)\.[us](8|16|32|64)\s
+fuzz = ^\s*(@!?\S+ )?cvt\.\S*[us](8|16|32|64)\.[us](8|16|32|64) %\S+, %(tid|ntid|ctaid|nctaid|laneid|lanemask|cluster|dynamic)
+# A floating-point number to an integer, an integer to a floating-point number, and between
+# floating-point types: a widening or the same type without rounding, a narrowing or between
+# .f16 and .bf16 with .frnd, to an integer in the same type with .irnd.
+fuzz = ^\s*(@!?\S+ )?cvt\.r[nzmp]i\.(ftz\.)?(sat\.)?[us](8|16|32|64)\.(bf16|f16|f32|f64)\s
+fuzz = ^\s*(@!?\S+ )?cvt\.r[nzmp]\.(ftz\.)?(sat\.)?(bf16|f16|f32|f64)\.[us](8|16|32|64)\s
+fuzz = ^\s*(@!?\S+ )?cvt\.(ftz\.)?(sat\.)?(f32\.(bf16|f16)|f64\.(bf16|f16|f32))
+fuzz = ^\s*(@!?\S+ )?cvt\.r[nzmp]\.(ftz\.)?(sat\.)?(bf16\.(f16|f32|f64)|f16\.(bf16|f32|f64)|f32\.f64)\s
+fuzz = ^\s*(@!?\S+ )?cvt\.(ftz\.)?(sat\.)?(bf16\.bf16|f16\.f16|f32\.f32|f64\.f64)\s
+fuzz = ^\s*(@!?\S+ )?cvt\.r[nzmp]i\.(ftz\.)?(sat\.)?(bf16\.bf16|f16\.f16|f32\.f32|f64\.f64)\s
+# Each floating-point type as destination and as source.
+fuzz = ^\s*(@!?\S+ )?cvt\.\S*\.bf16\.\S+\s
+fuzz = ^\s*(@!?\S+ )?cvt\.\S*\.(u8|u16|u32|u64|s8|s16|s32|s64|f16|f32|f64)\.bf16
+fuzz = ^\s*(@!?\S+ )?cvt\.\S*\.f16\.(u8|u16|u32|u64|s8|s16|s32|s64|bf16|f16|f32|f64)\s
+fuzz = ^\s*(@!?\S+ )?cvt\.\S*\.(u8|u16|u32|u64|s8|s16|s32|s64|bf16|f16|f32|f64)\.f16
+fuzz = ^\s*(@!?\S+ )?cvt\.\S*\.f32\.(u8|u16|u32|u64|s8|s16|s32|s64|bf16|f16|f32|f64)\s
+fuzz = ^\s*(@!?\S+ )?cvt\.\S*\.(u8|u16|u32|u64|s8|s16|s32|s64|bf16|f16|f32|f64)\.f32
+fuzz = ^\s*(@!?\S+ )?cvt\.\S*\.f64\.(u8|u16|u32|u64|s8|s16|s32|s64|bf16|f16|f32|f64)\s
+fuzz = ^\s*(@!?\S+ )?cvt\.\S*\.(u8|u16|u32|u64|s8|s16|s32|s64|bf16|f16|f32)\.f64
+# Each rounding modifier, with a floating-point type.
+fuzz = ^\s*(@!?\S+ )?cvt\.rn\.
+fuzz = ^\s*(@!?\S+ )?cvt\.rz\.
+fuzz = ^\s*(@!?\S+ )?cvt\.rm\.
+fuzz = ^\s*(@!?\S+ )?cvt\.rp\.
+fuzz = ^\s*(@!?\S+ )?cvt\.rni\.
+fuzz = ^\s*(@!?\S+ )?cvt\.rzi\.
+fuzz = ^\s*(@!?\S+ )?cvt\.rmi\.
+fuzz = ^\s*(@!?\S+ )?cvt\.rpi\.
+# .ftz (with .f32 as a type, as source and as destination); .sat to an integer and to a
+# floating-point type.
+fuzz = ^\s*(@!?\S+ )?cvt\.r[nzmp]i?\.ftz\.
+fuzz = ^\s*(@!?\S+ )?cvt\.(r[nzmp]i?\.)?ftz\.(sat\.)?(f32\.(bf16|f16|f32)|f64\.f32)\s
+fuzz = ^\s*(@!?\S+ )?cvt\.r[nzmp]i\.(ftz\.)?sat\.[us]
+fuzz = ^\s*(@!?\S+ )?cvt\.r[nzmp]\.(ftz\.)?sat\.
+# A guard; constants as the source (0f and 0d; an integer for an integer source); a component
+# of the vector register as destination and as source; registers of the bit-size types as
+# destination and as source; an 8-, 16- or 32-bit type in a wider register; a .b128 source.
+fuzz = ^\s*@!?\S+ cvt\.\S*(bf16|f16|f32|f64)\S*
+fuzz = ^\s*(@!?\S+ )?cvt\.\S*(bf16|f16|f32|f64)\S* %\S+, (0f|0d)
+fuzz = ^\s*(@!?\S+ )?cvt\.r[nzmp]\.\S*(bf16|f16|f32|f64)\.[us](8|16|32|64) %\S+, \(?-?\(?[0-9]
+fuzz = ^\s*cvt\.\S*(bf16|f16|f32|f64)\S* %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?cvt\.\S*(bf16|f16|f32|f64)\S* %\S+, %v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?cvt\.\S*(bf16|f16|f32|f64)\S* %b(16|32|64)[ab],
+fuzz = ^\s*(@!?\S+ )?cvt\.\S*(bf16|f16|f32|f64)\S* %\S+, %b(16|32|64|128)[ab]
+fuzz = ^\s*(@!?\S+ )?cvt\.\S*\.(u8|u16|s8|s16|u32|s32|f16)\.\S+ %\S*(32|64)[ab],
+fuzz = ^\s*(@!?\S+ )?cvt\.\S*(bf16|f16|f32|f64)\S* %\S+, %b128[ab]
+focus      = cvt
+device     = yes

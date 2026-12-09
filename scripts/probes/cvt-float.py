@@ -63,11 +63,13 @@ run in one data-parallel kernel: thread `i` converts the `i`-th operand of every
 
 The forms the inference engine uses are run denser (`DENSE`): `cvt.rn.f32.{s8,u8,s32,u32}`,
 `cvt.rzi.s32.f32`, `cvt.rni.s32.f32`, `cvt.f32.f16`, `cvt.rn.f16.f32`, `cvt.f64.f32` and
-`cvt.rn.f32.f64`, with every operand of 8 and 16 bits (`.u8`, `.s8`, `.f16`), and for the
-wider sources tens of thousands of operands at the boundaries that matter: every top
-fraction pattern of the exponents near the range of the narrower format with the bits that
-are cut off at a tie, beside it, at zero and full (`.f32` to `.f16`, `.f64` to `.f32`), and
-integers of every bit length with patterns of low bits.
+`cvt.rn.f32.f64`, and `cvt.f32.bf16`, `cvt.rn.f16.s8`, `cvt.rn.bf16.f32`, `cvt.rni.s32.f16`:
+every operand of 8 bits, and of 16 bits for `cvt.f32.f16` and `cvt.f32.bf16`; for the wider
+sources tens of thousands of operands at the boundaries that matter: top fraction patterns of
+every exponent near the range of the narrower format with the bits that are cut off at a
+tie, beside it, at zero and full (`.f32` to `.f16`, `.f64` to `.f32`), every exponent of
+`.f32` and the integers up to 300 with their halves and quarters (to `.s32` and `.f64`), and
+integers of every bit length with patterns of low bits (`.s32`, `.u32` to `.f32`).
 
 The operand kinds (`SHAPES`, a kernel of one thread): constants (`0f`, `0d`, a decimal
 number, an integer), registers of the bit-size type and wider registers as the source and
@@ -79,7 +81,15 @@ source.
 **Where the device does not do what the section says**, `deviates` says what was observed
 and the entry of `docs/deviations.md`; the model does not define those forms. Such a case is
 `ok` as long as the device gives what was recorded, and fails when a later toolkit changes
-it.
+it. These are D1 (a component under a guard that does not hold gets the value of the first
+one), D2 (`.sat` to a floating-point type with a component as destination is not limited)
+and D3 (a signed result of less than 64 bits in a `.b128` register), as for the conversions
+between integer types; and D21, three forms of `UNSUPPORTED`: `cvt.rm.ftz.f16.f32`,
+`cvt.rp.ftz.f16.f32` and `cvt.rp.ftz.sat.f16.f32` do not flush a subnormal source, and give
+on every operand what the form without `.ftz` gives.
+
+Not run: the registers on which `ptxas` fails (`Cvt.assemblerFails`), which no module can
+have, and a special register as the source, which `ptxas` rejects.
 
   cvt-float.py            compare with the section; exit status 1 on a difference
   cvt-float.py --record   print the shapes with what the device gives beside the section

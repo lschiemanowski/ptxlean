@@ -3,13 +3,150 @@ module
 public import PTXLean.Instructions.Floats
 
 /-!
-# `cvt`, between integer types (9.7.10.24, 6.5.1)
+# `cvt` (9.7.10.24, 6.5.1): the first two lines of the syntax
 
-**Status: pilot, defined in part.**
+```
+cvt{.irnd}{.ftz}{.sat}.dtype.atype         d, a;  // integer rounding
+cvt{.frnd}{.ftz}{.sat}.dtype.atype         d, a;  // fp rounding
 
-| Defined | Not defined (decodes as `unsupported`) |
-|---|---|
-| `cvt{.sat}.dtype.atype d, a` with both types among `.u8` `.u16` `.u32` `.u64` `.s8` `.s16` `.s32` `.s64` | every conversion from or to a floating-point type, with its rounding and saturation modifiers; the packed forms |
+.irnd   = { .rni, .rzi, .rmi, .rpi };
+.frnd   = { .rn,  .rz,  .rm,  .rp  };
+.dtype = .atype = { .u8, .u16, .u32, .u64, .s8, .s16, .s32, .s64, .bf16, .f16, .f32, .f64 };
+```
+
+**Closes in part.** The lines of the syntax from the third on (`.f16x2`, `.bf16x2`, `.tf32`,
+`.rs`, `.relu`, `.satfinite`, `.pzo`, the 8-, 6- and 4-bit formats, `.ue8m0x2`, `.s2f6x2`,
+`.ue5m3x2`, `.scaled`) are left for a later unit (`docs/instructions.md`) and decode as
+`unsupported`, with a reason that says so; `.f16.f32` and `.bf16.f32` with `.relu`,
+`.satfinite` or `.pzo` are of those lines too.
+
+| Form | | How it was checked |
+|---|---|---|
+| between two integer types: `cvt{.sat}.dtype.atype` (the pilot, `Form`, `convert`) | defined, unchanged | against an RTX 5090: `scripts/probes/cvt.py`; random programs |
+| a floating-point number to an integer: `cvt.irnd{.ftz}{.sat}.int.float` (288 forms) | defined (`FloatForm`, `intResult`) | against an RTX 5090: `scripts/probes/cvt-float.py` runs every form against the section (below); random programs; recorded results in `Tests/Instructions/CvtToIntVectors.lean` |
+| an integer to a floating-point number: `cvt.frnd{.ftz}{.sat}.float.int` (288 forms) | defined (`value`) | the same; `Tests/Instructions/CvtFromIntVectors.lean` |
+| between floating-point types: a widening and the same type without a rounding modifier, a narrowing and between `.f16` and `.bf16` with `.frnd`, the same type with `.irnd` (118 forms) | defined (`value`), but for D21 | the same; `Tests/Instructions/CvtFloatVectors.lean` |
+| `cvt.rm.ftz.f16.f32`, `cvt.rp.ftz.f16.f32`, `cvt.rp.ftz.sat.f16.f32` | **refused** (`unsupported`): the device does not flush a subnormal `.f32` source (`docs/deviations.md`, D21) | the probe records it on every source |
+| sources: registers of the type, of the bit-size type of its size and wider (not with `.bf16`), components of a vector register, `.b128` registers, constants (`0f`, `0d`, decimal, and integers for an integer type) | defined | the probe; random programs |
+| destinations: registers of the type, of the bit-size type and wider (not with `.bf16`), a component of a vector register without a guard; with `.sat` only from a floating-point to an integer type | defined | the probe, at each end of the range and with a NaN; random programs |
+| a guard, with a register as destination | defined (the guard is the core's) | the probe, a guard that holds and one that does not, also with the source as destination; random programs |
+| a component of a vector register as destination under a guard | **refused**: the device writes the first component into the others where the guard does not hold (D1) | the probe, 23 forms |
+| `.sat` to a floating-point type with a component as destination | **refused**: the device does not limit the result (D2) | the probe, four forms |
+| a `.b128` register as destination | **refused**: a signed result of less than 64 bits is extended by its sign only to 64 bits (D3), and the decoder refuses the form for every type, as for the integer forms | the probe, seven forms |
+| the modifiers that do not go with the types (`misfit`, below) | invalid | `ptxas`, on every pair of types and every class of modifiers (`scripts/probes/instructions.sh`, the sweep) |
+| the modifiers in another order than the syntax's; `.sat` twice; `.pred` as a modifier; `g+4`, the name of a function, a `0f` constant for `.f64` as the source; `.bf16.f16` and `.f16.bf16` without `.frnd`; `.frnd` in `.f32.bf16` and `.f64.bf16` | invalid (`STRICTER`) | `ptxas` accepts them (`units/9.7.10.24.marks`) |
+| where `ptxas` is narrower than the text: a wider register with `.bf16` on either side, `.sat` with `.bf16`, `.irnd` between `.f16` and `.bf16`, a special register as the source, `.ftz` with a 64-bit type and a `.b128` register, `cvt.{rz,rm,rp}.ftz.f32.f64` into a register of more than 32 bits | invalid | `ptxas` rejects them (`docs/deviations.md`, section 4) |
+| the bit bucket as destination | invalid | `ptxas` rejects it |
+
+**Which modifiers a pair of types takes** (`misfit`). From the Notes of the section, and
+where `ptxas` is narrower than the text, from `ptxas` (both were run on every pair of types
+with every class of modifiers, all four modes of a class behaving alike):
+
+* *to an integer from a floating-point type*: an integer rounding modifier is "required
+  for float-to-integer conversions"; floating-point rounding is "illegal" there.
+* *from an integer to a floating-point type*: "Floating-point rounding is required ... for
+  integer-to-float conversions", and integer rounding "illegal in all other instances".
+  The spec's own examples `cvt.f32.s32 f,i` and `cvt.s32.f64 j,r` have none, and `ptxas`
+  rejects them ("Rounding modifier required"): the examples are wrong, and the model
+  follows the Notes and `ptxas`.
+* *between floating-point types*: floating-point rounding "is required for float-to-float
+  conversions that result in loss of precision" and "illegal in all other instances": a
+  narrowing needs one, a widening and the same type take none; between `.f16` and `.bf16`
+  precision is lost either way (fraction bits one way, exponent bits the other), so one is
+  required (`ptxas` takes them without: `STRICTER`). Integer rounding is for "same-size
+  float-to-float conversions where the value is rounded to an integer": `ptxas` takes it
+  between a type and itself and not between `.f16` and `.bf16`, and the model follows it.
+  `ptxas` takes `.frnd` from `.bf16` to `.f32` and `.f64`, where nothing is lost; the model
+  follows the Notes (`STRICTER`; the spec's example `cvt.f64.bf16.rp` has one).
+* `.ftz` "can only be specified when either .dtype or .atype is .f32".
+* `.sat`: to an integer type it is allowed and redundant ("clamped to the destination range
+  by default"); to a floating-point type it "Applies to .f16, .f32, and .f64 types". With
+  `.bf16` on either side `ptxas` rejects it, also from `.bf16` to an integer type, which
+  the Integer Notes would allow; the model follows `ptxas`.
+* `.rna` and `.rs` are of the later lines (`.tf32`, the packed types) and do not go with
+  these types; neither do `.relu`, `.satfinite` and `.pzo` but with `.f16.f32` and
+  `.bf16.f32` (later lines, `unsupported`).
+
+The modifiers are taken in the order of the syntax (rounding, `.ftz`, `.sat`, the types),
+as the project does for every instruction; `ptxas` takes any order, and the spec's own
+examples `cvt.f64.bf16.rp`, `cvt.bf16.f16.rz` and `cvt.s8.bf16.rpi` have the rounding
+modifier last. Between two integer types the pilot takes `.sat` after the types, as
+`ptxas` does; that part is unchanged.
+
+**What a conversion gives.** One exact function for each direction, on the core's values,
+rounded once:
+
+* *to an integer* (`intResult`, `toInteger`): the value rounded to an integer in the mode
+  of `.irnd` (`IntRounding.round` of the core: `.rni` to nearest, a tie to even; `.rzi`
+  toward zero; `.rmi` down; `.rpi` up), limited to the range of the destination type, an
+  infinity the end of the range on its side, a zero 0. A NaN is "Zero if source is not .f64
+  and destination is not .s64, .u64. Otherwise 1 << (BitWidth(dst) - 1)", for a signed and an
+  unsigned type alike.
+* *to a floating-point type* (`value`, `floatValue`): the value of the source (the integer,
+  or what the encoding stands for) rounded once to the format in the mode of `.frnd`
+  (`roundFtz` of `Floats.lean`, the core's `FloatFormat.round`: overflow to an infinity or
+  the largest number as the mode says, subnormal results, ties), or rounded to an integer by
+  `.irnd` and kept in the format, a zero with the sign of the source (`toIntegral`: "The
+  result is an integral value, stored in floating-point format"; IEEE 754 roundToIntegral),
+  or without a rounding modifier the value itself, which the format holds. An integer zero
+  is `+0`; zeros and infinities keep their sign. A NaN result is any NaN the oracle picks:
+  the section gives no encoding ("For cvt.f32.bf16, NaN input yields unspecified NaN" and
+  nothing for the others). The device gives `0x7fff` or `0x7fffffff` from a source of 16
+  or 32 bits, keeps the payload (made quiet) from and to `.f64`, and passes the bits of a
+  `.bf16` NaN to `.f32` unchanged, a signalling one too (without `.ftz`); the probe prints
+  them.
+* `.ftz` "applies only to single precision (.f32) inputs and results": a subnormal `.f32`
+  source is a zero of its sign (`sourceValue`), and an `.f32` result that is below the
+  smallest normal number after rounding to 24 bits without a lower bound on the exponent is
+  a zero of its sign, the rule of the other single-precision instructions (`roundFtz`). An
+  `.f16` or `.bf16` result is not flushed, nor an `.f16` source; a subnormal `.bf16` number
+  converted to `.f32` is a subnormal `.f32` result, which is.
+* `.sat` to a floating-point type: "limits the result to the range [0.0, 1.0]. NaN results
+  are flushed to positive zero" (`saturate`, which makes `-0` a `+0` too).
+* A destination register wider than the type: "sign-extended to the destination register
+  width for signed integers, and is zero-extended ... for unsigned, bit-size, and
+  floating-point types"; a wider source register: its low bits. Both are the core's
+  `Fit.wide` (`Sem.read`, `Sem.write`); with `.bf16` the registers fit exactly
+  (`fitOf`).
+
+The probe checked the reading of every rule on the device: every result of 475,678
+conversions of the 694 forms but those of D21 is the section's (`scripts/probes/cvt-float.py`,
+whose reference is written from the text with Python's exact fractions and shares nothing
+with the model), the NaN only asked to be a NaN.
+
+**What the device ran.** Every form of the table that is defined: `scripts/probes/cvt-float.py`
+on the operands of its source type (zeros, infinities, quiet and signalling NaNs with
+payloads, subnormal and extreme numbers, ties of every rounding to an integer and beside
+them, each end of each integer range and beyond, `2^63` and `2^64` and their neighbours,
+integers with more bits than each format holds, ties of every narrowing and beside them,
+overflow and underflow of each narrowing, a double-rounding trap of `.f64` to `.f16` and
+`.bf16`, pseudo-random bits), denser for `cvt.rn.f32.{s8,u8,s32,u32}`, `cvt.rzi.s32.f32`,
+`cvt.rni.s32.f32`, `cvt.f32.f16`, `cvt.rn.f16.f32`, `cvt.f64.f32`, `cvt.rn.f32.f64`
+(every operand of 8 and 16 bits, and tens of thousands at the boundaries), and operand
+kinds on 527 cases; at `-O0`, the toolchain the model is of. A choice of 10,631 of these
+results is recorded (`scripts/probes/cvt-float-vectors.py`), and the kernel of Lean checks
+that the model has each. Random programs (`lake exe instrfuzz`, `genCvt`) have every
+direction, each rounding modifier, `.ftz`, `.sat`, guards, `0f` and `0d` and integer
+constants, components and bit-size registers; they compare the registers and memory at the
+end of a program, and the harness answers a NaN as the device gives it (`cvtNaN`). Nothing
+of the section was left to the spec alone but the versions and targets before `sm_120`.
+
+**Versions and targets** (`Instructions/Features.lean`; `scripts/probes/gating.py` compared
+them with `ptxas` on 18 versions and 9 targets). "Introduced in PTX ISA version 1.0", and
+"cvt to or from .f64 requires sm_13 or higher", which the type `.f64` asks. `.bf16` as a
+destination "introduced in PTX ISA version 7.0", requiring `sm_80`: `bf16FromF32Feature`
+(`cvt.bf16.f32`); "cvt.f32.bf16 introduced in PTX ISA version 7.1", `sm_80`:
+`f32FromBf16Feature`; "cvt.bf16.{u8/s8/u16/s16/u32/s32/u64/s64/f16/f64/bf16},
+cvt.{u8/s8/u16/s16/u32/s32/u64/s64/f16/f64}.bf16 ... introduced in PTX ISA version 7.8",
+`sm_90`: `bf16Feature`; ".ftz qualifier for cvt.f32.bf16 introduced in PTX ISA version 7.8",
+`sm_90`: `ftzBf16Feature`. The rest names its types only. The notes on `sm_1x` and PTX 1.4
+and earlier are below the floor of the model.
+
+Checked besides: the decoder against `ptxas` (`scripts/probes/instructions.sh`, with an
+example for each probe in `Tests/Instructions/Cvt.lean`) and by the sweep
+(`scripts/sweep.py`, `units/9.7.10.24.marks`).
+
+## Between integer types (the pilot)
 
 "Convert between different types and sizes." Between two integer types Table 15 says how:
 a source of a signed type is sign-extended to a wider type, one of an unsigned type is
@@ -36,13 +173,6 @@ The integer and floating-point rounding modifiers and `.ftz` do not go with a co
 between two integer types: "integer rounding is illegal in all other instances", and so is
 floating-point rounding; `.ftz` "can only be specified when either `.dtype` or `.atype` is
 `.f32`".
-
-The forms with a floating-point type are recognized by their types and the number of
-their operands, and by the rounding mode a conversion between an integer and a
-floating-point type must have ("required", and `ptxas` asks for it, though the spec's own
-examples `cvt.f32.s32 f,i` and `cvt.s32.f64 j,r` are without one). Which other modifiers
-go with which of them is not checked, so the decoder may call one of them not defined
-that `ptxas` rejects.
 
 Follows `ptxas` where it is narrower than the text of the spec: the bit bucket is not a
 destination.
