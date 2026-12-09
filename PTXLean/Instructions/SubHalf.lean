@@ -23,10 +23,11 @@ sub{.rnd}.bf16x2 d, a, b;
 | sources: registers of the types the section gives (`.f16` and `.b16` for `.f16`; `.b32` for `.f16x2`; `.b16` for `.bf16`; `.b32` for `.bf16x2`), components of vector registers of those types | defined | the probe, for each of the twenty forms: each register type as each source and as the destination, components of `.v2` and `.v4` registers of each element type as sources; random programs (`.b16` and `.b32` registers, components of a `.v4 .b32` register as sources of the packed types) |
 | one register as both sources, `x - x` | defined | the probe, for each of the twenty forms: a number, `-0`, both infinities, a NaN, a subnormal number; random programs |
 | a component of a vector register as destination, without a guard, and for `.f16` and `.f16x2` without `.sat` | defined | the probe: `.x` and `.y` of a `.v2` register, `.z` and `.w` of a `.v4` register, of each element type, for each of the twelve forms that have no `.sat`; random programs (the packed types) |
-| a guard, with a register as destination | defined (the guard is the core's) | the probe, a guard that holds and one that does not, for each of the twenty forms; random programs |
+| a guard, with a register as destination | defined (the guard is the core's) | the probe, a guard that holds and one that does not, for each of the twenty forms (the cases with a guard that holds are recorded in `SubHalfVectors.lean`; those with one that does not, where nothing runs, the probe compares with the section only); random programs |
 | a component of a vector register as destination under a guard | **refused** (`unsupported`): where the guard does not hold the device writes the first component into the second, third or fourth (`docs/deviations.md`, D1); the first keeps its value and is refused with the others | the probe records it, for each of the twenty forms and each element type |
 | `sub.sat.f16` and `sub.sat.f16x2` with a component of a vector register as destination, without a guard | **refused** (`unsupported`): the device does not clamp there, not even a NaN (D2, as for `add.sat.f16`) | the probe records it, for each of the eight forms with `.sat` (`.rn`, `.ftz`, both and neither, for `.f16` and `.f16x2`), with `.x` and `.y` of a `.v2` register and `.w` of a `.v4` register of each element type, on ten pairs of operands, and `.z` of a `.v4` on one |
-| `.ftz` or `.sat` with `.bf16` or `.bf16x2`; a rounding modifier other than `.rn`; `.rn` or `.ftz` twice; `.cc`; `.satfinite`; a second type (`sub.f16.s32`, `sub.f16.f16`, `sub.f16x2.u32`, `sub.s16.f16`); a constant as a source; a register of another type, or a component of a vector register of another type | invalid | `ptxas` rejects each (`scripts/probes/instructions.sh`; the cases `subh-m-*` are the whole matrix of a declared `.f16`, `.b16`, `.u16`, `.b32`, `.f16x2`, `.b64` register and of a component of a `.v2` register of `.f16`, `.b16`, `.b32`, `.f16x2`, `.b64`, `.u32` against the four types, as the second source and as the destination); of constants it rejects a `0f`, a `0d`, a decimal, an integer and a hexadecimal one for each of the four types (twenty cases) |
+| `.ftz` or `.sat` with `.bf16` or `.bf16x2`; a rounding modifier other than `.rn`; `.rn` or `.ftz` twice; `.cc`; `.satfinite`; a second type that is not a form of mixed-precision `sub` (`sub.f16.s32`, `sub.f16.f16`, `sub.f16x2.u32`, `sub.s16.f16`, `sub.f32.f16x2`); a constant as a source; a register of another type, or a component of a vector register of another type | invalid | `ptxas` rejects each (`scripts/probes/instructions.sh`; for `.ftz` and `.sat` with the `.bf16` types the cases `subh-bf16-ftz`, `subh-bf16-sat`, `subh-bf16x2-ftz` and `subh-bf16x2-sat`; the cases `subh-m-*` are the whole matrix of a declared `.f16`, `.b16`, `.u16`, `.b32`, `.f16x2`, `.b64` register and of a component of a `.v2` register of `.f16`, `.b16`, `.b32`, `.f16x2`, `.b64`, `.u32` against the four types, as the second source and as the destination); of constants it rejects a `0f`, a `0d`, a decimal, an integer and a hexadecimal one for each of the four types (twenty cases) |
+| the types of a form of mixed-precision `sub` (9.7.5.2: `.f32.f16`, `.f32.bf16`, and from PTX 9.4 `.f32x2.f16x2.f32x2`, `.f32x2.bf16x2.f32x2`, `.f16x2.f32x2.f32x2`, `.bf16x2.f32x2.f32x2`), with any modifiers and operands | not this file's: not defined yet, for the unit of 9.7.5.2 (`claims`, `mixedTypes`) | examples in `Tests/Instructions/SubHalf.lean` (`subh-mixed-packed-*`, `subh-mixed-shape-operands`); this `ptxas` (PTX 9.2) rejects the packed ones, which are of PTX 9.4 |
 | an `.f16x2` register as an operand of `.f16x2`, or a component of a `.v2` or `.v4 .f16x2` register | invalid (`STRICTER`) | `ptxas` takes it; the section says the operands of `.f16x2` "have `.b32` type", as 9.7.4.1 does. The probe records what the device gives (`sub-half.py`, `strict`, 280 cases): as with a `.b32` register, the section's difference where the instruction has no `.sat` or the destination is not a component, D1's value of `v.x` in another component under a guard that does not hold, and D2's unclamped difference with `.sat`, a component as destination and no guard. There is no `.bf16` or `.bf16x2` register type |
 | the modifiers in another order than the syntax's, `.rnd`, `.ftz`, `.sat`, the type | invalid (`STRICTER`) | `ptxas` accepts every order that was tried (`units/9.7.4.2.marks`); the model follows the syntax of the section, as half-precision `add` does |
 | `.sat` twice; `.pred` as a modifier; the name of a device function or of the kernel as a source | invalid (`STRICTER`) | `ptxas` accepts them; the syntax of the section and 6.4.4 do not (`units/9.7.4.2.marks`) |
@@ -129,7 +130,9 @@ before PTX 7.8 and on `sm_80`, the `.f16` forms are taken on each. `sm_53` itsel
 The forms of 9.7.4.2 have one half-precision type; the instruction set sends a `sub` here
 when it names one of the four (`claims`). Single-precision `sub` (9.7.3.4,
 `Instructions/SubFloat.lean`) has `.f32`, `.f64` and `.f32x2`; mixed-precision `sub`
-(9.7.5.2, `sub.f32.f16`) names two types and is not defined yet.
+(9.7.5.2: `sub.f32.f16`, `sub.f32.bf16`, and from PTX 9.4 `sub.f32x2.f16x2.f32x2` and the
+others of `mixedTypes`) names two or three types, is not this file's (`claims`), and is not
+defined yet.
 -/
 
 @[expose] public section
@@ -153,16 +156,25 @@ structure Form where
   b   : LAtom
 deriving DecidableEq, Repr
 
+/-- The floating-point types of the forms of mixed-precision `sub` (9.7.5.2), in the order of
+its syntax: `sub{.rnd}{.sat}.f32.atype` with `.atype` `.f16` or `.bf16`;
+`sub{.rnd}.f32x2.atype2.f32x2` with `.atype2` `.f16x2` or `.bf16x2`;
+`sub.rz.ftz.f16x2.f32x2.f32x2`; `sub.rz.bf16x2.f32x2.f32x2`. No file defines them yet. -/
+def mixedTypes : List (List String) :=
+  [["f32", "f16"], ["f32", "bf16"], ["f32x2", "f16x2", "f32x2"], ["f32x2", "bf16x2", "f32x2"],
+   ["f16x2", "f32x2", "f32x2"], ["bf16x2", "f32x2", "f32x2"]]
+
 /-- A `sub` is one of this file's: it names a half-precision type, and its floating-point
-types are not those of mixed-precision `sub` (9.7.5.2, `sub{.rnd}{.sat}.f32.atype` with
-`.atype` `.f16` or `.bf16`: `.f32` and then one of those), which no file defines yet. So
+types are not those of a form of mixed-precision `sub` (`mixedTypes`), which stay "not
+defined yet" for the unit of 9.7.5.2, whatever their other modifiers and operands. So
 `sub.rn.pred.f16`, `sub.f16.s32`, `sub.f16.f16` and `sub.f32.f16x2` are this file's, and not
 PTX for it (one type is expected), as `ptxas` has them ("Unexpected instruction types" for
 the last three); integer `sub` (`Instructions/Sub.lean`) claims no `sub` with a
-floating-point type, so without this they would be "not defined yet". -/
+floating-point type, so without this they would be "not defined yet" (review round 1,
+finding 1: the first version claimed the packed forms of 9.7.5.2). -/
 def claims (i : LInstr) : Bool :=
   let fs := (AddFloat.typeMods i).filter (Sub.floats.contains ·)
-  fs.any (Half.typeNames.contains ·) && fs != ["f32", "f16"] && fs != ["f32", "bf16"]
+  fs.any (Half.typeNames.contains ·) && !mixedTypes.contains fs
 
 /-- The operands of the form can be read and written with its type, which is one of the
 four, and `.ftz` and `.sat` go with it. -/

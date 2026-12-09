@@ -762,6 +762,13 @@ probe subh-packed-and-integer            err 'sub.f16x2.u32 %br, %br, %br;'
 probe subh-integer-first                 err 'sub.s16.f16 %fh, %fh, %fh;'
 # `.f32` with a packed type is not the shape of mixed-precision `sub` (9.7.5.2)
 probe subh-single-and-packed             err 'sub.f32.f16x2 %br, %br, %br;'
+# the packed forms of mixed-precision `sub` (9.7.5.2, PTX 9.4): not half-precision `sub`'s,
+# not defined yet (review round 1, finding 1). This ptxas (PTX 9.2) does not know them and
+# rejects them, which says nothing of whether they are PTX
+probe subh-mixed-packed-f16x2            err 'sub.rn.f32x2.f16x2.f32x2 %bd, %br, %bd;'
+probe subh-mixed-packed-bf16x2           err 'sub.f32x2.bf16x2.f32x2 %bd, %br, %bd;'
+probe subh-mixed-packed-down-f16x2       err 'sub.rz.ftz.f16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe subh-mixed-packed-down-bf16x2      err 'sub.rz.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
 # PART: `.f32` with `.f16` is the shape of mixed-precision `sub` (9.7.5.2), which no file
 # defines yet; ptxas rejects an `.f16` register as its destination
 probe subh-mixed-shape-operands          err 'sub.f32.f16 %fh, %fh, %fh;'
@@ -858,6 +865,7 @@ probe subh-bf16x2-wide                   err 'sub.bf16x2 %br, %bd, %br;'
 probe subh-bf16x2-wide-component         err 'sub.bf16x2 %br, %vd.x, %br;'
 probe subh-bf16x2-u32-register           err 'sub.bf16x2 %br, %r, %br;'
 probe subh-bf16x2-sat                    err 'sub.sat.bf16x2 %br, %br, %br;'
+probe subh-bf16x2-ftz                    err 'sub.rn.ftz.bf16x2 %br, %br, %br;'
 probe subh-bf16x2-constant               err 'sub.bf16x2 %br, %br, 0x3f803f80;'
 probe subh-bf16x2-constant-single        err 'sub.bf16x2 %br, %br, 0f3f800000;'
 probe subh-bf16x2-constant-double        err 'sub.bf16x2 %br, 0d3ff0000000000000, %br;'
