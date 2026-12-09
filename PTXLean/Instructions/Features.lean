@@ -118,6 +118,7 @@ def named : List (Feature × Availability) :=
    (Sqrt.roundedFeature, [since 2 0 (.atLeast 20)]),
    (Sqrt.directedFeature, [since 2 0 (.atLeast 20)]),
    (Sin.cyclesFeature, [since 9 5]),
+   (Cos.cyclesFeature, [since 9 5]),
    (halfFeature, [since 4 2 (.atLeast 53)]),
    (AddHalf.bf16Feature, [since 7 8 (.atLeast 90)]),
    (AddHalf.bf16x2Feature, [since 7 8 (.atLeast 90)]),

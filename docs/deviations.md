@@ -268,6 +268,13 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     the guard true the result is written to the component, with the others kept, and with the
     guard false `v.x` keeps its value. A scalar destination keeps its value where the guard is
     false, also where it is the source.
+  - `cos` (9.7.3.19; 2026-12-09, with `ptxas -O0`): `@q cos.approx.f32 v.y, a` with `q` false
+    leaves the value of `v.x` in `v.y`, for `cos.approx.f32` and `cos.approx.ftz.f32` with a
+    `.v2 .f32` register, and in `v.z` and `v.w` of a `.v4 .f32` register; each other
+    component started with a value of its own and keeps it (`scripts/probes/cos.py`). With
+    the guard true the result is written to the component, with the others kept, and with the
+    guard false `v.x` keeps its value. A scalar destination keeps its value where the guard is
+    false, also where it is the source.
   - `selp` (2026-12-08, with `ptxas -O0` and with the optimizer on): `@q selp.t v.y, a, b, c`
     with `q` false leaves the value of `v.x` in `v.y`, for each of the eleven types, with
     `c` true and with `c` false, with a `.v2` register of the type and of each other type
@@ -1310,6 +1317,13 @@ example in Lean, and the core rejects the module:
   `sin-pred-after-type`); and the name of a device function or of the kernel as the source
   (`sin-function`, `sin-kernel`). The other way round, `ptxas` of CUDA 13.2 does not take
   `.2pi`, from PTX 9.5 (`sin-2pi`); the model follows the spec there.
+- `scripts/probes/instructions.sh`, on `cos` (9.7.3.19): the same as on `sin`: `.approx` twice
+  (`cos-approx-twice`, `cos-approx-ftz-approx`); the modifiers in another order than the
+  syntax's, `.approx`, `.2pi`, `.ftz`, the type (`cos-ftz-first`, `cos-type-first`,
+  `cos-ftz-after-type`, `cos-reversed`); `.pred` as a modifier (`cos-pred-modifier`,
+  `cos-pred-after-type`); and the name of a device function or of the kernel as the source
+  (`cos-function`, `cos-kernel`). The other way round, `ptxas` of CUDA 13.2 does not take
+  `.2pi`, from PTX 9.5 (`cos-2pi`); the model follows the spec there.
 
 - `scripts/probes/gating.py`, on versions: `cp.async` with `.shared::cta` under PTX 7.0
   to 7.7, where "support for sub-qualifier `::cta` introduced in PTX ISA version 7.8"

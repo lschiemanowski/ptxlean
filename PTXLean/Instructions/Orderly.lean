@@ -141,6 +141,11 @@ theorem calm_sin_result (f : Sin.Form) (a : BitVec f.t.width) : Calm (Sin.result
 
 macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_sin_result _ _)
 
+theorem calm_cos_result (f : Cos.Form) (a : BitVec f.t.width) : Calm (Cos.result f a) := by
+  unfold Cos.result; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_cos_result _ _)
+
 theorem calm_ex2_result (f : Ex2.Form) (a : BitVec f.t.width) : Calm (Ex2.result f a) := by
   unfold Ex2.result; calm
 
@@ -341,6 +346,9 @@ theorem calm_rsqrt : ∀ f, Calm (Rsqrt.exec f) := by
 theorem calm_sin : ∀ f, Calm (Sin.exec f) := by
   intro f; unfold Sin.exec; calm
 
+theorem calm_cos : ∀ f, Calm (Cos.exec f) := by
+  intro f; unfold Cos.exec; calm
+
 theorem calm_ex2 : ∀ f, Calm (Ex2.exec f) := by
   intro f; unfold Ex2.exec; calm
 
@@ -493,6 +501,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .sqrt f => .of_calm (calm_sqrt f)
   | .rsqrt f => .of_calm (calm_rsqrt f)
   | .sin f => .of_calm (calm_sin f)
+  | .cos f => .of_calm (calm_cos f)
   | .ex2 f => .of_calm (calm_ex2 f)
   | .mul f => .of_calm (calm_mul f)
   | .mulPair f => .of_calm (calm_mulPair f)

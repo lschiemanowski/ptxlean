@@ -64,6 +64,7 @@ public import PTXLean.Instructions.AbsFloat
 public import PTXLean.Instructions.Sqrt
 public import PTXLean.Instructions.Rsqrt
 public import PTXLean.Instructions.Sin
+public import PTXLean.Instructions.Cos
 public import PTXLean.Instructions.NegFloat
 public import PTXLean.Instructions.Enclosure
 public import PTXLean.Instructions.Ex2
@@ -88,7 +89,7 @@ Instruction definitions, written against the interface in `PTXLean.Core`. See
 
 * One file for each instruction or family of instructions: `Instructions/Mov.lean`,
   `Add.lean`, `Sub.lean`, `MulInt.lean`, `MadInt.lean`, `DivInt.lean`, `RemInt.lean`, `AbsInt.lean`, `Neg.lean`, `MinInt.lean`, `MaxInt.lean`, `MaxFloat.lean`, `Popc.lean`, `Clz.lean`, `Bfe.lean`, `And.lean`, `Or.lean`, `Xor.lean`, `Not.lean`, `Cnot.lean`, `Lop3.lean`, `Shf.lean`, `Shl.lean`, `Shr.lean`, `Addc.lean`, `Subc.lean`, `Cvt.lean`, `Szext.lean`, `Atom.lean`, `CpAsync.lean`, `Mbarrier.lean`, `Fence.lean`, `Trap.lean`, `Discard.lean`, `Stack.lean`, `Activemask.lean`, `Bar.lean`, `AddFloat.lean`, `SubFloat.lean`, `AddHalf.lean`, `AddMixed.lean`, `Ld.lean`, `St.lean`, `Ret.lean`,
-  `Bra.lean`, `Setp.lean`, `Selp.lean`, `Call.lean`, `Fma.lean`, `DivFloat.lean`, `Rcp.lean`, `AbsFloat.lean`, `Sqrt.lean`, `Rsqrt.lean`, `Sin.lean`, `Ex2.lean`, `NegFloat.lean`, `Mul.lean`, `MulHalf.lean`,
+  `Bra.lean`, `Setp.lean`, `Selp.lean`, `Call.lean`, `Fma.lean`, `DivFloat.lean`, `Rcp.lean`, `AbsFloat.lean`, `Sqrt.lean`, `Rsqrt.lean`, `Sin.lean`, `Cos.lean`, `Ex2.lean`, `NegFloat.lean`, `Mul.lean`, `MulHalf.lean`,
   `Shfl.lean`, `Vote.lean`, `Mma.lean`, `MmaFloat.lean`. The header of each says which part of
   the instruction it defines and how it was checked. An instruction is one of the spec's:
   integer, floating-point, half-precision and mixed-precision `add` have one opcode and a
@@ -103,8 +104,7 @@ Instruction definitions, written against the interface in `PTXLean.Core`. See
   multiply-add fusion.
 * `Instructions/Enclosure.lean`: an enclosure of the exponential, `2^a` and `e^x` for a
   rational argument, as two rationals computed in integer arithmetic (`ex2`, and `tanh` to
-  come), and of the sine and the cosine, in radians and in cycles (`sin`, and `cos` to
-  come); that it contains the real value is a proof owed to the library over the reals.
+  come), and of the sine and the cosine, in radians and in cycles (`sin` and `cos`); that it contains the real value is a proof owed to the library over the reals.
 * `Instructions/IntArith.lean`: what the integer arithmetic instructions (9.7.1) share:
   their types, the modes of `mul` and the part of a product each keeps, and the rule for
   their operands.

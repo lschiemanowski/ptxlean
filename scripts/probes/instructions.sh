@@ -2138,6 +2138,96 @@ probe sin-ftz-f16                        err 'sin.approx.ftz.f16 %fh, %fh;'
 probe sin-bf16                           err 'sin.approx.bf16 %bh, %bh;'
 probe sin-f16x2                          err 'sin.approx.f16x2 %hx, %hx;'
 
+## cos (9.7.3.19); examples in Tests/Instructions/Cos.lean
+
+probe cos-approx                         ok  'cos.approx.f32 %f, %f;'
+probe cos-approx-ftz                     ok  'cos.approx.ftz.f32 %f, %f;'
+# STRICTER: the syntax of the section has the modifiers in the order `.approx`, `.2pi`, `.ftz`, the type
+probe cos-ftz-first                      ok  'cos.ftz.approx.f32 %f, %f;'
+# STRICTER
+probe cos-type-first                     ok  'cos.f32.approx %f, %f;'
+# STRICTER
+probe cos-ftz-after-type                 ok  'cos.approx.f32.ftz %f, %f;'
+# STRICTER
+probe cos-reversed                       ok  'cos.f32.ftz.approx %f, %f;'
+# STRICTER: the syntax of the section has `.approx` once
+probe cos-approx-twice                   ok  'cos.approx.approx.f32 %f, %f;'
+# STRICTER
+probe cos-approx-ftz-approx              ok  'cos.approx.ftz.approx.f32 %f, %f;'
+probe cos-ftz-twice                      err 'cos.approx.ftz.ftz.f32 %f, %f;'
+probe cos-no-approx                      err 'cos.f32 %f, %f;'
+probe cos-ftz-no-approx                  err 'cos.ftz.f32 %f, %f;'
+probe cos-rn                             err 'cos.rn.f32 %f, %f;'
+probe cos-approx-rn                      err 'cos.approx.rn.f32 %f, %f;'
+probe cos-sat                            err 'cos.approx.sat.f32 %f, %f;'
+probe cos-relu                           err 'cos.approx.relu.f32 %f, %f;'
+probe cos-full                           err 'cos.full.f32 %f, %f;'
+probe cos-cc                             err 'cos.approx.cc.f32 %f, %f;'
+probe cos-satfinite                      err 'cos.approx.satfinite.f32 %f, %f;'
+probe cos-f64                            err 'cos.approx.f64 %fd, %fd;'
+probe cos-ftz-f64                        err 'cos.approx.ftz.f64 %fd, %fd;'
+probe cos-f32x2                          err 'cos.approx.f32x2 %bd, %bd;'
+probe cos-integer-type                   err 'cos.approx.u32 %r, %r;'
+probe cos-bits-type                      err 'cos.approx.b32 %br, %br;'
+probe cos-type-twice                     err 'cos.approx.f32.f32 %f, %f;'
+probe cos-single-and-half                err 'cos.approx.f32.f16 %f, %f;'
+probe cos-bits-registers                 ok  'cos.approx.f32 %br, %br;'
+probe cos-bits-source                    ok  'cos.approx.ftz.f32 %f, %br;'
+probe cos-integer-destination            err 'cos.approx.f32 %r, %f;'
+probe cos-integer-source                 err 'cos.approx.f32 %f, %r;'
+probe cos-signed-source                  err 'cos.approx.f32 %f, %s;'
+probe cos-double-source                  err 'cos.approx.f32 %f, %fd;'
+probe cos-double-destination             err 'cos.approx.f32 %fd, %f;'
+probe cos-wide-bits-destination          err 'cos.approx.f32 %bd, %f;'
+probe cos-narrow-bits-source             err 'cos.approx.f32 %f, %bh;'
+probe cos-constant                       ok  'cos.approx.f32 %f, 2.0;'
+probe cos-negative-constant              ok  'cos.approx.ftz.f32 %f, -2.0;'
+probe cos-hex-constant                   ok  'cos.approx.f32 %f, 0f40000000;'
+probe cos-double-constant                ok  'cos.approx.f32 %f, 0d4000000000000000;'
+probe cos-integer-constant               err 'cos.approx.f32 %f, 2;'
+probe cos-hex-integer-constant           err 'cos.approx.f32 %f, 0x40000000;'
+probe cos-component-source               ok  'cos.approx.f32 %f, %vf.x;'
+probe cos-component-destination          ok  'cos.approx.f32 %vf.y, %f;'
+probe cos-component-destination-v4       ok  'cos.approx.ftz.f32 %vf.w, %f;'
+probe cos-bits-component-destination     ok  'cos.approx.f32 %vb.y, %br;'
+probe cos-components                     ok  'cos.approx.f32 %vf.x, %vf.y;'
+# DEVICE: D1. Under a guard that does not hold the device writes the first component into the second (`scripts/probes/cos.py`).
+probe cos-component-destination-guard    ok  '@%p cos.approx.f32 %vf.y, %f;'
+# DEVICE: D1. The first component keeps its value on the device, and is refused with the others (`Sem.guardSafe`).
+probe cos-component-destination-guard-first ok '@!%p cos.approx.ftz.f32 %vf.x, %f;'
+probe cos-vector                         err 'cos.approx.f32 %f, %vf;'
+probe cos-bucket                         err 'cos.approx.f32 _, %f;'
+probe cos-special-register               err 'cos.approx.f32 %f, %laneid;'
+probe cos-special-bits-register          err 'cos.approx.f32 %f, %envreg0;'
+probe cos-one-operand                    err 'cos.approx.f32 %f;'
+probe cos-three-operands                 err 'cos.approx.f32 %f, %f, %f;'
+probe cos-address-operand                err 'cos.approx.f32 %f, [g];'
+probe cos-variable                       err 'cos.approx.f32 %f, g;'
+probe cos-variable-offset                err 'cos.approx.f32 %f, g+4;'
+probe cos-not-predicate                  err 'cos.approx.f32 %f, !%p;'
+# STRICTER: the name of a device function as a source; the spec has it in `call` and `mov` (6.4.4)
+probe cos-function                       ok  'cos.approx.f32 %f, inc;'
+# STRICTER: the name of the kernel
+probe cos-kernel                         ok  'cos.approx.ftz.f32 %f, k;'
+# STRICTER: `.pred` as a modifier, which the syntax does not have
+probe cos-pred-modifier                  ok  'cos.approx.pred.f32 %f, %f;'
+# STRICTER
+probe cos-pred-after-type                ok  'cos.approx.f32.pred %f, %f;'
+probe cos-guard                          ok  '@%p cos.approx.f32 %f, %f;'
+probe cos-negated-guard                  ok  '@!%p cos.approx.ftz.f32 %f, %f;'
+# NEWER: `.2pi` is from PTX 9.5; the ptxas of CUDA 13.2 does not parse it ("Parsing error near 'pi'"); the decoder follows the spec
+probe cos-2pi                            err 'cos.approx.2pi.ftz.f32 %f, %f;'
+probe cos-2pi-no-ftz                     err 'cos.approx.2pi.f32 %f, %f;'
+probe cos-ftz-2pi                        err 'cos.approx.ftz.2pi.f32 %f, %f;'
+probe cos-2pi-first                      err 'cos.2pi.approx.ftz.f32 %f, %f;'
+probe cos-2pi-twice                      err 'cos.approx.2pi.2pi.ftz.f32 %f, %f;'
+probe cos-2pi-no-approx                  err 'cos.2pi.ftz.f32 %f, %f;'
+probe cos-2pi-f64                        err 'cos.approx.2pi.ftz.f64 %fd, %fd;'
+probe cos-f16                            err 'cos.approx.f16 %fh, %fh;'
+probe cos-ftz-f16                        err 'cos.approx.ftz.f16 %fh, %fh;'
+probe cos-bf16                           err 'cos.approx.bf16 %bh, %bh;'
+probe cos-f16x2                          err 'cos.approx.f16x2 %hx, %hx;'
+
 ## ex2 (9.7.3.21); examples in Tests/Instructions/Ex2.lean
 
 probe ex2-approx                         ok  'ex2.approx.f32 %f, %f;'
