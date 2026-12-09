@@ -15,6 +15,7 @@ public import PTXLean.Instructions.Neg
 public import PTXLean.Instructions.MinInt
 public import PTXLean.Instructions.MaxInt
 public import PTXLean.Instructions.MaxFloat
+public import PTXLean.Instructions.CopySign
 public import PTXLean.Instructions.Popc
 public import PTXLean.Instructions.Clz
 public import PTXLean.Instructions.Bfe
@@ -66,7 +67,7 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfe` (9.7.1.20), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `div` (9.7.3.8), floating-point `max` (9.7.3.12), `sqrt` (9.7.3.15), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfe` (9.7.1.20), `copysign` (9.7.3.2), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `div` (9.7.3.8), floating-point `max` (9.7.3.12), `sqrt` (9.7.3.15), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8) and `shr` (9.7.9.9) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `rcp`, `shfl.sync`, `mma.sync` with integer
@@ -131,6 +132,7 @@ inductive Form where
   | bfe (f : Bfe.Form)
   | cvt (f : Cvt.Form)
   | szext (f : Szext.Form)
+  | copysign (f : CopySign.Form)
   | bar (f : Bar.Form)
   | barMore (f : Bar.More)
   | cp (f : CpAsync.Form)
@@ -206,6 +208,7 @@ def Form.typed : Form → Bool
   | .bfe f => f.typed
   | .cvt f => f.typed
   | .szext f => f.typed
+  | .copysign f => f.typed
   | .bar f => f.typed
   | .barMore f => f.typed
   | .cp f => f.typed
@@ -366,6 +369,7 @@ def entries : List Entry :=
     .of (·.opcode == "bfe") Bfe.decode .bfe (fun h => Bfe.typed_of_decode h),
     .of (·.opcode == "szext") Szext.decode .szext (fun h => Szext.typed_of_decode h),
     .of (·.opcode == "addc") Addc.decode .addc (fun h => Addc.typed_of_decode h),
+    .of CopySign.claims CopySign.decode .copysign (fun h => CopySign.typed_of_decode h),
     .of (fun i => i.opcode == "mul" && Mul.claimsScalar i) Mul.decode .mul
       (fun h => Mul.typed_of_decode h),
     .of (fun i => i.opcode == "mul" && Mul.claimsPair i) Mul.decodePair .mulPair
@@ -470,6 +474,7 @@ def features : Form → List Feature
   | .bfe f => Bfe.features f
   | .cvt f => Cvt.features f
   | .szext f => Szext.features f
+  | .copysign f => CopySign.features f
   | .bar f => Bar.features f
   | .barMore f => Bar.featuresMore f
   | .cp f => CpAsync.features f
@@ -543,6 +548,7 @@ def exec : Form → Prog Eff Control
   | .bfe f => Bfe.exec f
   | .cvt f => Cvt.exec f
   | .szext f => Szext.exec f
+  | .copysign f => CopySign.exec f
   | .bar f => Bar.exec f
   | .barMore f => Bar.execMore f
   | .cp f => CpAsync.exec f

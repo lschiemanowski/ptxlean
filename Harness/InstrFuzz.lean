@@ -1314,6 +1314,25 @@ def genMaxFloat (pool : Pool) : Gen (List Stmt) := do
               (some { pred := nanPred })]
   else return [instr]
 
+/-- `copysign` (9.7.3.2): `.f32` (two times in three) and `.f64`. The destination and the
+sources are registers of the type or of the bit-size type of its size; with `.f32` also
+components of the vector register, as sources and as destination; a source is a constant one
+time in four (`genImm`: `0f` and `0d` bits, NaNs among them; no decimal constant). A component
+as destination gets no guard (D1). One time in six the second source is the first, and one
+time in eight the first source is the destination. Nothing is replaced after it: the model
+asks the oracle nothing, for a NaN neither, and the device gives its bits
+(`scripts/probes/copysign.py`), so the harness answers nothing. -/
+def genCopySign (pool : Pool) : Gen Stmt := do
+  let t ← pick [f32, f32, f64]
+  let fits := pool.places.filter fun p => t.accepts p.type && (t == f32 || !isComponent p)
+  if fits.isEmpty then return ← genMov pool
+  let operand : Gen Atom := do
+    if ← chance 1 4 then .imm <$> genImm t else (·.atom) <$> pick fits
+  let dst ← pick fits
+  let a ← if ← chance 1 8 then pure dst.atom else operand
+  let b ← if ← chance 1 6 then pure a else operand
+  return ins "copysign" [typeName t] [dst.atom, a, b] (← genGuard pool dst)
+
 /-- Floating-point `sub` (9.7.3.4), as `genAddFloat` makes floating-point `add`: `.f32` (one
 time in two), `.f64` and `.f32x2`, with each rounding modifier or none, `.ftz` one time in
 two (single precision) and `.sat` one time in two (`.f32`); registers of the type or of the
@@ -1713,7 +1732,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("subFloat", 2, genSubFloat),
     ("mulSub", 1, genMulSub),
     ("divFloat", 2, genDivFloat),
-    ("maxFloat", 2, genMaxFloat) ]
+    ("maxFloat", 2, genMaxFloat),
+    ("copysign", 2, one genCopySign) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the

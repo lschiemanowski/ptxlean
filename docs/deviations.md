@@ -217,6 +217,15 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     component, with the others kept, and with the guard false `v.x` keeps its value. A
     scalar destination keeps its value where the guard is false, also where it is the
     first source.
+  - `copysign` (2026-12-09, with `ptxas -O0` and with the optimizer on):
+    `@q copysign.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for
+    `copysign.f32` with a `.v2 .f32` register, and in `v.z` and `v.w` of a `.v4 .f32` register,
+    and for `copysign.f64` with a `.v2 .f64` register (`scripts/probes/copysign.py`). The
+    destination started with `0x0d0c0b0a` and each other component with a value of its own,
+    and the value the destination gets is that of `v.x`; the components that are not the
+    destination keep theirs. With the guard true the result is written to the component, with
+    the others kept, and with the guard false `v.x` keeps its value. A scalar destination keeps
+    its value where the guard is false, also where it is `a` or `b`.
   - `selp` (2026-12-08, with `ptxas -O0` and with the optimizer on): `@q selp.t v.y, a, b, c`
     with `q` false leaves the value of `v.x` in `v.y`, for each of the eleven types, with
     `c` true and with `c` false, with a `.v2` register of the type and of each other type
@@ -304,7 +313,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     value where the guard is false (registers of the type, also where the register is the
     first source, and with the 32-bit types a register that is also the amount). A `.v4`
     register was not run for `shr`.
-- **Not checked.** Other instructions than `mov`, `add` (integer and floating point), `fma`, `sub`, `mul` (integer and floating point), `mad`, `div` (integer and floating point), `rem`, `abs`, `neg`, `min`, `max` (integer and floating point), `popc`, `clz`, `bfe`, `selp`, `and`, `or`, `xor`, `not`, `cnot`,
+- **Not checked.** Other instructions than `mov`, `add` (integer and floating point), `fma`, `sub`, `mul` (integer and floating point), `mad`, `div` (integer and floating point), `rem`, `abs`, `neg`, `min`, `max` (integer and floating point), `copysign`, `popc`, `clz`, `bfe`, `selp`, `and`, `or`, `xor`, `not`, `cnot`,
   `lop3`, `shf`, `shl` and `shr`;
   whether the assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
@@ -341,9 +350,10 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   in its `deviates`). For `fma`: `scripts/probes/fma.py`, the cases of the same three names.
   For floating-point `div`: `scripts/probes/div-float.py`, the cases of the same three
   names (D1 in its `deviates`). For floating-point `max`: `scripts/probes/max-float.py`, the
-  cases of the same three names.
+  cases of the same three names. For `copysign`: `scripts/probes/copysign.py`, the cases of
+  the same three names (D1 in its `deviates`).
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add` (integer and floating point), `fma`, `sub` (integer and floating point), integer and floating-point `mul`, integer `mad`, `div` (integer and floating point), integer `rem`, integer `abs`, integer `neg`, integer `min`, `max` (integer and floating point), `popc`, `clz`, `bfe`, `selp`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl` and `shr` answer
+  guard can have; the decoders of `mov`, `add` (integer and floating point), `fma`, `sub` (integer and floating point), integer and floating-point `mul`, integer `mad`, `div` (integer and floating point), integer `rem`, integer `abs`, integer `neg`, integer `min`, `max` (integer and floating point), `copysign`, `popc`, `clz`, `bfe`, `selp`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl` and `shr` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination
@@ -1170,6 +1180,12 @@ example in Lean, and the core rejects the module:
   (`sqrt-function`, `sqrt-kernel`); and a single-precision constant for `sqrt.rnd.f64`, whose
   32 bits the device reads extended with zeros (`sqrt-single-constant-f64`;
   `scripts/probes/sqrt.py`).
+- `scripts/probes/instructions.sh`, on `copysign` (9.7.3.2): the name of a device function or
+  of the kernel as a source (`copysign-function`, `copysign-kernel`); and a single-precision
+  constant for `copysign.f64`, as `a` and as `b`, whose 32 bits the device reads extended with
+  zeros (`copysign-single-constant-f64`, `copysign-f64-single-constant-b`;
+  `scripts/probes/copysign.py`, `STRICT_CASES`). `ptxas` takes no other modifier than the
+  type, `.pred` neither, and no type twice.
 
 - `scripts/probes/gating.py`, on versions: `cp.async` with `.shared::cta` under PTX 7.0
   to 7.7, where "support for sub-qualifier `::cta` introduced in PTX ISA version 7.8"
@@ -1193,8 +1209,9 @@ reaches a device, so a decoder rejects them too:
   `st-vector-list-component-constant`, `st-vector-list-int-constant-float`,
   `st-vector-list-int-float-constants`);
 - the bit bucket `_` as destination of `mov` or `add` (`instructions.sh`, `mov-bucket`,
-  `add-bucket`), of `and` (`and-bucket`, `and-pred-bucket`) and of `or` (`or-bucket`,
-  `or-pred-bucket`);
+  `add-bucket`), of `and` (`and-bucket`, `and-pred-bucket`), of `or` (`or-bucket`,
+  `or-pred-bucket`) and of `copysign` (`copysign-bucket`: "Result discard mode is not allowed
+  for instruction 'copysign'");
 - a special register as an operand of an instruction other than `mov` and `cvt`
   (`operands.sh`, `sreg-in-add` and the two after it);
 - `.sat` on `add` with a type other than `.s32` (`instructions.sh`, `add-sat-s16`,

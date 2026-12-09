@@ -263,6 +263,97 @@ probe add-f32x2-component-destination ok 'add.rn.f32x2 %vd.x, %bd, %bd;'
 probe add-f32x2-component-narrow     err 'add.rn.f32x2 %bd, %vb.x, %bd;'
 probe add-f32x2-vector               err 'add.rn.f32x2 %bd, %vd, %bd;'
 
+## copysign (9.7.3.2); examples in Tests/Instructions/CopySign.lean
+
+# the forms of the section, and its examples `copysign.f32 x, y, z;` and `copysign.f64 A, B, C;`
+probe copysign-f32                           ok  'copysign.f32 %f, %f, %f;'
+probe copysign-f64                           ok  'copysign.f64 %fd, %fd, %fd;'
+# modifiers: the section has none but the type
+probe copysign-ftz                           err 'copysign.ftz.f32 %f, %f, %f;'
+probe copysign-ftz-after-type                err 'copysign.f32.ftz %f, %f, %f;'
+probe copysign-f64-ftz                       err 'copysign.ftz.f64 %fd, %fd, %fd;'
+probe copysign-rounding                      err 'copysign.rn.f32 %f, %f, %f;'
+probe copysign-sat                           err 'copysign.sat.f32 %f, %f, %f;'
+probe copysign-approx                        err 'copysign.approx.f32 %f, %f, %f;'
+probe copysign-abs                           err 'copysign.abs.f32 %f, %f, %f;'
+probe copysign-pred-modifier                 err 'copysign.pred.f32 %f, %f, %f;'
+probe copysign-no-type                       err 'copysign %f, %f, %f;'
+probe copysign-type-twice                    err 'copysign.f32.f32 %f, %f, %f;'
+probe copysign-two-types                     err 'copysign.f32.f64 %f, %f, %f;'
+# types the section does not have
+probe copysign-f16                           err 'copysign.f16 %fh, %fh, %fh;'
+probe copysign-bf16                          err 'copysign.bf16 %bh, %bh, %bh;'
+probe copysign-f16x2                         err 'copysign.f16x2 %hx, %hx, %hx;'
+probe copysign-f32x2                         err 'copysign.f32x2 %d, %d, %d;'
+probe copysign-b32                           err 'copysign.b32 %br, %br, %br;'
+probe copysign-s32                           err 'copysign.s32 %r, %r, %r;'
+# operands: registers
+probe copysign-bits-register                 ok  'copysign.f32 %br, %br, %br;'
+probe copysign-f64-bits-register             ok  'copysign.f64 %bd, %bd, %bd;'
+probe copysign-bits-source                   ok  'copysign.f32 %f, %f, %br;'
+probe copysign-f64-bits-source               ok  'copysign.f64 %fd, %bd, %fd;'
+probe copysign-integer-register              err 'copysign.f32 %f, %r, %f;'
+probe copysign-integer-destination           err 'copysign.f32 %r, %f, %f;'
+probe copysign-double-register               err 'copysign.f32 %f, %fd, %f;'
+probe copysign-f64-u64-register              err 'copysign.f64 %fd, %d, %fd;'
+probe copysign-half-register                 err 'copysign.f32 %f, %f, %fh;'
+probe copysign-b16-register                  err 'copysign.f32 %f, %bh, %f;'
+probe copysign-f64-b32-register              err 'copysign.f64 %fd, %br, %fd;'
+probe copysign-b64-destination               err 'copysign.f32 %bd, %f, %f;'
+# operands: constants
+probe copysign-constant-a                    ok  'copysign.f32 %f, 0f3f800000, %f;'
+probe copysign-constant-b                    ok  'copysign.f32 %f, %f, 0fbf800000;'
+probe copysign-decimal-constants             ok  'copysign.f32 %f, 1.5, -2.5;'
+probe copysign-double-constant               ok  'copysign.f32 %f, 0d3ff8000000000000, %f;'
+probe copysign-f64-decimal-constant          ok  'copysign.f64 %fd, %fd, 1.5;'
+probe copysign-f64-double-constant           ok  'copysign.f64 %fd, 0d3ff0000000000000, %fd;'
+probe copysign-integer-constant              err 'copysign.f32 %f, %f, 1;'
+probe copysign-negative-integer-constant     err 'copysign.f32 %f, -1, %f;'
+probe copysign-f64-integer-constant          err 'copysign.f64 %fd, %fd, 1;'
+probe copysign-hex-integer-constant          err 'copysign.f32 %f, %f, 0x3f800000;'
+probe copysign-warp-size                     err 'copysign.f32 %f, %f, WARP_SZ;'
+# operands: components of a vector register
+probe copysign-components                    ok  'copysign.f32 %vb.x, %vb.y, %vf.z;'
+probe copysign-component-destination         ok  'copysign.f32 %vf.w, %f, %f;'
+probe copysign-f64-components                ok  'copysign.f64 %vd.y, %vd.x, %fd;'
+probe copysign-vector                        err 'copysign.f32 %vf, %vf, %vf;'
+probe copysign-braces                        err 'copysign.f32 {%f}, %f, %f;'
+# operands that are none of these
+probe copysign-bucket                        err 'copysign.f32 _, %f, %f;'
+probe copysign-bucket-source                 err 'copysign.f32 %f, _, %f;'
+probe copysign-special-register              err 'copysign.f32 %f, %f, %laneid;'
+probe copysign-predicate                     err 'copysign.f32 %f, %p, %f;'
+probe copysign-not-predicate                 err 'copysign.f32 %f, !%p, %f;'
+probe copysign-variable                      err 'copysign.f32 %f, g, %f;'
+probe copysign-variable-offset               err 'copysign.f32 %f, g+4, %f;'
+probe copysign-f64-variable                  err 'copysign.f64 %fd, %fd, g;'
+probe copysign-f64-variable-offset           err 'copysign.f64 %fd, g+4, %fd;'
+probe copysign-address                       err 'copysign.f32 %f, [%d], %f;'
+probe copysign-two-operands                  err 'copysign.f32 %f, %f;'
+probe copysign-four-operands                 err 'copysign.f32 %f, %f, %f, %f;'
+probe copysign-pair-destination              err 'copysign.f32 %f|%p, %f, %f;'
+probe copysign-constant-destination          err 'copysign.f32 1.0, %f, %f;'
+# guards
+probe copysign-guard                         ok  '@%p copysign.f32 %f, %f, %f;'
+probe copysign-f64-guard-negated             ok  '@!%p copysign.f64 %fd, %fd, %fd;'
+probe copysign-guard-component-source        ok  '@%p copysign.f32 %f, %vf.x, %vb.y;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/copysign.py`).
+probe copysign-guard-component               ok  '@%p copysign.f32 %vf.y, %f, %f;'
+# DEVICE: D1. The first component keeps its value on the device, and is refused with the others (`Sem.guardSafe`).
+probe copysign-guard-first-component         ok  '@!%p copysign.f32 %vb.x, %f, %f;'
+# DEVICE: D1
+probe copysign-f64-guard-component           ok  '@%p copysign.f64 %vd.y, %fd, %fd;'
+# the operands are checked before the guard
+probe copysign-guard-not-ptx                 err '@%p copysign.f32 %vf.y, %f, %r;'
+# STRICTER: a single-precision constant in `copysign.f64`; the device reads its 32 bits extended with zeros (`scripts/probes/copysign.py`)
+probe copysign-single-constant-f64           ok  'copysign.f64 %fd, 0f3f800000, %fd;'
+# STRICTER: the same as `b`
+probe copysign-f64-single-constant-b         ok  'copysign.f64 %fd, %fd, 0fff800001;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+probe copysign-function                      ok  'copysign.f32 %f, %f, inc;'
+# STRICTER: the same with the kernel and `.f64`
+probe copysign-kernel                        ok  'copysign.f64 %fd, k, %fd;'
+
 ## add, floating point (9.7.3.3); more under add above
 # STRICTER: the rounding modifier after the type; the syntax has the modifiers before it, in
 # the order .rnd, .ftz, .sat

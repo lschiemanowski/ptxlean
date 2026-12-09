@@ -79,6 +79,8 @@ import Tests.Instructions.Activemask
 import Tests.Instructions.Discard
 import Tests.Instructions.Stack
 import Tests.Instructions.Szext
+import Tests.Instructions.CopySign
+import Tests.Instructions.CopySignVectors
 import Tests.Instructions.Vote
 import Tests.Instructions.Gating
 import Tests.Instructions.SubcLaw

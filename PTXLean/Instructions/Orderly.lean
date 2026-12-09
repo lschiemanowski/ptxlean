@@ -194,6 +194,9 @@ theorem calm_maxInt : ∀ f, Calm (MaxInt.exec f) := by
 
 theorem calm_maxFloat : ∀ f, Calm (MaxFloat.exec f) := by
   intro f; unfold MaxFloat.exec MinMaxFloat.exec; calm
+theorem calm_copysign : ∀ f, Calm (CopySign.exec f) := by
+  intro f; unfold CopySign.exec LogicShift.Binary.exec; calm
+
 theorem calm_popc : ∀ f, Calm (Popc.exec f) := by
   intro f; unfold Popc.exec; calm
 
@@ -418,6 +421,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .bfe f => .of_calm (calm_bfe f)
   | .cvt f => .of_calm (calm_cvt f)
   | .szext f => .of_calm (calm_szext f)
+  | .copysign f => .of_calm (calm_copysign f)
   | .cp f => .of_calm (calm_cp f)
   | .mbar f => .of_calm (calm_mbar f)
   | .fence f => .of_calm (calm_fence f)
