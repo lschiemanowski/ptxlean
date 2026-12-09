@@ -106,7 +106,9 @@ def stored (k : Nat) : Nat := 0x1111111111111111 * k
 def spaceBody (space var : String) (store : Bool) (rty : String) : List Stmt :=
   let reg := if rty == "u32" then "%r1" else if rty == "s32" then "%si" else "%bi"
   let aty := if rty == "s32" then "s32" else "u32"
-  let named := (space.splitOn "::").headD space
+  -- The space without its sub-qualifier (no `String.splitOn`, which the kernel does not
+  -- reduce).
+  let named := if space == "local" || space == "const" then space else "shared"
   [ins "mov" ["u64"] [r "%a", r var]] ++
   (if store then [ins "st" [named, "u64"] [at' "%a" 8, n (stored 1)]] else []) ++
   [ins "mov" [rty] [r reg, r var], ins "ld" [space, "u64"] [r "%x", at' reg 8],
