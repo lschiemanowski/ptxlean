@@ -1,0 +1,5 @@
+# Marks for the sweep of 9.7.3.22, tanh (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as the source of tanh; the spec has a function name as an operand of call and of mov only (6.4.4) (tanh-function, tanh-kernel)
+STRICTER	^tanh\.(\S*\.)?pred[. ]	ptxas accepts .pred as a modifier of tanh, before the type or after it; the syntax of 9.7.3.22 has no modifier but .approx (tanh-pred-modifier, tanh-pred-after-type)
+STRICTER	^tanh\.\S*approx\.\S*approx[. ]	ptxas takes .approx twice; the syntax of 9.7.3.22 has it once (tanh-approx-twice)
+STRICTER	^tanh\.(\S+\.)?f32\.(\S+\.)?approx[. ]	ptxas accepts .approx after the type; the syntax of 9.7.3.22, tanh.approx.f32, has it before it, and the order of the syntax is followed (tanh-type-first)

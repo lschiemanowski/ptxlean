@@ -43,6 +43,8 @@ import Tests.Instructions.MinInt
 import Tests.Instructions.MinIntVectors
 import Tests.Instructions.MaxInt
 import Tests.Instructions.MaxIntVectors
+import Tests.Instructions.MinFloat
+import Tests.Instructions.MinFloatVectors
 import Tests.Instructions.MaxFloat
 import Tests.Instructions.MaxFloatVectors
 import Tests.Instructions.Popc
@@ -70,6 +72,10 @@ import Tests.Instructions.ShlVectors
 import Tests.Instructions.Shr
 import Tests.Instructions.ShrVectors
 import Tests.Instructions.Cvt
+import Tests.Instructions.Cvta
+import Tests.Instructions.CvtToIntVectors
+import Tests.Instructions.CvtFromIntVectors
+import Tests.Instructions.CvtFloatVectors
 import Tests.Instructions.CpAsync
 import Tests.Instructions.Mbarrier
 import Tests.Instructions.Fence
@@ -79,6 +85,8 @@ import Tests.Instructions.Activemask
 import Tests.Instructions.Discard
 import Tests.Instructions.Stack
 import Tests.Instructions.Szext
+import Tests.Instructions.CopySign
+import Tests.Instructions.CopySignVectors
 import Tests.Instructions.Vote
 import Tests.Instructions.Gating
 import Tests.Instructions.SubcLaw
@@ -113,6 +121,8 @@ import Tests.Instructions.Fma
 import Tests.Instructions.FmaVectors
 import Tests.Instructions.FmaGpu
 import Tests.Instructions.FmaResults
+import Tests.Instructions.MadFloat
+import Tests.Instructions.MadFloatVectors
 import Tests.Instructions.AddVectors
 import Tests.Instructions.AddGpu
 import Tests.Instructions.AddHalfVectors
@@ -126,6 +136,8 @@ import Tests.Instructions.AbsFloatVectors
 import Tests.Instructions.Sqrt
 import Tests.Instructions.Rsqrt
 import Tests.Instructions.SqrtVectors
+import Tests.Instructions.Testp
+import Tests.Instructions.TestpVectors
 import Tests.Instructions.RsqrtVectors
 import Tests.Instructions.Sin
 import Tests.Instructions.SinEnclosure
@@ -135,9 +147,15 @@ import Tests.Instructions.CosEnclosure
 import Tests.Instructions.CosVectors
 import Tests.Instructions.NegFloat
 import Tests.Instructions.NegFloatVectors
+import Tests.Instructions.Lg2
+import Tests.Instructions.Lg2Enclosure
+import Tests.Instructions.Lg2Vectors
 import Tests.Instructions.Ex2
 import Tests.Instructions.Ex2Enclosure
 import Tests.Instructions.Ex2Vectors
+import Tests.Instructions.Tanh
+import Tests.Instructions.TanhEnclosure
+import Tests.Instructions.TanhVectors
 import Tests.Instructions.Laws
 import Tests.Instructions.Run
 import Tests.Instructions.Loop

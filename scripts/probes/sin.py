@@ -10,7 +10,13 @@ hand takes, `sin.approx.f32` and `sin.approx.ftz.f32`, on the local GPU, the mod
 by `ptxas -O0`, which is the toolchain the model is of, and tests every result against what
 the section allows. `.2pi` is from PTX 9.5; the `ptxas` of CUDA 13.2 goes to `.version 9.2`
 and does not parse it (`Parsing error near 'pi'`), which the probe checks first
-(`two_pi_rejected`): the form `sin.approx.2pi.ftz.f32` is defined from the spec only.
+(`two_pi_rejected`): the form `sin.approx.2pi.ftz.f32` is defined from the spec only. The check
+passes only on that diagnostic, `fatal : Parsing error near 'pi': syntax error`, with the same
+kernel assembling with `sin.approx.ftz.f32` in place of the line: so it establishes that this
+assembler does not know the qualifier at all (it does not lex `.2pi` as a modifier), not merely
+that it gates it by the version. A rejection for any other reason, the version among them, fails
+the probe, because then the assembler knows `.2pi` and the form should be run. It says nothing
+of what an assembler that knows `.2pi` does with it.
 
 **The reference** is computed here, from the text of the spec and not from the model:
 `sin x` with `mpmath` at 320 bits (`mpmath.sin`, whose argument reduction is done at the
@@ -214,19 +220,36 @@ def error(a, got, ftz):
     return rng, float(abs(yv - (lo + hi) / 2))
 
 
-def two_pi_rejected():
-    """The `ptxas` at hand does not take `.2pi` (PTX 9.5) under `.version 9.2`: its message,
-    or None if it takes it."""
+EXPECTED_2PI = re.compile(r"fatal\s*:\s*Parsing error near 'pi': syntax error")
+
+
+def assemble_one(line):
+    """`ptxas -O0` on a kernel with the one line: the exit status and the first diagnostic."""
     src = os.path.join(TMP, "twopi.ptx")
     open(src, "w").write(".version 9.2\n.target sm_120\n.address_size 64\n"
                          ".visible .entry k() { .reg .f32 %a, %d; mov.f32 %a, 0f3e800000;\n"
-                         " sin.approx.2pi.ftz.f32 %d, %a; ret; }\n")
+                         f" {line} ret; }}\n")
     p = subprocess.run([f"{CUDA}/bin/ptxas", "-O0", "-arch=sm_120", "-o", os.devnull, src],
                        capture_output=True, text=True)
-    if p.returncode == 0:
-        return None
     m = re.search(r"(error|fatal) *: .*", p.stderr + p.stdout)
-    return m.group(0) if m else "rejected"
+    return p.returncode, (m.group(0) if m else "")
+
+
+def two_pi_rejected():
+    """What the `ptxas` at hand says of `.2pi` (PTX 9.5) under `.version 9.2`: (True, message)
+    if it rejects `sin.approx.2pi.ftz.f32` with the parse error recorded for it
+    (`EXPECTED_2PI`) while it takes the same kernel with `sin.approx.ftz.f32` (the control);
+    otherwise (False, why). A rejection for another reason, the version among them, does not
+    pass: it would mean that the assembler knows `.2pi`, and the form could be run."""
+    code, msg = assemble_one("sin.approx.ftz.f32 %d, %a;")
+    if code != 0:
+        return False, f"the control sin.approx.ftz.f32 is rejected too ({msg})"
+    code, msg = assemble_one("sin.approx.2pi.ftz.f32 %d, %a;")
+    if code == 0:
+        return False, "ptxas takes sin.approx.2pi.ftz.f32 under .version 9.2"
+    if not EXPECTED_2PI.search(msg):
+        return False, f"ptxas rejects sin.approx.2pi.ftz.f32 with another message than the parse error recorded: {msg}"
+    return True, msg
 
 
 # --- The cases ---------------------------------------------------------------------------------
@@ -517,12 +540,13 @@ def main():
     opt = next((a for a in sys.argv[1:] if a.startswith("-O")), "-O0")
     record = "--record" in sys.argv
     fail, seen = 0, set()
-    msg = two_pi_rejected()
-    if msg is None:
-        print("FAIL  ptxas takes sin.approx.2pi.ftz.f32 under .version 9.2; the unit says it does not")
+    good2pi, msg = two_pi_rejected()
+    if not good2pi:
+        print(f"FAIL  {msg}; the unit says this ptxas does not parse .2pi")
         fail = 1
     else:
-        print(f"ok    ptxas rejects sin.approx.2pi.ftz.f32 under .version 9.2 ({msg}): .2pi is from the spec only")
+        print(f"ok    ptxas does not parse .2pi: sin.approx.2pi.ftz.f32 under .version 9.2 gives the parse "
+              f"error ({msg}), the same kernel with sin.approx.ftz.f32 assembles; .2pi is from the spec only")
     worst = {(f, g): (0.0, None) for f in (False, True) for g in ("near", "far")}
     counts = {f: {"subnormal": 0, "-0": 0, "other sign": 0} for f in (False, True)}
     beyond = {f: {"cases": 0, "nan": 0, "outside [-1, 1]": 0, "largest error": (0.0, None)}
