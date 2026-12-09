@@ -415,7 +415,7 @@ def entries : List Entry :=
     .of (·.opcode == "shl") Shl.decode .shl (fun h => Shl.typed_of_decode h),
     .of (·.opcode == "shr") Shr.decode .shr (fun h => Shr.typed_of_decode h),
     -- 9.7.10: data movement and conversion.
-    .of (·.opcode == "mov") Mov.decode .mov (fun h => Mov.typed_of_decode h),
+    .ofCfg (·.opcode == "mov") Mov.decode .mov (fun h => Mov.typed_of_decode h),
     .of Shfl.claimsLegacy Shfl.decodeLegacy .shflOld (fun h => Shfl.typed_of_decodeLegacy h),
     .of (·.opcode == "shfl") Shfl.decode .shfl (fun h => Shfl.typed_of_decode h),
     ⟨(·.opcode == "ld"), decodeLd, fun _ _ _ h => typed_of_decodeLd h⟩,

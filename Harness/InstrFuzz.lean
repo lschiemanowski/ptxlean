@@ -7,7 +7,7 @@ public import Harness.Print
 /-!
 # `lake exe instrfuzz`: the instructions against a GPU
 
-Generates random programs of `mov`, integer, floating-point, half-precision and
+Generates random programs of `mov` (also of the address of a variable), integer, floating-point, half-precision and
 mixed-precision `add`, integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `setp`, `selp`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
 `abs`, floating-point `neg`, floating-point `max`,
 and floating-point and half-precision `mul` (with guards,
@@ -96,8 +96,9 @@ The launch has 3 by 2 CTAs of 5 by 3 threads. On the GPU only thread (3, 2, 0) o
 the model steps.
 
 Where the arrays and the buffer are differs between the model and the GPU, so a program
-never looks at an address: the address of the buffer stays in a register that is not
-compared.
+never looks at an address: the address of the buffer, and the addresses of the arrays that
+`mov` takes (`genMovAddr`), stay in registers that are not compared, and are used only to
+load and store through.
 
 Not generated: accesses that are undefined (not aligned, or outside an area).
 
@@ -1177,6 +1178,63 @@ def genSt (pool : Pool) : Gen Stmt := do
     if !fits.isEmpty && (← chance 2 3) then (·.atom) <$> pick fits else .imm <$> genImm t
   return op "st" mods [addr, .atom src] (← genAnyGuard pool)
 
+/-- The registers that hold an address `mov` took, 64 and 32 bits wide. They are not
+compared: where the arrays are differs between the model and the GPU. -/
+def addrReg : String := "%ma"
+def addrReg32 : String := "%maw"
+
+/-- **The address of an array with `mov`** (9.7.10.3), and an access through it. `mov` of
+a 64-bit type (`.u64`, `.s64`, `.b64`) takes the address of the `.global`, `.shared`,
+`.local` or `.const` array, plain or with an offset; for the three that are not global
+memory, at times with a 32-bit type into `%maw`, which `cvt.u64.u32` widens. Half of the
+time a second `mov` under a guard takes the address with another offset. Then a load or
+a store of a random type goes through the register, at an offset that keeps the access
+aligned and inside the array: with the state space named, and for the global array at
+times without (its address is its generic address). In a device function, which has no
+such register, another instruction. -/
+def genMovAddr (pool : Pool) : Gen (List Stmt) := do
+  if !pool.areas.any (·.name == "l") then return [← genMov pool]
+  let area ← pick (areas.filter (·.name != "%buf"))
+  let t ← pick Instructions.memTypes
+  let store ← if area.writable then chance 1 2 else pure false
+  let n := t.width / 8
+  -- The offsets of the two `mov`s and of the access, each a multiple of the size, with
+  -- the sum inside the array.
+  let slots := areaBytes / n
+  let first := (← rand slots) * n
+  let second := (← rand slots) * n
+  let room := areaBytes - n - max first second
+  let access := (← rand (room / n + 1)) * n
+  let narrow ← if area.space != "global" then chance 1 3 else pure false
+  let name (off : Nat) : Atom := if off == 0 then .ident area.name else .sum area.name (.int off)
+  let movOf (off : Nat) (guard : Option Guard) : Gen (List Stmt) := do
+    if narrow then
+      let ty ← pick ["u32", "s32", "b32"]
+      return [ins "mov" [ty] [.ident addrReg32, name off] guard,
+              ins "cvt" ["u64", "u32"] [.ident addrReg, .ident addrReg32] guard]
+    else
+      let ty ← pick ["u64", "s64", "b64"]
+      return [ins "mov" [ty] [.ident addrReg, name off] guard]
+  let mut out ← movOf first none
+  if ← chance 1 2 then
+    out := out ++ (← movOf second (← genAnyGuard pool))
+  let named ← if area.space == "global" then chance 2 3 else pure true
+  let mods := (if named then [area.space] else []) ++ [typeName t]
+  let addr : Operand :=
+    .brackets [.atom (if access == 0 then .ident addrReg else .sum addrReg (.int access))]
+  if store then
+    let fits := pool.places.filter fun p => t.acceptsWide p.type
+    if fits.isEmpty && t == b128 then return out ++ [← genMov pool]
+    let src : Atom ←
+      if !fits.isEmpty && (← chance 2 3) then (·.atom) <$> pick fits else .imm <$> genImm t
+    return out ++ [op "st" mods [addr, .atom src] (← genAnyGuard pool)]
+  else
+    let fits := pool.places.filter fun p =>
+      t.acceptsWide p.type && !isComponent p && !(Instructions.Ld.narrowSigned t && p.type == b128)
+    if fits.isEmpty then return out ++ [← genMov pool]
+    let dst ← pick fits
+    return out ++ [op "ld" mods [.atom dst.atom, addr] (← genGuard pool dst)]
+
 /-- A comparison: any type and any comparison that goes with it, registers, components and
 constants as sources, one destination or a pair, the bit bucket, and a Boolean operator
 with a predicate, its complement or a constant. Not generated, because not defined: the
@@ -1849,7 +1907,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("negFloat", 2, genNegFloat),
     ("absFloat", 2, genAbsFloat),
     ("rsqrt", 2, genRsqrt),
-    ("ex2", 2, genEx2) ]
+    ("ex2", 2, genEx2),
+    ("movAddr", 2, genMovAddr) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
@@ -2066,11 +2125,13 @@ def reg (t : DataType) (n : String) (len : Nat := 1) : Stmt :=
 def array (space : StateSpace) (n : String) (init : List InitItem := []) : VarDecl :=
   { space, align := some 16, type := .data ⟨b8, 1⟩, name := n, dims := [some areaBytes], init }
 
-/-- The registers of a program: those that are compared, then `%buf` and the counter of the
-loops with its predicate. -/
+/-- The registers of a program: those that are compared, then `%buf`, the counter of the
+loops with its predicate, the predicate of `genFma`, and the two registers of the addresses
+`mov` takes. -/
 def decls : List Stmt :=
   [.decl (array .local "l")] ++ callVars.map .decl ++ regs.map (fun (n, t) => reg t n) ++
-    [reg b32 vec 4, reg u64 "%buf", reg u32 counter, reg pred looping, reg pred nanPred]
+    [reg b32 vec 4, reg u64 "%buf", reg u32 counter, reg pred looping, reg pred nanPred,
+     reg u64 addrReg, reg u32 addrReg32]
 
 /-- The bytes of the constant array: 1, 8, 15, ... -/
 def constBytes : List Nat := (List.range areaBytes).map fun k => (7 * k + 1) % 256

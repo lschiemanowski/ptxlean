@@ -193,6 +193,8 @@ probe mov-pred-constant       ok  'mov.pred %p, 2;'
 probe mov-pred-register       ok  'mov.pred %p, %p2;'
 probe mov-f32-decimal         ok  'mov.f32 %f, 1.5;'
 probe mov-f32-bits            ok  'mov.f32 %f, 0f3f800000;'
+# STRICTER
+probe mov-f64-single-constant ok 'mov.f64 %fd, 0f3f800000;'
 probe mov-f32-integer         err 'mov.f32 %f, 1;'
 probe mov-f64-decimal         ok  'mov.f64 %fd, 1.5;'
 probe mov-bits-decimal        err 'mov.b32 %br, 1.5;'
@@ -209,7 +211,6 @@ probe mov-special-register    ok  'mov.u32 %r, %laneid;'
 probe mov-special-predicate   ok  'mov.pred %p, %is_explicit_cluster;'
 probe mov-legacy              ok  'mov.u16 %h, %tid.x;'
 probe mov-bucket              err 'mov.u32 _, %r;'
-# PART
 probe mov-address             ok  'mov.u64 %d, g;'
 probe mov-vector              ok  'mov.v4.u32 %v, %tid;'
 probe mov-pack                ok  'mov.b64 %d, %w;'
@@ -588,7 +589,6 @@ probe mov-three-operands                 err 'mov.u32 %r, %r2, %r;'
 probe mov-rounded                        err 'mov.rn.f32 %f, %f;'
 probe mov-no-type                        err 'mov %r, %r2;'
 probe mov-b128-other-register            err 'mov.b128 %d, %d;'
-# PART
 probe mov-address-offset                 ok  'mov.u64 %d, g+4;'
 probe mov-function-address               ok  'mov.u64 %d, k;'
 probe mov-function-address-b64           ok  'mov.b64 %bd, inc;'
@@ -599,6 +599,32 @@ probe mov-function-address-f64           ok  'mov.f64 %fd, k;'
 # PART
 probe mov-function-address-pred          ok  'mov.pred %p, k;'
 probe mov-function-offset                err 'mov.u64 %d, inc+4;'
+
+# The address of a variable (9.7.10.3): 32-bit types for the spaces other than global
+# memory, offsets of any size, and what is not defined.
+probe mov-u32-r-s ok 'mov.u32 %r, s;'
+probe mov-s32-s-c ok 'mov.s32 %s, c;'
+probe mov-b32-br-l ok 'mov.b32 %br, l;'
+probe mov-u32-r-pbuf ok 'mov.u32 %r, pbuf;'
+probe mov-u32-r-s-plus-4 ok 'mov.u32 %r, s+4;'
+# PART: a `.global` address does not fit 32 bits
+probe mov-u32-r-g-plus-4 ok 'mov.u32 %r, g+4;'
+# PART: the decoder does not tell `g+0` from `g`, which ptxas rejects with a 32-bit type
+probe mov-u32-r-g-plus-0 ok 'mov.u32 %r, g+0;'
+# PART: an address does not fit 16 bits
+probe mov-u16-h-s ok 'mov.u16 %h, s;'
+probe mov-u64-d-g-plus-2-32 ok 'mov.u64 %d, g+4294967296;'
+probe mov-u64-d-s-minus-8 ok 'mov.u64 %d, s+-8;'
+probe mov-u64-d-l-plus-2-40 ok 'mov.u64 %d, l+1099511627792;'
+probe mov-u64-d-g-plus-float err 'mov.u64 %d, g+1.5;'
+# PART: an array element
+probe mov-u32-r-s-at-1 ok 'mov.u32 %r, s[1];'
+probef mov-callee-param ok 'mov.u32 %x, a;'
+probef mov-callee-return-param ok 'mov.u32 %x, res;'
+probem mov-texref ok '.global .texref tx;' 'mov.u64 %d, tx;'
+probem mov-surfref ok '.global .surfref sf;' 'mov.u64 %d, sf;'
+# COARSE: the decoder does not see that the variable is opaque ("Indirect access to texture requires .u64 type")
+probem mov-texref-u32 err '.global .texref tx;' 'mov.u32 %r, tx;'
 
 ## ld
 
@@ -3201,15 +3227,11 @@ probe mov-b128-q-k ok 'mov.b128 %q, k;'
 # PART: valid with 32-bit addressing, which the target of the probe does not have
 probe mov-u32-r-g err 'mov.u32 %r, g;'
 probe mov-f32-f-g err 'mov.f32 %f, g;'
-# PART
 probe mov-u64-d-l ok 'mov.u64 %d, l;'
-# COARSE: a `.param` variable that is not a parameter
+# a `.param` variable declared in the body: the rules around calls make the module invalid
 probe mov-u64-d-pa err 'mov.u64 %d, pa;'
-# PART
 probe mov-u64-d-s ok 'mov.u64 %d, s;'
-# PART
 probe mov-u64-d-c ok 'mov.u64 %d, c;'
-# PART
 probe mov-u64-d-pbuf ok 'mov.u64 %d, pbuf;'
 probe mov-pred-p-g err 'mov.pred %p, g;'
 # PART
@@ -3308,9 +3330,7 @@ probe mov-b64-list-r-r2-k ok 'mov.b64 {%r, %r2}, k;'
 probe mov-b64-d-list-k-k err 'mov.b64 %d, {k, k};'
 probe mov-b64-d-list-not-p-not-p err 'mov.b64 %d, {!%p, !%p};'
 probe mov-f64-fd-g err 'mov.f64 %fd, g;'
-# PART
 probe mov-b64-bd-g ok 'mov.b64 %bd, g;'
-# PART
 probe mov-s64-d-g ok 'mov.s64 %d, g;'
 # PART: valid with 32-bit addressing, which the target of the probe does not have
 probe mov-b32-br-g err 'mov.b32 %br, g;'
@@ -3324,23 +3344,17 @@ probe mov-u64-d-g-at-5 ok 'mov.u64 %d, g[5];'
 probe mov-u64-d-g-at-100 ok 'mov.u64 %d, g[100];'
 # PART: valid with 32-bit addressing, which the target of the probe does not have
 probe mov-u32-r-g-at-5 err 'mov.u32 %r, g[5];'
-# COARSE: a `.param` variable that is not a parameter
+# a `.param` variable declared in the body: the rules around calls make the module invalid
 probe mov-u64-d-pf err 'mov.u64 %d, pf;'
-# COARSE: a `.param` variable that is not a parameter
+# a `.param` variable declared in the body: the rules around calls make the module invalid
 probe mov-u64-d-big err 'mov.u64 %d, big;'
-# PART
 probe mov-u64-d-n ok 'mov.u64 %d, n;'
-# PART
 probe mov-u64-d-l-plus-4 ok 'mov.u64 %d, l+4;'
-# PART
 probe mov-u64-d-g-plus-100 ok 'mov.u64 %d, g+100;'
-# PART
 probe mov-u64-d-s-plus-4 ok 'mov.u64 %d, s+4;'
-# PART
 probe mov-u64-bd-g ok 'mov.u64 %bd, g;'
 probe mov-u64-fd-g err 'mov.u64 %fd, g;'
 probe mov-u64-r-g err 'mov.u64 %r, g;'
-# PART
 probe if-p-mov-u64-d-g ok '@%p mov.u64 %d, g;'
 # STRICTER
 probe mov-b128-q-g ok 'mov.b128 %q, g;'

@@ -5,11 +5,71 @@ public import PTXLean.Instructions.Common
 /-!
 # `mov` (9.7.10.3)
 
-**Status: pilot, defined in part.**
+**Status: the scalar forms of 9.7.10.3 defined, but the address of an array element; the
+vector forms of 6.4.3 and 9.7.10.4 not defined.**
 
 | Defined | Not defined (decodes as `unsupported`) |
 |---|---|
-| `mov.type d, a` for the types of the spec, with `a` a register, a component of a vector register, a special register, or a constant; `mov.u64`, `.s64`, `.b64` with the name of a function, which gives its address | the address of a variable or of an array element; the address of a function with another type; the vector forms: `mov.vN.type` (6.4.3), and packing and unpacking (9.7.10.4), with `.b128` |
+| `mov.type d, a` for the types of the spec, with `a` a register, a component of a vector register, a special register, or a constant | the vector forms: `mov.vN.type` (6.4.3), and packing and unpacking (9.7.10.4), with `.b128` |
+| `mov.type d, avar` and `mov.type d, avar+imm`, the address of a variable of `.const`, `.global`, `.local`, `.shared` or `.param` plus an integer offset, with `.u64`, `.s64`, `.b64`, and for a space other than global memory also `.u32`, `.s32`, `.b32` | `mov.type d, A[i]`, the address of an array element; the address of a variable with a 16-bit type, and of a `.global` one with a 32-bit type; the address of a variable under 32-bit addressing; at run time, the address of an opaque variable |
+| `mov.u64`, `.s64` with the name of a function, which gives its address | the address of a function with another type |
+
+**The address of a variable.** "For variables declared in `.const`, `.global`, `.local`,
+and `.shared` state spaces, `mov` places the non-generic address of the variable (i.e.,
+the address of the variable in its state space) into the destination register"; `d =
+&avar+imm`. The address is the one the kernel gives (`Eff.addrOf`): the state space whose
+memory holds the variable, and the place in it. So a load or store that names that space
+reads and writes the variable through the register (`mov.u64 %r, s; ld.shared.u32 %x,
+[%r]`), and the address of a `.global` variable is its generic address too (6.4.1.1).
+The offset is added, and the sum is taken modulo the width of an address of the space:
+64 bits for global memory, and for the other spaces the width the windows give
+(`Windows.spaceBits`, 32 bits on the test device): "truncated if the register width
+exceeds the state space address width" (6.4.1). In a wider register it is zero-extended
+("Addresses are zero-extended to the specified width as needed"). The sum is an address
+of the space whatever it is, also one outside the variable or outside what the space
+holds; nothing is claimed of an access through it, which the memory decides. The section
+sets no limit on the offset: any integer constant is taken, as `ptxas` takes it (the
+signed 32-bit limit of 6.4.1 is that of an address operand in brackets), and the device
+adds all 64 bits for global memory and takes the sum modulo `2^32` for the others
+(`scripts/probes/mov.py`).
+
+**`.param`.** The address of a kernel parameter is its place in parameter memory, and
+`ld.param` reads it there (5.1.6.1). "If the address of a device function parameter is
+moved to a register, the parameter will be copied onto the stack and the address will be
+in the local state space": the model has a parameter of a device function, and a return
+parameter, in local memory, in the frame of the call, and `Eff.addrOf` gives that place;
+a store through the address is what `ld.param` reads afterwards, and for a return
+parameter what the caller receives, as on the device. A `.param` variable declared in a
+body to pass an argument or receive a result: `ptxas` says "Illegal to take address of
+parameter", and the rules around calls make such a module invalid
+(`Instructions/Calls.lean`); the decoder does not see which kind a `.param` variable is.
+
+**The types.** An address takes an integer or bit type; `ptxas` rejects the others. Of
+those, the ones an address of the space fits: 64 bits always, and 32 bits for the spaces
+other than global memory (checked when the instruction runs, against the width the
+windows give). A 16-bit type fits no address, and with `.global` a 32-bit type does not:
+the spec says what is done to an address wider than the register only for the opposite
+case, so these are not defined. `ptxas` takes them, cutting the address (with a warning
+"16-bit address ... conflicting with .address_size 64" for a `.global` variable); without
+an offset it rejects a 32-bit type with a `.global` variable ("32-Bit ABI ... not supported
+on sm_90"), which the decoder cannot tell from an offset of 0 and so also says not
+defined. Under `.address_size 32` none of these is defined; the test device has no 32-bit
+addressing.
+
+**Array elements** (6.4.2, `mov.u32 ptr, A[5]`) are not defined. The index steps by an
+element of the array; on the device it steps by the scalar element, also for an array of
+vectors (`sv[1]` of a `.v4 .u32` array is 4 bytes after `sv`, where an element of the
+array is 16 bytes; `docs/deviations.md`, D24) and for an array of two dimensions. The
+core gives an instruction the bytes of the declared type of a variable (`Ctx.elems`), and
+not whether it is a vector or how many dimensions it has, so the case where the device
+differs cannot be told from the others. To define the arrays of scalars of one dimension
+the core would have to give an instruction the length of the vector (or the base type)
+and the dimensions of each variable it can name.
+
+**Opaque variables** (`.texref`, `.samplerref`, `.surfref`): 5.3 names `mov` as the way to
+take a pointer to one, and `ptxas` takes it with `.u64`. The model gives that pointer no
+meaning: the decoder cannot see that a variable is opaque, and the instruction refuses
+when it runs (`unsupported`; an opaque variable has no bytes, `VarDecl.elemBytes`).
 
 **The vector forms** are not defined, and the decoder says which of them are PTX.
 
@@ -26,9 +86,7 @@ public import PTXLean.Instructions.Common
   element, a special register in a destination list and an address as the value; the
   decoder does not.
 
-**An address** takes an integer or bit type; `ptxas` rejects the others. A label is not an
-operand of `mov` (6.4.4). Whether a `.param` variable is a parameter, whose address can be
-taken, the decoder does not see.
+A label is not an operand of `mov` (6.4.4).
 
 **The address of a function** is the one the launch gives the function (`Ctx.funcs`); it
 is what an indirect call looks up (`Instructions/Call.lean`). `ptxas` takes a function
@@ -39,15 +97,29 @@ A special register may be read with the narrower type it had in early versions o
 (`Fit.legacy`; chapter 10).
 
 Follows `ptxas` where it is narrower than the text of the spec: the bit bucket is not a
-destination.
+destination; a `.param` variable declared in a body has no address.
+
+Where `ptxas` takes more than the spec, the decoder follows the spec and says invalid
+(the cases marked STRICTER in `scripts/probes/instructions.sh`, and the marks of the sweep
+in `units/9.7.10.3.marks`): among them the complement of a predicate as the source, a
+single-precision constant (`0f`) with `.f64`, `.b128` with the address of a variable or a
+function, and a name in a list of a vector form.
 
 Not defined because the device does not do what the spec says
 (`docs/deviations.md`, D1): a `mov` under a guard whose destination is a component of a
 vector register.
 
 Checked: the decoder against `ptxas` (`scripts/probes/instructions.sh`, with an example
-for each probe in `Tests/Instructions/Mov.lean`); the program against an RTX 5090 on
-random programs (`lake exe instrfuzz`).
+for each probe in `Tests/Instructions/Mov.lean`, and the sweep of the gate); the program
+against an RTX 5090 on random programs (`lake exe instrfuzz`), which take the addresses of
+the four arrays with `mov`, with and without an offset, with 64-bit types and for the
+spaces other than global memory with 32-bit ones, under guards, and load and store
+through them (`genMovAddr`); and `scripts/probes/mov.py` for what random programs do not
+reach: the kernel parameter, offsets beyond 32 bits and negative ones, the three forms
+compiled kernels use, and the parameters of a device function. Its kernels named `model:`
+are run by the model in `Tests/Instructions/Mov.lean`. From the spec only: the forms
+under `.address_size 32` (not defined), and the address of a variable in a CTA of a
+cluster other than rank 0.
 -/
 
 @[expose] public section
@@ -81,13 +153,20 @@ signed type is taken with a warning (9.7.10.3); of those, the ones of 64 bits, w
 address has here. Not `.b64`, which `ptxas` takes too (found in a review). -/
 def addrTypes : List DataType := [.u64, .s64]
 
+/-- The types with which the address of a variable is defined: the integer and bit types
+of 32 and 64 bits. An address of a state space other than global memory is 32 bits wide on
+the test device (`Windows.spaceBits`), a global one 64 bits; a 16-bit type fits neither,
+and what is left of an address in it the spec does not say. -/
+def varTypes : List DataType := [.b32, .b64, .u32, .u64, .s32, .s64]
+
 /-- The operands of the form can be read and written with its type. A function as source
-is read as its address. -/
+is read as its address, and so is a variable with an integer offset. -/
 def Form.typed (f : Form) : Bool :=
   Sem.canWrite f.t f.dst &&
     match f.src with
-    | .func _ => addrTypes.contains f.t
-    | a       => Sem.canRead f.t a .legacy
+    | .func _    => addrTypes.contains f.t
+    | .var _ off => varTypes.contains f.t && off.int?.isSome
+    | a          => Sem.canRead f.t a .legacy
 
 /-- The type of a register or of a component of a vector register. -/
 def regType : LAtom → Option DataType
@@ -149,9 +228,14 @@ def isIndex : LAtom → Bool
     r.type.len == 1 && (r.type.base.elem.isInt || r.type.base.elem.isBits) && c.int?.isSome
   | _           => false
 
+/-- The state spaces whose variables have an address that `mov` takes: "variable with
+optional offset in an addressable memory space" (9.7.10.3), `.const`, `.global`, `.local`,
+`.shared`, and `.param` (5.1.6). -/
+def addressable : List StateSpace := [.const, .global, .local, .shared, .param]
+
 /-- Which form an instruction is, if it is one that is defined. Everything that makes an
 instruction invalid is tested before anything that makes it not defined. -/
-def parse (i : LInstr) : Except DecodeError Form :=
+def parse (cfg : Config) (i : LInstr) : Except DecodeError Form :=
   let sizes := i.mods.filterMap (vectorSizes.lookup ·)
   match i.mods.filter (fun m => (vectorSizes.lookup m).isNone), i.operands with
   | [name], [d, s] =>
@@ -211,10 +295,22 @@ def parse (i : LInstr) : Except DecodeError Form :=
                 else if i.guarded && !Sem.guardSafe dst then
                   unsupported "mov: a guarded write to a component of a vector register"
                 else .ok ⟨t, dst, src⟩
-              | .var _ _ =>
+              | .var v off =>
                 -- `ptxas` takes an integer or bit type for an address, and no other.
-                if t.elem.isInt || t.elem.isBits then unsupported "mov: the address of a name"
-                else invalid "mov: an address with a type that is not an integer or bit type"
+                if !(t.elem.isInt || t.elem.isBits) then
+                  invalid "mov: an address with a type that is not an integer or bit type"
+                else if off.int?.isNone then invalid "mov: an offset that is not an integer"
+                else if !addressable.contains v.space then
+                  invalid "mov: a variable of a state space that is not addressable"
+                else if cfg.addressSize != .a64 then
+                  unsupported "mov: the address of a variable under 32-bit addressing"
+                else if t.width < 32 then
+                  unsupported "mov: the address of a variable with a 16-bit type, which an address does not fit"
+                else if v.space == .global && t.width < 64 then
+                  unsupported "mov: the address of a .global variable with a 32-bit type, which the address does not fit"
+                else if i.guarded && !Sem.guardSafe dst then
+                  unsupported "mov: a guarded write to a component of a vector register"
+                else .ok ⟨t, dst, src⟩
               -- "Labels and function names can be used only in `bra`/`brx.idx` and `call`
               -- instructions respectively" (6.4.4).
               | .label _ => invalid "mov: a label is not an operand of mov"
@@ -226,7 +322,7 @@ def parse (i : LInstr) : Except DecodeError Form :=
                 else if i.guarded && !Sem.guardSafe dst then
                   unsupported "mov: a guarded write to a component of a vector register"
                 else .ok ⟨t, dst, src⟩
-          | .atom dst, .index (.var _ off) idx =>
+          | .atom dst, .index (.var v off) idx =>
             -- The address of an array element (6.4.2; "`mov.u32 ptr, A[5]`").
             if !(isRegister dst && Sem.canWrite t dst) then
               invalid "mov: the destination does not fit the type"
@@ -234,16 +330,49 @@ def parse (i : LInstr) : Except DecodeError Form :=
               invalid "mov: an address with a type that is not an integer or bit type"
             else if !(off == .s64 0 && isIndex idx) then
               invalid "mov: the index of an array element is an integer or a register"
-            else unsupported "mov: the address of a name"
+            else if !addressable.contains v.space then
+              invalid "mov: a variable of a state space that is not addressable"
+            else
+              unsupported "mov: the address of an array element: the core does not say whether the variable is a vector, and the device steps by the element of a vector"
           | _, _ => invalid "mov: each operand is a register or a value"
   | _, _ => invalid "mov: one type and two operands, each a register or a value, are expected"
 
-def decode (i : LInstr) : Except DecodeError Form := (parse i).bind (checked Form.typed)
+def decode (cfg : Config) (i : LInstr) : Except DecodeError Form :=
+  (parse cfg i).bind (checked Form.typed)
 
 /-- What the form needs to be available: its type. -/
 def features (f : Form) : List Feature := f.t.feature?.toList
 
-/-- The value of the source: what the operand reads as, or for a function its address. -/
+/-- The width of an address of a state space: global memory has the full address size,
+which the decoder asks to be 64 bits; the other spaces have the width of the windows
+(`Windows.spaceBits`, 32 bits on the test device). -/
+def spaceWidth (w : Windows) (sp : StateSpace) : Nat := if sp == .global then 64 else w.spaceBits
+
+/-- **The address of a variable plus an offset**, as `mov` of type `t` gives it: the
+address of the variable in the state space whose memory holds it (`Eff.addrOf`; for a
+parameter of a device function that is local memory, "the parameter will be copied onto
+the stack and the address will be in the local state space"), plus the offset, modulo the
+width of an address of that space, and zero-extended to the type (6.4.1). The sum is an
+address of the space whatever it is; nothing is claimed about an access through it, which
+the memory decides. Not defined: the address of an opaque variable (`.texref`,
+`.samplerref`, `.surfref`), which the model gives no meaning, and an address wider than
+the type. -/
+def varAddress (t : DataType) (v : VarRef) (off : BitVec 64) : Prog Eff (BitVec t.width) :=
+  Sem.ctx.bind fun ctx =>
+    -- An opaque variable has no element of a data type, so no bytes (`VarDecl.elemBytes`).
+    if ctx.elems.lookup v == some 0 then
+      Sem.unsupported "mov: the address of an opaque variable (.texref, .samplerref, .surfref)"
+    else
+      (Sem.addrOf v).bind fun r =>
+        if t.width < spaceWidth ctx.windows r.1 then
+          Sem.unsupported "mov: an address of a state space that is wider than the type"
+        else Prog.pure (BitVec.ofNat _ ((r.2 + off.toNat) % 2 ^ spaceWidth ctx.windows r.1))
+
+/-- The offset of a variable operand, as 64 bits. -/
+def offsetBits (c : Const) : BitVec 64 := (c.int?.map (·.1)).getD 0
+
+/-- The value of the source: what the operand reads as, for a function its address, and
+for a variable its address plus the offset. -/
 def source (f : Form) : Prog Eff (BitVec f.t.width) :=
   match f.src with
   | .func fn => do
@@ -251,6 +380,7 @@ def source (f : Form) : Prog Eff (BitVec f.t.width) :=
     match ctx.funcs[fn]? with
     | some a => pure (BitVec.ofNat _ a)
     | none   => Sem.unsupported "the address of a function the launch does not place"
+  | .var v off => varAddress f.t v (offsetBits off)
   | a => Sem.read f.t a .legacy
 
 /-- Move the value, and with it the exact value the source holds besides its bits, if it
@@ -263,24 +393,28 @@ def exec (f : Form) : Prog Eff Control :=
       Prog.pure Control.next
 
 /-- What the decoder accepts is well typed. -/
-theorem typed_of_decode {i : LInstr} {f : Form} (h : decode i = .ok f) : f.typed = true :=
+theorem typed_of_decode {cfg : Config} {i : LInstr} {f : Form} (h : decode cfg i = .ok f) :
+    f.typed = true :=
   typed_of_bind_checked h
 
 /-- The source of a form whose operand reads as `x` is `x`. -/
 theorem behaves_source {d : Decls} {id : ThreadId} {s : Exec} (f : Form) {x : BitVec f.t.width}
     (hr : Interp.Reads d id f.t f.src s x .legacy) :
     Interp.Behaves d id (source f) s (.ok (x, s)) := by
-  have hnf : ∀ fn, f.src ≠ .func fn := by
-    intro fn h
-    have hrun : Interp.run d id (Sem.read f.t f.src .legacy) s = .ok (x, s) := hr
-    rw [h] at hrun
-    unfold Sem.read Sem.unsupported at hrun
-    rw [Interp.run_fail] at hrun
-    cases hrun
+  have hrun : Interp.run d id (Sem.read f.t f.src .legacy) s = .ok (x, s) := hr
   have hs : source f = Sem.read f.t f.src .legacy := by
     unfold source
     split
-    · next fn h => exact absurd h (hnf fn)
+    · next fn h =>
+      rw [h] at hrun
+      unfold Sem.read Sem.unsupported at hrun
+      rw [Interp.run_fail] at hrun
+      cases hrun
+    · next v off h =>
+      rw [h] at hrun
+      unfold Sem.read Sem.unsupported at hrun
+      rw [Interp.run_fail] at hrun
+      cases hrun
     · rfl
   rw [hs]
   exact hr.behaves
@@ -334,6 +468,44 @@ theorem behaves_exec_func {d : Decls} {id : ThreadId} {s : Exec} (f : Form) {fn 
   unfold exec
   rw [Interp.behaves_bind_of_ok (behaves_source_func f hsrc ha), he.behaves_bind,
     hw.behaves_bind, (hw.keeps _).behaves_bind, Interp.keepIn_none]
+  exact Interp.behaves_pure _ _
+
+/-- The address of a variable that has a place, for a type its state space's addresses fit,
+and not of an opaque variable: the place plus the offset, modulo the width of the space. -/
+theorem behaves_varAddress {d : Decls} {id : ThreadId} {s : Exec} (t : DataType) (v : VarRef)
+    (off : BitVec 64) {th : Thread} {sp : StateSpace} {a : Nat}
+    (hv : d.hasVar v = true) (ht : Interp.thread id s = .ok th)
+    (ha : s.machine.addr? id v = some (sp, a)) (he : (d.elems.lookup v == some 0) = false)
+    (hw : spaceWidth s.machine.launch.layout.windows sp ≤ t.width) :
+    Interp.Behaves d id (varAddress t v off) s
+      (.ok (BitVec.ofNat _ ((a + off.toNat) % 2 ^ spaceWidth s.machine.launch.layout.windows sp),
+        s)) := by
+  unfold varAddress
+  rw [Interp.behaves_ctx_bind]
+  simp only [he, Bool.false_eq_true, ↓reduceIte]
+  rw [Interp.behaves_bind_of_ok
+    ⟨Interp.admitted_addrOf v s, by rw [Interp.run_addrOf v hv ht, ha]; rfl⟩]
+  simp only [show ¬ (t.width < spaceWidth s.machine.launch.layout.windows sp) from
+    Nat.not_lt.mpr hw, ↓reduceIte]
+  exact Interp.behaves_pure _ _
+
+/-- **What `mov` of a variable does**: the destination is set to the address of the
+variable plus the offset, modulo the width of an address of its state space. -/
+theorem behaves_exec_var {d : Decls} {id : ThreadId} {s : Exec} (f : Form) {v : VarRef}
+    {off : Const} {th : Thread} {sp : StateSpace} {a : Nat}
+    (hsrc : f.src = .var v off) (hv : d.hasVar v = true) (ht : Interp.thread id s = .ok th)
+    (ha : s.machine.addr? id v = some (sp, a)) (he : (d.elems.lookup v == some 0) = false)
+    (hwidth : spaceWidth s.machine.launch.layout.windows sp ≤ f.t.width)
+    (hw : Interp.Writes d id f.t f.dst s) :
+    Interp.Behaves d id (exec f) s
+      (.ok (.next, Interp.setDest id f.t f.dst
+        (BitVec.ofNat _ ((a + (offsetBits off).toNat) %
+          2 ^ spaceWidth s.machine.launch.layout.windows sp)) s)) := by
+  have he' : Interp.Holds d id f.src s none := by rw [hsrc]; rfl
+  have hs : source f = varAddress f.t v (offsetBits off) := by unfold source; rw [hsrc]
+  unfold exec
+  rw [hs, Interp.behaves_bind_of_ok (behaves_varAddress f.t v _ hv ht ha he hwidth),
+    he'.behaves_bind, hw.behaves_bind, (hw.keeps _).behaves_bind, Interp.keepIn_none]
   exact Interp.behaves_pure _ _
 
 end Mov
