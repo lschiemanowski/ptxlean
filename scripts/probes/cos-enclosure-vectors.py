@@ -21,6 +21,13 @@ computed here and not from the model, in two independent ways; both run on every
   value is more than `2^-340` from the interval of `mpmath`: so the interval of each row is
   checked by a second computation that shares no code with the first.
 
+The tolerances the script enforces are those: `2^-380` between `mpmath` at 400 and at 600 bits,
+`2^-340` between `decimal` and the interval of `mpmath` (which is the 400-bit value widened by
+`2^-350`). It prints the largest discrepancy it saw of each kind, with the argument where it
+is; on 2026-12-09 both were `2^-399.0`, at `cosCycles (-(10^6 + 1/3))`, whose argument modulo a
+turn, `2/3`, is not a binary number and is rounded when converted at 400 bits; far below what
+is enforced.
+
 Where the argument in cycles is a multiple of a quarter turn the exact value is `1`, `0` or
 `-1`, and so it is at the argument `0` in radians (`cos 0 = 1`; at no other rational argument
 is the cosine rational): there the row holds that point and no interval around it, the
@@ -75,6 +82,19 @@ AGREE = Fraction(1, 2 ** 380)
 DEC_AGREE = Fraction(1, 2 ** 340)
 
 RAN = {"mpmath": 0, "decimal": 0}
+# The largest discrepancies seen, each with its function and argument: `mpmath` at 400 bits
+# against 600 bits, and `decimal` against `mpmath` at 400 bits.
+WORST = {"mpmath 400 against 600": (Fraction(0), None), "decimal against mpmath": (Fraction(0), None)}
+
+
+def note(kind, d, fn, x):
+    if d > WORST[kind][0]:
+        WORST[kind] = (d, (fn, x))
+
+
+def log2(d):
+    """`log2 d` for a positive rational, as a float (also below the range of floats)."""
+    return math.log2(d.numerator) - math.log2(d.denominator)
 
 
 def frac(v):
@@ -170,10 +190,12 @@ def interval(fn, x):
     x = Fraction(x)
     v, w = mp_value(fn, x, 400), mp_value(fn, x, 600)
     RAN["mpmath"] += 1
+    note("mpmath 400 against 600", abs(v - w), fn, x)
     if abs(v - w) > AGREE:
         raise SystemExit(f"mpmath disagrees with itself on {fn} {x}")
     d = dec_value(fn, x)
     RAN["decimal"] += 1
+    note("decimal against mpmath", abs(d - v), fn, x)
     e = exact_point(fn, x)
     if e is not None:
         if v != e or w != e:
@@ -337,6 +359,11 @@ def main():
     out.append("\nend PTX.Tests.Instructions.CosEnclosure\n")
     open(OUT, "w").write("".join(out))
     print(f"ok    {total} rows written to {os.path.relpath(OUT, ROOT)}")
+    for kind, limit in (("mpmath 400 against 600", "2^-380"), ("decimal against mpmath", "2^-340")):
+        d, where = WORST[kind]
+        size = f"2^{log2(d):.1f}" if d else "0"
+        print(f"ok    the largest discrepancy, {kind}: {size}" +
+              (f" ({where[0]} {where[1]})" if where else "") + f"; the script stops above {limit}")
 
 
 if __name__ == "__main__":

@@ -9,7 +9,10 @@ cos.approx{.2pi}{.ftz}.f32  d, a;
 hand takes, `cos.approx.f32` and `cos.approx.ftz.f32`, on the local GPU, the module assembled
 by `ptxas -O0`, which is the toolchain the model is of, and tests every result against what
 the section allows. `.2pi` is from PTX 9.5; the `ptxas` of CUDA 13.2 goes to `.version 9.2`
-and does not parse it, which the probe checks first (`two_pi_rejected`): the form
+and does not parse it, which the probe checks first (`two_pi_rejected`): the module with
+`cos.approx.ftz.f32` is taken, and the same with `cos.approx.2pi.ftz.f32` stops with the
+diagnostic `Parsing error near 'pi'`, so the assembler does not know the qualifier at all (it
+does not merely refuse it for the version); any other outcome fails the probe. The form
 `cos.approx.2pi.ftz.f32` is defined from the spec only.
 
 **The reference** is computed here, from the text of the spec and not from the model:
@@ -215,19 +218,39 @@ def error(a, got, ftz):
     return rng, float(abs(yv - (lo + hi) / 2))
 
 
-def two_pi_rejected():
-    """The `ptxas` at hand does not take `.2pi` (PTX 9.5) under `.version 9.2`: its message,
-    or None if it takes it."""
+PARSE_ERROR = "Parsing error near 'pi'"
+
+
+def assemble_one(mods):
+    """`ptxas -O0` on a module under `.version 9.2` whose kernel has `cos.MODS.f32 %d, %a`: None
+    if it is taken, else the first diagnostic."""
     src = os.path.join(TMP, "twopi.ptx")
     open(src, "w").write(".version 9.2\n.target sm_120\n.address_size 64\n"
                          ".visible .entry k() { .reg .f32 %a, %d; mov.f32 %a, 0f3e800000;\n"
-                         " cos.approx.2pi.ftz.f32 %d, %a; ret; }\n")
+                         f" cos.{mods}.f32 %d, %a; ret; }}\n")
     p = subprocess.run([f"{CUDA}/bin/ptxas", "-O0", "-arch=sm_120", "-o", os.devnull, src],
                        capture_output=True, text=True)
     if p.returncode == 0:
         return None
     m = re.search(r"(error|fatal) *: .*", p.stderr + p.stdout)
-    return m.group(0) if m else "rejected"
+    return m.group(0) if m else "rejected without a message"
+
+
+def two_pi_rejected():
+    """What the probe establishes about `.2pi` (PTX 9.5) and the `ptxas` at hand: the same
+    module without `.2pi` (`cos.approx.ftz.f32`) is taken, and with it the assembler stops with
+    a parse error at `2pi` (`PARSE_ERROR`), that is, it does not know the qualifier at all,
+    rather than knowing it and refusing it for the version or the target. Returns
+    (True, message) if so, and (False, what was seen) otherwise."""
+    control = assemble_one("approx.ftz")
+    if control is not None:
+        return False, f"the module without .2pi is rejected too ({control})"
+    msg = assemble_one("approx.2pi.ftz")
+    if msg is None:
+        return False, "ptxas takes cos.approx.2pi.ftz.f32 under .version 9.2"
+    if PARSE_ERROR not in msg:
+        return False, f"ptxas rejects cos.approx.2pi.ftz.f32 with another diagnostic than the parse error: {msg}"
+    return True, msg
 
 
 # --- The cases ---------------------------------------------------------------------------------
@@ -519,12 +542,13 @@ def main():
     opt = next((a for a in sys.argv[1:] if a.startswith("-O")), "-O0")
     record = "--record" in sys.argv
     fail, seen = 0, set()
-    msg = two_pi_rejected()
-    if msg is None:
-        print("FAIL  ptxas takes cos.approx.2pi.ftz.f32 under .version 9.2; the unit says it does not")
+    parsed_not, msg = two_pi_rejected()
+    if not parsed_not:
+        print(f"FAIL  {msg}; the unit says ptxas does not parse .2pi")
         fail = 1
     else:
-        print(f"ok    ptxas rejects cos.approx.2pi.ftz.f32 under .version 9.2 ({msg}): .2pi is from the spec only")
+        print(f"ok    ptxas takes cos.approx.ftz.f32 and does not parse cos.approx.2pi.ftz.f32 under "
+              f".version 9.2 ({msg}): it does not know .2pi; that form is from the spec only")
     worst = {(f, g): (0.0, None) for f in (False, True) for g in ("near", "far")}
     counts = {f: {"subnormal": 0, "-0": 0, "+0": 0, "above 1": 0, "other sign": 0} for f in (False, True)}
     beyond = {f: {"cases": 0, "nan": 0, "outside [-1, 1]": 0, "largest error": (0.0, None)}

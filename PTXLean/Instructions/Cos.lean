@@ -14,7 +14,7 @@ cos.approx{.2pi}{.ftz}.f32  d, a;
 | Form | | How it was checked |
 |---|---|---|
 | `cos.approx.f32`, `cos.approx.ftz.f32`, as a set of results | defined | against an RTX 5090: both forms on the same 2,006 operands (`scripts/probes/cos.py`), every result of the device in the set, recorded as such in `Tests/Instructions/CosVectors.lean` (4,044 rows) and checked there by the kernel; all 2^32 operands, by hand (`scripts/probes/cos-exhaustive.c`); random programs, where the oracle is answered with the device's result |
-| `cos.approx.2pi.ftz.f32` (cycles), as a set of results | defined, **from the spec only** | `.2pi` is from PTX 9.5, and the `ptxas` of CUDA 13.2 goes to `.version 9.2` and does not parse it ("Parsing error near 'pi'"; `scripts/probes/cos.py` checks that it still does not, `cos-2pi` in `scripts/probes/instructions.sh`); examples of its results in `Tests/Instructions/Cos.lean`, and its enclosure against `mpmath` and `decimal` |
+| `cos.approx.2pi.ftz.f32` (cycles), as a set of results | defined, **from the spec only** | `.2pi` is from PTX 9.5, and the `ptxas` of CUDA 13.2 goes to `.version 9.2` and does not parse it: `scripts/probes/cos.py` checks that the same module without `.2pi` is taken and that with it `ptxas` stops with "Parsing error near 'pi'" (not with a refusal for the version, which would mean it knew the qualifier), and fails on any other outcome; `cos-2pi` in `scripts/probes/instructions.sh` checks only that it is rejected; examples of its results in `Tests/Instructions/Cos.lean`, and its enclosure against `mpmath` and `decimal` |
 | `cos.approx.2pi.f32` | invalid: "The `.ftz` qualifier is required when `.2pi` is specified" | the text only; `ptxas` cannot tell |
 | sources: registers of `.f32` and `.b32`, components of a vector register, constants `0f`, `0d` and decimal | defined | the probe, for both forms that run; random programs, for registers, components and `0f` and `0d` constants (a decimal constant only in the probe) |
 | a component of a vector register as destination, without a guard | defined | the probe: `.x` and `.y` of a `.v2`, `.z` and `.w` of a `.v4 .f32`, a NaN result and a zero result too; random programs |
@@ -90,10 +90,11 @@ an integer `m` above it (`errRadiansNear`, `errCyclesNear`): above, which
 power), and by less than `2^-32` relative, which `errRadiansNear_close` and
 `errCyclesNear_close` check the same way. So the model allows at least what the text allows,
 and, from the rational bound, more by less than `2^-52.4` (radians) and `2^-51.9` (cycles)
-absolutely near, `2^-48.7` and `2^-48.2` far. A witness in cycles: for `a = 0x3e7ffff5` the
-result `0x3205836f` is farther than `2^-19.9` from `cos (2πa)` and within `errCyclesNear`
-(`Tests/Instructions/Cos.lean`). Together with the enclosure: an error up to the rational
-bound plus the width of the enclosure is allowed.
+absolutely near, `2^-48.7` and `2^-48.2` far. The witness of the excess of `errCyclesNear`:
+for `a = 0x3e7ffff5`, `cos.approx.2pi.ftz.f32` may give `0x3205836f`, which is farther than
+`2^-19.9` from `cos (2πa)` and within `errCyclesNear` (`Tests/Instructions/Cos.lean`); in
+radians none was found near the zeros of the cosine. Together with the enclosure: an error
+up to the rational bound plus the width of the enclosure is allowed.
 
 **The ranges** are those of `sin` (`Sin.bound` says how they are decided): in cycles exactly;
 in radians with the lower end of the model's enclosure of `2π` and of `100π`, between which and
@@ -233,7 +234,11 @@ it, the grid of `Sin.errRadiansNear`, so that the model allows at least what the
 The theorems below check by the kernel, each as a power of integers, that it is at least the
 bound and that `m - 1` would not be (`_above`), and that it is at most the bound times
 `1 + 2^-32` (`_close`): so above the bound by less than `2^-32 · 2^-20.4 = 2^-52.4` and
-`2^-32 · 2^-19.9 = 2^-51.9` absolutely. -/
+`2^-32 · 2^-19.9 = 2^-51.9` absolutely. A result whose distance from the exact value lies in
+that margin is allowed by the model and not by the text: with `.2pi`, for `a = 0x3e7ffff5`
+(`cos (2πa) = 1.0298943 · 10^-6`) the result `0x3205836f` is farther than `2^-19.9` from it and
+within `errCyclesNear` (`Tests/Instructions/Cos.lean`). In radians none was found near the
+zeros of the cosine in `[-2π, 2π]`. -/
 
 /-- `2^-20.4` from above: `3254976542 · 2^-52`. -/
 def errRadiansNear : Rat := 3254976542 * pow2 (-52)
