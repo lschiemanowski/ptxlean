@@ -12,7 +12,9 @@ what the oracle may answer (`fitsValues`). The kernel of Lean checks them.
 
 Left out are the cases the model does not define (`docs/deviations.md`: D1, a component of a
 vector register as destination under a guard, whether the guard holds or not; D2,
-`add.sat.f16` and `add.sat.f16x2` with a component as destination), and those under a guard
+`add.sat.f16` and `add.sat.f16x2` with a component as destination), those with an `.f16x2`
+register as an operand of `add.f16x2`, which the section does not have (STRICTER: the
+probe compares them with the spec), and those under a guard
 that does not hold, where the instruction is not executed (the model defines them where the
 destination is a register: nothing is written; `scripts/probes/add-half.py` compares them
 with the spec). A row does not say of which types the registers were, nor whether the
@@ -48,10 +50,12 @@ two sources of an `add` and the result of an RTX 5090 (CUDA 13.2, the module ass
 executed and whose form the model defines: not those under a guard that does not hold, not
 those with a component of a vector register as destination under a guard
 (`docs/deviations.md`, D1), and not those of `add.sat.f16` and `add.sat.f16x2` with a
-component as destination (D2). The model computes the result with `AddHalf.values` (with
-`.rn`) or `AddHalf.fused` with the choice 0 of an assembler without the optimizer (without
-it). A NaN of the model in an element only asks for a NaN of the device there: that is what
-the oracle may answer.
+component as destination (D2), and not those with an `.f16x2` register as an operand of
+`add.f16x2`, which the section does not have (STRICTER). A row is a pair of sources of a
+form: cases with the same form and the same bits of the sources are one row. The model
+computes the result with `AddHalf.values` (with `.rn`) or `AddHalf.fused` with the choice 0
+of an assembler without the optimizer (without it). A NaN of the model in an element only
+asks for a NaN of the device there: that is what the oracle may answer.
 -/
 
 namespace PTX.Tests.Instructions.AddHalfVectors
@@ -78,14 +82,16 @@ def holds (rn ftz sat : Bool) (t : DataType) (rows : List (Nat × Nat × Nat)) :
 def defined(k):
     """The model defines the case and the instruction is executed."""
     comp = k["dst"].startswith("comp")
-    return k["guard"] is not False and not (comp and k["guard"] is not None) and not (comp and k["sat"])
+    return (k["guard"] is not False and not (comp and k["guard"] is not None) and not (comp and k["sat"])
+            and not probe.strict(k))
 
 
 def main():
-    rows = {}
+    rows, cases = {}, 0
     for k, (got, _) in probe.observe():
         if not defined(k):
             continue
+        cases += 1
         b = k["a"] if k["b"] == "a" else k["b"]
         ops = (k["a"][1], b[1])
         seen = rows.setdefault((k["t"], k["rnd"], k["ftz"], k["sat"]), {})
@@ -105,7 +111,8 @@ def main():
                        f"  decide +kernel\n")
     out.append("\nend PTX.Tests.Instructions.AddHalfVectors\n")
     open(OUT, "w").write("".join(out))
-    print(f"ok    {sum(len(s) for s in rows.values())} rows written to {os.path.relpath(OUT, ROOT)}")
+    print(f"ok    {cases} cases executed and defined, {sum(len(s) for s in rows.values())} rows (a form and "
+          f"the bits of its sources) written to {os.path.relpath(OUT, ROOT)}")
 
 
 if __name__ == "__main__":

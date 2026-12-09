@@ -29,11 +29,18 @@ section 2: the gate lists the change, and the merger and the reviewer read it).
   groups of modifiers of that line, such as `roundFtzSat` for `{.rnd}{.ftz}{.sat}.type`);
   `ptxas` takes other orders as well, which the units mark `STRICTER`. `.rn` is the only
   rounding modifier of the group's arithmetic (`modifiers`).
-* **The operands** are registers of the type (`registersFit`): for `.f16` "`.f16` or `.b16`
-  type", for `.f16x2` `.b32` (and `.f16x2`, by 9.7.4 and the core's rule for a fundamental
-  type), for `.bf16` `.b16`, for `.bf16x2` `.b32`, or components of vector registers of
-  those types. `ptxas` takes no constant for any of the four types (`add` and `mul`; the
-  unit of `cvt` found the same of an `.f16` source there).
+* **The operands** are registers of the types the section names (`operandTypes`,
+  `registersFit`): "For `.f16` instruction type, operands `d`, `a` and `b` have `.f16` or
+  `.b16` type. For `.f16x2` instruction type, operands `d`, `a` and `b` have `.b32` type. For
+  `.bf16` instruction type, operands `d`, `a`, `b` have `.b16` type. For `.bf16x2` instruction
+  type, operands `d`, `a`, `b` have `.b32` type" (9.7.4.1), or components of vector registers
+  of those types. That list is narrower than what the core's rule for a fundamental type
+  would take: `ptxas` also takes an `.f16x2` register (and a component of a `.v2 .f16x2` one)
+  for `.f16x2`, which is not in the list and is refused, `STRICTER` (review round 1 of
+  9.7.4.1). There is no `.bf16` or `.bf16x2` register type: `ptxas` rejects the
+  declaration. `ptxas` takes no constant for any of the four types (`add` and `mul`; the
+  unit of `cvt` found the same of an `.f16` source there). A later unit whose section has
+  another list adds it beside `operandTypes`.
 * **A component of a vector register as destination** (`componentRefusal`): under a guard
   it is refused, the first component with the others (`docs/deviations.md`, D1); with
   `.sat` and no guard it is refused where the device does not clamp there (D2: so for
@@ -87,10 +94,24 @@ def modifiers (op : String) (mods : List String) : Except DecodeError Bool :=
     invalid s!"{op}: the modifiers are not in the order of the syntax: .rnd, .ftz, .sat, the type"
   else .ok (mods.contains "rn")
 
-/-- The operands are registers, or components of vector registers, that an instruction of
-type `t` can write (`dst`) and read (`srcs`). -/
+/-- The types a register operand of an instruction of type `t` may be declared with, as
+9.7.4.1 (and the sections of `sub`, `mul` and `fma` in half precision) list them. -/
+def operandTypes (t : DataType) : List DataType :=
+  if t == .f16 then [.f16, .b16]
+  else if t == .bf16 then [.b16]
+  else if t == .f16x2 || t == .bf16x2 then [.b32]
+  else []
+
+/-- A register, or a component of one, declared with one of these types. -/
+def declaredIn (ts : List DataType) : LAtom → Bool
+  | .reg r _ => ts.contains r.type.base
+  | _        => false
+
+/-- The operands are registers, or components of vector registers, declared with a type of
+`operandTypes t`, that an instruction of type `t` can write (`dst`) and read (`srcs`). -/
 def registersFit (t : DataType) (dst : LAtom) (srcs : List LAtom) : Bool :=
-  isRegister dst && Sem.canWrite t dst && srcs.all fun a => isRegister a && Sem.canRead t a
+  (dst :: srcs).all (declaredIn (operandTypes t)) && Sem.canWrite t dst &&
+    srcs.all (Sem.canRead t)
 
 /-- Why a destination is refused, if it is: a component of a vector register under a guard
 (D1), or with `.sat` where the device does not clamp a result written to a component (D2,

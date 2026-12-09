@@ -12,10 +12,12 @@ two sources of an `add` and the result of an RTX 5090 (CUDA 13.2, the module ass
 executed and whose form the model defines: not those under a guard that does not hold, not
 those with a component of a vector register as destination under a guard
 (`docs/deviations.md`, D1), and not those of `add.sat.f16` and `add.sat.f16x2` with a
-component as destination (D2). The model computes the result with `AddHalf.values` (with
-`.rn`) or `AddHalf.fused` with the choice 0 of an assembler without the optimizer (without
-it). A NaN of the model in an element only asks for a NaN of the device there: that is what
-the oracle may answer.
+component as destination (D2), and not those with an `.f16x2` register as an operand of
+`add.f16x2`, which the section does not have (STRICTER). A row is a pair of sources of a
+form: cases with the same form and the same bits of the sources are one row. The model
+computes the result with `AddHalf.values` (with `.rn`) or `AddHalf.fused` with the choice 0
+of an assembler without the optimizer (without it). A NaN of the model in an element only
+asks for a NaN of the device there: that is what the oracle may answer.
 -/
 
 namespace PTX.Tests.Instructions.AddHalfVectors
@@ -1026,7 +1028,7 @@ example : holds false true false f16 [
     (0x3e00, 0x3e00, 0x4200)] = true := by
   decide +kernel
 
-/-! ### `add.ftz.sat.f16`: 273 pairs of sources -/
+/-! ### `add.ftz.sat.f16`: 274 pairs of sources -/
 
 example : holds false true true f16 [
     (0x3c00, 0x1000, 0x3c00),
@@ -1352,7 +1354,8 @@ example : holds false true true f16 [
   decide +kernel
 
 example : holds false true true f16 [
-    (0x3ed4, 0xbed5, 0x0000)] = true := by
+    (0x3ed4, 0xbed5, 0x0000),
+    (0x3e00, 0x3e00, 0x3c00)] = true := by
   decide +kernel
 
 /-! ### `add.rn.f16`: 274 pairs of sources -/
@@ -1685,7 +1688,7 @@ example : holds true false false f16 [
     (0x3c00, 0x4000, 0x4200)] = true := by
   decide +kernel
 
-/-! ### `add.rn.sat.f16`: 273 pairs of sources -/
+/-! ### `add.rn.sat.f16`: 274 pairs of sources -/
 
 example : holds true false true f16 [
     (0x3c00, 0x1000, 0x3c00),
@@ -2011,7 +2014,8 @@ example : holds true false true f16 [
   decide +kernel
 
 example : holds true false true f16 [
-    (0x3ed4, 0xbed5, 0x0000)] = true := by
+    (0x3ed4, 0xbed5, 0x0000),
+    (0x3e00, 0x3e00, 0x3c00)] = true := by
   decide +kernel
 
 /-! ### `add.rn.ftz.f16`: 273 pairs of sources -/
@@ -4020,7 +4024,7 @@ example : holds false true false f16x2 [
     (0x3c007e00, 0x3c003c00, 0x40007fff)] = true := by
   decide +kernel
 
-/-! ### `add.ftz.sat.f16x2`: 373 pairs of sources -/
+/-! ### `add.ftz.sat.f16x2`: 375 pairs of sources -/
 
 example : holds false true true f16x2 [
     (0xc0003c00, 0xfe151000, 0x00003c00),
@@ -4464,7 +4468,9 @@ example : holds false true true f16x2 [
     (0x7bff3a00, 0x7bff3a00, 0x3c003c00),
     (0x04003a00, 0x80013a00, 0x04003c00),
     (0xc3003a00, 0x43003a00, 0x00003c00),
-    (0x3a003a00, 0x3a003a00, 0x3c003c00)] = true := by
+    (0x3a003a00, 0x3a003a00, 0x3c003c00),
+    (0x34003e00, 0xbc004100, 0x00003c00),
+    (0x34003e00, 0x34003e00, 0x38003c00)] = true := by
   decide +kernel
 
 /-! ### `add.rn.f16x2`: 376 pairs of sources -/
@@ -4917,7 +4923,7 @@ example : holds true false false f16x2 [
     (0x3c007e00, 0x3c003c00, 0x40007fff)] = true := by
   decide +kernel
 
-/-! ### `add.rn.sat.f16x2`: 373 pairs of sources -/
+/-! ### `add.rn.sat.f16x2`: 375 pairs of sources -/
 
 example : holds true false true f16x2 [
     (0xc0003c00, 0xfe151000, 0x00003c00),
@@ -5361,7 +5367,9 @@ example : holds true false true f16x2 [
     (0x7bff3a00, 0x7bff3a00, 0x3c003c00),
     (0x04003a00, 0x80013a00, 0x03ff3c00),
     (0xc3003a00, 0x43003a00, 0x00003c00),
-    (0x3a003a00, 0x3a003a00, 0x3c003c00)] = true := by
+    (0x3a003a00, 0x3a003a00, 0x3c003c00),
+    (0x34003e00, 0xbc004100, 0x00003c00),
+    (0x34003e00, 0x34003e00, 0x38003c00)] = true := by
   decide +kernel
 
 /-! ### `add.rn.ftz.f16x2`: 373 pairs of sources -/

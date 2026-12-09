@@ -71,12 +71,13 @@ that a NaN in one element meets each kind of result in the other.
 
 For some forms of each type:
 
-* registers of each type the section allows (`.f16` and `.b16` for `.f16`; `.b32` and
-  `.f16x2` for `.f16x2`; `.b16` for `.bf16`; `.b32` for `.bf16x2`) as each source and as the
-  destination;
+* registers of each type the section allows (`.f16` and `.b16` for `.f16`; `.b32` for
+  `.f16x2`; `.b16` for `.bf16`; `.b32` for `.bf16x2`) as each source and as the
+  destination, and for `.f16x2` an `.f16x2` register, which `ptxas` takes and the section
+  does not (`strict`: recorded, not defined);
 * components of vector registers as the sources (`.v2` and `.v4` of each element type
-  `ptxas` takes: `.f16` and `.b16` for `.f16`; `.b16` for `.bf16`; `.b32` and `.f16x2` for
-  `.f16x2`; `.b32` for `.bf16x2`);
+  `ptxas` takes: `.f16` and `.b16` for `.f16`; `.b16` for `.bf16`; `.b32`, and `.f16x2`
+  (`strict`), for `.f16x2`; `.b32` for `.bf16x2`);
 * a guard that holds and one that does not, on a register destination;
 * a component of a vector register as destination: the first and the second of a `.v2`,
   the third and the fourth of a `.v4`, without a guard, with a guard that holds and with
@@ -499,8 +500,10 @@ for t, rnd, ftz, sat in forms():
 VECS = {"f16": ["f16", "b16"], "f16x2": ["b32", "f16x2"], "bf16": ["b16"], "bf16x2": ["b32"]}
 REGS = {"f16": ["f16", "b16"], "f16x2": ["b32", "f16x2"], "bf16": ["b16"], "bf16x2": ["b32"]}
 for t, rnd, ftz, sat in [("f16", "rn", False, False), ("f16", None, True, False), ("f16", None, False, True),
-                         ("f16", "rn", True, True), ("f16x2", "rn", False, False), ("f16x2", None, True, False),
-                         ("f16x2", None, False, True), ("f16x2", "rn", True, True), ("bf16", "rn", False, False),
+                         ("f16", "rn", False, True), ("f16", None, True, True), ("f16", "rn", True, True),
+                         ("f16x2", "rn", False, False), ("f16x2", None, True, False), ("f16x2", None, False, True),
+                         ("f16x2", "rn", False, True), ("f16x2", None, True, True), ("f16x2", "rn", True, True),
+                         ("bf16", "rn", False, False),
                          ("bf16", None, False, False), ("bf16x2", "rn", False, False),
                          ("bf16x2", None, False, False)]:
     K = dict(t=t, rnd=rnd, ftz=ftz, sat=sat)
@@ -564,6 +567,15 @@ for t, rnd in [("f16", None), ("f16", "rn"), ("bf16", None), ("bf16", "rn"), ("f
 CASES = list({name(k): k for k in reversed(CASES)}.values())[::-1]
 
 
+def strict(k):
+    """A case `ptxas` takes and the section does not have: an `.f16x2` register, or a
+    component of a `.v2` or `.v4 .f16x2` one, as an operand of `add.f16x2`, whose operands
+    "have `.b32` type" (9.7.4.1). The model does not define it (`STRICTER`); what the device
+    gives is compared with the section's sum all the same, and recorded."""
+    vts = [o[4] for o in (k["a"], k["b"]) if o != "a" and o[0] == "creg"]
+    return "f16x2" in k["regs"] or "f16x2" in vts or (k["dst"].startswith("comp") and k["dvt"] == "f16x2")
+
+
 def deviates(k):
     """Where the device does not do what the section says: what it gives, and the entry of
     `docs/deviations.md`; or None. Observed on 2026-12-09 with CUDA 13.2, with `ptxas -O0`
@@ -573,7 +585,7 @@ def deviates(k):
       the third and the fourth of a `.v4`, get the value of the first (`OTHER`), for the
       four types, every vector type and every form tried. The first component keeps its
       value;
-    * D2: `add.sat.f16` and `add.sat.f16x2` (with `.rn`, `.ftz` or neither) with a component
+    * D2: `add.sat.f16` and `add.sat.f16x2` (with `.rn`, `.ftz`, both or neither) with a component
       of a vector register as destination and no guard do not clamp: the result is that of
       the same form without `.sat`, `.ftz` applied, in each element, for the first, the
       second and the fourth component, above 1, below 0, `-0`, an infinity and a NaN
@@ -720,9 +732,9 @@ def main():
             fail = 1
         seen.add(n)
         good = agrees(k, want, d) and kept_others(k, others)
-        nan_note = ""
+        nan_note = "   (STRICTER: an .f16x2 register, not defined)" if strict(k) else ""
         if want is None or (isinstance(want, list) and None in want):
-            nan_note = f"   (the device's NaN: {d:#x})"
+            nan_note += f"   (the device's NaN: {d:#x})"
             for i, w in enumerate(want if isinstance(want, list) else [want]):
                 if w is None and k["guard"] is not False:
                     e = (d >> (16 * i)) & 0xffff
@@ -734,7 +746,8 @@ def main():
         elif deviates(k) and not agrees(k, want, deviates(k)[0]):
             rec, entry = deviates(k)
             if d == rec and kept_others(k, others):
-                print(f"ok    {n}   (the device gives {d:#x}, the section {show(want)}: {entry})")
+                print(f"ok    {n}   (the device gives {d:#x}, the section {show(want)}: {entry})" +
+                      ("   (STRICTER: an .f16x2 register, not defined)" if strict(k) else ""))
             else:
                 print(f"FAIL  {n}: the device gives {d:#x}, recorded was {rec:#x}, the section gives {show(want)}")
                 fail = 1
