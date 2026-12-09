@@ -720,6 +720,34 @@ def withinUlpsOfFtz (fmt : FloatFormat) (k : Nat) : FVal → FVal → Bool
   | .finite q, r => withinUlpsFtz fmt k q r
   | v, r => !isTiny fmt r && withinUlpsOf fmt k v r
 
+/-! ## Results within some units of a rounded result
+
+"The maximum ulp error is 2 ulp from correctly rounded result" (`ex2.approx.f32`, 9.7.3.21)
+measures from a value of the format, the correctly rounded result, and not from the exact
+value: `withinUlpsOfRounded` takes that value, which can also be a zero or an infinity. It
+is `withinUlpsOf` (with `.ftz`, `withinUlpsOfFtz`) of the section before, with the value as
+the exact one, and with the sign of the value asked of the result, as the correctly rounded
+result of an exact value has it. So:
+
+* for a number, `withinUlps` (with `.ftz`, `withinUlpsFtz`): the unit is the larger of the
+  one at the value and the one at the result;
+* an infinity counts as the power of two above the largest number (`beyond`), with its
+  sign, as in `withinUlps`; so it is within the bound of the numbers near that power of two,
+  by the rule of every power of two, and they of it;
+* a zero is within the bound of a zero of its sign only, where `withinUlpsOf` takes either;
+  without `.ftz` so is a number of that sign at most `k` times the smallest subnormal
+  number; with `.ftz` no such number is a result;
+* no number and no zero of the other sign is within the bound;
+* a NaN is within the bound of a NaN, where `withinUlpsOf` has nothing within it. -/
+
+/-- `r` is within `k` units in the last place of `c`, a value already rounded to the format,
+and has its sign; with `ftz` no result is below the smallest normal number. -/
+def withinUlpsOfRounded (fmt : FloatFormat) (k : Nat) (ftz : Bool) : FVal → FVal → Bool
+  | .nan, r => r.isNaN
+  | c, r    =>
+    !r.isNaN && r.isNeg == c.isNeg &&
+      if ftz then withinUlpsOfFtz fmt k c r else withinUlpsOf fmt k c r
+
 end Instructions
 
 end PTX

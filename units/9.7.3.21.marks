@@ -1,0 +1,6 @@
+# Marks for the sweep of 9.7.3.21, ex2 (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as the source of ex2; the spec has a function name as an operand of call and of mov only (6.4.4) (ex2-function, ex2-kernel)
+STRICTER	^ex2\.(\S*\.)?pred[. ]	ptxas accepts .pred as a modifier of ex2, before the type or after it; the syntax of 9.7.3.21 has no modifier but .approx and .ftz (ex2-pred-modifier, ex2-pred-after-type)
+STRICTER	^ex2\.\S*approx\.\S*approx[. ]	ptxas takes .approx twice, also once before and once after .ftz; the syntax of 9.7.3.21 has it once (ex2-approx-twice, ex2-approx-ftz-approx)
+STRICTER	^ex2\.(\S+\.)?f32\.(\S+\.)?(approx|ftz)[. ]	ptxas accepts .approx or .ftz after the type; the syntax of 9.7.3.21, ex2.approx{.ftz}.f32, has them before it, and the order of the syntax is followed (ex2-type-first, ex2-ftz-after-type, ex2-reversed)
+STRICTER	^ex2\.(\S+\.)?ftz\.(\S+\.)?approx[. ]	ptxas accepts .approx after .ftz; the syntax of 9.7.3.21 has it first (ex2-ftz-first)

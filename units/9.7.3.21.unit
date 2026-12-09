@@ -1,0 +1,27 @@
+# `ex2` (9.7.3.21), of the group "Floating point" (9.7.3). It writes for the group a file of
+# its own, the enclosure of the exponential (PTXLean/Instructions/Enclosure.lean), which
+# `tanh` (9.7.3.22) is to use, and adds to what the group shares
+# (PTXLean/Instructions/Floats.lean) a test from a rounded value (`withinUlpsOf`), at its end.
+# scripts/probes/ex2-exhaustive.c runs both forms on every operand; it is run by hand
+# (minutes, and a program of C), not by the gate.
+definition = PTXLean/Instructions/Ex2.lean
+shares     = PTXLean/Instructions/Enclosure.lean
+tests      = Tests/Instructions/Ex2.lean Tests/Instructions/Ex2Enclosure.lean Tests/Instructions/Ex2Vectors.lean
+probes     = scripts/probes/ex2.py
+vectors    = scripts/probes/ex2-vectors.py scripts/probes/ex2-enclosure-vectors.py
+# The instruction, and then each kind of form the header of Ex2.lean says the random
+# programs have: both forms; a guard with each; a constant as the source, `0f` and `0d`;
+# registers of the bit-size type; a component of the vector register as destination and as
+# the source.
+fuzz = ^\s*(@!?\S+ )?ex2\.approx\.(ftz\.)?f32 %
+fuzz = ^\s*(@!?\S+ )?ex2\.approx\.f32 %
+fuzz = ^\s*(@!?\S+ )?ex2\.approx\.ftz\.f32 %
+fuzz = ^\s*@!?\S+ ex2\.approx\.f32 %
+fuzz = ^\s*@!?\S+ ex2\.approx\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?ex2\.approx\.(ftz\.)?f32 %\S+, 0f
+fuzz = ^\s*(@!?\S+ )?ex2\.approx\.(ftz\.)?f32 %\S+, 0d
+fuzz = ^\s*(@!?\S+ )?ex2\.approx\.(ftz\.)?f32 .*%b32
+fuzz = ^\s*ex2\.approx\.(ftz\.)?f32 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?ex2\.approx\.(ftz\.)?f32 %\S+, %v\.[xyzw]
+focus      = ex2
+device     = yes
