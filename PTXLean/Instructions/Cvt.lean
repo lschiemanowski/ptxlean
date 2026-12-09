@@ -644,6 +644,73 @@ theorem typed_of_decodeFloat {i : LInstr} {f : FloatForm} (h : decodeFloat i = .
     f.typed = true :=
   typed_of_bind_checked h
 
+
+/-! ### What executing a form with a floating-point type does
+
+To an integer type the destination is set to `intResult`; to a floating-point type to the
+encoding of `value`, or for a NaN to the answer of the oracle, if it is a NaN. -/
+
+section FloatLaws
+
+variable {d : Decls} {id : ThreadId}
+
+/-- **A conversion to an integer type.** If the source reads as `x` and the destination can
+be written, the program has one behaviour: the destination is set to `intResult f x`,
+nothing else changes, and control goes on. -/
+theorem behaves_execFloat_int {s : Exec} (f : FloatForm) {x : BitVec f.a.width}
+    (hi : ints.contains f.d = true) (ha : Interp.Reads d id f.a f.src s x f.fit)
+    (hw : Interp.Writes d id f.d f.dst s f.fit) :
+    Interp.Behaves d id (execFloat f) s
+      (.ok (.next, Interp.setDest id f.d f.dst (intResult f x) s)) := by
+  unfold execFloat
+  rw [ha.behaves_bind]
+  unfold resultFloat
+  simp only [hi, ↓reduceIte]
+  rw [hw.behaves_bind]
+  exact Interp.behaves_pure _ _
+
+/-- **A conversion to a floating-point type, with a result that is not a NaN.** If the
+source reads as `x`, the destination can be written, and the value has the encoding `n`, the
+destination is set to `n`, and control goes on. -/
+theorem behaves_execFloat_value {s : Exec} (f : FloatForm) {fmt : FloatFormat}
+    {x : BitVec f.a.width} {n : Nat} (hi : ints.contains f.d = false)
+    (hf : formatOf f.d = some fmt) (ha : Interp.Reads d id f.a f.src s x f.fit)
+    (hw : Interp.Writes d id f.d f.dst s f.fit) (hv : value f x ≠ .nan)
+    (hn : fmt.encode? (value f x) = some n) :
+    Interp.Behaves d id (execFloat f) s
+      (.ok (.next, Interp.setDest id f.d f.dst (BitVec.ofNat _ n) s)) := by
+  unfold execFloat
+  rw [ha.behaves_bind]
+  unfold resultFloat
+  simp only [hi, Bool.false_eq_true, ↓reduceIte]
+  have : writeValue f (value f x) = Sem.write f.d f.dst (BitVec.ofNat _ n) f.fit := by
+    unfold writeValue
+    cases hval : value f x <;> simp_all
+  rw [this, hw.behaves_bind]
+  exact Interp.behaves_pure _ _
+
+/-- **A conversion to a floating-point type with a NaN as result.** The oracle is asked for
+the bits; if its answer is a NaN of the type, the destination is set to it, the answer is
+used up, and control goes on. -/
+theorem behaves_execFloat_nan {s s' : Exec} (f : FloatForm) {fmt : FloatFormat}
+    {x : BitVec f.a.width} {bits : BitVec f.d.width} (hi : ints.contains f.d = false)
+    (hf : formatOf f.d = some fmt) (ha : Interp.Reads d id f.a f.src s x f.fit)
+    (hw : Interp.Writes d id f.d f.dst s f.fit) (hv : value f x = .nan)
+    (hask : Interp.ask (.bits f.d.width) s = .ok (bits, s'))
+    (hnan : isNaNBits f.d bits = true) :
+    Interp.Behaves d id (execFloat f) s (.ok (.next, Interp.setDest id f.d f.dst bits s')) := by
+  unfold execFloat
+  rw [ha.behaves_bind]
+  unfold resultFloat
+  simp only [hi, Bool.false_eq_true, ↓reduceIte]
+  rw [hv]
+  simp only [writeValue, hf]
+  rw [Prog.bind_assoc, Interp.behaves_choose_bind hask hnan,
+    (hw.of_ask hask).behaves_bind bits _ _]
+  exact Interp.behaves_pure _ _
+
+end FloatLaws
+
 end Cvt
 
 end Instructions
