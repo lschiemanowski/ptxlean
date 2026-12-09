@@ -1,0 +1,33 @@
+# `testp` (9.7.3.1), of the group "Floating point" (9.7.3). It uses what the group shares
+# (`formatOf` and `isTiny` of PTXLean/Instructions/Floats.lean) and does not change it.
+# scripts/probes/testp.py also builds and runs scripts/probes/testp-exhaustive.c: every
+# single-precision operand and 4,128,768 double-precision ones through the six tests.
+definition = PTXLean/Instructions/Testp.lean
+tests      = Tests/Instructions/Testp.lean Tests/Instructions/TestpVectors.lean
+probes     = scripts/probes/testp.py
+vectors    = scripts/probes/testp-vectors.py
+# The instruction, and then each kind of form the header of Testp.lean says the random
+# programs have: each test, each type, each test with each type; a constant as the source
+# (`0f` and `0d` with `.f32`, `0d` with `.f64`); registers of the bit-size type; a component
+# of the vector register as the source. No guard: a guarded `testp` is not defined (D22).
+fuzz = ^\s*(@!?\S+ )?testp\.(finite|infinite|number|notanumber|normal|subnormal)\.f(32|64) %
+fuzz = ^\s*(@!?\S+ )?testp\.finite\.f32 %
+fuzz = ^\s*(@!?\S+ )?testp\.finite\.f64 %
+fuzz = ^\s*(@!?\S+ )?testp\.infinite\.f32 %
+fuzz = ^\s*(@!?\S+ )?testp\.infinite\.f64 %
+fuzz = ^\s*(@!?\S+ )?testp\.number\.f32 %
+fuzz = ^\s*(@!?\S+ )?testp\.number\.f64 %
+fuzz = ^\s*(@!?\S+ )?testp\.notanumber\.f32 %
+fuzz = ^\s*(@!?\S+ )?testp\.notanumber\.f64 %
+fuzz = ^\s*(@!?\S+ )?testp\.normal\.f32 %
+fuzz = ^\s*(@!?\S+ )?testp\.normal\.f64 %
+fuzz = ^\s*(@!?\S+ )?testp\.subnormal\.f32 %
+fuzz = ^\s*(@!?\S+ )?testp\.subnormal\.f64 %
+fuzz = ^\s*(@!?\S+ )?testp\.\w+\.f32 %\S+, 0f
+fuzz = ^\s*(@!?\S+ )?testp\.\w+\.f32 %\S+, 0d
+fuzz = ^\s*(@!?\S+ )?testp\.\w+\.f64 %\S+, 0d
+fuzz = ^\s*(@!?\S+ )?testp\.\w+\.f32 %\S+, %b32
+fuzz = ^\s*(@!?\S+ )?testp\.\w+\.f64 %\S+, %b64
+fuzz = ^\s*(@!?\S+ )?testp\.\w+\.f32 %\S+, %v\.[xyzw]
+focus      = testp
+device     = yes

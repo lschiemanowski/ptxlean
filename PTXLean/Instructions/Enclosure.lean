@@ -274,6 +274,145 @@ theorem exp_lo_le_hi (x : Rat) : (exp x).1 ≤ (exp x).2 := by
   exact Rat.le_trans (Rat.floor_le _) (Rat.le_trans
     (Rat.mul_le_mul_of_nonneg_right (le_add_natCast _ _) (pow2_nonneg _)) Rat.le_ceil)
 
+/-! ## `tanh x`
+
+Written for `tanh` (9.7.3.22), from the enclosure of `e^x`. `tanh` is odd, so it is
+enough to enclose it for `x ≥ 0` (`tanhPos`); for `x < 0` the enclosure of `tanh (-x)` is
+negated and its ends swapped (`tanh`). For `x ≥ 0` there are three branches, by the size of
+`x`, each with the claim it makes:
+
+1. **`0 ≤ x < 2^-16` (`tanhSmall`): the series.** `tanh x = x - x³/3 + 2x⁵/15 - 17x⁷/315 + ...`.
+   The claim: for `0 ≤ x ≤ 2^-16`,
+
+       x - x³/3  ≤  tanh x  ≤  x - x³/3 + 2x⁵/15        (`tanhSeries`)
+
+   (both hold for every `x ≥ 0`; the proof may use the range). The ends are exact rationals,
+   nothing is rounded. The exponential is not used here because `e^(2x) - 1` cancels: its
+   enclosure is some units of `2^-96` wide, which against `tanh x ≈ x` is no relative
+   accuracy at all once `x` is near `2^-96`, and for a subnormal `x` (`2^-149`) none.
+   Relative width: `(2x⁵/15) / (x - x³/3) < 2^-66` for `0 < x < 2^-16`.
+
+2. **`2^-16 ≤ x < 32` (`tanhBig`): from `e^(2x)`.** `tanh x = (e^(2x) - 1) / (e^(2x) + 1)`
+   (`tanhOfExp`), and `(E - 1) / (E + 1) = 1 - 2 / (E + 1)` grows with `E > -1`. So with
+   `(eLo, eHi) = exp (2x)`, the claim of `exp` (`eLo ≤ e^(2x) ≤ eHi`) gives
+
+       tanhOfExp eLo  ≤  tanh x  ≤  tanhOfExp eHi,
+
+   given `eLo ≥ 0`, which holds (`exp_lo_nonneg`). The two
+   quotients are exact rationals. Relative width: the enclosure of `e^(2x)` is at most
+   `2^-88` wide relative (where the tests check it), and the derivative of `tanhOfExp` turns
+   a relative width `w` of `E` into `2 E² w / (E² - 1)` relative of `tanh x`, which is
+   largest at the smallest `x`: about `2^-88 / (2x)`, so below `2^-72` from `x = 2^-16` on
+   (measured: below `2^-76`).
+   (The thresholds are the place where the two branches are about equally narrow.)
+
+3. **`x ≥ 32`: cut off.** `tanh x` grows and is below 1, so for `x ≥ 32`
+
+       tanhOfExp eLo(64)  ≤  tanh 32  ≤  tanh x  ≤  1,
+
+   with `eLo(64)` the lower end of `exp 64`. `1 - tanh 32 = 2 / (e^64 + 1) < 2^-91`, so the
+   relative width is below `2^-91`. No power of `e` beyond `e^64` is computed. The upper end
+   1 is not a value of `tanh`, which is below 1 for every `x`: an instruction that uses this
+   enclosure may (and `tanh.approx` does) leave the point 1 out
+   (`Instructions/Tanh.lean`).
+
+**What is owed: the proof that the interval contains the real value**, in the library over
+the reals: for every rational `x`,
+
+    (tanh x).1 ≤ Real.tanh x ≤ (tanh x).2,
+
+from the claim of `exp` for `|x| ≤ 32` (`exp` is called at `2|x| ≤ 64` only), the two
+inequalities of the series for `0 ≤ x ≤ 2^-16`, that `(E - 1) / (E + 1)` grows for `E > 0`,
+that `tanh` grows and is odd, and that `tanh x < 1` (which the instruction also uses, to
+leave the point 1 out).
+
+**How narrow, as measured.** The relative width `(hi - lo) / lo` (to the end of the smaller
+magnitude) is checked to be at most `2^-66` on every argument of
+`Tests/Instructions/TanhEnclosure.lean` (875). `scripts/probes/tanh-width.lean` evaluates
+`tanh` itself on 49,276 positive numbers of single precision, 129 in every binade and every
+number near the two changes of branch, and found it below `2^-66` in the series branch (the
+largest at `0x377fffff`, just below `2^-16`), below `2^-76` in the branch from `e^(2x)` and
+below `2^-91` where it is cut off. Not proved here.
+
+**Proved here:** that the lower end is not above the upper end (`tanh_lo_le_hi`). -/
+
+/-- Below this, the series (`tanhSeries`). -/
+def tanhSmall : Rat := pow2 (-16)
+
+/-- From this on, the enclosure is cut off at `tanh tanhBig` and 1. -/
+def tanhBig : Rat := 32
+
+/-- The series for `0 ≤ x ≤ 2^-16`: `x - x³/3 ≤ tanh x ≤ x - x³/3 + 2x⁵/15`. -/
+def tanhSeries (x : Rat) : Rat × Rat :=
+  let b := x - x * x * x / 3
+  (b, b + 2 * (x * x * x * x * x) / 15)
+
+/-- `(E - 1) / (E + 1)`, which is `tanh x` for `E = e^(2x)` and grows with `E > 0`. -/
+def tanhOfExp (e : Rat) : Rat := (e - 1) / (e + 1)
+
+/-- An enclosure of `tanh x` for `x ≥ 0`: `(lo, hi)` with `lo ≤ tanh x ≤ hi`. -/
+def tanhPos (x : Rat) : Rat × Rat :=
+  if x < tanhSmall then tanhSeries x
+  else if x < tanhBig then
+    let e := exp (2 * x)
+    (tanhOfExp e.1, tanhOfExp e.2)
+  else (tanhOfExp (exp (2 * tanhBig)).1, 1)
+
+/-- An enclosure of `tanh x`: `(lo, hi)` with `lo ≤ tanh x ≤ hi` (the claim owed; see
+above). `tanh` is odd. -/
+def tanh (x : Rat) : Rat × Rat :=
+  if x < 0 then
+    let e := tanhPos (-x)
+    (-e.2, -e.1)
+  else tanhPos x
+
+/-! ### The lower end is not above the upper end -/
+
+theorem exp_lo_nonneg (x : Rat) : 0 ≤ (exp x).1 :=
+  Rat.mul_nonneg (Rat.natCast_nonneg) (pow2_nonneg _)
+
+theorem tanhOfExp_le {e e' : Rat} (h0 : 0 ≤ e) (h : e ≤ e') : tanhOfExp e ≤ tanhOfExp e' := by
+  unfold tanhOfExp
+  have hb : 0 < e + 1 := by grind
+  have hb' : 0 < e' + 1 := by grind
+  rw [Rat.div_def, Rat.div_def]
+  have i1 : (e + 1) * (e + 1)⁻¹ = 1 := Rat.mul_inv_cancel _ (by grind)
+  have i2 : (e' + 1) * (e' + 1)⁻¹ = 1 := Rat.mul_inv_cancel _ (by grind)
+  have p1 : 0 < (e + 1)⁻¹ := Rat.inv_pos.mpr hb
+  have p2 : 0 < (e' + 1)⁻¹ := Rat.inv_pos.mpr hb'
+  have q : (e' + 1)⁻¹ ≤ (e + 1)⁻¹ := by
+    have h3 : (e + 1) * ((e' + 1)⁻¹ * (e + 1)⁻¹) ≤ (e' + 1) * ((e' + 1)⁻¹ * (e + 1)⁻¹) :=
+      Rat.mul_le_mul_of_nonneg_right (by grind) (Rat.le_of_lt (Rat.mul_pos p2 p1))
+    have l : (e + 1) * ((e' + 1)⁻¹ * (e + 1)⁻¹) = (e' + 1)⁻¹ := by
+      rw [Rat.mul_comm (e' + 1)⁻¹, ← Rat.mul_assoc, i1, Rat.one_mul]
+    have r : (e' + 1) * ((e' + 1)⁻¹ * (e + 1)⁻¹) = (e + 1)⁻¹ := by
+      rw [← Rat.mul_assoc, i2, Rat.one_mul]
+    rwa [l, r] at h3
+  grind
+
+theorem tanhPos_lo_le_hi {x : Rat} (hx : 0 ≤ x) : (tanhPos x).1 ≤ (tanhPos x).2 := by
+  unfold tanhPos
+  split
+  · simp only [tanhSeries]
+    have : 0 ≤ x * x * x * x * x :=
+      Rat.mul_nonneg (Rat.mul_nonneg (Rat.mul_nonneg (Rat.mul_nonneg hx hx) hx) hx) hx
+    grind
+  · split
+    · exact tanhOfExp_le (exp_lo_nonneg _) (exp_lo_le_hi _)
+    · simp only [tanhOfExp]
+      have := exp_lo_nonneg (2 * tanhBig)
+      generalize (exp (2 * tanhBig)).1 = e at this ⊢
+      have hb : 0 < e + 1 := by grind
+      apply Rat.not_lt.mp
+      rw [Rat.lt_div_iff hb]
+      grind
+
+theorem tanh_lo_le_hi (x : Rat) : (tanh x).1 ≤ (tanh x).2 := by
+  unfold tanh
+  split
+  · exact Rat.neg_le_neg (tanhPos_lo_le_hi (by grind))
+  · exact tanhPos_lo_le_hi (by grind)
+
 /-! ## `log2 a`
 
 Written for `lg2` (9.7.3.20). For a rational `a > 0` an enclosure of `log2 a`, in four exact
