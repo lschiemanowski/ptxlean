@@ -13,7 +13,7 @@ What the decoder of `PTXLean/Instructions/Tanh.lean` says, with one example for 
 available; which results the form allows, at the edges of the bound and of the format; some
 checks of the enclosure of `tanh` (`Instructions/Enclosure.lean`) that need no other
 computation; and a kernel in which the oracle chooses the result. The enclosure is compared
-with `mpmath` and `decimal` in `Tests/Instructions/TanhEnclosure.lean`, and the model with an
+below 400 with `mpmath` and `decimal` in `Tests/Instructions/TanhEnclosure.lean`, and the model with an
 RTX 5090 in `Tests/Instructions/TanhVectors.lean`.
 -/
 
@@ -228,6 +228,10 @@ example : among 0x3f000000 [0x00000000, 0x80000000, 0x7f800000] = [false, false,
 example : (among 0x40851692 [0x3f800000], among 0x40851691 [0x3f800000],
     among 0x41051692 [0x3f800fff], among 0x41051691 [0x3f800fff])
   = ([true], [false], [true], [false]) := by decide +kernel
+-- The lowest result: `0x3f7fdfff` (`1 - 2^-11 - 2^-24`) is one up to `0x410aa022` (8.664) and
+--   not from `0x410aa023` on; `0x3f7fe000` (`1 - 2^-11`) is one at both.
+example : (among 0x410aa022 [0x3f7fdfff, 0x3f7fe000], among 0x410aa023 [0x3f7fdfff, 0x3f7fe000])
+  = ([true, true], [false, true]) := by decide +kernel
 -- Far out, and at the cut-off of the enclosure (32): the results are `1 - 2^-11`
 --   (`0x3f7fe000`) to `1 + 2^-11 - 2^-23` (`0x3f800fff`); `1 + 2^-11` (`0x3f801000`) is not
 --   one, as `tanh a < 1`; nor `+Inf`.

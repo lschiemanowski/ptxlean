@@ -15,13 +15,14 @@ checked against a second computation with Python's `decimal` module at 650 digit
 `(e^(2x) - 1) / (e^(2x) + 1)` (`exp` of `decimal` is correctly rounded; the subtraction loses
 about `-log10 (2x)` digits, 45 for the smallest subnormal `x` and 60 for `x = 2^-200`): the
 two must agree within `2^-1850` relative, or the probe fails. The `mpmath` value, widened by
-`2^-1800` relative, is the
-interval of the reference (`tanh_interval`), its upper end cut at `1 - 2^-1190`, which is
-above `tanh x` here (`1 - tanh 400 = 2 / (e^800 + 1) > 2^-1154`). For `x ≥ 400`, `tanh x`
-grows and is below 1, and `1 - tanh 400 < 2^-1150`: the interval is
-`[1 - 2^-1150, 1 - 2^-1190]`. Between `1 - 2^-1190` and 1 no decision of the bound changes for
-a number of single precision (the only one there would be `1 + 2^-11` itself, which no value
-below 1 allows). `tanh` is odd. The rules taken from the spec:
+`2^-1800` relative, is the interval of the reference (`tanh_interval`); its upper end is
+below 1 (`1 - tanh 400 = 2 / (e^800 + 1) > 2^-1154`, far more than `2^-1800`). For `x ≥ 400`
+neither library is asked: `1 - tanh x` is `2 / (e^(2x) + 1)`, which for the largest numbers of
+single precision has no representation of any use. There the interval is `[1 - 2^-1150, 1]`,
+which holds `tanh x` because `tanh` grows and is below 1 and
+`1 - tanh 400 = 2 / (e^800 + 1) < 2^-1153`; its upper end 1 is not a value of `tanh`, and the
+test at that end is made as a limit from below (`within_below_one`). `tanh` is odd. The rules
+taken from the spec:
 
 * the table of the section: `-Inf` gives `-1.0`, `-0.0` gives `-0.0`, `+0.0` gives `+0.0`,
   `+Inf` gives `+1.0`, a NaN gives a NaN; exactly these;
@@ -108,7 +109,6 @@ CTX = Context(prec=DIGITS, rounding=ROUND_HALF_EVEN, Emax=10 ** 6, Emin=-10 ** 6
 WIDEN = TWO ** -1800
 AGREE = TWO ** -1850
 FAR = 400
-CEIL = 1 - TWO ** -1190
 
 
 def mp_fraction(v):
@@ -131,19 +131,21 @@ _cache = {}
 
 
 def tanh_interval(x):
-    """Rationals `lo <= tanh x <= hi` with `hi < 1`, for a rational `x > 0`."""
+    """Rationals `lo <= tanh x <= hi`, for a rational `x > 0`: `hi < 1` for `x < 400`, and
+    `hi = 1`, a bound that `tanh x` does not reach, from 400 on."""
     x = Fraction(x)
     assert x > 0
     if x in _cache:
         return _cache[x]
     if x >= FAR:
-        out = (1 - TWO ** -1150, CEIL)
+        out = (1 - TWO ** -1150, Fraction(1))
     else:
         t = tanh_mp(x)
         d = tanh_decimal(x)
         if abs(t - d) > AGREE * t:
             raise SystemExit(f"FAIL  the two references of tanh differ at {x}: {float(t)} and {float(d)}")
-        out = (t * (1 - WIDEN), min(t * (1 + WIDEN), CEIL))
+        out = (t * (1 - WIDEN), t * (1 + WIDEN))
+        assert out[1] < 1
     _cache[x] = out
     return out
 
@@ -151,6 +153,14 @@ def tanh_interval(x):
 def within(t, y):
     """`y` is within the relative bound of the positive value `t`."""
     return abs(y - t) <= BOUND * t
+
+
+def within_below_one(y):
+    """`y` is within the relative bound of every value `t < 1` close enough to 1: the test
+    at an upper end 1 of the interval that `tanh x` does not reach.
+    `t (1 - 2^-11) <= y` for all such `t` exactly if `1 - 2^-11 <= y`, and `y <= t (1 + 2^-11)`
+    for all `t` close enough to 1 exactly if `y < 1 + 2^-11`."""
+    return 1 - BOUND <= y < 1 + BOUND
 
 
 def allows(a, got):
@@ -167,7 +177,8 @@ def allows(a, got):
     if y[0] != "num" or (y[1] < 0) != (x[1] < 0):
         return False
     lo, hi = tanh_interval(abs(x[1]))
-    v, w = within(lo, abs(y[1])), within(hi, abs(y[1]))
+    v = within(lo, abs(y[1]))
+    w = within_below_one(abs(y[1])) if hi == 1 else within(hi, abs(y[1]))
     return v if v == w else None
 
 
