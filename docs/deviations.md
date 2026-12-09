@@ -1141,6 +1141,41 @@ with the device before the form is defined.
   refuse there the address of an element of an array of vectors or of more than one
   dimension, and define the rest with `Ctx.elems`.
 
+### D30. An address register of 16 or 8 bits
+
+- **Spec.** "[reg]: an integer or bit-size type register reg containing a byte address";
+  "[reg+immOff]: a sum of register reg containing a byte address plus a constant integer
+  byte offset (signed, 32-bit)"; "Addresses are zero-extended to the specified width as
+  needed" (6.4.1). A `.u16` register holds 16 bits and a `.u8` register 8 (`cvt.u16.u32`
+  and `cvt.u8.u32` cut the value, 9.7.10.24); the address is that value extended with
+  zeros, plus the offset.
+- **Observed** (2026-12-09, `ptxas -O0`, CUDA 13.2, RTX 5090), with `st` and `ld`:
+  - the offset of an 8-bit register is cut to its low 8 bits: with `%c` = 0, read from
+    memory, `st.shared.u32 [%c+1024]` stores at shared address 0 and not at 0x400, and
+    `ld.shared.u64 [%c+1024]` does not read 0x400; `ptxas` writes `IADD R0, R0, 0x0` there,
+    and `IADD R0, R0, 0x64` for `+1124` (`0x464` with a 16-bit register);
+  - the address is the whole hardware register, not the narrow value: after
+    `cvt.u8.u32 %c, r` with `r` = 0x408, `cvt.u32.u8` of `%c` gives 8, and
+    `st.shared.u32 [%c]` stores at 0x408; after `cvt.u16.u32 %h, r` with `r` = 0x10408
+    (`%h` holds 0x408), `st.shared.u32 [%h]` goes to 0x10408, past the shared memory, and
+    the launch fails.
+  Where the hardware register holds nothing above the narrow value and an 8-bit offset is
+  below 256, the address is the one the text gives (`.u16` and `.s16` registers that
+  `cvt` filled from a 32-bit address below `2^16`, a `.u16` register with a sum that
+  carries out of 16 bits into local memory).
+- **Reading.** The assembler keeps a narrow register in a 32-bit hardware register without
+  clearing the bits above it, uses that register as the address, and for 8 bits folds the
+  offset into an 8-bit immediate.
+- **Not checked.** Other ways of writing a narrow register than `cvt`, `mov` of a constant
+  and a load; `atom`, `mbarrier` and the other instructions with an address operand.
+- **Reproduce.** `scripts/probes/st-addr.py`, the lines `deviation:` (and `device:` for the
+  cases that agree).
+- **Core.** `st` through a register of 16 or 8 bits is not defined (`unsupported`), in
+  every state space: whether the hardware register holds more than the narrow value
+  depends on how it was written, which the instruction does not see. A register of 32 bits
+  is a whole hardware register and is defined. `ld` (unit 9.7.10.8) defines registers of
+  16 and 8 bits; the same holds for it, and is for that unit.
+
 ## 2. The assembler does not do what the spec says
 
 | | Spec | `ptxas` | Core | Reproduce |
@@ -1419,6 +1454,21 @@ reaches a device, so a decoder rejects them too:
   driver loads it on the RTX 5090: the driver compiles for the device, with the capacity
   of `sm_120a` (`scripts/probes/shared-64k.ptx`, `limits.sh`). The core has no rule on
   capacity: it is the device's (`docs/design.md`, 6.3).
+
+## Where the spec contradicts itself
+
+Where two places of the spec say different things, the model does not pick the stricter
+sentence against the spec's own examples; it takes what the examples, `ptxas` and the
+device agree on, and says so here.
+
+* **A constant as the source of `st`** (9.7.10.11). The Notes of the section say "Operand
+  `b` must be in the `.reg` state space"; the examples of 11.3.2 (`.func`) store constants:
+  "`st.param.u32 [N], 2;`" and "`st.param.b32 [numbers + 0], 5;`". `ptxas` takes a constant
+  as the source of every `st` (`scripts/probes/instructions.sh`, `st-constant`,
+  `st-local-r32-constant`), and the device stores it (the random programs store constants
+  with `genSt`, `genStVec` and `genStAddr32`). The model takes a constant
+  (`Instructions/St.lean`). A special register as the source, of which no example speaks,
+  is refused on the Note (`invalid`), also in a list, where `ptxas` takes it.
 
 ## Where the spec is silent
 

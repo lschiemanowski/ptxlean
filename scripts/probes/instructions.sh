@@ -878,7 +878,7 @@ probe st-vector-list-component         ok  'st.global.v2.u32 [g], {%r, %v.y};'
 probe st-vector-list-b128              ok  'st.global.v2.u64 [g], {%q, %q};'
 probe st-vector-list-pred              err 'st.global.v2.u32 [g], {%p, %p2};'
 probe st-vector-list-bucket            err 'st.global.v2.u32 [g], {%r, _};'
-# PART: a special register in a list
+# STRICTER: "Operand b must be in the .reg state space"; a special register is in .sreg
 probe st-vector-list-special           ok  'st.global.v2.u32 [g], {%r, %laneid};'
 # STRICTER: a scalar store refuses `.f32` for a `.u32` register
 probe st-vector-list-float-type        ok  'st.global.v2.f32 [g], {%r, %r2};'
@@ -3610,7 +3610,7 @@ probe st-param-u32-pa-at-0-r err 'st.param.u32 pa[0], %r;'
 probe st-param-u32-at-pa-d ok 'st.param.u32 [pa], %d;'
 probe st-global-v2-u32-at-5-list-r-r2 err 'st.global.v2.u32 [5], {%r, %r2};'
 probe st-global-v2-u32-at-5-list-r-p err 'st.global.v2.u32 [5], {%r, %p};'
-# PART
+# STRICTER: "Operand b must be in the .reg state space"; a special register is in .sreg
 probe st-global-v2-u32-g-at-4-list-r-laneid ok 'st.global.v2.u32 g[4], {%r, %laneid};'
 probe st-global-v2-u32-at-r-list-r-f err 'st.global.v2.u32 [%r], {%r, %f};'
 # PART
@@ -3671,6 +3671,7 @@ probe st-global-L2-cache-hint-u32-at-g-r-fd err 'st.global.L2::cache_hint.u32 [g
 probe st-local-u32-at-5-r ok 'st.local.u32 [5], %r;'
 probe st-local-u32-at-5-p err 'st.local.u32 [5], %p;'
 probe st-global-u32-at-q-r err 'st.global.u32 [%q], %r;'
+# DEVICE: D30, an address register of 16 or 8 bits
 probe st-global-u32-at-h-r ok 'st.global.u32 [%h], %r;'
 
 ## atom (9.7.15.5): `.add` on global memory with an integer type; examples in Tests/Instructions/Atom.lean
@@ -7773,13 +7774,21 @@ probe st-global-v2-r32                         err 'st.global.v2.u32 [%r2], %w;'
 probe st-generic-v2-r32                        err 'st.v2.u32 [%r2], %w;'
 # PART: a vector with `.shared::cluster`
 probe st-shared-cluster-v2-r32                 ok  'st.shared::cluster.v2.u32 [%r2], %w;'
+# DEVICE: D30, an address register of 16 or 8 bits
 probe st-shared-u16                            ok  'st.shared.u32 [%h+8], %r;'
+# DEVICE: D30, an address register of 16 or 8 bits
 probe st-shared-s16                            ok  'st.shared.u32 [%sh], %r;'
+# DEVICE: D30, an address register of 16 or 8 bits
 probe st-shared-b16                            ok  'st.shared.u32 [%bh], %r;'
+# DEVICE: D30, an address register of 16 or 8 bits
 probe st-shared-v2-u16                         ok  'st.shared.v2.u32 [%h+8], %w;'
+# DEVICE: D30, an address register of 16 or 8 bits
 probe st-generic-u16                           ok  'st.u32 [%h], %r;'
+# DEVICE: D30, an address register of 16 or 8 bits
 probe st-global-u16                            ok  'st.global.u32 [%h], %r;'
+# DEVICE: D30, an address register of 16 or 8 bits
 probe st-shared-u8                             ok  'st.shared.u32 [%b+8], %r;'
+# DEVICE: D30, an address register of 16 or 8 bits
 probe st-generic-u8                            ok  'st.u32 [%b], %r;'
 probe st-shared-float-register                 err 'st.shared.u32 [%f], %r;'
 probe st-shared-b128-register                  err 'st.shared.u32 [%q], %r;'
@@ -7812,6 +7821,21 @@ probe st-param-func-register-in-kernel         err 'st.param::func.u32 [%d], %r;
 probe st-param-register-in-kernel              err 'st.param.u32 [%d], %r;'
 # COARSE: ptxas fails with an internal error (C7907) on .L2::cache_hint through a generic address formed from a .shared variable
 probe st-cache-hint-generic-shared             err 'st.L2::cache_hint.b32 [s], %r, %d;'
+
+# Review round 1 of unit 9.7.10.11
+# PART: a component of a 64-bit vector register as the cache policy (6.4.3)
+probe st-cache-policy-component                ok  'st.global.L2::cache_hint.b32 [g], %r, %vd.x;'
+probe st-cache-policy-component-32             err 'st.global.L2::cache_hint.b32 [g], %r, %w.x;'
+# STRICTER: with an L2 eviction priority, "Operand b is vector of 4 registers with type specified with .type"
+probe st-l2-evict-b128-list                    ok  'st.global.L2::evict_last.v4.u64 [g], {%q, %q, %q, %q};'
+# STRICTER: with an L2 eviction priority, "Operand b is vector of 4 registers with type specified with .type"
+probe st-l2-evict-constant                     ok  'st.global.L2::evict_last.v4.u64 [g], {%d, 1, %d, %d};'
+# PART: a store of 256 bits
+probe st-l2-evict-sink                         ok  'st.global.L2::evict_last.v4.u64 [g], {%d, _, %d, %bd};'
+# PART: a store of 256 bits
+probe st-v4-u64-b128-list                      ok  'st.global.v4.u64 [g], {%q, %q, %q, %q};'
+# DEVICE: D30, an address register of 16 or 8 bits
+probe st-shared-u8-offset                      ok  'st.shared.u32 [%b+1024], %r;'
 
 rm -rf "$dir"
 exit $fail

@@ -7,10 +7,12 @@ import Tests.Instructions.Common
 /-!
 # Checked examples for `st` through an address register of less than 64 bits
 
-A register of 32, 16 or 8 bits holds an address that is extended with zeros (6.4.1;
+A register of 32 bits holds an address that is extended with zeros (6.4.1;
 `PTXLean/Instructions/Address.lean`, which `st` asks with `Parsed.getNarrow`). Here: the
-kernels of `scripts/probes/st-addr.py` whose names begin with `model:`, run by the model.
-What the decoder says of these forms is in `Tests/Instructions/St.lean`.
+kernels of `scripts/probes/st-addr.py` whose names begin with `model:`, run by the model; a
+register of 16 or 8 bits is not defined for `st` (`docs/deviations.md`, D30), and its
+kernels run on the device only. What the decoder says of these forms is in
+`Tests/Instructions/St.lean`.
 -/
 
 namespace PTX.Tests.Instructions.StAddr
@@ -94,11 +96,13 @@ def carry : Nat := 2 ^ 31 - 8
 def stored (k : Nat) : Nat := 0x1111111111111111 * k
 def kept0 : Nat := 0x0102030405060708
 def kept1 : Nat := 0x1112131415161718
+def kept2 : Nat := 0x2122232425262728
 
-/-- `model: SPACE through a .RTY register` of the probe: `kept0` and `kept1` at var+8 and
-var+56 through the 64-bit address `%a`; stores through `[r+16]` (r = var), `[r+-4]` (r =
-var+28), `[r]` (r = var+32) and `[r+carry]` (r = var+48-carry modulo 2^32, a sum that
-carries out of 32 bits); var+8 to var+56 read back through `%a`. -/
+/-- `model: SPACE through a .RTY register` of the probe: `kept0`, `kept2` and `kept1` at
+var+8, var+40 and var+56 through the 64-bit address `%a`; stores through `[r+16]` (r = var),
+`[r+-4]` (r = var+28), `[r]` (r = var+32) and `[r+carry]` (r = var+48-carry modulo 2^32, a
+sum that carries out of 32 bits); var+8 to var+63 read back through `%a`, so the 8 bytes
+directly before and after each store are a sentinel or another store. -/
 def spaceBody (space var : String) (rty : String) : List Stmt :=
   let reg := if rty == "u32" then "%r1" else if rty == "s32" then "%si" else "%bi"
   let aty := if rty == "s32" then "s32" else "u32"
@@ -106,7 +110,7 @@ def spaceBody (space var : String) (rty : String) : List Stmt :=
   -- reduce).
   let named := if space == "local" then space else "shared"
   [ins "mov" ["u64"] [r "%a", r var], ins "st" [named, "u64"] [at' "%a" 8, n kept0],
-   ins "st" [named, "u64"] [at' "%a" 56, n kept1],
+   ins "st" [named, "u64"] [at' "%a" 56, n kept1], ins "st" [named, "u64"] [at' "%a" 40, n kept2],
    ins "mov" [rty] [r reg, r var], ins "st" [space, "u64"] [at' reg 16, n (stored 1)],
    ins "add" [aty] [r reg, r reg, n 28], ins "st" [space, "u64"] [atn reg 4, n (stored 2)],
    ins "add" [aty] [r reg, r reg, n 4], ins "st" [space, "u64"] [at' reg, n (stored 3)],
@@ -114,13 +118,14 @@ def spaceBody (space var : String) (rty : String) : List Stmt :=
    ins "st" [space, "u64"] [at' reg carry, n (stored 4)],
    ins "ld" [named, "u64"] [r "%x", at' "%a" 8], ins "ld" [named, "u64"] [r "%y", at' "%a" 16],
    ins "ld" [named, "u64"] [r "%z", at' "%a" 24], ins "ld" [named, "u64"] [r "%t", at' "%a" 32],
-   ins "ld" [named, "u64"] [r "%b", at' "%a" 48], ins "ld" [named, "u64"] [r "%m", at' "%a" 56]]
+   ins "ld" [named, "u64"] [r "%e", at' "%a" 40], ins "ld" [named, "u64"] [r "%b", at' "%a" 48],
+   ins "ld" [named, "u64"] [r "%m", at' "%a" 56]]
 
 /-- What the probe checks of it: each store at its place, the bytes next to them kept, and
 `%a` the address of the variable. -/
 def spaceWant (addr : Nat) : Option (Stop ⊕ List (Option Nat)) :=
   some (.inr [some kept0, some (stored 1), some (stored 2), some (stored 3), some addr,
-    some (stored 4), none, none, some kept1, none, some buf])
+    some (stored 4), some kept2, none, some kept1, none, some buf])
 
 def rtys : List String := ["u32", "s32", "b32"]
 
@@ -150,8 +155,7 @@ example : run [ins "mov" ["u32"] [r "%r21", n 0x5a5a1234], ins "mov" ["b32"] [r 
         none, none, some buf]) := by decide +kernel
 
 -- model: vectors: `st.shared.v4.u32` of a list and of a vector register, `st.shared.v2.u64`
--- through a 32-bit register with an offset, `st.local.v2.u32`, and `st.shared.v2.u32`
--- through a `.u16` register
+-- through a 32-bit register with an offset, and `st.local.v2.u32`
 example : run [ins "mov" ["u64"] [r "%a", r "s"], ins "mov" ["u32"] [r "%r1", r "s"],
       ins "mov" ["u32"] [r "%r2", n 0x01020304], ins "mov" ["u32"] [r "%r3", n 0x05060708],
       ins "st" ["shared", "v4", "u32"] [at' "%r1" 16,
@@ -166,28 +170,19 @@ example : run [ins "mov" ["u64"] [r "%a", r "s"], ins "mov" ["u32"] [r "%r1", r 
       ins "ld" ["shared", "u64"] [r "%b", at' "%a" 48], ins "ld" ["shared", "u64"] [r "%e", at' "%a" 56],
       ins "mov" ["u32"] [r "%r4", r "l"], ins "mov" ["u64"] [r "%k", r "l"],
       ins "st" ["local", "v2", "u32"] [at' "%r4" 8, .braces [.ident "%r3", .ident "%r2"]],
-      ins "ld" ["local", "u64"] [r "%m", at' "%k" 8],
-      ins "mov" ["u32"] [r "%r4", r "s"], ins "cvt" ["u16", "u32"] [r "%h", r "%r4"],
-      ins "st" ["shared", "v2", "u32"] [at' "%h" 8, .braces [.ident "%r2", .imm (.int 3)]],
-      ins "ld" ["shared", "u64"] [r "%n", at' "%a" 8]]
+      ins "ld" ["local", "u64"] [r "%m", at' "%k" 8]]
     = some (.inr [some 0x0506070801020304, some 0x0000000900000007, some 0x0000000c0000000b,
         some 0x0000000e0000000d, some 0x400, some buf, some 21, some 0x100,
-        some 0x0102030405060708, some 0x0000000301020304, some buf]) := by decide +kernel
+        some 0x0102030405060708, none, some buf]) := by decide +kernel
 
--- model: 16 bits: a `.u16` register with the address of `s`, and a `.s16` register with
--- the address of `hi`, whose top bit is set: extended with zeros, it is `hi`
-example : run [ins "mov" ["u64"] [r "%a", r "s"], ins "st" ["shared", "u64"] [at' "%a", n 66],
-      ins "st" ["shared", "u64"] [at' "%a" 24, n 55],
-      ins "mov" ["u32"] [r "%r1", r "s"], ins "cvt" ["u16", "u32"] [r "%h", r "%r1"],
-      ins "st" ["shared", "u64"] [at' "%h" 8, n 77], ins "st" ["shared", "u64"] [at' "%h" 16, n 88],
-      ins "ld" ["shared", "u64"] [r "%x", at' "%a"], ins "ld" ["shared", "u64"] [r "%y", at' "%a" 8],
-      ins "ld" ["shared", "u64"] [r "%z", at' "%a" 16], ins "ld" ["shared", "u64"] [r "%t", at' "%a" 24],
-      ins "mov" ["u64"] [r "%e", r "pad"], ins "mov" ["u64"] [r "%b", r "hi"],
-      ins "st" ["shared", "u64"] [at' "%b" 8, n 44], ins "mov" ["u32"] [r "%r2", r "hi"],
-      ins "cvt" ["u16", "u32"] [r "%hs", r "%r2"], ins "st" ["shared", "u64"] [at' "%hs", n 99],
-      ins "ld" ["shared", "u64"] [r "%k", at' "%b"], ins "ld" ["shared", "u64"] [r "%m", at' "%b" 8]]
-    = some (.inr [some 66, some 77, some 88, some 55, some 0x400, some 0x8440, some 0x440,
-        some 99, some 44, none, some buf]) := by decide +kernel
+-- device: 16 bits, in the probe: `st` through a register of 16 bits is not defined
+-- (`docs/deviations.md`, D30), so a kernel with one is not linked
+example : (run [ins "mov" ["u64"] [r "%a", r "s"], ins "mov" ["u32"] [r "%r1", r "s"],
+      ins "cvt" ["u16", "u32"] [r "%h", r "%r1"],
+      ins "st" ["shared", "u64"] [at' "%h" 8, n 77]]).isNone = true := by decide +kernel
+-- and of 8 bits
+example : (run [ins "mov" ["u32"] [r "%r1", n 0], ins "cvt" ["u8", "u32"] [r "%c", r "%r1"],
+      ins "st" ["shared", "u32"] [at' "%c" 1024, n 5]]).isNone = true := by decide +kernel
 
 -- model: guards: `%buf` is not zero
 example : run [ins "mov" ["u64"] [r "%a", r "s"], ins "st" ["shared", "u64"] [at' "%a", n 5],
@@ -199,19 +194,6 @@ example : run [ins "mov" ["u64"] [r "%a", r "s"], ins "st" ["shared", "u64"] [at
       ins "ld" ["shared", "u64"] [r "%x", at' "%a"], ins "ld" ["shared", "u64"] [r "%y", at' "%a" 8]]
     = some (.inr [some 5, some 8, none, none, some 0x400, none, none, none, none, none,
         some buf]) := by decide +kernel
-
-/-! What the model says of a sum that carries out of 16 bits (`device:` in the probe, where
-`l` lies at `0xfffd80` and the store lands at `l`). Here `l` is at `0x100`, so a `.u16`
-register holds all of its address, and `[h+0x10000]` is at `0x10100`, the sum extended with
-zeros, where the model has no local memory: the run stops. Cut to 16 bits the sum would be
-`l`, and the run would go on. -/
-
--- a sum that carries out of 16 bits is not cut to 16 bits
-example : (match run [ins "mov" ["u64"] [r "%a", r "l"], ins "st" ["local", "u64"] [at' "%a", n 66],
-      ins "mov" ["u32"] [r "%r1", r "l"], ins "cvt" ["u16", "u32"] [r "%h", r "%r1"],
-      ins "st" ["local", "u64"] [at' "%h" 0x10000, n 99]] with
-      | some (.inl _) => true
-      | _ => false) = true := by decide +kernel
 
 end Kernels
 
