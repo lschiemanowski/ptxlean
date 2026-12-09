@@ -39,7 +39,7 @@ def holds (rn ftz sat : Bool) (t : DataType) (rows : List (Nat × Nat × Nat)) :
       else (vs.mapM fmt.encode?).map (packed t ·) == some (BitVec.ofNat _ got)
     | none => false
 
-/-! ### `mul.f16`: 367 pairs of sources -/
+/-! ### `mul.f16`: 371 pairs of sources -/
 
 example : holds false false false f16 [
     (0x7bc0, 0x018c, 0x3dfe),
@@ -474,10 +474,17 @@ example : holds false false false f16 [
     (0x0003, 0x3c00, 0x0003),
     (0x4200, 0x4000, 0x4600),
     (0x0001, 0x7c00, 0x7c00),
+    (0x0001, 0xfc00, 0xfc00),
     (0x8001, 0x7c00, 0xfc00)] = true := by
   decide +kernel
 
-/-! ### `mul.sat.f16`: 361 pairs of sources -/
+example : holds false false false f16 [
+    (0x8001, 0xfc00, 0x7c00),
+    (0xfc00, 0x0001, 0xfc00),
+    (0x7c00, 0x8001, 0xfc00)] = true := by
+  decide +kernel
+
+/-! ### `mul.sat.f16`: 365 pairs of sources -/
 
 example : holds false false true f16 [
     (0x7bc0, 0x018c, 0x3c00),
@@ -906,10 +913,14 @@ example : holds false false true f16 [
     (0x3877, 0x39a0, 0x3647),
     (0x3e00, 0x4100, 0x3c00),
     (0x0001, 0x7c00, 0x3c00),
-    (0x8001, 0x7c00, 0x0000)] = true := by
+    (0x0001, 0xfc00, 0x0000),
+    (0x8001, 0x7c00, 0x0000),
+    (0x8001, 0xfc00, 0x3c00),
+    (0xfc00, 0x0001, 0x0000),
+    (0x7c00, 0x8001, 0x0000)] = true := by
   decide +kernel
 
-/-! ### `mul.ftz.f16`: 366 pairs of sources -/
+/-! ### `mul.ftz.f16`: 370 pairs of sources -/
 
 example : holds false true false f16 [
     (0x7bc0, 0x018c, 0x0000),
@@ -1343,10 +1354,17 @@ example : holds false true false f16 [
     (0x0400, 0x3a00, 0x0000),
     (0x0003, 0x3c00, 0x0000),
     (0x0001, 0x7c00, 0x7fff),
-    (0x8001, 0x7c00, 0x7fff)] = true := by
+    (0x0001, 0xfc00, 0x7fff),
+    (0x8001, 0x7c00, 0x7fff),
+    (0x8001, 0xfc00, 0x7fff)] = true := by
   decide +kernel
 
-/-! ### `mul.ftz.sat.f16`: 361 pairs of sources -/
+example : holds false true false f16 [
+    (0xfc00, 0x0001, 0x7fff),
+    (0x7c00, 0x8001, 0x7fff)] = true := by
+  decide +kernel
+
+/-! ### `mul.ftz.sat.f16`: 365 pairs of sources -/
 
 example : holds false true true f16 [
     (0x7bc0, 0x018c, 0x0000),
@@ -1775,10 +1793,14 @@ example : holds false true true f16 [
     (0x3877, 0x39a0, 0x3647),
     (0x3e00, 0x4100, 0x3c00),
     (0x0001, 0x7c00, 0x0000),
-    (0x8001, 0x7c00, 0x0000)] = true := by
+    (0x0001, 0xfc00, 0x0000),
+    (0x8001, 0x7c00, 0x0000),
+    (0x8001, 0xfc00, 0x0000),
+    (0xfc00, 0x0001, 0x0000),
+    (0x7c00, 0x8001, 0x0000)] = true := by
   decide +kernel
 
-/-! ### `mul.rn.f16`: 367 pairs of sources -/
+/-! ### `mul.rn.f16`: 371 pairs of sources -/
 
 example : holds true false false f16 [
     (0x7bc0, 0x018c, 0x3dfe),
@@ -2213,10 +2235,17 @@ example : holds true false false f16 [
     (0x0003, 0x3c00, 0x0003),
     (0x4200, 0x4000, 0x4600),
     (0x0001, 0x7c00, 0x7c00),
+    (0x0001, 0xfc00, 0xfc00),
     (0x8001, 0x7c00, 0xfc00)] = true := by
   decide +kernel
 
-/-! ### `mul.rn.sat.f16`: 361 pairs of sources -/
+example : holds true false false f16 [
+    (0x8001, 0xfc00, 0x7c00),
+    (0xfc00, 0x0001, 0xfc00),
+    (0x7c00, 0x8001, 0xfc00)] = true := by
+  decide +kernel
+
+/-! ### `mul.rn.sat.f16`: 365 pairs of sources -/
 
 example : holds true false true f16 [
     (0x7bc0, 0x018c, 0x3c00),
@@ -2645,10 +2674,14 @@ example : holds true false true f16 [
     (0x3877, 0x39a0, 0x3647),
     (0x3e00, 0x4100, 0x3c00),
     (0x0001, 0x7c00, 0x3c00),
-    (0x8001, 0x7c00, 0x0000)] = true := by
+    (0x0001, 0xfc00, 0x0000),
+    (0x8001, 0x7c00, 0x0000),
+    (0x8001, 0xfc00, 0x3c00),
+    (0xfc00, 0x0001, 0x0000),
+    (0x7c00, 0x8001, 0x0000)] = true := by
   decide +kernel
 
-/-! ### `mul.rn.ftz.f16`: 366 pairs of sources -/
+/-! ### `mul.rn.ftz.f16`: 370 pairs of sources -/
 
 example : holds true true false f16 [
     (0x7bc0, 0x018c, 0x0000),
@@ -3082,10 +3115,17 @@ example : holds true true false f16 [
     (0x0400, 0x3a00, 0x0000),
     (0x0003, 0x3c00, 0x0000),
     (0x0001, 0x7c00, 0x7fff),
-    (0x8001, 0x7c00, 0x7fff)] = true := by
+    (0x0001, 0xfc00, 0x7fff),
+    (0x8001, 0x7c00, 0x7fff),
+    (0x8001, 0xfc00, 0x7fff)] = true := by
   decide +kernel
 
-/-! ### `mul.rn.ftz.sat.f16`: 361 pairs of sources -/
+example : holds true true false f16 [
+    (0xfc00, 0x0001, 0x7fff),
+    (0x7c00, 0x8001, 0x7fff)] = true := by
+  decide +kernel
+
+/-! ### `mul.rn.ftz.sat.f16`: 365 pairs of sources -/
 
 example : holds true true true f16 [
     (0x7bc0, 0x018c, 0x0000),
@@ -3514,10 +3554,14 @@ example : holds true true true f16 [
     (0x3877, 0x39a0, 0x3647),
     (0x3e00, 0x4100, 0x3c00),
     (0x0001, 0x7c00, 0x0000),
-    (0x8001, 0x7c00, 0x0000)] = true := by
+    (0x0001, 0xfc00, 0x0000),
+    (0x8001, 0x7c00, 0x0000),
+    (0x8001, 0xfc00, 0x0000),
+    (0xfc00, 0x0001, 0x0000),
+    (0x7c00, 0x8001, 0x0000)] = true := by
   decide +kernel
 
-/-! ### `mul.f16x2`: 479 pairs of sources -/
+/-! ### `mul.f16x2`: 484 pairs of sources -/
 
 example : holds false false false f16x2 [
     (0x80007bc0, 0x8000018c, 0x00003dfe),
@@ -4082,13 +4126,21 @@ example : holds false false false f16x2 [
     (0x34000003, 0xb8003c00, 0xb0000003),
     (0x38004200, 0x34004000, 0x30004600),
     (0x00010001, 0x7c007c00, 0x7c007c00),
-    (0x7c007c00, 0x00010001, 0x7c007c00),
+    (0x00010001, 0xfc00fc00, 0xfc00fc00),
     (0x80018001, 0x7c007c00, 0xfc00fc00),
+    (0x80018001, 0xfc00fc00, 0x7c007c00),
+    (0x7c007c00, 0x00010001, 0x7c007c00),
+    (0xfc00fc00, 0x00010001, 0xfc00fc00)] = true := by
+  decide +kernel
+
+example : holds false false false f16x2 [
+    (0x7c007c00, 0x80018001, 0xfc00fc00),
+    (0xfc00fc00, 0x80018001, 0x7c007c00),
     (0x00010001, 0x7bff7bff, 0x1bff1bff),
     (0x00010001, 0x3c003c00, 0x00010001)] = true := by
   decide +kernel
 
-/-! ### `mul.sat.f16x2`: 465 pairs of sources -/
+/-! ### `mul.sat.f16x2`: 470 pairs of sources -/
 
 example : holds false false true f16x2 [
     (0x80007bc0, 0x8000018c, 0x00003c00),
@@ -4636,16 +4688,21 @@ example : holds false false true f16x2 [
     (0x34003e00, 0xbc004100, 0x00003c00),
     (0x34003e00, 0x34003e00, 0x2c003c00),
     (0x00010001, 0x7c007c00, 0x3c003c00),
-    (0x7c007c00, 0x00010001, 0x3c003c00),
+    (0x00010001, 0xfc00fc00, 0x00000000),
     (0x80018001, 0x7c007c00, 0x00000000),
-    (0x00010001, 0x7bff7bff, 0x1bff1bff)] = true := by
+    (0x80018001, 0xfc00fc00, 0x3c003c00)] = true := by
   decide +kernel
 
 example : holds false false true f16x2 [
+    (0x7c007c00, 0x00010001, 0x3c003c00),
+    (0xfc00fc00, 0x00010001, 0x00000000),
+    (0x7c007c00, 0x80018001, 0x00000000),
+    (0xfc00fc00, 0x80018001, 0x3c003c00),
+    (0x00010001, 0x7bff7bff, 0x1bff1bff),
     (0x00010001, 0x3c003c00, 0x00010001)] = true := by
   decide +kernel
 
-/-! ### `mul.ftz.f16x2`: 478 pairs of sources -/
+/-! ### `mul.ftz.f16x2`: 483 pairs of sources -/
 
 example : holds false true false f16x2 [
     (0x80007bc0, 0x8000018c, 0x00000000),
@@ -5209,13 +5266,21 @@ example : holds false true false f16x2 [
     (0x40000400, 0x38003a00, 0x3c000000),
     (0x34000003, 0xb8003c00, 0xb0000000),
     (0x00010001, 0x7c007c00, 0x7fff7fff),
-    (0x7c007c00, 0x00010001, 0x7fff7fff),
+    (0x00010001, 0xfc00fc00, 0x7fff7fff),
     (0x80018001, 0x7c007c00, 0x7fff7fff),
+    (0x80018001, 0xfc00fc00, 0x7fff7fff),
+    (0x7c007c00, 0x00010001, 0x7fff7fff),
+    (0xfc00fc00, 0x00010001, 0x7fff7fff),
+    (0x7c007c00, 0x80018001, 0x7fff7fff)] = true := by
+  decide +kernel
+
+example : holds false true false f16x2 [
+    (0xfc00fc00, 0x80018001, 0x7fff7fff),
     (0x00010001, 0x7bff7bff, 0x00000000),
     (0x00010001, 0x3c003c00, 0x00000000)] = true := by
   decide +kernel
 
-/-! ### `mul.ftz.sat.f16x2`: 465 pairs of sources -/
+/-! ### `mul.ftz.sat.f16x2`: 470 pairs of sources -/
 
 example : holds false true true f16x2 [
     (0x80007bc0, 0x8000018c, 0x00000000),
@@ -5763,16 +5828,21 @@ example : holds false true true f16x2 [
     (0x34003e00, 0xbc004100, 0x00003c00),
     (0x34003e00, 0x34003e00, 0x2c003c00),
     (0x00010001, 0x7c007c00, 0x00000000),
-    (0x7c007c00, 0x00010001, 0x00000000),
+    (0x00010001, 0xfc00fc00, 0x00000000),
     (0x80018001, 0x7c007c00, 0x00000000),
-    (0x00010001, 0x7bff7bff, 0x00000000)] = true := by
+    (0x80018001, 0xfc00fc00, 0x00000000)] = true := by
   decide +kernel
 
 example : holds false true true f16x2 [
+    (0x7c007c00, 0x00010001, 0x00000000),
+    (0xfc00fc00, 0x00010001, 0x00000000),
+    (0x7c007c00, 0x80018001, 0x00000000),
+    (0xfc00fc00, 0x80018001, 0x00000000),
+    (0x00010001, 0x7bff7bff, 0x00000000),
     (0x00010001, 0x3c003c00, 0x00000000)] = true := by
   decide +kernel
 
-/-! ### `mul.rn.f16x2`: 478 pairs of sources -/
+/-! ### `mul.rn.f16x2`: 483 pairs of sources -/
 
 example : holds true false false f16x2 [
     (0x80007bc0, 0x8000018c, 0x00003dfe),
@@ -6336,13 +6406,21 @@ example : holds true false false f16x2 [
     (0x40000400, 0x38003a00, 0x3c000300),
     (0x34000003, 0xb8003c00, 0xb0000003),
     (0x00010001, 0x7c007c00, 0x7c007c00),
-    (0x7c007c00, 0x00010001, 0x7c007c00),
+    (0x00010001, 0xfc00fc00, 0xfc00fc00),
     (0x80018001, 0x7c007c00, 0xfc00fc00),
+    (0x80018001, 0xfc00fc00, 0x7c007c00),
+    (0x7c007c00, 0x00010001, 0x7c007c00),
+    (0xfc00fc00, 0x00010001, 0xfc00fc00),
+    (0x7c007c00, 0x80018001, 0xfc00fc00)] = true := by
+  decide +kernel
+
+example : holds true false false f16x2 [
+    (0xfc00fc00, 0x80018001, 0x7c007c00),
     (0x00010001, 0x7bff7bff, 0x1bff1bff),
     (0x00010001, 0x3c003c00, 0x00010001)] = true := by
   decide +kernel
 
-/-! ### `mul.rn.sat.f16x2`: 465 pairs of sources -/
+/-! ### `mul.rn.sat.f16x2`: 470 pairs of sources -/
 
 example : holds true false true f16x2 [
     (0x80007bc0, 0x8000018c, 0x00003c00),
@@ -6890,16 +6968,21 @@ example : holds true false true f16x2 [
     (0x34003e00, 0xbc004100, 0x00003c00),
     (0x34003e00, 0x34003e00, 0x2c003c00),
     (0x00010001, 0x7c007c00, 0x3c003c00),
-    (0x7c007c00, 0x00010001, 0x3c003c00),
+    (0x00010001, 0xfc00fc00, 0x00000000),
     (0x80018001, 0x7c007c00, 0x00000000),
-    (0x00010001, 0x7bff7bff, 0x1bff1bff)] = true := by
+    (0x80018001, 0xfc00fc00, 0x3c003c00)] = true := by
   decide +kernel
 
 example : holds true false true f16x2 [
+    (0x7c007c00, 0x00010001, 0x3c003c00),
+    (0xfc00fc00, 0x00010001, 0x00000000),
+    (0x7c007c00, 0x80018001, 0x00000000),
+    (0xfc00fc00, 0x80018001, 0x3c003c00),
+    (0x00010001, 0x7bff7bff, 0x1bff1bff),
     (0x00010001, 0x3c003c00, 0x00010001)] = true := by
   decide +kernel
 
-/-! ### `mul.rn.ftz.f16x2`: 478 pairs of sources -/
+/-! ### `mul.rn.ftz.f16x2`: 483 pairs of sources -/
 
 example : holds true true false f16x2 [
     (0x80007bc0, 0x8000018c, 0x00000000),
@@ -7463,13 +7546,21 @@ example : holds true true false f16x2 [
     (0x40000400, 0x38003a00, 0x3c000000),
     (0x34000003, 0xb8003c00, 0xb0000000),
     (0x00010001, 0x7c007c00, 0x7fff7fff),
-    (0x7c007c00, 0x00010001, 0x7fff7fff),
+    (0x00010001, 0xfc00fc00, 0x7fff7fff),
     (0x80018001, 0x7c007c00, 0x7fff7fff),
+    (0x80018001, 0xfc00fc00, 0x7fff7fff),
+    (0x7c007c00, 0x00010001, 0x7fff7fff),
+    (0xfc00fc00, 0x00010001, 0x7fff7fff),
+    (0x7c007c00, 0x80018001, 0x7fff7fff)] = true := by
+  decide +kernel
+
+example : holds true true false f16x2 [
+    (0xfc00fc00, 0x80018001, 0x7fff7fff),
     (0x00010001, 0x7bff7bff, 0x00000000),
     (0x00010001, 0x3c003c00, 0x00000000)] = true := by
   decide +kernel
 
-/-! ### `mul.rn.ftz.sat.f16x2`: 465 pairs of sources -/
+/-! ### `mul.rn.ftz.sat.f16x2`: 470 pairs of sources -/
 
 example : holds true true true f16x2 [
     (0x80007bc0, 0x8000018c, 0x00000000),
@@ -8017,16 +8108,21 @@ example : holds true true true f16x2 [
     (0x34003e00, 0xbc004100, 0x00003c00),
     (0x34003e00, 0x34003e00, 0x2c003c00),
     (0x00010001, 0x7c007c00, 0x00000000),
-    (0x7c007c00, 0x00010001, 0x00000000),
+    (0x00010001, 0xfc00fc00, 0x00000000),
     (0x80018001, 0x7c007c00, 0x00000000),
-    (0x00010001, 0x7bff7bff, 0x00000000)] = true := by
+    (0x80018001, 0xfc00fc00, 0x00000000)] = true := by
   decide +kernel
 
 example : holds true true true f16x2 [
+    (0x7c007c00, 0x00010001, 0x00000000),
+    (0xfc00fc00, 0x00010001, 0x00000000),
+    (0x7c007c00, 0x80018001, 0x00000000),
+    (0xfc00fc00, 0x80018001, 0x00000000),
+    (0x00010001, 0x7bff7bff, 0x00000000),
     (0x00010001, 0x3c003c00, 0x00000000)] = true := by
   decide +kernel
 
-/-! ### `mul.bf16`: 367 pairs of sources -/
+/-! ### `mul.bf16`: 371 pairs of sources -/
 
 example : holds false false false bf16 [
     (0x570c, 0x2830, 0x3fc0),
@@ -8461,10 +8557,17 @@ example : holds false false false bf16 [
     (0x0003, 0x3f80, 0x0003),
     (0x4040, 0x4000, 0x40c0),
     (0x0001, 0x7f80, 0x7f80),
+    (0x0001, 0xff80, 0xff80),
     (0x8001, 0x7f80, 0xff80)] = true := by
   decide +kernel
 
-/-! ### `mul.rn.bf16`: 367 pairs of sources -/
+example : holds false false false bf16 [
+    (0x8001, 0xff80, 0x7f80),
+    (0xff80, 0x0001, 0xff80),
+    (0x7f80, 0x8001, 0xff80)] = true := by
+  decide +kernel
+
+/-! ### `mul.rn.bf16`: 371 pairs of sources -/
 
 example : holds true false false bf16 [
     (0x570c, 0x2830, 0x3fc0),
@@ -8899,10 +9002,17 @@ example : holds true false false bf16 [
     (0x0003, 0x3f80, 0x0003),
     (0x4040, 0x4000, 0x40c0),
     (0x0001, 0x7f80, 0x7f80),
+    (0x0001, 0xff80, 0xff80),
     (0x8001, 0x7f80, 0xff80)] = true := by
   decide +kernel
 
-/-! ### `mul.bf16x2`: 479 pairs of sources -/
+example : holds true false false bf16 [
+    (0x8001, 0xff80, 0x7f80),
+    (0xff80, 0x0001, 0xff80),
+    (0x7f80, 0x8001, 0xff80)] = true := by
+  decide +kernel
+
+/-! ### `mul.bf16x2`: 484 pairs of sources -/
 
 example : holds false false false bf16x2 [
     (0x8000570c, 0x80002830, 0x00003fc0),
@@ -9467,13 +9577,21 @@ example : holds false false false bf16x2 [
     (0x3e800003, 0xbf003f80, 0xbe000003),
     (0x3f004040, 0x3e804000, 0x3e0040c0),
     (0x00010001, 0x7f807f80, 0x7f807f80),
-    (0x7f807f80, 0x00010001, 0x7f807f80),
+    (0x00010001, 0xff80ff80, 0xff80ff80),
     (0x80018001, 0x7f807f80, 0xff80ff80),
+    (0x80018001, 0xff80ff80, 0x7f807f80),
+    (0x7f807f80, 0x00010001, 0x7f807f80),
+    (0xff80ff80, 0x00010001, 0xff80ff80)] = true := by
+  decide +kernel
+
+example : holds false false false bf16x2 [
+    (0x7f807f80, 0x80018001, 0xff80ff80),
+    (0xff80ff80, 0x80018001, 0x7f807f80),
     (0x00010001, 0x7f7f7f7f, 0x3cff3cff),
     (0x00010001, 0x3f803f80, 0x00010001)] = true := by
   decide +kernel
 
-/-! ### `mul.rn.bf16x2`: 478 pairs of sources -/
+/-! ### `mul.rn.bf16x2`: 483 pairs of sources -/
 
 example : holds true false false bf16x2 [
     (0x8000570c, 0x80002830, 0x00003fc0),
@@ -10037,8 +10155,16 @@ example : holds true false false bf16x2 [
     (0x40000080, 0x3f003f40, 0x3f800060),
     (0x3e800003, 0xbf003f80, 0xbe000003),
     (0x00010001, 0x7f807f80, 0x7f807f80),
-    (0x7f807f80, 0x00010001, 0x7f807f80),
+    (0x00010001, 0xff80ff80, 0xff80ff80),
     (0x80018001, 0x7f807f80, 0xff80ff80),
+    (0x80018001, 0xff80ff80, 0x7f807f80),
+    (0x7f807f80, 0x00010001, 0x7f807f80),
+    (0xff80ff80, 0x00010001, 0xff80ff80),
+    (0x7f807f80, 0x80018001, 0xff80ff80)] = true := by
+  decide +kernel
+
+example : holds true false false bf16x2 [
+    (0xff80ff80, 0x80018001, 0x7f807f80),
     (0x00010001, 0x7f7f7f7f, 0x3cff3cff),
     (0x00010001, 0x3f803f80, 0x00010001)] = true := by
   decide +kernel

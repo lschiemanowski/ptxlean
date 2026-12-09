@@ -657,7 +657,13 @@ for t, rnd, ftz, sat in forms():
     f = elem(t)
     two = lambda v: v | (v << 16) if packed(t) else v
     sub, inf, one = 1, f.inf, num(f, 1)
-    for a, b in [(sub, inf), (inf, sub), (sub | f.sign, inf), (sub, num(f, f.maxf)), (sub, one)]:
+    # The smallest subnormal number and an infinity, in each order and each sign of each
+    # (review round 1, finding 2); the smallest subnormal number times the largest number and
+    # times 1.
+    signs = [0, f.sign]
+    known = [(sub | x, inf | y) for x in signs for y in signs]
+    known += [(b, a) for a, b in known] + [(sub, num(f, f.maxf)), (sub, one)]
+    for a, b in known:
         CASES += [case(a=kr(two(a)), b=kr(two(b)), **K), case(a=r(two(a)), b=kr(two(b)), **K)]
     # (x * 2) * 1/2 with x the largest number; (x * 1/2) * 2 with x three times the smallest
     # subnormal number; (x * 4) * 1/4; (x * 3/4) * 4.

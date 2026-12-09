@@ -50,12 +50,15 @@
 // (the pairs with a NaN operand, and zero times infinity), 263,995,388 with `.ftz` (a
 // subnormal number times infinity besides), twice that for the `.f16x2` forms (both
 // elements), 33,227,780 for `.bf16` and 66,455,560 for `.bf16x2`; none with `.sat`. Every NaN
-// element is `0x7fff`. At the boundary of `.ftz` the three readings do not all agree on
-// 40,936 elements of each of `mul.ftz.f16` and `mul.rn.ftz.f16` (20,468 with `.sat`, where
-// clamping makes some of them agree; twice as many for `.f16x2`), and the device gives the
-// first reading's result on every one of them: of the 40,936, the result before rounding is
-// the same on 19,376 and differs on 21,560, the result in the format the same on 21,560 and
-// different on 19,376.
+// element is `0x7fff`. At the boundary of `.ftz`: the count is of the elements on which the
+// results of the form under the three readings, compared as bits after `.sat` where the form
+// has it, are not all the same, and the device gives the first reading's result on every one:
+//   `mul.ftz.f16`, `mul.rn.ftz.f16`            40,936 each (the result before rounding is the
+//                                              same on 19,376, in the format on 21,560);
+//   `mul.ftz.sat.f16`, `mul.rn.ftz.sat.f16`    20,468 each (9,688; 10,780): a negative product
+//                                              is `+0` after `.sat` whether it was flushed or not;
+//   `mul.ftz.f16x2`, `mul.rn.ftz.f16x2`        81,872 each (38,752; 43,120), both elements;
+//   `mul.ftz.sat.f16x2`, `mul.rn.ftz.sat.f16x2` 40,936 each (19,376; 21,560).
 //
 //   gcc -O2 -fopenmp -o mul-half-exhaustive mul-half-exhaustive.c -I$CUDA_HOME/include -lcuda
 //   scripts/gpu.sh ./mul-half-exhaustive

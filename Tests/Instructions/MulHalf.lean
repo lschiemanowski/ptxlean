@@ -187,6 +187,19 @@ example : verdict (ins "mul" ["bf16x2", "pred"] [r "%br", r "%br", r "%br"])
 --  three)
 example : verdict (ins "mul" ["bf16", "f16"] [r "%bh", r "%bh", r "%bh"])
     = .invalid := by decide +kernel
+-- Mixed-precision `mul` (9.7.5.4, PTX 9.4) names three types, and this file claims none of
+--  its spellings: they stay not defined yet. A scalar `mul.f32.f16` or `mul.f32.bf16` (no
+--  form of the spec) is floating-point `mul`'s, as before (`Mul.claims`).
+open PTX.Instructions in
+example : [["ftz", "rz", "f16x2", "f32x2", "f32x2"], ["rz", "bf16x2", "f32x2", "f32x2"],
+    ["bf16x2", "bf16x2", "f16x2"], ["f16x2", "f16x2", "bf16x2"], ["f32", "f16"], ["f32", "bf16"],
+    ["rn", "f32", "f16"]].map (fun mods => MulHalf.claims { opcode := "mul", mods })
+    = [false, false, false, false, false, false, false] := by decide +kernel
+example : [verdict (ins "mul" ["ftz", "rz", "f16x2", "f32x2", "f32x2"] [r "%br", r "%bd", r "%bd"]),
+    verdict (ins "mul" ["rz", "bf16x2", "f32x2", "f32x2"] [r "%br", r "%bd", r "%bd"]),
+    verdict (ins "mul" ["bf16x2", "bf16x2", "f16x2"] [r "%br", r "%br", r "%br"]),
+    verdict (ins "mul" ["f16x2", "f16x2", "bf16x2"] [r "%br", r "%br", r "%br"])]
+    = [.undefined, .undefined, .undefined, .undefined] := by decide +kernel
 -- mulh-type-twice
 example : verdict (ins "mul" ["f16", "f16"] [r "%fh", r "%fh", r "%fh"])
     = .invalid := by decide +kernel

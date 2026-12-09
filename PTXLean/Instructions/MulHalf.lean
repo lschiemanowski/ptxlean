@@ -70,7 +70,7 @@ flushed first (`saturate`). There is no NaN with `.sat`, and nothing is asked.
 the whole value, in which that element is some NaN and the other one, if it is not a NaN,
 is the encoding of its product (`fitsValues`). "Half-precision instructions return an
 unspecified NaN" (9.7.4). On an RTX 5090 the NaN is `0x7fff`, in both formats and in each
-element, whatever the other element is: so in every one of the 1,818 NaN elements of the
+element, whatever the other element is: so in every one of the 1,878 NaN elements of the
 probe, the grid of the packed types among them, and in every NaN element of the exhaustive
 run (`mul-half-exhaustive.c` counts them).
 
@@ -96,11 +96,14 @@ With its optimizer on, the assembler does more to a single-precision `mul` witho
 rounding modifier than fuse it (`docs/deviations.md`, D9: `mul.ftz` of a subnormal number
 and an infinity it knows; D12: two multiplications by constants). The half-precision
 forms take no constant, so the probe gives the operands the assembler knows through a `mov`
-of a constant: the smallest subnormal number and an infinity (and the other way round, and
-of the other sign), with each of the twenty forms; and `(x * c1) * c2` for four choices of
-`x`, `c1` and `c2` where a rounded and an exact intermediate product differ, with each of
-the twenty forms. At `-O0` and at `-O3` each is what the section says: neither deviation
-shows here. The whole probe gives the same at `-O3` as at `-O0`.
+of a constant: the smallest subnormal number and an infinity, in each order and each sign of
+each (eight pairs), and the smallest subnormal number times the largest number and times 1,
+each with both operands so given and with the second only, for each of the twenty forms; and
+`(x * c1) * c2` for four choices of `x`, `c1` and `c2` where a rounded and an exact
+intermediate product differ, with `c1` and `c2` so given, for each of the twenty forms. At
+`-O0` and at `-O3` each is what the section says: neither deviation shows here. These cases
+are checked by the probe only; the recorded vectors have the single products among them, not
+the two in a row. The whole probe gives the same at `-O3` as at `-O0`.
 
 **Versions and targets.** "Introduced in PTX ISA version 4.2" and "Requires `sm_53` or
 higher": that is more than the type `.f16` needs, which a register can have on any target,
