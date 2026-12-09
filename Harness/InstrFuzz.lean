@@ -1039,8 +1039,9 @@ def genSelp (pool : Pool) : Gen Stmt := do
   return ins "selp" [typeName t] [dst.atom, a, b, c] (← genGuard pool dst)
 
 /-- `slct` (9.7.7.4): the eleven `.dtype` with `.s32`, `.f32` and `.ftz .f32`. The
-destination and the sources `a` and `b` are registers of a type `.dtype` takes, components
-of the vector register among them; a source is a constant one time in three, as with
+destination and the sources `a` and `b` are registers of the pool of a type `.dtype` takes
+by 5.2.1 (the pool has no `.f16` and no `.f16x2` register), components of the vector
+register among them; a source is a constant one time in three, as with
 `selp`. `c` is a register of a type the second type takes two times in three (components
 among them), and else a constant: an integer with `.s32`, its edges among them; with
 `.f32` the edges of single precision, the negative subnormal numbers nearest and farthest

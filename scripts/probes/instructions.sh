@@ -8523,10 +8523,16 @@ probe slct-half-unsigned                       err 'slct.u16.s32 %h, %fh, %h, %s
 # the same
 probe slct-double-unsigned                     err 'slct.u64.s32 %d, %fd, %d, %s;'
 probe slct-f32-half-pair-source                err 'slct.f32.s32 %f, %hx, %f, %s;'
-# STRICTER: an `.f16x2` register is not compatible with an integer type (5.2.1)
+# "treated as a bitsize type of the same width": an `.f16x2` register with `.u32` and `.s32`, which ptxas takes
 probe slct-unsigned-half-pair                  ok  'slct.u32.s32 %r, %hx, %r, %s;'
-# STRICTER: the same as the destination
 probe slct-signed-half-pair-destination        ok  'slct.s32.f32 %hx, %s, %s, %f;'
+probe slct-signed-half-pair-b                  ok  'slct.s32.s32 %s, %s, %hx, %s;'
+# ptxas is narrower than "treated as a bitsize type": it refuses these registers of the width
+probe slct-double-signed                       err 'slct.s64.s32 %d, %fd, %d, %s;'
+probe slct-half-signed                         err 'slct.s16.s32 %sh, %fh, %sh, %s;'
+probe slct-float-signed-b                      err 'slct.s32.f32 %s, %s, %f, %f;'
+probe slct-signed-float-destination            err 'slct.f32.s32 %s, %f, %f, %s;'
+probe slct-half-pair-f32-destination           err 'slct.f32.f32 %hx, %f, %f, %f;'
 probe slct-wider-destination                   err 'slct.u32.s32 %d, %r, %r, %s;'
 probe slct-narrower-destination                err 'slct.u16.s32 %r, %h, %h, %s;'
 probe slct-wider-source                        err 'slct.u32.s32 %r, %d, %r, %s;'

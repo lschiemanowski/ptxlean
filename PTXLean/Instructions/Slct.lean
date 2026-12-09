@@ -48,25 +48,31 @@ gives (`value_eq_selp`, proved). The sentence on `sm_1x`, where `slct.dtype.f32`
 without `.ftz`, is outside the range of the project, which is PTX 7.0 and later on `sm_70`
 and later: none of those targets is `sm_1x`.
 
-**The operands** (`CompareSelect.Select.make`). "Operands d, a, and b are treated as a
-bitsize type of the same width as the first instruction type": read as a rule for the
-registers, every register of that width. `ptxas` is narrower, and the decoder follows it:
-it takes for `d`, `a` and `b` the registers of a type compatible with `.dtype` by 5.2.1, as
-with `selp`, and refuses the others ("Arguments mismatch"): an `.f32` register with `.u32`,
-a `.u32` one with `.f32`, an `.s16` or `.f16` one with `.u16`. With a bit-size `.dtype`
-every type of its size. So a register wider or narrower than `.dtype` is no operand, and in
-particular no destination (`slct.u32.s32` with a `.u64` destination, `slct.u16.s32` with a
-`.u32` one: "Arguments mismatch"); a destination is exactly as wide as `.dtype`, and the
-model writes all of it. A component of a vector register of such a type is an operand, and
-as `a` or `b` a constant that has a value of `.dtype` (`Const.toBits?`): an integer with
-the integer and bit-size types, its low bits (4.5.1); a floating-point constant with `.f32`
-and `.f64`, and as its bits with `.b32` (`0f`) and `.b64` (`0d` and decimal ones). "operand
-c must match the second instruction type": a register of a type compatible with `.s32`
-(`.s32`, `.u32`, `.b32`) or with `.f32` (`.f32`, `.b32`), a component of one, or a constant
-that has a value of the type: with `.s32` an integer, its low 32 bits; with `.f32` a `0f`,
-`0d` or decimal constant, a double rounded to the nearest single. Not an integer with
-`.f32`, nor a floating-point constant with `.s32`, nor a predicate (`ptxas`: "Arguments
-mismatch").
+**The operands.** "Operands d, a, and b are treated as a bitsize type of the same width as
+the first instruction type": the form reads and writes them with the bit-size type of that
+width (`bitType`; `.b16`, `.b32` or `.b64`), so that a register of any type of the width
+could be one. `ptxas` takes fewer, and the decoder follows it where it is narrower. Asked
+for each `.dtype` with every register type of its width as `d`, as `a` and as `b`, it takes
+the types compatible with `.dtype` by 5.2.1 (with a bit-size `.dtype` every type of its
+width; with an integer type the integer types of its width and the bit-size one; with
+`.f32` and `.f64` the bit-size one) and, beyond 5.2.1, an `.f16x2` register with `.u32` and
+`.s32` (`halfPair`), which the decoder takes too; and it refuses ("Arguments mismatch") an
+`.f32` register with `.u32` and `.s32`, a `.u32` or `.s32` one with `.f32`, an `.f16` one
+with `.u16` and `.s16`, an `.f64` one with `.u64` and `.s64`, an `.f16x2` one with `.f32`,
+and a `.bf16` or `.bf16x2` one with every type. A register wider or narrower than `.dtype`
+is no operand, and in particular no destination (`slct.u32.s32` with a `.u64` destination,
+`slct.u16.s32` with a `.u32` one: "Arguments mismatch"); a destination is exactly as wide
+as `.dtype`, and the model writes all of it. A component of a vector register of such a
+type is an operand, and as `a` or `b` a constant that has a value of `.dtype`
+(`Const.toBits?`): an integer with the integer and bit-size types, its low bits (4.5.1); a
+floating-point constant with `.f32` and `.f64`, rounded to single precision with `.f32`,
+and as its bits with `.b32` (`0f`) and `.b64` (`0d` and decimal ones). The form keeps such a
+constant as its value of `.dtype` (`asBits`). "operand c must match the second instruction
+type": a register of a type compatible with `.s32` (`.s32`, `.u32`, `.b32`) or with `.f32`
+(`.f32`, `.b32`), a component of one, or a constant that has a value of the type: with
+`.s32` an integer, its low 32 bits; with `.f32` a `0f`, `0d` or decimal constant, a double
+rounded to the nearest single. Not an integer with `.f32`, nor a floating-point constant
+with `.s32`, nor a predicate (`ptxas`: "Arguments mismatch").
 
 **The modifiers** stand in the order of the syntax: `.ftz`, `.dtype`, the second type. The
 second type is `.s32` or `.f32`, and `ptxas` refuses every other one the probes tried
@@ -77,13 +83,13 @@ second type is `.s32` or `.f32`, and `ptxas` refuses every other one the probes 
 `scripts/probes/instructions.sh`, and those the sweep tries marks of it in
 `units/9.7.7.4.marks`): `.ftz` after `.dtype` or after the second type
 (`slct.u32.ftz.f32`, `slct.u32.f32.ftz`); a single-precision constant (`0f`) as `a` or `b`
-of `slct.f64`, which `ptxas` zero-extends; the address of a variable with an offset (`g+4`)
-and the name of a device function or of the kernel as `a` or `b`, which the spec gives to
-`mov` (6.4.1, 9.7.10.3); an `.f16x2` register with `.u32` or `.s32` as `.dtype`. What the
-device does with these was not looked at.
+of `slct.f64`; the address of a variable with an offset (`g+4`) and the name of a device
+function or of the kernel as `a`, `b` or `c`, which the spec gives to `mov` (6.4.1,
+9.7.10.3). `ptxas` accepts these; what it makes of them, and what the device does with them,
+was not looked at.
 
 **Where this follows `ptxas`, which is narrower than the text**: the registers of `d`, `a`
-and `b` (above); the bit bucket is not a destination ("Result discard mode is not allowed
+and `b` (above: `.dtype` and 5.2.1, and `.f16x2` with `.u32` and `.s32`); the bit bucket is not a destination ("Result discard mode is not allowed
 for instruction 'slct'"). A special register is not a source, which the spec says itself:
 special registers are "accessed through mov or cvt instructions" (chapter 10).
 
@@ -135,8 +141,11 @@ selects `b` for `2^31 - 1` and `a` for `-2^31`. That is what the optimizer chang
 `docs/deviations.md`, and outside the model.
 
 **Random programs** are those of `lake exe instrfuzz`, whose generator `genSlct` has the
-eleven `.dtype` with `.s32`, `.f32` and `.ftz .f32`, registers of the types each takes,
-components of the vector register as destination and as source, constants as `a`, `b` and
+eleven `.dtype` with `.s32`, `.f32` and `.ftz .f32`; for `d`, `a`, `b` and `c` registers
+of the types of the fuzzer's pool that each takes (`.b16`, `.u16`, `.s16`, `.b32`, `.u32`,
+`.s32`, `.f32`, `.b64`, `.u64`, `.s64`, `.f64`: the pool has no `.f16` and no `.f16x2`
+register, which the probe runs instead), components of the `.v4 .b32` register as
+destination and as source, constants as `a`, `b` and
 `c` (for `c` with `.f32` the edges of single precision among them), and guards. A program
 does not record whether a guard held, so these programs do not show that a guard that does
 not hold was compared; the probe compares it with the spec.
@@ -159,6 +168,9 @@ namespace Slct
 type `ct`, and `.ftz`. -/
 structure Form where
   ftz : Bool
+  /-- `.dtype`, the first type. `sel.t` is the bit-size type of its width, with which `d`,
+  `a` and `b` are read and written. -/
+  dt  : DataType
   sel : CompareSelect.Select
 deriving DecidableEq, Repr
 
@@ -172,6 +184,29 @@ def ctypes : List DataType := [.s32, .f32]
 with the second type. -/
 def Form.typed (f : Form) : Bool := CompareSelect.Select.typed f.sel
 
+/-- The bit-size type of the width of `t`, with which "Operands d, a, and b are treated". -/
+def bitType (t : DataType) : DataType :=
+  if t.width == 16 then .b16 else if t.width == 32 then .b32 else .b64
+
+/-- A register of `.f16x2` with `.u32` or `.s32` as `.dtype`: an operand of the width of the
+bit-size type that 5.2.1 does not make compatible with the integer type, and that `ptxas`
+takes for `slct` (it refuses `.f32` with `.u32` and `.s32`, and `.f16` with `.u16` and
+`.s16`). -/
+def halfPair (t : DataType) : LAtom → Bool
+  | .reg r _ => (t == .u32 || t == .s32) && r.type.base == .f16x2
+  | _        => false
+
+/-- A constant as `a` or `b`, as its value of `.dtype`: an integer constant cut to the
+width, a floating-point one with `.f32` rounded to single precision (4.5.1, 4.5.2;
+`Const.toBits?`). The form keeps that value as an integer constant, which the bit-size type
+reads as the same bits. -/
+def asBits (t : DataType) : LAtom → LAtom
+  | .imm k =>
+    match k.toBits? t with
+    | some v => .imm (.u64 (v.setWidth 64))
+    | none   => .imm k
+  | a => a
+
 /-- The form from its two type names, checked: `.dtype` one of `types`, the second type one
 of `ctypes`, `.ftz` only with `.f32`; then four operands (`CompareSelect.Select.make`). -/
 def withTypes (i : LInstr) (ftz : Bool) (dn cn : String) : Except DecodeError Form :=
@@ -183,8 +218,13 @@ def withTypes (i : LInstr) (ftz : Bool) (dn cn : String) : Except DecodeError Fo
     else
       match i.operands.mapM atom? with
       | some [d, a, b, c] =>
-        (CompareSelect.Select.make "slct" t ct i.guarded d a b c
-          "c is a register or a constant of the second type").map fun s => ⟨ftz, s⟩
+        if !(isRegister d && (Sem.canWrite t d || halfPair t d)) then
+          invalid "slct: the destination is a register of the size of the type"
+        else if !([a, b].all fun x => isValue x && (Sem.canRead t x || halfPair t x)) then
+          invalid "slct: a source is a register of the size of the type, or a constant"
+        else
+          (CompareSelect.Select.make "slct" (bitType t) ct i.guarded d (asBits t a) (asBits t b) c
+            "c is a register or a constant of the second type").map fun s => ⟨ftz, t, s⟩
       | _ => invalid "slct: four operands, a destination and three sources, are expected"
   | _, _ => invalid "slct: not a type"
 
@@ -205,7 +245,7 @@ def decode (i : LInstr) : Except DecodeError Form := (parse i).bind (checked For
 
 /-- What the form needs to be available: its `.dtype`. "Introduced in PTX ISA version 1.0";
 "`slct.f64` requires `sm_13` or higher", which is the feature of `.f64`. -/
-def features (f : Form) : List Feature := CompareSelect.Select.features f.sel
+def features (f : Form) : List Feature := f.dt.feature?.toList
 
 /-- `c >= 0` for the bits `v` of `c` of the type `ct`: the comparison `ge` of `setp` with
 zero, with `.ftz` if `ftz`. -/

@@ -252,11 +252,29 @@ example : verdict (ins "slct" ["u64", "s32"] [r "%d", r "%fd", r "%d", r "%s"])
 -- slct-f32-half-pair-source
 example : verdict (ins "slct" ["f32", "s32"] [r "%f", r "%hx", r "%f", r "%s"])
     = .invalid := by decide +kernel
--- slct-unsigned-half-pair: STRICTER: an `.f16x2` register is not compatible with an integer type (5.2.1)
+-- slct-unsigned-half-pair: "treated as a bitsize type of the same width": an `.f16x2` register with `.u32` and `.s32`, which ptxas takes
 example : verdict (ins "slct" ["u32", "s32"] [r "%r", r "%hx", r "%r", r "%s"])
-    = .invalid := by decide +kernel
--- slct-signed-half-pair-destination: STRICTER: the same as the destination
+    = .accepted := by decide +kernel
+-- slct-signed-half-pair-destination
 example : verdict (ins "slct" ["s32", "f32"] [r "%hx", r "%s", r "%s", r "%f"])
+    = .accepted := by decide +kernel
+-- slct-signed-half-pair-b
+example : verdict (ins "slct" ["s32", "s32"] [r "%s", r "%s", r "%hx", r "%s"])
+    = .accepted := by decide +kernel
+-- slct-double-signed: ptxas is narrower than "treated as a bitsize type": it refuses these registers of the width
+example : verdict (ins "slct" ["s64", "s32"] [r "%d", r "%fd", r "%d", r "%s"])
+    = .invalid := by decide +kernel
+-- slct-half-signed
+example : verdict (ins "slct" ["s16", "s32"] [r "%sh", r "%fh", r "%sh", r "%s"])
+    = .invalid := by decide +kernel
+-- slct-float-signed-b
+example : verdict (ins "slct" ["s32", "f32"] [r "%s", r "%s", r "%f", r "%f"])
+    = .invalid := by decide +kernel
+-- slct-signed-float-destination
+example : verdict (ins "slct" ["f32", "s32"] [r "%s", r "%f", r "%f", r "%s"])
+    = .invalid := by decide +kernel
+-- slct-half-pair-f32-destination
+example : verdict (ins "slct" ["f32", "f32"] [r "%hx", r "%f", r "%f", r "%f"])
     = .invalid := by decide +kernel
 -- slct-wider-destination
 example : verdict (ins "slct" ["u32", "s32"] [r "%d", r "%r", r "%r", r "%s"])
@@ -603,7 +621,7 @@ open PTX.Instructions in
 example (x y : BitVec 32) (v : BitVec 32) :
     Slct.value false u32 s32 x y v = Selp.value u32 pred x y (BitVec.ofBool (decide (0 ≤ v.toInt))) := by
   rw [← Slct.nonneg_s32]
-  exact Slct.value_eq_selp ⟨false, ⟨u32, s32, .bucket, .bucket, .bucket, .bucket⟩⟩ x y v
+  exact Slct.value_eq_selp ⟨false, u32, ⟨u32, s32, .bucket, .bucket, .bucket, .bucket⟩⟩ x y v
 
 /-! ### Availability
 
@@ -621,7 +639,7 @@ def validOn (version : Version) (arch : Arch) (t ct : DataType) : Bool :=
 
 open PTX.Instructions in
 example : ([(b16, s32), (u32, f32), (s64, s32), (f32, f32), (f64, s32)].map fun (t, ct) =>
-      Slct.features ⟨false, ⟨t, ct, .bucket, .bucket, .bucket, .bucket⟩⟩)
+      Slct.features ⟨false, t, ⟨Slct.bitType t, ct, .bucket, .bucket, .bucket, .bucket⟩⟩)
     = [[⟨".b16"⟩], [⟨".u32"⟩], [⟨".s64"⟩], [⟨".f32"⟩], [⟨".f64"⟩]] := by decide +kernel
 example : (PTX.Instructions.Slct.types.all fun t => [s32, f32].all fun ct =>
       validOn ⟨7, 0⟩ ⟨75, .base⟩ t ct && validOn ⟨7, 0⟩ ⟨80, .base⟩ t ct &&
@@ -649,11 +667,12 @@ same choice made by `setp.ge` and `selp`:
 11 selp.u32 %v, 7, 9, %q                      // 7, as at 4
 12 @%p slct.u32.s32 %x, 1, 1, 0               // not executed
 13 @!%p slct.s32.s32 %c, %c, 5, %c            // executed: 5
+14 slct.ftz.f32.f32 %e, 0.1, 0f00000000, %f   // 0.1 rounded to single precision
 ``` -/
 
 def regs : List (String × DataType) :=
   [("%c", s32), ("%f", f32), ("%x", u32), ("%y", u32), ("%z", u32), ("%g", f32), ("%d", u64),
-   ("%h", b16), ("%p", pred), ("%w", u32), ("%q", pred), ("%v", u32)]
+   ("%h", b16), ("%p", pred), ("%w", u32), ("%q", pred), ("%v", u32), ("%e", f32)]
 
 def body : List Stmt :=
   [ins "mov" ["s32"] [r "%c", neg 1],
@@ -669,7 +688,8 @@ def body : List Stmt :=
    ins "setp" ["ge", "ftz", "f32"] [r "%q", r "%f", .const (.f32Bits 0)],
    ins "selp" ["u32"] [r "%v", n 7, n 9, r "%q"],
    ins "slct" ["u32", "s32"] [r "%x", n 1, n 1, n 0] (gd "%p"),
-   ins "slct" ["s32", "s32"] [r "%c", r "%c", n 5, r "%c"] (gd "%p" true)]
+   ins "slct" ["s32", "s32"] [r "%c", r "%c", n 5, r "%c"] (gd "%p" true),
+   ins "slct" ["ftz", "f32", "f32"] [r "%e", dec 0.1, .const (.f32Bits 0), r "%f"]]
 
 def kernelModule : Module :=
   modOf [kernel (regs.map (fun (name, t) => reg t name) ++ body ++ [ret])]
@@ -689,7 +709,7 @@ def results : Option (List (Option Nat)) :=
           (th.readReg ⟨k, ⟨(regs.map (·.2))[k]?.getD b32, 1⟩⟩).map BitVec.toNat
 
 example : results = some [some 5, some 0x80000001, some 9, some 9, some 7, some 0x7fc00001,
-    some 2, some 0x1170, some 0, some 9, some 1, some 7] := by
+    some 2, some 0x1170, some 0, some 9, some 1, some 7, some 0x3dcccccd] := by
   decide +kernel
 
 end PTX.Tests.Instructions.Slct
