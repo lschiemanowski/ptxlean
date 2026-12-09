@@ -108,7 +108,7 @@ P
 }
 
 # probe NAME ok|err INSTRUCTION  -- the instruction goes into a kernel with these registers;
-# the target is sm_120, or the one TARGET names
+# the target is sm_120, or the one TARGET names; EXTRA adds declarations
 probe() {
   local name="$1" want="$2" got msg
   cat > "$dir/$name.ptx" <<P
@@ -128,6 +128,7 @@ $helpers
   .reg .s16 %sh; .reg .s32 %s; .reg .b16 %bh; .reg .b32 %br; .reg .b64 %bd; .reg .f16 %fh;
   .reg .f32 %f; .reg .f64 %fd; .reg .pred %p, %p2; .reg .v4 .u32 %v; .reg .v2 .u32 %w; .reg .v2 .b32 %vb;
   .reg .v2 .b64 %vd; .reg .v2 .b16 %vh; .reg .f16x2 %hx; .reg .v4 .f32 %vf;
+  ${EXTRA:-}
   $3
   ret;
 }
@@ -137,6 +138,10 @@ P
   if [[ "$got" != "$want" ]]; then echo "FAIL  $name: expected $want, got $got   $msg"; fail=1; return; fi
   if [[ -n "$verbose" && "$got" == err ]]; then echo "ok    $name   ($msg)"; else echo "ok    $name"; fi
 }
+
+# probeh NAME ok|err INSTRUCTION  -- probe, with two more registers: %vfh `.v2 .f16` and
+# %vhx `.v2 .f16x2` (the half-precision cases; Tests/Instructions/AddHalf.lean declares them)
+probeh() { EXTRA='.reg .v2 .f16 %vfh; .reg .v2 .f16x2 %vhx;' probe "$@"; }
 
 ## add: types and `.sat`
 
@@ -597,6 +602,111 @@ probe addh-bf16x2-half-register          err 'add.bf16x2 %br, %fh, %br;'
 probe addh-bf16x2-packed-register        err 'add.bf16x2 %br, %hx, %br;'
 probe addh-bf16x2-packed-destination     err 'add.bf16x2 %hx, %br, %br;'
 probe addh-bf16x2-component-destination  ok  'add.rn.bf16x2 %vb.y, %br, %br;'
+# The declared type of each operand against the instruction type, for a register and for
+# a component of a `.v2` register of each element type, as the second source and as the
+# destination (review round 2, finding 3). The section allows `.f16` and `.b16` for `.f16`,
+# `.b32` for `.f16x2`, `.b16` for `.bf16`, `.b32` for `.bf16x2`; there is no `.bf16` or
+# `.bf16x2` register type.
+probeh addh-m-f16-f16-src                 ok  'add.f16 %fh, %fh, %fh;'
+probeh addh-m-f16-f16-dst                 ok  'add.f16 %fh, %fh, %fh;'
+probeh addh-m-f16-b16-src                 ok  'add.f16 %fh, %fh, %bh;'
+probeh addh-m-f16-b16-dst                 ok  'add.f16 %bh, %fh, %fh;'
+probeh addh-m-f16-u16-src                 err 'add.f16 %fh, %fh, %h;'
+probeh addh-m-f16-u16-dst                 err 'add.f16 %h, %fh, %fh;'
+probeh addh-m-f16-b32-src                 err 'add.f16 %fh, %fh, %br;'
+probeh addh-m-f16-b32-dst                 err 'add.f16 %br, %fh, %fh;'
+probeh addh-m-f16-f16x2-src               err 'add.f16 %fh, %fh, %hx;'
+probeh addh-m-f16-f16x2-dst               err 'add.f16 %hx, %fh, %fh;'
+probeh addh-m-f16-b64-src                 err 'add.f16 %fh, %fh, %bd;'
+probeh addh-m-f16-b64-dst                 err 'add.f16 %bd, %fh, %fh;'
+probeh addh-m-f16-vf16-src                ok  'add.f16 %fh, %fh, %vfh.y;'
+probeh addh-m-f16-vf16-dst                ok  'add.f16 %vfh.y, %fh, %fh;'
+probeh addh-m-f16-vb16-src                ok  'add.f16 %fh, %fh, %vh.y;'
+probeh addh-m-f16-vb16-dst                ok  'add.f16 %vh.y, %fh, %fh;'
+probeh addh-m-f16-vb32-src                err 'add.f16 %fh, %fh, %vb.y;'
+probeh addh-m-f16-vb32-dst                err 'add.f16 %vb.y, %fh, %fh;'
+probeh addh-m-f16-vf16x2-src              err 'add.f16 %fh, %fh, %vhx.y;'
+probeh addh-m-f16-vf16x2-dst              err 'add.f16 %vhx.y, %fh, %fh;'
+probeh addh-m-f16-vb64-src                err 'add.f16 %fh, %fh, %vd.y;'
+probeh addh-m-f16-vb64-dst                err 'add.f16 %vd.y, %fh, %fh;'
+probeh addh-m-f16-vu32-src                err 'add.f16 %fh, %fh, %w.y;'
+probeh addh-m-f16-vu32-dst                err 'add.f16 %w.y, %fh, %fh;'
+probeh addh-m-f16x2-f16-src               err 'add.f16x2 %br, %br, %fh;'
+probeh addh-m-f16x2-f16-dst               err 'add.f16x2 %fh, %br, %br;'
+probeh addh-m-f16x2-b16-src               err 'add.f16x2 %br, %br, %bh;'
+probeh addh-m-f16x2-b16-dst               err 'add.f16x2 %bh, %br, %br;'
+probeh addh-m-f16x2-u16-src               err 'add.f16x2 %br, %br, %h;'
+probeh addh-m-f16x2-u16-dst               err 'add.f16x2 %h, %br, %br;'
+probeh addh-m-f16x2-b32-src               ok  'add.f16x2 %br, %br, %br;'
+probeh addh-m-f16x2-b32-dst               ok  'add.f16x2 %br, %br, %br;'
+# STRICTER: not a type the section names for the operands
+probeh addh-m-f16x2-f16x2-src             ok  'add.f16x2 %br, %br, %hx;'
+# STRICTER: not a type the section names for the operands
+probeh addh-m-f16x2-f16x2-dst             ok  'add.f16x2 %hx, %br, %br;'
+probeh addh-m-f16x2-b64-src               err 'add.f16x2 %br, %br, %bd;'
+probeh addh-m-f16x2-b64-dst               err 'add.f16x2 %bd, %br, %br;'
+probeh addh-m-f16x2-vf16-src              err 'add.f16x2 %br, %br, %vfh.y;'
+probeh addh-m-f16x2-vf16-dst              err 'add.f16x2 %vfh.y, %br, %br;'
+probeh addh-m-f16x2-vb16-src              err 'add.f16x2 %br, %br, %vh.y;'
+probeh addh-m-f16x2-vb16-dst              err 'add.f16x2 %vh.y, %br, %br;'
+probeh addh-m-f16x2-vb32-src              ok  'add.f16x2 %br, %br, %vb.y;'
+probeh addh-m-f16x2-vb32-dst              ok  'add.f16x2 %vb.y, %br, %br;'
+# STRICTER: not a type the section names for the operands
+probeh addh-m-f16x2-vf16x2-src            ok  'add.f16x2 %br, %br, %vhx.y;'
+# STRICTER: not a type the section names for the operands
+probeh addh-m-f16x2-vf16x2-dst            ok  'add.f16x2 %vhx.y, %br, %br;'
+probeh addh-m-f16x2-vb64-src              err 'add.f16x2 %br, %br, %vd.y;'
+probeh addh-m-f16x2-vb64-dst              err 'add.f16x2 %vd.y, %br, %br;'
+probeh addh-m-f16x2-vu32-src              err 'add.f16x2 %br, %br, %w.y;'
+probeh addh-m-f16x2-vu32-dst              err 'add.f16x2 %w.y, %br, %br;'
+probeh addh-m-bf16-f16-src                err 'add.bf16 %bh, %bh, %fh;'
+probeh addh-m-bf16-f16-dst                err 'add.bf16 %fh, %bh, %bh;'
+probeh addh-m-bf16-b16-src                ok  'add.bf16 %bh, %bh, %bh;'
+probeh addh-m-bf16-b16-dst                ok  'add.bf16 %bh, %bh, %bh;'
+probeh addh-m-bf16-u16-src                err 'add.bf16 %bh, %bh, %h;'
+probeh addh-m-bf16-u16-dst                err 'add.bf16 %h, %bh, %bh;'
+probeh addh-m-bf16-b32-src                err 'add.bf16 %bh, %bh, %br;'
+probeh addh-m-bf16-b32-dst                err 'add.bf16 %br, %bh, %bh;'
+probeh addh-m-bf16-f16x2-src              err 'add.bf16 %bh, %bh, %hx;'
+probeh addh-m-bf16-f16x2-dst              err 'add.bf16 %hx, %bh, %bh;'
+probeh addh-m-bf16-b64-src                err 'add.bf16 %bh, %bh, %bd;'
+probeh addh-m-bf16-b64-dst                err 'add.bf16 %bd, %bh, %bh;'
+probeh addh-m-bf16-vf16-src               err 'add.bf16 %bh, %bh, %vfh.y;'
+probeh addh-m-bf16-vf16-dst               err 'add.bf16 %vfh.y, %bh, %bh;'
+probeh addh-m-bf16-vb16-src               ok  'add.bf16 %bh, %bh, %vh.y;'
+probeh addh-m-bf16-vb16-dst               ok  'add.bf16 %vh.y, %bh, %bh;'
+probeh addh-m-bf16-vb32-src               err 'add.bf16 %bh, %bh, %vb.y;'
+probeh addh-m-bf16-vb32-dst               err 'add.bf16 %vb.y, %bh, %bh;'
+probeh addh-m-bf16-vf16x2-src             err 'add.bf16 %bh, %bh, %vhx.y;'
+probeh addh-m-bf16-vf16x2-dst             err 'add.bf16 %vhx.y, %bh, %bh;'
+probeh addh-m-bf16-vb64-src               err 'add.bf16 %bh, %bh, %vd.y;'
+probeh addh-m-bf16-vb64-dst               err 'add.bf16 %vd.y, %bh, %bh;'
+probeh addh-m-bf16-vu32-src               err 'add.bf16 %bh, %bh, %w.y;'
+probeh addh-m-bf16-vu32-dst               err 'add.bf16 %w.y, %bh, %bh;'
+probeh addh-m-bf16x2-f16-src              err 'add.bf16x2 %br, %br, %fh;'
+probeh addh-m-bf16x2-f16-dst              err 'add.bf16x2 %fh, %br, %br;'
+probeh addh-m-bf16x2-b16-src              err 'add.bf16x2 %br, %br, %bh;'
+probeh addh-m-bf16x2-b16-dst              err 'add.bf16x2 %bh, %br, %br;'
+probeh addh-m-bf16x2-u16-src              err 'add.bf16x2 %br, %br, %h;'
+probeh addh-m-bf16x2-u16-dst              err 'add.bf16x2 %h, %br, %br;'
+probeh addh-m-bf16x2-b32-src              ok  'add.bf16x2 %br, %br, %br;'
+probeh addh-m-bf16x2-b32-dst              ok  'add.bf16x2 %br, %br, %br;'
+probeh addh-m-bf16x2-f16x2-src            err 'add.bf16x2 %br, %br, %hx;'
+probeh addh-m-bf16x2-f16x2-dst            err 'add.bf16x2 %hx, %br, %br;'
+probeh addh-m-bf16x2-b64-src              err 'add.bf16x2 %br, %br, %bd;'
+probeh addh-m-bf16x2-b64-dst              err 'add.bf16x2 %bd, %br, %br;'
+probeh addh-m-bf16x2-vf16-src             err 'add.bf16x2 %br, %br, %vfh.y;'
+probeh addh-m-bf16x2-vf16-dst             err 'add.bf16x2 %vfh.y, %br, %br;'
+probeh addh-m-bf16x2-vb16-src             err 'add.bf16x2 %br, %br, %vh.y;'
+probeh addh-m-bf16x2-vb16-dst             err 'add.bf16x2 %vh.y, %br, %br;'
+probeh addh-m-bf16x2-vb32-src             ok  'add.bf16x2 %br, %br, %vb.y;'
+probeh addh-m-bf16x2-vb32-dst             ok  'add.bf16x2 %vb.y, %br, %br;'
+probeh addh-m-bf16x2-vf16x2-src           err 'add.bf16x2 %br, %br, %vhx.y;'
+probeh addh-m-bf16x2-vf16x2-dst           err 'add.bf16x2 %vhx.y, %br, %br;'
+probeh addh-m-bf16x2-vb64-src             err 'add.bf16x2 %br, %br, %vd.y;'
+probeh addh-m-bf16x2-vb64-dst             err 'add.bf16x2 %vd.y, %br, %br;'
+probeh addh-m-bf16x2-vu32-src             err 'add.bf16x2 %br, %br, %w.y;'
+probeh addh-m-bf16x2-vu32-dst             err 'add.bf16x2 %w.y, %br, %br;'
 # TARGET: half-precision arithmetic needs sm_53 ("f16 arithemetic and compare
 # instructions", as ptxas spells it); an `.f16` register does not
 probet addh-f16-target                   err sm_52 'add.f16 %bh, %bh, %bh;'

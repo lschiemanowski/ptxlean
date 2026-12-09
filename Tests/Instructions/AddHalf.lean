@@ -22,6 +22,13 @@ namespace PTX.Tests.Instructions.AddHalf
 open DataType
 open PTX.Tests.Syntax PTX.Tests.Linked PTX.Tests.Variables PTX.Tests.Instructions
 
+/-- The verdict on one instruction in the kernel of the probes with two more registers, as
+`probeh` of `scripts/probes/instructions.sh` has them: `%vfh` `.v2 .f16` and `%vhx`
+`.v2 .f16x2`. -/
+def verdictH (i : Stmt) : Verdict :=
+  verdictOf [.decl { decl .reg f16 "%vfh" with type := .data ⟨f16, 2⟩ },
+             .decl { decl .reg f16x2 "%vhx" with type := .data ⟨f16x2, 2⟩ }, i]
+
 /-! ### Forms -/
 
 -- addh-bits-register
@@ -349,6 +356,298 @@ example : verdict (ins "add" ["bf16x2"] [r "%hx", r "%br", r "%br"])
 -- addh-bf16x2-component-destination
 example : verdict (ins "add" ["rn", "bf16x2"] [sel "%vb" 1, r "%br", r "%br"])
     = .accepted := by decide +kernel
+-- addh-m-f16-f16-src: The declared type of each operand against the instruction type, for a
+--  register and for a component of a `.v2` register of each element type, as the second
+--  source and as the destination (review round 2, finding 3). The section allows `.f16` and
+--  `.b16` for `.f16`, `.b32` for `.f16x2`, `.b16` for `.bf16`, `.b32` for `.bf16x2`; there
+--  is no `.bf16` or `.bf16x2` register type.
+example : verdictH (ins "add" ["f16"] [r "%fh", r "%fh", r "%fh"])
+    = .accepted := by decide +kernel
+-- addh-m-f16-f16-dst
+example : verdictH (ins "add" ["f16"] [r "%fh", r "%fh", r "%fh"])
+    = .accepted := by decide +kernel
+-- addh-m-f16-b16-src
+example : verdictH (ins "add" ["f16"] [r "%fh", r "%fh", r "%bh"])
+    = .accepted := by decide +kernel
+-- addh-m-f16-b16-dst
+example : verdictH (ins "add" ["f16"] [r "%bh", r "%fh", r "%fh"])
+    = .accepted := by decide +kernel
+-- addh-m-f16-u16-src
+example : verdictH (ins "add" ["f16"] [r "%fh", r "%fh", r "%h"])
+    = .invalid := by decide +kernel
+-- addh-m-f16-u16-dst
+example : verdictH (ins "add" ["f16"] [r "%h", r "%fh", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-m-f16-b32-src
+example : verdictH (ins "add" ["f16"] [r "%fh", r "%fh", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-f16-b32-dst
+example : verdictH (ins "add" ["f16"] [r "%br", r "%fh", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-m-f16-f16x2-src
+example : verdictH (ins "add" ["f16"] [r "%fh", r "%fh", r "%hx"])
+    = .invalid := by decide +kernel
+-- addh-m-f16-f16x2-dst
+example : verdictH (ins "add" ["f16"] [r "%hx", r "%fh", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-m-f16-b64-src
+example : verdictH (ins "add" ["f16"] [r "%fh", r "%fh", r "%bd"])
+    = .invalid := by decide +kernel
+-- addh-m-f16-b64-dst
+example : verdictH (ins "add" ["f16"] [r "%bd", r "%fh", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-m-f16-vf16-src
+example : verdictH (ins "add" ["f16"] [r "%fh", r "%fh", sel "%vfh" 1])
+    = .accepted := by decide +kernel
+-- addh-m-f16-vf16-dst
+example : verdictH (ins "add" ["f16"] [sel "%vfh" 1, r "%fh", r "%fh"])
+    = .accepted := by decide +kernel
+-- addh-m-f16-vb16-src
+example : verdictH (ins "add" ["f16"] [r "%fh", r "%fh", sel "%vh" 1])
+    = .accepted := by decide +kernel
+-- addh-m-f16-vb16-dst
+example : verdictH (ins "add" ["f16"] [sel "%vh" 1, r "%fh", r "%fh"])
+    = .accepted := by decide +kernel
+-- addh-m-f16-vb32-src
+example : verdictH (ins "add" ["f16"] [r "%fh", r "%fh", sel "%vb" 1])
+    = .invalid := by decide +kernel
+-- addh-m-f16-vb32-dst
+example : verdictH (ins "add" ["f16"] [sel "%vb" 1, r "%fh", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-m-f16-vf16x2-src
+example : verdictH (ins "add" ["f16"] [r "%fh", r "%fh", sel "%vhx" 1])
+    = .invalid := by decide +kernel
+-- addh-m-f16-vf16x2-dst
+example : verdictH (ins "add" ["f16"] [sel "%vhx" 1, r "%fh", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-m-f16-vb64-src
+example : verdictH (ins "add" ["f16"] [r "%fh", r "%fh", sel "%vd" 1])
+    = .invalid := by decide +kernel
+-- addh-m-f16-vb64-dst
+example : verdictH (ins "add" ["f16"] [sel "%vd" 1, r "%fh", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-m-f16-vu32-src
+example : verdictH (ins "add" ["f16"] [r "%fh", r "%fh", sel "%w" 1])
+    = .invalid := by decide +kernel
+-- addh-m-f16-vu32-dst
+example : verdictH (ins "add" ["f16"] [sel "%w" 1, r "%fh", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-f16-src
+example : verdictH (ins "add" ["f16x2"] [r "%br", r "%br", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-f16-dst
+example : verdictH (ins "add" ["f16x2"] [r "%fh", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-b16-src
+example : verdictH (ins "add" ["f16x2"] [r "%br", r "%br", r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-b16-dst
+example : verdictH (ins "add" ["f16x2"] [r "%bh", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-u16-src
+example : verdictH (ins "add" ["f16x2"] [r "%br", r "%br", r "%h"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-u16-dst
+example : verdictH (ins "add" ["f16x2"] [r "%h", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-b32-src
+example : verdictH (ins "add" ["f16x2"] [r "%br", r "%br", r "%br"])
+    = .accepted := by decide +kernel
+-- addh-m-f16x2-b32-dst
+example : verdictH (ins "add" ["f16x2"] [r "%br", r "%br", r "%br"])
+    = .accepted := by decide +kernel
+-- addh-m-f16x2-f16x2-src: STRICTER: not a type the section names for the operands
+example : verdictH (ins "add" ["f16x2"] [r "%br", r "%br", r "%hx"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-f16x2-dst: STRICTER: not a type the section names for the operands
+example : verdictH (ins "add" ["f16x2"] [r "%hx", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-b64-src
+example : verdictH (ins "add" ["f16x2"] [r "%br", r "%br", r "%bd"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-b64-dst
+example : verdictH (ins "add" ["f16x2"] [r "%bd", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-vf16-src
+example : verdictH (ins "add" ["f16x2"] [r "%br", r "%br", sel "%vfh" 1])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-vf16-dst
+example : verdictH (ins "add" ["f16x2"] [sel "%vfh" 1, r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-vb16-src
+example : verdictH (ins "add" ["f16x2"] [r "%br", r "%br", sel "%vh" 1])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-vb16-dst
+example : verdictH (ins "add" ["f16x2"] [sel "%vh" 1, r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-vb32-src
+example : verdictH (ins "add" ["f16x2"] [r "%br", r "%br", sel "%vb" 1])
+    = .accepted := by decide +kernel
+-- addh-m-f16x2-vb32-dst
+example : verdictH (ins "add" ["f16x2"] [sel "%vb" 1, r "%br", r "%br"])
+    = .accepted := by decide +kernel
+-- addh-m-f16x2-vf16x2-src: STRICTER: not a type the section names for the operands
+example : verdictH (ins "add" ["f16x2"] [r "%br", r "%br", sel "%vhx" 1])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-vf16x2-dst: STRICTER: not a type the section names for the operands
+example : verdictH (ins "add" ["f16x2"] [sel "%vhx" 1, r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-vb64-src
+example : verdictH (ins "add" ["f16x2"] [r "%br", r "%br", sel "%vd" 1])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-vb64-dst
+example : verdictH (ins "add" ["f16x2"] [sel "%vd" 1, r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-vu32-src
+example : verdictH (ins "add" ["f16x2"] [r "%br", r "%br", sel "%w" 1])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-vu32-dst
+example : verdictH (ins "add" ["f16x2"] [sel "%w" 1, r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-f16-src
+example : verdictH (ins "add" ["bf16"] [r "%bh", r "%bh", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-f16-dst
+example : verdictH (ins "add" ["bf16"] [r "%fh", r "%bh", r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-b16-src
+example : verdictH (ins "add" ["bf16"] [r "%bh", r "%bh", r "%bh"])
+    = .accepted := by decide +kernel
+-- addh-m-bf16-b16-dst
+example : verdictH (ins "add" ["bf16"] [r "%bh", r "%bh", r "%bh"])
+    = .accepted := by decide +kernel
+-- addh-m-bf16-u16-src
+example : verdictH (ins "add" ["bf16"] [r "%bh", r "%bh", r "%h"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-u16-dst
+example : verdictH (ins "add" ["bf16"] [r "%h", r "%bh", r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-b32-src
+example : verdictH (ins "add" ["bf16"] [r "%bh", r "%bh", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-b32-dst
+example : verdictH (ins "add" ["bf16"] [r "%br", r "%bh", r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-f16x2-src
+example : verdictH (ins "add" ["bf16"] [r "%bh", r "%bh", r "%hx"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-f16x2-dst
+example : verdictH (ins "add" ["bf16"] [r "%hx", r "%bh", r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-b64-src
+example : verdictH (ins "add" ["bf16"] [r "%bh", r "%bh", r "%bd"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-b64-dst
+example : verdictH (ins "add" ["bf16"] [r "%bd", r "%bh", r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-vf16-src
+example : verdictH (ins "add" ["bf16"] [r "%bh", r "%bh", sel "%vfh" 1])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-vf16-dst
+example : verdictH (ins "add" ["bf16"] [sel "%vfh" 1, r "%bh", r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-vb16-src
+example : verdictH (ins "add" ["bf16"] [r "%bh", r "%bh", sel "%vh" 1])
+    = .accepted := by decide +kernel
+-- addh-m-bf16-vb16-dst
+example : verdictH (ins "add" ["bf16"] [sel "%vh" 1, r "%bh", r "%bh"])
+    = .accepted := by decide +kernel
+-- addh-m-bf16-vb32-src
+example : verdictH (ins "add" ["bf16"] [r "%bh", r "%bh", sel "%vb" 1])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-vb32-dst
+example : verdictH (ins "add" ["bf16"] [sel "%vb" 1, r "%bh", r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-vf16x2-src
+example : verdictH (ins "add" ["bf16"] [r "%bh", r "%bh", sel "%vhx" 1])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-vf16x2-dst
+example : verdictH (ins "add" ["bf16"] [sel "%vhx" 1, r "%bh", r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-vb64-src
+example : verdictH (ins "add" ["bf16"] [r "%bh", r "%bh", sel "%vd" 1])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-vb64-dst
+example : verdictH (ins "add" ["bf16"] [sel "%vd" 1, r "%bh", r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-vu32-src
+example : verdictH (ins "add" ["bf16"] [r "%bh", r "%bh", sel "%w" 1])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-vu32-dst
+example : verdictH (ins "add" ["bf16"] [sel "%w" 1, r "%bh", r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-f16-src
+example : verdictH (ins "add" ["bf16x2"] [r "%br", r "%br", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-f16-dst
+example : verdictH (ins "add" ["bf16x2"] [r "%fh", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-b16-src
+example : verdictH (ins "add" ["bf16x2"] [r "%br", r "%br", r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-b16-dst
+example : verdictH (ins "add" ["bf16x2"] [r "%bh", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-u16-src
+example : verdictH (ins "add" ["bf16x2"] [r "%br", r "%br", r "%h"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-u16-dst
+example : verdictH (ins "add" ["bf16x2"] [r "%h", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-b32-src
+example : verdictH (ins "add" ["bf16x2"] [r "%br", r "%br", r "%br"])
+    = .accepted := by decide +kernel
+-- addh-m-bf16x2-b32-dst
+example : verdictH (ins "add" ["bf16x2"] [r "%br", r "%br", r "%br"])
+    = .accepted := by decide +kernel
+-- addh-m-bf16x2-f16x2-src
+example : verdictH (ins "add" ["bf16x2"] [r "%br", r "%br", r "%hx"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-f16x2-dst
+example : verdictH (ins "add" ["bf16x2"] [r "%hx", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-b64-src
+example : verdictH (ins "add" ["bf16x2"] [r "%br", r "%br", r "%bd"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-b64-dst
+example : verdictH (ins "add" ["bf16x2"] [r "%bd", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-vf16-src
+example : verdictH (ins "add" ["bf16x2"] [r "%br", r "%br", sel "%vfh" 1])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-vf16-dst
+example : verdictH (ins "add" ["bf16x2"] [sel "%vfh" 1, r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-vb16-src
+example : verdictH (ins "add" ["bf16x2"] [r "%br", r "%br", sel "%vh" 1])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-vb16-dst
+example : verdictH (ins "add" ["bf16x2"] [sel "%vh" 1, r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-vb32-src
+example : verdictH (ins "add" ["bf16x2"] [r "%br", r "%br", sel "%vb" 1])
+    = .accepted := by decide +kernel
+-- addh-m-bf16x2-vb32-dst
+example : verdictH (ins "add" ["bf16x2"] [sel "%vb" 1, r "%br", r "%br"])
+    = .accepted := by decide +kernel
+-- addh-m-bf16x2-vf16x2-src
+example : verdictH (ins "add" ["bf16x2"] [r "%br", r "%br", sel "%vhx" 1])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-vf16x2-dst
+example : verdictH (ins "add" ["bf16x2"] [sel "%vhx" 1, r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-vb64-src
+example : verdictH (ins "add" ["bf16x2"] [r "%br", r "%br", sel "%vd" 1])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-vb64-dst
+example : verdictH (ins "add" ["bf16x2"] [sel "%vd" 1, r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-vu32-src
+example : verdictH (ins "add" ["bf16x2"] [r "%br", r "%br", sel "%w" 1])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-vu32-dst
+example : verdictH (ins "add" ["bf16x2"] [sel "%w" 1, r "%br", r "%br"])
+    = .invalid := by decide +kernel
 
 /-! ### The instruction is a feature
 
