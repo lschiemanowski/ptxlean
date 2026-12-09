@@ -319,7 +319,7 @@ theorem calm_setCmp : ∀ f, Calm (SetCompare.exec f) := by
   intro f; unfold SetCompare.exec; calm
 
 theorem calm_setPacked : ∀ f, Calm (SetCompare.execPacked f) := by
-  intro f; unfold SetCompare.execPacked; calm
+  intro f; unfold SetCompare.execPacked SetCompare.readPacked; calm
 
 theorem calm_setp : ∀ f, Calm (Setp.exec f) := by
   intro f; unfold Setp.exec; calm

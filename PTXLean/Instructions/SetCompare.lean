@@ -38,7 +38,7 @@ The file is `SetCompare.lean`: `Instructions/Set.lean` is the table of the instr
 | a constant third source that is not zero and whose low 32 bits are zero (`0x100000000`) | **refused** (`unsupported`): the spec reads it as true (4.5.3), the device as false, as with `setp` (`docs/deviations.md`, D4) | the probe records fifteen such cases |
 | a guard with the destination type `.f32`, or with a source type of 16 bits | **refused** (`unsupported`): where the guard does not hold, the device changes the destination (`docs/deviations.md`, D27) | the probe: every source type with every destination type under four guards, with and without a Boolean operator, over seven values before |
 | a component of a vector register as destination under a guard | **refused** (`unsupported`, D1) | the probe records what the device gives |
-| `.u16x2`, `.s16x2` with `eq`, `ne`, `lt`, `le`, `gt`, `ge`, and `lo`, `ls`, `hi`, `hs` with `.u16x2`; the same with `.u8x4`, `.s8x4` | defined, **from the spec only** (PTX 9.4, `sm_107f`, which the `ptxas` at hand does not know): each element compared as the element type says, `0xffff` or `0xff` where it holds | examples of the comparisons; the feature table; `scripts/probes/gating.py` shows that `ptxas` refuses `set.ge.s16x2` with every version and target it has |
+| `.u16x2`, `.s16x2` with `eq`, `ne`, `lt`, `le`, `gt`, `ge`, and `lo`, `ls`, `hi`, `hs` with `.u16x2`; the same with `.u8x4`, `.s8x4` | defined, **from the spec only** (PTX 9.4, `sm_107f`, which the `ptxas` at hand does not know): each element compared as the element type says, `0xffff` or `0xff` where it holds | examples of the comparisons; the feature table; `scripts/probes/gating.py` shows that `ptxas` refuses `set.ge.s16x2` on each of the eighteen versions (PTX 6.3 to 9.2) and nine targets (`sm_75` to `sm_120a`) of its grid |
 | half-precision `set` (9.7.8.1): a destination type `.f16`, `.bf16`, `.f16x2` or `.bf16x2`, `.u16` or `.s16` with `.f16` or `.bf16`, or a source type `.f16`, `.bf16`, `.f16x2` or `.bf16x2` | **not defined** (`unsupported`): section 9.7.8.1, a unit of its own. Its forms are told apart from what is not PTX: the pairs of types of its syntax, its comparisons, `.ftz` not with `.bf16` and `.bf16x2`, registers of the types as operands | `ptxas` |
 
 **The comparisons** are those of `setp` (`Instructions/Setp.lean`): which comparison goes
@@ -82,11 +82,13 @@ architectures: sm_107f or higher in the same family", and the `ptxas` at hand ta
 `.version 9.2` at most ("Unexpected instruction types specified for 'set'"). The syntax
 gives them the comparison and the type, and no `.ftz`, Boolean operator or third source.
 "All operands must be of type .b32": `d`, `a` and `b` are `.b32` registers or components of
-a vector register of `.b32` (`LogicShift.operands` with the packed type, which takes no other
-register type). A constant is not an operand: the core gives no constant a value of a packed
-type (`Const.toBits?`), and `ptxas` refuses a constant with the packed types of `add`, `min`
-and `max` (`scripts/probes/instructions.sh`: `addp-constant`, `minint-packed-constant`); it
-could not be asked of `set`. The ten comparisons of the second syntax block go with `.u16x2` and `.u8x4`; with
+a vector register of `.b32` (the packed type takes no other register type), and `a` and `b`
+may also be constants, which have the type `.b32` as integers do (4.5): a constant is read
+as its 32-bit value and compared lane by lane (`set.lt.u16x2 d, 0, 1` gives `0x0000ffff`:
+`0 < 1` in the low half word, `0 < 0` in the high one; `packedSource`, `readPacked`). This is
+from the text only, like the whole packed form: `ptxas` refuses a constant with the packed
+types of `add`, `min` and `max` (`scripts/probes/instructions.sh`: `addp-constant`,
+`minint-packed-constant`), and an assembler that knows the packed `set` may refuse it too. The ten comparisons of the second syntax block go with `.u16x2` and `.u8x4`; with
 `.s16x2` and `.s8x4` the six of `eq` to `ge`, because the Integer Notes give `lo`, `ls`,
 `hi`, `hs` "for unsigned values" (`Setp.cmpsOf` of the element type). Under a guard a
 component is refused as destination (D1); what the device does with a guarded packed `set`
@@ -222,6 +224,20 @@ def Form.typed (f : Form) : Bool :=
   (Setp.cmpsOf f.st).contains f.cmp && Sem.canWrite f.dt f.d &&
   Sem.canRead f.st f.a && Sem.canRead f.st f.b && f.comb.all fun (_, c) => Sem.canRead .pred c
 
+/-- A source of a packed form: a `.b32` register or a component of one, which the packed
+type takes (`Sem.canRead`), or a constant that has a value of `.b32` (4.5), read as that
+32-bit value. -/
+def packedSource (t : DataType) : LAtom → Bool
+  | .imm c => (c.toBits? .b32).isSome
+  | a      => isRegister a && Sem.canRead t a
+
+/-- The value of a source of a packed form: a register as the packed type reads it, a
+constant as its 32-bit value. -/
+def readPacked (t : DataType) (a : LAtom) : Prog Eff (BitVec t.width) :=
+  match a with
+  | .imm _ => (Sem.read .b32 a).bind fun v => .pure (v.setWidth t.width)
+  | _      => Sem.read t a
+
 /-- `set.cmp.t d, a, b` of a packed type `t`: each half word or quarter word of `a` compared
 with that of `b`. -/
 structure Packed where
@@ -236,7 +252,7 @@ deriving DecidableEq, Repr
 with the type of its elements. -/
 def Packed.typed (f : Packed) : Bool :=
   (Setp.cmpsOf f.t).contains f.cmp &&
-  Sem.canWrite f.t f.d && Sem.canRead f.t f.a && Sem.canRead f.t f.b
+  Sem.canWrite f.t f.d && packedSource f.t f.a && packedSource f.t f.b
 
 /-- A `set` of a packed type: one of its modifiers names one. -/
 def claimsPacked (i : LInstr) : Bool := i.opcode == "set" && i.mods.any (packedNames.contains ·)
@@ -341,7 +357,7 @@ def decode (i : LInstr) : Except DecodeError Form := (parse i).bind (checked For
 
 /-- Which packed form an instruction is: `set.CmpOp.type` with nothing else among its
 modifiers, three operands, each a `.b32` register or a component of one, or as a source a
-constant of the type (`LogicShift.operands`). -/
+constant of `.b32` (`packedSource`); then a guarded component is not defined (D1). -/
 def parsePacked (i : LInstr) : Except DecodeError Packed :=
   match i.mods with
   | [cn, tn] =>
@@ -353,7 +369,11 @@ def parsePacked (i : LInstr) : Except DecodeError Packed :=
       else
         match i.operands.mapM atom? with
         | some [d, a, b] =>
-          (LogicShift.operands "set" t i.guarded d [a, b]).bind fun _ => .ok ⟨cmp, t, d, a, b⟩
+          if !(isRegister d && Sem.canWrite t d) then
+            invalid "set: the destination of a packed type is a .b32 register"
+          else if !(packedSource t a && packedSource t b) then
+            invalid "set: a source of a packed type is a .b32 register or a constant"
+          else (LogicShift.guardedDst "set" i.guarded d).bind fun _ => .ok ⟨cmp, t, d, a, b⟩
         | _ => invalid "set: a packed type has a destination and two sources"
     | _, _ => invalid "set: a packed type goes with one comparison, before it"
   | _ => invalid "set: a packed type goes with one comparison and no other modifier"
@@ -407,8 +427,8 @@ def lanes (cmp : Cmp) (t : DataType) (x y : BitVec t.width) : BitVec t.width :=
     if h then BitVec.allOnes _ else 0
 
 def execPacked (f : Packed) : Prog Eff Control := do
-  let x ← Sem.read f.t f.a
-  let y ← Sem.read f.t f.b
+  let x ← readPacked f.t f.a
+  let y ← readPacked f.t f.b
   Sem.write f.t f.d (lanes f.cmp f.t x y)
   pure .next
 

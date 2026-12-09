@@ -1172,8 +1172,10 @@ probe set-packed-dtype                 err 'set.ge.u32.s16x2 %br, %br, %br;'
 probe set-packed-type-first            err 'set.u16x2.lt %br, %br, %br;'
 # "all operands must be of type .b32"
 probe set-packed-u32-reg               err 'set.lt.u16x2 %r, %r, %r2;'
-# the core gives no constant a value of a packed type; ptxas refuses one with add.u16x2 (addp-constant)
+# TARGET: the decoder takes a constant as a .b32 value (from the text only; ptxas refuses one with add.u16x2, addp-constant)
 probe set-packed-constant                err 'set.lt.u16x2 %br, %br, 1;'
+# TARGET
+probe set-packed-constants               err 'set.ge.s8x4 %br, -1, 0f3f800000;'
 # TARGET; under a guard a component is not defined (D1)
 probe set-packed-guarded-comp          err '@%p set.lt.u16x2 %vb.y, %br, %br;'
 

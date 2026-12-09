@@ -18,12 +18,13 @@ Notes for the comparisons, "flushes subnormal inputs to sign-preserving zero" fo
 operator, `.ftz`, type and sources into a predicate register, without a guard, and stores
 it. The probe asks of every case in which `set` is executed that the device's `set` wrote
 all ones (or 1.0) exactly where its `setp` gave true, and 0 where it gave false; the model
-has the same as a theorem (`SetCompare.result_eq_setp`). A case with a guard and the three
-scalar destinations also runs that `setp` under the same guard, into a predicate that holds
-the complement of its result before, and asks that it is written where the guard holds and
-keeps its value where it does not: so `setp` is run under a guard that does not hold with
-each of the eleven types, beside the cases where `set` does not keep its destination
-(`docs/deviations.md`, D27).
+has the same as a theorem (`SetCompare.result_eq_setp`). Every case with a guard also runs
+that `setp` under the same guard, into a predicate that holds the complement of its result
+before, and asks that it is written where the guard holds and keeps its value where it does
+not: so `setp` is run under a guard that does not hold with each of the eleven types, beside
+the cases where `set` does not keep its destination (`docs/deviations.md`, D27). Where the
+guard does not hold, `set` is not compared with `setp` (neither writes), but each with the
+section: `set` keeps its destination, `setp` its predicate.
 
 What the device gives for the cases in which the instruction is executed, whose form the
 model defines and whose destinations are the three scalar registers, is written into
@@ -237,10 +238,10 @@ def slots(k):
 
 
 def guarded_setp(k):
-    """A case that also runs `setp` under its guard, beside the three scalar destinations:
-    the predicate holds the complement of what `setp` gives before it, so that a write
-    shows, and must keep it where the guard does not hold."""
-    return k["dst"] == "all" and k["guard"] is not None
+    """A case with a guard also runs `setp` under the same guard: the predicate holds the
+    complement of what `setp` gives before it, so that a write shows, and must keep it
+    where the guard does not hold."""
+    return k["guard"] is not None
 
 
 def spec(k):
@@ -460,21 +461,21 @@ DEVIATES = {
     'set.lt.xor.*.u32 0x1 0x2 c const 0xffffffff00000000': ((0xffffffff, 0xffffffff, 0x3f800000, 0x1,), 'D4'),
     # D1: a component of a vector register other than the first, under a guard that does
     # not hold, gets the value of the first.
-    'set.lt.u32.u32 0x1 0x2 to v.y under a false guard': ((0xa5a5a5a5, 0xa5a5a5a5, 0x1,), 'D1'),
-    'set.lt.u32.u32 0x1 0x2 to v.y under a negated true guard': ((0xa5a5a5a5, 0xa5a5a5a5, 0x1,), 'D1'),
-    'set.lt.u32.u32 0x2 0x1 to v.y under a false guard': ((0xa5a5a5a5, 0xa5a5a5a5, 0x0,), 'D1'),
-    'set.lt.u32.u32 0x2 0x1 to v.y under a negated true guard': ((0xa5a5a5a5, 0xa5a5a5a5, 0x0,), 'D1'),
+    'set.lt.u32.u32 0x1 0x2 to v.y under a false guard': ((0xa5a5a5a5, 0xa5a5a5a5, 0x1, 0x0,), 'D1'),
+    'set.lt.u32.u32 0x1 0x2 to v.y under a negated true guard': ((0xa5a5a5a5, 0xa5a5a5a5, 0x1, 0x0,), 'D1'),
+    'set.lt.u32.u32 0x2 0x1 to v.y under a false guard': ((0xa5a5a5a5, 0xa5a5a5a5, 0x0, 0x1,), 'D1'),
+    'set.lt.u32.u32 0x2 0x1 to v.y under a negated true guard': ((0xa5a5a5a5, 0xa5a5a5a5, 0x0, 0x1,), 'D1'),
     # D27: with the destination type `.f32`, under a guard that does not hold, a
     # component gets the single nearest to the integer it held (`kept`), and not the
     # value of the first component.
-    'set.ltu.f32.f32 0x7f800001 0x3f800000 to v.x under a false guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x1,), 'D27'),
-    'set.ltu.f32.f32 0x7f800001 0x3f800000 to v.y under a false guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x1,), 'D27'),
-    'set.ltu.f32.f32 0x7f800001 0x3f800000 to v.x under a negated true guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x1,), 'D27'),
-    'set.ltu.f32.f32 0x7f800001 0x3f800000 to v.y under a negated true guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x1,), 'D27'),
-    'set.gt.f32.f32 0x3f800000 0x40000000 to v.x under a false guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x0,), 'D27'),
-    'set.gt.f32.f32 0x3f800000 0x40000000 to v.y under a false guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x0,), 'D27'),
-    'set.gt.f32.f32 0x3f800000 0x40000000 to v.x under a negated true guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x0,), 'D27'),
-    'set.gt.f32.f32 0x3f800000 0x40000000 to v.y under a negated true guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x0,), 'D27'),
+    'set.ltu.f32.f32 0x7f800001 0x3f800000 to v.x under a false guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x1, 0x0,), 'D27'),
+    'set.ltu.f32.f32 0x7f800001 0x3f800000 to v.y under a false guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x1, 0x0,), 'D27'),
+    'set.ltu.f32.f32 0x7f800001 0x3f800000 to v.x under a negated true guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x1, 0x0,), 'D27'),
+    'set.ltu.f32.f32 0x7f800001 0x3f800000 to v.y under a negated true guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x1, 0x0,), 'D27'),
+    'set.gt.f32.f32 0x3f800000 0x40000000 to v.x under a false guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x0, 0x1,), 'D27'),
+    'set.gt.f32.f32 0x3f800000 0x40000000 to v.y under a false guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x0, 0x1,), 'D27'),
+    'set.gt.f32.f32 0x3f800000 0x40000000 to v.x under a negated true guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x0, 0x1,), 'D27'),
+    'set.gt.f32.f32 0x3f800000 0x40000000 to v.y under a negated true guard': ((0x4eb4b4b5, 0xa5a5a5a5, 0x0, 0x1,), 'D27'),
 }
 
 

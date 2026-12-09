@@ -397,9 +397,18 @@ example : verdict (ins "set" ["u16x2", "lt"] [r "%br", r "%br", r "%br"])
 -- set-packed-u32-reg: "all operands must be of type .b32"
 example : verdict (ins "set" ["lt", "u16x2"] [r "%r", r "%r", r "%r2"])
     = .invalid := by decide +kernel
--- set-packed-constant: the core gives no constant a value of a packed type; `ptxas`
--- refuses one with `add.u16x2` (addp-constant)
+-- set-packed-constant: TARGET. A constant is an operand of type `.b32` (4.5), read as its
+-- 32-bit value; from the text only (`ptxas` refuses a constant with `add.u16x2`,
+-- addp-constant, and does not know the packed `set`)
 example : verdict (ins "set" ["lt", "u16x2"] [r "%br", r "%br", n 1])
+    = .accepted := by decide +kernel
+-- set-packed-constants
+example : verdict (ins "set" ["ge", "s8x4"] [r "%br", neg 1, .const (.f32Bits 0x3f800000)])
+    = .accepted := by decide +kernel
+-- A constant is not a destination, and a register of another type is not a source.
+example : verdict (ins "set" ["lt", "u16x2"] [n 1, r "%br", r "%br"])
+    = .invalid := by decide +kernel
+example : verdict (ins "set" ["lt", "u16x2"] [r "%br", r "%r", n 1])
     = .invalid := by decide +kernel
 -- set-packed-guarded-comp: TARGET; under a guard a component is not defined (D1)
 example : verdict (ins "set" ["lt", "u16x2"] [sel "%vb" 1, r "%br", r "%br"] (gd "%p"))
@@ -518,6 +527,9 @@ example : lanes .ge s8x4 (0x80ff017f : BitVec 32) 0x7f0001ff = 0x0000ffff := by 
 example : lanes .ge u8x4 (0x80ff017f : BitVec 32) 0x7f0001ff = 0xffffff00 := by decide +kernel
 example : lanes .eq u8x4 (0x12345678 : BitVec 32) 0x12005600 = 0xff00ff00 := by decide +kernel
 example : lanes .ne s16x2 (0x12345678 : BitVec 32) 0x12345678 = 0 := by decide +kernel
+-- `set.lt.u16x2 d, 0, 1`: a constant is its 32-bit value, `0x00000001`: `0 < 1` in the low
+-- half word, `0 < 0` in the high one.
+example : lanes .lt u16x2 (0 : BitVec 32) 1 = 0x0000ffff := by decide +kernel
 
 end
 
