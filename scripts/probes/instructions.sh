@@ -1808,6 +1808,118 @@ probe sqrt-pred-modifier                 ok  'sqrt.approx.pred.f32 %f, %f;'
 probe sqrt-guard                         ok  '@%p sqrt.rn.f32 %f, %f;'
 probe sqrt-negated-guard                 ok  '@!%p sqrt.approx.f32 %f, %f;'
 
+## testp (9.7.3.1); examples in Tests/Instructions/Testp.lean
+
+# the forms of the section, and its examples `testp.notanumber.f32 isnan, f0;` and
+# `testp.infinite.f64 p, X;`
+probe testp-finite-f32                     ok  'testp.finite.f32 %p, %f;'
+probe testp-finite-f64                     ok  'testp.finite.f64 %p, %fd;'
+probe testp-infinite-f32                   ok  'testp.infinite.f32 %p, %f;'
+probe testp-infinite-f64                   ok  'testp.infinite.f64 %p, %fd;'
+probe testp-number-f32                     ok  'testp.number.f32 %p, %f;'
+probe testp-number-f64                     ok  'testp.number.f64 %p, %fd;'
+probe testp-notanumber-f32                 ok  'testp.notanumber.f32 %p, %f;'
+probe testp-notanumber-f64                 ok  'testp.notanumber.f64 %p, %fd;'
+probe testp-normal-f32                     ok  'testp.normal.f32 %p, %f;'
+probe testp-normal-f64                     ok  'testp.normal.f64 %p, %fd;'
+probe testp-subnormal-f32                  ok  'testp.subnormal.f32 %p, %f;'
+probe testp-subnormal-f64                  ok  'testp.subnormal.f64 %p, %fd;'
+# sources: registers of the type or of the bit-size type of its size, components, constants
+probe testp-bits-register                  ok  'testp.finite.f32 %p, %br;'
+probe testp-f64-bits-register              ok  'testp.normal.f64 %p, %bd;'
+probe testp-component                      ok  'testp.subnormal.f32 %p, %vf.w;'
+probe testp-bits-component                 ok  'testp.number.f32 %p, %vb.y;'
+probe testp-f64-component                  ok  'testp.infinite.f64 %p, %vd.x;'
+probe testp-u32-component                  err 'testp.finite.f32 %p, %v.x;'
+probe testp-constant                       ok  'testp.infinite.f32 %p, 0f7f800000;'
+probe testp-double-constant                ok  'testp.notanumber.f32 %p, 0d7ff4000000000000;'
+probe testp-decimal-constant               ok  'testp.normal.f32 %p, 1.5;'
+probe testp-decimal-beyond-single          ok  'testp.infinite.f32 %p, 1e40;'
+probe testp-negative-decimal               ok  'testp.finite.f32 %p, -1.5;'
+probe testp-f64-constant                   ok  'testp.subnormal.f64 %p, 0d0000000000000001;'
+probe testp-f64-decimal-constant           ok  'testp.finite.f64 %p, 1.5;'
+probe testp-constant-expression            ok  'testp.number.f32 %p, (0f3f800000);'
+# STRICTER: a single-precision constant where `.f64` is expected; such a constant keeps "its exact 32-bit single-precision value" (4.5.2), and the device reads its bits extended with zeros (`scripts/probes/testp.py`)
+probe testp-f64-single-constant            ok  'testp.infinite.f64 %p, 0f7f800000;'
+probe testp-integer-constant               err 'testp.finite.f32 %p, 1;'
+probe testp-f64-integer-constant           err 'testp.finite.f64 %p, 1;'
+probe testp-warp-size                      err 'testp.finite.f32 %p, WARP_SZ;'
+probe testp-u32-register                   err 'testp.finite.f32 %p, %r;'
+probe testp-s32-register                   err 'testp.finite.f32 %p, %s;'
+probe testp-double-register                err 'testp.finite.f32 %p, %fd;'
+probe testp-f64-single-register            err 'testp.finite.f64 %p, %f;'
+probe testp-f64-u64-register               err 'testp.finite.f64 %p, %d;'
+probe testp-f64-b32-register               err 'testp.finite.f64 %p, %br;'
+probe testp-half-register                  err 'testp.finite.f32 %p, %fh;'
+probe testp-b128-register                  err 'testp.finite.f64 %p, %q;'
+probe testp-predicate-source               err 'testp.notanumber.f32 %p, %p2;'
+probe testp-not-predicate-source           err 'testp.notanumber.f32 %p, !%p2;'
+probe testp-special-register               err 'testp.finite.f32 %p, %laneid;'
+probe testp-special-register-component     err 'testp.finite.f32 %p, %tid.x;'
+probe testp-variable                       err 'testp.finite.f32 %p, g;'
+probe testp-variable-offset                err 'testp.finite.f32 %p, g+4;'
+# STRICTER: the name of a device function is an operand of `call` and `mov` (6.4.4)
+probe testp-function                       ok  'testp.finite.f32 %p, inc;'
+# STRICTER: the name of the kernel, the same
+probe testp-kernel                         ok  'testp.finite.f64 %p, k;'
+probe testp-vector-source                  err 'testp.finite.f32 %p, %vf;'
+probe testp-vector-list                    err 'testp.finite.f32 %p, {%f, %f};'
+probe testp-address                        err 'testp.finite.f32 %p, [%d];'
+# destinations: a predicate register only:
+probe testp-bucket                         err 'testp.finite.f32 _, %f;'
+probe testp-float-destination              err 'testp.finite.f32 %f, %f;'
+probe testp-u32-destination                err 'testp.finite.f32 %r, %f;'
+probe testp-b32-destination                err 'testp.finite.f32 %br, %f;'
+probe testp-component-destination          err 'testp.finite.f32 %vb.x, %f;'
+probe testp-pair-destination               err 'testp.finite.f32 %p|%p2, %f;'
+probe testp-not-destination                err 'testp.finite.f32 !%p, %f;'
+probe testp-constant-destination           err 'testp.finite.f32 1, %f;'
+probe testp-one-operand                    err 'testp.finite.f32 %p;'
+probe testp-three-operands                 err 'testp.finite.f32 %p, %f, %f;'
+# guards, also one that is the destination. DEVICE: D22. `ptxas` drops the guard of `testp`, and the device writes the result also where the guard does not hold (`scripts/probes/testp.py`)
+probe testp-guard                          ok  '@%p2 testp.finite.f32 %p, %f;'
+# DEVICE: D22
+probe testp-guard-negated                  ok  '@!%p2 testp.subnormal.f64 %p, %fd;'
+# DEVICE: D22
+probe testp-guard-destination              ok  '@%p testp.notanumber.f32 %p, %f;'
+# DEVICE: D22
+probe testp-guard-negated-destination      ok  '@!%p testp.normal.f64 %p, %fd;'
+# DEVICE: D22
+probe testp-guard-component-source         ok  '@%p2 testp.normal.f32 %p, %vf.y;'
+# the operands and the modifiers are checked before the guard
+probe testp-guard-not-ptx                  err '@%p2 testp.finite.f32 %p, %r;'
+probe testp-guard-bucket                   err '@%p2 testp.finite.f32 _, %f;'
+# STRICTER: the type before the test is refused under a guard too
+probe testp-guard-type-first               ok  '@%p2 testp.f32.finite %p, %f;'
+# modifiers:
+# STRICTER: no test; the syntax has `testp.op.type` (`scripts/probes/testp.py` records what the device gives)
+probe testp-no-test                        ok  'testp.f32 %p, %f;'
+# STRICTER
+probe testp-f64-no-test                    ok  'testp.f64 %p, %fd;'
+# STRICTER: the type before the test; the syntax has `.op` first
+probe testp-type-first                     ok  'testp.f32.finite %p, %f;'
+# STRICTER
+probe testp-f64-type-first                 ok  'testp.f64.subnormal %p, %fd;'
+probe testp-two-tests                      err 'testp.number.normal.f32 %p, %f;'
+probe testp-test-twice                     err 'testp.finite.finite.f32 %p, %f;'
+probe testp-no-type                        err 'testp.finite %p, %f;'
+probe testp-two-types                      err 'testp.finite.f32.f64 %p, %f;'
+probe testp-type-twice                     err 'testp.finite.f32.f32 %p, %f;'
+probe testp-f16                            err 'testp.finite.f16 %p, %fh;'
+probe testp-bf16                           err 'testp.finite.bf16 %p, %bh;'
+probe testp-f16x2                          err 'testp.finite.f16x2 %p, %hx;'
+probe testp-b32                            err 'testp.finite.b32 %p, %br;'
+probe testp-u32                            err 'testp.finite.u32 %p, %r;'
+probe testp-pred-type                      err 'testp.finite.pred %p, %p2;'
+probe testp-pred-modifier                  err 'testp.finite.pred.f32 %p, %f;'
+probe testp-ftz                            err 'testp.finite.ftz.f32 %p, %f;'
+probe testp-rounding                       err 'testp.finite.rn.f32 %p, %f;'
+probe testp-sat                            err 'testp.finite.sat.f32 %p, %f;'
+probe testp-vector-modifier                err 'testp.finite.v2.f32 %p, %vf;'
+probe testp-nan                            err 'testp.nan.f32 %p, %f;'
+probe testp-zero                           err 'testp.zero.f32 %p, %f;'
+probe testp-upper-case                     err 'testp.Finite.f32 %p, %f;'
+
 ## mul, floating point (9.7.3.5)
 
 # without a rounding modifier: its product may be fused with a later addition

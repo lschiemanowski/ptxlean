@@ -1020,6 +1020,31 @@ with the device before the form is defined.
   defined as the section says. With the 64-bit types `b` in any component is read as the
   section says (where it is in 0..255; D18 for the rest).
 
+### D22. `testp` under a guard
+
+- **Spec.** "All instructions have an optional guard predicate which controls conditional
+  execution of the instruction" (9.3, `@{!}p`): where the guard does not hold, the
+  instruction is not executed. `testp` "returns a predicate value of 1 if True and 0 if
+  False" (9.7.3.1) and says nothing else about guards.
+- **Observed** (2026-12-09, with `ptxas -O0` and with the optimizer on). A guarded `testp`
+  is executed whatever its guard: `@g testp.notanumber.f32 p, a` with `g` false sets `p` to
+  whether `a` is a NaN. Seen for each of the six tests, with `.f32` and `.f64`, with a guard
+  that does not hold (`@g` with `g` false, `@!g` with `g` true) and with the destination as
+  its own guard (`@p testp... p, a` with `p` false, `@!p` with `p` true): 192 cases, each
+  gives the result of the test, which in 144 of them is not the value `p` had. Where the
+  guard holds the result is the section's. The code the assembler makes has no trace of the
+  guard: for `@g testp.notanumber.f32 p, a` it is `LOP3.LUT R4, R4, 0x7fffffff`,
+  `ISETP.GT.U32 P0, R4, 0x7f800000` and the `SEL` of the `selp` after it, and `g` is not
+  computed at all (`cuobjdump -sass`); the same for `.normal`, `.finite` and
+  `.subnormal.f64` with `@!g`, at `-O0` and `-O3`. A guarded `setp` keeps its guard.
+- **Not checked.** Whether the driver's compiler does the same with the PTX text; other
+  targets.
+- **Reproduce.** `scripts/probes/testp.py`, the 192 cases of `deviates`, which must give the
+  result of the test.
+- **Core.** Not defined: the decoder of `testp` answers `unsupported` for every guarded
+  `testp` (whether a guard holds is not known when a module is decoded). Without a guard
+  every form is defined, and the device does what the section says.
+
 ## 2. The assembler does not do what the spec says
 
 | | Spec | `ptxas` | Core | Reproduce |

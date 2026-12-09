@@ -1314,6 +1314,22 @@ def genMaxFloat (pool : Pool) : Gen (List Stmt) := do
               (some { pred := nanPred })]
   else return [instr]
 
+/-- `testp` (9.7.3.1): each of the six tests, with `.f32` and `.f64` one time in two each.
+The source is a register of the type or of the bit-size type of its size (with `.f32` also a
+component of the vector register), or one time in three a constant (`genImm`: for `.f32` a
+`0f` constant, or one time in four a `0d` one, which is rounded; for `.f64` a `0d`
+constant), half of them at the edges, so that zeros, subnormal numbers, infinities and NaNs
+come up. A decimal constant is not generated. The destination is a predicate register, and
+there is no guard: `ptxas` drops the guard of `testp`, and the form is not defined
+(`docs/deviations.md`, D22). -/
+def genTestp (pool : Pool) : Gen Stmt := do
+  let t ← pick [f32, f64]
+  let op ← pick ["finite", "infinite", "number", "notanumber", "normal", "subnormal"]
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let a : Atom ← if ← chance 1 3 then .imm <$> genImm t else (·.atom) <$> pick fits
+  let p ← pick pool.preds
+  return ins "testp" [op, typeName t] [p.atom, a]
+
 /-- Floating-point `sub` (9.7.3.4), as `genAddFloat` makes floating-point `add`: `.f32` (one
 time in two), `.f64` and `.f32x2`, with each rounding modifier or none, `.ftz` one time in
 two (single precision) and `.sat` one time in two (`.f32`); registers of the type or of the
@@ -1713,7 +1729,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("subFloat", 2, genSubFloat),
     ("mulSub", 1, genMulSub),
     ("divFloat", 2, genDivFloat),
-    ("maxFloat", 2, genMaxFloat) ]
+    ("maxFloat", 2, genMaxFloat),
+    ("testp", 2, one genTestp) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the

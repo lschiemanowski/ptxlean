@@ -306,6 +306,9 @@ theorem calm_divFloat : ∀ f, Calm (DivFloat.exec f) := by
 theorem calm_sqrt : ∀ f, Calm (Sqrt.exec f) := by
   intro f; unfold Sqrt.exec; calm
 
+theorem calm_testp : ∀ f, Calm (Testp.exec f) := by
+  intro f; unfold Testp.exec; calm
+
 theorem calm_mul : ∀ f, Calm (Mul.exec f) := by
   intro f; unfold Mul.exec; calm
 
@@ -451,6 +454,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .rcp f => .of_calm (calm_rcp f)
   | .divFloat f => .of_calm (calm_divFloat f)
   | .sqrt f => .of_calm (calm_sqrt f)
+  | .testp f => .of_calm (calm_testp f)
   | .mul f => .of_calm (calm_mul f)
   | .mulPair f => .of_calm (calm_mulPair f)
   | .mulHalf f => .of_calm (calm_mulHalf f)
