@@ -201,12 +201,12 @@ example : verdict (ins "mad" ["lo", "u32", "f32"] [r "%r", r "%r", r "%r2", r "%
 -- madint-float-and-integer
 example : verdict (ins "mad" ["f32", "u32"] [r "%r", r "%r", r "%r2", r "%r"])
     = .invalid := by decide +kernel
--- madint-float: PART: floating-point `mad` (9.7.3.7), an instruction no file defines yet
+-- madint-float: floating-point `mad` (9.7.3.7, `Tests/Instructions/MadFloat.lean`)
 example : verdict (ins "mad" ["rn", "f32"] [r "%f", r "%f", r "%f", r "%f"])
-    = .undefined := by decide +kernel
--- madint-float-sat: PART: floating-point `mad` (9.7.3.7)
+    = .accepted := by decide +kernel
+-- madint-float-sat: floating-point `mad` (9.7.3.7)
 example : verdict (ins "mad" ["rn", "sat", "f32"] [r "%f", r "%f", r "%f", r "%f"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- madint-cc: PART: `mad.cc` (9.7.2.5), an instruction no file defines yet
 example : verdict (ins "mad" ["lo", "cc", "u32"] [r "%r", r "%r", r "%r2", r "%r"])
     = .undefined := by decide +kernel

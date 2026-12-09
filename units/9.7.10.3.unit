@@ -1,0 +1,34 @@
+# `mov` (9.7.10.3). The pilot defined the forms of a value and of the address of a
+# function; this unit adds the address of a variable, and writes the manifest for the
+# whole file as it now is. The vector forms (6.4.3, 9.7.10.4) are in the same file and
+# not defined; they are the row of 9.7.10.4.
+definition = PTXLean/Instructions/Mov.lean
+tests      = Tests/Instructions/Mov.lean
+probes     = scripts/probes/mov.py
+# The address of a variable, as the random programs take it (`genMovAddr`): each 64-bit
+# type into `%ma`; each 32-bit type into `%maw`, which only the spaces other than global
+# memory get; each of the four arrays; plain and with an offset; under a guard; the
+# 32-bit address widened; and a load or store through `%ma` naming each space, and one
+# naming none.
+fuzz = ^\s*(@!?\S+ )?mov\.(u64|s64|b64|u32|s32|b32) %maw?, [gscl]
+fuzz = ^\s*(@!?\S+ )?mov\.u64 %ma, 
+fuzz = ^\s*(@!?\S+ )?mov\.s64 %ma, 
+fuzz = ^\s*(@!?\S+ )?mov\.b64 %ma, 
+fuzz = ^\s*(@!?\S+ )?mov\.u32 %maw, 
+fuzz = ^\s*(@!?\S+ )?mov\.s32 %maw, 
+fuzz = ^\s*(@!?\S+ )?mov\.b32 %maw, 
+fuzz = ^\s*(@!?\S+ )?mov\.\S+ %maw?, g[;+]
+fuzz = ^\s*(@!?\S+ )?mov\.\S+ %maw?, s[;+]
+fuzz = ^\s*(@!?\S+ )?mov\.\S+ %maw?, l[;+]
+fuzz = ^\s*(@!?\S+ )?mov\.\S+ %maw?, c[;+]
+fuzz = ^\s*(@!?\S+ )?mov\.\S+ %maw?, [gscl];
+fuzz = ^\s*(@!?\S+ )?mov\.\S+ %maw?, [gscl]\+\d+;
+fuzz = ^\s*@!?\S+ mov\.\S+ %maw?, 
+fuzz = ^\s*(@!?\S+ )?cvt\.u64\.u32 %ma, %maw;
+fuzz = ^\s*(@!?\S+ )?(ld|st)\.global\.\S+ .*\[%ma[\]+]
+fuzz = ^\s*(@!?\S+ )?(ld|st)\.shared\.\S+ .*\[%ma[\]+]
+fuzz = ^\s*(@!?\S+ )?(ld|st)\.local\.\S+ .*\[%ma[\]+]
+fuzz = ^\s*(@!?\S+ )?ld\.const\.\S+ .*\[%ma[\]+]
+fuzz = ^\s*(@!?\S+ )?(ld|st)\.[bsuf]\d+ .*\[%ma[\]+]
+focus      = movAddr
+device     = yes

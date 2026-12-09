@@ -135,6 +135,11 @@ def shapes(form, cap):
     # device function and of the kernel.
     val += ["!", "n:g", "a:g", "n:fn", "n:k"]
     mem = ["m:u64", "mo:u64", "g:g", "go:g", "g:s", "g:pa", "r:u64"]
+    # A form with a vector size takes a list of registers where its syntax names one
+    # operand (`ld.v2.u32 d, [a]`: `d` a list of two): such a list is a choice of every
+    # operand that is a value, after the others.
+    vecn = next((w[1:] for w in form["mods"] if re.fullmatch(r"v[248]", w)), None)
+    lists = [f"v:{t}:{vecn}" for t in (main or ["u32"])] if vecn else []
     palettes, optional = [], []
     for o in form["operands"]:
         if o["kind"] == "mem":
@@ -153,7 +158,8 @@ def shapes(form, cap):
             name = re.sub(r"[^A-Za-z]", "", o["text"])
             first = "i" if re.search(r"imm|lut|mask", name, re.I) else \
                 "r:pred" if name in ("p", "q") else None
-            palettes.append([first] + [v for v in val if v != first] if first else val)
+            palettes.append(([first] + [v for v in val if v != first] if first else val)
+                            + lists)
         optional.append(o["optional"])
     out = []
     # With every optional operand, and with the optional ones at the end left out.
@@ -184,6 +190,16 @@ def shapes(form, cap):
             if len(pairs) <= 4 * cap:
                 for i, j, a, b in pairs:
                     out.append(base[:i] + [a] + base[i + 1:j] + [b] + base[j + 1:])
+            # The operands between the first and the last all of one type of the form,
+            # while the last has each of its choices: a form whose destination, sources
+            # and last operand are of three kinds needs three positions changed at once
+            # (`set` with a Boolean operator: a register of the destination type, two of
+            # the source type, a predicate).
+            if len(ps) >= 4:
+                for t in val[:len(main)]:
+                    for last in ps[-1]:
+                        out.append([base[0]] + [t if t in p else p[0] for p in ps[1:-1]]
+                                   + [last])
             for j in range(len(val)):
                 out.append([p[j % len(p)] for p in ps])
             allc = itertools.product(*ps)
