@@ -4,7 +4,7 @@ the model say the same?
 
 The feature table of the instruction library (`PTXLean/Instructions/Features.lean`) says
 when each feature is there. This assembles one-instruction kernels under 18 versions and
-9 targets, 17010 cases, and compares whether `ptxas` takes each with what was recorded on
+9 targets, 17658 cases, and compares whether `ptxas` takes each with what was recorded on
 2026-12-02 (CUDA 13.2). With `--model` it also computes the check of the model
 (`Instructions.checkModule`) for every case and compares it with what `ptxas` answers
 now: they agree on all cases but those of `KNOWN`.
@@ -28,8 +28,8 @@ What the grid shows:
   `.bf16` arithmetic from `sm_90`, half-precision `abs` from PTX 6.5 and its `.bf16` forms
   from PTX 7.0 on `sm_80`, `add.f32.f16`, `add.f32x2`, `sub.f32x2`, `mul.f32x2`
   and `fma.f32x2` from `sm_100` (with PTX 8.6, whose targets of 100 and above are `sm_100` and `sm_100a`),
-  half-precision `min` from PTX 7.0 on `sm_80` (with `.xorsign.abs` from `sm_90` here, which
-  has no `sm_86`),
+  half-precision `min` and `max` from PTX 7.0 on `sm_80` (with `.xorsign.abs` from `sm_90`
+  here, which has no `sm_86`),
   floating-point `min` and `max` with `.NaN` from `sm_80`, with `.xorsign.abs` from `sm_86` and
   with three sources from `sm_100`, `tanh` from PTX 7.0 on `sm_75`,
   `add.sat.u32` on `sm_120f` and `sm_120a` and not on `sm_120`;
@@ -226,6 +226,14 @@ CASES = [
    'ins "min" ["bf16"] [.atom (.ident "%bh"), .atom (.ident "%bh"), .atom (.ident "%bh")]'),
   ('minh-bf16x2', 'min.xorsign.abs.bf16x2 %br, %br, %br;',
    'ins "min" ["xorsign", "abs", "bf16x2"] [.atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br")]'),
+  ('maxh-f16', 'max.ftz.f16 %fh, %fh, %fh;',
+   'ins "max" ["ftz", "f16"] [.atom (.ident "%fh"), .atom (.ident "%fh"), .atom (.ident "%fh")]'),
+  ('maxh-f16x2', 'max.NaN.f16x2 %br, %br, %br;',
+   'ins "max" ["NaN", "f16x2"] [.atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br")]'),
+  ('maxh-bf16', 'max.bf16 %bh, %bh, %bh;',
+   'ins "max" ["bf16"] [.atom (.ident "%bh"), .atom (.ident "%bh"), .atom (.ident "%bh")]'),
+  ('maxh-bf16x2', 'max.xorsign.abs.bf16x2 %br, %br, %br;',
+   'ins "max" ["xorsign", "abs", "bf16x2"] [.atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br")]'),
   ('max-nan', 'max.NaN.f32 %f, %f, %f;',
    'ins "max" ["NaN", "f32"] [.atom (.ident "%f"), .atom (.ident "%f"), .atom (.ident "%f")]'),
   ('max-xorsign', 'max.xorsign.abs.f32 %f, %f, %f;',
@@ -381,6 +389,10 @@ EXPECTED = {
   'minh-f16x2': ['000000000', '000000000', '010000000', '010000000', '010000000', '010000000', '011000000', '011100000', '011100000', '011100000', '011100000', '011100000', '011110000', '011110101', '011111111', '011111111', '011111111', '011111111'],
   'minh-bf16': ['000000000', '000000000', '010000000', '010000000', '010000000', '010000000', '011000000', '011100000', '011100000', '011100000', '011100000', '011100000', '011110000', '011110101', '011111111', '011111111', '011111111', '011111111'],
   'minh-bf16x2': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
+  'maxh-f16': ['000000000', '000000000', '010000000', '010000000', '010000000', '010000000', '011000000', '011100000', '011100000', '011100000', '011100000', '011100000', '011110000', '011110101', '011111111', '011111111', '011111111', '011111111'],
+  'maxh-f16x2': ['000000000', '000000000', '010000000', '010000000', '010000000', '010000000', '011000000', '011100000', '011100000', '011100000', '011100000', '011100000', '011110000', '011110101', '011111111', '011111111', '011111111', '011111111'],
+  'maxh-bf16': ['000000000', '000000000', '010000000', '010000000', '010000000', '010000000', '011000000', '011100000', '011100000', '011100000', '011100000', '011100000', '011110000', '011110101', '011111111', '011111111', '011111111', '011111111'],
+  'maxh-bf16x2': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
   'max-nan': ['000000000', '000000000', '010000000', '010000000', '010000000', '010000000', '011000000', '011100000', '011100000', '011100000', '011100000', '011100000', '011110000', '011110101', '011111111', '011111111', '011111111', '011111111'],
   'max-xorsign': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
   'max-three': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000011111', '000011111', '000011111', '000011111'],

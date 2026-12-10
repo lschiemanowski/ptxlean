@@ -344,6 +344,12 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     minimum is written to the component, with the others kept, and with the guard false
     `v.x` keeps its value. A scalar destination keeps its value where the guard is false, also
     where it is the register of a source.
+  - half-precision `max` (9.7.4.8; 2026-12-10, with `ptxas -O0`): the same as half-precision
+    `min`, for each of the 24 forms (`max{.ftz}{.NaN}{.xorsign.abs}.f16` and `.f16x2`,
+    `max{.NaN}{.xorsign.abs}.bf16` and `.bf16x2`), with the same registers and pairs of sources
+    (320 cases): `@q max.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, and in
+    `v.y`, `v.z` and `v.w` of a `.v4` register. With the guard true the maximum is written to
+    the component, with the others kept, and with the guard false `v.x` keeps its value.
   - `rcp` (9.7.3.13; 2026-12-08, with `ptxas -O0`): `@q rcp.t v.y, a` with `q` false leaves
     the value of `v.x` in `v.y`, for `rcp.approx.f32`, `rcp.approx.ftz.f32`, `rcp.rn.f32`,
     `rcp.rz.ftz.f32` and `rcp.rm.f32` with a `.v2 .f32` register, and in `v.z` and `v.w` of a
@@ -514,7 +520,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     registers of the type of the destination (`.v2` only for 64 bits). Each component starts
     with a value of its own. With the guard true the result is written, with the others
     kept, and with the guard false `v.x` keeps its value.
-- **Not checked.** Other instructions than `mov`, `add` (integer and floating point), `fma`, `sub`, `mul` (integer and floating point), `mad` (integer and floating point), `div` (integer and floating point), `rem`, `abs`, `neg`, `min` and `max` (integer and floating point), half-precision `min`, `copysign`, `popc`, `clz`, `bfind`, `brev`, `bfe`, `bfi`, `selp`, `slct`, `and`, `or`, `xor`, `not`, `cnot`,
+- **Not checked.** Other instructions than `mov`, `add` (integer and floating point), `fma`, `sub`, `mul` (integer and floating point), `mad` (integer and floating point), `div` (integer and floating point), `rem`, `abs`, `neg`, `min` and `max` (integer and floating point), half-precision `min` and `max`, `copysign`, `popc`, `clz`, `bfind`, `brev`, `bfe`, `bfi`, `selp`, `slct`, `and`, `or`, `xor`, `not`, `cnot`,
   `lop3`, `shf`, `shl`, `shr`, `cvta` and `cvt`;
   whether the assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
@@ -569,7 +575,9 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   cases of the same three names. For floating-point `min`: `scripts/probes/min-float.py`, the cases
   of the same three names (D1 in the `deviates` of `max-float.py`, which it uses). For half-precision `min`: `scripts/probes/min-half.py`, the cases
   `to .y of a .v2 .f16 under a false guard`, and the like for `.y`, `.z` and `.w` of a `.v4`
-  and for each register type (D1 in its `deviates`). For floating-point `abs`: `scripts/probes/abs-float.py`, the
+  and for each register type (D1 in its `deviates`). For half-precision `max`:
+  `scripts/probes/max-half.py`, the cases of the same names with `max` (D1 in the `deviates` of
+  `min-half.py`, which it uses). For floating-point `abs`: `scripts/probes/abs-float.py`, the
   cases of the same three names. For half-precision `abs`: `scripts/probes/abs-half.py`, the cases
   `to .y of a .v2 .f16 under a false guard`, and the like for `.z` and `.w` of a `.v4` and
   for each register type (D1 in its `deviates`). For `copysign`: `scripts/probes/copysign.py`, the cases of
@@ -578,7 +586,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   false guard` and `... to .w of a .v4 under a false guard` (D1 in its `DEVIATES`). For `cvta`:
   `scripts/probes/cvta.py`, the observation `observed: a guarded component (D1)`.
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add` (integer, floating point and half precision), `fma`, `sub` (integer, floating point and half precision), integer, floating-point and half-precision `mul`, integer and floating-point `mad`, `mul24`, `div` (integer and floating point), integer `rem`, `abs` (integer and floating point), `neg` (integer and floating point), `min` and `max` (integer and floating point), half-precision `min`, `copysign`, `popc`, `clz`, `bfind`, `brev`, `bfe`, `bfi`, `selp`, `slct`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr` and `cvt` answer
+  guard can have; the decoders of `mov`, `add` (integer, floating point and half precision), `fma`, `sub` (integer, floating point and half precision), integer, floating-point and half-precision `mul`, integer and floating-point `mad`, `mul24`, `div` (integer and floating point), integer `rem`, `abs` (integer and floating point), `neg` (integer and floating point), `min` and `max` (integer and floating point), half-precision `min` and `max`, `copysign`, `popc`, `clz`, `bfind`, `brev`, `bfe`, `bfi`, `selp`, `slct`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr` and `cvt` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination
@@ -2234,6 +2242,21 @@ device agree on, and says so here.
   there: a constant as an element of a source list is `invalid` (`ptxas` takes it:
   STRICTER, `st-vector-list-constant`, `st-shared-v4-list-constants`); so is a special
   register as the source, scalar and in a list, of which no example speaks.
+* **The sign of `.xorsign` in packed half-precision `max`** (9.7.4.8). The semantics block for
+  `.f16x2` and `.bf16x2` sets it "`if (.xorsign && !isNaN(fA[i]))`"; the block for `.f16` and
+  `.bf16` of the same section has "`if (.xorsign && !isNaN(d))`", the Description says "If the
+  result of max is NaN then the .xorsign and .abs modifiers will be ignored", and both blocks
+  of `min` (9.7.4.7) test the result. The readings differ where `fA[i]` is a NaN and `fB[i]`
+  a number, without `.NaN`: `max.xorsign.abs.f16x2` with element 0 of `a` `0xfe00` and of `b`
+  `0x3c00` gives `0xbc00` (-1) there by the sentence and the scalar block, `0x3c00` (+1) by the
+  packed line. The model takes the sentence and the scalar block (`Instructions/MaxHalf.lean`,
+  `Tests/Instructions/MaxHalf.lean`), and so does the device: of such elements in the run of
+  every pair (`scripts/probes/max-half-exhaustive.c`), 259,801,080 in each of
+  `max.xorsign.abs.f16x2` and `max.ftz.xorsign.abs.f16x2` and 33,163,256 in
+  `max.xorsign.abs.bf16x2`, every one agrees with the Description's reading and none is as the
+  packed line only (the readings give the same bits, `+|fB[i]|`, where the signs of `fA[i]` and
+  `fB[i]` are equal); the sweeps of `scripts/probes/max-half.py` have 3,168, likewise, 384 of which tell the
+  readings apart.
 
 ## Where the spec is silent
 

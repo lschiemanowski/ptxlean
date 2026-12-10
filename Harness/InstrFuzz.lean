@@ -1954,6 +1954,25 @@ def genMinHalf (pool : Pool) : Gen (List Stmt) := do
   let b ← if ← chance 1 6 then pure a else pick fits
   return [ins "min" mods [dst.atom, a.atom, b.atom] (← genGuard pool dst)]
 
+/-- A half-precision `max` (9.7.4.8), as `genMinHalf`: the four types, `.NaN` and
+`.xorsign.abs` one time in two each, `.ftz` one time in two for the `.f16` types, no guard on
+a component as destination (D1), one time in six one register as both sources. Where an
+element is a NaN the harness answers the oracle with the device's NaN, `0x7fff`
+(`scripts/probes/max-half.py`, `max-half-exhaustive.c`). -/
+def genMaxHalf (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick [f16, f16x2, bf16, bf16x2]
+  let fits := pool.places.filter fun p => t.accepts p.type
+  if fits.isEmpty then return [← genMov pool]
+  let dst ← pick fits
+  let ftz ← if t == bf16 || t == bf16x2 then pure false else chance 1 2
+  let nan ← chance 1 2
+  let xs ← chance 1 2
+  let mods := (if ftz then ["ftz"] else []) ++ (if nan then ["NaN"] else []) ++
+    (if xs then ["xorsign", "abs"] else []) ++ [typeName t]
+  let a ← pick fits
+  let b ← if ← chance 1 6 then pure a else pick fits
+  return [ins "max" mods [dst.atom, a.atom, b.atom] (← genGuard pool dst)]
+
 /-- A half-precision `mul` (9.7.4.3), as `genAddHalf`: `.f16` or `.bf16` on 16-bit registers,
 `.f16x2` or `.bf16x2` on 32-bit ones and on the components of the vector register, with
 `.rn` or without, and for the `.f16` types `.ftz` one time in two and `.sat` one time in two.
@@ -2655,7 +2674,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("brev", 2, genBrev),
     ("negHalf", 2, genNegHalf),
     ("absHalf", 2, genAbsHalf),
-    ("minHalf", 2, genMinHalf) ]
+    ("minHalf", 2, genMinHalf),
+    ("maxHalf", 2, genMaxHalf) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
@@ -3369,6 +3389,13 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
       match Instructions.formatOf f.t with
       | some fmt =>
         step s [halfWord fmt (Instructions.MinHalf.values f (BitVec.ofNat _ (read f.t f.a))
+          (BitVec.ofNat _ (read f.t f.b)))] r
+      | none => step s [] r
+    -- Half-precision `max`: the same.
+    | .maxHalf f =>
+      match Instructions.formatOf f.t with
+      | some fmt =>
+        step s [halfWord fmt (Instructions.MaxHalf.values f (BitVec.ofNat _ (read f.t f.a))
           (BitVec.ofNat _ (read f.t f.b)))] r
       | none => step s [] r
     | .addHalf f =>

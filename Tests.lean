@@ -51,6 +51,8 @@ import Tests.Instructions.MinHalf
 import Tests.Instructions.MinHalfVectors
 import Tests.Instructions.MaxFloat
 import Tests.Instructions.MaxFloatVectors
+import Tests.Instructions.MaxHalf
+import Tests.Instructions.MaxHalfVectors
 import Tests.Instructions.Popc
 import Tests.Instructions.PopcVectors
 import Tests.Instructions.Clz

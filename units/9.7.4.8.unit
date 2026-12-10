@@ -1,0 +1,55 @@
+# Half-precision `max` (9.7.4.8), of the group "Half precision" (9.7.4). What `min` and `max`
+# share is in PTXLean/Instructions/MinMaxHalf.lean, written by the unit of half-precision `min`
+# (9.7.4.7); this unit adds the instruction, and corrects one sentence of that file's header
+# (the two sections differ in one line of the packed block too, which MaxHalf.lean reads).
+# Integer and single-precision `max` (9.7.1.14, 9.7.3.12) had examples that said
+# half-precision `max` is not defined yet; they are corrected. The probe max-half.py is that
+# of `min` (min-half.py) with the opcode set to `max`. scripts/probes/max-half-exhaustive.c
+# runs the 24 forms on every pair of 16-bit operands against a reference of its own; it is run
+# by hand (minutes, and a program of C), not by the gate, and is named here as a file of the
+# unit.
+definition = PTXLean/Instructions/MaxHalf.lean
+definition = scripts/probes/max-half-exhaustive.c
+shares     = PTXLean/Instructions/MinMaxHalf.lean PTXLean/Instructions/Half.lean
+tests      = Tests/Instructions/MaxHalf.lean Tests/Instructions/MaxHalfVectors.lean
+probes     = scripts/probes/max-half.py
+vectors    = scripts/probes/max-half-vectors.py
+corrects   = Tests/Instructions/MaxInt.lean Tests/Instructions/MaxFloat.lean
+# The instruction, and then each kind of form the header of MaxHalf.lean says the random
+# programs have: each of the 24 forms; a guard with each type; a component of the vector
+# register as destination and as a source (the packed types); one register as both sources.
+fuzz = ^\s*(@!?\S+ )?max\.(ftz\.)?(NaN\.)?(xorsign\.abs\.)?b?f16(x2)? %
+fuzz = ^\s*(@!?\S+ )?max\.f16 %
+fuzz = ^\s*(@!?\S+ )?max\.xorsign\.abs\.f16 %
+fuzz = ^\s*(@!?\S+ )?max\.NaN\.f16 %
+fuzz = ^\s*(@!?\S+ )?max\.NaN\.xorsign\.abs\.f16 %
+fuzz = ^\s*(@!?\S+ )?max\.ftz\.f16 %
+fuzz = ^\s*(@!?\S+ )?max\.ftz\.xorsign\.abs\.f16 %
+fuzz = ^\s*(@!?\S+ )?max\.ftz\.NaN\.f16 %
+fuzz = ^\s*(@!?\S+ )?max\.ftz\.NaN\.xorsign\.abs\.f16 %
+fuzz = ^\s*(@!?\S+ )?max\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?max\.xorsign\.abs\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?max\.NaN\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?max\.NaN\.xorsign\.abs\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?max\.ftz\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?max\.ftz\.xorsign\.abs\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?max\.ftz\.NaN\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?max\.ftz\.NaN\.xorsign\.abs\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?max\.bf16 %
+fuzz = ^\s*(@!?\S+ )?max\.xorsign\.abs\.bf16 %
+fuzz = ^\s*(@!?\S+ )?max\.NaN\.bf16 %
+fuzz = ^\s*(@!?\S+ )?max\.NaN\.xorsign\.abs\.bf16 %
+fuzz = ^\s*(@!?\S+ )?max\.bf16x2 %
+fuzz = ^\s*(@!?\S+ )?max\.xorsign\.abs\.bf16x2 %
+fuzz = ^\s*(@!?\S+ )?max\.NaN\.bf16x2 %
+fuzz = ^\s*(@!?\S+ )?max\.NaN\.xorsign\.abs\.bf16x2 %
+# A guard with each type; components (packed types); one register as both sources.
+fuzz = ^\s*@!?\S+ max\.(ftz\.)?(NaN\.)?(xorsign\.abs\.)?f16 %
+fuzz = ^\s*@!?\S+ max\.(ftz\.)?(NaN\.)?(xorsign\.abs\.)?f16x2 %
+fuzz = ^\s*@!?\S+ max\.(NaN\.)?(xorsign\.abs\.)?bf16 %
+fuzz = ^\s*@!?\S+ max\.(NaN\.)?(xorsign\.abs\.)?bf16x2 %
+fuzz = ^\s*max\.(ftz\.)?(NaN\.)?(xorsign\.abs\.)?b?f16x2 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?max\.(ftz\.)?(NaN\.)?(xorsign\.abs\.)?b?f16x2 %\S+, (\S+, )?%v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?max\.(ftz\.)?(NaN\.)?(xorsign\.abs\.)?b?f16(x2)? %\S+, (?P<s>%\S+), (?P=s);
+focus      = maxHalf
+device     = yes
