@@ -1,0 +1,7 @@
+# Marks for the sweep of 9.7.4.1, half-precision add (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as a source of half-precision add, for each of the four types; the spec has a function name as an operand of call and of mov only (6.4.4), and the operands of 9.7.4.1 are registers of .f16, .b16 or .b32 type (addh-function, addh-kernel, addh-f16x2-function)
+STRICTER	^add\.(\S*\.)?pred[. ]	ptxas accepts .pred as a modifier of half-precision add, before the type or after it; the syntax of 9.7.4.1 has no modifier but .rnd, .ftz and .sat (addh-pred-modifier, addh-bf16x2-pred-modifier)
+STRICTER	^add\.\S*sat\.\S*sat	ptxas takes .sat twice, also once before and once after the type; the syntax of 9.7.4.1 has it once (addh-sat-twice, addh-f16x2-sat-twice)
+STRICTER	^add\.(\S+\.)?b?f16(x2)?\.(rn|ftz|sat)[. ]	ptxas accepts .rn, .ftz or .sat after the type; the syntax of 9.7.4.1 has them before it (add{.rnd}{.ftz}{.sat}.f16, add{.rnd}.bf16, and the same for the packed types), and the order of the syntax is followed (addh-rn-after-type, addh-sat-after-type, addh-bf16-rn-after-type, addh-bf16x2-rn-after-type, addh-modifier-order, addh-reversed)
+STRICTER	^add\.(\S+\.)?(ftz|sat)\.(\S+\.)?rn[. ]	ptxas accepts .rn after .ftz or .sat; the syntax of 9.7.4.1 has it first (addh-ftz-before-rounding, addh-sat-before-rounding)
+STRICTER	^add\.(\S+\.)?sat\.(\S+\.)?ftz[. ]	ptxas accepts .ftz after .sat; the syntax of 9.7.4.1 has {.ftz}{.sat} (addh-sat-before-ftz)

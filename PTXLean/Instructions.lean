@@ -11,6 +11,7 @@ public import PTXLean.Instructions.SubFloat
 public import PTXLean.Instructions.IntArith
 public import PTXLean.Instructions.MulInt
 public import PTXLean.Instructions.MadInt
+public import PTXLean.Instructions.MadFloat
 public import PTXLean.Instructions.DivInt
 public import PTXLean.Instructions.RemInt
 public import PTXLean.Instructions.AbsInt
@@ -19,10 +20,12 @@ public import PTXLean.Instructions.Neg
 public import PTXLean.Instructions.MinInt
 public import PTXLean.Instructions.MaxInt
 public import PTXLean.Instructions.MinMaxFloat
+public import PTXLean.Instructions.MinFloat
 public import PTXLean.Instructions.MaxFloat
 public import PTXLean.Instructions.Popc
 public import PTXLean.Instructions.Clz
 public import PTXLean.Instructions.Bfe
+public import PTXLean.Instructions.Bfi
 public import PTXLean.Instructions.LogicShift
 public import PTXLean.Instructions.And
 public import PTXLean.Instructions.Or
@@ -34,7 +37,9 @@ public import PTXLean.Instructions.Shf
 public import PTXLean.Instructions.Shl
 public import PTXLean.Instructions.Shr
 public import PTXLean.Instructions.Cvt
+public import PTXLean.Instructions.Cvta
 public import PTXLean.Instructions.Szext
+public import PTXLean.Instructions.CopySign
 public import PTXLean.Instructions.Bar
 public import PTXLean.Instructions.Atom
 public import PTXLean.Instructions.CpAsync
@@ -45,6 +50,7 @@ public import PTXLean.Instructions.Discard
 public import PTXLean.Instructions.Stack
 public import PTXLean.Instructions.Activemask
 public import PTXLean.Instructions.AddFloat
+public import PTXLean.Instructions.Half
 public import PTXLean.Instructions.AddHalf
 public import PTXLean.Instructions.AddMixed
 public import PTXLean.Instructions.Ret
@@ -52,6 +58,7 @@ public import PTXLean.Instructions.Address
 public import PTXLean.Instructions.Ld
 public import PTXLean.Instructions.St
 public import PTXLean.Instructions.Bra
+public import PTXLean.Instructions.SetCompare
 public import PTXLean.Instructions.Setp
 public import PTXLean.Instructions.CompareSelect
 public import PTXLean.Instructions.Selp
@@ -62,10 +69,15 @@ public import PTXLean.Instructions.DivFloat
 public import PTXLean.Instructions.Rcp
 public import PTXLean.Instructions.AbsFloat
 public import PTXLean.Instructions.Sqrt
+public import PTXLean.Instructions.Testp
 public import PTXLean.Instructions.Rsqrt
+public import PTXLean.Instructions.Sin
+public import PTXLean.Instructions.Cos
 public import PTXLean.Instructions.NegFloat
 public import PTXLean.Instructions.Enclosure
+public import PTXLean.Instructions.Lg2
 public import PTXLean.Instructions.Ex2
+public import PTXLean.Instructions.Tanh
 public import PTXLean.Instructions.Mul
 public import PTXLean.Instructions.MulHalf
 public import PTXLean.Instructions.Shfl
@@ -86,13 +98,13 @@ Instruction definitions, written against the interface in `PTXLean.Core`. See
 `docs/design.md`, 8.3.
 
 * One file for each instruction or family of instructions: `Instructions/Mov.lean`,
-  `Add.lean`, `Sub.lean`, `MulInt.lean`, `MadInt.lean`, `DivInt.lean`, `RemInt.lean`, `AbsInt.lean`, `Neg.lean`, `MinInt.lean`, `MaxInt.lean`, `MaxFloat.lean`, `Popc.lean`, `Clz.lean`, `Bfe.lean`, `And.lean`, `Or.lean`, `Xor.lean`, `Not.lean`, `Cnot.lean`, `Lop3.lean`, `Shf.lean`, `Shl.lean`, `Shr.lean`, `Addc.lean`, `Subc.lean`, `Cvt.lean`, `Szext.lean`, `Atom.lean`, `CpAsync.lean`, `Mbarrier.lean`, `Fence.lean`, `Trap.lean`, `Discard.lean`, `Stack.lean`, `Activemask.lean`, `Bar.lean`, `AddFloat.lean`, `SubFloat.lean`, `AddHalf.lean`, `AddMixed.lean`, `Ld.lean`, `St.lean`, `Ret.lean`,
-  `Bra.lean`, `Setp.lean`, `Selp.lean`, `Call.lean`, `Fma.lean`, `DivFloat.lean`, `Rcp.lean`, `AbsFloat.lean`, `Sqrt.lean`, `Rsqrt.lean`, `Ex2.lean`, `NegFloat.lean`, `Mul.lean`, `MulHalf.lean`,
+  `Add.lean`, `Sub.lean`, `MulInt.lean`, `MadInt.lean`, `DivInt.lean`, `RemInt.lean`, `AbsInt.lean`, `Neg.lean`, `MinInt.lean`, `MaxInt.lean`, `MinFloat.lean`, `MaxFloat.lean`, `Popc.lean`, `Clz.lean`, `Bfe.lean`, `Bfi.lean`, `And.lean`, `Or.lean`, `Xor.lean`, `Not.lean`, `Cnot.lean`, `Lop3.lean`, `Shf.lean`, `Shl.lean`, `Shr.lean`, `Addc.lean`, `Subc.lean`, `Cvt.lean`, `Cvta.lean`, `Szext.lean`, `CopySign.lean`, `Atom.lean`, `CpAsync.lean`, `Mbarrier.lean`, `Fence.lean`, `Trap.lean`, `Discard.lean`, `Stack.lean`, `Activemask.lean`, `Bar.lean`, `AddFloat.lean`, `SubFloat.lean`, `AddHalf.lean`, `AddMixed.lean`, `Ld.lean`, `St.lean`, `Ret.lean`,
+  `Bra.lean`, `SetCompare.lean` (`set`), `Setp.lean`, `Selp.lean`, `Call.lean`, `Fma.lean`, `MadFloat.lean`, `DivFloat.lean`, `Rcp.lean`, `AbsFloat.lean`, `Sqrt.lean`, `Rsqrt.lean`, `Sin.lean`, `Cos.lean`, `Lg2.lean`, `Ex2.lean`, `Tanh.lean`, `NegFloat.lean`, `Testp.lean`, `Mul.lean`, `MulHalf.lean`,
   `Shfl.lean`, `Vote.lean`, `Mma.lean`, `MmaFloat.lean`. The header of each says which part of
   the instruction it defines and how it was checked. An instruction is one of the spec's:
   integer, floating-point, half-precision and mixed-precision `add` have one opcode and a
   file each, and so have integer, floating-point and half-precision `mul`, and integer and
-  floating-point `div` and `max`.
+  floating-point `div`, `min` and `max`.
 * `Instructions/Common.lean`: what the files share, and the parts each of them has.
 * `Instructions/Address.lean`: what the memory instructions share: the address operand
   and the qualifiers of an access.
@@ -102,7 +114,12 @@ Instruction definitions, written against the interface in `PTXLean.Core`. See
   multiply-add fusion.
 * `Instructions/Enclosure.lean`: an enclosure of the exponential, `2^a` and `e^x` for a
   rational argument, as two rationals computed in integer arithmetic (`ex2`, and `tanh` to
-  come); that it contains the real value is a proof owed to the library over the reals.
+  come), of `log2 a` (`lg2`), and of the sine and the cosine, in radians and in cycles
+  (`sin` and `cos`); that it contains the real value is a proof owed to the library
+  over the reals.
+* `Instructions/Half.lean`: what the half-precision instructions (9.7.4) share: their
+  types, the order of their modifiers, their operands, the refusals of a component of a
+  vector register as destination, and the values of a packed type element by element.
 * `Instructions/IntArith.lean`: what the integer arithmetic instructions (9.7.1) share:
   their types, the modes of `mul` and the part of a product each keeps, and the rule for
   their operands.

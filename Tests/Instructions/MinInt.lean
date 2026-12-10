@@ -397,25 +397,26 @@ example : verdict (ins "min" ["u32"] [sel "%v" 1, r "%f", r "%r"] (gd "%p"))
 -- minint-guard-relu-not-ptx
 example : verdict (ins "min" ["relu", "u32"] [sel "%v" 1, r "%r", r "%r"] (gd "%p"))
     = .invalid := by decide +kernel
--- minint-f32: the other instructions with the opcode: floating point (9.7.3.11), half precision (9.7.4.7). PART: no file defines them yet
+-- minint-f32: the other instructions with the opcode: floating point (9.7.3.11,
+-- `Instructions/MinFloat.lean`), half precision (9.7.4.7), which no file defines yet
 example : verdict (ins "min" ["f32"] [r "%f", r "%f", r "%f"])
-    = .undefined := by decide +kernel
--- minint-f64: PART
+    = .accepted := by decide +kernel
+-- minint-f64
 example : verdict (ins "min" ["f64"] [r "%fd", r "%fd", r "%fd"])
-    = .undefined := by decide +kernel
--- minint-nan-f32: PART
+    = .accepted := by decide +kernel
+-- minint-nan-f32
 example : verdict (ins "min" ["NaN", "f32"] [r "%f", r "%f", r "%f"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- minint-f16: PART
 example : verdict (ins "min" ["f16"] [r "%fh", r "%fh", r "%fh"])
     = .undefined := by decide +kernel
 -- minint-bf16x2: PART
 example : verdict (ins "min" ["bf16x2"] [r "%br", r "%br", r "%br"])
     = .undefined := by decide +kernel
--- minint-relu-f32: COARSE: not PTX, and not seen as that until a file defines the floating-point `min`
+-- minint-relu-f32: not PTX, for the decoder of floating-point `min`
 example : verdict (ins "min" ["relu", "f32"] [r "%f", r "%f", r "%f"])
-    = .undefined := by decide +kernel
--- minint-relu-f16x2: COARSE
+    = .invalid := by decide +kernel
+-- minint-relu-f16x2: COARSE: not PTX, and not seen as that until a file defines half-precision `min`
 example : verdict (ins "min" ["relu", "f16x2"] [r "%hx", r "%hx", r "%hx"])
     = .undefined := by decide +kernel
 
@@ -423,7 +424,7 @@ example : verdict (ins "min" ["relu", "f16x2"] [r "%hx", r "%hx", r "%hx"])
 
 A `min` that names an integer type, scalar or packed, or no floating-point type. One that
 names a floating-point type and no integer type is floating-point or half-precision `min`
-(9.7.3.11, 9.7.4.7), which no file defines yet. -/
+(9.7.3.11, `Instructions/MinFloat.lean`; 9.7.4.7, which no file defines yet). -/
 
 open PTX.Instructions in
 example : ([["u32"], ["relu", "s32"], ["s16x2", "relu"], ["u8x4"], ["b32"], [], ["relu"],
