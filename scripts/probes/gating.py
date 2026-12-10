@@ -4,7 +4,7 @@ the model say the same?
 
 The feature table of the instruction library (`PTXLean/Instructions/Features.lean`) says
 when each feature is there. This assembles one-instruction kernels under 18 versions and
-9 targets, 21708 cases, and compares whether `ptxas` takes each with what was recorded on
+9 targets, 22032 cases, and compares whether `ptxas` takes each with what was recorded on
 2026-12-02 (CUDA 13.2). With `--model` it also computes the check of the model
 (`Instructions.checkModule`) for every case and compares it with what `ptxas` answers
 now: they agree on all cases but those of `KNOWN`.
@@ -41,6 +41,8 @@ What the grid shows:
   `add.sat.u32` on `sm_120f` and `sm_120a` and not on `sm_120`;
 * `cvt.bf16.f32` from PTX 7.0 and `cvt.f32.bf16` from 7.1 on `sm_80`, the other conversions
   with `.bf16` and `cvt.ftz.f32.bf16` from 7.8 on `sm_90`;
+* `cvt.pack` from PTX 6.5 (its `sm_72`, and `sm_75` of the sub-byte types, are below the
+  targets here);
 * `cvta.param` from PTX 7.7, `cvta` with `::cta` and `::cluster` from 7.8, `::cluster` from
   `sm_90`, `cvta.to.param::entry` from 8.3;
 * `rcp.approx.ftz.f64`, which needs PTX 2.1 and `sm_20`, is taken wherever the version has
@@ -308,6 +310,10 @@ CASES = [
    'ins "mov" ["u32"] [.atom (.ident "%r"), .atom (.ident "%aggr_smem_size")]'),
   ('current-graph-exec', 'mov.u64 %d, %current_graph_exec;',
    'ins "mov" ["u64"] [.atom (.ident "%d"), .atom (.ident "%current_graph_exec")]'),
+  ('cvt-pack', 'cvt.pack.sat.s16.s32 %r, %s, %s;',
+   'ins "cvt" ["pack", "sat", "s16", "s32"] [.atom (.ident "%r"), .atom (.ident "%s"), .atom (.ident "%s")]'),
+  ('cvt-pack-u4', 'cvt.pack.sat.u4.s32.b32 %r, %s, %s, %br;',
+   'ins "cvt" ["pack", "sat", "u4", "s32", "b32"] [.atom (.ident "%r"), .atom (.ident "%s"), .atom (.ident "%s"), .atom (.ident "%br")]'),
   ('cvta-to-global', 'cvta.to.global.u64 %d, %d;',
    'ins "cvta" ["to", "global", "u64"] [.atom (.ident "%d"), .atom (.ident "%d")]'),
   ('cvta-const', 'cvta.const.u64 %d, %d;',
@@ -373,6 +379,8 @@ def ptxas(ver, sm, name, instr):
 EXPECTED = {
   'add': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
   'cvt': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'cvt-pack': ['000000000', '000000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'cvt-pack-u4': ['000000000', '000000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
   'szext': ['000000000', '000000000', '000000000', '000000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
   'bmsk': ['000000000', '000000000', '000000000', '000000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
   'bmsk-wrap': ['000000000', '000000000', '000000000', '000000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],

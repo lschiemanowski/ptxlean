@@ -6709,6 +6709,108 @@ probe cvt-f16x2-f32                            ok  'cvt.rn.f16x2.f32 %hx, %f, %f
 # PART: a form of the lines from the third on, left for a later unit
 probe cvt-e4m3x2-f32                           ok  'cvt.rn.satfinite.e4m3x2.f32 %bh, %f, %f;'
 
+## cvt.pack (9.7.10.25); examples in Tests/Instructions/CvtPack.lean
+
+probe cvtpack-u16                              ok  'cvt.pack.sat.u16.s32 %r, %s, %s;'
+probe cvtpack-s16                              ok  'cvt.pack.sat.s16.s32 %r, %s, %s;'
+probe cvtpack-u8                               ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %br;'
+probe cvtpack-s8                               ok  'cvt.pack.sat.s8.s32.b32 %r, %s, %s, %br;'
+probe cvtpack-u4                               ok  'cvt.pack.sat.u4.s32.b32 %r, %s, %s, %br;'
+probe cvtpack-s4                               ok  'cvt.pack.sat.s4.s32.b32 %r, %s, %s, %br;'
+probe cvtpack-u2                               ok  'cvt.pack.sat.u2.s32.b32 %r, %s, %s, %br;'
+probe cvtpack-s2                               ok  'cvt.pack.sat.s2.s32.b32 %r, %s, %s, %br;'
+probe cvtpack-example-s16                      ok  'cvt.pack.sat.s16.s32 %r, %r2, %r;'
+probe cvtpack-example-u8-zero                  ok  'cvt.pack.sat.u8.s32.b32 %r, %r2, %r, 0;'
+probe cvtpack-no-sat                           err 'cvt.pack.s16.s32 %r, %s, %s;'
+probe cvtpack-sat-first                        err 'cvt.sat.pack.s16.s32 %r, %s, %s;'
+probe cvtpack-sat-after-type                   ok  'cvt.pack.s16.sat.s32 %r, %s, %s;'   # STRICTER
+probe cvtpack-sat-twice                        ok  'cvt.pack.sat.sat.s16.s32 %r, %s, %s;'   # STRICTER
+probe cvtpack-pack-twice                       err 'cvt.pack.pack.sat.s16.s32 %r, %s, %s;'
+probe cvtpack-types-swapped                    err 'cvt.pack.sat.s32.s16 %r, %s, %s;'
+probe cvtpack-u32                              err 'cvt.pack.sat.u32.s32 %r, %s, %s;'
+probe cvtpack-b16                              err 'cvt.pack.sat.b16.s32 %r, %s, %s;'
+probe cvtpack-s32-u32                          err 'cvt.pack.sat.s16.u32 %r, %r, %r;'
+probe cvtpack-f16                              err 'cvt.pack.sat.f16.s32 %r, %s, %s;'
+probe cvtpack-s16-ctype                        err 'cvt.pack.sat.s16.s32.b32 %r, %s, %s, %br;'
+probe cvtpack-u8-no-ctype                      err 'cvt.pack.sat.u8.s32 %r, %s, %s, %br;'
+probe cvtpack-u8-ctype-u32                     err 'cvt.pack.sat.u8.s32.u32 %r, %s, %s, %br;'
+probe cvtpack-u8-ctype-twice                   err 'cvt.pack.sat.u8.s32.b32.b32 %r, %s, %s, %br;'
+probe cvtpack-u8-types-swapped                 err 'cvt.pack.sat.u8.b32.s32 %r, %s, %s, %br;'
+probe cvtpack-no-type                          err 'cvt.pack.sat %r, %s, %s;'
+probe cvtpack-rounding                         err 'cvt.pack.rn.sat.s16.s32 %r, %s, %s;'
+probe cvtpack-ftz                              err 'cvt.pack.sat.ftz.s16.s32 %r, %s, %s;'
+probe cvtpack-relu                             err 'cvt.pack.sat.relu.s16.s32 %r, %s, %s;'
+probe cvtpack-s16-four-operands                err 'cvt.pack.sat.s16.s32 %r, %s, %s, %br;'
+probe cvtpack-u8-three-operands                err 'cvt.pack.sat.u8.s32.b32 %r, %s, %s;'
+probe cvtpack-two-operands                     err 'cvt.pack.sat.s16.s32 %r, %s;'
+probe cvtpack-registers-u32                    ok  'cvt.pack.sat.s16.s32 %r, %r, %r2;'
+probe cvtpack-registers-b32                    ok  'cvt.pack.sat.s16.s32 %br, %br, %br;'
+probe cvtpack-destination-s32                  ok  'cvt.pack.sat.u8.s32.b32 %s, %s, %s, %br;'
+# DEVICE: a destination of more than 32 bits is not zero-extended where its old value is live (docs/deviations.md, D37)
+probe cvtpack-destination-64                   ok  'cvt.pack.sat.s16.s32 %d, %s, %s;'
+# DEVICE: a destination of more than 32 bits is not zero-extended where its old value is live (docs/deviations.md, D37)
+probe cvtpack-destination-b64                  ok  'cvt.pack.sat.u4.s32.b32 %bd, %s, %s, %br;'
+# DEVICE: a destination of more than 32 bits is not zero-extended where its old value is live (docs/deviations.md, D37)
+probe cvtpack-destination-b128                 ok  'cvt.pack.sat.s8.s32.b32 %q, %s, %s, %br;'
+probe cvtpack-destination-16                   err 'cvt.pack.sat.s16.s32 %h, %s, %s;'
+probe cvtpack-destination-b16                  err 'cvt.pack.sat.s16.s32 %bh, %s, %s;'
+probe cvtpack-destination-f32                  err 'cvt.pack.sat.s16.s32 %f, %s, %s;'
+probe cvtpack-destination-f64                  err 'cvt.pack.sat.s16.s32 %fd, %s, %s;'
+probe cvtpack-destination-half-pair            ok  'cvt.pack.sat.s16.s32 %hx, %s, %s;'   # STRICTER
+probe cvtpack-destination-pred                 err 'cvt.pack.sat.s16.s32 %p, %s, %s;'
+probe cvtpack-destination-bucket               err 'cvt.pack.sat.s16.s32 _, %s, %s;'
+probe cvtpack-destination-constant             err 'cvt.pack.sat.s16.s32 1, %s, %s;'
+probe cvtpack-destination-component            ok  'cvt.pack.sat.s16.s32 %v.y, %s, %s;'
+probe cvtpack-destination-vector               err 'cvt.pack.sat.s16.s32 %v, %s, %s;'
+probe cvtpack-source-64                        ok  'cvt.pack.sat.s16.s32 %r, %d, %bd;'
+# DEVICE: a .b128 register as a is read shifted (docs/deviations.md, D38)
+probe cvtpack-source-b128                      ok  'cvt.pack.sat.s16.s32 %r, %q, %s;'
+probe cvtpack-source-b128-b                    ok  'cvt.pack.sat.s16.s32 %r, %s, %q;'
+# DEVICE: a .b128 register as b of a form with c is read shifted (docs/deviations.md, D38)
+probe cvtpack-u8-source-b128-b                 ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %q, %br;'
+probe cvtpack-source-16                        err 'cvt.pack.sat.s16.s32 %r, %h, %s;'
+probe cvtpack-source-8                         err 'cvt.pack.sat.s16.s32 %r, %s, %b;'
+probe cvtpack-source-f32                       err 'cvt.pack.sat.s16.s32 %r, %f, %s;'
+probe cvtpack-source-half-pair                 ok  'cvt.pack.sat.s16.s32 %r, %hx, %s;'   # STRICTER
+probe cvtpack-source-pred                      err 'cvt.pack.sat.s16.s32 %r, %p, %s;'
+probe cvtpack-source-components                ok  'cvt.pack.sat.s8.s32.b32 %r, %v.x, %v.w, %v.z;'
+probe cvtpack-source-vector                    err 'cvt.pack.sat.s16.s32 %r, %v, %s;'
+probe cvtpack-source-constants                 ok  'cvt.pack.sat.s16.s32 %r, 5, -7;'
+probe cvtpack-source-constant-33               ok  'cvt.pack.sat.s16.s32 %r, 0x1ffffffff, %s;'
+probe cvtpack-source-float-constant            err 'cvt.pack.sat.s16.s32 %r, 0f3F800000, %s;'
+probe cvtpack-source-decimal                   err 'cvt.pack.sat.s16.s32 %r, 1.5, %s;'
+probe cvtpack-source-sreg                      err 'cvt.pack.sat.s16.s32 %r, %tid.x, %s;'
+probe cvtpack-source-sreg-c                    err 'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %laneid;'
+probe cvtpack-source-variable                  err 'cvt.pack.sat.s16.s32 %r, g, %s;'
+probe cvtpack-source-variable-offset           ok  'cvt.pack.sat.s16.s32 %r, g+4, %s;'   # STRICTER
+probe cvtpack-source-function                  ok  'cvt.pack.sat.s16.s32 %r, %s, inc;'   # STRICTER
+probe cvtpack-source-kernel                    ok  'cvt.pack.sat.s16.s32 %r, k, %s;'   # STRICTER
+probe cvtpack-pred-modifier                    ok  'cvt.pack.sat.u16.pred.s32 %r, %s, %s;'   # STRICTER
+probe cvtpack-source-not                       err 'cvt.pack.sat.s16.s32 %r, !%p, %s;'
+probe cvtpack-c-u32                            ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %r;'
+probe cvtpack-c-s32                            ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %s;'
+probe cvtpack-c-f32                            ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %f;'
+probe cvtpack-c-64                             ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %d;'
+probe cvtpack-c-f64                            ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %fd;'
+probe cvtpack-c-half-pair                      ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %hx;'
+probe cvtpack-c-b128                           ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %q;'
+probe cvtpack-c-16                             err 'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %h;'
+probe cvtpack-c-pred                           err 'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %p;'
+probe cvtpack-c-component                      ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %vf.y;'
+probe cvtpack-c-constant                       ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, 0xffffffff;'
+probe cvtpack-c-constant-negative              ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, -1;'
+probe cvtpack-c-constant-33                    ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, 0x1ffffffff;'
+probe cvtpack-c-float-constant                 ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, 0f3F800000;'
+probe cvtpack-c-decimal                        err 'cvt.pack.sat.u8.s32.b32 %r, %s, %s, 1.5;'
+probe cvtpack-c-double-constant                err 'cvt.pack.sat.u8.s32.b32 %r, %s, %s, 0d3FF0000000000000;'
+probe cvtpack-c-variable-offset                ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, g+4;'   # STRICTER
+probe cvtpack-u8-sat-last                      ok  'cvt.pack.u8.s32.b32.sat %r, %s, %s, %br;'   # STRICTER
+probe cvtpack-sat-before-pack-u4               err 'cvt.sat.pack.u4.s32.b32 %r, %s, %s, %br;'
+probe cvtpack-guard                            ok  '@%p cvt.pack.sat.s16.s32 %r, %s, %s;'
+probe cvtpack-guard-negated                    ok  '@!%p cvt.pack.sat.u2.s32.b32 %r, %s, %s, %br;'
+# DEVICE: a guarded write to a component of a vector register (docs/deviations.md, D1)
+probe cvtpack-guard-component                  ok  '@%p cvt.pack.sat.s16.s32 %v.y, %s, %s;'
+
 ## cp.async, commit_group, wait_group, wait_all (9.7.10.28.3); examples in Tests/Instructions/CpAsync.lean
 
 probe cp-async-ca-4                            ok  'cp.async.ca.shared.global [s], [g], 4;'
@@ -8669,6 +8771,74 @@ probe madint-guard-wide-component            ok  '@!%p mad.wide.u32 %vd.y, %r, %
 probe madint-guard-sat-component             ok  '@%p mad.hi.sat.s32 %vb.y, %s, %s, %s;'
 # the operands are checked before the guard
 probe madint-guard-not-ptx                   err '@%p mad.lo.u32 %v.y, %r, %r, %f;'
+
+## clmad (9.7.1.5): from PTX 9.3, which this ptxas does not know; examples in Tests/Instructions/Clmad.lean
+# ptxas of CUDA 13.2 takes .version 9.2 at most and refuses every case ("Not a name of any known
+# instruction: 'clmad.lo'"). NEWER on a case: the decoder accepts it and names the feature clmad,
+# which the feature table gives PTX 9.3 and sm_80; on the others the decoder says invalid.
+# NEWER: a module of the version and the target of the section (probev, with the register
+# declared in the statement): this ptxas refuses the version ("Unsupported .version 9.3; current
+# version is '9.2'"), the decoder accepts the instruction and the feature table its version and
+# target (Tests/Instructions/Clmad.lean, clmadOn and the stepped kernel). A ptxas that knows
+# PTX 9.3 makes this case fail, and the unit can then be checked against it.
+probev clmad-version-9-3                    err 9.3 sm_80 '.reg .u64 %d; clmad.lo.u64 %d, 1, 1, 0;'
+# Modes and types
+# NEWER
+probe clmad-lo                               err 'clmad.lo.u64 %d, %d, %d, %d;'
+# NEWER
+probe clmad-hi                               err 'clmad.hi.u64 %d, %d, %d, %d;'
+probe clmad-no-mode                          err 'clmad.u64 %d, %d, %d, %d;'
+probe clmad-no-type                          err 'clmad.lo %d, %d, %d, %d;'
+probe clmad-nothing                          err 'clmad %d, %d, %d, %d;'
+probe clmad-type-first                       err 'clmad.u64.lo %d, %d, %d, %d;'
+probe clmad-wide                             err 'clmad.wide.u64 %d, %d, %d, %d;'
+probe clmad-two-modes                        err 'clmad.hi.lo.u64 %d, %d, %d, %d;'
+probe clmad-mode-twice                       err 'clmad.lo.lo.u64 %d, %d, %d, %d;'
+probe clmad-type-twice                       err 'clmad.lo.u64.u64 %d, %d, %d, %d;'
+probe clmad-b64                              err 'clmad.lo.b64 %bd, %bd, %bd, %bd;'
+probe clmad-s64                              err 'clmad.lo.s64 %d, %d, %d, %d;'
+probe clmad-u32                              err 'clmad.lo.u32 %r, %r, %r, %r;'
+probe clmad-u128                             err 'clmad.lo.b128 %q, %q, %q, %q;'
+probe clmad-sat                              err 'clmad.lo.sat.u64 %d, %d, %d, %d;'
+probe clmad-cc                               err 'clmad.lo.cc.u64 %d, %d, %d, %d;'
+probe clmad-rn                               err 'clmad.rn.u64 %d, %d, %d, %d;'
+# Operands
+# NEWER
+probe clmad-b64-registers                    err 'clmad.lo.u64 %bd, %bd, %d, %bd;'
+# NEWER
+probe clmad-constants                        err 'clmad.hi.u64 %d, 5, -1, 0xffffffffffffffff;'
+# NEWER
+probe clmad-components                       err 'clmad.lo.u64 %vd.x, %vd.y, %d, %vd.x;'
+probe clmad-u32-source                       err 'clmad.lo.u64 %d, %r, %d, %d;'
+probe clmad-u32-addend                       err 'clmad.lo.u64 %d, %d, %d, %r;'
+probe clmad-u32-destination                  err 'clmad.hi.u64 %r, %d, %d, %d;'
+probe clmad-double-source                    err 'clmad.lo.u64 %d, %d, %fd, %d;'
+probe clmad-double-destination               err 'clmad.lo.u64 %fd, %d, %d, %d;'
+probe clmad-b128-source                      err 'clmad.lo.u64 %d, %q, %d, %d;'
+probe clmad-predicate                        err 'clmad.lo.u64 %d, %d, %d, %p;'
+probe clmad-not-predicate                    err 'clmad.lo.u64 %d, %d, %d, !%p;'
+probe clmad-double-constant                  err 'clmad.lo.u64 %d, %d, %d, 1.5;'
+probe clmad-constant-destination             err 'clmad.lo.u64 1, %d, %d, %d;'
+probe clmad-bucket                           err 'clmad.lo.u64 _, %d, %d, %d;'
+probe clmad-special-register                 err 'clmad.lo.u64 %d, %d, %d, %laneid;'
+probe clmad-address-operand                  err 'clmad.lo.u64 %d, %d, %d, [%d];'
+probe clmad-vector-operand                   err 'clmad.lo.u64 %d, %d, %d, {%d, %bd};'
+probe clmad-vector-register                  err 'clmad.lo.u64 %d, %vd, %d, %d;'
+probe clmad-three-operands                   err 'clmad.lo.u64 %d, %d, %d;'
+probe clmad-five-operands                    err 'clmad.lo.u64 %d, %d, %d, %d, %d;'
+# Guards
+# NEWER
+probe clmad-guard                            err '@%p clmad.lo.u64 %d, %d, %d, %d;'
+# NEWER
+probe clmad-guard-negated                    err '@!%p clmad.hi.u64 %d, %d, %d, %d;'
+# NEWER
+probe clmad-guard-component-source           err '@%p clmad.hi.u64 %d, %vd.y, %d, %d;'
+# NEWER; under a guard a component is not defined (D1)
+probe clmad-guard-component                  err '@%p clmad.lo.u64 %vd.y, %d, %d, %d;'
+# NEWER; D1, the first component with the others
+probe clmad-guard-first-component            err '@!%p clmad.hi.u64 %vd.x, %d, %d, %d;'
+# the operands are checked before the guard
+probe clmad-guard-not-ptx                    err '@%p clmad.lo.u64 %vd.y, %r, %d, %d;'
 
 ## mul24 (9.7.1.6); examples in Tests/Instructions/Mul24.lean
 # Modes and types
@@ -12375,6 +12545,69 @@ probe bmsk-guard-first-component               ok  '@!%p bmsk.wrap.b32 %w.x, %r,
 # the operands are checked before the guard
 probe bmsk-guard-not-ptx                       err '@%p bmsk.clamp.b32 %v.y, %f, %r;'
 probe bmsk-guard-no-mode                       err '@%p bmsk.b32 %v.y, %r, %r;'
+
+## dp4a (9.7.1.24); examples in Tests/Instructions/Dp4a.lean
+
+probe dp4a-u32-u32                           ok  'dp4a.u32.u32 %r, %r, %r2, %r;'
+probe dp4a-u32-s32                           ok  'dp4a.u32.s32 %s, %r, %s, %s;'
+probe dp4a-s32-u32                           ok  'dp4a.s32.u32 %s, %s, %r, %s;'
+probe dp4a-s32-s32                           ok  'dp4a.s32.s32 %s, %s, %s, %s;'
+probe dp4a-one-type                          err 'dp4a.u32 %r, %r, %r2, %r;'
+probe dp4a-no-type                           err 'dp4a %r, %r, %r2, %r;'
+probe dp4a-three-types                       err 'dp4a.u32.u32.u32 %r, %r, %r2, %r;'
+probe dp4a-b32                               err 'dp4a.b32.b32 %br, %br, %br, %br;'
+probe dp4a-b32-second                        err 'dp4a.u32.b32 %r, %r, %br, %r;'
+probe dp4a-u16                               err 'dp4a.u16.u16 %r, %r, %r2, %r;'
+probe dp4a-u8                                err 'dp4a.u8.u8 %r, %r, %r2, %r;'
+probe dp4a-s64                               err 'dp4a.s64.s64 %d, %d, %d, %d;'
+probe dp4a-f32                               err 'dp4a.f32.f32 %f, %f, %f, %f;'
+probe dp4a-sat                               err 'dp4a.u32.u32.sat %r, %r, %r2, %r;'
+probe dp4a-sat-first                         err 'dp4a.sat.s32.s32 %s, %s, %s, %s;'
+probe dp4a-lo                                err 'dp4a.lo.u32.u32 %r, %r, %r2, %r;'
+# Operands: registers of 32 bits of an integer or bit-size type (5.2.1), components of
+# vector registers of such a type, and integer constants, in every place, whatever the types
+probe dp4a-bits-registers                    ok  'dp4a.u32.u32 %br, %br, %br, %br;'
+probe dp4a-signed-registers                  ok  'dp4a.u32.u32 %s, %s, %s, %s;'
+probe dp4a-unsigned-registers                ok  'dp4a.s32.s32 %r, %r, %r, %r;'
+probe dp4a-mixed-registers                   ok  'dp4a.u32.s32 %r, %br, %s, %r;'
+probe dp4a-wide-destination                  err 'dp4a.u32.u32 %d, %r, %r2, %r;'
+probe dp4a-wide-a                            err 'dp4a.u32.u32 %r, %d, %r2, %r;'
+probe dp4a-wide-c                            err 'dp4a.s32.s32 %s, %s, %s, %bd;'
+probe dp4a-narrow-source                     err 'dp4a.u32.u32 %r, %h, %r2, %r;'
+probe dp4a-narrow-signed                     err 'dp4a.s32.s32 %s, %s, %sh, %s;'
+probe dp4a-float-register                    err 'dp4a.u32.u32 %r, %r, %f, %r;'
+probe dp4a-float-destination                 err 'dp4a.u32.u32 %f, %r, %r2, %r;'
+probe dp4a-float-c                           err 'dp4a.u32.u32 %r, %r, %r2, %f;'
+probe dp4a-predicate-source                  err 'dp4a.u32.u32 %r, %p, %r2, %r;'
+probe dp4a-half-pair-register                ok  'dp4a.u32.u32 %r, %hx, %r2, %r;'   # STRICTER
+probe dp4a-constants                         ok  'dp4a.u32.u32 %r, 1, 2, 3;'
+probe dp4a-negative-constants                ok  'dp4a.s32.s32 %s, -1, -128, -5;'
+probe dp4a-negative-c-u32                    ok  'dp4a.u32.u32 %r, %r, %r2, -1;'
+probe dp4a-constant-beyond-32                ok  'dp4a.u32.s32 %r, 8589934591, %r2, %r;'
+probe dp4a-warp-size                         ok  'dp4a.u32.u32 %r, %r, %r2, WARP_SZ;'
+probe dp4a-float-constant                    err 'dp4a.u32.u32 %r, 1.5, %r2, %r;'
+probe dp4a-single-constant                   err 'dp4a.u32.u32 %r, %r, %r2, 0f3F800000;'
+probe dp4a-component-operands                ok  'dp4a.u32.u32 %v.x, %v.y, %v.z, %v.w;'
+probe dp4a-component-v2                      ok  'dp4a.s32.u32 %w.x, %w.y, %r, %vb.x;'
+probe dp4a-component-wide                    err 'dp4a.u32.u32 %vd.x, %r, %r2, %r;'
+probe dp4a-bucket                            err 'dp4a.u32.u32 _, %r, %r2, %r;'
+probe dp4a-special-register                  err 'dp4a.u32.u32 %r, %r, %r2, %laneid;'
+probe dp4a-not-predicate                     err 'dp4a.u32.u32 %r, !%p, %r2, %r;'
+probe dp4a-three-operands                    err 'dp4a.u32.u32 %r, %r, %r2;'
+probe dp4a-five-operands                     err 'dp4a.u32.u32 %r, %r, %r2, %r, %r;'
+probe dp4a-vector-register                   err 'dp4a.u32.u32 %r, %w, %r2, %r;'
+probe dp4a-address-operand                   err 'dp4a.u32.u32 %r, [%r], %r2, %r;'
+probe dp4a-variable                          err 'dp4a.u32.u32 %r, %r, %r2, g;'
+probe dp4a-variable-offset                   ok  'dp4a.u32.u32 %r, %r, %r2, g+4;'   # STRICTER
+probe dp4a-function                          ok  'dp4a.u32.u32 %r, %r, inc, %r;'   # STRICTER
+probe dp4a-kernel                            ok  'dp4a.u32.u32 %r, k, %r2, %r;'   # STRICTER
+# Guards, and writes to a component of a vector register
+probe dp4a-guard                             ok  '@%p dp4a.u32.u32 %r, %r, 3, %r;'
+probe dp4a-guard-negated                     ok  '@!%p dp4a.s32.s32 %s, %s, %s, %s;'
+probe dp4a-guard-component-source            ok  '@%p dp4a.u32.s32 %r, %v.y, %r, %vb.x;'
+probe dp4a-guard-component                   ok  '@%p dp4a.u32.u32 %w.y, %r, %r2, %r;'   # DEVICE: D1
+probe dp4a-guard-first-component             ok  '@!%p dp4a.s32.u32 %w.x, %s, %r, %s;'   # DEVICE: D1
+probe dp4a-guard-not-ptx                     err '@%p dp4a.u32.u32 %w.y, %f, %r2, %r;'
 
 ## selp (9.7.7.3); examples in Tests/Instructions/Selp.lean
 

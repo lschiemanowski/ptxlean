@@ -1,0 +1,36 @@
+# `cvt.pack` (9.7.10.25), of the conversions (9.7.10). A file of its own; its line of the
+# decoder claims every `cvt` with `.pack` and stands before the other lines of `cvt`
+# (PTXLean/Instructions/Set.lean). It shares nothing with `cvt` (9.7.10.24) and changes
+# nothing there.
+definition = PTXLean/Instructions/CvtPack.lean
+tests      = Tests/Instructions/CvtPack.lean Tests/Instructions/CvtPackVectors.lean
+probes     = scripts/probes/cvt-pack.py
+vectors    = scripts/probes/cvt-pack-vectors.py
+# The instruction, and then each kind of form the header of CvtPack.lean says the random
+# programs have: each of the eight types, a guard, a component of the vector register as
+# destination and as a source, a 64-bit register as `a` or `b`, a `.b128` register as `c`
+# and as `b` of `.u16` and `.s16` (none as destination, as `a` or as `b` with `c`: D37,
+# D38), a constant as `a`, as `b` and as `c`, an
+# `.f32` or `.f64` register as `c`, and a
+# second `cvt.pack` whose `c` is the result of the first (any register as `c`).
+fuzz = ^\s*(@!?\S+ )?cvt\.pack\.sat\.
+fuzz = ^\s*(@!?\S+ )?cvt\.pack\.sat\.u16\.s32 
+fuzz = ^\s*(@!?\S+ )?cvt\.pack\.sat\.s16\.s32 
+fuzz = ^\s*(@!?\S+ )?cvt\.pack\.sat\.u8\.s32\.b32 
+fuzz = ^\s*(@!?\S+ )?cvt\.pack\.sat\.s8\.s32\.b32 
+fuzz = ^\s*(@!?\S+ )?cvt\.pack\.sat\.u4\.s32\.b32 
+fuzz = ^\s*(@!?\S+ )?cvt\.pack\.sat\.s4\.s32\.b32 
+fuzz = ^\s*(@!?\S+ )?cvt\.pack\.sat\.u2\.s32\.b32 
+fuzz = ^\s*(@!?\S+ )?cvt\.pack\.sat\.s2\.s32\.b32 
+fuzz = ^\s*@!?\S+ cvt\.pack\.
+fuzz = ^\s*cvt\.pack\.\S+ %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?cvt\.pack\.\S+ %\S+, (\S+, )?%v\.[xyzw][,;]
+fuzz = ^\s*(@!?\S+ )?cvt\.pack\.\S+\.b32 %\S+, \S+, \S+, %b128[ab];
+fuzz = ^\s*(@!?\S+ )?cvt\.pack\.sat\.[us]16\.s32 %\S+, \S+, %b128[ab];
+fuzz = ^\s*(@!?\S+ )?cvt\.pack\.\S+ %\S+, (\S+, )?%[usb]64[ab][,;]
+fuzz = ^\s*(@!?\S+ )?cvt\.pack\.\S+ %\S+, [-0-9(]
+fuzz = ^\s*(@!?\S+ )?cvt\.pack\.\S+ %\S+, \S+, [-0-9(]
+fuzz = ^\s*(@!?\S+ )?cvt\.pack\.\S+\.b32 %\S+, \S+, \S+, [-0-9(]
+fuzz = ^\s*(@!?\S+ )?cvt\.pack\.\S+\.b32 %\S+, \S+, \S+, %f(32|64)[ab];
+focus      = cvtPack
+device     = yes

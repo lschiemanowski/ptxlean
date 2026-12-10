@@ -503,6 +503,32 @@ def genSad (pool : Pool) : Gen Stmt := do
   let c ← if ← chance 1 6 then pure dst.atom else operand
   return ins "sad" [typeName t] [dst.atom, a, b, c] (← genGuard pool dst)
 
+/-- `dp4a` (9.7.1.24): the four forms, `.atype` and `.btype` each `.u32` or `.s32`. The
+destination and the sources are registers of any integer or bit-size type of 32 bits, which
+go with both types (5.2.1), components of the vector register among them. A source is one
+time in three a constant: one time in two a pattern of bytes at the edges of `.u32` and
+`.s32` bytes (0x7f, 0x80, 0xff in every lane, one byte set, a negative one), else any
+integer, of which the instruction reads the low 32 bits. One time in six `b` is `a`, and one
+time in six `c` is the destination. Every value of a source is defined, so nothing is made
+of the register before. -/
+def genDp4a (pool : Pool) : Gen Stmt := do
+  let ta ← pick Instructions.DotProduct.types
+  let tb ← pick Instructions.DotProduct.types
+  let fits := pool.places.filter fun p => u32.accepts p.type
+  let constant : Gen Atom := do
+    if ← chance 1 2 then
+      let k : Int ← pick [0, 1, 0x7f, 0x80, 0xff, 0x80808080, 0x7f7f7f7f, 0xffffffff,
+        0x807f01ff, 0x01020304, -1, -128, -0x7f7f7f80]
+      return .imm (if k < 0 then .un .neg (.int k.natAbs) else .int k.toNat)
+    else return .imm (← genInt)
+  let operand : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick fits else constant
+  let dst ← pick fits
+  let a ← operand
+  let b ← if ← chance 1 6 then pure a else operand
+  let c ← if ← chance 1 6 then pure dst.atom else operand
+  return ins "dp4a" [typeName ta, typeName tb] [dst.atom, a, b, c] (← genGuard pool dst)
+
 /-- The low bits of a constant an instruction of type `t` reads, as the core reads it. -/
 def constBits (t : DataType) (e : ConstExpr) : Option Nat :=
   (e.eval.bind (·.toBits? t)).map (·.toNat)
@@ -1468,6 +1494,53 @@ def genCvtFloat (pool : Pool) : Gen Stmt := do
 /-- `cvt`: between two integer types, or with a floating-point type, as often. -/
 def genCvt (pool : Pool) : Gen Stmt := do
   if ← chance 1 2 then genCvtInt pool else genCvtFloat pool
+
+/-- `cvt.pack` (9.7.10.25): the eight forms, `.u16` and `.s16` with three operands and the
+types of fewer than 16 bits with `c`. The destination is a register of a 32-bit integer or
+bit-size type, the components of the vector register among them (not a wider one, D37);
+`a` and `b` are registers of the integer and bit-size types of 32 and 64 bits (not `.b128`,
+D38; as `b` of `.u16` and `.s16` one time in six), of which the low 32 bits are read, or one time in three a constant: an edge of a
+type or any integer (cut to 32 bits), or a small number around the limits of the types,
+negated at times; `c` is a register of 32 bits or more of any type, `.f32`, `.f64` and `.b128` among
+them, or a constant. One time in three a second `cvt.pack` follows that packs into its `c`
+the result of the first, as the example of the section does. -/
+def genCvtPack (pool : Pool) : Gen (List Stmt) := do
+  let types := Instructions.CvtPack.halfTypes ++ Instructions.CvtPack.narrowTypes
+  -- A destination of more than 32 bits is not extended where its old value is live (D37),
+  -- and a `.b128` register as `a` or `b` is read shifted (D38).
+  let dsts := pool.places.filter fun p =>
+    Instructions.CvtPack.dType.acceptsWide p.type && p.type.width == 32
+  let srcs := pool.places.filter fun p =>
+    Instructions.CvtPack.abType.acceptsWide p.type && p.type.width ≤ 64
+  let cs := pool.places.filter fun p => Instructions.CvtPack.cType.acceptsWide p.type
+  -- As `b` of `.u16` and `.s16`, where no operand follows it, a `.b128` register is read
+  -- as the section says.
+  let wideBs := pool.places.filter fun p => p.type.width == 128
+  let small : Gen ConstExpr := do
+    let k ← rand 70000
+    let n ← if ← chance 1 2 then rand 300 else pure k
+    if ← chance 1 2 then return .un .neg (.int n) else return .int n
+  let src : Gen Atom := do
+    let k ← rand 6
+    if k < 4 then (·.atom) <$> pick srcs
+    else if k < 5 then .imm <$> genInt else .imm <$> small
+  let one (c : Option Atom) : Gen (Place × Stmt) := do
+    let t ← pick types
+    let half := Instructions.CvtPack.halfTypes.contains t
+    let dst ← pick dsts
+    let a ← src
+    let b ← if half && !wideBs.isEmpty && (← chance 1 6) then (·.atom) <$> pick wideBs else src
+    let z ← match c with
+      | some c => pure c
+      | none => if ← chance 2 3 then (·.atom) <$> pick cs else .imm <$> genInt
+    let mods := ["pack", "sat", typeName t, "s32"] ++ (if half then [] else ["b32"])
+    let ops := [dst.atom, a, b] ++ (if half then [] else [z])
+    return (dst, ins "cvt" mods ops (← genGuard pool dst))
+  let (dst, first) ← one none
+  if ← chance 1 3 then
+    let (_, second) ← one (some dst.atom)
+    return [first, second]
+  else return [first]
 
 /-- `szext`: both modes and both types; the number of bits from a register, or a constant
 that is often near 0, 32 or beyond. -/
@@ -2934,6 +3007,7 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("addHalf", 1, genAddHalf), ("mulHalf", 1, genMulHalf),
     ("mulAddHalf", 1, genMulAddHalf), ("mulCancelHalf", 1, genMulCancelHalf),
     ("cvt", 2, one genCvt),
+    ("cvtPack", 2, genCvtPack),
     ("szext", 2, one genSzext),
     ("sub", 2, one genSub),
     ("and", 2, one genAnd),
@@ -2998,7 +3072,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("isspacep", 2, genIsspacep),
     ("tanhHalf", 2, genTanhHalf),
     ("ex2Half", 2, genEx2Half),
-    ("fns", 2, genFns) ]
+    ("fns", 2, genFns),
+    ("dp4a", 2, one genDp4a) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the

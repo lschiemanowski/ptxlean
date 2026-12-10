@@ -262,6 +262,9 @@ theorem calm_mulInt : ∀ f, Calm (MulInt.exec f) := by
 theorem calm_madInt : ∀ f, Calm (MadInt.exec f) := by
   intro f; unfold MadInt.exec; calm
 
+theorem calm_clmad : ∀ f, Calm (Clmad.exec f) := by
+  intro f; unfold Clmad.exec; calm
+
 theorem calm_mul24 : ∀ f, Calm (Mul24.exec f) := by
   intro f; unfold Mul24.exec; calm
 
@@ -375,11 +378,17 @@ theorem calm_cvta : ∀ f, Calm (Cvta.exec f) := by
 theorem calm_cvtFloat : ∀ f, Calm (Cvt.execFloat f) := by
   intro f; unfold Cvt.execFloat; calm
 
+theorem calm_cvtPack : ∀ f, Calm (CvtPack.exec f) := by
+  intro f; unfold CvtPack.exec; calm
+
 theorem calm_szext : ∀ f, Calm (Szext.exec f) := by
   intro f; unfold Szext.exec; calm
 
 theorem calm_bmsk : ∀ f, Calm (Bmsk.exec f) := by
   intro f; unfold Bmsk.exec; calm
+
+theorem calm_dp4a : ∀ f, Calm (Dp4a.exec f) := by
+  intro f; unfold Dp4a.exec; calm
 
 theorem calm_cp : ∀ f, Calm (CpAsync.exec f) := by
   intro f; unfold CpAsync.exec; calm
@@ -620,6 +629,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .sub f => .of_calm (calm_sub f)
   | .mulInt f => .of_calm (calm_mulInt f)
   | .madInt f => .of_calm (calm_madInt f)
+  | .clmad f => .of_calm (calm_clmad f)
   | .madFloat f => .of_calm (calm_madFloat f)
   | .mul24 f => .of_calm (calm_mul24 f)
   | .mad24 f => .of_calm (calm_mad24 f)
@@ -647,8 +657,10 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .isspacep f => .of_calm (calm_isspacep f)
   | .cvta f => .of_calm (calm_cvta f)
   | .cvtFloat f => .of_calm (calm_cvtFloat f)
+  | .cvtPack f => .of_calm (calm_cvtPack f)
   | .szext f => .of_calm (calm_szext f)
   | .bmsk f => .of_calm (calm_bmsk f)
+  | .dp4a f => .of_calm (calm_dp4a f)
   | .copysign f => .of_calm (calm_copysign f)
   | .cp f => .of_calm (calm_cp f)
   | .mbar f => .of_calm (calm_mbar f)

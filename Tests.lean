@@ -29,6 +29,7 @@ import Tests.Instructions.MulInt
 import Tests.Instructions.MulIntVectors
 import Tests.Instructions.MadInt
 import Tests.Instructions.MadIntVectors
+import Tests.Instructions.Clmad
 import Tests.Instructions.Mul24
 import Tests.Instructions.Mul24Vectors
 import Tests.Instructions.Mad24
@@ -92,6 +93,8 @@ import Tests.Instructions.ShrVectors
 import Tests.Instructions.Cvt
 import Tests.Instructions.Cvta
 import Tests.Instructions.Isspacep
+import Tests.Instructions.CvtPack
+import Tests.Instructions.CvtPackVectors
 import Tests.Instructions.CvtToIntVectors
 import Tests.Instructions.CvtFromIntVectors
 import Tests.Instructions.CvtFloatVectors
@@ -106,6 +109,8 @@ import Tests.Instructions.Stack
 import Tests.Instructions.Szext
 import Tests.Instructions.Bmsk
 import Tests.Instructions.BmskVectors
+import Tests.Instructions.Dp4a
+import Tests.Instructions.Dp4aVectors
 import Tests.Instructions.CopySign
 import Tests.Instructions.CopySignVectors
 import Tests.Instructions.Vote

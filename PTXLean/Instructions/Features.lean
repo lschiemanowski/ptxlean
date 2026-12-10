@@ -68,6 +68,8 @@ def since (major minor : Nat) (rule : TargetRule := .all) : Clause :=
 /-- **The features the instruction files name**, each with when it is there. -/
 def named : List (Feature × Availability) :=
   [-- integer arithmetic
+   -- `dp4a`: "Introduced in PTX ISA version 5.0", "Requires sm_61 or higher" (9.7.1.24)
+   (Dp4a.feature, [since 5 0 (.atLeast 61)]),
    (Add.satU32Feature, [since 9 2 (.family 107), since 9 2 (.family 120)]),
    (Add.packedFeature .u16x2, [since 8 0 (.atLeast 90)]),
    (Add.packedFeature .s16x2, [since 8 0 (.atLeast 90)]),
@@ -90,6 +92,8 @@ def named : List (Feature × Availability) :=
    (MinMax.reluFeature .max, [since 8 0 (.atLeast 90)]),
    (MinMax.packedFeature .max .u8x4, [since 9 2 (.family 107), since 9 2 (.family 120)]),
    (MinMax.packedFeature .max .s8x4, [since 9 2 (.family 107), since 9 2 (.family 120)]),
+   -- "Introduced in PTX ISA version 9.3", "requires sm_80 or higher" (9.7.1.5)
+   (Clmad.feature, [since 9 3 (.atLeast 80)]),
    (Popc.feature, [since 2 0 (.atLeast 20)]),
    (Clz.feature, [since 2 0 (.atLeast 20)]),
    (Bfind.feature, [since 2 0 (.atLeast 20)]),
@@ -211,6 +215,10 @@ def named : List (Feature × Availability) :=
    (Cvt.f32FromBf16Feature, [since 7 1 (.atLeast 80)]),
    (Cvt.bf16Feature, [since 7 8 (.atLeast 90)]),
    (Cvt.ftzBf16Feature, [since 7 8 (.atLeast 90)]),
+   -- `cvt.pack`: "Introduced in PTX ISA version 6.5", "Requires sm_72 or higher", "Sub byte
+   -- types (.u4/.s4 and .u2/.s2) requires sm_75 or higher" (9.7.10.25)
+   (CvtPack.feature, [since 6 5 (.atLeast 72)]),
+   (CvtPack.subByteFeature, [since 6 5 (.atLeast 75)]),
    (Stack.feature, [since 7 3 (.atLeast 52)]),
    (Activemask.feature, [since 6 2 (.atLeast 30)]),
    (Fence.membarFeature, [since 1 4]),
