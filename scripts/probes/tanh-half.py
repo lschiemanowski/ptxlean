@@ -45,9 +45,11 @@ the other):
   with element 1 fixed at a negative subnormal number (`0x8001`), every one in element 1 with
   element 0 fixed at a negative signalling NaN with a payload (`0xfc05`, `0xff85`), and the
   grid of 21 kinds of element of each format against the same 21 (`abs-half.py`, `kinds`),
-  441 pairs, from memory. That the elements are independent is printed for each packed
-  sweep: whether the fixed element gives the same bits beside every value of the other, and
-  whether the swept element gives what the scalar form gives for the same value.
+  441 pairs, from memory, and every one of the 65,536 values in both elements at once
+  (`v | v << 16`). In every result of these sweeps each element must be what the scalar form
+  gave for that element's value in its sweep of every operand, or the probe fails: that is
+  what the header says of the independence of the elements, on these operands (not on every
+  pair of two different values).
 
 **The cases** (`CASES`), one instruction each, for each form: those of `abs-half.py` for the
 four forms without `.ftz`: registers of each type the section lists as the source and as the
@@ -202,6 +204,7 @@ for t in FORMS:
         SWEEPS.append((t, False, f"every element 0 beside {FIX1:#06x}", (FIX1 << 16, 1, 65536)))
         SWEEPS.append((t, False, f"every element 1 beside {FIX0[f.name]:#06x}",
                        (FIX0[f.name], 1 << 16, 65536)))
+        SWEEPS.append((t, False, "every value in both elements", (0, 0x10001, 65536)))
         k = absh.kinds(f)
         SWEEPS.append((t, False, f"the grid of {len(k)} by {len(k)} kinds",
                        [(y << 16) | x for y in k for x in k]))
@@ -307,16 +310,23 @@ def main():
         else:
             print(f"ok    tanh.approx.{t}, {what}: {n - devs} operands as the section says"
                   + (f", {devs} as recorded for D34" if devs else ""))
-        if packed(t) and isinstance(ops, tuple):
+        if packed(t):
+            # Each element of each result is what the scalar form gave for that element's
+            # value in its sweep of every operand: an observation of the device, which the
+            # section does not ask for (it bounds each element), but which the header and
+            # the work list state, so a difference fails the probe.
             s = "f16" if t == "f16x2" else "bf16"
-            swept = 0 if ops[1] == 1 else 1
-            fixed = 1 - swept
-            fixed_out = {(d >> (16 * fixed)) & 0xffff for _, d in res}
-            same = sum(scalar[s][(a >> (16 * swept)) & 0xffff] == (d >> (16 * swept)) & 0xffff
-                       for a, d in res)
-            print(f"ok    tanh.approx.{t}, {what}: element {fixed} gives "
-                  f"{', '.join(f'{v:#06x}' for v in sorted(fixed_out))} beside every value; "
-                  f"element {swept} gives what tanh.approx.{s} gives for it in {same} of {n}")
+            differ = [(a, d) for a, d in res
+                      if any(scalar[s][(a >> (16 * i)) & 0xffff] != (d >> (16 * i)) & 0xffff
+                             for i in range(2))]
+            if differ:
+                a, d = differ[0]
+                print(f"FAIL  tanh.approx.{t}, {what}: in {len(differ)} of {n} results an element "
+                      f"is not what tanh.approx.{s} gives for its value, the first {a:#010x} -> {d:#010x}")
+                fail = 1
+            else:
+                print(f"ok    tanh.approx.{t}, {what}: in each of the {n} results both elements are "
+                      f"what tanh.approx.{s} gives for their values")
     seen = set()
     for k, (d, others) in absh.observe(CASES, opt):
         n = name(k)

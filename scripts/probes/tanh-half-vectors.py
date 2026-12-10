@@ -8,7 +8,7 @@ operand (no element of D34, `TanhHalf.deviates`) and allows the device's result
 (`TanhHalf.allows`); the kernel of Lean checks each.
 
 The kernel needs about 5 to 11 ms for one element (`Enclosure.tanh`, the dearest from
-`e^(2x)`), so the 394,327 results of the probe would take some 50 minutes of every build. So a
+`e^(2x)`), so the 525,397 results of the probe would take some 70 minutes of every build. So a
 part is recorded, about two minutes of the kernel; the probe's reference checks all of them
 against the text, and `scripts/probes/tanh-half-model.lean` evaluates the model on all of
 them, both by hand. The part:
@@ -16,9 +16,9 @@ them, both by hand. The part:
 * `tanh.approx.f16` and `tanh.approx.bf16`: every 16th operand (`a % 16 == 0`, 4,096 of each
   type, every kind of operand among them: zeros, subnormal numbers, numbers in each binade,
   infinities, NaNs), and the 16 operands with the largest absolute error of the device;
-* `tanh.approx.f16x2` and `tanh.approx.bf16x2`: every 128th operand of each of the two
-  sweeps of one element beside a fixed other (512 of each), and the whole grid of 441 pairs
-  of kinds;
+* `tanh.approx.f16x2` and `tanh.approx.bf16x2`: every 128th operand of each of the three
+  sweeps (one element beside a fixed other, either way, and the same value in both; 512 of
+  each), and the whole grid of 441 pairs of kinds;
 * every case of the probe in which the instruction is executed and whose form the model
   defines (not those under a guard that does not hold, and not those with a component of a
   vector register as destination under a guard, `docs/deviations.md`, D1).

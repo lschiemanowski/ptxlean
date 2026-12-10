@@ -20,8 +20,8 @@ operands are operated in parallel and the results are packed appropriately".
 | Form | | How it was checked |
 |---|---|---|
 | `tanh.approx.f16`, as a set of results | defined | against an RTX 5090, the module assembled by `ptxas -O0`: every one of the 65,536 operands (`scripts/probes/tanh-half.py`, a loop on the device), each result within the bound by the probe's reference (`mpmath`, not the model); 4,114 of them recorded in `Tests/Instructions/TanhHalfVectors.lean` and checked there by the kernel; all evaluated by the model, by hand (`scripts/probes/tanh-half-model.lean`); the 435 cases of the probe for operands and destinations; random programs, where the oracle is answered with the device's result |
-| `tanh.approx.f16x2` | defined: the same, element by element | the same: every one of the 65,536 values of element 0 beside a negative subnormal number in element 1 (`0x8001`), every one of element 1 beside a negative signalling NaN in element 0 (`0xfc05`), and a grid of 21 kinds of element against the same 21 (`abs-half.py`'s `kinds`); 1,446 recorded and checked by the kernel |
-| `tanh.approx.bf16`, `tanh.approx.bf16x2` (PTX 7.8, `sm_90`) | defined: the same, in the format with 8 exponent bits, with the bound `2^-8`; but for an element `±0x3f3f` | the same (`0xff85` the NaN beside element 1); 4,114 and 1,450 recorded |
+| `tanh.approx.f16x2` | defined: the same, element by element | the same: every one of the 65,536 values of element 0 beside a negative subnormal number in element 1 (`0x8001`), every one of element 1 beside a negative signalling NaN in element 0 (`0xfc05`), every one in both elements at once, and a grid of 21 kinds of element against the same 21 (`abs-half.py`'s `kinds`); in every result each element is what `.f16` gives for its value (the probe fails otherwise); 1,948 recorded and checked by the kernel |
+| `tanh.approx.bf16`, `tanh.approx.bf16x2` (PTX 7.8, `sm_90`) | defined: the same, in the format with 8 exponent bits, with the bound `2^-8`; but for an element `±0x3f3f` | the same (`0xff85` the NaN beside element 1); 4,114 and 1,954 recorded |
 | an element `0x3f3f` or `0xbf3f` (`±0.74609375`) of `.bf16` or `.bf16x2` | **refused** at run time (`unsupported`, `deviates`): the device gives `0x3f21` (`0xbf21`), `2^-8 + 2.5 · 10^-7` from `tanh x`, outside the bound (`docs/deviations.md`, D34) | the probe records it, in both types and both elements, at `-O0` and `-O3` |
 | sources and destinations: registers of the types the section lists (`.f16` and `.b16` for `.f16`; `.f16x2` and `.b32` for `.f16x2`; `.b16` for `.bf16`; `.b32` for `.bf16x2`), components of vector registers of those types | defined | the probe, for each of the four forms: each register type as the source and as the destination, components `.x` and `.y` of a `.v2` and `.z` and `.w` of a `.v4` register of each of those types as the source (without a guard, under one that holds and one that does not) and as the destination without a guard; random programs (the registers of the fuzzer's pool that the type takes, and components of its vector register for the packed types, as the source and as the destination) |
 | a guard, with a register as destination, also the source | defined (the guard is the core's) | the probe, a guard that holds and one that does not; random programs |
@@ -93,26 +93,30 @@ results the text allows.
 
 **What an RTX 5090 does** (`scripts/probes/tanh-half.py`, 2026-12-10, `ptxas -O0`; the same
 verdicts with `-O3`, by hand). Every result of the 65,536 operands of `.f16` is within the
-bound; the largest absolute error is `2^-10.987` less `9.6 · 10^-8` (`0.0004926047`, at
-`0x3e23`, 1.5342, result `0x3b49`), so the device is at its bound. Of `.bf16` every result but
-those of `±0x3f3f` (D34) is within `2^-8`; the largest error of the others is `2^-8` less
-`2.4 · 10^-7` (at `0x40ff`, 7.97, result `0x3f7f`). No result of a number is a zero, none is
+bound; the largest absolute error is `0.00049260470043...` (at `0x3e23`, `1.5341796875`,
+result `0x3b49`, `0.91064453125`; `tanh x = 0.91113713595...`), below `2^-10.987 =
+0.00049270099308...` itself by `9.63 · 10^-8`, and so not only below `errF16`: the device is at
+the bound of the section. Of `.bf16` every result but those of `±0x3f3f` (D34) is within
+`2^-8`; the largest error of the others is `2^-8` less `2.4 · 10^-7` (at `0x40ff`, 7.97, result
+`0x3f7f`), and the largest of all is D34's, `2^-8 + 2.547 · 10^-7`, which is refused. No result of a number is a zero, none is
 of the other sign, none is above 1 in magnitude; a subnormal operand gives itself, in every
-one of the probe's 71,920 subnormal elements of `.f16` and 66,506 of `.bf16`. A NaN result is
+one of the probe's 76,012 subnormal elements of `.f16` and 67,014 of `.bf16`. A NaN result is
 `0x7fff` in both formats and in each element, for every NaN operand, quiet or signalling, of
-either sign, with any payload (72,046 NaN elements of `.f16`, 66,632 of `.bf16`). In the packed
-types the elements are independent: the fixed element gives the same bits beside each of the
-65,536 values of the other, and the swept element gives what the scalar form gives for the
-same value, in every one of the 65,536. The model does not have the device's function, and
+either sign, with any payload (76,138 NaN elements of `.f16`, 67,140 of `.bf16`). In the packed
+types, in every result of the probe's sweeps (each value of one element beside a fixed other,
+either way round, and each value in both elements at once) and of the grid, each element is
+what the scalar form gives for that element's value; the probe fails otherwise. That is what
+was seen of the independence of the elements; pairs of two different values outside the grid
+were not run. The model does not have the device's function, and
 leaves the NaN to the oracle: another device may differ.
 
 **What is kernel-checked.** The kernel needs about 5 to 11 ms for one element (the enclosure),
-so the 394,327 results of the probe would take some 50 minutes of each build. Recorded and
-checked by the kernel are 11,124 of them (`scripts/probes/tanh-half-vectors.py` says which:
+so the 525,397 results of the probe would take some 70 minutes of each build. Recorded and
+checked by the kernel are 12,130 of them (`scripts/probes/tanh-half-vectors.py` says which:
 every 16th operand of the scalar types and the 16 of the largest error, every 128th of the
 packed sweeps, the grids, the cases), about two minutes; the probe's reference checks all of
 them against the text, and `scripts/probes/tanh-half-model.lean` evaluates the model on all of
-them (by hand, 2026-12-10: "394327 of 394327 results of the device are allowed by the model").
+them (by hand, 2026-12-10: "525397 of 525397 results of the device are allowed by the model").
 
 **What the random programs show.** The harness of the fuzzer answers the oracle as the device
 does (`Harness/InstrFuzz.lean`): the module for the GPU logs the result of every `tanh` that
@@ -126,8 +130,9 @@ requires `sm_90` or higher". The `.f16` forms name `f16Feature` (PTX 7.0, `sm_75
 forms one each (`bf16Feature`, `bf16x2Feature`, PTX 7.8, `sm_90`), beside the feature of their
 type. `scripts/probes/gating.py` has the cases `tanh-f16`, `tanh-f16x2`, `tanh-bf16`,
 `tanh-bf16x2`, on its grid of 18 versions and 9 targets: `ptxas` agrees with the model on each
-of the 648 (`--model`); `Tests/Instructions/Gating.lean` checks `tanh-f16` and `tanh-bf16x2` on
-a part of it. `sm_75` and the versions below 6.3 are from the text only.
+of the 648 (`--model`), `sm_75` with PTX 7.0 among them; `Tests/Instructions/Gating.lean` checks
+`tanh-f16` and `tanh-bf16x2` on a part of it. That targets below `sm_75` and versions below 6.3
+do not have the instruction is from the text only: this `ptxas` has neither.
 
 **The other instruction with this opcode.** `tanh` of single precision (9.7.3.22) claims every
 `tanh` that names `.f32` or no half-precision type (`Tanh.claims`); this file claims the rest,

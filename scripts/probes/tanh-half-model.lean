@@ -17,7 +17,7 @@ prints how many it allows. The kernel of Lean checks a part of them
 
 What it printed on 2026-12-10, in about 55 s:
 
-    394327 of 394327 results of the device are allowed by the model, 0 not
+    525397 of 525397 results of the device are allowed by the model, 0 not
 -/
 
 open PTX PTX.Instructions
