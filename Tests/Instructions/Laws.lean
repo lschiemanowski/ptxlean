@@ -1221,9 +1221,10 @@ example : gafter [] 0 = some (.inr (some 0x8f8e8d8c8b8a89888786858483828180)) :=
 -- The low byte of each component of a vector register.
 example : gafter [ins "st" ["global", "v4", "u8"] [gm, r "%V"]] 1
     = some (.inr (some 0x8f8e8d8c8b8a89888786858400cc8844)) := by decide +kernel
--- A list with a register and a constant, two bytes of each.
-example : gafter [ins "st" ["global", "v2", "u16"] [gAt 4, .braces [.ident "%a", .imm (.int 0x1234)]]] 1
-    = some (.inr (some 0x8f8e8d8c8b8a89881234ccdd83828180)) := by decide +kernel
+-- A list with a register and a constant: a constant is not an element of a source list
+-- (unit 9.7.10.11, review round 2), so the module is not linked.
+example : (gafter [ins "st" ["global", "v2", "u16"] [gAt 4, .braces [.ident "%a", .imm (.int 0x1234)]]] 1).isNone
+    = true := by decide +kernel
 -- A list with a component and a register.
 example : gafter [ins "st" ["global", "v2", "u32"] [gAt 8, .braces [.ident "%V" (some 1), .ident "%a"]]] 1
     = some (.inr (some 0xaabbccdd556677888786858483828180)) := by decide +kernel

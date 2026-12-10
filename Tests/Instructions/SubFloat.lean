@@ -275,12 +275,13 @@ example : (verdict (ins "sub" ["u32"] [r "%r", r "%r", r "%r2"]),
     verdict (ins "sub" ["rn", "u32"] [r "%r", r "%r", r "%r2"]),
     verdict (ins "sub" ["cc", "f32"] [r "%f", r "%f", r "%f"]))
     = (.accepted, .accepted, .accepted, .invalid, .invalid) := by decide +kernel
--- Half-precision, mixed-precision and alternate-format `sub` are not defined yet.
+-- Half-precision `sub` is another instruction (9.7.4.2, `Instructions/SubHalf.lean`), which
+-- accepts these two; mixed-precision and alternate-format `sub` are not defined yet.
 example : (verdict (ins "sub" ["f16"] [r "%fh", r "%fh", r "%fh"]),
     verdict (ins "sub" ["rn", "f32", "f16"] [r "%f", r "%fh", r "%f"]),
     verdict (ins "sub" ["rn", "f32", "bf16"] [r "%f", r "%bh", r "%f"]),
     verdict (ins "sub" ["rn", "bf16x2"] [r "%br", r "%br", r "%br"]))
-    = (.undefined, .undefined, .undefined, .undefined) := by decide +kernel
+    = (.accepted, .undefined, .undefined, .accepted) := by decide +kernel
 
 /-! ### Rounding toward an infinity is a feature for single precision
 
