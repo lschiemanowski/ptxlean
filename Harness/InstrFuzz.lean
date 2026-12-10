@@ -2342,6 +2342,42 @@ def genAbsHalf (pool : Pool) : Gen (List Stmt) := do
   return [ins "abs" ((if ftz then ["ftz"] else []) ++ [typeName t]) [dst.atom, a.atom]
     (← genGuard pool dst)]
 
+/-- Half-precision `tanh` (9.7.4.9): `tanh.approx` with `.f16` or `.bf16` on 16-bit registers,
+`.f16x2` or `.bf16x2` on 32-bit ones and on the components of the vector register, as the
+source and as the destination. A component as destination gets no guard
+(`docs/deviations.md`, D1). One time in six the source is the destination. The operands are
+whatever bits the registers hold. The model has a set of results; which of them the device
+computed is read from its log (`withLog`), so nothing is replaced afterwards.
+
+The model does not define `.bf16` and `.bf16x2` for an element `±0x3f3f`, where the device is
+outside the bound (D34). So before a `.bf16` form an element of the source that is `±0x3f3f`
+is made `±0x3f3e` (one unit lower in magnitude): with `setp` and a guarded `xor` on the `.b16`
+register, and for `.bf16x2` element by element, through another 32-bit place of the pool
+that the `tanh` does not read (it is overwritten; nothing depends on it). -/
+def genTanhHalf (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick [f16, f16x2, bf16, bf16x2]
+  let fits := pool.places.filter fun p => t.accepts p.type
+  if fits.isEmpty then return [← genMov pool]
+  let dst ← pick fits
+  let a ← if ← chance 1 6 then pure dst else pick fits
+  let instr := ins "tanh" ["approx", typeName t] [dst.atom, a.atom] (← genGuard pool dst)
+  let p : Atom := .ident nanPred
+  if t == bf16 then
+    return [0x3f3f, 0xbf3f].flatMap (fun v =>
+      [ins "setp" ["eq", "b16"] [p, a.atom, .imm (.int v)],
+       ins "xor" ["b16"] [a.atom, a.atom, .imm (.int 1)] (some { pred := nanPred })]) ++ [instr]
+  else if t == bf16x2 then
+    let free := fits.filter fun q => q.atom != a.atom
+    if free.isEmpty then return [← genMov pool]
+    let tmp := (← pick free).atom
+    let fix (mask one : Nat) : List Stmt :=
+      [ins "and" ["b32"] [tmp, a.atom, .imm (.int mask)],
+       ins "setp" ["eq", "b32"] [p, tmp, .imm (.int (0x3f3f * one))],
+       ins "xor" ["b32"] [tmp, a.atom, .imm (.int one)],
+       ins "selp" ["b32"] [a.atom, tmp, a.atom, p]]
+    return fix 0x7fff 1 ++ fix 0x7fff0000 0x10000 ++ [instr]
+  else return [instr]
+
 /-- Floating-point `neg` (9.7.3.10): `neg{.ftz}.f32` and `neg.f64`. The operands are
 registers of the type or of the bit-size type of its size, with `.f32` also components of the
 vector register, as the source and as the destination; one time in six the source is the
@@ -2838,7 +2874,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("fmaHalf", 2, genFmaHalf),
     ("rcpApproxF64", 2, genRcpApproxF64),
     ("rsqrtApproxF64", 2, genRsqrtApproxF64),
-    ("isspacep", 2, genIsspacep) ]
+    ("isspacep", 2, genIsspacep),
+    ("tanhHalf", 2, genTanhHalf) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
@@ -3785,6 +3822,18 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
             step s [v] { r with log := rest }
           else .error s!"the result {v} of the device is not one the model allows for tanh.approx"
         | _, _ => .error "the device logged fewer results than the model asks for"
+    -- Half-precision `tanh` has a set of results: the device's is read from its log, as for
+    -- `tanh.approx.f32`, all elements in one entry.
+    | .tanhHalf f =>
+      if !runs then step s [] r
+      else
+        match r.log with
+        | v :: rest =>
+          let a := BitVec.ofNat f.t.width (read f.t f.a)
+          if Instructions.TanhHalf.allows f a (BitVec.ofNat _ v) then step s [v] { r with log := rest }
+          else .error s!"the result {v} of the device is not one the model allows for \
+            tanh.approx.{typeName f.t}: the operand is {a.toNat}"
+        | [] => .error "the device logged fewer results than the model asks for"
     -- A NaN of `neg` from a register is what the device gives at run time, with `ptxas -O0`:
     -- `0x7fffffff` in single precision, and in double precision the operand's NaN made
     -- quiet, its sign kept (`scripts/probes/neg-float.py`). After a constant source a NaN is

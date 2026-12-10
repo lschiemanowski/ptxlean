@@ -76,6 +76,7 @@ example : ([Szext.feature, Shf.feature, Vote.feature, Vote.removedFeature, Vote.
       AbsHalf.f16Feature, AbsHalf.bf16Feature, AbsHalf.bf16x2Feature,
       MinMaxHalf.f16Feature .min, MinMaxHalf.bf16Feature .min, MinMaxHalf.bf16x2Feature .min,
       MinMaxHalf.f16Feature .max, MinMaxHalf.bf16Feature .max, MinMaxHalf.bf16x2Feature .max,
+      TanhHalf.f16Feature, TanhHalf.bf16Feature, TanhHalf.bf16x2Feature,
       AddMixed.feature f16, AddMixed.feature bf16, weakFeature, genericFeature,
       Call.indirectFeature, Mma.feature, MmaFloat.feature, ⟨"fma.f32"⟩, ⟨"fma.f64"⟩, ⟨"::cta"⟩,
       ⟨"::cluster"⟩, ⟨"::entry"⟩, ⟨"::func"⟩, Mov.kernelFeature].all fun f => (PTX.Instructions.table f).isSome) = true := by
@@ -175,6 +176,12 @@ example : rows (ins "max" ["f32"] [.atom (.ident "%f"), .atom (.ident "%f"), .at
 -- tanh: `tanh.approx.f32 %f, %f;`, from PTX 7.0 on `sm_75` and higher.
 example : rows (ins "tanh" ["approx", "f32"] [.atom (.ident "%f"), .atom (.ident "%f")])
     = [0b000000, 0b000000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- tanh-f16: `tanh.approx.f16 %fh, %fh;`, from PTX 7.0 on `sm_75` and higher.
+example : rows (ins "tanh" ["approx", "f16"] [.atom (.ident "%fh"), .atom (.ident "%fh")])
+    = [0b000000, 0b000000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- tanh-bf16x2: `tanh.approx.bf16x2 %br, %br;`, from PTX 7.8 on `sm_90` and higher.
+example : rows (ins "tanh" ["approx", "bf16x2"] [.atom (.ident "%br"), .atom (.ident "%br")])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b001000, 0b001000, 0b001000, 0b001000, 0b001100, 0b001111, 0b001111] := by decide +kernel
 -- cvt: `cvt.u64.u32 %d, %r;`
 example : rows (ins "cvt" ["u64", "u32"] [.atom (.ident "%d"), .atom (.ident "%r")])
     = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel

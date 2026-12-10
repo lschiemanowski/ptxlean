@@ -315,6 +315,10 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     guard true the result is written to the component, with the others kept, and with the
     guard false `v.x` keeps its value. A scalar destination keeps its value where the guard
     is false, also where it is the source.
+  - half-precision `tanh` (9.7.4.9; 2026-12-10, with `ptxas -O0` and with the optimizer on):
+    the same as half-precision `abs`, for each of the four forms (`tanh.approx.f16`,
+    `.f16x2`, `.bf16`, `.bf16x2`), with the cases of `scripts/probes/abs-half.py` for those
+    forms run with `tanh.approx` in place of `abs` (`scripts/probes/tanh-half.py`).
   - floating-point `neg` (9.7.3.10; 2026-12-08, with `ptxas -O0` and with the optimizer on):
     `@q neg.t v.y, a` with `q` false leaves the value of `v.x` in `v.y`, for `neg.f32` and
     `neg.ftz.f32` with a `.v2 .f32` register, and in `v.z` and `v.w` of a `.v4 .f32` register
@@ -620,7 +624,8 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   `min-half.py`, which it uses). For floating-point `abs`: `scripts/probes/abs-float.py`, the
   cases of the same three names. For half-precision `abs`: `scripts/probes/abs-half.py`, the cases
   `to .y of a .v2 .f16 under a false guard`, and the like for `.z` and `.w` of a `.v4` and
-  for each register type (D1 in its `deviates`). For `copysign`: `scripts/probes/copysign.py`, the cases of
+  for each register type (D1 in its `deviates`); for half-precision `tanh`:
+  `scripts/probes/tanh-half.py`, the same cases with `tanh.approx`. For `copysign`: `scripts/probes/copysign.py`, the cases of
   the same three names (D1 in its `deviates`). For `cvt`: `scripts/probes/cvt.py`, the kernel
   `v: guard false`, and `scripts/probes/cvt-float.py`, the cases `... to .y of a .v2 under a
   false guard` and `... to .w of a .v4 under a false guard` (D1 in its `DEVIATES`). For `cvta`:
@@ -2008,6 +2013,40 @@ with the device before the form is defined.
   decoder): which values differ depends on the low 32 bits of where the windows are,
   which a program does not see. The local and shared spellings with a `.u32` source are
   defined.
+
+### D34. `tanh.approx.bf16` and `.bf16x2` of `±0.74609375`
+
+- **Spec.** "The maximum absolute error for .bf16 type is 2^-8" (9.7.4.9, Notes; the
+  superscript is lost in the text): a result `r` of an element `x` has `|r - tanh x| ≤ 2^-8`.
+- **Observed** (2026-12-10). Assembled with `ptxas -O0`, and the same with `-O3`,
+  `tanh.approx.bf16` of `0x3f3f` (`0.74609375`) gives `0x3f21` (`0.62890625`), and of
+  `0xbf3f` gives `0xbf21` (`-0.62890625`). The exact value is
+  `tanh 0.74609375 = 0.6328127547316077508...`, so the error is `0.0039065047316077508...`,
+  `2^-8 + 2.547316 · 10^-7` (`2^-7.99991`), above the section's `2^-8`. The correctly rounded
+  result would be `0x3f22` (`0.6328125`), `2.5 · 10^-7` from it. The same in each element of
+  `.bf16x2`, whatever the other element: `0x80013f3f` gives `0x80013f21` and `0x8001bf3f`
+  gives `0x8001bf21` (element 0), `0x3f3fff85` gives `0x3f217fff` and `0xbf3fff85` gives
+  `0xbf217fff` (element 1). Every other one of the 65,536 operands of `.bf16`, and every value of
+  either element of `.bf16x2` beside a fixed other one, is within `2^-8` (the largest
+  error there `2^-8 - 2.4 · 10^-7`, at `0x40ff`); every operand of `.f16` is within
+  `2^-10.987` itself, not only within the rational `541730471 · 2^-40` the model uses for it:
+  the largest error is `0.00049260470043...` (at `0x3e23`, `1.5341796875`, result `0x3b49`,
+  `0.91064453125`, against `tanh x = 0.91113713595...`), and `2^-10.987 =
+  0.00049270099308...`, `9.63 · 10^-8` above it.
+- **Not checked.** Other optimization levels than `-O0` and `-O3`; other devices; the
+  machine code.
+- **Reproduce.** `scripts/probes/tanh-half.py` and `tanh-half.py -O3`, the sweeps of
+  `tanh.approx.bf16` and `.bf16x2`: it asserts that the device gives exactly `0x3f21` and
+  `0xbf21` there (`DEVIATES`), and fails if a later toolkit gives anything else.
+- **Core.** `tanh.approx.bf16` and `.bf16x2` decode; the program stops as `unsupported`
+  where the `.bf16` operand, or an element of the `.bf16x2` operand, has the bits `0x3f3f`
+  or `0xbf3f` (`TanhHalf.deviates`, in `TanhHalf.result`), and nowhere else. For `.bf16x2`
+  the instruction is refused as a whole where either element is one of these, whatever the
+  value of the other element. The bound is not widened: for every other operand the result
+  is one within the section's `2^-8`, and the device's `0x3f21` is not among the results the
+  model allows for `0x3f3f` (`Tests/Instructions/TanhHalf.lean`). The random
+  programs give the instruction no such element: one in the source register is made
+  `±0x3f3e` just before (`genTanhHalf`).
 
 ## 2. The assembler does not do what the spec says
 

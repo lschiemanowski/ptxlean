@@ -1,0 +1,5 @@
+# Marks for the sweep of 9.7.4.9, half-precision tanh (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as the source of half-precision tanh; the spec has a function name as an operand of call and of mov only (6.4.4), and the operands of 9.7.4.9 are registers of .f16, .b16, .f16x2 or .b32 type (tanhh-function, tanhh-kernel)
+STRICTER	^tanh\.(\S*\.)?pred[. ]	ptxas accepts .pred as a modifier of half-precision tanh, before the type or after it; the syntax of 9.7.4.9 has no modifier but .approx and the type (tanhh-pred-modifier, tanhh-pred-after)
+STRICTER	^tanh\.\S*approx\.\S*approx[. ]	ptxas takes .approx twice; the syntax of 9.7.4.9 has it once (tanhh-approx-twice)
+STRICTER	^tanh\.(\S+\.)?b?f16(x2)?\.(\S+\.)?approx[. ]	ptxas accepts .approx after the type; the syntax of 9.7.4.9, tanh.approx.type, has it before it, and the order of the syntax is followed (tanhh-type-first, tanhh-bf16-type-first)

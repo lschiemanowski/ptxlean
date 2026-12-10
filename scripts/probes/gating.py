@@ -4,7 +4,7 @@ the model say the same?
 
 The feature table of the instruction library (`PTXLean/Instructions/Features.lean`) says
 when each feature is there. This assembles one-instruction kernels under 18 versions and
-9 targets, 20412 cases, and compares whether `ptxas` takes each with what was recorded on
+9 targets, 21060 cases, and compares whether `ptxas` takes each with what was recorded on
 2026-12-02 (CUDA 13.2). With `--model` it also computes the check of the model
 (`Instructions.checkModule`) for every case and compares it with what `ptxas` answers
 now: they agree on all cases but those of `KNOWN`.
@@ -34,7 +34,9 @@ What the grid shows:
   half-precision `min` and `max` from PTX 7.0 on `sm_80` (with `.xorsign.abs` from `sm_90`
   here, which has no `sm_86`),
   floating-point `min` and `max` with `.NaN` from `sm_80`, with `.xorsign.abs` from `sm_86` and
-  with three sources from `sm_100`, `tanh` from PTX 7.0 on `sm_75`, half-precision `fma` with `.relu` and of the `.bf16` types from PTX 7.0 on `sm_80`,
+  with three sources from `sm_100`, `tanh` from PTX 7.0 on `sm_75`, also of `.f16` and
+  `.f16x2`, and of `.bf16` and `.bf16x2` from PTX 7.8 on `sm_90`,
+  half-precision `fma` with `.relu` and of the `.bf16` types from PTX 7.0 on `sm_80`,
   `add.sat.u32` on `sm_120f` and `sm_120a` and not on `sm_120`;
 * `cvt.bf16.f32` from PTX 7.0 and `cvt.f32.bf16` from 7.1 on `sm_80`, the other conversions
   with `.bf16` and `cvt.ftz.f32.bf16` from 7.8 on `sm_90`;
@@ -273,6 +275,14 @@ CASES = [
    'ins "rsqrt" ["approx", "ftz", "f64"] [.atom (.ident "%bd"), .atom (.ident "%bd")]'),
   ('tanh', 'tanh.approx.f32 %f, %f;',
    'ins "tanh" ["approx", "f32"] [.atom (.ident "%f"), .atom (.ident "%f")]'),
+  ('tanh-f16', 'tanh.approx.f16 %fh, %fh;',
+   'ins "tanh" ["approx", "f16"] [.atom (.ident "%fh"), .atom (.ident "%fh")]'),
+  ('tanh-f16x2', 'tanh.approx.f16x2 %br, %br;',
+   'ins "tanh" ["approx", "f16x2"] [.atom (.ident "%br"), .atom (.ident "%br")]'),
+  ('tanh-bf16', 'tanh.approx.bf16 %bh, %bh;',
+   'ins "tanh" ["approx", "bf16"] [.atom (.ident "%bh"), .atom (.ident "%bh")]'),
+  ('tanh-bf16x2', 'tanh.approx.bf16x2 %br, %br;',
+   'ins "tanh" ["approx", "bf16x2"] [.atom (.ident "%br"), .atom (.ident "%br")]'),
   ('mma-s8', 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};',
    'ins "mma" ["sync", "aligned", "m16n8k16", "row", "col", "s32", "s8", "s8", "s32"] [.braces [.ident "%s", .ident "%s", .ident "%s", .ident "%s"], .braces [.ident "%br", .ident "%br"], .braces [.ident "%br"], .braces [.ident "%s", .ident "%s", .ident "%s", .ident "%s"]]'),
   ('set-packed', 'set.ge.s16x2 %br, %br, %br;',
@@ -451,6 +461,10 @@ EXPECTED = {
   'rcp-approx-ftz-f64': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
   'rsqrt-approx-ftz-f64': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
   'tanh': ['000000000', '000000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'tanh-f16': ['000000000', '000000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'tanh-f16x2': ['000000000', '000000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'tanh-bf16': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
+  'tanh-bf16x2': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
   'mma-s8': ['000000000', '000000000', '010000000', '010000000', '010000000', '010000000', '011000000', '011100000', '011100000', '011100000', '011100000', '011100000', '011110000', '011110101', '011111111', '011111111', '011111111', '011111111'],
   'set-packed': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000'],
   'laneid': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],

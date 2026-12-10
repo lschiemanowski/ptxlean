@@ -164,6 +164,8 @@ import Tests.Instructions.AbsFloat
 import Tests.Instructions.AbsFloatVectors
 import Tests.Instructions.AbsHalf
 import Tests.Instructions.AbsHalfVectors
+import Tests.Instructions.TanhHalf
+import Tests.Instructions.TanhHalfVectors
 import Tests.Instructions.Sqrt
 import Tests.Instructions.RcpApproxFtzF64
 import Tests.Instructions.RcpApproxFtzF64Vectors
