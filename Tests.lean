@@ -152,6 +152,10 @@ import Tests.Instructions.CosEnclosure
 import Tests.Instructions.CosVectors
 import Tests.Instructions.NegFloat
 import Tests.Instructions.NegFloatVectors
+import Tests.Instructions.NegHalf
+import Tests.Instructions.NegHalfVectors
+import Tests.Instructions.NegHalfTable
+import Tests.Instructions.NegHalfGpu
 import Tests.Instructions.Lg2
 import Tests.Instructions.Lg2Enclosure
 import Tests.Instructions.Lg2Vectors

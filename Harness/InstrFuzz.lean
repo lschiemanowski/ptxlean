@@ -1965,6 +1965,24 @@ def genNegFloat (pool : Pool) : Gen (List Stmt) := do
   return [instr, ins "setp" ["nan", typeName t] [.ident nanPred, dst.atom, dst.atom],
           ins "mov" [typeName t] [dst.atom, .imm nan] (some { pred := nanPred })]
 
+/-- Half-precision `neg` (9.7.4.5): `neg{.ftz}.f16` and `neg.bf16` on 16-bit registers,
+`neg{.ftz}.f16x2` and `neg.bf16x2` on 32-bit ones and on the components of the vector
+register, `.ftz` one time in two for the `.f16` types. A component as destination gets no
+guard (`docs/deviations.md`, D1). One time in six the source is the destination. The operand
+is whatever bits the register holds, so NaNs, infinities and subnormal numbers come up in
+one element or in both. Nothing is replaced afterwards: where an element is a NaN the
+harness answers the oracle with the NaN of the device (`halfWord`), and the comparison is
+bit for bit. -/
+def genNegHalf (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick [f16, f16x2, bf16, bf16x2]
+  let fits := pool.places.filter fun p => t.accepts p.type
+  if fits.isEmpty then return [← genMov pool]
+  let dst ← pick fits
+  let ftz ← if t == bf16 || t == bf16x2 then pure false else chance 1 2
+  let a ← if ← chance 1 6 then pure dst else pick fits
+  return [ins "neg" ((if ftz then ["ftz"] else []) ++ [typeName t]) [dst.atom, a.atom]
+    (← genGuard pool dst)]
+
 /-- A reciprocal square root: `rsqrt.approx{.ftz}.f32` or `rsqrt.approx.f64`. The operands
 are registers of the type or of the bit-size type of its size, with `.f32` also components of
 the vector register (`.v4 .b32`), as the source and as the destination; a source is a constant
@@ -2338,7 +2356,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("sin", 2, genSin),
     ("cos", 2, genCos),
     ("movAddr", 2, genMovAddr),
-    ("bfi", 2, genBfi) ]
+    ("bfi", 2, genBfi),
+    ("negHalf", 2, genNegHalf) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
@@ -3206,6 +3225,12 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
     -- replaced at once (`genNegFloat`), so any NaN will do there.
     | .negFloat f =>
       step s [if f.t == f64 then read f.t f.a ||| 0x0008000000000000 else 0x7fffffff] r
+    -- A NaN element of half-precision `neg` is `0x7fff` on the device, in both formats
+    -- (`scripts/probes/neg-half.py`).
+    | .negHalf f =>
+      match Instructions.formatOf f.t with
+      | some fmt => step s [halfWord fmt (Instructions.NegHalf.values f (BitVec.ofNat _ (read f.t f.a)))] r
+      | none => step s [] r
     | _ => step s [] r
   | _, _ => step s [] r
 

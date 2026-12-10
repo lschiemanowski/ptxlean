@@ -1,0 +1,39 @@
+# Half-precision `neg` (9.7.4.5), of the group "Half precision" (9.7.4). It takes from what the
+# group shares (PTXLean/Instructions/Half.lean) the types, the order of the modifiers, the
+# operands with the list of the section and the refusal of a component as destination, and
+# adds nothing to it. Integer `neg` (9.7.1.12) and floating-point `neg` (9.7.3.10) have the
+# opcode: their examples of the probes neg-f16, neg-bf16, neg-bf16x2 and negf-ftz-f16 said
+# "not defined" (PART) and are accepted now, that of neg-f16x2 (an `.f16x2` register) is
+# invalid now (STRICTER), and an example of each file that listed these verdicts is corrected.
+# Tests/Instructions/NegHalfTable.lean has the device's result for every operand of the
+# scalar forms and for every value in each element of the packed ones (the evaluator checks
+# it in NegHalfGpu.lean); Tests/Instructions/NegHalfVectors.lean has the cases of the probe,
+# which the kernel checks.
+definition = PTXLean/Instructions/NegHalf.lean
+tests      = Tests/Instructions/NegHalf.lean Tests/Instructions/NegHalfVectors.lean
+tests      = Tests/Instructions/NegHalfGpu.lean Tests/Instructions/NegHalfTable.lean
+probes     = scripts/probes/neg-half.py
+vectors    = scripts/probes/neg-half-vectors.py scripts/probes/neg-half-table.py
+corrects   = Tests/Instructions/Neg.lean Tests/Instructions/NegFloat.lean
+# The instruction, and then each kind of form the header of NegHalf.lean says the random
+# programs have: each of the six forms; a guard with each type; a component of the vector
+# register as destination and as the source (the packed types); the destination as the source.
+fuzz = ^\s*(@!?\S+ )?neg\.(ftz\.)?b?f16(x2)? %
+# Each of the six forms.
+fuzz = ^\s*(@!?\S+ )?neg\.f16 %
+fuzz = ^\s*(@!?\S+ )?neg\.ftz\.f16 %
+fuzz = ^\s*(@!?\S+ )?neg\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?neg\.ftz\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?neg\.bf16 %
+fuzz = ^\s*(@!?\S+ )?neg\.bf16x2 %
+# A guard with each type.
+fuzz = ^\s*@!?\S+ neg\.(ftz\.)?f16 %
+fuzz = ^\s*@!?\S+ neg\.(ftz\.)?f16x2 %
+fuzz = ^\s*@!?\S+ neg\.bf16 %
+fuzz = ^\s*@!?\S+ neg\.bf16x2 %
+# A component of the vector register as destination and as the source; the destination as the source.
+fuzz = ^\s*neg\.(ftz\.)?b?f16x2 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?neg\.(ftz\.)?b?f16x2 %\S+, %v\.[xyzw];
+fuzz = ^\s*(?:@!?\S+ )?neg\.(?:ftz\.)?b?f16(?:x2)? (%\S+), \1;
+focus      = negHalf
+device     = yes

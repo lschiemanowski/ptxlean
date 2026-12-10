@@ -67,8 +67,8 @@ example : verdict (ins "neg" ["f32", "f32"] [r "%f", r "%f"]) = .invalid := by d
 example : verdict (ins "neg" ["f16", "f32"] [r "%f", r "%f"]) = .invalid := by decide +kernel
 -- negf-single-and-bits
 example : verdict (ins "neg" ["f32", "b32"] [r "%f", r "%f"]) = .invalid := by decide +kernel
--- negf-ftz-f16: PART
-example : verdict (ins "neg" ["ftz", "f16"] [r "%fh", r "%fh"]) = .undefined := by decide +kernel
+-- negf-ftz-f16: half-precision `neg` (9.7.4.5, `NegHalf.lean`)
+example : verdict (ins "neg" ["ftz", "f16"] [r "%fh", r "%fh"]) = .accepted := by decide +kernel
 -- negf-f32x2: COARSE
 example : verdict (ins "neg" ["f32x2"] [r "%bd", r "%bd"]) = .undefined := by decide +kernel
 -- negf-bits-registers
@@ -195,7 +195,8 @@ open PTX.Instructions in
 example : (NegFloat.claims { opcode := "abs", mods := ["f32"] },
     NegFloat.claims { opcode := "add", mods := ["f32"] }) = (false, false) := by decide +kernel
 
--- Integer `neg` decodes as before; half precision is not defined yet, with `.ftz` too.
+-- Integer `neg` decodes as before; half precision is half-precision `neg`'s (`NegHalf.lean`),
+--   where an `.f16x2` register is not an operand of `.f16x2` (STRICTER).
 example : ([verdict (ins "neg" ["s32"] [r "%s", r "%s"]),
     verdict (ins "neg" ["s64"] [r "%d", r "%bd"]),
     verdict (ins "neg" ["u32"] [r "%r", r "%r"]),
@@ -204,8 +205,8 @@ example : ([verdict (ins "neg" ["s32"] [r "%s", r "%s"]),
     verdict (ins "neg" ["ftz", "f16x2"] [r "%hx", r "%hx"]),
     verdict (ins "neg" ["bf16"] [r "%bh", r "%bh"]),
     verdict (ins "neg" ["bf16x2"] [r "%br", r "%br"])])
-  = [.accepted, .accepted, .invalid, .invalid, .undefined, .undefined, .undefined,
-     .undefined] := by decide +kernel
+  = [.accepted, .accepted, .invalid, .invalid, .accepted, .invalid, .accepted,
+     .accepted] := by decide +kernel
 
 /-! ### What a form needs
 

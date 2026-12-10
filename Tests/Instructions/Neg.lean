@@ -366,18 +366,18 @@ example : verdict (ins "neg" ["ftz", "f32"] [r "%f", r "%f"])
 -- neg-f64
 example : verdict (ins "neg" ["f64"] [r "%fd", r "%fd"])
     = .accepted := by decide +kernel
--- neg-f16: PART: half precision, which no file defines yet
+-- neg-f16: half precision (9.7.4.5, `NegHalf.lean`)
 example : verdict (ins "neg" ["f16"] [r "%fh", r "%fh"])
-    = .undefined := by decide +kernel
--- neg-f16x2: PART
+    = .accepted := by decide +kernel
+-- neg-f16x2: STRICTER: the operands of `neg.f16x2` "have `.b32` type" (9.7.4.5)
 example : verdict (ins "neg" ["f16x2"] [r "%hx", r "%hx"])
-    = .undefined := by decide +kernel
--- neg-bf16: PART
+    = .invalid := by decide +kernel
+-- neg-bf16
 example : verdict (ins "neg" ["bf16"] [r "%bh", r "%bh"])
-    = .undefined := by decide +kernel
--- neg-bf16x2: PART
+    = .accepted := by decide +kernel
+-- neg-bf16x2
 example : verdict (ins "neg" ["bf16x2"] [r "%br", r "%br"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- neg-sat-f32: not PTX, and floating-point `neg` says so
 example : verdict (ins "neg" ["sat", "f32"] [r "%f", r "%f"])
     = .invalid := by decide +kernel
