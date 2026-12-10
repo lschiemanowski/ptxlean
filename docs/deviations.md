@@ -2096,8 +2096,10 @@ device agree on, and says so here.
   `Tests/Instructions/MaxHalf.lean`), and so does the device: of such elements in the run of
   every pair (`scripts/probes/max-half-exhaustive.c`), 259,801,080 in each of
   `max.xorsign.abs.f16x2` and `max.ftz.xorsign.abs.f16x2` and 33,163,256 in
-  `max.xorsign.abs.bf16x2`, none is `+|fB[i]|`; the sweeps of `scripts/probes/max-half.py` have
-  3,168, each with the sign of `.xorsign`.
+  `max.xorsign.abs.bf16x2`, every one agrees with the Description's reading and none is as the
+  packed line only (the readings give the same bits, `+|fB[i]|`, where the signs of `fA[i]` and
+  `fB[i]` are equal); the sweeps of `scripts/probes/max-half.py` have 3,168, likewise, 384 of which tell the
+  readings apart.
 
 ## Where the spec is silent
 

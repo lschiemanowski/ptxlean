@@ -21,9 +21,11 @@ block of the same section, and both blocks of 9.7.4.7, have `!isNaN(d)`. The two
 `fA[i]` is a NaN (after `.abs`) and `fB[i]` a number, without `.NaN`: then `d[i] = fB[i]`, a
 number, which by the scalar block and by the text ("If the result of max is NaN then the
 .xorsign and .abs modifiers will be ignored": they are not ignored when it is a number) gets
-the sign of `.xorsign`, and by the literal packed line keeps the sign `.abs` gave it, `+`. The
-reference follows the text and the scalar block (`!isNaN(d)`), and `LITERAL` counts which of the
-two the device gives in those elements: the sweeps and the cases have them (the pair of
+the sign of `.xorsign`, and by the literal packed line keeps the sign `.abs` gave it, `+`; the
+two give different bits only where the sign bits of `fA[i]` and `fB[i]` differ. The reference
+follows the text and the scalar block (`!isNaN(d)`), and `literal_counts` counts those elements,
+those of them that tell the readings apart, and those where the device gives the literal line's
+result only: the sweeps and the cases have them (the pair of
 `values` with a NaN as `a`, and the grid's NaN kinds as element `a` beside numbers).
 
 **Zeros**, in either order: `max` of `+0` and `-0` is `+0`; with `.xorsign.abs` both are made
@@ -53,9 +55,11 @@ mh.OP = "max"
 def literal_counts():
     """The elements where the literal packed line and the scalar block differ: a packed form
     with `.xorsign.abs` and without `.NaN`, `fA[i]` a NaN and `fB[i]` a number. Runs the sweeps
-    of the packed `.xorsign.abs` forms and returns (elements, as the scalar block, as the
-    literal line, neither)."""
-    n = scalar = literal = neither = 0
+    of the packed `.xorsign.abs` forms and returns (elements, those in which the two readings
+    give different bits, as the scalar block, only as the literal line, neither). Where the sign
+    bits of `fA[i]` and `fB[i]` are equal both readings give `+|fB[i]|`, so an element tells them
+    apart only where the signs differ."""
+    n = differ = scalar = literal = neither = 0
     for sw in mh.sweeps():
         form = sw[0]
         t, ftz, nan, xs = form
@@ -69,27 +73,28 @@ def literal_counts():
                     n += 1
                     want = mh.ref_elem(f, ftz, False, True, x, y)
                     plus = mh.ref_elem(f, ftz, False, False, x & ~f.sign, y & ~f.sign)
+                    differ += want != plus
                     if z == want:
                         scalar += 1
                     elif z == plus:
                         literal += 1
                     else:
                         neither += 1
-    return n, scalar, literal, neither
+    return n, differ, scalar, literal, neither
 
 
 def main():
     fail = mh.main()
-    n, scalar, literal, neither = literal_counts()
+    n, differ, scalar, literal, neither = literal_counts()
     if literal or neither:
-        print(f"FAIL  packed .xorsign.abs, fA a NaN and fB a number: of {n} elements {scalar} have "
-              f"the sign of .xorsign (scalar block), {literal} keep +|fB| (literal packed line), "
-              f"{neither} neither")
+        print(f"FAIL  packed .xorsign.abs, fA a NaN and fB a number: of {n} elements ({differ} where "
+              f"the readings differ) {scalar} as the Description and the scalar block, {literal} only "
+              f"as the literal packed line, {neither} as neither")
         fail = 1
     else:
-        print(f"ok    packed .xorsign.abs, fA a NaN and fB a number: all {n} elements of the sweeps "
-              f"have the sign of .xorsign, as the scalar block and the text say; none keeps +|fB| "
-              f"(the literal packed line)")
+        print(f"ok    packed .xorsign.abs, fA a NaN and fB a number: all {n} elements of the sweeps as "
+              f"the Description and the scalar block; {differ} of them tell the readings apart, and "
+              f"none is as the literal packed line only")
     return fail
 
 

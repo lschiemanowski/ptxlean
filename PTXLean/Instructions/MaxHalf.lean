@@ -43,9 +43,12 @@ parameter: this file names `MinMax.Dir.max`.
   `.xorsign`. (Where `fA[i]` is a number and `d[i]` a NaN, under `.NaN`, the literal line sets
   the sign of a NaN, which is a NaN either way.) The model follows the text and the scalar
   block, as `min` does: `max.xorsign.abs.f16x2` with a negative NaN and `1` in an element gives
-  `-1` there, not `+1`. The device does the same: every such element of the exhaustive run
-  (`max-half-exhaustive.c` counts them, and those that are `+|fB[i]|`: none) and of the sweeps
-  of `max-half.py` (3,168 elements, each with the sign of `.xorsign`). So the device does not
+  `-1` there, not `+1`. The two readings give the same bits, `+|fB[i]|`, where the sign bits
+  of `fA[i]` and `fB[i]` are equal, and differ where they differ. The device does as the
+  Description says: every such element of the exhaustive run agrees with the reference, which
+  takes the Description's reading, and none is as the literal packed line only
+  (`max-half-exhaustive.c` counts them), and so in the 3,168 elements of the sweeps of
+  `max-half.py`, 384 of which tell the readings apart. So the device does not
   differ from the section here, which is not consistent with itself, and nothing is refused.
 * The PTX ISA notes say "`max.xorsign.abs` introduced in PTX ISA version 7.2", where 9.7.4.7
   says "`min.xorsign`"; the same feature (`MinMaxFloat.xorsignFeature`), from PTX 7.2 on
@@ -98,10 +101,12 @@ NaNs for each `.f16` form (8,372,232 for each `.f16x2` form, both elements), and
 129,032 and 66,326,512). Of the elements where the packed line and the scalar block differ
 (`fA[i]` a NaN, `fB[i]` a number, `.xorsign.abs` without `.NaN`): 259,801,080 in each of
 `max.xorsign.abs.f16x2` and `max.ftz.xorsign.abs.f16x2`, 33,163,256 in
-`max.xorsign.abs.bf16x2`, none of them `+|fB[i]|`. `scripts/probes/max-half.py`: 24,000 pairs
+`max.xorsign.abs.bf16x2`, every one as the Description's reading (the reference) and none as
+the literal packed line only. `scripts/probes/max-half.py`: 24,000 pairs
 of operands in its sweeps and 3,104 cases, all as the section says but the 320 cases of D1,
-which are as recorded; in the sweeps 3,168 elements of the packed line's case, each with the
-sign of `.xorsign`; `ptxas` asked of each type alone, with `.NaN` and with `.xorsign.abs`,
+which are as recorded; in the sweeps 3,168 elements of the packed line's case, each as the
+Description's reading and none as the literal line only, 384 of them telling the readings
+apart; `ptxas` asked of each type alone, with `.NaN` and with `.xorsign.abs`,
 under the PTX versions 6.4, 7.0, 7.1, 7.2, 7.8, 8.0, 8.6, 8.7, 8.8 and 9.2 and the targets
 `sm_75`, `sm_80`, `sm_86`, `sm_89`, `sm_90`, `sm_100` and `sm_120`: on the 46 pairs the version
 knows it agrees with the notes for each, also at PTX 7.1 and 7.2 and `sm_80` and `sm_86`.

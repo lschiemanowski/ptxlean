@@ -30,8 +30,10 @@
 // number, without `.NaN`, and `d[i] = fB[i]`. The reference follows the scalar block and the
 // text ("If the result of max is NaN then the .xorsign and .abs modifiers will be ignored"),
 // so `d[i]` gets the sign of `.xorsign`; the program counts those elements of the packed
-// `.xorsign.abs` forms and, of them, the ones where the device gives `+|fB[i]|` instead, the
-// literal line's result (`LIT`, `LITPLUS`).
+// `.xorsign.abs` forms and, of them, the ones where the device gives the literal line's result
+// `+|fB[i]|` and not the reference's (`LIT`, `LITPLUS`). Where the sign bits of `fA[i]` and
+// `fB[i]` are equal the two are the same bits, `+|fB[i]|`, so those elements are not counted in
+// `LITPLUS` whatever the device gives; the readings differ where the signs differ.
 //
 // The module is assembled by `ptxas -O0 -arch=sm_120` (the toolchain the model is of), and
 // the driver loads the assembled image.
@@ -242,7 +244,7 @@ int main(int argc, char **argv) {
            (unsigned long long)(count[fi][OK] + count[fi][BAD]), (unsigned long long)count[fi][NAN2],
            (unsigned long long)count[fi][NAN1], (unsigned long long)count[fi][NOT7FFF]);
     if (count[fi][LIT])
-      printf("; fA a NaN and fB a number: %llu elements, %llu of them +|fB| (the literal packed line)",
+      printf("; fA a NaN and fB a number: %llu elements, %llu of them as the literal packed line only",
              (unsigned long long)count[fi][LIT], (unsigned long long)count[fi][LITPLUS]);
     printf("\n");
     if (count[fi][BAD]) fail = 1;
