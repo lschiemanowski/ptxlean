@@ -1,0 +1,23 @@
+# `rcp.approx.ftz.f64` (9.7.3.14), of the group "Floating point" (9.7.3). It uses what the
+# group shares (PTXLean/Instructions/Floats.lean) and changes nothing there. The decoder of
+# `rcp` (9.7.3.13) refused this spelling as "not defined yet"; the line of this section stands
+# before it in the table of the decoder and claims exactly `rcp.approx.ftz.f64`, so that the
+# verdicts of `rcp` on every other spelling stay as they were.
+# scripts/probes/rcp-approx-ftz-f64-exhaustive.c runs every one of the 2^32 upper words; it is
+# run by hand (minutes, and a program of C), not by the gate.
+definition = PTXLean/Instructions/RcpApproxFtzF64.lean
+definition = scripts/probes/rcp-approx-ftz-f64-exhaustive.c
+tests      = Tests/Instructions/RcpApproxFtzF64.lean Tests/Instructions/RcpApproxFtzF64Vectors.lean
+probes     = scripts/probes/rcp-approx-ftz-f64.py
+vectors    = scripts/probes/rcp-approx-ftz-f64-vectors.py
+# Four examples of Tests/Instructions/Rcp.lean said that `rcp.approx.ftz.f64` is not defined
+# yet (`rcp-approx-ftz-f64`, `-bits`, `-constant`, `-component`); it is now accepted.
+corrects   = Tests/Instructions/Rcp.lean
+# The instruction, and then each kind of form the header of RcpApproxFtzF64.lean says the
+# random programs have: a guard; a constant as the source (`0d`); registers of `.b64`.
+fuzz = ^\s*(@!?\S+ )?rcp\.approx\.ftz\.f64 %
+fuzz = ^\s*@!?\S+ rcp\.approx\.ftz\.f64 %
+fuzz = ^\s*(@!?\S+ )?rcp\.approx\.ftz\.f64 %\S+, 0d
+fuzz = ^\s*(@!?\S+ )?rcp\.approx\.ftz\.f64 .*%b64
+focus      = rcpApproxF64
+device     = yes

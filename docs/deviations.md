@@ -294,6 +294,13 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     with the guard false `v.x` keeps its value; without a guard the reciprocal is written,
     with the others kept. A scalar destination keeps its value where the guard is false, also
     where it is the source. `rcp.{rz,rm,rp}.f64` takes no component (section 4).
+  - `rcp.approx.ftz.f64` (9.7.3.14; 2026-12-10, with `ptxas -O0`): `@q rcp.approx.ftz.f64 v.y, a`
+    with `q` false leaves the value of `v.x` in `v.y`, with a `.v2 .f64` register, also where
+    the result would be a NaN (`scripts/probes/rcp-approx-ftz-f64.py`). Each component started
+    with a value of its own; with the guard true the result is written to the component, with
+    the other kept, and with the guard false `v.x` keeps its value; without a guard the result
+    is written, with the other kept. A scalar destination keeps its value where the guard is
+    false, also where it is the source.
   - `rsqrt` (9.7.3.16; 2026-12-08, with `ptxas -O0`): `@q rsqrt.approx.t v.y, a` with `q`
     false leaves the value of `v.x` in `v.y`, for `rsqrt.approx.f32` and
     `rsqrt.approx.ftz.f32` with a `.v2 .f32` register, and in `v.z` or `v.w` of a `.v4 .f32`
@@ -1873,6 +1880,14 @@ example in Lean, and the core rejects the module:
   single-precision constant for `rcp.rnd.f64`, whose 32 bits the device reads extended with
   zeros, also with the sign bit set (`0fc0400000` gives `+Inf`, not the NaN of a sign
   extension; `rcp-single-constant-f64`; `scripts/probes/rcp.py`, `STRICT_CASES`).
+- `scripts/probes/instructions.sh`, on `rcp.approx.ftz.f64` (9.7.3.14): `.approx` twice
+  (`rcpf64-approx-twice`); the modifiers in another order than the syntax's, `.approx`, `.ftz`,
+  `.f64` (`rcpf64-ftz-approx`, `rcpf64-type-first`, `rcpf64-ftz-after-type`); `.pred` as a
+  modifier (`rcpf64-pred-modifier`); the name of a device function or of the kernel as the
+  source (`rcpf64-function`, `rcpf64-kernel`); and a single-precision constant, whose 32 bits
+  the device reads as the low word, extended with zeros, so that the upper word is `+0` and the
+  result `+Inf`, also for `0fc0400000` (`rcpf64-single-constant`;
+  `scripts/probes/rcp-approx-ftz-f64.py`, `STRICT_CASES`).
 - `scripts/probes/instructions.sh`, on `rsqrt` (9.7.3.16): `.approx` twice
   (`rsqrt-approx-twice`, `rsqrt-approx-ftz-approx`, `rsqrt-f64-approx-twice`); the modifiers in
   another order than the syntax's, `.approx`, `.ftz`, the type (`rsqrt-modifier-order`,

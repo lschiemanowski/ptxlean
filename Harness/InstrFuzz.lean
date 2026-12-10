@@ -62,7 +62,7 @@ and looks at no address, so the choice does not show.
 
 **The oracle.** Where the model asks the oracle, the harness answers as the device
 answers, and the comparison stays bit for bit. For an approximate instruction
-(`rcp.approx`, `sqrt.approx`, `rsqrt`, `div.approx`, `div.full`, `ex2.approx`, `sin.approx`, `cos.approx`, `lg2.approx`, `tanh.approx`) the answer is what the device computed in this very
+(`rcp.approx`, `rcp.approx.ftz.f64`, `sqrt.approx`, `rsqrt`, `div.approx`, `div.full`, `ex2.approx`, `sin.approx`, `cos.approx`, `lg2.approx`, `tanh.approx`) the answer is what the device computed in this very
 run: the module for the GPU logs each such result, and the model is run with the log; the
 harness then tests that each logged result is one the model allows. The device's result is
 not a function the model has, so this is how such a form is in random programs: what they
@@ -2053,6 +2053,18 @@ def genRsqrt (pool : Pool) : Gen (List Stmt) := do
   let mods := ["approx"] ++ (if ftz then ["ftz"] else []) ++ [typeName t]
   return [ins "rsqrt" mods [dst.atom, src] (← genGuard pool dst)]
 
+/-- The gross reciprocal of 9.7.3.14: `rcp.approx.ftz.f64`. The operands are registers of
+`.f64` or `.b64` (the fuzzer's vector register is `.v4 .b32`, so there is no component of
+64 bits); a source is a constant one time in four (`0d`). A guard as for any instruction. The
+model has a set of results; which of them the device computed is read from its log
+(`withLog`, which logs every `rcp.approx`), so nothing is replaced. -/
+def genRcpApproxF64 (pool : Pool) : Gen (List Stmt) := do
+  let fits := pool.places.filter fun p => f64.accepts p.type
+  if fits.isEmpty then return [← genMov pool]
+  let dst ← pick fits
+  let src : Atom ← if ← chance 1 4 then .imm <$> genImm f64 else (·.atom) <$> pick fits
+  return [ins "rcp" ["approx", "ftz", "f64"] [dst.atom, src] (← genGuard pool dst)]
+
 /-- A logarithm: `lg2.approx{.ftz}.f32`. The operands are registers of `.f32` or `.b32` and
 components of the vector register, as the source and as the destination; a source is a
 constant one time in four, half of these from `genImm` and half a positive number of any
@@ -2412,7 +2424,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("movAddr", 2, genMovAddr),
     ("bfi", 2, genBfi),
     ("ldAddr32", 2, genAddr32),
-    ("stAddr32", 2, genStAddr32) ]
+    ("stAddr32", 2, genStAddr32),
+    ("rcpApproxF64", 2, genRcpApproxF64) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
@@ -3211,6 +3224,18 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
               step s [v] { r with log := rest }
             else .error s!"the result {v} of the device is not one the model allows for sqrt.approx"
           | _, _ => .error "the device logged fewer results than the model asks for"
+    -- `rcp.approx.ftz.f64` has a set of results: the device's is read from its log.
+    | .rcpApproxF64 f =>
+      if !runs then step s [] r
+      else
+        match r.log with
+        | v :: rest =>
+          if Instructions.RcpApproxFtzF64.allowed (BitVec.ofNat 64 (read .f64 f.a))
+              (BitVec.ofNat 64 v) then
+            step s [v] { r with log := rest }
+          else .error s!"the result {v} of the device is not one the model allows for \
+            rcp.approx.ftz.f64"
+        | [] => .error "the device logged fewer results than the model asks for"
     -- Every `rsqrt` is approximate: the answer is the device's result, from its log.
     | .rsqrt f =>
       if !runs then step s [] r

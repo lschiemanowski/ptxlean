@@ -141,6 +141,8 @@ import Tests.Instructions.RcpGpu
 import Tests.Instructions.AbsFloat
 import Tests.Instructions.AbsFloatVectors
 import Tests.Instructions.Sqrt
+import Tests.Instructions.RcpApproxFtzF64
+import Tests.Instructions.RcpApproxFtzF64Vectors
 import Tests.Instructions.Rsqrt
 import Tests.Instructions.SqrtVectors
 import Tests.Instructions.Testp
