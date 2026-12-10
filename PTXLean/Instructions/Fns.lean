@@ -44,19 +44,20 @@ if (offset == 0) {
 |---|---|---|
 | `fns.b32` with `base` in 0..31 and `offset` not -2147483648 | defined: the semantics block, the walk as it is written (`block`, `walk`), with a closed form proved equal (`block_eq_closed`) | the device: random programs, and the probe: ten masks, every `base` from 0 to 31 and every `offset` from -33 to 33, the edges of `offset`, constants in each combination of positions, the four examples of the section, registers of each type a source takes, components, the destination as `mask` and as `base`, guards |
 | `fns.b32` with `base`, read as an unsigned 32-bit number, above 31 | **no defined behaviour** (`Sem.undefined`, `baseReason`): "Operand base must be <= 31, otherwise behavior is undefined" | the probe records what the device gives as an observation: `0xffffffff` for `base` 32, 33, 63, 255, `0x7fffffff`, `0x80000000` and `0xffffffff` in `.u32` and `.s32` registers and for the constants 32, 33 and -1, with each mask and offset tried |
-| `fns.b32` with `offset` -2147483648 (and `base` in 0..31) | **no meaning in the model**: the program stops as `unsupported` (`smallest`, `behaves_exec_smallest`). The device gives 0, for every mask and base, where the block gives `0xffffffff`: `fns.b32 d, 0xaaaaaaaa, 5, -2147483648` gives 0 (`docs/deviations.md`, D35) | the probe: the ten masks with the bases 0, 1, 16, 30 and 31, all in registers, and a constant `offset` (`-2147483648`, and `2147483648`, whose low 32 bits are the same) with two masks and the base 5, in registers and as constants: 54 cases, 54 give 0 |
+| `fns.b32` with `offset` -2147483648 (and `base` in 0..31) | **refused**: a constant whose value as an `.s32` is -2147483648 (`-2147483648`, and `2147483648` or `0x80000000`, read as their low 32 bits) by the decoder (`unsupported`, `smallestConstant`), as the decoder of `bfi` decides the constant case of D25; a register at run time, where the program stops as `unsupported` (`smallest`, `behaves_exec_smallest`). The device gives 0, for every mask and base, where the block gives `0xffffffff`: `fns.b32 d, 0xaaaaaaaa, 5, -2147483648` gives 0 (`docs/deviations.md`, D35) | the probe: the ten masks with the bases 0, 1, 16, 30 and 31, all in registers, and a constant `offset` (`-2147483648`, and `2147483648`, whose low 32 bits are the same) with two masks and the base 5, in registers and as constants: 54 cases, 54 give 0 |
 | under a guard, with a component of a vector register as destination | **refused** (`unsupported`), as for the other integer instructions (`Sem.guardSafe`; `docs/deviations.md`, D1) | the probe records what the device does with the first and the second component of a `.v2 .b32` register |
 | `fns` with another type (`.u32`, `.s32`, `.b64`, `.b16`), with none, or with two | invalid: the syntax has `.b32` only; `ptxas` agrees ("Unexpected instruction types specified for 'fns'") | `ptxas` (`scripts/probes/instructions.sh`) |
 
 **`base` and `offset` as numbers.** `offset` is read as an `.s32`, a signed number. `base`
 is read as its 32 bits, an unsigned number, whichever of `.b32`, `.u32` and `.s32` its
-register has: the instruction is of type `.b32`, and the type of a register does not change
-how an operand of the instruction is read (5.2.1). So a negative number in an `.s32`
-register is above 31, and "base must be <= 31" does not hold: no defined behaviour. Read as
-a signed number it would be `<= 31`, and the block would give it a value (`0xffffffff` with
-a nonzero `offset`, from `pos >= 0`, and nothing with `offset == 0`, where `mask[base]` has
-no bit); the description says "an integer value base (between 0 and 31)", so the model
-reads the sentence as the description does and gives no value there. The device gives
+register has. A negative number in an `.s32` register is so above 31, and "base must be
+<= 31" does not hold: no defined behaviour. Two things in the section say that a negative
+`base` is not a `base` "<= 31": the description gives `base` as "an integer value base
+(between 0 and 31)", and the block treats a `pos` below 0 as outside the mask (`pos >= 0`
+ends the walk), so a negative `base` is no bit position of `mask` at all (with
+`offset == 0`, `mask[base]` has no bit to read). Read as a signed number and compared with
+31 alone it would be `<= 31`, and the walk would give it `0xffffffff` for a nonzero
+`offset`; the model gives no value there, which promises less. The device gives
 `0xffffffff` for the negative numbers tried, an observation.
 
 **The walk, as the semantics block gives it** (`walk`). `pos` starts at `base`, within
@@ -95,8 +96,11 @@ or an integer constant, whose low 32 bits are read (4.5.1): so `2147483648` and
 
 **A constant `base` above 31** is accepted by the decoder, and the program has no defined
 behaviour when it runs, as for a register: the case is the run-time one, known early. A
-constant `offset` of -2147483648 likewise decodes, and the program stops as unsupported
-(D35). A constant `offset` outside the range of `.s32` is read as its low 32 bits.
+constant `offset` outside the range of `.s32` (the section gives `offset` the type `.s32`)
+is read as its low 32 bits (4.5.1, `Const.toBits?`) before anything else: `2147483648` and
+`0xffffffff` are -2147483648 and -1, `0x100000001` is 1 and `-2147483649` is 2147483647, as
+on the device. Where that value is -2147483648 the decoder refuses the form (D35); a
+register holding it is refused when the program runs.
 
 **What the probe ran.** `scripts/probes/fns.py`, on an RTX 5090, compares the device with
 the section as read in Python, line by line from the semantics block, not with the model;
@@ -187,14 +191,35 @@ def operands (dst mask base offset : LAtom) : Except DecodeError Unit :=
     invalid "fns: offset is an .s32 register, or an integer constant"
   else .ok ()
 
+/-- `offset` is -2147483648, where the device gives 0 and the block `0xffffffff`
+(`docs/deviations.md`, D35): `fns.b32 d, 0xaaaaaaaa, 5, -2147483648` gives 0 on the
+device. -/
+def smallest (offset : BitVec DataType.s32.width) : Bool := offset == 0x80000000
+
+/-- Why a form or a program is refused where `smallest` holds. -/
+def smallestReason : String := "fns: offset -2147483648 (docs/deviations.md, D35)"
+
+/-- A constant `offset` whose value as an `.s32`, its low 32 bits (`Const.toBits?`), is
+-2147483648: `-2147483648`, and also `2147483648` or `0x80000000`, which do not fit `.s32`
+and are read as their low 32 bits first. The decoder refuses it (D35), as the decoder of
+`bfi` decides the constant case of D25; a register is refused at run time. -/
+def smallestConstant : LAtom → Bool
+  | .imm c =>
+    match c.toBits? .s32 with
+    | some v => smallest v
+    | none   => false
+  | _ => false
+
 /-- Which form an instruction is: one modifier, `.b32`, and four operands. The operands are
-checked before the guard, so that a form that is not PTX is invalid under a guard too. -/
+checked before the guard and before D35, so that a form that is not PTX is invalid under a
+guard too. -/
 def parse (i : LInstr) : Except DecodeError Form :=
   match i.operands.mapM atom? with
   | some [dst, mask, base, offset] =>
     (LogicShift.typeOf "fns" types i.mods).bind fun _ =>
       (operands dst mask base offset).bind fun _ =>
-        (LogicShift.guardedDst "fns" i.guarded dst).bind fun _ =>
+        if smallestConstant offset then unsupported smallestReason
+        else (LogicShift.guardedDst "fns" i.guarded dst).bind fun _ =>
           .ok ⟨dst, mask, base, offset⟩
   | _ => invalid "fns: four operands, a register and three values, are expected"
 
@@ -369,14 +394,6 @@ def value (mask base : BitVec DataType.b32.width) (offset : BitVec DataType.s32.
 
 /-- `base` above 31: "Operand base must be <= 31, otherwise behavior is undefined". -/
 def baseReason : UBReason := .violated "fns: base above 31"
-
-/-- `offset` is -2147483648, where the device gives 0 and the block `0xffffffff`
-(`docs/deviations.md`, D35): `fns.b32 d, 0xaaaaaaaa, 5, -2147483648` gives 0 on the
-device. -/
-def smallest (offset : BitVec DataType.s32.width) : Bool := offset == 0x80000000
-
-/-- Why a program stops where `smallest` holds. -/
-def smallestReason : String := "fns: offset -2147483648 (docs/deviations.md, D35)"
 
 /-- The program: the three sources are read; `base` above 31 has no defined behaviour; with
 `offset` -2147483648 the model has no meaning for the instruction (D35); otherwise the

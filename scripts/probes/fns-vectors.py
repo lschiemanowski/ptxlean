@@ -12,8 +12,9 @@ as `.b32` and `offset` as `.s32`, and the result computed by
 (`Fns.block_eq_closed`).
 
 Left out are the cases the model gives no result: `base` above 31, which has no defined
-behaviour (the device's answer is an observation of the probe); `offset` -2147483648, where
-the model stops as unsupported (`docs/deviations.md`, D35); a component of a vector register
+behaviour (the device's answer is an observation of the probe); `offset` -2147483648, which
+the model refuses, in the decoder for a constant and at run time for a register
+(`docs/deviations.md`, D35); a component of a vector register
 as destination under a guard (D1); and those under a guard that does not hold, where the
 instruction is not executed. The model defines the last kind where the destination is a
 register: nothing is written. They are not rows here, and `scripts/probes/fns.py` compares

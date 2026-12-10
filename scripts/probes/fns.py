@@ -207,8 +207,9 @@ def spec(kc):
 
 def smallest(kc):
     """An executed case with `offset` -2147483648 and `base` in 0..31: the device gives 0,
-    where the block gives `0xffffffff` (`docs/deviations.md`, D35). The model stops as
-    unsupported there (`Fns.smallest`)."""
+    where the block gives `0xffffffff` (`docs/deviations.md`, D35). The model refuses a
+    constant with that `.s32` value in the decoder (`Fns.smallestConstant`), and stops as
+    unsupported where a register holds it (`Fns.smallest`)."""
     return kc["guard"] is not False and not undefined(kc) and bits(kc["offset"]) == 0x80000000
 
 

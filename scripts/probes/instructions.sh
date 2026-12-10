@@ -9080,10 +9080,14 @@ probe fns-offset-16                        err 'fns.b32 %br, %br, %r, %sh;'
 probe fns-offset-pred                      err 'fns.b32 %br, %br, %r, %p;'
 probe fns-offset-special-register          err 'fns.b32 %br, %br, %r, %laneid;'
 probe fns-offset-constant                  ok  'fns.b32 %br, %br, %r, -1;'
-# decodes; the program stops as unsupported when it runs (D35, `Fns.smallest`)
+# DEVICE: D35. The device gives 0 where the block gives 0xffffffff; the decoder refuses a constant whose value as an `.s32` is -2147483648, a register stops at run time (`scripts/probes/fns.py`)
 probe fns-offset-smallest                  ok  'fns.b32 %br, %br, %r, -2147483648;'
-# its low 32 bits, -2147483648, as on the device
+# DEVICE: D35. Outside `.s32`: its low 32 bits, -2147483648, as on the device
 probe fns-offset-outside                   ok  'fns.b32 %br, %br, %r, 2147483648;'
+# DEVICE: D35. The same, written in hexadecimal
+probe fns-offset-smallest-hex                ok  'fns.b32 %br, %br, %r, 0x80000000;'
+# DEVICE: D35. Refused before the guard is looked at
+probe fns-guard-smallest                     ok  '@%p fns.b32 %br, 0xaaaaaaaa, 5, -2147483648;'
 # its low 32 bits, -1
 probe fns-offset-all-ones                  ok  'fns.b32 %br, %br, %r, 0xffffffff;'
 probe fns-offset-wide                      ok  'fns.b32 %br, %br, %r, 0x100000001;'

@@ -1716,11 +1716,17 @@ with the device before the form is defined.
 - **Reproduce.** `scripts/probes/fns.py` checks every executed case with offset
   -2147483648 and a base in 0..31 to give 0 (`smallest`), and prints how many do; at `-O0`
   and `-O3`.
-- **Core.** Nothing in the core. The form decodes, and the check is at run time: the
-  program of `fns` reads `offset` as `.s32`, and exactly where it is -2147483648 (and `base`
-  is in 0..31; above 31 there is no defined behaviour first) it stops as `unsupported`
-  (`Fns.smallest`, `Fns.behaves_exec_smallest`). A constant offset of -2147483648 is not
-  refused by the decoder either: the program stops when it runs. The random programs keep an
+- **Core.** Nothing in the core. Exactly `offset` -2147483648, as an `.s32` value, is
+  refused, and nothing else; which side decides follows D25 of `bfi`. A register: the check
+  is at run time, where the program of `fns` reads `offset` as `.s32`, and exactly where it
+  is -2147483648 (and `base` is in 0..31; above 31 there is no defined behaviour first) it
+  stops as `unsupported` (`Fns.smallest`, `Fns.behaves_exec_smallest`). A constant: the
+  decoder decides, as for the constant case of D25, and refuses the form as `unsupported`
+  (`Fns.smallestConstant`). The section gives `offset` the type `.s32`, and a constant that
+  does not fit it (`2147483648`, `0x80000000`, `0x180000000`) is first read as its low 32
+  bits (4.5.1, `Const.toBits?`), which the device does too; where those are -2147483648 the
+  decoder refuses it, and otherwise it is accepted with that value (`-2147483649` is
+  2147483647). The random programs keep an
   `.s32` register `offset` from -2147483648 with `max.s32 o, o, -2147483647`, or bring it to
   -32..31, just before the instruction, and have no such constant.
 

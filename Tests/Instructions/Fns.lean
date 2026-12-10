@@ -290,12 +290,18 @@ example : verdict (ins "fns" ["b32"] [r "%br", r "%br", r "%r", r "%laneid"])
 -- fns-offset-constant
 example : verdict (ins "fns" ["b32"] [r "%br", r "%br", r "%r", neg 1])
     = .accepted := by decide +kernel
--- fns-offset-smallest: decodes; the program stops as unsupported when it runs (D35, `Fns.smallest`)
+-- fns-offset-smallest: DEVICE: D35. The device gives 0 where the block gives 0xffffffff; the decoder refuses a constant whose value as an `.s32` is -2147483648, a register stops at run time (`scripts/probes/fns.py`)
 example : verdict (ins "fns" ["b32"] [r "%br", r "%br", r "%r", neg 2147483648])
-    = .accepted := by decide +kernel
--- fns-offset-outside: its low 32 bits, -2147483648, as on the device
+    = .undefined := by decide +kernel
+-- fns-offset-outside: DEVICE: D35. Outside `.s32`: its low 32 bits, -2147483648, as on the device
 example : verdict (ins "fns" ["b32"] [r "%br", r "%br", r "%r", n 2147483648])
-    = .accepted := by decide +kernel
+    = .undefined := by decide +kernel
+-- fns-offset-smallest-hex: DEVICE: D35. The same, written in hexadecimal
+example : verdict (ins "fns" ["b32"] [r "%br", r "%br", r "%r", n 0x80000000])
+    = .undefined := by decide +kernel
+-- fns-guard-smallest: DEVICE: D35. Refused before the guard is looked at
+example : verdict (ins "fns" ["b32"] [r "%br", n 0xaaaaaaaa, n 5, neg 2147483648] (gd "%p"))
+    = .undefined := by decide +kernel
 -- fns-offset-all-ones: its low 32 bits, -1
 example : verdict (ins "fns" ["b32"] [r "%br", r "%br", r "%r", n 0xffffffff])
     = .accepted := by decide +kernel
@@ -413,6 +419,13 @@ example : [closed 0xaaaaaaaa 2 (-1), closed 0xffffffff 31 (-32), closed 0xf0f0f0
 -- `base` is read as an unsigned number, and `offset` as a signed one (`Fns.value`).
 example : [value 0xaaaaaaaa 3 0xffffffff, value 0xffff0000 31 0xfffffff0] = [3, 16] := by
   decide +kernel
+
+-- A constant `offset` is read as its low 32 bits first; the decoder refuses it where that
+-- is -2147483648 (D35), and nothing else.
+example : [smallestConstant (.imm (.s64 (-2147483648))), smallestConstant (.imm (.u64 2147483648)),
+    smallestConstant (.imm (.u64 0x180000000)), smallestConstant (.imm (.s64 (-2147483647))),
+    smallestConstant (.imm (.s64 (-2147483649))), smallestConstant (.imm (.f32 0x80000000))]
+    = [true, true, true, false, false, false] := by decide +kernel
 
 -- `smallest` is -2147483648, and nothing else.
 example : [smallest 0x80000000, smallest 0x80000001, smallest 0x7fffffff, smallest 0]
