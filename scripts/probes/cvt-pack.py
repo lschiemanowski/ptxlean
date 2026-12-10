@@ -32,8 +32,8 @@ The section, read in Python line by line (`section`), against an RTX 5090 (CUDA 
 
   cvt-pack.py           compare; exit status 1 on a difference
   cvt-pack.py --count   also print how many cases the two readings differ in, per form
-  cvt-pack.py --optimized   the same with `ptxas -O3`: the deviations D37 and D38 are of
-                        modules assembled with `-O0`, and this shows what the optimizer does
+  cvt-pack.py --optimized   the same with `ptxas -O3`, where D37 gives other bits above 32
+                        (`OPTIMIZED`, checked under a mask); D38 is the same as with `-O0`
 """
 import os, random, struct, subprocess, sys, tempfile
 
@@ -170,14 +170,14 @@ HEAD = """.version 9.2
 .visible .entry k(.param .u64 pbuf) {
  .reg .u64 %buf, %ad, %cd, %ud; .reg .s64 %sd; .reg .b64 %bd; .reg .b128 %q;
  .reg .s32 %a, %b, %s; .reg .b32 %c, %br; .reg .u32 %u, %u2; .reg .f32 %fc; .reg .v4 .s32 %v;
- .reg .pred %p, %f;
+ .reg .pred %p, %f; .reg .v2 .u64 %vd; .reg .u64 %t;
  ld.param.u64 %buf, [pbuf];
  mov.s32 %a, -300; mov.s32 %b, 70000; mov.b32 %c, 0xdeadbeef;
  mov.u64 %ad, 0x00000005fffffed4; mov.u64 %cd, 0x12345678deadbeef;
  mov.s32 %v.x, -300; mov.s32 %v.y, 70000; mov.s32 %v.z, 0xdeadbeef; mov.s32 %v.w, 0x44444444;
  mov.u32 %u, 0xdeadbeef; mov.b32 %fc, 0xdeadbeef;
  mov.u64 %ud, -1; mov.s64 %sd, -1; mov.b64 %bd, -1; mov.b32 %br, -1; mov.s32 %s, -1;
- mov.u32 %u2, -1; mov.b128 %q, {%ud, %ud};
+ mov.u32 %u2, -1; mov.b128 %q, {%ud, %ud}; mov.u64 %vd.x, -1; mov.u64 %vd.y, -1;
  setp.eq.u32 %p, %u, %u; setp.ne.u32 %f, %u, %u;
 """
 TAIL = """ st.global.v4.s32 [%buf+16], %v;
@@ -239,6 +239,12 @@ def live(t, d, c="%c"):
     return f" @!%p bra skip; {form_text(t, d, '%a', '%b', c)} skip:" + st(d)
 
 
+def vlive(t, comp):
+    """The same into a component of the `.v2 .u64` register `%vd`, stored through `%t`."""
+    return (f" @!%p bra skip; {form_text(t, '%vd.' + comp, '%a', '%b', '%c')} skip:"
+            f" mov.u64 %t, %vd.{comp}; st.global.u64 [%buf], %t;")
+
+
 # The controls of D37 and D38, as the section says: 32-bit destinations of other types in
 # the same shape, `cvt` (9.7.10.24) into a 64-bit register in the same shape, and a `.b64`
 # register as `a`.
@@ -249,6 +255,9 @@ CONTROLS = {
   "live: cvt.u64.u32 into u64": (" @!%p bra skip; cvt.u64.u32 %ud, %u; skip:" + st("%ud"), 0xdeadbeef, V0),
   "a: b64 low bits": (shape("s16", "%u2", "%bd", "%b", "%c"), section("s16", -1, B, C), V0),
   "b: b64 low bits": (shape("u8", "%u2", "%a", "%bd", "%c"), section("u8", A, -1, C), V0),
+  # A `.b128` register as `b` of the forms without `c`, where no operand follows it.
+  "b: b128 low bits, s16": (shape("s16", "%u2", "%a", "%q", "%c"), section("s16", A, -1, 0), V0),
+  "b: b128 low bits, u16": (shape("u16", "%u2", "%b", "%q", "%c"), section("u16", B, -1, 0), V0),
 }
 
 ONES32 = M32 << 32
@@ -260,7 +269,27 @@ DEVICE = {
   "D37: d b128, old value live": (live("u8", "%q"), ((1 << 128) - 1 - M32) | section("u8", A, B, C), V0),
   "D38: a b128": (shape("s8", "%u2", "%q", "%a", "%c"), 0xfed4ffff, V0),
   "D38: b b128": (shape("s8", "%u2", "%a", "%q", "%c"), 0xffff80ff, V0),
+  "D37: d component of .v2 .u64, old value live": (vlive("s8", "y"), ONES32 | section("s8", A, B, C), V0),
+  "D37: d component of .v2 .u64, old value live, s16": (vlive("s16", "x"), ONES32 | section("s16", A, B, C), V0),
+  # The control without the branch: the old value is dead, and the bits above 32 come out 0.
+  "D37: d u64, old value dead": (shape("s8", "%ud", "%a", "%b", "%c"), section("s8", A, B, C), V0),
   "D38: a b128, s16": (shape("s16", "%u2", "%q", "%a", "%c"), 0xffffffff, V0),
+  "D38: a b128, u16": (shape("u16", "%u2", "%q", "%b", "%c"), 0x0, V0),
+}
+
+# With `--optimized` (`ptxas -O3`) these cases give something else, checked under a mask:
+# the bits above 32 of a register destination of D37 are other values from run to run
+# (neither the old value nor 0), so only the low 32 bits (and, of `.b128`, the old upper
+# half) are checked; a component of `%vd` gave the section's zero-extended result.
+LOW = M32
+NOT_32_63 = ((1 << 128) - 1) ^ ONES32
+OPTIMIZED = {
+  "D37: d u64, old value live": (LOW, section("s8", A, B, C)),
+  "D37: d s64, old value live": (LOW, section("s16", A, B, C)),
+  "D37: d b64, old value live": (LOW, section("u2", A, B, C)),
+  "D37: d b128, old value live": (NOT_32_63, ((1 << 128) - 1 - ((1 << 64) - 1)) | section("u8", A, B, C)),
+  "D37: d component of .v2 .u64, old value live": (LOW, section("s8", A, B, C)),
+  "D37: d component of .v2 .u64, old value live, s16": (LOW, section("s16", A, B, C)),
 }
 
 
@@ -288,7 +317,10 @@ def main():
                   f"the literal reading differs in {lit}")
     for name, (stmt, want_d, want_v) in {**SHAPES, **CONTROLS, **D1, **DEVICE}.items():
         d, v = run_shape(runner, stmt)
-        ok = v == want_v and (want_d is None or d == want_d)
+        mask = (1 << 128) - 1
+        if OPT == "-O3" and name in OPTIMIZED:
+            mask, want_d = OPTIMIZED[name]
+        ok = v == want_v and (want_d is None or d & mask == want_d)
         print(("ok    " if ok else "FAIL  ") + f"{name}: d {d:#x} v " +
               " ".join(hex(x) for x in v))
         fail |= not ok

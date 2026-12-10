@@ -1304,7 +1304,7 @@ def genCvt (pool : Pool) : Gen Stmt := do
 types of fewer than 16 bits with `c`. The destination is a register of a 32-bit integer or
 bit-size type, the components of the vector register among them (not a wider one, D37);
 `a` and `b` are registers of the integer and bit-size types of 32 and 64 bits (not `.b128`,
-D38), of which the low 32 bits are read, or one time in three a constant: an edge of a
+D38; as `b` of `.u16` and `.s16` one time in six), of which the low 32 bits are read, or one time in three a constant: an edge of a
 type or any integer (cut to 32 bits), or a small number around the limits of the types,
 negated at times; `c` is a register of 32 bits or more of any type, `.f32`, `.f64` and `.b128` among
 them, or a constant. One time in three a second `cvt.pack` follows that packs into its `c`
@@ -1318,6 +1318,9 @@ def genCvtPack (pool : Pool) : Gen (List Stmt) := do
   let srcs := pool.places.filter fun p =>
     Instructions.CvtPack.abType.acceptsWide p.type && p.type.width ≤ 64
   let cs := pool.places.filter fun p => Instructions.CvtPack.cType.acceptsWide p.type
+  -- As `b` of `.u16` and `.s16`, where no operand follows it, a `.b128` register is read
+  -- as the section says.
+  let wideBs := pool.places.filter fun p => p.type.width == 128
   let small : Gen ConstExpr := do
     let k ← rand 70000
     let n ← if ← chance 1 2 then rand 300 else pure k
@@ -1331,7 +1334,7 @@ def genCvtPack (pool : Pool) : Gen (List Stmt) := do
     let half := Instructions.CvtPack.halfTypes.contains t
     let dst ← pick dsts
     let a ← src
-    let b ← src
+    let b ← if half && !wideBs.isEmpty && (← chance 1 6) then (·.atom) <$> pick wideBs else src
     let z ← match c with
       | some c => pure c
       | none => if ← chance 2 3 then (·.atom) <$> pick cs else .imm <$> genInt

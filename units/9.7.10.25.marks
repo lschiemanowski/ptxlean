@@ -1,6 +1,6 @@
 # Marks for the sweep of 9.7.10.25, cvt.pack (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
 STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as a, b or c of cvt.pack; the spec has a function name in call and in mov only (6.4.4) (probes cvtpack-source-function, cvtpack-source-kernel)
 STRICTER	[ ,]g\+4[,;]	ptxas accepts a variable with an offset as a, b or c of cvt.pack; the spec has an address as an operand of the memory instructions and of mov (6.4.1) (probes cvtpack-source-variable-offset, cvtpack-c-variable-offset)
-STRICTER	^cvt\.pack\.(\S+\.)?pred[. ]	ptxas accepts .pred as a further modifier anywhere among those of cvt.pack; the syntax of 9.7.10.25 has no .pred (probe cvtpack-pred-modifier)
+STRICTER	^cvt\.pack\.(\S+\.)?pred[. ]	ptxas accepts .pred as a further modifier after .pack, among the other modifiers of cvt.pack; the syntax of 9.7.10.25 has no .pred (probe cvtpack-pred-modifier)
 STRICTER	^cvt\.pack\.(\S+\.)?sat\.(\S+\.)?sat[. ]	ptxas accepts .sat twice; the syntax has it once (probe cvtpack-sat-twice)
 STRICTER	^cvt\.pack\.[us](16|8|4|2)\.(\S+\.)?sat[. ]	ptxas accepts .sat after .convertType; the syntax has .pack.sat first, and the model keeps the order of the syntax (probes cvtpack-sat-after-type, cvtpack-u8-sat-last)

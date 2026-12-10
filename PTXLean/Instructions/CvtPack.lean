@@ -52,10 +52,10 @@ if (isU16(convertType) || isS16(convertType)) {
 | `cvt.pack.sat.u16.s32`, `cvt.pack.sat.s16.s32` | defined (`value`) | the device: `scripts/probes/cvt-pack.py`, 9,721 operands each; random programs; recorded results in `Tests/Instructions/CvtPackVectors.lean` |
 | `cvt.pack.sat.{u8,s8}.s32.b32` | defined | the same |
 | `cvt.pack.sat.{u4,s4,u2,s2}.s32.b32` (the sub-byte types) | defined | the same |
-| any of them with a destination of more than 32 bits (a `.u64`, `.s64`, `.b64` or `.b128` register, or a component of a vector of 64-bit elements) | **refused** (`unsupported`): the device writes the low 32 bits and keeps the rest of the register where its old value is live, where 9.4.1 zero-extends the result: after `@!%p bra skip; cvt.pack.sat.s8.s32.b32 %sd, 106, %r, %br; skip:` with `%p` true, the upper half of `%sd` is its old `0x9bdbb699` (`docs/deviations.md`, D37). Where the old value is dead, the assembler gives a zero there, so a probe without the branch does not see it; with `ptxas -O3` the bits above 32 are others. Every destination register of more than 32 bits is refused: whether the old value is live is nothing the model knows | the probe: four destinations of 64 and 128 bits with the old value live, and the random programs that found it |
-| any of them with a `.b128` register as `a` or `b` | **refused** (`unsupported`): the device reads the operands shifted, the 32-bit words of the `.b128` register taking the places of the operands after it: `cvt.pack.sat.s8.s32.b32 d, %q, %a, %c` with `%q` all ones, `%a` = -300 and `%c` = `0xdeadbeef` gives `0xfed4ffff`, where the section gives `0xbeefff80` (`docs/deviations.md`, D38). As `c` a `.b128` register is read as its low 32 bits, as the section says | the probe: `.b128` as `a`, `b` and `c` |
+| any of them with a destination of more than 32 bits (a `.u64`, `.s64`, `.b64` or `.b128` register, or a component of a vector of 64-bit elements) | **refused** (`unsupported`): the device writes the low 32 bits and keeps the rest of the register where its old value is live, where 9.4.1 zero-extends the result: after `@!%p bra skip; cvt.pack.sat.s8.s32.b32 %sd, 106, %r, %br; skip:` with `%p` true, the upper half of `%sd` is its old `0x9bdbb699` (`docs/deviations.md`, D37). A component of a `.v2 .u64` register behaves the same. Where the old value is dead, the assembler gives a zero there, so a probe without the branch does not see it; with `ptxas -O3` the bits above 32 vary from run to run. Every destination register of more than 32 bits is refused: whether the old value is live is nothing the model knows | the probe: destinations of 64 and 128 bits and components of a `.v2 .u64` register with the old value live, the same without the branch, and the random programs that found it |
+| any of them with a `.b128` register as `a`, or as `b` of the forms with `c` | **refused** (`unsupported`): the device reads the operands shifted, the 32-bit words of the `.b128` register taking the places of the operands after it: `cvt.pack.sat.s8.s32.b32 d, %q, %a, %c` with `%q` all ones, `%a` = -300 and `%c` = `0xdeadbeef` gives `0xfed4ffff`, where the section gives `0xbeefff80` (`docs/deviations.md`, D38). As `b` of `.u16` and `.s16`, where no operand follows it, and as `c`, a `.b128` register is read as its low 32 bits, as the section says, and these are defined | the probe: `.b128` as `a` and `b` of both lines and as `c` |
 | any of them under a guard, with a component of a vector register as destination | **refused** (`unsupported`): a guarded write to a component is what the core does not trust (`Sem.guardSafe`; `docs/deviations.md`, D1) | the probe records what the device does |
-| other modifiers, another order, other types, another number of operands | invalid (`parse`); `ptxas` agrees | `ptxas` (`scripts/probes/instructions.sh`) |
+| other modifiers, another order, other types, another number of operands | invalid (`parse`); `ptxas` agrees, but for `.sat` after `.convertType` or twice and a further `.pred` after `.pack`, which it takes (`STRICTER`, below) | `ptxas` (`scripts/probes/instructions.sh`) |
 
 **The clamp.** The semantics block limits each source in two lines, and the second starts
 again from the source (`ta = a > MAX(convertType) ? MAX(convertType) : a;`), so that, read
@@ -78,7 +78,8 @@ that take registers wider than their type (9.4.1, "ld, st, and cvt instructions 
 source and destination data operands to be wider than the instruction-type size"): the
 model reads and writes with `Fit.wide`, a source chopped to its low 32 bits. On the device a
 64-bit register as `a`, `b` or `c`, and a `.b128` one as `c`, is read as its low 32 bits, as
-9.4.1 says; a `.b128` one as `a` or `b` is not (D38, refused), and a destination of more than
+9.4.1 says, and a `.b128` one as `b` of `.u16` and `.s16`; a `.b128` one as `a`, or as `b` of
+the forms with `c`, is not (D38, refused), and a destination of more than
 32 bits is not extended (D37, refused). So `d` is a register of a 32-bit integer or bit-size type or a component of a
 vector register of one; `a` and `b` a register of an integer or bit-size type of 32 or 64
 bits, a component, or an integer constant; `c` a register of any fundamental type of 32 bits
@@ -95,15 +96,15 @@ the syntax and is required; `ptxas` agrees (".sat modifier required for instruct
 assembled by `ptxas -O0`, compares the device with the section as read in Python, line by
 line from the semantics block with the clamp of the Description, not with the model: the
 eight forms on each pair of 61 values at the edges of the types as `a` and `b` (with eight
-values of `c` in turn) and on 6,000 random triples, and 34 cases of operands (wider
+values of `c` in turn) and on 6,000 random triples, and 40 cases of operands (wider
 registers, constants of 32 bits and more, components, `.u32` and `.f32` as `c`, guards), the
 two deviations (destinations of 64 and 128 bits whose old value is live, and `.b128`
 registers as `a` or `b`) and their controls; `--optimized` runs the same with `ptxas -O3`,
-where D37 gives other bits above 32 and D38 the same as at `-O0`.
+where D37 gives bits above 32 that vary from run to run and D38 the same as at `-O0`.
 `scripts/probes/cvt-pack-vectors.py` writes the results of the edge pairs into
 `Tests/Instructions/CvtPackVectors.lean`, and there the model (`value`) is checked against
 every row. Random programs are those of `lake exe instrfuzz` (`genCvtPack`): every form,
-destinations of 32 bits and components, sources of 32 and 64 bits (`.b128` as `c` only, D38), constants,
+destinations of 32 bits and components, sources of 32 and 64 bits (`.b128` as `c`, and as `b` of `.u16` and `.s16`, D38), constants,
 guards.
 
 **A guard that does not hold** is compared with the spec by the probe, with a register as
@@ -113,16 +114,18 @@ plain and negated, and do not record whether a guard held.
 **Versions and targets.** "Introduced in PTX ISA version 6.5", "Requires `sm_72` or
 higher", "Sub byte types (.u4/.s4 and .u2/.s2) requires `sm_75` or higher": every form
 names `feature`, the sub-byte forms also `subByteFeature` (`Instructions/Features.lean`).
-`ptxas` was asked for the versions 6.3 to 9.2 on its targets (`scripts/probes/gating.py`),
-which are all `sm_75` or higher; `sm_72` is from the text of the spec only.
+`ptxas` was asked for the versions of the grid of `scripts/probes/gating.py` (6.3, 6.4, 7.0
+and later) on its targets, which are all `sm_75` or higher: it refuses `cvt.pack` under
+6.4 and takes it under 7.0. That 6.5 is the version is from the text of the spec and the
+model's examples (`Tests/Instructions/CvtPack.lean`); `sm_72` is from the text only.
 
 **Where this follows `ptxas`, which is narrower than the text of the section**: a special
 register is not a source ("Special register argument not allowed for instruction
 'cvt.pack'"), and the bit bucket is not a destination.
 
 **Where this follows the spec, and `ptxas` takes more**: `.sat` after `.convertType` or
-twice, and `.pack` and `.sat` not first (the order of the syntax, each modifier once); a
-further modifier `.pred`, anywhere among the others; a `.f16x2` register as destination or
+twice (the order of the syntax, each modifier once); a further modifier `.pred` after
+`.pack`; a `.f16x2` register as destination or
 as `a` or `b`, which is not compatible with `.u32` or `.s32` (5.2.1, and 9.4.1 widens only
 the integer and bit-size registers for an integer type); the name of a device function or of
 the kernel, or a variable with an offset (`g+4`), as `a`, `b` or `c`, which the spec gives to
@@ -222,8 +225,8 @@ def parse (i : LInstr) : Except DecodeError Form :=
                 invalid "cvt.pack: c is a .b32 register or an integer constant"
               else if wide dst then
                 unsupported "cvt.pack: a destination of more than 32 bits, which the device does not zero-extend where its old value is live (docs/deviations.md, D37)"
-              else if is128 a || is128 b then
-                unsupported "cvt.pack: a .b128 register as a or b, with which the device reads the operands shifted (docs/deviations.md, D38)"
+              else if is128 a || (is128 b && !cs.isEmpty) then
+                unsupported "cvt.pack: a .b128 register as a, or as b with c, with which the device reads the operands shifted (docs/deviations.md, D38)"
               else if i.guarded && !Sem.guardSafe dst then
                 unsupported "cvt.pack: a guarded write to a component of a vector register"
               else .ok ⟨t, dst, a, b, cs.head?⟩

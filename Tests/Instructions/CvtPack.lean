@@ -175,6 +175,12 @@ example : verdict (ins "cvt" ["pack", "sat", "s16", "s32"] [r "%r", r "%d", r "%
 -- cvtpack-source-b128: a `.b128` register as `a` (D38)
 example : verdict (ins "cvt" ["pack", "sat", "s16", "s32"] [r "%r", r "%q", r "%s"])
     = .undefined := by decide +kernel
+-- cvtpack-source-b128-b: as `b` of `.s16`, where no operand follows it, read as its low 32 bits
+example : verdict (ins "cvt" ["pack", "sat", "s16", "s32"] [r "%r", r "%s", r "%q"])
+    = .accepted := by decide +kernel
+-- cvtpack-u8-source-b128-b: as `b` of a form with `c` (D38)
+example : verdict (ins "cvt" ["pack", "sat", "u8", "s32", "b32"] [r "%r", r "%s", r "%q", r "%br"])
+    = .undefined := by decide +kernel
 -- cvtpack-source-16
 example : verdict (ins "cvt" ["pack", "sat", "s16", "s32"] [r "%r", r "%h", r "%s"])
     = .invalid := by decide +kernel

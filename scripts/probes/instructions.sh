@@ -6049,8 +6049,11 @@ probe cvtpack-destination-constant             err 'cvt.pack.sat.s16.s32 1, %s, 
 probe cvtpack-destination-component            ok  'cvt.pack.sat.s16.s32 %v.y, %s, %s;'
 probe cvtpack-destination-vector               err 'cvt.pack.sat.s16.s32 %v, %s, %s;'
 probe cvtpack-source-64                        ok  'cvt.pack.sat.s16.s32 %r, %d, %bd;'
-# DEVICE: a .b128 register as a or b is read shifted (docs/deviations.md, D38)
+# DEVICE: a .b128 register as a is read shifted (docs/deviations.md, D38)
 probe cvtpack-source-b128                      ok  'cvt.pack.sat.s16.s32 %r, %q, %s;'
+probe cvtpack-source-b128-b                    ok  'cvt.pack.sat.s16.s32 %r, %s, %q;'
+# DEVICE: a .b128 register as b of a form with c is read shifted (docs/deviations.md, D38)
+probe cvtpack-u8-source-b128-b                 ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %q, %br;'
 probe cvtpack-source-16                        err 'cvt.pack.sat.s16.s32 %r, %h, %s;'
 probe cvtpack-source-8                         err 'cvt.pack.sat.s16.s32 %r, %s, %b;'
 probe cvtpack-source-f32                       err 'cvt.pack.sat.s16.s32 %r, %f, %s;'
