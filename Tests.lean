@@ -111,7 +111,9 @@ import Tests.Instructions.MulHalf
 import Tests.Instructions.MulHalfVectors
 import Tests.Instructions.MulHalfGpu
 import Tests.Instructions.Ld
+import Tests.Instructions.LdAddr
 import Tests.Instructions.St
+import Tests.Instructions.StAddr
 import Tests.Instructions.Ret
 import Tests.Instructions.Bra
 import Tests.Instructions.SetCompare

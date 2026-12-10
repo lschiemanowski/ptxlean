@@ -1,0 +1,54 @@
+# `ld` (9.7.10.8). The pilot defined the plain loads, and had no manifest; this unit adds an
+# address register of less than 64 bits and writes the manifest for `Ld.lean` as it now is.
+#
+# `Instructions/Address.lean` is the address operand of every memory instruction (`ld`,
+# `st`, `atom`, `mbarrier`, `cp.async`, `discard`, `fence`) and the qualifiers of `ld` and
+# `st`. A later unit of one of them may add there what its address operand needs: an array
+# element, a constant address, `.unified`, the qualifiers it defines, or a register of less
+# than 64 bits for its own instruction (`Parsed.getNarrow`, after what the header of the file
+# says to check). What it changes reaches every instruction that uses the file.
+#
+definition = PTXLean/Instructions/Ld.lean
+shares     = PTXLean/Instructions/Address.lean
+tests      = Tests/Instructions/Ld.lean Tests/Instructions/LdAddr.lean
+probes     = scripts/probes/ld-addr.py scripts/probes/ld-cluster-named.py
+# The example of `ld.shared::cluster` through a 32-bit register, which said not defined; and
+# one of `st` whose modifiers are out of the order of the syntax lines (Quals.of, review 2).
+corrects   = Tests/Instructions/Cluster.lean Tests/Instructions/St.lean
+# The loads of the random programs (`genLd`, `genLdVec`, `genMovAddr`, `genAddr32`): each
+# state space that the programs name, a generic address, each type, the vectors, a guard;
+# and through a 32-bit address register `%maw`, filled by `mov` of a 32-bit type or by
+# `cvt.u32.u64`, a load from each of `.shared`, `.local` and `.const`, with an offset and
+# under a guard.
+fuzz = ^\s*(@!?\S+ )?ld\.global\.
+fuzz = ^\s*(@!?\S+ )?ld\.shared\.
+fuzz = ^\s*(@!?\S+ )?ld\.local\.
+fuzz = ^\s*(@!?\S+ )?ld\.const\.
+fuzz = ^\s*(@!?\S+ )?ld\.([bsuf]\d+|v[24])
+fuzz = ^\s*(@!?\S+ )?ld\.(\S+\.)?v2\.
+fuzz = ^\s*(@!?\S+ )?ld\.(\S+\.)?v4\.
+fuzz = ^\s*@!?\S+ ld\.
+fuzz = ^\s*(@!?\S+ )?ld\.(\S+\.)*b8
+fuzz = ^\s*(@!?\S+ )?ld\.(\S+\.)*b16
+fuzz = ^\s*(@!?\S+ )?ld\.(\S+\.)*b32
+fuzz = ^\s*(@!?\S+ )?ld\.(\S+\.)*b64
+fuzz = ^\s*(@!?\S+ )?ld\.(\S+\.)*b128
+fuzz = ^\s*(@!?\S+ )?ld\.(\S+\.)*u8
+fuzz = ^\s*(@!?\S+ )?ld\.(\S+\.)*u16
+fuzz = ^\s*(@!?\S+ )?ld\.(\S+\.)*u32
+fuzz = ^\s*(@!?\S+ )?ld\.(\S+\.)*u64
+fuzz = ^\s*(@!?\S+ )?ld\.(\S+\.)*s8
+fuzz = ^\s*(@!?\S+ )?ld\.(\S+\.)*s16
+fuzz = ^\s*(@!?\S+ )?ld\.(\S+\.)*s32
+fuzz = ^\s*(@!?\S+ )?ld\.(\S+\.)*s64
+fuzz = ^\s*(@!?\S+ )?ld\.(\S+\.)*f32
+fuzz = ^\s*(@!?\S+ )?ld\.(\S+\.)*f64
+fuzz = ^\s*(@!?\S+ )?mov\.(u32|s32|b32) %maw, [slc]
+fuzz = ^\s*(@!?\S+ )?cvt\.u32\.u64 %maw, %ma;
+fuzz = ^\s*(@!?\S+ )?ld\.shared\.\S+ .*\[%maw[\]+]
+fuzz = ^\s*(@!?\S+ )?ld\.local\.\S+ .*\[%maw[\]+]
+fuzz = ^\s*(@!?\S+ )?ld\.const\.\S+ .*\[%maw[\]+]
+fuzz = ^\s*(@!?\S+ )?ld\.\S+ .*\[%maw\+\d+\]
+fuzz = ^\s*@!?\S+ ld\.\S+ .*\[%maw[\]+]
+focus      = ld ldAddr32
+device     = yes

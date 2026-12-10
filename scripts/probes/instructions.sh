@@ -980,9 +980,8 @@ probe ld-space-mismatch-shared       err 'ld.shared.u32 %r, [g];'
 probe ld-space-mismatch-param        err 'ld.global.u32 %r, [pbuf];'
 probe ld-address-bits-register       ok  'ld.global.u32 %r, [%bd];'
 probe ld-address-float-register      err 'ld.global.u32 %r, [%fd];'
-# PART
 probe ld-address-32-bit              err 'ld.global.u32 %r, [%r2];'
-# PART
+# DEVICE: D31, an address register of 16 or 8 bits
 probe ld-address-16-bit              ok  'ld.global.u32 %r, [%h];'
 # PART
 probe ld-constant-address            ok  'ld.local.u32 %r, [16];'
@@ -1183,7 +1182,9 @@ probe st-vector-v8                     ok  'st.global.v8.u32 [g], {%r, %r2, %r, 
 probe st-vector-v8-narrow              ok  'st.global.v8.u8 [g], {%r, %r2, %r, %r2, %r, %r2, %r, %r2};'
 probe st-vector-list-short             err 'st.global.v4.u32 [g], {%r, %r2};'
 probe st-vector-list-twice             ok  'st.global.v2.u32 [g], {%r, %r};'
+# STRICTER: a constant is not an element of a source list (6.4.3, Notes)
 probe st-vector-list-constant          ok  'st.global.v2.u32 [g], {%r, 7};'
+# STRICTER: a constant is not an element of a source list (6.4.3, Notes)
 probe st-vector-list-constants         ok  'st.global.v2.u32 [g], {1, 2};'
 probe st-vector-list-float-constant-int-type err 'st.global.v2.u32 [g], {%r, 1.5};'
 probe st-vector-list-mixed             ok  'st.global.v2.u32 [g], {%r, %s};'
@@ -1199,12 +1200,13 @@ probe st-vector-list-component         ok  'st.global.v2.u32 [g], {%r, %v.y};'
 probe st-vector-list-b128              ok  'st.global.v2.u64 [g], {%q, %q};'
 probe st-vector-list-pred              err 'st.global.v2.u32 [g], {%p, %p2};'
 probe st-vector-list-bucket            err 'st.global.v2.u32 [g], {%r, _};'
-# PART: a special register in a list
+# STRICTER: "Operand b must be in the .reg state space"; a special register is in .sreg
 probe st-vector-list-special           ok  'st.global.v2.u32 [g], {%r, %laneid};'
 # STRICTER: a scalar store refuses `.f32` for a `.u32` register
 probe st-vector-list-float-type        ok  'st.global.v2.f32 [g], {%r, %r2};'
 probe st-vector-list-component-constant  err 'st.global.v2.u32 [g], {%v.y, 5};'
 probe st-vector-list-int-constant-float  err 'st.global.v2.b32 [g], {%f, 5};'
+# STRICTER: a constant is not an element of a source list (6.4.3, Notes)
 probe st-vector-list-bits-float-constant ok  'st.global.v2.b32 [g], {%br, 0f3f800000};'
 probe st-vector-list-int-float-constants err 'st.global.v2.b32 [g], {5, 0f3f800000};'
 # DEVICE: D8
@@ -4362,7 +4364,6 @@ probe ld-global-u32-bucket-at-5 err 'ld.global.u32 _, [5];'
 probe ld-global-u32-f-at-5 err 'ld.global.u32 %f, [5];'
 probe ld-global-f32-r-at-5 err 'ld.global.f32 %r, [5];'
 probe ld-global-u32-h-at-5 err 'ld.global.u32 %h, [5];'
-# PART: valid with 32-bit addressing, which the target of the probe does not have
 probe ld-global-u32-r-at-r err 'ld.global.u32 %r, [%r];'
 probe ld-global-u32-p-at-r err 'ld.global.u32 %p, [%r];'
 probe ld-global-u32-h-at-r-plus-4 err 'ld.global.u32 %h, [%r+4];'
@@ -4392,7 +4393,7 @@ probe ld-param-entry-u64-d-pbuf-at-0 err 'ld.param::entry.u64 %d, pbuf[0];'
 probe ld-global-u32-r-at-f err 'ld.global.u32 %r, [%f];'
 probe ld-global-u32-r-at-p err 'ld.global.u32 %r, [%p];'
 probe ld-global-u32-r-at-v-x err 'ld.global.u32 %r, [%v.x];'
-# PART
+# DEVICE: D31, an address register of 16 or 8 bits
 probe ld-global-u32-r-at-bh ok 'ld.global.u32 %r, [%bh];'
 probe ld-global-u32-r-at-q err 'ld.global.u32 %r, [%q];'
 probe ld-global-u32-r-at-minus4 err 'ld.global.u32 %r, [-4];'
@@ -4429,12 +4430,12 @@ probe ld-global-L2-cache-hint-u32-p-at-g-d err 'ld.global.L2::cache_hint.u32 %p,
 # PART
 probe ld-global-L2-cache-hint-v2-u32-list-r-r2-at-g-d ok 'ld.global.L2::cache_hint.v2.u32 {%r, %r2}, [g], %d;'
 probe ld-global-L2-cache-hint-v2-u32-list-r-p-at-g-d err 'ld.global.L2::cache_hint.v2.u32 {%r, %p}, [g], %d;'
-# PART
+# STRICTER: not in the order of the syntax lines
 probe ld-global-L2-cache-hint-L1-evict-last-u32-r-at-g-d ok 'ld.global.L2::cache_hint.L1::evict_last.u32 %r, [g], %d;'
 probe ld-global-L2-cache-hint-L2-evict-last-u32-r-at-g-d err 'ld.global.L2::cache_hint.L2::evict_last.u32 %r, [g], %d;'
 # PART
 probe ld-global-L2-cache-hint-L2-64B-u32-r-at-g-d ok 'ld.global.L2::cache_hint.L2::64B.u32 %r, [g], %d;'
-# PART
+# STRICTER: not in the order of the syntax lines
 probe ld-global-L2-cache-hint-ca-u32-r-at-g-d ok 'ld.global.L2::cache_hint.ca.u32 %r, [g], %d;'
 # PART
 probe ld-relaxed-gpu-global-L2-cache-hint-u32-r-at-g-d ok 'ld.relaxed.gpu.global.L2::cache_hint.u32 %r, [g], %d;'
@@ -4507,7 +4508,7 @@ probe ld-const-ca-u32-r-at-c ok 'ld.const.ca.u32 %r, [c];'
 probe ld-ca-u32-r-at-g ok 'ld.ca.u32 %r, [g];'
 # PART
 probe ld-weak-global-ca-u32-r-at-g ok 'ld.weak.global.ca.u32 %r, [g];'
-# PART
+# STRICTER: not in the order of the syntax lines
 probe ld-global-nc-ca-u32-r-at-g ok 'ld.global.nc.ca.u32 %r, [g];'
 probe ld-global-nc-lu-u32-r-at-g err 'ld.global.nc.lu.u32 %r, [g];'
 # PART
@@ -4522,7 +4523,9 @@ probe ld-weak-global-nc-u32-r-at-g err 'ld.weak.global.nc.u32 %r, [g];'
 probe ld-volatile-global-nc-u32-r-at-g err 'ld.volatile.global.nc.u32 %r, [g];'
 probe ld-relaxed-gpu-global-nc-u32-r-at-g err 'ld.relaxed.gpu.global.nc.u32 %r, [g];'
 probe ld-nc-u32-r-at-g err 'ld.nc.u32 %r, [g];'
+# PART: `.proxy::readonly` is PTX 9.4, which this ptxas does not know
 probe ld-global-u32-proxy-readonly-r-at-g err 'ld.global.u32.proxy::readonly %r, [g];'
+# PART: `.proxy::readonly` is PTX 9.4, which this ptxas does not know
 probe ld-u32-proxy-readonly-r-at-g err 'ld.u32.proxy::readonly %r, [g];'
 probe ld-shared-u32-proxy-readonly-r-at-s err 'ld.shared.u32.proxy::readonly %r, [s];'
 # PART
@@ -4534,11 +4537,11 @@ probe ld-acquire-gpu-global-L2-cache-hint-u32-r-at-g-d ok 'ld.acquire.gpu.global
 probe ld-mmio-relaxed-sys-global-L2-cache-hint-u32-r-at-g-d err 'ld.mmio.relaxed.sys.global.L2::cache_hint.u32 %r, [g], %d;'
 probe ld-const-L2-cache-hint-u32-r-at-c-d err 'ld.const.L2::cache_hint.u32 %r, [c], %d;'
 probe ld-param-L2-cache-hint-u32-r-at-pa-d err 'ld.param.L2::cache_hint.u32 %r, [pa], %d;'
-# PART
+# STRICTER: a constant address is unsigned, 32 bits (6.4.1)
 probe ld-local-u32-r-at-minus4 ok 'ld.local.u32 %r, [-4];'
 # PART
 probe ld-local-u32-r-at-4294967295 ok 'ld.local.u32 %r, [4294967295];'
-# PART
+# STRICTER: a constant address is unsigned, 32 bits (6.4.1)
 probe ld-local-u32-r-at-4294967296 ok 'ld.local.u32 %r, [4294967296];'
 probe ld-local-u32-r-at-1-5 err 'ld.local.u32 %r, [1.5];'
 probe ld-local-u32-p-at-5 err 'ld.local.u32 %p, [5];'
@@ -4552,11 +4555,10 @@ probe ld-global-u32-r-g-at-minus1 ok 'ld.global.u32 %r, g[-1];'
 probe ld-global-u32-r-g-at-1-5 err 'ld.global.u32 %r, g[1.5];'
 probe ld-global-u32-r-k-at-1 err 'ld.global.u32 %r, k[1];'
 probe ld-global-u32-r-at-q-plus-4 err 'ld.global.u32 %r, [%q+4];'
-# PART
+# DEVICE: D31, an address register of 16 or 8 bits
 probe ld-global-u32-r-at-h-plus-4 ok 'ld.global.u32 %r, [%h+4];'
-# PART: valid with 32-bit addressing, which the target of the probe does not have
 probe ld-global-u32-r-at-s err 'ld.global.u32 %r, [%s];'
-# PART
+# DEVICE: D31, an address register of 16 or 8 bits
 probe ld-global-u32-r-at-b ok 'ld.global.u32 %r, [%b];'
 probe ld-param-entry-u64-d-at-pbuf-plus-4 ok 'ld.param::entry.u64 %d, [pbuf+4];'
 probe ld-param-entry-u32-r-at-pa err 'ld.param::entry.u32 %r, [pa];'
@@ -4578,7 +4580,6 @@ probe st-param-entry-u32-at-5-r err 'st.param::entry.u32 [5], %r;'
 probe st-global-u32-g-at-4-r ok 'st.global.u32 g[4], %r;'
 probe st-global-u32-g-at-4-p err 'st.global.u32 g[4], %p;'
 probe st-shared-u32-g-at-4-r err 'st.shared.u32 g[4], %r;'
-# PART: valid with 32-bit addressing, which the target of the probe does not have
 probe st-global-u32-at-r-r err 'st.global.u32 [%r], %r;'
 probe st-global-u32-at-r-fd err 'st.global.u32 [%r], %fd;'
 probe st-global-u32-at-r-h err 'st.global.u32 [%r], %h;'
@@ -4590,7 +4591,7 @@ probe st-param-u32-pa-at-0-r err 'st.param.u32 pa[0], %r;'
 probe st-param-u32-at-pa-d ok 'st.param.u32 [pa], %d;'
 probe st-global-v2-u32-at-5-list-r-r2 err 'st.global.v2.u32 [5], {%r, %r2};'
 probe st-global-v2-u32-at-5-list-r-p err 'st.global.v2.u32 [5], {%r, %p};'
-# PART
+# STRICTER: "Operand b must be in the .reg state space"; a special register is in .sreg
 probe st-global-v2-u32-g-at-4-list-r-laneid ok 'st.global.v2.u32 g[4], {%r, %laneid};'
 probe st-global-v2-u32-at-r-list-r-f err 'st.global.v2.u32 [%r], {%r, %f};'
 # PART
@@ -4601,7 +4602,7 @@ probe st-global-L2-cache-hint-u32-at-g-p-d err 'st.global.L2::cache_hint.u32 [g]
 # PART
 probe st-global-L2-cache-hint-v2-u32-at-g-list-r-r2-d ok 'st.global.L2::cache_hint.v2.u32 [g], {%r, %r2}, %d;'
 probe st-shared-L2-cache-hint-u32-at-s-r-d err 'st.shared.L2::cache_hint.u32 [s], %r, %d;'
-# PART
+# STRICTER: not in the order of the syntax lines
 probe st-global-L2-cache-hint-L1-evict-last-u32-at-g-r-d ok 'st.global.L2::cache_hint.L1::evict_last.u32 [g], %r, %d;'
 # PART
 probe st-global-L1-evict-last-u32-at-g-r ok 'st.global.L1::evict_last.u32 [g], %r;'
@@ -4651,7 +4652,7 @@ probe st-global-L2-cache-hint-u32-at-g-r-fd err 'st.global.L2::cache_hint.u32 [g
 probe st-local-u32-at-5-r ok 'st.local.u32 [5], %r;'
 probe st-local-u32-at-5-p err 'st.local.u32 [5], %p;'
 probe st-global-u32-at-q-r err 'st.global.u32 [%q], %r;'
-# PART
+# DEVICE: D31, an address register of 16 or 8 bits
 probe st-global-u32-at-h-r ok 'st.global.u32 [%h], %r;'
 
 ## atom (9.7.15.5): `.add` on global memory with an integer type; examples in Tests/Instructions/Atom.lean
@@ -5938,9 +5939,7 @@ probe st-cluster-register                  ok  'st.shared::cluster.u32 [%d], %r;
 # PART: a vector with `.shared::cluster`
 probe st-cluster-vector                    ok  'st.shared::cluster.v2.u32 [s], %w;'
 probe st-cluster-guard                     ok  '@%p st.shared::cluster.u32 [%d], %r;'
-# PART: an address register of 32 bits, which `ptxas` takes for shared memory
 probe ld-cluster-narrow-register           ok  'ld.shared::cluster.u32 %r, [%r2];'
-# PART: an address register of 32 bits, which `ptxas` takes for shared memory
 probe st-cluster-narrow-register           ok  'st.shared::cluster.u32 [%r2], %r;'
 
 ## activemask (9.7.15.12); examples in Tests/Instructions/Activemask.lean
@@ -9434,6 +9433,265 @@ probe selp-guard-component-source              ok  '@%p selp.u32 %r, %v.x, %r, %
 probe selp-guard-component                     ok  '@%p selp.u32 %v.y, %r, %r, %p2;'
 # DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
 probe selp-guard-first-component               ok  '@%p selp.u32 %v.x, %r, %r, %p2;'
+
+## ld (9.7.10.8): an address register of less than 64 bits; examples in Tests/Instructions/Ld.lean
+#
+# "Addresses are zero-extended to the specified width as needed" (6.4.1). ptxas takes a
+# register of 32, 16 or 8 bits in every named space but global memory, and rejects one of 32
+# bits with global memory and with a generic address under 64-bit addressing ("Program uses
+# 32-bit address ... conflicting with .address_size 64"); it takes 16 and 8 bits there.
+probe ld-shared-r32                            ok  'ld.shared.u32 %r, [%r2];'
+probe ld-shared-b32-r32                        ok  'ld.shared.b32 %r, [%r2];'
+probe ld-shared-cta-r32-offset                 ok  'ld.shared::cta.u32 %r, [%r2+8];'
+probe ld-shared-cluster-r32                    ok  'ld.shared::cluster.u32 %r, [%r2];'
+probe ld-local-s32-negative                    ok  'ld.local.u32 %r, [%s+-4];'
+probe ld-const-b32-offset                      ok  'ld.const.u32 %r, [%br+8];'
+probe ld-shared-r32-offset-max                 ok  'ld.shared.u32 %r, [%r2+2147483647];'
+probe ld-shared-r32-offset-min                 ok  'ld.shared.u32 %r, [%r2+-2147483648];'
+# STRICTER: an offset outside the signed 32-bit range (6.4.1)
+probe ld-shared-r32-offset-too-large           ok  'ld.shared.u32 %r, [%r2+2147483648];'
+# PART: `ld.param` through a register
+probe ld-param-r32                             ok  'ld.param.u32 %r, [%r2];'
+# PART: `ld.param` through a register
+probe ld-param-entry-r32                       ok  'ld.param::entry.u32 %r, [%r2+8];'
+probe ld-generic-r32                           err 'ld.u32 %r, [%r2];'
+probe ld-generic-s32-offset                    err 'ld.u32 %r, [%s+4];'
+probe ld-global-b32-offset                     err 'ld.global.u32 %r, [%br+4];'
+probe ld-shared-v4-r32                         ok  'ld.shared.v4.u32 %v, [%r2+16];'
+probe ld-local-v2-r32                          ok  'ld.local.v2.u32 %w, [%r2];'
+probe ld-global-v2-r32                         err 'ld.global.v2.u32 %w, [%r2];'
+# PART: a vector with `.shared::cluster`
+probe ld-shared-cluster-v2-r32                 ok  'ld.shared::cluster.v2.u32 %w, [%r2];'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe ld-shared-u16                            ok  'ld.shared.u32 %r, [%h+8];'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe ld-shared-s16                            ok  'ld.shared.u32 %r, [%sh];'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe ld-shared-b16                            ok  'ld.shared.u32 %r, [%bh];'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe ld-generic-u16                           ok  'ld.u32 %r, [%h];'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe ld-const-u8                              ok  'ld.const.u32 %r, [%b+8];'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe ld-generic-u8                            ok  'ld.u32 %r, [%b];'
+probe ld-shared-float-register                 err 'ld.shared.u32 %r, [%f];'
+probe ld-shared-b128-register                  err 'ld.shared.u32 %r, [%q];'
+# STRICTER: an L2 eviction priority with a cache operator; the syntax has them on different lines
+probe ld-l2-evict-cache-operator               ok  'ld.global.L2::evict_last.ca.v8.u32 {%r, %r, %r, %r, %r, %r, %r, %r}, [%d];'
+probe ld-l1-evict-cache-operator               err 'ld.global.L1::evict_last.ca.u32 %r, [%d];'
+# STRICTER: `.v8` goes with a 32-bit type and global memory
+probe ld-param-entry-v8-u16                    ok  'ld.param::entry.v8.u16 {%h, %h, %h, %h, %h, %h, %h, %h}, [pbuf];'
+probe ld-global-v8-u16                         err 'ld.global.v8.u16 {%h, %h, %h, %h, %h, %h, %h, %h}, [%d];'
+# PART: `.param::func`
+probef ld-param-func-cg-in-function            ok  'ld.param::func.cg.u32 %x, [a];'
+# PART: `.param::func`
+probef ld-param-func-register-in-function      ok  '.reg .u64 %rd; ld.param::func.u32 %x, [%rd];'
+# PART: a load of 256 bits
+probe ld-l2-evict-v8-u32                       ok  'ld.global.L2::evict_last.v8.u32 {%r, %r, %r, %r, %r, %r, %r, %r}, [%d];'
+# STRICTER: with an L2 eviction priority the registers have the type of the instruction
+probe ld-l2-evict-v8-u32-wide                  ok  'ld.global.L2::evict_last.v8.u32 {%d, %d, %d, %d, %d, %d, %d, %d}, [%d];'
+# PART: a load of 256 bits
+probe ld-v8-u32-wide                           ok  'ld.global.v8.u32 {%d, %d, %d, %d, %d, %d, %d, %d}, [%d];'
+# STRICTER: a cache hint goes with a generic address of global memory, and `s` is `.shared`
+probe ld-cache-hint-generic-shared-var         ok  'ld.L2::cache_hint.u32 %r, [s], %d;'
+# STRICTER: a prefetch size goes with a generic address of global memory, and `l` is `.local`
+probe ld-prefetch-generic-local-var            ok  'ld.L2::64B.u32 %r, [l];'
+# PART: cache operators and hints
+probe ld-cache-hint-generic-global-var         ok  'ld.L2::cache_hint.u32 %r, [g], %d;'
+# STRICTER: `.relaxed` goes with global or shared memory, and `l` is `.local`
+probe ld-relaxed-generic-local-var             ok  'ld.relaxed.cta.u32 %r, [l];'
+# STRICTER: `.mmio` goes with global memory, and `s` is `.shared`
+probe ld-mmio-generic-shared-var               ok  'ld.mmio.relaxed.sys.u32 %r, [s];'
+# STRICTER: a cache hint with a `.shared` variable; with `ptxas -O0` it fails with an internal error (C7907)
+probe ld-relaxed-cache-hint-b128-shared-var    ok  'ld.relaxed.cta.L1::no_allocate.L2::cache_hint.b128 %q, [s], %d;'
+# STRICTER
+probe ld-type-first                            ok  'ld.u32.global %r, [%d];'
+# STRICTER
+probe ld-cop-before-space                      ok  'ld.ca.global.u32 %r, [%d];'
+# STRICTER
+probe ld-vector-before-cop                     ok  'ld.global.v4.ca.u32 %v, [%d];'
+# STRICTER
+probe ld-prefetch-after-type                   ok  'ld.global.v4.u32.L2::64B %v, [%d];'
+# PART: a synchronization other than `.weak`; the order of an example of the section
+probe ld-space-before-relaxed                  ok  'ld.global.relaxed.gpu.u32 %r, [%d];'
+# PART
+probe ld-relaxed-before-space                  ok  'ld.relaxed.gpu.global.u32 %r, [%d];'
+# PART: a synchronization other than `.weak`; the order of an example of the section
+probe ld-space-before-volatile                 ok  'ld.local.volatile.u32 %r, [%d];'
+# PART: a synchronization other than `.weak`; the order of an example of the section
+probe ld-space-before-mmio                     ok  'ld.global.mmio.relaxed.sys.u32 %r, [%d];'
+# PART
+probe ld-mmio-in-order                         ok  'ld.mmio.relaxed.sys.global.u32 %r, [%d];'
+# STRICTER
+probe ld-v4-u64-generic-shared-var             ok  'ld.v4.u64 {%d, %d, %d, %d}, [s];'
+# PART
+probe ld-v4-u64-generic-shared-var-offset      ok  'ld.v4.u64 {%d, %d, %d, %d}, [s+32];'
+# STRICTER
+probe ld-l1-evict-generic-shared-var           ok  'ld.L1::evict_last.u32 %r, [s];'
+# PART
+probe ld-cache-hint-generic-shared-var-offset  ok  'ld.L2::cache_hint.u32 %r, [s+4], %d;'
+# STRICTER
+probe ld-l2-evict-v4-u64-b128-list             ok  'ld.global.L2::evict_last.v4.u64 {%q, %q, %q, %q}, [%d];'
+# PART: `.acquire` with `.mmio` is PTX 9.3, which this ptxas does not know; the order of an example of the section
+probe ld-acquire-before-mmio                   err 'ld.global.acquire.mmio.sys.u32 %r, [%d];'
+# PART: a load of 256 bits; the order of an example of the section
+probe ld-l2-before-l1-evict                    ok  'ld.global.L2::evict_last.L1::evict_last.v4.u64 {%d, %d, %d, %d}, [%d];'
+# STRICTER: the space between the synchronization and its scope
+probe ld-relaxed-space-scope                   ok  'ld.relaxed.global.gpu.u32 %r, [%d];'
+# STRICTER: the space before `.weak`
+probe ld-space-before-weak                     ok  'ld.global.weak.u32 %r, [%d];'
+probe ld-proxy-readonly-shared                 err 'ld.shared.u32.proxy::readonly %r, [%d];'
+probe ld-proxy-readonly-vector                 err 'ld.global.v2.u32.proxy::readonly %w, [%d];'
+probe ld-proxy-readonly-weak                   err 'ld.weak.global.u32.proxy::readonly %r, [%d];'
+
+
+## st (9.7.10.11): an address register of less than 64 bits; examples in Tests/Instructions/St.lean
+#
+# As for `ld`: ptxas takes a register of 32, 16 or 8 bits with `.shared` (and its
+# sub-qualifiers) and `.local`, and rejects one of 32 bits with global memory and with a
+# generic address under 64-bit addressing ("Program uses 32-bit address ... conflicting with
+# .address_size 64"); it takes 16 and 8 bits there.
+probe st-shared-r32                            ok  'st.shared.u32 [%r2], %r;'
+probe st-shared-b32-r32                        ok  'st.shared.b32 [%br], %r;'
+probe st-shared-cta-r32-offset                 ok  'st.shared::cta.u32 [%r2+8], %r;'
+probe st-shared-cluster-r32-offset             ok  'st.shared::cluster.u32 [%r2+8], %r;'
+probe st-local-s32-negative                    ok  'st.local.u32 [%s+-4], %r;'
+probe st-local-r32-constant                    ok  'st.local.u32 [%r2], 5;'
+probe st-shared-r32-offset-max                 ok  'st.shared.u32 [%r2+2147483647], %r;'
+probe st-shared-r32-offset-min                 ok  'st.shared.u32 [%r2+-2147483648], %r;'
+# STRICTER: an offset outside the signed 32-bit range (6.4.1)
+probe st-shared-r32-offset-too-large           ok  'st.shared.u32 [%r2+2147483648], %r;'
+probe st-const-r32                             err 'st.const.u32 [%r2], %r;'
+probe st-generic-r32                           err 'st.u32 [%r2], %r;'
+probe st-generic-s32-offset                    err 'st.u32 [%s+4], %r;'
+probe st-global-b32-offset                     err 'st.global.u32 [%br+4], %r;'
+probe st-shared-v4-r32                         ok  'st.shared.v4.u32 [%r2+16], %v;'
+probe st-shared-v4-r32-list                    ok  'st.shared.v4.u32 [%r2+16], {%r, %r, %r2, %r};'
+probe st-local-v2-r32                          ok  'st.local.v2.u32 [%r2], %w;'
+probe st-global-v2-r32                         err 'st.global.v2.u32 [%r2], %w;'
+probe st-generic-v2-r32                        err 'st.v2.u32 [%r2], %w;'
+# PART: a vector with `.shared::cluster`
+probe st-shared-cluster-v2-r32                 ok  'st.shared::cluster.v2.u32 [%r2], %w;'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe st-shared-u16                            ok  'st.shared.u32 [%h+8], %r;'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe st-shared-s16                            ok  'st.shared.u32 [%sh], %r;'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe st-shared-b16                            ok  'st.shared.u32 [%bh], %r;'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe st-shared-v2-u16                         ok  'st.shared.v2.u32 [%h+8], %w;'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe st-generic-u16                           ok  'st.u32 [%h], %r;'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe st-global-u16                            ok  'st.global.u32 [%h], %r;'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe st-shared-u8                             ok  'st.shared.u32 [%b+8], %r;'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe st-generic-u8                            ok  'st.u32 [%b], %r;'
+probe st-shared-float-register                 err 'st.shared.u32 [%f], %r;'
+probe st-shared-b128-register                  err 'st.shared.u32 [%q], %r;'
+probe st-shared-r32-predicate-source           err 'st.shared.u32 [%r2], %p;'
+probe st-shared-r32-guard                      ok  '@%p st.shared.u32 [%r2], %r;'
+
+# The first sweep of the pilot's `st` (units/9.7.10.11.marks)
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3); "Operand b must be in the .reg state space"
+probe st-function-source                       ok  'st.global.u64 [g], inc;'
+# STRICTER: the address of the entry function is an operand of `mov` (9.7.10.3)
+probe st-kernel-source                         ok  'st.global.u64 [g], k;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1, 9.7.10.3)
+probe st-variable-offset-source                ok  'st.global.u64 [g], g+4;'
+# STRICTER: a single-precision constant keeps its 32-bit value (4.5.2) and does not fit .f64
+probe st-f64-single-constant                   ok  'st.global.f64 [g], 0f3f800000;'
+# STRICTER: an L2 eviction priority with a cache operator; the syntax has them on different lines
+probe st-l2-evict-cache-operator               ok  'st.global.L2::evict_last.wb.v8.u32 [%d], {%r, %r, %r, %r, %r, %r, %r, %r};'
+probe st-l1-evict-cache-operator               err 'st.global.L1::evict_last.wb.u32 [%d], %r;'
+# STRICTER: `.v8` goes with a 32-bit type
+probe st-shared-v8-u16                         ok  'st.shared.v8.u16 [s], {%h, %h, %h, %h, %h, %h, %h, %h};'
+# STRICTER: `.v8` goes with a 32-bit type
+probe st-global-v8-b8                          ok  'st.global.v8.b8 [g], {%b, %b, %b, %b, %b, %b, %b, %b};'
+# PART: `st.param` through a register
+probef st-param-register-in-function           ok  '.reg .u64 %rd; st.param.u32 [%rd], %x;'
+# PART: `.param::func`
+probef st-param-func-register-in-function      ok  '.reg .u64 %rd; st.param::func.u32 [%rd], %x;'
+# COARSE: `.param::func` in a kernel ("Illegal state space for address operand '::func'")
+probe st-param-func-register-in-kernel         err 'st.param::func.u32 [%d], %r;'
+# COARSE: `st.param` through a register in a kernel: ptxas fails with a segmentation fault
+probe st-param-register-in-kernel              err 'st.param.u32 [%d], %r;'
+# ptxas fails with an internal error (C7907); the decoder: the cache hint goes with global memory, `s` is .shared
+probe st-cache-hint-generic-shared             err 'st.L2::cache_hint.b32 [s], %r, %d;'
+
+# Review round 1 of unit 9.7.10.11
+# PART: a component of a 64-bit vector register as the cache policy (6.4.3)
+probe st-cache-policy-component                ok  'st.global.L2::cache_hint.b32 [g], %r, %vd.x;'
+probe st-cache-policy-component-32             err 'st.global.L2::cache_hint.b32 [g], %r, %w.x;'
+# STRICTER: with an L2 eviction priority, "Operand b is vector of 4 registers with type specified with .type"
+probe st-l2-evict-b128-list                    ok  'st.global.L2::evict_last.v4.u64 [g], {%q, %q, %q, %q};'
+# STRICTER: with an L2 eviction priority, "Operand b is vector of 4 registers with type specified with .type"
+probe st-l2-evict-constant                     ok  'st.global.L2::evict_last.v4.u64 [g], {%d, 1, %d, %d};'
+# PART: a store of 256 bits
+probe st-l2-evict-sink                         ok  'st.global.L2::evict_last.v4.u64 [g], {%d, _, %d, %bd};'
+# PART: a store of 256 bits
+probe st-v4-u64-b128-list                      ok  'st.global.v4.u64 [g], {%q, %q, %q, %q};'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe st-shared-u8-offset                      ok  'st.shared.u32 [%b+1024], %r;'
+
+# Review round 1 of unit 9.7.10.11: the order of the qualifiers (Quals.place) and qualifiers for global memory on a generic address formed from `s`
+# STRICTER: not in the order of the syntax lines, which ptxas takes
+probe st-type-first                            ok  'st.u32.global [%d], %r;'
+# STRICTER: not in the order of the syntax lines, which ptxas takes
+probe st-cop-before-space                      ok  'st.wb.global.u32 [%d], %r;'
+# STRICTER: not in the order of the syntax lines, which ptxas takes
+probe st-vector-before-cop                     ok  'st.global.v4.wb.u32 [%d], %v;'
+# STRICTER: not in the order of the syntax lines, which ptxas takes
+probe st-type-before-cop                       ok  'st.global.u32.wb [%d], %r;'
+# STRICTER: not in the order of the syntax lines, which ptxas takes
+probe st-scope-before-relaxed                  ok  'st.gpu.relaxed.global.u32 [%d], %r;'
+# STRICTER: not in the order of the syntax lines, which ptxas takes
+probe st-space-before-weak                     ok  'st.global.weak.u32 [%d], %r;'
+# PART: a synchronization other than .weak; the order of an example of the section
+probe st-space-before-relaxed                  ok  'st.global.relaxed.sys.u32 [%d], %r;'
+# PART: a synchronization other than .weak; the order of an example of the section
+probe st-space-before-release                  ok  'st.shared.release.cta.u32 [%d], %r;'
+# PART: a synchronization other than .weak; the order of an example of the section
+probe st-space-before-volatile                 ok  'st.local.volatile.u32 [%d], %r;'
+# PART: a synchronization other than .weak; the order of an example of the section
+probe st-space-before-mmio                     ok  'st.global.mmio.relaxed.sys.u32 [%d], %r;'
+# STRICTER: the syntax of st has the L1 eviction priority before the L2 one, and no example the other order
+probe st-l2-before-l1                          ok  'st.global.L2::evict_last.L1::evict_first.v8.u32 [%d], {%r, %r, %r, %r, %r, %r, %r, %r};'
+# STRICTER: not in the order of the syntax lines, which ptxas takes
+probe st-cache-hint-before-cop                 ok  'st.global.L2::cache_hint.wb.u32 [%d], %r, %d;'
+# STRICTER: not in the order of the syntax lines, which ptxas takes
+probe st-vector-before-cache-hint              ok  'st.global.v2.L2::cache_hint.u32 [%d], %w, %d;'
+# STRICTER: the space between the synchronization and its scope
+probe st-relaxed-space-scope                   ok  'st.relaxed.global.gpu.u32 [%d], %r;'
+# PART: .release with .mmio is PTX 9.3, which this ptxas does not know; the order of an example of the section
+probe st-release-before-mmio                   err 'st.global.release.mmio.sys.u32 [%d], %r;'
+probe st-weak-in-order                         ok  'st.weak.global.u32 [%d], %r;'
+# PART: a synchronization other than .weak
+probe st-relaxed-in-order                      ok  'st.relaxed.gpu.global.u32 [%d], %r;'
+# PART: a synchronization other than .weak
+probe st-mmio-in-order                         ok  'st.mmio.relaxed.sys.global.u32 [%d], %r;'
+# STRICTER: the qualifier goes with a generic address that points to global memory, and s is .shared
+probe st-mmio-generic-shared                   ok  'st.mmio.relaxed.sys.u32 [s], %r;'
+# STRICTER: the qualifier goes with a generic address that points to global memory, and s is .shared
+probe st-l1-evict-generic-shared               ok  'st.L1::evict_last.u32 [s], %r;'
+# STRICTER: the qualifier goes with a generic address that points to global memory, and s is .shared
+probe st-l2-evict-v8-generic-shared            ok  'st.L2::evict_last.v8.u32 [s], {%r, %r, %r, %r, %r, %r, %r, %r};'
+# STRICTER: the qualifier goes with a generic address that points to global memory, and s is .shared
+probe st-v8-generic-shared                     ok  'st.v8.u32 [s], {%r, %r, %r, %r, %r, %r, %r, %r};'
+# STRICTER: the qualifier goes with a generic address that points to global memory, and s is .shared
+probe st-v4-u64-generic-shared                 ok  'st.v4.u64 [s], {%d, %d, %d, %d};'
+# PART: a synchronization other than .weak; .relaxed goes with .shared
+probe st-relaxed-generic-shared                ok  'st.relaxed.gpu.u32 [s], %r;'
+
+# Review round 2 of unit 9.7.10.11
+# STRICTER: a constant is not an element of a source list (6.4.3, Notes)
+probe st-shared-v4-list-constants              ok  'st.shared.v4.u32 [s], {%r, 1, %r, 2};'
+# STRICTER: .release goes with a generic address that points to .global or .shared memory, and l is .local
+probe st-release-generic-local                 ok  'st.release.gpu.u32 [l], %r;'
+probe st-release-generic-shared                ok  'st.release.gpu.u32 [s], %r;'
+# a component of a vector register as the address: ptxas "Parsing error near '.x': syntax error"
+probe st-shared-component-address              err 'st.shared.u32 [%w.x], %r;'
 
 rm -rf "$dir"
 exit $fail
