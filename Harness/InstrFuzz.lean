@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov` (also of the address of a variable), integer, floating-point, half-precision and
-mixed-precision `add`, integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `cvta`, `setp`, `selp`, `slct`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
+mixed-precision `add`, integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `cvta`, `isspacep`, `setp`, `selp`, `slct`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
 `abs`, floating-point `neg`, floating-point `min` and `max`,
 and floating-point and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
@@ -2702,6 +2702,44 @@ def genCvta (pool : Pool) : Gen (List Stmt) := do
     else cvtaAccess pool [] "%cv" base writable
   return [first] ++ back ++ [access]
 
+/-! ### `isspacep`
+
+The question is asked of an address the program forms, in `%cv`, which is not compared:
+the generic address of a place in one of the arrays (`g`, `c`, `l` and `s`, by each name of
+its space), of the kernel parameter `pbuf` plus an offset inside it, or the pointer the
+host passed. Any of the eight spellings is asked of any of these, so the answer is 1 for
+some and 0 for others. The predicate is then used: `selp` writes one of two different
+constants to a 32-bit register, so that a wrong answer shows in what the harness compares. A
+source of 32 bits is not generated: the windows of the model lie below `2^32`, those of the
+device above, so the low 32 bits of an address are in a window in the one and not in the
+other (`scripts/probes/isspacep.py` runs them). -/
+
+def isspacepSpaces : List String :=
+  ["const", "global", "local", "shared", "shared::cta", "shared::cluster", "param",
+   "param::entry"]
+
+def genIsspacep (pool : Pool) : Gen (List Stmt) := do
+  if !pool.areas.any (·.name == "%buf") || pool.preds.isEmpty then return [← genMov pool]
+  let cv := Atom.ident "%cv"
+  let k ← rand 8
+  let first : Stmt ← do
+    match ← rand 6 with
+    | 0 => pure (op "cvta" ["global", "u64"] [.atom cv, .atom (plus "g" (8 * k))])
+    | 1 => pure (op "cvta" ["const", "u64"] [.atom cv, .atom (plus "c" (8 * k))])
+    | 2 => pure (op "cvta" ["local", "u64"] [.atom cv, .atom (plus "l" (8 * k))])
+    | 3 => pure (op "cvta" [← pick ["shared", "shared::cta", "shared::cluster"], "u64"]
+                  [.atom cv, .atom (plus "s" (8 * k))])
+    | 4 => pure (op "cvta" [← pick ["param", "param::entry"], "u64"] [.atom cv, .atom (plus "pbuf" k)])
+    | _ => pure (op "cvta" ["to", "global", "u64"] [.atom cv, .atom (.ident "%buf")])
+  let sp ← pick isspacepSpaces
+  let p ← pick pool.preds
+  let fits := pool.places.filter fun q => u32.accepts q.type
+  if fits.isEmpty then return [first, ← genMov pool]
+  let d ← pick fits
+  let a ← rand (2 ^ 31)
+  return [first, op "isspacep" [sp] [.atom p.atom, .atom cv] (← genAnyGuard pool),
+          ins "selp" ["u32"] [d.atom, .imm (.int a), .imm (.int (a + 1 + 2 ^ 31)), p.atom]]
+
 /-- **The generators of an instruction that is not a branch**, each with its name and its
 weight: how often it is chosen among the others. To add an instruction to the fuzzer,
 write its generator and add one line here, at the end; nothing else of the choice
@@ -2773,7 +2811,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("maxHalf", 2, genMaxHalf),
     ("fmaHalf", 2, genFmaHalf),
     ("rcpApproxF64", 2, genRcpApproxF64),
-    ("rsqrtApproxF64", 2, genRsqrtApproxF64) ]
+    ("rsqrtApproxF64", 2, genRsqrtApproxF64),
+    ("isspacep", 2, genIsspacep) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the

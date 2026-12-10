@@ -1,0 +1,22 @@
+# `isspacep` (9.7.10.22), whether a generic address is in the window of a state space. The
+# meaning is the core's (`Windows.inSpace`, `Windows.inCluster`), read as `cvta` reads each
+# space (`Cvta.Space`, `Cvta.place`); the file defines the instruction and its laws.
+definition = PTXLean/Instructions/Isspacep.lean
+tests      = Tests/Instructions/Isspacep.lean
+probes     = scripts/probes/isspacep.py
+# The instruction, each of its eight spellings, and a guard. The address is in `%cv`, which
+# the harness does not compare: the generic address of a place in `g`, `c`, `l` or `s`,
+# of `pbuf` plus an offset inside it, or the pointer the host passed; the predicate is used
+# by a `selp` into a 32-bit register, which is compared.
+fuzz = ^\s*(@!?\S+ )?isspacep\.
+fuzz = ^\s*(@!?\S+ )?isspacep\.const %
+fuzz = ^\s*(@!?\S+ )?isspacep\.global %
+fuzz = ^\s*(@!?\S+ )?isspacep\.local %
+fuzz = ^\s*(@!?\S+ )?isspacep\.shared %
+fuzz = ^\s*(@!?\S+ )?isspacep\.shared::cta %
+fuzz = ^\s*(@!?\S+ )?isspacep\.shared::cluster %
+fuzz = ^\s*(@!?\S+ )?isspacep\.param %
+fuzz = ^\s*(@!?\S+ )?isspacep\.param::entry %
+fuzz = ^\s*@!?\S+ isspacep\.
+focus      = isspacep
+device     = yes

@@ -166,6 +166,9 @@ def named : List (Feature × Availability) :=
    -- memory
    (weakFeature, [since 6 0 (.atLeast 70)]),
    (genericFeature, [since 2 0 (.atLeast 20)]),
+   (Isspacep.feature, [since 2 0 (.atLeast 20)]),
+   (Isspacep.constFeature, [since 3 1]),
+   (Isspacep.paramFeature, [since 7 7 (.atLeast 70)]),
    (Cvta.feature, [since 2 0 (.atLeast 20)]),
    (Cvta.constFeature, [since 3 1]),
    (Cvta.paramFeature, [since 7 7 (.atLeast 70)]),
