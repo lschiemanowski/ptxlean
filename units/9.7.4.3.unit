@@ -1,0 +1,55 @@
+# Half-precision `mul` (9.7.4.3), a unit of the group "Half precision" (9.7.4), and one that
+# finishes a pilot. It takes what the group shares from PTXLean/Instructions/Half.lean, which
+# it does not change. A `mul` without `.rn` and `.sat` leaves its exact products for a
+# half-precision `add` (and `sub`) of the same type, as the pilot had it; what AddHalf.lean
+# reads of it is unchanged.
+# The pilot's table (Tests/Instructions/MulHalfTable.lean, checked by the evaluator in
+# Tests/Instructions/MulHalfGpu.lean) is kept, renamed from MulHalfVectors.lean, with its
+# generator scripts/probes/mul-half-table.py (renamed from mul-half-vectors.py), so that the
+# gate checks that a rerun reproduces it. scripts/probes/mul-half-exhaustive.c runs the twenty
+# forms on every pair of 16-bit operands; it is run by hand (minutes, and a program of C), not
+# by the gate, and is named here as a file of the unit.
+definition = PTXLean/Instructions/MulHalf.lean
+definition = scripts/probes/mul-half-exhaustive.c
+tests      = Tests/Instructions/MulHalf.lean Tests/Instructions/MulHalfVectors.lean
+tests      = Tests/Instructions/MulHalfGpu.lean Tests/Instructions/MulHalfTable.lean
+probes     = scripts/probes/mul-half.py
+vectors    = scripts/probes/mul-half-vectors.py scripts/probes/mul-half-table.py
+# A `mul` with two types, one of them half precision, is now claimed by MulHalf.lean and
+# invalid; one example of floating-point mul's tests said no line claimed `.bf16x2.f16x2`.
+corrects   = Tests/Instructions/Mul.lean
+# The instruction, and then each kind of form the header of MulHalf.lean says the random
+# programs have: each of the 20 forms; a guard with each type; a component of the vector
+# register as destination and as a source (the packed types); one register as both sources.
+fuzz = ^\s*(@!?\S+ )?mul\.(rn\.)?(ftz\.)?(sat\.)?b?f16(x2)? %
+# Each of the 20 forms.
+fuzz = ^\s*(@!?\S+ )?mul\.f16 %
+fuzz = ^\s*(@!?\S+ )?mul\.sat\.f16 %
+fuzz = ^\s*(@!?\S+ )?mul\.ftz\.f16 %
+fuzz = ^\s*(@!?\S+ )?mul\.ftz\.sat\.f16 %
+fuzz = ^\s*(@!?\S+ )?mul\.rn\.f16 %
+fuzz = ^\s*(@!?\S+ )?mul\.rn\.sat\.f16 %
+fuzz = ^\s*(@!?\S+ )?mul\.rn\.ftz\.f16 %
+fuzz = ^\s*(@!?\S+ )?mul\.rn\.ftz\.sat\.f16 %
+fuzz = ^\s*(@!?\S+ )?mul\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?mul\.sat\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?mul\.ftz\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?mul\.ftz\.sat\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?mul\.rn\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?mul\.rn\.sat\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?mul\.rn\.ftz\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?mul\.rn\.ftz\.sat\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?mul\.bf16 %
+fuzz = ^\s*(@!?\S+ )?mul\.rn\.bf16 %
+fuzz = ^\s*(@!?\S+ )?mul\.bf16x2 %
+fuzz = ^\s*(@!?\S+ )?mul\.rn\.bf16x2 %
+# A guard with each type; components (packed types); one register as both sources.
+fuzz = ^\s*@!?\S+ mul\.(rn\.)?(ftz\.)?(sat\.)?f16 %
+fuzz = ^\s*@!?\S+ mul\.(rn\.)?(ftz\.)?(sat\.)?f16x2 %
+fuzz = ^\s*@!?\S+ mul\.(rn\.)?bf16 %
+fuzz = ^\s*@!?\S+ mul\.(rn\.)?bf16x2 %
+fuzz = ^\s*mul\.(rn\.)?(ftz\.)?b?f16x2 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?mul\.(rn\.)?(ftz\.)?(sat\.)?b?f16x2 %\S+, (\S+, )?%v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?mul\.(rn\.)?(ftz\.)?(sat\.)?b?f16(x2)? %\S+, (?P<s>%\S+), (?P=s);
+focus      = mulHalf
+device     = yes

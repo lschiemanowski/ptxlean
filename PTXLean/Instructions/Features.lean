@@ -94,7 +94,15 @@ def named : List (Feature × Availability) :=
    (Clz.feature, [since 2 0 (.atLeast 20)]),
    (Brev.feature, [since 2 0 (.atLeast 20)]),
    (Bfe.feature, [since 2 0 (.atLeast 20)]),
+   (Bfi.feature, [since 2 0 (.atLeast 20)]),
    (Szext.feature, [since 7 6 (.atLeast 70)]),
+   -- comparison and selection: `set` of a packed type, "introduced in PTX ISA version 9.4",
+   -- "supported on following family-specific architectures: sm_107f or higher in the same
+   -- family" (9.7.7.1)
+   (SetCompare.packedFeature .u16x2, [since 9 4 (.family 107)]),
+   (SetCompare.packedFeature .s16x2, [since 9 4 (.family 107)]),
+   (SetCompare.packedFeature .u8x4, [since 9 4 (.family 107)]),
+   (SetCompare.packedFeature .s8x4, [since 9 4 (.family 107)]),
    -- logic and shift
    (Lop3.feature, [since 4 3 (.atLeast 50)]),
    (Lop3.boolOpFeature, [since 8 2 (.atLeast 70)]),
@@ -125,11 +133,15 @@ def named : List (Feature × Availability) :=
    (Rcp.directedFeature, [since 2 0 (.atLeast 20)]),
    (Sqrt.roundedFeature, [since 2 0 (.atLeast 20)]),
    (Sqrt.directedFeature, [since 2 0 (.atLeast 20)]),
+   (Sin.cyclesFeature, [since 9 5]),
+   (Cos.cyclesFeature, [since 9 5]),
    (Tanh.feature, [since 7 0 (.atLeast 75)]),
    (Testp.feature, [since 2 0 (.atLeast 20)]),
    (halfFeature, [since 4 2 (.atLeast 53)]),
    (AddHalf.bf16Feature, [since 7 8 (.atLeast 90)]),
    (AddHalf.bf16x2Feature, [since 7 8 (.atLeast 90)]),
+   (SubHalf.bf16Feature, [since 7 8 (.atLeast 90)]),
+   (SubHalf.bf16x2Feature, [since 7 8 (.atLeast 90)]),
    (MulHalf.bf16Feature, [since 7 8 (.atLeast 90)]),
    (MulHalf.bf16x2Feature, [since 7 8 (.atLeast 90)]),
    (AddMixed.feature .f16, [since 8 6 (.atLeast 100)]),
@@ -140,6 +152,8 @@ def named : List (Feature × Availability) :=
    (Cvta.feature, [since 2 0 (.atLeast 20)]),
    (Cvta.constFeature, [since 3 1]),
    (Cvta.paramFeature, [since 7 7 (.atLeast 70)]),
+   -- the address of a kernel with `mov` (9.7.10.3)
+   (Mov.kernelFeature, [since 3 1 (.atLeast 35)]),
    (⟨"::cta"⟩, [since 7 8 (.atLeast 30)]),
    (⟨"::cluster"⟩, [since 7 8 (.atLeast 90)]),
    (⟨"::entry"⟩, [since 8 3]),
@@ -251,11 +265,30 @@ def moduleRules (lm : LModule Form) : Except Rejected (LModule Form) :=
   | some (fn, pc, why) => .error (.core (.link (.decode fn pc (.invalid why))))
   | none               => .ok lm
 
+/-- The first `mov` of the module that takes the address of a kernel where the feature of
+that is not there (`Mov.kernelFeature`): a form knows the index of a function, and only
+the module whether it is a kernel. Reported as the core reports an unavailable feature. -/
+def kernelAddressError (lm : LModule Form) : Option CheckError :=
+  lm.funcs.findSome? fun f =>
+    ((f.body.getD []).zipIdx).findSome? fun (s, pc) =>
+      match s.form with
+      | .mov g =>
+        match g.src with
+        | .func fn =>
+          if (lm.funcs[fn]?).any (·.kind == .entry) && !table.available s.config Mov.kernelFeature
+          then some (.unavailable f.name pc Mov.kernelFeature) else none
+        | _ => none
+      | _ => none
+
 /-- **A module of this instruction set, checked**: it links, every instruction decodes,
-every feature it uses is there under its version and target, it keeps the rules around
-calls, and the rules of instructions that need the module (`moduleRules`). -/
+every feature it uses is there under its version and target (also the address of a
+kernel, which needs the module, `kernelAddressError`), it keeps the rules around calls,
+and the rules of instructions that need the module (`moduleRules`). -/
 def checkModule (m : Module) : Except Rejected (LModule Form) :=
-  (check table m).bind moduleRules
+  (check table m).bind fun lm =>
+    match kernelAddressError lm with
+    | some e => .error (.core e)
+    | none   => moduleRules lm
 
 /-- A module that passes the check is the module linked with the decoder. Linking alone
 asks nothing of versions and targets: a kernel that is proved about should come with the
@@ -267,10 +300,13 @@ theorem link_of_checkModule {m : Module} {lm : LModule Form} (h : checkModule m 
   | error e => rw [hc] at h; cases h
   | ok lm' =>
     rw [hc] at h
-    simp only [Except.bind, moduleRules] at h
+    simp only [Except.bind] at h
     split at h
     · cases h
-    · cases h; exact link_of_check hc
+    · simp only [moduleRules] at h
+      split at h
+      · cases h
+      · cases h; exact link_of_check hc
 
 end Instructions
 

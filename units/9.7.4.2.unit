@@ -1,0 +1,51 @@
+# Half-precision `sub` (9.7.4.2), the second unit of the group "Half precision" (9.7.4). What the
+# group shares is in PTXLean/Instructions/Half.lean (unit 9.7.4.1); this unit uses it as it is
+# and changes nothing there: the section's list of operand types is that of 9.7.4.1.
+# scripts/probes/sub-half-exhaustive.c runs the twenty forms on every pair of 16-bit operands;
+# it is run by hand (minutes, and a program of C), not by the gate, and is named here as a file
+# of the unit. scripts/probes/sub-half-fusion.py is what ptxas does with a half-precision `mul`
+# and a later `sub`, at -O0 and at -O3.
+# Tests/Instructions/Sub.lean and Tests/Instructions/SubFloat.lean had examples saying that
+# `sub.f16` (and `sub.rn.bf16x2`) is not defined yet.
+definition = PTXLean/Instructions/SubHalf.lean
+definition = scripts/probes/sub-half-exhaustive.c
+tests      = Tests/Instructions/SubHalf.lean Tests/Instructions/SubHalfVectors.lean
+probes     = scripts/probes/sub-half.py scripts/probes/sub-half-fusion.py
+vectors    = scripts/probes/sub-half-vectors.py
+corrects   = Tests/Instructions/Sub.lean Tests/Instructions/SubFloat.lean
+# The instruction, and then each kind of form the header of SubHalf.lean says the random
+# programs have: each of the 20 forms; a guard with each type; a component of the vector
+# register as destination and as a source (the packed types); one register as both sources;
+# a half-precision product as an operand of a `sub` without `.rn`, on either side.
+fuzz = ^\s*(@!?\S+ )?sub\.(rn\.)?(ftz\.)?(sat\.)?b?f16(x2)? %
+# Each of the 20 forms.
+fuzz = ^\s*(@!?\S+ )?sub\.f16 %
+fuzz = ^\s*(@!?\S+ )?sub\.sat\.f16 %
+fuzz = ^\s*(@!?\S+ )?sub\.ftz\.f16 %
+fuzz = ^\s*(@!?\S+ )?sub\.ftz\.sat\.f16 %
+fuzz = ^\s*(@!?\S+ )?sub\.rn\.f16 %
+fuzz = ^\s*(@!?\S+ )?sub\.rn\.sat\.f16 %
+fuzz = ^\s*(@!?\S+ )?sub\.rn\.ftz\.f16 %
+fuzz = ^\s*(@!?\S+ )?sub\.rn\.ftz\.sat\.f16 %
+fuzz = ^\s*(@!?\S+ )?sub\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?sub\.sat\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?sub\.ftz\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?sub\.ftz\.sat\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?sub\.rn\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?sub\.rn\.sat\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?sub\.rn\.ftz\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?sub\.rn\.ftz\.sat\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?sub\.bf16 %
+fuzz = ^\s*(@!?\S+ )?sub\.rn\.bf16 %
+fuzz = ^\s*(@!?\S+ )?sub\.bf16x2 %
+fuzz = ^\s*(@!?\S+ )?sub\.rn\.bf16x2 %
+# A guard with each type; components (packed types); one register as both sources.
+fuzz = ^\s*@!?\S+ sub\.(rn\.)?(ftz\.)?(sat\.)?f16 %
+fuzz = ^\s*@!?\S+ sub\.(rn\.)?(ftz\.)?(sat\.)?f16x2 %
+fuzz = ^\s*@!?\S+ sub\.(rn\.)?bf16 %
+fuzz = ^\s*@!?\S+ sub\.(rn\.)?bf16x2 %
+fuzz = ^\s*sub\.(rn\.)?(ftz\.)?b?f16x2 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?sub\.(rn\.)?(ftz\.)?(sat\.)?b?f16x2 %\S+, (\S+, )?%v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?sub\.(rn\.)?(ftz\.)?(sat\.)?b?f16(x2)? %\S+, (?P<s>%\S+), (?P=s);
+focus      = subHalf mulSubHalf
+device     = yes

@@ -1,0 +1,8 @@
+# Marks for the sweep of 9.7.3.18, sin (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as the source of sin; the spec has a function name as an operand of call and of mov only (6.4.4) (sin-function, sin-kernel)
+STRICTER	^sin\.(\S*\.)?pred[. ]	ptxas accepts .pred as a modifier of sin, before the type or after it; the syntax of 9.7.3.18 has no modifier but .approx, .2pi and .ftz (sin-pred-modifier, sin-pred-after-type)
+STRICTER	^sin\.\S*approx\.\S*approx[. ]	ptxas takes .approx twice, also once before and once after .ftz; the syntax of 9.7.3.18 has it once (sin-approx-twice, sin-approx-ftz-approx)
+STRICTER	^sin\.(\S+\.)?f32\.(\S+\.)?(approx|ftz)[. ]	ptxas accepts .approx or .ftz after the type; the syntax of 9.7.3.18, sin.approx{.2pi}{.ftz}.f32, has them before it, and the order of the syntax is followed (sin-type-first, sin-ftz-after-type, sin-reversed)
+STRICTER	^sin\.(\S+\.)?ftz\.(\S+\.)?approx[. ]	ptxas accepts .approx after .ftz; the syntax of 9.7.3.18 has it first (sin-ftz-first)
+NEWER	^sin\.approx\.2pi\.ftz\.f32[ ;]	.2pi is from PTX 9.5 ("Support for .2pi qualifier introduced in PTX ISA version 9.5"); the ptxas of CUDA 13.2 goes to .version 9.2 and does not parse it ("Parsing error near 'pi'"); the decoder accepts it and names the feature, which needs PTX 9.5 (sin-2pi)
+SPEC	^sin\.approx\.2pi\.f32$	"The .ftz qualifier is required when .2pi is specified": the expansion of sin.approx{.2pi}{.ftz}.f32 gives .2pi without .ftz, which the text says is not PTX (sin-2pi-no-ftz)

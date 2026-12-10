@@ -1,6 +1,6 @@
 # The protocol of a unit
 
-**Version 10** (2026-12-08).
+**Version 11** (2026-12-09).
 
 How one unit of work on the instruction set is done, from the row of the work list
 (`docs/instructions.md`) to the merge. Every unit follows it, and its pull request names
@@ -68,6 +68,13 @@ the first time can make an example in the tests of another unit false: one that 
 instruction is not defined. The unit corrects such an example, and only that, and names
 the file under `corrects` in its manifest. The gate lists these files, and the merger and
 the reviewer read the change.
+
+**Marks elsewhere that the unit makes stale.** A unit that claims forms another unit
+left open can leave a mark of that unit with nothing to cover: a `COARSE` mark for forms
+"not defined yet" that are now decided. The sweep of that unit then fails on the mark.
+The unit removes such a line from the marks of the other unit, and only removes: it adds
+no line there and changes none. The gate lists these files, and the merger and the
+reviewer read the change.
 
 Not asked of a unit: laws of its steps for proofs about kernels
 (`Instructions/Steps.lean`). They are written when a kernel needs them.
@@ -272,7 +279,7 @@ The merger gives this to the session that implements, with the section filled in
 
 ```
 You implement one unit of PTXLean: section {SECTION} of the PTX ISA spec, in this
-worktree, on the branch it has. Follow docs/protocol.md, version 10. Run
+worktree, on the branch it has. Follow docs/protocol.md, version 11. Run
 scripts/worktree.sh first.
 
 Read first: docs/protocol.md; the row of the section in docs/instructions.md;
@@ -330,3 +337,4 @@ are unsure of.
 | 8 | 2026-12-07 | The sweep's operand lists. With the pair operand the two `.BoolOp` forms of `lop3` still counted as not PTX: they have six operands, the lists were sampled, and the sample changed one position at a time from a list of registers, while the form needs a constant in one place and a predicate in another. The first choice for an operand now follows the name the spec gives it (`immLut`, `p`, `q`), two positions are changed at once where that is not too many, and a section with few forms gets more lists for each (up to 4,000). The six merged units are ok with it, with five to eight times the operand lists they had. |
 | 9 | 2026-12-08 | After the first units of the floating-point group. The review prompt names what is settled for the whole project, so that it is not raised as a finding in every unit: the reviewer raised the signalling NaN in each of eight floating-point reviews and the guarded write to the first component in six. Agreed by the user on 2026-12-08. Nothing a unit delivers changes. |
 | 10 | 2026-12-08 | With ten reviewed units waiting, each merge pass took about 25 minutes and the queue four hours, while six units were implemented in under an hour. Units that wait are merged as a stack: every gate of every unit still runs, and the full check runs once for the stack and not once for each (`gate.py --stack`). Agreed by the user on 2026-12-08. |
+| 11 | 2026-12-09 | After the unit of half-precision `sub` (9.7.4.2), whose decoder decides every `sub` that names a half type, so that the `COARSE` mark of integer `sub` for such forms covered nothing and the sweep of that merged unit failed. A unit may remove a line from the marks of another unit that it makes stale (and only remove); the gate lists the file. Two limits of the sweep were lifted the same day, each after a unit that could not pass for a reason that was the sweep's: lists with the sources of one type and each choice of the last operand (`set` with a Boolean operator), and a list of registers as an operand of a form with a vector size (`ld`) |
