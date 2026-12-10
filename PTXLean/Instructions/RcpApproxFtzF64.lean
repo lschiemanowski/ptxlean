@@ -11,12 +11,13 @@ rcp.approx.ftz.f64  d, a;
 
 | Form | | How it was checked |
 |---|---|---|
-| `rcp.approx.ftz.f64 d, a` | defined, as a set of results (`allowed`): the table of the section and its NaN exactly, the low word of the result zero, and for a normal upper word any result of the right shape (`shaped`). The section gives no bound, so the model gives no error bound for this form | against an RTX 5090: every one of the 2^32 upper words, each with the low word `0x00000000` and `0xffffffff`, by hand (`scripts/probes/rcp-approx-ftz-f64-exhaustive.c`); `scripts/probes/rcp-approx-ftz-f64.py` on 130 upper words, each with four low words, and the kinds of operand below, recorded in `Tests/Instructions/RcpApproxFtzF64Vectors.lean` (534 rows) and checked there by the kernel; random programs (`lake exe instrfuzz`), where the oracle is answered with the device's result |
+| `rcp.approx.ftz.f64 d, a` | defined, as a set of results (`allowed`): the table of the section and its NaN exactly, the low word of the result zero, and for a normal upper word any result of the right shape (`shaped`). The section gives no bound, so the model gives no error bound for this form | against an RTX 5090: every one of the 2^32 upper words, each with the low word `0x00000000` and `0xffffffff`, by hand (`scripts/probes/rcp-approx-ftz-f64-exhaustive.c`); `scripts/probes/rcp-approx-ftz-f64.py` on 130 upper words, each with six low words (four fixed, two of pseudo-random bits), and the kinds of operand below; the results of the cases in which the instruction runs and whose form is defined are recorded in `Tests/Instructions/RcpApproxFtzF64Vectors.lean` and checked there by the kernel, as membership in the allowed set (the guard cases are the probe's alone); random programs (`lake exe instrfuzz`), where the oracle is answered with the device's result |
 | sources: registers of `.f64` or `.b64`, components of a `.v2` register of 64 bits, constants `0d` and decimal | defined | the probe, a component as the source also under a guard that holds and one that does not; random programs, without decimal constants (the fuzzer writes a floating-point constant as `0d` only) and without components (the fuzzer's vector register is `.v4 .b32`) |
 | a component of a vector register as destination, without a guard | defined | the probe: `.x` and `.y` of a `.v2 .f64`, each component starting with a value of its own, with a number, a NaN and an infinity as result |
 | a guard, with a register as destination | defined (the guard is the core's) | the probe, a guard that holds and one that does not, also with the source as destination; random programs |
 | a component of a vector register as destination under a guard | **refused** (`unsupported`): where the guard does not hold the device writes the first component into the second (`docs/deviations.md`, D1); the first keeps its value and is refused with the others | the probe records it |
-| the modifiers in another order than the syntax's, `.approx`, `.ftz`, `.f64`; `.approx` twice; `.pred` as a modifier; the name of a device function or of the kernel as the source; a single-precision constant (`0f`) | invalid (`STRICTER`) | `ptxas` accepts them; the syntax of the section, 4.5.2 and 6.4.4 do not (`units/9.7.3.14.marks`). These spellings go to the line of `rcp` (9.7.3.13), which says invalid to each. The device reads a `0f` constant as its 32 bits extended with zeros: the upper word is `+0`, and the result `+Inf`, also for `0fc0400000` (the probe, `STRICT_CASES`) |
+| the modifiers in another order than the syntax's, `.approx`, `.ftz`, `.f64`; `.approx` twice; `.pred` as a modifier | invalid (`STRICTER`) | `ptxas` accepts them; the syntax of the section does not (`units/9.7.3.14.marks`). These spellings are not claimed by this line of the decoder: they go to the line of `rcp` (9.7.3.13), which says invalid to each |
+| the name of a device function or of the kernel as the source; a single-precision constant (`0f`) | invalid (`STRICTER`) | `ptxas` accepts them; 6.4.4 and 4.5.2 do not (`units/9.7.3.14.marks`). This line of the decoder refuses them (`parse`: the source does not fit `.f64`). The device reads a `0f` constant as its 32 bits extended with zeros: the upper word is `+0`, and the result `+Inf`, also for `0fc0400000` (the probe, `STRICT_CASES`) |
 | `.ftz` twice; `.sat`; a rounding modifier; `.b64` or a second type; an integer constant; a special register as the source; an operand of another type | invalid | `ptxas` rejects each (`scripts/probes/instructions.sh`) |
 | the bit bucket as destination | invalid | `ptxas` rejects it ("Result discard mode is not allowed"); it is narrower than the text here, and the model follows it |
 | `rcp.approx.f64`, without `.ftz` | invalid | not a form of this section nor of 9.7.3.13; `ptxas` rejects it. The line of `rcp` decides it, as before |
@@ -63,10 +64,21 @@ normal `tmp`, so a result near it is finite. **So the model gives a proof about 
 error bound for `rcp.approx.ftz.f64`**: a proof that needs one should use `rcp.rn.f64` or
 `div.rn.f64`, whose results the model gives exactly.
 
+**What that admits** (the review's case, not accepted as a finding: the decision stands). For
+`a = 0x3ff0000000000000` (`+1`) the model allows `0x7fefffff00000000`, about `1.8 * 10^308`, as
+the reciprocal: it has the sign, the low word zero, and a normal upper word, which is all the
+section fixes for a normal operand. It is admitted because the section gives no error bound,
+only "a fast, gross approximation", and the model invents none. The device gives
+`0x3ff0000000000000` for it (the probe). A proof about a kernel that uses this instruction gets
+no numerical bound on its result from the model.
+
 **What an RTX 5090 does**, as an observation that is not part of the model
 (`scripts/probes/rcp-approx-ftz-f64-exhaustive.c`, every one of the 2^32 upper words, each
 with the low word `0x00000000` and `0xffffffff`, the module assembled by `ptxas -O0`, run by
-hand on 2026-12-10): every result is allowed; the two results of an upper word are equal; the
+hand on 2026-12-10): every result is allowed; the two results of an upper word (with the low
+word `0x00000000` and `0xffffffff`) are equal, and `scripts/probes/rcp-approx-ftz-f64.py` gives
+the same result for six low words of each of its 130 upper words (`0`, `1`, `0x80000000`,
+`0xffffffff` and two of pseudo-random bits); other low words are not compared; the
 low word of every result is zero; every NaN result is `0x7fffffff00000000`; the table holds,
 also for `0x7ff00000ffffffff` (`+0`) and `0x00000000ffffffff` (`+Inf`). For a normal upper
 word the result is a zero of its sign exactly where `|tmp| > 2^1022` (4,194,302 upper words),

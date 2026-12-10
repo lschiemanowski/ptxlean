@@ -31,7 +31,7 @@ mantissa of 20 bits. What the section fixes:
 
 "Ignore the least-significant 32 bits of a" is tested by operands with the same upper word and
 another low word: the upper words above with the low words `0x00000000`, `0x00000001`,
-`0x80000000` and `0xffffffff`. So the operands include a NaN of double precision whose upper word
+`0x80000000` and `0xffffffff`, and two of pseudo-random bits for each. So the operands include a NaN of double precision whose upper word
 is an infinity (`0x7ff00000ffffffff`), and a subnormal double whose upper word is a zero
 (`0x00000000ffffffff`); the section gives them the results of their upper words.
 
@@ -222,7 +222,11 @@ def uppers():
 
 UPPERS = uppers()
 LOWS = [0x00000000, 0x00000001, 0x80000000, 0xffffffff]
-OPERANDS = list(dict.fromkeys(u | lo for u in UPPERS for lo in LOWS))
+# And two low words of pseudo-random bits for each upper word (review round 1: the low words
+# compared were only these four).
+_lrng = random.Random(9731465)
+OPERANDS = list(dict.fromkeys(u | lo for u in UPPERS
+                              for lo in LOWS + [_lrng.getrandbits(32), _lrng.getrandbits(32)]))
 CASES = [case(r(a)) for a in OPERANDS]
 
 x = num(F64, 4)
@@ -439,7 +443,7 @@ def main():
         fail = 1
     else:
         print(f"ok    the result is a function of the upper word: {len(by_upper)} upper words, "
-              f"each with {len(LOWS)} low words")
+              f"each with {len(LOWS) + 2} low words")
     print(f"ok    an observation: the largest relative error among these cases is {worst[0]:.4f} * 2^-20 ({worst[1]})")
     # What `ptxas` accepts beyond the section: recorded, not defined.
     for (k, rec), (_, (d, _)) in zip(STRICT_CASES, observe([k for k, _ in STRICT_CASES], opt)):
