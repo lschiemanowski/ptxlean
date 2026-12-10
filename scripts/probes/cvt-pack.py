@@ -14,12 +14,21 @@ The section, read in Python line by line (`section`), against an RTX 5090 (CUDA 
   ("converted ... with saturation") and the note on `.sat` ("limits the converted values to
   MIN(convertType)..MAX(convertedType)") limit it (`section`). The probe counts the cases in
   which the two readings differ and says which one the device gives.
-* **The operands** (`SHAPES`): a destination of 64 bits (`.u64`, `.s64`, `.b64`) and of 128
-  bits, which the result of type `.u32` is zero-extended into (9.4.1, Tables 27 and 28);
-  sources `a`, `b` and `c` in 64-bit registers, of which the low 32 bits are read; constants
+* **The operands** (`SHAPES`): destinations of 32 bits of the integer and bit-size types;
+  sources `a`, `b` and `c` in 64-bit registers and `c` in a 128-bit one, of which the low 32
+  bits are read; constants
   as `a`, `b` and `c`, also with more than 32 bits; components of vector registers as
   destination and as sources; `.u32`, `.b32` and `.f32` registers as `c`; and a guard, true
   and false, with a register and with a component as destination (D1).
+* **Where the device differs** (`DEVICE`, recorded as it gives them; the model refuses these
+  forms). D?A: a destination of 64 or 128 bits whose old value is live (a branch around the
+  instruction keeps it so) is not zero-extended, as 9.4.1 says the result of type `.u32` is:
+  the bits above 32 keep the old value (here all ones). Without the branch the assembler
+  finds the old value dead and the bits come out 0, which is why the cases have it. D?B: a
+  `.b128` register as `a` or `b` makes the device read the operands shifted: its 32-bit
+  words take the place of the source and the next (`a` = -1, `b` = -1 and `c` = -300 for
+  `%q, %a, %c`; `b` = -1 and `c` = -1 for `%a, %q, %c`). As `c` it is read as its low 32 bits,
+  as 9.4.1 says.
 
   cvt-pack.py           compare; exit status 1 on a difference
   cvt-pack.py --count   also print how many cases the two readings differ in, per form
@@ -191,14 +200,10 @@ SHAPES = {
   "d: u32": (shape("s8", "%u2", "%a", "%b", "%c"), section("s8", A, B, C), V0),
   "d: s32": (shape("u4", "%s", "%a", "%b", "%c"), section("u4", A, B, C), V0),
   "d: b32": (shape("s16", "%br", "%a", "%b", "%c"), section("s16", A, B, C), V0),
-  "d: u64 zero-extended": (shape("s8", "%ud", "%a", "%b", "%c"), section("s8", A, B, C), V0),
-  "d: s64 zero-extended": (shape("s2", "%sd", "%a", "%b", "%c"), section("s2", A, B, C), V0),
-  "d: b64 zero-extended": (shape("s16", "%bd", "%a", "%b", "%c"), section("s16", A, B, C), V0),
-  "d: b128 zero-extended": (shape("u16", "%q", "%a", "%b", "%c"), section("u16", A, B, C), V0),
-  "d: b128 s8": (shape("s8", "%q", "%a", "%b", "%c"), section("s8", A, B, C), V0),
   "a: u64 low bits": (shape("s16", "%u2", "%ad", "%b", "%c"), section("s16", A, B, C), V0),
   "b: u64 low bits": (shape("s8", "%u2", "%b", "%ad", "%c"), section("s8", B, A, C), V0),
   "c: u64 low bits": (shape("u4", "%u2", "%a", "%b", "%cd"), section("u4", A, B, C), V0),
+  "c: b128 low bits": (shape("u4", "%u2", "%a", "%b", "%q"), section("u4", A, B, M32), V0),
   "c: u32": (shape("s2", "%u2", "%a", "%b", "%u"), section("s2", A, B, C), V0),
   "c: f32": (shape("u8", "%u2", "%a", "%b", "%fc"), section("u8", A, B, C), V0),
   "a, b: constants": (shape("s8", "%u2", "-300", "70000", "%c"), section("s8", A, B, C), V0),
@@ -224,6 +229,24 @@ D1 = {"guard false, component (D1)": (shape("u8", "%v.y", "%a", "%b", "%c", "@%f
                                       [V0[0], V0[0]] + V0[2:])}
 
 
+def live(t, d, c="%c"):
+    """`cvt.pack` into `d` behind a branch that is not taken, so that the old value of `d`
+    is live at the instruction."""
+    return f" @!%p bra skip; {form_text(t, d, '%a', '%b', c)} skip:" + st(d)
+
+
+ONES32 = M32 << 32
+DEVICE = {
+  # name: (statement, what the device gives as 128 bits, %v)
+  "D?A: d u64, old value live": (live("s8", "%ud"), ONES32 | section("s8", A, B, C), V0),
+  "D?A: d s64, old value live": (live("s16", "%sd"), ONES32 | section("s16", A, B, C), V0),
+  "D?A: d b64, old value live": (live("u2", "%bd"), ONES32 | section("u2", A, B, C), V0),
+  "D?A: d b128, old value live": (live("u8", "%q"), ((1 << 128) - 1 - M32) | section("u8", A, B, C), V0),
+  "D?B: a b128": (shape("s8", "%u2", "%q", "%a", "%c"), 0xfed4ffff, V0),
+  "D?B: b b128": (shape("s8", "%u2", "%a", "%q", "%c"), 0xffff80ff, V0),
+}
+
+
 def run_shape(runner, stmt):
     buf = run(runner, HEAD + stmt + "\n" + TAIL, 64)
     lo, hi = struct.unpack_from("<2Q", buf, 0)
@@ -246,7 +269,7 @@ def main():
         else:
             print(f"ok    {t}: {len(ts)} cases as the section (saturating); "
                   f"the literal reading differs in {lit}")
-    for name, (stmt, want_d, want_v) in {**SHAPES, **D1}.items():
+    for name, (stmt, want_d, want_v) in {**SHAPES, **D1, **DEVICE}.items():
         d, v = run_shape(runner, stmt)
         ok = v == want_v and (want_d is None or d == want_d)
         print(("ok    " if ok else "FAIL  ") + f"{name}: d {d:#x} v " +

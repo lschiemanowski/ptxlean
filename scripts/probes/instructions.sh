@@ -6032,8 +6032,11 @@ probe cvtpack-two-operands                     err 'cvt.pack.sat.s16.s32 %r, %s;
 probe cvtpack-registers-u32                    ok  'cvt.pack.sat.s16.s32 %r, %r, %r2;'
 probe cvtpack-registers-b32                    ok  'cvt.pack.sat.s16.s32 %br, %br, %br;'
 probe cvtpack-destination-s32                  ok  'cvt.pack.sat.u8.s32.b32 %s, %s, %s, %br;'
+# DEVICE: a destination of more than 32 bits is not zero-extended where its old value is live (docs/deviations.md, D?A)
 probe cvtpack-destination-64                   ok  'cvt.pack.sat.s16.s32 %d, %s, %s;'
+# DEVICE: a destination of more than 32 bits is not zero-extended where its old value is live (docs/deviations.md, D?A)
 probe cvtpack-destination-b64                  ok  'cvt.pack.sat.u4.s32.b32 %bd, %s, %s, %br;'
+# DEVICE: a destination of more than 32 bits is not zero-extended where its old value is live (docs/deviations.md, D?A)
 probe cvtpack-destination-b128                 ok  'cvt.pack.sat.s8.s32.b32 %q, %s, %s, %br;'
 probe cvtpack-destination-16                   err 'cvt.pack.sat.s16.s32 %h, %s, %s;'
 probe cvtpack-destination-b16                  err 'cvt.pack.sat.s16.s32 %bh, %s, %s;'
@@ -6046,6 +6049,7 @@ probe cvtpack-destination-constant             err 'cvt.pack.sat.s16.s32 1, %s, 
 probe cvtpack-destination-component            ok  'cvt.pack.sat.s16.s32 %v.y, %s, %s;'
 probe cvtpack-destination-vector               err 'cvt.pack.sat.s16.s32 %v, %s, %s;'
 probe cvtpack-source-64                        ok  'cvt.pack.sat.s16.s32 %r, %d, %bd;'
+# DEVICE: a .b128 register as a or b is read shifted (docs/deviations.md, D?B)
 probe cvtpack-source-b128                      ok  'cvt.pack.sat.s16.s32 %r, %q, %s;'
 probe cvtpack-source-16                        err 'cvt.pack.sat.s16.s32 %r, %h, %s;'
 probe cvtpack-source-8                         err 'cvt.pack.sat.s16.s32 %r, %s, %b;'
@@ -6063,6 +6067,8 @@ probe cvtpack-source-sreg-c                    err 'cvt.pack.sat.u8.s32.b32 %r, 
 probe cvtpack-source-variable                  err 'cvt.pack.sat.s16.s32 %r, g, %s;'
 probe cvtpack-source-variable-offset           ok  'cvt.pack.sat.s16.s32 %r, g+4, %s;'   # STRICTER
 probe cvtpack-source-function                  ok  'cvt.pack.sat.s16.s32 %r, %s, inc;'   # STRICTER
+probe cvtpack-source-kernel                    ok  'cvt.pack.sat.s16.s32 %r, k, %s;'   # STRICTER
+probe cvtpack-pred-modifier                    ok  'cvt.pack.sat.u16.pred.s32 %r, %s, %s;'   # STRICTER
 probe cvtpack-source-not                       err 'cvt.pack.sat.s16.s32 %r, !%p, %s;'
 probe cvtpack-c-u32                            ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %r;'
 probe cvtpack-c-s32                            ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %s;'
@@ -6070,6 +6076,7 @@ probe cvtpack-c-f32                            ok  'cvt.pack.sat.u8.s32.b32 %r, 
 probe cvtpack-c-64                             ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %d;'
 probe cvtpack-c-f64                            ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %fd;'
 probe cvtpack-c-half-pair                      ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %hx;'
+probe cvtpack-c-b128                           ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %q;'
 probe cvtpack-c-16                             err 'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %h;'
 probe cvtpack-c-pred                           err 'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %p;'
 probe cvtpack-c-component                      ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %vf.y;'

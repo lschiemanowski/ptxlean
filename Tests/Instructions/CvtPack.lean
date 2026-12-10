@@ -130,15 +130,15 @@ example : verdict (ins "cvt" ["pack", "sat", "s16", "s32"] [r "%br", r "%br", r 
 -- cvtpack-destination-s32
 example : verdict (ins "cvt" ["pack", "sat", "u8", "s32", "b32"] [r "%s", r "%s", r "%s", r "%br"])
     = .accepted := by decide +kernel
--- cvtpack-destination-64
+-- cvtpack-destination-64: a destination of more than 32 bits (D?A)
 example : verdict (ins "cvt" ["pack", "sat", "s16", "s32"] [r "%d", r "%s", r "%s"])
-    = .accepted := by decide +kernel
--- cvtpack-destination-b64
+    = .undefined := by decide +kernel
+-- cvtpack-destination-b64: the same (D?A)
 example : verdict (ins "cvt" ["pack", "sat", "u4", "s32", "b32"] [r "%bd", r "%s", r "%s", r "%br"])
-    = .accepted := by decide +kernel
--- cvtpack-destination-b128
+    = .undefined := by decide +kernel
+-- cvtpack-destination-b128: the same (D?A)
 example : verdict (ins "cvt" ["pack", "sat", "s8", "s32", "b32"] [r "%q", r "%s", r "%s", r "%br"])
-    = .accepted := by decide +kernel
+    = .undefined := by decide +kernel
 -- cvtpack-destination-16
 example : verdict (ins "cvt" ["pack", "sat", "s16", "s32"] [r "%h", r "%s", r "%s"])
     = .invalid := by decide +kernel
@@ -172,9 +172,9 @@ example : verdict (ins "cvt" ["pack", "sat", "s16", "s32"] [r "%v", r "%s", r "%
 -- cvtpack-source-64
 example : verdict (ins "cvt" ["pack", "sat", "s16", "s32"] [r "%r", r "%d", r "%bd"])
     = .accepted := by decide +kernel
--- cvtpack-source-b128
+-- cvtpack-source-b128: a `.b128` register as `a` (D?B)
 example : verdict (ins "cvt" ["pack", "sat", "s16", "s32"] [r "%r", r "%q", r "%s"])
-    = .accepted := by decide +kernel
+    = .undefined := by decide +kernel
 -- cvtpack-source-16
 example : verdict (ins "cvt" ["pack", "sat", "s16", "s32"] [r "%r", r "%h", r "%s"])
     = .invalid := by decide +kernel
@@ -223,6 +223,12 @@ example : verdict (ins "cvt" ["pack", "sat", "s16", "s32"] [r "%r", .atom (.sum 
 -- cvtpack-source-function: STRICTER, `ptxas` takes it
 example : verdict (ins "cvt" ["pack", "sat", "s16", "s32"] [r "%r", r "%s", r "inc"])
     = .invalid := by decide +kernel
+-- cvtpack-source-kernel: STRICTER, `ptxas` takes it
+example : verdict (ins "cvt" ["pack", "sat", "s16", "s32"] [r "%r", r "k", r "%s"])
+    = .invalid := by decide +kernel
+-- cvtpack-pred-modifier: STRICTER, `ptxas` takes it
+example : verdict (ins "cvt" ["pack", "sat", "u16", "pred", "s32"] [r "%r", r "%s", r "%s"])
+    = .invalid := by decide +kernel
 -- cvtpack-source-not
 example : verdict (ins "cvt" ["pack", "sat", "s16", "s32"] [r "%r", .atom (.not "%p"), r "%s"])
     = .invalid := by decide +kernel
@@ -243,6 +249,9 @@ example : verdict (ins "cvt" ["pack", "sat", "u8", "s32", "b32"] [r "%r", r "%s"
     = .accepted := by decide +kernel
 -- cvtpack-c-half-pair
 example : verdict (ins "cvt" ["pack", "sat", "u8", "s32", "b32"] [r "%r", r "%s", r "%s", r "%hx"])
+    = .accepted := by decide +kernel
+-- cvtpack-c-b128: read as its low 32 bits, as the section says
+example : verdict (ins "cvt" ["pack", "sat", "u8", "s32", "b32"] [r "%r", r "%s", r "%s", r "%q"])
     = .accepted := by decide +kernel
 -- cvtpack-c-16
 example : verdict (ins "cvt" ["pack", "sat", "u8", "s32", "b32"] [r "%r", r "%s", r "%s", r "%h"])
@@ -366,21 +375,21 @@ example : ([(⟨6, 4⟩, ⟨75, .base⟩), (⟨6, 5⟩, ⟨72, .base⟩), (⟨6,
 2  mov.b32 %c, 0xdeadbeef
 3  cvt.pack.sat.s8.s32.b32 %d, %a, %b, %c      // 0xbeef807f
 4  cvt.pack.sat.u16.s32 %e, %a, %b             // 0x0000ffff
-5  mov.u64 %w, -1
-6  cvt.pack.sat.s16.s32 %w, %b, %a             // zero-extended: 0x000000007ffffed4
+5  mov.b32 %w, -1
+6  cvt.pack.sat.s16.s32 %w, %b, %a             // 0x7ffffed4
 7  cvt.pack.sat.u2.s32.b32 %d, %d, %a, %c      // %d is negative: 0xeadbeef0
 ```
 -/
 
 def regs : List Stmt :=
-  [reg s32 "%a", reg s32 "%b", reg b32 "%c", reg u32 "%d", reg u32 "%e", reg u64 "%w"]
+  [reg s32 "%a", reg s32 "%b", reg b32 "%c", reg u32 "%d", reg u32 "%e", reg b32 "%w"]
 
 def body : List Stmt :=
   [ins "mov" ["s32"] [r "%a", neg 300], ins "mov" ["s32"] [r "%b", n 70000],
    ins "mov" ["b32"] [r "%c", n 0xdeadbeef],
    ins "cvt" ["pack", "sat", "s8", "s32", "b32"] [r "%d", r "%a", r "%b", r "%c"],
    ins "cvt" ["pack", "sat", "u16", "s32"] [r "%e", r "%a", r "%b"],
-   ins "mov" ["u64"] [r "%w", n 0xffffffffffffffff],
+   ins "mov" ["b32"] [r "%w", n 0xffffffff],
    ins "cvt" ["pack", "sat", "s16", "s32"] [r "%w", r "%b", r "%a"],
    ins "cvt" ["pack", "sat", "u2", "s32", "b32"] [r "%d", r "%d", r "%a", r "%c"]]
 
@@ -396,7 +405,7 @@ def results : Option (List (Option Nat)) :=
       { shared := [[]], frames := [[[]]] }).map (m, ·)).bind fun (m, M) =>
     (Run.exec PTX.Instructions.semantics m (List.replicate body.length ⟨0, 0⟩)
       ⟨M, []⟩).toOption.map fun s =>
-      [(2, b32), (3, u32), (4, u32), (5, u64)].map fun (k, t) =>
+      [(2, b32), (3, u32), (4, u32), (5, b32)].map fun (k, t) =>
         (s.machine.thread? ⟨0, 0⟩).bind fun th => (th.readReg ⟨k, ⟨t, 1⟩⟩).map BitVec.toNat
 
 example : results = some [some 0xdeadbeef, some 0xeadbeef0, some 0x0000ffff,

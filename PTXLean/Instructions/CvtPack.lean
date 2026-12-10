@@ -52,6 +52,8 @@ if (isU16(convertType) || isS16(convertType)) {
 | `cvt.pack.sat.u16.s32`, `cvt.pack.sat.s16.s32` | defined (`value`) | the device: `scripts/probes/cvt-pack.py`, 9,721 operands each; random programs; recorded results in `Tests/Instructions/CvtPackVectors.lean` |
 | `cvt.pack.sat.{u8,s8}.s32.b32` | defined | the same |
 | `cvt.pack.sat.{u4,s4,u2,s2}.s32.b32` (the sub-byte types) | defined | the same |
+| any of them with a destination of more than 32 bits (a `.u64`, `.s64`, `.b64` or `.b128` register, or a component of a vector of 64-bit elements) | **refused** (`unsupported`): the device writes the low 32 bits and keeps the rest of the register where its old value is live, where 9.4.1 zero-extends the result: after `@!%p bra skip; cvt.pack.sat.s8.s32.b32 %sd, 106, %r, %br; skip:` with `%p` true, the upper half of `%sd` is its old `0x9bdbb699` (`docs/deviations.md`, D?A). Where the old value is dead, the assembler gives a zero there, so a probe without the branch does not see it | the probe: four destinations of 64 and 128 bits with the old value live, and the random programs that found it |
+| any of them with a `.b128` register as `a` or `b` | **refused** (`unsupported`): the device reads the operands shifted, the 32-bit words of the `.b128` register taking the places of the operands after it: `cvt.pack.sat.s8.s32.b32 d, %q, %a, %c` with `%q` all ones, `%a` = -300 and `%c` = `0xdeadbeef` gives `0xfed4ffff`, where the section gives `0xbeefff80` (`docs/deviations.md`, D?B). As `c` a `.b128` register is read as its low 32 bits, as the section says | the probe: `.b128` as `a`, `b` and `c` |
 | any of them under a guard, with a component of a vector register as destination | **refused** (`unsupported`): a guarded write to a component is what the core does not trust (`Sem.guardSafe`; `docs/deviations.md`, D1) | the probe records what the device does |
 | other modifiers, another order, other types, another number of operands | invalid (`parse`); `ptxas` agrees | `ptxas` (`scripts/probes/instructions.sh`) |
 
@@ -74,15 +76,15 @@ form has no `c`, and `value` is given 0 for it (`value_of_16`: `c` is not read).
 are of `.abType` (`.s32`) and `c` of `.cType` (`.b32`). `cvt` is one of the instructions
 that take registers wider than their type (9.4.1, "ld, st, and cvt instructions permit
 source and destination data operands to be wider than the instruction-type size"): the
-model reads and writes with `Fit.wide`. A source is chopped to its low 32 bits; the result,
-of type `.u32`, is zero-extended into a wider destination. On the device: `d` in a `.u64`,
-`.s64`, `.b64` and `.b128` register is zero-extended (also with a signed `.convertType`),
-and `a`, `b` and `c` in a `.u64` register are read as their low 32 bits. `d` is a register
-of a 32-bit integer or bit-size type or a wider one, or a component of a vector register;
-`a` and `b` the same, or an integer constant; `c` a register of any 32-bit or wider
-fundamental type (`.f32` among them, by the bits it holds: `.b32` is compatible with it,
-5.2.1) or an integer constant. A constant of more than 32 bits is cut to its low 32
-(`Const.toBits?`), as `ptxas` and the device do.
+model reads and writes with `Fit.wide`, a source chopped to its low 32 bits. On the device a
+64-bit register as `a`, `b` or `c`, and a `.b128` one as `c`, is read as its low 32 bits, as
+9.4.1 says; a `.b128` one as `a` or `b` is not (D?B, refused), and a destination of more than
+32 bits is not extended (D?A, refused). So `d` is a register of a 32-bit integer or bit-size type or a component of a
+vector register of one; `a` and `b` a register of an integer or bit-size type of 32 or 64
+bits, a component, or an integer constant; `c` a register of any fundamental type of 32 bits
+or more (`.f32` and `.f64` among them, by the bits they hold: `.b32` is compatible with them,
+5.2.1, 9.4.1), a component, or an integer constant. A constant of more than 32 bits is cut
+to its low 32 (`Const.toBits?`), as `ptxas` and the device do.
 
 **The modifiers.** `.pack`, `.sat`, `.convertType`, `.abType` and, with a type of fewer
 than 16 bits, `.cType`, in the order of the syntax, each once. `.sat` is in both lines of
@@ -93,12 +95,15 @@ the syntax and is required; `ptxas` agrees (".sat modifier required for instruct
 assembled by `ptxas -O0`, compares the device with the section as read in Python, line by
 line from the semantics block with the clamp of the Description, not with the model: the
 eight forms on each pair of 61 values at the edges of the types as `a` and `b` (with eight
-values of `c` in turn) and on 6,000 random triples, and 25 cases of operands (wider
-registers, constants of 32 bits and more, components, `.u32` and `.f32` as `c`, guards).
+values of `c` in turn) and on 6,000 random triples, and 27 cases of operands (wider
+registers, constants of 32 bits and more, components, `.u32` and `.f32` as `c`, guards), and
+the two deviations: destinations of 64 and 128 bits whose old value is live, and `.b128`
+registers as sources.
 `scripts/probes/cvt-pack-vectors.py` writes the results of the edge pairs into
 `Tests/Instructions/CvtPackVectors.lean`, and there the model (`value`) is checked against
 every row. Random programs are those of `lake exe instrfuzz` (`genCvtPack`): every form,
-registers of 32 and 64 bits, components, constants, guards.
+destinations of 32 bits and components, sources of 32 and 64 bits (`.b128` as `c` only, D?B), constants,
+guards.
 
 **A guard that does not hold** is compared with the spec by the probe, with a register as
 destination, and not with the model; the random programs have `cvt.pack` under guards,
@@ -114,10 +119,14 @@ which are all `sm_75` or higher; `sm_72` is from the text of the spec only.
 register is not a source ("Special register argument not allowed for instruction
 'cvt.pack'"), and the bit bucket is not a destination.
 
-**Where this follows the spec, and `ptxas` takes more**: a `.f16x2` register as
-destination, which is not compatible with `.u32` (5.2.1, and 9.4.1 widens only the
-integer and bit-size registers for an integer type); `ptxas` takes it. A probe of
-`scripts/probes/instructions.sh` marked `STRICTER`.
+**Where this follows the spec, and `ptxas` takes more**: `.sat` after `.convertType` or
+twice, and `.pack` and `.sat` not first (the order of the syntax, each modifier once); a
+further modifier `.pred`, anywhere among the others; a `.f16x2` register as destination or
+as `a` or `b`, which is not compatible with `.u32` or `.s32` (5.2.1, and 9.4.1 widens only
+the integer and bit-size registers for an integer type); the name of a device function or of
+the kernel, or a variable with an offset (`g+4`), as `a`, `b` or `c`, which the spec gives to
+`mov` (9.7.10.3). Each is a probe of `scripts/probes/instructions.sh` marked `STRICTER`, and
+those the sweep reaches a line of `units/9.7.10.25.marks`.
 -/
 
 @[expose] public section
@@ -169,6 +178,18 @@ register wider than it. Not a special register (`ptxas`: "Special register argum
 allowed for instruction 'cvt.pack'"). -/
 def source (t : DataType) (x : LAtom) : Bool := isValue x && Sem.canRead t x .wide
 
+/-- The register of an operand is wider than 32 bits. -/
+def wide (x : LAtom) : Bool :=
+  match x with
+  | .reg r _ => decide (32 < r.type.base.width)
+  | _        => false
+
+/-- The register of an operand has 128 bits. -/
+def is128 (x : LAtom) : Bool :=
+  match x with
+  | .reg r _ => r.type.base.width == 128
+  | _        => false
+
 /-- Which form an instruction is. The modifiers are those of one line of the syntax, in its
 order; the operands are checked before the guard. -/
 def parse (i : LInstr) : Except DecodeError Form :=
@@ -198,6 +219,10 @@ def parse (i : LInstr) : Except DecodeError Form :=
                 invalid "cvt.pack: a and b are .s32 registers or integer constants"
               else if !(cs.all (source cType)) then
                 invalid "cvt.pack: c is a .b32 register or an integer constant"
+              else if wide dst then
+                unsupported "cvt.pack: a destination of more than 32 bits, which the device does not zero-extend where its old value is live (docs/deviations.md, D?A)"
+              else if is128 a || is128 b then
+                unsupported "cvt.pack: a .b128 register as a or b, with which the device reads the operands shifted (docs/deviations.md, D?B)"
               else if i.guarded && !Sem.guardSafe dst then
                 unsupported "cvt.pack: a guarded write to a component of a vector register"
               else .ok ⟨t, dst, a, b, cs.head?⟩

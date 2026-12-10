@@ -8,8 +8,9 @@ probes     = scripts/probes/cvt-pack.py
 vectors    = scripts/probes/cvt-pack-vectors.py
 # The instruction, and then each kind of form the header of CvtPack.lean says the random
 # programs have: each of the eight types, a guard, a component of the vector register as
-# destination and as a source, a 64- and a 128-bit register as destination and as `a` or
-# `b`, a constant as `a`, as `b` and as `c`, an `.f32` or `.f64` register as `c`, and a
+# destination and as a source, a 64-bit register as `a` or `b`, a `.b128` register as `c`
+# (none as destination or as `a` or `b`: D?A, D?B), a constant as `a`, as `b` and as `c`, an
+# `.f32` or `.f64` register as `c`, and a
 # second `cvt.pack` whose `c` is the result of the first (any register as `c`).
 fuzz = ^\s*(@!?\S+ )?cvt\.pack\.sat\.
 fuzz = ^\s*(@!?\S+ )?cvt\.pack\.sat\.u16\.s32 
@@ -23,8 +24,7 @@ fuzz = ^\s*(@!?\S+ )?cvt\.pack\.sat\.s2\.s32\.b32
 fuzz = ^\s*@!?\S+ cvt\.pack\.
 fuzz = ^\s*cvt\.pack\.\S+ %v\.[xyzw], 
 fuzz = ^\s*(@!?\S+ )?cvt\.pack\.\S+ %\S+, (\S+, )?%v\.[xyzw][,;]
-fuzz = ^\s*(@!?\S+ )?cvt\.pack\.\S+ %[usb]64[ab], 
-fuzz = ^\s*(@!?\S+ )?cvt\.pack\.\S+ %b128[ab], 
+fuzz = ^\s*(@!?\S+ )?cvt\.pack\.\S+\.b32 %\S+, \S+, \S+, %b128[ab];
 fuzz = ^\s*(@!?\S+ )?cvt\.pack\.\S+ %\S+, (\S+, )?%[usb]64[ab][,;]
 fuzz = ^\s*(@!?\S+ )?cvt\.pack\.\S+ %\S+, [-0-9(]
 fuzz = ^\s*(@!?\S+ )?cvt\.pack\.\S+ %\S+, \S+, [-0-9(]

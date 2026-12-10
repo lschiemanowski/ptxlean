@@ -1301,18 +1301,22 @@ def genCvt (pool : Pool) : Gen Stmt := do
   if ← chance 1 2 then genCvtInt pool else genCvtFloat pool
 
 /-- `cvt.pack` (9.7.10.25): the eight forms, `.u16` and `.s16` with three operands and the
-types of fewer than 16 bits with `c`. The destination is a register of an integer or
-bit-size type of 32 bits or more (9.4.1: the 64- and 128-bit ones get the result
-zero-extended), the components of the vector register among them; `a` and `b` are such
-registers, of which the low 32 bits are read, or one time in three a constant: an edge of a
+types of fewer than 16 bits with `c`. The destination is a register of a 32-bit integer or
+bit-size type, the components of the vector register among them (not a wider one, D?A);
+`a` and `b` are registers of the integer and bit-size types of 32 and 64 bits (not `.b128`,
+D?B), of which the low 32 bits are read, or one time in three a constant: an edge of a
 type or any integer (cut to 32 bits), or a small number around the limits of the types,
-negated at times; `c` is a register of 32 bits or more of any type, `.f32` and `.f64` among
+negated at times; `c` is a register of 32 bits or more of any type, `.f32`, `.f64` and `.b128` among
 them, or a constant. One time in three a second `cvt.pack` follows that packs into its `c`
 the result of the first, as the example of the section does. -/
 def genCvtPack (pool : Pool) : Gen (List Stmt) := do
   let types := Instructions.CvtPack.halfTypes ++ Instructions.CvtPack.narrowTypes
-  let dsts := pool.places.filter fun p => Instructions.CvtPack.dType.acceptsWide p.type
-  let srcs := pool.places.filter fun p => Instructions.CvtPack.abType.acceptsWide p.type
+  -- A destination of more than 32 bits is not extended where its old value is live (D?A),
+  -- and a `.b128` register as `a` or `b` is read shifted (D?B).
+  let dsts := pool.places.filter fun p =>
+    Instructions.CvtPack.dType.acceptsWide p.type && p.type.width == 32
+  let srcs := pool.places.filter fun p =>
+    Instructions.CvtPack.abType.acceptsWide p.type && p.type.width ≤ 64
   let cs := pool.places.filter fun p => Instructions.CvtPack.cType.acceptsWide p.type
   let small : Gen ConstExpr := do
     let k ← rand 70000
