@@ -158,9 +158,9 @@ example : verdict (ins "fns" ["b32"] [r "%br", neg 1, r "%r", r "%s"])
 -- fns-mask-wide: an integer constant is read as its low 32 bits (4.5.1)
 example : verdict (ins "fns" ["b32"] [r "%br", n 0x1aaaaaaaa, r "%r", r "%s"])
     = .accepted := by decide +kernel
--- fns-mask-single
+-- fns-mask-single: STRICTER: a floating-point literal is no value of the section's types; `mask` is an integer constant (`Fns.intConstant`)
 example : verdict (ins "fns" ["b32"] [r "%br", .const (.f32Bits 0x3F800000), r "%r", r "%s"])
-    = .accepted := by decide +kernel
+    = .invalid := by decide +kernel
 -- fns-mask-warp-size
 example : verdict (ins "fns" ["b32"] [r "%br", .const .warpSize, r "%r", r "%s"])
     = .accepted := by decide +kernel
@@ -239,9 +239,15 @@ example : verdict (ins "fns" ["b32"] [r "%br", r "%br", neg 1, r "%s"])
 -- fns-base-wide: its low 32 bits, 3
 example : verdict (ins "fns" ["b32"] [r "%br", r "%br", n 0x100000003, r "%s"])
     = .accepted := by decide +kernel
--- fns-base-single: the bits of a single-precision constant are a value of `.b32` (`Const.toBits?`), here above 31
+-- fns-base-single: STRICTER: the same as `base`
 example : verdict (ins "fns" ["b32"] [r "%br", r "%br", .const (.f32Bits 0x3F800000), r "%s"])
-    = .accepted := by decide +kernel
+    = .invalid := by decide +kernel
+-- fns-base-single-small: STRICTER: the same, the literal of the review (its bits would be the base 1)
+example : verdict (ins "fns" ["b32"] [r "%br", n 2, .const (.f32Bits 0x00000001), n 0])
+    = .invalid := by decide +kernel
+-- fns-base-double
+example : verdict (ins "fns" ["b32"] [r "%br", r "%br", .const (.f64Bits 0x3FF0000000000000), r "%s"])
+    = .invalid := by decide +kernel
 -- fns-base-warp-size
 example : verdict (ins "fns" ["b32"] [r "%br", r "%br", .const .warpSize, r "%s"])
     = .accepted := by decide +kernel
@@ -322,6 +328,9 @@ example : verdict (ins "fns" ["b32"] [r "%br", r "%br", r "%r", .const (.f32Bits
     = .invalid := by decide +kernel
 -- fns-offset-decimal
 example : verdict (ins "fns" ["b32"] [r "%br", r "%br", r "%r", dec 1.5])
+    = .invalid := by decide +kernel
+-- fns-offset-double
+example : verdict (ins "fns" ["b32"] [r "%br", r "%br", r "%r", .const (.f64Bits 0x3FF0000000000000)])
     = .invalid := by decide +kernel
 -- fns-offset-variable-offset: STRICTER: the same as `mask`
 example : verdict (ins "fns" ["b32"] [r "%br", r "%br", r "%r", .atom (.sum "g" (.int 4))])
@@ -449,6 +458,8 @@ def validOn (version : Version) (arch : Arch) : Bool :=
 
 -- fns-ptx50: "Feature 'fns' requires PTX ISA .version 6.0 or later"
 example : validOn ⟨5, 0⟩ ⟨30, .base⟩ = false := by decide +kernel
+-- fns-ptx50-sm20
+example : validOn ⟨5, 0⟩ ⟨20, .base⟩ = false := by decide +kernel
 -- fns-ptx60-sm30
 example : validOn ⟨6, 0⟩ ⟨30, .base⟩ = true := by decide +kernel
 -- fns-ptx60-sm20: "Instruction 'fns' requires .target sm_30 or higher"

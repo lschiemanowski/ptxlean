@@ -7,7 +7,7 @@ probes     = scripts/probes/fns.py
 vectors    = scripts/probes/fns-vectors.py
 # The instruction, and then each kind of form the header of Fns.lean says the random
 # programs have: a guard, a component of the vector register as destination, as `mask` and
-# as `base`, an integer constant and the bits of a single-precision constant as `mask`, a
+# as `base`, an integer constant as `mask`, a
 # register of `.f32` as `mask`, a constant `base`, an `.s32` register as `base`, an `.s32`
 # register and a constant (a negative one among them) as `offset`, the destination as
 # `mask` or `base`, and the instructions before it that keep `base` in 0..31 and bring
@@ -18,7 +18,6 @@ fuzz = ^\s*fns\.b32 %v\.[xyzw],
 fuzz = ^\s*(@!?\S+ )?fns\.b32 %\S+, %v\.[xyzw], 
 fuzz = ^\s*(@!?\S+ )?fns\.b32 %\S+, \S+, %v\.[xyzw], 
 fuzz = ^\s*(@!?\S+ )?fns\.b32 %\S+, [-0-9(]
-fuzz = ^\s*(@!?\S+ )?fns\.b32 %\S+, 0f[0-9a-fA-F]{8}, 
 fuzz = ^\s*(@!?\S+ )?fns\.b32 %\S+, %(f32[ab]|e0), 
 fuzz = ^\s*(@!?\S+ )?fns\.b32 %\S+, \S+, [0-9]+, 
 fuzz = ^\s*(@!?\S+ )?fns\.b32 %\S+, \S+, %s32[ab], 

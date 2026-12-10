@@ -9020,6 +9020,7 @@ probe fns-mask-constant                    ok  'fns.b32 %br, 0xaaaaaaaa, %r, %s;
 probe fns-mask-negative                    ok  'fns.b32 %br, -1, %r, %s;'
 # an integer constant is read as its low 32 bits (4.5.1)
 probe fns-mask-wide                        ok  'fns.b32 %br, 0x1aaaaaaaa, %r, %s;'
+# STRICTER: a floating-point literal is no value of the section's types; `mask` is an integer constant (`Fns.intConstant`)
 probe fns-mask-single                      ok  'fns.b32 %br, 0f3F800000, %r, %s;'
 probe fns-mask-warp-size                   ok  'fns.b32 %br, WARP_SZ, %r, %s;'
 probe fns-mask-double                      err 'fns.b32 %br, 0d3FF0000000000000, %r, %s;'
@@ -9055,8 +9056,11 @@ probe fns-base-32                          ok  'fns.b32 %br, %br, 32, %s;'
 probe fns-base-negative                    ok  'fns.b32 %br, %br, -1, %s;'
 # its low 32 bits, 3
 probe fns-base-wide                        ok  'fns.b32 %br, %br, 0x100000003, %s;'
-# the bits of a single-precision constant are a value of `.b32` (`Const.toBits?`), here above 31
+# STRICTER: the same as `base`
 probe fns-base-single                      ok  'fns.b32 %br, %br, 0f3F800000, %s;'
+# STRICTER: the same, the literal of the review (its bits would be the base 1)
+probe fns-base-single-small                ok  'fns.b32 %br, 2, 0f00000001, 0;'
+probe fns-base-double                      err 'fns.b32 %br, %br, 0d3FF0000000000000, %s;'
 probe fns-base-warp-size                   ok  'fns.b32 %br, %br, WARP_SZ, %s;'
 probe fns-base-decimal                     err 'fns.b32 %br, %br, 1.5, %s;'
 # STRICTER: the same as `mask`
@@ -9097,6 +9101,7 @@ probe fns-offset-warp-size                 ok  'fns.b32 %br, %br, %r, WARP_SZ;'
 # STRICTER: a single-precision constant is no value of `.s32`
 probe fns-offset-single                    ok  'fns.b32 %br, %br, %r, 0f3F800000;'
 probe fns-offset-decimal                   err 'fns.b32 %br, %br, %r, 1.5;'
+probe fns-offset-double                    err 'fns.b32 %br, %br, %r, 0d3FF0000000000000;'
 # STRICTER: the same as `mask`
 probe fns-offset-variable-offset           ok  'fns.b32 %br, %br, %r, g+4;'
 # STRICTER: the same as `mask`
@@ -9120,6 +9125,7 @@ probe fns-guard-not-ptx                    err '@%p fns.b32 %vb.y, %d, %r, %s;'
 probe fns-guard-stricter                   ok  '@%p fns.b32 %vb.y, %br, %r, %r;'
 # Versions and targets: "Introduced in PTX ISA version 6.0", "fns requires sm_30 or higher" (a feature row)
 probev fns-ptx50                             err 5.0 sm_30 '.reg .b32 %r; .reg .s32 %s; fns.b32 %r, %r, %r, %s;'
+probev fns-ptx50-sm20                        err 5.0 sm_20 '.reg .b32 %r; .reg .s32 %s; fns.b32 %r, %r, %r, %s;'
 probev fns-ptx60-sm30                        ok  6.0 sm_30 '.reg .b32 %r; .reg .s32 %s; fns.b32 %r, %r, %r, %s;'
 probev fns-ptx60-sm20                        err 6.0 sm_20 '.reg .b32 %r; .reg .s32 %s; fns.b32 %r, %r, %r, %s;'
 probev fns-ptx70-sm20                        err 7.0 sm_20 '.reg .b32 %r; .reg .s32 %s; fns.b32 %r, %r, %r, %s;'

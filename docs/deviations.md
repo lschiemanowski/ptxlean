@@ -1703,8 +1703,9 @@ with the device before the form is defined.
   gives 0: `fns.b32 d, 0xaaaaaaaa, 5, -2147483648` gives 0, where the section gives
   `0xffffffff`; so does every case tried: the masks 0, `0xffffffff`, single bits 0, 15 and
   31, `0xaaaaaaaa`, `0x55555555` and three random words, with the bases 0, 1, 16, 30 and 31,
-  all in registers (50 cases), and the constants `-2147483648` and `2147483648` (whose low
-  32 bits are the same) with two masks and the base 5 (4 cases): 54 cases, 54 give 0. Every
+  all in registers (50 cases), and a constant `offset` written `0x80000000`, `-2147483648`
+  and `2147483648` (whose low 32 bits are the same), with two masks and the base 5, the mask
+  and the base in registers and as constants (12 cases): 62 cases, 62 give 0. Every
   other offset tried gives the section's result: each from -33 to 33 with every base and the
   ten masks, and -2147483647, ±63, ±64, ±65, 100, 2147483646 and 2147483647.
 - **Reading.** Not looked at in the code `ptxas` makes. In 32-bit arithmetic `|offset|` of
@@ -1726,7 +1727,9 @@ with the device before the form is defined.
   does not fit it (`2147483648`, `0x80000000`, `0x180000000`) is first read as its low 32
   bits (4.5.1, `Const.toBits?`), which the device does too; where those are -2147483648 the
   decoder refuses it, and otherwise it is accepted with that value (`-2147483649` is
-  2147483647). The random programs keep an
+  2147483647). The constant is refused wherever the instruction stands, also under a guard
+  that is false, where the instruction would not run: more than the deviation needs, and
+  on the safe side. The random programs keep an
   `.s32` register `offset` from -2147483648 with `max.s32 o, o, -2147483647`, or bring it to
   -32..31, just before the instruction, and have no such constant.
 

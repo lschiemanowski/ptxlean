@@ -44,7 +44,7 @@ if (offset == 0) {
 |---|---|---|
 | `fns.b32` with `base` in 0..31 and `offset` not -2147483648 | defined: the semantics block, the walk as it is written (`block`, `walk`), with a closed form proved equal (`block_eq_closed`) | the device: random programs, and the probe: ten masks, every `base` from 0 to 31 and every `offset` from -33 to 33, the edges of `offset`, constants in each combination of positions, the four examples of the section, registers of each type a source takes, components, the destination as `mask` and as `base`, guards |
 | `fns.b32` with `base`, read as an unsigned 32-bit number, above 31 | **no defined behaviour** (`Sem.undefined`, `baseReason`): "Operand base must be <= 31, otherwise behavior is undefined" | the probe records what the device gives as an observation: `0xffffffff` for `base` 32, 33, 63, 255, `0x7fffffff`, `0x80000000` and `0xffffffff` in `.u32` and `.s32` registers and for the constants 32, 33 and -1, with each mask and offset tried |
-| `fns.b32` with `offset` -2147483648 (and `base` in 0..31) | **refused**: a constant whose value as an `.s32` is -2147483648 (`-2147483648`, and `2147483648` or `0x80000000`, read as their low 32 bits) by the decoder (`unsupported`, `smallestConstant`), as the decoder of `bfi` decides the constant case of D25; a register at run time, where the program stops as `unsupported` (`smallest`, `behaves_exec_smallest`). The device gives 0, for every mask and base, where the block gives `0xffffffff`: `fns.b32 d, 0xaaaaaaaa, 5, -2147483648` gives 0 (`docs/deviations.md`, D35) | the probe: the ten masks with the bases 0, 1, 16, 30 and 31, all in registers, and a constant `offset` (`-2147483648`, and `2147483648`, whose low 32 bits are the same) with two masks and the base 5, in registers and as constants: 54 cases, 54 give 0 |
+| `fns.b32` with `offset` -2147483648 (and `base` in 0..31) | **refused**: a constant whose value as an `.s32` is -2147483648 (`-2147483648`, and `2147483648` or `0x80000000`, read as their low 32 bits) by the decoder (`unsupported`, `smallestConstant`), as the decoder of `bfi` decides the constant case of D25; a register at run time, where the program stops as `unsupported` (`smallest`, `behaves_exec_smallest`). The device gives 0, for every mask and base, where the block gives `0xffffffff`: `fns.b32 d, 0xaaaaaaaa, 5, -2147483648` gives 0 (`docs/deviations.md`, D35) | the probe: the ten masks with the bases 0, 1, 16, 30 and 31, all in registers, and a constant `offset` written `0x80000000`, `-2147483648` and `2147483648` (whose low 32 bits are the same) with two masks and the base 5, the mask and the base in registers and as constants: 62 cases, 62 give 0. A constant is refused wherever the instruction stands, also under a guard that is false: more than the deviation needs |
 | under a guard, with a component of a vector register as destination | **refused** (`unsupported`), as for the other integer instructions (`Sem.guardSafe`; `docs/deviations.md`, D1) | the probe records what the device does with the first and the second component of a `.v2 .b32` register |
 | `fns` with another type (`.u32`, `.s32`, `.b64`, `.b16`), with none, or with two | invalid: the syntax has `.b32` only; `ptxas` agrees ("Unexpected instruction types specified for 'fns'") | `ptxas` (`scripts/probes/instructions.sh`) |
 
@@ -78,19 +78,20 @@ is set, in increasing order (`above`), the `offset`-th, or `0xffffffff` if there
 proves it equal to the block for every `base` in 0..31 and every `offset`. The examples of
 the device (`Tests/Instructions/FnsVectors.lean`) evaluate `closed`.
 
-**The operands**, each from the sentence of the section. `mask` "has a 32-bit type": a
-register of any type of 32 bits (`.b32`, `.u32`, `.s32`, `.f32`, `.f16x2`), a component of
-a vector register of such a type, or a constant that has a value of `.b32` (an integer, its
-low 32 bits, or the bits of a single-precision constant), as `Sem.canRead .b32` has it;
-`ptxas` takes these, and refuses registers of another size, predicates, and constants of
-double precision. `base` "has .b32, .u32 or .s32 type": a register or a component of a
-vector register of one of these three types, or a constant that has a value of `.b32` (an
-integer, its low 32 bits, or the bits of a single-precision constant); `ptxas` also takes
-`.f32` and `.f16x2` registers, which the section's list does not have (`STRICTER`).
-`offset` "has .s32 type": an `.s32` register or a component of an `.s32` vector register,
-or an integer constant, whose low 32 bits are read (4.5.1): so `2147483648` and
+**The operands**, each from the sentence of the section. A constant in any of the three
+places is an integer constant (`intConstant`), whose low 32 bits are read (4.5.1): a
+floating-point literal is a value of a floating-point type (4.5.2), none of the section's
+types for these operands. `ptxas` takes a single-precision literal (`0f...`) as `mask`,
+`base` and `offset` (`STRICTER`) and refuses double-precision and decimal ones. `mask` "has
+a 32-bit type": a register of any type of 32 bits (`.b32`, `.u32`, `.s32`, `.f32`,
+`.f16x2`), a component of a vector register of such a type, or an integer constant; `ptxas`
+takes these, and refuses registers of another size and predicates. `base` "has .b32, .u32
+or .s32 type": a register or a component of a vector register of one of these three types,
+or an integer constant; `ptxas` also takes `.f32` and `.f16x2` registers, which the
+section's list does not have (`STRICTER`). `offset` "has .s32 type": an `.s32` register or
+a component of an `.s32` vector register, or an integer constant: so `2147483648` and
 `0xffffffff` are -2147483648 and -1, as on the device; `ptxas` also takes `.u32`, `.b32`,
-`.f32` and `.f16x2` registers and single-precision constants (`STRICTER`). `d` "has type
+`.f32` and `.f16x2` registers (`STRICTER`). `d` "has type
 .b32": a `.b32` register or a component of a `.b32` vector register; `ptxas` also takes
 `.u32`, `.s32`, `.f32` and `.f16x2` registers (`STRICTER`).
 
@@ -100,7 +101,9 @@ constant `offset` outside the range of `.s32` (the section gives `offset` the ty
 is read as its low 32 bits (4.5.1, `Const.toBits?`) before anything else: `2147483648` and
 `0xffffffff` are -2147483648 and -1, `0x100000001` is 1 and `-2147483649` is 2147483647, as
 on the device. Where that value is -2147483648 the decoder refuses the form (D35); a
-register holding it is refused when the program runs.
+register holding it is refused when the program runs. The constant is refused wherever the
+instruction stands, also under a guard that is false, where the instruction would not run:
+more than the deviation needs, and on the safe side.
 
 **What the probe ran.** `scripts/probes/fns.py`, on an RTX 5090, compares the device with
 the section as read in Python, line by line from the semantics block, not with the model;
@@ -177,17 +180,28 @@ def Form.typed (f : Form) : Bool :=
   Sem.canWrite .b32 f.dst && Sem.canRead .b32 f.mask && Sem.canRead .b32 f.base &&
     Sem.canRead .s32 f.offset
 
-/-- The operands, checked: `d` a `.b32` register or component; `mask` a value of a 32-bit
-type; `base` a register or component of `.b32`, `.u32` or `.s32`, or a constant of `.b32`;
-`offset` an `.s32` register or component, or an integer constant. -/
+/-- A constant is an integer constant; anything else passes, for the other checks to
+decide. A floating-point literal (`0f...`, `0d...`, a decimal with a point) is a value of a
+floating-point type (4.5.2), none of the types the section gives `mask`, `base` and
+`offset`; `ptxas` takes `0f...` in each of the three places (`STRICTER`) and refuses the
+others. -/
+def intConstant : LAtom → Bool
+  | .imm c => c.int?.isSome
+  | _      => true
+
+/-- The operands, checked: `d` a `.b32` register or component; `mask` a register of a 32-bit
+type or an integer constant; `base` a register or component of `.b32`, `.u32` or `.s32`, or
+an integer constant; `offset` an `.s32` register or component, or an integer constant. -/
 def operands (dst mask base offset : LAtom) : Except DecodeError Unit :=
   if !(isRegister dst && Sem.canWrite .b32 dst && regTypeIn [.b32] dst) then
     invalid "fns: the destination is a .b32 register"
-  else if !(isValue mask && Sem.canRead .b32 mask) then
-    invalid "fns: mask is a register of a 32-bit type, or a constant"
-  else if !(isValue base && Sem.canRead .b32 base && regTypeIn baseTypes base) then
-    invalid "fns: base is a .b32, .u32 or .s32 register, or a constant"
-  else if !(isValue offset && Sem.canRead .s32 offset && regTypeIn [.s32] offset) then
+  else if !(isValue mask && Sem.canRead .b32 mask && intConstant mask) then
+    invalid "fns: mask is a register of a 32-bit type, or an integer constant"
+  else if !(isValue base && Sem.canRead .b32 base && regTypeIn baseTypes base &&
+      intConstant base) then
+    invalid "fns: base is a .b32, .u32 or .s32 register, or an integer constant"
+  else if !(isValue offset && Sem.canRead .s32 offset && regTypeIn [.s32] offset &&
+      intConstant offset) then
     invalid "fns: offset is an .s32 register, or an integer constant"
   else .ok ()
 

@@ -62,10 +62,11 @@ The grid (`M` is a mask, `B` a base, `O` an offset):
 * constants: each of the seven combinations of constants among the three sources, with the
   four examples of the section (`0xaaaaaaaa` with the bases 3 and 2 and the offsets 1 and
   -1) and four more, so that the examples themselves run as the section writes them, every
-  source a constant; constants outside the types: an `offset` of `2147483648`,
-  `0xffffffff`, `0x100000001` and `-2147483649` (whose low 32 bits are read), a `mask` of
-  `0x1aaaaaaaa`, `-1` and `0f3F800000`, `-6` and `WARP_SZ`, and a `base` of `0x100000003`
-  and `WARP_SZ - 1`;
+  source a constant; constants outside the types: an `offset` of `0x80000000`,
+  `0xffffffff`, `0x100000001` and `-2147483649` (whose low 32 bits are read), and
+  -2147483648 also written `-2147483648` and `2147483648`, a `mask` of `0x1aaaaaaaa`, `-1`,
+  `-6` and `WARP_SZ`, and a `base` of `0x100000003` and `WARP_SZ - 1` (no floating-point
+  literal: the model takes integer constants only);
 * registers of the types each source takes: `mask` in `.b32`, `.u32`, `.s32`, `.f32` and
   `.f16x2` registers, `base` in `.b32`, `.u32` and `.s32` registers, `offset` in an `.s32`
   register; `mask` written by `ld.global.f32` and by `add.f32` of zero to that;
@@ -89,7 +90,7 @@ A register operand is loaded from memory, and a component through a scalar regis
 **Where the device does not do what the section says** (observed 2026-12-10, RTX 5090,
 CUDA 13.2): with `offset` -2147483648 and `base` in 0..31 the device gives 0, where the
 block gives `0xffffffff` (`docs/deviations.md`, D35): every such case is checked to give 0
-(`smallest`), 54 of them, with `ptxas -O0` and `-O3` alike. Under a guard that does not
+(`smallest`), 62 of them, with `ptxas -O0` and `-O3` alike. Under a guard that does not
 hold, a component of a vector register as destination gets the first component (D1); those
 cases are listed in `DEVIATES`. Such a case is `ok` as long as the device gives what was
 recorded, and fails when a later toolkit changes it, so that the form can then be defined.
@@ -275,7 +276,13 @@ for o in (2147483648, 0xFFFFFFFF, 0x100000001, -2147483649):
     for m in (0xAAAAAAAA, 0xFFFFFFFF):
         CASES.append(case(r(m), r(5), hx(o)))
         CASES.append(case(hx(m), c(5), hx(o)))
-for m in (hx(0x1AAAAAAAA), hx(-1), f32(0x3F800000), c(-6), WARP):
+# The smallest offset also as `ptxas` takes it in decimal: `-2147483648`, and `2147483648`
+# outside `.s32` (D35).
+for o in (-2147483648, 2147483648):
+    for m in (0xAAAAAAAA, 0xFFFFFFFF):
+        CASES.append(case(r(m), r(5), c(o)))
+        CASES.append(case(hx(m), c(5), c(o)))
+for m in (hx(0x1AAAAAAAA), hx(-1), c(-6), WARP):
     for b, o in ((0, 1), (5, 1), (23, 0), (29, -2), (31, -3)):
         CASES.append(case(m, r(b), r(o & 0xFFFFFFFF)))
 for b in (hx(0x100000003), WARP1):

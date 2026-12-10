@@ -704,9 +704,9 @@ def genClz (pool : Pool) : Gen (List Stmt) := do
 
 /-- `fns` (9.7.1.18). The destination is a register of `.b32` (`%b32a`, `%b32b`) or a
 component of the `.v4 .b32` register: "Destination d has type .b32". `mask` is a register of
-any type of 32 bits (`.u32`, `.s32`, `.b32`, `.f32`, a component), or one time in three a
-constant: an integer, negated at times, of which the instruction reads the low bits, or one
-time in five the bits of a single-precision constant. `base` is a register of `.u32`,
+any type of 32 bits (`.u32`, `.s32`, `.b32`, `.f32`, a component), or one time in three an
+integer constant, negated at times, of which the instruction reads the low bits (a
+floating-point literal is not one of the section's types). `base` is a register of `.u32`,
 `.s32` or `.b32` or a component, masked just before the instruction (`and.b32 b, b, 31`)
 so that it is in 0..31, or one time in three a constant in 0..31: a `base` above 31 has no
 defined behaviour, and a program in which it happens cannot be compared. `offset` is an
@@ -726,10 +726,7 @@ def genFns (pool : Pool) : Gen (List Stmt) := do
   let dsts := pool.places.filter fun p => p.type == b32
   let (mm, mask, mplace) ← do
     if ← chance 1 3 then
-      if ← chance 1 5 then
-        let v ← if ← chance 1 2 then pick edges32 else rand (2 ^ 32)
-        pure ([], Atom.imm (.f32Bits (BitVec.ofNat 32 v)), none)
-      else pure ([], Atom.imm (← genInt), none)
+      pure ([], Atom.imm (← genInt), none)
     else
       let x ← pick masks
       pure ([], x.atom, some x)
