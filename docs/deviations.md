@@ -1703,6 +1703,12 @@ with the device before the form is defined.
   `::cluster`, against `QSPC.E.S` for `::cta`.
 - **Reading.** The device tests whether the address is in the distributed shared window,
   whatever the size of the cluster.
+- **Next to `cvta`.** `cvta.to.shared::cluster` of such an address is undefined behaviour
+  by its section ("the address must belong to the space specified by `::cta` or
+  `::cluster` sub-qualifier, otherwise the behavior is undefined", 9.7.10.23), which adds
+  "a program may use `isspacep` to guard against such incorrect behavior". So `isspacep`
+  answering 1 there on the device is exactly the case a program would use it to guard
+  against.
 - **Not checked.** Clusters of more than two CTAs; other slices than those named.
 - **Reproduce.** `scripts/probes/isspacep.py`.
 - **Core.** Nothing in the core. `isspacep.shared::cluster` of an address of the shared
@@ -1714,7 +1720,8 @@ with the device before the form is defined.
 - **Spec.** "The source address operand must be of type `.u32` or `.u64`"; "addresses are
   zero-extended to the specified width as needed" (6.4.1). In a module with
   `.address_size 64` a `.u32` source is the generic address of its 32 bits zero-extended.
-  `ptxas` takes it (it rejects `.u32` for `cvta` there).
+  `ptxas` takes `.u32` here, while it rejects `.u32` for `cvta` in the same module (32-bit
+  addressing, invalid there); the section allows `.u32`, so nothing is marked `STRICTER`.
 - **Observed** (2026-12-10, the same toolchain; `scripts/probes/isspacep.py`, the kernel
   `device: D33`). Every window of this device lies above `2^32`, so a zero-extended `.u32`
   address is in none of them. With a `.u32` register holding the low 32 bits of the

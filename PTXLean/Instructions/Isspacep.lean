@@ -89,13 +89,22 @@ a self-guarded `@%p isspacep %p` with `%p` false shows nothing where the answer 
 `@!%p` with `%p` true nothing where it is 1). The disassembly selects between the old and
 the new predicate with the guard (`PLOP3.LUT`).
 
-**The windows of the device** (`scripts/probes/isspacep.py`), which the kernels of the tests
-take as their layout: the `.const` window is the bytes the module declares in `.const`; the
-`.local` window 16 MB; the shared window 4 GB in slices of 16 MB, one for each rank; the
-window of the kernel parameters starts at the first parameter and, with one parameter of 8
-bytes, holds 9 bytes (`pbuf+8` is in it, `pbuf+9` not; "a window size that is equal to the
-size of the corresponding state space", 6.4.1.1, would have 8). That is an observation: the
-windows are an input of the core, which does not fix their size.
+**The windows of the device** (`scripts/probes/isspacep.py`; observations, which the
+kernels of the tests take as their layout). The windows are an input of a launch in the
+core, which does not fix their size; a launch that is to be the device's must give them so:
+
+* the `.const` window is exactly the bytes the module declares in `.const` (`c[64]`: its
+  first to last byte are in, the byte after it is global). The disassembly compares with a
+  base and the declared size: `ISETP.GE.U64.AND P0, PT, R4, R6` with `R6 = c[0x0][0x120]`,
+  then `IADD.64 R6, R8, R6` with `R6 = 0x40` and `ISETP.LT.U64.AND P1, PT, R4, R6`;
+* the `.local` window is 16 MB from the generic address of the local address 0 (`QSPC.E.L`);
+* the shared window is 4 GB in slices of 16 MB, one for each rank (`QSPC.E.S`, `QSPC.E.D`);
+* the window of the kernel parameters starts at the first parameter and, with one parameter
+  of 8 bytes, holds 9 bytes: `pbuf+8` is in it, `pbuf+9` not. The disassembly compares with
+  `<=` the end: `ISETP.GE.U64.AND P0, PT, R4, R8` with `R8 = c[0x0][0x348]`, then
+  `ISETP.LE.U64.AND P1, PT, R4, R8` with `R8 = c[0x0][0x350]`. "A window size that is equal
+  to the size of the corresponding state space" (6.4.1.1) would have 8 bytes; the kernels of
+  the tests have 8 and do not ask `pbuf+8`.
 
 **Versions and targets.** "Introduced in PTX ISA version 2.0", "requires `sm_20` or higher"
 (`feature`); `.const` from PTX 3.1 (`constFeature`); `.param` from PTX 7.7 and `sm_70`
