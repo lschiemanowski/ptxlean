@@ -6749,6 +6749,103 @@ probe mul24-guard-component                  ok  '@%p mul24.lo.u32 %w.y, %r, %r2
 probe mul24-guard-first-component            ok  '@!%p mul24.hi.s32 %w.x, %s, %s;'   # DEVICE: D1
 probe mul24-guard-not-ptx                    err '@%p mul24.lo.u32 %w.y, %f, %r;'
 
+## mad24 (9.7.1.7); examples in Tests/Instructions/Mad24.lean
+# Modes and types
+probe mad24-hi-u32                             ok  'mad24.hi.u32 %r, %r, %r, %r;'
+probe mad24-hi-s32                             ok  'mad24.hi.s32 %s, %s, %s, %s;'
+probe mad24-lo-u32                             ok  'mad24.lo.u32 %r, %r, %r, %r;'
+# the example of the section, `mad24.lo.s32 d,a,b,c;`
+probe mad24-lo-s32                             ok  'mad24.lo.s32 %s, %s, %s, %s;'
+probe mad24-hi-sat-s32                         ok  'mad24.hi.sat.s32 %s, %s, %s, %s;'
+# `.sat` "applies only to .s32 type in .hi mode"; ptxas: "Illegal modifier '.sat' for instruction 'mad24.lo'"
+probe mad24-lo-sat-s32                         err 'mad24.lo.sat.s32 %s, %s, %s, %s;'
+# ptxas: "Modifier '.sat' does not apply to '.u32' type"
+probe mad24-hi-sat-u32                         err 'mad24.hi.sat.u32 %r, %r, %r, %r;'
+probe mad24-lo-sat-u32                         err 'mad24.lo.sat.u32 %r, %r, %r, %r;'
+probe mad24-sat-after-type                     ok  'mad24.hi.s32.sat %s, %s, %s, %s;'   # STRICTER: the syntax has `.sat` between `.hi` and `.s32` only
+probe mad24-sat-twice                          ok  'mad24.hi.sat.sat.s32 %s, %s, %s, %s;'   # STRICTER
+probe mad24-sat-before-and-after               ok  'mad24.hi.sat.s32.sat %s, %s, %s, %s;'   # STRICTER
+# ptxas: "Not a name of any known instruction: 'mad24'"
+probe mad24-sat-first                          err 'mad24.sat.hi.s32 %s, %s, %s, %s;'
+probe mad24-sat-no-mode                        err 'mad24.sat.s32 %s, %s, %s, %s;'
+# `.type = { .u32, .s32 }`; ptxas: "Unexpected instruction types specified for 'mad24.lo'"
+probe mad24-u64                                err 'mad24.lo.u64 %d, %d, %d, %d;'
+probe mad24-s64                                err 'mad24.lo.s64 %d, %d, %d, %d;'
+probe mad24-b32                                err 'mad24.lo.b32 %br, %br, %br, %br;'
+probe mad24-u16                                err 'mad24.lo.u16 %h, %h, %h, %h;'
+probe mad24-f32                                err 'mad24.lo.f32 %f, %f, %f, %f;'
+# `.mode = { .hi, .lo }`; ptxas: "Unknown modifier '.wide'"
+probe mad24-wide                               err 'mad24.wide.u32 %d, %r, %r, %d;'
+probe mad24-wide-32                            err 'mad24.wide.u32 %r, %r, %r, %r;'
+# the mode is required; ptxas: "Not a name of any known instruction: 'mad24'"
+probe mad24-no-mode                            err 'mad24.u32 %r, %r, %r, %r;'
+probe mad24-no-type                            err 'mad24.lo %r, %r, %r, %r;'
+probe mad24-no-modifier                        err 'mad24 %r, %r, %r, %r;'
+# the mode comes before the type
+probe mad24-type-first                         err 'mad24.u32.lo %r, %r, %r, %r;'
+probe mad24-two-modes                          err 'mad24.lo.hi.u32 %r, %r, %r, %r;'
+probe mad24-type-twice                         err 'mad24.lo.u32.u32 %r, %r, %r, %r;'
+probe mad24-cc                                 err 'mad24.lo.cc.u32 %r, %r, %r, %r;'
+probe mad24-rounded                            err 'mad24.lo.rn.u32 %r, %r, %r, %r;'
+probe mad24-ftz                                err 'mad24.lo.ftz.u32 %r, %r, %r, %r;'
+# Operands
+probe mad24-bits-registers                     ok  'mad24.lo.u32 %br, %br, %r, %br;'
+probe mad24-signed-unsigned                    ok  'mad24.hi.s32 %r, %br, %s, %r;'
+# ptxas: "Arguments mismatch for instruction 'mad24.lo'"
+probe mad24-wide-addend                        err 'mad24.lo.u32 %r, %r, %r, %d;'
+probe mad24-wide-destination                   err 'mad24.lo.u32 %d, %r, %r, %r;'
+probe mad24-wide-source                        err 'mad24.hi.s32 %s, %d, %s, %s;'
+probe mad24-narrow-addend                      err 'mad24.lo.u32 %r, %r, %r, %h;'
+probe mad24-narrow-source                      err 'mad24.lo.u32 %r, %r, %h, %r;'
+probe mad24-float-addend                       err 'mad24.lo.u32 %r, %r, %r, %f;'
+probe mad24-float-destination                  err 'mad24.lo.u32 %f, %r, %r, %r;'
+probe mad24-float-constant                     err 'mad24.lo.u32 %r, %r, %r, 1.5;'
+probe mad24-single-constant                    err 'mad24.lo.u32 %r, %r, %r, 0f3F800000;'
+probe mad24-predicate-addend                   err 'mad24.lo.u32 %r, %r, %r, %p;'
+probe mad24-not-predicate                      err 'mad24.lo.u32 %r, %r, %r, !%p;'
+probe mad24-half-pair-addend                   ok  'mad24.lo.u32 %r, %r, %r, %hx;'   # STRICTER: 5.2.1 does not make `.f16x2` compatible with an integer type
+probe mad24-half-pair-source                   ok  'mad24.lo.u32 %r, %hx, %r, %r;'   # STRICTER
+probe mad24-half-pair-destination              ok  'mad24.lo.u32 %hx, %r, %r, %r;'   # STRICTER
+probe mad24-constants                          ok  'mad24.lo.u32 %r, 3, 5, 7;'
+probe mad24-negative-constants                 ok  'mad24.hi.s32 %s, -7, %s, -1;'
+# `c` is a 32-bit value, a constant cut to its low 32 bits: 5
+probe mad24-addend-beyond-32                   ok  'mad24.lo.u32 %r, %r, %r, 4294967301;'
+probe mad24-negative-addend-u32                ok  'mad24.lo.u32 %r, %r, %r, -1;'
+probe mad24-sat-addend-min                     ok  'mad24.hi.sat.s32 %s, %s, %s, -2147483648;'
+probe mad24-sat-addend-2-31                    ok  'mad24.hi.sat.s32 %s, %s, %s, 2147483648;'
+probe mad24-constant-beyond-24                 ok  'mad24.hi.u32 %r, 16777216, %r, %r;'   # PART: not a 24-bit value of the type
+probe mad24-constant-b-beyond-24               ok  'mad24.lo.u32 %r, %r, 16777216, %r;'   # PART: not a 24-bit value of the type
+probe mad24-negative-constant-u32              ok  'mad24.lo.u32 %r, -1, %r, %r;'   # PART: not a 24-bit value of the type
+probe mad24-constant-s32-bit23                 ok  'mad24.hi.sat.s32 %s, %s, 8388608, %s;'   # PART: not a 24-bit value of the type
+probe mad24-constant-s32-min                   ok  'mad24.hi.sat.s32 %s, -8388608, %s, %s;'
+probe mad24-constant-beyond-not-ptx            err 'mad24.lo.u32 %r, 16777216, %r, %f;'
+probe mad24-warp-size                          ok  'mad24.lo.u32 %r, %r, WARP_SZ, WARP_SZ;'
+probe mad24-component-source                   ok  'mad24.lo.u32 %r, %v.x, %w.y, %v.w;'
+probe mad24-component-destination              ok  'mad24.hi.u32 %v.z, %r, %r2, %r;'
+probe mad24-component-destination-wide         err 'mad24.lo.u32 %vd.x, %r, %r, %r;'
+probe mad24-sat-component                      ok  'mad24.hi.sat.s32 %vb.y, %s, %s, %s;'   # DEVICE: D2
+# ptxas: "Result discard mode is not allowed for instruction 'mad24.lo'"
+probe mad24-bucket                             err 'mad24.lo.u32 _, %r, %r, %r;'
+probe mad24-special-register                   err 'mad24.lo.u32 %r, %r, %r, %laneid;'
+probe mad24-three-operands                     err 'mad24.lo.u32 %r, %r, %r;'
+probe mad24-five-operands                      err 'mad24.lo.u32 %r, %r, %r, %r, %r;'
+probe mad24-vector-register                    err 'mad24.lo.u32 %r, %r, %r, %w;'
+probe mad24-address-operand                    err 'mad24.lo.u32 %r, %r, %r, [%r];'
+probe mad24-variable                           err 'mad24.lo.u32 %r, %r, %r, g;'
+probe mad24-variable-offset                    ok  'mad24.lo.u32 %r, %r, %r, g+4;'   # STRICTER
+probe mad24-function                           ok  'mad24.lo.u32 %r, %r, %r, inc;'   # STRICTER
+probe mad24-kernel                             ok  'mad24.lo.u32 %r, k, %r, %r;'   # STRICTER
+# Guards, and writes to a component of a vector register
+probe mad24-guard                              ok  '@%p mad24.lo.u32 %r, %r, %r, 3;'
+probe mad24-guard-negated                      ok  '@!%p mad24.hi.s32 %s, %s, %s, %s;'
+probe mad24-guard-sat                          ok  '@%p mad24.hi.sat.s32 %s, %s, %s, %s;'
+probe mad24-guard-component-source             ok  '@%p mad24.hi.u32 %r, %v.y, %r, %v.x;'
+probe mad24-guard-component                    ok  '@%p mad24.lo.u32 %w.y, %r, %r2, %r;'   # DEVICE: D1
+probe mad24-guard-first-component              ok  '@!%p mad24.hi.s32 %w.x, %s, %s, %s;'   # DEVICE: D1
+probe mad24-guard-sat-component                ok  '@%p mad24.hi.sat.s32 %vb.y, %s, %s, %s;'   # DEVICE: D1 and D2
+# the operands are checked before the guard
+probe mad24-guard-not-ptx                      err '@%p mad24.lo.u32 %w.y, %r, %r, %f;'
+
 ## div: integer (9.7.1.9); examples in Tests/Instructions/DivInt.lean
 
 probe divint-u16                           ok  'div.u16 %h, %h, %h;'

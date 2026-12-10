@@ -88,6 +88,13 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     component kept, and with the guard false `v.x` keeps its value. A scalar destination
     keeps its value where the guard is false, also where it is the first source. A `.v4`
     register as destination was not run for `mul24`.
+  - `mad24` (2026-12-10, with `ptxas -O0` and with the optimizer on):
+    `@q mad24.mode.t v.y, a, b, c` with `q` false leaves the value of `v.x` in `v.y`, for
+    each of the five forms (`.hi` and `.lo` with `.u32` and `.s32`, and `.hi.sat.s32`) with a
+    `.v2` register of the type. With the guard true the result is written, with the other
+    component kept, and with the guard false `v.x` keeps its value. A scalar destination
+    keeps its value where the guard is false, also where it is `c`. A `.v4` register as
+    destination under a guard was not run for `mad24`.
   - integer `div` (2026-12-08, with `ptxas -O0` and with the optimizer on):
     `@q div.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for the types
     `.u16`, `.u32`, `.s16` and `.s32` with a `.v2` register of the type. With the guard true
@@ -446,6 +453,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   For `shr`: `scripts/probes/shr.py`, the cases of the same two names.
   For `mul24`: `scripts/probes/mul24.py`, the cases `to a component under a false guard`
   (D1 in its `DEVIATES`) and `to the first component under a false guard`.
+  For `mad24`: `scripts/probes/mad24.py`, the cases of the same two names.
   For floating-point `add`: `scripts/probes/add-float.py`, the cases
   `to .y of a .v2 under a false guard`, `to .z of a .v4 under a false guard` and
   `to .w of a .v4 under a false guard` (D1 in its `deviates`). For floating-point `sub`:
@@ -465,7 +473,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   false guard` and `... to .w of a .v4 under a false guard` (D1 in its `DEVIATES`). For `cvta`:
   `scripts/probes/cvta.py`, the observation `observed: a guarded component (D1)`.
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add` (integer and floating point), `fma`, `sub` (integer and floating point), integer and floating-point `mul`, integer and floating-point `mad`, `mul24`, `div` (integer and floating point), integer `rem`, `abs` (integer and floating point), `neg` (integer and floating point), `min` and `max` (integer and floating point), `copysign`, `popc`, `clz`, `bfe`, `selp`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr` and `cvt` answer
+  guard can have; the decoders of `mov`, `add` (integer and floating point), `fma`, `sub` (integer and floating point), integer and floating-point `mul`, integer and floating-point `mad`, `mul24`, `mad24`, `div` (integer and floating point), integer `rem`, `abs` (integer and floating point), `neg` (integer and floating point), `min` and `max` (integer and floating point), `copysign`, `popc`, `clz`, `bfe`, `selp`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr` and `cvt` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination
@@ -520,6 +528,18 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     is limited, and so is every sum of 4,096 triples of edges. `x.x` as destination gives
     the same as `x.y`. A sum within the range is written as it is. Seen with a `.v2 .s32`
     register; a `.v4` register was not run.
+  - `mad24.hi.sat.s32` (9.7.1.7; 2026-12-10, with `ptxas -O0` and with the optimizer on;
+    `.sat` "limits result of 32-bit signed addition to MININT..MAXINT (no overflow)", and the
+    result is `t<47..16> + c`): `mad24.hi.sat.s32 x.y, a, b, c` with `a` = `b` = `-2^23`
+    (`0xff800000`, whose high part is `2^30`) and `c` = `0x7fffffff` gives `0xbfffffff`, the
+    high part and `c` added and cut to 32 bits, where the limited sum is `0x7fffffff`; with
+    `c` = `0x40000000` it gives `0x80000000`. Below the range, with `a` = `0x7fffff`, `b` =
+    `-2^23` (the high part `-2^30 + 2^7`) and `c` = `0x80000000` it gives `0x40000080`, and
+    with `c` = `0xbfffff7f` it gives `0x7fffffff`, where the limited sum is `0x80000000`. The
+    same with `x.x` of a `.v2 .s32` register and each of `x.x` to `x.w` of a `.v4 .s32`
+    register, all without a guard; a sum within the range or at its bounds is written as it
+    is. With a scalar register as destination every one of these is limited, and so is every
+    sum of the 4,096 triples of the probe's edges.
   - `add.sat.f32` (2026-12-08, with `ptxas -O0` and with the optimizer on; "`add.sat.f32`
     clamps the result to [0.0, 1.0]. NaN results are flushed to +0.0f", 9.7.3.3): with a
     component of a vector register as destination and no guard the result is not clamped.
@@ -619,7 +639,9 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   `lake exe instrfuzz`, program 4158 of that day. For `sub`: `scripts/probes/sub.py`, the
   cases `sub.sat. ... to a component` and `to the first component`. For `mad`:
   `scripts/probes/mad.py`, the cases `mad.hi.sat.s32 ... to a component` and
-  `... to the first component` listed under D2 in its `DEVIATES`. For `add`, with every
+  `... to the first component` listed under D2 in its `DEVIATES`. For `mad24`:
+  `scripts/probes/mad24.py`, the cases `mad24.hi.sat.s32 ... to a component`, `... to the
+  first component` and `... to .v4.x` to `... to .v4.w`, listed under D2 in its `DEVIATES`. For `add`, with every
   form of `.sat`: `scripts/probes/add.py`, the cases listed under D2 in its `DEVIATES`.
   For `add.sat.f32`: `scripts/probes/add-float.py`, the cases `add.sat.f32 ... to .x of
   a .v2` and the like, without a guard (D2 in its `deviates`); found by that probe. For
@@ -639,7 +661,8 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   component as destination whatever the types (for `cvt` but from a floating-point type to
   an integer type, which the device limits as the section says, and the model defines), and the decoder of integer `mad` for
   `mad.hi.sat.s32` with a component as
-  destination, with a guard or without.
+  destination, with a guard or without, and so does the decoder of `mad24` for
+  `mad24.hi.sat.s32`.
 
 ### D3. A signed load or conversion of less than 64 bits into a `.b128` register
 
