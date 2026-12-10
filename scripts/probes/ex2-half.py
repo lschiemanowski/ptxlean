@@ -44,7 +44,8 @@ refused (D36), the largest relative error of a number for an operand the model d
 the results lie to `RN(2^x)` where that is a normal number (the number of steps of the
 format between them), the least operand for which the device gives `+Inf` and the greatest
 for which it gives `+0`, how many elements have `2^x` below the smallest normal number and
-for how many of them the result is `2^x` rounded toward zero (all, or the probe fails), and
+for how many of them the result is `2^x` rounded toward zero (all, or the probe fails) and
+for how many neither neighbour of `2^x` in the format is within the bound, and
 what it gives for a NaN. For the packed forms it compares each
 element's result with the result of the scalar form for the same operand (the elements
 are independent if they agree).
@@ -288,7 +289,7 @@ class Stats:
         self.inf_from = None      # the least operand giving +Inf
         self.finite_max = None    # the largest operand giving a number
         self.zero_from = None     # the greatest operand giving +0
-        self.sub = {"n": 0, "rz": 0, "undecided": 0, "refused": 0}
+        self.sub = {"n": 0, "rz": 0, "undecided": 0, "refused": 0, "none": 0}
         self.nans = {}
 
     def add(self, a, r):
@@ -321,6 +322,14 @@ class Stats:
             self.sub["rz"] += k != "undecided" and r == k
             self.sub["undecided"] += k == "undecided"
             self.sub["refused"] += refused_elem(f, False, a)
+            if k != "undecided":
+                # Neither neighbour of 2^x in the format, k and k + 1 smallest subnormal
+                # numbers (k alone if 2^x is one), is within the bound.
+                lo, hi = exp2_bounds(x)
+                e = BOUND[f.name]
+                near = [k] + ([k + 1] if lo != k * f.minsub else [])
+                self.sub["none"] += not any(lo * (1 - e) <= c * f.minsub <= hi * (1 + e)
+                                            for c in near)
 
 
 def ftz_of(f):
@@ -559,7 +568,9 @@ def main():
               f" {stats.sub['n']} elements for which 2^x is below the smallest normal number,"
               f" for {stats.sub['rz']} of them the result is 2^x rounded toward zero"
               f" ({stats.sub['undecided']} not decided by the enclosure); {stats.sub['refused']}"
-              f" refused (D36), {stats.sub['n'] - stats.sub['refused']} defined")
+              f" refused (D36), {stats.sub['n'] - stats.sub['refused']} defined; for"
+              f" {stats.sub['none']} of them neither neighbour of 2^x in the format is within the"
+              f" bound")
         if stats.sub["rz"] != stats.sub["n"]:
             print(f"FAIL  ex2.{mods(t)}, {what}: a result below the smallest normal number that is"
                   f" not 2^x rounded toward zero")

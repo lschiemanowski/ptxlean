@@ -51,7 +51,12 @@ whole register among those whose every element is allowed (`allows`, `result`), 
 **How the model knows `2^x`** without the real numbers: as `Ex2.lean` does, by an enclosure
 `lo ≤ 2^x ≤ hi` computed in integer arithmetic (`Enclosure.exp2`, `Instructions/Enclosure.lean`,
 unchanged); a result is allowed if it is within the bound of some point of `[lo, hi]`, and
-that is `lo · (1 - E) ≤ r ≤ hi · (1 + E)`. On every operand of both formats the
+that is `lo · (1 - E) ≤ r ≤ hi · (1 + E)`. So the set holds what is within the bound of a
+point of the enclosure, also where that is not within the bound of `2^x` itself: an outer
+set of the section's, by at most the width of the enclosure. For example `.bf16` `0x0080`,
+`x = 2^-126`: the lower end of the enclosure is exactly 1, while `2^x > 1`, and `0x3f7e`
+(`127/128 = 1 · (1 - 2^-7)`) is admitted, though it is below `2^x · (1 - 2^-7)`. The proof
+owed over the reals can show no more than this bound through the enclosure. On every operand of both formats the
 enclosure is less than `2^-90` wide relative to `lo` (`scripts/probes/ex2-half-width.lean`,
 run by hand), against bounds of `2^-9.9` and `2^-7`. That the enclosure holds `2^x` is the
 proof owed to the library over the reals (`Instructions/Enclosure.lean`). From `x = 17` on
@@ -76,8 +81,8 @@ verdict: `+Inf` alone above; below, nothing for `.f16`, whose operands there are
   subnormal *inputs* only ("For the .f16 type, subnormal inputs are supported"). The numbers
   there are `2^-24` apart, which relative to `2^x` is more than `2^-9.9` as soon as `2^x` is
   below about `2^-14.1`: for 12,264 of the 12,543 values of an element with `2^x` below
-  `2^-14` no number of the format is within the bound (counted by the reference of the
-  probe), every `x` from -25 down among them, as `+0` is never within a relative bound
+  `2^-14` no number of the format is within the bound (neither neighbour of `2^x`: counted
+  by `scripts/probes/ex2-half.py`), every `x` from -25 down among them, as `+0` is never within a relative bound
   below 1. The
   model takes the bound literally there too, and the device does not keep it: it gives
   `2^x` rounded toward zero to the format, for each of the 12,543 values of an element with
@@ -335,9 +340,11 @@ def refused (f : Form) (a : BitVec f.t.width) : Bool :=
       refusedElem fmt (Half.brain f.t) (bound f.t) (fmt.decode (f.t.lane a i))
   | none => false
 
-def refusedReason : String :=
-  "ex2.approx.f16: 2^a is below the smallest normal number, and the device's result there, " ++
-  "2^a rounded toward zero, is not within the relative bound (docs/deviations.md, D36)"
+/-- Why an operand of `refused` is refused, naming the form that was decoded. -/
+def refusedReason (t : DataType) : String :=
+  s!"ex2.approx.{if t == .f16x2 then "f16x2" else "f16"}: 2^a of an element is below the " ++
+  "smallest normal number, and the device's result there, 2^a rounded toward zero, is not " ++
+  "within the relative bound (docs/deviations.md, D36)"
 
 /-- Write the result for the bits of the operand: bits the oracle chooses among those
 allowed, one answer for the instruction. -/
@@ -349,7 +356,7 @@ def result (f : Form) (a : BitVec f.t.width) : Prog Eff Unit :=
 meaning in the model (D36). -/
 def exec (f : Form) : Prog Eff Control :=
   (Sem.read f.t f.a).bind fun a =>
-    if refused f a then Sem.unsupported refusedReason
+    if refused f a then Sem.unsupported (refusedReason f.t)
     else (result f a).bind fun _ => Prog.pure Control.next
 
 /-- What the decoder accepts is well typed. -/
@@ -397,10 +404,10 @@ theorem not_behaves_exec {s s' : Exec} (f : Form) {x bits : BitVec f.t.width}
   exact Interp.not_behaves_choose_bind hask (by simp [hok]) _ out
 
 /-- **An operand of `refused` has no meaning in the model** (D36): the program stops as
-unsupported, with `refusedReason`, and changes nothing. -/
+unsupported, with `refusedReason` of its type, and changes nothing. -/
 theorem behaves_exec_refused {s : Exec} (f : Form) {x : BitVec f.t.width}
     (ha : Interp.Reads d id f.t f.a s x) (hr : refused f x = true) :
-    Interp.Behaves d id (exec f) s (.error (.unsupported refusedReason)) := by
+    Interp.Behaves d id (exec f) s (.error (.unsupported (refusedReason f.t))) := by
   unfold exec
   rw [ha.behaves_bind]
   simp only [hr, ↓reduceIte]

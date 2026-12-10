@@ -587,6 +587,14 @@ example : [0xcd00, 0xcd01, 0xce00, 0xce40, 0xce80, 0xcf80, 0xfbff, 0xcb00, 0xcbf
 -- An element of `.f16x2`: one refused element refuses the operand; `.bf16` refuses nothing.
 example : (refusedBits f16x2 0x3c00ce40, refusedBits f16x2 0xce403c00, refusedBits f16x2 0xcd003c00,
     refusedBits bf16 0xc307, refusedBits bf16x2 0xc307c307) = (true, true, false, false, false) := by decide +kernel
+-- The reason names the form that was decoded.
+example : (Ex2Half.refusedReason f16, Ex2Half.refusedReason f16x2)
+    = ("ex2.approx.f16: 2^a of an element is below the smallest normal number, and the " ++
+        "device's result there, 2^a rounded toward zero, is not within the relative bound " ++
+        "(docs/deviations.md, D36)",
+       "ex2.approx.f16x2: 2^a of an element is below the smallest normal number, and the " ++
+        "device's result there, 2^a rounded toward zero, is not within the relative bound " ++
+        "(docs/deviations.md, D36)") := by decide +kernel
 
 /-! ### A packed value
 

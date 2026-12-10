@@ -1628,7 +1628,8 @@ with the device before the form is defined.
   not affected.
 - **Reproduce.** `scripts/probes/ex2-half.py`: the lines "elements for which 2^x is below
   the smallest normal number", which assert that each result is `2^x` rounded toward zero
-  and count the refused and the defined ones.
+  and count the refused and the defined ones, and those for which neither neighbour of
+  `2^x` in the format is within the bound.
 - **Core.** The decoder accepts the forms; an operand with such an element is refused at run
   time (`unsupported`, `Ex2Half.refused`), where `2^x` rounded toward zero is not within
   the bound of `2^x` or the enclosure of `2^x` does not decide that rounding (it decides it
