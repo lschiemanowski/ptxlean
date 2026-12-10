@@ -1300,6 +1300,46 @@ def genCvtFloat (pool : Pool) : Gen Stmt := do
 def genCvt (pool : Pool) : Gen Stmt := do
   if ← chance 1 2 then genCvtInt pool else genCvtFloat pool
 
+/-- `cvt.pack` (9.7.10.25): the eight forms, `.u16` and `.s16` with three operands and the
+types of fewer than 16 bits with `c`. The destination is a register of an integer or
+bit-size type of 32 bits or more (9.4.1: the 64- and 128-bit ones get the result
+zero-extended), the components of the vector register among them; `a` and `b` are such
+registers, of which the low 32 bits are read, or one time in three a constant: an edge of a
+type or any integer (cut to 32 bits), or a small number around the limits of the types,
+negated at times; `c` is a register of 32 bits or more of any type, `.f32` and `.f64` among
+them, or a constant. One time in three a second `cvt.pack` follows that packs into its `c`
+the result of the first, as the example of the section does. -/
+def genCvtPack (pool : Pool) : Gen (List Stmt) := do
+  let types := Instructions.CvtPack.halfTypes ++ Instructions.CvtPack.narrowTypes
+  let dsts := pool.places.filter fun p => Instructions.CvtPack.dType.acceptsWide p.type
+  let srcs := pool.places.filter fun p => Instructions.CvtPack.abType.acceptsWide p.type
+  let cs := pool.places.filter fun p => Instructions.CvtPack.cType.acceptsWide p.type
+  let small : Gen ConstExpr := do
+    let k ← rand 70000
+    let n ← if ← chance 1 2 then rand 300 else pure k
+    if ← chance 1 2 then return .un .neg (.int n) else return .int n
+  let src : Gen Atom := do
+    let k ← rand 6
+    if k < 4 then (·.atom) <$> pick srcs
+    else if k < 5 then .imm <$> genInt else .imm <$> small
+  let one (c : Option Atom) : Gen (Place × Stmt) := do
+    let t ← pick types
+    let half := Instructions.CvtPack.halfTypes.contains t
+    let dst ← pick dsts
+    let a ← src
+    let b ← src
+    let z ← match c with
+      | some c => pure c
+      | none => if ← chance 2 3 then (·.atom) <$> pick cs else .imm <$> genInt
+    let mods := ["pack", "sat", typeName t, "s32"] ++ (if half then [] else ["b32"])
+    let ops := [dst.atom, a, b] ++ (if half then [] else [z])
+    return (dst, ins "cvt" mods ops (← genGuard pool dst))
+  let (dst, first) ← one none
+  if ← chance 1 3 then
+    let (_, second) ← one (some dst.atom)
+    return [first, second]
+  else return [first]
+
 /-- `szext`: both modes and both types; the number of bits from a register, or a constant
 that is often near 0, 32 or beyond. -/
 def genSzext (pool : Pool) : Gen Stmt := do
@@ -2580,6 +2620,7 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("addHalf", 1, genAddHalf), ("mulHalf", 1, genMulHalf),
     ("mulAddHalf", 1, genMulAddHalf), ("mulCancelHalf", 1, genMulCancelHalf),
     ("cvt", 2, one genCvt),
+    ("cvtPack", 2, genCvtPack),
     ("szext", 2, one genSzext),
     ("sub", 2, one genSub),
     ("and", 2, one genAnd),

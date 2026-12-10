@@ -11,7 +11,7 @@ The check of a module with the feature table of the instruction library
 (`Instructions.checkModule`, `PTXLean/Instructions/Features.lean`), on kernels of one
 instruction, under twelve PTX versions and six targets. It is a part of the grid on which
 the check was compared with `ptxas` (`scripts/probes/gating.py`, under the same names:
-eighteen versions and nine targets, 12798 cases, all in agreement but the four noted
+eighteen versions and nine targets, 13122 cases, all in agreement but the four noted
 there; `gating.py --model` repeats the comparison on all of them).
 
 Each example gives, for the versions 6.3, 6.4, 7.0, 7.5, 7.6, 7.8, 8.0, 8.1, 8.3, 8.6, 8.8
@@ -70,7 +70,7 @@ example : ([Szext.feature, Shf.feature, Vote.feature, Vote.removedFeature, Vote.
       MinMaxFloat.nanFeature .max, MinMaxFloat.xorsignFeature .max, MinMaxFloat.threeFeature .max, Tanh.feature,
       Mul.directedFeature, Mul.pairFeature, Rcp.roundedFeature, Rcp.directedFeature, Sqrt.roundedFeature,
       Sqrt.directedFeature, halfFeature, Cvt.bf16FromF32Feature, Cvt.f32FromBf16Feature,
-      Cvt.bf16Feature, Cvt.ftzBf16Feature,
+      Cvt.bf16Feature, Cvt.ftzBf16Feature, CvtPack.feature, CvtPack.subByteFeature,
       AddHalf.bf16Feature, AddHalf.bf16x2Feature, SubHalf.bf16Feature, SubHalf.bf16x2Feature,
       MulHalf.bf16Feature, MulHalf.bf16x2Feature,
       AbsHalf.f16Feature, AbsHalf.bf16Feature, AbsHalf.bf16x2Feature,
@@ -176,6 +176,12 @@ example : rows (ins "tanh" ["approx", "f32"] [.atom (.ident "%f"), .atom (.ident
 -- cvt: `cvt.u64.u32 %d, %r;`
 example : rows (ins "cvt" ["u64", "u32"] [.atom (.ident "%d"), .atom (.ident "%r")])
     = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- cvt-pack: `cvt.pack.sat.s16.s32 %r, %s, %s;`, from PTX 6.5 (`sm_72`, below the targets here).
+example : rows (ins "cvt" ["pack", "sat", "s16", "s32"] [.atom (.ident "%r"), .atom (.ident "%s"), .atom (.ident "%s")])
+    = [0b000000, 0b000000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- cvt-pack-u4: `cvt.pack.sat.u4.s32.b32 %r, %s, %s, %br;`, from PTX 6.5 (`sm_75`).
+example : rows (ins "cvt" ["pack", "sat", "u4", "s32", "b32"] [.atom (.ident "%r"), .atom (.ident "%s"), .atom (.ident "%s"), .atom (.ident "%br")])
+    = [0b000000, 0b000000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
 -- szext: `szext.clamp.u32 %r, %r, %r2;`
 example : rows (ins "szext" ["clamp", "u32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r2")])
     = [0b000000, 0b000000, 0b000000, 0b000000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel

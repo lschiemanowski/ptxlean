@@ -2223,6 +2223,18 @@ device agree on, and says so here.
   there: a constant as an element of a source list is `invalid` (`ptxas` takes it:
   STRICTER, `st-vector-list-constant`, `st-shared-v4-list-constants`); so is a special
   register as the source, scalar and in a list, of which no example speaks.
+* **The clamp of `cvt.pack`** (9.7.10.25). The semantics block limits each source in two
+  lines, and the second starts again from the source: `ta = a < MIN(convertType) ?
+  MIN(convertType) : a; ta = a > MAX(convertType) ? MAX(convertType) : a;` (and the same for
+  `tb`). Read as it is written, the first line is lost, and a source below `MIN` is not
+  limited: its low bits are packed (`cvt.pack.sat.u8.s32.b32` of `a` = -300 would put
+  `0xd4` there). The Description says the sources "are converted ... with saturation", and
+  the note on `.sat` that it "limits the converted values to MIN(convertType)..
+  MAX(convertedType)". The device limits both ways: `scripts/probes/cvt-pack.py` runs the
+  eight forms on 9,721 operands each, the edges of every type among them, and the device
+  gives the saturated value in every case, where the literal reading differs in 3,074 to
+  6,569 cases of each form. The model takes the Description: `min(MAX, max(MIN, a))`
+  (`Instructions/CvtPack.lean`, `clamp`).
 
 ## Where the spec is silent
 

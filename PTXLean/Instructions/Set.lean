@@ -38,6 +38,7 @@ public import PTXLean.Instructions.Shl
 public import PTXLean.Instructions.Shr
 public import PTXLean.Instructions.Cvt
 public import PTXLean.Instructions.Cvta
+public import PTXLean.Instructions.CvtPack
 public import PTXLean.Instructions.Szext
 public import PTXLean.Instructions.Bar
 public import PTXLean.Instructions.Atom
@@ -88,7 +89,7 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), `mul24` (9.7.1.6), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfind` (9.7.1.17), `brev` (9.7.1.19), `bfe` (9.7.1.20), `bfi` (9.7.1.21), `testp` (9.7.3.1), `copysign` (9.7.3.2), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `mad` (9.7.3.7), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), half-precision `neg` (9.7.4.5), floating-point `min` (9.7.3.11), floating-point `max` (9.7.3.12), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `sin` (9.7.3.18), `cos` (9.7.3.19), `lg2` (9.7.3.20), `ex2` (9.7.3.21), `tanh` (9.7.3.22), half-precision `abs` (9.7.4.6), `set` (9.7.7.1, `SetCompare.lean`; its packed types from the spec only), `selp` (9.7.7.3), `slct` (9.7.7.4), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8), `shr` (9.7.9.9) and `cvta` (9.7.10.23) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), `mul24` (9.7.1.6), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfind` (9.7.1.17), `brev` (9.7.1.19), `bfe` (9.7.1.20), `bfi` (9.7.1.21), `testp` (9.7.3.1), `copysign` (9.7.3.2), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `mad` (9.7.3.7), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), half-precision `neg` (9.7.4.5), floating-point `min` (9.7.3.11), floating-point `max` (9.7.3.12), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `sin` (9.7.3.18), `cos` (9.7.3.19), `lg2` (9.7.3.20), `ex2` (9.7.3.21), `tanh` (9.7.3.22), half-precision `abs` (9.7.4.6), `set` (9.7.7.1, `SetCompare.lean`; its packed types from the spec only), `selp` (9.7.7.3), `slct` (9.7.7.4), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8), `shr` (9.7.9.9) `cvta` (9.7.10.23) and `cvt.pack` (9.7.10.25) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `rcp`, `shfl.sync`, `mma.sync` with integer
@@ -170,6 +171,8 @@ inductive Form where
   | cvta (f : Cvta.Form)
   /-- `cvt` with a floating-point type (`.bf16`, `.f16`, `.f32`, `.f64`) among its two. -/
   | cvtFloat (f : Cvt.FloatForm)
+  /-- `cvt.pack` (9.7.10.25): a file of its own. -/
+  | cvtPack (f : CvtPack.Form)
   | szext (f : Szext.Form)
   | copysign (f : CopySign.Form)
   | bar (f : Bar.Form)
@@ -271,6 +274,7 @@ def Form.typed : Form → Bool
   | .cvt f => f.typed
   | .cvta f => f.typed
   | .cvtFloat f => f.typed
+  | .cvtPack f => f.typed
   | .szext f => f.typed
   | .copysign f => f.typed
   | .bar f => f.typed
@@ -398,8 +402,10 @@ theorem typed_of_decodeSt {cfg : Config} {i : LInstr} {f : Form} (h : decodeSt c
 /-- **The table of the decoder**: one line for each instruction that is defined. The
 decoder takes the first line that claims an instruction, so where two lines can claim the
 same one, the narrower stands first: `add` with a floating-point type, and `add.cc`,
-before integer `add`; `cvt` with a floating-point type of the first two lines of its syntax
-(`Cvt.claimsFloat`) before the other `cvt`; `sub` with a floating-point type, and `sub.cc`, before integer `sub`; `fma.f32x2` before the other `fma`. Integer `mul` claims no `mul` that
+before integer `add`; `cvt.pack` (9.7.10.25, every `cvt` with `.pack`, `CvtPack.claims`)
+before the other lines of `cvt`, though its section comes after theirs, and `cvt` with a
+floating-point type of the first two lines of its syntax (`Cvt.claimsFloat`) before the other
+`cvt`; `sub` with a floating-point type, and `sub.cc`, before integer `sub`; `fma.f32x2` before the other `fma`. Integer `mul` claims no `mul` that
 floating-point or half-precision `mul` claims (`MulInt.claims`), so its line can stand in
 the place of its section, before theirs; integer `mad` and floating-point `mad` claim no
 `mad` in common (`MadInt.claims`, `MadFloat.claims`), and stand in that order. Integer `div` claims no `div` that names a
@@ -510,6 +516,7 @@ def entries : List Entry :=
     .ofCfg (·.opcode == "discard") Discard.decode .discard
       (fun h => Discard.typed_of_decode h),
     .ofCfg (·.opcode == "cvta") Cvta.decode .cvta (fun h => Cvta.typed_of_decode h),
+    .of CvtPack.claims CvtPack.decode .cvtPack (fun h => CvtPack.typed_of_decode h),
     .of (fun i => i.opcode == "cvt" && Cvt.claimsFloat i) Cvt.decodeFloat .cvtFloat
       (fun h => Cvt.typed_of_decodeFloat h),
     .of (·.opcode == "cvt") Cvt.decode .cvt (fun h => Cvt.typed_of_decode h),
@@ -593,6 +600,7 @@ def features : Form → List Feature
   | .cvt f => Cvt.features f
   | .cvta f => Cvta.features f
   | .cvtFloat f => Cvt.featuresFloat f
+  | .cvtPack f => CvtPack.features f
   | .szext f => Szext.features f
   | .copysign f => CopySign.features f
   | .bar f => Bar.features f
@@ -690,6 +698,7 @@ def exec : Form → Prog Eff Control
   | .cvt f => Cvt.exec f
   | .cvta f => Cvta.exec f
   | .cvtFloat f => Cvt.execFloat f
+  | .cvtPack f => CvtPack.exec f
   | .szext f => Szext.exec f
   | .copysign f => CopySign.exec f
   | .bar f => Bar.exec f
