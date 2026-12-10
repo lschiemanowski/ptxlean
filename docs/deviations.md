@@ -252,6 +252,10 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     guard true the result is written to the component, with the others kept, and with the
     guard false `v.x` keeps its value. A scalar destination keeps its value where the guard
     is false, also where it is the source.
+  - half-precision `tanh` (9.7.4.9; 2026-12-10, with `ptxas -O0` and with the optimizer on):
+    the same as half-precision `abs`, for each of the four forms (`tanh.approx.f16`,
+    `.f16x2`, `.bf16`, `.bf16x2`), with the cases of `scripts/probes/abs-half.py` for those
+    forms run with `tanh.approx` in place of `abs` (`scripts/probes/tanh-half.py`).
   - floating-point `neg` (9.7.3.10; 2026-12-08, with `ptxas -O0` and with the optimizer on):
     `@q neg.t v.y, a` with `q` false leaves the value of `v.x` in `v.y`, for `neg.f32` and
     `neg.ftz.f32` with a `.v2 .f32` register, and in `v.z` and `v.w` of a `.v4 .f32` register
@@ -496,7 +500,8 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   of the same three names (D1 in the `deviates` of `max-float.py`, which it uses). For floating-point `abs`: `scripts/probes/abs-float.py`, the
   cases of the same three names. For half-precision `abs`: `scripts/probes/abs-half.py`, the cases
   `to .y of a .v2 .f16 under a false guard`, and the like for `.z` and `.w` of a `.v4` and
-  for each register type (D1 in its `deviates`). For `copysign`: `scripts/probes/copysign.py`, the cases of
+  for each register type (D1 in its `deviates`); for half-precision `tanh`:
+  `scripts/probes/tanh-half.py`, the same cases with `tanh.approx`. For `copysign`: `scripts/probes/copysign.py`, the cases of
   the same three names (D1 in its `deviates`). For `cvt`: `scripts/probes/cvt.py`, the kernel
   `v: guard false`, and `scripts/probes/cvt-float.py`, the cases `... to .y of a .v2 under a
   false guard` and `... to .w of a .v4 under a false guard` (D1 in its `DEVIATES`). For `cvta`:
@@ -1600,6 +1605,30 @@ with the device before the form is defined.
 - **Core.** Outside the model, which is of a module assembled without the optimizer
   (`docs/design.md`, 9.1), as D19. The core gives the section's result, as the device does
   with `ptxas -O0`.
+
+### D34. `tanh.approx.bf16` and `.bf16x2` of `±0.74609375`
+
+- **Spec.** "The maximum absolute error for .bf16 type is 2^-8" (9.7.4.9, Notes; the
+  superscript is lost in the text): a result `r` of an element `x` has `|r - tanh x| ≤ 2^-8`.
+- **Observed** (2026-12-10). Assembled with `ptxas -O0`, and the same with `-O3`,
+  `tanh.approx.bf16` of `0x3f3f` (`0.74609375`) gives `0x3f21` (`0.62890625`), and of
+  `0xbf3f` gives `0xbf21`; `tanh 0.74609375 = 0.6328127547...`, so the error is
+  `0.0039065047...`, `2^-8 + 2.547 · 10^-7` (`2^-7.99991`), above the bound. The correctly
+  rounded result would be `0x3f22`, `2.5 · 10^-7` from it. The same in each element of
+  `.bf16x2`: `0x80013f3f` gives `0x80013f21`, `0x3f3fff85` gives `0x3f217fff`, and the
+  mirrored ones. Every other one of the 65,536 operands of `.bf16`, and every value of
+  either element of `.bf16x2` beside a fixed other one, is within `2^-8` (the largest
+  error there `2^-8 - 2.4 · 10^-7`, at `0x40ff`); every operand of `.f16` is within
+  `2^-10.987`.
+- **Not checked.** Other optimization levels than `-O0` and `-O3`; other devices; the
+  machine code.
+- **Reproduce.** `scripts/probes/tanh-half.py` and `tanh-half.py -O3`, the sweeps of
+  `tanh.approx.bf16` and `.bf16x2` (D34 in its `DEVIATES`).
+- **Core.** `tanh.approx.bf16` and `.bf16x2` decode; the program stops as `unsupported`
+  where an element of the operand is `±0x3f3f` (`TanhHalf.deviates`, in `TanhHalf.result`).
+  For every other operand the result is one within the bound of the section. The random
+  programs give the instruction no such element: one in the source register is made
+  `±0x3f3e` just before (`genTanhHalf`).
 
 ## 2. The assembler does not do what the spec says
 

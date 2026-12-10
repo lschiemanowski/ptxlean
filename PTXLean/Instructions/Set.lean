@@ -68,6 +68,7 @@ public import PTXLean.Instructions.Cos
 public import PTXLean.Instructions.Lg2
 public import PTXLean.Instructions.Ex2
 public import PTXLean.Instructions.Tanh
+public import PTXLean.Instructions.TanhHalf
 public import PTXLean.Instructions.Mul
 public import PTXLean.Instructions.MulHalf
 public import PTXLean.Instructions.Shfl
@@ -82,7 +83,7 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfe` (9.7.1.20), `bfi` (9.7.1.21), `testp` (9.7.3.1), `copysign` (9.7.3.2), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `mad` (9.7.3.7), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), floating-point `min` (9.7.3.11), floating-point `max` (9.7.3.12), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `sin` (9.7.3.18), `cos` (9.7.3.19), `lg2` (9.7.3.20), `ex2` (9.7.3.21), `tanh` (9.7.3.22), half-precision `abs` (9.7.4.6), `set` (9.7.7.1, `SetCompare.lean`; its packed types from the spec only), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8), `shr` (9.7.9.9) and `cvta` (9.7.10.23) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfe` (9.7.1.20), `bfi` (9.7.1.21), `testp` (9.7.3.1), `copysign` (9.7.3.2), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `mad` (9.7.3.7), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), floating-point `min` (9.7.3.11), floating-point `max` (9.7.3.12), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `sin` (9.7.3.18), `cos` (9.7.3.19), `lg2` (9.7.3.20), `ex2` (9.7.3.21), `tanh` (9.7.3.22), half-precision `abs` (9.7.4.6), half-precision `tanh` (9.7.4.9), `set` (9.7.7.1, `SetCompare.lean`; its packed types from the spec only), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8), `shr` (9.7.9.9) and `cvta` (9.7.10.23) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `rcp`, `shfl.sync`, `mma.sync` with integer
@@ -210,6 +211,7 @@ inductive Form where
   | lg2 (f : Lg2.Form)
   | ex2 (f : Ex2.Form)
   | tanh (f : Tanh.Form)
+  | tanhHalf (f : TanhHalf.Form)
   | mul (f : Mul.Form)
   | mulPair (f : Mul.Pair)
   | mulHalf (f : MulHalf.Form)
@@ -300,6 +302,7 @@ def Form.typed : Form → Bool
   | .lg2 f => f.typed
   | .ex2 f => f.typed
   | .tanh f => f.typed
+  | .tanhHalf f => f.typed
   | .mul f => f.typed
   | .mulPair f => f.typed
   | .mulHalf f => f.typed
@@ -458,6 +461,7 @@ def entries : List Entry :=
     .of (·.opcode == "lg2") Lg2.decode .lg2 (fun h => Lg2.typed_of_decode h),
     .of Ex2.claims Ex2.decode .ex2 (fun h => Ex2.typed_of_decode h),
     .of Tanh.claims Tanh.decode .tanh (fun h => Tanh.typed_of_decode h),
+    .of TanhHalf.claims TanhHalf.decode .tanhHalf (fun h => TanhHalf.typed_of_decode h),
     -- 9.7.7: comparison and selection. With `set`: the packed types before the others.
     .of SetCompare.claimsPacked SetCompare.decodePacked .setPacked
       (fun h => SetCompare.typed_of_decodePacked h),
@@ -609,6 +613,7 @@ def features : Form → List Feature
   | .lg2 f => Lg2.features f
   | .ex2 f => Ex2.features f
   | .tanh f => Tanh.features f
+  | .tanhHalf f => TanhHalf.features f
   | .mul f => Mul.features f
   | .mulPair f => Mul.pairFeatures f
   | .mulHalf f => MulHalf.features f
@@ -700,6 +705,7 @@ def exec : Form → Prog Eff Control
   | .lg2 f => Lg2.exec f
   | .ex2 f => Ex2.exec f
   | .tanh f => Tanh.exec f
+  | .tanhHalf f => TanhHalf.exec f
   | .mul f => Mul.exec f
   | .mulPair f => Mul.execPair f
   | .mulHalf f => MulHalf.exec f

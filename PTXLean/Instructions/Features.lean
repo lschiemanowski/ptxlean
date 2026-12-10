@@ -144,6 +144,9 @@ def named : List (Feature × Availability) :=
    (AbsHalf.f16Feature, [since 6 5 (.atLeast 53)]),
    (AbsHalf.bf16Feature, [since 7 0 (.atLeast 80)]),
    (AbsHalf.bf16x2Feature, [since 7 0 (.atLeast 80)]),
+   (TanhHalf.f16Feature, [since 7 0 (.atLeast 75)]),
+   (TanhHalf.bf16Feature, [since 7 8 (.atLeast 90)]),
+   (TanhHalf.bf16x2Feature, [since 7 8 (.atLeast 90)]),
    (AddMixed.feature .f16, [since 8 6 (.atLeast 100)]),
    (AddMixed.feature .bf16, [since 8 6 (.atLeast 100)]),
    -- memory

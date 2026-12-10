@@ -73,18 +73,18 @@ example : verdict (ins "tanh" ["approx", "f32", "f32"] [r "%f", r "%f"])
 -- tanh-single-and-half
 example : verdict (ins "tanh" ["approx", "f32", "f16"] [r "%f", r "%f"])
     = .invalid := by decide +kernel
--- tanh-f16: PART: half-precision `tanh` (9.7.4.9), an instruction of its own, not defined yet
+-- tanh-f16: half-precision `tanh` (9.7.4.9), an instruction of its own (`Tests/Instructions/TanhHalf.lean`)
 example : verdict (ins "tanh" ["approx", "f16"] [r "%fh", r "%fh"])
-    = .undefined := by decide +kernel
--- tanh-f16x2: PART
+    = .accepted := by decide +kernel
+-- tanh-f16x2
 example : verdict (ins "tanh" ["approx", "f16x2"] [r "%hx", r "%hx"])
-    = .undefined := by decide +kernel
--- tanh-bf16: PART
+    = .accepted := by decide +kernel
+-- tanh-bf16
 example : verdict (ins "tanh" ["approx", "bf16"] [r "%bh", r "%bh"])
-    = .undefined := by decide +kernel
--- tanh-bf16x2: PART
+    = .accepted := by decide +kernel
+-- tanh-bf16x2
 example : verdict (ins "tanh" ["approx", "bf16x2"] [r "%br", r "%br"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- tanh-bits-registers
 example : verdict (ins "tanh" ["approx", "f32"] [r "%br", r "%br"]) = .accepted := by decide +kernel
 -- tanh-bits-source
