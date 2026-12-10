@@ -113,6 +113,23 @@ def registersFit (t : DataType) (dst : LAtom) (srcs : List LAtom) : Bool :=
   (dst :: srcs).all (declaredIn (operandTypes t)) && Sem.canWrite t dst &&
     srcs.all (Sem.canRead t)
 
+/-! ### Sections with another list of operand types
+
+Added by the unit of half-precision `abs` (9.7.4.6), whose section lists `.f16x2` beside
+`.b32` for the `.f16x2` form: "For `.f16x2` instruction type, operands `d` and `a` have
+`.f16x2` or `.b32` type". What `add` and the others use above is unchanged. -/
+
+/-- The types a register operand of `abs` (9.7.4.6) of type `t` may be declared with: those
+of `operandTypes`, and `.f16x2` for `.f16x2`. -/
+def operandTypesAbs (t : DataType) : List DataType :=
+  if t == .f16x2 then [.f16x2, .b32] else operandTypes t
+
+/-- `registersFit` with the list of operand types a section gives (`operandTypes` or
+`operandTypesAbs`). -/
+def registersFitIn (types : DataType → List DataType) (t : DataType) (dst : LAtom)
+    (srcs : List LAtom) : Bool :=
+  (dst :: srcs).all (declaredIn (types t)) && Sem.canWrite t dst && srcs.all (Sem.canRead t)
+
 /-- Why a destination is refused, if it is: a component of a vector register under a guard
 (D1), or with `.sat` where the device does not clamp a result written to a component (D2,
 for the instructions whose unit found it). -/

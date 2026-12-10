@@ -1808,6 +1808,29 @@ def genAddHalf (pool : Pool) : Gen (List Stmt) := do
   let b ← if ← chance 1 6 then pure a else pick fits
   return [ins "add" mods [dst.atom, a.atom, b.atom] (← genGuard pool dst)]
 
+/-- A half-precision `min` (9.7.4.7): `.f16` or `.bf16` on 16-bit registers, `.f16x2` or
+`.bf16x2` on 32-bit ones and on the components of the vector register, with `.NaN` one time
+in two and `.xorsign.abs` one time in two, and for the `.f16` types `.ftz` one time in two.
+A component as destination gets no guard (`docs/deviations.md`, D1). One time in six the
+second source is the first. The operands are whatever bits the registers hold, so NaNs,
+zeros of either sign and subnormal numbers come up in one element or in both. Nothing is
+replaced afterwards: where an element is a NaN the harness answers the oracle with the NaN
+of the device, `0x7fff` in each such element (`halfWord`; `scripts/probes/min-half.py`,
+`min-half-exhaustive.c`), and the comparison is bit for bit. -/
+def genMinHalf (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick [f16, f16x2, bf16, bf16x2]
+  let fits := pool.places.filter fun p => t.accepts p.type
+  if fits.isEmpty then return [← genMov pool]
+  let dst ← pick fits
+  let ftz ← if t == bf16 || t == bf16x2 then pure false else chance 1 2
+  let nan ← chance 1 2
+  let xs ← chance 1 2
+  let mods := (if ftz then ["ftz"] else []) ++ (if nan then ["NaN"] else []) ++
+    (if xs then ["xorsign", "abs"] else []) ++ [typeName t]
+  let a ← pick fits
+  let b ← if ← chance 1 6 then pure a else pick fits
+  return [ins "min" mods [dst.atom, a.atom, b.atom] (← genGuard pool dst)]
+
 /-- A half-precision `mul`, as `genAddHalf`. Without `.rn` and `.sat` it leaves its exact
 products with the destination, which a later half-precision `add` may meet by chance. An
 optimizing assembler fuses such a pair in some executions of the `add` and not in others
@@ -2412,7 +2435,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("movAddr", 2, genMovAddr),
     ("bfi", 2, genBfi),
     ("ldAddr32", 2, genAddr32),
-    ("stAddr32", 2, genStAddr32) ]
+    ("stAddr32", 2, genStAddr32),
+    ("minHalf", 2, genMinHalf) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
@@ -3117,6 +3141,14 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
       match Instructions.formatOf f.t with
       | some fmt =>
         step s [halfWord fmt (Instructions.MulHalf.values f (BitVec.ofNat _ (read f.t f.a))
+          (BitVec.ofNat _ (read f.t f.b)))] r
+      | none => step s [] r
+    -- Half-precision `min`: in an element that is a NaN the device's NaN, `0x7fff`; in the
+    -- other its result.
+    | .minHalf f =>
+      match Instructions.formatOf f.t with
+      | some fmt =>
+        step s [halfWord fmt (Instructions.MinHalf.values f (BitVec.ofNat _ (read f.t f.a))
           (BitVec.ofNat _ (read f.t f.b)))] r
       | none => step s [] r
     | .addHalf f =>
