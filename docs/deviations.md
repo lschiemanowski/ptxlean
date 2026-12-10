@@ -1612,21 +1612,31 @@ with the device before the form is defined.
   superscript is lost in the text): a result `r` of an element `x` has `|r - tanh x| ≤ 2^-8`.
 - **Observed** (2026-12-10). Assembled with `ptxas -O0`, and the same with `-O3`,
   `tanh.approx.bf16` of `0x3f3f` (`0.74609375`) gives `0x3f21` (`0.62890625`), and of
-  `0xbf3f` gives `0xbf21`; `tanh 0.74609375 = 0.6328127547...`, so the error is
-  `0.0039065047...`, `2^-8 + 2.547 · 10^-7` (`2^-7.99991`), above the bound. The correctly
-  rounded result would be `0x3f22`, `2.5 · 10^-7` from it. The same in each element of
-  `.bf16x2`: `0x80013f3f` gives `0x80013f21`, `0x3f3fff85` gives `0x3f217fff`, and the
-  mirrored ones. Every other one of the 65,536 operands of `.bf16`, and every value of
+  `0xbf3f` gives `0xbf21` (`-0.62890625`). The exact value is
+  `tanh 0.74609375 = 0.6328127547316077508...`, so the error is `0.0039065047316077508...`,
+  `2^-8 + 2.547316 · 10^-7` (`2^-7.99991`), above the section's `2^-8`. The correctly rounded
+  result would be `0x3f22` (`0.6328125`), `2.5 · 10^-7` from it. The same in each element of
+  `.bf16x2`, whatever the other element: `0x80013f3f` gives `0x80013f21` and `0x8001bf3f`
+  gives `0x8001bf21` (element 0), `0x3f3fff85` gives `0x3f217fff` and `0xbf3fff85` gives
+  `0xbf217fff` (element 1). Every other one of the 65,536 operands of `.bf16`, and every value of
   either element of `.bf16x2` beside a fixed other one, is within `2^-8` (the largest
   error there `2^-8 - 2.4 · 10^-7`, at `0x40ff`); every operand of `.f16` is within
-  `2^-10.987`.
+  `2^-10.987` itself, not only within the rational `541730471 · 2^-40` the model uses for it:
+  the largest error is `0.00049260470043...` (at `0x3e23`, `1.5341796875`, result `0x3b49`,
+  `0.91064453125`, against `tanh x = 0.91113713595...`), and `2^-10.987 =
+  0.00049270099308...`, `9.63 · 10^-8` above it.
 - **Not checked.** Other optimization levels than `-O0` and `-O3`; other devices; the
   machine code.
 - **Reproduce.** `scripts/probes/tanh-half.py` and `tanh-half.py -O3`, the sweeps of
-  `tanh.approx.bf16` and `.bf16x2` (D34 in its `DEVIATES`).
+  `tanh.approx.bf16` and `.bf16x2`: it asserts that the device gives exactly `0x3f21` and
+  `0xbf21` there (`DEVIATES`), and fails if a later toolkit gives anything else.
 - **Core.** `tanh.approx.bf16` and `.bf16x2` decode; the program stops as `unsupported`
-  where an element of the operand is `±0x3f3f` (`TanhHalf.deviates`, in `TanhHalf.result`).
-  For every other operand the result is one within the bound of the section. The random
+  where the `.bf16` operand, or an element of the `.bf16x2` operand, has the bits `0x3f3f`
+  or `0xbf3f` (`TanhHalf.deviates`, in `TanhHalf.result`), and nowhere else. For `.bf16x2`
+  the instruction is refused as a whole where either element is one of these, whatever the
+  value of the other element. The bound is not widened: for every other operand the result
+  is one within the section's `2^-8`, and the device's `0x3f21` is not among the results the
+  model allows for `0x3f3f` (`Tests/Instructions/TanhHalf.lean`). The random
   programs give the instruction no such element: one in the source register is made
   `±0x3f3e` just before (`genTanhHalf`).
 
