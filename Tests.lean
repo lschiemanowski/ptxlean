@@ -29,6 +29,8 @@ import Tests.Instructions.MulInt
 import Tests.Instructions.MulIntVectors
 import Tests.Instructions.MadInt
 import Tests.Instructions.MadIntVectors
+import Tests.Instructions.Sad
+import Tests.Instructions.SadVectors
 import Tests.Instructions.DivInt
 import Tests.Instructions.DivIntVectors
 import Tests.Instructions.RemInt

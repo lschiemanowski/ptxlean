@@ -9,6 +9,7 @@ public import PTXLean.Instructions.SubFloat
 public import PTXLean.Instructions.MulInt
 public import PTXLean.Instructions.MadInt
 public import PTXLean.Instructions.MadFloat
+public import PTXLean.Instructions.Sad
 public import PTXLean.Instructions.DivInt
 public import PTXLean.Instructions.RemInt
 public import PTXLean.Instructions.AbsInt
@@ -138,6 +139,7 @@ inductive Form where
   | mulInt (f : MulInt.Form)
   | madInt (f : MadInt.Form)
   | madFloat (f : MadFloat.Form)
+  | sad (f : Sad.Form)
   | divInt (f : DivInt.Form)
   | remInt (f : RemInt.Form)
   | absInt (f : AbsInt.Form)
@@ -234,6 +236,7 @@ def Form.typed : Form → Bool
   | .mulInt f => f.typed
   | .madInt f => f.typed
   | .madFloat f => f.typed
+  | .sad f => f.typed
   | .divInt f => f.typed
   | .remInt f => f.typed
   | .absInt f => AbsInt.Form.typed f
@@ -419,6 +422,7 @@ def entries : List Entry :=
     .of MulInt.claims MulInt.decode .mulInt (fun h => MulInt.typed_of_decode h),
     .of MadInt.claims MadInt.decode .madInt (fun h => MadInt.typed_of_decode h),
     .ofCfg MadFloat.claims MadFloat.decode .madFloat (fun h => MadFloat.typed_of_decode h),
+    .of (·.opcode == "sad") Sad.decode .sad (fun h => Sad.typed_of_decode h),
     .of DivInt.claims DivInt.decode .divInt (fun h => DivInt.typed_of_decode h),
     .of RemInt.claims RemInt.decode .remInt (fun h => RemInt.typed_of_decode h),
     .of AbsInt.claims AbsInt.decode .absInt (fun h => AbsInt.typed_of_decode h),
@@ -541,6 +545,7 @@ def features : Form → List Feature
   | .sub f => Sub.features f
   | .mulInt f => MulInt.features f
   | .madInt f => MadInt.features f
+  | .sad f => Sad.features f
   | .madFloat f => MadFloat.features f
   | .divInt f => DivInt.features f
   | .remInt f => RemInt.features f
@@ -631,6 +636,7 @@ def exec : Form → Prog Eff Control
   | .sub f => Sub.exec f
   | .mulInt f => MulInt.exec f
   | .madInt f => MadInt.exec f
+  | .sad f => Sad.exec f
   | .madFloat f => MadFloat.exec f
   | .divInt f => DivInt.exec f
   | .remInt f => RemInt.exec f

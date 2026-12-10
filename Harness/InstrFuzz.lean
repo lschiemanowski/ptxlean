@@ -405,6 +405,23 @@ def genMadInt (pool : Pool) : Gen Stmt := do
   let mods := if sat then [mode, "sat", typeName t] else [mode, typeName t]
   return ins "mad" mods [dst.atom, a, b, c] (← genGuard pool dst)
 
+/-- `sad` (9.7.1.8): the six types. The sources and the destination are registers of any
+integer or bit-size type of the size of the instruction type, components of the vector
+register among them (with the 32-bit types); a source is one time in three a constant: an edge
+of a type or any integer, negated at times, of which the instruction reads the low bits. One
+time in six `b` is `a`, and one time in six `c` is the destination, the running sum of the
+section (`sad.u32 d,a,b,d;`). -/
+def genSad (pool : Pool) : Gen Stmt := do
+  let t ← pick Instructions.IntArith.types
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let operand : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> genInt
+  let dst ← pick fits
+  let a ← operand
+  let b ← if ← chance 1 6 then pure a else operand
+  let c ← if ← chance 1 6 then pure dst.atom else operand
+  return ins "sad" [typeName t] [dst.atom, a, b, c] (← genGuard pool dst)
+
 /-- The low bits of a constant an instruction of type `t` reads, as the core reads it. -/
 def constBits (t : DataType) (e : ConstExpr) : Option Nat :=
   (e.eval.bind (·.toBits? t)).map (·.toNat)
@@ -2381,6 +2398,7 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("shr", 2, genShr),
     ("mulInt", 2, one genMulInt),
     ("madInt", 2, one genMadInt),
+    ("sad", 2, one genSad),
     ("divInt", 2, genDivInt),
     ("remInt", 2, genRemInt),
     ("absInt", 2, one genAbsInt),
