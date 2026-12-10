@@ -1,0 +1,38 @@
+# `slct` (9.7.7.4), the last of the group "Comparison and selection" (9.7.7). It uses the
+# selection of the group (PTXLean/Instructions/CompareSelect.lean, `Select`), with `c` read
+# with the second type, and the comparison `ge` of `setp` (Setp.lean, `holds`); it changes
+# neither.
+definition = PTXLean/Instructions/Slct.lean
+tests      = Tests/Instructions/Slct.lean Tests/Instructions/SlctVectors.lean
+probes     = scripts/probes/slct.py
+vectors    = scripts/probes/slct-vectors.py
+# The instruction, and then each kind of form the header of Slct.lean says the random
+# programs have: each of the eleven `.dtype`; `.s32`, `.f32` and `.ftz .f32`; a guard; a
+# component of the vector register as destination, as `a` or `b`, and as `c`; a constant as
+# `a` or `b`; a constant as `c`, with `.s32` and with `.f32`; a register as `c`. Nothing of
+# the harness writes `slct`.
+fuzz = ^\s*(@!?\S+ )?slct\.
+fuzz = ^\s*(@!?\S+ )?slct\.(ftz\.)?b16\.
+fuzz = ^\s*(@!?\S+ )?slct\.(ftz\.)?b32\.
+fuzz = ^\s*(@!?\S+ )?slct\.(ftz\.)?b64\.
+fuzz = ^\s*(@!?\S+ )?slct\.(ftz\.)?u16\.
+fuzz = ^\s*(@!?\S+ )?slct\.(ftz\.)?u32\.
+fuzz = ^\s*(@!?\S+ )?slct\.(ftz\.)?u64\.
+fuzz = ^\s*(@!?\S+ )?slct\.(ftz\.)?s16\.
+fuzz = ^\s*(@!?\S+ )?slct\.(ftz\.)?s32\.
+fuzz = ^\s*(@!?\S+ )?slct\.(ftz\.)?s64\.
+fuzz = ^\s*(@!?\S+ )?slct\.(ftz\.)?f32\.
+fuzz = ^\s*(@!?\S+ )?slct\.(ftz\.)?f64\.
+fuzz = ^\s*(@!?\S+ )?slct\.\w+\.s32\s
+fuzz = ^\s*(@!?\S+ )?slct\.\w+\.f32\s
+fuzz = ^\s*(@!?\S+ )?slct\.ftz\.\w+\.f32\s
+fuzz = ^\s*@!?\S+ slct\.
+fuzz = ^\s*slct\.\S+ %v\.[xyzw],\s
+fuzz = ^\s*(@!?\S+ )?slct\.\S+ [^,;]+, ([^,;]+, )?%v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?slct\.\S+ [^,;]+, [^,;]+, [^,;]+, %v\.[xyzw];
+fuzz = ^\s*(@!?\S+ )?slct\.\S+ [^,;]+, ([^,;]+, )?[-0-9(][^,;]*, 
+fuzz = ^\s*(@!?\S+ )?slct\.\w+\.s32 [^,;]+, [^,;]+, [^,;]+, [-0-9(][^,;]*;
+fuzz = ^\s*(@!?\S+ )?slct\.(ftz\.)?\w+\.f32 [^,;]+, [^,;]+, [^,;]+, 0[fd][0-9a-fA-F]+;
+fuzz = ^\s*(@!?\S+ )?slct\.\S+ [^,;]+, [^,;]+, [^,;]+, %\S+;
+focus      = slct
+device     = yes

@@ -1,0 +1,32 @@
+# `brev` (9.7.1.19). Its destination and its source have the type of the instruction: the
+# form is `LogicShift.Unary` and the rule for the operands `LogicShift.operands`, which is
+# `IntArith.operands` with one type (`IntArith.operands_same`). It writes nothing for the
+# group.
+definition = PTXLean/Instructions/Brev.lean
+tests      = Tests/Instructions/Brev.lean Tests/Instructions/BrevVectors.lean
+probes     = scripts/probes/brev.py
+vectors    = scripts/probes/brev-vectors.py
+# The instruction, and then each kind of form the header of Brev.lean says the random
+# programs have: each of the two types; a guard; a component of the vector register as
+# destination and as `a`; an integer constant as `a`, and the bits of a floating-point
+# constant with each type; a register of a floating-point, a signed and an unsigned type
+# as the destination and as `a`; with `.b32` the destination as `a`; and a second `brev`
+# whose source is the destination of the first.
+fuzz = ^\s*(@!?\S+ )?brev\.b(32|64) %
+fuzz = ^\s*(@!?\S+ )?brev\.b32 %
+fuzz = ^\s*(@!?\S+ )?brev\.b64 %
+fuzz = ^\s*@!?\S+ brev\.
+fuzz = ^\s*brev\.b32 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?brev\.b32 %\S+, %v\.[xyzw];
+fuzz = ^\s*(@!?\S+ )?brev\.b(32|64) %\S+, (\(-\()?[0-9]+(\)\))?;
+fuzz = ^\s*(@!?\S+ )?brev\.b32 %\S+, 0f[0-9A-F]{8};
+fuzz = ^\s*(@!?\S+ )?brev\.b64 %\S+, 0d[0-9A-F]{16};
+fuzz = ^\s*(@!?\S+ )?brev\.b(32|64) %f(32|64)[ab],
+fuzz = ^\s*(@!?\S+ )?brev\.b(32|64) %s(32|64)[ab],
+fuzz = ^\s*(@!?\S+ )?brev\.b(32|64) %u(32|64)[ab],
+fuzz = ^\s*(@!?\S+ )?brev\.b(32|64) %\S+, %f(32|64)[ab];
+fuzz = ^\s*(@!?\S+ )?brev\.b(32|64) %\S+, %s(32|64)[ab];
+fuzz = ^\s*(@!?\S+ )?brev\.b(32|64) %\S+, %u(32|64)[ab];
+fuzz = ^\s*(@!?\S+ )?brev\.b32 (%\S+), \2;
+focus      = brev
+device     = yes
