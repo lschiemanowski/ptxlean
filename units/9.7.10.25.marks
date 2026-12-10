@@ -4,4 +4,4 @@ STRICTER	[ ,]g\+4[,;]	ptxas accepts a variable with an offset as a, b or c of cv
 STRICTER	^cvt\.pack\.(\S+\.)?pred[. ]	ptxas accepts .pred as a further modifier anywhere among those of cvt.pack; the syntax of 9.7.10.25 has no .pred (probe cvtpack-pred-modifier)
 STRICTER	^cvt\.pack\.(\S+\.)?sat\.(\S+\.)?sat[. ]	ptxas accepts .sat twice; the syntax has it once (probe cvtpack-sat-twice)
 STRICTER	^cvt\.pack\.[us](16|8|4|2)\.(\S+\.)?sat[. ]	ptxas accepts .sat after .convertType; the syntax has .pack.sat first, and the model keeps the order of the syntax (probes cvtpack-sat-after-type, cvtpack-u8-sat-last)
-DEVICE	^cvt\.pack\.\S+ %r_[usb]64[, ]	a destination of more than 32 bits: the device writes the low 32 bits and keeps the rest where the old value is live, where 9.4.1 zero-extends (docs/deviations.md, D?A; probes cvtpack-destination-64, -b64, -b128; scripts/probes/cvt-pack.py)
+DEVICE	^cvt\.pack\.\S+ %r_[usb]64[, ]	a destination of more than 32 bits: the device writes the low 32 bits and keeps the rest where the old value is live, where 9.4.1 zero-extends (docs/deviations.md, D37; probes cvtpack-destination-64, -b64, -b128; scripts/probes/cvt-pack.py)

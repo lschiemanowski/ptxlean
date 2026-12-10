@@ -130,13 +130,13 @@ example : verdict (ins "cvt" ["pack", "sat", "s16", "s32"] [r "%br", r "%br", r 
 -- cvtpack-destination-s32
 example : verdict (ins "cvt" ["pack", "sat", "u8", "s32", "b32"] [r "%s", r "%s", r "%s", r "%br"])
     = .accepted := by decide +kernel
--- cvtpack-destination-64: a destination of more than 32 bits (D?A)
+-- cvtpack-destination-64: a destination of more than 32 bits (D37)
 example : verdict (ins "cvt" ["pack", "sat", "s16", "s32"] [r "%d", r "%s", r "%s"])
     = .undefined := by decide +kernel
--- cvtpack-destination-b64: the same (D?A)
+-- cvtpack-destination-b64: the same (D37)
 example : verdict (ins "cvt" ["pack", "sat", "u4", "s32", "b32"] [r "%bd", r "%s", r "%s", r "%br"])
     = .undefined := by decide +kernel
--- cvtpack-destination-b128: the same (D?A)
+-- cvtpack-destination-b128: the same (D37)
 example : verdict (ins "cvt" ["pack", "sat", "s8", "s32", "b32"] [r "%q", r "%s", r "%s", r "%br"])
     = .undefined := by decide +kernel
 -- cvtpack-destination-16
@@ -172,7 +172,7 @@ example : verdict (ins "cvt" ["pack", "sat", "s16", "s32"] [r "%v", r "%s", r "%
 -- cvtpack-source-64
 example : verdict (ins "cvt" ["pack", "sat", "s16", "s32"] [r "%r", r "%d", r "%bd"])
     = .accepted := by decide +kernel
--- cvtpack-source-b128: a `.b128` register as `a` (D?B)
+-- cvtpack-source-b128: a `.b128` register as `a` (D38)
 example : verdict (ins "cvt" ["pack", "sat", "s16", "s32"] [r "%r", r "%q", r "%s"])
     = .undefined := by decide +kernel
 -- cvtpack-source-16

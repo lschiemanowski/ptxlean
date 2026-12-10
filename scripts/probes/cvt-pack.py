@@ -21,10 +21,10 @@ The section, read in Python line by line (`section`), against an RTX 5090 (CUDA 
   destination and as sources; `.u32`, `.b32` and `.f32` registers as `c`; and a guard, true
   and false, with a register and with a component as destination (D1).
 * **Where the device differs** (`DEVICE`, recorded as it gives them; the model refuses these
-  forms). D?A: a destination of 64 or 128 bits whose old value is live (a branch around the
+  forms). D37: a destination of 64 or 128 bits whose old value is live (a branch around the
   instruction keeps it so) is not zero-extended, as 9.4.1 says the result of type `.u32` is:
   the bits above 32 keep the old value (here all ones). Without the branch the assembler
-  finds the old value dead and the bits come out 0, which is why the cases have it. D?B: a
+  finds the old value dead and the bits come out 0, which is why the cases have it. D38: a
   `.b128` register as `a` or `b` makes the device read the operands shifted: its 32-bit
   words take the place of the source and the next (`a` = -1, `b` = -1 and `c` = -300 for
   `%q, %a, %c`; `b` = -1 and `c` = -1 for `%a, %q, %c`). As `c` it is read as its low 32 bits,
@@ -32,6 +32,8 @@ The section, read in Python line by line (`section`), against an RTX 5090 (CUDA 
 
   cvt-pack.py           compare; exit status 1 on a difference
   cvt-pack.py --count   also print how many cases the two readings differ in, per form
+  cvt-pack.py --optimized   the same with `ptxas -O3`: the deviations D37 and D38 are of
+                        modules assembled with `-O0`, and this shows what the optimizer does
 """
 import os, random, struct, subprocess, sys, tempfile
 
@@ -39,6 +41,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CUDA = os.environ.get("CUDA_HOME", "/usr/local/cuda")
 TMP = tempfile.mkdtemp()
 M32 = 0xffffffff
+# `--optimized`: assemble with the optimizer (`-O3`) instead of `-O0`.
+OPT = "-O3" if "--optimized" in sys.argv else "-O0"
 
 # convertType: (bits, signed); the forms in the order of the syntax.
 TYPES = {"u16": (16, False), "s16": (16, True), "u2": (2, False), "s2": (2, True),
@@ -124,7 +128,7 @@ def build_runner():
 def run(runner, code, size, blocks=1, threads=1):
     src, image = os.path.join(TMP, "p.ptx"), os.path.join(TMP, "p.o")
     open(src, "w").write(code)
-    subprocess.run([f"{CUDA}/bin/ptxas", "-O0", "-arch=sm_120", "-o", image, src], check=True)
+    subprocess.run([f"{CUDA}/bin/ptxas", OPT, "-arch=sm_120", "-o", image, src], check=True)
     out = subprocess.run([runner, image, "k", "", str(size), str(blocks), "1", "1",
                           str(threads), "1", "1"], capture_output=True, text=True,
                          timeout=60, check=True).stdout
@@ -235,15 +239,28 @@ def live(t, d, c="%c"):
     return f" @!%p bra skip; {form_text(t, d, '%a', '%b', c)} skip:" + st(d)
 
 
+# The controls of D37 and D38, as the section says: 32-bit destinations of other types in
+# the same shape, `cvt` (9.7.10.24) into a 64-bit register in the same shape, and a `.b64`
+# register as `a`.
+CONTROLS = {
+  "live: d u32": (live("s8", "%u2"), section("s8", A, B, C), V0),
+  "live: d s32": (live("u4", "%s"), section("u4", A, B, C), V0),
+  "live: d b32": (live("s16", "%br"), section("s16", A, B, C), V0),
+  "live: cvt.u64.u32 into u64": (" @!%p bra skip; cvt.u64.u32 %ud, %u; skip:" + st("%ud"), 0xdeadbeef, V0),
+  "a: b64 low bits": (shape("s16", "%u2", "%bd", "%b", "%c"), section("s16", -1, B, C), V0),
+  "b: b64 low bits": (shape("u8", "%u2", "%a", "%bd", "%c"), section("u8", A, -1, C), V0),
+}
+
 ONES32 = M32 << 32
 DEVICE = {
   # name: (statement, what the device gives as 128 bits, %v)
-  "D?A: d u64, old value live": (live("s8", "%ud"), ONES32 | section("s8", A, B, C), V0),
-  "D?A: d s64, old value live": (live("s16", "%sd"), ONES32 | section("s16", A, B, C), V0),
-  "D?A: d b64, old value live": (live("u2", "%bd"), ONES32 | section("u2", A, B, C), V0),
-  "D?A: d b128, old value live": (live("u8", "%q"), ((1 << 128) - 1 - M32) | section("u8", A, B, C), V0),
-  "D?B: a b128": (shape("s8", "%u2", "%q", "%a", "%c"), 0xfed4ffff, V0),
-  "D?B: b b128": (shape("s8", "%u2", "%a", "%q", "%c"), 0xffff80ff, V0),
+  "D37: d u64, old value live": (live("s8", "%ud"), ONES32 | section("s8", A, B, C), V0),
+  "D37: d s64, old value live": (live("s16", "%sd"), ONES32 | section("s16", A, B, C), V0),
+  "D37: d b64, old value live": (live("u2", "%bd"), ONES32 | section("u2", A, B, C), V0),
+  "D37: d b128, old value live": (live("u8", "%q"), ((1 << 128) - 1 - M32) | section("u8", A, B, C), V0),
+  "D38: a b128": (shape("s8", "%u2", "%q", "%a", "%c"), 0xfed4ffff, V0),
+  "D38: b b128": (shape("s8", "%u2", "%a", "%q", "%c"), 0xffff80ff, V0),
+  "D38: a b128, s16": (shape("s16", "%u2", "%q", "%a", "%c"), 0xffffffff, V0),
 }
 
 
@@ -269,7 +286,7 @@ def main():
         else:
             print(f"ok    {t}: {len(ts)} cases as the section (saturating); "
                   f"the literal reading differs in {lit}")
-    for name, (stmt, want_d, want_v) in {**SHAPES, **D1, **DEVICE}.items():
+    for name, (stmt, want_d, want_v) in {**SHAPES, **CONTROLS, **D1, **DEVICE}.items():
         d, v = run_shape(runner, stmt)
         ok = v == want_v and (want_d is None or d == want_d)
         print(("ok    " if ok else "FAIL  ") + f"{name}: d {d:#x} v " +

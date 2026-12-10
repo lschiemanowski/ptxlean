@@ -1841,44 +1841,6 @@ with the device before the form is defined.
   `shl.b32` that shifts a set bit out wrote (`model: ...: 32-bit registers that wider
   operations wrote`, which the model runs too).
 
-### D?A. `cvt.pack` into a register of more than 32 bits whose old value is live
-
-(The number is the merger's to give.)
-
-- **Spec.** "Destination d is an unsigned 32-bit integer" (9.7.10.25), and `cvt` takes a
-  wider destination: "When a destination operand has a size that exceeds the
-  instruction-type size, the destination data is zero- or sign-extended to the size of the
-  destination register" (9.4.1); Table 28 has "zext" for `.u32` into 64 and 128 bits.
-- **Observed** (2026-12-10, `ptxas -O0`). Behind a branch that is not taken, so that the
-  old value of the destination is live at the instruction, `@!%p bra skip;
-  cvt.pack.sat.s8.s32.b32 %sd, 106, %r, %br; skip:` with `%p` true and `%sd` =
-  `0x9bdbb699f7dbbeac` gives `0x9bdbb69955556a80`: the low 32 bits are the section's, and the
-  upper half is the old one. The same with `.u64`, `.b64` and `.b128` destinations and with
-  the 16-bit types, where the section's result zero-extended is asked. Without the branch
-  the upper bits come out 0, as if extended: the old value is dead there. `cvt.u64.u32` in
-  the same shape zero-extends.
-- **Reproduce.** `scripts/probes/cvt-pack.py`, the cases `D?A: ...`. Found by `lake exe
-  instrfuzz` (gate of unit 9.7.10.25, seed 932: 95 programs, 943 among them).
-- **Core.** Not defined: the decoder of `cvt.pack` answers `unsupported` for a destination
-  of more than 32 bits (`CvtPack.wide`).
-
-### D?B. `cvt.pack` with a `.b128` register as `a` or `b`
-
-(The number is the merger's to give.)
-
-- **Spec.** `a` and `b` are of `.abType`, `.s32` (9.7.10.25), and a source register wider
-  than the type is read as its low bits ("chopped", 9.4.1, Table 27).
-- **Observed** (2026-12-10, `ptxas -O0`). The 32-bit words of the `.b128` register take the
-  places of the source and of the one after it: `cvt.pack.sat.s8.s32.b32 d, %q, %a, %c` with
-  `%q` all ones, `%a` = -300 and `%c` = `0xdeadbeef` gives `0xfed4ffff` (`a` = -1, `b` = -1,
-  `c` = -300), where the section gives `0xbeefff80`; `%a, %q, %c` gives `0xffff80ff` (`b` =
-  -1, `c` = -1), where the section gives `0xbeef80ff`. As `c` a `.b128` register is read as
-  its low 32 bits, as the section says. `ptxas` reports nothing.
-- **Reproduce.** `scripts/probes/cvt-pack.py`, the cases `D?B: ...` and `c: b128 low bits`.
-  Found by `lake exe instrfuzz` (gate of unit 9.7.10.25, seed 932: 101 programs).
-- **Core.** Not defined: the decoder of `cvt.pack` answers `unsupported` for a `.b128`
-  register as `a` or `b` (`CvtPack.is128`).
-
 ## 2. The assembler does not do what the spec says
 
 | | Spec | `ptxas` | Core | Reproduce |
@@ -2280,3 +2242,53 @@ What the toolchain does where the spec says nothing (the layout of memory, the s
 labels, the end of a function body without `ret`, which NaN a floating-point instruction
 returns, when `.ftz` flushes a result, and more) is not a deviation. Those
 observations are in `docs/design.md`, section 12, with their probes.
+
+### D37. `cvt.pack` into a register of more than 32 bits
+
+- **Spec.** "Destination d is an unsigned 32-bit integer" (9.7.10.25), and `cvt` takes a
+  wider destination: "When a destination operand has a size that exceeds the
+  instruction-type size, the destination data is zero- or sign-extended to the size of the
+  destination register" (9.4.1); Table 28 has "zext" for `.u32` into 64 and 128 bits.
+- **Observed** (2026-12-10, RTX 5090, CUDA 13.2). With `ptxas -O0`, behind a branch that is
+  not taken, so that the old value of the destination is live at the instruction,
+  `@!%p bra skip; cvt.pack.sat.s8.s32.b32 %sd, 106, %r, %br; skip:` with `%p` true and
+  `%sd` = `0x9bdbb699f7dbbeac` gives `0x9bdbb69955556a80`: the low 32 bits are the
+  section's, and the upper half is the old one. So with a `.u64`, `.s64`, `.b64` and a
+  `.b128` destination (the bits above 32 keep the old ones), with the 16-bit and the
+  narrower types. Without the branch the upper bits come out 0, as if extended: the old value
+  is dead there, which is why a probe of the instruction alone does not see it. With
+  `ptxas -O3` the same shape gives other bits above 32, neither the old value nor 0
+  (`0xd67d69edbeef807f` for an old value of all ones). Controls, as the spec says at `-O0`
+  and `-O3`: a 32-bit destination of `.u32`, `.s32` or `.b32` in the same shape, and
+  `cvt.u64.u32` into a `.u64` register in the same shape, which zero-extends. A 16-bit
+  register is no destination of `cvt.pack` (`ptxas`: "Arguments mismatch"), and a component
+  of a vector of 64-bit elements was not tried.
+- **Not checked.** A component of a `.v2 .u64` or `.v2 .b64` register as destination.
+- **Reproduce.** `scripts/probes/cvt-pack.py`, the cases `D37: ...` and `live: ...`
+  (`--optimized` for `-O3`). Found by `lake exe instrfuzz` (gate of unit 9.7.10.25, seed
+  932: 95 programs, 943 among them).
+- **Core.** Not defined: the decoder of `cvt.pack` answers `unsupported` for every
+  destination register of more than 32 bits (`CvtPack.wide`), whether or not its old value
+  is live, which the model does not know.
+
+### D38. `cvt.pack` with a `.b128` register as `a` or `b`
+
+- **Spec.** `a` and `b` are of `.abType`, `.s32` (9.7.10.25), and a source register wider
+  than the type is read as its low bits ("chopped", 9.4.1, Table 27).
+- **Observed** (2026-12-10, RTX 5090, CUDA 13.2, the same with `ptxas -O0` and `-O3`). The
+  32-bit words of the `.b128` register take the places of the source and of the one after
+  it: `cvt.pack.sat.s8.s32.b32 d, %q, %a, %c` with `%q` all ones, `%a` = -300 and `%c` =
+  `0xdeadbeef` gives `0xfed4ffff` (`a` = -1, `b` = -1, `c` = -300), where the section gives
+  `0xbeefff80`; `%a, %q, %c` gives `0xffff80ff` (`b` = -1, `c` = -1), where the section gives
+  `0xbeef80ff`. `ptxas` reports nothing. Controls, as the spec says: a `.b128` register as
+  `c` is read as its low 32 bits (`cvt.pack.sat.u4.s32.b32 d, %a, %b, %q` gives
+  `0xffffff0f`), and `.u64` and `.b64` registers as `a`, `b` and `c` as theirs.
+  The forms without `c` the same: `cvt.pack.sat.s16.s32 d, %q, %a` gives `0xffffffff`
+  (`a` = -1, `b` = -1), where the section gives `0xfffffed4`.
+- **Not checked.** A `.b128` register as `b` of `.u16` or `.s16` with a value that tells the
+  readings apart.
+- **Reproduce.** `scripts/probes/cvt-pack.py`, the cases `D38: ...`, `c: b128 low bits`,
+  `a: b64 low bits`, `b: b64 low bits` and `... u64 low bits`. Found by `lake exe instrfuzz`
+  (gate of unit 9.7.10.25, seed 932: 101 programs).
+- **Core.** Not defined: the decoder of `cvt.pack` answers `unsupported` for a `.b128`
+  register as `a` or `b` (`CvtPack.is128`). As `c` it is defined.

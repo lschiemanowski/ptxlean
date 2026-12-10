@@ -1302,17 +1302,17 @@ def genCvt (pool : Pool) : Gen Stmt := do
 
 /-- `cvt.pack` (9.7.10.25): the eight forms, `.u16` and `.s16` with three operands and the
 types of fewer than 16 bits with `c`. The destination is a register of a 32-bit integer or
-bit-size type, the components of the vector register among them (not a wider one, D?A);
+bit-size type, the components of the vector register among them (not a wider one, D37);
 `a` and `b` are registers of the integer and bit-size types of 32 and 64 bits (not `.b128`,
-D?B), of which the low 32 bits are read, or one time in three a constant: an edge of a
+D38), of which the low 32 bits are read, or one time in three a constant: an edge of a
 type or any integer (cut to 32 bits), or a small number around the limits of the types,
 negated at times; `c` is a register of 32 bits or more of any type, `.f32`, `.f64` and `.b128` among
 them, or a constant. One time in three a second `cvt.pack` follows that packs into its `c`
 the result of the first, as the example of the section does. -/
 def genCvtPack (pool : Pool) : Gen (List Stmt) := do
   let types := Instructions.CvtPack.halfTypes ++ Instructions.CvtPack.narrowTypes
-  -- A destination of more than 32 bits is not extended where its old value is live (D?A),
-  -- and a `.b128` register as `a` or `b` is read shifted (D?B).
+  -- A destination of more than 32 bits is not extended where its old value is live (D37),
+  -- and a `.b128` register as `a` or `b` is read shifted (D38).
   let dsts := pool.places.filter fun p =>
     Instructions.CvtPack.dType.acceptsWide p.type && p.type.width == 32
   let srcs := pool.places.filter fun p =>
