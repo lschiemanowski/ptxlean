@@ -933,6 +933,31 @@ def genBfi (pool : Pool) : Gen (List Stmt) := do
   let (md, d) ← field fields
   return mc ++ md ++ [ins "bfi" [typeName t] [dst.atom, a, b, c, d] (← genGuard pool dst)]
 
+/-- `bmsk` (9.7.1.23): the two modes. The destination and the sources are registers of a
+type compatible with `.u32` (`.u32`, `.s32`, `.b32`, a component of the vector register),
+which are the registers `ptxas` takes; `a` and `b` are each a constant one time in three:
+one time in two an edge of the mask (0, 1, 15, 31, 32, 33, 63, 64), else an integer, negated
+at times, of which the instruction reads the low 32 bits. A register source is masked one
+time in two just before the instruction (`and.b32 x, x, 63`), so that positions and widths
+around 32 are run and not only those of random registers, nearly all of which are 32 or
+more. -/
+def genBmsk (pool : Pool) : Gen (List Stmt) := do
+  let fits := pool.places.filter fun p => Instructions.Bmsk.opType.accepts p.type
+  let src : Gen (List Stmt × Atom) := do
+    if ← chance 2 3 then
+      let x ← pick fits
+      if ← chance 1 2 then
+        return ([ins "and" ["b32"] [x.atom, x.atom, .imm (.int 63)]], x.atom)
+      else return ([], x.atom)
+    else if ← chance 1 2 then
+      return ([], .imm (.int (← pick [0, 1, 15, 31, 32, 33, 63, 64])))
+    else return ([], .imm (← genInt))
+  let dst ← pick fits
+  let (ma, a) ← src
+  let (mb, b) ← src
+  let mode ← pick ["clamp", "wrap"]
+  return ma ++ mb ++ [ins "bmsk" [mode, "b32"] [dst.atom, a, b] (← genGuard pool dst)]
+
 /-- `and` (9.7.9.1): the four types. The destination and the sources are registers of any
 type of the size of the instruction type, components of the vector register among them
 (with `.b32`), and for `.pred` the predicate registers; a source is a constant one time in
@@ -2800,6 +2825,7 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("cos", 2, genCos),
     ("movAddr", 2, genMovAddr),
     ("bfi", 2, genBfi),
+    ("bmsk", 2, genBmsk),
     ("ldAddr32", 2, genAddr32),
     ("stAddr32", 2, genStAddr32),
     ("slct", 2, one genSlct),

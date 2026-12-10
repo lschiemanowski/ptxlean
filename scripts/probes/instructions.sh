@@ -11659,6 +11659,116 @@ probe bfi-start-float-component              err 'bfi.b32 %r, %r, %r, %vf.x, %r;
 probe bfi-a-vector-component-float           ok  'bfi.b32 %r, %vf.y, %r, %r, %r;'
 probe bfi-half-component-source              err 'bfi.b32 %r, %vh.x, %r, %r, %r;'
 
+## bmsk (9.7.1.23); examples in Tests/Instructions/Bmsk.lean
+
+# The mode and the type: `.mode = { .clamp, .wrap }`, then `.b32`
+probe bmsk-clamp                               ok  'bmsk.clamp.b32 %r, %r, %r2;'
+probe bmsk-wrap                                ok  'bmsk.wrap.b32 %br, %br, %br;'
+# the examples of the section, `bmsk.clamp.b32 rd, ra, rb;` and `bmsk.wrap.b32 rd, 1, 2;`
+probe bmsk-example-clamp                       ok  'bmsk.clamp.b32 %br, %r, %s;'
+probe bmsk-example-wrap                        ok  'bmsk.wrap.b32 %r, 1, 2;'
+# a mode is required: "Clamp modifier required for instruction 'bmsk'"
+probe bmsk-no-mode                             err 'bmsk.b32 %r, %r, %r;'
+# one mode: "Multiple clamp modifiers specified"
+probe bmsk-two-modes                           err 'bmsk.clamp.wrap.b32 %r, %r, %r;'
+probe bmsk-modes-reversed                      err 'bmsk.wrap.clamp.b32 %r, %r, %r;'
+probe bmsk-mode-twice                          err 'bmsk.clamp.clamp.b32 %r, %r, %r;'
+probe bmsk-mode-after-type-twice               err 'bmsk.wrap.b32.wrap %r, %r, %r;'
+# STRICTER: the syntax has the mode before the type
+probe bmsk-type-first                          ok  'bmsk.b32.clamp %r, %r, %r;'
+# STRICTER: the same
+probe bmsk-type-first-wrap                     ok  'bmsk.b32.wrap %r, %r, %r;'
+# the type is required: "Unexpected instruction types specified for 'bmsk'"
+probe bmsk-no-type                             err 'bmsk.clamp %r, %r, %r;'
+probe bmsk-nothing                             err 'bmsk %r, %r, %r;'
+# not the type of the syntax
+probe bmsk-u32                                 err 'bmsk.clamp.u32 %r, %r, %r;'
+probe bmsk-s32                                 err 'bmsk.wrap.s32 %s, %s, %s;'
+probe bmsk-b64                                 err 'bmsk.clamp.b64 %bd, %r, %r;'
+probe bmsk-b16                                 err 'bmsk.clamp.b16 %bh, %r, %r;'
+probe bmsk-f32                                 err 'bmsk.clamp.f32 %f, %r, %r;'
+probe bmsk-pred                                err 'bmsk.clamp.pred %p, %r, %r;'
+probe bmsk-type-twice                          err 'bmsk.wrap.b32.b32 %r, %r, %r;'
+probe bmsk-sat                                 err 'bmsk.sat.b32 %r, %r, %r;'
+probe bmsk-clamp-sat                           err 'bmsk.clamp.sat.b32 %r, %r, %r;'
+probe bmsk-direction                           err 'bmsk.l.clamp.b32 %r, %r, %r;'
+# `d`, `a` and `b`: a register of `.b32`, `.u32` or `.s32`; `ptxas` refuses a floating-point register, which a `.b32` operand would take by 5.2.1: "Arguments mismatch for instruction 'bmsk'"
+probe bmsk-unsigned-registers                  ok  'bmsk.clamp.b32 %r, %r, %r2;'
+probe bmsk-signed-registers                    ok  'bmsk.wrap.b32 %s, %s, %s;'
+probe bmsk-bit-registers                       ok  'bmsk.clamp.b32 %br, %br, %br;'
+probe bmsk-mixed-registers                     ok  'bmsk.wrap.b32 %s, %br, %r;'
+probe bmsk-float-destination                   err 'bmsk.clamp.b32 %f, %r, %r;'
+probe bmsk-float-position                      err 'bmsk.clamp.b32 %r, %f, %r;'
+probe bmsk-float-width                         err 'bmsk.wrap.b32 %r, %r, %f;'
+probe bmsk-half-pair-destination               err 'bmsk.clamp.b32 %hx, %r, %r;'
+probe bmsk-half-pair-position                  err 'bmsk.clamp.b32 %r, %hx, %r;'
+probe bmsk-half-pair-width                     err 'bmsk.clamp.b32 %r, %r, %hx;'
+probe bmsk-wide-destination                    err 'bmsk.clamp.b32 %d, %r, %r;'
+probe bmsk-wide-position                       err 'bmsk.clamp.b32 %r, %d, %r;'
+probe bmsk-wide-width                          err 'bmsk.wrap.b32 %r, %r, %bd;'
+probe bmsk-narrow-destination                  err 'bmsk.clamp.b32 %sh, %r, %r;'
+probe bmsk-narrow-position                     err 'bmsk.clamp.b32 %r, %h, %r;'
+probe bmsk-narrow-width                        err 'bmsk.wrap.b32 %r, %r, %bh;'
+probe bmsk-byte-position                       err 'bmsk.clamp.b32 %r, %b, %r;'
+probe bmsk-predicate-destination               err 'bmsk.clamp.b32 %p, %r, %r;'
+probe bmsk-predicate-position                  err 'bmsk.clamp.b32 %r, %p, %r;'
+probe bmsk-predicate-width                     err 'bmsk.clamp.b32 %r, %r, %p;'
+probe bmsk-b128-position                       err 'bmsk.clamp.b32 %r, %q, %r;'
+# Constants as `a` and `b`: an integer constant, of which the low 32 bits are read (4.5.1); `a >= 32` and `b >= 32` compare them as an unsigned number (`scripts/probes/bmsk.py`)
+probe bmsk-constant-position                   ok  'bmsk.clamp.b32 %r, 5, %r;'
+probe bmsk-constant-width                      ok  'bmsk.clamp.b32 %r, %r, 33;'
+probe bmsk-negative-position                   ok  'bmsk.clamp.b32 %r, -1, %r;'
+probe bmsk-negative-width                      ok  'bmsk.wrap.b32 %r, %r, -33;'
+probe bmsk-wide-constants                      ok  'bmsk.clamp.b32 %r, 4294967301, 0x100000020;'
+probe bmsk-largest-constant                    ok  'bmsk.clamp.b32 %r, 18446744073709551615, 1;'
+probe bmsk-smallest-constant                   ok  'bmsk.wrap.b32 %r, -9223372036854775808, 1;'
+probe bmsk-warp-size                           ok  'bmsk.clamp.b32 %r, WARP_SZ, WARP_SZ;'
+probe bmsk-unsigned-shift                      ok  'bmsk.clamp.b32 %r, 5U, (1<<3);'
+probe bmsk-negative-zero-complement            ok  'bmsk.wrap.b32 %r, -0, ~0;'
+# a floating-point constant: "Arguments mismatch for instruction 'bmsk'"
+probe bmsk-single-position                     err 'bmsk.clamp.b32 %r, 0f3F800000, %r;'
+probe bmsk-single-width                        err 'bmsk.clamp.b32 %r, %r, 0f00000005;'
+probe bmsk-double-position                     err 'bmsk.clamp.b32 %r, 0d3FF0000000000000, 1;'
+probe bmsk-decimal-position                    err 'bmsk.wrap.b32 %r, 1.5, 3;'
+probe bmsk-constant-destination                err 'bmsk.clamp.b32 0, %r, %r;'
+# Other operands
+# components of vector registers, any of them, as `d`, `a` and `b`
+probe bmsk-components                          ok  'bmsk.clamp.b32 %v.y, %v.z, %v.w;'
+probe bmsk-component-sources                   ok  'bmsk.wrap.b32 %r, %vb.y, %w.x;'
+probe bmsk-component-destination               ok  'bmsk.wrap.b32 %w.y, 1, 2;'
+probe bmsk-float-component                     err 'bmsk.clamp.b32 %r, %vf.x, 3;'
+probe bmsk-64-component                        err 'bmsk.clamp.b32 %r, %vd.x, 3;'
+probe bmsk-16-component                        err 'bmsk.clamp.b32 %r, %vh.y, 3;'
+probe bmsk-same-registers                      ok  'bmsk.clamp.b32 %r, %r, %r;'
+# "Result discard mode is not allowed for instruction 'bmsk'"
+probe bmsk-bucket                              err 'bmsk.clamp.b32 _, %r, %r;'
+probe bmsk-vector-register                     err 'bmsk.clamp.b32 %w, %w, %w;'
+probe bmsk-two-operands                        err 'bmsk.clamp.b32 %r, %r;'
+probe bmsk-four-operands                       err 'bmsk.clamp.b32 %r, %r, %r, %r2;'
+probe bmsk-address-operand                     err 'bmsk.clamp.b32 %r, [%r], %r;'
+probe bmsk-vector-operand                      err 'bmsk.clamp.b32 %r, {%r, %r2}, %r;'
+probe bmsk-variable                            err 'bmsk.clamp.b32 %r, g, 3;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1, 9.7.10.3)
+probe bmsk-variable-offset                     ok  'bmsk.clamp.b32 %r, g+4, 3;'
+# STRICTER: the same as `b`
+probe bmsk-width-variable-offset               ok  'bmsk.wrap.b32 %r, 3, g+4;'
+probe bmsk-function                            err 'bmsk.clamp.b32 %r, inc, 3;'
+probe bmsk-kernel                              err 'bmsk.clamp.b32 %r, %r, k;'
+# "Special register argument not allowed for instruction 'bmsk'"
+probe bmsk-special-register                    err 'bmsk.clamp.b32 %r, %laneid, %r;'
+probe bmsk-not-pred                            err 'bmsk.clamp.b32 %r, !%p, 3;'
+# Guards, and writes to a component of a vector register
+probe bmsk-guard                               ok  '@%p bmsk.clamp.b32 %r, %r, %r2;'
+probe bmsk-guard-negated                       ok  '@!%p bmsk.wrap.b32 %r, 1, 2;'
+probe bmsk-guard-component-source              ok  '@%p bmsk.clamp.b32 %r, %v.x, %v.y;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/bmsk.py`).
+probe bmsk-guard-component                     ok  '@%p bmsk.clamp.b32 %v.y, %r, %r;'
+# DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
+probe bmsk-guard-first-component               ok  '@!%p bmsk.wrap.b32 %w.x, %r, %r;'
+# the operands are checked before the guard
+probe bmsk-guard-not-ptx                       err '@%p bmsk.clamp.b32 %v.y, %f, %r;'
+probe bmsk-guard-no-mode                       err '@%p bmsk.b32 %v.y, %r, %r;'
+
 ## selp (9.7.7.3); examples in Tests/Instructions/Selp.lean
 
 probe selp-b16                                 ok  'selp.b16 %bh, %bh, %bh, %p;'

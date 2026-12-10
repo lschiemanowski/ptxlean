@@ -1,0 +1,23 @@
+# `bmsk` (9.7.1.23), of the group "Integer arithmetic" (9.7.1). It uses what the group shares
+# (PTXLean/Instructions/IntArith.lean, `operands`) and changes nothing of it.
+definition = PTXLean/Instructions/Bmsk.lean
+tests      = Tests/Instructions/Bmsk.lean Tests/Instructions/BmskVectors.lean
+probes     = scripts/probes/bmsk.py
+vectors    = scripts/probes/bmsk-vectors.py
+# The instruction, and then each kind of form the header of Bmsk.lean says the random
+# programs have: the two modes, a guard, a component of the vector register as destination
+# and as a source, registers as both sources, an integer constant as `a` and as `b`, and
+# registers of `.u32` and `.s32` as an operand.
+fuzz = ^\s*(@!?\S+ )?bmsk\.(clamp|wrap)\.b32 %
+fuzz = ^\s*(@!?\S+ )?bmsk\.clamp\.b32 %
+fuzz = ^\s*(@!?\S+ )?bmsk\.wrap\.b32 %
+fuzz = ^\s*@!?\S+ bmsk\.
+fuzz = ^\s*bmsk\.\S+ %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?bmsk\.\S+ %\S+, (\S+, )?%v\.[xyzw][,;]
+fuzz = ^\s*(@!?\S+ )?bmsk\.\S+ %\S+, %\S+, %\S+;
+fuzz = ^\s*(@!?\S+ )?bmsk\.\S+ %\S+, [-0-9(]
+fuzz = ^\s*(@!?\S+ )?bmsk\.\S+ %\S+, \S+, [-0-9(]
+fuzz = ^\s*(@!?\S+ )?bmsk\.\S+ (\S+, ){0,2}%u32
+fuzz = ^\s*(@!?\S+ )?bmsk\.\S+ (\S+, ){0,2}%s32
+focus      = bmsk
+device     = yes

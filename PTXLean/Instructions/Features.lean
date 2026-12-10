@@ -97,6 +97,7 @@ def named : List (Feature × Availability) :=
    (Bfe.feature, [since 2 0 (.atLeast 20)]),
    (Bfi.feature, [since 2 0 (.atLeast 20)]),
    (Szext.feature, [since 7 6 (.atLeast 70)]),
+   (Bmsk.feature, [since 7 6 (.atLeast 70)]),
    -- comparison and selection: `set` of a packed type, "introduced in PTX ISA version 9.4",
    -- "supported on following family-specific architectures: sm_107f or higher in the same
    -- family" (9.7.7.1)
