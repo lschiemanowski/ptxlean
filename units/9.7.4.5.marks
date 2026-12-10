@@ -1,0 +1,4 @@
+# Marks for the sweep of 9.7.4.5, half-precision neg (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as the source of half-precision neg; the spec has a function name as an operand of call and of mov only (6.4.4), and the operands of 9.7.4.5 are registers of .f16, .b16 or .b32 type (negh-function, negh-kernel)
+STRICTER	^neg\.(\S*\.)?pred[. ]	ptxas accepts .pred as a modifier of half-precision neg, before the type or after it; the syntax of 9.7.4.5 has no modifier but .ftz and the type (negh-pred-modifier, negh-pred-after)
+STRICTER	^neg\.(\S+\.)?b?f16(x2)?\.(\S+\.)?ftz[. ]	ptxas accepts .ftz after the type; the syntax of 9.7.4.5 has it before the type (neg{.ftz}.f16, neg{.ftz}.f16x2), and the order of the syntax is followed (negh-ftz-after-type, negh-f16x2-ftz-after-type)

@@ -1,0 +1,26 @@
+# `mul24` (9.7.1.6), of the group "Integer arithmetic" (9.7.1). It uses the rule for the
+# operands the group shares (PTXLean/Instructions/IntArith.lean, `operands`) and changes
+# nothing there.
+definition = PTXLean/Instructions/Mul24.lean
+tests      = Tests/Instructions/Mul24.lean Tests/Instructions/Mul24Vectors.lean
+probes     = scripts/probes/mul24.py
+vectors    = scripts/probes/mul24-vectors.py
+# The instruction, and then each kind of form the header of Mul24.lean says the random
+# programs have: each of the four forms, a guard, a component of the vector register as
+# destination and as a source, a constant as a source, a register of the bit-size type, and
+# the two ways a register source is made a 24-bit value of the type just before the
+# instruction.
+fuzz = ^\s*(@!?\S+ )?mul24\.(hi|lo)\.[us]32 %
+fuzz = ^\s*(@!?\S+ )?mul24\.hi\.u32 %
+fuzz = ^\s*(@!?\S+ )?mul24\.hi\.s32 %
+fuzz = ^\s*(@!?\S+ )?mul24\.lo\.u32 %
+fuzz = ^\s*(@!?\S+ )?mul24\.lo\.s32 %
+fuzz = ^\s*@!?\S+ mul24\.
+fuzz = ^\s*mul24\.\S+ %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?mul24\.\S+ %\S+, (\S+, )?%v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?mul24\.\S+ %\S+, (\S+, )?[-0-9(]
+fuzz = ^\s*(@!?\S+ )?mul24\.\S+ .*%[bx]
+fuzz = ^\s*and\.b32 (%\S+), \1, 16777215;
+fuzz = ^\s*shr\.s32 (%\S+), \1, 8;
+focus      = mul24
+device     = yes

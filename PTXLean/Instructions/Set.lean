@@ -8,12 +8,14 @@ public import PTXLean.Instructions.Sub
 public import PTXLean.Instructions.SubFloat
 public import PTXLean.Instructions.MulInt
 public import PTXLean.Instructions.MadInt
+public import PTXLean.Instructions.Mul24
 public import PTXLean.Instructions.MadFloat
 public import PTXLean.Instructions.DivInt
 public import PTXLean.Instructions.RemInt
 public import PTXLean.Instructions.AbsInt
 public import PTXLean.Instructions.Neg
 public import PTXLean.Instructions.NegFloat
+public import PTXLean.Instructions.NegHalf
 public import PTXLean.Instructions.MinInt
 public import PTXLean.Instructions.MaxInt
 public import PTXLean.Instructions.MinFloat
@@ -21,6 +23,8 @@ public import PTXLean.Instructions.MaxFloat
 public import PTXLean.Instructions.CopySign
 public import PTXLean.Instructions.Popc
 public import PTXLean.Instructions.Clz
+public import PTXLean.Instructions.Bfind
+public import PTXLean.Instructions.Brev
 public import PTXLean.Instructions.Bfe
 public import PTXLean.Instructions.Bfi
 public import PTXLean.Instructions.And
@@ -46,6 +50,7 @@ public import PTXLean.Instructions.Stack
 public import PTXLean.Instructions.Activemask
 public import PTXLean.Instructions.AddFloat
 public import PTXLean.Instructions.AddHalf
+public import PTXLean.Instructions.SubHalf
 public import PTXLean.Instructions.AddMixed
 public import PTXLean.Instructions.Ret
 public import PTXLean.Instructions.Ld
@@ -54,6 +59,7 @@ public import PTXLean.Instructions.Bra
 public import PTXLean.Instructions.SetCompare
 public import PTXLean.Instructions.Setp
 public import PTXLean.Instructions.Selp
+public import PTXLean.Instructions.Slct
 public import PTXLean.Instructions.Call
 public import PTXLean.Instructions.Fma
 public import PTXLean.Instructions.DivFloat
@@ -82,7 +88,7 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfe` (9.7.1.20), `bfi` (9.7.1.21), `testp` (9.7.3.1), `copysign` (9.7.3.2), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `mad` (9.7.3.7), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), floating-point `min` (9.7.3.11), floating-point `max` (9.7.3.12), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `sin` (9.7.3.18), `cos` (9.7.3.19), `lg2` (9.7.3.20), `ex2` (9.7.3.21), `tanh` (9.7.3.22), half-precision `abs` (9.7.4.6), `set` (9.7.7.1, `SetCompare.lean`; its packed types from the spec only), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8), `shr` (9.7.9.9) and `cvta` (9.7.10.23) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), `mul24` (9.7.1.6), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfind` (9.7.1.17), `brev` (9.7.1.19), `bfe` (9.7.1.20), `bfi` (9.7.1.21), `testp` (9.7.3.1), `copysign` (9.7.3.2), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `mad` (9.7.3.7), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), half-precision `neg` (9.7.4.5), floating-point `min` (9.7.3.11), floating-point `max` (9.7.3.12), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `sin` (9.7.3.18), `cos` (9.7.3.19), `lg2` (9.7.3.20), `ex2` (9.7.3.21), `tanh` (9.7.3.22), half-precision `abs` (9.7.4.6), `set` (9.7.7.1, `SetCompare.lean`; its packed types from the spec only), `selp` (9.7.7.3), `slct` (9.7.7.4), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8), `shr` (9.7.9.9) and `cvta` (9.7.10.23) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `rcp`, `shfl.sync`, `mma.sync` with integer
@@ -135,9 +141,12 @@ inductive Form where
   | subFloat (f : SubFloat.Form)
   /-- `sub.f32x2`: floating-point `sub` of the packed type. -/
   | subFloatPair (f : SubFloat.Pair)
+  /-- Half-precision `sub` (9.7.4.2). -/
+  | subHalf (f : SubHalf.Form)
   | sub (f : Sub.Form)
   | mulInt (f : MulInt.Form)
   | madInt (f : MadInt.Form)
+  | mul24 (f : Mul24.Form)
   | madFloat (f : MadFloat.Form)
   | divInt (f : DivInt.Form)
   | remInt (f : RemInt.Form)
@@ -145,12 +154,16 @@ inductive Form where
   | neg (f : Neg.Form)
   /-- Floating-point `neg` (9.7.3.10), which has the opcode of the integer one. -/
   | negFloat (f : NegFloat.Form)
+  /-- Half-precision `neg` (9.7.4.5), which has the opcode too. -/
+  | negHalf (f : NegHalf.Form)
   | minInt (f : MinInt.Form)
   | maxInt (f : MaxInt.Form)
   | minFloat (f : MinFloat.Form)
   | maxFloat (f : MaxFloat.Form)
   | popc (f : Popc.Form)
   | clz (f : Clz.Form)
+  | bfind (f : Bfind.Form)
+  | brev (f : Brev.Form)
   | bfe (f : Bfe.Form)
   | bfi (f : Bfi.Form)
   | cvt (f : Cvt.Form)
@@ -185,6 +198,7 @@ inductive Form where
   | setPacked (f : SetCompare.Packed)
   | setp (f : Setp.Form)
   | selp (f : Selp.Form)
+  | slct (f : Slct.Form)
   | and (f : And.Form)
   | or (f : Or.Form)
   | xor (f : Xor.Form)
@@ -232,21 +246,26 @@ def Form.typed : Form → Bool
   | .subc f => f.typed
   | .subFloat f => f.typed
   | .subFloatPair f => f.typed
+  | .subHalf f => f.typed
   | .sub f => f.typed
   | .mulInt f => f.typed
   | .madInt f => f.typed
+  | .mul24 f => f.typed
   | .madFloat f => f.typed
   | .divInt f => f.typed
   | .remInt f => f.typed
   | .absInt f => AbsInt.Form.typed f
   | .neg f => f.typed
   | .negFloat f => f.typed
+  | .negHalf f => f.typed
   | .minInt f => f.typed
   | .maxInt f => f.typed
   | .minFloat f => f.typed
   | .maxFloat f => f.typed
   | .popc f => f.typed
   | .clz f => f.typed
+  | .bfind f => f.typed
+  | .brev f => Brev.Form.typed f
   | .bfe f => f.typed
   | .bfi f => f.typed
   | .cvt f => f.typed
@@ -276,6 +295,7 @@ def Form.typed : Form → Bool
   | .setPacked f => f.typed
   | .setp f => f.typed
   | .selp f => f.typed
+  | .slct f => f.typed
   | .and f => f.typed
   | .or f => f.typed
   | .xor f => f.typed
@@ -388,8 +408,8 @@ the line of that claims exactly the others (`DivFloat.claims`). Integer `abs` cl
 no integer type (`AbsInt.claims`); of those, floating-point `abs` claims the ones that name
 `.f32` or `.f64` (`AbsFloat.claims`), and half-precision `abs` the others (`AbsHalf.claims`). Integer `neg` claims no `neg` that names a floating-point
 type and no integer type (`Neg.claims`); floating-point `neg` claims those of them that name
-`.f32` or `.f64` (`NegFloat.claims`), and one that names only a half-precision type
-(9.7.4.5) decodes as not defined yet. Integer `rem` claims every `rem` (`RemInt.claims`): chapter 9.7 has
+`.f32` or `.f64` (`NegFloat.claims`), and half-precision `neg` those of the rest that name a
+half-precision type (`NegHalf.claims`). Integer `rem` claims every `rem` (`RemInt.claims`): chapter 9.7 has
 no other.
 
 The lines stand in the order of the sections of the spec, and the lines of one opcode
@@ -416,22 +436,28 @@ def entries : List Entry :=
       (fun h => SubFloat.typed_of_decode h),
     .of (fun i => i.opcode == "sub" && SubFloat.claimsPair i) SubFloat.decodePair .subFloatPair
       (fun h => SubFloat.typed_of_decodePair h),
+    .of (fun i => i.opcode == "sub" && SubHalf.claims i) SubHalf.decode .subHalf
+      (fun h => SubHalf.typed_of_decode h),
     .of Subc.claims Subc.decode .subc (fun h => Subc.typed_of_decode h),
     .of Sub.claims Sub.decode .sub (fun h => Sub.typed_of_decode h),
     .of MulInt.claims MulInt.decode .mulInt (fun h => MulInt.typed_of_decode h),
     .of MadInt.claims MadInt.decode .madInt (fun h => MadInt.typed_of_decode h),
     .ofCfg MadFloat.claims MadFloat.decode .madFloat (fun h => MadFloat.typed_of_decode h),
+    .of (·.opcode == "mul24") Mul24.decode .mul24 (fun h => Mul24.typed_of_decode h),
     .of DivInt.claims DivInt.decode .divInt (fun h => DivInt.typed_of_decode h),
     .of RemInt.claims RemInt.decode .remInt (fun h => RemInt.typed_of_decode h),
     .of AbsInt.claims AbsInt.decode .absInt (fun h => AbsInt.typed_of_decode h),
     .of Neg.claims Neg.decode .neg (fun h => Neg.typed_of_decode h),
     .of NegFloat.claims NegFloat.decode .negFloat (fun h => NegFloat.typed_of_decode h),
+    .of NegHalf.claims NegHalf.decode .negHalf (fun h => NegHalf.typed_of_decode h),
     .of MinInt.claims MinInt.decode .minInt (fun h => MinInt.typed_of_decode h),
     .of MaxInt.claims MaxInt.decode .maxInt (fun h => MaxInt.typed_of_decode h),
     .of MinFloat.claims MinFloat.decode .minFloat (fun h => MinFloat.typed_of_decode h),
     .of MaxFloat.claims MaxFloat.decode .maxFloat (fun h => MaxFloat.typed_of_decode h),
     .of (·.opcode == "popc") Popc.decode .popc (fun h => Popc.typed_of_decode h),
     .of (·.opcode == "clz") Clz.decode .clz (fun h => Clz.typed_of_decode h),
+    .of (·.opcode == "bfind") Bfind.decode .bfind (fun h => Bfind.typed_of_decode h),
+    .of (·.opcode == "brev") Brev.decode .brev (fun h => Brev.typed_of_decode h),
     .of (·.opcode == "bfe") Bfe.decode .bfe (fun h => Bfe.typed_of_decode h),
     .of (·.opcode == "bfi") Bfi.decode .bfi (fun h => Bfi.typed_of_decode h),
     .of (·.opcode == "szext") Szext.decode .szext (fun h => Szext.typed_of_decode h),
@@ -464,6 +490,7 @@ def entries : List Entry :=
     .of (·.opcode == "set") SetCompare.decode .setCmp (fun h => SetCompare.typed_of_decode h),
     .of (·.opcode == "setp") Setp.decode .setp (fun h => Setp.typed_of_decode h),
     .of (·.opcode == "selp") Selp.decode .selp (fun h => Selp.typed_of_decode h),
+    .of (·.opcode == "slct") Slct.decode .slct (fun h => Slct.typed_of_decode h),
     -- 9.7.9: logic and shift.
     .of (·.opcode == "and") And.decode .and (fun h => And.typed_of_decode h),
     .of (·.opcode == "or") Or.decode .or (fun h => Or.typed_of_decode h),
@@ -541,21 +568,26 @@ def features : Form → List Feature
   | .subc f => Subc.features f
   | .subFloat f => SubFloat.features f
   | .subFloatPair f => SubFloat.pairFeatures f
+  | .subHalf f => SubHalf.features f
   | .sub f => Sub.features f
   | .mulInt f => MulInt.features f
   | .madInt f => MadInt.features f
+  | .mul24 f => Mul24.features f
   | .madFloat f => MadFloat.features f
   | .divInt f => DivInt.features f
   | .remInt f => RemInt.features f
   | .absInt f => AbsInt.features f
   | .neg f => Neg.features f
   | .negFloat f => NegFloat.features f
+  | .negHalf f => NegHalf.features f
   | .minInt f => MinInt.features f
   | .maxInt f => MaxInt.features f
   | .minFloat f => MinFloat.features f
   | .maxFloat f => MaxFloat.features f
   | .popc f => Popc.features f
   | .clz f => Clz.features f
+  | .bfind f => Bfind.features f
+  | .brev f => Brev.features f
   | .bfe f => Bfe.features f
   | .bfi f => Bfi.features f
   | .cvt f => Cvt.features f
@@ -585,6 +617,7 @@ def features : Form → List Feature
   | .setPacked f => SetCompare.packedFeatures f
   | .setp f => Setp.features f
   | .selp f => Selp.features f
+  | .slct f => Slct.features f
   | .and f => And.features f
   | .or f => Or.features f
   | .xor f => Xor.features f
@@ -632,21 +665,26 @@ def exec : Form → Prog Eff Control
   | .subc f => Subc.exec f
   | .subFloat f => SubFloat.exec f
   | .subFloatPair f => SubFloat.execPair f
+  | .subHalf f => SubHalf.exec f
   | .sub f => Sub.exec f
   | .mulInt f => MulInt.exec f
   | .madInt f => MadInt.exec f
+  | .mul24 f => Mul24.exec f
   | .madFloat f => MadFloat.exec f
   | .divInt f => DivInt.exec f
   | .remInt f => RemInt.exec f
   | .absInt f => AbsInt.exec f
   | .neg f => Neg.exec f
   | .negFloat f => NegFloat.exec f
+  | .negHalf f => NegHalf.exec f
   | .minInt f => MinInt.exec f
   | .maxInt f => MaxInt.exec f
   | .minFloat f => MinFloat.exec f
   | .maxFloat f => MaxFloat.exec f
   | .popc f => Popc.exec f
   | .clz f => Clz.exec f
+  | .bfind f => Bfind.exec f
+  | .brev f => Brev.exec f
   | .bfe f => Bfe.exec f
   | .bfi f => Bfi.exec f
   | .cvt f => Cvt.exec f
@@ -676,6 +714,7 @@ def exec : Form → Prog Eff Control
   | .setPacked f => SetCompare.execPacked f
   | .setp f => Setp.exec f
   | .selp f => Selp.exec f
+  | .slct f => Slct.exec f
   | .and f => And.exec f
   | .or f => Or.exec f
   | .xor f => Xor.exec f
@@ -749,6 +788,7 @@ def Form.unrounded : Form → Bool
   | .subFloat f => !f.rounded
   | .subFloatPair f => !f.rounded
   | .addHalf f  => !f.rounded
+  | .subHalf f  => !f.rounded
   | _           => false
 
 /-- **Every floating-point instruction of the module names its rounding mode.** In such a
