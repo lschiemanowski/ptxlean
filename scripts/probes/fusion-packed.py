@@ -3,10 +3,12 @@
 
 "`mul`/`add` sequences with no rounding modifiers may be optimized to use
 fused-multiply-add instructions on the target device" (PTX ISA 9.7.4.1, for `.f16`,
-`.f16x2`, `.bf16` and `.bf16x2`). This runs small programs on the local GPU in which a
-fused and an unfused result differ in each element, with different operands in the two
-elements, each assembled by `ptxas` at `-O0` and at `-O3`, and compares what comes out
-with what was observed on 2026-12-01 (RTX 5090, CUDA 13.2).
+`.f16x2`, `.bf16` and `.bf16x2`). This runs 24 small programs on the local GPU, each
+assembled by `ptxas` at `-O0` and at `-O3`, and compares what comes out with what was
+observed on 2026-12-01 (RTX 5090, CUDA 13.2). In 23 of them a fused and an unfused result
+differ, in each element, with different operands in the two elements; `f16x2-tiny` is the
+one in which they do not: its products are exact, and it shows what `.ftz` changes in the
+three programs before it.
 
 What the observations say, and what the model takes from them (`docs/design.md`, 8.6;
 `Exact` in `PTXLean/Core/Float/Value.lean`; `fusedSum` in `PTXLean/Instructions/Floats.lean`):

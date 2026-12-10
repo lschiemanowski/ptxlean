@@ -147,6 +147,16 @@ theorem calm_rsqrt_result (f : Rsqrt.Form) (a : BitVec f.t.width) : Calm (Rsqrt.
 
 macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_rsqrt_result _ _)
 
+theorem calm_sin_result (f : Sin.Form) (a : BitVec f.t.width) : Calm (Sin.result f a) := by
+  unfold Sin.result; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_sin_result _ _)
+
+theorem calm_cos_result (f : Cos.Form) (a : BitVec f.t.width) : Calm (Cos.result f a) := by
+  unfold Cos.result; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_cos_result _ _)
+
 theorem calm_lg2_result (f : Lg2.Form) (a : BitVec f.t.width) : Calm (Lg2.result f a) := by
   unfold Lg2.result; calm
 
@@ -251,6 +261,9 @@ theorem calm_clz : ∀ f, Calm (Clz.exec f) := by
 theorem calm_bfe : ∀ f, Calm (Bfe.exec f) := by
   intro f; unfold Bfe.exec; calm
 
+theorem calm_bfi : ∀ f, Calm (Bfi.exec f) := by
+  intro f; unfold Bfi.exec; calm
+
 theorem calm_and : ∀ f, Calm (And.exec f) := by
   intro f; unfold And.exec LogicShift.Binary.exec; calm
 
@@ -344,6 +357,12 @@ theorem calm_ret : ∀ f, Calm (Ret.exec f) := by
 theorem calm_bra : ∀ f, Calm (Bra.exec f) := by
   intro f; unfold Bra.exec; calm
 
+theorem calm_setCmp : ∀ f, Calm (SetCompare.exec f) := by
+  intro f; unfold SetCompare.exec; calm
+
+theorem calm_setPacked : ∀ f, Calm (SetCompare.execPacked f) := by
+  intro f; unfold SetCompare.execPacked SetCompare.readPacked; calm
+
 theorem calm_setp : ∀ f, Calm (Setp.exec f) := by
   intro f; unfold Setp.exec; calm
 
@@ -378,6 +397,12 @@ theorem calm_testp : ∀ f, Calm (Testp.exec f) := by
 
 theorem calm_rsqrt : ∀ f, Calm (Rsqrt.exec f) := by
   intro f; unfold Rsqrt.exec; calm
+
+theorem calm_sin : ∀ f, Calm (Sin.exec f) := by
+  intro f; unfold Sin.exec; calm
+
+theorem calm_cos : ∀ f, Calm (Cos.exec f) := by
+  intro f; unfold Cos.exec; calm
 
 theorem calm_lg2 : ∀ f, Calm (Lg2.exec f) := by
   intro f; unfold Lg2.exec; calm
@@ -501,6 +526,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .popc f => .of_calm (calm_popc f)
   | .clz f => .of_calm (calm_clz f)
   | .bfe f => .of_calm (calm_bfe f)
+  | .bfi f => .of_calm (calm_bfi f)
   | .cvt f => .of_calm (calm_cvt f)
   | .cvta f => .of_calm (calm_cvta f)
   | .cvtFloat f => .of_calm (calm_cvtFloat f)
@@ -522,6 +548,8 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .stCluster f => .of_calm (calm_stCluster f)
   | .ret f => .of_calm (calm_ret f)
   | .bra f => .of_calm (calm_bra f)
+  | .setCmp f => .of_calm (calm_setCmp f)
+  | .setPacked f => .of_calm (calm_setPacked f)
   | .setp f => .of_calm (calm_setp f)
   | .selp f => .of_calm (calm_selp f)
   | .and f => .of_calm (calm_and f)
@@ -542,6 +570,8 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .sqrt f => .of_calm (calm_sqrt f)
   | .testp f => .of_calm (calm_testp f)
   | .rsqrt f => .of_calm (calm_rsqrt f)
+  | .sin f => .of_calm (calm_sin f)
+  | .cos f => .of_calm (calm_cos f)
   | .lg2 f => .of_calm (calm_lg2 f)
   | .ex2 f => .of_calm (calm_ex2 f)
   | .tanh f => .of_calm (calm_tanh f)

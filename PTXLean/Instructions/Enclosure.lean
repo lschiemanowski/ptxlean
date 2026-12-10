@@ -540,6 +540,333 @@ theorem log2_lo_le_hi (a : Rat) : (log2 a).1 ≤ (log2 a).2 := by
     apply Nat.mul_le_mul_left
     exact atanhLo_le_atanhHi (Int.toNat_le_toNat (floor_le_ceil _))
 
+/-! ## The trigonometric functions
+
+Written by the unit of `sin` (9.7.3.18) for the trigonometric group: `cos` (9.7.3.19) has only
+its instruction left. Nothing above is changed; this section uses the grid (`prec`, `one`)
+and `divUp`.
+
+* `sin x`, `cos x`, for a rational `x` in radians: enclosures of `sin x` and `cos x`;
+* `sinCycles x`, `cosCycles x`, for a rational `x` in cycles (`1` is a whole turn):
+  enclosures of `sin (2πx)` and `cos (2πx)`.
+
+All four have the same parts, in this order, each with the claim it makes:
+
+1. two constants that enclose `π/2` (`halfPiLo`, `halfPiHi`, on a grid of `2^-128`), checked
+   by the kernel against Machin's formula (`halfPi_series`);
+2. the series of `sin y` and `cos y` for `0 ≤ y ≤ 1` on the grid `2^-96`, every term rounded
+   outward, with a bound for the rest (`sinLo`, `sinHi`, `cosLo`, `cosHi`);
+3. an enclosure of `sin r` and of `cos r` for `r` in an interval `[rLo, rHi]` of the grid
+   within `[-1, 1]` (`sinOn`, `cosOn`): `sin` grows there, and `cos` has its maximum at `0`,
+   which is where the care for an extremum is taken;
+4. the reduction of the argument: an integer `n` and an interval of the grid that holds
+   `r = x - n · π/2` (`reduceRadians`), or `r = (4x - n) · π/2` (`reduceCycles`, where
+   `4x - n` is exact);
+5. the quadrant: `sin (n · π/2 + r)` is `sin r`, `cos r`, `-sin r` or `-cos r` as `n` is `0`, `1`,
+   `2` or `3` modulo 4, and `cos (n · π/2 + r) = sin ((n + 1) · π/2 + r)` (`quadrant`).
+
+**What is proved here, with the standard library only:** that the lower end is not above
+the upper end (`sin_lo_le_hi` and the three others), which holds by construction: the
+lower end of steps 3 is taken as at most the upper end (where the claim of the step holds,
+this changes nothing); and that the constants of `π/2` hold the interval Machin's formula
+gives (`halfPi_series`), checked by the kernel.
+
+**What is owed: the proof that the interval contains the real value**, in the library over
+the reals (`PTXLean.Reals`). It is to show, for every rational `x`:
+
+    (sinCycles x).1 ≤ sin (2πx) ≤ (sinCycles x).2    (cosCycles x).1 ≤ cos (2πx) ≤ (cosCycles x).2
+
+and, for every rational `x` with `|x| ≤ 2^64`,
+
+    (sin x).1 ≤ sin x ≤ (sin x).2    and    (cos x).1 ≤ cos x ≤ (cos x).2.
+
+Each step below states the claim it makes; together they are the proof.
+
+**How narrow.** The interval is measured in absolute terms, as the bounds of the
+instructions are: over the arguments of the tests (`Tests/Instructions/SinEnclosure.lean`,
+every one of which checks it) `hi - lo ≤ 2^-88`, against bounds of at least `2^-20.5`. Why:
+the reduced argument is off by at most two units of the grid `2^-96` and `|n| · 2^-128`
+(`|n| ≤ 200` for `|x| ≤ 100π`; none of that for cycles, whose reduction is exact); a change
+of the argument by `d` moves `sin` and `cos` by at most `d`; each of the 28 terms is rounded
+by at most a unit, and a rounding error in one term is carried into the next ones scaled
+down by `y / (k + 1) ≤ 1`; the rest after 28 terms is at most `2 / 28! < 2^-96`. In all a
+few dozen units of `2^-96`; measured, at most 23 on every 4,099th number of single precision
+in the ranges of the instructions (`scripts/probes/sin-width.lean`, run by hand). Not proved
+here: neither is needed for the instructions to be right, since a wider interval only allows
+more. -/
+
+/-! ### `π/2`
+
+`π/2 = 1.5707963267948966192313216916397514420985846996875529104874722961539082...`, kept on the
+grid `2^-128` (`piPrec`), finer than the series', so that the reduction of an argument in
+radians can take `n · π/2` off for an `n` of some thousands and lose less than a unit of
+`2^-96`: `halfPiLo = ⌊π/2 · 2^128⌋`. The claim: `halfPiLo ≤ π/2 · 2^128 ≤ halfPiHi`.
+
+Where the constant comes from, so that the claim can be proved: Machin's formula
+`π/4 = 4 · arctan (1/5) - arctan (1/239)`, so `π/2 = 8 · arctan (1/5) - 2 · arctan (1/239)`, and
+`arctan (1/m) = Σ_{j ≥ 0} (-1)^j / ((2j + 1) · m^(2j + 1))` for `m ≥ 1`: an alternating series
+whose terms fall to zero, so that the sum of its first `J` terms is within the term of index
+`J` of the whole. On the grid `2^-(128 + 16)`, `atanSum m false J` is the sum of the first `J`
+terms with each positive term rounded down and each negative one rounded up, so it is at
+most the exact sum; `atanSum m true J` the other way round, at least it. `atanLo m J`
+subtracts the term of index `J` rounded up, `atanHi m J` adds it: so
+`atanLo m J ≤ arctan (1/m) · 2^144 ≤ atanHi m J`. With 32 terms for `m = 5` and 10 for
+`m = 239` the term left out is below `2^-150`. `halfPi_series` says that
+`[8 · atanLo 5 32 - 2 · atanHi 239 10, 8 · atanHi 5 32 - 2 · atanLo 239 10]`, which holds
+`π/2 · 2^144`, lies within `[halfPiLo · 2^16, halfPiHi · 2^16]`. -/
+
+/-- The grid of `π/2`. -/
+def piPrec : Nat := 128
+
+def halfPiLo : Nat := 534514292032483373929840186580935391650
+def halfPiHi : Nat := halfPiLo + 1
+
+/-- The guard bits of Machin's formula. -/
+def piGuard : Nat := 16
+
+/-- The first `J` terms of `arctan (1/m)`, `Σ_{j < J} (-1)^j / ((2j + 1) · m^(2j + 1))`, on the
+grid `2^-(piPrec + piGuard)`: each term rounded towards the lower end, or with `up` towards
+the upper end. -/
+def atanSum (m : Nat) (up : Bool) : Nat → Int
+  | 0     => 0
+  | j + 1 =>
+    let num := 2 ^ (piPrec + piGuard)
+    let den := (2 * j + 1) * m ^ (2 * j + 1)
+    atanSum m up j +
+      (if j % 2 == 0 then ((if up then divUp num den else num / den : Nat) : Int)
+       else -((if up then num / den else divUp num den : Nat) : Int))
+
+/-- The term of index `J` of `arctan (1/m)`, in magnitude, rounded up: the bound of the rest. -/
+def atanRest (m J : Nat) : Nat := divUp (2 ^ (piPrec + piGuard)) ((2 * J + 1) * m ^ (2 * J + 1))
+
+/-- At most `arctan (1/m) · 2^(piPrec + piGuard)`. -/
+def atanLo (m J : Nat) : Int := atanSum m false J - atanRest m J
+
+/-- At least `arctan (1/m) · 2^(piPrec + piGuard)`. -/
+def atanHi (m J : Nat) : Int := atanSum m true J + atanRest m J
+
+/-- Machin's formula, rounded down: at most `π/2 · 2^(piPrec + piGuard)`. -/
+def halfPiSeriesLo : Int := 8 * atanLo 5 32 - 2 * atanHi 239 10
+
+/-- Machin's formula, rounded up: at least `π/2 · 2^(piPrec + piGuard)`. -/
+def halfPiSeriesHi : Int := 8 * atanHi 5 32 - 2 * atanLo 239 10
+
+/-- The constants hold the interval of the series. -/
+theorem halfPi_series :
+    ((halfPiLo * 2 ^ piGuard : Nat) : Int) ≤ halfPiSeriesLo ∧
+      halfPiSeriesHi ≤ ((halfPiHi * 2 ^ piGuard : Nat) : Int) := by
+  decide +kernel
+
+/-! ### The series of `sin y` and `cos y`
+
+For `y` on the grid with `0 ≤ y ≤ one`, write `ỹ = y / 2^96`. `sin ỹ` is the sum of the terms
+`ỹ^k / k!` of odd `k`, those with `k % 4 = 1` added and those with `k % 4 = 3` subtracted;
+`cos ỹ` the same of even `k`, `k % 4 = 0` added and `k % 4 = 2` subtracted. The terms are those
+of the series of `e^ỹ` (`expLoGo`, `expHiGo`), and so is the bound of the rest: the terms of
+index `N` and above, with any signs, are at most `Σ_{k ≥ N} ỹ^k / k! ≤ 2 · ỹ^N / N!` in
+magnitude, for `ỹ ≤ (N + 1) / 2`. -/
+
+/-- The number of terms of the series of `sin` and `cos`. -/
+def trigTerms : Nat := 28
+
+/-- Sums of terms by their index modulo 4, and the term after the last one summed. -/
+structure Sums where
+  s0 : Nat
+  s1 : Nat
+  s2 : Nat
+  s3 : Nat
+  next : Nat
+deriving Repr
+
+/-- Add the term `t` of index `k` to the sum of its class. -/
+def Sums.add (a : Sums) (k t : Nat) : Sums :=
+  if k % 4 == 0 then { a with s0 := a.s0 + t }
+  else if k % 4 == 1 then { a with s1 := a.s1 + t }
+  else if k % 4 == 2 then { a with s2 := a.s2 + t }
+  else { a with s3 := a.s3 + t }
+
+/-- The terms from index `k` on, `t` the one of index `k`, each next one rounded down, or with
+`up` rounded up, summed by their index modulo 4.
+
+The claim, as for `expLoGo` and `expHiGo`: started at `k = 0` with `t = one`, every term rounded
+down is at most `ỹ^k / k! · 2^96` and every term rounded up at least it; so each sum rounded
+down is at most the exact sum of its class, and each sum rounded up at least it; and the term
+after the last, `next`, is at least `ỹ^N / N! · 2^96` (`N = trigTerms`) where rounded up. -/
+def trigGo (y : Nat) (up : Bool) : Nat → Nat → Nat → Sums → Sums
+  | 0,     _, t, acc => { acc with next := t }
+  | n + 1, k, t, acc =>
+    trigGo y up n (k + 1) (if up then divUp (t * y) ((k + 1) * one) else t * y / ((k + 1) * one))
+      (acc.add k t)
+
+/-- The first `trigTerms` terms of `e^ỹ` rounded down (`up = false`) or up, summed by their
+index modulo 4. -/
+def trigSums (y : Nat) (up : Bool) : Sums := trigGo y up trigTerms 0 one ⟨0, 0, 0, 0, 0⟩
+
+/-- At most `sin (y / 2^96) · 2^96`, for `0 ≤ y ≤ one`: the added terms rounded down, the
+subtracted ones rounded up, and twice the first term left out subtracted. -/
+def sinLo (y : Nat) : Int :=
+  let d := trigSums y false
+  let u := trigSums y true
+  (d.s1 : Int) - u.s3 - 2 * u.next
+
+/-- At least `sin (y / 2^96) · 2^96`, for `0 ≤ y ≤ one`. -/
+def sinHi (y : Nat) : Int :=
+  let d := trigSums y false
+  let u := trigSums y true
+  (u.s1 : Int) - d.s3 + 2 * u.next
+
+/-- At most `cos (y / 2^96) · 2^96`, for `0 ≤ y ≤ one`. -/
+def cosLo (y : Nat) : Int :=
+  let d := trigSums y false
+  let u := trigSums y true
+  (d.s0 : Int) - u.s2 - 2 * u.next
+
+/-- At least `cos (y / 2^96) · 2^96`, for `0 ≤ y ≤ one`. -/
+def cosHi (y : Nat) : Int :=
+  let d := trigSums y false
+  let u := trigSums y true
+  (u.s0 : Int) - d.s2 + 2 * u.next
+
+/-! ### On an interval of the reduced argument
+
+`rLo ≤ rHi` are integers of the grid with `|rLo|, |rHi| ≤ one`, and `r` is real with
+`rLo ≤ r · 2^96 ≤ rHi`; so `|r| ≤ 1 < π/2`.
+
+* `sin` grows on `[-π/2, π/2]` and is odd: `sin r ≥ sin (rLo / 2^96)`, which is at least
+  `sinLo rLo` for `rLo ≥ 0` and at least `-sinHi (-rLo)` for `rLo < 0`; and the same way up from
+  `rHi`.
+* `cos` is even and falls on `[0, π/2]`: `cos r = cos |r|`, and `|r|` lies between `0` (where
+  `rLo ≤ 0 ≤ rHi`; the maximum of `cos` is then in the interval) or else the smaller of `|rLo|`
+  and `|rHi|`, and the larger of them. So `cosLo (max |rLo| |rHi|) ≤ cos r · 2^96`, and
+  `cos r · 2^96 ≤ cosHi` of the smaller (or of `0`).
+
+The lower end is taken as at most the upper end (`min`); where the claim holds the two are
+in that order already, and this changes nothing. -/
+
+/-- An enclosure of `sin r · 2^96`. -/
+def sinOn (rLo rHi : Int) : Int × Int :=
+  let a := if 0 ≤ rLo then sinLo rLo.toNat else -sinHi (-rLo).toNat
+  let b := if 0 ≤ rHi then sinHi rHi.toNat else -sinLo (-rHi).toNat
+  (min a b, b)
+
+/-- An enclosure of `cos r · 2^96`. -/
+def cosOn (rLo rHi : Int) : Int × Int :=
+  let far := max rLo.natAbs rHi.natAbs
+  let near := if rLo ≤ 0 ∧ 0 ≤ rHi then 0 else min rLo.natAbs rHi.natAbs
+  let a := cosLo far
+  let b := cosHi near
+  (min a b, b)
+
+/-- The enclosure of the negated value: `[-hi, -lo]`. -/
+def negEnc (p : Int × Int) : Int × Int := (-p.2, -p.1)
+
+/-- An enclosure of `sin (n · π/2 + r) · 2^96`, from `sin (r + π/2) = cos r`,
+`sin (r + π) = -sin r`, `sin (r + 3π/2) = -cos r` and the period `2π`; `n % 4` is the
+remainder in `[0, 4)`. -/
+def quadrant (n rLo rHi : Int) : Int × Int :=
+  if n % 4 = 0 then sinOn rLo rHi
+  else if n % 4 = 1 then cosOn rLo rHi
+  else if n % 4 = 2 then negEnc (sinOn rLo rHi)
+  else negEnc (cosOn rLo rHi)
+
+/-- An enclosure on the grid as two rationals. -/
+def scaled (p : Int × Int) : Rat × Rat :=
+  ((p.1 : Rat) * pow2 (-(prec : Int)), (p.2 : Rat) * pow2 (-(prec : Int)))
+
+/-! ### The reduction of the argument
+
+**In radians.** With `s = x · 2^128`, `n = ⌊s / halfPiLo + 1/2⌋`, the integer nearest to
+`x / (π/2)` but for the width of the constant, and `r = x - n · π/2`. Then `r · 2^128` lies in
+`[uLo, uLo + |n|]`, where `uLo = s - n · halfPiHi` for `n ≥ 0` and `uLo = s - n · halfPiLo` for
+`n < 0` (`n · π/2 · 2^128` lies between `n · halfPiLo` and `n · halfPiHi`, and
+`halfPiHi = halfPiLo + 1`). On the grid of the series, rounded outward:
+`rLo = ⌊uLo / 2^32⌋ ≤ r · 2^96 ≤ ⌈(uLo + |n|) / 2^32⌉ = rHi`. By the choice of `n`,
+`|s - n · halfPiLo| ≤ halfPiLo / 2`, so `|r| · 2^128 ≤ halfPiLo / 2 + |n|`, and `|rLo|, |rHi|` are
+at most `π/4 · 2^96 + |n| / 2^32 + 1`, which is at most `one` for `|n| ≤ 2^126`: for
+`|x| ≤ 2^64` with room to spare. The reduced argument is `|n| / 2^32 + 2` units of the grid
+wide, at most: for `|x| ≤ 100π`, where `|n| ≤ 200`, two units and a fraction (`2^-95`).
+
+**In cycles.** `sin (2πx) = sin (n · π/2 + f · π/2)` with `t = 4x`, `n = ⌊t + 1/2⌋` and
+`f = t - n`, exactly, `-1/2 ≤ f < 1/2`. Then `r = f · π/2` lies between `f · halfPiLo / 2^128` and
+`f · halfPiHi / 2^128` (in that order for `f ≥ 0`, the other for `f < 0`), and, rounded outward
+on the grid, `rLo ≤ r · 2^96 ≤ rHi` with `|rLo|, |rHi| ≤ π/4 · 2^96 + 1 < one`, for every rational
+`x`. The reduced argument is at most two units of the grid wide, and `π` enters once. At a
+multiple of a quarter turn `f = 0`, `r = 0` exactly, and the enclosure is the exact value
+`0`, `1` or `-1`. -/
+
+/-- `(n, rLo, rHi)` for `x` in radians: `x = n · π/2 + r` with `rLo ≤ r · 2^96 ≤ rHi`. -/
+def reduceRadians (x : Rat) : Int × Int × Int :=
+  let s := x * ((2 ^ piPrec : Nat) : Rat)
+  let n : Int := (s / (halfPiLo : Rat) + 1 / 2).floor
+  let uLo := s - (n : Rat) * ((if 0 ≤ n then halfPiHi else halfPiLo : Nat) : Rat)
+  let g : Rat := pow2 ((prec : Int) - piPrec)
+  (n, (uLo * g).floor, ((uLo + (n.natAbs : Rat)) * g).ceil)
+
+/-- `(n, rLo, rHi)` for `x` in cycles: `2πx = n · π/2 + r` with `rLo ≤ r · 2^96 ≤ rHi`. -/
+def reduceCycles (x : Rat) : Int × Int × Int :=
+  let t := 4 * x
+  let n : Int := (t + 1 / 2).floor
+  let f := t - n
+  let g : Rat := pow2 ((prec : Int) - piPrec)
+  let lo := f * ((if 0 ≤ f then halfPiLo else halfPiHi : Nat) : Rat)
+  let hi := f * ((if 0 ≤ f then halfPiHi else halfPiLo : Nat) : Rat)
+  (n, (lo * g).floor, (hi * g).ceil)
+
+/-! ### The four enclosures -/
+
+/-- An enclosure of `sin x`, `x` in radians: `(lo, hi)` with `lo ≤ sin x ≤ hi` (the claim owed,
+for `|x| ≤ 2^64`; see the header of the section). -/
+def sin (x : Rat) : Rat × Rat :=
+  let r := reduceRadians x
+  scaled (quadrant r.1 r.2.1 r.2.2)
+
+/-- An enclosure of `cos x`, `x` in radians: `cos x = sin (x + π/2)`, so the quadrant is one
+further (the claim owed, for `|x| ≤ 2^64`). -/
+def cos (x : Rat) : Rat × Rat :=
+  let r := reduceRadians x
+  scaled (quadrant (r.1 + 1) r.2.1 r.2.2)
+
+/-- An enclosure of `sin (2πx)`, `x` in cycles (the claim owed, for every rational `x`). -/
+def sinCycles (x : Rat) : Rat × Rat :=
+  let r := reduceCycles x
+  scaled (quadrant r.1 r.2.1 r.2.2)
+
+/-- An enclosure of `cos (2πx)`, `x` in cycles (the claim owed, for every rational `x`). -/
+def cosCycles (x : Rat) : Rat × Rat :=
+  let r := reduceCycles x
+  scaled (quadrant (r.1 + 1) r.2.1 r.2.2)
+
+/-! ### The lower end is not above the upper end -/
+
+theorem sinOn_le (rLo rHi : Int) : (sinOn rLo rHi).1 ≤ (sinOn rLo rHi).2 := by
+  simp only [sinOn]; exact Int.min_le_right _ _
+
+theorem cosOn_le (rLo rHi : Int) : (cosOn rLo rHi).1 ≤ (cosOn rLo rHi).2 := by
+  simp only [cosOn]; exact Int.min_le_right _ _
+
+theorem negEnc_le {p : Int × Int} (h : p.1 ≤ p.2) : (negEnc p).1 ≤ (negEnc p).2 := by
+  simp only [negEnc]; omega
+
+theorem quadrant_le (n rLo rHi : Int) : (quadrant n rLo rHi).1 ≤ (quadrant n rLo rHi).2 := by
+  unfold quadrant
+  split
+  · exact sinOn_le _ _
+  · split
+    · exact cosOn_le _ _
+    · split
+      · exact negEnc_le (sinOn_le _ _)
+      · exact negEnc_le (cosOn_le _ _)
+
+theorem scaled_le_of {p : Int × Int} (h : p.1 ≤ p.2) : (scaled p).1 ≤ (scaled p).2 :=
+  Rat.mul_le_mul_of_nonneg_right (Rat.intCast_le_intCast.mpr h) (pow2_nonneg _)
+
+theorem sin_lo_le_hi (x : Rat) : (sin x).1 ≤ (sin x).2 := scaled_le_of (quadrant_le _ _ _)
+theorem cos_lo_le_hi (x : Rat) : (cos x).1 ≤ (cos x).2 := scaled_le_of (quadrant_le _ _ _)
+theorem sinCycles_lo_le_hi (x : Rat) : (sinCycles x).1 ≤ (sinCycles x).2 :=
+  scaled_le_of (quadrant_le _ _ _)
+theorem cosCycles_lo_le_hi (x : Rat) : (cosCycles x).1 ≤ (cosCycles x).2 :=
+  scaled_le_of (quadrant_le _ _ _)
+
 end Enclosure
 
 end Instructions

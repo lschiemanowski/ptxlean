@@ -53,6 +53,8 @@ import Tests.Instructions.Clz
 import Tests.Instructions.ClzVectors
 import Tests.Instructions.Bfe
 import Tests.Instructions.BfeVectors
+import Tests.Instructions.Bfi
+import Tests.Instructions.BfiVectors
 import Tests.Instructions.And
 import Tests.Instructions.AndVectors
 import Tests.Instructions.Or
@@ -112,6 +114,8 @@ import Tests.Instructions.Ld
 import Tests.Instructions.St
 import Tests.Instructions.Ret
 import Tests.Instructions.Bra
+import Tests.Instructions.SetCompare
+import Tests.Instructions.SetVectors
 import Tests.Instructions.Setp
 import Tests.Instructions.SetpVectors
 import Tests.Instructions.Selp
@@ -125,6 +129,7 @@ import Tests.Instructions.MadFloat
 import Tests.Instructions.MadFloatVectors
 import Tests.Instructions.AddVectors
 import Tests.Instructions.AddGpu
+import Tests.Instructions.AddHalfTable
 import Tests.Instructions.AddHalfVectors
 import Tests.Instructions.AddHalfGpu
 import Tests.Instructions.AddMixedVectors
@@ -139,6 +144,12 @@ import Tests.Instructions.SqrtVectors
 import Tests.Instructions.Testp
 import Tests.Instructions.TestpVectors
 import Tests.Instructions.RsqrtVectors
+import Tests.Instructions.Sin
+import Tests.Instructions.SinEnclosure
+import Tests.Instructions.SinVectors
+import Tests.Instructions.Cos
+import Tests.Instructions.CosEnclosure
+import Tests.Instructions.CosVectors
 import Tests.Instructions.NegFloat
 import Tests.Instructions.NegFloatVectors
 import Tests.Instructions.Lg2

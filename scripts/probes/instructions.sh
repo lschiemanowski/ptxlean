@@ -16,6 +16,9 @@
 #           invalid;
 #   TARGET  ptxas rejects the case for the target of the probe; the decoder accepts it
 #           and names a feature, which the feature table decides for a target;
+#   NEWER   ptxas rejects the case because it does not know a form of a later PTX version
+#           that the spec has; the decoder accepts it and names a feature, which the feature
+#           table gives the version of;
 #   COARSE  ptxas rejects the case for a reason the decoder does not see (whether a
 #           `.param` variable is a parameter, whether a variable is an array, whether the
 #           instruction is in a kernel); the decoder says not defined.
@@ -133,7 +136,7 @@ P
 }
 
 # probe NAME ok|err INSTRUCTION  -- the instruction goes into a kernel with these registers;
-# the target is sm_120, or the one TARGET names
+# the target is sm_120, or the one TARGET names; EXTRA adds declarations
 probe() {
   local name="$1" want="$2" got msg
   cat > "$dir/$name.ptx" <<P
@@ -153,6 +156,7 @@ $helpers
   .reg .s16 %sh; .reg .s32 %s; .reg .b16 %bh; .reg .b32 %br; .reg .b64 %bd; .reg .f16 %fh;
   .reg .f32 %f; .reg .f64 %fd; .reg .pred %p, %p2; .reg .v4 .u32 %v; .reg .v2 .u32 %w; .reg .v2 .b32 %vb;
   .reg .v2 .b64 %vd; .reg .v2 .b16 %vh; .reg .f16x2 %hx; .reg .v4 .f32 %vf;
+  ${EXTRA:-}
   $3
   ret;
 }
@@ -162,6 +166,10 @@ P
   if [[ "$got" != "$want" ]]; then echo "FAIL  $name: expected $want, got $got   $msg"; fail=1; return; fi
   if [[ -n "$verbose" && "$got" == err ]]; then echo "ok    $name   ($msg)"; else echo "ok    $name"; fi
 }
+
+# probeh NAME ok|err INSTRUCTION  -- probe, with two more registers: %vfh `.v2 .f16` and
+# %vhx `.v2 .f16x2` (the half-precision cases; Tests/Instructions/AddHalf.lean declares them)
+probeh() { EXTRA='.reg .v2 .f16 %vfh; .reg .v2 .f16x2 %vhx;' probe "$@"; }
 
 ## add: types and `.sat`
 
@@ -218,6 +226,8 @@ probe mov-pred-constant       ok  'mov.pred %p, 2;'
 probe mov-pred-register       ok  'mov.pred %p, %p2;'
 probe mov-f32-decimal         ok  'mov.f32 %f, 1.5;'
 probe mov-f32-bits            ok  'mov.f32 %f, 0f3f800000;'
+# STRICTER
+probe mov-f64-single-constant ok 'mov.f64 %fd, 0f3f800000;'
 probe mov-f32-integer         err 'mov.f32 %f, 1;'
 probe mov-f64-decimal         ok  'mov.f64 %fd, 1.5;'
 probe mov-bits-decimal        err 'mov.b32 %br, 1.5;'
@@ -234,7 +244,6 @@ probe mov-special-register    ok  'mov.u32 %r, %laneid;'
 probe mov-special-predicate   ok  'mov.pred %p, %is_explicit_cluster;'
 probe mov-legacy              ok  'mov.u16 %h, %tid.x;'
 probe mov-bucket              err 'mov.u32 _, %r;'
-# PART
 probe mov-address             ok  'mov.u64 %d, g;'
 probe mov-vector              ok  'mov.v4.u32 %v, %tid;'
 probe mov-pack                ok  'mov.b64 %d, %w;'
@@ -575,56 +584,249 @@ probe adda-satfinite-mixed               err 'add.rn.satfinite.f32.f16 %f, %fh, 
 
 ## add: half precision (9.7.4.1); examples in Tests/Instructions/AddHalf.lean
 probe addh-bits-register                 ok  'add.f16 %bh, %bh, %bh;'
+probe addh-bits-destination              ok  'add.f16 %bh, %fh, %fh;'
 probe addh-rn                            ok  'add.rn.f16 %fh, %fh, %fh;'
 probe addh-modifiers                     ok  'add.rn.ftz.sat.f16 %fh, %fh, %fh;'
 # `.rn` is the only rounding mode
 probe addh-rz                            err 'add.rz.f16 %fh, %fh, %fh;'
+probe addh-rm                            err 'add.rm.ftz.f16 %fh, %fh, %fh;'
+probe addh-rp-bf16x2                     err 'add.rp.bf16x2 %br, %br, %br;'
 probe addh-single-register               err 'add.f16 %fh, %fh, %f;'
 probe addh-single-destination            err 'add.f16 %f, %fh, %fh;'
 probe addh-u16-register                  err 'add.f16 %fh, %h, %fh;'
+probe addh-s16-register                  err 'add.f16 %fh, %sh, %fh;'
+probe addh-b32-register                  err 'add.f16 %fh, %br, %fh;'
+# no constant of any kind is an operand of the four types
 probe addh-constant                      err 'add.f16 %fh, %fh, 1.0;'
+probe addh-constant-single               err 'add.f16 %fh, %fh, 0f3f800000;'
+probe addh-constant-double               err 'add.f16 %fh, 0d3ff0000000000000, %fh;'
+probe addh-constant-hex                  err 'add.f16 %fh, %fh, 0x3c00;'
+probe addh-constant-integer              err 'add.f16 %fh, %fh, 1;'
 probe addh-component-source              ok  'add.f16 %fh, %vh.x, %vh.y;'
-# PART: a write to a component was not compared with the device for this instruction
 probe addh-component-destination         ok  'add.f16 %vh.x, %fh, %fh;'
+probe addh-component-destination-rounded ok  'add.rn.ftz.f16 %vh.y, %fh, %fh;'
+# DEVICE: under a guard that does not hold the device writes the first component into the
+# second (D1); the first is refused with the others
+probe addh-component-destination-guard   ok  '@%p add.f16 %vh.y, %fh, %fh;'
+# DEVICE (D1)
+probe addh-component-destination-guard-first ok '@!%p add.rn.f16 %vh.x, %fh, %fh;'
+# DEVICE: `.sat` does not clamp a result written to a component (D2)
+probe addh-sat-component                 ok  'add.sat.f16 %vh.y, %fh, %fh;'
+# DEVICE (D2)
+probe addh-sat-component-rounded         ok  'add.rn.ftz.sat.f16 %vh.x, %fh, %fh;'
+probe addh-sat-component-source          ok  'add.sat.f16 %fh, %vh.x, %vh.y;'
+probe addh-wide-component                err 'add.f16 %fh, %vb.x, %fh;'
 probe addh-special-register              err 'add.f16 %fh, %fh, %laneid;'
 probe addh-bucket                        err 'add.f16 _, %fh, %fh;'
 probe addh-cc                            err 'add.cc.f16 %fh, %fh, %fh;'
+probe addh-satfinite                     err 'add.rn.satfinite.f16 %fh, %fh, %fh;'
 # STRICTER: the syntax of the spec has `.sat` once
 probe addh-sat-twice                     ok  'add.sat.sat.f16 %fh, %fh, %fh;'
+# STRICTER
+probe addh-f16x2-sat-twice               ok  'add.rn.sat.sat.f16x2 %br, %br, %br;'
 probe addh-ftz-twice                     err 'add.ftz.ftz.f16x2 %br, %br, %br;'
 probe addh-rn-twice                      err 'add.rn.rn.f16x2 %br, %br, %br;'
-# modifiers come in any order
+# STRICTER: the syntax of the spec has `{.rnd}{.ftz}{.sat}` before the type, in that order
 probe addh-modifier-order                ok  'add.sat.ftz.f16x2.rn %br, %br, %br;'
+# STRICTER
+probe addh-rn-after-type                 ok  'add.f16.rn %fh, %fh, %fh;'
+# STRICTER
+probe addh-sat-after-type                ok  'add.rn.f16x2.sat %br, %br, %br;'
+# STRICTER
+probe addh-ftz-before-rounding           ok  'add.ftz.rn.f16 %fh, %fh, %fh;'
+# STRICTER
+probe addh-sat-before-rounding           ok  'add.sat.rn.f16x2 %br, %br, %br;'
+# STRICTER
+probe addh-sat-before-ftz                ok  'add.sat.ftz.f16 %fh, %fh, %fh;'
+# STRICTER
+probe addh-reversed                      ok  'add.f16.sat.ftz.rn %fh, %fh, %fh;'
+# STRICTER
+probe addh-bf16-rn-after-type            ok  'add.bf16.rn %bh, %bh, %bh;'
+# STRICTER
+probe addh-bf16x2-rn-after-type          ok  'add.bf16x2.rn %br, %br, %br;'
+# STRICTER: `.pred` as a modifier, which the syntax does not have
+probe addh-pred-modifier                 ok  'add.rn.pred.f16 %fh, %fh, %fh;'
+# STRICTER
+probe addh-bf16x2-pred-modifier          ok  'add.bf16x2.pred %br, %br, %br;'
+# STRICTER: the name of a device function or of the kernel as a source; the spec has a
+# function name as an operand of `call` and `mov` only (6.4.4)
+probe addh-function                      ok  'add.f16 %fh, %fh, inc;'
+# STRICTER
+probe addh-kernel                        ok  'add.bf16 %bh, k, %bh;'
+# STRICTER
+probe addh-f16x2-function                ok  'add.rn.f16x2 %br, inc, %br;'
 probe addh-guard                         ok  '@%p add.f16x2 %br, %br, %br;'
 probe addh-f16x2                         ok  'add.f16x2 %br, %br, %br;'
 probe addh-f16x2-modifiers               ok  'add.rn.ftz.sat.f16x2 %br, %br, %br;'
-# an `.f16x2` register is an operand of `.f16x2` too (9.7.4; 9.7.4.1 names `.b32` only)
+# STRICTER: the operands of `.f16x2` "have `.b32` type" (9.7.4.1); ptxas takes an `.f16x2`
+# register too (review round 1, finding 1; the pilot accepted it)
 probe addh-f16x2-register                ok  'add.f16x2 %hx, %hx, %hx;'
+# STRICTER
 probe addh-f16x2-register-mixed          ok  'add.f16x2 %br, %hx, %br;'
+# STRICTER
+probe addh-f16x2-register-destination    ok  'add.f16x2 %hx, %br, %br;'
+probe addh-f16x2-half-register           err 'add.f16x2 %br, %fh, %br;'
 probe addh-f16x2-single-register         err 'add.f16x2 %br, %f, %br;'
 probe addh-f16x2-u32-register            err 'add.f16x2 %br, %r, %br;'
+probe addh-f16x2-u32-destination         err 'add.f16x2 %r, %br, %br;'
 probe addh-f16x2-wide                    err 'add.f16x2 %br, %bd, %br;'
+probe addh-f16x2-wide-destination        err 'add.f16x2 %bd, %br, %br;'
 probe addh-f16x2-narrow                  err 'add.f16x2 %br, %bh, %br;'
 probe addh-f16x2-constant                err 'add.f16x2 %br, %br, 1;'
+probe addh-f16x2-constant-single         err 'add.f16x2 %br, %br, 0f3f800000;'
+probe addh-f16x2-constant-double         err 'add.f16x2 %br, 0d3ff0000000000000, %br;'
+probe addh-f16x2-constant-decimal        err 'add.f16x2 %br, %br, 1.0;'
+probe addh-f16x2-constant-hex            err 'add.f16x2 %br, %br, 0x3c003c00;'
 probe addh-f16x2-rz                      err 'add.rz.f16x2 %br, %br, %br;'
 probe addh-f16x2-bucket                  err 'add.f16x2 _, %br, %br;'
 probe addh-f16x2-special-register        err 'add.f16x2 %br, %br, %laneid;'
 probe addh-f16x2-cc                      err 'add.cc.f16x2 %br, %br, %br;'
 probe addh-f16x2-component               ok  'add.f16x2 %br, %vb.x, %br;'
-# PART
+probe addh-f16x2-integer-component       err 'add.f16x2 %br, %w.x, %br;'
 probe addh-f16x2-component-destination   ok  'add.f16x2 %vb.x, %br, %br;'
+probe addh-f16x2-ftz-component-destination ok 'add.rn.ftz.f16x2 %vb.y, %br, %br;'
+# DEVICE (D1)
+probe addh-f16x2-component-guard         ok  '@%p add.f16x2 %vb.y, %br, %br;'
+# DEVICE (D2)
+probe addh-f16x2-sat-component           ok  'add.sat.f16x2 %vb.x, %br, %br;'
 probe addh-f16-packed-register           err 'add.f16 %fh, %hx, %fh;'
 probe addh-bf16                          ok  'add.bf16 %bh, %bh, %bh;'
 probe addh-bf16-f16-register             err 'add.bf16 %bh, %fh, %bh;'
 probe addh-bf16-f16-destination          err 'add.bf16 %fh, %bh, %bh;'
+probe addh-bf16-u16-register             err 'add.bf16 %bh, %h, %bh;'
 probe addh-bf16-sat                      err 'add.rn.sat.bf16 %bh, %bh, %bh;'
 probe addh-bf16-ftz                      err 'add.rn.ftz.bf16 %bh, %bh, %bh;'
 probe addh-bf16-rz                       err 'add.rz.bf16 %bh, %bh, %bh;'
+probe addh-bf16-constant                 err 'add.bf16 %bh, %bh, 0x3f80;'
+probe addh-bf16-constant-single          err 'add.bf16 %bh, %bh, 0f3f800000;'
+probe addh-bf16-constant-double          err 'add.bf16 %bh, 0d3ff0000000000000, %bh;'
+probe addh-bf16-constant-decimal         err 'add.bf16 %bh, %bh, 1.0;'
+probe addh-bf16-constant-integer         err 'add.bf16 %bh, %bh, 1;'
+probe addh-bf16-packed-register          err 'add.bf16 %bh, %hx, %bh;'
+probe addh-bf16-wide                     err 'add.bf16 %bh, %br, %bh;'
+probe addh-bf16-component-destination    ok  'add.bf16 %vh.x, %bh, %bh;'
+# DEVICE (D1)
+probe addh-bf16-component-guard          ok  '@%p add.bf16 %vh.y, %bh, %bh;'
 probe addh-bf16x2                        ok  'add.rn.bf16x2 %br, %br, %br;'
 probe addh-bf16x2-wide                   err 'add.bf16x2 %br, %bd, %br;'
+probe addh-bf16x2-wide-component         err 'add.bf16x2 %br, %vd.x, %br;'
+probe addh-bf16x2-u32-register           err 'add.bf16x2 %br, %r, %br;'
 probe addh-bf16x2-sat                    err 'add.sat.bf16x2 %br, %br, %br;'
+probe addh-bf16x2-constant               err 'add.bf16x2 %br, %br, 0x3f803f80;'
+probe addh-bf16x2-constant-single        err 'add.bf16x2 %br, %br, 0f3f800000;'
+probe addh-bf16x2-constant-double        err 'add.bf16x2 %br, 0d3ff0000000000000, %br;'
+probe addh-bf16x2-constant-decimal       err 'add.bf16x2 %br, %br, 1.0;'
+probe addh-bf16x2-constant-integer       err 'add.bf16x2 %br, %br, 1;'
+probe addh-bf16x2-half-register          err 'add.bf16x2 %br, %fh, %br;'
 # a `.bf16x2` operand is a `.b32` register only
 probe addh-bf16x2-packed-register        err 'add.bf16x2 %br, %hx, %br;'
+probe addh-bf16x2-packed-destination     err 'add.bf16x2 %hx, %br, %br;'
+probe addh-bf16x2-component-destination  ok  'add.rn.bf16x2 %vb.y, %br, %br;'
+# The declared type of each operand against the instruction type, for a register and for
+# a component of a `.v2` register of each element type, as the second source and as the
+# destination (review round 2, finding 3). The section allows `.f16` and `.b16` for `.f16`,
+# `.b32` for `.f16x2`, `.b16` for `.bf16`, `.b32` for `.bf16x2`; there is no `.bf16` or
+# `.bf16x2` register type.
+probeh addh-m-f16-f16-src                 ok  'add.f16 %fh, %fh, %fh;'
+probeh addh-m-f16-f16-dst                 ok  'add.f16 %fh, %fh, %fh;'
+probeh addh-m-f16-b16-src                 ok  'add.f16 %fh, %fh, %bh;'
+probeh addh-m-f16-b16-dst                 ok  'add.f16 %bh, %fh, %fh;'
+probeh addh-m-f16-u16-src                 err 'add.f16 %fh, %fh, %h;'
+probeh addh-m-f16-u16-dst                 err 'add.f16 %h, %fh, %fh;'
+probeh addh-m-f16-b32-src                 err 'add.f16 %fh, %fh, %br;'
+probeh addh-m-f16-b32-dst                 err 'add.f16 %br, %fh, %fh;'
+probeh addh-m-f16-f16x2-src               err 'add.f16 %fh, %fh, %hx;'
+probeh addh-m-f16-f16x2-dst               err 'add.f16 %hx, %fh, %fh;'
+probeh addh-m-f16-b64-src                 err 'add.f16 %fh, %fh, %bd;'
+probeh addh-m-f16-b64-dst                 err 'add.f16 %bd, %fh, %fh;'
+probeh addh-m-f16-vf16-src                ok  'add.f16 %fh, %fh, %vfh.y;'
+probeh addh-m-f16-vf16-dst                ok  'add.f16 %vfh.y, %fh, %fh;'
+probeh addh-m-f16-vb16-src                ok  'add.f16 %fh, %fh, %vh.y;'
+probeh addh-m-f16-vb16-dst                ok  'add.f16 %vh.y, %fh, %fh;'
+probeh addh-m-f16-vb32-src                err 'add.f16 %fh, %fh, %vb.y;'
+probeh addh-m-f16-vb32-dst                err 'add.f16 %vb.y, %fh, %fh;'
+probeh addh-m-f16-vf16x2-src              err 'add.f16 %fh, %fh, %vhx.y;'
+probeh addh-m-f16-vf16x2-dst              err 'add.f16 %vhx.y, %fh, %fh;'
+probeh addh-m-f16-vb64-src                err 'add.f16 %fh, %fh, %vd.y;'
+probeh addh-m-f16-vb64-dst                err 'add.f16 %vd.y, %fh, %fh;'
+probeh addh-m-f16-vu32-src                err 'add.f16 %fh, %fh, %w.y;'
+probeh addh-m-f16-vu32-dst                err 'add.f16 %w.y, %fh, %fh;'
+probeh addh-m-f16x2-f16-src               err 'add.f16x2 %br, %br, %fh;'
+probeh addh-m-f16x2-f16-dst               err 'add.f16x2 %fh, %br, %br;'
+probeh addh-m-f16x2-b16-src               err 'add.f16x2 %br, %br, %bh;'
+probeh addh-m-f16x2-b16-dst               err 'add.f16x2 %bh, %br, %br;'
+probeh addh-m-f16x2-u16-src               err 'add.f16x2 %br, %br, %h;'
+probeh addh-m-f16x2-u16-dst               err 'add.f16x2 %h, %br, %br;'
+probeh addh-m-f16x2-b32-src               ok  'add.f16x2 %br, %br, %br;'
+probeh addh-m-f16x2-b32-dst               ok  'add.f16x2 %br, %br, %br;'
+# STRICTER: not a type the section names for the operands
+probeh addh-m-f16x2-f16x2-src             ok  'add.f16x2 %br, %br, %hx;'
+# STRICTER: not a type the section names for the operands
+probeh addh-m-f16x2-f16x2-dst             ok  'add.f16x2 %hx, %br, %br;'
+probeh addh-m-f16x2-b64-src               err 'add.f16x2 %br, %br, %bd;'
+probeh addh-m-f16x2-b64-dst               err 'add.f16x2 %bd, %br, %br;'
+probeh addh-m-f16x2-vf16-src              err 'add.f16x2 %br, %br, %vfh.y;'
+probeh addh-m-f16x2-vf16-dst              err 'add.f16x2 %vfh.y, %br, %br;'
+probeh addh-m-f16x2-vb16-src              err 'add.f16x2 %br, %br, %vh.y;'
+probeh addh-m-f16x2-vb16-dst              err 'add.f16x2 %vh.y, %br, %br;'
+probeh addh-m-f16x2-vb32-src              ok  'add.f16x2 %br, %br, %vb.y;'
+probeh addh-m-f16x2-vb32-dst              ok  'add.f16x2 %vb.y, %br, %br;'
+# STRICTER: not a type the section names for the operands
+probeh addh-m-f16x2-vf16x2-src            ok  'add.f16x2 %br, %br, %vhx.y;'
+# STRICTER: not a type the section names for the operands
+probeh addh-m-f16x2-vf16x2-dst            ok  'add.f16x2 %vhx.y, %br, %br;'
+probeh addh-m-f16x2-vb64-src              err 'add.f16x2 %br, %br, %vd.y;'
+probeh addh-m-f16x2-vb64-dst              err 'add.f16x2 %vd.y, %br, %br;'
+probeh addh-m-f16x2-vu32-src              err 'add.f16x2 %br, %br, %w.y;'
+probeh addh-m-f16x2-vu32-dst              err 'add.f16x2 %w.y, %br, %br;'
+probeh addh-m-bf16-f16-src                err 'add.bf16 %bh, %bh, %fh;'
+probeh addh-m-bf16-f16-dst                err 'add.bf16 %fh, %bh, %bh;'
+probeh addh-m-bf16-b16-src                ok  'add.bf16 %bh, %bh, %bh;'
+probeh addh-m-bf16-b16-dst                ok  'add.bf16 %bh, %bh, %bh;'
+probeh addh-m-bf16-u16-src                err 'add.bf16 %bh, %bh, %h;'
+probeh addh-m-bf16-u16-dst                err 'add.bf16 %h, %bh, %bh;'
+probeh addh-m-bf16-b32-src                err 'add.bf16 %bh, %bh, %br;'
+probeh addh-m-bf16-b32-dst                err 'add.bf16 %br, %bh, %bh;'
+probeh addh-m-bf16-f16x2-src              err 'add.bf16 %bh, %bh, %hx;'
+probeh addh-m-bf16-f16x2-dst              err 'add.bf16 %hx, %bh, %bh;'
+probeh addh-m-bf16-b64-src                err 'add.bf16 %bh, %bh, %bd;'
+probeh addh-m-bf16-b64-dst                err 'add.bf16 %bd, %bh, %bh;'
+probeh addh-m-bf16-vf16-src               err 'add.bf16 %bh, %bh, %vfh.y;'
+probeh addh-m-bf16-vf16-dst               err 'add.bf16 %vfh.y, %bh, %bh;'
+probeh addh-m-bf16-vb16-src               ok  'add.bf16 %bh, %bh, %vh.y;'
+probeh addh-m-bf16-vb16-dst               ok  'add.bf16 %vh.y, %bh, %bh;'
+probeh addh-m-bf16-vb32-src               err 'add.bf16 %bh, %bh, %vb.y;'
+probeh addh-m-bf16-vb32-dst               err 'add.bf16 %vb.y, %bh, %bh;'
+probeh addh-m-bf16-vf16x2-src             err 'add.bf16 %bh, %bh, %vhx.y;'
+probeh addh-m-bf16-vf16x2-dst             err 'add.bf16 %vhx.y, %bh, %bh;'
+probeh addh-m-bf16-vb64-src               err 'add.bf16 %bh, %bh, %vd.y;'
+probeh addh-m-bf16-vb64-dst               err 'add.bf16 %vd.y, %bh, %bh;'
+probeh addh-m-bf16-vu32-src               err 'add.bf16 %bh, %bh, %w.y;'
+probeh addh-m-bf16-vu32-dst               err 'add.bf16 %w.y, %bh, %bh;'
+probeh addh-m-bf16x2-f16-src              err 'add.bf16x2 %br, %br, %fh;'
+probeh addh-m-bf16x2-f16-dst              err 'add.bf16x2 %fh, %br, %br;'
+probeh addh-m-bf16x2-b16-src              err 'add.bf16x2 %br, %br, %bh;'
+probeh addh-m-bf16x2-b16-dst              err 'add.bf16x2 %bh, %br, %br;'
+probeh addh-m-bf16x2-u16-src              err 'add.bf16x2 %br, %br, %h;'
+probeh addh-m-bf16x2-u16-dst              err 'add.bf16x2 %h, %br, %br;'
+probeh addh-m-bf16x2-b32-src              ok  'add.bf16x2 %br, %br, %br;'
+probeh addh-m-bf16x2-b32-dst              ok  'add.bf16x2 %br, %br, %br;'
+probeh addh-m-bf16x2-f16x2-src            err 'add.bf16x2 %br, %br, %hx;'
+probeh addh-m-bf16x2-f16x2-dst            err 'add.bf16x2 %hx, %br, %br;'
+probeh addh-m-bf16x2-b64-src              err 'add.bf16x2 %br, %br, %bd;'
+probeh addh-m-bf16x2-b64-dst              err 'add.bf16x2 %bd, %br, %br;'
+probeh addh-m-bf16x2-vf16-src             err 'add.bf16x2 %br, %br, %vfh.y;'
+probeh addh-m-bf16x2-vf16-dst             err 'add.bf16x2 %vfh.y, %br, %br;'
+probeh addh-m-bf16x2-vb16-src             err 'add.bf16x2 %br, %br, %vh.y;'
+probeh addh-m-bf16x2-vb16-dst             err 'add.bf16x2 %vh.y, %br, %br;'
+probeh addh-m-bf16x2-vb32-src             ok  'add.bf16x2 %br, %br, %vb.y;'
+probeh addh-m-bf16x2-vb32-dst             ok  'add.bf16x2 %vb.y, %br, %br;'
+probeh addh-m-bf16x2-vf16x2-src           err 'add.bf16x2 %br, %br, %vhx.y;'
+probeh addh-m-bf16x2-vf16x2-dst           err 'add.bf16x2 %vhx.y, %br, %br;'
+probeh addh-m-bf16x2-vb64-src             err 'add.bf16x2 %br, %br, %vd.y;'
+probeh addh-m-bf16x2-vb64-dst             err 'add.bf16x2 %vd.y, %br, %br;'
+probeh addh-m-bf16x2-vu32-src             err 'add.bf16x2 %br, %br, %w.y;'
+probeh addh-m-bf16x2-vu32-dst             err 'add.bf16x2 %w.y, %br, %br;'
 # TARGET: half-precision arithmetic needs sm_53 ("f16 arithemetic and compare
 # instructions", as ptxas spells it); an `.f16` register does not
 probet addh-f16-target                   err sm_52 'add.f16 %bh, %bh, %bh;'
@@ -704,17 +906,51 @@ probe mov-three-operands                 err 'mov.u32 %r, %r2, %r;'
 probe mov-rounded                        err 'mov.rn.f32 %f, %f;'
 probe mov-no-type                        err 'mov %r, %r2;'
 probe mov-b128-other-register            err 'mov.b128 %d, %d;'
-# PART
 probe mov-address-offset                 ok  'mov.u64 %d, g+4;'
 probe mov-function-address               ok  'mov.u64 %d, k;'
+# "only .u32 or .u64 instruction types are allowed"; a signed type with a warning
+probe mov-function-address-s64           ok  'mov.s64 %d, inc;'
+# STRICTER: ptxas takes a function name with every type
 probe mov-function-address-b64           ok  'mov.b64 %bd, inc;'
-# PART: ptxas takes a function name with every type
+# STRICTER
+probe mov-function-address-b32           ok  'mov.b32 %br, inc;'
+# PART: a 32-bit type for a 64-bit address
 probe mov-function-address-u32           ok  'mov.u32 %r, k;'
 # PART
+probe mov-function-address-s32           ok  'mov.s32 %s, inc;'
+# PART: a signed type is allowed, and 16 bits are narrower than an address
+probe mov-function-address-s16           ok  'mov.s16 %sh, inc;'
+# STRICTER
 probe mov-function-address-f64           ok  'mov.f64 %fd, k;'
-# PART
+# STRICTER
 probe mov-function-address-pred          ok  'mov.pred %p, k;'
 probe mov-function-offset                err 'mov.u64 %d, inc+4;'
+
+# The address of a variable (9.7.10.3): 32-bit types for the spaces other than global
+# memory, offsets of any size, and what is not defined.
+probe mov-u32-r-s ok 'mov.u32 %r, s;'
+probe mov-s32-s-c ok 'mov.s32 %s, c;'
+probe mov-b32-br-l ok 'mov.b32 %br, l;'
+probe mov-u32-r-pbuf ok 'mov.u32 %r, pbuf;'
+probe mov-u32-r-s-plus-4 ok 'mov.u32 %r, s+4;'
+# PART: a `.global` address does not fit 32 bits
+probe mov-u32-r-g-plus-4 ok 'mov.u32 %r, g+4;'
+# PART: the decoder does not tell `g+0` from `g`, which ptxas rejects with a 32-bit type
+probe mov-u32-r-g-plus-0 ok 'mov.u32 %r, g+0;'
+# PART: an address does not fit 16 bits
+probe mov-u16-h-s ok 'mov.u16 %h, s;'
+probe mov-u64-d-g-plus-2-32 ok 'mov.u64 %d, g+4294967296;'
+probe mov-u64-d-s-minus-8 ok 'mov.u64 %d, s+-8;'
+probe mov-u64-d-l-plus-2-40 ok 'mov.u64 %d, l+1099511627792;'
+probe mov-u64-d-g-plus-float err 'mov.u64 %d, g+1.5;'
+# PART: an array element
+probe mov-u32-r-s-at-1 ok 'mov.u32 %r, s[1];'
+probef mov-callee-param ok 'mov.u32 %x, a;'
+probef mov-callee-return-param ok 'mov.u32 %x, res;'
+probem mov-texref ok '.global .texref tx;' 'mov.u64 %d, tx;'
+probem mov-surfref ok '.global .surfref sf;' 'mov.u64 %d, sf;'
+# COARSE: the decoder does not see that the variable is opaque ("Indirect access to texture requires .u64 type")
+probem mov-texref-u32 err '.global .texref tx;' 'mov.u32 %r, tx;'
 
 ## ld
 
@@ -998,6 +1234,207 @@ probe ret-type                           err 'ret.u32;'
 # STRICTER: the spec has `!` only on the third source of `set` and `setp`
 probe mov-not-pred                   ok  'mov.pred %p, !%p2;'
 probe mov-not-u32                    err 'mov.u32 %r, !%r2;'
+
+## set: the types
+
+probe set-u32-u32                      ok  'set.eq.u32.u32 %r, %r, %r2;'
+probe set-dtype-s32                    ok  'set.lt.s32.s32 %s, %s, %s;'
+probe set-dtype-f32                    ok  'set.lt.f32.f32 %f, %f, %f;'
+probe set-b16                          ok  'set.eq.u32.b16 %r, %bh, %bh;'
+probe set-b32                          ok  'set.ne.u32.b32 %r, %br, %br;'
+probe set-b64                          ok  'set.eq.s32.b64 %s, %bd, %bd;'
+probe set-u16                          ok  'set.hi.u32.u16 %r, %h, %h;'
+probe set-u64                          ok  'set.lo.f32.u64 %f, %d, %d;'
+probe set-s16                          ok  'set.ge.s32.s16 %s, %sh, %sh;'
+probe set-s64                          ok  'set.lt.u32.s64 %r, %d, %d;'
+probe set-f64                          ok  'set.nan.u32.f64 %r, %fd, %fd;'
+probe set-u8                           err 'set.eq.u32.u8 %r, %b, %b;'
+probe set-pred-type                    err 'set.eq.u32.pred %r, %p, %p2;'
+probe set-b128                         err 'set.eq.u32.b128 %r, %q, %q;'
+probe set-dtype-b32                    err 'set.eq.b32.u32 %br, %r, %r2;'
+probe set-dtype-u64                    err 'set.eq.u64.u32 %d, %r, %r2;'
+probe set-dtype-f64                    err 'set.eq.f64.u32 %fd, %r, %r2;'
+# `.u16` is a destination type of half-precision `set` only, with `.f16` or `.bf16`
+probe set-dtype-u16                    err 'set.eq.u16.u32 %h, %r, %r2;'
+probe set-one-type                     err 'set.lt.u32 %r, %r, %r2;'
+probe set-three-types                  err 'set.lt.u32.u32.u32 %r, %r, %r2;'
+
+## set: comparisons
+
+probe set-lt-b32                       err 'set.lt.u32.b32 %r, %br, %br;'
+probe set-lo-s32                       err 'set.lo.u32.s32 %r, %s, %s;'
+probe set-lo-f32                       err 'set.lo.u32.f32 %r, %f, %f;'
+probe set-equ-u32                      err 'set.equ.u32.u32 %r, %r, %r2;'
+probe set-num-f64                      ok  'set.num.f32.f64 %f, %fd, %fd;'
+probe set-no-cmp                       err 'set.u32.u32 %r, %r, %r2;'
+probe set-two-cmps                     err 'set.lt.gt.u32.u32 %r, %r, %r2;'
+probe set-ftz-f32                      ok  'set.lt.ftz.u32.f32 %r, %f, %f;'
+probe set-ftz-f64                      err 'set.lt.ftz.u32.f64 %r, %fd, %fd;'
+probe set-ftz-u32                      err 'set.eq.ftz.u32.u32 %r, %r, %r2;'
+probe set-ftz-twice                    err 'set.lt.ftz.ftz.f32.f32 %f, %f, %f;'
+probe set-rn                           err 'set.lt.rn.u32.f32 %r, %f, %f;'
+probe set-sat                          err 'set.lt.sat.u32.u32 %r, %r, %r2;'
+
+## set: the order of the modifiers, set.CmpOp.BoolOp{.ftz}.dtype.stype
+
+# STRICTER
+probe set-bool-first                   ok  'set.and.lt.u32.u32 %r, %r, %r2, %p;'
+# STRICTER
+probe set-type-first                   ok  'set.u32.lt.u32 %r, %r, %r2;'
+# STRICTER
+probe set-ftz-first                    ok  'set.ftz.lt.u32.f32 %r, %f, %f;'
+# STRICTER
+probe set-ftz-before-bool              ok  'set.lt.ftz.and.u32.f32 %r, %f, %f, %p;'
+# STRICTER
+probe set-ftz-last                     ok  'set.lt.u32.f32.ftz %r, %f, %f;'
+# STRICTER
+probe set-bool-after-type              ok  'set.lt.u32.and.u32 %r, %r, %r2, %p;'
+# STRICTER: the syntax has no `.pred` among the modifiers
+probe set-pred-mod                     ok  'set.lt.pred.u32.u32 %r, %r, %r2;'
+
+## set: the Boolean operators and the third source
+
+probe set-and                          ok  'set.lt.and.u32.u32 %r, %r, %r2, %p;'
+probe set-or                           ok  'set.lt.or.s32.u32 %s, %r, %r2, %p;'
+probe set-xor                          ok  'set.lt.xor.f32.u32 %f, %r, %r2, !%p;'
+probe set-two-bools                    err 'set.lt.and.or.u32.u32 %r, %r, %r2, %p;'
+probe set-bool-no-c                    err 'set.lt.and.u32.u32 %r, %r, %r2;'
+probe set-c-no-bool                    err 'set.lt.u32.u32 %r, %r, %r2, %p;'
+probe set-not-c-no-bool                err 'set.lt.u32.u32 %r, %r, %r2, !%p;'
+probe set-c-u32                        err 'set.lt.and.u32.u32 %r, %r, %r2, %r;'
+probe set-c-var-offset                 err 'set.lt.and.u32.u32 %r, %r, %r2, g+4;'
+probe set-c-float                      err 'set.lt.and.u32.u32 %r, %r, %r2, 1.5;'
+probe set-c-sreg                       err 'set.lt.and.u32.u32 %r, %r, %r2, %tid.x;'
+probe set-five-operands                err 'set.lt.and.u32.u32 %r, %r, %r2, %p, %p2;'
+probe set-c-const-zero                 ok  'set.lt.and.u32.u32 %r, %r, %r2, 0;'
+probe set-c-const-32                   ok  'set.lt.and.u32.u32 %r, %r, %r2, 0xffffffff;'
+probe set-c-const-low-bits             ok  'set.lt.and.u32.u32 %r, %r, %r2, 0x100000001;'
+# DEVICE: D4, true by the spec and false on the device
+probe set-c-const-high-only            ok  'set.lt.and.u32.u32 %r, %r, %r2, 0x100000000;'
+# DEVICE: D4
+probe set-c-const-high-negative        ok  'set.lt.or.u32.u32 %r, %r, %r2, -0x100000000;'
+
+## set: the destination
+
+probe set-dst-b32                      ok  'set.eq.u32.u32 %br, %r, %r2;'
+probe set-dst-s32                      ok  'set.eq.u32.u32 %s, %r, %r2;'
+probe set-dst-f32-int                  err 'set.eq.u32.u32 %f, %r, %r2;'
+probe set-dst-b32-f32                  ok  'set.eq.f32.u32 %br, %r, %r2;'
+probe set-dst-u32-f32                  err 'set.eq.f32.u32 %r, %r, %r2;'
+# a register wider than the destination type is not a destination (5.2.1)
+probe set-dst-wide                     err 'set.eq.u32.u32 %d, %r, %r2;'
+probe set-dst-wide-b64                 err 'set.eq.u32.u32 %bd, %r, %r2;'
+probe set-dst-f64                      err 'set.eq.f32.u32 %fd, %r, %r2;'
+probe set-dst-narrow                   err 'set.eq.u32.u32 %h, %r, %r2;'
+probe set-dst-pred                     err 'set.eq.u32.u32 %p, %r, %r2;'
+probe set-dst-bucket                   err 'set.eq.u32.u32 _, %r, %r2;'
+probe set-dst-comp                     ok  'set.eq.u32.u32 %v.x, %r, %r2;'
+probe set-dst-comp-f32                 ok  'set.eq.f32.u32 %vf.y, %r, %r2;'
+probe set-dst-vector                   err 'set.eq.u32.u32 %w, %r, %r2;'
+# STRICTER: `.f16x2` is not compatible with `.s32` (5.2.1)
+probe set-dst-f16x2                    ok  'set.eq.s32.u32 %hx, %r, %r2;'
+probe set-dst-f16x2-f32                err 'set.eq.f32.f32 %hx, %f, %f;'
+probe set-two-operands                 err 'set.lt.u32.u32 %r, %r;'
+
+## set: the sources
+
+probe set-const                        ok  'set.lt.u32.u32 %r, 5, %r2;'
+probe set-consts                       ok  'set.lt.u32.u32 %r, 3, 5;'
+probe set-hexfloat                     ok  'set.lt.u32.f32 %r, 0f3f800000, %f;'
+probe set-double-const-f32             ok  'set.eq.u32.f32 %r, 0d3ff0000000000000, %f;'
+probe set-decimal-f64                  ok  'set.lt.f32.f64 %f, 1.5, %fd;'
+# STRICTER: a single-precision constant where `.f64` is expected
+probe set-single-const-f64             ok  'set.lt.f32.f64 %f, 0f3f800000, %fd;'
+probe set-float-const-u32              err 'set.eq.u32.u32 %r, 0f3f800000, %r2;'
+probe set-float-const-b32              ok  'set.eq.u32.b32 %r, 0f3f800000, %br;'
+probe set-int-const-f32                err 'set.lt.u32.f32 %r, %f, 1;'
+# STRICTER: `.f16x2` is not compatible with `.u32` (5.2.1)
+probe set-src-f16x2                    ok  'set.eq.u32.u32 %r, %r, %hx;'
+probe set-src-b32-f32                  ok  'set.lt.u32.f32 %r, %br, %f;'
+probe set-src-u32-f32                  err 'set.lt.u32.f32 %r, %r, %f;'
+probe set-src-f32-u32                  err 'set.lt.u32.u32 %r, %f, %br;'
+probe set-src-narrow                   err 'set.lt.u32.u32 %r, %h, %r2;'
+probe set-src-comp                     ok  'set.lt.u32.u32 %r, %v.x, %r2;'
+probe set-sreg                         err 'set.lt.u32.u32 %r, %tid.x, %r2;'
+probe set-vector                       err 'set.lt.u32.u32 %r, %w, %r2;'
+probe set-var                          err 'set.lt.u32.u64 %r, g, %d;'
+# STRICTER: an address is an operand of the memory instructions and of `mov` (6.4.1)
+probe set-var-offset                   ok  'set.lt.u32.u32 %r, g+4, %r2;'
+# STRICTER: a function name is an operand of `call` and `mov` (6.4.4)
+probe set-func                         ok  'set.lt.u32.u64 %r, inc, %d;'
+# STRICTER
+probe set-kernel                       ok  'set.eq.u32.u64 %r, k, %d;'
+
+## set: guards
+
+probe set-guarded                      ok  '@%p set.lt.u32.u32 %r, %r, %r2;'
+probe set-guarded-negated              ok  '@!%p set.lt.s32.s64 %s, %d, %d;'
+# DEVICE: D27, the destination type `.f32`
+probe set-guarded-f32                  ok  '@%p set.lt.f32.u32 %f, %r, %r2;'
+# DEVICE: D27
+probe set-guarded-f32-f64              ok  '@!%p set.lt.f32.f64 %br, %fd, %fd;'
+# DEVICE: D27, a 16-bit source type
+probe set-guarded-u16                  ok  '@%p set.lt.u32.u16 %r, %h, %h;'
+# DEVICE: D27
+probe set-guarded-b16                  ok  '@%p set.eq.s32.b16 %s, %bh, %bh;'
+# DEVICE: D1
+probe set-guarded-comp                 ok  '@%p set.lt.u32.u32 %v.y, %r, %r2;'
+# a form that is not PTX is invalid under a guard too
+probe set-guarded-invalid              err '@%p set.lt.u32.u32 %d, %r, %r2;'
+
+## set: the examples of the section
+
+# DEVICE: D27, a guard with the destination type `.f32`
+probe set-example-and                  ok  '@%p set.lt.and.f32.s32 %f, %s, %s, %p2;'
+probe set-example-eq                   ok  'set.eq.u32.u32 %r, %r, %r2;'
+# TARGET: from PTX 9.4 on `sm_107f` (9.7.7.1); this ptxas takes `.version 9.2` at most. The decoder accepts it and names the feature `set.s16x2`
+probe set-example-packed               err 'set.ge.s16x2 %br, %br, %br;'
+
+## set: the packed types, from PTX 9.4 on sm_107f, which this ptxas does not know
+
+# TARGET
+probe set-packed-u16x2                 err 'set.lt.u16x2 %br, %br, %br;'
+# TARGET
+probe set-packed-u8x4                  err 'set.hs.u8x4 %br, %br, %br;'
+# TARGET
+probe set-packed-s8x4                  err 'set.ne.s8x4 %br, %br, %br;'
+# TARGET
+probe set-packed-comp                  err 'set.lt.u16x2 %vb.x, %vb.y, %br;'
+# `lo`, `ls`, `hi`, `hs` are for unsigned values (Integer Notes)
+probe set-packed-lo-s16x2              err 'set.lo.s16x2 %br, %br, %br;'
+probe set-packed-ltu                   err 'set.ltu.u16x2 %br, %br, %br;'
+probe set-packed-ftz                   err 'set.lt.ftz.u16x2 %br, %br, %br;'
+probe set-packed-bool                  err 'set.lt.and.u16x2 %br, %br, %br, %p;'
+probe set-packed-dtype                 err 'set.ge.u32.s16x2 %br, %br, %br;'
+probe set-packed-type-first            err 'set.u16x2.lt %br, %br, %br;'
+# "all operands must be of type .b32"
+probe set-packed-u32-reg               err 'set.lt.u16x2 %r, %r, %r2;'
+# TARGET: the decoder takes a constant as a .b32 value (from the text only; ptxas refuses one with add.u16x2, addp-constant)
+probe set-packed-constant                err 'set.lt.u16x2 %br, %br, 1;'
+# TARGET
+probe set-packed-constants               err 'set.ge.s8x4 %br, -1, 0f3f800000;'
+# TARGET; under a guard a component is not defined (D1)
+probe set-packed-guarded-comp          err '@%p set.lt.u16x2 %vb.y, %br, %br;'
+
+## set: half precision (9.7.8.1), a unit of its own
+
+# PART
+probe set-half-f16-dtype               ok  'set.eq.f16.u32 %fh, %r, %r2;'
+# PART
+probe set-half-u32-f16                 ok  'set.eq.u32.f16 %r, %fh, %fh;'
+# PART
+probe set-half-u16-f16                 ok  'set.eq.u16.f16 %h, %fh, %fh;'
+# PART
+probe set-half-f16x2                   ok  'set.eq.f16x2.f16x2 %br, %br, %br;'
+# PART
+probe set-half-ftz                     ok  'set.lt.ftz.u32.f16 %r, %fh, %fh;'
+# PART
+probe set-half-and                     ok  'set.eq.and.u32.f16 %r, %fh, %fh, !%p;'
+probe set-half-f32-f16                 err 'set.eq.f32.f16 %f, %fh, %fh;'
+probe set-half-const                   err 'set.eq.u32.f16 %r, %fh, 1.0;'
+probe set-half-u32-reg                 err 'set.eq.u32.f16 %r, %r, %r2;'
+# STRICTER: the comparisons of 9.7.8.1 are those for floating point
+probe set-half-lo                      ok  'set.lo.f16.u32 %fh, %r, %r2;'
 
 ## setp: comparisons and types
 
@@ -2277,6 +2714,186 @@ probe rsqrt-f64-function                 ok  'rsqrt.approx.f64 %fd, inc;'
 probe rsqrt-kernel                       ok  'rsqrt.approx.f64 %fd, k;'
 probe rsqrt-guard                        ok  '@%p rsqrt.approx.f64 %fd, %fd;'
 probe rsqrt-negated-guard                ok  '@!%p rsqrt.approx.ftz.f32 %f, %f;'
+
+## sin (9.7.3.18); examples in Tests/Instructions/Sin.lean
+
+probe sin-approx                         ok  'sin.approx.f32 %f, %f;'
+probe sin-approx-ftz                     ok  'sin.approx.ftz.f32 %f, %f;'
+# STRICTER: the syntax of the section has the modifiers in the order `.approx`, `.2pi`, `.ftz`, the type
+probe sin-ftz-first                      ok  'sin.ftz.approx.f32 %f, %f;'
+# STRICTER
+probe sin-type-first                     ok  'sin.f32.approx %f, %f;'
+# STRICTER
+probe sin-ftz-after-type                 ok  'sin.approx.f32.ftz %f, %f;'
+# STRICTER
+probe sin-reversed                       ok  'sin.f32.ftz.approx %f, %f;'
+# STRICTER: the syntax of the section has `.approx` once
+probe sin-approx-twice                   ok  'sin.approx.approx.f32 %f, %f;'
+# STRICTER
+probe sin-approx-ftz-approx              ok  'sin.approx.ftz.approx.f32 %f, %f;'
+probe sin-ftz-twice                      err 'sin.approx.ftz.ftz.f32 %f, %f;'
+probe sin-no-approx                      err 'sin.f32 %f, %f;'
+probe sin-ftz-no-approx                  err 'sin.ftz.f32 %f, %f;'
+probe sin-rn                             err 'sin.rn.f32 %f, %f;'
+probe sin-approx-rn                      err 'sin.approx.rn.f32 %f, %f;'
+probe sin-sat                            err 'sin.approx.sat.f32 %f, %f;'
+probe sin-relu                           err 'sin.approx.relu.f32 %f, %f;'
+probe sin-full                           err 'sin.full.f32 %f, %f;'
+probe sin-cc                             err 'sin.approx.cc.f32 %f, %f;'
+probe sin-satfinite                      err 'sin.approx.satfinite.f32 %f, %f;'
+probe sin-f64                            err 'sin.approx.f64 %fd, %fd;'
+probe sin-ftz-f64                        err 'sin.approx.ftz.f64 %fd, %fd;'
+probe sin-f32x2                          err 'sin.approx.f32x2 %bd, %bd;'
+probe sin-integer-type                   err 'sin.approx.u32 %r, %r;'
+probe sin-bits-type                      err 'sin.approx.b32 %br, %br;'
+probe sin-type-twice                     err 'sin.approx.f32.f32 %f, %f;'
+probe sin-single-and-half                err 'sin.approx.f32.f16 %f, %f;'
+probe sin-bits-registers                 ok  'sin.approx.f32 %br, %br;'
+probe sin-bits-source                    ok  'sin.approx.ftz.f32 %f, %br;'
+probe sin-integer-destination            err 'sin.approx.f32 %r, %f;'
+probe sin-integer-source                 err 'sin.approx.f32 %f, %r;'
+probe sin-signed-source                  err 'sin.approx.f32 %f, %s;'
+probe sin-double-source                  err 'sin.approx.f32 %f, %fd;'
+probe sin-double-destination             err 'sin.approx.f32 %fd, %f;'
+probe sin-wide-bits-destination          err 'sin.approx.f32 %bd, %f;'
+probe sin-narrow-bits-source             err 'sin.approx.f32 %f, %bh;'
+probe sin-constant                       ok  'sin.approx.f32 %f, 2.0;'
+probe sin-negative-constant              ok  'sin.approx.ftz.f32 %f, -2.0;'
+probe sin-hex-constant                   ok  'sin.approx.f32 %f, 0f40000000;'
+probe sin-double-constant                ok  'sin.approx.f32 %f, 0d4000000000000000;'
+probe sin-integer-constant               err 'sin.approx.f32 %f, 2;'
+probe sin-hex-integer-constant           err 'sin.approx.f32 %f, 0x40000000;'
+probe sin-component-source               ok  'sin.approx.f32 %f, %vf.x;'
+probe sin-component-destination          ok  'sin.approx.f32 %vf.y, %f;'
+probe sin-component-destination-v4       ok  'sin.approx.ftz.f32 %vf.w, %f;'
+probe sin-bits-component-destination     ok  'sin.approx.f32 %vb.y, %br;'
+probe sin-components                     ok  'sin.approx.f32 %vf.x, %vf.y;'
+# DEVICE: D1. Under a guard that does not hold the device writes the first component into the second (`scripts/probes/sin.py`).
+probe sin-component-destination-guard    ok  '@%p sin.approx.f32 %vf.y, %f;'
+# DEVICE: D1. The first component keeps its value on the device, and is refused with the others (`Sem.guardSafe`).
+probe sin-component-destination-guard-first ok '@!%p sin.approx.ftz.f32 %vf.x, %f;'
+probe sin-vector                         err 'sin.approx.f32 %f, %vf;'
+probe sin-bucket                         err 'sin.approx.f32 _, %f;'
+probe sin-special-register               err 'sin.approx.f32 %f, %laneid;'
+probe sin-special-bits-register          err 'sin.approx.f32 %f, %envreg0;'
+probe sin-one-operand                    err 'sin.approx.f32 %f;'
+probe sin-three-operands                 err 'sin.approx.f32 %f, %f, %f;'
+probe sin-address-operand                err 'sin.approx.f32 %f, [g];'
+probe sin-variable                       err 'sin.approx.f32 %f, g;'
+probe sin-variable-offset                err 'sin.approx.f32 %f, g+4;'
+probe sin-not-predicate                  err 'sin.approx.f32 %f, !%p;'
+# STRICTER: the name of a device function as a source; the spec has it in `call` and `mov` (6.4.4)
+probe sin-function                       ok  'sin.approx.f32 %f, inc;'
+# STRICTER: the name of the kernel
+probe sin-kernel                         ok  'sin.approx.ftz.f32 %f, k;'
+# STRICTER: `.pred` as a modifier, which the syntax does not have
+probe sin-pred-modifier                  ok  'sin.approx.pred.f32 %f, %f;'
+# STRICTER
+probe sin-pred-after-type                ok  'sin.approx.f32.pred %f, %f;'
+probe sin-guard                          ok  '@%p sin.approx.f32 %f, %f;'
+probe sin-negated-guard                  ok  '@!%p sin.approx.ftz.f32 %f, %f;'
+# NEWER: `.2pi` is from PTX 9.5; the ptxas of CUDA 13.2 does not parse it ("Parsing error near 'pi'"); the decoder follows the spec
+probe sin-2pi                            err 'sin.approx.2pi.ftz.f32 %f, %f;'
+probe sin-2pi-no-ftz                     err 'sin.approx.2pi.f32 %f, %f;'
+probe sin-ftz-2pi                        err 'sin.approx.ftz.2pi.f32 %f, %f;'
+probe sin-2pi-first                      err 'sin.2pi.approx.ftz.f32 %f, %f;'
+probe sin-2pi-twice                      err 'sin.approx.2pi.2pi.ftz.f32 %f, %f;'
+probe sin-2pi-no-approx                  err 'sin.2pi.ftz.f32 %f, %f;'
+probe sin-2pi-f64                        err 'sin.approx.2pi.ftz.f64 %fd, %fd;'
+probe sin-f16                            err 'sin.approx.f16 %fh, %fh;'
+probe sin-ftz-f16                        err 'sin.approx.ftz.f16 %fh, %fh;'
+probe sin-bf16                           err 'sin.approx.bf16 %bh, %bh;'
+probe sin-f16x2                          err 'sin.approx.f16x2 %hx, %hx;'
+
+## cos (9.7.3.19); examples in Tests/Instructions/Cos.lean
+
+probe cos-approx                         ok  'cos.approx.f32 %f, %f;'
+probe cos-approx-ftz                     ok  'cos.approx.ftz.f32 %f, %f;'
+# STRICTER: the syntax of the section has the modifiers in the order `.approx`, `.2pi`, `.ftz`, the type
+probe cos-ftz-first                      ok  'cos.ftz.approx.f32 %f, %f;'
+# STRICTER
+probe cos-type-first                     ok  'cos.f32.approx %f, %f;'
+# STRICTER
+probe cos-ftz-after-type                 ok  'cos.approx.f32.ftz %f, %f;'
+# STRICTER
+probe cos-reversed                       ok  'cos.f32.ftz.approx %f, %f;'
+# STRICTER: the syntax of the section has `.approx` once
+probe cos-approx-twice                   ok  'cos.approx.approx.f32 %f, %f;'
+# STRICTER
+probe cos-approx-ftz-approx              ok  'cos.approx.ftz.approx.f32 %f, %f;'
+probe cos-ftz-twice                      err 'cos.approx.ftz.ftz.f32 %f, %f;'
+probe cos-no-approx                      err 'cos.f32 %f, %f;'
+probe cos-ftz-no-approx                  err 'cos.ftz.f32 %f, %f;'
+probe cos-rn                             err 'cos.rn.f32 %f, %f;'
+probe cos-approx-rn                      err 'cos.approx.rn.f32 %f, %f;'
+probe cos-sat                            err 'cos.approx.sat.f32 %f, %f;'
+probe cos-relu                           err 'cos.approx.relu.f32 %f, %f;'
+probe cos-full                           err 'cos.full.f32 %f, %f;'
+probe cos-cc                             err 'cos.approx.cc.f32 %f, %f;'
+probe cos-satfinite                      err 'cos.approx.satfinite.f32 %f, %f;'
+probe cos-f64                            err 'cos.approx.f64 %fd, %fd;'
+probe cos-ftz-f64                        err 'cos.approx.ftz.f64 %fd, %fd;'
+probe cos-f32x2                          err 'cos.approx.f32x2 %bd, %bd;'
+probe cos-integer-type                   err 'cos.approx.u32 %r, %r;'
+probe cos-bits-type                      err 'cos.approx.b32 %br, %br;'
+probe cos-type-twice                     err 'cos.approx.f32.f32 %f, %f;'
+probe cos-single-and-half                err 'cos.approx.f32.f16 %f, %f;'
+probe cos-bits-registers                 ok  'cos.approx.f32 %br, %br;'
+probe cos-bits-source                    ok  'cos.approx.ftz.f32 %f, %br;'
+probe cos-integer-destination            err 'cos.approx.f32 %r, %f;'
+probe cos-integer-source                 err 'cos.approx.f32 %f, %r;'
+probe cos-signed-source                  err 'cos.approx.f32 %f, %s;'
+probe cos-double-source                  err 'cos.approx.f32 %f, %fd;'
+probe cos-double-destination             err 'cos.approx.f32 %fd, %f;'
+probe cos-wide-bits-destination          err 'cos.approx.f32 %bd, %f;'
+probe cos-narrow-bits-source             err 'cos.approx.f32 %f, %bh;'
+probe cos-constant                       ok  'cos.approx.f32 %f, 2.0;'
+probe cos-negative-constant              ok  'cos.approx.ftz.f32 %f, -2.0;'
+probe cos-hex-constant                   ok  'cos.approx.f32 %f, 0f40000000;'
+probe cos-double-constant                ok  'cos.approx.f32 %f, 0d4000000000000000;'
+probe cos-integer-constant               err 'cos.approx.f32 %f, 2;'
+probe cos-hex-integer-constant           err 'cos.approx.f32 %f, 0x40000000;'
+probe cos-component-source               ok  'cos.approx.f32 %f, %vf.x;'
+probe cos-component-destination          ok  'cos.approx.f32 %vf.y, %f;'
+probe cos-component-destination-v4       ok  'cos.approx.ftz.f32 %vf.w, %f;'
+probe cos-bits-component-destination     ok  'cos.approx.f32 %vb.y, %br;'
+probe cos-components                     ok  'cos.approx.f32 %vf.x, %vf.y;'
+# DEVICE: D1. Under a guard that does not hold the device writes the first component into the second (`scripts/probes/cos.py`).
+probe cos-component-destination-guard    ok  '@%p cos.approx.f32 %vf.y, %f;'
+# DEVICE: D1. The first component keeps its value on the device, and is refused with the others (`Sem.guardSafe`).
+probe cos-component-destination-guard-first ok '@!%p cos.approx.ftz.f32 %vf.x, %f;'
+probe cos-vector                         err 'cos.approx.f32 %f, %vf;'
+probe cos-bucket                         err 'cos.approx.f32 _, %f;'
+probe cos-special-register               err 'cos.approx.f32 %f, %laneid;'
+probe cos-special-bits-register          err 'cos.approx.f32 %f, %envreg0;'
+probe cos-one-operand                    err 'cos.approx.f32 %f;'
+probe cos-three-operands                 err 'cos.approx.f32 %f, %f, %f;'
+probe cos-address-operand                err 'cos.approx.f32 %f, [g];'
+probe cos-variable                       err 'cos.approx.f32 %f, g;'
+probe cos-variable-offset                err 'cos.approx.f32 %f, g+4;'
+probe cos-not-predicate                  err 'cos.approx.f32 %f, !%p;'
+# STRICTER: the name of a device function as a source; the spec has it in `call` and `mov` (6.4.4)
+probe cos-function                       ok  'cos.approx.f32 %f, inc;'
+# STRICTER: the name of the kernel
+probe cos-kernel                         ok  'cos.approx.ftz.f32 %f, k;'
+# STRICTER: `.pred` as a modifier, which the syntax does not have
+probe cos-pred-modifier                  ok  'cos.approx.pred.f32 %f, %f;'
+# STRICTER
+probe cos-pred-after-type                ok  'cos.approx.f32.pred %f, %f;'
+probe cos-guard                          ok  '@%p cos.approx.f32 %f, %f;'
+probe cos-negated-guard                  ok  '@!%p cos.approx.ftz.f32 %f, %f;'
+# NEWER: `.2pi` is from PTX 9.5; the ptxas of CUDA 13.2 does not parse it ("Parsing error near 'pi'"); the decoder follows the spec
+probe cos-2pi                            err 'cos.approx.2pi.ftz.f32 %f, %f;'
+probe cos-2pi-no-ftz                     err 'cos.approx.2pi.f32 %f, %f;'
+probe cos-ftz-2pi                        err 'cos.approx.ftz.2pi.f32 %f, %f;'
+probe cos-2pi-first                      err 'cos.2pi.approx.ftz.f32 %f, %f;'
+probe cos-2pi-twice                      err 'cos.approx.2pi.2pi.ftz.f32 %f, %f;'
+probe cos-2pi-no-approx                  err 'cos.2pi.ftz.f32 %f, %f;'
+probe cos-2pi-f64                        err 'cos.approx.2pi.ftz.f64 %fd, %fd;'
+probe cos-f16                            err 'cos.approx.f16 %fh, %fh;'
+probe cos-ftz-f16                        err 'cos.approx.ftz.f16 %fh, %fh;'
+probe cos-bf16                           err 'cos.approx.bf16 %bh, %bh;'
+probe cos-f16x2                          err 'cos.approx.f16x2 %hx, %hx;'
 
 ## lg2 (9.7.3.20); examples in Tests/Instructions/Lg2.lean
 
@@ -3589,18 +4206,14 @@ probe mov-u32-v-x-k ok 'mov.u32 %v.x, k;'
 probe mov-u8-b-k err 'mov.u8 %b, k;'
 # STRICTER
 probe mov-b128-q-k ok 'mov.b128 %q, k;'
-# PART: valid with 32-bit addressing, which the target of the probe does not have
+# COARSE: ptxas rejects it ("Program uses 32-bit address ... conflicting with .address_size 64"); the decoder cannot tell g from g+0, which ptxas takes (mov-u32-r-g-plus-0), and says not defined of both
 probe mov-u32-r-g err 'mov.u32 %r, g;'
 probe mov-f32-f-g err 'mov.f32 %f, g;'
-# PART
 probe mov-u64-d-l ok 'mov.u64 %d, l;'
-# COARSE: a `.param` variable that is not a parameter
+# a `.param` variable declared in the body: the rules around calls make the module invalid
 probe mov-u64-d-pa err 'mov.u64 %d, pa;'
-# PART
 probe mov-u64-d-s ok 'mov.u64 %d, s;'
-# PART
 probe mov-u64-d-c ok 'mov.u64 %d, c;'
-# PART
 probe mov-u64-d-pbuf ok 'mov.u64 %d, pbuf;'
 probe mov-pred-p-g err 'mov.pred %p, g;'
 # PART
@@ -3699,9 +4312,7 @@ probe mov-b64-list-r-r2-k ok 'mov.b64 {%r, %r2}, k;'
 probe mov-b64-d-list-k-k err 'mov.b64 %d, {k, k};'
 probe mov-b64-d-list-not-p-not-p err 'mov.b64 %d, {!%p, !%p};'
 probe mov-f64-fd-g err 'mov.f64 %fd, g;'
-# PART
 probe mov-b64-bd-g ok 'mov.b64 %bd, g;'
-# PART
 probe mov-s64-d-g ok 'mov.s64 %d, g;'
 # PART: valid with 32-bit addressing, which the target of the probe does not have
 probe mov-b32-br-g err 'mov.b32 %br, g;'
@@ -3713,25 +4324,18 @@ probe mov-b16-bh-g ok 'mov.b16 %bh, g;'
 probe mov-u64-d-g-at-5 ok 'mov.u64 %d, g[5];'
 # PART
 probe mov-u64-d-g-at-100 ok 'mov.u64 %d, g[100];'
-# PART: valid with 32-bit addressing, which the target of the probe does not have
 probe mov-u32-r-g-at-5 err 'mov.u32 %r, g[5];'
-# COARSE: a `.param` variable that is not a parameter
+# a `.param` variable declared in the body: the rules around calls make the module invalid
 probe mov-u64-d-pf err 'mov.u64 %d, pf;'
-# COARSE: a `.param` variable that is not a parameter
+# a `.param` variable declared in the body: the rules around calls make the module invalid
 probe mov-u64-d-big err 'mov.u64 %d, big;'
-# PART
 probe mov-u64-d-n ok 'mov.u64 %d, n;'
-# PART
 probe mov-u64-d-l-plus-4 ok 'mov.u64 %d, l+4;'
-# PART
 probe mov-u64-d-g-plus-100 ok 'mov.u64 %d, g+100;'
-# PART
 probe mov-u64-d-s-plus-4 ok 'mov.u64 %d, s+4;'
-# PART
 probe mov-u64-bd-g ok 'mov.u64 %bd, g;'
 probe mov-u64-fd-g err 'mov.u64 %fd, g;'
 probe mov-u64-r-g err 'mov.u64 %r, g;'
-# PART
 probe if-p-mov-u64-d-g ok '@%p mov.u64 %d, g;'
 # STRICTER
 probe mov-b128-q-g ok 'mov.b128 %q, g;'
@@ -8514,6 +9118,193 @@ probe bfe-guard-64-component                 ok  '@!%p bfe.u64 %vd.y, %d, 1, 2;'
 probe bfe-guard-not-ptx                      err '@%p bfe.u32 %v.y, %f, %r, %r;'
 probe bfe-guard-constant-not-ptx             err '@%p bfe.u32 %v.y, %r, 256, %r;'
 probe bfe-u64-register-not-ptx               err 'bfe.u64 %d, %d, %r, 256;'
+
+## bfi (9.7.1.21); examples in Tests/Instructions/Bfi.lean
+
+# The types: `.type = { .b32, .b64 }`, one modifier
+probe bfi-b32                                ok  'bfi.b32 %br, %br, %br, %r, %r2;'
+probe bfi-b64                                ok  'bfi.b64 %bd, %bd, %bd, 3, 4;'
+# the example of the section, `bfi.b32 d,a,b,start,len;`
+probe bfi-example                            ok  'bfi.b32 %r, %r, %r2, %r, %r2;'
+# with `.b64` a register `c` or `d` above 255 has no meaning in the model, at run time: the device reads all of its bits (D25, `scripts/probes/bfi.py`)
+probe bfi-b64-registers                      ok  'bfi.b64 %bd, %bd, %d, %r, %r2;'
+probe bfi-b64-register-start                 ok  'bfi.b64 %d, %d, %d, %r, 8;'
+probe bfi-b64-register-length                ok  'bfi.b64 %d, %d, %d, 8, %s;'
+probe bfi-b64-zero-length                    ok  'bfi.b64 %d, %d, %d, %r, 0;'
+# with `.b64` `c` in any component is read as the section says (D26 is of `.b32`)
+probe bfi-b64-component-start                ok  'bfi.b64 %d, %d, %d, %v.z, 4;'
+# not a `.type` of the syntax: "Unexpected instruction types specified for 'bfi'"
+probe bfi-u32                                err 'bfi.u32 %r, %r, %r, %r, %r;'
+probe bfi-s32                                err 'bfi.s32 %s, %s, %s, %r, %r;'
+probe bfi-u64                                err 'bfi.u64 %d, %d, %d, %r, %r;'
+probe bfi-s64                                err 'bfi.s64 %d, %d, %d, %r, %r;'
+probe bfi-b16                                err 'bfi.b16 %bh, %bh, %bh, %r, %r;'
+probe bfi-u16                                err 'bfi.u16 %h, %h, %h, %r, %r;'
+probe bfi-b8                                 err 'bfi.b8 %b, %b, %b, %r, %r;'
+probe bfi-b128                               err 'bfi.b128 %q, %q, %q, %r, %r;'
+probe bfi-f32                                err 'bfi.f32 %f, %f, %f, %r, %r;'
+probe bfi-f64                                err 'bfi.f64 %fd, %fd, %fd, %r, %r;'
+probe bfi-pred                               err 'bfi.pred %p, %p, %p, %r, %r;'
+probe bfi-no-type                            err 'bfi %r, %r, %r, %r, %r;'
+probe bfi-type-twice                         err 'bfi.b32.b32 %r, %r, %r, %r, %r;'
+probe bfi-two-types                          err 'bfi.b32.b64 %r, %r, %r, %r, %r;'
+probe bfi-sat                                err 'bfi.sat.b32 %r, %r, %r, %r, %r;'
+probe bfi-cc                                 err 'bfi.cc.b32 %r, %r, %r, %r, %r;'
+probe bfi-vector-modifier                    err 'bfi.v2.b32 %w, %w, %w, %r, %r;'
+# `f`, `a` and `b`: a register of the size (5.2.1)
+probe bfi-unsigned-registers                 ok  'bfi.b32 %r, %r, %r, %r, %r;'
+probe bfi-signed-registers                   ok  'bfi.b32 %s, %s, %s, %r, %r;'
+probe bfi-64-registers                       ok  'bfi.b64 %d, %bd, %d, 1, 2;'
+# `.b32` and `.b64` are bit-size types: a register of any fundamental type of the size (5.2.1)
+probe bfi-float-destination                  ok  'bfi.b32 %f, %r, %r, %r, %r;'
+probe bfi-float-source                       ok  'bfi.b32 %r, %f, %r, %r, %r;'
+probe bfi-float-base                         ok  'bfi.b32 %r, %r, %f, %r, %r;'
+probe bfi-double-source                      ok  'bfi.b64 %d, %fd, %d, 1, 2;'
+probe bfi-double-base                        ok  'bfi.b64 %d, %d, %fd, 1, 2;'
+probe bfi-double-destination                 ok  'bfi.b64 %fd, %d, %d, 1, 2;'
+probe bfi-half-pair-destination              ok  'bfi.b32 %hx, %r, %r, %r, %r;'
+probe bfi-half-pair-source                   ok  'bfi.b32 %r, %hx, %r, %r, %r;'
+probe bfi-half-pair-base                     ok  'bfi.b32 %r, %r, %hx, %r, %r;'
+probe bfi-half-destination                   err 'bfi.b32 %fh, %r, %r, %r, %r;'
+probe bfi-wider-source                       err 'bfi.b32 %r, %d, %r, %r, %r;'
+probe bfi-wider-base                         err 'bfi.b32 %r, %r, %d, %r, %r;'
+probe bfi-wider-destination                  err 'bfi.b32 %d, %r, %r, %r, %r;'
+probe bfi-narrower-destination               err 'bfi.b64 %r, %d, %d, 1, 2;'
+probe bfi-narrower-source                    err 'bfi.b32 %r, %h, %r, %r, %r;'
+probe bfi-narrower-base                      err 'bfi.b32 %r, %r, %bh, %r, %r;'
+probe bfi-narrower-64-source                 err 'bfi.b64 %d, %r, %d, 1, 2;'
+probe bfi-predicate-source                   err 'bfi.b32 %r, %p, %r, %r, %r;'
+probe bfi-predicate-base                     err 'bfi.b32 %r, %r, %p, %r, %r;'
+probe bfi-b128-source                        err 'bfi.b64 %d, %q, %d, 1, 2;'
+# `c` and `d`: "type .u32"
+# `c` and `d`: "type .u32", a 32-bit integer register
+probe bfi-start-s32                          ok  'bfi.b32 %r, %r, %r, %s, %r;'
+probe bfi-start-b32                          ok  'bfi.b32 %r, %r, %r, %br, %r;'
+probe bfi-length-s32                         ok  'bfi.b32 %r, %r, %r, %r, %s;'
+probe bfi-length-b32                         ok  'bfi.b64 %d, %d, %d, %r, %br;'
+probe bfi-start-u16                          err 'bfi.b32 %r, %r, %r, %h, %r;'
+probe bfi-length-u16                         err 'bfi.b32 %r, %r, %r, %r, %h;'
+probe bfi-start-b16                          err 'bfi.b32 %r, %r, %r, %bh, %r;'
+probe bfi-start-u8                           err 'bfi.b32 %r, %r, %r, %b, %r;'
+probe bfi-start-u64                          err 'bfi.b32 %r, %r, %r, %d, %r;'
+probe bfi-b64-start-u64                      err 'bfi.b64 %d, %d, %d, %d, %r;'
+probe bfi-b64-length-b64                     err 'bfi.b64 %d, %d, %d, 1, %bd;'
+probe bfi-start-f32                          err 'bfi.b32 %r, %r, %r, %f, %r;'
+probe bfi-length-f32                         err 'bfi.b32 %r, %r, %r, %r, %f;'
+probe bfi-start-half-pair                    err 'bfi.b32 %r, %r, %r, %hx, %r;'
+probe bfi-length-half-pair                   err 'bfi.b32 %r, %r, %r, %r, %hx;'
+probe bfi-start-pred                         err 'bfi.b32 %r, %r, %r, %p, %r;'
+probe bfi-length-pred                        err 'bfi.b32 %r, %r, %r, %r, %p;'
+probe bfi-start-not-pred                     err 'bfi.b32 %r, %r, %r, !%p, %r;'
+probe bfi-source-not-pred                    err 'bfi.b32 %r, !%p, %r, %r, %r;'
+probe bfi-start-special-register             err 'bfi.b32 %r, %r, %r, %laneid, %r;'
+probe bfi-special-register                   err 'bfi.b32 %r, %laneid, %r, %r, %r;'
+probe bfi-base-special-register              err 'bfi.b32 %r, %r, %laneid, %r, %r;'
+probe bfi-start-vector                       err 'bfi.b32 %r, %r, %r, %w, %r;'
+probe bfi-length-vector                      err 'bfi.b32 %r, %r, %r, %r, %w;'
+# Constants: `a` and `b` any constant of the size, its low bits; `c` and `d` "restricted to the 8-bit value range 0..255"
+probe bfi-constants                          ok  'bfi.b32 %r, 1, 2, 3, 4;'
+probe bfi-constant-source                    ok  'bfi.b32 %r, 5, %r, %r, %r;'
+probe bfi-constant-base                      ok  'bfi.b32 %r, %r, 5, %r, %r;'
+probe bfi-64-constants                       ok  'bfi.b64 %d, 0xdeadbeefcafef00d, -1, 60, 8;'
+probe bfi-negative-source                    ok  'bfi.b32 %r, -1, %r, %r, %r;'
+probe bfi-constant-too-big                   ok  'bfi.b32 %r, 0x100000001, %r, %r, %r;'
+probe bfi-base-too-big                       ok  'bfi.b32 %r, %r, 0x100000001, %r, %r;'
+probe bfi-warp-size                          ok  'bfi.b32 %r, WARP_SZ, WARP_SZ, %r, %r;'
+probe bfi-field-warp-size                    ok  'bfi.b32 %r, %r, %r, WARP_SZ, WARP_SZ;'
+probe bfi-field-255                          ok  'bfi.b32 %r, %r, %r, 255, 255;'
+probe bfi-field-zero                         ok  'bfi.b64 %d, %d, %d, 0, 0;'
+probe bfi-start-256                          err 'bfi.b32 %r, %r, %r, 256, %r;'
+probe bfi-length-256                         err 'bfi.b32 %r, %r, %r, %r, 256;'
+probe bfi-b64-start-256                      err 'bfi.b64 %d, %d, %d, 256, 8;'
+probe bfi-length-300                         err 'bfi.b64 %d, %d, %d, %r, 300;'
+probe bfi-start-negative                     err 'bfi.b32 %r, %r, %r, -1, %r;'
+probe bfi-length-negative                    err 'bfi.b32 %r, %r, %r, %r, -1;'
+probe bfi-start-wide                         err 'bfi.b32 %r, %r, %r, 0x100000001, %r;'
+probe bfi-start-sign                         err 'bfi.b32 %r, %r, %r, 0x80000000, %r;'
+probe bfi-start-all-ones                     err 'bfi.b32 %r, %r, %r, 0xffffffff, %r;'
+probe bfi-length-287                         err 'bfi.b32 %r, %r, %r, %r, 0x11f;'
+probe bfi-start-expression                   ok  'bfi.b32 %r, %r, %r, (256-1), %r;'
+probe bfi-start-negative-zero                ok  'bfi.b32 %r, %r, %r, -0, %r;'
+probe bfi-start-unsigned                     ok  'bfi.b32 %r, %r, %r, 5U, %r;'
+probe bfi-start-unsigned-cast                ok  'bfi.b32 %r, %r, %r, (.u64)5, %r;'
+probe bfi-start-shift                        err 'bfi.b32 %r, %r, %r, (1<<8), %r;'
+probe bfi-start-decimal                      err 'bfi.b32 %r, %r, %r, 1.0, %r;'
+probe bfi-length-single                      err 'bfi.b32 %r, %r, %r, %r, 0f3F800000;'
+probe bfi-single-source                      ok  'bfi.b32 %r, 0f3F800000, %r, %r, %r;'
+probe bfi-single-base                        ok  'bfi.b32 %r, %r, 0f3F800000, %r, %r;'
+probe bfi-double-constant                    ok  'bfi.b64 %d, 0d3FF0000000000000, %d, 1, 2;'
+probe bfi-decimal-source                     ok  'bfi.b64 %d, 1.5, %d, 1, 2;'
+# Other operands
+# DEVICE: D26. With `.b32` the device gives `b` where `c` is in a component other than the first (`scripts/probes/bfi.py`).
+probe bfi-components                         ok  'bfi.b32 %v.x, %v.y, %v.z, %v.w, %v.x;'
+probe bfi-components-start-first             ok  'bfi.b32 %v.y, %v.z, %v.w, %v.x, %v.y;'
+probe bfi-64-component                       ok  'bfi.b64 %vd.x, %vd.y, %vd.x, 3, 7;'
+# DEVICE: D26
+probe bfi-component-start                    ok  'bfi.b32 %r, %r, %r, %vb.y, %r;'
+# DEVICE: D26
+probe bfi-component-start-w                  ok  'bfi.b32 %r, %r, %r, %v.w, 8;'
+probe bfi-component-start-first              ok  'bfi.b32 %r, %r, %r, %vb.x, %r;'
+probe bfi-component-length                   ok  'bfi.b32 %r, %r, %r, %r, %v.w;'
+# `c` and `d` in a component of a vector register of another size: not a `.u32` operand
+probe bfi-start-64-component                 err 'bfi.b32 %r, %r, %r, %vd.y, %r;'
+probe bfi-length-64-component                err 'bfi.b32 %r, %r, %r, %r, %vd.x;'
+probe bfi-start-16-component                 err 'bfi.b32 %r, %r, %r, %vh.y, %r;'
+probe bfi-b64-start-64-component             err 'bfi.b64 %d, %d, %d, %vd.x, %r;'
+probe bfi-same-registers                     ok  'bfi.b32 %r, %r, %r, %r, %r;'
+probe bfi-bucket                             err 'bfi.b32 _, %r, %r, %r, %r;'
+probe bfi-constant-destination               err 'bfi.b32 0, %r, %r, %r, %r;'
+probe bfi-vector-register                    err 'bfi.b32 %w, %w, %w, %r, %r;'
+probe bfi-four-operands                      err 'bfi.b32 %r, %r, %r, %r;'
+probe bfi-six-operands                       err 'bfi.b32 %r, %r, %r, %r, %r, %r;'
+probe bfi-address-operand                    err 'bfi.b32 %r, [%r], %r, %r, %r;'
+probe bfi-start-address                      err 'bfi.b32 %r, %r, %r, [%r], %r;'
+probe bfi-vector-operand                     err 'bfi.b32 %r, {%r, %r2}, %r, %r, %r;'
+probe bfi-variable                           err 'bfi.b64 %d, g, %d, 1, 2;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1, 9.7.10.3)
+probe bfi-variable-offset                    ok  'bfi.b64 %d, g+4, %d, 1, 2;'
+# STRICTER: the same as `b`
+probe bfi-base-variable-offset               ok  'bfi.b64 %d, %d, g+4, 1, 2;'
+# STRICTER: the same as `c`
+probe bfi-start-variable-offset              ok  'bfi.b32 %r, %r, %r, g+4, %r;'
+# STRICTER: the same as `d`
+probe bfi-length-variable-offset             ok  'bfi.b32 %r, %r, %r, %r, g+4;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+probe bfi-function                           ok  'bfi.b64 %d, inc, %d, 1, 2;'
+# STRICTER: the same as `b`
+probe bfi-base-function                      ok  'bfi.b64 %d, %d, inc, 1, 2;'
+# STRICTER: the address of the entry function is an operand of `mov` (9.7.10.3)
+probe bfi-kernel                             ok  'bfi.b32 %r, k, %r, %r, %r;'
+probe bfi-start-function                     err 'bfi.b32 %r, %r, %r, inc, %r;'
+probe bfi-length-kernel                      err 'bfi.b32 %r, %r, %r, %r, k;'
+# Guards, and writes to a component of a vector register
+probe bfi-guard                              ok  '@%p bfi.b32 %r, %r, %r, %r, %r;'
+probe bfi-guard-negated                      ok  '@!%p bfi.b64 %d, %d, %d, 1, 2;'
+probe bfi-guard-component-source             ok  '@%p bfi.b32 %r, %v.x, %v.y, %r, %r;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/bfi.py`).
+probe bfi-guard-component                    ok  '@%p bfi.b32 %v.y, %r, %r, %r, %r;'
+# DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
+probe bfi-guard-first-component              ok  '@%p bfi.b32 %v.x, %r, %r, %r, %r;'
+# DEVICE: D1
+probe bfi-guard-64-component                 ok  '@!%p bfi.b64 %vd.y, %d, %d, 1, 2;'
+# the operands are checked before the guard and before D26
+probe bfi-guard-not-ptx                      err '@%p bfi.b32 %v.y, %d, %r, %r, %r;'
+probe bfi-guard-constant-not-ptx             err '@%p bfi.b32 %v.y, %r, %r, 256, %r;'
+# DEVICE: D1 and D26
+probe bfi-guard-component-start              ok  '@%p bfi.b32 %v.x, %r, %r, %v.y, %r;'
+# More constants and registers: floating-point constants of another size, floating-point registers, expressions as `c`
+probe bfi-decimal-b32                        err 'bfi.b32 %r, 1.5, %r, %r, %r;'
+probe bfi-double-constant-b32                err 'bfi.b32 %r, %r, 0d3FF0000000000000, %r, %r;'
+probe bfi-single-constant-b64                err 'bfi.b64 %d, 0f3F800000, %d, 1, 2;'
+probe bfi-double-registers                   ok  'bfi.b64 %fd, %fd, %fd, 1, 2;'
+probe bfi-float-registers                    ok  'bfi.b32 %f, %f, %f, %r, %r;'
+probe bfi-start-masked                       ok  'bfi.b32 %r, %r, %r, (0-1)&255, %r;'
+probe bfi-start-complement                   err 'bfi.b32 %r, %r, %r, ~0xffffff00, %r;'
+probe bfi-start-signed-cast                  err 'bfi.b32 %r, %r, %r, (.s64)-1, %r;'
+probe bfi-length-double                      err 'bfi.b64 %d, %d, %d, 1, 0d3FF0000000000000;'
+probe bfi-start-float-component              err 'bfi.b32 %r, %r, %r, %vf.x, %r;'
+probe bfi-a-vector-component-float           ok  'bfi.b32 %r, %vf.y, %r, %r, %r;'
+probe bfi-half-component-source              err 'bfi.b32 %r, %vh.x, %r, %r, %r;'
 
 ## selp (9.7.7.3); examples in Tests/Instructions/Selp.lean
 
