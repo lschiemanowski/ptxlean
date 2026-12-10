@@ -1,0 +1,3 @@
+# Marks for the sweep of 9.7.1.24, dp4a (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as a source of dp4a; the spec has a function name in call and in mov only (6.4.4) (probes dp4a-function, dp4a-kernel)
+STRICTER	[ ,]g\+4[,;]	ptxas accepts a variable with an offset as a source of dp4a; the spec has an address as an operand of the memory instructions and of mov (6.4.1) (probe dp4a-variable-offset)
