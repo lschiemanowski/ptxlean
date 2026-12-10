@@ -378,6 +378,9 @@ theorem calm_cvta : ∀ f, Calm (Cvta.exec f) := by
 theorem calm_cvtFloat : ∀ f, Calm (Cvt.execFloat f) := by
   intro f; unfold Cvt.execFloat; calm
 
+theorem calm_cvtPack : ∀ f, Calm (CvtPack.exec f) := by
+  intro f; unfold CvtPack.exec; calm
+
 theorem calm_szext : ∀ f, Calm (Szext.exec f) := by
   intro f; unfold Szext.exec; calm
 
@@ -654,6 +657,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .isspacep f => .of_calm (calm_isspacep f)
   | .cvta f => .of_calm (calm_cvta f)
   | .cvtFloat f => .of_calm (calm_cvtFloat f)
+  | .cvtPack f => .of_calm (calm_cvtPack f)
   | .szext f => .of_calm (calm_szext f)
   | .bmsk f => .of_calm (calm_bmsk f)
   | .dp4a f => .of_calm (calm_dp4a f)

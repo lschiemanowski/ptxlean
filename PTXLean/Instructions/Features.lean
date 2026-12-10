@@ -215,6 +215,10 @@ def named : List (Feature × Availability) :=
    (Cvt.f32FromBf16Feature, [since 7 1 (.atLeast 80)]),
    (Cvt.bf16Feature, [since 7 8 (.atLeast 90)]),
    (Cvt.ftzBf16Feature, [since 7 8 (.atLeast 90)]),
+   -- `cvt.pack`: "Introduced in PTX ISA version 6.5", "Requires sm_72 or higher", "Sub byte
+   -- types (.u4/.s4 and .u2/.s2) requires sm_75 or higher" (9.7.10.25)
+   (CvtPack.feature, [since 6 5 (.atLeast 72)]),
+   (CvtPack.subByteFeature, [since 6 5 (.atLeast 75)]),
    (Stack.feature, [since 7 3 (.atLeast 52)]),
    (Activemask.feature, [since 6 2 (.atLeast 30)]),
    (Fence.membarFeature, [since 1 4]),

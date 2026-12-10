@@ -93,6 +93,8 @@ import Tests.Instructions.ShrVectors
 import Tests.Instructions.Cvt
 import Tests.Instructions.Cvta
 import Tests.Instructions.Isspacep
+import Tests.Instructions.CvtPack
+import Tests.Instructions.CvtPackVectors
 import Tests.Instructions.CvtToIntVectors
 import Tests.Instructions.CvtFromIntVectors
 import Tests.Instructions.CvtFloatVectors

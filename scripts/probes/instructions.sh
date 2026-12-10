@@ -6709,6 +6709,108 @@ probe cvt-f16x2-f32                            ok  'cvt.rn.f16x2.f32 %hx, %f, %f
 # PART: a form of the lines from the third on, left for a later unit
 probe cvt-e4m3x2-f32                           ok  'cvt.rn.satfinite.e4m3x2.f32 %bh, %f, %f;'
 
+## cvt.pack (9.7.10.25); examples in Tests/Instructions/CvtPack.lean
+
+probe cvtpack-u16                              ok  'cvt.pack.sat.u16.s32 %r, %s, %s;'
+probe cvtpack-s16                              ok  'cvt.pack.sat.s16.s32 %r, %s, %s;'
+probe cvtpack-u8                               ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %br;'
+probe cvtpack-s8                               ok  'cvt.pack.sat.s8.s32.b32 %r, %s, %s, %br;'
+probe cvtpack-u4                               ok  'cvt.pack.sat.u4.s32.b32 %r, %s, %s, %br;'
+probe cvtpack-s4                               ok  'cvt.pack.sat.s4.s32.b32 %r, %s, %s, %br;'
+probe cvtpack-u2                               ok  'cvt.pack.sat.u2.s32.b32 %r, %s, %s, %br;'
+probe cvtpack-s2                               ok  'cvt.pack.sat.s2.s32.b32 %r, %s, %s, %br;'
+probe cvtpack-example-s16                      ok  'cvt.pack.sat.s16.s32 %r, %r2, %r;'
+probe cvtpack-example-u8-zero                  ok  'cvt.pack.sat.u8.s32.b32 %r, %r2, %r, 0;'
+probe cvtpack-no-sat                           err 'cvt.pack.s16.s32 %r, %s, %s;'
+probe cvtpack-sat-first                        err 'cvt.sat.pack.s16.s32 %r, %s, %s;'
+probe cvtpack-sat-after-type                   ok  'cvt.pack.s16.sat.s32 %r, %s, %s;'   # STRICTER
+probe cvtpack-sat-twice                        ok  'cvt.pack.sat.sat.s16.s32 %r, %s, %s;'   # STRICTER
+probe cvtpack-pack-twice                       err 'cvt.pack.pack.sat.s16.s32 %r, %s, %s;'
+probe cvtpack-types-swapped                    err 'cvt.pack.sat.s32.s16 %r, %s, %s;'
+probe cvtpack-u32                              err 'cvt.pack.sat.u32.s32 %r, %s, %s;'
+probe cvtpack-b16                              err 'cvt.pack.sat.b16.s32 %r, %s, %s;'
+probe cvtpack-s32-u32                          err 'cvt.pack.sat.s16.u32 %r, %r, %r;'
+probe cvtpack-f16                              err 'cvt.pack.sat.f16.s32 %r, %s, %s;'
+probe cvtpack-s16-ctype                        err 'cvt.pack.sat.s16.s32.b32 %r, %s, %s, %br;'
+probe cvtpack-u8-no-ctype                      err 'cvt.pack.sat.u8.s32 %r, %s, %s, %br;'
+probe cvtpack-u8-ctype-u32                     err 'cvt.pack.sat.u8.s32.u32 %r, %s, %s, %br;'
+probe cvtpack-u8-ctype-twice                   err 'cvt.pack.sat.u8.s32.b32.b32 %r, %s, %s, %br;'
+probe cvtpack-u8-types-swapped                 err 'cvt.pack.sat.u8.b32.s32 %r, %s, %s, %br;'
+probe cvtpack-no-type                          err 'cvt.pack.sat %r, %s, %s;'
+probe cvtpack-rounding                         err 'cvt.pack.rn.sat.s16.s32 %r, %s, %s;'
+probe cvtpack-ftz                              err 'cvt.pack.sat.ftz.s16.s32 %r, %s, %s;'
+probe cvtpack-relu                             err 'cvt.pack.sat.relu.s16.s32 %r, %s, %s;'
+probe cvtpack-s16-four-operands                err 'cvt.pack.sat.s16.s32 %r, %s, %s, %br;'
+probe cvtpack-u8-three-operands                err 'cvt.pack.sat.u8.s32.b32 %r, %s, %s;'
+probe cvtpack-two-operands                     err 'cvt.pack.sat.s16.s32 %r, %s;'
+probe cvtpack-registers-u32                    ok  'cvt.pack.sat.s16.s32 %r, %r, %r2;'
+probe cvtpack-registers-b32                    ok  'cvt.pack.sat.s16.s32 %br, %br, %br;'
+probe cvtpack-destination-s32                  ok  'cvt.pack.sat.u8.s32.b32 %s, %s, %s, %br;'
+# DEVICE: a destination of more than 32 bits is not zero-extended where its old value is live (docs/deviations.md, D37)
+probe cvtpack-destination-64                   ok  'cvt.pack.sat.s16.s32 %d, %s, %s;'
+# DEVICE: a destination of more than 32 bits is not zero-extended where its old value is live (docs/deviations.md, D37)
+probe cvtpack-destination-b64                  ok  'cvt.pack.sat.u4.s32.b32 %bd, %s, %s, %br;'
+# DEVICE: a destination of more than 32 bits is not zero-extended where its old value is live (docs/deviations.md, D37)
+probe cvtpack-destination-b128                 ok  'cvt.pack.sat.s8.s32.b32 %q, %s, %s, %br;'
+probe cvtpack-destination-16                   err 'cvt.pack.sat.s16.s32 %h, %s, %s;'
+probe cvtpack-destination-b16                  err 'cvt.pack.sat.s16.s32 %bh, %s, %s;'
+probe cvtpack-destination-f32                  err 'cvt.pack.sat.s16.s32 %f, %s, %s;'
+probe cvtpack-destination-f64                  err 'cvt.pack.sat.s16.s32 %fd, %s, %s;'
+probe cvtpack-destination-half-pair            ok  'cvt.pack.sat.s16.s32 %hx, %s, %s;'   # STRICTER
+probe cvtpack-destination-pred                 err 'cvt.pack.sat.s16.s32 %p, %s, %s;'
+probe cvtpack-destination-bucket               err 'cvt.pack.sat.s16.s32 _, %s, %s;'
+probe cvtpack-destination-constant             err 'cvt.pack.sat.s16.s32 1, %s, %s;'
+probe cvtpack-destination-component            ok  'cvt.pack.sat.s16.s32 %v.y, %s, %s;'
+probe cvtpack-destination-vector               err 'cvt.pack.sat.s16.s32 %v, %s, %s;'
+probe cvtpack-source-64                        ok  'cvt.pack.sat.s16.s32 %r, %d, %bd;'
+# DEVICE: a .b128 register as a is read shifted (docs/deviations.md, D38)
+probe cvtpack-source-b128                      ok  'cvt.pack.sat.s16.s32 %r, %q, %s;'
+probe cvtpack-source-b128-b                    ok  'cvt.pack.sat.s16.s32 %r, %s, %q;'
+# DEVICE: a .b128 register as b of a form with c is read shifted (docs/deviations.md, D38)
+probe cvtpack-u8-source-b128-b                 ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %q, %br;'
+probe cvtpack-source-16                        err 'cvt.pack.sat.s16.s32 %r, %h, %s;'
+probe cvtpack-source-8                         err 'cvt.pack.sat.s16.s32 %r, %s, %b;'
+probe cvtpack-source-f32                       err 'cvt.pack.sat.s16.s32 %r, %f, %s;'
+probe cvtpack-source-half-pair                 ok  'cvt.pack.sat.s16.s32 %r, %hx, %s;'   # STRICTER
+probe cvtpack-source-pred                      err 'cvt.pack.sat.s16.s32 %r, %p, %s;'
+probe cvtpack-source-components                ok  'cvt.pack.sat.s8.s32.b32 %r, %v.x, %v.w, %v.z;'
+probe cvtpack-source-vector                    err 'cvt.pack.sat.s16.s32 %r, %v, %s;'
+probe cvtpack-source-constants                 ok  'cvt.pack.sat.s16.s32 %r, 5, -7;'
+probe cvtpack-source-constant-33               ok  'cvt.pack.sat.s16.s32 %r, 0x1ffffffff, %s;'
+probe cvtpack-source-float-constant            err 'cvt.pack.sat.s16.s32 %r, 0f3F800000, %s;'
+probe cvtpack-source-decimal                   err 'cvt.pack.sat.s16.s32 %r, 1.5, %s;'
+probe cvtpack-source-sreg                      err 'cvt.pack.sat.s16.s32 %r, %tid.x, %s;'
+probe cvtpack-source-sreg-c                    err 'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %laneid;'
+probe cvtpack-source-variable                  err 'cvt.pack.sat.s16.s32 %r, g, %s;'
+probe cvtpack-source-variable-offset           ok  'cvt.pack.sat.s16.s32 %r, g+4, %s;'   # STRICTER
+probe cvtpack-source-function                  ok  'cvt.pack.sat.s16.s32 %r, %s, inc;'   # STRICTER
+probe cvtpack-source-kernel                    ok  'cvt.pack.sat.s16.s32 %r, k, %s;'   # STRICTER
+probe cvtpack-pred-modifier                    ok  'cvt.pack.sat.u16.pred.s32 %r, %s, %s;'   # STRICTER
+probe cvtpack-source-not                       err 'cvt.pack.sat.s16.s32 %r, !%p, %s;'
+probe cvtpack-c-u32                            ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %r;'
+probe cvtpack-c-s32                            ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %s;'
+probe cvtpack-c-f32                            ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %f;'
+probe cvtpack-c-64                             ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %d;'
+probe cvtpack-c-f64                            ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %fd;'
+probe cvtpack-c-half-pair                      ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %hx;'
+probe cvtpack-c-b128                           ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %q;'
+probe cvtpack-c-16                             err 'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %h;'
+probe cvtpack-c-pred                           err 'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %p;'
+probe cvtpack-c-component                      ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, %vf.y;'
+probe cvtpack-c-constant                       ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, 0xffffffff;'
+probe cvtpack-c-constant-negative              ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, -1;'
+probe cvtpack-c-constant-33                    ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, 0x1ffffffff;'
+probe cvtpack-c-float-constant                 ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, 0f3F800000;'
+probe cvtpack-c-decimal                        err 'cvt.pack.sat.u8.s32.b32 %r, %s, %s, 1.5;'
+probe cvtpack-c-double-constant                err 'cvt.pack.sat.u8.s32.b32 %r, %s, %s, 0d3FF0000000000000;'
+probe cvtpack-c-variable-offset                ok  'cvt.pack.sat.u8.s32.b32 %r, %s, %s, g+4;'   # STRICTER
+probe cvtpack-u8-sat-last                      ok  'cvt.pack.u8.s32.b32.sat %r, %s, %s, %br;'   # STRICTER
+probe cvtpack-sat-before-pack-u4               err 'cvt.sat.pack.u4.s32.b32 %r, %s, %s, %br;'
+probe cvtpack-guard                            ok  '@%p cvt.pack.sat.s16.s32 %r, %s, %s;'
+probe cvtpack-guard-negated                    ok  '@!%p cvt.pack.sat.u2.s32.b32 %r, %s, %s, %br;'
+# DEVICE: a guarded write to a component of a vector register (docs/deviations.md, D1)
+probe cvtpack-guard-component                  ok  '@%p cvt.pack.sat.s16.s32 %v.y, %s, %s;'
+
 ## cp.async, commit_group, wait_group, wait_all (9.7.10.28.3); examples in Tests/Instructions/CpAsync.lean
 
 probe cp-async-ca-4                            ok  'cp.async.ca.shared.global [s], [g], 4;'

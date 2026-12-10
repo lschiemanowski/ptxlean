@@ -2577,6 +2577,18 @@ device agree on, and says so here.
   equal), and the Description speaks of the tables; the model takes the tables
   (`Instructions/Prmt.lean`, `block_contradicts_table`). For the generic form the block and
   the Description agree.
+* **The clamp of `cvt.pack`** (9.7.10.25). The semantics block limits each source in two
+  lines, and the second starts again from the source: `ta = a < MIN(convertType) ?
+  MIN(convertType) : a; ta = a > MAX(convertType) ? MAX(convertType) : a;` (and the same for
+  `tb`). Read as it is written, the first line is lost, and a source below `MIN` is not
+  limited: its low bits are packed (`cvt.pack.sat.u8.s32.b32` of `a` = -300 would put
+  `0xd4` there). The Description says the sources "are converted ... with saturation", and
+  the note on `.sat` that it "limits the converted values to MIN(convertType)..
+  MAX(convertedType)". The device limits both ways: `scripts/probes/cvt-pack.py` runs the
+  eight forms on 9,721 operands each, the edges of every type among them, and the device
+  gives the saturated value in every case, where the literal reading differs in 3,074 to
+  6,569 cases of each form. The model takes the Description: `min(MAX, max(MIN, a))`
+  (`Instructions/CvtPack.lean`, `clamp`).
 
 ## Where the spec is silent
 
@@ -2595,3 +2607,59 @@ observations are in `docs/design.md`, section 12, with their probes.
   model's windows are an input of the launch (`Windows`), so nothing is refused; a launch
   that is to be this device's gives the window one byte more than the parameters. Not
   checked: kernels with more parameters or of other sizes.
+
+### D37. `cvt.pack` into a register of more than 32 bits
+
+- **Spec.** "Destination d is an unsigned 32-bit integer" (9.7.10.25), and `cvt` takes a
+  wider destination: "When a destination operand has a size that exceeds the
+  instruction-type size, the destination data is zero- or sign-extended to the size of the
+  destination register" (9.4.1); Table 28 has "zext" for `.u32` into 64 and 128 bits.
+- **Observed** (2026-12-10, RTX 5090, CUDA 13.2). With `ptxas -O0`, behind a branch that is
+  not taken, so that the old value of the destination is live at the instruction,
+  `@!%p bra skip; cvt.pack.sat.s8.s32.b32 %sd, 106, %r, %br; skip:` with `%p` true and
+  `%sd` = `0x9bdbb699f7dbbeac` gives `0x9bdbb69955556a80`: the low 32 bits are the
+  section's, and the upper half is the old one. So with a `.u64`, `.s64`, `.b64` and a
+  `.b128` destination (the bits above 32 keep the old ones), with the 16-bit and the
+  narrower types. Without the branch the upper bits come out 0, as if extended: the old value
+  is dead there (the case `D37: d u64, old value dead`), which is why a probe of the
+  instruction alone does not see it. A component of a `.v2 .u64` register as destination,
+  `.x` and `.y`, behind the same branch, keeps the old upper half too; without the branch a
+  `.y` gave `0x00fffdc0` above 32 once (run by hand, not in the probe). With `ptxas -O3` the
+  same shapes give bits above 32 that vary from run to run (`0xd67d69ed`, `0xde7d69ef`, 0;
+  a component gave 0), neither the old value nor always 0; the low 32 bits are the
+  section's. Controls, as the spec says at `-O0` and `-O3`: a 32-bit destination of `.u32`,
+  `.s32` or `.b32` in the same shape, and `cvt.u64.u32` into a `.u64` register in the same
+  shape, which zero-extends. A 16-bit register is no destination of `cvt.pack` (`ptxas`:
+  "Arguments mismatch").
+- **Not checked.** A component of a `.v2 .b64` or `.v2 .s64` register.
+- **Reproduce.** `scripts/probes/cvt-pack.py`, the cases `D37: ...` and `live: ...`;
+  `--optimized` checks the `-O3` results under a mask (`OPTIMIZED`: the low 32 bits). Found by `lake exe instrfuzz` (gate of unit 9.7.10.25, seed
+  932: 95 programs, 943 among them).
+- **Core.** Not defined: the decoder of `cvt.pack` answers `unsupported` for every
+  destination register of more than 32 bits (`CvtPack.wide`), whether or not its old value
+  is live, which the model does not know.
+
+### D38. `cvt.pack` with a `.b128` register as `a`, or as `b` of the forms with `c`
+
+- **Spec.** `a` and `b` are of `.abType`, `.s32` (9.7.10.25), and a source register wider
+  than the type is read as its low bits ("chopped", 9.4.1, Table 27).
+- **Observed** (2026-12-10, RTX 5090, CUDA 13.2, the same with `ptxas -O0` and `-O3`). The
+  32-bit words of the `.b128` register take the places of the source and of the one after
+  it: `cvt.pack.sat.s8.s32.b32 d, %q, %a, %c` with `%q` all ones, `%a` = -300 and `%c` =
+  `0xdeadbeef` gives `0xfed4ffff` (`a` = -1, `b` = -1, `c` = -300), where the section gives
+  `0xbeefff80`; `%a, %q, %c` gives `0xffff80ff` (`b` = -1, `c` = -1), where the section gives
+  `0xbeef80ff`. `ptxas` reports nothing. As `a` of the forms without `c` the same:
+  `cvt.pack.sat.s16.s32 d, %q, %a` gives `0xffffffff` (`a` = -1, `b` = -1), where the
+  section gives `0xfffffed4`, and `cvt.pack.sat.u16.s32 d, %q, %b` (`%b` = 70000) gives 0,
+  where the section gives `0xffff`. Controls, as the spec says: as `b` of the forms without
+  `c`, where no operand follows it, a `.b128` register is read as its low 32 bits
+  (`cvt.pack.sat.s16.s32 d, %a, %q` gives `0xfed4ffff`, `cvt.pack.sat.u16.s32 d, %b, %q`
+  gives `0xffff0000`); so is one as `c` (`cvt.pack.sat.u4.s32.b32 d, %a, %b, %q` gives
+  `0xffffff0f`); `.u64` and `.b64` registers as `a`, `b` and `c` are read as theirs.
+- **Not checked.** Nothing further of these shapes.
+- **Reproduce.** `scripts/probes/cvt-pack.py`, the cases `D38: ...`, `c: b128 low bits`,
+  `b: b128 low bits, ...`, `a: b64 low bits`, `b: b64 low bits` and `... u64 low bits`. Found by `lake exe instrfuzz`
+  (gate of unit 9.7.10.25, seed 932: 101 programs).
+- **Core.** Not defined: the decoder of `cvt.pack` answers `unsupported` for a `.b128`
+  register as `a`, and as `b` of the forms with `c` (`CvtPack.is128`). As `b` of `.u16` and
+  `.s16`, and as `c`, it is defined.
