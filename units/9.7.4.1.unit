@@ -1,0 +1,54 @@
+# Half-precision `add` (9.7.4.1), the first unit of the group "Half precision" (9.7.4, and the
+# comparisons of 9.7.8), and one that finishes a pilot. It writes what the group shares into a
+# file of its own (PTXLean/Instructions/Half.lean): the types, the order of the modifiers, the
+# operands, the refusals of a component as destination, the values element by element; its
+# header says what a later unit may add. The NaN rule and the writing of a packed result stay
+# where they were, in PTXLean/Instructions/Floats.lean.
+# The pilot's table (Tests/Instructions/AddHalfTable.lean, checked by the evaluator in
+# Tests/Instructions/AddHalfGpu.lean) is kept, renamed from AddHalfVectors.lean, with its
+# generator scripts/probes/add-half-table.py (renamed from add-half-vectors.py), so that the
+# gate checks that a rerun reproduces it. scripts/probes/add-half-exhaustive.c runs the twenty
+# forms on every pair of 16-bit operands; it is run by hand (minutes, and a program of C), not
+# by the gate, and is named here as a file of the unit.
+definition = PTXLean/Instructions/AddHalf.lean
+definition = scripts/probes/add-half-exhaustive.c
+shares     = PTXLean/Instructions/Half.lean
+tests      = Tests/Instructions/AddHalf.lean Tests/Instructions/AddHalfVectors.lean
+tests      = Tests/Instructions/AddHalfGpu.lean Tests/Instructions/AddHalfTable.lean
+probes     = scripts/probes/add-half.py scripts/probes/fusion-packed.py
+vectors    = scripts/probes/add-half-vectors.py scripts/probes/add-half-table.py
+# The instruction, and then each kind of form the header of AddHalf.lean says the random
+# programs have: each of the 20 forms; a guard with each type; a component of the vector
+# register as destination and as a source (the packed types); one register as both sources.
+fuzz = ^\s*(@!?\S+ )?add\.(rn\.)?(ftz\.)?(sat\.)?b?f16(x2)? %
+# Each of the 20 forms.
+fuzz = ^\s*(@!?\S+ )?add\.f16 %
+fuzz = ^\s*(@!?\S+ )?add\.sat\.f16 %
+fuzz = ^\s*(@!?\S+ )?add\.ftz\.f16 %
+fuzz = ^\s*(@!?\S+ )?add\.ftz\.sat\.f16 %
+fuzz = ^\s*(@!?\S+ )?add\.rn\.f16 %
+fuzz = ^\s*(@!?\S+ )?add\.rn\.sat\.f16 %
+fuzz = ^\s*(@!?\S+ )?add\.rn\.ftz\.f16 %
+fuzz = ^\s*(@!?\S+ )?add\.rn\.ftz\.sat\.f16 %
+fuzz = ^\s*(@!?\S+ )?add\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?add\.sat\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?add\.ftz\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?add\.ftz\.sat\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?add\.rn\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?add\.rn\.sat\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?add\.rn\.ftz\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?add\.rn\.ftz\.sat\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?add\.bf16 %
+fuzz = ^\s*(@!?\S+ )?add\.rn\.bf16 %
+fuzz = ^\s*(@!?\S+ )?add\.bf16x2 %
+fuzz = ^\s*(@!?\S+ )?add\.rn\.bf16x2 %
+# A guard with each type; components (packed types); one register as both sources.
+fuzz = ^\s*@!?\S+ add\.(rn\.)?(ftz\.)?(sat\.)?f16 %
+fuzz = ^\s*@!?\S+ add\.(rn\.)?(ftz\.)?(sat\.)?f16x2 %
+fuzz = ^\s*@!?\S+ add\.(rn\.)?bf16 %
+fuzz = ^\s*@!?\S+ add\.(rn\.)?bf16x2 %
+fuzz = ^\s*add\.(rn\.)?(ftz\.)?b?f16x2 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?add\.(rn\.)?(ftz\.)?(sat\.)?b?f16x2 %\S+, (\S+, )?%v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?add\.(rn\.)?(ftz\.)?(sat\.)?b?f16(x2)? %\S+, (?P<s>%\S+), (?P=s);
+focus      = addHalf
+device     = yes

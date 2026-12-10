@@ -16,6 +16,9 @@
 #           invalid;
 #   TARGET  ptxas rejects the case for the target of the probe; the decoder accepts it
 #           and names a feature, which the feature table decides for a target;
+#   NEWER   ptxas rejects the case because it does not know a form of a later PTX version
+#           that the spec has; the decoder accepts it and names a feature, which the feature
+#           table gives the version of;
 #   COARSE  ptxas rejects the case for a reason the decoder does not see (whether a
 #           `.param` variable is a parameter, whether a variable is an array, whether the
 #           instruction is in a kernel); the decoder says not defined.
@@ -64,12 +67,13 @@ P
 
 # probem NAME ok|err FUNCTIONS STATEMENTS  -- a module of its own: the functions, and a
 # kernel with the statements and the registers %r, %r2 (.u32), %d (.u64), %f (.f32),
-# %fd (.f64), %br (.b32), %h (.u16), %p (.pred)
+# %fd (.f64), %br (.b32), %h (.u16), %p (.pred); TEXMODE=texmode_independent adds that
+# option to the target
 probem() {
   local name="$1" want="$2" got msg
   cat > "$dir/$name.ptx" <<P
 .version 9.2
-.target sm_120
+.target sm_120${TEXMODE:+, $TEXMODE}
 .address_size 64
 $3
 .visible .entry k() {
@@ -132,7 +136,7 @@ P
 }
 
 # probe NAME ok|err INSTRUCTION  -- the instruction goes into a kernel with these registers;
-# the target is sm_120, or the one TARGET names
+# the target is sm_120, or the one TARGET names; EXTRA adds declarations
 probe() {
   local name="$1" want="$2" got msg
   cat > "$dir/$name.ptx" <<P
@@ -152,6 +156,7 @@ $helpers
   .reg .s16 %sh; .reg .s32 %s; .reg .b16 %bh; .reg .b32 %br; .reg .b64 %bd; .reg .f16 %fh;
   .reg .f32 %f; .reg .f64 %fd; .reg .pred %p, %p2; .reg .v4 .u32 %v; .reg .v2 .u32 %w; .reg .v2 .b32 %vb;
   .reg .v2 .b64 %vd; .reg .v2 .b16 %vh; .reg .f16x2 %hx; .reg .v4 .f32 %vf;
+  ${EXTRA:-}
   $3
   ret;
 }
@@ -161,6 +166,10 @@ P
   if [[ "$got" != "$want" ]]; then echo "FAIL  $name: expected $want, got $got   $msg"; fail=1; return; fi
   if [[ -n "$verbose" && "$got" == err ]]; then echo "ok    $name   ($msg)"; else echo "ok    $name"; fi
 }
+
+# probeh NAME ok|err INSTRUCTION  -- probe, with two more registers: %vfh `.v2 .f16` and
+# %vhx `.v2 .f16x2` (the half-precision cases; Tests/Instructions/AddHalf.lean declares them)
+probeh() { EXTRA='.reg .v2 .f16 %vfh; .reg .v2 .f16x2 %vhx;' probe "$@"; }
 
 ## add: types and `.sat`
 
@@ -217,6 +226,8 @@ probe mov-pred-constant       ok  'mov.pred %p, 2;'
 probe mov-pred-register       ok  'mov.pred %p, %p2;'
 probe mov-f32-decimal         ok  'mov.f32 %f, 1.5;'
 probe mov-f32-bits            ok  'mov.f32 %f, 0f3f800000;'
+# STRICTER
+probe mov-f64-single-constant ok 'mov.f64 %fd, 0f3f800000;'
 probe mov-f32-integer         err 'mov.f32 %f, 1;'
 probe mov-f64-decimal         ok  'mov.f64 %fd, 1.5;'
 probe mov-bits-decimal        err 'mov.b32 %br, 1.5;'
@@ -233,7 +244,6 @@ probe mov-special-register    ok  'mov.u32 %r, %laneid;'
 probe mov-special-predicate   ok  'mov.pred %p, %is_explicit_cluster;'
 probe mov-legacy              ok  'mov.u16 %h, %tid.x;'
 probe mov-bucket              err 'mov.u32 _, %r;'
-# PART
 probe mov-address             ok  'mov.u64 %d, g;'
 probe mov-vector              ok  'mov.v4.u32 %v, %tid;'
 probe mov-pack                ok  'mov.b64 %d, %w;'
@@ -574,56 +584,249 @@ probe adda-satfinite-mixed               err 'add.rn.satfinite.f32.f16 %f, %fh, 
 
 ## add: half precision (9.7.4.1); examples in Tests/Instructions/AddHalf.lean
 probe addh-bits-register                 ok  'add.f16 %bh, %bh, %bh;'
+probe addh-bits-destination              ok  'add.f16 %bh, %fh, %fh;'
 probe addh-rn                            ok  'add.rn.f16 %fh, %fh, %fh;'
 probe addh-modifiers                     ok  'add.rn.ftz.sat.f16 %fh, %fh, %fh;'
 # `.rn` is the only rounding mode
 probe addh-rz                            err 'add.rz.f16 %fh, %fh, %fh;'
+probe addh-rm                            err 'add.rm.ftz.f16 %fh, %fh, %fh;'
+probe addh-rp-bf16x2                     err 'add.rp.bf16x2 %br, %br, %br;'
 probe addh-single-register               err 'add.f16 %fh, %fh, %f;'
 probe addh-single-destination            err 'add.f16 %f, %fh, %fh;'
 probe addh-u16-register                  err 'add.f16 %fh, %h, %fh;'
+probe addh-s16-register                  err 'add.f16 %fh, %sh, %fh;'
+probe addh-b32-register                  err 'add.f16 %fh, %br, %fh;'
+# no constant of any kind is an operand of the four types
 probe addh-constant                      err 'add.f16 %fh, %fh, 1.0;'
+probe addh-constant-single               err 'add.f16 %fh, %fh, 0f3f800000;'
+probe addh-constant-double               err 'add.f16 %fh, 0d3ff0000000000000, %fh;'
+probe addh-constant-hex                  err 'add.f16 %fh, %fh, 0x3c00;'
+probe addh-constant-integer              err 'add.f16 %fh, %fh, 1;'
 probe addh-component-source              ok  'add.f16 %fh, %vh.x, %vh.y;'
-# PART: a write to a component was not compared with the device for this instruction
 probe addh-component-destination         ok  'add.f16 %vh.x, %fh, %fh;'
+probe addh-component-destination-rounded ok  'add.rn.ftz.f16 %vh.y, %fh, %fh;'
+# DEVICE: under a guard that does not hold the device writes the first component into the
+# second (D1); the first is refused with the others
+probe addh-component-destination-guard   ok  '@%p add.f16 %vh.y, %fh, %fh;'
+# DEVICE (D1)
+probe addh-component-destination-guard-first ok '@!%p add.rn.f16 %vh.x, %fh, %fh;'
+# DEVICE: `.sat` does not clamp a result written to a component (D2)
+probe addh-sat-component                 ok  'add.sat.f16 %vh.y, %fh, %fh;'
+# DEVICE (D2)
+probe addh-sat-component-rounded         ok  'add.rn.ftz.sat.f16 %vh.x, %fh, %fh;'
+probe addh-sat-component-source          ok  'add.sat.f16 %fh, %vh.x, %vh.y;'
+probe addh-wide-component                err 'add.f16 %fh, %vb.x, %fh;'
 probe addh-special-register              err 'add.f16 %fh, %fh, %laneid;'
 probe addh-bucket                        err 'add.f16 _, %fh, %fh;'
 probe addh-cc                            err 'add.cc.f16 %fh, %fh, %fh;'
+probe addh-satfinite                     err 'add.rn.satfinite.f16 %fh, %fh, %fh;'
 # STRICTER: the syntax of the spec has `.sat` once
 probe addh-sat-twice                     ok  'add.sat.sat.f16 %fh, %fh, %fh;'
+# STRICTER
+probe addh-f16x2-sat-twice               ok  'add.rn.sat.sat.f16x2 %br, %br, %br;'
 probe addh-ftz-twice                     err 'add.ftz.ftz.f16x2 %br, %br, %br;'
 probe addh-rn-twice                      err 'add.rn.rn.f16x2 %br, %br, %br;'
-# modifiers come in any order
+# STRICTER: the syntax of the spec has `{.rnd}{.ftz}{.sat}` before the type, in that order
 probe addh-modifier-order                ok  'add.sat.ftz.f16x2.rn %br, %br, %br;'
+# STRICTER
+probe addh-rn-after-type                 ok  'add.f16.rn %fh, %fh, %fh;'
+# STRICTER
+probe addh-sat-after-type                ok  'add.rn.f16x2.sat %br, %br, %br;'
+# STRICTER
+probe addh-ftz-before-rounding           ok  'add.ftz.rn.f16 %fh, %fh, %fh;'
+# STRICTER
+probe addh-sat-before-rounding           ok  'add.sat.rn.f16x2 %br, %br, %br;'
+# STRICTER
+probe addh-sat-before-ftz                ok  'add.sat.ftz.f16 %fh, %fh, %fh;'
+# STRICTER
+probe addh-reversed                      ok  'add.f16.sat.ftz.rn %fh, %fh, %fh;'
+# STRICTER
+probe addh-bf16-rn-after-type            ok  'add.bf16.rn %bh, %bh, %bh;'
+# STRICTER
+probe addh-bf16x2-rn-after-type          ok  'add.bf16x2.rn %br, %br, %br;'
+# STRICTER: `.pred` as a modifier, which the syntax does not have
+probe addh-pred-modifier                 ok  'add.rn.pred.f16 %fh, %fh, %fh;'
+# STRICTER
+probe addh-bf16x2-pred-modifier          ok  'add.bf16x2.pred %br, %br, %br;'
+# STRICTER: the name of a device function or of the kernel as a source; the spec has a
+# function name as an operand of `call` and `mov` only (6.4.4)
+probe addh-function                      ok  'add.f16 %fh, %fh, inc;'
+# STRICTER
+probe addh-kernel                        ok  'add.bf16 %bh, k, %bh;'
+# STRICTER
+probe addh-f16x2-function                ok  'add.rn.f16x2 %br, inc, %br;'
 probe addh-guard                         ok  '@%p add.f16x2 %br, %br, %br;'
 probe addh-f16x2                         ok  'add.f16x2 %br, %br, %br;'
 probe addh-f16x2-modifiers               ok  'add.rn.ftz.sat.f16x2 %br, %br, %br;'
-# an `.f16x2` register is an operand of `.f16x2` too (9.7.4; 9.7.4.1 names `.b32` only)
+# STRICTER: the operands of `.f16x2` "have `.b32` type" (9.7.4.1); ptxas takes an `.f16x2`
+# register too (review round 1, finding 1; the pilot accepted it)
 probe addh-f16x2-register                ok  'add.f16x2 %hx, %hx, %hx;'
+# STRICTER
 probe addh-f16x2-register-mixed          ok  'add.f16x2 %br, %hx, %br;'
+# STRICTER
+probe addh-f16x2-register-destination    ok  'add.f16x2 %hx, %br, %br;'
+probe addh-f16x2-half-register           err 'add.f16x2 %br, %fh, %br;'
 probe addh-f16x2-single-register         err 'add.f16x2 %br, %f, %br;'
 probe addh-f16x2-u32-register            err 'add.f16x2 %br, %r, %br;'
+probe addh-f16x2-u32-destination         err 'add.f16x2 %r, %br, %br;'
 probe addh-f16x2-wide                    err 'add.f16x2 %br, %bd, %br;'
+probe addh-f16x2-wide-destination        err 'add.f16x2 %bd, %br, %br;'
 probe addh-f16x2-narrow                  err 'add.f16x2 %br, %bh, %br;'
 probe addh-f16x2-constant                err 'add.f16x2 %br, %br, 1;'
+probe addh-f16x2-constant-single         err 'add.f16x2 %br, %br, 0f3f800000;'
+probe addh-f16x2-constant-double         err 'add.f16x2 %br, 0d3ff0000000000000, %br;'
+probe addh-f16x2-constant-decimal        err 'add.f16x2 %br, %br, 1.0;'
+probe addh-f16x2-constant-hex            err 'add.f16x2 %br, %br, 0x3c003c00;'
 probe addh-f16x2-rz                      err 'add.rz.f16x2 %br, %br, %br;'
 probe addh-f16x2-bucket                  err 'add.f16x2 _, %br, %br;'
 probe addh-f16x2-special-register        err 'add.f16x2 %br, %br, %laneid;'
 probe addh-f16x2-cc                      err 'add.cc.f16x2 %br, %br, %br;'
 probe addh-f16x2-component               ok  'add.f16x2 %br, %vb.x, %br;'
-# PART
+probe addh-f16x2-integer-component       err 'add.f16x2 %br, %w.x, %br;'
 probe addh-f16x2-component-destination   ok  'add.f16x2 %vb.x, %br, %br;'
+probe addh-f16x2-ftz-component-destination ok 'add.rn.ftz.f16x2 %vb.y, %br, %br;'
+# DEVICE (D1)
+probe addh-f16x2-component-guard         ok  '@%p add.f16x2 %vb.y, %br, %br;'
+# DEVICE (D2)
+probe addh-f16x2-sat-component           ok  'add.sat.f16x2 %vb.x, %br, %br;'
 probe addh-f16-packed-register           err 'add.f16 %fh, %hx, %fh;'
 probe addh-bf16                          ok  'add.bf16 %bh, %bh, %bh;'
 probe addh-bf16-f16-register             err 'add.bf16 %bh, %fh, %bh;'
 probe addh-bf16-f16-destination          err 'add.bf16 %fh, %bh, %bh;'
+probe addh-bf16-u16-register             err 'add.bf16 %bh, %h, %bh;'
 probe addh-bf16-sat                      err 'add.rn.sat.bf16 %bh, %bh, %bh;'
 probe addh-bf16-ftz                      err 'add.rn.ftz.bf16 %bh, %bh, %bh;'
 probe addh-bf16-rz                       err 'add.rz.bf16 %bh, %bh, %bh;'
+probe addh-bf16-constant                 err 'add.bf16 %bh, %bh, 0x3f80;'
+probe addh-bf16-constant-single          err 'add.bf16 %bh, %bh, 0f3f800000;'
+probe addh-bf16-constant-double          err 'add.bf16 %bh, 0d3ff0000000000000, %bh;'
+probe addh-bf16-constant-decimal         err 'add.bf16 %bh, %bh, 1.0;'
+probe addh-bf16-constant-integer         err 'add.bf16 %bh, %bh, 1;'
+probe addh-bf16-packed-register          err 'add.bf16 %bh, %hx, %bh;'
+probe addh-bf16-wide                     err 'add.bf16 %bh, %br, %bh;'
+probe addh-bf16-component-destination    ok  'add.bf16 %vh.x, %bh, %bh;'
+# DEVICE (D1)
+probe addh-bf16-component-guard          ok  '@%p add.bf16 %vh.y, %bh, %bh;'
 probe addh-bf16x2                        ok  'add.rn.bf16x2 %br, %br, %br;'
 probe addh-bf16x2-wide                   err 'add.bf16x2 %br, %bd, %br;'
+probe addh-bf16x2-wide-component         err 'add.bf16x2 %br, %vd.x, %br;'
+probe addh-bf16x2-u32-register           err 'add.bf16x2 %br, %r, %br;'
 probe addh-bf16x2-sat                    err 'add.sat.bf16x2 %br, %br, %br;'
+probe addh-bf16x2-constant               err 'add.bf16x2 %br, %br, 0x3f803f80;'
+probe addh-bf16x2-constant-single        err 'add.bf16x2 %br, %br, 0f3f800000;'
+probe addh-bf16x2-constant-double        err 'add.bf16x2 %br, 0d3ff0000000000000, %br;'
+probe addh-bf16x2-constant-decimal       err 'add.bf16x2 %br, %br, 1.0;'
+probe addh-bf16x2-constant-integer       err 'add.bf16x2 %br, %br, 1;'
+probe addh-bf16x2-half-register          err 'add.bf16x2 %br, %fh, %br;'
 # a `.bf16x2` operand is a `.b32` register only
 probe addh-bf16x2-packed-register        err 'add.bf16x2 %br, %hx, %br;'
+probe addh-bf16x2-packed-destination     err 'add.bf16x2 %hx, %br, %br;'
+probe addh-bf16x2-component-destination  ok  'add.rn.bf16x2 %vb.y, %br, %br;'
+# The declared type of each operand against the instruction type, for a register and for
+# a component of a `.v2` register of each element type, as the second source and as the
+# destination (review round 2, finding 3). The section allows `.f16` and `.b16` for `.f16`,
+# `.b32` for `.f16x2`, `.b16` for `.bf16`, `.b32` for `.bf16x2`; there is no `.bf16` or
+# `.bf16x2` register type.
+probeh addh-m-f16-f16-src                 ok  'add.f16 %fh, %fh, %fh;'
+probeh addh-m-f16-f16-dst                 ok  'add.f16 %fh, %fh, %fh;'
+probeh addh-m-f16-b16-src                 ok  'add.f16 %fh, %fh, %bh;'
+probeh addh-m-f16-b16-dst                 ok  'add.f16 %bh, %fh, %fh;'
+probeh addh-m-f16-u16-src                 err 'add.f16 %fh, %fh, %h;'
+probeh addh-m-f16-u16-dst                 err 'add.f16 %h, %fh, %fh;'
+probeh addh-m-f16-b32-src                 err 'add.f16 %fh, %fh, %br;'
+probeh addh-m-f16-b32-dst                 err 'add.f16 %br, %fh, %fh;'
+probeh addh-m-f16-f16x2-src               err 'add.f16 %fh, %fh, %hx;'
+probeh addh-m-f16-f16x2-dst               err 'add.f16 %hx, %fh, %fh;'
+probeh addh-m-f16-b64-src                 err 'add.f16 %fh, %fh, %bd;'
+probeh addh-m-f16-b64-dst                 err 'add.f16 %bd, %fh, %fh;'
+probeh addh-m-f16-vf16-src                ok  'add.f16 %fh, %fh, %vfh.y;'
+probeh addh-m-f16-vf16-dst                ok  'add.f16 %vfh.y, %fh, %fh;'
+probeh addh-m-f16-vb16-src                ok  'add.f16 %fh, %fh, %vh.y;'
+probeh addh-m-f16-vb16-dst                ok  'add.f16 %vh.y, %fh, %fh;'
+probeh addh-m-f16-vb32-src                err 'add.f16 %fh, %fh, %vb.y;'
+probeh addh-m-f16-vb32-dst                err 'add.f16 %vb.y, %fh, %fh;'
+probeh addh-m-f16-vf16x2-src              err 'add.f16 %fh, %fh, %vhx.y;'
+probeh addh-m-f16-vf16x2-dst              err 'add.f16 %vhx.y, %fh, %fh;'
+probeh addh-m-f16-vb64-src                err 'add.f16 %fh, %fh, %vd.y;'
+probeh addh-m-f16-vb64-dst                err 'add.f16 %vd.y, %fh, %fh;'
+probeh addh-m-f16-vu32-src                err 'add.f16 %fh, %fh, %w.y;'
+probeh addh-m-f16-vu32-dst                err 'add.f16 %w.y, %fh, %fh;'
+probeh addh-m-f16x2-f16-src               err 'add.f16x2 %br, %br, %fh;'
+probeh addh-m-f16x2-f16-dst               err 'add.f16x2 %fh, %br, %br;'
+probeh addh-m-f16x2-b16-src               err 'add.f16x2 %br, %br, %bh;'
+probeh addh-m-f16x2-b16-dst               err 'add.f16x2 %bh, %br, %br;'
+probeh addh-m-f16x2-u16-src               err 'add.f16x2 %br, %br, %h;'
+probeh addh-m-f16x2-u16-dst               err 'add.f16x2 %h, %br, %br;'
+probeh addh-m-f16x2-b32-src               ok  'add.f16x2 %br, %br, %br;'
+probeh addh-m-f16x2-b32-dst               ok  'add.f16x2 %br, %br, %br;'
+# STRICTER: not a type the section names for the operands
+probeh addh-m-f16x2-f16x2-src             ok  'add.f16x2 %br, %br, %hx;'
+# STRICTER: not a type the section names for the operands
+probeh addh-m-f16x2-f16x2-dst             ok  'add.f16x2 %hx, %br, %br;'
+probeh addh-m-f16x2-b64-src               err 'add.f16x2 %br, %br, %bd;'
+probeh addh-m-f16x2-b64-dst               err 'add.f16x2 %bd, %br, %br;'
+probeh addh-m-f16x2-vf16-src              err 'add.f16x2 %br, %br, %vfh.y;'
+probeh addh-m-f16x2-vf16-dst              err 'add.f16x2 %vfh.y, %br, %br;'
+probeh addh-m-f16x2-vb16-src              err 'add.f16x2 %br, %br, %vh.y;'
+probeh addh-m-f16x2-vb16-dst              err 'add.f16x2 %vh.y, %br, %br;'
+probeh addh-m-f16x2-vb32-src              ok  'add.f16x2 %br, %br, %vb.y;'
+probeh addh-m-f16x2-vb32-dst              ok  'add.f16x2 %vb.y, %br, %br;'
+# STRICTER: not a type the section names for the operands
+probeh addh-m-f16x2-vf16x2-src            ok  'add.f16x2 %br, %br, %vhx.y;'
+# STRICTER: not a type the section names for the operands
+probeh addh-m-f16x2-vf16x2-dst            ok  'add.f16x2 %vhx.y, %br, %br;'
+probeh addh-m-f16x2-vb64-src              err 'add.f16x2 %br, %br, %vd.y;'
+probeh addh-m-f16x2-vb64-dst              err 'add.f16x2 %vd.y, %br, %br;'
+probeh addh-m-f16x2-vu32-src              err 'add.f16x2 %br, %br, %w.y;'
+probeh addh-m-f16x2-vu32-dst              err 'add.f16x2 %w.y, %br, %br;'
+probeh addh-m-bf16-f16-src                err 'add.bf16 %bh, %bh, %fh;'
+probeh addh-m-bf16-f16-dst                err 'add.bf16 %fh, %bh, %bh;'
+probeh addh-m-bf16-b16-src                ok  'add.bf16 %bh, %bh, %bh;'
+probeh addh-m-bf16-b16-dst                ok  'add.bf16 %bh, %bh, %bh;'
+probeh addh-m-bf16-u16-src                err 'add.bf16 %bh, %bh, %h;'
+probeh addh-m-bf16-u16-dst                err 'add.bf16 %h, %bh, %bh;'
+probeh addh-m-bf16-b32-src                err 'add.bf16 %bh, %bh, %br;'
+probeh addh-m-bf16-b32-dst                err 'add.bf16 %br, %bh, %bh;'
+probeh addh-m-bf16-f16x2-src              err 'add.bf16 %bh, %bh, %hx;'
+probeh addh-m-bf16-f16x2-dst              err 'add.bf16 %hx, %bh, %bh;'
+probeh addh-m-bf16-b64-src                err 'add.bf16 %bh, %bh, %bd;'
+probeh addh-m-bf16-b64-dst                err 'add.bf16 %bd, %bh, %bh;'
+probeh addh-m-bf16-vf16-src               err 'add.bf16 %bh, %bh, %vfh.y;'
+probeh addh-m-bf16-vf16-dst               err 'add.bf16 %vfh.y, %bh, %bh;'
+probeh addh-m-bf16-vb16-src               ok  'add.bf16 %bh, %bh, %vh.y;'
+probeh addh-m-bf16-vb16-dst               ok  'add.bf16 %vh.y, %bh, %bh;'
+probeh addh-m-bf16-vb32-src               err 'add.bf16 %bh, %bh, %vb.y;'
+probeh addh-m-bf16-vb32-dst               err 'add.bf16 %vb.y, %bh, %bh;'
+probeh addh-m-bf16-vf16x2-src             err 'add.bf16 %bh, %bh, %vhx.y;'
+probeh addh-m-bf16-vf16x2-dst             err 'add.bf16 %vhx.y, %bh, %bh;'
+probeh addh-m-bf16-vb64-src               err 'add.bf16 %bh, %bh, %vd.y;'
+probeh addh-m-bf16-vb64-dst               err 'add.bf16 %vd.y, %bh, %bh;'
+probeh addh-m-bf16-vu32-src               err 'add.bf16 %bh, %bh, %w.y;'
+probeh addh-m-bf16-vu32-dst               err 'add.bf16 %w.y, %bh, %bh;'
+probeh addh-m-bf16x2-f16-src              err 'add.bf16x2 %br, %br, %fh;'
+probeh addh-m-bf16x2-f16-dst              err 'add.bf16x2 %fh, %br, %br;'
+probeh addh-m-bf16x2-b16-src              err 'add.bf16x2 %br, %br, %bh;'
+probeh addh-m-bf16x2-b16-dst              err 'add.bf16x2 %bh, %br, %br;'
+probeh addh-m-bf16x2-u16-src              err 'add.bf16x2 %br, %br, %h;'
+probeh addh-m-bf16x2-u16-dst              err 'add.bf16x2 %h, %br, %br;'
+probeh addh-m-bf16x2-b32-src              ok  'add.bf16x2 %br, %br, %br;'
+probeh addh-m-bf16x2-b32-dst              ok  'add.bf16x2 %br, %br, %br;'
+probeh addh-m-bf16x2-f16x2-src            err 'add.bf16x2 %br, %br, %hx;'
+probeh addh-m-bf16x2-f16x2-dst            err 'add.bf16x2 %hx, %br, %br;'
+probeh addh-m-bf16x2-b64-src              err 'add.bf16x2 %br, %br, %bd;'
+probeh addh-m-bf16x2-b64-dst              err 'add.bf16x2 %bd, %br, %br;'
+probeh addh-m-bf16x2-vf16-src             err 'add.bf16x2 %br, %br, %vfh.y;'
+probeh addh-m-bf16x2-vf16-dst             err 'add.bf16x2 %vfh.y, %br, %br;'
+probeh addh-m-bf16x2-vb16-src             err 'add.bf16x2 %br, %br, %vh.y;'
+probeh addh-m-bf16x2-vb16-dst             err 'add.bf16x2 %vh.y, %br, %br;'
+probeh addh-m-bf16x2-vb32-src             ok  'add.bf16x2 %br, %br, %vb.y;'
+probeh addh-m-bf16x2-vb32-dst             ok  'add.bf16x2 %vb.y, %br, %br;'
+probeh addh-m-bf16x2-vf16x2-src           err 'add.bf16x2 %br, %br, %vhx.y;'
+probeh addh-m-bf16x2-vf16x2-dst           err 'add.bf16x2 %vhx.y, %br, %br;'
+probeh addh-m-bf16x2-vb64-src             err 'add.bf16x2 %br, %br, %vd.y;'
+probeh addh-m-bf16x2-vb64-dst             err 'add.bf16x2 %vd.y, %br, %br;'
+probeh addh-m-bf16x2-vu32-src             err 'add.bf16x2 %br, %br, %w.y;'
+probeh addh-m-bf16x2-vu32-dst             err 'add.bf16x2 %w.y, %br, %br;'
 # TARGET: half-precision arithmetic needs sm_53 ("f16 arithemetic and compare
 # instructions", as ptxas spells it); an `.f16` register does not
 probet addh-f16-target                   err sm_52 'add.f16 %bh, %bh, %bh;'
@@ -703,17 +906,51 @@ probe mov-three-operands                 err 'mov.u32 %r, %r2, %r;'
 probe mov-rounded                        err 'mov.rn.f32 %f, %f;'
 probe mov-no-type                        err 'mov %r, %r2;'
 probe mov-b128-other-register            err 'mov.b128 %d, %d;'
-# PART
 probe mov-address-offset                 ok  'mov.u64 %d, g+4;'
 probe mov-function-address               ok  'mov.u64 %d, k;'
+# "only .u32 or .u64 instruction types are allowed"; a signed type with a warning
+probe mov-function-address-s64           ok  'mov.s64 %d, inc;'
+# STRICTER: ptxas takes a function name with every type
 probe mov-function-address-b64           ok  'mov.b64 %bd, inc;'
-# PART: ptxas takes a function name with every type
+# STRICTER
+probe mov-function-address-b32           ok  'mov.b32 %br, inc;'
+# PART: a 32-bit type for a 64-bit address
 probe mov-function-address-u32           ok  'mov.u32 %r, k;'
 # PART
+probe mov-function-address-s32           ok  'mov.s32 %s, inc;'
+# PART: a signed type is allowed, and 16 bits are narrower than an address
+probe mov-function-address-s16           ok  'mov.s16 %sh, inc;'
+# STRICTER
 probe mov-function-address-f64           ok  'mov.f64 %fd, k;'
-# PART
+# STRICTER
 probe mov-function-address-pred          ok  'mov.pred %p, k;'
 probe mov-function-offset                err 'mov.u64 %d, inc+4;'
+
+# The address of a variable (9.7.10.3): 32-bit types for the spaces other than global
+# memory, offsets of any size, and what is not defined.
+probe mov-u32-r-s ok 'mov.u32 %r, s;'
+probe mov-s32-s-c ok 'mov.s32 %s, c;'
+probe mov-b32-br-l ok 'mov.b32 %br, l;'
+probe mov-u32-r-pbuf ok 'mov.u32 %r, pbuf;'
+probe mov-u32-r-s-plus-4 ok 'mov.u32 %r, s+4;'
+# PART: a `.global` address does not fit 32 bits
+probe mov-u32-r-g-plus-4 ok 'mov.u32 %r, g+4;'
+# PART: the decoder does not tell `g+0` from `g`, which ptxas rejects with a 32-bit type
+probe mov-u32-r-g-plus-0 ok 'mov.u32 %r, g+0;'
+# PART: an address does not fit 16 bits
+probe mov-u16-h-s ok 'mov.u16 %h, s;'
+probe mov-u64-d-g-plus-2-32 ok 'mov.u64 %d, g+4294967296;'
+probe mov-u64-d-s-minus-8 ok 'mov.u64 %d, s+-8;'
+probe mov-u64-d-l-plus-2-40 ok 'mov.u64 %d, l+1099511627792;'
+probe mov-u64-d-g-plus-float err 'mov.u64 %d, g+1.5;'
+# PART: an array element
+probe mov-u32-r-s-at-1 ok 'mov.u32 %r, s[1];'
+probef mov-callee-param ok 'mov.u32 %x, a;'
+probef mov-callee-return-param ok 'mov.u32 %x, res;'
+probem mov-texref ok '.global .texref tx;' 'mov.u64 %d, tx;'
+probem mov-surfref ok '.global .surfref sf;' 'mov.u64 %d, sf;'
+# COARSE: the decoder does not see that the variable is opaque ("Indirect access to texture requires .u64 type")
+probem mov-texref-u32 err '.global .texref tx;' 'mov.u32 %r, tx;'
 
 ## ld
 
@@ -743,9 +980,8 @@ probe ld-space-mismatch-shared       err 'ld.shared.u32 %r, [g];'
 probe ld-space-mismatch-param        err 'ld.global.u32 %r, [pbuf];'
 probe ld-address-bits-register       ok  'ld.global.u32 %r, [%bd];'
 probe ld-address-float-register      err 'ld.global.u32 %r, [%fd];'
-# PART
 probe ld-address-32-bit              err 'ld.global.u32 %r, [%r2];'
-# PART
+# DEVICE: D31, an address register of 16 or 8 bits
 probe ld-address-16-bit              ok  'ld.global.u32 %r, [%h];'
 # PART
 probe ld-constant-address            ok  'ld.local.u32 %r, [16];'
@@ -946,7 +1182,9 @@ probe st-vector-v8                     ok  'st.global.v8.u32 [g], {%r, %r2, %r, 
 probe st-vector-v8-narrow              ok  'st.global.v8.u8 [g], {%r, %r2, %r, %r2, %r, %r2, %r, %r2};'
 probe st-vector-list-short             err 'st.global.v4.u32 [g], {%r, %r2};'
 probe st-vector-list-twice             ok  'st.global.v2.u32 [g], {%r, %r};'
+# STRICTER: a constant is not an element of a source list (6.4.3, Notes)
 probe st-vector-list-constant          ok  'st.global.v2.u32 [g], {%r, 7};'
+# STRICTER: a constant is not an element of a source list (6.4.3, Notes)
 probe st-vector-list-constants         ok  'st.global.v2.u32 [g], {1, 2};'
 probe st-vector-list-float-constant-int-type err 'st.global.v2.u32 [g], {%r, 1.5};'
 probe st-vector-list-mixed             ok  'st.global.v2.u32 [g], {%r, %s};'
@@ -962,12 +1200,13 @@ probe st-vector-list-component         ok  'st.global.v2.u32 [g], {%r, %v.y};'
 probe st-vector-list-b128              ok  'st.global.v2.u64 [g], {%q, %q};'
 probe st-vector-list-pred              err 'st.global.v2.u32 [g], {%p, %p2};'
 probe st-vector-list-bucket            err 'st.global.v2.u32 [g], {%r, _};'
-# PART: a special register in a list
+# STRICTER: "Operand b must be in the .reg state space"; a special register is in .sreg
 probe st-vector-list-special           ok  'st.global.v2.u32 [g], {%r, %laneid};'
 # STRICTER: a scalar store refuses `.f32` for a `.u32` register
 probe st-vector-list-float-type        ok  'st.global.v2.f32 [g], {%r, %r2};'
 probe st-vector-list-component-constant  err 'st.global.v2.u32 [g], {%v.y, 5};'
 probe st-vector-list-int-constant-float  err 'st.global.v2.b32 [g], {%f, 5};'
+# STRICTER: a constant is not an element of a source list (6.4.3, Notes)
 probe st-vector-list-bits-float-constant ok  'st.global.v2.b32 [g], {%br, 0f3f800000};'
 probe st-vector-list-int-float-constants err 'st.global.v2.b32 [g], {5, 0f3f800000};'
 # DEVICE: D8
@@ -2478,6 +2717,268 @@ probe rsqrt-kernel                       ok  'rsqrt.approx.f64 %fd, k;'
 probe rsqrt-guard                        ok  '@%p rsqrt.approx.f64 %fd, %fd;'
 probe rsqrt-negated-guard                ok  '@!%p rsqrt.approx.ftz.f32 %f, %f;'
 
+## sin (9.7.3.18); examples in Tests/Instructions/Sin.lean
+
+probe sin-approx                         ok  'sin.approx.f32 %f, %f;'
+probe sin-approx-ftz                     ok  'sin.approx.ftz.f32 %f, %f;'
+# STRICTER: the syntax of the section has the modifiers in the order `.approx`, `.2pi`, `.ftz`, the type
+probe sin-ftz-first                      ok  'sin.ftz.approx.f32 %f, %f;'
+# STRICTER
+probe sin-type-first                     ok  'sin.f32.approx %f, %f;'
+# STRICTER
+probe sin-ftz-after-type                 ok  'sin.approx.f32.ftz %f, %f;'
+# STRICTER
+probe sin-reversed                       ok  'sin.f32.ftz.approx %f, %f;'
+# STRICTER: the syntax of the section has `.approx` once
+probe sin-approx-twice                   ok  'sin.approx.approx.f32 %f, %f;'
+# STRICTER
+probe sin-approx-ftz-approx              ok  'sin.approx.ftz.approx.f32 %f, %f;'
+probe sin-ftz-twice                      err 'sin.approx.ftz.ftz.f32 %f, %f;'
+probe sin-no-approx                      err 'sin.f32 %f, %f;'
+probe sin-ftz-no-approx                  err 'sin.ftz.f32 %f, %f;'
+probe sin-rn                             err 'sin.rn.f32 %f, %f;'
+probe sin-approx-rn                      err 'sin.approx.rn.f32 %f, %f;'
+probe sin-sat                            err 'sin.approx.sat.f32 %f, %f;'
+probe sin-relu                           err 'sin.approx.relu.f32 %f, %f;'
+probe sin-full                           err 'sin.full.f32 %f, %f;'
+probe sin-cc                             err 'sin.approx.cc.f32 %f, %f;'
+probe sin-satfinite                      err 'sin.approx.satfinite.f32 %f, %f;'
+probe sin-f64                            err 'sin.approx.f64 %fd, %fd;'
+probe sin-ftz-f64                        err 'sin.approx.ftz.f64 %fd, %fd;'
+probe sin-f32x2                          err 'sin.approx.f32x2 %bd, %bd;'
+probe sin-integer-type                   err 'sin.approx.u32 %r, %r;'
+probe sin-bits-type                      err 'sin.approx.b32 %br, %br;'
+probe sin-type-twice                     err 'sin.approx.f32.f32 %f, %f;'
+probe sin-single-and-half                err 'sin.approx.f32.f16 %f, %f;'
+probe sin-bits-registers                 ok  'sin.approx.f32 %br, %br;'
+probe sin-bits-source                    ok  'sin.approx.ftz.f32 %f, %br;'
+probe sin-integer-destination            err 'sin.approx.f32 %r, %f;'
+probe sin-integer-source                 err 'sin.approx.f32 %f, %r;'
+probe sin-signed-source                  err 'sin.approx.f32 %f, %s;'
+probe sin-double-source                  err 'sin.approx.f32 %f, %fd;'
+probe sin-double-destination             err 'sin.approx.f32 %fd, %f;'
+probe sin-wide-bits-destination          err 'sin.approx.f32 %bd, %f;'
+probe sin-narrow-bits-source             err 'sin.approx.f32 %f, %bh;'
+probe sin-constant                       ok  'sin.approx.f32 %f, 2.0;'
+probe sin-negative-constant              ok  'sin.approx.ftz.f32 %f, -2.0;'
+probe sin-hex-constant                   ok  'sin.approx.f32 %f, 0f40000000;'
+probe sin-double-constant                ok  'sin.approx.f32 %f, 0d4000000000000000;'
+probe sin-integer-constant               err 'sin.approx.f32 %f, 2;'
+probe sin-hex-integer-constant           err 'sin.approx.f32 %f, 0x40000000;'
+probe sin-component-source               ok  'sin.approx.f32 %f, %vf.x;'
+probe sin-component-destination          ok  'sin.approx.f32 %vf.y, %f;'
+probe sin-component-destination-v4       ok  'sin.approx.ftz.f32 %vf.w, %f;'
+probe sin-bits-component-destination     ok  'sin.approx.f32 %vb.y, %br;'
+probe sin-components                     ok  'sin.approx.f32 %vf.x, %vf.y;'
+# DEVICE: D1. Under a guard that does not hold the device writes the first component into the second (`scripts/probes/sin.py`).
+probe sin-component-destination-guard    ok  '@%p sin.approx.f32 %vf.y, %f;'
+# DEVICE: D1. The first component keeps its value on the device, and is refused with the others (`Sem.guardSafe`).
+probe sin-component-destination-guard-first ok '@!%p sin.approx.ftz.f32 %vf.x, %f;'
+probe sin-vector                         err 'sin.approx.f32 %f, %vf;'
+probe sin-bucket                         err 'sin.approx.f32 _, %f;'
+probe sin-special-register               err 'sin.approx.f32 %f, %laneid;'
+probe sin-special-bits-register          err 'sin.approx.f32 %f, %envreg0;'
+probe sin-one-operand                    err 'sin.approx.f32 %f;'
+probe sin-three-operands                 err 'sin.approx.f32 %f, %f, %f;'
+probe sin-address-operand                err 'sin.approx.f32 %f, [g];'
+probe sin-variable                       err 'sin.approx.f32 %f, g;'
+probe sin-variable-offset                err 'sin.approx.f32 %f, g+4;'
+probe sin-not-predicate                  err 'sin.approx.f32 %f, !%p;'
+# STRICTER: the name of a device function as a source; the spec has it in `call` and `mov` (6.4.4)
+probe sin-function                       ok  'sin.approx.f32 %f, inc;'
+# STRICTER: the name of the kernel
+probe sin-kernel                         ok  'sin.approx.ftz.f32 %f, k;'
+# STRICTER: `.pred` as a modifier, which the syntax does not have
+probe sin-pred-modifier                  ok  'sin.approx.pred.f32 %f, %f;'
+# STRICTER
+probe sin-pred-after-type                ok  'sin.approx.f32.pred %f, %f;'
+probe sin-guard                          ok  '@%p sin.approx.f32 %f, %f;'
+probe sin-negated-guard                  ok  '@!%p sin.approx.ftz.f32 %f, %f;'
+# NEWER: `.2pi` is from PTX 9.5; the ptxas of CUDA 13.2 does not parse it ("Parsing error near 'pi'"); the decoder follows the spec
+probe sin-2pi                            err 'sin.approx.2pi.ftz.f32 %f, %f;'
+probe sin-2pi-no-ftz                     err 'sin.approx.2pi.f32 %f, %f;'
+probe sin-ftz-2pi                        err 'sin.approx.ftz.2pi.f32 %f, %f;'
+probe sin-2pi-first                      err 'sin.2pi.approx.ftz.f32 %f, %f;'
+probe sin-2pi-twice                      err 'sin.approx.2pi.2pi.ftz.f32 %f, %f;'
+probe sin-2pi-no-approx                  err 'sin.2pi.ftz.f32 %f, %f;'
+probe sin-2pi-f64                        err 'sin.approx.2pi.ftz.f64 %fd, %fd;'
+probe sin-f16                            err 'sin.approx.f16 %fh, %fh;'
+probe sin-ftz-f16                        err 'sin.approx.ftz.f16 %fh, %fh;'
+probe sin-bf16                           err 'sin.approx.bf16 %bh, %bh;'
+probe sin-f16x2                          err 'sin.approx.f16x2 %hx, %hx;'
+
+## cos (9.7.3.19); examples in Tests/Instructions/Cos.lean
+
+probe cos-approx                         ok  'cos.approx.f32 %f, %f;'
+probe cos-approx-ftz                     ok  'cos.approx.ftz.f32 %f, %f;'
+# STRICTER: the syntax of the section has the modifiers in the order `.approx`, `.2pi`, `.ftz`, the type
+probe cos-ftz-first                      ok  'cos.ftz.approx.f32 %f, %f;'
+# STRICTER
+probe cos-type-first                     ok  'cos.f32.approx %f, %f;'
+# STRICTER
+probe cos-ftz-after-type                 ok  'cos.approx.f32.ftz %f, %f;'
+# STRICTER
+probe cos-reversed                       ok  'cos.f32.ftz.approx %f, %f;'
+# STRICTER: the syntax of the section has `.approx` once
+probe cos-approx-twice                   ok  'cos.approx.approx.f32 %f, %f;'
+# STRICTER
+probe cos-approx-ftz-approx              ok  'cos.approx.ftz.approx.f32 %f, %f;'
+probe cos-ftz-twice                      err 'cos.approx.ftz.ftz.f32 %f, %f;'
+probe cos-no-approx                      err 'cos.f32 %f, %f;'
+probe cos-ftz-no-approx                  err 'cos.ftz.f32 %f, %f;'
+probe cos-rn                             err 'cos.rn.f32 %f, %f;'
+probe cos-approx-rn                      err 'cos.approx.rn.f32 %f, %f;'
+probe cos-sat                            err 'cos.approx.sat.f32 %f, %f;'
+probe cos-relu                           err 'cos.approx.relu.f32 %f, %f;'
+probe cos-full                           err 'cos.full.f32 %f, %f;'
+probe cos-cc                             err 'cos.approx.cc.f32 %f, %f;'
+probe cos-satfinite                      err 'cos.approx.satfinite.f32 %f, %f;'
+probe cos-f64                            err 'cos.approx.f64 %fd, %fd;'
+probe cos-ftz-f64                        err 'cos.approx.ftz.f64 %fd, %fd;'
+probe cos-f32x2                          err 'cos.approx.f32x2 %bd, %bd;'
+probe cos-integer-type                   err 'cos.approx.u32 %r, %r;'
+probe cos-bits-type                      err 'cos.approx.b32 %br, %br;'
+probe cos-type-twice                     err 'cos.approx.f32.f32 %f, %f;'
+probe cos-single-and-half                err 'cos.approx.f32.f16 %f, %f;'
+probe cos-bits-registers                 ok  'cos.approx.f32 %br, %br;'
+probe cos-bits-source                    ok  'cos.approx.ftz.f32 %f, %br;'
+probe cos-integer-destination            err 'cos.approx.f32 %r, %f;'
+probe cos-integer-source                 err 'cos.approx.f32 %f, %r;'
+probe cos-signed-source                  err 'cos.approx.f32 %f, %s;'
+probe cos-double-source                  err 'cos.approx.f32 %f, %fd;'
+probe cos-double-destination             err 'cos.approx.f32 %fd, %f;'
+probe cos-wide-bits-destination          err 'cos.approx.f32 %bd, %f;'
+probe cos-narrow-bits-source             err 'cos.approx.f32 %f, %bh;'
+probe cos-constant                       ok  'cos.approx.f32 %f, 2.0;'
+probe cos-negative-constant              ok  'cos.approx.ftz.f32 %f, -2.0;'
+probe cos-hex-constant                   ok  'cos.approx.f32 %f, 0f40000000;'
+probe cos-double-constant                ok  'cos.approx.f32 %f, 0d4000000000000000;'
+probe cos-integer-constant               err 'cos.approx.f32 %f, 2;'
+probe cos-hex-integer-constant           err 'cos.approx.f32 %f, 0x40000000;'
+probe cos-component-source               ok  'cos.approx.f32 %f, %vf.x;'
+probe cos-component-destination          ok  'cos.approx.f32 %vf.y, %f;'
+probe cos-component-destination-v4       ok  'cos.approx.ftz.f32 %vf.w, %f;'
+probe cos-bits-component-destination     ok  'cos.approx.f32 %vb.y, %br;'
+probe cos-components                     ok  'cos.approx.f32 %vf.x, %vf.y;'
+# DEVICE: D1. Under a guard that does not hold the device writes the first component into the second (`scripts/probes/cos.py`).
+probe cos-component-destination-guard    ok  '@%p cos.approx.f32 %vf.y, %f;'
+# DEVICE: D1. The first component keeps its value on the device, and is refused with the others (`Sem.guardSafe`).
+probe cos-component-destination-guard-first ok '@!%p cos.approx.ftz.f32 %vf.x, %f;'
+probe cos-vector                         err 'cos.approx.f32 %f, %vf;'
+probe cos-bucket                         err 'cos.approx.f32 _, %f;'
+probe cos-special-register               err 'cos.approx.f32 %f, %laneid;'
+probe cos-special-bits-register          err 'cos.approx.f32 %f, %envreg0;'
+probe cos-one-operand                    err 'cos.approx.f32 %f;'
+probe cos-three-operands                 err 'cos.approx.f32 %f, %f, %f;'
+probe cos-address-operand                err 'cos.approx.f32 %f, [g];'
+probe cos-variable                       err 'cos.approx.f32 %f, g;'
+probe cos-variable-offset                err 'cos.approx.f32 %f, g+4;'
+probe cos-not-predicate                  err 'cos.approx.f32 %f, !%p;'
+# STRICTER: the name of a device function as a source; the spec has it in `call` and `mov` (6.4.4)
+probe cos-function                       ok  'cos.approx.f32 %f, inc;'
+# STRICTER: the name of the kernel
+probe cos-kernel                         ok  'cos.approx.ftz.f32 %f, k;'
+# STRICTER: `.pred` as a modifier, which the syntax does not have
+probe cos-pred-modifier                  ok  'cos.approx.pred.f32 %f, %f;'
+# STRICTER
+probe cos-pred-after-type                ok  'cos.approx.f32.pred %f, %f;'
+probe cos-guard                          ok  '@%p cos.approx.f32 %f, %f;'
+probe cos-negated-guard                  ok  '@!%p cos.approx.ftz.f32 %f, %f;'
+# NEWER: `.2pi` is from PTX 9.5; the ptxas of CUDA 13.2 does not parse it ("Parsing error near 'pi'"); the decoder follows the spec
+probe cos-2pi                            err 'cos.approx.2pi.ftz.f32 %f, %f;'
+probe cos-2pi-no-ftz                     err 'cos.approx.2pi.f32 %f, %f;'
+probe cos-ftz-2pi                        err 'cos.approx.ftz.2pi.f32 %f, %f;'
+probe cos-2pi-first                      err 'cos.2pi.approx.ftz.f32 %f, %f;'
+probe cos-2pi-twice                      err 'cos.approx.2pi.2pi.ftz.f32 %f, %f;'
+probe cos-2pi-no-approx                  err 'cos.2pi.ftz.f32 %f, %f;'
+probe cos-2pi-f64                        err 'cos.approx.2pi.ftz.f64 %fd, %fd;'
+probe cos-f16                            err 'cos.approx.f16 %fh, %fh;'
+probe cos-ftz-f16                        err 'cos.approx.ftz.f16 %fh, %fh;'
+probe cos-bf16                           err 'cos.approx.bf16 %bh, %bh;'
+probe cos-f16x2                          err 'cos.approx.f16x2 %hx, %hx;'
+
+## lg2 (9.7.3.20); examples in Tests/Instructions/Lg2.lean
+
+probe lg2-approx                         ok  'lg2.approx.f32 %f, %f;'
+probe lg2-approx-ftz                     ok  'lg2.approx.ftz.f32 %f, %f;'
+# STRICTER: the syntax of the section has the modifiers in the order `.approx`, `.ftz`, the type
+probe lg2-ftz-first                      ok  'lg2.ftz.approx.f32 %f, %f;'
+# STRICTER
+probe lg2-type-first                     ok  'lg2.f32.approx %f, %f;'
+# STRICTER
+probe lg2-ftz-after-type                 ok  'lg2.approx.f32.ftz %f, %f;'
+# STRICTER
+probe lg2-reversed                       ok  'lg2.f32.ftz.approx %f, %f;'
+# STRICTER: the syntax of the section has `.approx` once
+probe lg2-approx-twice                   ok  'lg2.approx.approx.f32 %f, %f;'
+# STRICTER
+probe lg2-approx-ftz-approx              ok  'lg2.approx.ftz.approx.f32 %f, %f;'
+probe lg2-ftz-twice                      err 'lg2.approx.ftz.ftz.f32 %f, %f;'
+probe lg2-no-approx                      err 'lg2.f32 %f, %f;'
+probe lg2-ftz-no-approx                  err 'lg2.ftz.f32 %f, %f;'
+probe lg2-rn                             err 'lg2.rn.f32 %f, %f;'
+probe lg2-approx-rn                      err 'lg2.approx.rn.f32 %f, %f;'
+probe lg2-sat                            err 'lg2.approx.sat.f32 %f, %f;'
+probe lg2-relu                           err 'lg2.approx.relu.f32 %f, %f;'
+probe lg2-full                           err 'lg2.full.f32 %f, %f;'
+probe lg2-cc                             err 'lg2.approx.cc.f32 %f, %f;'
+probe lg2-satfinite                      err 'lg2.approx.satfinite.f32 %f, %f;'
+probe lg2-f64                            err 'lg2.approx.f64 %fd, %fd;'
+probe lg2-ftz-f64                        err 'lg2.approx.ftz.f64 %fd, %fd;'
+probe lg2-f32x2                          err 'lg2.approx.f32x2 %bd, %bd;'
+probe lg2-integer-type                   err 'lg2.approx.u32 %r, %r;'
+probe lg2-bits-type                      err 'lg2.approx.b32 %br, %br;'
+probe lg2-type-twice                     err 'lg2.approx.f32.f32 %f, %f;'
+probe lg2-single-and-half                err 'lg2.approx.f32.f16 %f, %f;'
+probe lg2-f16                            err 'lg2.approx.f16 %fh, %fh;'
+probe lg2-f16x2                          err 'lg2.approx.f16x2 %hx, %hx;'
+probe lg2-bf16                           err 'lg2.approx.ftz.bf16 %bh, %bh;'
+probe lg2-bf16x2                         err 'lg2.approx.ftz.bf16x2 %br, %br;'
+probe lg2-bits-registers                 ok  'lg2.approx.f32 %br, %br;'
+probe lg2-bits-source                    ok  'lg2.approx.ftz.f32 %f, %br;'
+probe lg2-integer-destination            err 'lg2.approx.f32 %r, %f;'
+probe lg2-integer-source                 err 'lg2.approx.f32 %f, %r;'
+probe lg2-signed-source                  err 'lg2.approx.f32 %f, %s;'
+probe lg2-double-source                  err 'lg2.approx.f32 %f, %fd;'
+probe lg2-double-destination             err 'lg2.approx.f32 %fd, %f;'
+probe lg2-wide-bits-destination          err 'lg2.approx.f32 %bd, %f;'
+probe lg2-narrow-bits-source             err 'lg2.approx.f32 %f, %bh;'
+probe lg2-constant                       ok  'lg2.approx.f32 %f, 2.0;'
+probe lg2-negative-constant              ok  'lg2.approx.ftz.f32 %f, -2.0;'
+probe lg2-hex-constant                   ok  'lg2.approx.f32 %f, 0f40000000;'
+probe lg2-double-constant                ok  'lg2.approx.f32 %f, 0d4000000000000000;'
+probe lg2-integer-constant               err 'lg2.approx.f32 %f, 2;'
+probe lg2-hex-integer-constant           err 'lg2.approx.f32 %f, 0x40000000;'
+probe lg2-component-source               ok  'lg2.approx.f32 %f, %vf.x;'
+probe lg2-component-destination          ok  'lg2.approx.f32 %vf.y, %f;'
+probe lg2-component-destination-v4       ok  'lg2.approx.ftz.f32 %vf.w, %f;'
+probe lg2-bits-component-destination     ok  'lg2.approx.f32 %vb.y, %br;'
+probe lg2-components                     ok  'lg2.approx.f32 %vf.x, %vf.y;'
+# DEVICE: D1. Under a guard that does not hold the device writes the first component into the second (`scripts/probes/lg2.py`).
+probe lg2-component-destination-guard    ok  '@%p lg2.approx.f32 %vf.y, %f;'
+# DEVICE: D1. The first component keeps its value on the device, and is refused with the others (`Sem.guardSafe`).
+probe lg2-component-destination-guard-first ok '@!%p lg2.approx.ftz.f32 %vf.x, %f;'
+probe lg2-vector                         err 'lg2.approx.f32 %f, %vf;'
+probe lg2-bucket                         err 'lg2.approx.f32 _, %f;'
+probe lg2-special-register               err 'lg2.approx.f32 %f, %laneid;'
+probe lg2-special-bits-register          err 'lg2.approx.f32 %f, %envreg0;'
+probe lg2-one-operand                    err 'lg2.approx.f32 %f;'
+probe lg2-three-operands                 err 'lg2.approx.f32 %f, %f, %f;'
+probe lg2-address-operand                err 'lg2.approx.f32 %f, [g];'
+probe lg2-variable                       err 'lg2.approx.f32 %f, g;'
+probe lg2-variable-offset                err 'lg2.approx.f32 %f, g+4;'
+probe lg2-not-predicate                  err 'lg2.approx.f32 %f, !%p;'
+# STRICTER: the name of a device function as a source; the spec has it in `call` and `mov` (6.4.4)
+probe lg2-function                       ok  'lg2.approx.f32 %f, inc;'
+# STRICTER: the name of the kernel
+probe lg2-kernel                         ok  'lg2.approx.ftz.f32 %f, k;'
+# STRICTER: `.pred` as a modifier, which the syntax does not have
+probe lg2-pred-modifier                  ok  'lg2.approx.pred.f32 %f, %f;'
+# STRICTER
+probe lg2-pred-after-type                ok  'lg2.approx.f32.pred %f, %f;'
+probe lg2-guard                          ok  '@%p lg2.approx.f32 %f, %f;'
+probe lg2-negated-guard                  ok  '@!%p lg2.approx.ftz.f32 %f, %f;'
+
 ## ex2 (9.7.3.21); examples in Tests/Instructions/Ex2.lean
 
 probe ex2-approx                         ok  'ex2.approx.f32 %f, %f;'
@@ -3707,18 +4208,14 @@ probe mov-u32-v-x-k ok 'mov.u32 %v.x, k;'
 probe mov-u8-b-k err 'mov.u8 %b, k;'
 # STRICTER
 probe mov-b128-q-k ok 'mov.b128 %q, k;'
-# PART: valid with 32-bit addressing, which the target of the probe does not have
+# COARSE: ptxas rejects it ("Program uses 32-bit address ... conflicting with .address_size 64"); the decoder cannot tell g from g+0, which ptxas takes (mov-u32-r-g-plus-0), and says not defined of both
 probe mov-u32-r-g err 'mov.u32 %r, g;'
 probe mov-f32-f-g err 'mov.f32 %f, g;'
-# PART
 probe mov-u64-d-l ok 'mov.u64 %d, l;'
-# COARSE: a `.param` variable that is not a parameter
+# a `.param` variable declared in the body: the rules around calls make the module invalid
 probe mov-u64-d-pa err 'mov.u64 %d, pa;'
-# PART
 probe mov-u64-d-s ok 'mov.u64 %d, s;'
-# PART
 probe mov-u64-d-c ok 'mov.u64 %d, c;'
-# PART
 probe mov-u64-d-pbuf ok 'mov.u64 %d, pbuf;'
 probe mov-pred-p-g err 'mov.pred %p, g;'
 # PART
@@ -3817,9 +4314,7 @@ probe mov-b64-list-r-r2-k ok 'mov.b64 {%r, %r2}, k;'
 probe mov-b64-d-list-k-k err 'mov.b64 %d, {k, k};'
 probe mov-b64-d-list-not-p-not-p err 'mov.b64 %d, {!%p, !%p};'
 probe mov-f64-fd-g err 'mov.f64 %fd, g;'
-# PART
 probe mov-b64-bd-g ok 'mov.b64 %bd, g;'
-# PART
 probe mov-s64-d-g ok 'mov.s64 %d, g;'
 # PART: valid with 32-bit addressing, which the target of the probe does not have
 probe mov-b32-br-g err 'mov.b32 %br, g;'
@@ -3831,25 +4326,18 @@ probe mov-b16-bh-g ok 'mov.b16 %bh, g;'
 probe mov-u64-d-g-at-5 ok 'mov.u64 %d, g[5];'
 # PART
 probe mov-u64-d-g-at-100 ok 'mov.u64 %d, g[100];'
-# PART: valid with 32-bit addressing, which the target of the probe does not have
 probe mov-u32-r-g-at-5 err 'mov.u32 %r, g[5];'
-# COARSE: a `.param` variable that is not a parameter
+# a `.param` variable declared in the body: the rules around calls make the module invalid
 probe mov-u64-d-pf err 'mov.u64 %d, pf;'
-# COARSE: a `.param` variable that is not a parameter
+# a `.param` variable declared in the body: the rules around calls make the module invalid
 probe mov-u64-d-big err 'mov.u64 %d, big;'
-# PART
 probe mov-u64-d-n ok 'mov.u64 %d, n;'
-# PART
 probe mov-u64-d-l-plus-4 ok 'mov.u64 %d, l+4;'
-# PART
 probe mov-u64-d-g-plus-100 ok 'mov.u64 %d, g+100;'
-# PART
 probe mov-u64-d-s-plus-4 ok 'mov.u64 %d, s+4;'
-# PART
 probe mov-u64-bd-g ok 'mov.u64 %bd, g;'
 probe mov-u64-fd-g err 'mov.u64 %fd, g;'
 probe mov-u64-r-g err 'mov.u64 %r, g;'
-# PART
 probe if-p-mov-u64-d-g ok '@%p mov.u64 %d, g;'
 # STRICTER
 probe mov-b128-q-g ok 'mov.b128 %q, g;'
@@ -3876,7 +4364,6 @@ probe ld-global-u32-bucket-at-5 err 'ld.global.u32 _, [5];'
 probe ld-global-u32-f-at-5 err 'ld.global.u32 %f, [5];'
 probe ld-global-f32-r-at-5 err 'ld.global.f32 %r, [5];'
 probe ld-global-u32-h-at-5 err 'ld.global.u32 %h, [5];'
-# PART: valid with 32-bit addressing, which the target of the probe does not have
 probe ld-global-u32-r-at-r err 'ld.global.u32 %r, [%r];'
 probe ld-global-u32-p-at-r err 'ld.global.u32 %p, [%r];'
 probe ld-global-u32-h-at-r-plus-4 err 'ld.global.u32 %h, [%r+4];'
@@ -3906,7 +4393,7 @@ probe ld-param-entry-u64-d-pbuf-at-0 err 'ld.param::entry.u64 %d, pbuf[0];'
 probe ld-global-u32-r-at-f err 'ld.global.u32 %r, [%f];'
 probe ld-global-u32-r-at-p err 'ld.global.u32 %r, [%p];'
 probe ld-global-u32-r-at-v-x err 'ld.global.u32 %r, [%v.x];'
-# PART
+# DEVICE: D31, an address register of 16 or 8 bits
 probe ld-global-u32-r-at-bh ok 'ld.global.u32 %r, [%bh];'
 probe ld-global-u32-r-at-q err 'ld.global.u32 %r, [%q];'
 probe ld-global-u32-r-at-minus4 err 'ld.global.u32 %r, [-4];'
@@ -3943,12 +4430,12 @@ probe ld-global-L2-cache-hint-u32-p-at-g-d err 'ld.global.L2::cache_hint.u32 %p,
 # PART
 probe ld-global-L2-cache-hint-v2-u32-list-r-r2-at-g-d ok 'ld.global.L2::cache_hint.v2.u32 {%r, %r2}, [g], %d;'
 probe ld-global-L2-cache-hint-v2-u32-list-r-p-at-g-d err 'ld.global.L2::cache_hint.v2.u32 {%r, %p}, [g], %d;'
-# PART
+# STRICTER: not in the order of the syntax lines
 probe ld-global-L2-cache-hint-L1-evict-last-u32-r-at-g-d ok 'ld.global.L2::cache_hint.L1::evict_last.u32 %r, [g], %d;'
 probe ld-global-L2-cache-hint-L2-evict-last-u32-r-at-g-d err 'ld.global.L2::cache_hint.L2::evict_last.u32 %r, [g], %d;'
 # PART
 probe ld-global-L2-cache-hint-L2-64B-u32-r-at-g-d ok 'ld.global.L2::cache_hint.L2::64B.u32 %r, [g], %d;'
-# PART
+# STRICTER: not in the order of the syntax lines
 probe ld-global-L2-cache-hint-ca-u32-r-at-g-d ok 'ld.global.L2::cache_hint.ca.u32 %r, [g], %d;'
 # PART
 probe ld-relaxed-gpu-global-L2-cache-hint-u32-r-at-g-d ok 'ld.relaxed.gpu.global.L2::cache_hint.u32 %r, [g], %d;'
@@ -4021,7 +4508,7 @@ probe ld-const-ca-u32-r-at-c ok 'ld.const.ca.u32 %r, [c];'
 probe ld-ca-u32-r-at-g ok 'ld.ca.u32 %r, [g];'
 # PART
 probe ld-weak-global-ca-u32-r-at-g ok 'ld.weak.global.ca.u32 %r, [g];'
-# PART
+# STRICTER: not in the order of the syntax lines
 probe ld-global-nc-ca-u32-r-at-g ok 'ld.global.nc.ca.u32 %r, [g];'
 probe ld-global-nc-lu-u32-r-at-g err 'ld.global.nc.lu.u32 %r, [g];'
 # PART
@@ -4036,7 +4523,9 @@ probe ld-weak-global-nc-u32-r-at-g err 'ld.weak.global.nc.u32 %r, [g];'
 probe ld-volatile-global-nc-u32-r-at-g err 'ld.volatile.global.nc.u32 %r, [g];'
 probe ld-relaxed-gpu-global-nc-u32-r-at-g err 'ld.relaxed.gpu.global.nc.u32 %r, [g];'
 probe ld-nc-u32-r-at-g err 'ld.nc.u32 %r, [g];'
+# PART: `.proxy::readonly` is PTX 9.4, which this ptxas does not know
 probe ld-global-u32-proxy-readonly-r-at-g err 'ld.global.u32.proxy::readonly %r, [g];'
+# PART: `.proxy::readonly` is PTX 9.4, which this ptxas does not know
 probe ld-u32-proxy-readonly-r-at-g err 'ld.u32.proxy::readonly %r, [g];'
 probe ld-shared-u32-proxy-readonly-r-at-s err 'ld.shared.u32.proxy::readonly %r, [s];'
 # PART
@@ -4048,11 +4537,11 @@ probe ld-acquire-gpu-global-L2-cache-hint-u32-r-at-g-d ok 'ld.acquire.gpu.global
 probe ld-mmio-relaxed-sys-global-L2-cache-hint-u32-r-at-g-d err 'ld.mmio.relaxed.sys.global.L2::cache_hint.u32 %r, [g], %d;'
 probe ld-const-L2-cache-hint-u32-r-at-c-d err 'ld.const.L2::cache_hint.u32 %r, [c], %d;'
 probe ld-param-L2-cache-hint-u32-r-at-pa-d err 'ld.param.L2::cache_hint.u32 %r, [pa], %d;'
-# PART
+# STRICTER: a constant address is unsigned, 32 bits (6.4.1)
 probe ld-local-u32-r-at-minus4 ok 'ld.local.u32 %r, [-4];'
 # PART
 probe ld-local-u32-r-at-4294967295 ok 'ld.local.u32 %r, [4294967295];'
-# PART
+# STRICTER: a constant address is unsigned, 32 bits (6.4.1)
 probe ld-local-u32-r-at-4294967296 ok 'ld.local.u32 %r, [4294967296];'
 probe ld-local-u32-r-at-1-5 err 'ld.local.u32 %r, [1.5];'
 probe ld-local-u32-p-at-5 err 'ld.local.u32 %p, [5];'
@@ -4066,11 +4555,10 @@ probe ld-global-u32-r-g-at-minus1 ok 'ld.global.u32 %r, g[-1];'
 probe ld-global-u32-r-g-at-1-5 err 'ld.global.u32 %r, g[1.5];'
 probe ld-global-u32-r-k-at-1 err 'ld.global.u32 %r, k[1];'
 probe ld-global-u32-r-at-q-plus-4 err 'ld.global.u32 %r, [%q+4];'
-# PART
+# DEVICE: D31, an address register of 16 or 8 bits
 probe ld-global-u32-r-at-h-plus-4 ok 'ld.global.u32 %r, [%h+4];'
-# PART: valid with 32-bit addressing, which the target of the probe does not have
 probe ld-global-u32-r-at-s err 'ld.global.u32 %r, [%s];'
-# PART
+# DEVICE: D31, an address register of 16 or 8 bits
 probe ld-global-u32-r-at-b ok 'ld.global.u32 %r, [%b];'
 probe ld-param-entry-u64-d-at-pbuf-plus-4 ok 'ld.param::entry.u64 %d, [pbuf+4];'
 probe ld-param-entry-u32-r-at-pa err 'ld.param::entry.u32 %r, [pa];'
@@ -4092,7 +4580,6 @@ probe st-param-entry-u32-at-5-r err 'st.param::entry.u32 [5], %r;'
 probe st-global-u32-g-at-4-r ok 'st.global.u32 g[4], %r;'
 probe st-global-u32-g-at-4-p err 'st.global.u32 g[4], %p;'
 probe st-shared-u32-g-at-4-r err 'st.shared.u32 g[4], %r;'
-# PART: valid with 32-bit addressing, which the target of the probe does not have
 probe st-global-u32-at-r-r err 'st.global.u32 [%r], %r;'
 probe st-global-u32-at-r-fd err 'st.global.u32 [%r], %fd;'
 probe st-global-u32-at-r-h err 'st.global.u32 [%r], %h;'
@@ -4104,7 +4591,7 @@ probe st-param-u32-pa-at-0-r err 'st.param.u32 pa[0], %r;'
 probe st-param-u32-at-pa-d ok 'st.param.u32 [pa], %d;'
 probe st-global-v2-u32-at-5-list-r-r2 err 'st.global.v2.u32 [5], {%r, %r2};'
 probe st-global-v2-u32-at-5-list-r-p err 'st.global.v2.u32 [5], {%r, %p};'
-# PART
+# STRICTER: "Operand b must be in the .reg state space"; a special register is in .sreg
 probe st-global-v2-u32-g-at-4-list-r-laneid ok 'st.global.v2.u32 g[4], {%r, %laneid};'
 probe st-global-v2-u32-at-r-list-r-f err 'st.global.v2.u32 [%r], {%r, %f};'
 # PART
@@ -4115,7 +4602,7 @@ probe st-global-L2-cache-hint-u32-at-g-p-d err 'st.global.L2::cache_hint.u32 [g]
 # PART
 probe st-global-L2-cache-hint-v2-u32-at-g-list-r-r2-d ok 'st.global.L2::cache_hint.v2.u32 [g], {%r, %r2}, %d;'
 probe st-shared-L2-cache-hint-u32-at-s-r-d err 'st.shared.L2::cache_hint.u32 [s], %r, %d;'
-# PART
+# STRICTER: not in the order of the syntax lines
 probe st-global-L2-cache-hint-L1-evict-last-u32-at-g-r-d ok 'st.global.L2::cache_hint.L1::evict_last.u32 [g], %r, %d;'
 # PART
 probe st-global-L1-evict-last-u32-at-g-r ok 'st.global.L1::evict_last.u32 [g], %r;'
@@ -4165,7 +4652,7 @@ probe st-global-L2-cache-hint-u32-at-g-r-fd err 'st.global.L2::cache_hint.u32 [g
 probe st-local-u32-at-5-r ok 'st.local.u32 [5], %r;'
 probe st-local-u32-at-5-p err 'st.local.u32 [5], %p;'
 probe st-global-u32-at-q-r err 'st.global.u32 [%q], %r;'
-# PART
+# DEVICE: D31, an address register of 16 or 8 bits
 probe st-global-u32-at-h-r ok 'st.global.u32 [%h], %r;'
 
 ## atom (9.7.15.5): `.add` on global memory with an integer type; examples in Tests/Instructions/Atom.lean
@@ -4292,6 +4779,172 @@ probe atom-address-u16                         ok  'atom.global.add.u32 %r, [%h]
 probe atom-address-bits                        ok  'atom.global.add.u32 %r, [%bd], %r2;'
 probe atom-address-float                       err 'atom.global.add.u32 %r, [%fd], %r2;'
 probe atom-address-negative-offset             ok  'atom.global.add.u32 %r, [%d+-4], %r2;'
+
+## cvta (9.7.10.23); examples in Tests/Instructions/Cvta.lean
+
+probe cvta-global                              ok  'cvta.global.u64 %d, %d;'
+probe cvta-const                               ok  'cvta.const.u64 %d, %d;'
+probe cvta-local                               ok  'cvta.local.u64 %d, %d;'
+probe cvta-shared                              ok  'cvta.shared.u64 %d, %d;'
+probe cvta-shared-cta                          ok  'cvta.shared::cta.u64 %d, %d;'
+probe cvta-shared-cluster                      ok  'cvta.shared::cluster.u64 %d, %d;'
+probe cvta-param                               ok  'cvta.param.u64 %d, %d;'
+probe cvta-param-entry                         ok  'cvta.param::entry.u64 %d, %d;'
+probe cvta-to-global                           ok  'cvta.to.global.u64 %d, %d;'
+probe cvta-to-const                            ok  'cvta.to.const.u64 %d, %d;'
+probe cvta-to-local                            ok  'cvta.to.local.u64 %d, %d;'
+probe cvta-to-shared                           ok  'cvta.to.shared.u64 %d, %d;'
+probe cvta-to-shared-cta                       ok  'cvta.to.shared::cta.u64 %d, %d;'
+probe cvta-to-shared-cluster                   ok  'cvta.to.shared::cluster.u64 %d, %d;'
+probe cvta-to-param                            ok  'cvta.to.param.u64 %d, %d;'
+probe cvta-to-param-entry                      ok  'cvta.to.param::entry.u64 %d, %d;'
+# `.u32` with `.address_size 64`: ptxas takes it as 32-bit addressing, which it does not
+# compile ("32-Bit ABI ... is not supported on sm_90 or higher architectures"); invalid
+probe cvta-global-u32                          err 'cvta.global.u32 %r, %r2;'
+probe cvta-to-shared-u32                       err 'cvta.to.shared.u32 %r, %r2;'
+probe cvta-shared-u32-variable                 err 'cvta.shared.u32 %r, s;'
+probe cvta-u32-wide-source                     err 'cvta.to.shared.u32 %r, %d;'
+probe cvta-u64-narrow-source                   err 'cvta.shared.u64 %d, %r;'
+# the examples of the section with `.u64`, `cvta.param.u64 ptr,pvar;` and
+# `cvta.to.param::entry.u64 epptr, ptr;`
+probe cvta-example-param                       ok  'cvta.param.u64 %d, pbuf;'
+probe cvta-example-to-param-entry              ok  'cvta.to.param::entry.u64 %d, %d;'
+# the other examples of the section, with `.u32`: invalid with `.address_size 64`, as above
+probe cvta-example-const-u32                   err 'cvta.const.u32 %r, c;'
+probe cvta-example-shared-cta-u32              err 'cvta.shared::cta.u32 %r, s+4;'
+
+## cvta: variables
+
+probe cvta-global-variable                     ok  'cvta.global.u64 %d, g;'
+probe cvta-global-variable-offset              ok  'cvta.global.u64 %d, g+8;'
+probe cvta-const-variable                      ok  'cvta.const.u64 %d, c;'
+probe cvta-const-variable-offset               ok  'cvta.const.u64 %d, c+8;'
+probe cvta-local-variable                      ok  'cvta.local.u64 %d, l;'
+probe cvta-local-variable-negative             ok  'cvta.local.u64 %d, l+-8;'
+probe cvta-local-variable-past                 ok  'cvta.local.u64 %d, l+64;'
+probe cvta-shared-variable                     ok  'cvta.shared.u64 %d, s;'
+probe cvta-shared-variable-offset              ok  'cvta.shared.u64 %d, s+4;'
+probe cvta-shared-cta-variable                 ok  'cvta.shared::cta.u64 %d, s+4;'
+probe cvta-shared-cluster-variable             ok  'cvta.shared::cluster.u64 %d, s;'
+probe cvta-param-variable                      ok  'cvta.param.u64 %d, n;'
+probe cvta-param-variable-offset               ok  'cvta.param.u64 %d, pbuf+4;'
+probe cvta-param-entry-variable                ok  'cvta.param::entry.u64 %d, pbuf;'
+# a `.param` variable the kernel declares in its body: the rules around calls refuse it
+# outside a call
+probe cvta-param-body-variable                 err 'cvta.param.u64 %d, pa;'
+# a parameter of a device function: the program says undefined
+probem cvta-param-function-parameter           ok  '.func fp (.param .u64 a) { .reg .u64 %e; cvta.param.u64 %e, a; ret; }' ''
+probe cvta-variable-of-global                  err 'cvta.shared.u64 %d, g;'
+probe cvta-variable-of-shared                  err 'cvta.global.u64 %d, s;'
+probe cvta-variable-of-local                   err 'cvta.const.u64 %d, l;'
+probe cvta-variable-of-const                   err 'cvta.local.u64 %d, c;'
+probe cvta-variable-of-param                   err 'cvta.global.u64 %d, pbuf;'
+probe cvta-to-variable                         err 'cvta.to.global.u64 %d, g;'
+probe cvta-to-shared-variable                  err 'cvta.to.shared.u64 %d, s;'
+# STRICTER: ptxas takes a name with an offset as the source of `cvta.to`, also of another
+# space; the syntax has a register
+probe cvta-to-variable-offset                  ok  'cvta.to.global.u64 %d, s+4;'
+# STRICTER: the same with the name of a function
+probe cvta-to-function                         ok  'cvta.to.global.u64 %d, inc;'
+probe cvta-function                            err 'cvta.global.u64 %d, inc;'
+probe cvta-kernel                              err 'cvta.global.u64 %d, k;'
+probe cvta-offset-negative                     ok  'cvta.shared.u64 %d, s+-4;'
+probe cvta-offset-largest                      ok  'cvta.shared.u64 %d, s+2147483647;'
+# An offset outside the signed 32-bit range: the limit of 6.4.1 is that of an address in
+# brackets; the section has "a variable ... with an optional offset"
+probe cvta-offset-2-31                         ok  'cvta.shared.u64 %d, s+2147483648;'
+probe cvta-offset-2-32                         ok  'cvta.global.u64 %d, g+4294967296;'
+probe cvta-offset-minus-2-32                   ok  'cvta.global.u64 %d, g+-4294967296;'
+
+## cvta: rules of the module (Cvta.moduleError, applied by Instructions.checkModule)
+
+# A kernel parameter `.ptr.const` forbids `cvta.const` and `cvta.to.const` in the whole module
+probem cvta-ptr-const                          err '.const .u32 cv; .visible .entry k0(.param .u64 .ptr.const .align 4 buf) { ret; }' 'cvta.const.u64 %d, cv;'
+probem cvta-ptr-const-register                 err '.visible .entry k0(.param .u64 .ptr.const .align 4 buf) { ret; }' 'cvta.const.u64 %d, %d;'
+probem cvta-to-ptr-const                       err '.visible .entry k0(.param .u64 .ptr.const .align 4 buf) { ret; }' 'cvta.to.const.u64 %d, %d;'
+probem cvta-ptr-const-later                    err '' 'cvta.const.u64 %d, %d; } .visible .entry k0(.param .u64 .ptr.const .align 4 buf) {'
+probem cvta-ptr-const-global                   ok  '.visible .entry k0(.param .u64 .ptr.const .align 4 buf) { ret; }' 'cvta.global.u64 %d, %d;'
+probem cvta-ptr-const-local                    ok  '.visible .entry k0(.param .u64 .ptr.const .align 4 buf) { ret; }' 'cvta.to.local.u64 %d, %d;'
+probem cvta-ptr-global-const                   ok  '.visible .entry k0(.param .u64 .ptr.global .align 4 buf) { ret; }' 'cvta.const.u64 %d, %d;'
+probem cvta-ptr-generic-const                  ok  '.visible .entry k0(.param .u64 .ptr .align 4 buf) { ret; }' 'cvta.const.u64 %d, %d;'
+# STRICTER: a variable of an opaque type, whose uses 5.3 limits to the texture, surface and
+# query instructions and `mov`
+probem cvta-texref                             ok  '.global .texref tex_a;' 'cvta.global.u64 %d, tex_a;'
+# STRICTER: the same with an offset
+probem cvta-texref-offset                      ok  '.global .texref tex_a;' 'cvta.global.u64 %d, tex_a+8;'
+# STRICTER: the same with a `.surfref`
+probem cvta-surfref                            ok  '.global .surfref surf_a;' 'cvta.global.u64 %d, surf_a;'
+# STRICTER: the same with an offset
+probem cvta-surfref-offset                     ok  '.global .surfref surf_a;' 'cvta.global.u64 %d, surf_a+8;'
+# STRICTER: the same with a `.samplerref`, which needs texmode_independent
+TEXMODE=texmode_independent probem cvta-samplerref ok '.global .samplerref smp_a;' 'cvta.global.u64 %d, smp_a;'
+# STRICTER: the same with an offset
+TEXMODE=texmode_independent probem cvta-samplerref-offset ok '.global .samplerref smp_a;' 'cvta.global.u64 %d, smp_a+8;'
+# STRICTER: a `.samplerref` kernel parameter as the source of `cvta.param`
+TEXMODE=texmode_independent probem cvta-param-samplerref ok '.visible .entry k0(.param .samplerref smp) { .reg .u64 %e; cvta.param.u64 %e, smp; ret; }' ''
+
+## cvta: operands
+
+probe cvta-bits-registers                      ok  'cvta.global.u64 %bd, %bd;'
+probe cvta-to-bits-registers                   ok  'cvta.to.shared.u64 %bd, %d;'
+probe cvta-component-destination               ok  'cvta.global.u64 %vd.x, %d;'
+probe cvta-component-source                    ok  'cvta.to.global.u64 %d, %vd.y;'
+probe cvta-guard                               ok  '@%p cvta.to.global.u64 %d, %d;'
+probe cvta-guard-negated                       ok  '@!%p cvta.shared.u64 %d, s;'
+probe cvta-guard-component-source              ok  '@%p cvta.global.u64 %d, %vd.x;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/cvta.py`).
+probe cvta-guard-component                     ok  '@%p cvta.to.global.u64 %vd.y, %d;'
+# DEVICE: D1. The first component is refused with the others (`Sem.guardSafe`).
+probe cvta-guard-first-component               ok  '@%p cvta.global.u64 %vd.x, %d;'
+probe cvta-float-register                      err 'cvta.global.u64 %d, %fd;'
+probe cvta-narrow-destination                  err 'cvta.global.u64 %r, %d;'
+probe cvta-wide-register                       err 'cvta.global.u64 %d, %q;'
+probe cvta-vector                              err 'cvta.global.u64 %vd, %vd;'
+probe cvta-special-register                    err 'cvta.global.u64 %d, %clock64;'
+probe cvta-predicate                           err 'cvta.global.u64 %d, %p;'
+probe cvta-bucket-destination                  err 'cvta.global.u64 _, %d;'
+probe cvta-bucket-source                       err 'cvta.global.u64 %d, _;'
+probe cvta-address-operand                     err 'cvta.shared.u64 %d, [s];'
+probe cvta-three-operands                      err 'cvta.global.u64 %d, %d, %d;'
+probe cvta-one-operand                         err 'cvta.global.u64 %d;'
+# STRICTER: `a` is a register (the syntax: "source address in register a")
+probe cvta-constant                            ok  'cvta.global.u64 %d, 4096;'
+# STRICTER: the same with `.to`
+probe cvta-to-constant                         ok  'cvta.to.global.u64 %d, 4096;'
+# STRICTER: a register with an offset is no operand of the syntax
+probe cvta-register-offset                     ok  'cvta.shared.u64 %d, %d+4;'
+# STRICTER: the same with `.to`
+probe cvta-to-register-offset                  ok  'cvta.to.shared.u64 %d, %d+4;'
+# STRICTER: an array element is no operand of the syntax, which has `var` and `var+imm`
+probe cvta-array-element                       ok  'cvta.shared.u64 %d, s[2];'
+
+## cvta: modifiers
+
+probe cvta-no-space                            err 'cvta.u64 %d, %d;'
+probe cvta-to-no-space                         err 'cvta.to.u64 %d, %d;'
+probe cvta-no-size                             err 'cvta.global %d, %d;'
+# STRICTER: the syntax has the state space before the size
+probe cvta-size-first                          ok  'cvta.u64.global %d, %d;'
+# STRICTER: the same with `.to`
+probe cvta-to-size-first                       ok  'cvta.to.u64.global %d, %d;'
+probe cvta-to-after-space                      err 'cvta.global.to.u64 %d, %d;'
+probe cvta-to-twice                            err 'cvta.to.to.global.u64 %d, %d;'
+probe cvta-two-spaces                          err 'cvta.global.shared.u64 %d, %d;'
+probe cvta-space-twice                         err 'cvta.global.global.u64 %d, %d;'
+probe cvta-size-twice                          err 'cvta.global.u64.u64 %d, %d;'
+probe cvta-s64                                 err 'cvta.global.s64 %d, %d;'
+probe cvta-b64                                 err 'cvta.global.b64 %d, %d;'
+probe cvta-param-func                          err 'cvta.param::func.u64 %d, %d;'
+probe cvta-to-param-func                       err 'cvta.to.param::func.u64 %d, %d;'
+probe cvta-global-cta                          err 'cvta.global::cta.u64 %d, %d;'
+probe cvta-shared-cta-cluster                  err 'cvta.shared::cta::cluster.u64 %d, %d;'
+probe cvta-ftz                                 err 'cvta.global.ftz.u64 %d, %d;'
+probe cvta-volatile                            err 'cvta.to.global.volatile.u64 %d, %d;'
+probe cvta-vector-size                         err 'cvta.global.v2.u64 %d, %d;'
+# TARGET: `::cluster` requires `sm_90` (the decoder accepts it and names a feature)
+TARGET=sm_80 probe cvta-shared-cluster-sm80     err 'cvta.shared::cluster.u64 %d, %d;'
+TARGET=sm_90 probe cvta-shared-cluster-sm90     ok  'cvta.shared::cluster.u64 %d, %d;'
+TARGET=sm_80 probe cvta-param-sm80              ok  'cvta.param.u64 %d, %d;'
 
 ## cvt between integer types (9.7.10.24); examples in Tests/Instructions/Cvt.lean
 
@@ -4464,6 +5117,7 @@ probe cvt-rz-narrow                          err 'cvt.rzi.u16.u32 %h, %r;'
 probe cvt-ftz                                err 'cvt.ftz.u64.u32 %d, %r;'
 # STRICTER: the syntax of the spec has `.sat` once
 probe cvt-sat-twice                          ok  'cvt.sat.sat.u8.u32 %b, %r;'
+# STRICTER: the syntax has `.sat` before the types
 probe cvt-sat-after-types                    ok  'cvt.u8.u32.sat %b, %r;'
 probe cvt-sat-wide-registers                 ok  'cvt.sat.s16.u32 %r, %d;'
 probe cvt-relu                               err 'cvt.relu.u8.u32 %b, %r;'
@@ -4475,33 +5129,190 @@ probe cvt-sat-component                      ok  'cvt.sat.u8.u32 %v.x, %r;'
 probe cvt-sat-component-source               ok  'cvt.sat.u8.u32 %r, %v.x;'
 probe cvt-label                              err 'cvt.u64.u32 %d, k;'
 probe cvt-memory                             err 'cvt.u64.u32 %d, [%d];'
-# PART: a conversion from or to a floating-point type
-probe cvt-f32-s32                            ok  'cvt.rn.f32.s32 %f, %s;'
-probe cvt-f32-s32-unrounded                  err 'cvt.f32.s32 %f, %s;'
-# PART: a conversion from or to a floating-point type
-probe cvt-s32-f64                            ok  'cvt.rzi.s32.f64 %s, %fd;'
-probe cvt-s32-f64-unrounded                  err 'cvt.s32.f64 %s, %fd;'
-# PART: a conversion from or to a floating-point type
-probe cvt-f32-f32-rni                        ok  'cvt.rni.f32.f32 %f, %f;'
-# PART: a conversion from or to a floating-point type
-probe cvt-f32-f32                            ok  'cvt.f32.f32 %f, %f;'
-# PART: a conversion from or to a floating-point type
-probe cvt-f64-f32                            ok  'cvt.f64.f32 %fd, %f;'
-# PART: a conversion from or to a floating-point type
-probe cvt-f32-f64                            ok  'cvt.rn.f32.f64 %f, %fd;'
-# PART: a conversion from or to a floating-point type
-probe cvt-f16-f32                            ok  'cvt.rn.f16.f32 %fh, %f;'
-# PART: a conversion from or to a floating-point type
-probe cvt-f16x2-f32                          ok  'cvt.rn.f16x2.f32 %hx, %f, %f;'
-# PART: a conversion from or to a floating-point type
-probe cvt-bf16-f32                           ok  'cvt.rn.bf16.f32 %bh, %f;'
-# PART: a conversion from or to a floating-point type
-probe cvt-tf32-f32                           ok  'cvt.rna.tf32.f32 %br, %f;'
 probe cvt-float-three-operands               err 'cvt.rn.f32.s32 %f, %s, %s;'
 probe cvt-float-bad-type                     err 'cvt.rn.f32.b32 %f, %br;'
-# PART: a conversion from or to a floating-point type
-probe cvt-e4m3x2-f32                         ok  'cvt.rn.satfinite.e4m3x2.f32 %bh, %f, %f;'
 probe cvt-packed-one-operand                 err 'cvt.rn.f16x2.f32 %hx;'
+
+## cvt with a floating-point type (9.7.10.24, the first two lines of the syntax); examples in Tests/Instructions/Cvt.lean
+
+probe cvt-f32-s32                              ok  'cvt.rn.f32.s32 %f, %s;'
+probe cvt-f32-s32-unrounded                    err 'cvt.f32.s32 %f, %s;'
+probe cvt-s32-f64                              ok  'cvt.rzi.s32.f64 %s, %fd;'
+probe cvt-s32-f64-unrounded                    err 'cvt.s32.f64 %s, %fd;'
+probe cvt-f32-f32-rni                          ok  'cvt.rni.f32.f32 %f, %f;'
+probe cvt-f32-f32                              ok  'cvt.f32.f32 %f, %f;'
+probe cvt-f64-f32                              ok  'cvt.f64.f32 %fd, %f;'
+probe cvt-f32-f64                              ok  'cvt.rn.f32.f64 %f, %fd;'
+probe cvt-f16-f32                              ok  'cvt.rn.f16.f32 %fh, %f;'
+probe cvt-bf16-f32                             ok  'cvt.rn.bf16.f32 %bh, %f;'
+probe cvt-f32-f64-unrounded                    err 'cvt.f32.f64 %f, %fd;'
+probe cvt-f32-s32-rni                          err 'cvt.rni.f32.s32 %f, %s;'
+probe cvt-s32-f32-rn                           err 'cvt.rn.s32.f32 %s, %f;'
+probe cvt-f32-f32-rn                           err 'cvt.rn.f32.f32 %f, %f;'
+probe cvt-f64-f32-rn                           err 'cvt.rn.f64.f32 %fd, %f;'
+probe cvt-f64-f32-rni                          err 'cvt.rni.f64.f32 %fd, %f;'
+probe cvt-f16-f32-rni                          err 'cvt.rni.f16.f32 %fh, %f;'
+probe cvt-f32-rna                              err 'cvt.rna.f16.f32 %fh, %f;'
+probe cvt-f32-rs                               err 'cvt.rs.f16.f32 %fh, %f;'
+probe cvt-two-roundings                        err 'cvt.rn.rz.f32.s32 %f, %s;'
+probe cvt-f16-f16                              ok  'cvt.f16.f16 %fh, %fh;'
+probe cvt-f16-f16-rpi                          ok  'cvt.rpi.f16.f16 %fh, %fh;'
+probe cvt-u64-f16                              ok  'cvt.rmi.u64.f16 %d, %fh;'
+probe cvt-f64-u64                              ok  'cvt.rp.f64.u64 %fd, %d;'
+probe cvt-f16-u8                               ok  'cvt.rz.f16.u8 %fh, %b;'
+probe cvt-bf16-f16                             ok  'cvt.rn.bf16.f16 %bh, %fh;'
+# STRICTER: precision is lost, and the Floating Point Notes require a rounding modifier
+probe cvt-bf16-f16-unrounded                   ok  'cvt.bf16.f16 %bh, %fh;'
+# STRICTER: precision is lost, and the Floating Point Notes require a rounding modifier
+probe cvt-f16-bf16-unrounded                   ok  'cvt.f16.bf16 %fh, %bh;'
+probe cvt-bf16-f16-rni                         err 'cvt.rni.bf16.f16 %bh, %fh;'
+probe cvt-bf16-bf16-rni                        ok  'cvt.rni.bf16.bf16 %bh, %bh;'
+probe cvt-bf16-bf16                            ok  'cvt.bf16.bf16 %bh, %bh;'
+probe cvt-f32-bf16                             ok  'cvt.f32.bf16 %f, %bh;'
+# STRICTER: nothing is lost, and the Floating Point Notes make rounding illegal there
+probe cvt-f32-bf16-rounded                     ok  'cvt.rn.f32.bf16 %f, %bh;'
+# STRICTER: nothing is lost, and the Floating Point Notes make rounding illegal there
+probe cvt-f64-bf16-rounded                     ok  'cvt.rp.f64.bf16 %fd, %bh;'
+probe cvt-s16-bf16                             ok  'cvt.rzi.s16.bf16 %sh, %bh;'
+probe cvt-bf16-u32                             ok  'cvt.rn.bf16.u32 %bh, %r;'
+probe cvt-bf16-wide-destination                err 'cvt.rn.bf16.f32 %br, %f;'
+probe cvt-bf16-wide-source                     err 'cvt.f32.bf16 %f, %br;'
+probe cvt-bf16-int-wide-destination            err 'cvt.rzi.u16.bf16 %r, %bh;'
+probe cvt-bf16-int-wide-source                 err 'cvt.rn.bf16.u16 %bh, %r;'
+probe cvt-bf16-u8                              ok  'cvt.rzi.u8.bf16 %b, %bh;'
+probe cvt-bf16-u8-wide                         err 'cvt.rzi.u8.bf16 %h, %bh;'
+probe cvt-ftz-f32-s32                          ok  'cvt.rn.ftz.f32.s32 %f, %s;'
+probe cvt-ftz-s32-f32                          ok  'cvt.rzi.ftz.s32.f32 %s, %f;'
+probe cvt-ftz-f32-f32                          ok  'cvt.ftz.f32.f32 %f, %f;'
+probe cvt-ftz-f64-f32                          ok  'cvt.ftz.f64.f32 %fd, %f;'
+probe cvt-ftz-f32-f16                          ok  'cvt.ftz.f32.f16 %f, %fh;'
+probe cvt-ftz-f32-bf16                         ok  'cvt.ftz.f32.bf16 %f, %bh;'
+probe cvt-ftz-bf16-f32                         ok  'cvt.rz.ftz.bf16.f32 %bh, %f;'
+probe cvt-ftz-f16-f32                          ok  'cvt.rn.ftz.f16.f32 %fh, %f;'
+probe cvt-ftz-f16-f64                          err 'cvt.rn.ftz.f16.f64 %fh, %fd;'
+probe cvt-ftz-s32-f16                          err 'cvt.rzi.ftz.s32.f16 %s, %fh;'
+probe cvt-ftz-f64-f64                          err 'cvt.rni.ftz.f64.f64 %fd, %fd;'
+probe cvt-rm-ftz-f16-f32                       ok  'cvt.rm.ftz.f16.f32 %fh, %f;'
+probe cvt-rp-ftz-f16-f32                       ok  'cvt.rp.ftz.f16.f32 %fh, %f;'
+probe cvt-rp-ftz-sat-f16-f32                   ok  'cvt.rp.ftz.sat.f16.f32 %fh, %f;'
+probe cvt-rm-ftz-sat-f16-f32                   ok  'cvt.rm.ftz.sat.f16.f32 %fh, %f;'
+probe cvt-sat-s32-f32                          ok  'cvt.rzi.sat.s32.f32 %s, %f;'
+probe cvt-sat-s16-bf16                         err 'cvt.rzi.sat.s16.bf16 %sh, %bh;'
+probe cvt-sat-bf16-f32                         err 'cvt.rn.sat.bf16.f32 %bh, %f;'
+probe cvt-sat-f32-bf16                         err 'cvt.sat.f32.bf16 %f, %bh;'
+probe cvt-sat-f16-f32                          ok  'cvt.rn.sat.f16.f32 %fh, %f;'
+probe cvt-sat-f32-f32                          ok  'cvt.sat.f32.f32 %f, %f;'
+probe cvt-sat-f64-f64                          ok  'cvt.sat.f64.f64 %fd, %fd;'
+probe cvt-sat-f16-u8                           ok  'cvt.rn.sat.f16.u8 %fh, %b;'
+probe cvt-ftz-sat-f32-f64                      ok  'cvt.rz.ftz.sat.f32.f64 %f, %fd;'
+# STRICTER: the syntax has the rounding modifier before the types
+probe cvt-float-modifier-after-types           ok  'cvt.f32.s32.rn %f, %s;'
+# STRICTER: the syntax has the rounding modifier first
+probe cvt-float-rounding-after-ftz             ok  'cvt.ftz.rn.f32.s32 %f, %s;'
+# STRICTER: the syntax has .ftz before .sat
+probe cvt-float-ftz-after-sat                  ok  'cvt.rn.sat.ftz.f32.s32 %f, %s;'
+probe cvt-float-rounding-twice                 err 'cvt.rn.rn.f32.s32 %f, %s;'
+probe cvt-float-ftz-twice                      err 'cvt.rn.ftz.ftz.f32.s32 %f, %s;'
+# STRICTER: the syntax has .sat once
+probe cvt-float-sat-twice                      ok  'cvt.rzi.sat.sat.f16.f16 %fh, %fh;'
+# STRICTER: the syntax has no such modifier
+probe cvt-pred-modifier                        ok  'cvt.rn.pred.f32.s32 %f, %s;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1)
+probe cvt-variable-offset                      ok  'cvt.u32.u32 %r, g+4;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1)
+probe cvt-float-variable-offset                ok  'cvt.rn.f32.s32 %f, g+4;'
+# STRICTER: a function name is an operand of `call` and `mov` (6.4.4)
+probe cvt-function                             ok  'cvt.rzi.u16.bf16 %h, nop;'
+probe cvt-kernel                               err 'cvt.rn.f32.s32 %f, k;'
+# STRICTER: the name of a kernel is an operand of `mov` (6.4.4)
+probe cvt-kernel-bf16                          ok  'cvt.rzi.u16.bf16 %h, k;'
+# STRICTER: a single-precision constant keeps its 32 bits (4.5.2)
+probe cvt-single-constant-f64                  ok  'cvt.rzi.s32.f64 %s, 0f3f800000;'
+probe cvt-float-special-register               err 'cvt.rn.f32.u32 %f, %tid.x;'
+probe cvt-float-special-register-laneid        err 'cvt.rn.f64.u32 %fd, %laneid;'
+probe cvt-float-bucket                         err 'cvt.rn.f32.s32 _, %s;'
+probe cvt-float-constant                       ok  'cvt.rzi.s32.f32 %s, 0f3fc00000;'
+probe cvt-float-double-constant                ok  'cvt.rzi.s32.f32 %s, 0d3ff8000000000000;'
+probe cvt-float-decimal-constant               ok  'cvt.rn.f16.f32 %fh, 0.1;'
+probe cvt-float-integer-constant-source        err 'cvt.rzi.s32.f32 %s, 5;'
+probe cvt-integer-constant-to-float            ok  'cvt.rn.f32.u8 %f, 300;'
+probe cvt-f16-constant                         err 'cvt.f32.f16 %f, 0f00003c00;'
+probe cvt-f16-decimal-constant                 err 'cvt.f32.f16 %f, 1.0;'
+probe cvt-f16-integer-constant                 err 'cvt.f32.f16 %f, 1;'
+probe cvt-f16-double-constant                  err 'cvt.rzi.s32.f16 %s, 0d3ff0000000000000;'
+probe cvt-bf16-decimal-constant                err 'cvt.f32.bf16 %f, 1.0;'
+probe cvt-float-wide-destination               ok  'cvt.rn.f16.f32 %br, %f;'
+probe cvt-float-wider-float-destination        err 'cvt.rn.f16.f32 %f, %f;'
+probe cvt-float-wide-source                    ok  'cvt.f32.f16 %f, %br;'
+probe cvt-float-int-wide-destination           ok  'cvt.rzi.s8.f32 %r, %f;'
+probe cvt-float-int-wide-source                ok  'cvt.rn.f32.s8 %f, %s;'
+probe cvt-float-bits                           ok  'cvt.rn.f32.s32 %br, %br;'
+probe cvt-nvcc-f32-u32                         ok  'cvt.rn.f32.u32 %br, %br;'
+probe cvt-nvcc-f32-s32                         ok  'cvt.rn.f32.s32 %f, %br;'
+probe cvt-nvcc-f16-f32                         ok  'cvt.rn.f16.f32 %bh, %br;'
+probe cvt-nvcc-f32-f16                         ok  'cvt.f32.f16 %br, %bh;'
+probe cvt-nvcc-sat-f32-f32                     ok  'cvt.sat.f32.f32 %br, %br;'
+probe cvt-float-float-source-register          err 'cvt.rn.f32.s32 %f, %f;'
+probe cvt-float-component-source               ok  'cvt.f64.f32 %fd, %vf.z;'
+probe cvt-float-component-destination          ok  'cvt.rn.f32.s32 %vf.y, %s;'
+probe cvt-float-guard                          ok  '@%p cvt.rn.f32.s32 %f, %s;'
+# PART: a guarded write to a component of a vector register (D1)
+probe cvt-float-guard-component                ok  '@%p cvt.rn.f32.s32 %vf.y, %s;'
+# PART: a guarded write to a component of a vector register (D1)
+probe cvt-float-guard-first-component          ok  '@%p cvt.rzi.u32.f32 %v.x, %f;'
+# PART: `.sat` to a floating-point type with a component of a vector register as destination (D2)
+probe cvt-float-sat-component                  ok  'cvt.sat.f32.f32 %vf.w, %f;'
+probe cvt-float-to-int-sat-component           ok  'cvt.rzi.sat.u32.f32 %v.y, %f;'
+probe cvt-float-b128-destination               ok  'cvt.rn.f32.s32 %q, %s;'
+probe cvt-float-to-int-b128-destination        ok  'cvt.rzi.u64.f64 %q, %fd;'
+probe cvt-float-to-s64-b128-destination        ok  'cvt.rzi.s64.f64 %q, %fd;'
+# PART: a 128-bit register as destination of a signed integer type of less than 64 bits (D3)
+probe cvt-float-to-s32-b128-destination        ok  'cvt.rzi.s32.f32 %q, %f;'
+probe cvt-float-b128-source                    ok  'cvt.rn.f32.s32 %f, %q;'
+probe cvt-ftz-b128-source                      ok  'cvt.rzi.ftz.s32.f32 %s, %q;'
+probe cvt-ftz-b128-source-f64                  err 'cvt.ftz.f64.f32 %fd, %q;'
+probe cvt-ftz-b128-source-s64                  err 'cvt.rzi.ftz.s64.f32 %d, %q;'
+probe cvt-ftz-b128-destination-f32-f64         err 'cvt.rn.ftz.f32.f64 %q, %fd;'
+probe cvt-ftz-f32-f64-wide-destination         err 'cvt.rz.ftz.f32.f64 %bd, %fd;'
+probe cvt-ftz-f32-f64-rn-wide-destination      ok  'cvt.rn.ftz.f32.f64 %bd, %fd;'
+probe cvt-f32-f64-wide-destination             ok  'cvt.rz.f32.f64 %bd, %fd;'
+probe cvt-float-one-operand                    err 'cvt.rn.f32.s32 %f;'
+probe cvt-float-vector                         err 'cvt.rn.f32.s32 %vf, %s;'
+# PART: a form of the lines from the third on, left for a later unit
+probe cvt-relu-f16-f32                         ok  'cvt.rn.relu.f16.f32 %fh, %f;'
+# PART: a form of the lines from the third on, left for a later unit
+probe cvt-satfinite-bf16-f32                   ok  'cvt.rz.satfinite.bf16.f32 %bh, %f;'
+probe cvt-relu-f32-f64                         err 'cvt.rn.relu.f32.f64 %f, %fd;'
+probe cvt-relu-no-source                       err 'cvt.rn.relu.f16.f32 %fh;'
+probe cvt-relu-three-operands                  err 'cvt.rn.relu.f16.f32 %fh, %f, %f;'
+probe cvt-relu-unrounded                       err 'cvt.relu.f16.f32 %fh, %f;'
+probe cvt-relu-ftz                             err 'cvt.rn.ftz.relu.f16.f32 %fh, %f;'
+# STRICTER: the syntax has .relu once
+probe cvt-relu-twice                           ok  'cvt.rn.relu.relu.f16.f32 %fh, %f;'
+probe cvt-f16x2-f32-one-source                 err 'cvt.rn.f16x2.f32 %hx, %f;'
+# PART: a form of the lines from the third on, left for a later unit
+TARGET=sm_100a probe cvt-f16x2-f32-rs                         ok  'cvt.rs.f16x2.f32 %br, %f, %f, %br;'
+probe cvt-f16x2-f32-sat                        err 'cvt.rn.sat.f16x2.f32 %hx, %f, %f;'
+probe cvt-f16x2-f32-unrounded                  err 'cvt.f16x2.f32 %hx, %f, %f;'
+probe cvt-tf32-f32-two-sources                 err 'cvt.rna.tf32.f32 %br, %f, %f;'
+probe cvt-tf32-f32-unrounded                   err 'cvt.tf32.f32 %br, %f;'
+probe cvt-tf32-f16                             err 'cvt.rna.tf32.f16 %br, %fh;'
+# PART: a form of the lines from the third on, left for a later unit
+TARGET=sm_100a probe cvt-e4m3x4-f32-list                      ok  'cvt.rs.satfinite.e4m3x4.f32 %br, {%f, %f, %f, %f}, %br;'
+probe cvt-e4m3x2-f32-without-satfinite         err 'cvt.rn.e4m3x2.f32 %bh, %f, %f;'
+probe cvt-tf32-rna-relu                        err 'cvt.rna.relu.tf32.f32 %br, %f;'
+probe cvt-relu-rp                              err 'cvt.rp.relu.f16.f32 %fh, %f;'
+TARGET=sm_100a probe cvt-f16x2-f32-rs-constant-rbits          err 'cvt.rs.f16x2.f32 %br, %f, %f, 0;'
+probe cvt-f16x2-f32-satfinite-scale            err 'cvt.rn.satfinite.f16x2.f32 %hx, %f, %f, %bh;'
+probe cvt-e4m3x2-f32-scale-without-scaled      err 'cvt.rn.satfinite.e4m3x2.f32 %bh, %f, %f, %b;'
+TARGET=sm_100a probe cvt-e4m3x4-f32-no-list                   err 'cvt.rs.satfinite.e4m3x4.f32 %br, %f, %br;'
+probe cvt-satfinite-f16-f64                    err 'cvt.rn.satfinite.f16.f64 %fh, %fd;'
+# PART: a form of the lines from the third on, left for a later unit
+probe cvt-tf32-f32                             ok  'cvt.rna.tf32.f32 %br, %f;'
+# PART: a form of the lines from the third on, left for a later unit
+probe cvt-f16x2-f32                            ok  'cvt.rn.f16x2.f32 %hx, %f, %f;'
+# PART: a form of the lines from the third on, left for a later unit
+probe cvt-e4m3x2-f32                           ok  'cvt.rn.satfinite.e4m3x2.f32 %bh, %f, %f;'
 
 ## cp.async, commit_group, wait_group, wait_all (9.7.10.28.3); examples in Tests/Instructions/CpAsync.lean
 
@@ -5128,9 +5939,7 @@ probe st-cluster-register                  ok  'st.shared::cluster.u32 [%d], %r;
 # PART: a vector with `.shared::cluster`
 probe st-cluster-vector                    ok  'st.shared::cluster.v2.u32 [s], %w;'
 probe st-cluster-guard                     ok  '@%p st.shared::cluster.u32 [%d], %r;'
-# PART: an address register of 32 bits, which `ptxas` takes for shared memory
 probe ld-cluster-narrow-register           ok  'ld.shared::cluster.u32 %r, [%r2];'
-# PART: an address register of 32 bits, which `ptxas` takes for shared memory
 probe st-cluster-narrow-register           ok  'st.shared::cluster.u32 [%r2], %r;'
 
 ## activemask (9.7.15.12); examples in Tests/Instructions/Activemask.lean
@@ -8309,6 +9118,193 @@ probe bfe-guard-not-ptx                      err '@%p bfe.u32 %v.y, %f, %r, %r;'
 probe bfe-guard-constant-not-ptx             err '@%p bfe.u32 %v.y, %r, 256, %r;'
 probe bfe-u64-register-not-ptx               err 'bfe.u64 %d, %d, %r, 256;'
 
+## bfi (9.7.1.21); examples in Tests/Instructions/Bfi.lean
+
+# The types: `.type = { .b32, .b64 }`, one modifier
+probe bfi-b32                                ok  'bfi.b32 %br, %br, %br, %r, %r2;'
+probe bfi-b64                                ok  'bfi.b64 %bd, %bd, %bd, 3, 4;'
+# the example of the section, `bfi.b32 d,a,b,start,len;`
+probe bfi-example                            ok  'bfi.b32 %r, %r, %r2, %r, %r2;'
+# with `.b64` a register `c` or `d` above 255 has no meaning in the model, at run time: the device reads all of its bits (D25, `scripts/probes/bfi.py`)
+probe bfi-b64-registers                      ok  'bfi.b64 %bd, %bd, %d, %r, %r2;'
+probe bfi-b64-register-start                 ok  'bfi.b64 %d, %d, %d, %r, 8;'
+probe bfi-b64-register-length                ok  'bfi.b64 %d, %d, %d, 8, %s;'
+probe bfi-b64-zero-length                    ok  'bfi.b64 %d, %d, %d, %r, 0;'
+# with `.b64` `c` in any component is read as the section says (D26 is of `.b32`)
+probe bfi-b64-component-start                ok  'bfi.b64 %d, %d, %d, %v.z, 4;'
+# not a `.type` of the syntax: "Unexpected instruction types specified for 'bfi'"
+probe bfi-u32                                err 'bfi.u32 %r, %r, %r, %r, %r;'
+probe bfi-s32                                err 'bfi.s32 %s, %s, %s, %r, %r;'
+probe bfi-u64                                err 'bfi.u64 %d, %d, %d, %r, %r;'
+probe bfi-s64                                err 'bfi.s64 %d, %d, %d, %r, %r;'
+probe bfi-b16                                err 'bfi.b16 %bh, %bh, %bh, %r, %r;'
+probe bfi-u16                                err 'bfi.u16 %h, %h, %h, %r, %r;'
+probe bfi-b8                                 err 'bfi.b8 %b, %b, %b, %r, %r;'
+probe bfi-b128                               err 'bfi.b128 %q, %q, %q, %r, %r;'
+probe bfi-f32                                err 'bfi.f32 %f, %f, %f, %r, %r;'
+probe bfi-f64                                err 'bfi.f64 %fd, %fd, %fd, %r, %r;'
+probe bfi-pred                               err 'bfi.pred %p, %p, %p, %r, %r;'
+probe bfi-no-type                            err 'bfi %r, %r, %r, %r, %r;'
+probe bfi-type-twice                         err 'bfi.b32.b32 %r, %r, %r, %r, %r;'
+probe bfi-two-types                          err 'bfi.b32.b64 %r, %r, %r, %r, %r;'
+probe bfi-sat                                err 'bfi.sat.b32 %r, %r, %r, %r, %r;'
+probe bfi-cc                                 err 'bfi.cc.b32 %r, %r, %r, %r, %r;'
+probe bfi-vector-modifier                    err 'bfi.v2.b32 %w, %w, %w, %r, %r;'
+# `f`, `a` and `b`: a register of the size (5.2.1)
+probe bfi-unsigned-registers                 ok  'bfi.b32 %r, %r, %r, %r, %r;'
+probe bfi-signed-registers                   ok  'bfi.b32 %s, %s, %s, %r, %r;'
+probe bfi-64-registers                       ok  'bfi.b64 %d, %bd, %d, 1, 2;'
+# `.b32` and `.b64` are bit-size types: a register of any fundamental type of the size (5.2.1)
+probe bfi-float-destination                  ok  'bfi.b32 %f, %r, %r, %r, %r;'
+probe bfi-float-source                       ok  'bfi.b32 %r, %f, %r, %r, %r;'
+probe bfi-float-base                         ok  'bfi.b32 %r, %r, %f, %r, %r;'
+probe bfi-double-source                      ok  'bfi.b64 %d, %fd, %d, 1, 2;'
+probe bfi-double-base                        ok  'bfi.b64 %d, %d, %fd, 1, 2;'
+probe bfi-double-destination                 ok  'bfi.b64 %fd, %d, %d, 1, 2;'
+probe bfi-half-pair-destination              ok  'bfi.b32 %hx, %r, %r, %r, %r;'
+probe bfi-half-pair-source                   ok  'bfi.b32 %r, %hx, %r, %r, %r;'
+probe bfi-half-pair-base                     ok  'bfi.b32 %r, %r, %hx, %r, %r;'
+probe bfi-half-destination                   err 'bfi.b32 %fh, %r, %r, %r, %r;'
+probe bfi-wider-source                       err 'bfi.b32 %r, %d, %r, %r, %r;'
+probe bfi-wider-base                         err 'bfi.b32 %r, %r, %d, %r, %r;'
+probe bfi-wider-destination                  err 'bfi.b32 %d, %r, %r, %r, %r;'
+probe bfi-narrower-destination               err 'bfi.b64 %r, %d, %d, 1, 2;'
+probe bfi-narrower-source                    err 'bfi.b32 %r, %h, %r, %r, %r;'
+probe bfi-narrower-base                      err 'bfi.b32 %r, %r, %bh, %r, %r;'
+probe bfi-narrower-64-source                 err 'bfi.b64 %d, %r, %d, 1, 2;'
+probe bfi-predicate-source                   err 'bfi.b32 %r, %p, %r, %r, %r;'
+probe bfi-predicate-base                     err 'bfi.b32 %r, %r, %p, %r, %r;'
+probe bfi-b128-source                        err 'bfi.b64 %d, %q, %d, 1, 2;'
+# `c` and `d`: "type .u32"
+# `c` and `d`: "type .u32", a 32-bit integer register
+probe bfi-start-s32                          ok  'bfi.b32 %r, %r, %r, %s, %r;'
+probe bfi-start-b32                          ok  'bfi.b32 %r, %r, %r, %br, %r;'
+probe bfi-length-s32                         ok  'bfi.b32 %r, %r, %r, %r, %s;'
+probe bfi-length-b32                         ok  'bfi.b64 %d, %d, %d, %r, %br;'
+probe bfi-start-u16                          err 'bfi.b32 %r, %r, %r, %h, %r;'
+probe bfi-length-u16                         err 'bfi.b32 %r, %r, %r, %r, %h;'
+probe bfi-start-b16                          err 'bfi.b32 %r, %r, %r, %bh, %r;'
+probe bfi-start-u8                           err 'bfi.b32 %r, %r, %r, %b, %r;'
+probe bfi-start-u64                          err 'bfi.b32 %r, %r, %r, %d, %r;'
+probe bfi-b64-start-u64                      err 'bfi.b64 %d, %d, %d, %d, %r;'
+probe bfi-b64-length-b64                     err 'bfi.b64 %d, %d, %d, 1, %bd;'
+probe bfi-start-f32                          err 'bfi.b32 %r, %r, %r, %f, %r;'
+probe bfi-length-f32                         err 'bfi.b32 %r, %r, %r, %r, %f;'
+probe bfi-start-half-pair                    err 'bfi.b32 %r, %r, %r, %hx, %r;'
+probe bfi-length-half-pair                   err 'bfi.b32 %r, %r, %r, %r, %hx;'
+probe bfi-start-pred                         err 'bfi.b32 %r, %r, %r, %p, %r;'
+probe bfi-length-pred                        err 'bfi.b32 %r, %r, %r, %r, %p;'
+probe bfi-start-not-pred                     err 'bfi.b32 %r, %r, %r, !%p, %r;'
+probe bfi-source-not-pred                    err 'bfi.b32 %r, !%p, %r, %r, %r;'
+probe bfi-start-special-register             err 'bfi.b32 %r, %r, %r, %laneid, %r;'
+probe bfi-special-register                   err 'bfi.b32 %r, %laneid, %r, %r, %r;'
+probe bfi-base-special-register              err 'bfi.b32 %r, %r, %laneid, %r, %r;'
+probe bfi-start-vector                       err 'bfi.b32 %r, %r, %r, %w, %r;'
+probe bfi-length-vector                      err 'bfi.b32 %r, %r, %r, %r, %w;'
+# Constants: `a` and `b` any constant of the size, its low bits; `c` and `d` "restricted to the 8-bit value range 0..255"
+probe bfi-constants                          ok  'bfi.b32 %r, 1, 2, 3, 4;'
+probe bfi-constant-source                    ok  'bfi.b32 %r, 5, %r, %r, %r;'
+probe bfi-constant-base                      ok  'bfi.b32 %r, %r, 5, %r, %r;'
+probe bfi-64-constants                       ok  'bfi.b64 %d, 0xdeadbeefcafef00d, -1, 60, 8;'
+probe bfi-negative-source                    ok  'bfi.b32 %r, -1, %r, %r, %r;'
+probe bfi-constant-too-big                   ok  'bfi.b32 %r, 0x100000001, %r, %r, %r;'
+probe bfi-base-too-big                       ok  'bfi.b32 %r, %r, 0x100000001, %r, %r;'
+probe bfi-warp-size                          ok  'bfi.b32 %r, WARP_SZ, WARP_SZ, %r, %r;'
+probe bfi-field-warp-size                    ok  'bfi.b32 %r, %r, %r, WARP_SZ, WARP_SZ;'
+probe bfi-field-255                          ok  'bfi.b32 %r, %r, %r, 255, 255;'
+probe bfi-field-zero                         ok  'bfi.b64 %d, %d, %d, 0, 0;'
+probe bfi-start-256                          err 'bfi.b32 %r, %r, %r, 256, %r;'
+probe bfi-length-256                         err 'bfi.b32 %r, %r, %r, %r, 256;'
+probe bfi-b64-start-256                      err 'bfi.b64 %d, %d, %d, 256, 8;'
+probe bfi-length-300                         err 'bfi.b64 %d, %d, %d, %r, 300;'
+probe bfi-start-negative                     err 'bfi.b32 %r, %r, %r, -1, %r;'
+probe bfi-length-negative                    err 'bfi.b32 %r, %r, %r, %r, -1;'
+probe bfi-start-wide                         err 'bfi.b32 %r, %r, %r, 0x100000001, %r;'
+probe bfi-start-sign                         err 'bfi.b32 %r, %r, %r, 0x80000000, %r;'
+probe bfi-start-all-ones                     err 'bfi.b32 %r, %r, %r, 0xffffffff, %r;'
+probe bfi-length-287                         err 'bfi.b32 %r, %r, %r, %r, 0x11f;'
+probe bfi-start-expression                   ok  'bfi.b32 %r, %r, %r, (256-1), %r;'
+probe bfi-start-negative-zero                ok  'bfi.b32 %r, %r, %r, -0, %r;'
+probe bfi-start-unsigned                     ok  'bfi.b32 %r, %r, %r, 5U, %r;'
+probe bfi-start-unsigned-cast                ok  'bfi.b32 %r, %r, %r, (.u64)5, %r;'
+probe bfi-start-shift                        err 'bfi.b32 %r, %r, %r, (1<<8), %r;'
+probe bfi-start-decimal                      err 'bfi.b32 %r, %r, %r, 1.0, %r;'
+probe bfi-length-single                      err 'bfi.b32 %r, %r, %r, %r, 0f3F800000;'
+probe bfi-single-source                      ok  'bfi.b32 %r, 0f3F800000, %r, %r, %r;'
+probe bfi-single-base                        ok  'bfi.b32 %r, %r, 0f3F800000, %r, %r;'
+probe bfi-double-constant                    ok  'bfi.b64 %d, 0d3FF0000000000000, %d, 1, 2;'
+probe bfi-decimal-source                     ok  'bfi.b64 %d, 1.5, %d, 1, 2;'
+# Other operands
+# DEVICE: D26. With `.b32` the device gives `b` where `c` is in a component other than the first (`scripts/probes/bfi.py`).
+probe bfi-components                         ok  'bfi.b32 %v.x, %v.y, %v.z, %v.w, %v.x;'
+probe bfi-components-start-first             ok  'bfi.b32 %v.y, %v.z, %v.w, %v.x, %v.y;'
+probe bfi-64-component                       ok  'bfi.b64 %vd.x, %vd.y, %vd.x, 3, 7;'
+# DEVICE: D26
+probe bfi-component-start                    ok  'bfi.b32 %r, %r, %r, %vb.y, %r;'
+# DEVICE: D26
+probe bfi-component-start-w                  ok  'bfi.b32 %r, %r, %r, %v.w, 8;'
+probe bfi-component-start-first              ok  'bfi.b32 %r, %r, %r, %vb.x, %r;'
+probe bfi-component-length                   ok  'bfi.b32 %r, %r, %r, %r, %v.w;'
+# `c` and `d` in a component of a vector register of another size: not a `.u32` operand
+probe bfi-start-64-component                 err 'bfi.b32 %r, %r, %r, %vd.y, %r;'
+probe bfi-length-64-component                err 'bfi.b32 %r, %r, %r, %r, %vd.x;'
+probe bfi-start-16-component                 err 'bfi.b32 %r, %r, %r, %vh.y, %r;'
+probe bfi-b64-start-64-component             err 'bfi.b64 %d, %d, %d, %vd.x, %r;'
+probe bfi-same-registers                     ok  'bfi.b32 %r, %r, %r, %r, %r;'
+probe bfi-bucket                             err 'bfi.b32 _, %r, %r, %r, %r;'
+probe bfi-constant-destination               err 'bfi.b32 0, %r, %r, %r, %r;'
+probe bfi-vector-register                    err 'bfi.b32 %w, %w, %w, %r, %r;'
+probe bfi-four-operands                      err 'bfi.b32 %r, %r, %r, %r;'
+probe bfi-six-operands                       err 'bfi.b32 %r, %r, %r, %r, %r, %r;'
+probe bfi-address-operand                    err 'bfi.b32 %r, [%r], %r, %r, %r;'
+probe bfi-start-address                      err 'bfi.b32 %r, %r, %r, [%r], %r;'
+probe bfi-vector-operand                     err 'bfi.b32 %r, {%r, %r2}, %r, %r, %r;'
+probe bfi-variable                           err 'bfi.b64 %d, g, %d, 1, 2;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1, 9.7.10.3)
+probe bfi-variable-offset                    ok  'bfi.b64 %d, g+4, %d, 1, 2;'
+# STRICTER: the same as `b`
+probe bfi-base-variable-offset               ok  'bfi.b64 %d, %d, g+4, 1, 2;'
+# STRICTER: the same as `c`
+probe bfi-start-variable-offset              ok  'bfi.b32 %r, %r, %r, g+4, %r;'
+# STRICTER: the same as `d`
+probe bfi-length-variable-offset             ok  'bfi.b32 %r, %r, %r, %r, g+4;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+probe bfi-function                           ok  'bfi.b64 %d, inc, %d, 1, 2;'
+# STRICTER: the same as `b`
+probe bfi-base-function                      ok  'bfi.b64 %d, %d, inc, 1, 2;'
+# STRICTER: the address of the entry function is an operand of `mov` (9.7.10.3)
+probe bfi-kernel                             ok  'bfi.b32 %r, k, %r, %r, %r;'
+probe bfi-start-function                     err 'bfi.b32 %r, %r, %r, inc, %r;'
+probe bfi-length-kernel                      err 'bfi.b32 %r, %r, %r, %r, k;'
+# Guards, and writes to a component of a vector register
+probe bfi-guard                              ok  '@%p bfi.b32 %r, %r, %r, %r, %r;'
+probe bfi-guard-negated                      ok  '@!%p bfi.b64 %d, %d, %d, 1, 2;'
+probe bfi-guard-component-source             ok  '@%p bfi.b32 %r, %v.x, %v.y, %r, %r;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/bfi.py`).
+probe bfi-guard-component                    ok  '@%p bfi.b32 %v.y, %r, %r, %r, %r;'
+# DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
+probe bfi-guard-first-component              ok  '@%p bfi.b32 %v.x, %r, %r, %r, %r;'
+# DEVICE: D1
+probe bfi-guard-64-component                 ok  '@!%p bfi.b64 %vd.y, %d, %d, 1, 2;'
+# the operands are checked before the guard and before D26
+probe bfi-guard-not-ptx                      err '@%p bfi.b32 %v.y, %d, %r, %r, %r;'
+probe bfi-guard-constant-not-ptx             err '@%p bfi.b32 %v.y, %r, %r, 256, %r;'
+# DEVICE: D1 and D26
+probe bfi-guard-component-start              ok  '@%p bfi.b32 %v.x, %r, %r, %v.y, %r;'
+# More constants and registers: floating-point constants of another size, floating-point registers, expressions as `c`
+probe bfi-decimal-b32                        err 'bfi.b32 %r, 1.5, %r, %r, %r;'
+probe bfi-double-constant-b32                err 'bfi.b32 %r, %r, 0d3FF0000000000000, %r, %r;'
+probe bfi-single-constant-b64                err 'bfi.b64 %d, 0f3F800000, %d, 1, 2;'
+probe bfi-double-registers                   ok  'bfi.b64 %fd, %fd, %fd, 1, 2;'
+probe bfi-float-registers                    ok  'bfi.b32 %f, %f, %f, %r, %r;'
+probe bfi-start-masked                       ok  'bfi.b32 %r, %r, %r, (0-1)&255, %r;'
+probe bfi-start-complement                   err 'bfi.b32 %r, %r, %r, ~0xffffff00, %r;'
+probe bfi-start-signed-cast                  err 'bfi.b32 %r, %r, %r, (.s64)-1, %r;'
+probe bfi-length-double                      err 'bfi.b64 %d, %d, %d, 1, 0d3FF0000000000000;'
+probe bfi-start-float-component              err 'bfi.b32 %r, %r, %r, %vf.x, %r;'
+probe bfi-a-vector-component-float           ok  'bfi.b32 %r, %vf.y, %r, %r, %r;'
+probe bfi-half-component-source              err 'bfi.b32 %r, %vh.x, %r, %r, %r;'
+
 ## selp (9.7.7.3); examples in Tests/Instructions/Selp.lean
 
 probe selp-b16                                 ok  'selp.b16 %bh, %bh, %bh, %p;'
@@ -8437,6 +9433,265 @@ probe selp-guard-component-source              ok  '@%p selp.u32 %r, %v.x, %r, %
 probe selp-guard-component                     ok  '@%p selp.u32 %v.y, %r, %r, %p2;'
 # DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
 probe selp-guard-first-component               ok  '@%p selp.u32 %v.x, %r, %r, %p2;'
+
+## ld (9.7.10.8): an address register of less than 64 bits; examples in Tests/Instructions/Ld.lean
+#
+# "Addresses are zero-extended to the specified width as needed" (6.4.1). ptxas takes a
+# register of 32, 16 or 8 bits in every named space but global memory, and rejects one of 32
+# bits with global memory and with a generic address under 64-bit addressing ("Program uses
+# 32-bit address ... conflicting with .address_size 64"); it takes 16 and 8 bits there.
+probe ld-shared-r32                            ok  'ld.shared.u32 %r, [%r2];'
+probe ld-shared-b32-r32                        ok  'ld.shared.b32 %r, [%r2];'
+probe ld-shared-cta-r32-offset                 ok  'ld.shared::cta.u32 %r, [%r2+8];'
+probe ld-shared-cluster-r32                    ok  'ld.shared::cluster.u32 %r, [%r2];'
+probe ld-local-s32-negative                    ok  'ld.local.u32 %r, [%s+-4];'
+probe ld-const-b32-offset                      ok  'ld.const.u32 %r, [%br+8];'
+probe ld-shared-r32-offset-max                 ok  'ld.shared.u32 %r, [%r2+2147483647];'
+probe ld-shared-r32-offset-min                 ok  'ld.shared.u32 %r, [%r2+-2147483648];'
+# STRICTER: an offset outside the signed 32-bit range (6.4.1)
+probe ld-shared-r32-offset-too-large           ok  'ld.shared.u32 %r, [%r2+2147483648];'
+# PART: `ld.param` through a register
+probe ld-param-r32                             ok  'ld.param.u32 %r, [%r2];'
+# PART: `ld.param` through a register
+probe ld-param-entry-r32                       ok  'ld.param::entry.u32 %r, [%r2+8];'
+probe ld-generic-r32                           err 'ld.u32 %r, [%r2];'
+probe ld-generic-s32-offset                    err 'ld.u32 %r, [%s+4];'
+probe ld-global-b32-offset                     err 'ld.global.u32 %r, [%br+4];'
+probe ld-shared-v4-r32                         ok  'ld.shared.v4.u32 %v, [%r2+16];'
+probe ld-local-v2-r32                          ok  'ld.local.v2.u32 %w, [%r2];'
+probe ld-global-v2-r32                         err 'ld.global.v2.u32 %w, [%r2];'
+# PART: a vector with `.shared::cluster`
+probe ld-shared-cluster-v2-r32                 ok  'ld.shared::cluster.v2.u32 %w, [%r2];'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe ld-shared-u16                            ok  'ld.shared.u32 %r, [%h+8];'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe ld-shared-s16                            ok  'ld.shared.u32 %r, [%sh];'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe ld-shared-b16                            ok  'ld.shared.u32 %r, [%bh];'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe ld-generic-u16                           ok  'ld.u32 %r, [%h];'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe ld-const-u8                              ok  'ld.const.u32 %r, [%b+8];'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe ld-generic-u8                            ok  'ld.u32 %r, [%b];'
+probe ld-shared-float-register                 err 'ld.shared.u32 %r, [%f];'
+probe ld-shared-b128-register                  err 'ld.shared.u32 %r, [%q];'
+# STRICTER: an L2 eviction priority with a cache operator; the syntax has them on different lines
+probe ld-l2-evict-cache-operator               ok  'ld.global.L2::evict_last.ca.v8.u32 {%r, %r, %r, %r, %r, %r, %r, %r}, [%d];'
+probe ld-l1-evict-cache-operator               err 'ld.global.L1::evict_last.ca.u32 %r, [%d];'
+# STRICTER: `.v8` goes with a 32-bit type and global memory
+probe ld-param-entry-v8-u16                    ok  'ld.param::entry.v8.u16 {%h, %h, %h, %h, %h, %h, %h, %h}, [pbuf];'
+probe ld-global-v8-u16                         err 'ld.global.v8.u16 {%h, %h, %h, %h, %h, %h, %h, %h}, [%d];'
+# PART: `.param::func`
+probef ld-param-func-cg-in-function            ok  'ld.param::func.cg.u32 %x, [a];'
+# PART: `.param::func`
+probef ld-param-func-register-in-function      ok  '.reg .u64 %rd; ld.param::func.u32 %x, [%rd];'
+# PART: a load of 256 bits
+probe ld-l2-evict-v8-u32                       ok  'ld.global.L2::evict_last.v8.u32 {%r, %r, %r, %r, %r, %r, %r, %r}, [%d];'
+# STRICTER: with an L2 eviction priority the registers have the type of the instruction
+probe ld-l2-evict-v8-u32-wide                  ok  'ld.global.L2::evict_last.v8.u32 {%d, %d, %d, %d, %d, %d, %d, %d}, [%d];'
+# PART: a load of 256 bits
+probe ld-v8-u32-wide                           ok  'ld.global.v8.u32 {%d, %d, %d, %d, %d, %d, %d, %d}, [%d];'
+# STRICTER: a cache hint goes with a generic address of global memory, and `s` is `.shared`
+probe ld-cache-hint-generic-shared-var         ok  'ld.L2::cache_hint.u32 %r, [s], %d;'
+# STRICTER: a prefetch size goes with a generic address of global memory, and `l` is `.local`
+probe ld-prefetch-generic-local-var            ok  'ld.L2::64B.u32 %r, [l];'
+# PART: cache operators and hints
+probe ld-cache-hint-generic-global-var         ok  'ld.L2::cache_hint.u32 %r, [g], %d;'
+# STRICTER: `.relaxed` goes with global or shared memory, and `l` is `.local`
+probe ld-relaxed-generic-local-var             ok  'ld.relaxed.cta.u32 %r, [l];'
+# STRICTER: `.mmio` goes with global memory, and `s` is `.shared`
+probe ld-mmio-generic-shared-var               ok  'ld.mmio.relaxed.sys.u32 %r, [s];'
+# STRICTER: a cache hint with a `.shared` variable; with `ptxas -O0` it fails with an internal error (C7907)
+probe ld-relaxed-cache-hint-b128-shared-var    ok  'ld.relaxed.cta.L1::no_allocate.L2::cache_hint.b128 %q, [s], %d;'
+# STRICTER
+probe ld-type-first                            ok  'ld.u32.global %r, [%d];'
+# STRICTER
+probe ld-cop-before-space                      ok  'ld.ca.global.u32 %r, [%d];'
+# STRICTER
+probe ld-vector-before-cop                     ok  'ld.global.v4.ca.u32 %v, [%d];'
+# STRICTER
+probe ld-prefetch-after-type                   ok  'ld.global.v4.u32.L2::64B %v, [%d];'
+# PART: a synchronization other than `.weak`; the order of an example of the section
+probe ld-space-before-relaxed                  ok  'ld.global.relaxed.gpu.u32 %r, [%d];'
+# PART
+probe ld-relaxed-before-space                  ok  'ld.relaxed.gpu.global.u32 %r, [%d];'
+# PART: a synchronization other than `.weak`; the order of an example of the section
+probe ld-space-before-volatile                 ok  'ld.local.volatile.u32 %r, [%d];'
+# PART: a synchronization other than `.weak`; the order of an example of the section
+probe ld-space-before-mmio                     ok  'ld.global.mmio.relaxed.sys.u32 %r, [%d];'
+# PART
+probe ld-mmio-in-order                         ok  'ld.mmio.relaxed.sys.global.u32 %r, [%d];'
+# STRICTER
+probe ld-v4-u64-generic-shared-var             ok  'ld.v4.u64 {%d, %d, %d, %d}, [s];'
+# PART
+probe ld-v4-u64-generic-shared-var-offset      ok  'ld.v4.u64 {%d, %d, %d, %d}, [s+32];'
+# STRICTER
+probe ld-l1-evict-generic-shared-var           ok  'ld.L1::evict_last.u32 %r, [s];'
+# PART
+probe ld-cache-hint-generic-shared-var-offset  ok  'ld.L2::cache_hint.u32 %r, [s+4], %d;'
+# STRICTER
+probe ld-l2-evict-v4-u64-b128-list             ok  'ld.global.L2::evict_last.v4.u64 {%q, %q, %q, %q}, [%d];'
+# PART: `.acquire` with `.mmio` is PTX 9.3, which this ptxas does not know; the order of an example of the section
+probe ld-acquire-before-mmio                   err 'ld.global.acquire.mmio.sys.u32 %r, [%d];'
+# PART: a load of 256 bits; the order of an example of the section
+probe ld-l2-before-l1-evict                    ok  'ld.global.L2::evict_last.L1::evict_last.v4.u64 {%d, %d, %d, %d}, [%d];'
+# STRICTER: the space between the synchronization and its scope
+probe ld-relaxed-space-scope                   ok  'ld.relaxed.global.gpu.u32 %r, [%d];'
+# STRICTER: the space before `.weak`
+probe ld-space-before-weak                     ok  'ld.global.weak.u32 %r, [%d];'
+probe ld-proxy-readonly-shared                 err 'ld.shared.u32.proxy::readonly %r, [%d];'
+probe ld-proxy-readonly-vector                 err 'ld.global.v2.u32.proxy::readonly %w, [%d];'
+probe ld-proxy-readonly-weak                   err 'ld.weak.global.u32.proxy::readonly %r, [%d];'
+
+
+## st (9.7.10.11): an address register of less than 64 bits; examples in Tests/Instructions/St.lean
+#
+# As for `ld`: ptxas takes a register of 32, 16 or 8 bits with `.shared` (and its
+# sub-qualifiers) and `.local`, and rejects one of 32 bits with global memory and with a
+# generic address under 64-bit addressing ("Program uses 32-bit address ... conflicting with
+# .address_size 64"); it takes 16 and 8 bits there.
+probe st-shared-r32                            ok  'st.shared.u32 [%r2], %r;'
+probe st-shared-b32-r32                        ok  'st.shared.b32 [%br], %r;'
+probe st-shared-cta-r32-offset                 ok  'st.shared::cta.u32 [%r2+8], %r;'
+probe st-shared-cluster-r32-offset             ok  'st.shared::cluster.u32 [%r2+8], %r;'
+probe st-local-s32-negative                    ok  'st.local.u32 [%s+-4], %r;'
+probe st-local-r32-constant                    ok  'st.local.u32 [%r2], 5;'
+probe st-shared-r32-offset-max                 ok  'st.shared.u32 [%r2+2147483647], %r;'
+probe st-shared-r32-offset-min                 ok  'st.shared.u32 [%r2+-2147483648], %r;'
+# STRICTER: an offset outside the signed 32-bit range (6.4.1)
+probe st-shared-r32-offset-too-large           ok  'st.shared.u32 [%r2+2147483648], %r;'
+probe st-const-r32                             err 'st.const.u32 [%r2], %r;'
+probe st-generic-r32                           err 'st.u32 [%r2], %r;'
+probe st-generic-s32-offset                    err 'st.u32 [%s+4], %r;'
+probe st-global-b32-offset                     err 'st.global.u32 [%br+4], %r;'
+probe st-shared-v4-r32                         ok  'st.shared.v4.u32 [%r2+16], %v;'
+probe st-shared-v4-r32-list                    ok  'st.shared.v4.u32 [%r2+16], {%r, %r, %r2, %r};'
+probe st-local-v2-r32                          ok  'st.local.v2.u32 [%r2], %w;'
+probe st-global-v2-r32                         err 'st.global.v2.u32 [%r2], %w;'
+probe st-generic-v2-r32                        err 'st.v2.u32 [%r2], %w;'
+# PART: a vector with `.shared::cluster`
+probe st-shared-cluster-v2-r32                 ok  'st.shared::cluster.v2.u32 [%r2], %w;'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe st-shared-u16                            ok  'st.shared.u32 [%h+8], %r;'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe st-shared-s16                            ok  'st.shared.u32 [%sh], %r;'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe st-shared-b16                            ok  'st.shared.u32 [%bh], %r;'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe st-shared-v2-u16                         ok  'st.shared.v2.u32 [%h+8], %w;'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe st-generic-u16                           ok  'st.u32 [%h], %r;'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe st-global-u16                            ok  'st.global.u32 [%h], %r;'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe st-shared-u8                             ok  'st.shared.u32 [%b+8], %r;'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe st-generic-u8                            ok  'st.u32 [%b], %r;'
+probe st-shared-float-register                 err 'st.shared.u32 [%f], %r;'
+probe st-shared-b128-register                  err 'st.shared.u32 [%q], %r;'
+probe st-shared-r32-predicate-source           err 'st.shared.u32 [%r2], %p;'
+probe st-shared-r32-guard                      ok  '@%p st.shared.u32 [%r2], %r;'
+
+# The first sweep of the pilot's `st` (units/9.7.10.11.marks)
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3); "Operand b must be in the .reg state space"
+probe st-function-source                       ok  'st.global.u64 [g], inc;'
+# STRICTER: the address of the entry function is an operand of `mov` (9.7.10.3)
+probe st-kernel-source                         ok  'st.global.u64 [g], k;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1, 9.7.10.3)
+probe st-variable-offset-source                ok  'st.global.u64 [g], g+4;'
+# STRICTER: a single-precision constant keeps its 32-bit value (4.5.2) and does not fit .f64
+probe st-f64-single-constant                   ok  'st.global.f64 [g], 0f3f800000;'
+# STRICTER: an L2 eviction priority with a cache operator; the syntax has them on different lines
+probe st-l2-evict-cache-operator               ok  'st.global.L2::evict_last.wb.v8.u32 [%d], {%r, %r, %r, %r, %r, %r, %r, %r};'
+probe st-l1-evict-cache-operator               err 'st.global.L1::evict_last.wb.u32 [%d], %r;'
+# STRICTER: `.v8` goes with a 32-bit type
+probe st-shared-v8-u16                         ok  'st.shared.v8.u16 [s], {%h, %h, %h, %h, %h, %h, %h, %h};'
+# STRICTER: `.v8` goes with a 32-bit type
+probe st-global-v8-b8                          ok  'st.global.v8.b8 [g], {%b, %b, %b, %b, %b, %b, %b, %b};'
+# PART: `st.param` through a register
+probef st-param-register-in-function           ok  '.reg .u64 %rd; st.param.u32 [%rd], %x;'
+# PART: `.param::func`
+probef st-param-func-register-in-function      ok  '.reg .u64 %rd; st.param::func.u32 [%rd], %x;'
+# COARSE: `.param::func` in a kernel ("Illegal state space for address operand '::func'")
+probe st-param-func-register-in-kernel         err 'st.param::func.u32 [%d], %r;'
+# COARSE: `st.param` through a register in a kernel: ptxas fails with a segmentation fault
+probe st-param-register-in-kernel              err 'st.param.u32 [%d], %r;'
+# ptxas fails with an internal error (C7907); the decoder: the cache hint goes with global memory, `s` is .shared
+probe st-cache-hint-generic-shared             err 'st.L2::cache_hint.b32 [s], %r, %d;'
+
+# Review round 1 of unit 9.7.10.11
+# PART: a component of a 64-bit vector register as the cache policy (6.4.3)
+probe st-cache-policy-component                ok  'st.global.L2::cache_hint.b32 [g], %r, %vd.x;'
+probe st-cache-policy-component-32             err 'st.global.L2::cache_hint.b32 [g], %r, %w.x;'
+# STRICTER: with an L2 eviction priority, "Operand b is vector of 4 registers with type specified with .type"
+probe st-l2-evict-b128-list                    ok  'st.global.L2::evict_last.v4.u64 [g], {%q, %q, %q, %q};'
+# STRICTER: with an L2 eviction priority, "Operand b is vector of 4 registers with type specified with .type"
+probe st-l2-evict-constant                     ok  'st.global.L2::evict_last.v4.u64 [g], {%d, 1, %d, %d};'
+# PART: a store of 256 bits
+probe st-l2-evict-sink                         ok  'st.global.L2::evict_last.v4.u64 [g], {%d, _, %d, %bd};'
+# PART: a store of 256 bits
+probe st-v4-u64-b128-list                      ok  'st.global.v4.u64 [g], {%q, %q, %q, %q};'
+# DEVICE: D31, an address register of 16 or 8 bits
+probe st-shared-u8-offset                      ok  'st.shared.u32 [%b+1024], %r;'
+
+# Review round 1 of unit 9.7.10.11: the order of the qualifiers (Quals.place) and qualifiers for global memory on a generic address formed from `s`
+# STRICTER: not in the order of the syntax lines, which ptxas takes
+probe st-type-first                            ok  'st.u32.global [%d], %r;'
+# STRICTER: not in the order of the syntax lines, which ptxas takes
+probe st-cop-before-space                      ok  'st.wb.global.u32 [%d], %r;'
+# STRICTER: not in the order of the syntax lines, which ptxas takes
+probe st-vector-before-cop                     ok  'st.global.v4.wb.u32 [%d], %v;'
+# STRICTER: not in the order of the syntax lines, which ptxas takes
+probe st-type-before-cop                       ok  'st.global.u32.wb [%d], %r;'
+# STRICTER: not in the order of the syntax lines, which ptxas takes
+probe st-scope-before-relaxed                  ok  'st.gpu.relaxed.global.u32 [%d], %r;'
+# STRICTER: not in the order of the syntax lines, which ptxas takes
+probe st-space-before-weak                     ok  'st.global.weak.u32 [%d], %r;'
+# PART: a synchronization other than .weak; the order of an example of the section
+probe st-space-before-relaxed                  ok  'st.global.relaxed.sys.u32 [%d], %r;'
+# PART: a synchronization other than .weak; the order of an example of the section
+probe st-space-before-release                  ok  'st.shared.release.cta.u32 [%d], %r;'
+# PART: a synchronization other than .weak; the order of an example of the section
+probe st-space-before-volatile                 ok  'st.local.volatile.u32 [%d], %r;'
+# PART: a synchronization other than .weak; the order of an example of the section
+probe st-space-before-mmio                     ok  'st.global.mmio.relaxed.sys.u32 [%d], %r;'
+# STRICTER: the syntax of st has the L1 eviction priority before the L2 one, and no example the other order
+probe st-l2-before-l1                          ok  'st.global.L2::evict_last.L1::evict_first.v8.u32 [%d], {%r, %r, %r, %r, %r, %r, %r, %r};'
+# STRICTER: not in the order of the syntax lines, which ptxas takes
+probe st-cache-hint-before-cop                 ok  'st.global.L2::cache_hint.wb.u32 [%d], %r, %d;'
+# STRICTER: not in the order of the syntax lines, which ptxas takes
+probe st-vector-before-cache-hint              ok  'st.global.v2.L2::cache_hint.u32 [%d], %w, %d;'
+# STRICTER: the space between the synchronization and its scope
+probe st-relaxed-space-scope                   ok  'st.relaxed.global.gpu.u32 [%d], %r;'
+# PART: .release with .mmio is PTX 9.3, which this ptxas does not know; the order of an example of the section
+probe st-release-before-mmio                   err 'st.global.release.mmio.sys.u32 [%d], %r;'
+probe st-weak-in-order                         ok  'st.weak.global.u32 [%d], %r;'
+# PART: a synchronization other than .weak
+probe st-relaxed-in-order                      ok  'st.relaxed.gpu.global.u32 [%d], %r;'
+# PART: a synchronization other than .weak
+probe st-mmio-in-order                         ok  'st.mmio.relaxed.sys.global.u32 [%d], %r;'
+# STRICTER: the qualifier goes with a generic address that points to global memory, and s is .shared
+probe st-mmio-generic-shared                   ok  'st.mmio.relaxed.sys.u32 [s], %r;'
+# STRICTER: the qualifier goes with a generic address that points to global memory, and s is .shared
+probe st-l1-evict-generic-shared               ok  'st.L1::evict_last.u32 [s], %r;'
+# STRICTER: the qualifier goes with a generic address that points to global memory, and s is .shared
+probe st-l2-evict-v8-generic-shared            ok  'st.L2::evict_last.v8.u32 [s], {%r, %r, %r, %r, %r, %r, %r, %r};'
+# STRICTER: the qualifier goes with a generic address that points to global memory, and s is .shared
+probe st-v8-generic-shared                     ok  'st.v8.u32 [s], {%r, %r, %r, %r, %r, %r, %r, %r};'
+# STRICTER: the qualifier goes with a generic address that points to global memory, and s is .shared
+probe st-v4-u64-generic-shared                 ok  'st.v4.u64 [s], {%d, %d, %d, %d};'
+# PART: a synchronization other than .weak; .relaxed goes with .shared
+probe st-relaxed-generic-shared                ok  'st.relaxed.gpu.u32 [s], %r;'
+
+# Review round 2 of unit 9.7.10.11
+# STRICTER: a constant is not an element of a source list (6.4.3, Notes)
+probe st-shared-v4-list-constants              ok  'st.shared.v4.u32 [s], {%r, 1, %r, 2};'
+# STRICTER: .release goes with a generic address that points to .global or .shared memory, and l is .local
+probe st-release-generic-local                 ok  'st.release.gpu.u32 [l], %r;'
+probe st-release-generic-shared                ok  'st.release.gpu.u32 [s], %r;'
+# a component of a vector register as the address: ptxas "Parsing error near '.x': syntax error"
+probe st-shared-component-address              err 'st.shared.u32 [%w.x], %r;'
 
 ## slct (9.7.7.4); examples in Tests/Instructions/Slct.lean
 

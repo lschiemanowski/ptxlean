@@ -11,7 +11,7 @@ The check of a module with the feature table of the instruction library
 (`Instructions.checkModule`, `PTXLean/Instructions/Features.lean`), on kernels of one
 instruction, under twelve PTX versions and six targets. It is a part of the grid on which
 the check was compared with `ptxas` (`scripts/probes/gating.py`, under the same names:
-eighteen versions and nine targets, 11826 cases, all in agreement but the four noted
+eighteen versions and nine targets, 12798 cases, all in agreement but the four noted
 there; `gating.py --model` repeats the comparison on all of them).
 
 Each example gives, for the versions 6.3, 6.4, 7.0, 7.5, 7.6, 7.8, 8.0, 8.1, 8.3, 8.6, 8.8
@@ -69,11 +69,12 @@ example : ([Szext.feature, Shf.feature, Vote.feature, Vote.removedFeature, Vote.
       MinMaxFloat.nanFeature .min, MinMaxFloat.xorsignFeature .min, MinMaxFloat.threeFeature .min,
       MinMaxFloat.nanFeature .max, MinMaxFloat.xorsignFeature .max, MinMaxFloat.threeFeature .max, Tanh.feature,
       Mul.directedFeature, Mul.pairFeature, Rcp.roundedFeature, Rcp.directedFeature, Sqrt.roundedFeature,
-      Sqrt.directedFeature, halfFeature,
+      Sqrt.directedFeature, halfFeature, Cvt.bf16FromF32Feature, Cvt.f32FromBf16Feature,
+      Cvt.bf16Feature, Cvt.ftzBf16Feature,
       AddHalf.bf16Feature, AddHalf.bf16x2Feature, MulHalf.bf16Feature, MulHalf.bf16x2Feature,
       AddMixed.feature f16, AddMixed.feature bf16, weakFeature, genericFeature,
       Call.indirectFeature, Mma.feature, MmaFloat.feature, ⟨"fma.f32"⟩, ⟨"fma.f64"⟩, ⟨"::cta"⟩,
-      ⟨"::cluster"⟩, ⟨"::entry"⟩, ⟨"::func"⟩].all fun f => (PTX.Instructions.table f).isSome) = true := by
+      ⟨"::cluster"⟩, ⟨"::entry"⟩, ⟨"::func"⟩, Mov.kernelFeature].all fun f => (PTX.Instructions.table f).isSome) = true := by
   decide +kernel
 -- Every type and every special register is listed, and a name that is none is not.
 example : ((DataType.named.all fun p => (PTX.Instructions.table ⟨"." ++ p.1⟩).isSome) &&
@@ -114,6 +115,24 @@ example : (validAt ⟨7, 0⟩ ⟨60, .base⟩ (ins "vote" ["all", "pred"] [.atom
     validAt ⟨7, 0⟩ ⟨80, .base⟩ (ins "vote" ["all", "pred"] [.atom (.ident "%p"), .atom (.ident "%p2")]),
     (moduleAt ⟨7, 0⟩ ⟨60, .base⟩ ret false).config.hasSemantics)
     = (true, false, false) := by decide +kernel
+
+-- The address of a kernel: from PTX 3.1, on `sm_35` and higher (9.7.10.3), from the text
+-- only. The check of the module asks for it where a `mov` names a kernel, and not where it
+-- names a device function.
+example : ([(⟨3, 0⟩, ⟨35, .base⟩), (⟨3, 1⟩, ⟨30, .base⟩), (⟨3, 1⟩, ⟨35, .base⟩),
+      (⟨9, 2⟩, ⟨120, .base⟩)].map (there PTX.Instructions.Mov.kernelFeature))
+    = [false, false, true, true] := by decide +kernel
+/-- `mov.u64 %d, k`, the address of the kernel, and `mov.u64 %d, fn`, that of a device
+function, in a module with the device function `fn` and the kernel. -/
+def addressOf (version : Version) (arch : Arch) (name : String) : Bool :=
+  (PTX.Instructions.checkModule
+    { moduleAt version arch (ins "mov" ["u64"] [.atom (.ident "%d"), .atom (.ident name)]) false
+      with items := func "fn" (body := some [ret]) ::
+        (moduleAt version arch (ins "mov" ["u64"] [.atom (.ident "%d"), .atom (.ident name)]) false).items }).toOption.isSome
+-- (`sm_35` itself is a target from PTX 3.1 on, so PTX 3.0 is tried with `sm_30`.)
+example : ([(⟨3, 0⟩, ⟨30, .base⟩), (⟨3, 1⟩, ⟨30, .base⟩), (⟨3, 1⟩, ⟨35, .base⟩)].map
+      fun (v, a) => (addressOf v a "k", addressOf v a "fn"))
+    = [(false, true), (false, true), (true, true)] := by decide +kernel
 
 /-! ### The grid -/
 
@@ -336,4 +355,26 @@ example : rows (ins "mov" ["u32"] [.atom (.ident "%r"), .atom (.ident "%aggr_sme
 -- current-graph-exec: `mov.u64 %d, %current_graph_exec;`
 example : rows (ins "mov" ["u64"] [.atom (.ident "%d"), .atom (.ident "%current_graph_exec")])
     = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- cvt-bf16-f32: `cvt.rn.bf16.f32 %bh, %f;`, from PTX 7.0 on `sm_80` and higher.
+example : rows (ins "cvt" ["rn", "bf16", "f32"] [.atom (.ident "%bh"), .atom (.ident "%f")])
+    = [0b000000, 0b000000, 0b010000, 0b010000, 0b010000, 0b011000, 0b011000, 0b011000, 0b011000, 0b011100, 0b011111, 0b011111] := by decide +kernel
+-- cvt-f32-bf16: `cvt.f32.bf16 %f, %bh;`, from PTX 7.1 on `sm_80` and higher.
+example : rows (ins "cvt" ["f32", "bf16"] [.atom (.ident "%f"), .atom (.ident "%bh")])
+    = [0b000000, 0b000000, 0b000000, 0b010000, 0b010000, 0b011000, 0b011000, 0b011000, 0b011000, 0b011100, 0b011111, 0b011111] := by decide +kernel
+-- cvt-ftz-f32-bf16: `cvt.ftz.f32.bf16 %f, %bh;`, from PTX 7.8 on `sm_90` and higher.
+example : rows (ins "cvt" ["ftz", "f32", "bf16"] [.atom (.ident "%f"), .atom (.ident "%bh")])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b001000, 0b001000, 0b001000, 0b001000, 0b001100, 0b001111, 0b001111] := by decide +kernel
+-- cvt-bf16-f16: `cvt.rn.bf16.f16 %bh, %fh;`, from PTX 7.8 on `sm_90` and higher.
+example : rows (ins "cvt" ["rn", "bf16", "f16"] [.atom (.ident "%bh"), .atom (.ident "%fh")])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b001000, 0b001000, 0b001000, 0b001000, 0b001100, 0b001111, 0b001111] := by decide +kernel
+-- cvt-s32-bf16: `cvt.rzi.s32.bf16 %s, %bh;`, from PTX 7.8 on `sm_90` and higher.
+example : rows (ins "cvt" ["rzi", "s32", "bf16"] [.atom (.ident "%s"), .atom (.ident "%bh")])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b001000, 0b001000, 0b001000, 0b001000, 0b001100, 0b001111, 0b001111] := by decide +kernel
+-- cvt-f32-s32: `cvt.rn.f32.s32 %f, %s;`, on every target.
+example : rows (ins "cvt" ["rn", "f32", "s32"] [.atom (.ident "%f"), .atom (.ident "%s")])
+    = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- kernel-address: `mov.u64 %d, k;`, the address of the kernel (from PTX 3.1 and `sm_35`)
+example : rows (ins "mov" ["u64"] [.atom (.ident "%d"), .atom (.ident "k")])
+    = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+
 end PTX.Tests.Instructions.Gating

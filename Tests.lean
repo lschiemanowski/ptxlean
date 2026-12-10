@@ -53,6 +53,8 @@ import Tests.Instructions.Clz
 import Tests.Instructions.ClzVectors
 import Tests.Instructions.Bfe
 import Tests.Instructions.BfeVectors
+import Tests.Instructions.Bfi
+import Tests.Instructions.BfiVectors
 import Tests.Instructions.And
 import Tests.Instructions.AndVectors
 import Tests.Instructions.Or
@@ -72,6 +74,10 @@ import Tests.Instructions.ShlVectors
 import Tests.Instructions.Shr
 import Tests.Instructions.ShrVectors
 import Tests.Instructions.Cvt
+import Tests.Instructions.Cvta
+import Tests.Instructions.CvtToIntVectors
+import Tests.Instructions.CvtFromIntVectors
+import Tests.Instructions.CvtFloatVectors
 import Tests.Instructions.CpAsync
 import Tests.Instructions.Mbarrier
 import Tests.Instructions.Fence
@@ -105,7 +111,9 @@ import Tests.Instructions.MulHalf
 import Tests.Instructions.MulHalfVectors
 import Tests.Instructions.MulHalfGpu
 import Tests.Instructions.Ld
+import Tests.Instructions.LdAddr
 import Tests.Instructions.St
+import Tests.Instructions.StAddr
 import Tests.Instructions.Ret
 import Tests.Instructions.Bra
 import Tests.Instructions.SetCompare
@@ -125,6 +133,7 @@ import Tests.Instructions.MadFloat
 import Tests.Instructions.MadFloatVectors
 import Tests.Instructions.AddVectors
 import Tests.Instructions.AddGpu
+import Tests.Instructions.AddHalfTable
 import Tests.Instructions.AddHalfVectors
 import Tests.Instructions.AddHalfGpu
 import Tests.Instructions.AddMixedVectors
@@ -139,8 +148,17 @@ import Tests.Instructions.SqrtVectors
 import Tests.Instructions.Testp
 import Tests.Instructions.TestpVectors
 import Tests.Instructions.RsqrtVectors
+import Tests.Instructions.Sin
+import Tests.Instructions.SinEnclosure
+import Tests.Instructions.SinVectors
+import Tests.Instructions.Cos
+import Tests.Instructions.CosEnclosure
+import Tests.Instructions.CosVectors
 import Tests.Instructions.NegFloat
 import Tests.Instructions.NegFloatVectors
+import Tests.Instructions.Lg2
+import Tests.Instructions.Lg2Enclosure
+import Tests.Instructions.Lg2Vectors
 import Tests.Instructions.Ex2
 import Tests.Instructions.Ex2Enclosure
 import Tests.Instructions.Ex2Vectors

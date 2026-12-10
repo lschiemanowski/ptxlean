@@ -243,6 +243,13 @@ def from_main(files, base, head, main):
     return [f for f in files if any(blob(head, f) == blob(x, f) for x in xs)]
 
 
+def only_deletes(f, base, head):
+    """The change to `f` removes lines and adds none."""
+    _, diff = sh(["git", "diff", "-U0", base] + ([head] if head else []) + ["--", f])
+    lines = [l for l in diff.split("\n") if re.match(r"^[+-](?![+-])", l)]
+    return bool(lines) and all(l[0] == "-" for l in lines)
+
+
 def gate_scope(g, m, base, head=None, main=None):
     files = changed(base, head)
     taken = from_main(files, base, head, main) if head and main else []
@@ -253,6 +260,7 @@ def gate_scope(g, m, base, head=None, main=None):
     groups = group_files()
     bad, shared = [], []
     corrected, grouped = [], []
+    unmarked = []
     for f in files:
         if matches(f, PROTECTED):
             bad.append(f"{f}: protected")
@@ -262,6 +270,9 @@ def gate_scope(g, m, base, head=None, main=None):
             pass
         elif f in m["corrects"] and f.startswith("Tests/Instructions/"):
             corrected.append(f)
+        elif re.fullmatch(r"units/[0-9.]+\.marks", f) and only_deletes(f, base, head):
+            # A mark of another unit that this unit's decoder leaves nothing to cover.
+            unmarked.append(f)
         elif f in claims:
             bad.append(f"{f}: a file of unit {claims[f]}")
         elif f in SHARED:
@@ -295,6 +306,9 @@ def gate_scope(g, m, base, head=None, main=None):
     if grouped:
         lines.append("files a group shares changed, for the merger and the reviewer to read: "
                      + ", ".join(grouped))
+    if unmarked:
+        lines.append("marks of another unit that lost lines, for the merger and the reviewer "
+                     f"to read: {', '.join(unmarked)}")
     if corrected:
         lines.append("examples corrected in the tests of another unit, for the merger and the "
                      f"reviewer to read: {', '.join(corrected)}")
