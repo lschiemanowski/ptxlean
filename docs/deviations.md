@@ -1900,8 +1900,9 @@ example in Lean, and the core rejects the module:
   `.ftz`, `.f64` (`rsqrtf64-ftz-approx`, `rsqrtf64-type-first`, `rsqrtf64-ftz-after-type`);
   `.pred` as a modifier (`rsqrtf64-pred-modifier`); the name of a device function or of the
   kernel as the source (`rsqrtf64-function`, `rsqrtf64-kernel`); and a single-precision
-  constant, whose 32 bits the device reads as the low word, extended with zeros, so that the
-  upper word is `+0` and the result `+Inf`, also for `0fc0400000` (`rsqrtf64-single-constant`;
+  constant, for which the device gives `+Inf`, also for `0fc0400000`: consistent with its 32
+  bits extended with zeros as the low word (the upper word `+0`), which the probe, reading the
+  result only, does not establish (`rsqrtf64-single-constant`;
   `scripts/probes/rsqrt-approx-ftz-f64.py`, `STRICT_CASES`).
 - `scripts/probes/instructions.sh`, on `rsqrt` (9.7.3.16): `.approx` twice
   (`rsqrt-approx-twice`, `rsqrt-approx-ftz-approx`, `rsqrt-f64-approx-twice`); the modifiers in

@@ -294,9 +294,9 @@ def deviates(k):
 
 # What `ptxas` accepts and the section does not have: a single-precision constant. The model
 # does not define it (`STRICTER`); the device's result is recorded (an RTX 5090 with CUDA 13.2,
-# `ptxas -O0`). Each gives `+Inf`: the constant's 32 bits extended with zeros are the low word,
-# and the upper word is `+0`, also for `0fc0400000`, where a sign extension would give a NaN
-# upper word.
+# `ptxas -O0`). Each gives `+Inf`, also `0fc0400000`. Only the result is read: it is consistent
+# with the constant's 32 bits extended with zeros as the low word (the upper word `+0`), but
+# does not establish it; any placement that leaves a zero or subnormal upper word gives `+Inf`.
 STRICT_CASES = [(case(k0f(c)), got) for c, got in
                 [(0x40000000, 0x7ff0000000000000), (0x00000000, 0x7ff0000000000000),
                  (0x7f800000, 0x7ff0000000000000), (0xc0400000, 0x7ff0000000000000)]]

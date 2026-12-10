@@ -17,7 +17,7 @@ rsqrt.approx.ftz.f64  d, a;
 | a guard, with a register as destination | defined (the guard is the core's) | the probe, a guard that holds and one that does not, also with the source as destination; random programs |
 | a component of a vector register as destination under a guard | **refused** (`unsupported`, by `parse` of this file): where the guard does not hold the device writes the first component into the second (`docs/deviations.md`, D1); the first keeps its value and is refused with the others | the probe records it |
 | the modifiers in another order than the syntax's, `.approx`, `.ftz`, `.f64`; `.approx` twice; `.pred` as a modifier | invalid (`STRICTER`) | `ptxas` accepts them; the syntax of the section does not (`units/9.7.3.17.marks`). These spellings are not claimed by this line of the decoder: they go to the line of `rsqrt` (9.7.3.16, `Rsqrt.parse`), which says invalid to each, as it did before |
-| the name of a device function or of the kernel as the source; a single-precision constant (`0f`) | invalid (`STRICTER`) | `ptxas` accepts them; 6.4.4 and 4.5.2 do not (`units/9.7.3.17.marks`). This line of the decoder refuses them (`parse` of this file: the source does not fit `.f64`). The device reads a `0f` constant as its 32 bits extended with zeros: the upper word is `+0`, and the result `+Inf`, also for `0fc0400000` (the probe, `STRICT_CASES`) |
+| the name of a device function or of the kernel as the source; a single-precision constant (`0f`) | invalid (`STRICTER`) | `ptxas` accepts them; 6.4.4 and 4.5.2 do not (`units/9.7.3.17.marks`). This line of the decoder refuses them (`parse` of this file: the source does not fit `.f64`). The device gives `+Inf` for each `0f` constant tried, also for `0fc0400000` (the probe, `STRICT_CASES`, which reads the result only): consistent with the 32 bits extended with zeros, which give the upper word `+0`, but not a proof of it; any placement that leaves a zero or subnormal upper word gives the same |
 | `.ftz` twice; `.sat`; a rounding modifier; `.b64` or a second type; an integer constant; a special register as the source; an operand of another type | invalid | `ptxas` rejects each (`scripts/probes/instructions.sh`); `.ftz` twice, a rounding modifier and a second type go to the line of `rsqrt`, the others are refused by `parse` of this file |
 | the bit bucket as destination | invalid | `ptxas` rejects it ("Result discard mode is not allowed"); it is narrower than the text here, and the model follows it |
 | `rsqrt.approx.f64`, without `.ftz` | defined by 9.7.3.16 | not a form of this section; the line of `rsqrt` decides it, as before |
@@ -46,6 +46,19 @@ used here unchanged). In particular:
   `+0.0` and a positive subnormal one `+Inf` ("Subnormal inputs [...] are flushed to
   sign-preserving zero"); `-Inf` gives a NaN;
 * the low word of every result is zero (`lowWord_of_allowed`).
+
+**The input is the upper word, also for the NaN.** An operand can be a NaN as an `.f64` while
+its upper word is not: `a = 0x7ff00000ffffffff` has the exponent all ones and a mantissa in
+the low word only, so its upper word `tmp = 0x7ff00000` is `+Inf`. Two readings: (a) the
+block's, `tmp = a[63:32]; // upper word of a, 1.11.20 format`, with the table and the
+sentence on input NaNs read on `tmp`: `+Inf` gives `+0.0`; (b) "Input NaNs map to a canonical
+NaN" read on the whole operand: `0x7fffffff00000000`. The model takes (a): the block defines
+the input, and the table is of `tmp`. 9.7.3.14 says the same in words, "ignore the
+least-significant 32 bits of a". The device gives `+0` (`0x0`) for it, and for every low word
+the probe tried with the upper word `0x7ff00000` (`scripts/probes/rsqrt-approx-ftz-f64.py`, whose
+reference asserts `+0` for this operand; recorded in `Tests/Instructions/RsqrtApproxFtzF64Vectors.lean`,
+as a register and as a `0d` constant); likewise `0xfff00000ffffffff` gives the NaN of `-Inf` and
+`0x00000000ffffffff`, a subnormal `.f64` whose upper word is `+0`, gives `+Inf`.
 
 **What it leaves open, and how the model settles it** (proposed by the implementer, decided by
 the merger of the unit on 2026-12-10):
