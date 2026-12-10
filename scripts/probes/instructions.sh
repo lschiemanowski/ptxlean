@@ -3010,13 +3010,13 @@ probe ex2-integer-type                   err 'ex2.approx.u32 %r, %r;'
 probe ex2-bits-type                      err 'ex2.approx.b32 %br, %br;'
 probe ex2-type-twice                     err 'ex2.approx.f32.f32 %f, %f;'
 probe ex2-single-and-half                err 'ex2.approx.f32.f16 %f, %f;'
-# PART: half-precision `ex2` (9.7.4.10), an instruction of its own, not defined yet
+# half precision (9.7.4.10, `Instructions/Ex2Half.lean`)
 probe ex2-f16                            ok  'ex2.approx.f16 %fh, %fh;'
-# PART
+# half precision; the section lists `.f16x2` registers for `.f16x2`
 probe ex2-f16x2                          ok  'ex2.approx.f16x2 %hx, %hx;'
-# PART
+# half precision
 probe ex2-bf16                           ok  'ex2.approx.ftz.bf16 %bh, %bh;'
-# PART
+# half precision
 probe ex2-bf16x2                         ok  'ex2.approx.ftz.bf16x2 %br, %br;'
 probe ex2-bits-registers                 ok  'ex2.approx.f32 %br, %br;'
 probe ex2-bits-source                    ok  'ex2.approx.ftz.f32 %f, %br;'
@@ -3062,6 +3062,179 @@ probe ex2-pred-modifier                  ok  'ex2.approx.pred.f32 %f, %f;'
 probe ex2-pred-after-type                ok  'ex2.approx.f32.pred %f, %f;'
 probe ex2-guard                          ok  '@%p ex2.approx.f32 %f, %f;'
 probe ex2-negated-guard                  ok  '@!%p ex2.approx.ftz.f32 %f, %f;'
+
+## ex2: half precision (9.7.4.10); examples in Tests/Instructions/Ex2Half.lean
+
+# the examples of the section: `ex2.approx.f16 h1, h0;`, `ex2.approx.f16x2 hd1, hd0;`, `ex2.approx.ftz.bf16 b1, b2;`, `ex2.approx.ftz.bf16x2 hb1, hb2;`
+probeh ex2h-f16                             ok  'ex2.approx.f16 %fh, %fh;'
+probeh ex2h-f16x2                           ok  'ex2.approx.f16x2 %br, %br;'
+probeh ex2h-bf16                            ok  'ex2.approx.ftz.bf16 %bh, %bh;'
+probeh ex2h-bf16x2                          ok  'ex2.approx.ftz.bf16x2 %br, %br;'
+# "For .f16 instruction type, operands d and a have .f16 or .b16 type"
+probeh ex2h-f16-bits                        ok  'ex2.approx.f16 %bh, %bh;'
+probeh ex2h-f16-mixed                       ok  'ex2.approx.f16 %fh, %bh;'
+# "For .f16x2 instruction type, operands d and a have .f16x2 or .b32 type"
+probeh ex2h-f16x2-register                  ok  'ex2.approx.f16x2 %hx, %hx;'
+# not in the syntax: `.ftz` is in the line of `.btype` only; `ptxas`: "Illegal modifier '.ftz' for instruction 'ex2'"
+probeh ex2h-ftz-f16                         err 'ex2.approx.ftz.f16 %fh, %fh;'
+probeh ex2h-ftz-f16x2                       err 'ex2.approx.ftz.f16x2 %br, %br;'
+# not in the syntax: the line of `.btype` has `.ftz`; `ptxas`: ".ftz modifier required for instruction 'ex2.bf16'"
+probeh ex2h-bf16-no-ftz                     err 'ex2.approx.bf16 %bh, %bh;'
+probeh ex2h-bf16x2-no-ftz                   err 'ex2.approx.bf16x2 %br, %br;'
+# `ptxas`: ".approx modifier required for instruction 'ex2'"
+probeh ex2h-no-approx                       err 'ex2.f16 %fh, %fh;'
+probeh ex2h-ftz-no-approx                   err 'ex2.ftz.bf16 %bh, %bh;'
+# `ptxas`: "Duplicate .ftz modifier"
+probeh ex2h-ftz-twice                       err 'ex2.approx.ftz.ftz.bf16 %bh, %bh;'
+# STRICTER: the syntax of 9.7.4.10 has `.approx` once
+probeh ex2h-approx-twice                    ok  'ex2.approx.approx.f16 %fh, %fh;'
+# STRICTER: the syntax of 9.7.4.10 has `.approx`, then `.ftz`, then the type
+probeh ex2h-ftz-first                       ok  'ex2.ftz.approx.bf16 %bh, %bh;'
+# STRICTER
+probeh ex2h-ftz-after-type                  ok  'ex2.approx.bf16.ftz %bh, %bh;'
+# STRICTER
+probeh ex2h-type-first                      ok  'ex2.f16.approx %fh, %fh;'
+# STRICTER
+probeh ex2h-bf16x2-type-first               ok  'ex2.bf16x2.approx.ftz %br, %br;'
+# STRICTER: the syntax of 9.7.4.10 has no modifier but `.approx`, `.ftz` and the type
+probeh ex2h-pred-modifier                   ok  'ex2.approx.pred.f16 %fh, %fh;'
+# STRICTER
+probeh ex2h-pred-after                      ok  'ex2.approx.ftz.bf16x2.pred %br, %br;'
+# STRICTER: the name of the kernel as the source; the operands of 9.7.4.10 are registers (6.4.4)
+probeh ex2h-kernel                          ok  'ex2.approx.f16 %fh, k;'
+# STRICTER: the name of a device function as the source
+probeh ex2h-function                        ok  'ex2.approx.ftz.bf16 %bh, inc;'
+# `ptxas`: "Unexpected instruction types specified for 'ex2'"
+probeh ex2h-type-twice                      err 'ex2.approx.f16.f16 %fh, %fh;'
+probeh ex2h-two-types                       err 'ex2.approx.ftz.bf16.bf16x2 %br, %br;'
+probeh ex2h-half-and-bits                   err 'ex2.approx.f16.b16 %fh, %fh;'
+# `ptxas`: "Illegal modifier 'rounding' for instruction 'ex2'"
+probeh ex2h-rn                              err 'ex2.approx.rn.f16 %fh, %fh;'
+# `ptxas`: "Illegal modifier '.sat' for instruction 'ex2'"
+probeh ex2h-sat                             err 'ex2.approx.sat.f16 %fh, %fh;'
+probeh ex2h-relu                            err 'ex2.approx.relu.f16x2 %br, %br;'
+probeh ex2h-full                            err 'ex2.full.f16 %fh, %fh;'
+# `ptxas` takes no constant for any of the four types: "Arguments mismatch for instruction 'ex2'"
+probeh ex2h-constant                        err 'ex2.approx.f16 %fh, 0x3c00;'
+probeh ex2h-single-constant                 err 'ex2.approx.f16 %fh, 0f3f800000;'
+probeh ex2h-decimal-constant                err 'ex2.approx.f16 %fh, 1.0;'
+probeh ex2h-f16x2-constant                  err 'ex2.approx.f16x2 %br, 0x3c003c00;'
+probeh ex2h-bf16-constant                   err 'ex2.approx.ftz.bf16 %bh, 0x3f80;'
+probeh ex2h-bf16x2-constant                 err 'ex2.approx.ftz.bf16x2 %br, 0x3f803f80;'
+probeh ex2h-bucket                          err 'ex2.approx.f16 _, %fh;'
+probeh ex2h-special-register                err 'ex2.approx.f16x2 %br, %laneid;'
+probeh ex2h-three-operands                  err 'ex2.approx.f16 %fh, %fh, %fh;'
+probeh ex2h-component-source                ok  'ex2.approx.f16 %fh, %vh.y;'
+probeh ex2h-component-destination           ok  'ex2.approx.f16x2 %vb.y, %br;'
+probeh ex2h-bf16-components                 ok  'ex2.approx.ftz.bf16 %vh.x, %vh.y;'
+probeh ex2h-f16x2-components                ok  'ex2.approx.f16x2 %vhx.y, %vhx.x;'
+probeh ex2h-guard                           ok  '@%p ex2.approx.f16 %fh, %fh;'
+probeh ex2h-guard-component-source          ok  '@!%p ex2.approx.ftz.bf16x2 %br, %vb.y;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/ex2-half.py`)
+probeh ex2h-guard-component                 ok  '@%p ex2.approx.f16 %vh.y, %fh;'
+# DEVICE: D1. The first component keeps its value on the device, and is refused with the others
+probeh ex2h-guard-first-component           ok  '@!%p ex2.approx.f16x2 %vb.x, %br;'
+# DEVICE: D1
+probeh ex2h-guard-bf16-component            ok  '@%p ex2.approx.ftz.bf16 %vh.x, %bh;'
+# the modifiers and the operands are checked before the guard
+probeh ex2h-guard-not-ptx                   err '@%p ex2.approx.bf16 %vh.y, %bh;'
+# the matrix: a register declared `.f16`, `.b16`, `.u16`, `.b32`, `.f16x2`, `.b64`, and a component of a `.v2` register of `.f16`, `.b16`, `.b32`, `.f16x2`, `.b64`, `.u32`, against the four types, as the source and as the destination; `ptxas` takes what the section lists and nothing else
+probeh ex2h-m-f16-f16-src                   ok  'ex2.approx.f16 %fh, %fh;'
+probeh ex2h-m-f16-f16-dst                   ok  'ex2.approx.f16 %fh, %fh;'
+probeh ex2h-m-f16-b16-src                   ok  'ex2.approx.f16 %fh, %bh;'
+probeh ex2h-m-f16-b16-dst                   ok  'ex2.approx.f16 %bh, %fh;'
+probeh ex2h-m-f16-u16-src                   err 'ex2.approx.f16 %fh, %h;'
+probeh ex2h-m-f16-u16-dst                   err 'ex2.approx.f16 %h, %fh;'
+probeh ex2h-m-f16-b32-src                   err 'ex2.approx.f16 %fh, %br;'
+probeh ex2h-m-f16-b32-dst                   err 'ex2.approx.f16 %br, %fh;'
+probeh ex2h-m-f16-f16x2-src                 err 'ex2.approx.f16 %fh, %hx;'
+probeh ex2h-m-f16-f16x2-dst                 err 'ex2.approx.f16 %hx, %fh;'
+probeh ex2h-m-f16-b64-src                   err 'ex2.approx.f16 %fh, %bd;'
+probeh ex2h-m-f16-b64-dst                   err 'ex2.approx.f16 %bd, %fh;'
+probeh ex2h-m-f16-vf16-src                  ok  'ex2.approx.f16 %fh, %vfh.y;'
+probeh ex2h-m-f16-vf16-dst                  ok  'ex2.approx.f16 %vfh.y, %fh;'
+probeh ex2h-m-f16-vb16-src                  ok  'ex2.approx.f16 %fh, %vh.y;'
+probeh ex2h-m-f16-vb16-dst                  ok  'ex2.approx.f16 %vh.y, %fh;'
+probeh ex2h-m-f16-vb32-src                  err 'ex2.approx.f16 %fh, %vb.y;'
+probeh ex2h-m-f16-vb32-dst                  err 'ex2.approx.f16 %vb.y, %fh;'
+probeh ex2h-m-f16-vf16x2-src                err 'ex2.approx.f16 %fh, %vhx.y;'
+probeh ex2h-m-f16-vf16x2-dst                err 'ex2.approx.f16 %vhx.y, %fh;'
+probeh ex2h-m-f16-vb64-src                  err 'ex2.approx.f16 %fh, %vd.y;'
+probeh ex2h-m-f16-vb64-dst                  err 'ex2.approx.f16 %vd.y, %fh;'
+probeh ex2h-m-f16-vu32-src                  err 'ex2.approx.f16 %fh, %w.y;'
+probeh ex2h-m-f16-vu32-dst                  err 'ex2.approx.f16 %w.y, %fh;'
+probeh ex2h-m-f16x2-f16-src                 err 'ex2.approx.f16x2 %br, %fh;'
+probeh ex2h-m-f16x2-f16-dst                 err 'ex2.approx.f16x2 %fh, %br;'
+probeh ex2h-m-f16x2-b16-src                 err 'ex2.approx.f16x2 %br, %bh;'
+probeh ex2h-m-f16x2-b16-dst                 err 'ex2.approx.f16x2 %bh, %br;'
+probeh ex2h-m-f16x2-u16-src                 err 'ex2.approx.f16x2 %br, %h;'
+probeh ex2h-m-f16x2-u16-dst                 err 'ex2.approx.f16x2 %h, %br;'
+probeh ex2h-m-f16x2-b32-src                 ok  'ex2.approx.f16x2 %br, %br;'
+probeh ex2h-m-f16x2-b32-dst                 ok  'ex2.approx.f16x2 %br, %br;'
+probeh ex2h-m-f16x2-f16x2-src               ok  'ex2.approx.f16x2 %br, %hx;'
+probeh ex2h-m-f16x2-f16x2-dst               ok  'ex2.approx.f16x2 %hx, %br;'
+probeh ex2h-m-f16x2-b64-src                 err 'ex2.approx.f16x2 %br, %bd;'
+probeh ex2h-m-f16x2-b64-dst                 err 'ex2.approx.f16x2 %bd, %br;'
+probeh ex2h-m-f16x2-vf16-src                err 'ex2.approx.f16x2 %br, %vfh.y;'
+probeh ex2h-m-f16x2-vf16-dst                err 'ex2.approx.f16x2 %vfh.y, %br;'
+probeh ex2h-m-f16x2-vb16-src                err 'ex2.approx.f16x2 %br, %vh.y;'
+probeh ex2h-m-f16x2-vb16-dst                err 'ex2.approx.f16x2 %vh.y, %br;'
+probeh ex2h-m-f16x2-vb32-src                ok  'ex2.approx.f16x2 %br, %vb.y;'
+probeh ex2h-m-f16x2-vb32-dst                ok  'ex2.approx.f16x2 %vb.y, %br;'
+probeh ex2h-m-f16x2-vf16x2-src              ok  'ex2.approx.f16x2 %br, %vhx.y;'
+probeh ex2h-m-f16x2-vf16x2-dst              ok  'ex2.approx.f16x2 %vhx.y, %br;'
+probeh ex2h-m-f16x2-vb64-src                err 'ex2.approx.f16x2 %br, %vd.y;'
+probeh ex2h-m-f16x2-vb64-dst                err 'ex2.approx.f16x2 %vd.y, %br;'
+probeh ex2h-m-f16x2-vu32-src                err 'ex2.approx.f16x2 %br, %w.y;'
+probeh ex2h-m-f16x2-vu32-dst                err 'ex2.approx.f16x2 %w.y, %br;'
+probeh ex2h-m-bf16-f16-src                  err 'ex2.approx.ftz.bf16 %bh, %fh;'
+probeh ex2h-m-bf16-f16-dst                  err 'ex2.approx.ftz.bf16 %fh, %bh;'
+probeh ex2h-m-bf16-b16-src                  ok  'ex2.approx.ftz.bf16 %bh, %bh;'
+probeh ex2h-m-bf16-b16-dst                  ok  'ex2.approx.ftz.bf16 %bh, %bh;'
+probeh ex2h-m-bf16-u16-src                  err 'ex2.approx.ftz.bf16 %bh, %h;'
+probeh ex2h-m-bf16-u16-dst                  err 'ex2.approx.ftz.bf16 %h, %bh;'
+probeh ex2h-m-bf16-b32-src                  err 'ex2.approx.ftz.bf16 %bh, %br;'
+probeh ex2h-m-bf16-b32-dst                  err 'ex2.approx.ftz.bf16 %br, %bh;'
+probeh ex2h-m-bf16-f16x2-src                err 'ex2.approx.ftz.bf16 %bh, %hx;'
+probeh ex2h-m-bf16-f16x2-dst                err 'ex2.approx.ftz.bf16 %hx, %bh;'
+probeh ex2h-m-bf16-b64-src                  err 'ex2.approx.ftz.bf16 %bh, %bd;'
+probeh ex2h-m-bf16-b64-dst                  err 'ex2.approx.ftz.bf16 %bd, %bh;'
+probeh ex2h-m-bf16-vf16-src                 err 'ex2.approx.ftz.bf16 %bh, %vfh.y;'
+probeh ex2h-m-bf16-vf16-dst                 err 'ex2.approx.ftz.bf16 %vfh.y, %bh;'
+probeh ex2h-m-bf16-vb16-src                 ok  'ex2.approx.ftz.bf16 %bh, %vh.y;'
+probeh ex2h-m-bf16-vb16-dst                 ok  'ex2.approx.ftz.bf16 %vh.y, %bh;'
+probeh ex2h-m-bf16-vb32-src                 err 'ex2.approx.ftz.bf16 %bh, %vb.y;'
+probeh ex2h-m-bf16-vb32-dst                 err 'ex2.approx.ftz.bf16 %vb.y, %bh;'
+probeh ex2h-m-bf16-vf16x2-src               err 'ex2.approx.ftz.bf16 %bh, %vhx.y;'
+probeh ex2h-m-bf16-vf16x2-dst               err 'ex2.approx.ftz.bf16 %vhx.y, %bh;'
+probeh ex2h-m-bf16-vb64-src                 err 'ex2.approx.ftz.bf16 %bh, %vd.y;'
+probeh ex2h-m-bf16-vb64-dst                 err 'ex2.approx.ftz.bf16 %vd.y, %bh;'
+probeh ex2h-m-bf16-vu32-src                 err 'ex2.approx.ftz.bf16 %bh, %w.y;'
+probeh ex2h-m-bf16-vu32-dst                 err 'ex2.approx.ftz.bf16 %w.y, %bh;'
+probeh ex2h-m-bf16x2-f16-src                err 'ex2.approx.ftz.bf16x2 %br, %fh;'
+probeh ex2h-m-bf16x2-f16-dst                err 'ex2.approx.ftz.bf16x2 %fh, %br;'
+probeh ex2h-m-bf16x2-b16-src                err 'ex2.approx.ftz.bf16x2 %br, %bh;'
+probeh ex2h-m-bf16x2-b16-dst                err 'ex2.approx.ftz.bf16x2 %bh, %br;'
+probeh ex2h-m-bf16x2-u16-src                err 'ex2.approx.ftz.bf16x2 %br, %h;'
+probeh ex2h-m-bf16x2-u16-dst                err 'ex2.approx.ftz.bf16x2 %h, %br;'
+probeh ex2h-m-bf16x2-b32-src                ok  'ex2.approx.ftz.bf16x2 %br, %br;'
+probeh ex2h-m-bf16x2-b32-dst                ok  'ex2.approx.ftz.bf16x2 %br, %br;'
+probeh ex2h-m-bf16x2-f16x2-src              err 'ex2.approx.ftz.bf16x2 %br, %hx;'
+probeh ex2h-m-bf16x2-f16x2-dst              err 'ex2.approx.ftz.bf16x2 %hx, %br;'
+probeh ex2h-m-bf16x2-b64-src                err 'ex2.approx.ftz.bf16x2 %br, %bd;'
+probeh ex2h-m-bf16x2-b64-dst                err 'ex2.approx.ftz.bf16x2 %bd, %br;'
+probeh ex2h-m-bf16x2-vf16-src               err 'ex2.approx.ftz.bf16x2 %br, %vfh.y;'
+probeh ex2h-m-bf16x2-vf16-dst               err 'ex2.approx.ftz.bf16x2 %vfh.y, %br;'
+probeh ex2h-m-bf16x2-vb16-src               err 'ex2.approx.ftz.bf16x2 %br, %vh.y;'
+probeh ex2h-m-bf16x2-vb16-dst               err 'ex2.approx.ftz.bf16x2 %vh.y, %br;'
+probeh ex2h-m-bf16x2-vb32-src               ok  'ex2.approx.ftz.bf16x2 %br, %vb.y;'
+probeh ex2h-m-bf16x2-vb32-dst               ok  'ex2.approx.ftz.bf16x2 %vb.y, %br;'
+probeh ex2h-m-bf16x2-vf16x2-src             err 'ex2.approx.ftz.bf16x2 %br, %vhx.y;'
+probeh ex2h-m-bf16x2-vf16x2-dst             err 'ex2.approx.ftz.bf16x2 %vhx.y, %br;'
+probeh ex2h-m-bf16x2-vb64-src               err 'ex2.approx.ftz.bf16x2 %br, %vd.y;'
+probeh ex2h-m-bf16x2-vb64-dst               err 'ex2.approx.ftz.bf16x2 %vd.y, %br;'
+probeh ex2h-m-bf16x2-vu32-src               err 'ex2.approx.ftz.bf16x2 %br, %w.y;'
+probeh ex2h-m-bf16x2-vu32-dst               err 'ex2.approx.ftz.bf16x2 %w.y, %br;'
 
 ## tanh (9.7.3.22); examples in Tests/Instructions/Tanh.lean
 

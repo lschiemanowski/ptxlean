@@ -1,0 +1,29 @@
+# Half-precision `ex2` (9.7.4.10), of the group "Half precision" (9.7.4). It uses the
+# enclosure of `2^x` that `ex2` of single precision (9.7.3.21) wrote (Enclosure.lean), as it
+# is, and the list of operand types of half-precision `abs` (`Half.operandTypesAbs`), whose
+# comment it extends by one sentence. `ex2` of 9.7.3.21 has the opcode: its tests had
+# examples saying that half-precision `ex2` is not defined yet, which this unit corrects.
+definition = PTXLean/Instructions/Ex2Half.lean
+shares     = PTXLean/Instructions/Half.lean
+tests      = Tests/Instructions/Ex2Half.lean Tests/Instructions/Ex2HalfVectors.lean
+probes     = scripts/probes/ex2-half.py
+vectors    = scripts/probes/ex2-half-vectors.py
+corrects   = Tests/Instructions/Ex2.lean
+# The instruction, and then each kind of form the header of Ex2Half.lean says the random
+# programs have: each of the four forms; a guard with each type; a component of the vector
+# register as destination and as the source (the packed types); the destination that is the
+# source.
+fuzz = ^\s*(@!?\S+ )?ex2\.approx\.(ftz\.)?b?f16(x2)? %
+fuzz = ^\s*(@!?\S+ )?ex2\.approx\.f16 %
+fuzz = ^\s*(@!?\S+ )?ex2\.approx\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?ex2\.approx\.ftz\.bf16 %
+fuzz = ^\s*(@!?\S+ )?ex2\.approx\.ftz\.bf16x2 %
+fuzz = ^\s*@!?\S+ ex2\.approx\.f16 %
+fuzz = ^\s*@!?\S+ ex2\.approx\.f16x2 %
+fuzz = ^\s*@!?\S+ ex2\.approx\.ftz\.bf16 %
+fuzz = ^\s*@!?\S+ ex2\.approx\.ftz\.bf16x2 %
+fuzz = ^\s*ex2\.approx\.(ftz\.)?b?f16x2 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?ex2\.approx\.(ftz\.)?b?f16x2 %\S+, %v\.[xyzw];
+fuzz = ^\s*(@!?\S+ )?ex2\.approx\.(ftz\.)?b?f16(x2)? (?P<d>%\S+), (?P=d);
+focus      = ex2Half
+device     = yes

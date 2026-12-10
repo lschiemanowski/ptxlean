@@ -160,6 +160,8 @@ import Tests.Instructions.Lg2Vectors
 import Tests.Instructions.Ex2
 import Tests.Instructions.Ex2Enclosure
 import Tests.Instructions.Ex2Vectors
+import Tests.Instructions.Ex2Half
+import Tests.Instructions.Ex2HalfVectors
 import Tests.Instructions.Tanh
 import Tests.Instructions.TanhEnclosure
 import Tests.Instructions.TanhVectors
