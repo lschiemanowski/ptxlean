@@ -108,8 +108,13 @@ example : verdict (isp "global" (r "%p") (r "inc")) = .invalid := by decide +ker
 example : verdict (isp "global" (r "%p") (r "k")) = .invalid := by decide +kernel
 -- isspacep-address-operand
 example : verdict (isp "global" (r "%p") (mem "%d")) = .invalid := by decide +kernel
--- isspacep-constant: STRICTER: the source is a register, as for `cvta`
-example : verdict (isp "global" (r "%p") (n 4096)) = .invalid := by decide +kernel
+-- isspacep-constant: an integer constant, read as a generic address of 64 bits
+example : verdict (isp "global" (r "%p") (n 4096)) = .accepted := by decide +kernel
+-- isspacep-constant-negative
+example : verdict (isp "const" (r "%p") (neg 1)) = .accepted := by decide +kernel
+-- isspacep-float-constant
+example : verdict (isp "global" (r "%p") (.const (.f32Bits 0x3f800000))) = .invalid := by
+  decide +kernel
 -- isspacep-register-offset: STRICTER
 example : verdict (isp "global" (r "%p") (off "%d" 4)) = .invalid := by decide +kernel
 -- isspacep-variable-offset: STRICTER
@@ -442,7 +447,8 @@ def addresses : List (List Stmt × List Nat × Nat) :=
    ([cvta "param" (r "%a") (r "pbuf")], all8, PARAM),                     -- pbuf
    ([cvta "param" (r "%a") (off "pbuf" 7)], all8, PARAM),                 -- pbuf+7
    ([cvta "param" (r "%a") (r "pbuf"), subU 1], all8, GLOBAL),            -- pbuf-1
-   ([cvta "param" (r "%a") (r "pbuf"), addU 9], all8, GLOBAL)]            -- pbuf+9
+   ([cvta "param" (r "%a") (r "pbuf"), addU 9], all8, GLOBAL),            -- pbuf+9
+   ([cvta "shared" (r "%a") (r "s"), addU 64], all8, OWN)]                -- s+64, in no variable
 
 def windowsKernel : List Stmt :=
   addresses.zipIdx.flatMap fun ((code, spells, _), i) => code ++ mask (r "%a") spells ++ [out i "%m"]
@@ -483,6 +489,7 @@ example : windowsAt 21 = true := by decide +kernel
 example : windowsAt 22 = true := by decide +kernel
 example : windowsAt 23 = true := by decide +kernel
 example : windowsAt 24 = true := by decide +kernel
+example : windowsAt 25 = true := by decide +kernel
 
 /-! #### Other source registers
 
@@ -503,6 +510,18 @@ def operandsKernel : List Stmt :=
 
 -- `model: operands`
 example : run operandsKernel 4 = some (.inr [[OWN, PARAM, LOCAL, GLOBAL]]) := by decide +kernel
+
+/-! #### An integer constant as the source
+
+`0` and `4096`, in no window: `.global` only. -/
+
+-- `model: constants`
+example : run (mask (n 0) ++ [out 0 "%m"] ++ mask (n 4096) ++ [out 1 "%m"]) 2 =
+    some (.inr [[GLOBAL, GLOBAL]]) := by decide +kernel
+-- other constants, by the model only: the first byte of the `.const` window, and the last
+-- byte of the CTA's shared memory (rank 0)
+example : run (mask (n 0x700000000000) ++ [out 0 "%m"] ++ mask (n 0x700200ffffff) ++
+    [out 1 "%m"]) 2 = some (.inr [[CONST, OWN]]) := by decide +kernel
 
 /-! #### A `.u32` source
 

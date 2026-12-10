@@ -2135,3 +2135,14 @@ What the toolchain does where the spec says nothing (the layout of memory, the s
 labels, the end of a function body without `ret`, which NaN a floating-point instruction
 returns, when `.ftz` flushes a result, and more) is not a deviation. Those
 observations are in `docs/design.md`, section 12, with their probes.
+
+* **The window of the kernel parameters reaches one byte past the last parameter**
+  (2026-12-10, RTX 5090, CUDA 13.2, `ptxas -O0`; `scripts/probes/isspacep.py`, the kernel
+  `device: the end of the parameter window`). The spec: "each window is defined by a window
+  base and a window size that is equal to the size of the corresponding state space"
+  (6.4.1.1). For a kernel with one `.u64` parameter `pbuf`, `isspacep.param` of `pbuf+8`
+  is 1 (`pbuf+9` and `pbuf+15` are 0): the disassembly compares with `<=` the end
+  (`ISETP.GE.U64` against `c[0x0][0x348]`, `ISETP.LE.U64` against `c[0x0][0x350]`). The
+  model's windows are an input of the launch (`Windows`), so nothing is refused; a launch
+  that is to be this device's gives the window one byte more than the parameters. Not
+  checked: kernels with more parameters or of other sizes.

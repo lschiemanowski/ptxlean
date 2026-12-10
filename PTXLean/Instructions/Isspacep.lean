@@ -17,21 +17,30 @@ address operand must be of type `.u32` or `.u64`."
 | Form | | Checked |
 |---|---|---|
 | `isspacep.space p, a`, `a` a 64-bit register or a component of one (`.u64`, `.s64`, `.b64`), for each of the eight spellings | defined: 1 where the generic address is in the window of the space (`holds`), else 0 | the device: the probe, for each spelling, at the first and last byte of each window and one byte outside on both sides, in a variable of each space, at 0 and at the pointer the host passed; two CTAs in a cluster; guards; beside `cvta.to`; random programs, for each spelling, of the addresses of the arrays, of `pbuf` and of the host pointer, and under a guard |
+| the same with `a` an integer constant, read as a generic address of 64 bits | defined, as for a 64-bit register (D32 applies, D33 does not) | the device: the probe, 0 and 4096 (in no window) with each spelling; other constants by the model only |
 | the same with `a` a register of 32 bits (`.u32`, `.s32`, `.b32`) for `.local`, `.shared`, `.shared::cta` and `.shared::cluster` | defined: the address zero-extended (6.4.1) | the device: the probe, seven values and a `.s32` register; not in the random programs (below) |
 | the same for `.const`, `.global`, `.param` and `.param::entry` | **refused** (`unsupported`; `docs/deviations.md`, D33) | the probe checks what the device does |
 | `isspacep.shared::cluster` of an address of the shared window outside the shared memory of the CTAs of the cluster | **refused** (`unsupported`; D32) | the probe checks what the device does |
-| a constant, a register or a name with an offset as `a` | **invalid** where `ptxas` takes it (`STRICTER`) | `ptxas` |
-| a 16- or 8-bit register, a floating-point, predicate or 128-bit register, a vector, a special register, a name as `a` | **invalid**, as for `ptxas` | `ptxas` |
+| a register or a name with an offset as `a` | **invalid** where `ptxas` takes it (`STRICTER`) | `ptxas` |
+| a floating-point constant, a 16- or 8-bit register, a floating-point, predicate or 128-bit register, a vector, a special register, a name as `a` | **invalid**, as for `ptxas` | `ptxas` |
 | every form in a module with `.address_size 32` | **refused** (`unsupported`): 32-bit addressing, as for `cvta`, `ld` and `st` | the spec only |
 
 **The meaning is the core's** (`Memory/Address.lean`; `docs/design.md`, 7.2), read as
 `cvta` reads each space (`Cvta.lean`, `Cvta.Space`): `Windows.inSpace` for a space with a
 window, with the rank of the CTA for `.shared` and `.shared::cta` (from `%cluster_ctarank`,
-`Cvta.place`), so that of the shared window only the CTA's own slice counts ("`isspacep.
-shared::cta` will return 1 only if the address is of a variable declared in the executing
-CTA"); `Windows.inCluster` for `.shared::cluster`, the slices of the CTAs of the cluster
+`Cvta.place`), so that of the shared window only the CTA's own slice counts;
+`Windows.inCluster` for `.shared::cluster`, the slices of the CTAs of the cluster
 (`%cluster_nctarank`). `.param` is `.param::entry`, the window of the kernel parameters;
 `.shared` is `.shared::cta`.
+
+**Two readings of `.shared::cta`.** The Description says "1 if generic address `a` falls
+within the specified state space window"; the Note says "`isspacep.shared::cta` will return
+1 only if the address is of a variable declared in the executing CTA". They differ for an
+address of the CTA's slice that belongs to no declared variable: on the layout of the tests,
+`0x700200ffffff`, the last byte of the slice of rank 0, with `s` at `0x400` to `0x43f` of
+the slice. The model follows the Description, the window: 1 there. The device answers 1 too
+(the probe, `model: windows`, the last byte of the CTA's shared memory, and the next byte
+after `s`, `s+64`): the shared window of a CTA is its 16 MB slice, whatever it declares.
 
 **`.global`.** Global memory has no window in the core: "a generic address maps to global
 memory unless it falls within the window for const, local, or shared memory. The Kernel
@@ -64,11 +73,15 @@ of a rank outside the cluster is no CTA's of the cluster (5.1.7); the device ans
 or a component of a vector register, of 64 or 32 bits that goes with those types (5.2.1:
 also `.s64`, `.b64`, `.s32`, `.b32`); not a special register (`ptxas`: "Special register
 argument not allowed"), and not a 16- or 8-bit register, which `ptxas` rejects and the
-section does not allow (for `ld` and `st` such registers are D31). `ptxas` takes more than
-the syntax, and the decoder follows the spec: a constant (`isspacep.global p, 4096`), a
-register with an offset (`%d+4`), a name with an offset (`g+4`; a name alone `ptxas`
-rejects). The section calls `a` "the source address operand" of a type a register is
-declared with, and `cvta`, which reads the same addresses, has a register there too.
+section does not allow (for `ld` and `st` such registers are D31). An integer constant is
+an operand (4.5) of a type compatible with `.u64` (6.1), and the section has no rule that
+asks for a register: it is defined, read as a generic address of 64 bits
+(`isspacep.global p, 4096`; `ptxas` takes it); a floating-point constant is not
+(`ptxas`: "Arguments mismatch"). `ptxas` takes more than the section, and the decoder
+follows the spec: a register with an offset (`%d+4`) and a name with an offset (`g+4`; a
+name alone `ptxas` rejects) are address expressions, for which the section has no
+production; such expressions are operands of the memory instructions, `mov` and `cvta`
+only (`STRICTER`).
 
 **A source of 32 bits.** In a module with `.address_size 64`, `ptxas` takes `.u32` for
 `isspacep` (not for `cvta`). The address is zero-extended (6.4.1): on the device, whose
@@ -83,10 +96,11 @@ programs have no source of 32 bits: the windows of their model lie below `2^32`,
 bucket or `!p` (`ptxas`: "Result register required"), nor `p|q` ("Predicate output not
 allowed"). A guard is the core's. On the device a guard that does not hold leaves the
 predicate as it was (the probe, `model: guards`: every spelling, an address inside and one
-outside its window, the destination first set to the complement of the answer; 128 cases,
-64 of them under a guard that does not hold, 48 of those showing a write if there were one:
-a self-guarded `@%p isspacep %p` with `%p` false shows nothing where the answer is 0, and
-`@!%p` with `%p` true nothing where it is 1). The disassembly selects between the old and
+outside its window; where the guard is another predicate the destination is first set to
+the complement of the answer; a self-guarded destination is its own guard and starts as the
+guard needs it, so `@%p isspacep %p` with `%p` false and the answer 0, and `@!%p` with `%p`
+true and the answer 1, cannot show a write. 128 cases, 64 of them under a guard that does
+not hold, 48 of those showing a write if there were one). The disassembly selects between the old and
 the new predicate with the guard (`PLOP3.LUT`).
 
 **The windows of the device** (`scripts/probes/isspacep.py`; observations, which the
@@ -104,7 +118,9 @@ core, which does not fix their size; a launch that is to be the device's must gi
   `<=` the end: `ISETP.GE.U64.AND P0, PT, R4, R8` with `R8 = c[0x0][0x348]`, then
   `ISETP.LE.U64.AND P1, PT, R4, R8` with `R8 = c[0x0][0x350]`. "A window size that is equal
   to the size of the corresponding state space" (6.4.1.1) would have 8 bytes; the kernels of
-  the tests have 8 and do not ask `pbuf+8`.
+  the tests have 8 and do not ask `pbuf+8`. The probe checks that the device answers 1
+  there (`device: the end of the parameter window`); `docs/deviations.md` records it among
+  the observations that change nothing in the model.
 
 **Versions and targets.** "Introduced in PTX ISA version 2.0", "requires `sm_20` or higher"
 (`feature`); `.const` from PTX 3.1 (`constFeature`); `.param` from PTX 7.7 and `sm_70`
@@ -217,6 +233,12 @@ def isDest : LAtom → Bool
 def u32Reason : String :=
   "isspacep: a .u32 source with .const, .global or .param; the device compares its 32 bits with the low 32 bits of the window of .const and .param, and the section has the address zero-extended (D33)"
 
+/-- An integer constant, which is read as a generic address of 64 bits (4.5, 6.1). A
+floating-point constant is not one (`ptxas`: "Arguments mismatch"). -/
+def isInteger : LAtom → Bool
+  | .imm c => c.int?.isSome
+  | _      => false
+
 /-- Which form an instruction is. Everything that makes it invalid is tested before what
 makes it not defined. -/
 def parse (cfg : Config) (i : LInstr) : Except DecodeError Form :=
@@ -227,9 +249,10 @@ def parse (cfg : Config) (i : LInstr) : Except DecodeError Form :=
       invalid "isspacep: a state space is expected: .const, .global, .local, .shared{::cta, ::cluster} or .param{::entry}"
     | some s =>
       if !isDest p then invalid "isspacep: the destination is a predicate register"
-      else if !isRegister a then invalid "isspacep: the source is a register"
+      else if !(isRegister a || isInteger a) then
+        invalid "isspacep: the source is a register or an integer constant"
       else
-        let wide := Sem.canRead .u64 a
+        let wide := isInteger a || Sem.canRead .u64 a
         if !(wide || Sem.canRead .u32 a) then
           invalid "isspacep: the source is a register of type .u32 or .u64"
         else if cfg.addressSize != .a64 then unsupported "isspacep: 32-bit addressing"

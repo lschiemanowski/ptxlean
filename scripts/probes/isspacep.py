@@ -35,11 +35,13 @@ the generic address of the local address 0; the shared window is 4 GB, cut into 
 first and last byte of each window, and the bytes just outside on both sides), never the
 addresses themselves.
 
-**What is only observed**, printed and never a check, and what checks the deviations:
+**What the device does where the model is silent or refuses**, each checked:
 
-* the end of the window of the kernel parameters: `pbuf+8`, one byte past the only
-  parameter, is in it on this device (`isspacep` compares with `<=` the end); the model's
-  layout has the window as the 8 bytes of the parameter, so the kernels do not ask it;
+* the end of the window of the kernel parameters, checked as the device does it: `pbuf+8`,
+  one byte past the only parameter, is in it on this device (`isspacep` compares with `<=`
+  the end; `docs/deviations.md`, the observations that change nothing in the model); the
+  model's layout has the window as the 8 bytes of the parameter, so the kernels do not ask
+  it;
 * `docs/deviations.md`, D32: `.shared::cluster` of an address of the shared window
   outside the shared memory of the cluster's CTAs is 1 (the section: 0);
 * D33: a `.u32` source with `.const`, `.global` and `.param`: the device compares the 32
@@ -144,7 +146,7 @@ ADDRESSES = [
     ("the CTA's shared memory, last byte", SLICE + " add.u64 %a, %a, 16777215;\n", ALL, OWN),
     ("the shared window, one byte before", SLICE + " add.u64 %a, %a, -1;\n", ALL, GLOBAL),
     # the next slice, in a launch without a cluster: not the CTA's (`.shared::cluster` of
-    # it is D32, observed below)
+    # it is D32, checked below)
     ("the next slice, first byte", SLICE + " add.u64 %a, %a, 16777216;\n",
      [i for i in ALL if i != 5], 0),
     ("the shared window, one byte past", SLICE + " add.u64 %a, %a, 4294967296;\n", ALL, GLOBAL),
@@ -154,6 +156,8 @@ ADDRESSES = [
     ("pbuf+7", " cvta.param.u64 %a, pbuf+7;\n", ALL, PARAM),
     ("pbuf-1", " cvta.param.u64 %a, pbuf;\n add.u64 %a, %a, -1;\n", ALL, GLOBAL),
     ("pbuf+9", " cvta.param.u64 %a, pbuf;\n add.u64 %a, %a, 9;\n", ALL, GLOBAL),
+    # the byte after `s`: in the CTA's slice, in no declared variable
+    ("s+64", " cvta.shared.u64 %a, s;\n add.u64 %a, %a, 64;\n", ALL, OWN),
 ]
 
 
@@ -184,6 +188,16 @@ def operands_check(v):
             ("a .s64 register with that of pbuf", v[1] == PARAM),
             ("a component of a .v2 .u64 register with that of l", v[2] == LOCAL),
             ("the other component, 0", v[3] == GLOBAL)]
+
+
+# An integer constant as the source, read as a generic address of 64 bits: 0 and 4096, in
+# no window. Other constants are checked by the model only.
+CONSTANTS = mask("0") + out(0, "%m") + mask("4096") + out(1, "%m")
+
+
+def constants_check(v):
+    return [("the constant 0: true for .global only", v[0] == GLOBAL),
+            ("the constant 4096: true for .global only", v[1] == GLOBAL)]
 
 
 # A `.u32` source, for the spellings it is defined for (the local and shared ones): the
@@ -363,14 +377,18 @@ PARAM_END = "".join(f" cvta.param.u64 %a, pbuf;\n add.u64 %a, %a, {k};\n" + mask
                     out(i, "%m") for i, k in enumerate([8, 9, 15]))
 
 
-def param_end_observe(v):
-    return [f"pbuf+{k}: {SPACES_OF(v[i])}" for i, k in enumerate([8, 9, 15])]
+def param_end_check(v):
+    return [("pbuf+8, one byte past the only parameter: true for .global, .param and "
+             ".param::entry (the window reaches one byte past the parameters)", v[0] == PARAM),
+            ("pbuf+9: true for .global only", v[1] == GLOBAL),
+            ("pbuf+15: true for .global only", v[2] == GLOBAL)]
 
 
 # name -> (body, a launch of two CTAs in a cluster, checks or None, observations or None)
 TESTS = {
     "model: windows": (windows_kernel(), False, windows_check, None),
     "model: operands": (OPERANDS, False, operands_check, None),
+    "model: constants": (CONSTANTS, False, constants_check, None),
     "model: u32": (U32_KERNEL, False, u32_check, None),
     "model: guards": (GUARDS, False, guards_check, None),
     "model: beside cvta.to": (SIDE_KERNEL, False, side_check, None),
@@ -378,7 +396,7 @@ TESTS = {
     "device: D32 without a cluster": (D32_ONE, False, d32_one_check, None),
     "device: D32 in a cluster of two": (D32_TWO, True, d32_two_check, None),
     "device: D33": (D33, False, d33_check, None),
-    "observed: the end of the parameter window": (PARAM_END, False, None, param_end_observe),
+    "device: the end of the parameter window": (PARAM_END, False, param_end_check, None),
 }
 
 

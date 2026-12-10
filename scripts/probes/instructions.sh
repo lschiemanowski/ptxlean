@@ -4826,12 +4826,14 @@ probe isspacep-param-variable                  err 'isspacep.param %p, pbuf;'
 probe isspacep-function                        err 'isspacep.global %p, inc;'
 probe isspacep-kernel                          err 'isspacep.global %p, k;'
 probe isspacep-address-operand                 err 'isspacep.global %p, [%d];'
-# STRICTER: a constant as the source; the source is "the source address operand", of
-# type `.u32` or `.u64`, a register, as for `cvta`
+# an integer constant (4.5, 6.1), read as a generic address of 64 bits
 probe isspacep-constant                        ok  'isspacep.global %p, 4096;'
-# STRICTER: a register with an offset is no operand of the syntax
+probe isspacep-constant-negative               ok  'isspacep.const %p, -1;'
+probe isspacep-float-constant                  err 'isspacep.global %p, 0f3f800000;'
+# STRICTER: a register with an offset is an address expression, for which the section has
+# no production (such expressions are operands of the memory instructions, mov and cvta)
 probe isspacep-register-offset                 ok  'isspacep.global %p, %d+4;'
-# STRICTER: a name with an offset is no operand of the syntax (a name alone is rejected)
+# STRICTER: the same with a name and an offset (a name alone ptxas rejects)
 probe isspacep-variable-offset                 ok  'isspacep.global %p, g+4;'
 # STRICTER: the same with `.const`
 probe isspacep-const-variable-offset           ok  'isspacep.const %p, c+4;'
