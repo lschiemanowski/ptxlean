@@ -82,7 +82,9 @@ whose low 32 bits are read (4.5.1); the destination is such a register. `ptxas` 
 register of another size, a floating-point or predicate register, a floating-point
 constant, the bit bucket ("Result discard mode is not allowed for instruction 'dp4a'", where
 this follows `ptxas`, which is narrower than the text), a special register, a whole vector
-register, and the name of a variable, of a device function or of the kernel.
+register, and the name of a variable. The name of a device function or of the kernel `ptxas`
+takes as a source; the spec has a function name as an operand of `call` and `mov` only
+(6.4.4), and the decoder says invalid (below, `STRICTER`).
 
 **Versions and targets.** "Introduced in PTX ISA version 5.0", "Requires sm_61 or higher": a
 form names `feature`, which `Instructions/Features.lean` gives from PTX 5.0 on `sm_61` and
@@ -96,7 +98,7 @@ and `.s64`; `.sat` ("Illegal modifier '.sat' for instruction 'dp4a'"); and `.lo`
 
 **Where this follows the spec, and `ptxas` takes more**: the address of a variable with an
 offset (`g+4`) as a source, which the spec gives to `mov` (9.7.10.3) and to the memory
-instructions; and a register of type `.f16x2` as a source, which 5.2.1 does not make
+instructions; the name of a device function or of the kernel as a source (6.4.4); and a register of type `.f16x2` as a source, which 5.2.1 does not make
 compatible with an integer type (`DataType.compatible`). Each is a probe of
 `scripts/probes/instructions.sh` marked `STRICTER`. What `ptxas` makes of these forms was
 not looked at.
