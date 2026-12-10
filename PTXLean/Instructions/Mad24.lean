@@ -97,12 +97,19 @@ them but the five of D1 and the twenty-four of D2. 1,983 are executed with `a` o
 `-2147483648` and with all three constants (D14 found `add.sat.s32` of two constants wrong
 there).
 
+**A component as destination without `.sat`** is written as the section says: each of the
+four forms into `.x` and `.y` of a `.v2` and `.x` to `.w` of a `.v4` register with the
+largest part and `c` at either end of the range of the type, and into `.y`, `.x` and `.v4.w` with other values, without a
+guard (60 cases), and into `.x` and `.y` of a `.v2` under a guard that holds (8 cases, which
+D1 refuses all the same), the other component kept, at `-O0` and at `-O3`.
+
 **With the optimizer on** (`mad24.py -O3`, which is not the model's toolchain) 38 of the
-cases with a preceding instruction differ besides D1 and D2 (DFOLD): where the assembler
+cases with a preceding instruction differ besides D1 and D2 (`docs/deviations.md`, D10, as
+an `add` with a constant before an `add.sat` does): where the assembler
 knows the product of `a` and `b` of a `mad24.hi.sat.s32` (both constants, or one of
 them the constant 0), and `c` comes from an `add` with a constant, or
 from a `mad24.hi.s32` with constants, it does not give the limited sum of the value `c`
-has. So `add.u32 x, u, 2147483648` with `u` = `0x16cf561e`, then
+has: it adds the constants first and limits one sum. So `add.u32 x, u, 2147483648` with `u` = `0x16cf561e`, then
 `mad24.hi.sat.s32 d, -8388608, 8388607, x`, gives `0x56cf569e`, where the section gives
 `0x80000000`. The model does not follow the optimizer and does not change for it.
 
@@ -161,7 +168,8 @@ not looked at.
 "`mad24.hi` may be less efficient on machines without hardware support for 24-bit multiply"
 says nothing of the result, and the model has nothing of it.
 
-The model is of a module assembled without the optimizer (`docs/design.md`, 9.1).
+The definition is of a module assembled with `ptxas -O0` (`docs/design.md`, 9.1); what the
+optimizer folds into `mad24.hi.sat.s32` is recorded in `docs/deviations.md`, D10.
 -/
 
 @[expose] public section

@@ -862,13 +862,30 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   - The spec's result comes out if the constant of the `add.sat` is loaded from memory, if
     the first `add` has two registers, if `x` has another use, if the saturating `add`
     comes first, and with `ptxas -O0` in every case.
+  - `mad24.hi.sat.s32` (9.7.1.7; 2026-12-10), with the optimizer only. The section gives
+    `d = t<47..16> + c` limited to MININT..MAXINT. With `u` = `16cf561e` loaded from memory,
+    `add.u32 x, u, 2147483648; mad24.hi.sat.s32 d, -8388608, 8388607, x` gives
+    `56cf569e`. The high part is `-2^30 + 2^7`, and `x` is `96cf561e`, so the section
+    gives `80000000`. The device's result is `u` plus the constant
+    `2^31 + (-2^30 + 2^7)` = `40000080`, limited. `add.u32 x, u, 2147483647;
+    mad24.hi.sat.s32 d, 0, 0, x` gives `7fffffff`, where `x` is `96cf561d` and the section
+    gives that. The device's result is `u + (2^31 - 1)`, limited.
+    It shows where a `mad24.hi.sat.s32` has a product the assembler knows (`a` and `b`
+    constants, or a register and the constant 0) and its `c` comes from `add.u32 x, u, K`
+    or from `mad24.hi.s32 x, K1, K2, u` with constants. It does not show where `c` comes
+    from a `mad24.hi.sat.s32` or from a `mad24.lo.s32` with a register factor, nor where such
+    an `add` writes `a`. 38 of the 266 cases of
+    `scripts/probes/mad24.py` with such a preceding instruction and `.sat` differ with
+    `-O3`. Assembled with `ptxas -O0` every one of the 394 cases with a preceding instruction
+    gives what the section says, and so does every one without `.sat` with `-O3`.
 - **Reading.** With the optimizer on, the assembler adds the two constants first and
   applies one saturating addition, which is not the same computation. It needs to know
   both constants, and follows them through `mov` and across branches.
 - **Not checked.** `add.sat.u32`; whether other pairs of instructions are merged in the
   same way; other instructions with `.sat`.
 - **Reproduce.** `scripts/probes/add-sat-merge.ptx` (in `scripts/probes/run.sh`). Found by
-  `lake exe instrfuzz`, program 300194.
+  `lake exe instrfuzz`, program 300194. For `mad24`: `scripts/probes/mad24.py -O3`, the cases
+  listed under D10 in its `DEVIATES`; found by that probe.
 - **Core.** Outside the model, which is of a module assembled without the optimizer.
   `add.sat` is defined as the spec says, which is what the device computes with
   `ptxas -O0`, except for two constants (D14), and on operands the assembler does not know
