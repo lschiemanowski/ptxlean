@@ -48,13 +48,14 @@ used here unchanged). In particular:
 * the low word of every result is zero (`lowWord_of_allowed`).
 
 **What it leaves open, and how the model settles it** (proposed by the implementer, decided by
-the merger):
+the merger of the unit on 2026-12-10):
 
 1. *A negative normal upper word.* The table has no row for it. The semantics give
    `1.0 / sqrt(tmp)` of a negative number, which has no real value; IEEE 754 gives a NaN for the
    square root of a negative number, the table gives a NaN for `-Inf`, and `rsqrt.approx.f64`
    (9.7.3.16, `Rsqrt.allowed`) gives a NaN for a negative normal number. So the model gives a
-   NaN (`nanLow`). (9.7.3.16 gives a NaN for a negative subnormal number too; here the table
+   NaN (`nanLow`): that is the model's reading of the semantics block, for a case the table
+   does not have. (9.7.3.16 gives a NaN for a negative subnormal number too; here the table
    flushes it to `-0.0` and gives `-Inf`.)
 2. *The bits of that NaN, and of the NaN of `-Inf`.* "Input NaNs map to a canonical NaN" speaks
    of NaN operands; for a NaN made from a number or from `-Inf` the section gives no bits. As
@@ -64,8 +65,8 @@ the merger):
    the upper word not all zero, the low word zero, either sign.
 3. *Subnormal results.* For a normal `tmp`, `1 / sqrt(tmp)` lies between `2^-512` and `2^511`
    (`tmp` between `2^-1022` and below `2^1024`): no exact result is subnormal, and none is near
-   the subnormal numbers. The results that are flushed are those of the subnormal inputs,
-   which become a zero and give an infinity. So for a positive normal upper word the model
+   the subnormal numbers. So "results are flushed" has nothing to act on here: what is flushed
+   is the subnormal inputs, which become a zero and give an infinity. So for a positive normal upper word the model
    allows a positive normal number (`shaped`), and not a zero: unlike 9.7.3.14, where `1 / tmp`
    is below `2^-1022` for `|tmp| > 2^1022` and a zero of the sign is of the right shape.
 
