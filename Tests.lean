@@ -206,6 +206,8 @@ import Tests.Instructions.Run
 import Tests.Instructions.Loop
 import Tests.Instructions.Shfl
 import Tests.Instructions.ShflLaw
+import Tests.Instructions.Prmt
+import Tests.Instructions.PrmtVectors
 import Tests.Instructions.Mma
 import Tests.Instructions.MmaLaw
 import Tests.Instructions.MmaFloat

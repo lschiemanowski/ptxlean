@@ -12797,5 +12797,111 @@ probe slct-guard-not-ptx                       err '@%p slct.u32.s32 %v.y, %f, %
 # and `c` too
 probe slct-guard-c-not-ptx                     err '@%p slct.u32.s32 %v.y, %r, %r, %f;'
 
+## prmt (9.7.10.7); examples in Tests/Instructions/Prmt.lean
+probe prmt-generic                               ok  'prmt.b32 %br, %br, %br, %br;'
+# the examples of the section, `prmt.b32 r1, r2, r3, r4;` and `prmt.b32.f4e r1, r2, r3, r4;`
+probe prmt-example                               ok  'prmt.b32 %r, %r, %r2, %r;'
+probe prmt-example-f4e                           ok  'prmt.b32.f4e %r, %r, %r2, %r;'
+probe prmt-b4e                                   ok  'prmt.b32.b4e %br, %br, %br, %br;'
+probe prmt-rc8                                   ok  'prmt.b32.rc8 %br, %br, %br, %br;'
+probe prmt-ecl                                   ok  'prmt.b32.ecl %br, %br, %br, %br;'
+probe prmt-ecr                                   ok  'prmt.b32.ecr %br, %br, %br, %br;'
+probe prmt-rc16                                  ok  'prmt.b32.rc16 %br, %br, %br, %br;'
+# STRICTER: the syntax is `prmt.b32{.mode}`, the type first, and no example of the section has the mode first
+probe prmt-f4e-first                             ok  'prmt.f4e.b32 %r, %r, %r, %r;'
+# STRICTER: the same
+probe prmt-rc16-first                            ok  'prmt.rc16.b32 %r, %r, %r, %r;'
+# "Multiple permute modifiers specified"
+probe prmt-two-modes                             err 'prmt.b32.f4e.b4e %r, %r, %r, %r;'
+probe prmt-mode-twice                            err 'prmt.b32.f4e.f4e %r, %r, %r, %r;'
+probe prmt-mode-around-type                      err 'prmt.f4e.b32.b4e %r, %r, %r, %r;'
+# "Unknown modifier '.rc4'"
+probe prmt-unknown-mode                          err 'prmt.b32.rc4 %r, %r, %r, %r;'
+probe prmt-mode-capitals                         err 'prmt.b32.F4E %r, %r, %r, %r;'
+# not the type of the syntax: "Unexpected instruction types specified for 'prmt'"
+probe prmt-u32                                   err 'prmt.u32 %r, %r, %r, %r;'
+probe prmt-s32                                   err 'prmt.s32 %s, %s, %s, %s;'
+probe prmt-b64                                   err 'prmt.b64 %bd, %bd, %bd, %bd;'
+probe prmt-b16                                   err 'prmt.b16 %bh, %bh, %bh, %bh;'
+probe prmt-f32                                   err 'prmt.f32 %f, %f, %f, %f;'
+probe prmt-no-type                               err 'prmt %r, %r, %r, %r;'
+probe prmt-mode-no-type                          err 'prmt.f4e %r, %r, %r, %r;'
+probe prmt-type-twice                            err 'prmt.b32.b32 %r, %r, %r, %r;'
+probe prmt-u32-mode                              err 'prmt.u32.f4e %r, %r, %r, %r;'
+probe prmt-sat                                   err 'prmt.sat.b32 %r, %r, %r, %r;'
+probe prmt-ftz                                   err 'prmt.b32.ftz %r, %r, %r, %r;'
+probe prmt-vector-modifier                       err 'prmt.v2.b32 %vb, %vb, %vb, %vb;'
+# a register of any fundamental type of 32 bits (5.2.1)
+probe prmt-unsigned-registers                    ok  'prmt.b32 %r, %r, %r, %r;'
+probe prmt-signed-registers                      ok  'prmt.b32 %s, %s, %s, %s;'
+probe prmt-float-registers                       ok  'prmt.b32 %f, %f, %f, %f;'
+probe prmt-half-pair-registers                   ok  'prmt.b32 %hx, %hx, %hx, %hx;'
+probe prmt-mixed-registers                       ok  'prmt.b32.ecr %s, %f, %hx, %r;'
+probe prmt-components                            ok  'prmt.b32 %v.y, %v.x, %vb.y, %vf.x;'
+probe prmt-selector-component                    ok  'prmt.b32 %r, %r, %r, %v.w;'
+probe prmt-float-component-destination           ok  'prmt.b32 %vf.z, %r, %r, %r;'
+probe prmt-half-component-destination            err 'prmt.b32 %vh.x, %r, %r, %r;'
+probe prmt-half-component-source                 err 'prmt.b32 %r, %r, %vh.x, %r;'
+probe prmt-64-component-source                   err 'prmt.b32 %r, %r, %vd.x, %r;'
+probe prmt-64-source                             err 'prmt.b32 %r, %d, %r, %r;'
+probe prmt-64-destination                        err 'prmt.b32 %d, %r, %r, %r;'
+probe prmt-double-source                         err 'prmt.b32 %r, %fd, %r, %r;'
+probe prmt-16-selector                           err 'prmt.b32 %r, %r, %r, %h;'
+probe prmt-8-selector                            err 'prmt.b32 %r, %r, %r, %b;'
+probe prmt-64-selector                           err 'prmt.b32 %r, %r, %r, %d;'
+probe prmt-b64-selector                          err 'prmt.b32 %r, %r, %r, %bd;'
+probe prmt-128-source                            err 'prmt.b32 %r, %q, %r, %r;'
+probe prmt-predicate-source                      err 'prmt.b32 %r, %p, %r, %r;'
+probe prmt-not-selector                          err 'prmt.b32 %r, %r, %r, !%p;'
+# "Special register argument not allowed for instruction 'prmt'"
+probe prmt-special-register                      err 'prmt.b32 %r, %laneid, %r, %r;'
+probe prmt-selector-special-register             err 'prmt.b32 %r, %r, %r, %laneid;'
+probe prmt-vector-register                       err 'prmt.b32 %v, %r, %r, %r;'
+probe prmt-vector-source                         err 'prmt.b32 %r, %v, %r, %r;'
+probe prmt-vector-operand                        err 'prmt.b32 {%r}, %r, %r, %r;'
+probe prmt-address-operand                       err 'prmt.b32 %r, [%r], %r, %r;'
+# "Result discard mode is not allowed for instruction 'prmt'"
+probe prmt-bucket                                err 'prmt.b32 _, %r, %r, %r;'
+probe prmt-constant-destination                  err 'prmt.b32 1, %r, %r, %r;'
+probe prmt-three-operands                        err 'prmt.b32 %r, %r, %r;'
+probe prmt-five-operands                         err 'prmt.b32 %r, %r, %r, %r, %r;'
+# integer constants, of which the low 32 bits are read (4.5.1)
+probe prmt-constants                             ok  'prmt.b32 %r, 1, 2, 3;'
+probe prmt-wide-constants                        ok  'prmt.b32 %r, -1, 0x100000000, 0x3210;'
+probe prmt-single-constant                       ok  'prmt.b32 %r, 0f3F800000, %r, %r;'
+probe prmt-single-selector                       ok  'prmt.b32 %r, %r, %r, 0f3F800000;'
+probe prmt-double-constant                       err 'prmt.b32 %r, 0d3FF0000000000000, %r, %r;'
+probe prmt-decimal-selector                      err 'prmt.b32 %r, %r, %r, 1.5;'
+probe prmt-warp-size                             ok  'prmt.b32 %r, %r, %r, WARP_SZ;'
+probe prmt-selector-expression                   ok  'prmt.b32 %r, %r, %r, (1 << 4) + 0x3;'
+probe prmt-negative-selector                     ok  'prmt.b32 %r, %r, %r, -0x7fff;'
+probe prmt-f4e-constant                          ok  'prmt.b32.f4e %r, %r, %r, 7;'
+probe prmt-rc16-constants                        ok  'prmt.b32.rc16 %r, 1, 2, 3;'
+probe prmt-ecl-wide-selector                     ok  'prmt.b32.ecl %r, %r, %r, 0x1ffffffff;'
+probe prmt-variable                              err 'prmt.b32 %r, g, %r, %r;'
+probe prmt-selector-variable                     err 'prmt.b32 %r, %r, %r, g;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1, 9.7.10.3)
+probe prmt-variable-offset                       ok  'prmt.b32 %r, g+4, %r, %r;'
+# STRICTER: the same as `c`
+probe prmt-selector-variable-offset              ok  'prmt.b32 %r, %r, %r, g+4;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+probe prmt-function                              ok  'prmt.b32 %r, inc, %r, %r;'
+# STRICTER: the same as `c`
+probe prmt-selector-function                     ok  'prmt.b32 %r, %r, %r, inc;'
+# STRICTER: the address of the entry function is an operand of `mov` (9.7.10.3)
+probe prmt-kernel                                ok  'prmt.b32 %r, %r, k, %r;'
+probe prmt-guard                                 ok  '@%p prmt.b32 %r, %r, %r, %r;'
+probe prmt-guard-negated                         ok  '@!%p prmt.b32.ecl %r, %r, %r, 2;'
+probe prmt-guard-component-source                ok  '@%p prmt.b32 %r, %v.x, %v.y, %v.z;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/prmt.py`).
+probe prmt-guard-component                       ok  '@%p prmt.b32 %v.y, %r, %r, %r;'
+# DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
+probe prmt-guard-first-component                 ok  '@%p prmt.b32.f4e %v.x, %r, %r, %r;'
+# DEVICE: D1
+probe prmt-guard-pair-component                  ok  '@!%p prmt.b32.b4e %vb.y, %r, %r, 1;'
+# the operands are checked before the guard
+probe prmt-guard-not-ptx                         err '@%p prmt.b32 %v.y, %d, %r, %r;'
+probe prmt-guard-two-modes-not-ptx               err '@%p prmt.b32.f4e.ecl %v.y, %r, %r, %r;'
+
 rm -rf "$dir"
 exit $fail

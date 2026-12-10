@@ -177,6 +177,8 @@ def named : List (Feature × Availability) :=
    (Isspacep.constFeature, [since 3 1]),
    (Isspacep.paramFeature, [since 7 7 (.atLeast 70)]),
    (Cvta.feature, [since 2 0 (.atLeast 20)]),
+   -- `prmt` (9.7.10.7): "Introduced in PTX ISA version 2.0", "requires `sm_20` or higher"
+   (Prmt.feature, [since 2 0 (.atLeast 20)]),
    (Cvta.constFeature, [since 3 1]),
    (Cvta.paramFeature, [since 7 7 (.atLeast 70)]),
    -- the address of a kernel with `mov` (9.7.10.3)

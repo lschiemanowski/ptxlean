@@ -2506,6 +2506,19 @@ device agree on, and says so here.
   `fB[i]` are equal); the sweeps of `scripts/probes/max-half.py` have 3,168, likewise, 384 of which tell the
   readings apart.
 
+* **The modes of `prmt`** (9.7.10.7). The semantics block gives a mode
+  `ctl[0] = ctl[1] = ctl[2] = ctl[3] = (c >> 0) & 0x3` and each byte of the result as
+  `ReadByte( mode, ctl[i], tmp64 )`, a function the spec does not define and which gets the
+  same arguments for the four bytes: so the four bytes are equal, whatever it is. The tables
+  of the section give the four bytes different sources in 18 of their 24 rows (all but the
+  four of `rc8`, the row 3 of `ecl` and the row 0 of `ecr`): `prmt.b32.f4e` of
+  `a = 0x33221100`, `b = 0x77665544` with `c = 0` is `0x33221100` by the table. The device
+  gives the tables' result for every value of `c[15:0]` of every mode
+  (`scripts/probes/prmt.py`, 1,179,648 results, 884,736 of them with bytes that are not all
+  equal), and the Description speaks of the tables; the model takes the tables
+  (`Instructions/Prmt.lean`, `block_contradicts_table`). For the generic form the block and
+  the Description agree.
+
 ## Where the spec is silent
 
 What the toolchain does where the spec says nothing (the layout of memory, the scope of

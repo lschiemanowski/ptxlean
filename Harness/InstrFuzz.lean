@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov` (also of the address of a variable), integer, floating-point, half-precision and
-mixed-precision `add`, integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `cvta`, `isspacep`, `setp`, `selp`, `slct`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
+mixed-precision `add`, integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `prmt`, `ld`, `st`, `cvta`, `isspacep`, `setp`, `selp`, `slct`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
 `abs`, floating-point `neg`, floating-point `min` and `max`,
 and floating-point and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
@@ -1121,6 +1121,32 @@ def genLop3 (pool : Pool) : Gen Stmt := do
   else
     let dst ← pick fits
     return ins "lop3" ["b32"] [dst.atom, a, b, c, lut] (← genGuard pool dst)
+
+/-- `prmt` (9.7.10.7): the generic form one time in two, else one of the six modes. The
+destination and the three sources are the registers of the pool of 32 bits (`.b32`, `.u32`,
+`.s32`, `.f32`) and the components of the vector register; `a` and `b` are a constant one
+time in four (an integer, or one time in five the bits of a single), `c` one time in three:
+any value of `c[15:0]` one time in two, else an integer of `genInt`, with bits above
+`c[15:0]` and negated at times. A register `c` holds what the program put there, so its
+bits above `c[15:0]` and `c[1:0]` are set and not. A guard one time in four, but not with a
+component as destination. -/
+def genPrmt (pool : Pool) : Gen Stmt := do
+  let fits := pool.places.filter fun p => b32.accepts p.type
+  let const : Gen ConstExpr := do
+    if ← chance 1 5 then
+      return .f32Bits (BitVec.ofNat 32 (← if ← chance 1 2 then pick edges32 else rand (2 ^ 32)))
+    else genInt
+  let src : Gen Atom := do
+    if ← chance 3 4 then (·.atom) <$> pick fits else .imm <$> const
+  let mods ← if ← chance 1 2 then pure ["b32"]
+    else do pure ["b32", ← pick (Instructions.Prmt.modeNames.map (·.1))]
+  let dst ← pick fits
+  let a ← src
+  let b ← src
+  let c : Atom ← if ← chance 2 3 then (·.atom) <$> pick fits
+    else if ← chance 1 2 then pure (.imm (.int (← rand (2 ^ 16))))
+    else .imm <$> genInt
+  return ins "prmt" mods [dst.atom, a, b, c] (← genGuard pool dst)
 
 /-- Shift amounts for `shf` at the edges: 0, the ends of the range of each mode (31, 32),
 just past them, and amounts whose low five bits are small but which are large, which
@@ -2900,6 +2926,7 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("movAddr", 2, genMovAddr),
     ("bfi", 2, genBfi),
     ("bmsk", 2, genBmsk),
+    ("prmt", 2, one genPrmt),
     ("ldAddr32", 2, genAddr32),
     ("stAddr32", 2, genStAddr32),
     ("slct", 2, one genSlct),
