@@ -1884,9 +1884,10 @@ example in Lean, and the core rejects the module:
   (`rcpf64-approx-twice`); the modifiers in another order than the syntax's, `.approx`, `.ftz`,
   `.f64` (`rcpf64-ftz-approx`, `rcpf64-type-first`, `rcpf64-ftz-after-type`); `.pred` as a
   modifier (`rcpf64-pred-modifier`); the name of a device function or of the kernel as the
-  source (`rcpf64-function`, `rcpf64-kernel`); and a single-precision constant, whose 32 bits
-  the device reads as the low word, extended with zeros, so that the upper word is `+0` and the
-  result `+Inf`, also for `0fc0400000` (`rcpf64-single-constant`;
+  source (`rcpf64-function`, `rcpf64-kernel`); and a single-precision constant, for which the
+  device gives `+Inf` for `0f40000000`, `0f00000000`, `0f7f800000` and `0fc0400000`, consistent
+  with its 32 bits extended with zeros (upper word `+0`) and with any placement that leaves a
+  zero or subnormal upper word of sign `+` (`rcpf64-single-constant`;
   `scripts/probes/rcp-approx-ftz-f64.py`, `STRICT_CASES`).
 - `scripts/probes/instructions.sh`, on `rsqrt` (9.7.3.16): `.approx` twice
   (`rsqrt-approx-twice`, `rsqrt-approx-ftz-approx`, `rsqrt-f64-approx-twice`); the modifiers in
