@@ -1,0 +1,61 @@
+# `set` (9.7.7.1), of the group "Comparison and selection" (9.7.7). Its file is
+# PTXLean/Instructions/SetCompare.lean, because Instructions/Set.lean is the table of the
+# instruction set. It reuses the comparisons of `setp` (Setp.lean: `Cmp`, `cmpsOf`, `holds`,
+# the Boolean operators) and the types of the group (`CompareSelect.types`), and changes
+# neither.
+definition = PTXLean/Instructions/SetCompare.lean
+tests      = Tests/Instructions/SetCompare.lean Tests/Instructions/SetVectors.lean
+probes     = scripts/probes/set.py
+vectors    = scripts/probes/set-vectors.py
+# The instruction, and then each kind of form the header of SetCompare.lean says the random
+# programs have: each of the eighteen comparisons, each of the eleven source types, each of
+# the three destination types, each Boolean operator, `.ftz`, a guard, a constant as `a` or
+# `b`, a component of the vector register as a source and as the destination, and a third
+# source that is a predicate register, a complement or a constant. Nothing of the harness
+# writes `set` (`setp.` does not match `set\.`).
+fuzz = ^\s*(@!?\S+ )?set\.
+fuzz = ^\s*(@!?\S+ )?set\.eq\.
+fuzz = ^\s*(@!?\S+ )?set\.ne\.
+fuzz = ^\s*(@!?\S+ )?set\.lt\.
+fuzz = ^\s*(@!?\S+ )?set\.le\.
+fuzz = ^\s*(@!?\S+ )?set\.gt\.
+fuzz = ^\s*(@!?\S+ )?set\.ge\.
+fuzz = ^\s*(@!?\S+ )?set\.lo\.
+fuzz = ^\s*(@!?\S+ )?set\.ls\.
+fuzz = ^\s*(@!?\S+ )?set\.hi\.
+fuzz = ^\s*(@!?\S+ )?set\.hs\.
+fuzz = ^\s*(@!?\S+ )?set\.equ\.
+fuzz = ^\s*(@!?\S+ )?set\.neu\.
+fuzz = ^\s*(@!?\S+ )?set\.ltu\.
+fuzz = ^\s*(@!?\S+ )?set\.leu\.
+fuzz = ^\s*(@!?\S+ )?set\.gtu\.
+fuzz = ^\s*(@!?\S+ )?set\.geu\.
+fuzz = ^\s*(@!?\S+ )?set\.num\.
+fuzz = ^\s*(@!?\S+ )?set\.nan\.
+fuzz = ^\s*(@!?\S+ )?set\.\S*\.(u32|s32|f32)\.b16\s
+fuzz = ^\s*(@!?\S+ )?set\.\S*\.(u32|s32|f32)\.b32\s
+fuzz = ^\s*(@!?\S+ )?set\.\S*\.(u32|s32|f32)\.b64\s
+fuzz = ^\s*(@!?\S+ )?set\.\S*\.(u32|s32|f32)\.u16\s
+fuzz = ^\s*(@!?\S+ )?set\.\S*\.(u32|s32|f32)\.u32\s
+fuzz = ^\s*(@!?\S+ )?set\.\S*\.(u32|s32|f32)\.u64\s
+fuzz = ^\s*(@!?\S+ )?set\.\S*\.(u32|s32|f32)\.s16\s
+fuzz = ^\s*(@!?\S+ )?set\.\S*\.(u32|s32|f32)\.s32\s
+fuzz = ^\s*(@!?\S+ )?set\.\S*\.(u32|s32|f32)\.s64\s
+fuzz = ^\s*(@!?\S+ )?set\.\S*\.(u32|s32|f32)\.f32\s
+fuzz = ^\s*(@!?\S+ )?set\.\S*\.(u32|s32|f32)\.f64\s
+fuzz = ^\s*(@!?\S+ )?set\.\S*\.u32\.[bsuf]\d+\s
+fuzz = ^\s*(@!?\S+ )?set\.\S*\.s32\.[bsuf]\d+\s
+fuzz = ^\s*(@!?\S+ )?set\.\S*\.f32\.[bsuf]\d+\s
+fuzz = ^\s*(@!?\S+ )?set\.\w+\.and\.
+fuzz = ^\s*(@!?\S+ )?set\.\w+\.or\.
+fuzz = ^\s*(@!?\S+ )?set\.\w+\.xor\.
+fuzz = ^\s*(@!?\S+ )?set\.\w+(\.(and|or|xor))?\.ftz\.(u32|s32|f32)\.f32\s
+fuzz = ^\s*@!?\S+ set\.
+fuzz = ^\s*(@!?\S+ )?set\.\S+ [^,;]+, ([^,;]+, )?[-0-9(][^,;]*[,;]
+fuzz = ^\s*(@!?\S+ )?set\.\S+ [^,;]+, ([^,;]+, )?%v\.[xyzw][,;]
+fuzz = ^\s*set\.\S+ %v\.[xyzw],\s
+fuzz = ^\s*(@!?\S+ )?set\.\w+\.(and|or|xor)\.\S+ [^,;]+, [^,;]+, [^,;]+, %\S+;
+fuzz = ^\s*(@!?\S+ )?set\.\w+\.(and|or|xor)\.\S+ [^,;]+, [^,;]+, [^,;]+, !%\S+;
+fuzz = ^\s*(@!?\S+ )?set\.\w+\.(and|or|xor)\.\S+ [^,;]+, [^,;]+, [^,;]+, [-0-9(][^,;]*;
+focus      = set
+device     = yes
