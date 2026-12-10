@@ -33,6 +33,8 @@ import Tests.Instructions.Mul24
 import Tests.Instructions.Mul24Vectors
 import Tests.Instructions.Mad24
 import Tests.Instructions.Mad24Vectors
+import Tests.Instructions.Sad
+import Tests.Instructions.SadVectors
 import Tests.Instructions.DivInt
 import Tests.Instructions.DivIntVectors
 import Tests.Instructions.RemInt
@@ -63,6 +65,8 @@ import Tests.Instructions.Bfind
 import Tests.Instructions.BfindVectors
 import Tests.Instructions.Brev
 import Tests.Instructions.BrevVectors
+import Tests.Instructions.Fns
+import Tests.Instructions.FnsVectors
 import Tests.Instructions.Bfe
 import Tests.Instructions.BfeVectors
 import Tests.Instructions.Bfi
@@ -164,6 +168,8 @@ import Tests.Instructions.AbsFloat
 import Tests.Instructions.AbsFloatVectors
 import Tests.Instructions.AbsHalf
 import Tests.Instructions.AbsHalfVectors
+import Tests.Instructions.TanhHalf
+import Tests.Instructions.TanhHalfVectors
 import Tests.Instructions.Sqrt
 import Tests.Instructions.RcpApproxFtzF64
 import Tests.Instructions.RcpApproxFtzF64Vectors
@@ -192,6 +198,8 @@ import Tests.Instructions.Lg2Vectors
 import Tests.Instructions.Ex2
 import Tests.Instructions.Ex2Enclosure
 import Tests.Instructions.Ex2Vectors
+import Tests.Instructions.Ex2Half
+import Tests.Instructions.Ex2HalfVectors
 import Tests.Instructions.Tanh
 import Tests.Instructions.TanhEnclosure
 import Tests.Instructions.TanhVectors
@@ -200,6 +208,8 @@ import Tests.Instructions.Run
 import Tests.Instructions.Loop
 import Tests.Instructions.Shfl
 import Tests.Instructions.ShflLaw
+import Tests.Instructions.Prmt
+import Tests.Instructions.PrmtVectors
 import Tests.Instructions.Mma
 import Tests.Instructions.MmaLaw
 import Tests.Instructions.MmaFloat

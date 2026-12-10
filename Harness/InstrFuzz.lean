@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov` (also of the address of a variable), integer, floating-point, half-precision and
-mixed-precision `add`, integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `ld`, `st`, `cvta`, `isspacep`, `setp`, `selp`, `slct`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
+mixed-precision `add`, integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `prmt`, `ld`, `st`, `cvta`, `isspacep`, `setp`, `selp`, `slct`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
 `abs`, floating-point `neg`, floating-point `min` and `max`,
 and floating-point and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
@@ -62,7 +62,7 @@ and looks at no address, so the choice does not show.
 
 **The oracle.** Where the model asks the oracle, the harness answers as the device
 answers, and the comparison stays bit for bit. For an approximate instruction
-(`rcp.approx`, `rcp.approx.ftz.f64`, `sqrt.approx`, `rsqrt`, `rsqrt.approx.ftz.f64`, `div.approx`, `div.full`, `ex2.approx`, `sin.approx`, `cos.approx`, `lg2.approx`, `tanh.approx`) the answer is what the device computed in this very
+(`rcp.approx`, `rcp.approx.ftz.f64`, `sqrt.approx`, `rsqrt`, `rsqrt.approx.ftz.f64`, `div.approx`, `div.full`, `ex2.approx` in single and half precision, `sin.approx`, `cos.approx`, `lg2.approx`, `tanh.approx`) the answer is what the device computed in this very
 run: the module for the GPU logs each such result, and the model is run with the log; the
 harness then tests that each logged result is one the model allows. The device's result is
 not a function the model has, so this is how such a form is in random programs: what they
@@ -486,6 +486,23 @@ def genMad24 (pool : Pool) : Gen (List Stmt) := do
   let mods := if sat then [mode, "sat", typeName t] else [mode, typeName t]
   return ma ++ mb ++ [ins "mad24" mods [dst.atom, a, b, c] (← genGuard pool dst)]
 
+/-- `sad` (9.7.1.8): the six types. The sources and the destination are registers of any
+integer or bit-size type of the size of the instruction type, components of the vector
+register among them (with the 32-bit types); a source is one time in three a constant: an edge
+of a type or any integer, negated at times, of which the instruction reads the low bits. One
+time in six `b` is `a`, and one time in six `c` is the destination, the running sum of the
+section (`sad.u32 d,a,b,d;`). -/
+def genSad (pool : Pool) : Gen Stmt := do
+  let t ← pick Instructions.IntArith.types
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let operand : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> genInt
+  let dst ← pick fits
+  let a ← operand
+  let b ← if ← chance 1 6 then pure a else operand
+  let c ← if ← chance 1 6 then pure dst.atom else operand
+  return ins "sad" [typeName t] [dst.atom, a, b, c] (← genGuard pool dst)
+
 /-- The low bits of a constant an instruction of type `t` reads, as the core reads it. -/
 def constBits (t : DataType) (e : ConstExpr) : Option Nat :=
   (e.eval.bind (·.toBits? t)).map (·.toNat)
@@ -836,6 +853,62 @@ def genBrev (pool : Pool) : Gen (List Stmt) := do
     return [first, ins "brev" [typeName t] [dst2.atom, dst.atom] (← genGuard pool dst2)]
   else return [first]
 
+/-- `fns` (9.7.1.18). Each operand is what the core's check for the type the section gives it
+takes. The destination ("type .b32") is a register of any type of 32 bits (`.u32`, `.s32`,
+`.b32`, `.f32`) or a component of the `.v4 .b32` register. `mask` ("a 32-bit type") is such
+a register or component, or one time in three a constant of `.b32`: an integer, negated at
+times, of which the instruction reads the low bits, or one time in five the bits of a
+single-precision literal. `base` (read as `.b32`) is such a register or component, masked
+just before the instruction (`and.b32 b, b, 31`) so that it is in 0..31, or one time in
+three a constant in 0..31: a `base` above 31 has no defined behaviour, and a program in
+which it happens cannot be compared. `offset` (".s32") is a register of `.s32`, `.u32` or
+`.b32` or a component, brought to -32..31 one time in two (`and.b32 o, o, 63` and
+`add.s32 o, o, -32`) and else kept from -2147483648 (`max.s32 o, o, -2147483647`), where
+the model has no meaning for the instruction (`docs/deviations.md`, D35); or one time in
+three an integer constant from -40 to 40 or an edge (±32, ±33, ±64, 2147483647,
+-2147483647). One time in eight the destination is `mask` or `base`, where that is a
+register. The instructions that bring `offset` to its range come before the mask of `base`,
+which may be the same register. -/
+def genFns (pool : Pool) : Gen (List Stmt) := do
+  let masks := pool.places.filter fun p => b32.accepts p.type
+  let bases := pool.places.filter fun p => b32.accepts p.type
+  let offsets := pool.places.filter fun p => s32.accepts p.type
+  let dsts := pool.places.filter fun p => b32.accepts p.type
+  let (mm, mask, mplace) ← do
+    if ← chance 1 3 then
+      if ← chance 1 5 then
+        let v ← if ← chance 1 2 then pick edges32 else rand (2 ^ 32)
+        pure ([], Atom.imm (.f32Bits (BitVec.ofNat 32 v)), none)
+      else pure ([], Atom.imm (← genInt), none)
+    else
+      let x ← pick masks
+      pure ([], x.atom, some x)
+  let (mb, base, bplace) ← do
+    if ← chance 1 3 then
+      pure ([], Atom.imm (.int (← rand 32)), none)
+    else
+      let x ← pick bases
+      pure ([ins "and" ["b32"] [x.atom, x.atom, .imm (.int 31)]], x.atom, some x)
+  let (mo, offset) ← do
+    if offsets.isEmpty || (← chance 1 3) then
+      let k : Int ← if ← chance 1 2 then
+          pure ((← rand 81 : Nat) - 40 : Int)
+        else pick [32, -32, 33, -33, 64, -64, 2147483647, -2147483647]
+      let e : ConstExpr := if k < 0 then .un .neg (.int k.natAbs) else .int k.natAbs
+      pure ([], Atom.imm e)
+    else
+      let x ← pick offsets
+      if ← chance 1 2 then
+        pure ([ins "and" ["b32"] [x.atom, x.atom, .imm (.int 63)],
+               ins "add" ["s32"] [x.atom, x.atom, .imm (.un .neg (.int 32))]], x.atom)
+      else
+        pure ([ins "max" ["s32"] [x.atom, x.atom, .imm (.un .neg (.int 2147483647))]], x.atom)
+  let same := [mplace, bplace].filterMap id
+  let dst ← if !same.isEmpty && (← chance 1 8) then pick same else pick dsts
+  -- `offset` is brought to its range first: where it is the register of `base`, the mask
+  -- of `base` must come last.
+  return mm ++ mo ++ mb ++ [ins "fns" ["b32"] [dst.atom, mask, base, offset] (← genGuard pool dst)]
+
 /-- `bfe` (9.7.1.20): the four types. The destination and `a` are registers of any integer or
 bit-size type of the size of the instruction type, components of the vector register among
 them (with the 32-bit types); `a` is a constant one time in three: an edge of a type or any
@@ -1104,6 +1177,32 @@ def genLop3 (pool : Pool) : Gen Stmt := do
   else
     let dst ← pick fits
     return ins "lop3" ["b32"] [dst.atom, a, b, c, lut] (← genGuard pool dst)
+
+/-- `prmt` (9.7.10.7): the generic form one time in two, else one of the six modes. The
+destination and the three sources are the registers of the pool of 32 bits (`.b32`, `.u32`,
+`.s32`, `.f32`) and the components of the vector register; `a` and `b` are a constant one
+time in four (an integer, or one time in five the bits of a single), `c` one time in three:
+any value of `c[15:0]` one time in two, else an integer of `genInt`, with bits above
+`c[15:0]` and negated at times. A register `c` holds what the program put there, so its
+bits above `c[15:0]` and `c[1:0]` are set and not. A guard one time in four, but not with a
+component as destination. -/
+def genPrmt (pool : Pool) : Gen Stmt := do
+  let fits := pool.places.filter fun p => b32.accepts p.type
+  let const : Gen ConstExpr := do
+    if ← chance 1 5 then
+      return .f32Bits (BitVec.ofNat 32 (← if ← chance 1 2 then pick edges32 else rand (2 ^ 32)))
+    else genInt
+  let src : Gen Atom := do
+    if ← chance 3 4 then (·.atom) <$> pick fits else .imm <$> const
+  let mods ← if ← chance 1 2 then pure ["b32"]
+    else do pure ["b32", ← pick (Instructions.Prmt.modeNames.map (·.1))]
+  let dst ← pick fits
+  let a ← src
+  let b ← src
+  let c : Atom ← if ← chance 2 3 then (·.atom) <$> pick fits
+    else if ← chance 1 2 then pure (.imm (.int (← rand (2 ^ 16))))
+    else .imm <$> genInt
+  return ins "prmt" mods [dst.atom, a, b, c] (← genGuard pool dst)
 
 /-- Shift amounts for `shf` at the edges: 0, the ends of the range of each mode (31, 32),
 just past them, and amounts whose low five bits are small but which are large, which
@@ -2342,6 +2441,62 @@ def genAbsHalf (pool : Pool) : Gen (List Stmt) := do
   return [ins "abs" ((if ftz then ["ftz"] else []) ++ [typeName t]) [dst.atom, a.atom]
     (← genGuard pool dst)]
 
+/-- Half-precision `tanh` (9.7.4.9): `tanh.approx` with `.f16` or `.bf16` on 16-bit registers,
+`.f16x2` or `.bf16x2` on 32-bit ones and on the components of the vector register, as the
+source and as the destination. A component as destination gets no guard
+(`docs/deviations.md`, D1). One time in six the source is the destination. The operands are
+whatever bits the registers hold. The model has a set of results; which of them the device
+computed is read from its log (`withLog`), so nothing is replaced afterwards.
+
+The model does not define `.bf16` and `.bf16x2` for an element `±0x3f3f`, where the device is
+outside the bound (D34). So before a `.bf16` form an element of the source that is `±0x3f3f`
+is made `±0x3f3e` (one unit lower in magnitude): with `setp` and a guarded `xor` on the `.b16`
+register, and for `.bf16x2` element by element, through another 32-bit place of the pool
+that the `tanh` does not read (it is overwritten; nothing depends on it). -/
+def genTanhHalf (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick [f16, f16x2, bf16, bf16x2]
+  let fits := pool.places.filter fun p => t.accepts p.type
+  if fits.isEmpty then return [← genMov pool]
+  let dst ← pick fits
+  let a ← if ← chance 1 6 then pure dst else pick fits
+  let instr := ins "tanh" ["approx", typeName t] [dst.atom, a.atom] (← genGuard pool dst)
+  let p : Atom := .ident nanPred
+  if t == bf16 then
+    return [0x3f3f, 0xbf3f].flatMap (fun v =>
+      [ins "setp" ["eq", "b16"] [p, a.atom, .imm (.int v)],
+       ins "xor" ["b16"] [a.atom, a.atom, .imm (.int 1)] (some { pred := nanPred })]) ++ [instr]
+  else if t == bf16x2 then
+    let free := fits.filter fun q => q.atom != a.atom
+    if free.isEmpty then return [← genMov pool]
+    let tmp := (← pick free).atom
+    let fix (mask one : Nat) : List Stmt :=
+      [ins "and" ["b32"] [tmp, a.atom, .imm (.int mask)],
+       ins "setp" ["eq", "b32"] [p, tmp, .imm (.int (0x3f3f * one))],
+       ins "xor" ["b32"] [tmp, a.atom, .imm (.int one)],
+       ins "selp" ["b32"] [a.atom, tmp, a.atom, p]]
+    return fix 0x7fff 1 ++ fix 0x7fff0000 0x10000 ++ [instr]
+  else return [instr]
+
+/-- Half-precision `ex2` (9.7.4.10): `ex2.approx.f16` and `ex2.approx.ftz.bf16` on 16-bit
+registers, `ex2.approx.f16x2` and `ex2.approx.ftz.bf16x2` on 32-bit ones and on the components
+of the vector register, as the source and as the destination. A component as destination
+gets no guard (`docs/deviations.md`, D1). One time in six the source is the destination. The
+section has no constant as an operand, and `ptxas` takes none: the operands are whatever
+bits the registers hold. For `.f16` and `.f16x2` an `abs` of the source comes first: a
+negative operand whose `2^x` is below the smallest normal number is not defined (D36), and
+the probe has every one of them. The model has a set of results; which of them the device
+computed is read from its log (`withLog`), so nothing is replaced. -/
+def genEx2Half (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick [f16, f16x2, bf16, bf16x2]
+  let fits := pool.places.filter fun p => t.accepts p.type
+  if fits.isEmpty then return [← genMov pool]
+  let dst ← pick fits
+  let a ← if ← chance 1 6 then pure dst else pick fits
+  let brain := t == bf16 || t == bf16x2
+  let mods := ["approx"] ++ (if brain then ["ftz"] else []) ++ [typeName t]
+  let ex2 := ins "ex2" mods [dst.atom, a.atom] (← genGuard pool dst)
+  return if brain then [ex2] else [ins "abs" [typeName t] [a.atom, a.atom], ex2]
+
 /-- Floating-point `neg` (9.7.3.10): `neg{.ftz}.f32` and `neg.f64`. The operands are
 registers of the type or of the bit-size type of its size, with `.f32` also components of the
 vector register, as the source and as the destination; one time in six the source is the
@@ -2794,6 +2949,7 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("madInt", 2, one genMadInt),
     ("mul24", 2, genMul24),
     ("mad24", 2, genMad24),
+    ("sad", 2, one genSad),
     ("divInt", 2, genDivInt),
     ("remInt", 2, genRemInt),
     ("absInt", 2, one genAbsInt),
@@ -2826,6 +2982,7 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("movAddr", 2, genMovAddr),
     ("bfi", 2, genBfi),
     ("bmsk", 2, genBmsk),
+    ("prmt", 2, one genPrmt),
     ("ldAddr32", 2, genAddr32),
     ("stAddr32", 2, genStAddr32),
     ("slct", 2, one genSlct),
@@ -2838,7 +2995,10 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("fmaHalf", 2, genFmaHalf),
     ("rcpApproxF64", 2, genRcpApproxF64),
     ("rsqrtApproxF64", 2, genRsqrtApproxF64),
-    ("isspacep", 2, genIsspacep) ]
+    ("isspacep", 2, genIsspacep),
+    ("tanhHalf", 2, genTanhHalf),
+    ("ex2Half", 2, genEx2Half),
+    ("fns", 2, genFns) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
@@ -3754,6 +3914,18 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
             step s [v] { r with log := rest }
           else .error s!"the result {v} of the device is not one the model allows for ex2.approx"
         | _, _ => .error "the device logged fewer results than the model asks for"
+    -- Half-precision `ex2` has a set of results: the device's is read from its log, as for
+    -- `ex2.approx`, both elements of a packed type in one entry.
+    | .ex2Half f =>
+      if !runs then step s [] r
+      else
+        match r.log with
+        | v :: rest =>
+          if Instructions.Ex2Half.allows f (BitVec.ofNat _ (read f.t f.a)) (BitVec.ofNat _ v) then
+            step s [v] { r with log := rest }
+          else .error s!"the result {v} of the device is not one the model allows for \
+            half-precision ex2.approx"
+        | _ => .error "the device logged fewer results than the model asks for"
     -- `sin.approx` has a set of results: the device's is read from its log, as for `ex2`.
     | .sin f =>
       if !runs then step s [] r
@@ -3785,6 +3957,18 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
             step s [v] { r with log := rest }
           else .error s!"the result {v} of the device is not one the model allows for tanh.approx"
         | _, _ => .error "the device logged fewer results than the model asks for"
+    -- Half-precision `tanh` has a set of results: the device's is read from its log, as for
+    -- `tanh.approx.f32`, all elements in one entry.
+    | .tanhHalf f =>
+      if !runs then step s [] r
+      else
+        match r.log with
+        | v :: rest =>
+          let a := BitVec.ofNat f.t.width (read f.t f.a)
+          if Instructions.TanhHalf.allows f a (BitVec.ofNat _ v) then step s [v] { r with log := rest }
+          else .error s!"the result {v} of the device is not one the model allows for \
+            tanh.approx.{typeName f.t}: the operand is {a.toNat}"
+        | [] => .error "the device logged fewer results than the model asks for"
     -- A NaN of `neg` from a register is what the device gives at run time, with `ptxas -O0`:
     -- `0x7fffffff` in single precision, and in double precision the operand's NaN made
     -- quiet, its sign kept (`scripts/probes/neg-float.py`). After a constant source a NaN is

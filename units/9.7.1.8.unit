@@ -1,0 +1,27 @@
+# `sad` (9.7.1.8), of the group "Integer arithmetic" (9.7.1). It uses the types and the rule for
+# a third source of the group (PTXLean/Instructions/IntArith.lean, `types`, `operandsAdding`) as
+# they are, and changes no shared file of the group.
+definition = PTXLean/Instructions/Sad.lean
+tests      = Tests/Instructions/Sad.lean Tests/Instructions/SadVectors.lean
+probes     = scripts/probes/sad.py
+vectors    = scripts/probes/sad-vectors.py
+# The instruction, and then each kind of form the header of Sad.lean says the random programs
+# have: each of the six types, a guard, a component of the vector register as destination and
+# as a source, a constant as a source and as `c`, the destination as `c` (the running sum of
+# the section), and a register of a bit-size type.
+fuzz = ^\s*(@!?\S+ )?sad\.[us](16|32|64) %
+fuzz = ^\s*(@!?\S+ )?sad\.u16 %
+fuzz = ^\s*(@!?\S+ )?sad\.u32 %
+fuzz = ^\s*(@!?\S+ )?sad\.u64 %
+fuzz = ^\s*(@!?\S+ )?sad\.s16 %
+fuzz = ^\s*(@!?\S+ )?sad\.s32 %
+fuzz = ^\s*(@!?\S+ )?sad\.s64 %
+fuzz = ^\s*@!?\S+ sad\.
+fuzz = ^\s*sad\.\S+ %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?sad\.\S+ %\S+, (\S+, ){0,2}%v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?sad\.\S+ %\S+, (\S+, ){0,2}[-0-9(]
+fuzz = ^\s*(@!?\S+ )?sad\.\S+ %\S+, \S+, \S+, [-0-9(]
+fuzz = ^\s*(@!?\S+ )?sad\.\S+ (?P<d>%\S+), \S+, \S+, (?P=d);
+fuzz = ^\s*(@!?\S+ )?sad\.\S+ .*%[bx]
+focus      = sad
+device     = yes

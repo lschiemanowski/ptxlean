@@ -120,7 +120,8 @@ Added by the unit of half-precision `abs` (9.7.4.6), whose section lists `.f16x2
 `.f16x2` or `.b32` type". What `add` and the others use above is unchanged. -/
 
 /-- The types a register operand of `abs` (9.7.4.6) of type `t` may be declared with: those
-of `operandTypes`, and `.f16x2` for `.f16x2`. -/
+of `operandTypes`, and `.f16x2` for `.f16x2`. Half-precision `ex2` (9.7.4.10) lists the same
+types, in the same words, and uses this list too. -/
 def operandTypesAbs (t : DataType) : List DataType :=
   if t == .f16x2 then [.f16x2, .b32] else operandTypes t
 

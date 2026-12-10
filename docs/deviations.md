@@ -207,6 +207,18 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     kept, and with the guard false `v.x` keeps its value. A scalar destination keeps its
     value where the guard is false, also where it is `a` or `b`. A `.v4` register was not
     run as the destination of `bmsk`.
+  - `sad` (2026-12-10, with `ptxas -O0` and with the optimizer on): `@q sad.t v.y, a, b, c`
+    with `q` false leaves the value of `v.x` in `v.y`, for each of the six types (`.u16`,
+    `.u32`, `.u64`, `.s16`, `.s32`, `.s64`) with a `.v2` register of the type. With the guard
+    true the result is written to `v.y` and to `v.x`, with the other component kept, and with
+    the guard false `v.x` keeps its value. A scalar destination keeps its value where the
+    guard is false, also where it is `a`, `b` or `c`. A `.v4` register was not run for `sad`.
+  - `fns` (2026-12-10, with `ptxas -O0` and with the optimizer on):
+    `@q fns.b32 v.y, mask, base, offset` with `q` false leaves the value of `v.x` in `v.y`,
+    with a `.v2 .b32` register, for two triples of sources in registers. With the guard true
+    the result is written to `v.y` and to `v.x`, with the other component kept, and with the
+    guard false `v.x` keeps its value. A scalar destination keeps its value where the guard
+    is false. A `.v4` register was not run for `fns`.
   - floating-point `add` (2026-12-08, with `ptxas -O0` and with the optimizer on):
     `@q add.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for `add.rn.f32`,
     `add.rz.ftz.f32`, `add.sat.f32` and `add.rp.ftz.sat.f32` with a `.v2 .f32` register, and
@@ -315,6 +327,19 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     guard true the result is written to the component, with the others kept, and with the
     guard false `v.x` keeps its value. A scalar destination keeps its value where the guard
     is false, also where it is the source.
+  - half-precision `tanh` (9.7.4.9; 2026-12-10, with `ptxas -O0` and with the optimizer on):
+    the same as half-precision `abs`, for each of the four forms (`tanh.approx.f16`,
+    `.f16x2`, `.bf16`, `.bf16x2`), with the cases of `scripts/probes/abs-half.py` for those
+    forms run with `tanh.approx` in place of `abs` (`scripts/probes/tanh-half.py`).
+  - half-precision `ex2` (9.7.4.10; 2026-12-10, with `ptxas -O0`): `@q ex2.approx.t v.y, a`
+    (with `.ftz` for the `.bf16` types) with `q` false leaves the value of `v.x` in `v.y`,
+    and in `v.z` and `v.w` of a `.v4` register, for each of the four forms, with `.v2` and
+    `.v4` registers of each type the section lists, with three operands for a scalar type
+    and two for a packed one, each component holding a value of its own before
+    (`scripts/probes/ex2-half.py`). With the guard true a result is written to the
+    component, with the others kept, and with the guard false `v.x` keeps its value. A
+    scalar destination keeps its value where the guard is false, also where it is the
+    source.
   - floating-point `neg` (9.7.3.10; 2026-12-08, with `ptxas -O0` and with the optimizer on):
     `@q neg.t v.y, a` with `q` false leaves the value of `v.x` in `v.y`, for `neg.f32` and
     `neg.ftz.f32` with a `.v2 .f32` register, and in `v.z` and `v.w` of a `.v4 .f32` register
@@ -555,7 +580,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     registers of the type of the destination (`.v2` only for 64 bits). Each component starts
     with a value of its own. With the guard true the result is written, with the others
     kept, and with the guard false `v.x` keeps its value.
-- **Not checked.** Other instructions than `mov`, `add` (integer and floating point), `fma`, `sub`, `mul` (integer and floating point), `mad` (integer and floating point), `div` (integer and floating point), `rem`, `abs`, `neg`, `min` and `max` (integer and floating point), half-precision `min` and `max`, `copysign`, `popc`, `clz`, `bfind`, `brev`, `bfe`, `bfi`, `bmsk`, `selp`, `slct`, `and`, `or`, `xor`, `not`, `cnot`,
+- **Not checked.** Other instructions than `mov`, `add` (integer and floating point), `fma`, `sub`, `mul` (integer and floating point), `mad` (integer and floating point), `div` (integer and floating point), `rem`, `abs`, `neg`, `min` and `max` (integer and floating point), half-precision `min` and `max`, `copysign`, `popc`, `clz`, `bfind`, `brev`, `fns`, `bfe`, `bfi`, `bmsk`, `selp`, `slct`, `and`, `or`, `xor`, `not`, `cnot`,
   `lop3`, `shf`, `shl`, `shr`, `cvta` and `cvt`;
   whether the assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
@@ -563,7 +588,8 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   `scripts/probes/sub.py`, the cases `to a component under a false guard` and
   `to the first component under a false guard`. For integer `mul`: `scripts/probes/mul.py`,
   the cases of the same two names. For integer `mad`: `scripts/probes/mad.py`, the cases of
-  the same two names. For integer `div`: `scripts/probes/div.py`, the cases of
+  the same two names. For `sad`: `scripts/probes/sad.py`, the cases of the same two names.
+  For integer `div`: `scripts/probes/div.py`, the cases of
   the same two names. For integer `rem`: `scripts/probes/rem.py`, the cases of
   the same two names. For integer `abs`: `scripts/probes/abs.py`, the cases of
   the same two names. For integer `neg`: `scripts/probes/neg.py`, the cases of
@@ -576,7 +602,8 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   (`to .y of .v2 .u32`, `to .y`, `.z` and `.w of .v4 .u32`, `to .y of .v2 .u64`, each
   `under a false guard`) and the cases `to .x of ... under a false guard`. For `bfe`: `scripts/probes/bfe.py`, the cases of the same two names. For `bfi`:
   `scripts/probes/bfi.py`, the cases of the same two names. For `bmsk`:
-  `scripts/probes/bmsk.py`, the cases of the same two names. For `selp`: `scripts/probes/selp.py`, the cases of the same
+  `scripts/probes/bmsk.py`, the cases of the same two names. For `fns`:
+  `scripts/probes/fns.py`, the cases of the same two names (D1 in its `DEVIATES`). For `selp`: `scripts/probes/selp.py`, the cases of the same
   two names. For `slct`: `scripts/probes/slct.py`, the cases `to a component under @q` and
   `to the first component under @q`. For `and`: `scripts/probes/and.py`, the
   cases of the same two names. For `or`: `scripts/probes/or.py`, the cases of the same two
@@ -620,13 +647,15 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   `min-half.py`, which it uses). For floating-point `abs`: `scripts/probes/abs-float.py`, the
   cases of the same three names. For half-precision `abs`: `scripts/probes/abs-half.py`, the cases
   `to .y of a .v2 .f16 under a false guard`, and the like for `.z` and `.w` of a `.v4` and
-  for each register type (D1 in its `deviates`). For `copysign`: `scripts/probes/copysign.py`, the cases of
+  for each register type (D1 in its `deviates`); for half-precision `tanh`:
+  `scripts/probes/tanh-half.py`, the same cases with `tanh.approx`. For half-precision `ex2`:
+  `scripts/probes/ex2-half.py`, the cases of the same names (D1 in its `deviates`). For `copysign`: `scripts/probes/copysign.py`, the cases of
   the same three names (D1 in its `deviates`). For `cvt`: `scripts/probes/cvt.py`, the kernel
   `v: guard false`, and `scripts/probes/cvt-float.py`, the cases `... to .y of a .v2 under a
   false guard` and `... to .w of a .v4 under a false guard` (D1 in its `DEVIATES`). For `cvta`:
   `scripts/probes/cvta.py`, the observation `observed: a guarded component (D1)`.
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add` (integer, floating point and half precision), `fma`, `sub` (integer, floating point and half precision), integer, floating-point and half-precision `mul`, integer and floating-point `mad`, `mul24`, `mad24`, `div` (integer and floating point), integer `rem`, `abs` (integer and floating point), `neg` (integer and floating point), `min` and `max` (integer and floating point), half-precision `min` and `max`, `copysign`, `popc`, `clz`, `bfind`, `brev`, `bfe`, `bfi`, `bmsk`, `selp`, `slct`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr` and `cvt` answer
+  guard can have; the decoders of `mov`, `add` (integer, floating point and half precision), `fma`, `sub` (integer, floating point and half precision), integer, floating-point and half-precision `mul`, integer and floating-point `mad`, `mul24`, `mad24`, `sad`, `div` (integer and floating point), integer `rem`, `abs` (integer and floating point), `neg` (integer and floating point), `min` and `max` (integer and floating point), half-precision `min` and `max`, `copysign`, `popc`, `clz`, `bfind`, `brev`, `fns`, `bfe`, `bfi`, `bmsk`, `selp`, `slct`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr` and `cvt` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination
@@ -2009,6 +2038,107 @@ with the device before the form is defined.
   which a program does not see. The local and shared spellings with a `.u32` source are
   defined.
 
+### D34. `tanh.approx.bf16` and `.bf16x2` of `±0.74609375`
+
+- **Spec.** "The maximum absolute error for .bf16 type is 2^-8" (9.7.4.9, Notes; the
+  superscript is lost in the text): a result `r` of an element `x` has `|r - tanh x| ≤ 2^-8`.
+- **Observed** (2026-12-10). Assembled with `ptxas -O0`, and the same with `-O3`,
+  `tanh.approx.bf16` of `0x3f3f` (`0.74609375`) gives `0x3f21` (`0.62890625`), and of
+  `0xbf3f` gives `0xbf21` (`-0.62890625`). The exact value is
+  `tanh 0.74609375 = 0.6328127547316077508...`, so the error is `0.0039065047316077508...`,
+  `2^-8 + 2.547316 · 10^-7` (`2^-7.99991`), above the section's `2^-8`. The correctly rounded
+  result would be `0x3f22` (`0.6328125`), `2.5 · 10^-7` from it. The same in each element of
+  `.bf16x2`, whatever the other element: `0x80013f3f` gives `0x80013f21` and `0x8001bf3f`
+  gives `0x8001bf21` (element 0), `0x3f3fff85` gives `0x3f217fff` and `0xbf3fff85` gives
+  `0xbf217fff` (element 1). Every other one of the 65,536 operands of `.bf16`, and every value of
+  either element of `.bf16x2` beside a fixed other one, is within `2^-8` (the largest
+  error there `2^-8 - 2.4 · 10^-7`, at `0x40ff`); every operand of `.f16` is within
+  `2^-10.987` itself, not only within the rational `541730471 · 2^-40` the model uses for it:
+  the largest error is `0.00049260470043...` (at `0x3e23`, `1.5341796875`, result `0x3b49`,
+  `0.91064453125`, against `tanh x = 0.91113713595...`), and `2^-10.987 =
+  0.00049270099308...`, `9.63 · 10^-8` above it.
+- **Not checked.** Other optimization levels than `-O0` and `-O3`; other devices; the
+  machine code.
+- **Reproduce.** `scripts/probes/tanh-half.py` and `tanh-half.py -O3`, the sweeps of
+  `tanh.approx.bf16` and `.bf16x2`: it asserts that the device gives exactly `0x3f21` and
+  `0xbf21` there (`DEVIATES`), and fails if a later toolkit gives anything else.
+- **Core.** `tanh.approx.bf16` and `.bf16x2` decode; the program stops as `unsupported`
+  where the `.bf16` operand, or an element of the `.bf16x2` operand, has the bits `0x3f3f`
+  or `0xbf3f` (`TanhHalf.deviates`, in `TanhHalf.result`), and nowhere else. For `.bf16x2`
+  the instruction is refused as a whole where either element is one of these, whatever the
+  value of the other element. The bound is not widened: for every other operand the result
+  is one within the section's `2^-8`, and the device's `0x3f21` is not among the results the
+  model allows for `0x3f3f` (`Tests/Instructions/TanhHalf.lean`). The random
+  programs give the instruction no such element: one in the source register is made
+  `±0x3f3e` just before (`genTanhHalf`).
+
+### D35. `fns.b32` with the offset -2147483648
+
+- **Spec.** "find the n-th (given by offset) set bit in mask from the base bit [...]. If not
+  found, store 0xffffffff in d", and the semantics block: with a nonzero `offset`,
+  `count = |offset| - 1`, and the walk from `base` stops at the set bit where `count` is 0,
+  or leaves `d = 0xffffffff` when `pos` leaves 0..31 (9.7.1.18). For `offset` =
+  -2147483648, `|offset| - 1` is `2^31 - 1`, which no walk over 32 bits reaches: the result
+  is `0xffffffff`, for every `mask` and every `base` in 0..31.
+- **Observed** (2026-12-10, RTX 5090, CUDA 13.2; `ptxas -O0` and `-O3` agree). The device
+  gives 0: `fns.b32 d, 0xaaaaaaaa, 5, -2147483648` gives 0, where the section gives
+  `0xffffffff`; so does every case tried: the masks 0, `0xffffffff`, single bits 0, 15 and
+  31, `0xaaaaaaaa`, `0x55555555` and three random words, with the bases 0, 1, 16, 30 and 31,
+  all in registers (50 cases), and a constant `offset` written `0x80000000`, `-2147483648`
+  and `2147483648` (whose low 32 bits are the same), with two masks and the base 5, the mask
+  and the base in registers and as constants (12 cases): 62 cases, 62 give 0. Every
+  other offset tried gives the section's result: each from -33 to 33 with every base and the
+  ten masks, and -2147483647, ±63, ±64, ±65, 100, 2147483646 and 2147483647.
+- **Reading.** Not looked at in the code `ptxas` makes. In 32-bit arithmetic `|offset|` of
+  -2147483648 is -2147483648 again, and a `count` of `|offset| - 1` wraps to `2^31 - 1` or
+  is negative, depending on how it is computed; the device's 0 is consistent with neither
+  walk reading, so the cause is not known.
+- **Not checked.** Bases above 31 with this offset (they are undefined by the section);
+  other instructions writing the offset than `ld.global.b32`.
+- **Reproduce.** `scripts/probes/fns.py` checks every executed case with offset
+  -2147483648 and a base in 0..31 to give 0 (`smallest`), and prints how many do; at `-O0`
+  and `-O3`.
+- **Core.** Nothing in the core. Exactly `offset` -2147483648, as an `.s32` value, is
+  refused, and nothing else; which side decides follows D25 of `bfi`. A register: the check
+  is at run time, where the program of `fns` reads `offset` as `.s32`, and exactly where it
+  is -2147483648 (and `base` is in 0..31; above 31 there is no defined behaviour first) it
+  stops as `unsupported` (`Fns.smallest`, `Fns.behaves_exec_smallest`). A constant: the
+  decoder decides, as for the constant case of D25, and refuses the form as `unsupported`
+  (`Fns.smallestConstant`). The section gives `offset` the type `.s32`, and a constant that
+  does not fit it (`2147483648`, `0x80000000`, `0x180000000`) is first read as its low 32
+  bits (4.5.1, `Const.toBits?`), which the device does too; where those are -2147483648 the
+  decoder refuses it, and otherwise it is accepted with that value (`-2147483649` is
+  2147483647). The constant is refused wherever the instruction stands, also under a guard
+  that is false, where the instruction would not run: more than the deviation needs, and
+  on the safe side. The random programs keep an
+  `.s32` register `offset` from -2147483648 with `max.s32 o, o, -2147483647`, or bring it to
+  -32..31, just before the instruction, and have no such constant.
+
+### D36. `ex2.approx.f16` where `2^a` is below the smallest normal number
+
+- **Spec.** "The maximum relative error for .f16 type is 2^-9.9" (9.7.4.10); the notes speak
+  of subnormal inputs only ("For the .f16 type, subnormal inputs are supported").
+- **Observed** (2026-12-10, `ptxas -O0` and `-O3` alike). For every value of an element of
+  `ex2.approx.f16` and `ex2.approx.f16x2` with `2^x` below `2^-14` (12,543 of the 65,536,
+  `x` from about -14.17 down to -65504), the result is `2^x` rounded toward zero to the
+  format: a subnormal number or `+0`. For 12,366 of them that is not within `2^-9.9` of
+  `2^x` relative; for 177 it is (every integer `x` from -24 to -15, where `2^x` is a
+  number, 96 values between -15 and -14 and 71 others). At `x = -25` the result is `+0`,
+  relative error 1. For 12,264 of the 12,543 no number of the format is within the bound at
+  all (the numbers there are `2^-24` apart), among them every `x` from -25 down: there the
+  section's bound cannot be kept by any result. The device's result is outside it for the
+  12,366 values. `.ftz.bf16` flushes these results, as its note says, and is
+  not affected.
+- **Reproduce.** `scripts/probes/ex2-half.py`: the lines "elements for which 2^x is below
+  the smallest normal number", which assert that each result is `2^x` rounded toward zero
+  and count the refused and the defined ones, and those for which neither neighbour of
+  `2^x` in the format is within the bound.
+- **Core.** The decoder accepts the forms; an operand with such an element is refused at run
+  time (`unsupported`, `Ex2Half.refused`), where `2^x` rounded toward zero is not within
+  the bound of `2^x` or the enclosure of `2^x` does not decide that rounding (it decides it
+  for every operand: `scripts/probes/ex2-half-width.lean`). The other 177 are defined, with
+  the section's bound; the device's result is then within it.
+
 ## 2. The assembler does not do what the spec says
 
 | | Spec | `ptxas` | Core | Reproduce |
@@ -2424,6 +2554,19 @@ device agree on, and says so here.
   packed line only (the readings give the same bits, `+|fB[i]|`, where the signs of `fA[i]` and
   `fB[i]` are equal); the sweeps of `scripts/probes/max-half.py` have 3,168, likewise, 384 of which tell the
   readings apart.
+
+* **The modes of `prmt`** (9.7.10.7). The semantics block gives a mode
+  `ctl[0] = ctl[1] = ctl[2] = ctl[3] = (c >> 0) & 0x3` and each byte of the result as
+  `ReadByte( mode, ctl[i], tmp64 )`, a function the spec does not define and which gets the
+  same arguments for the four bytes: so the four bytes are equal, whatever it is. The tables
+  of the section give the four bytes different sources in 18 of their 24 rows (all but the
+  four of `rc8`, the row 3 of `ecl` and the row 0 of `ecr`): `prmt.b32.f4e` of
+  `a = 0x33221100`, `b = 0x77665544` with `c = 0` is `0x33221100` by the table. The device
+  gives the tables' result for every value of `c[15:0]` of every mode
+  (`scripts/probes/prmt.py`, 1,179,648 results, 884,736 of them with bytes that are not all
+  equal), and the Description speaks of the tables; the model takes the tables
+  (`Instructions/Prmt.lean`, `block_contradicts_table`). For the generic form the block and
+  the Description agree.
 
 ## Where the spec is silent
 

@@ -1,0 +1,4 @@
+# Marks for the sweep of 9.7.10.7, prmt (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+STRICTER	^prmt\.(f4e|b4e|rc8|ecl|ecr|rc16)\.b32 	ptxas accepts the mode before the type; the syntax of 9.7.10.7 is prmt.b32{.mode}, and no example of the section has the mode first (probes prmt-f4e-first, prmt-rc16-first)
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as a source of prmt; the spec has a function name in call and in mov only (6.4.4, 9.7.10.3) (probes prmt-function, prmt-selector-function, prmt-kernel)
+STRICTER	[ ,]g\+4[,;]	ptxas accepts a variable with an offset as a source of prmt; the spec has an address as an operand of the memory instructions and of mov (6.4.1, 9.7.10.3) (probes prmt-variable-offset, prmt-selector-variable-offset)

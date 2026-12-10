@@ -1,0 +1,31 @@
+# Half-precision `tanh` (9.7.4.9), of the group "Half precision" (9.7.4). It uses what the
+# group shares (PTXLean/Instructions/Half.lean: `operandTypesAbs` and `registersFitIn` of the
+# unit of half-precision `abs`, whose section lists the same operand types, and
+# `componentRefusal`) and the enclosure of `tanh` (PTXLean/Instructions/Enclosure.lean), and
+# changes neither. `tanh` of single precision (9.7.3.22) has the opcode: its tests had four
+# examples saying that half-precision `tanh` is not defined yet, which this unit corrects.
+# scripts/probes/tanh-half-width.lean and tanh-half-model.lean are run by hand (no GPU; the
+# second on what `tanh-half.py --dump` writes), not by the gate.
+definition = PTXLean/Instructions/TanhHalf.lean
+tests      = Tests/Instructions/TanhHalf.lean Tests/Instructions/TanhHalfVectors.lean
+probes     = scripts/probes/tanh-half.py
+vectors    = scripts/probes/tanh-half-vectors.py
+corrects   = Tests/Instructions/Tanh.lean
+# The instruction, and then each kind of form the header of TanhHalf.lean says the random
+# programs have: each of the four forms; a guard with each type; a component of the vector
+# register as destination and as the source (the packed types); the destination that is the
+# source.
+fuzz = ^\s*(@!?\S+ )?tanh\.approx\.b?f16(x2)? %
+fuzz = ^\s*(@!?\S+ )?tanh\.approx\.f16 %
+fuzz = ^\s*(@!?\S+ )?tanh\.approx\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?tanh\.approx\.bf16 %
+fuzz = ^\s*(@!?\S+ )?tanh\.approx\.bf16x2 %
+fuzz = ^\s*@!?\S+ tanh\.approx\.f16 %
+fuzz = ^\s*@!?\S+ tanh\.approx\.f16x2 %
+fuzz = ^\s*@!?\S+ tanh\.approx\.bf16 %
+fuzz = ^\s*@!?\S+ tanh\.approx\.bf16x2 %
+fuzz = ^\s*tanh\.approx\.b?f16x2 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?tanh\.approx\.b?f16x2 %\S+, %v\.[xyzw];
+fuzz = ^\s*(@!?\S+ )?tanh\.approx\.b?f16(x2)? (?P<d>%\S+), (?P=d);
+focus      = tanhHalf
+device     = yes

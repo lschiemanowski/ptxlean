@@ -94,6 +94,7 @@ def named : List (Feature × Availability) :=
    (Clz.feature, [since 2 0 (.atLeast 20)]),
    (Bfind.feature, [since 2 0 (.atLeast 20)]),
    (Brev.feature, [since 2 0 (.atLeast 20)]),
+   (Fns.feature, [since 6 0 (.atLeast 30)]),
    (Bfe.feature, [since 2 0 (.atLeast 20)]),
    (Bfi.feature, [since 2 0 (.atLeast 20)]),
    (Szext.feature, [since 7 6 (.atLeast 70)]),
@@ -162,6 +163,12 @@ def named : List (Feature × Availability) :=
    (FmaHalf.reluFeature, [since 7 0 (.atLeast 80)]),
    (FmaHalf.bf16Feature, [since 7 0 (.atLeast 80)]),
    (FmaHalf.oobFeature, [since 8 1 (.atLeast 90)]),
+   (TanhHalf.f16Feature, [since 7 0 (.atLeast 75)]),
+   (TanhHalf.bf16Feature, [since 7 8 (.atLeast 90)]),
+   (TanhHalf.bf16x2Feature, [since 7 8 (.atLeast 90)]),
+   (Ex2Half.f16Feature, [since 7 0 (.atLeast 75)]),
+   (Ex2Half.bf16Feature, [since 7 8 (.atLeast 90)]),
+   (Ex2Half.bf16x2Feature, [since 7 8 (.atLeast 90)]),
    (AddMixed.feature .f16, [since 8 6 (.atLeast 100)]),
    (AddMixed.feature .bf16, [since 8 6 (.atLeast 100)]),
    -- memory
@@ -171,6 +178,8 @@ def named : List (Feature × Availability) :=
    (Isspacep.constFeature, [since 3 1]),
    (Isspacep.paramFeature, [since 7 7 (.atLeast 70)]),
    (Cvta.feature, [since 2 0 (.atLeast 20)]),
+   -- `prmt` (9.7.10.7): "Introduced in PTX ISA version 2.0", "requires `sm_20` or higher"
+   (Prmt.feature, [since 2 0 (.atLeast 20)]),
    (Cvta.constFeature, [since 3 1]),
    (Cvta.paramFeature, [since 7 7 (.atLeast 70)]),
    -- the address of a kernel with `mov` (9.7.10.3)
