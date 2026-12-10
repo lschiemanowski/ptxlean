@@ -23,7 +23,7 @@ destination."
 | `neg.f16`, `neg.ftz.f16`, `neg.bf16` | defined | against an RTX 5090, with the module assembled by `ptxas -O0`: each form on every one of the 65,536 operands (`scripts/probes/neg-half.py`, "every operand"), the results recorded in `Tests/Instructions/NegHalfTable.lean` and checked there by the evaluator (`NegHalfGpu.lean`); each form on the 20 operands of `values` in the probe and the kinds of operand below, recorded in `Tests/Instructions/NegHalfVectors.lean` and checked there by the kernel; in random programs (`lake exe instrfuzz`) |
 | `neg.f16x2`, `neg.ftz.f16x2`, `neg.bf16x2` | defined | the same: in the run of every operand each of the 65,536 values in element 0 with `0x7fc1` (a NaN in both formats) in element 1, each in element 1 with `0x0001` (the smallest subnormal number in both formats) in element 0, and 24 values in element 0 against the same 24 in element 1 (131,648 operands); in the probe the 20 values in element 0 against six in element 1 and the reverse |
 | sources and destinations: registers of the types the section gives (`.f16` and `.b16` for `.f16`; `.b32` for `.f16x2`; `.b16` for `.bf16`; `.b32` for `.bf16x2`), components of vector registers of those types | defined | the probe, for each of the six forms: each register type as the source and as the destination, `.x` and `.y` of a `.v2` and `.z` and `.w` of a `.v4` register of each element type as the source and as the destination; random programs (`.b16` and `.b32` registers, components of a `.v4 .b32` register for the packed types) |
-| a guard, with a register as destination | defined (the guard is the core's) | the probe, a guard that holds and one that does not, also with the source as destination; random programs |
+| a guard, with a register as destination | defined (the guard is the core's) | the probe, a guard that holds and one that does not, with a register as the source, with the source as destination, and with a component as the source (`.y` of a `.v2`, `.w` of a `.v4`, of each element type); random programs |
 | a component of a vector register as destination under a guard | **refused** (`unsupported`): where the guard does not hold the device writes the first component into the second, third or fourth (`docs/deviations.md`, D1); the first keeps its value and is refused with the others | the probe records it, for each form and each element type, under a guard that holds and one that does not |
 | `.ftz` with `.bf16` or `.bf16x2`; a rounding modifier, `.sat`, `.relu`, `.approx`, `.cc`; `.ftz` twice; two types; a constant as the source; a register or a component of a vector register of another type | invalid | `ptxas` rejects each (`scripts/probes/instructions.sh`, the cases `negh-`; `negh-m-` are the whole matrix of a register declared `.f16`, `.b16`, `.u16`, `.s16`, `.b32`, `.f16x2`, `.u32`, `.f32`, `.b64`, and of a component of a `.v2` register of `.f16`, `.b16`, `.b32`, `.f16x2`, `.b64`, `.u32`, against the four types, as the source and as the destination: 120 cases). Of constants it rejects a hexadecimal, a `0f`, a `0d`, a decimal and an integer one for `.f16`, and some of them for each other type |
 | an `.f16x2` register as an operand of `.f16x2`, or a component of a `.v2` or `.v4 .f16x2` register | invalid (`STRICTER`) | `ptxas` takes it; the section says the operands of `.f16x2` "have `.b32` type" (`Half.registersFit` with the list of this section, which is that of `Half.operandTypes`). The probe records what the device gives (`neg-half.py`, `strict`): what the section gives, and D1's value under a guard that does not hold |
@@ -58,8 +58,9 @@ Future implementations may comply with the IEEE 754 standard by preserving paylo
 modifying only the sign bit"; the second sentence allows a future device more, not less. On
 an RTX 5090 the NaN is `0x7fff`, in both formats, in each element, whatever the operand's
 NaN (quiet or signalling, either sign, any payload) and whatever the other element: in every
-one of the 210,774 NaN elements of the probe, and at `-O3` as at `-O0` (by hand). The
-device does not change the sign bit of a NaN; it is no flip of the sign.
+one of the 210,804 NaN elements of the probe, and at `-O3` as at `-O0` (by hand). The
+device gives `0x7fff` for a NaN of either sign (`0xfe00` gives `0x7fff` as `0x7e00` does): it
+does not flip the sign bit of a NaN.
 
 **The operands** are registers of the types the section lists, or components of vector
 registers of those types (`Half.registersFit`): "For `.f16` instruction type, operands `d`
@@ -76,10 +77,12 @@ guard it is refused (D1). There is no `.sat` in this section, so D2 does not ari
 the `.f16` and `.f16x2` forms name the feature `neg.f16` (PTX 6.0, `sm_53`), which is later
 than the group's half-precision arithmetic (`halfFeature`, PTX 4.2). "`neg.bf16` and
 `neg.bf16x2` introduced in PTX ISA 7.0", "requires architecture `sm_80` or higher": those
-forms name the feature `neg.bf16` (PTX 7.0, `sm_80`). `ptxas` of CUDA 13.2 rejects
-`neg.bf16x2` for `sm_75` at PTX 7.0 and takes both `.bf16` forms for `sm_80` at PTX 7.0;
-it knows no target below `sm_75`, so the rest is from the spec only
-(`Tests/Instructions/NegHalf.lean`, `negOn`).
+forms name the feature `neg.bf16` (PTX 7.0, `sm_80`). Run by hand on 2026-12-10, not by the
+gate: `ptxas` of CUDA 13.2 on a module of PTX 7.0 rejects `neg.bf16` for `sm_75` ("Feature
+'.bf16' requires .target sm_80 or higher") and `neg.bf16x2` ("Feature '.bf16x2' requires
+.target sm_80 or higher"), and takes both for `sm_80`. It knows no target below `sm_75`, so
+the rest is from the spec only; the model's rows are checked in
+`Tests/Instructions/NegHalf.lean` (`negOn`).
 
 **The other instructions with this opcode.** Integer `neg` (9.7.1.12) claims a `neg` that
 names an integer type or no floating-point type (`Neg.claims`); floating-point `neg`

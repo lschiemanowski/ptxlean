@@ -53,7 +53,9 @@ values in element 0 against a short list in element 1; and on one value or two:
   (`strict`: recorded, not defined);
 * components of vector registers as the source (`.x` and `.y` of a `.v2`, `.z` and `.w` of
   a `.v4`, of each element type the section allows, and `.f16x2` for `.f16x2`, `strict`);
-* a guard that holds and one that does not, on a register destination;
+* a guard that holds and one that does not, on a register destination, with a register as
+  the source and with a component as the source (`.y` of a `.v2`, `.w` of a `.v4`, of each
+  element type);
 * a component of a vector register as destination: the first and the second of a `.v2`,
   the third and the fourth of a `.v4`, of each element type, without a guard, with a guard
   that holds and with one that does not (`docs/deviations.md`, D1);
@@ -429,6 +431,9 @@ def all_cases():
             for vt in ets + (["f16x2"] if t == "f16x2" else []):
                 for comp, vec in [("x", "v2"), ("y", "v2"), ("z", "v4"), ("w", "v4")]:
                     out.append(case(t, ftz, cr(a, comp, vec, vt)))
+                for comp, vec in [("y", "v2"), ("w", "v4")]:
+                    for g in (True, False):
+                        out.append(case(t, ftz, cr(a, comp, vec, vt), guard=g))
             for g in (True, False):
                 out.append(case(t, ftz, r(a), guard=g))
                 out.append(case(t, ftz, r(a), dst="same", guard=g))
