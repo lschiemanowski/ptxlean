@@ -1825,6 +1825,31 @@ def genMulHalf (pool : Pool) : Gen (List Stmt) := do
     (if sat then ["sat"] else []) ++ [typeName t]
   return [ins "mul" mods [dst.atom, (← pick fits).atom, (← pick fits).atom] (← genGuard pool dst)]
 
+/-- A half-precision `fma` (9.7.4.4): `.f16` or `.bf16` on 16-bit registers, `.f16x2` or
+`.bf16x2` on 32-bit ones and on the components of the vector register, always with `.rn`;
+for the `.f16` types `.ftz` one time in two, and `.sat` or `.relu` one time in three each;
+for the `.bf16` types `.relu` one time in two. A component as destination gets no guard and
+no `.sat`: those forms are not defined (`docs/deviations.md`, D1 and D2). One time in six a
+source is another source. The operands are whatever bits the registers hold; where an
+element is a NaN the harness answers the oracle with the NaN of the device (`halfWord`).
+`.oob` is not generated: the model refuses it. -/
+def genFmaHalf (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick [f16, f16x2, bf16, bf16x2]
+  let fits := pool.places.filter fun p => t.accepts p.type
+  if fits.isEmpty then return [← genMov pool]
+  let dst ← pick fits
+  let brain := t == bf16 || t == bf16x2
+  let ftz ← if brain then pure false else chance 1 2
+  let k ← pick [0, 1, 2]
+  let sat := !brain && k == 1 && !isComponent dst
+  let relu := if brain then k != 0 else k == 2
+  let mods := ["rn"] ++ (if ftz then ["ftz"] else []) ++ (if sat then ["sat"] else []) ++
+    (if relu then ["relu"] else []) ++ [typeName t]
+  let a ← pick fits
+  let b ← if ← chance 1 6 then pure a else pick fits
+  let c ← if ← chance 1 6 then pure b else pick fits
+  return [ins "fma" mods [dst.atom, a.atom, b.atom, c.atom] (← genGuard pool dst)]
+
 /-- A half-precision `mul` and `add` without `.rn`, of one type: what an assembler may
 fuse, in both elements of a packed type. Sometimes the product goes through a `mov`,
 sometimes only one of the two has `.ftz`, sometimes the `add` has `.sat`; the product is
@@ -2412,7 +2437,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("movAddr", 2, genMovAddr),
     ("bfi", 2, genBfi),
     ("ldAddr32", 2, genAddr32),
-    ("stAddr32", 2, genStAddr32) ]
+    ("stAddr32", 2, genStAddr32),
+    ("fmaHalf", 2, genFmaHalf) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
@@ -3118,6 +3144,12 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
       | some fmt =>
         step s [halfWord fmt (Instructions.MulHalf.values f (BitVec.ofNat _ (read f.t f.a))
           (BitVec.ofNat _ (read f.t f.b)))] r
+      | none => step s [] r
+    | .fmaHalf f =>
+      match Instructions.formatOf f.t with
+      | some fmt =>
+        step s [halfWord fmt (Instructions.FmaHalf.values f (BitVec.ofNat _ (read f.t f.a))
+          (BitVec.ofNat _ (read f.t f.b)) (BitVec.ofNat _ (read f.t f.c)))] r
       | none => step s [] r
     | .addHalf f =>
       match Instructions.formatOf f.t with

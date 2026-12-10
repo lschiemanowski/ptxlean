@@ -4,7 +4,7 @@ the model say the same?
 
 The feature table of the instruction library (`PTXLean/Instructions/Features.lean`) says
 when each feature is there. This assembles one-instruction kernels under 18 versions and
-9 targets, 14418 cases, and compares whether `ptxas` takes each with what was recorded on
+9 targets, 15552 cases, and compares whether `ptxas` takes each with what was recorded on
 2026-12-02 (CUDA 13.2). With `--model` it also computes the check of the model
 (`Instructions.checkModule`) for every case and compares it with what `ptxas` answers
 now: they agree on all cases but those of `KNOWN`.
@@ -13,6 +13,9 @@ now: they agree on all cases but those of `KNOWN`.
   `.shared::cta`, and the model does not: "support for sub-qualifier `::cta` introduced in
   PTX ISA version 7.8" (9.7.10.28.3.1). The model follows the spec. (`ptxas` does ask for
   7.8 where a load names `.shared::cta`.)
+* `fma-oob-relu` from PTX 8.1 on `sm_90` and higher: `ptxas` takes `fma.rn.oob.relu.f16x2`,
+  and the model refuses `.oob` (9.7.4.4: the spec gives no encoding of the OOB-NaN). The
+  grid still shows where `ptxas` has it: not before 8.1, not on `sm_80`.
 
 A part of the grid is checked by the kernel of Lean in `Tests/Instructions/Gating.lean`.
 
@@ -28,7 +31,7 @@ What the grid shows:
   `.bf16` arithmetic from `sm_90`, `add.f32.f16`, `add.f32x2`, `sub.f32x2`, `mul.f32x2`
   and `fma.f32x2` from `sm_100` (with PTX 8.6, whose targets of 100 and above are `sm_100` and `sm_100a`),
   floating-point `min` and `max` with `.NaN` from `sm_80`, with `.xorsign.abs` from `sm_86` and
-  with three sources from `sm_100`, `tanh` from PTX 7.0 on `sm_75`,
+  with three sources from `sm_100`, `tanh` from PTX 7.0 on `sm_75`, half-precision `fma` with `.relu` and of the `.bf16` types from PTX 7.0 on `sm_80`,
   `add.sat.u32` on `sm_120f` and `sm_120a` and not on `sm_120`;
 * `cvt.bf16.f32` from PTX 7.0 and `cvt.f32.bf16` from 7.1 on `sm_80`, the other conversions
   with `.bf16` and `cvt.ftz.f32.bf16` from 7.8 on `sm_90`;
@@ -185,6 +188,20 @@ CASES = [
    'ins "mul" ["rn", "f32x2"] [.atom (.ident "%bd"), .atom (.ident "%bd"), .atom (.ident "%bd")]'),
   ('fma-f32x2', 'fma.rn.f32x2 %bd, %bd, %bd, %bd;',
    'ins "fma" ["rn", "f32x2"] [.atom (.ident "%bd"), .atom (.ident "%bd"), .atom (.ident "%bd"), .atom (.ident "%bd")]'),
+  ('fma-f16', 'fma.rn.f16 %fh, %fh, %fh, %fh;',
+   'ins "fma" ["rn", "f16"] [.atom (.ident "%fh"), .atom (.ident "%fh"), .atom (.ident "%fh"), .atom (.ident "%fh")]'),
+  ('fma-f16x2', 'fma.rn.ftz.sat.f16x2 %br, %br, %br, %br;',
+   'ins "fma" ["rn", "ftz", "sat", "f16x2"] [.atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br")]'),
+  ('fma-relu-f16', 'fma.rn.relu.f16 %fh, %fh, %fh, %fh;',
+   'ins "fma" ["rn", "relu", "f16"] [.atom (.ident "%fh"), .atom (.ident "%fh"), .atom (.ident "%fh"), .atom (.ident "%fh")]'),
+  ('fma-relu-f16x2', 'fma.rn.ftz.relu.f16x2 %br, %br, %br, %br;',
+   'ins "fma" ["rn", "ftz", "relu", "f16x2"] [.atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br")]'),
+  ('fma-bf16', 'fma.rn.bf16 %bh, %bh, %bh, %bh;',
+   'ins "fma" ["rn", "bf16"] [.atom (.ident "%bh"), .atom (.ident "%bh"), .atom (.ident "%bh"), .atom (.ident "%bh")]'),
+  ('fma-relu-bf16x2', 'fma.rn.relu.bf16x2 %br, %br, %br, %br;',
+   'ins "fma" ["rn", "relu", "bf16x2"] [.atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br")]'),
+  ('fma-oob-relu', 'fma.rn.oob.relu.f16x2 %br, %br, %br, %br;',
+   'ins "fma" ["rn", "oob", "relu", "f16x2"] [.atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br")]'),
   ('min-nan', 'min.NaN.f32 %f, %f, %f;',
    'ins "min" ["NaN", "f32"] [.atom (.ident "%f"), .atom (.ident "%f"), .atom (.ident "%f")]'),
   ('min-xorsign', 'min.xorsign.abs.f32 %f, %f, %f;',
@@ -327,6 +344,13 @@ EXPECTED = {
   'sub-f32x2': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000010000', '000010101', '000011111', '000011111', '000011111', '000011111'],
   'mul-f32x2': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000010000', '000010101', '000011111', '000011111', '000011111', '000011111'],
   'fma-f32x2': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000010000', '000010101', '000011111', '000011111', '000011111', '000011111'],
+  'fma-f16': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'fma-f16x2': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'fma-relu-f16': ['000000000', '000000000', '010000000', '010000000', '010000000', '010000000', '011000000', '011100000', '011100000', '011100000', '011100000', '011100000', '011110000', '011110101', '011111111', '011111111', '011111111', '011111111'],
+  'fma-relu-f16x2': ['000000000', '000000000', '010000000', '010000000', '010000000', '010000000', '011000000', '011100000', '011100000', '011100000', '011100000', '011100000', '011110000', '011110101', '011111111', '011111111', '011111111', '011111111'],
+  'fma-bf16': ['000000000', '000000000', '010000000', '010000000', '010000000', '010000000', '011000000', '011100000', '011100000', '011100000', '011100000', '011100000', '011110000', '011110101', '011111111', '011111111', '011111111', '011111111'],
+  'fma-relu-bf16x2': ['000000000', '000000000', '010000000', '010000000', '010000000', '010000000', '011000000', '011100000', '011100000', '011100000', '011100000', '011100000', '011110000', '011110101', '011111111', '011111111', '011111111', '011111111'],
+  'fma-oob-relu': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
   'min-nan': ['000000000', '000000000', '010000000', '010000000', '010000000', '010000000', '011000000', '011100000', '011100000', '011100000', '011100000', '011100000', '011110000', '011110101', '011111111', '011111111', '011111111', '011111111'],
   'min-xorsign': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
   'min-three': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000011111', '000011111', '000011111', '000011111'],
@@ -356,6 +380,12 @@ EXPECTED = {
   'cvt-f32-s32': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
   'kernel-address': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
 }
+
+# `fma` with `.oob` (9.7.4.4): `ptxas` takes it from PTX 8.1 on `sm_90` and higher; the model
+# refuses it on every version and target (the spec gives no encoding of the OOB-NaN), so its
+# check rejects the module wherever `ptxas` takes it.
+KNOWN |= {("fma-oob-relu", v, t) for v, row in zip(VERSIONS, EXPECTED["fma-oob-relu"])
+          for t, x in zip(TARGETS, row) if x == "1"}
 
 def model():
     """The verdict of the model for every case: name -> rows as in `EXPECTED`."""

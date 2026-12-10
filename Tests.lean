@@ -110,6 +110,8 @@ import Tests.Instructions.MulFloatVectors
 import Tests.Instructions.MulHalf
 import Tests.Instructions.MulHalfVectors
 import Tests.Instructions.MulHalfGpu
+import Tests.Instructions.FmaHalf
+import Tests.Instructions.FmaHalfVectors
 import Tests.Instructions.Ld
 import Tests.Instructions.LdAddr
 import Tests.Instructions.St
