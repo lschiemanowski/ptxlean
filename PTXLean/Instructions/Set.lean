@@ -35,6 +35,7 @@ public import PTXLean.Instructions.Shr
 public import PTXLean.Instructions.Cvt
 public import PTXLean.Instructions.Cvta
 public import PTXLean.Instructions.Szext
+public import PTXLean.Instructions.Bmsk
 public import PTXLean.Instructions.Bar
 public import PTXLean.Instructions.Atom
 public import PTXLean.Instructions.CpAsync
@@ -81,7 +82,7 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfe` (9.7.1.20), `bfi` (9.7.1.21), `testp` (9.7.3.1), `copysign` (9.7.3.2), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `mad` (9.7.3.7), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), floating-point `min` (9.7.3.11), floating-point `max` (9.7.3.12), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `sin` (9.7.3.18), `cos` (9.7.3.19), `lg2` (9.7.3.20), `ex2` (9.7.3.21), `tanh` (9.7.3.22), `set` (9.7.7.1, `SetCompare.lean`; its packed types from the spec only), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8), `shr` (9.7.9.9) and `cvta` (9.7.10.23) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfe` (9.7.1.20), `bfi` (9.7.1.21), `bmsk` (9.7.1.23), `testp` (9.7.3.1), `copysign` (9.7.3.2), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `mad` (9.7.3.7), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), floating-point `min` (9.7.3.11), floating-point `max` (9.7.3.12), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `sin` (9.7.3.18), `cos` (9.7.3.19), `lg2` (9.7.3.20), `ex2` (9.7.3.21), `tanh` (9.7.3.22), `set` (9.7.7.1, `SetCompare.lean`; its packed types from the spec only), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8), `shr` (9.7.9.9) and `cvta` (9.7.10.23) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `rcp`, `shfl.sync`, `mma.sync` with integer
@@ -157,6 +158,7 @@ inductive Form where
   /-- `cvt` with a floating-point type (`.bf16`, `.f16`, `.f32`, `.f64`) among its two. -/
   | cvtFloat (f : Cvt.FloatForm)
   | szext (f : Szext.Form)
+  | bmsk (f : Bmsk.Form)
   | copysign (f : CopySign.Form)
   | bar (f : Bar.Form)
   | barMore (f : Bar.More)
@@ -251,6 +253,7 @@ def Form.typed : Form → Bool
   | .cvta f => f.typed
   | .cvtFloat f => f.typed
   | .szext f => f.typed
+  | .bmsk f => f.typed
   | .copysign f => f.typed
   | .bar f => f.typed
   | .barMore f => f.typed
@@ -433,6 +436,7 @@ def entries : List Entry :=
     .of (·.opcode == "bfe") Bfe.decode .bfe (fun h => Bfe.typed_of_decode h),
     .of (·.opcode == "bfi") Bfi.decode .bfi (fun h => Bfi.typed_of_decode h),
     .of (·.opcode == "szext") Szext.decode .szext (fun h => Szext.typed_of_decode h),
+    .of (·.opcode == "bmsk") Bmsk.decode .bmsk (fun h => Bmsk.typed_of_decode h),
     .of (·.opcode == "addc") Addc.decode .addc (fun h => Addc.typed_of_decode h),
     .of (·.opcode == "testp") Testp.decode .testp (fun h => Testp.typed_of_decode h),
     .of CopySign.claims CopySign.decode .copysign (fun h => CopySign.typed_of_decode h),
@@ -559,6 +563,7 @@ def features : Form → List Feature
   | .cvta f => Cvta.features f
   | .cvtFloat f => Cvt.featuresFloat f
   | .szext f => Szext.features f
+  | .bmsk f => Bmsk.features f
   | .copysign f => CopySign.features f
   | .bar f => Bar.features f
   | .barMore f => Bar.featuresMore f
@@ -649,6 +654,7 @@ def exec : Form → Prog Eff Control
   | .cvta f => Cvta.exec f
   | .cvtFloat f => Cvt.execFloat f
   | .szext f => Szext.exec f
+  | .bmsk f => Bmsk.exec f
   | .copysign f => CopySign.exec f
   | .bar f => Bar.exec f
   | .barMore f => Bar.execMore f

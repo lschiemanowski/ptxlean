@@ -177,6 +177,12 @@ example : rows (ins "cvt" ["u64", "u32"] [.atom (.ident "%d"), .atom (.ident "%r
 -- szext: `szext.clamp.u32 %r, %r, %r2;`
 example : rows (ins "szext" ["clamp", "u32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r2")])
     = [0b000000, 0b000000, 0b000000, 0b000000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- bmsk: `bmsk.clamp.b32 %r, %r, %r2;`
+example : rows (ins "bmsk" ["clamp", "b32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r2")])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- bmsk-wrap: `bmsk.wrap.b32 %br, 1, 2;`
+example : rows (ins "bmsk" ["wrap", "b32"] [.atom (.ident "%br"), .atom (.imm (.int 1)), .atom (.imm (.int 2))])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
 -- vote: `vote.all.pred %p, %p2;`
 example : rows (ins "vote" ["all", "pred"] [.atom (.ident "%p"), .atom (.ident "%p2")])
     = [0b100000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b000000] := by decide +kernel

@@ -87,6 +87,8 @@ import Tests.Instructions.Activemask
 import Tests.Instructions.Discard
 import Tests.Instructions.Stack
 import Tests.Instructions.Szext
+import Tests.Instructions.Bmsk
+import Tests.Instructions.BmskVectors
 import Tests.Instructions.CopySign
 import Tests.Instructions.CopySignVectors
 import Tests.Instructions.Vote

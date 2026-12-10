@@ -4,7 +4,7 @@ the model say the same?
 
 The feature table of the instruction library (`PTXLean/Instructions/Features.lean`) says
 when each feature is there. This assembles one-instruction kernels under 18 versions and
-9 targets, 14418 cases, and compares whether `ptxas` takes each with what was recorded on
+9 targets, 14742 cases, and compares whether `ptxas` takes each with what was recorded on
 2026-12-02 (CUDA 13.2). With `--model` it also computes the check of the model
 (`Instructions.checkModule`) for every case and compares it with what `ptxas` answers
 now: they agree on all cases but those of `KNOWN`.
@@ -21,7 +21,7 @@ What the grid shows:
 * a version that does not have a target rejects everything ("PTX .version 7.6 does not
   support .target sm_120"), which is the table of target names in the core
   (`knownTargets`);
-* an instruction that came later: `szext` from PTX 7.6;
+* instructions that came later: `szext` and `bmsk` from PTX 7.6;
 * forms that were removed: `vote` and `shfl` without `.sync` are taken with PTX 6.3 and
   not from 6.4 on, on every target here, all of which are `sm_70` or higher;
 * features of targets: `cp.async` and `mma` from `sm_80`, the cluster registers and
@@ -69,6 +69,10 @@ CASES = [
    'ins "cvt" ["u64", "u32"] [.atom (.ident "%d"), .atom (.ident "%r")]'),
   ('szext', 'szext.clamp.u32 %r, %r, %r2;',
    'ins "szext" ["clamp", "u32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r2")]'),
+  ('bmsk', 'bmsk.clamp.b32 %r, %r, %r2;',
+   'ins "bmsk" ["clamp", "b32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r2")]'),
+  ('bmsk-wrap', 'bmsk.wrap.b32 %br, 1, 2;',
+   'ins "bmsk" ["wrap", "b32"] [.atom (.ident "%br"), .atom (.imm (.int 1)), .atom (.imm (.int 2))]'),
   ('vote', 'vote.all.pred %p, %p2;',
    'ins "vote" ["all", "pred"] [.atom (.ident "%p"), .atom (.ident "%p2")]'),
   ('vote-ballot', 'vote.ballot.b32 %br, %p;',
@@ -269,6 +273,8 @@ EXPECTED = {
   'add': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
   'cvt': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
   'szext': ['000000000', '000000000', '000000000', '000000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'bmsk': ['000000000', '000000000', '000000000', '000000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'bmsk-wrap': ['000000000', '000000000', '000000000', '000000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
   'vote': ['100000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000'],
   'vote-ballot': ['100000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000'],
   'vote-sync': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
