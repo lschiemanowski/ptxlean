@@ -132,6 +132,7 @@ def named : List (Feature × Availability) :=
    (MinMaxFloat.threeFeature .max, [since 8 8 (.atLeast 100)]),
    (Rcp.roundedFeature, [since 2 0 (.atLeast 20)]),
    (Rcp.directedFeature, [since 2 0 (.atLeast 20)]),
+   (RcpApproxFtzF64.feature, [since 2 1 (.atLeast 20)]),
    (Sqrt.roundedFeature, [since 2 0 (.atLeast 20)]),
    (Sqrt.directedFeature, [since 2 0 (.atLeast 20)]),
    (Sin.cyclesFeature, [since 9 5]),

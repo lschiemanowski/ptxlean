@@ -2854,7 +2854,7 @@ probe rcp-no-mode                        err 'rcp.f32 %f, %f;'
 probe rcp-no-mode-f64                    err 'rcp.f64 %fd, %fd;'
 probe rcp-no-mode-ftz                    err 'rcp.ftz.f32 %f, %f;'
 probe rcp-approx-f64                     err 'rcp.approx.f64 %fd, %fd;'
-# PART: an instruction of its own (9.7.3.14)
+# an instruction of its own, 9.7.3.14 (`RcpApproxFtzF64.lean`)
 probe rcp-approx-ftz-f64                 ok  'rcp.approx.ftz.f64 %fd, %fd;'
 probe rcp-approx-rounded                 err 'rcp.approx.rn.f32 %f, %f;'
 # STRICTER: the syntax of the spec has `.approx` once
@@ -2929,14 +2929,59 @@ probe rcp-f64-directed-function          err 'rcp.rm.f64 %fd, inc;'
 probe rcp-pred-modifier                  ok  'rcp.approx.pred.f32 %f, %f;'
 probe rcp-guard                          ok  '@%p rcp.approx.f32 %f, %f;'
 probe rcp-negated-guard                  ok  '@!%p rcp.rn.f32 %f, %f;'
-# PART: 9.7.3.14
+# 9.7.3.14
 probe rcp-approx-ftz-f64-bits            ok  'rcp.approx.ftz.f64 %bd, %bd;'
 probe rcp-approx-ftz-f64-integer         err 'rcp.approx.ftz.f64 %fd, %d;'
-# PART
 probe rcp-approx-ftz-f64-constant        ok  'rcp.approx.ftz.f64 %fd, 2.0;'
-# PART
 probe rcp-approx-ftz-f64-component       ok  'rcp.approx.ftz.f64 %vd.x, %fd;'
 probe rcp-cc                             err 'rcp.rn.cc.f32 %f, %f;'
+
+## rcp.approx.ftz.f64 (9.7.3.14); examples in Tests/Instructions/RcpApproxFtzF64.lean
+# The form of the syntax, and its operands, is in the section of `rcp` above (`rcp-approx-ftz-f64`,
+# `-bits`, `-integer`, `-constant`, `-component`).
+# STRICTER: the syntax of the section is `rcp.approx.ftz.f64`, in this order
+probe rcpf64-ftz-approx                  ok  'rcp.ftz.approx.f64 %fd, %fd;'
+# STRICTER
+probe rcpf64-type-first                  ok  'rcp.f64.approx.ftz %fd, %fd;'
+# STRICTER
+probe rcpf64-ftz-after-type              ok  'rcp.approx.f64.ftz %fd, %fd;'
+# STRICTER: the syntax has `.approx` once
+probe rcpf64-approx-twice                ok  'rcp.approx.approx.ftz.f64 %fd, %fd;'
+probe rcpf64-ftz-twice                   err 'rcp.approx.ftz.ftz.f64 %fd, %fd;'
+# STRICTER: `.pred` as a modifier, which the syntax does not have
+probe rcpf64-pred-modifier               ok  'rcp.approx.ftz.pred.f64 %fd, %fd;'
+probe rcpf64-sat                         err 'rcp.approx.ftz.sat.f64 %fd, %fd;'
+probe rcpf64-rounded                     err 'rcp.rn.approx.ftz.f64 %fd, %fd;'
+probe rcpf64-two-types                   err 'rcp.approx.ftz.f32.f64 %fd, %fd;'
+probe rcpf64-bits-type                   err 'rcp.approx.ftz.b64 %fd, %fd;'
+probe rcpf64-guard                       ok  '@%p rcp.approx.ftz.f64 %fd, %fd;'
+probe rcpf64-negated-guard               ok  '@!%p rcp.approx.ftz.f64 %fd, %fd;'
+probe rcpf64-bits-source                 ok  'rcp.approx.ftz.f64 %fd, %bd;'
+probe rcpf64-integer-destination         err 'rcp.approx.ftz.f64 %d, %fd;'
+probe rcpf64-single-source               err 'rcp.approx.ftz.f64 %fd, %f;'
+probe rcpf64-double-constant             ok  'rcp.approx.ftz.f64 %fd, 0d4000000000000000;'
+probe rcpf64-negative-constant           ok  'rcp.approx.ftz.f64 %fd, -2.5;'
+probe rcpf64-integer-constant            err 'rcp.approx.ftz.f64 %fd, 2;'
+probe rcpf64-hex-integer-constant        err 'rcp.approx.ftz.f64 %fd, 0x4000000000000000;'
+# STRICTER: a single-precision constant where a double is expected; such a constant keeps its 32-bit value (4.5.2)
+probe rcpf64-single-constant             ok  'rcp.approx.ftz.f64 %fd, 0f40000000;'
+probe rcpf64-component-source            ok  'rcp.approx.ftz.f64 %fd, %vd.y;'
+probe rcpf64-components                  ok  'rcp.approx.ftz.f64 %vd.y, %vd.x;'
+probe rcpf64-single-component            err 'rcp.approx.ftz.f64 %vf.x, %fd;'
+# DEVICE: D1. Under a guard that does not hold the device writes the first component into the second (`scripts/probes/rcp-approx-ftz-f64.py`).
+probe rcpf64-guard-component             ok  '@%p rcp.approx.ftz.f64 %vd.y, %fd;'
+# DEVICE: D1. The first component keeps its value on the device, and is refused with the others (`Sem.guardSafe`).
+probe rcpf64-guard-first-component       ok  '@!%p rcp.approx.ftz.f64 %vd.x, %fd;'
+probe rcpf64-guard-component-source      ok  '@%p rcp.approx.ftz.f64 %fd, %vd.x;'
+probe rcpf64-bucket                      err 'rcp.approx.ftz.f64 _, %fd;'
+# STRICTER: the name of a device function or of the kernel as the source (6.4.4)
+probe rcpf64-function                    ok  'rcp.approx.ftz.f64 %fd, inc;'
+# STRICTER
+probe rcpf64-kernel                      ok  'rcp.approx.ftz.f64 %fd, k;'
+probe rcpf64-special-register            err 'rcp.approx.ftz.f64 %fd, %clock64;'
+probe rcpf64-three-operands              err 'rcp.approx.ftz.f64 %fd, %fd, %fd;'
+probe rcpf64-one-operand                 err 'rcp.approx.ftz.f64 %fd;'
+probe rcpf64-variable                    err 'rcp.approx.ftz.f64 %fd, g;'
 
 ## neg: floating point (9.7.3.10); examples in Tests/Instructions/NegFloat.lean
 

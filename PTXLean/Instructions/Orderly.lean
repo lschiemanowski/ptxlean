@@ -131,6 +131,12 @@ theorem calm_rcp_result (f : Rcp.Form) (a : BitVec f.t.width) : Calm (Rcp.result
 
 macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_rcp_result _ _)
 
+theorem calm_rcpApproxF64_result (f : RcpApproxFtzF64.Form) (a : BitVec DataType.f64.width) :
+    Calm (RcpApproxFtzF64.result f a) := by
+  unfold RcpApproxFtzF64.result; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_rcpApproxF64_result _ _)
+
 theorem calm_divFloat_result (f : DivFloat.Form) (a b : BitVec f.t.width) :
     Calm (DivFloat.result f a b) := by
   unfold DivFloat.result; calm
@@ -435,6 +441,9 @@ theorem calm_madFloat : ∀ f, Calm (MadFloat.exec f) := fun f => calm_fma f.toF
 theorem calm_rcp : ∀ f, Calm (Rcp.exec f) := by
   intro f; unfold Rcp.exec; calm
 
+theorem calm_rcpApproxF64 : ∀ f, Calm (RcpApproxFtzF64.exec f) := by
+  intro f; unfold RcpApproxFtzF64.exec; calm
+
 theorem calm_divFloat : ∀ f, Calm (DivFloat.exec f) := by
   intro f; unfold DivFloat.exec; calm
 
@@ -630,6 +639,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .fmaPair f => .of_calm (calm_fmaPair f)
   | .fmaHalf f => .of_calm (calm_fmaHalf f)
   | .rcp f => .of_calm (calm_rcp f)
+  | .rcpApproxF64 f => .of_calm (calm_rcpApproxF64 f)
   | .divFloat f => .of_calm (calm_divFloat f)
   | .absFloat f => .of_calm (calm_absFloat f)
   | .absHalf f => .of_calm (calm_absHalf f)

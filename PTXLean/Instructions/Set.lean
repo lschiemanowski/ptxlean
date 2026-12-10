@@ -68,6 +68,7 @@ public import PTXLean.Instructions.Fma
 public import PTXLean.Instructions.FmaHalf
 public import PTXLean.Instructions.DivFloat
 public import PTXLean.Instructions.Rcp
+public import PTXLean.Instructions.RcpApproxFtzF64
 public import PTXLean.Instructions.AbsFloat
 public import PTXLean.Instructions.AbsHalf
 public import PTXLean.Instructions.Sqrt
@@ -92,7 +93,7 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), `mul24` (9.7.1.6), `mad24` (9.7.1.7), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfind` (9.7.1.17), `brev` (9.7.1.19), `bfe` (9.7.1.20), `bfi` (9.7.1.21), `testp` (9.7.3.1), `copysign` (9.7.3.2), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `mad` (9.7.3.7), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), half-precision `neg` (9.7.4.5), floating-point `min` (9.7.3.11), floating-point `max` (9.7.3.12), half-precision `min` (9.7.4.7), half-precision `max` (9.7.4.8), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `sin` (9.7.3.18), `cos` (9.7.3.19), `lg2` (9.7.3.20), `ex2` (9.7.3.21), `tanh` (9.7.3.22), half-precision `abs` (9.7.4.6), `set` (9.7.7.1, `SetCompare.lean`; its packed types from the spec only), `selp` (9.7.7.3), `slct` (9.7.7.4), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8), `shr` (9.7.9.9) and `cvta` (9.7.10.23) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), `mul24` (9.7.1.6), `mad24` (9.7.1.7), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfind` (9.7.1.17), `brev` (9.7.1.19), `bfe` (9.7.1.20), `bfi` (9.7.1.21), `testp` (9.7.3.1), `copysign` (9.7.3.2), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `mad` (9.7.3.7), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), half-precision `neg` (9.7.4.5), floating-point `min` (9.7.3.11), floating-point `max` (9.7.3.12), half-precision `min` (9.7.4.7), half-precision `max` (9.7.4.8), `rcp.approx.ftz.f64` (9.7.3.14, `RcpApproxFtzF64.lean`), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `sin` (9.7.3.18), `cos` (9.7.3.19), `lg2` (9.7.3.20), `ex2` (9.7.3.21), `tanh` (9.7.3.22), half-precision `abs` (9.7.4.6), `set` (9.7.7.1, `SetCompare.lean`; its packed types from the spec only), `selp` (9.7.7.3), `slct` (9.7.7.4), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8), `shr` (9.7.9.9) and `cvta` (9.7.10.23) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `rcp`, `shfl.sync`, `mma.sync` with integer
@@ -223,6 +224,8 @@ inductive Form where
   | fmaHalf (f : FmaHalf.Form)
   | divFloat (f : DivFloat.Form)
   | rcp (f : Rcp.Form)
+  /-- `rcp.approx.ftz.f64` (9.7.3.14), a section of its own. -/
+  | rcpApproxF64 (f : RcpApproxFtzF64.Form)
   | absFloat (f : AbsFloat.Form)
   | absHalf (f : AbsHalf.Form)
   | sqrt (f : Sqrt.Form)
@@ -323,6 +326,7 @@ def Form.typed : Form → Bool
   | .fmaHalf f => f.typed
   | .divFloat f => f.typed
   | .rcp f => f.typed
+  | .rcpApproxF64 f => f.typed
   | .absFloat f => f.typed
   | .absHalf f => f.typed
   | .sqrt f => f.typed
@@ -412,7 +416,7 @@ theorem typed_of_decodeSt {cfg : Config} {i : LInstr} {f : Form} (h : decodeSt c
 decoder takes the first line that claims an instruction, so where two lines can claim the
 same one, the narrower stands first: `add` with a floating-point type, and `add.cc`,
 before integer `add`; `cvt` with a floating-point type of the first two lines of its syntax
-(`Cvt.claimsFloat`) before the other `cvt`; `sub` with a floating-point type, and `sub.cc`, before integer `sub`; `fma.f32x2` and `fma` of a half-precision type (`FmaHalf.claims`) before the other `fma`. Integer `mul` claims no `mul` that
+(`Cvt.claimsFloat`) before the other `cvt`; `sub` with a floating-point type, and `sub.cc`, before integer `sub`; `fma.f32x2` and `fma` of a half-precision type (`FmaHalf.claims`) before the other `fma`; `rcp.approx.ftz.f64`, the instruction of 9.7.3.14, written with exactly the modifiers of its syntax (`RcpApproxFtzF64.claims`), before the other `rcp`. Integer `mul` claims no `mul` that
 floating-point or half-precision `mul` claims (`MulInt.claims`), so its line can stand in
 the place of its section, before theirs; integer `mad` and floating-point `mad` claim no
 `mad` in common (`MadInt.claims`, `MadFloat.claims`), and stand in that order. Integer `div` claims no `div` that names a
@@ -494,6 +498,9 @@ def entries : List Entry :=
     .of DivFloat.claims DivFloat.decode .divFloat (fun h => DivFloat.typed_of_decode h),
     .of AbsFloat.claims AbsFloat.decode .absFloat (fun h => AbsFloat.typed_of_decode h),
     .of AbsHalf.claims AbsHalf.decode .absHalf (fun h => AbsHalf.typed_of_decode h),
+    -- With `rcp`: the spelling of 9.7.3.14, `rcp.approx.ftz.f64`, before the others.
+    .of RcpApproxFtzF64.claims RcpApproxFtzF64.decode .rcpApproxF64
+      (fun h => RcpApproxFtzF64.typed_of_decode h),
     .of (·.opcode == "rcp") Rcp.decode .rcp (fun h => Rcp.typed_of_decode h),
     .of (·.opcode == "sqrt") Sqrt.decode .sqrt (fun h => Sqrt.typed_of_decode h),
     .of (·.opcode == "rsqrt") Rsqrt.decode .rsqrt (fun h => Rsqrt.typed_of_decode h),
@@ -654,6 +661,7 @@ def features : Form → List Feature
   | .fmaHalf f => FmaHalf.features f
   | .divFloat f => DivFloat.features f
   | .rcp f => Rcp.features f
+  | .rcpApproxF64 f => RcpApproxFtzF64.features f
   | .absFloat f => AbsFloat.features f
   | .absHalf f => AbsHalf.features f
   | .sqrt f => Sqrt.features f
@@ -755,6 +763,7 @@ def exec : Form → Prog Eff Control
   | .fmaHalf f => FmaHalf.exec f
   | .divFloat f => DivFloat.exec f
   | .rcp f => Rcp.exec f
+  | .rcpApproxF64 f => RcpApproxFtzF64.exec f
   | .absFloat f => AbsFloat.exec f
   | .absHalf f => AbsHalf.exec f
   | .sqrt f => Sqrt.exec f
