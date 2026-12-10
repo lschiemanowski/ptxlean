@@ -88,6 +88,13 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     component kept, and with the guard false `v.x` keeps its value. A scalar destination
     keeps its value where the guard is false, also where it is the first source. A `.v4`
     register as destination was not run for `mul24`.
+  - `mad24` (2026-12-10, with `ptxas -O0` and with the optimizer on):
+    `@q mad24.mode.t v.y, a, b, c` with `q` false leaves the value of `v.x` in `v.y`, for
+    each of the five forms (`.hi` and `.lo` with `.u32` and `.s32`, and `.hi.sat.s32`) with a
+    `.v2` register of the type. With the guard true the result is written, with the other
+    component kept, and with the guard false `v.x` keeps its value. A scalar destination
+    keeps its value where the guard is false, also where it is `c`. A `.v4` register as
+    destination under a guard was not run for `mad24`.
   - integer `div` (2026-12-08, with `ptxas -O0` and with the optimizer on):
     `@q div.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for the types
     `.u16`, `.u32`, `.s16` and `.s32` with a `.v2` register of the type. With the guard true
@@ -563,6 +570,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   For `shr`: `scripts/probes/shr.py`, the cases of the same two names.
   For `mul24`: `scripts/probes/mul24.py`, the cases `to a component under a false guard`
   (D1 in its `DEVIATES`) and `to the first component under a false guard`.
+  For `mad24`: `scripts/probes/mad24.py`, the cases of the same two names.
   For floating-point `add`: `scripts/probes/add-float.py`, the cases
   `to .y of a .v2 under a false guard`, `to .z of a .v4 under a false guard` and
   `to .w of a .v4 under a false guard` (D1 in its `deviates`). For half-precision `add`:
@@ -596,7 +604,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   false guard` and `... to .w of a .v4 under a false guard` (D1 in its `DEVIATES`). For `cvta`:
   `scripts/probes/cvta.py`, the observation `observed: a guarded component (D1)`.
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add` (integer, floating point and half precision), `fma`, `sub` (integer, floating point and half precision), integer, floating-point and half-precision `mul`, integer and floating-point `mad`, `mul24`, `div` (integer and floating point), integer `rem`, `abs` (integer and floating point), `neg` (integer and floating point), `min` and `max` (integer and floating point), half-precision `min` and `max`, `copysign`, `popc`, `clz`, `bfind`, `brev`, `bfe`, `bfi`, `selp`, `slct`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr` and `cvt` answer
+  guard can have; the decoders of `mov`, `add` (integer, floating point and half precision), `fma`, `sub` (integer, floating point and half precision), integer, floating-point and half-precision `mul`, integer and floating-point `mad`, `mul24`, `mad24`, `div` (integer and floating point), integer `rem`, `abs` (integer and floating point), `neg` (integer and floating point), `min` and `max` (integer and floating point), half-precision `min` and `max`, `copysign`, `popc`, `clz`, `bfind`, `brev`, `bfe`, `bfi`, `selp`, `slct`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr` and `cvt` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination
@@ -651,6 +659,18 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     is limited, and so is every sum of 4,096 triples of edges. `x.x` as destination gives
     the same as `x.y`. A sum within the range is written as it is. Seen with a `.v2 .s32`
     register; a `.v4` register was not run.
+  - `mad24.hi.sat.s32` (9.7.1.7; 2026-12-10, with `ptxas -O0` and with the optimizer on;
+    `.sat` "limits result of 32-bit signed addition to MININT..MAXINT (no overflow)", and the
+    result is `t<47..16> + c`): `mad24.hi.sat.s32 x.y, a, b, c` with `a` = `b` = `-2^23`
+    (`0xff800000`, whose high part is `2^30`) and `c` = `0x7fffffff` gives `0xbfffffff`, the
+    high part and `c` added and cut to 32 bits, where the limited sum is `0x7fffffff`; with
+    `c` = `0x40000000` it gives `0x80000000`. Below the range, with `a` = `0x7fffff`, `b` =
+    `-2^23` (the high part `-2^30 + 2^7`) and `c` = `0x80000000` it gives `0x40000080`, and
+    with `c` = `0xbfffff7f` it gives `0x7fffffff`, where the limited sum is `0x80000000`. The
+    same with `x.x` of a `.v2 .s32` register and each of `x.x` to `x.w` of a `.v4 .s32`
+    register, all without a guard; a sum within the range or at its bounds is written as it
+    is. With a scalar register as destination every one of these is limited, and so is every
+    sum of the 4,096 triples of the probe's edges.
   - `add.sat.f32` (2026-12-08, with `ptxas -O0` and with the optimizer on; "`add.sat.f32`
     clamps the result to [0.0, 1.0]. NaN results are flushed to +0.0f", 9.7.3.3): with a
     component of a vector register as destination and no guard the result is not clamped.
@@ -812,7 +832,9 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   `lake exe instrfuzz`, program 4158 of that day. For `sub`: `scripts/probes/sub.py`, the
   cases `sub.sat. ... to a component` and `to the first component`. For `mad`:
   `scripts/probes/mad.py`, the cases `mad.hi.sat.s32 ... to a component` and
-  `... to the first component` listed under D2 in its `DEVIATES`. For `add`, with every
+  `... to the first component` listed under D2 in its `DEVIATES`. For `mad24`:
+  `scripts/probes/mad24.py`, the cases `mad24.hi.sat.s32 ... to a component`, `... to the
+  first component` and `... to .v4.x` to `... to .v4.w`, listed under D2 in its `DEVIATES`. For `add`, with every
   form of `.sat`: `scripts/probes/add.py`, the cases listed under D2 in its `DEVIATES`.
   For `add.sat.f32`: `scripts/probes/add-float.py`, the cases `add.sat.f32 ... to .x of
   a .v2` and the like, without a guard (D2 in its `deviates`); found by that probe. For
@@ -839,7 +861,8 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   component as destination whatever the types (for `cvt` but from a floating-point type to
   an integer type, which the device limits as the section says, and the model defines), and the decoder of integer `mad` for
   `mad.hi.sat.s32` with a component as
-  destination, with a guard or without.
+  destination, with a guard or without, and so does the decoder of `mad24` for
+  `mad24.hi.sat.s32`.
 
 ### D3. A signed load or conversion of less than 64 bits into a `.b128` register
 
@@ -1042,13 +1065,30 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   - The spec's result comes out if the constant of the `add.sat` is loaded from memory, if
     the first `add` has two registers, if `x` has another use, if the saturating `add`
     comes first, and with `ptxas -O0` in every case.
+  - `mad24.hi.sat.s32` (9.7.1.7; 2026-12-10), with the optimizer only. The section gives
+    `d = t<47..16> + c` limited to MININT..MAXINT. With `u` = `16cf561e` loaded from memory,
+    `add.u32 x, u, 2147483648; mad24.hi.sat.s32 d, -8388608, 8388607, x` gives
+    `56cf569e`. The high part is `-2^30 + 2^7`, and `x` is `96cf561e`, so the section
+    gives `80000000`. The device's result is `u` plus the constant
+    `2^31 + (-2^30 + 2^7)` = `40000080`, limited. `add.u32 x, u, 2147483647;
+    mad24.hi.sat.s32 d, 0, 0, x` gives `7fffffff`, where `x` is `96cf561d` and the section
+    gives that. The device's result is `u + (2^31 - 1)`, limited.
+    It shows where a `mad24.hi.sat.s32` has a product the assembler knows (`a` and `b`
+    constants, or a register and the constant 0) and its `c` comes from `add.u32 x, u, K`
+    or from `mad24.hi.s32 x, K1, K2, u` with constants. It does not show where `c` comes
+    from a `mad24.hi.sat.s32` or from a `mad24.lo.s32` with a register factor, nor where such
+    an `add` writes `a`. 38 of the 266 cases of
+    `scripts/probes/mad24.py` with such a preceding instruction and `.sat` differ with
+    `-O3`. Assembled with `ptxas -O0` every one of the 394 cases with a preceding instruction
+    gives what the section says, and so does every one without `.sat` with `-O3`.
 - **Reading.** With the optimizer on, the assembler adds the two constants first and
   applies one saturating addition, which is not the same computation. It needs to know
   both constants, and follows them through `mov` and across branches.
 - **Not checked.** `add.sat.u32`; whether other pairs of instructions are merged in the
   same way; other instructions with `.sat`.
 - **Reproduce.** `scripts/probes/add-sat-merge.ptx` (in `scripts/probes/run.sh`). Found by
-  `lake exe instrfuzz`, program 300194.
+  `lake exe instrfuzz`, program 300194. For `mad24`: `scripts/probes/mad24.py -O3`, the cases
+  listed under D10 in its `DEVIATES`; found by that probe.
 - **Core.** Outside the model, which is of a module assembled without the optimizer.
   `add.sat` is defined as the spec says, which is what the device computes with
   `ptxas -O0`, except for two constants (D14), and on operands the assembler does not know

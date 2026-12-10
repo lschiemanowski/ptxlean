@@ -441,6 +441,51 @@ def genMul24 (pool : Pool) : Gen (List Stmt) := do
   let (mb, b) ← if ← chance 1 6 then pure ([], a) else operand
   return ma ++ mb ++ [ins "mul24" [mode, typeName t] [dst.atom, a, b] (← genGuard pool dst)]
 
+/-- `mad24` (9.7.1.7): the two modes and the two types, and `.hi.sat.s32`. `a` and `b` as for
+`mul24` (`genMul24`): the model defines `mad24` only where both are 24-bit values of the type
+(`Instructions.Mul24.is24`), so a register source is made one just before the instruction,
+with `.u32` by `and.b32 x, x, 16777215` and with `.s32` by `shl.b32 x, x, 8` and
+`shr.s32 x, x, 8`; one time in three a source is a constant, an edge of 24 bits one time in
+two or any 24-bit value of the type; one time in six `b` is `a`. `c` is any register of the
+size one time in two, the destination one time in six, and otherwise a constant: one of the
+values that put the largest and the smallest high part of `.s32` (`2^30` and `-2^30 + 2^7`)
+at the bounds of the range or one past them, or any integer constant (`genInt`). The
+destination of `.sat` is no component of a vector register: the device does not limit the
+sum there (`docs/deviations.md`, D2). -/
+def genMad24 (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick Instructions.Mul24.types
+  let mode ← pick ["hi", "lo"]
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let signed := t == s32
+  let sat ← if signed && mode == "hi" then chance 1 2 else pure false
+  let constant : Gen Atom := do
+    let edges : List Int := if signed then [0, 1, -1, 2 ^ 23 - 1, -(2 ^ 23)]
+      else [0, 1, 2 ^ 12, 2 ^ 23 - 1, 2 ^ 24 - 1]
+    let k : Int ← if ← chance 1 2 then pick edges
+      else do
+        let v := (← rand (2 ^ 24) : Nat)
+        pure (if signed && v ≥ 2 ^ 23 then (v : Int) - 2 ^ 24 else v)
+    return .imm (if k < 0 then .un .neg (.int k.natAbs) else .int k.toNat)
+  let operand : Gen (List Stmt × Atom) := do
+    if ← chance 2 3 then
+      let x := (← pick fits).atom
+      let fit := if signed then
+          [ins "shl" ["b32"] [x, x, .imm (.int 8)], ins "shr" ["s32"] [x, x, .imm (.int 8)]]
+        else [ins "and" ["b32"] [x, x, .imm (.int 16777215)]]
+      return (fit, x)
+    else return ([], ← constant)
+  let dst ← pick (if sat then fits.filter (!isComponent ·) else fits)
+  let (ma, a) ← operand
+  let (mb, b) ← if ← chance 1 6 then pure ([], a) else operand
+  let c ← if ← chance 1 2 then (·.atom) <$> pick fits
+    else if ← chance 1 3 then pure dst.atom
+    else if ← chance 1 2 then
+      (fun (k : Int) => Atom.imm (if k < 0 then .un .neg (.int k.natAbs) else .int k.toNat)) <$>
+        pick [2 ^ 31 - 1, -(2 ^ 31), 0x3fffffff, 0x40000000, -0x40000080, -0x40000081]
+    else .imm <$> genInt
+  let mods := if sat then [mode, "sat", typeName t] else [mode, typeName t]
+  return ma ++ mb ++ [ins "mad24" mods [dst.atom, a, b, c] (← genGuard pool dst)]
+
 /-- The low bits of a constant an instruction of type `t` reads, as the core reads it. -/
 def constBits (t : DataType) (e : ConstExpr) : Option Nat :=
   (e.eval.bind (·.toBits? t)).map (·.toNat)
@@ -2661,6 +2706,7 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("mulInt", 2, one genMulInt),
     ("madInt", 2, one genMadInt),
     ("mul24", 2, genMul24),
+    ("mad24", 2, genMad24),
     ("divInt", 2, genDivInt),
     ("remInt", 2, genRemInt),
     ("absInt", 2, one genAbsInt),
