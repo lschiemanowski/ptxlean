@@ -1,0 +1,28 @@
+# `mad24` (9.7.1.7), of the group "Integer arithmetic" (9.7.1). It uses what `mul24`
+# (PTXLean/Instructions/Mul24.lean) has for the product and for a 24-bit source, the rule for
+# the operands with an addend the group shares (PTXLean/Instructions/IntArith.lean,
+# `operandsAdding`) and the limited sum and the modifiers of integer `mad`
+# (PTXLean/Instructions/MadInt.lean, `satSum`, `modifiers`); it changes none of them.
+definition = PTXLean/Instructions/Mad24.lean
+tests      = Tests/Instructions/Mad24.lean Tests/Instructions/Mad24Vectors.lean
+probes     = scripts/probes/mad24.py
+vectors    = scripts/probes/mad24-vectors.py
+# The instruction, and then each kind of form the header of Mad24.lean says the random
+# programs have: each of the five forms, a guard, a component of the vector register as
+# destination and as a source, a constant as `a` or `b`, a constant as `c`, the destination
+# as `c`, and a register of the bit-size type.
+fuzz = ^\s*(@!?\S+ )?mad24\.(hi|lo)\.(sat\.)?[us]32 %
+fuzz = ^\s*(@!?\S+ )?mad24\.hi\.u32 %
+fuzz = ^\s*(@!?\S+ )?mad24\.hi\.s32 %
+fuzz = ^\s*(@!?\S+ )?mad24\.lo\.u32 %
+fuzz = ^\s*(@!?\S+ )?mad24\.lo\.s32 %
+fuzz = ^\s*(@!?\S+ )?mad24\.hi\.sat\.s32 %
+fuzz = ^\s*@!?\S+ mad24\.
+fuzz = ^\s*mad24\.\S+ %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?mad24\.\S+ %\S+, (\S+, ){0,2}%v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?mad24\.\S+ %\S+, (\S+, )?[-0-9(]
+fuzz = ^\s*(@!?\S+ )?mad24\.\S+ %\S+, \S+, \S+, [-0-9(]
+fuzz = ^\s*(@!?\S+ )?mad24\.\S+ (?P<d>%\S+), \S+, \S+, (?P=d);
+fuzz = ^\s*(@!?\S+ )?mad24\.\S+ .*%[bx]
+focus      = mad24
+device     = yes

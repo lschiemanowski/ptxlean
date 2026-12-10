@@ -262,9 +262,8 @@ example : verdict (ins "min" ["f64"] [r "%fd", r "k", r "%fd"])
 
 A `min` that names `.f32` or `.f64` and no integer type. One that names an integer type is
 integer `min` (9.7.1.13), which decodes as before (`Tests/Instructions/MinInt.lean`); one that
-names a half-precision type and neither `.f32` nor `.f64` is half-precision `min` (9.7.4.7),
-which no file defines: the instruction set says "not defined yet" of it, with or without the
-modifiers of floating-point `min`. -/
+names a half-precision type and neither `.f32` nor `.f64` is half-precision `min` (9.7.4.7,
+`Instructions/MinHalf.lean`), with or without the modifiers of floating-point `min`. -/
 
 open PTX.Instructions in
 example : ([["f32"], ["ftz", "NaN", "xorsign", "abs", "f32"], ["f64"], ["relu", "f32"],
@@ -284,14 +283,15 @@ example : (verdict (ins "min" ["u32"] [r "%r", r "%r", r "%r2"]),
     verdict (ins "min" ["u32", "f32"] [r "%r", r "%r", r "%r2"]),
     verdict (ins "min" ["relu", "f32"] [r "%f", r "%f", r "%f"]))
     = (.accepted, .accepted, .accepted, .invalid, .invalid) := by decide +kernel
--- Half precision stays "not defined yet", with registers of its types.
+-- Half precision is not taken for floating-point `min`: its forms are those of
+-- `Instructions/MinHalf.lean`, and three sources are not among them.
 example : (verdict (ins "min" ["f16"] [r "%fh", r "%fh", r "%fh"]),
     verdict (ins "min" ["ftz", "NaN", "f16"] [r "%fh", r "%fh", r "%fh"]),
     verdict (ins "min" ["f16x2"] [r "%hx", r "%hx", r "%hx"]),
     verdict (ins "min" ["NaN", "xorsign", "abs", "bf16x2"] [r "%br", r "%br", r "%br"]),
     verdict (ins "min" ["bf16"] [r "%bh", r "%bh", r "%bh"]),
     verdict (ins "min" ["f16"] [r "%fh", r "%fh", r "%fh", r "%fh"]))
-    = (.undefined, .undefined, .undefined, .undefined, .undefined, .undefined) := by
+    = (.accepted, .accepted, .accepted, .accepted, .accepted, .invalid) := by
   decide +kernel
 
 /-! ### Versions and targets

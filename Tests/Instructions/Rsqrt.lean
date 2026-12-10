@@ -29,12 +29,12 @@ example : verdict (ins "rsqrt" ["approx", "ftz", "f32"] [r "%f", r "%f"])
 -- rsqrt-f64
 example : verdict (ins "rsqrt" ["approx", "f64"] [r "%fd", r "%fd"])
     = .accepted := by decide +kernel
--- rsqrt-approx-ftz-f64: PART
+-- rsqrt-approx-ftz-f64: an instruction of its own (9.7.3.17, `RsqrtApproxFtzF64.lean`)
 example : verdict (ins "rsqrt" ["approx", "ftz", "f64"] [r "%fd", r "%fd"])
-    = .undefined := by decide +kernel
--- rsqrt-approx-ftz-f64-component: PART
+    = .accepted := by decide +kernel
+-- rsqrt-approx-ftz-f64-component: 9.7.3.17
 example : verdict (ins "rsqrt" ["approx", "ftz", "f64"] [sel "%vd" 0, r "%fd"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- rsqrt-no-approx
 example : verdict (ins "rsqrt" ["f32"] [r "%f", r "%f"]) = .invalid := by decide +kernel
 -- rsqrt-no-approx-f64

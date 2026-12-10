@@ -1,0 +1,8 @@
+# Marks for the sweep of 9.7.4.8, half-precision max (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as a source of half-precision max; the spec has a function name as an operand of call and of mov only (6.4.4), and the operands of 9.7.4.8 are registers of the types it lists (maxh-function, maxh-kernel)
+STRICTER	^max\.(\S*\.)?pred[. ]	ptxas accepts .pred as a modifier of half-precision max, before the type or after it; the syntax of 9.7.4.8 has no modifier but .ftz, .NaN, .xorsign and .abs (maxh-pred-modifier, maxh-pred-after)
+STRICTER	^max\.\S*NaN\.\S*NaN[. ]	ptxas accepts .NaN twice; the syntax of 9.7.4.8 has {.NaN}, once (maxh-nan-twice)
+STRICTER	^max\.(\S+\.)?b?f16(x2)?\.(\S+\.)?(ftz|NaN|xorsign|abs)[. ]	ptxas accepts .ftz, .NaN, .xorsign or .abs after the type; the syntax of 9.7.4.8 has them before it, and the order of the syntax is followed (maxh-ftz-after-type, maxh-nan-after-type, maxh-xorsign-abs-after-type)
+STRICTER	^max\.(\S+\.)?(NaN|xorsign|abs)\.(\S+\.)?ftz[. ]	ptxas accepts .ftz after .NaN, .xorsign or .abs; the syntax of 9.7.4.8 has .ftz first (maxh-nan-before-ftz)
+STRICTER	^max\.(\S+\.)?(xorsign|abs)\.(\S+\.)?NaN[. ]	ptxas accepts .NaN after .xorsign or .abs, also between the two; the syntax of 9.7.4.8 has {.NaN}{.xorsign.abs} (maxh-xorsign-abs-before-nan, maxh-nan-between)
+STRICTER	^max\.(\S+\.)?abs\.(\S+\.)?xorsign[. ]	ptxas accepts .abs before .xorsign; the syntax of 9.7.4.8 has .xorsign.abs (maxh-abs-before-xorsign)

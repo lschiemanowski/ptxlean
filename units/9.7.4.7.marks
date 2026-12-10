@@ -1,0 +1,8 @@
+# Marks for the sweep of 9.7.4.7, half-precision min (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as a source of half-precision min; the spec has a function name as an operand of call and of mov only (6.4.4), and the operands of 9.7.4.7 are registers of the types it lists (minh-function, minh-kernel)
+STRICTER	^min\.(\S*\.)?pred[. ]	ptxas accepts .pred as a modifier of half-precision min, before the type or after it; the syntax of 9.7.4.7 has no modifier but .ftz, .NaN, .xorsign and .abs (minh-pred-modifier, minh-pred-after)
+STRICTER	^min\.\S*NaN\.\S*NaN[. ]	ptxas accepts .NaN twice; the syntax of 9.7.4.7 has {.NaN}, once (minh-nan-twice)
+STRICTER	^min\.(\S+\.)?b?f16(x2)?\.(\S+\.)?(ftz|NaN|xorsign|abs)[. ]	ptxas accepts .ftz, .NaN, .xorsign or .abs after the type; the syntax of 9.7.4.7 has them before it, and the order of the syntax is followed (minh-ftz-after-type, minh-nan-after-type, minh-xorsign-abs-after-type)
+STRICTER	^min\.(\S+\.)?(NaN|xorsign|abs)\.(\S+\.)?ftz[. ]	ptxas accepts .ftz after .NaN, .xorsign or .abs; the syntax of 9.7.4.7 has .ftz first (minh-nan-before-ftz)
+STRICTER	^min\.(\S+\.)?(xorsign|abs)\.(\S+\.)?NaN[. ]	ptxas accepts .NaN after .xorsign or .abs, also between the two; the syntax of 9.7.4.7 has {.NaN}{.xorsign.abs} (minh-xorsign-abs-before-nan, minh-nan-between)
+STRICTER	^min\.(\S+\.)?abs\.(\S+\.)?xorsign[. ]	ptxas accepts .abs before .xorsign; the syntax of 9.7.4.7 has .xorsign.abs (minh-abs-before-xorsign)

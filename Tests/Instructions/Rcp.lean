@@ -76,9 +76,9 @@ example : verdict (ins "rcp" ["f64"] [r "%fd", r "%fd"]) = .invalid := by decide
 example : verdict (ins "rcp" ["ftz", "f32"] [r "%f", r "%f"]) = .invalid := by decide +kernel
 -- rcp-approx-f64
 example : verdict (ins "rcp" ["approx", "f64"] [r "%fd", r "%fd"]) = .invalid := by decide +kernel
--- rcp-approx-ftz-f64: PART: an instruction of its own (9.7.3.14)
+-- rcp-approx-ftz-f64: an instruction of its own (9.7.3.14, `RcpApproxFtzF64.lean`)
 example : verdict (ins "rcp" ["approx", "ftz", "f64"] [r "%fd", r "%fd"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- rcp-approx-rounded
 example : verdict (ins "rcp" ["approx", "rn", "f32"] [r "%f", r "%f"])
     = .invalid := by decide +kernel
@@ -234,18 +234,18 @@ example : verdict (ins "rcp" ["approx", "f32"] [r "%f", r "%f"] (gd "%p"))
 -- rcp-negated-guard
 example : verdict (ins "rcp" ["rn", "f32"] [r "%f", r "%f"] (gd "%p" true))
     = .accepted := by decide +kernel
--- rcp-approx-ftz-f64-bits: PART: 9.7.3.14
+-- rcp-approx-ftz-f64-bits: 9.7.3.14
 example : verdict (ins "rcp" ["approx", "ftz", "f64"] [r "%bd", r "%bd"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- rcp-approx-ftz-f64-integer
 example : verdict (ins "rcp" ["approx", "ftz", "f64"] [r "%fd", r "%d"])
     = .invalid := by decide +kernel
--- rcp-approx-ftz-f64-constant: PART
+-- rcp-approx-ftz-f64-constant
 example : verdict (ins "rcp" ["approx", "ftz", "f64"] [r "%fd", dec 2.0])
-    = .undefined := by decide +kernel
--- rcp-approx-ftz-f64-component: PART
+    = .accepted := by decide +kernel
+-- rcp-approx-ftz-f64-component
 example : verdict (ins "rcp" ["approx", "ftz", "f64"] [sel "%vd" 0, r "%fd"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- rcp-cc
 example : verdict (ins "rcp" ["rn", "cc", "f32"] [r "%f", r "%f"]) = .invalid := by decide +kernel
 

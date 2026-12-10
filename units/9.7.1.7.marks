@@ -1,0 +1,5 @@
+# Marks for the sweep of 9.7.1.7, mad24 (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as a source of mad24; the spec has a function name in call and in mov only (6.4.4)
+STRICTER	[ ,]g\+4[,;]	ptxas accepts a variable with an offset as a source of mad24; the operands of 9.7.1.7 are 24-bit integer values held in 32-bit source registers and a 32-bit value c, all of the same type and size: a register, a component of one, or an integer constant (4.5.1), and the address of a variable plus an offset is none of these
+STRICTER	^mad24\.hi\.s32\.sat 	ptxas accepts .sat after the type; the syntax of 9.7.1.7 has it between .hi and .s32 only (mad24.hi.sat.s32)
+STRICTER	^mad24\.hi\.sat\.(sat\.s32|s32\.sat) 	ptxas accepts .sat twice, also once before and once after the type; the syntax of 9.7.1.7 has it once, between .hi and .s32

@@ -31,6 +31,8 @@ import Tests.Instructions.MadInt
 import Tests.Instructions.MadIntVectors
 import Tests.Instructions.Mul24
 import Tests.Instructions.Mul24Vectors
+import Tests.Instructions.Mad24
+import Tests.Instructions.Mad24Vectors
 import Tests.Instructions.DivInt
 import Tests.Instructions.DivIntVectors
 import Tests.Instructions.RemInt
@@ -47,8 +49,12 @@ import Tests.Instructions.MaxInt
 import Tests.Instructions.MaxIntVectors
 import Tests.Instructions.MinFloat
 import Tests.Instructions.MinFloatVectors
+import Tests.Instructions.MinHalf
+import Tests.Instructions.MinHalfVectors
 import Tests.Instructions.MaxFloat
 import Tests.Instructions.MaxFloatVectors
+import Tests.Instructions.MaxHalf
+import Tests.Instructions.MaxHalfVectors
 import Tests.Instructions.Popc
 import Tests.Instructions.PopcVectors
 import Tests.Instructions.Clz
@@ -81,6 +87,7 @@ import Tests.Instructions.Shr
 import Tests.Instructions.ShrVectors
 import Tests.Instructions.Cvt
 import Tests.Instructions.Cvta
+import Tests.Instructions.Isspacep
 import Tests.Instructions.CvtToIntVectors
 import Tests.Instructions.CvtFromIntVectors
 import Tests.Instructions.CvtFloatVectors
@@ -93,6 +100,8 @@ import Tests.Instructions.Activemask
 import Tests.Instructions.Discard
 import Tests.Instructions.Stack
 import Tests.Instructions.Szext
+import Tests.Instructions.Bmsk
+import Tests.Instructions.BmskVectors
 import Tests.Instructions.CopySign
 import Tests.Instructions.CopySignVectors
 import Tests.Instructions.Vote
@@ -119,6 +128,8 @@ import Tests.Instructions.MulHalf
 import Tests.Instructions.MulHalfTable
 import Tests.Instructions.MulHalfVectors
 import Tests.Instructions.MulHalfGpu
+import Tests.Instructions.FmaHalf
+import Tests.Instructions.FmaHalfVectors
 import Tests.Instructions.Ld
 import Tests.Instructions.LdAddr
 import Tests.Instructions.St
@@ -154,11 +165,15 @@ import Tests.Instructions.AbsFloatVectors
 import Tests.Instructions.AbsHalf
 import Tests.Instructions.AbsHalfVectors
 import Tests.Instructions.Sqrt
+import Tests.Instructions.RcpApproxFtzF64
+import Tests.Instructions.RcpApproxFtzF64Vectors
 import Tests.Instructions.Rsqrt
 import Tests.Instructions.SqrtVectors
 import Tests.Instructions.Testp
 import Tests.Instructions.TestpVectors
 import Tests.Instructions.RsqrtVectors
+import Tests.Instructions.RsqrtApproxFtzF64
+import Tests.Instructions.RsqrtApproxFtzF64Vectors
 import Tests.Instructions.Sin
 import Tests.Instructions.SinEnclosure
 import Tests.Instructions.SinVectors

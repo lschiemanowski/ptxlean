@@ -68,12 +68,14 @@ example : ([Szext.feature, Shf.feature, Vote.feature, Vote.removedFeature, Vote.
       MadFloat.roundedFeature,
       MinMaxFloat.nanFeature .min, MinMaxFloat.xorsignFeature .min, MinMaxFloat.threeFeature .min,
       MinMaxFloat.nanFeature .max, MinMaxFloat.xorsignFeature .max, MinMaxFloat.threeFeature .max, Tanh.feature,
-      Mul.directedFeature, Mul.pairFeature, Rcp.roundedFeature, Rcp.directedFeature, Sqrt.roundedFeature,
+      Mul.directedFeature, Mul.pairFeature, Rcp.roundedFeature, Rcp.directedFeature, RcpApproxFtzF64.feature, RsqrtApproxFtzF64.feature, Sqrt.roundedFeature,
       Sqrt.directedFeature, halfFeature, Cvt.bf16FromF32Feature, Cvt.f32FromBf16Feature,
       Cvt.bf16Feature, Cvt.ftzBf16Feature,
       AddHalf.bf16Feature, AddHalf.bf16x2Feature, SubHalf.bf16Feature, SubHalf.bf16x2Feature,
       MulHalf.bf16Feature, MulHalf.bf16x2Feature,
       AbsHalf.f16Feature, AbsHalf.bf16Feature, AbsHalf.bf16x2Feature,
+      MinMaxHalf.f16Feature .min, MinMaxHalf.bf16Feature .min, MinMaxHalf.bf16x2Feature .min,
+      MinMaxHalf.f16Feature .max, MinMaxHalf.bf16Feature .max, MinMaxHalf.bf16x2Feature .max,
       AddMixed.feature f16, AddMixed.feature bf16, weakFeature, genericFeature,
       Call.indirectFeature, Mma.feature, MmaFloat.feature, ⟨"fma.f32"⟩, ⟨"fma.f64"⟩, ⟨"::cta"⟩,
       ⟨"::cluster"⟩, ⟨"::entry"⟩, ⟨"::func"⟩, Mov.kernelFeature].all fun f => (PTX.Instructions.table f).isSome) = true := by
@@ -178,6 +180,12 @@ example : rows (ins "cvt" ["u64", "u32"] [.atom (.ident "%d"), .atom (.ident "%r
     = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
 -- szext: `szext.clamp.u32 %r, %r, %r2;`
 example : rows (ins "szext" ["clamp", "u32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r2")])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- bmsk: `bmsk.clamp.b32 %r, %r, %r2;`
+example : rows (ins "bmsk" ["clamp", "b32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r2")])
+    = [0b000000, 0b000000, 0b000000, 0b000000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- bmsk-wrap: `bmsk.wrap.b32 %br, 1, 2;`
+example : rows (ins "bmsk" ["wrap", "b32"] [.atom (.ident "%br"), .atom (.imm (.int 1)), .atom (.imm (.int 2))])
     = [0b000000, 0b000000, 0b000000, 0b000000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
 -- vote: `vote.all.pred %p, %p2;`
 example : rows (ins "vote" ["all", "pred"] [.atom (.ident "%p"), .atom (.ident "%p2")])

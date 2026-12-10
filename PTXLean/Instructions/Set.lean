@@ -9,6 +9,7 @@ public import PTXLean.Instructions.SubFloat
 public import PTXLean.Instructions.MulInt
 public import PTXLean.Instructions.MadInt
 public import PTXLean.Instructions.Mul24
+public import PTXLean.Instructions.Mad24
 public import PTXLean.Instructions.MadFloat
 public import PTXLean.Instructions.DivInt
 public import PTXLean.Instructions.RemInt
@@ -19,7 +20,9 @@ public import PTXLean.Instructions.NegHalf
 public import PTXLean.Instructions.MinInt
 public import PTXLean.Instructions.MaxInt
 public import PTXLean.Instructions.MinFloat
+public import PTXLean.Instructions.MinHalf
 public import PTXLean.Instructions.MaxFloat
+public import PTXLean.Instructions.MaxHalf
 public import PTXLean.Instructions.CopySign
 public import PTXLean.Instructions.Popc
 public import PTXLean.Instructions.Clz
@@ -38,7 +41,9 @@ public import PTXLean.Instructions.Shl
 public import PTXLean.Instructions.Shr
 public import PTXLean.Instructions.Cvt
 public import PTXLean.Instructions.Cvta
+public import PTXLean.Instructions.Isspacep
 public import PTXLean.Instructions.Szext
+public import PTXLean.Instructions.Bmsk
 public import PTXLean.Instructions.Bar
 public import PTXLean.Instructions.Atom
 public import PTXLean.Instructions.CpAsync
@@ -62,13 +67,16 @@ public import PTXLean.Instructions.Selp
 public import PTXLean.Instructions.Slct
 public import PTXLean.Instructions.Call
 public import PTXLean.Instructions.Fma
+public import PTXLean.Instructions.FmaHalf
 public import PTXLean.Instructions.DivFloat
 public import PTXLean.Instructions.Rcp
+public import PTXLean.Instructions.RcpApproxFtzF64
 public import PTXLean.Instructions.AbsFloat
 public import PTXLean.Instructions.AbsHalf
 public import PTXLean.Instructions.Sqrt
 public import PTXLean.Instructions.Testp
 public import PTXLean.Instructions.Rsqrt
+public import PTXLean.Instructions.RsqrtApproxFtzF64
 public import PTXLean.Instructions.Sin
 public import PTXLean.Instructions.Cos
 public import PTXLean.Instructions.Lg2
@@ -88,14 +96,14 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), `mul24` (9.7.1.6), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfind` (9.7.1.17), `brev` (9.7.1.19), `bfe` (9.7.1.20), `bfi` (9.7.1.21), `testp` (9.7.3.1), `copysign` (9.7.3.2), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `mad` (9.7.3.7), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), half-precision `neg` (9.7.4.5), floating-point `min` (9.7.3.11), floating-point `max` (9.7.3.12), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `sin` (9.7.3.18), `cos` (9.7.3.19), `lg2` (9.7.3.20), `ex2` (9.7.3.21), `tanh` (9.7.3.22), half-precision `abs` (9.7.4.6), `set` (9.7.7.1, `SetCompare.lean`; its packed types from the spec only), `selp` (9.7.7.3), `slct` (9.7.7.4), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8), `shr` (9.7.9.9) and `cvta` (9.7.10.23) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), `mul24` (9.7.1.6), `mad24` (9.7.1.7), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfind` (9.7.1.17), `brev` (9.7.1.19), `bfe` (9.7.1.20), `bfi` (9.7.1.21), `bmsk` (9.7.1.23), `testp` (9.7.3.1), `copysign` (9.7.3.2), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `mad` (9.7.3.7), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), half-precision `neg` (9.7.4.5), floating-point `min` (9.7.3.11), floating-point `max` (9.7.3.12), half-precision `min` (9.7.4.7), half-precision `max` (9.7.4.8), `rcp.approx.ftz.f64` (9.7.3.14, `RcpApproxFtzF64.lean`), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `rsqrt.approx.ftz.f64` (9.7.3.17, `RsqrtApproxFtzF64.lean`), `sin` (9.7.3.18), `cos` (9.7.3.19), `lg2` (9.7.3.20), `ex2` (9.7.3.21), `tanh` (9.7.3.22), half-precision `abs` (9.7.4.6), `set` (9.7.7.1, `SetCompare.lean`; its packed types from the spec only), `selp` (9.7.7.3), `slct` (9.7.7.4), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8), `shr` (9.7.9.9), `isspacep` (9.7.10.22) and `cvta` (9.7.10.23) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `rcp`, `shfl.sync`, `mma.sync` with integer
 and with half-precision elements (a file each), half-precision `mul`,
 and half-precision and mixed-precision `add`, which have the opcode of the integer one and
 a file each, as floating-point `add` and `mul` have (two lines of the table each: `.f32x2`
-is a form of its own, `addFloatPair` and `mulPair`; so has `fma`, whose `.f32x2` is `fmaPair`); floating-point `sub` has
+is a form of its own, `addFloatPair` and `mulPair`; so has `fma`, whose `.f32x2` is `fmaPair` and whose half-precision types are `fmaHalf`, 9.7.4.4, defined but for `.oob`); floating-point `sub` has
 the same two (`subFloat`, `subFloatPair`). A
 `mul` that none of the three claims, which has the shape of mixed-precision `mul`, decodes
 as not defined yet, and so does a `mad` with `.cc` (`mad.cc`). A `mad` with a
@@ -147,6 +155,7 @@ inductive Form where
   | mulInt (f : MulInt.Form)
   | madInt (f : MadInt.Form)
   | mul24 (f : Mul24.Form)
+  | mad24 (f : Mad24.Form)
   | madFloat (f : MadFloat.Form)
   | divInt (f : DivInt.Form)
   | remInt (f : RemInt.Form)
@@ -160,6 +169,8 @@ inductive Form where
   | maxInt (f : MaxInt.Form)
   | minFloat (f : MinFloat.Form)
   | maxFloat (f : MaxFloat.Form)
+  | minHalf (f : MinHalf.Form)
+  | maxHalf (f : MaxHalf.Form)
   | popc (f : Popc.Form)
   | clz (f : Clz.Form)
   | bfind (f : Bfind.Form)
@@ -167,10 +178,12 @@ inductive Form where
   | bfe (f : Bfe.Form)
   | bfi (f : Bfi.Form)
   | cvt (f : Cvt.Form)
+  | isspacep (f : Isspacep.Form)
   | cvta (f : Cvta.Form)
   /-- `cvt` with a floating-point type (`.bf16`, `.f16`, `.f32`, `.f64`) among its two. -/
   | cvtFloat (f : Cvt.FloatForm)
   | szext (f : Szext.Form)
+  | bmsk (f : Bmsk.Form)
   | copysign (f : CopySign.Form)
   | bar (f : Bar.Form)
   | barMore (f : Bar.More)
@@ -212,13 +225,19 @@ inductive Form where
   | fma (f : Fma.Form)
   /-- `fma.f32x2`: `fma` of the packed type. -/
   | fmaPair (f : Fma.Pair)
+  /-- `fma` of a half-precision type (9.7.4.4). -/
+  | fmaHalf (f : FmaHalf.Form)
   | divFloat (f : DivFloat.Form)
   | rcp (f : Rcp.Form)
+  /-- `rcp.approx.ftz.f64` (9.7.3.14), a section of its own. -/
+  | rcpApproxF64 (f : RcpApproxFtzF64.Form)
   | absFloat (f : AbsFloat.Form)
   | absHalf (f : AbsHalf.Form)
   | sqrt (f : Sqrt.Form)
   | testp (f : Testp.Form)
   | rsqrt (f : Rsqrt.Form)
+  /-- `rsqrt.approx.ftz.f64` (9.7.3.17), a section of its own. -/
+  | rsqrtApproxF64 (f : RsqrtApproxFtzF64.Form)
   | sin (f : Sin.Form)
   | cos (f : Cos.Form)
   | lg2 (f : Lg2.Form)
@@ -251,6 +270,7 @@ def Form.typed : Form → Bool
   | .mulInt f => f.typed
   | .madInt f => f.typed
   | .mul24 f => f.typed
+  | .mad24 f => f.typed
   | .madFloat f => f.typed
   | .divInt f => f.typed
   | .remInt f => f.typed
@@ -262,6 +282,8 @@ def Form.typed : Form → Bool
   | .maxInt f => f.typed
   | .minFloat f => f.typed
   | .maxFloat f => f.typed
+  | .minHalf f => f.typed
+  | .maxHalf f => f.typed
   | .popc f => f.typed
   | .clz f => f.typed
   | .bfind f => f.typed
@@ -269,9 +291,11 @@ def Form.typed : Form → Bool
   | .bfe f => f.typed
   | .bfi f => f.typed
   | .cvt f => f.typed
+  | .isspacep f => f.typed
   | .cvta f => f.typed
   | .cvtFloat f => f.typed
   | .szext f => f.typed
+  | .bmsk f => f.typed
   | .copysign f => f.typed
   | .bar f => f.typed
   | .barMore f => f.typed
@@ -308,13 +332,16 @@ def Form.typed : Form → Bool
   | .call _ => true
   | .fma f => f.typed
   | .fmaPair f => f.typed
+  | .fmaHalf f => f.typed
   | .divFloat f => f.typed
   | .rcp f => f.typed
+  | .rcpApproxF64 f => f.typed
   | .absFloat f => f.typed
   | .absHalf f => f.typed
   | .sqrt f => f.typed
   | .testp f => f.typed
   | .rsqrt f => f.typed
+  | .rsqrtApproxF64 f => f.typed
   | .sin f => f.typed
   | .cos f => f.typed
   | .lg2 f => f.typed
@@ -399,7 +426,7 @@ theorem typed_of_decodeSt {cfg : Config} {i : LInstr} {f : Form} (h : decodeSt c
 decoder takes the first line that claims an instruction, so where two lines can claim the
 same one, the narrower stands first: `add` with a floating-point type, and `add.cc`,
 before integer `add`; `cvt` with a floating-point type of the first two lines of its syntax
-(`Cvt.claimsFloat`) before the other `cvt`; `sub` with a floating-point type, and `sub.cc`, before integer `sub`; `fma.f32x2` before the other `fma`. Integer `mul` claims no `mul` that
+(`Cvt.claimsFloat`) before the other `cvt`; `sub` with a floating-point type, and `sub.cc`, before integer `sub`; `fma.f32x2` and `fma` of a half-precision type (`FmaHalf.claims`) before the other `fma`; `rcp.approx.ftz.f64`, the instruction of 9.7.3.14, written with exactly the modifiers of its syntax (`RcpApproxFtzF64.claims`), before the other `rcp`; `rsqrt.approx.ftz.f64`, the instruction of 9.7.3.17, likewise (`RsqrtApproxFtzF64.claims`), before the other `rsqrt`. Integer `mul` claims no `mul` that
 floating-point or half-precision `mul` claims (`MulInt.claims`), so its line can stand in
 the place of its section, before theirs; integer `mad` and floating-point `mad` claim no
 `mad` in common (`MadInt.claims`, `MadFloat.claims`), and stand in that order. Integer `div` claims no `div` that names a
@@ -444,6 +471,7 @@ def entries : List Entry :=
     .of MadInt.claims MadInt.decode .madInt (fun h => MadInt.typed_of_decode h),
     .ofCfg MadFloat.claims MadFloat.decode .madFloat (fun h => MadFloat.typed_of_decode h),
     .of (·.opcode == "mul24") Mul24.decode .mul24 (fun h => Mul24.typed_of_decode h),
+    .of (·.opcode == "mad24") Mad24.decode .mad24 (fun h => Mad24.typed_of_decode h),
     .of DivInt.claims DivInt.decode .divInt (fun h => DivInt.typed_of_decode h),
     .of RemInt.claims RemInt.decode .remInt (fun h => RemInt.typed_of_decode h),
     .of AbsInt.claims AbsInt.decode .absInt (fun h => AbsInt.typed_of_decode h),
@@ -454,6 +482,8 @@ def entries : List Entry :=
     .of MaxInt.claims MaxInt.decode .maxInt (fun h => MaxInt.typed_of_decode h),
     .of MinFloat.claims MinFloat.decode .minFloat (fun h => MinFloat.typed_of_decode h),
     .of MaxFloat.claims MaxFloat.decode .maxFloat (fun h => MaxFloat.typed_of_decode h),
+    .of MinHalf.claims MinHalf.decode .minHalf (fun h => MinHalf.typed_of_decode h),
+    .of MaxHalf.claims MaxHalf.decode .maxHalf (fun h => MaxHalf.typed_of_decode h),
     .of (·.opcode == "popc") Popc.decode .popc (fun h => Popc.typed_of_decode h),
     .of (·.opcode == "clz") Clz.decode .clz (fun h => Clz.typed_of_decode h),
     .of (·.opcode == "bfind") Bfind.decode .bfind (fun h => Bfind.typed_of_decode h),
@@ -461,6 +491,7 @@ def entries : List Entry :=
     .of (·.opcode == "bfe") Bfe.decode .bfe (fun h => Bfe.typed_of_decode h),
     .of (·.opcode == "bfi") Bfi.decode .bfi (fun h => Bfi.typed_of_decode h),
     .of (·.opcode == "szext") Szext.decode .szext (fun h => Szext.typed_of_decode h),
+    .of (·.opcode == "bmsk") Bmsk.decode .bmsk (fun h => Bmsk.typed_of_decode h),
     .of (·.opcode == "addc") Addc.decode .addc (fun h => Addc.typed_of_decode h),
     .of (·.opcode == "testp") Testp.decode .testp (fun h => Testp.typed_of_decode h),
     .of CopySign.claims CopySign.decode .copysign (fun h => CopySign.typed_of_decode h),
@@ -472,12 +503,20 @@ def entries : List Entry :=
       (fun h => MulHalf.typed_of_decode h),
     .of (fun i => i.opcode == "fma" && Fma.claimsPair i) Fma.decodePair .fmaPair
       (fun h => Fma.typed_of_decodePair h),
+    .of (fun i => i.opcode == "fma" && FmaHalf.claims i) FmaHalf.decode .fmaHalf
+      (fun h => FmaHalf.typed_of_decode h),
     .of (·.opcode == "fma") Fma.decode .fma (fun h => Fma.typed_of_decode h),
     .of DivFloat.claims DivFloat.decode .divFloat (fun h => DivFloat.typed_of_decode h),
     .of AbsFloat.claims AbsFloat.decode .absFloat (fun h => AbsFloat.typed_of_decode h),
     .of AbsHalf.claims AbsHalf.decode .absHalf (fun h => AbsHalf.typed_of_decode h),
+    -- With `rcp`: the spelling of 9.7.3.14, `rcp.approx.ftz.f64`, before the others.
+    .of RcpApproxFtzF64.claims RcpApproxFtzF64.decode .rcpApproxF64
+      (fun h => RcpApproxFtzF64.typed_of_decode h),
     .of (·.opcode == "rcp") Rcp.decode .rcp (fun h => Rcp.typed_of_decode h),
     .of (·.opcode == "sqrt") Sqrt.decode .sqrt (fun h => Sqrt.typed_of_decode h),
+    -- With `rsqrt`: the spelling of 9.7.3.17, `rsqrt.approx.ftz.f64`, before the others.
+    .of RsqrtApproxFtzF64.claims RsqrtApproxFtzF64.decode .rsqrtApproxF64
+      (fun h => RsqrtApproxFtzF64.typed_of_decode h),
     .of (·.opcode == "rsqrt") Rsqrt.decode .rsqrt (fun h => Rsqrt.typed_of_decode h),
     .of (·.opcode == "sin") Sin.decode .sin (fun h => Sin.typed_of_decode h),
     .of (·.opcode == "cos") Cos.decode .cos (fun h => Cos.typed_of_decode h),
@@ -509,6 +548,8 @@ def entries : List Entry :=
     ⟨(·.opcode == "st"), decodeSt, fun _ _ _ h => typed_of_decodeSt h⟩,
     .ofCfg (·.opcode == "discard") Discard.decode .discard
       (fun h => Discard.typed_of_decode h),
+    .ofCfg (·.opcode == "isspacep") Isspacep.decode .isspacep
+      (fun h => Isspacep.typed_of_decode h),
     .ofCfg (·.opcode == "cvta") Cvta.decode .cvta (fun h => Cvta.typed_of_decode h),
     .of (fun i => i.opcode == "cvt" && Cvt.claimsFloat i) Cvt.decodeFloat .cvtFloat
       (fun h => Cvt.typed_of_decodeFloat h),
@@ -573,6 +614,7 @@ def features : Form → List Feature
   | .mulInt f => MulInt.features f
   | .madInt f => MadInt.features f
   | .mul24 f => Mul24.features f
+  | .mad24 f => Mad24.features f
   | .madFloat f => MadFloat.features f
   | .divInt f => DivInt.features f
   | .remInt f => RemInt.features f
@@ -584,6 +626,8 @@ def features : Form → List Feature
   | .maxInt f => MaxInt.features f
   | .minFloat f => MinFloat.features f
   | .maxFloat f => MaxFloat.features f
+  | .minHalf f => MinHalf.features f
+  | .maxHalf f => MaxHalf.features f
   | .popc f => Popc.features f
   | .clz f => Clz.features f
   | .bfind f => Bfind.features f
@@ -591,9 +635,11 @@ def features : Form → List Feature
   | .bfe f => Bfe.features f
   | .bfi f => Bfi.features f
   | .cvt f => Cvt.features f
+  | .isspacep f => Isspacep.features f
   | .cvta f => Cvta.features f
   | .cvtFloat f => Cvt.featuresFloat f
   | .szext f => Szext.features f
+  | .bmsk f => Bmsk.features f
   | .copysign f => CopySign.features f
   | .bar f => Bar.features f
   | .barMore f => Bar.featuresMore f
@@ -630,13 +676,16 @@ def features : Form → List Feature
   | .call f => Call.features f
   | .fma f => Fma.features f
   | .fmaPair f => Fma.pairFeatures f
+  | .fmaHalf f => FmaHalf.features f
   | .divFloat f => DivFloat.features f
   | .rcp f => Rcp.features f
+  | .rcpApproxF64 f => RcpApproxFtzF64.features f
   | .absFloat f => AbsFloat.features f
   | .absHalf f => AbsHalf.features f
   | .sqrt f => Sqrt.features f
   | .testp f => Testp.features f
   | .rsqrt f => Rsqrt.features f
+  | .rsqrtApproxF64 f => RsqrtApproxFtzF64.features f
   | .sin f => Sin.features f
   | .cos f => Cos.features f
   | .lg2 f => Lg2.features f
@@ -670,6 +719,7 @@ def exec : Form → Prog Eff Control
   | .mulInt f => MulInt.exec f
   | .madInt f => MadInt.exec f
   | .mul24 f => Mul24.exec f
+  | .mad24 f => Mad24.exec f
   | .madFloat f => MadFloat.exec f
   | .divInt f => DivInt.exec f
   | .remInt f => RemInt.exec f
@@ -681,6 +731,8 @@ def exec : Form → Prog Eff Control
   | .maxInt f => MaxInt.exec f
   | .minFloat f => MinFloat.exec f
   | .maxFloat f => MaxFloat.exec f
+  | .minHalf f => MinHalf.exec f
+  | .maxHalf f => MaxHalf.exec f
   | .popc f => Popc.exec f
   | .clz f => Clz.exec f
   | .bfind f => Bfind.exec f
@@ -688,9 +740,11 @@ def exec : Form → Prog Eff Control
   | .bfe f => Bfe.exec f
   | .bfi f => Bfi.exec f
   | .cvt f => Cvt.exec f
+  | .isspacep f => Isspacep.exec f
   | .cvta f => Cvta.exec f
   | .cvtFloat f => Cvt.execFloat f
   | .szext f => Szext.exec f
+  | .bmsk f => Bmsk.exec f
   | .copysign f => CopySign.exec f
   | .bar f => Bar.exec f
   | .barMore f => Bar.execMore f
@@ -727,13 +781,16 @@ def exec : Form → Prog Eff Control
   | .call f => Call.exec f
   | .fma f => Fma.exec f
   | .fmaPair f => Fma.execPair f
+  | .fmaHalf f => FmaHalf.exec f
   | .divFloat f => DivFloat.exec f
   | .rcp f => Rcp.exec f
+  | .rcpApproxF64 f => RcpApproxFtzF64.exec f
   | .absFloat f => AbsFloat.exec f
   | .absHalf f => AbsHalf.exec f
   | .sqrt f => Sqrt.exec f
   | .testp f => Testp.exec f
   | .rsqrt f => Rsqrt.exec f
+  | .rsqrtApproxF64 f => RsqrtApproxFtzF64.exec f
   | .sin f => Sin.exec f
   | .cos f => Cos.exec f
   | .lg2 f => Lg2.exec f

@@ -1,0 +1,54 @@
+# Half-precision `min` (9.7.4.7), of the group "Half precision" (9.7.4). It writes what it shares
+# with half-precision `max` (9.7.4.8) into a file of its own (PTXLean/Instructions/MinMaxHalf.lean),
+# so that the unit of `max` has only the instruction left. It adds to Half.lean the block of
+# the unit of half-precision `abs` (9.7.4.6, in the merge queue) unchanged: the list of operand
+# types with `.f16x2` beside `.b32` (`operandTypesAbs`) and `registersFitIn`, which this section
+# has too. Integer and single-precision `min` (9.7.1.13, 9.7.3.11) had examples that said
+# half-precision `min` is not defined yet; they are corrected. scripts/probes/min-half-exhaustive.c
+# runs the 24 forms on every pair of 16-bit operands; it is run by hand (minutes, and a
+# program of C), not by the gate, and is named here as a file of the unit.
+definition = PTXLean/Instructions/MinHalf.lean
+definition = scripts/probes/min-half-exhaustive.c
+shares     = PTXLean/Instructions/MinMaxHalf.lean PTXLean/Instructions/Half.lean
+tests      = Tests/Instructions/MinHalf.lean Tests/Instructions/MinHalfVectors.lean
+probes     = scripts/probes/min-half.py
+vectors    = scripts/probes/min-half-vectors.py
+corrects   = Tests/Instructions/MinInt.lean Tests/Instructions/MinFloat.lean
+# The instruction, and then each kind of form the header of MinHalf.lean says the random
+# programs have: each of the 24 forms; a guard with each type; a component of the vector
+# register as destination and as a source (the packed types); one register as both sources.
+fuzz = ^\s*(@!?\S+ )?min\.(ftz\.)?(NaN\.)?(xorsign\.abs\.)?b?f16(x2)? %
+fuzz = ^\s*(@!?\S+ )?min\.f16 %
+fuzz = ^\s*(@!?\S+ )?min\.xorsign\.abs\.f16 %
+fuzz = ^\s*(@!?\S+ )?min\.NaN\.f16 %
+fuzz = ^\s*(@!?\S+ )?min\.NaN\.xorsign\.abs\.f16 %
+fuzz = ^\s*(@!?\S+ )?min\.ftz\.f16 %
+fuzz = ^\s*(@!?\S+ )?min\.ftz\.xorsign\.abs\.f16 %
+fuzz = ^\s*(@!?\S+ )?min\.ftz\.NaN\.f16 %
+fuzz = ^\s*(@!?\S+ )?min\.ftz\.NaN\.xorsign\.abs\.f16 %
+fuzz = ^\s*(@!?\S+ )?min\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?min\.xorsign\.abs\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?min\.NaN\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?min\.NaN\.xorsign\.abs\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?min\.ftz\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?min\.ftz\.xorsign\.abs\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?min\.ftz\.NaN\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?min\.ftz\.NaN\.xorsign\.abs\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?min\.bf16 %
+fuzz = ^\s*(@!?\S+ )?min\.xorsign\.abs\.bf16 %
+fuzz = ^\s*(@!?\S+ )?min\.NaN\.bf16 %
+fuzz = ^\s*(@!?\S+ )?min\.NaN\.xorsign\.abs\.bf16 %
+fuzz = ^\s*(@!?\S+ )?min\.bf16x2 %
+fuzz = ^\s*(@!?\S+ )?min\.xorsign\.abs\.bf16x2 %
+fuzz = ^\s*(@!?\S+ )?min\.NaN\.bf16x2 %
+fuzz = ^\s*(@!?\S+ )?min\.NaN\.xorsign\.abs\.bf16x2 %
+# A guard with each type; components (packed types); one register as both sources.
+fuzz = ^\s*@!?\S+ min\.(ftz\.)?(NaN\.)?(xorsign\.abs\.)?f16 %
+fuzz = ^\s*@!?\S+ min\.(ftz\.)?(NaN\.)?(xorsign\.abs\.)?f16x2 %
+fuzz = ^\s*@!?\S+ min\.(NaN\.)?(xorsign\.abs\.)?bf16 %
+fuzz = ^\s*@!?\S+ min\.(NaN\.)?(xorsign\.abs\.)?bf16x2 %
+fuzz = ^\s*min\.(ftz\.)?(NaN\.)?(xorsign\.abs\.)?b?f16x2 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?min\.(ftz\.)?(NaN\.)?(xorsign\.abs\.)?b?f16x2 %\S+, (\S+, )?%v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?min\.(ftz\.)?(NaN\.)?(xorsign\.abs\.)?b?f16(x2)? %\S+, (?P<s>%\S+), (?P=s);
+focus      = minHalf
+device     = yes

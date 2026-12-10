@@ -1,0 +1,48 @@
+# Half-precision `fma` (9.7.4.4), a unit of the group "Half precision" (9.7.4). It uses what
+# the group shares (PTXLean/Instructions/Half.lean: the types, the order of the modifiers,
+# the operands, the refusals of a component as destination, the values element by element)
+# and the element of the single-precision `fma` (PTXLean/Instructions/Fma.lean); it changes
+# neither. It closes in part: `.oob` is refused, the spec giving no encoding of the OOB-NaN.
+# Tests/Instructions/Fma.lean has examples, from the unit of 9.7.3.6, that said the
+# half-precision forms are not defined; they are corrected.
+definition = PTXLean/Instructions/FmaHalf.lean
+# scripts/probes/fma-half-oob.py sweeps every 16-bit value through the refused `.oob` forms;
+# it is run by hand (an observation for a later unit), not by the gate, and named here as a
+# file of the unit.
+definition = scripts/probes/fma-half-oob.py
+tests      = Tests/Instructions/FmaHalf.lean Tests/Instructions/FmaHalfVectors.lean
+probes     = scripts/probes/fma-half.py
+vectors    = scripts/probes/fma-half-vectors.py
+corrects   = Tests/Instructions/Fma.lean
+# The instruction, and then each kind of form the header of FmaHalf.lean says the random
+# programs have: each of the 16 forms that are defined; a guard with each type; a component
+# of a vector register as destination and as a source; a register as two sources.
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.(ftz\.)?(sat\.|relu\.)?b?f16(x2)? %
+# Each of the 16 forms.
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.f16 %
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.sat\.f16 %
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.relu\.f16 %
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.ftz\.f16 %
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.ftz\.sat\.f16 %
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.ftz\.relu\.f16 %
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.sat\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.relu\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.ftz\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.ftz\.sat\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.ftz\.relu\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.bf16 %
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.relu\.bf16 %
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.bf16x2 %
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.relu\.bf16x2 %
+# A guard with each type; components (packed types) as destination and as a source; a
+# register as two sources.
+fuzz = ^\s*@!?\S+ fma\.rn\.(ftz\.)?(sat\.|relu\.)?f16 %
+fuzz = ^\s*@!?\S+ fma\.rn\.(ftz\.)?(sat\.|relu\.)?f16x2 %
+fuzz = ^\s*@!?\S+ fma\.rn\.(relu\.)?bf16 %
+fuzz = ^\s*@!?\S+ fma\.rn\.(relu\.)?bf16x2 %
+fuzz = ^\s*fma\.rn\.(ftz\.)?(relu\.)?b?f16x2 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.(ftz\.)?(sat\.|relu\.)?b?f16x2 %\S+, (\S+, )*%v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.(ftz\.)?(sat\.|relu\.)?b?f16(x2)? %\S+, (?P<s>%\S+), (?P=s),
+focus      = fmaHalf
+device     = yes

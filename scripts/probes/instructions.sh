@@ -2238,9 +2238,8 @@ probe fma-sat-twice                ok  'fma.rn.sat.sat.f32 %f, %f, %f, %f;'
 probe fma-ftz-f64                  err 'fma.rn.ftz.f64 %fd, %fd, %fd, %fd;'
 probe fma-sat-f64                  err 'fma.rn.sat.f64 %fd, %fd, %fd, %fd;'
 probe fma-f32x2                    ok  'fma.rn.f32x2 %bd, %bd, %bd, %bd;'
-# PART: half precision (9.7.4.4)
+# half precision: defined by 9.7.4.4 (FmaHalf.lean)
 probe fma-f16                      ok  'fma.rn.f16 %fh, %fh, %fh, %fh;'
-# PART
 probe fma-bf16                     ok  'fma.rn.bf16 %bh, %bh, %bh, %bh;'
 # PART: mixed precision (9.7.5.3)
 probe fma-mixed                    ok  'fma.rn.f32.f16 %f, %fh, %fh, %f;'
@@ -2319,28 +2318,22 @@ probe fma-pred-modifier            ok  'fma.rn.pred.f32 %f, %f, %f, %f;'
 
 # half precision has .rn only
 probe fma-half-rz                  err 'fma.rz.f16 %fh, %fh, %fh, %fh;'
-# PART
 probe fma-half-ftz-sat             ok  'fma.rn.ftz.sat.f16 %fh, %bh, %fh, %fh;'
-# PART
 probe fma-half-relu                ok  'fma.rn.relu.f16 %fh, %fh, %fh, %fh;'
 probe fma-half-relu-sat            err 'fma.rn.sat.relu.f16 %fh, %fh, %fh, %fh;'
-# PART
+# PART: .oob is refused (9.7.4.4: the spec gives no encoding of the OOB-NaN)
 probe fma-half-oob                 ok  'fma.rn.oob.relu.f16 %fh, %fh, %fh, %fh;'
 probe fma-half-u16-register        err 'fma.rn.f16 %fh, %h, %fh, %fh;'
 probe fma-half-constant            err 'fma.rn.f16 %fh, %fh, 1.0, %fh;'
-# PART
 probe fma-f16x2                    ok  'fma.rn.f16x2 %br, %br, %br, %br;'
 probe fma-f16x2-f32-register       err 'fma.rn.f16x2 %br, %f, %br, %br;'
-# PART: components of a vector register, as sources and as destination
+# components of a vector register, as sources and as destination
 probe fma-half-component-source    ok  'fma.rn.f16 %fh, %vh.x, %vh.y, %fh;'
-# PART
 probe fma-half-component-destination ok 'fma.rn.f16 %vh.x, %fh, %fh, %fh;'
-# PART
 probe fma-f16x2-component          ok  'fma.rn.f16x2 %vb.x, %br, %vb.y, %br;'
 probe fma-f16x2-vector             err 'fma.rn.f16x2 %br, %vb, %br, %br;'
 probe fma-bf16-ftz                 err 'fma.rn.ftz.bf16 %bh, %bh, %bh, %bh;'
 probe fma-bf16-sat                 err 'fma.rn.sat.bf16 %bh, %bh, %bh, %bh;'
-# PART
 probe fma-bf16-relu                ok  'fma.rn.relu.bf16 %bh, %bh, %bh, %bh;'
 probe fma-bf16-f16-register        err 'fma.rn.bf16 %bh, %fh, %bh, %bh;'
 # STRICTER: the spec has .rn only
@@ -2421,6 +2414,380 @@ probe fma-alt-u32-register               err 'fma.rn.e5m2x4.e4m3x4.e4m3x4 %r, %r
 probe fma-alt-wide-component             err 'fma.rn.e5m2x4.e4m3x4.e4m3x4 %br, %vd.x, %br, %br;'
 probe fma-alt-relu                       err 'fma.rn.relu.e5m2x4.e4m3x4.e4m3x4 %br, %br, %br, %br;'
 
+## fma, half precision (9.7.4.4); examples in Tests/Instructions/FmaHalf.lean
+
+# the forms of the section, and its examples
+probeh fmah-f16                                     ok  'fma.rn.f16 %fh, %fh, %fh, %fh;'
+probeh fmah-ftz                                     ok  'fma.rn.ftz.f16 %fh, %fh, %fh, %fh;'
+probeh fmah-sat                                     ok  'fma.rn.sat.f16 %fh, %fh, %fh, %fh;'
+probeh fmah-ftz-sat                                 ok  'fma.rn.ftz.sat.f16 %fh, %fh, %fh, %fh;'
+probeh fmah-relu                                    ok  'fma.rn.relu.f16 %fh, %fh, %fh, %fh;'
+probeh fmah-ftz-relu                                ok  'fma.rn.ftz.relu.f16 %fh, %fh, %fh, %fh;'
+probeh fmah-f16x2                                   ok  'fma.rn.f16x2 %br, %br, %br, %br;'
+probeh fmah-ftz-sat-f16x2                           ok  'fma.rn.ftz.sat.f16x2 %br, %br, %br, %br;'
+probeh fmah-ftz-relu-f16x2                          ok  'fma.rn.ftz.relu.f16x2 %br, %br, %br, %br;'
+probeh fmah-bf16                                    ok  'fma.rn.bf16 %bh, %bh, %bh, %bh;'
+probeh fmah-relu-bf16                               ok  'fma.rn.relu.bf16 %bh, %bh, %bh, %bh;'
+probeh fmah-bf16x2                                  ok  'fma.rn.bf16x2 %br, %br, %br, %br;'
+probeh fmah-relu-bf16x2                             ok  'fma.rn.relu.bf16x2 %br, %br, %br, %br;'
+# PART: `.oob` is refused: the spec gives no encoding of the OOB-NaN
+probeh fmah-oob                                     ok  'fma.rn.oob.f16 %fh, %fh, %fh, %fh;'
+# PART
+probeh fmah-oob-relu-f16x2                          ok  'fma.rn.oob.relu.f16x2 %br, %br, %br, %br;'
+# PART
+probeh fmah-oob-bf16                                ok  'fma.rn.oob.bf16 %bh, %bh, %bh, %bh;'
+# PART
+probeh fmah-oob-relu-bf16x2                         ok  'fma.rn.oob.relu.bf16x2 %br, %br, %br, %br;'
+
+# rounding and modifiers
+# a rounding modifier is required
+probeh fmah-no-rounding                             err 'fma.f16 %fh, %fh, %fh, %fh;'
+probeh fmah-no-rounding-relu                        err 'fma.relu.f16 %fh, %fh, %fh, %fh;'
+probeh fmah-no-rounding-bf16x2                      err 'fma.bf16x2 %br, %br, %br, %br;'
+probeh fmah-no-rounding-oob                         err 'fma.oob.f16 %fh, %fh, %fh, %fh;'
+# `.rn` is the only rounding mode
+probeh fmah-rz                                      err 'fma.rz.f16x2 %br, %br, %br, %br;'
+probeh fmah-rm-ftz                                  err 'fma.rm.ftz.f16 %fh, %fh, %fh, %fh;'
+# STRICTER: the section has `.rnd = { .rn }`
+probeh fmah-rm-bf16x2                               ok  'fma.rm.bf16x2 %br, %br, %br, %br;'
+# STRICTER
+probeh fmah-rp-relu-bf16                            ok  'fma.rp.relu.bf16 %bh, %bh, %bh, %bh;'
+probeh fmah-rn-twice                                err 'fma.rn.rn.f16 %fh, %fh, %fh, %fh;'
+probeh fmah-ftz-twice                               err 'fma.rn.ftz.ftz.f16 %fh, %fh, %fh, %fh;'
+probeh fmah-oob-twice                               err 'fma.rn.oob.oob.f16 %fh, %fh, %fh, %fh;'
+# STRICTER: the syntax has `.sat` once
+probeh fmah-sat-twice                               ok  'fma.rn.sat.sat.f16 %fh, %fh, %fh, %fh;'
+# STRICTER: the syntax has `.relu` once
+probeh fmah-relu-twice                              ok  'fma.rn.relu.relu.f16 %fh, %fh, %fh, %fh;'
+probeh fmah-sat-relu                                err 'fma.rn.sat.relu.f16 %fh, %fh, %fh, %fh;'
+probeh fmah-relu-sat                                err 'fma.rn.relu.sat.f16 %fh, %fh, %fh, %fh;'
+probeh fmah-ftz-sat-relu                            err 'fma.rn.ftz.sat.relu.f16x2 %br, %br, %br, %br;'
+probeh fmah-ftz-bf16                                err 'fma.rn.ftz.bf16 %bh, %bh, %bh, %bh;'
+probeh fmah-sat-bf16x2                              err 'fma.rn.sat.bf16x2 %br, %br, %br, %br;'
+probeh fmah-ftz-relu-bf16                           err 'fma.rn.ftz.relu.bf16 %bh, %bh, %bh, %bh;'
+probeh fmah-oob-ftz                                 err 'fma.rn.oob.ftz.f16 %fh, %fh, %fh, %fh;'
+probeh fmah-ftz-oob                                 err 'fma.rn.ftz.oob.f16 %fh, %fh, %fh, %fh;'
+probeh fmah-oob-ftz-relu                            err 'fma.rn.oob.ftz.relu.f16 %fh, %fh, %fh, %fh;'
+# STRICTER: the syntax has `.oob` with `{.relu}` only
+probeh fmah-oob-sat                                 ok  'fma.rn.oob.sat.f16 %fh, %fh, %fh, %fh;'
+probeh fmah-cc                                      err 'fma.rn.cc.f16 %fh, %fh, %fh, %fh;'
+probeh fmah-satfinite                               err 'fma.rn.satfinite.f16 %fh, %fh, %fh, %fh;'
+# STRICTER: `.pred` as a modifier, which the syntax does not have
+probeh fmah-pred-modifier                           ok  'fma.rn.pred.f16 %fh, %fh, %fh, %fh;'
+
+# the order of the modifiers: `.rnd`, `.ftz`, then `.sat` or `.relu`, the type; `.rnd`, `.oob`, `.relu`, the type
+# STRICTER: the order of the syntax is followed
+probeh fmah-relu-before-ftz                         ok  'fma.rn.relu.ftz.f16 %fh, %fh, %fh, %fh;'
+# STRICTER
+probeh fmah-sat-before-ftz                          ok  'fma.rn.sat.ftz.f16x2 %br, %br, %br, %br;'
+# STRICTER
+probeh fmah-ftz-after-type                          ok  'fma.rn.relu.f16.ftz %fh, %fh, %fh, %fh;'
+# STRICTER
+probeh fmah-ftz-before-rounding                     ok  'fma.ftz.rn.f16 %fh, %fh, %fh, %fh;'
+# STRICTER
+probeh fmah-rounding-after-type                     ok  'fma.bf16.rn %bh, %bh, %bh, %bh;'
+# STRICTER
+probeh fmah-relu-before-oob                         ok  'fma.rn.relu.oob.f16 %fh, %fh, %fh, %fh;'
+# STRICTER
+probeh fmah-oob-before-rounding                     ok  'fma.oob.rn.bf16 %bh, %bh, %bh, %bh;'
+
+# operands
+probeh fmah-bits-registers                          ok  'fma.rn.f16 %bh, %fh, %bh, %fh;'
+# the operands of `.oob` are checked before it is refused
+probeh fmah-oob-u16                                 err 'fma.rn.oob.f16 %fh, %h, %fh, %fh;'
+# no constant of any kind is an operand of the four types
+probeh fmah-constant                                err 'fma.rn.f16 %fh, %fh, %fh, 1.0;'
+probeh fmah-constant-single                         err 'fma.rn.f16 %fh, 0f3f800000, %fh, %fh;'
+probeh fmah-constant-double                         err 'fma.rn.f16 %fh, %fh, 0d3ff0000000000000, %fh;'
+probeh fmah-constant-hex                            err 'fma.rn.f16 %fh, %fh, %fh, 0x3c00;'
+probeh fmah-constant-integer                        err 'fma.rn.f16 %fh, %fh, %fh, 1;'
+probeh fmah-constant-f16x2                          err 'fma.rn.f16x2 %br, %br, %br, 0x3c003c00;'
+probeh fmah-constant-bf16                           err 'fma.rn.relu.bf16 %bh, %bh, 0x3f80, %bh;'
+probeh fmah-constant-bf16x2                         err 'fma.rn.bf16x2 %br, 1.0, %br, %br;'
+probeh fmah-special-register                        err 'fma.rn.f16 %fh, %fh, %fh, %laneid;'
+probeh fmah-bucket                                  err 'fma.rn.f16 _, %fh, %fh, %fh;'
+probeh fmah-predicate                               err 'fma.rn.f16 %fh, %fh, %fh, %p;'
+probeh fmah-vector                                  err 'fma.rn.f16 %fh, %vh, %fh, %fh;'
+probeh fmah-three-operands                          err 'fma.rn.f16 %fh, %fh, %fh;'
+probeh fmah-five-operands                           err 'fma.rn.f16 %fh, %fh, %fh, %fh, %fh;'
+# STRICTER: the name of a device function or of the kernel as a source; the spec has a function name as an operand of `call` and `mov` only (6.4.4)
+probeh fmah-function                                ok  'fma.rn.f16 %fh, %fh, %fh, inc;'
+# STRICTER
+probeh fmah-kernel                                  ok  'fma.rn.relu.f16 %fh, k, %fh, %fh;'
+
+# components of vector registers, and guards
+probeh fmah-component-source                        ok  'fma.rn.f16 %fh, %vfh.x, %vh.y, %fh;'
+probeh fmah-component-source-f16x2                  ok  'fma.rn.ftz.relu.f16x2 %br, %br, %vb.x, %vb.y;'
+# `.relu` clamps a result written to a component (`scripts/probes/fma-half.py`)
+probeh fmah-component-destination                   ok  'fma.rn.ftz.relu.f16 %vh.x, %fh, %fh, %fh;'
+probeh fmah-component-destination-f16x2             ok  'fma.rn.relu.f16x2 %vb.y, %br, %br, %br;'
+probeh fmah-component-destination-bf16              ok  'fma.rn.relu.bf16 %vh.y, %bh, %bh, %bh;'
+probeh fmah-guarded                                 ok  '@%p fma.rn.relu.bf16x2 %br, %br, %br, %br;'
+# DEVICE: under a guard that does not hold the device writes the first component into the second (D1)
+probeh fmah-component-destination-guard             ok  '@%p fma.rn.f16 %vh.y, %fh, %fh, %fh;'
+# DEVICE: refused with the others (D1)
+probeh fmah-component-destination-guard-first       ok  '@!%p fma.rn.relu.f16x2 %vb.x, %br, %br, %br;'
+# DEVICE: (D1)
+probeh fmah-component-guard-bf16                    ok  '@%p fma.rn.bf16 %vh.x, %bh, %bh, %bh;'
+# DEVICE: `.sat` does not clamp a result written to a component (D2)
+probeh fmah-sat-component                           ok  'fma.rn.sat.f16 %vh.y, %fh, %fh, %fh;'
+# DEVICE: (D2)
+probeh fmah-sat-component-f16x2                     ok  'fma.rn.ftz.sat.f16x2 %vb.x, %br, %br, %br;'
+probeh fmah-sat-component-source                    ok  'fma.rn.sat.f16 %fh, %vh.x, %vh.y, %fh;'
+
+# The declared type of each operand against the instruction type, for a register and for a
+# component of a `.v2` register of each element type, in each position (`d`, `a`, `b`, `c`).
+# The section allows `.f16` and `.b16` for `.f16`, `.b32` for `.f16x2`, `.b16` for `.bf16`,
+# `.b32` for `.bf16x2`; there is no `.bf16` or `.bf16x2` register type.
+probeh fmah-m-f16-f16-d                             ok  'fma.rn.f16 %fh, %fh, %fh, %fh;'
+probeh fmah-m-f16-f16-a                             ok  'fma.rn.f16 %fh, %fh, %fh, %fh;'
+probeh fmah-m-f16-f16-b                             ok  'fma.rn.f16 %fh, %fh, %fh, %fh;'
+probeh fmah-m-f16-f16-c                             ok  'fma.rn.f16 %fh, %fh, %fh, %fh;'
+probeh fmah-m-f16-b16-d                             ok  'fma.rn.f16 %bh, %fh, %fh, %fh;'
+probeh fmah-m-f16-b16-a                             ok  'fma.rn.f16 %fh, %bh, %fh, %fh;'
+probeh fmah-m-f16-b16-b                             ok  'fma.rn.f16 %fh, %fh, %bh, %fh;'
+probeh fmah-m-f16-b16-c                             ok  'fma.rn.f16 %fh, %fh, %fh, %bh;'
+probeh fmah-m-f16-u16-d                             err 'fma.rn.f16 %h, %fh, %fh, %fh;'
+probeh fmah-m-f16-u16-a                             err 'fma.rn.f16 %fh, %h, %fh, %fh;'
+probeh fmah-m-f16-u16-b                             err 'fma.rn.f16 %fh, %fh, %h, %fh;'
+probeh fmah-m-f16-u16-c                             err 'fma.rn.f16 %fh, %fh, %fh, %h;'
+probeh fmah-m-f16-s16-d                             err 'fma.rn.f16 %sh, %fh, %fh, %fh;'
+probeh fmah-m-f16-s16-a                             err 'fma.rn.f16 %fh, %sh, %fh, %fh;'
+probeh fmah-m-f16-s16-b                             err 'fma.rn.f16 %fh, %fh, %sh, %fh;'
+probeh fmah-m-f16-s16-c                             err 'fma.rn.f16 %fh, %fh, %fh, %sh;'
+probeh fmah-m-f16-b32-d                             err 'fma.rn.f16 %br, %fh, %fh, %fh;'
+probeh fmah-m-f16-b32-a                             err 'fma.rn.f16 %fh, %br, %fh, %fh;'
+probeh fmah-m-f16-b32-b                             err 'fma.rn.f16 %fh, %fh, %br, %fh;'
+probeh fmah-m-f16-b32-c                             err 'fma.rn.f16 %fh, %fh, %fh, %br;'
+probeh fmah-m-f16-u32-d                             err 'fma.rn.f16 %r, %fh, %fh, %fh;'
+probeh fmah-m-f16-u32-a                             err 'fma.rn.f16 %fh, %r, %fh, %fh;'
+probeh fmah-m-f16-u32-b                             err 'fma.rn.f16 %fh, %fh, %r, %fh;'
+probeh fmah-m-f16-u32-c                             err 'fma.rn.f16 %fh, %fh, %fh, %r;'
+probeh fmah-m-f16-f32-d                             err 'fma.rn.f16 %f, %fh, %fh, %fh;'
+probeh fmah-m-f16-f32-a                             err 'fma.rn.f16 %fh, %f, %fh, %fh;'
+probeh fmah-m-f16-f32-b                             err 'fma.rn.f16 %fh, %fh, %f, %fh;'
+probeh fmah-m-f16-f32-c                             err 'fma.rn.f16 %fh, %fh, %fh, %f;'
+probeh fmah-m-f16-f16x2-d                           err 'fma.rn.f16 %hx, %fh, %fh, %fh;'
+probeh fmah-m-f16-f16x2-a                           err 'fma.rn.f16 %fh, %hx, %fh, %fh;'
+probeh fmah-m-f16-f16x2-b                           err 'fma.rn.f16 %fh, %fh, %hx, %fh;'
+probeh fmah-m-f16-f16x2-c                           err 'fma.rn.f16 %fh, %fh, %fh, %hx;'
+probeh fmah-m-f16-b64-d                             err 'fma.rn.f16 %bd, %fh, %fh, %fh;'
+probeh fmah-m-f16-b64-a                             err 'fma.rn.f16 %fh, %bd, %fh, %fh;'
+probeh fmah-m-f16-b64-b                             err 'fma.rn.f16 %fh, %fh, %bd, %fh;'
+probeh fmah-m-f16-b64-c                             err 'fma.rn.f16 %fh, %fh, %fh, %bd;'
+probeh fmah-m-f16-vf16-d                            ok  'fma.rn.f16 %vfh.y, %fh, %fh, %fh;'
+probeh fmah-m-f16-vf16-a                            ok  'fma.rn.f16 %fh, %vfh.y, %fh, %fh;'
+probeh fmah-m-f16-vf16-b                            ok  'fma.rn.f16 %fh, %fh, %vfh.y, %fh;'
+probeh fmah-m-f16-vf16-c                            ok  'fma.rn.f16 %fh, %fh, %fh, %vfh.y;'
+probeh fmah-m-f16-vb16-d                            ok  'fma.rn.f16 %vh.y, %fh, %fh, %fh;'
+probeh fmah-m-f16-vb16-a                            ok  'fma.rn.f16 %fh, %vh.y, %fh, %fh;'
+probeh fmah-m-f16-vb16-b                            ok  'fma.rn.f16 %fh, %fh, %vh.y, %fh;'
+probeh fmah-m-f16-vb16-c                            ok  'fma.rn.f16 %fh, %fh, %fh, %vh.y;'
+probeh fmah-m-f16-vb32-d                            err 'fma.rn.f16 %vb.y, %fh, %fh, %fh;'
+probeh fmah-m-f16-vb32-a                            err 'fma.rn.f16 %fh, %vb.y, %fh, %fh;'
+probeh fmah-m-f16-vb32-b                            err 'fma.rn.f16 %fh, %fh, %vb.y, %fh;'
+probeh fmah-m-f16-vb32-c                            err 'fma.rn.f16 %fh, %fh, %fh, %vb.y;'
+probeh fmah-m-f16-vf16x2-d                          err 'fma.rn.f16 %vhx.y, %fh, %fh, %fh;'
+probeh fmah-m-f16-vf16x2-a                          err 'fma.rn.f16 %fh, %vhx.y, %fh, %fh;'
+probeh fmah-m-f16-vf16x2-b                          err 'fma.rn.f16 %fh, %fh, %vhx.y, %fh;'
+probeh fmah-m-f16-vf16x2-c                          err 'fma.rn.f16 %fh, %fh, %fh, %vhx.y;'
+probeh fmah-m-f16-vb64-d                            err 'fma.rn.f16 %vd.y, %fh, %fh, %fh;'
+probeh fmah-m-f16-vb64-a                            err 'fma.rn.f16 %fh, %vd.y, %fh, %fh;'
+probeh fmah-m-f16-vb64-b                            err 'fma.rn.f16 %fh, %fh, %vd.y, %fh;'
+probeh fmah-m-f16-vb64-c                            err 'fma.rn.f16 %fh, %fh, %fh, %vd.y;'
+probeh fmah-m-f16-vu32-d                            err 'fma.rn.f16 %w.y, %fh, %fh, %fh;'
+probeh fmah-m-f16-vu32-a                            err 'fma.rn.f16 %fh, %w.y, %fh, %fh;'
+probeh fmah-m-f16-vu32-b                            err 'fma.rn.f16 %fh, %fh, %w.y, %fh;'
+probeh fmah-m-f16-vu32-c                            err 'fma.rn.f16 %fh, %fh, %fh, %w.y;'
+probeh fmah-m-f16x2-f16-d                           err 'fma.rn.f16x2 %fh, %br, %br, %br;'
+probeh fmah-m-f16x2-f16-a                           err 'fma.rn.f16x2 %br, %fh, %br, %br;'
+probeh fmah-m-f16x2-f16-b                           err 'fma.rn.f16x2 %br, %br, %fh, %br;'
+probeh fmah-m-f16x2-f16-c                           err 'fma.rn.f16x2 %br, %br, %br, %fh;'
+probeh fmah-m-f16x2-b16-d                           err 'fma.rn.f16x2 %bh, %br, %br, %br;'
+probeh fmah-m-f16x2-b16-a                           err 'fma.rn.f16x2 %br, %bh, %br, %br;'
+probeh fmah-m-f16x2-b16-b                           err 'fma.rn.f16x2 %br, %br, %bh, %br;'
+probeh fmah-m-f16x2-b16-c                           err 'fma.rn.f16x2 %br, %br, %br, %bh;'
+probeh fmah-m-f16x2-u16-d                           err 'fma.rn.f16x2 %h, %br, %br, %br;'
+probeh fmah-m-f16x2-u16-a                           err 'fma.rn.f16x2 %br, %h, %br, %br;'
+probeh fmah-m-f16x2-u16-b                           err 'fma.rn.f16x2 %br, %br, %h, %br;'
+probeh fmah-m-f16x2-u16-c                           err 'fma.rn.f16x2 %br, %br, %br, %h;'
+probeh fmah-m-f16x2-s16-d                           err 'fma.rn.f16x2 %sh, %br, %br, %br;'
+probeh fmah-m-f16x2-s16-a                           err 'fma.rn.f16x2 %br, %sh, %br, %br;'
+probeh fmah-m-f16x2-s16-b                           err 'fma.rn.f16x2 %br, %br, %sh, %br;'
+probeh fmah-m-f16x2-s16-c                           err 'fma.rn.f16x2 %br, %br, %br, %sh;'
+probeh fmah-m-f16x2-b32-d                           ok  'fma.rn.f16x2 %br, %br, %br, %br;'
+probeh fmah-m-f16x2-b32-a                           ok  'fma.rn.f16x2 %br, %br, %br, %br;'
+probeh fmah-m-f16x2-b32-b                           ok  'fma.rn.f16x2 %br, %br, %br, %br;'
+probeh fmah-m-f16x2-b32-c                           ok  'fma.rn.f16x2 %br, %br, %br, %br;'
+probeh fmah-m-f16x2-u32-d                           err 'fma.rn.f16x2 %r, %br, %br, %br;'
+probeh fmah-m-f16x2-u32-a                           err 'fma.rn.f16x2 %br, %r, %br, %br;'
+probeh fmah-m-f16x2-u32-b                           err 'fma.rn.f16x2 %br, %br, %r, %br;'
+probeh fmah-m-f16x2-u32-c                           err 'fma.rn.f16x2 %br, %br, %br, %r;'
+probeh fmah-m-f16x2-f32-d                           err 'fma.rn.f16x2 %f, %br, %br, %br;'
+probeh fmah-m-f16x2-f32-a                           err 'fma.rn.f16x2 %br, %f, %br, %br;'
+probeh fmah-m-f16x2-f32-b                           err 'fma.rn.f16x2 %br, %br, %f, %br;'
+probeh fmah-m-f16x2-f32-c                           err 'fma.rn.f16x2 %br, %br, %br, %f;'
+# STRICTER: not a type the section names for the operands
+probeh fmah-m-f16x2-f16x2-d                         ok  'fma.rn.f16x2 %hx, %br, %br, %br;'
+# STRICTER: not a type the section names for the operands
+probeh fmah-m-f16x2-f16x2-a                         ok  'fma.rn.f16x2 %br, %hx, %br, %br;'
+# STRICTER: not a type the section names for the operands
+probeh fmah-m-f16x2-f16x2-b                         ok  'fma.rn.f16x2 %br, %br, %hx, %br;'
+# STRICTER: not a type the section names for the operands
+probeh fmah-m-f16x2-f16x2-c                         ok  'fma.rn.f16x2 %br, %br, %br, %hx;'
+probeh fmah-m-f16x2-b64-d                           err 'fma.rn.f16x2 %bd, %br, %br, %br;'
+probeh fmah-m-f16x2-b64-a                           err 'fma.rn.f16x2 %br, %bd, %br, %br;'
+probeh fmah-m-f16x2-b64-b                           err 'fma.rn.f16x2 %br, %br, %bd, %br;'
+probeh fmah-m-f16x2-b64-c                           err 'fma.rn.f16x2 %br, %br, %br, %bd;'
+probeh fmah-m-f16x2-vf16-d                          err 'fma.rn.f16x2 %vfh.y, %br, %br, %br;'
+probeh fmah-m-f16x2-vf16-a                          err 'fma.rn.f16x2 %br, %vfh.y, %br, %br;'
+probeh fmah-m-f16x2-vf16-b                          err 'fma.rn.f16x2 %br, %br, %vfh.y, %br;'
+probeh fmah-m-f16x2-vf16-c                          err 'fma.rn.f16x2 %br, %br, %br, %vfh.y;'
+probeh fmah-m-f16x2-vb16-d                          err 'fma.rn.f16x2 %vh.y, %br, %br, %br;'
+probeh fmah-m-f16x2-vb16-a                          err 'fma.rn.f16x2 %br, %vh.y, %br, %br;'
+probeh fmah-m-f16x2-vb16-b                          err 'fma.rn.f16x2 %br, %br, %vh.y, %br;'
+probeh fmah-m-f16x2-vb16-c                          err 'fma.rn.f16x2 %br, %br, %br, %vh.y;'
+probeh fmah-m-f16x2-vb32-d                          ok  'fma.rn.f16x2 %vb.y, %br, %br, %br;'
+probeh fmah-m-f16x2-vb32-a                          ok  'fma.rn.f16x2 %br, %vb.y, %br, %br;'
+probeh fmah-m-f16x2-vb32-b                          ok  'fma.rn.f16x2 %br, %br, %vb.y, %br;'
+probeh fmah-m-f16x2-vb32-c                          ok  'fma.rn.f16x2 %br, %br, %br, %vb.y;'
+# STRICTER: not a type the section names for the operands
+probeh fmah-m-f16x2-vf16x2-d                        ok  'fma.rn.f16x2 %vhx.y, %br, %br, %br;'
+# STRICTER: not a type the section names for the operands
+probeh fmah-m-f16x2-vf16x2-a                        ok  'fma.rn.f16x2 %br, %vhx.y, %br, %br;'
+# STRICTER: not a type the section names for the operands
+probeh fmah-m-f16x2-vf16x2-b                        ok  'fma.rn.f16x2 %br, %br, %vhx.y, %br;'
+# STRICTER: not a type the section names for the operands
+probeh fmah-m-f16x2-vf16x2-c                        ok  'fma.rn.f16x2 %br, %br, %br, %vhx.y;'
+probeh fmah-m-f16x2-vb64-d                          err 'fma.rn.f16x2 %vd.y, %br, %br, %br;'
+probeh fmah-m-f16x2-vb64-a                          err 'fma.rn.f16x2 %br, %vd.y, %br, %br;'
+probeh fmah-m-f16x2-vb64-b                          err 'fma.rn.f16x2 %br, %br, %vd.y, %br;'
+probeh fmah-m-f16x2-vb64-c                          err 'fma.rn.f16x2 %br, %br, %br, %vd.y;'
+probeh fmah-m-f16x2-vu32-d                          err 'fma.rn.f16x2 %w.y, %br, %br, %br;'
+probeh fmah-m-f16x2-vu32-a                          err 'fma.rn.f16x2 %br, %w.y, %br, %br;'
+probeh fmah-m-f16x2-vu32-b                          err 'fma.rn.f16x2 %br, %br, %w.y, %br;'
+probeh fmah-m-f16x2-vu32-c                          err 'fma.rn.f16x2 %br, %br, %br, %w.y;'
+probeh fmah-m-bf16-f16-d                            err 'fma.rn.bf16 %fh, %bh, %bh, %bh;'
+probeh fmah-m-bf16-f16-a                            err 'fma.rn.bf16 %bh, %fh, %bh, %bh;'
+probeh fmah-m-bf16-f16-b                            err 'fma.rn.bf16 %bh, %bh, %fh, %bh;'
+probeh fmah-m-bf16-f16-c                            err 'fma.rn.bf16 %bh, %bh, %bh, %fh;'
+probeh fmah-m-bf16-b16-d                            ok  'fma.rn.bf16 %bh, %bh, %bh, %bh;'
+probeh fmah-m-bf16-b16-a                            ok  'fma.rn.bf16 %bh, %bh, %bh, %bh;'
+probeh fmah-m-bf16-b16-b                            ok  'fma.rn.bf16 %bh, %bh, %bh, %bh;'
+probeh fmah-m-bf16-b16-c                            ok  'fma.rn.bf16 %bh, %bh, %bh, %bh;'
+probeh fmah-m-bf16-u16-d                            err 'fma.rn.bf16 %h, %bh, %bh, %bh;'
+probeh fmah-m-bf16-u16-a                            err 'fma.rn.bf16 %bh, %h, %bh, %bh;'
+probeh fmah-m-bf16-u16-b                            err 'fma.rn.bf16 %bh, %bh, %h, %bh;'
+probeh fmah-m-bf16-u16-c                            err 'fma.rn.bf16 %bh, %bh, %bh, %h;'
+probeh fmah-m-bf16-s16-d                            err 'fma.rn.bf16 %sh, %bh, %bh, %bh;'
+probeh fmah-m-bf16-s16-a                            err 'fma.rn.bf16 %bh, %sh, %bh, %bh;'
+probeh fmah-m-bf16-s16-b                            err 'fma.rn.bf16 %bh, %bh, %sh, %bh;'
+probeh fmah-m-bf16-s16-c                            err 'fma.rn.bf16 %bh, %bh, %bh, %sh;'
+probeh fmah-m-bf16-b32-d                            err 'fma.rn.bf16 %br, %bh, %bh, %bh;'
+probeh fmah-m-bf16-b32-a                            err 'fma.rn.bf16 %bh, %br, %bh, %bh;'
+probeh fmah-m-bf16-b32-b                            err 'fma.rn.bf16 %bh, %bh, %br, %bh;'
+probeh fmah-m-bf16-b32-c                            err 'fma.rn.bf16 %bh, %bh, %bh, %br;'
+probeh fmah-m-bf16-u32-d                            err 'fma.rn.bf16 %r, %bh, %bh, %bh;'
+probeh fmah-m-bf16-u32-a                            err 'fma.rn.bf16 %bh, %r, %bh, %bh;'
+probeh fmah-m-bf16-u32-b                            err 'fma.rn.bf16 %bh, %bh, %r, %bh;'
+probeh fmah-m-bf16-u32-c                            err 'fma.rn.bf16 %bh, %bh, %bh, %r;'
+probeh fmah-m-bf16-f32-d                            err 'fma.rn.bf16 %f, %bh, %bh, %bh;'
+probeh fmah-m-bf16-f32-a                            err 'fma.rn.bf16 %bh, %f, %bh, %bh;'
+probeh fmah-m-bf16-f32-b                            err 'fma.rn.bf16 %bh, %bh, %f, %bh;'
+probeh fmah-m-bf16-f32-c                            err 'fma.rn.bf16 %bh, %bh, %bh, %f;'
+probeh fmah-m-bf16-f16x2-d                          err 'fma.rn.bf16 %hx, %bh, %bh, %bh;'
+probeh fmah-m-bf16-f16x2-a                          err 'fma.rn.bf16 %bh, %hx, %bh, %bh;'
+probeh fmah-m-bf16-f16x2-b                          err 'fma.rn.bf16 %bh, %bh, %hx, %bh;'
+probeh fmah-m-bf16-f16x2-c                          err 'fma.rn.bf16 %bh, %bh, %bh, %hx;'
+probeh fmah-m-bf16-b64-d                            err 'fma.rn.bf16 %bd, %bh, %bh, %bh;'
+probeh fmah-m-bf16-b64-a                            err 'fma.rn.bf16 %bh, %bd, %bh, %bh;'
+probeh fmah-m-bf16-b64-b                            err 'fma.rn.bf16 %bh, %bh, %bd, %bh;'
+probeh fmah-m-bf16-b64-c                            err 'fma.rn.bf16 %bh, %bh, %bh, %bd;'
+probeh fmah-m-bf16-vf16-d                           err 'fma.rn.bf16 %vfh.y, %bh, %bh, %bh;'
+probeh fmah-m-bf16-vf16-a                           err 'fma.rn.bf16 %bh, %vfh.y, %bh, %bh;'
+probeh fmah-m-bf16-vf16-b                           err 'fma.rn.bf16 %bh, %bh, %vfh.y, %bh;'
+probeh fmah-m-bf16-vf16-c                           err 'fma.rn.bf16 %bh, %bh, %bh, %vfh.y;'
+probeh fmah-m-bf16-vb16-d                           ok  'fma.rn.bf16 %vh.y, %bh, %bh, %bh;'
+probeh fmah-m-bf16-vb16-a                           ok  'fma.rn.bf16 %bh, %vh.y, %bh, %bh;'
+probeh fmah-m-bf16-vb16-b                           ok  'fma.rn.bf16 %bh, %bh, %vh.y, %bh;'
+probeh fmah-m-bf16-vb16-c                           ok  'fma.rn.bf16 %bh, %bh, %bh, %vh.y;'
+probeh fmah-m-bf16-vb32-d                           err 'fma.rn.bf16 %vb.y, %bh, %bh, %bh;'
+probeh fmah-m-bf16-vb32-a                           err 'fma.rn.bf16 %bh, %vb.y, %bh, %bh;'
+probeh fmah-m-bf16-vb32-b                           err 'fma.rn.bf16 %bh, %bh, %vb.y, %bh;'
+probeh fmah-m-bf16-vb32-c                           err 'fma.rn.bf16 %bh, %bh, %bh, %vb.y;'
+probeh fmah-m-bf16-vf16x2-d                         err 'fma.rn.bf16 %vhx.y, %bh, %bh, %bh;'
+probeh fmah-m-bf16-vf16x2-a                         err 'fma.rn.bf16 %bh, %vhx.y, %bh, %bh;'
+probeh fmah-m-bf16-vf16x2-b                         err 'fma.rn.bf16 %bh, %bh, %vhx.y, %bh;'
+probeh fmah-m-bf16-vf16x2-c                         err 'fma.rn.bf16 %bh, %bh, %bh, %vhx.y;'
+probeh fmah-m-bf16-vb64-d                           err 'fma.rn.bf16 %vd.y, %bh, %bh, %bh;'
+probeh fmah-m-bf16-vb64-a                           err 'fma.rn.bf16 %bh, %vd.y, %bh, %bh;'
+probeh fmah-m-bf16-vb64-b                           err 'fma.rn.bf16 %bh, %bh, %vd.y, %bh;'
+probeh fmah-m-bf16-vb64-c                           err 'fma.rn.bf16 %bh, %bh, %bh, %vd.y;'
+probeh fmah-m-bf16-vu32-d                           err 'fma.rn.bf16 %w.y, %bh, %bh, %bh;'
+probeh fmah-m-bf16-vu32-a                           err 'fma.rn.bf16 %bh, %w.y, %bh, %bh;'
+probeh fmah-m-bf16-vu32-b                           err 'fma.rn.bf16 %bh, %bh, %w.y, %bh;'
+probeh fmah-m-bf16-vu32-c                           err 'fma.rn.bf16 %bh, %bh, %bh, %w.y;'
+probeh fmah-m-bf16x2-f16-d                          err 'fma.rn.bf16x2 %fh, %br, %br, %br;'
+probeh fmah-m-bf16x2-f16-a                          err 'fma.rn.bf16x2 %br, %fh, %br, %br;'
+probeh fmah-m-bf16x2-f16-b                          err 'fma.rn.bf16x2 %br, %br, %fh, %br;'
+probeh fmah-m-bf16x2-f16-c                          err 'fma.rn.bf16x2 %br, %br, %br, %fh;'
+probeh fmah-m-bf16x2-b16-d                          err 'fma.rn.bf16x2 %bh, %br, %br, %br;'
+probeh fmah-m-bf16x2-b16-a                          err 'fma.rn.bf16x2 %br, %bh, %br, %br;'
+probeh fmah-m-bf16x2-b16-b                          err 'fma.rn.bf16x2 %br, %br, %bh, %br;'
+probeh fmah-m-bf16x2-b16-c                          err 'fma.rn.bf16x2 %br, %br, %br, %bh;'
+probeh fmah-m-bf16x2-u16-d                          err 'fma.rn.bf16x2 %h, %br, %br, %br;'
+probeh fmah-m-bf16x2-u16-a                          err 'fma.rn.bf16x2 %br, %h, %br, %br;'
+probeh fmah-m-bf16x2-u16-b                          err 'fma.rn.bf16x2 %br, %br, %h, %br;'
+probeh fmah-m-bf16x2-u16-c                          err 'fma.rn.bf16x2 %br, %br, %br, %h;'
+probeh fmah-m-bf16x2-s16-d                          err 'fma.rn.bf16x2 %sh, %br, %br, %br;'
+probeh fmah-m-bf16x2-s16-a                          err 'fma.rn.bf16x2 %br, %sh, %br, %br;'
+probeh fmah-m-bf16x2-s16-b                          err 'fma.rn.bf16x2 %br, %br, %sh, %br;'
+probeh fmah-m-bf16x2-s16-c                          err 'fma.rn.bf16x2 %br, %br, %br, %sh;'
+probeh fmah-m-bf16x2-b32-d                          ok  'fma.rn.bf16x2 %br, %br, %br, %br;'
+probeh fmah-m-bf16x2-b32-a                          ok  'fma.rn.bf16x2 %br, %br, %br, %br;'
+probeh fmah-m-bf16x2-b32-b                          ok  'fma.rn.bf16x2 %br, %br, %br, %br;'
+probeh fmah-m-bf16x2-b32-c                          ok  'fma.rn.bf16x2 %br, %br, %br, %br;'
+probeh fmah-m-bf16x2-u32-d                          err 'fma.rn.bf16x2 %r, %br, %br, %br;'
+probeh fmah-m-bf16x2-u32-a                          err 'fma.rn.bf16x2 %br, %r, %br, %br;'
+probeh fmah-m-bf16x2-u32-b                          err 'fma.rn.bf16x2 %br, %br, %r, %br;'
+probeh fmah-m-bf16x2-u32-c                          err 'fma.rn.bf16x2 %br, %br, %br, %r;'
+probeh fmah-m-bf16x2-f32-d                          err 'fma.rn.bf16x2 %f, %br, %br, %br;'
+probeh fmah-m-bf16x2-f32-a                          err 'fma.rn.bf16x2 %br, %f, %br, %br;'
+probeh fmah-m-bf16x2-f32-b                          err 'fma.rn.bf16x2 %br, %br, %f, %br;'
+probeh fmah-m-bf16x2-f32-c                          err 'fma.rn.bf16x2 %br, %br, %br, %f;'
+probeh fmah-m-bf16x2-f16x2-d                        err 'fma.rn.bf16x2 %hx, %br, %br, %br;'
+probeh fmah-m-bf16x2-f16x2-a                        err 'fma.rn.bf16x2 %br, %hx, %br, %br;'
+probeh fmah-m-bf16x2-f16x2-b                        err 'fma.rn.bf16x2 %br, %br, %hx, %br;'
+probeh fmah-m-bf16x2-f16x2-c                        err 'fma.rn.bf16x2 %br, %br, %br, %hx;'
+probeh fmah-m-bf16x2-b64-d                          err 'fma.rn.bf16x2 %bd, %br, %br, %br;'
+probeh fmah-m-bf16x2-b64-a                          err 'fma.rn.bf16x2 %br, %bd, %br, %br;'
+probeh fmah-m-bf16x2-b64-b                          err 'fma.rn.bf16x2 %br, %br, %bd, %br;'
+probeh fmah-m-bf16x2-b64-c                          err 'fma.rn.bf16x2 %br, %br, %br, %bd;'
+probeh fmah-m-bf16x2-vf16-d                         err 'fma.rn.bf16x2 %vfh.y, %br, %br, %br;'
+probeh fmah-m-bf16x2-vf16-a                         err 'fma.rn.bf16x2 %br, %vfh.y, %br, %br;'
+probeh fmah-m-bf16x2-vf16-b                         err 'fma.rn.bf16x2 %br, %br, %vfh.y, %br;'
+probeh fmah-m-bf16x2-vf16-c                         err 'fma.rn.bf16x2 %br, %br, %br, %vfh.y;'
+probeh fmah-m-bf16x2-vb16-d                         err 'fma.rn.bf16x2 %vh.y, %br, %br, %br;'
+probeh fmah-m-bf16x2-vb16-a                         err 'fma.rn.bf16x2 %br, %vh.y, %br, %br;'
+probeh fmah-m-bf16x2-vb16-b                         err 'fma.rn.bf16x2 %br, %br, %vh.y, %br;'
+probeh fmah-m-bf16x2-vb16-c                         err 'fma.rn.bf16x2 %br, %br, %br, %vh.y;'
+probeh fmah-m-bf16x2-vb32-d                         ok  'fma.rn.bf16x2 %vb.y, %br, %br, %br;'
+probeh fmah-m-bf16x2-vb32-a                         ok  'fma.rn.bf16x2 %br, %vb.y, %br, %br;'
+probeh fmah-m-bf16x2-vb32-b                         ok  'fma.rn.bf16x2 %br, %br, %vb.y, %br;'
+probeh fmah-m-bf16x2-vb32-c                         ok  'fma.rn.bf16x2 %br, %br, %br, %vb.y;'
+probeh fmah-m-bf16x2-vf16x2-d                       err 'fma.rn.bf16x2 %vhx.y, %br, %br, %br;'
+probeh fmah-m-bf16x2-vf16x2-a                       err 'fma.rn.bf16x2 %br, %vhx.y, %br, %br;'
+probeh fmah-m-bf16x2-vf16x2-b                       err 'fma.rn.bf16x2 %br, %br, %vhx.y, %br;'
+probeh fmah-m-bf16x2-vf16x2-c                       err 'fma.rn.bf16x2 %br, %br, %br, %vhx.y;'
+probeh fmah-m-bf16x2-vb64-d                         err 'fma.rn.bf16x2 %vd.y, %br, %br, %br;'
+probeh fmah-m-bf16x2-vb64-a                         err 'fma.rn.bf16x2 %br, %vd.y, %br, %br;'
+probeh fmah-m-bf16x2-vb64-b                         err 'fma.rn.bf16x2 %br, %br, %vd.y, %br;'
+probeh fmah-m-bf16x2-vb64-c                         err 'fma.rn.bf16x2 %br, %br, %br, %vd.y;'
+probeh fmah-m-bf16x2-vu32-d                         err 'fma.rn.bf16x2 %w.y, %br, %br, %br;'
+probeh fmah-m-bf16x2-vu32-a                         err 'fma.rn.bf16x2 %br, %w.y, %br, %br;'
+probeh fmah-m-bf16x2-vu32-b                         err 'fma.rn.bf16x2 %br, %br, %w.y, %br;'
+probeh fmah-m-bf16x2-vu32-c                         err 'fma.rn.bf16x2 %br, %br, %br, %w.y;'
+
 ## bra
 
 probe bra                          ok  'bra L; L:'
@@ -2487,7 +2854,7 @@ probe rcp-no-mode                        err 'rcp.f32 %f, %f;'
 probe rcp-no-mode-f64                    err 'rcp.f64 %fd, %fd;'
 probe rcp-no-mode-ftz                    err 'rcp.ftz.f32 %f, %f;'
 probe rcp-approx-f64                     err 'rcp.approx.f64 %fd, %fd;'
-# PART: an instruction of its own (9.7.3.14)
+# an instruction of its own, 9.7.3.14 (`RcpApproxFtzF64.lean`)
 probe rcp-approx-ftz-f64                 ok  'rcp.approx.ftz.f64 %fd, %fd;'
 probe rcp-approx-rounded                 err 'rcp.approx.rn.f32 %f, %f;'
 # STRICTER: the syntax of the spec has `.approx` once
@@ -2562,14 +2929,59 @@ probe rcp-f64-directed-function          err 'rcp.rm.f64 %fd, inc;'
 probe rcp-pred-modifier                  ok  'rcp.approx.pred.f32 %f, %f;'
 probe rcp-guard                          ok  '@%p rcp.approx.f32 %f, %f;'
 probe rcp-negated-guard                  ok  '@!%p rcp.rn.f32 %f, %f;'
-# PART: 9.7.3.14
+# 9.7.3.14
 probe rcp-approx-ftz-f64-bits            ok  'rcp.approx.ftz.f64 %bd, %bd;'
 probe rcp-approx-ftz-f64-integer         err 'rcp.approx.ftz.f64 %fd, %d;'
-# PART
 probe rcp-approx-ftz-f64-constant        ok  'rcp.approx.ftz.f64 %fd, 2.0;'
-# PART
 probe rcp-approx-ftz-f64-component       ok  'rcp.approx.ftz.f64 %vd.x, %fd;'
 probe rcp-cc                             err 'rcp.rn.cc.f32 %f, %f;'
+
+## rcp.approx.ftz.f64 (9.7.3.14); examples in Tests/Instructions/RcpApproxFtzF64.lean
+# The form of the syntax, and its operands, is in the section of `rcp` above (`rcp-approx-ftz-f64`,
+# `-bits`, `-integer`, `-constant`, `-component`).
+# STRICTER: the syntax of the section is `rcp.approx.ftz.f64`, in this order
+probe rcpf64-ftz-approx                  ok  'rcp.ftz.approx.f64 %fd, %fd;'
+# STRICTER
+probe rcpf64-type-first                  ok  'rcp.f64.approx.ftz %fd, %fd;'
+# STRICTER
+probe rcpf64-ftz-after-type              ok  'rcp.approx.f64.ftz %fd, %fd;'
+# STRICTER: the syntax has `.approx` once
+probe rcpf64-approx-twice                ok  'rcp.approx.approx.ftz.f64 %fd, %fd;'
+probe rcpf64-ftz-twice                   err 'rcp.approx.ftz.ftz.f64 %fd, %fd;'
+# STRICTER: `.pred` as a modifier, which the syntax does not have
+probe rcpf64-pred-modifier               ok  'rcp.approx.ftz.pred.f64 %fd, %fd;'
+probe rcpf64-sat                         err 'rcp.approx.ftz.sat.f64 %fd, %fd;'
+probe rcpf64-rounded                     err 'rcp.rn.approx.ftz.f64 %fd, %fd;'
+probe rcpf64-two-types                   err 'rcp.approx.ftz.f32.f64 %fd, %fd;'
+probe rcpf64-bits-type                   err 'rcp.approx.ftz.b64 %fd, %fd;'
+probe rcpf64-guard                       ok  '@%p rcp.approx.ftz.f64 %fd, %fd;'
+probe rcpf64-negated-guard               ok  '@!%p rcp.approx.ftz.f64 %fd, %fd;'
+probe rcpf64-bits-source                 ok  'rcp.approx.ftz.f64 %fd, %bd;'
+probe rcpf64-integer-destination         err 'rcp.approx.ftz.f64 %d, %fd;'
+probe rcpf64-single-source               err 'rcp.approx.ftz.f64 %fd, %f;'
+probe rcpf64-double-constant             ok  'rcp.approx.ftz.f64 %fd, 0d4000000000000000;'
+probe rcpf64-negative-constant           ok  'rcp.approx.ftz.f64 %fd, -2.5;'
+probe rcpf64-integer-constant            err 'rcp.approx.ftz.f64 %fd, 2;'
+probe rcpf64-hex-integer-constant        err 'rcp.approx.ftz.f64 %fd, 0x4000000000000000;'
+# STRICTER: a single-precision constant where a double is expected; such a constant keeps its 32-bit value (4.5.2)
+probe rcpf64-single-constant             ok  'rcp.approx.ftz.f64 %fd, 0f40000000;'
+probe rcpf64-component-source            ok  'rcp.approx.ftz.f64 %fd, %vd.y;'
+probe rcpf64-components                  ok  'rcp.approx.ftz.f64 %vd.y, %vd.x;'
+probe rcpf64-single-component            err 'rcp.approx.ftz.f64 %vf.x, %fd;'
+# DEVICE: D1. Under a guard that does not hold the device writes the first component into the second (`scripts/probes/rcp-approx-ftz-f64.py`).
+probe rcpf64-guard-component             ok  '@%p rcp.approx.ftz.f64 %vd.y, %fd;'
+# DEVICE: D1. The first component keeps its value on the device, and is refused with the others (`Sem.guardSafe`).
+probe rcpf64-guard-first-component       ok  '@!%p rcp.approx.ftz.f64 %vd.x, %fd;'
+probe rcpf64-guard-component-source      ok  '@%p rcp.approx.ftz.f64 %fd, %vd.x;'
+probe rcpf64-bucket                      err 'rcp.approx.ftz.f64 _, %fd;'
+# STRICTER: the name of a device function or of the kernel as the source (6.4.4)
+probe rcpf64-function                    ok  'rcp.approx.ftz.f64 %fd, inc;'
+# STRICTER
+probe rcpf64-kernel                      ok  'rcp.approx.ftz.f64 %fd, k;'
+probe rcpf64-special-register            err 'rcp.approx.ftz.f64 %fd, %clock64;'
+probe rcpf64-three-operands              err 'rcp.approx.ftz.f64 %fd, %fd, %fd;'
+probe rcpf64-one-operand                 err 'rcp.approx.ftz.f64 %fd;'
+probe rcpf64-variable                    err 'rcp.approx.ftz.f64 %fd, g;'
 
 ## neg: floating point (9.7.3.10); examples in Tests/Instructions/NegFloat.lean
 
@@ -3106,9 +3518,9 @@ probe testp-upper-case                     err 'testp.Finite.f32 %p, %f;'
 probe rsqrt-approx                       ok  'rsqrt.approx.f32 %f, %f;'
 probe rsqrt-approx-ftz                   ok  'rsqrt.approx.ftz.f32 %f, %f;'
 probe rsqrt-f64                          ok  'rsqrt.approx.f64 %fd, %fd;'
-# PART: `rsqrt.approx.ftz.f64` is section 9.7.3.17, an instruction of its own, not defined yet
+# an instruction of its own, 9.7.3.17 (`RsqrtApproxFtzF64.lean`)
 probe rsqrt-approx-ftz-f64               ok  'rsqrt.approx.ftz.f64 %fd, %fd;'
-# PART
+# 9.7.3.17
 probe rsqrt-approx-ftz-f64-component     ok  'rsqrt.approx.ftz.f64 %vd.x, %fd;'
 probe rsqrt-no-approx                    err 'rsqrt.f32 %f, %f;'
 probe rsqrt-no-approx-f64                err 'rsqrt.f64 %fd, %fd;'
@@ -3193,6 +3605,58 @@ probe rsqrt-f64-function                 ok  'rsqrt.approx.f64 %fd, inc;'
 probe rsqrt-kernel                       ok  'rsqrt.approx.f64 %fd, k;'
 probe rsqrt-guard                        ok  '@%p rsqrt.approx.f64 %fd, %fd;'
 probe rsqrt-negated-guard                ok  '@!%p rsqrt.approx.ftz.f32 %f, %f;'
+
+## rsqrt.approx.ftz.f64 (9.7.3.17); examples in Tests/Instructions/RsqrtApproxFtzF64.lean
+# The form of the syntax, and a component as destination, is in the section of `rsqrt` above
+# (`rsqrt-approx-ftz-f64`, `-component`).
+# STRICTER: the syntax of the section is `rsqrt.approx.ftz.f64`, in this order
+probe rsqrtf64-ftz-approx                ok  'rsqrt.ftz.approx.f64 %fd, %fd;'
+# STRICTER
+probe rsqrtf64-type-first                ok  'rsqrt.f64.approx.ftz %fd, %fd;'
+# STRICTER
+probe rsqrtf64-ftz-after-type            ok  'rsqrt.approx.f64.ftz %fd, %fd;'
+# STRICTER: the syntax has `.approx` once
+probe rsqrtf64-approx-twice              ok  'rsqrt.approx.approx.ftz.f64 %fd, %fd;'
+probe rsqrtf64-ftz-twice                 err 'rsqrt.approx.ftz.ftz.f64 %fd, %fd;'
+# STRICTER: `.pred` as a modifier, which the syntax does not have
+probe rsqrtf64-pred-modifier             ok  'rsqrt.approx.ftz.pred.f64 %fd, %fd;'
+probe rsqrtf64-ftz-only                  err 'rsqrt.ftz.f64 %fd, %fd;'
+probe rsqrtf64-sat                       err 'rsqrt.approx.ftz.sat.f64 %fd, %fd;'
+probe rsqrtf64-rounded                   err 'rsqrt.rn.approx.ftz.f64 %fd, %fd;'
+probe rsqrtf64-two-types                 err 'rsqrt.approx.ftz.f32.f64 %fd, %fd;'
+probe rsqrtf64-bits-type                 err 'rsqrt.approx.ftz.b64 %fd, %fd;'
+probe rsqrtf64-guard                     ok  '@%p rsqrt.approx.ftz.f64 %fd, %fd;'
+probe rsqrtf64-negated-guard             ok  '@!%p rsqrt.approx.ftz.f64 %fd, %fd;'
+probe rsqrtf64-bits                      ok  'rsqrt.approx.ftz.f64 %bd, %bd;'
+probe rsqrtf64-bits-source               ok  'rsqrt.approx.ftz.f64 %fd, %bd;'
+probe rsqrtf64-integer-source            err 'rsqrt.approx.ftz.f64 %fd, %d;'
+probe rsqrtf64-integer-destination       err 'rsqrt.approx.ftz.f64 %d, %fd;'
+probe rsqrtf64-single-source             err 'rsqrt.approx.ftz.f64 %fd, %f;'
+probe rsqrtf64-constant                  ok  'rsqrt.approx.ftz.f64 %fd, 2.0;'
+probe rsqrtf64-double-constant           ok  'rsqrt.approx.ftz.f64 %fd, 0d4000000000000000;'
+probe rsqrtf64-negative-constant         ok  'rsqrt.approx.ftz.f64 %fd, -2.5;'
+probe rsqrtf64-integer-constant          err 'rsqrt.approx.ftz.f64 %fd, 2;'
+probe rsqrtf64-hex-integer-constant      err 'rsqrt.approx.ftz.f64 %fd, 0x4000000000000000;'
+# STRICTER: a single-precision constant where a double is expected; such a constant keeps its 32-bit value (4.5.2)
+probe rsqrtf64-single-constant           ok  'rsqrt.approx.ftz.f64 %fd, 0f40000000;'
+probe rsqrtf64-component-source          ok  'rsqrt.approx.ftz.f64 %fd, %vd.y;'
+probe rsqrtf64-components                ok  'rsqrt.approx.ftz.f64 %vd.y, %vd.x;'
+probe rsqrtf64-single-component          err 'rsqrt.approx.ftz.f64 %vf.x, %fd;'
+# DEVICE: D1. Under a guard that does not hold the device writes the first component into the second (`scripts/probes/rsqrt-approx-ftz-f64.py`).
+probe rsqrtf64-guard-component           ok  '@%p rsqrt.approx.ftz.f64 %vd.y, %fd;'
+# DEVICE: D1. The first component keeps its value on the device, and is refused with the others (`Sem.guardSafe`).
+probe rsqrtf64-guard-first-component     ok  '@!%p rsqrt.approx.ftz.f64 %vd.x, %fd;'
+probe rsqrtf64-guard-component-source    ok  '@%p rsqrt.approx.ftz.f64 %fd, %vd.x;'
+probe rsqrtf64-vector                    err 'rsqrt.approx.ftz.f64 %fd, %vd;'
+probe rsqrtf64-bucket                    err 'rsqrt.approx.ftz.f64 _, %fd;'
+# STRICTER: the name of a device function or of the kernel as the source (6.4.4)
+probe rsqrtf64-function                  ok  'rsqrt.approx.ftz.f64 %fd, inc;'
+# STRICTER
+probe rsqrtf64-kernel                    ok  'rsqrt.approx.ftz.f64 %fd, k;'
+probe rsqrtf64-special-register          err 'rsqrt.approx.ftz.f64 %fd, %clock64;'
+probe rsqrtf64-three-operands            err 'rsqrt.approx.ftz.f64 %fd, %fd, %fd;'
+probe rsqrtf64-one-operand               err 'rsqrt.approx.ftz.f64 %fd;'
+probe rsqrtf64-variable                  err 'rsqrt.approx.ftz.f64 %fd, g;'
 
 ## sin (9.7.3.18); examples in Tests/Instructions/Sin.lean
 
@@ -5460,6 +5924,86 @@ probe atom-address-u16                         ok  'atom.global.add.u32 %r, [%h]
 probe atom-address-bits                        ok  'atom.global.add.u32 %r, [%bd], %r2;'
 probe atom-address-float                       err 'atom.global.add.u32 %r, [%fd], %r2;'
 probe atom-address-negative-offset             ok  'atom.global.add.u32 %r, [%d+-4], %r2;'
+
+## isspacep (9.7.10.22); examples in Tests/Instructions/Isspacep.lean
+
+probe isspacep-const                           ok  'isspacep.const %p, %d;'
+probe isspacep-global                          ok  'isspacep.global %p, %d;'
+probe isspacep-local                           ok  'isspacep.local %p, %d;'
+probe isspacep-shared                          ok  'isspacep.shared %p, %d;'
+probe isspacep-shared-cta                      ok  'isspacep.shared::cta %p, %d;'
+probe isspacep-shared-cluster                  ok  'isspacep.shared::cluster %p, %d;'
+probe isspacep-param                           ok  'isspacep.param %p, %d;'
+probe isspacep-param-entry                     ok  'isspacep.param::entry %p, %d;'
+probe isspacep-bits-register                   ok  'isspacep.shared %p, %bd;'
+probe isspacep-component                       ok  'isspacep.global %p, %vd.y;'
+# a `.u32` source: "the source address operand must be of type .u32 or .u64"; zero-extended
+probe isspacep-u32-local                       ok  'isspacep.local %p, %r;'
+probe isspacep-u32-shared                      ok  'isspacep.shared %p, %r;'
+probe isspacep-u32-shared-cta                  ok  'isspacep.shared::cta %p, %r;'
+probe isspacep-u32-shared-cluster              ok  'isspacep.shared::cluster %p, %r;'
+probe isspacep-b32                             ok  'isspacep.shared %p, %br;'
+probe isspacep-s32                             ok  'isspacep.local %p, %s;'
+# DEVICE: D33. A `.u32` source with `.const`, `.global` and `.param`: the device compares
+# the 32 bits with the low 32 bits of the window of `.const` and `.param`
+probe isspacep-u32-const                       ok  'isspacep.const %p, %r;'
+# DEVICE: D33
+probe isspacep-u32-global                      ok  'isspacep.global %p, %r;'
+# DEVICE: D33
+probe isspacep-u32-param                       ok  'isspacep.param %p, %r;'
+# DEVICE: D33
+probe isspacep-u32-param-entry                 ok  'isspacep.param::entry %p, %br;'
+probe isspacep-guard                           ok  '@%p2 isspacep.global %p, %d;'
+probe isspacep-guard-negated                   ok  '@!%p2 isspacep.shared::cluster %p, %d;'
+probe isspacep-guard-self                      ok  '@%p isspacep.param %p, %d;'
+probe isspacep-u16                             err 'isspacep.global %p, %h;'
+probe isspacep-u8                              err 'isspacep.local %p, %b;'
+probe isspacep-b128                            err 'isspacep.global %p, %q;'
+probe isspacep-float-register                  err 'isspacep.global %p, %fd;'
+probe isspacep-f32-register                    err 'isspacep.shared %p, %f;'
+probe isspacep-predicate-source                err 'isspacep.global %p, %p2;'
+probe isspacep-negated-source                  err 'isspacep.global %p, !%p2;'
+probe isspacep-vector                          err 'isspacep.global %p, %vd;'
+probe isspacep-special-register                err 'isspacep.global %p, %clock64;'
+probe isspacep-variable                        err 'isspacep.global %p, g;'
+probe isspacep-shared-variable                 err 'isspacep.shared %p, s;'
+probe isspacep-param-variable                  err 'isspacep.param %p, pbuf;'
+probe isspacep-function                        err 'isspacep.global %p, inc;'
+probe isspacep-kernel                          err 'isspacep.global %p, k;'
+probe isspacep-address-operand                 err 'isspacep.global %p, [%d];'
+# an integer constant (4.5, 6.1), read as a generic address of 64 bits
+probe isspacep-constant                        ok  'isspacep.global %p, 4096;'
+probe isspacep-constant-negative               ok  'isspacep.const %p, -1;'
+probe isspacep-float-constant                  err 'isspacep.global %p, 0f3f800000;'
+# STRICTER: a register with an offset is an address expression, for which the section has
+# no production (such expressions are operands of the memory instructions, mov and cvta)
+probe isspacep-register-offset                 ok  'isspacep.global %p, %d+4;'
+# STRICTER: the same with a name and an offset (a name alone ptxas rejects)
+probe isspacep-variable-offset                 ok  'isspacep.global %p, g+4;'
+# STRICTER: the same with `.const`
+probe isspacep-const-variable-offset           ok  'isspacep.const %p, c+4;'
+probe isspacep-array-element                   err 'isspacep.shared %p, s[2];'
+probe isspacep-destination-u64                 err 'isspacep.global %d, %d;'
+probe isspacep-destination-u32                 err 'isspacep.global %r, %d;'
+probe isspacep-destination-component           err 'isspacep.global %vd.x, %d;'
+probe isspacep-destination-bucket              err 'isspacep.global %_, %d;'
+probe isspacep-destination-negated             err 'isspacep.global !%p2, %d;'
+probe isspacep-destination-pair                err 'isspacep.global %p|%p2, %d;'
+probe isspacep-three-operands                  err 'isspacep.global %p, %d, %d;'
+probe isspacep-one-operand                     err 'isspacep.global %p;'
+probe isspacep-no-space                        err 'isspacep %p, %d;'
+probe isspacep-two-spaces                      err 'isspacep.global.shared %p, %d;'
+probe isspacep-space-twice                     err 'isspacep.global.global %p, %d;'
+probe isspacep-type                            err 'isspacep.global.u64 %p, %d;'
+probe isspacep-type-first                      err 'isspacep.u64.global %p, %d;'
+probe isspacep-param-func                      err 'isspacep.param::func %p, %d;'
+probe isspacep-global-cta                      err 'isspacep.global::cta %p, %d;'
+probe isspacep-shared-cta-cluster              err 'isspacep.shared::cta::cluster %p, %d;'
+probe isspacep-generic                         err 'isspacep.generic %p, %d;'
+probe isspacep-to                              err 'isspacep.to.global %p, %d;'
+probe isspacep-ftz                             err 'isspacep.global.ftz %p, %d;'
+TARGET=sm_80 probe isspacep-shared-cluster-sm80 err 'isspacep.shared::cluster %p, %d;'
+TARGET=sm_80 probe isspacep-param-sm80         ok  'isspacep.param %p, %d;'
 
 ## cvta (9.7.10.23); examples in Tests/Instructions/Cvta.lean
 
@@ -8033,6 +8577,103 @@ probe mul24-guard-component                  ok  '@%p mul24.lo.u32 %w.y, %r, %r2
 probe mul24-guard-first-component            ok  '@!%p mul24.hi.s32 %w.x, %s, %s;'   # DEVICE: D1
 probe mul24-guard-not-ptx                    err '@%p mul24.lo.u32 %w.y, %f, %r;'
 
+## mad24 (9.7.1.7); examples in Tests/Instructions/Mad24.lean
+# Modes and types
+probe mad24-hi-u32                             ok  'mad24.hi.u32 %r, %r, %r, %r;'
+probe mad24-hi-s32                             ok  'mad24.hi.s32 %s, %s, %s, %s;'
+probe mad24-lo-u32                             ok  'mad24.lo.u32 %r, %r, %r, %r;'
+# the example of the section, `mad24.lo.s32 d,a,b,c;`
+probe mad24-lo-s32                             ok  'mad24.lo.s32 %s, %s, %s, %s;'
+probe mad24-hi-sat-s32                         ok  'mad24.hi.sat.s32 %s, %s, %s, %s;'
+# `.sat` "applies only to .s32 type in .hi mode"; ptxas: "Illegal modifier '.sat' for instruction 'mad24.lo'"
+probe mad24-lo-sat-s32                         err 'mad24.lo.sat.s32 %s, %s, %s, %s;'
+# ptxas: "Modifier '.sat' does not apply to '.u32' type"
+probe mad24-hi-sat-u32                         err 'mad24.hi.sat.u32 %r, %r, %r, %r;'
+probe mad24-lo-sat-u32                         err 'mad24.lo.sat.u32 %r, %r, %r, %r;'
+probe mad24-sat-after-type                     ok  'mad24.hi.s32.sat %s, %s, %s, %s;'   # STRICTER: the syntax has `.sat` between `.hi` and `.s32` only
+probe mad24-sat-twice                          ok  'mad24.hi.sat.sat.s32 %s, %s, %s, %s;'   # STRICTER
+probe mad24-sat-before-and-after               ok  'mad24.hi.sat.s32.sat %s, %s, %s, %s;'   # STRICTER
+# ptxas: "Not a name of any known instruction: 'mad24'"
+probe mad24-sat-first                          err 'mad24.sat.hi.s32 %s, %s, %s, %s;'
+probe mad24-sat-no-mode                        err 'mad24.sat.s32 %s, %s, %s, %s;'
+# `.type = { .u32, .s32 }`; ptxas: "Unexpected instruction types specified for 'mad24.lo'"
+probe mad24-u64                                err 'mad24.lo.u64 %d, %d, %d, %d;'
+probe mad24-s64                                err 'mad24.lo.s64 %d, %d, %d, %d;'
+probe mad24-b32                                err 'mad24.lo.b32 %br, %br, %br, %br;'
+probe mad24-u16                                err 'mad24.lo.u16 %h, %h, %h, %h;'
+probe mad24-f32                                err 'mad24.lo.f32 %f, %f, %f, %f;'
+# `.mode = { .hi, .lo }`; ptxas: "Unknown modifier '.wide'"
+probe mad24-wide                               err 'mad24.wide.u32 %d, %r, %r, %d;'
+probe mad24-wide-32                            err 'mad24.wide.u32 %r, %r, %r, %r;'
+# the mode is required; ptxas: "Not a name of any known instruction: 'mad24'"
+probe mad24-no-mode                            err 'mad24.u32 %r, %r, %r, %r;'
+probe mad24-no-type                            err 'mad24.lo %r, %r, %r, %r;'
+probe mad24-no-modifier                        err 'mad24 %r, %r, %r, %r;'
+# the mode comes before the type
+probe mad24-type-first                         err 'mad24.u32.lo %r, %r, %r, %r;'
+probe mad24-two-modes                          err 'mad24.lo.hi.u32 %r, %r, %r, %r;'
+probe mad24-type-twice                         err 'mad24.lo.u32.u32 %r, %r, %r, %r;'
+probe mad24-cc                                 err 'mad24.lo.cc.u32 %r, %r, %r, %r;'
+probe mad24-rounded                            err 'mad24.lo.rn.u32 %r, %r, %r, %r;'
+probe mad24-ftz                                err 'mad24.lo.ftz.u32 %r, %r, %r, %r;'
+# Operands
+probe mad24-bits-registers                     ok  'mad24.lo.u32 %br, %br, %r, %br;'
+probe mad24-signed-unsigned                    ok  'mad24.hi.s32 %r, %br, %s, %r;'
+# ptxas: "Arguments mismatch for instruction 'mad24.lo'"
+probe mad24-wide-addend                        err 'mad24.lo.u32 %r, %r, %r, %d;'
+probe mad24-wide-destination                   err 'mad24.lo.u32 %d, %r, %r, %r;'
+probe mad24-wide-source                        err 'mad24.hi.s32 %s, %d, %s, %s;'
+probe mad24-narrow-addend                      err 'mad24.lo.u32 %r, %r, %r, %h;'
+probe mad24-narrow-source                      err 'mad24.lo.u32 %r, %r, %h, %r;'
+probe mad24-float-addend                       err 'mad24.lo.u32 %r, %r, %r, %f;'
+probe mad24-float-destination                  err 'mad24.lo.u32 %f, %r, %r, %r;'
+probe mad24-float-constant                     err 'mad24.lo.u32 %r, %r, %r, 1.5;'
+probe mad24-single-constant                    err 'mad24.lo.u32 %r, %r, %r, 0f3F800000;'
+probe mad24-predicate-addend                   err 'mad24.lo.u32 %r, %r, %r, %p;'
+probe mad24-not-predicate                      err 'mad24.lo.u32 %r, %r, %r, !%p;'
+probe mad24-half-pair-addend                   ok  'mad24.lo.u32 %r, %r, %r, %hx;'   # STRICTER: 5.2.1 does not make `.f16x2` compatible with an integer type
+probe mad24-half-pair-source                   ok  'mad24.lo.u32 %r, %hx, %r, %r;'   # STRICTER
+probe mad24-half-pair-destination              ok  'mad24.lo.u32 %hx, %r, %r, %r;'   # STRICTER
+probe mad24-constants                          ok  'mad24.lo.u32 %r, 3, 5, 7;'
+probe mad24-negative-constants                 ok  'mad24.hi.s32 %s, -7, %s, -1;'
+# `c` is a 32-bit value, a constant cut to its low 32 bits: 5
+probe mad24-addend-beyond-32                   ok  'mad24.lo.u32 %r, %r, %r, 4294967301;'
+probe mad24-negative-addend-u32                ok  'mad24.lo.u32 %r, %r, %r, -1;'
+probe mad24-sat-addend-min                     ok  'mad24.hi.sat.s32 %s, %s, %s, -2147483648;'
+probe mad24-sat-addend-2-31                    ok  'mad24.hi.sat.s32 %s, %s, %s, 2147483648;'
+probe mad24-constant-beyond-24                 ok  'mad24.hi.u32 %r, 16777216, %r, %r;'   # PART: not a 24-bit value of the type
+probe mad24-constant-b-beyond-24               ok  'mad24.lo.u32 %r, %r, 16777216, %r;'   # PART: not a 24-bit value of the type
+probe mad24-negative-constant-u32              ok  'mad24.lo.u32 %r, -1, %r, %r;'   # PART: not a 24-bit value of the type
+probe mad24-constant-s32-bit23                 ok  'mad24.hi.sat.s32 %s, %s, 8388608, %s;'   # PART: not a 24-bit value of the type
+probe mad24-constant-s32-min                   ok  'mad24.hi.sat.s32 %s, -8388608, %s, %s;'
+probe mad24-constant-beyond-not-ptx            err 'mad24.lo.u32 %r, 16777216, %r, %f;'
+probe mad24-warp-size                          ok  'mad24.lo.u32 %r, %r, WARP_SZ, WARP_SZ;'
+probe mad24-component-source                   ok  'mad24.lo.u32 %r, %v.x, %w.y, %v.w;'
+probe mad24-component-destination              ok  'mad24.hi.u32 %v.z, %r, %r2, %r;'
+probe mad24-component-destination-wide         err 'mad24.lo.u32 %vd.x, %r, %r, %r;'
+probe mad24-sat-component                      ok  'mad24.hi.sat.s32 %vb.y, %s, %s, %s;'   # DEVICE: D2
+# ptxas: "Result discard mode is not allowed for instruction 'mad24.lo'"
+probe mad24-bucket                             err 'mad24.lo.u32 _, %r, %r, %r;'
+probe mad24-special-register                   err 'mad24.lo.u32 %r, %r, %r, %laneid;'
+probe mad24-three-operands                     err 'mad24.lo.u32 %r, %r, %r;'
+probe mad24-five-operands                      err 'mad24.lo.u32 %r, %r, %r, %r, %r;'
+probe mad24-vector-register                    err 'mad24.lo.u32 %r, %r, %r, %w;'
+probe mad24-address-operand                    err 'mad24.lo.u32 %r, %r, %r, [%r];'
+probe mad24-variable                           err 'mad24.lo.u32 %r, %r, %r, g;'
+probe mad24-variable-offset                    ok  'mad24.lo.u32 %r, %r, %r, g+4;'   # STRICTER
+probe mad24-function                           ok  'mad24.lo.u32 %r, %r, %r, inc;'   # STRICTER
+probe mad24-kernel                             ok  'mad24.lo.u32 %r, k, %r, %r;'   # STRICTER
+# Guards, and writes to a component of a vector register
+probe mad24-guard                              ok  '@%p mad24.lo.u32 %r, %r, %r, 3;'
+probe mad24-guard-negated                      ok  '@!%p mad24.hi.s32 %s, %s, %s, %s;'
+probe mad24-guard-sat                          ok  '@%p mad24.hi.sat.s32 %s, %s, %s, %s;'
+probe mad24-guard-component-source             ok  '@%p mad24.hi.u32 %r, %v.y, %r, %v.x;'
+probe mad24-guard-component                    ok  '@%p mad24.lo.u32 %w.y, %r, %r2, %r;'   # DEVICE: D1
+probe mad24-guard-first-component              ok  '@!%p mad24.hi.s32 %w.x, %s, %s, %s;'   # DEVICE: D1
+probe mad24-guard-sat-component                ok  '@%p mad24.hi.sat.s32 %vb.y, %s, %s, %s;'   # DEVICE: D1 and D2
+# the operands are checked before the guard
+probe mad24-guard-not-ptx                      err '@%p mad24.lo.u32 %w.y, %r, %r, %f;'
+
 ## div: integer (9.7.1.9); examples in Tests/Instructions/DivInt.lean
 
 probe divint-u16                           ok  'div.u16 %h, %h, %h;'
@@ -9260,17 +9901,14 @@ probe minint-guard-64-component            ok  '@%p min.u64 %vd.y, %d, %d;'
 probe minint-guard-not-ptx                 err '@%p min.u32 %v.y, %f, %r;'
 probe minint-guard-relu-not-ptx            err '@%p min.relu.u32 %v.y, %r, %r;'
 # the other instructions with the opcode: floating point (9.7.3.11), half precision
-# (9.7.4.7). Floating-point `min` is defined (`MinFloat.lean`); half precision: PART, no
-# file defines it yet
+# (9.7.4.7), each defined in a file of its own (`MinFloat.lean`, `MinHalf.lean`)
 probe minint-f32                           ok  'min.f32 %f, %f, %f;'
 probe minint-f64                           ok  'min.f64 %fd, %fd, %fd;'
 probe minint-nan-f32                       ok  'min.NaN.f32 %f, %f, %f;'
-# PART
 probe minint-f16                           ok  'min.f16 %fh, %fh, %fh;'
-# PART
 probe minint-bf16x2                        ok  'min.bf16x2 %br, %br, %br;'
 probe minint-relu-f32                      err 'min.relu.f32 %f, %f, %f;'
-# COARSE: not PTX, and not seen as that until a file defines half-precision `min`
+# not PTX, for the decoder of half-precision `min`
 probe minint-relu-f16x2                    err 'min.relu.f16x2 %hx, %hx, %hx;'
 
 ## max: integer (9.7.1.14); examples in Tests/Instructions/MaxInt.lean
@@ -9436,17 +10074,15 @@ probe maxint-guard-relu-not-ptx            err '@%p max.relu.u32 %v.y, %r, %r;'
 # STRICTER: `.relu` after the type is refused under a guard too
 probe maxint-guard-relu-after               ok  '@%p max.s32.relu %s, %s, %s;'
 # the other instructions with the opcode: floating point (9.7.3.12), half precision
-# (9.7.4.8). Floating-point `max` is defined (`MaxFloat.lean`); half precision: PART, no
-# file defines it yet
+# (9.7.4.8). Floating-point `max` is defined (`MaxFloat.lean`), and half-precision `max`
+# (`MaxHalf.lean`)
 probe maxint-f32                           ok  'max.f32 %f, %f, %f;'
 probe maxint-f64                           ok  'max.f64 %fd, %fd, %fd;'
 probe maxint-nan-f32                       ok  'max.NaN.f32 %f, %f, %f;'
-# PART
 probe maxint-f16                           ok  'max.f16 %fh, %fh, %fh;'
-# PART
 probe maxint-bf16x2                        ok  'max.bf16x2 %br, %br, %br;'
 probe maxint-relu-f32                      err 'max.relu.f32 %f, %f, %f;'
-# COARSE: not PTX, and not seen as that until a file defines half-precision `max`
+# not PTX, for the decoder of half-precision `max`
 probe maxint-relu-f16x2                    err 'max.relu.f16x2 %hx, %hx, %hx;'
 
 ## min, floating point (9.7.3.11); examples in Tests/Instructions/MinFloat.lean
@@ -9554,6 +10190,266 @@ probe minf-function                        ok  'min.f32 %f, %f, inc;'
 # STRICTER: the same with the kernel and `.f64`
 probe minf-kernel                          ok  'min.f64 %fd, k, %fd;'
 
+## min: half precision (9.7.4.7); examples in Tests/Instructions/MinHalf.lean
+
+# the 24 forms of the section; its examples are `min.ftz.f16 h0,h1,h2;`, `min.f16x2 b0,b1,b2;`, `min.NaN.f16x2 b0,b1,b2;`, `min.bf16 h0, h1, h2;`, `min.NaN.bf16x2 b0, b1, b2;`, `min.xorsign.abs.bf16 Rd, Ra, Rb;`
+probeh minh-f16                             ok  'min.f16 %fh, %fh, %fh;'
+probeh minh-xorsign-abs-f16                 ok  'min.xorsign.abs.f16 %fh, %fh, %fh;'
+probeh minh-nan-f16                         ok  'min.NaN.f16 %fh, %fh, %fh;'
+probeh minh-nan-xorsign-abs-f16             ok  'min.NaN.xorsign.abs.f16 %fh, %fh, %fh;'
+probeh minh-ftz-f16                         ok  'min.ftz.f16 %fh, %fh, %fh;'
+probeh minh-ftz-xorsign-abs-f16             ok  'min.ftz.xorsign.abs.f16 %fh, %fh, %fh;'
+probeh minh-ftz-nan-f16                     ok  'min.ftz.NaN.f16 %fh, %fh, %fh;'
+probeh minh-ftz-nan-xorsign-abs-f16         ok  'min.ftz.NaN.xorsign.abs.f16 %fh, %fh, %fh;'
+probeh minh-f16x2                           ok  'min.f16x2 %br, %br, %br;'
+probeh minh-xorsign-abs-f16x2               ok  'min.xorsign.abs.f16x2 %br, %br, %br;'
+probeh minh-nan-f16x2                       ok  'min.NaN.f16x2 %br, %br, %br;'
+probeh minh-nan-xorsign-abs-f16x2           ok  'min.NaN.xorsign.abs.f16x2 %br, %br, %br;'
+probeh minh-ftz-f16x2                       ok  'min.ftz.f16x2 %br, %br, %br;'
+probeh minh-ftz-xorsign-abs-f16x2           ok  'min.ftz.xorsign.abs.f16x2 %br, %br, %br;'
+probeh minh-ftz-nan-f16x2                   ok  'min.ftz.NaN.f16x2 %br, %br, %br;'
+probeh minh-ftz-nan-xorsign-abs-f16x2       ok  'min.ftz.NaN.xorsign.abs.f16x2 %br, %br, %br;'
+probeh minh-bf16                            ok  'min.bf16 %bh, %bh, %bh;'
+probeh minh-xorsign-abs-bf16                ok  'min.xorsign.abs.bf16 %bh, %bh, %bh;'
+probeh minh-nan-bf16                        ok  'min.NaN.bf16 %bh, %bh, %bh;'
+probeh minh-nan-xorsign-abs-bf16            ok  'min.NaN.xorsign.abs.bf16 %bh, %bh, %bh;'
+probeh minh-bf16x2                          ok  'min.bf16x2 %br, %br, %br;'
+probeh minh-xorsign-abs-bf16x2              ok  'min.xorsign.abs.bf16x2 %br, %br, %br;'
+probeh minh-nan-bf16x2                      ok  'min.NaN.bf16x2 %br, %br, %br;'
+probeh minh-nan-xorsign-abs-bf16x2          ok  'min.NaN.xorsign.abs.bf16x2 %br, %br, %br;'
+# "For .f16x2 instruction type, operands d and a have .f16x2 or .b32 type"; read for b as well, which `ptxas` does
+probeh minh-f16x2-register                  ok  'min.NaN.f16x2 %hx, %hx, %hx;'
+# `ptxas`: "Arguments mismatch for instruction 'min'"; the syntax has no `.ftz` with `.bf16`
+probeh minh-ftz-bf16                        err 'min.ftz.bf16 %bh, %bh, %bh;'
+probeh minh-ftz-bf16x2                      err 'min.ftz.bf16x2 %br, %br, %br;'
+# `ptxas`: "Modifier '.xorsign' requires modifier '.abs'"
+probeh minh-xorsign-alone                   err 'min.xorsign.f16 %fh, %fh, %fh;'
+# `ptxas`: "Modifier '.abs' requires modifier '.xorsign'"
+probeh minh-abs-alone                       err 'min.abs.bf16 %bh, %bh, %bh;'
+# `ptxas`: "Duplicate .ftz modifier"
+probeh minh-ftz-twice                       err 'min.ftz.ftz.f16 %fh, %fh, %fh;'
+# `ptxas`: "Multiple .xorsign modifiers specified"
+probeh minh-xorsign-twice                   err 'min.xorsign.xorsign.abs.f16x2 %br, %br, %br;'
+probeh minh-abs-twice                       err 'min.xorsign.abs.abs.bf16 %bh, %bh, %bh;'
+# STRICTER: the syntax has {.NaN}, once
+probeh minh-nan-twice                       ok  'min.NaN.NaN.f16 %fh, %fh, %fh;'
+# STRICTER: the order of the syntax, {.ftz}{.NaN}{.xorsign.abs}.type
+probeh minh-nan-before-ftz                  ok  'min.NaN.ftz.f16 %fh, %fh, %fh;'
+# STRICTER
+probeh minh-abs-before-xorsign              ok  'min.abs.xorsign.f16 %fh, %fh, %fh;'
+# STRICTER
+probeh minh-xorsign-abs-before-nan          ok  'min.xorsign.abs.NaN.bf16x2 %br, %br, %br;'
+# STRICTER
+probeh minh-nan-between                     ok  'min.xorsign.NaN.abs.f16 %fh, %fh, %fh;'
+# STRICTER
+probeh minh-ftz-after-type                  ok  'min.f16.ftz %fh, %fh, %fh;'
+# STRICTER
+probeh minh-nan-after-type                  ok  'min.f16x2.NaN %br, %br, %br;'
+# STRICTER
+probeh minh-xorsign-abs-after-type          ok  'min.bf16.xorsign.abs %bh, %bh, %bh;'
+# `ptxas`: "Illegal rounding modifier for instruction 'min'"
+probeh minh-rounded                         err 'min.rn.f16 %fh, %fh, %fh;'
+# `ptxas`: "Illegal modifier '.sat' for instruction 'min'"
+probeh minh-sat                             err 'min.sat.f16 %fh, %fh, %fh;'
+probeh minh-cc                              err 'min.cc.f16 %fh, %fh, %fh;'
+# `ptxas`: "Unexpected instruction types specified for 'min'"
+probeh minh-relu                            err 'min.relu.f16 %fh, %fh, %fh;'
+probeh minh-relu-bf16x2                     err 'min.relu.bf16x2 %br, %br, %br;'
+# STRICTER: the syntax has no modifier but .ftz, .NaN, .xorsign and .abs
+probeh minh-pred-modifier                   ok  'min.pred.f16 %fh, %fh, %fh;'
+# STRICTER
+probeh minh-pred-after                      ok  'min.f16.pred %fh, %fh, %fh;'
+# `ptxas`: "Unexpected instruction types specified for 'min'"
+probeh minh-type-twice                      err 'min.f16.f16 %fh, %fh, %fh;'
+probeh minh-two-types                       err 'min.f16.bf16 %fh, %fh, %fh;'
+# STRICTER: the name of the kernel as a source; the operands of 9.7.4.7 are registers (6.4.4)
+probeh minh-kernel                          ok  'min.f16 %fh, %fh, k;'
+# STRICTER: the name of a device function as a source
+probeh minh-function                        ok  'min.bf16 %bh, inc, %bh;'
+# `ptxas` takes no constant for any of the four types: "Arguments mismatch for instruction 'min'"
+probeh minh-f16-hex-constant                err 'min.f16 %fh, %fh, 0x3c00;'
+probeh minh-f16-single-constant             err 'min.f16 %fh, %fh, 0f3f800000;'
+probeh minh-f16-decimal-constant            err 'min.f16 %fh, %fh, 1.0;'
+probeh minh-f16x2-hex-constant              err 'min.f16x2 %br, %br, 0x3c003c00;'
+probeh minh-f16x2-single-constant           err 'min.f16x2 %br, %br, 0f3f800000;'
+probeh minh-f16x2-decimal-constant          err 'min.f16x2 %br, %br, 1.0;'
+probeh minh-bf16-hex-constant               err 'min.bf16 %bh, %bh, 0x3f80;'
+probeh minh-bf16-single-constant            err 'min.bf16 %bh, %bh, 0f3f800000;'
+probeh minh-bf16-decimal-constant           err 'min.bf16 %bh, %bh, 1.0;'
+probeh minh-bf16x2-hex-constant             err 'min.bf16x2 %br, %br, 0x3f803f80;'
+probeh minh-bf16x2-single-constant          err 'min.bf16x2 %br, %br, 0f3f800000;'
+probeh minh-bf16x2-decimal-constant         err 'min.bf16x2 %br, %br, 1.0;'
+probeh minh-constant-first-source           err 'min.f16 %fh, 0x3c00, %fh;'
+# `ptxas`: "Result discard mode is not allowed for instruction 'min'"
+probeh minh-bucket                          err 'min.f16 _, %fh, %fh;'
+# special registers are read by `mov` or `cvt` (chapter 10)
+probeh minh-special-register                err 'min.f16x2 %br, %br, %laneid;'
+probeh minh-two-operands                    err 'min.f16 %fh, %fh;'
+# three sources are of single-precision `min` (9.7.3.11) only
+probeh minh-four-operands                   err 'min.f16 %fh, %fh, %fh, %fh;'
+probeh minh-pred-not                        err 'min.f16 %fh, %fh, !%p;'
+probeh minh-same-register                   ok  'min.ftz.NaN.f16 %fh, %fh, %fh;'
+probeh minh-component-a                     ok  'min.xorsign.abs.f16 %fh, %vh.y, %fh;'
+probeh minh-component-b                     ok  'min.NaN.f16x2 %br, %br, %vb.y;'
+probeh minh-component-destination           ok  'min.ftz.f16x2 %vb.y, %br, %br;'
+probeh minh-bf16-components                 ok  'min.bf16 %vh.x, %vh.y, %vh.x;'
+probeh minh-guard                           ok  '@%p min.ftz.NaN.f16 %fh, %fh, %fh;'
+probeh minh-guard-negated                   ok  '@!%p min.xorsign.abs.bf16x2 %br, %br, %br;'
+probeh minh-guard-component-source          ok  '@%p min.bf16x2 %br, %br, %vb.y;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/min-half.py`)
+probeh minh-guard-component                 ok  '@%p min.f16 %vh.y, %fh, %fh;'
+# DEVICE: D1. The first component keeps its value on the device, and is refused with the others
+probeh minh-guard-first-component           ok  '@!%p min.NaN.f16x2 %vb.x, %br, %br;'
+# DEVICE: D1
+probeh minh-guard-bf16-component            ok  '@%p min.xorsign.abs.bf16 %vh.y, %bh, %bh;'
+# the modifiers and the operands are checked before the guard
+probeh minh-guard-not-ptx                   err '@%p min.ftz.bf16 %vh.y, %bh, %bh;'
+# the matrix: a register declared `.f16`, `.b16`, `.u16`, `.b32`, `.f16x2`, `.b64`, and a component of a `.v2` register of `.f16`, `.b16`, `.b32`, `.f16x2`, `.b64`, `.u32`, against the four types, as the destination, as `a` and as `b`; the section lists `.f16`/`.b16` for `.f16`, `.f16x2`/`.b32` for `.f16x2`, `.b16` for `.bf16`, `.b32` for `.bf16x2`
+probeh minh-m-f16-f16-dst                   ok  'min.f16 %fh, %fh, %fh;'
+probeh minh-m-f16-f16-a                     ok  'min.f16 %fh, %fh, %fh;'
+probeh minh-m-f16-f16-b                     ok  'min.f16 %fh, %fh, %fh;'
+probeh minh-m-f16-b16-dst                   ok  'min.f16 %bh, %fh, %fh;'
+probeh minh-m-f16-b16-a                     ok  'min.f16 %fh, %bh, %fh;'
+probeh minh-m-f16-b16-b                     ok  'min.f16 %fh, %fh, %bh;'
+probeh minh-m-f16-u16-dst                   err 'min.f16 %h, %fh, %fh;'
+probeh minh-m-f16-u16-a                     err 'min.f16 %fh, %h, %fh;'
+probeh minh-m-f16-u16-b                     err 'min.f16 %fh, %fh, %h;'
+probeh minh-m-f16-b32-dst                   err 'min.f16 %br, %fh, %fh;'
+probeh minh-m-f16-b32-a                     err 'min.f16 %fh, %br, %fh;'
+probeh minh-m-f16-b32-b                     err 'min.f16 %fh, %fh, %br;'
+probeh minh-m-f16-f16x2-dst                 err 'min.f16 %hx, %fh, %fh;'
+probeh minh-m-f16-f16x2-a                   err 'min.f16 %fh, %hx, %fh;'
+probeh minh-m-f16-f16x2-b                   err 'min.f16 %fh, %fh, %hx;'
+probeh minh-m-f16-b64-dst                   err 'min.f16 %bd, %fh, %fh;'
+probeh minh-m-f16-b64-a                     err 'min.f16 %fh, %bd, %fh;'
+probeh minh-m-f16-b64-b                     err 'min.f16 %fh, %fh, %bd;'
+probeh minh-m-f16-vf16-dst                  ok  'min.f16 %vfh.y, %fh, %fh;'
+probeh minh-m-f16-vf16-a                    ok  'min.f16 %fh, %vfh.y, %fh;'
+probeh minh-m-f16-vf16-b                    ok  'min.f16 %fh, %fh, %vfh.y;'
+probeh minh-m-f16-vb16-dst                  ok  'min.f16 %vh.y, %fh, %fh;'
+probeh minh-m-f16-vb16-a                    ok  'min.f16 %fh, %vh.y, %fh;'
+probeh minh-m-f16-vb16-b                    ok  'min.f16 %fh, %fh, %vh.y;'
+probeh minh-m-f16-vb32-dst                  err 'min.f16 %vb.y, %fh, %fh;'
+probeh minh-m-f16-vb32-a                    err 'min.f16 %fh, %vb.y, %fh;'
+probeh minh-m-f16-vb32-b                    err 'min.f16 %fh, %fh, %vb.y;'
+probeh minh-m-f16-vf16x2-dst                err 'min.f16 %vhx.y, %fh, %fh;'
+probeh minh-m-f16-vf16x2-a                  err 'min.f16 %fh, %vhx.y, %fh;'
+probeh minh-m-f16-vf16x2-b                  err 'min.f16 %fh, %fh, %vhx.y;'
+probeh minh-m-f16-vb64-dst                  err 'min.f16 %vd.y, %fh, %fh;'
+probeh minh-m-f16-vb64-a                    err 'min.f16 %fh, %vd.y, %fh;'
+probeh minh-m-f16-vb64-b                    err 'min.f16 %fh, %fh, %vd.y;'
+probeh minh-m-f16-vu32-dst                  err 'min.f16 %w.y, %fh, %fh;'
+probeh minh-m-f16-vu32-a                    err 'min.f16 %fh, %w.y, %fh;'
+probeh minh-m-f16-vu32-b                    err 'min.f16 %fh, %fh, %w.y;'
+probeh minh-m-f16x2-f16-dst                 err 'min.f16x2 %fh, %br, %br;'
+probeh minh-m-f16x2-f16-a                   err 'min.f16x2 %br, %fh, %br;'
+probeh minh-m-f16x2-f16-b                   err 'min.f16x2 %br, %br, %fh;'
+probeh minh-m-f16x2-b16-dst                 err 'min.f16x2 %bh, %br, %br;'
+probeh minh-m-f16x2-b16-a                   err 'min.f16x2 %br, %bh, %br;'
+probeh minh-m-f16x2-b16-b                   err 'min.f16x2 %br, %br, %bh;'
+probeh minh-m-f16x2-u16-dst                 err 'min.f16x2 %h, %br, %br;'
+probeh minh-m-f16x2-u16-a                   err 'min.f16x2 %br, %h, %br;'
+probeh minh-m-f16x2-u16-b                   err 'min.f16x2 %br, %br, %h;'
+probeh minh-m-f16x2-b32-dst                 ok  'min.f16x2 %br, %br, %br;'
+probeh minh-m-f16x2-b32-a                   ok  'min.f16x2 %br, %br, %br;'
+probeh minh-m-f16x2-b32-b                   ok  'min.f16x2 %br, %br, %br;'
+probeh minh-m-f16x2-f16x2-dst               ok  'min.f16x2 %hx, %br, %br;'
+probeh minh-m-f16x2-f16x2-a                 ok  'min.f16x2 %br, %hx, %br;'
+probeh minh-m-f16x2-f16x2-b                 ok  'min.f16x2 %br, %br, %hx;'
+probeh minh-m-f16x2-b64-dst                 err 'min.f16x2 %bd, %br, %br;'
+probeh minh-m-f16x2-b64-a                   err 'min.f16x2 %br, %bd, %br;'
+probeh minh-m-f16x2-b64-b                   err 'min.f16x2 %br, %br, %bd;'
+probeh minh-m-f16x2-vf16-dst                err 'min.f16x2 %vfh.y, %br, %br;'
+probeh minh-m-f16x2-vf16-a                  err 'min.f16x2 %br, %vfh.y, %br;'
+probeh minh-m-f16x2-vf16-b                  err 'min.f16x2 %br, %br, %vfh.y;'
+probeh minh-m-f16x2-vb16-dst                err 'min.f16x2 %vh.y, %br, %br;'
+probeh minh-m-f16x2-vb16-a                  err 'min.f16x2 %br, %vh.y, %br;'
+probeh minh-m-f16x2-vb16-b                  err 'min.f16x2 %br, %br, %vh.y;'
+probeh minh-m-f16x2-vb32-dst                ok  'min.f16x2 %vb.y, %br, %br;'
+probeh minh-m-f16x2-vb32-a                  ok  'min.f16x2 %br, %vb.y, %br;'
+probeh minh-m-f16x2-vb32-b                  ok  'min.f16x2 %br, %br, %vb.y;'
+probeh minh-m-f16x2-vf16x2-dst              ok  'min.f16x2 %vhx.y, %br, %br;'
+probeh minh-m-f16x2-vf16x2-a                ok  'min.f16x2 %br, %vhx.y, %br;'
+probeh minh-m-f16x2-vf16x2-b                ok  'min.f16x2 %br, %br, %vhx.y;'
+probeh minh-m-f16x2-vb64-dst                err 'min.f16x2 %vd.y, %br, %br;'
+probeh minh-m-f16x2-vb64-a                  err 'min.f16x2 %br, %vd.y, %br;'
+probeh minh-m-f16x2-vb64-b                  err 'min.f16x2 %br, %br, %vd.y;'
+probeh minh-m-f16x2-vu32-dst                err 'min.f16x2 %w.y, %br, %br;'
+probeh minh-m-f16x2-vu32-a                  err 'min.f16x2 %br, %w.y, %br;'
+probeh minh-m-f16x2-vu32-b                  err 'min.f16x2 %br, %br, %w.y;'
+probeh minh-m-bf16-f16-dst                  err 'min.bf16 %fh, %bh, %bh;'
+probeh minh-m-bf16-f16-a                    err 'min.bf16 %bh, %fh, %bh;'
+probeh minh-m-bf16-f16-b                    err 'min.bf16 %bh, %bh, %fh;'
+probeh minh-m-bf16-b16-dst                  ok  'min.bf16 %bh, %bh, %bh;'
+probeh minh-m-bf16-b16-a                    ok  'min.bf16 %bh, %bh, %bh;'
+probeh minh-m-bf16-b16-b                    ok  'min.bf16 %bh, %bh, %bh;'
+probeh minh-m-bf16-u16-dst                  err 'min.bf16 %h, %bh, %bh;'
+probeh minh-m-bf16-u16-a                    err 'min.bf16 %bh, %h, %bh;'
+probeh minh-m-bf16-u16-b                    err 'min.bf16 %bh, %bh, %h;'
+probeh minh-m-bf16-b32-dst                  err 'min.bf16 %br, %bh, %bh;'
+probeh minh-m-bf16-b32-a                    err 'min.bf16 %bh, %br, %bh;'
+probeh minh-m-bf16-b32-b                    err 'min.bf16 %bh, %bh, %br;'
+probeh minh-m-bf16-f16x2-dst                err 'min.bf16 %hx, %bh, %bh;'
+probeh minh-m-bf16-f16x2-a                  err 'min.bf16 %bh, %hx, %bh;'
+probeh minh-m-bf16-f16x2-b                  err 'min.bf16 %bh, %bh, %hx;'
+probeh minh-m-bf16-b64-dst                  err 'min.bf16 %bd, %bh, %bh;'
+probeh minh-m-bf16-b64-a                    err 'min.bf16 %bh, %bd, %bh;'
+probeh minh-m-bf16-b64-b                    err 'min.bf16 %bh, %bh, %bd;'
+probeh minh-m-bf16-vf16-dst                 err 'min.bf16 %vfh.y, %bh, %bh;'
+probeh minh-m-bf16-vf16-a                   err 'min.bf16 %bh, %vfh.y, %bh;'
+probeh minh-m-bf16-vf16-b                   err 'min.bf16 %bh, %bh, %vfh.y;'
+probeh minh-m-bf16-vb16-dst                 ok  'min.bf16 %vh.y, %bh, %bh;'
+probeh minh-m-bf16-vb16-a                   ok  'min.bf16 %bh, %vh.y, %bh;'
+probeh minh-m-bf16-vb16-b                   ok  'min.bf16 %bh, %bh, %vh.y;'
+probeh minh-m-bf16-vb32-dst                 err 'min.bf16 %vb.y, %bh, %bh;'
+probeh minh-m-bf16-vb32-a                   err 'min.bf16 %bh, %vb.y, %bh;'
+probeh minh-m-bf16-vb32-b                   err 'min.bf16 %bh, %bh, %vb.y;'
+probeh minh-m-bf16-vf16x2-dst               err 'min.bf16 %vhx.y, %bh, %bh;'
+probeh minh-m-bf16-vf16x2-a                 err 'min.bf16 %bh, %vhx.y, %bh;'
+probeh minh-m-bf16-vf16x2-b                 err 'min.bf16 %bh, %bh, %vhx.y;'
+probeh minh-m-bf16-vb64-dst                 err 'min.bf16 %vd.y, %bh, %bh;'
+probeh minh-m-bf16-vb64-a                   err 'min.bf16 %bh, %vd.y, %bh;'
+probeh minh-m-bf16-vb64-b                   err 'min.bf16 %bh, %bh, %vd.y;'
+probeh minh-m-bf16-vu32-dst                 err 'min.bf16 %w.y, %bh, %bh;'
+probeh minh-m-bf16-vu32-a                   err 'min.bf16 %bh, %w.y, %bh;'
+probeh minh-m-bf16-vu32-b                   err 'min.bf16 %bh, %bh, %w.y;'
+probeh minh-m-bf16x2-f16-dst                err 'min.bf16x2 %fh, %br, %br;'
+probeh minh-m-bf16x2-f16-a                  err 'min.bf16x2 %br, %fh, %br;'
+probeh minh-m-bf16x2-f16-b                  err 'min.bf16x2 %br, %br, %fh;'
+probeh minh-m-bf16x2-b16-dst                err 'min.bf16x2 %bh, %br, %br;'
+probeh minh-m-bf16x2-b16-a                  err 'min.bf16x2 %br, %bh, %br;'
+probeh minh-m-bf16x2-b16-b                  err 'min.bf16x2 %br, %br, %bh;'
+probeh minh-m-bf16x2-u16-dst                err 'min.bf16x2 %h, %br, %br;'
+probeh minh-m-bf16x2-u16-a                  err 'min.bf16x2 %br, %h, %br;'
+probeh minh-m-bf16x2-u16-b                  err 'min.bf16x2 %br, %br, %h;'
+probeh minh-m-bf16x2-b32-dst                ok  'min.bf16x2 %br, %br, %br;'
+probeh minh-m-bf16x2-b32-a                  ok  'min.bf16x2 %br, %br, %br;'
+probeh minh-m-bf16x2-b32-b                  ok  'min.bf16x2 %br, %br, %br;'
+probeh minh-m-bf16x2-f16x2-dst              err 'min.bf16x2 %hx, %br, %br;'
+probeh minh-m-bf16x2-f16x2-a                err 'min.bf16x2 %br, %hx, %br;'
+probeh minh-m-bf16x2-f16x2-b                err 'min.bf16x2 %br, %br, %hx;'
+probeh minh-m-bf16x2-b64-dst                err 'min.bf16x2 %bd, %br, %br;'
+probeh minh-m-bf16x2-b64-a                  err 'min.bf16x2 %br, %bd, %br;'
+probeh minh-m-bf16x2-b64-b                  err 'min.bf16x2 %br, %br, %bd;'
+probeh minh-m-bf16x2-vf16-dst               err 'min.bf16x2 %vfh.y, %br, %br;'
+probeh minh-m-bf16x2-vf16-a                 err 'min.bf16x2 %br, %vfh.y, %br;'
+probeh minh-m-bf16x2-vf16-b                 err 'min.bf16x2 %br, %br, %vfh.y;'
+probeh minh-m-bf16x2-vb16-dst               err 'min.bf16x2 %vh.y, %br, %br;'
+probeh minh-m-bf16x2-vb16-a                 err 'min.bf16x2 %br, %vh.y, %br;'
+probeh minh-m-bf16x2-vb16-b                 err 'min.bf16x2 %br, %br, %vh.y;'
+probeh minh-m-bf16x2-vb32-dst               ok  'min.bf16x2 %vb.y, %br, %br;'
+probeh minh-m-bf16x2-vb32-a                 ok  'min.bf16x2 %br, %vb.y, %br;'
+probeh minh-m-bf16x2-vb32-b                 ok  'min.bf16x2 %br, %br, %vb.y;'
+probeh minh-m-bf16x2-vf16x2-dst             err 'min.bf16x2 %vhx.y, %br, %br;'
+probeh minh-m-bf16x2-vf16x2-a               err 'min.bf16x2 %br, %vhx.y, %br;'
+probeh minh-m-bf16x2-vf16x2-b               err 'min.bf16x2 %br, %br, %vhx.y;'
+probeh minh-m-bf16x2-vb64-dst               err 'min.bf16x2 %vd.y, %br, %br;'
+probeh minh-m-bf16x2-vb64-a                 err 'min.bf16x2 %br, %vd.y, %br;'
+probeh minh-m-bf16x2-vb64-b                 err 'min.bf16x2 %br, %br, %vd.y;'
+probeh minh-m-bf16x2-vu32-dst               err 'min.bf16x2 %w.y, %br, %br;'
+probeh minh-m-bf16x2-vu32-a                 err 'min.bf16x2 %br, %w.y, %br;'
+probeh minh-m-bf16x2-vu32-b                 err 'min.bf16x2 %br, %br, %w.y;'
+
 ## max, floating point (9.7.3.12); examples in Tests/Instructions/MaxFloat.lean
 
 # the forms of the section, and its examples `max.ftz.f32 f0,f1,f2;`, `max.f64 a,b,c;`,
@@ -9656,6 +10552,266 @@ probe maxf-single-constant-f64             ok  'max.f64 %fd, %fd, 0f3f800000;'
 probe maxf-function                        ok  'max.f32 %f, %f, inc;'
 # STRICTER: the same with the kernel and `.f64`
 probe maxf-kernel                          ok  'max.f64 %fd, k, %fd;'
+
+## min: half precision (9.7.4.8); examples in Tests/Instructions/MaxHalf.lean
+
+# the 24 forms of the section; its examples are `max.ftz.f16 h0,h1,h2;`, `max.f16x2 b0,b1,b2;`, `max.NaN.f16x2 b0,b1,b2;`, `max.xorsign.abs.f16 Rd, Ra, Rb;`, `max.bf16 h0, h1, h2;`, `max.NaN.bf16x2 b0, b1, b2;`, `max.xorsign.abs.bf16x2 Rd, Ra, Rb;`
+probeh maxh-f16                             ok  'max.f16 %fh, %fh, %fh;'
+probeh maxh-xorsign-abs-f16                 ok  'max.xorsign.abs.f16 %fh, %fh, %fh;'
+probeh maxh-nan-f16                         ok  'max.NaN.f16 %fh, %fh, %fh;'
+probeh maxh-nan-xorsign-abs-f16             ok  'max.NaN.xorsign.abs.f16 %fh, %fh, %fh;'
+probeh maxh-ftz-f16                         ok  'max.ftz.f16 %fh, %fh, %fh;'
+probeh maxh-ftz-xorsign-abs-f16             ok  'max.ftz.xorsign.abs.f16 %fh, %fh, %fh;'
+probeh maxh-ftz-nan-f16                     ok  'max.ftz.NaN.f16 %fh, %fh, %fh;'
+probeh maxh-ftz-nan-xorsign-abs-f16         ok  'max.ftz.NaN.xorsign.abs.f16 %fh, %fh, %fh;'
+probeh maxh-f16x2                           ok  'max.f16x2 %br, %br, %br;'
+probeh maxh-xorsign-abs-f16x2               ok  'max.xorsign.abs.f16x2 %br, %br, %br;'
+probeh maxh-nan-f16x2                       ok  'max.NaN.f16x2 %br, %br, %br;'
+probeh maxh-nan-xorsign-abs-f16x2           ok  'max.NaN.xorsign.abs.f16x2 %br, %br, %br;'
+probeh maxh-ftz-f16x2                       ok  'max.ftz.f16x2 %br, %br, %br;'
+probeh maxh-ftz-xorsign-abs-f16x2           ok  'max.ftz.xorsign.abs.f16x2 %br, %br, %br;'
+probeh maxh-ftz-nan-f16x2                   ok  'max.ftz.NaN.f16x2 %br, %br, %br;'
+probeh maxh-ftz-nan-xorsign-abs-f16x2       ok  'max.ftz.NaN.xorsign.abs.f16x2 %br, %br, %br;'
+probeh maxh-bf16                            ok  'max.bf16 %bh, %bh, %bh;'
+probeh maxh-xorsign-abs-bf16                ok  'max.xorsign.abs.bf16 %bh, %bh, %bh;'
+probeh maxh-nan-bf16                        ok  'max.NaN.bf16 %bh, %bh, %bh;'
+probeh maxh-nan-xorsign-abs-bf16            ok  'max.NaN.xorsign.abs.bf16 %bh, %bh, %bh;'
+probeh maxh-bf16x2                          ok  'max.bf16x2 %br, %br, %br;'
+probeh maxh-xorsign-abs-bf16x2              ok  'max.xorsign.abs.bf16x2 %br, %br, %br;'
+probeh maxh-nan-bf16x2                      ok  'max.NaN.bf16x2 %br, %br, %br;'
+probeh maxh-nan-xorsign-abs-bf16x2          ok  'max.NaN.xorsign.abs.bf16x2 %br, %br, %br;'
+# "For .f16x2 instruction type, operands d and a have .f16x2 or .b32 type"; read for b as well, which `ptxas` does
+probeh maxh-f16x2-register                  ok  'max.NaN.f16x2 %hx, %hx, %hx;'
+# `ptxas`: "Arguments mismatch for instruction 'max'"; the syntax has no `.ftz` with `.bf16`
+probeh maxh-ftz-bf16                        err 'max.ftz.bf16 %bh, %bh, %bh;'
+probeh maxh-ftz-bf16x2                      err 'max.ftz.bf16x2 %br, %br, %br;'
+# `ptxas`: "Modifier '.xorsign' requires modifier '.abs'"
+probeh maxh-xorsign-alone                   err 'max.xorsign.f16 %fh, %fh, %fh;'
+# `ptxas`: "Modifier '.abs' requires modifier '.xorsign'"
+probeh maxh-abs-alone                       err 'max.abs.bf16 %bh, %bh, %bh;'
+# `ptxas`: "Duplicate .ftz modifier"
+probeh maxh-ftz-twice                       err 'max.ftz.ftz.f16 %fh, %fh, %fh;'
+# `ptxas`: "Multiple .xorsign modifiers specified"
+probeh maxh-xorsign-twice                   err 'max.xorsign.xorsign.abs.f16x2 %br, %br, %br;'
+probeh maxh-abs-twice                       err 'max.xorsign.abs.abs.bf16 %bh, %bh, %bh;'
+# STRICTER: the syntax has {.NaN}, once
+probeh maxh-nan-twice                       ok  'max.NaN.NaN.f16 %fh, %fh, %fh;'
+# STRICTER: the order of the syntax, {.ftz}{.NaN}{.xorsign.abs}.type
+probeh maxh-nan-before-ftz                  ok  'max.NaN.ftz.f16 %fh, %fh, %fh;'
+# STRICTER
+probeh maxh-abs-before-xorsign              ok  'max.abs.xorsign.f16 %fh, %fh, %fh;'
+# STRICTER
+probeh maxh-xorsign-abs-before-nan          ok  'max.xorsign.abs.NaN.bf16x2 %br, %br, %br;'
+# STRICTER
+probeh maxh-nan-between                     ok  'max.xorsign.NaN.abs.f16 %fh, %fh, %fh;'
+# STRICTER
+probeh maxh-ftz-after-type                  ok  'max.f16.ftz %fh, %fh, %fh;'
+# STRICTER
+probeh maxh-nan-after-type                  ok  'max.f16x2.NaN %br, %br, %br;'
+# STRICTER
+probeh maxh-xorsign-abs-after-type          ok  'max.bf16.xorsign.abs %bh, %bh, %bh;'
+# `ptxas`: "Illegal rounding modifier for instruction 'max'"
+probeh maxh-rounded                         err 'max.rn.f16 %fh, %fh, %fh;'
+# `ptxas`: "Illegal modifier '.sat' for instruction 'max'"
+probeh maxh-sat                             err 'max.sat.f16 %fh, %fh, %fh;'
+probeh maxh-cc                              err 'max.cc.f16 %fh, %fh, %fh;'
+# `ptxas`: "Unexpected instruction types specified for 'max'"
+probeh maxh-relu                            err 'max.relu.f16 %fh, %fh, %fh;'
+probeh maxh-relu-bf16x2                     err 'max.relu.bf16x2 %br, %br, %br;'
+# STRICTER: the syntax has no modifier but .ftz, .NaN, .xorsign and .abs
+probeh maxh-pred-modifier                   ok  'max.pred.f16 %fh, %fh, %fh;'
+# STRICTER
+probeh maxh-pred-after                      ok  'max.f16.pred %fh, %fh, %fh;'
+# `ptxas`: "Unexpected instruction types specified for 'max'"
+probeh maxh-type-twice                      err 'max.f16.f16 %fh, %fh, %fh;'
+probeh maxh-two-types                       err 'max.f16.bf16 %fh, %fh, %fh;'
+# STRICTER: the name of the kernel as a source; the operands of 9.7.4.8 are registers (6.4.4)
+probeh maxh-kernel                          ok  'max.f16 %fh, %fh, k;'
+# STRICTER: the name of a device function as a source
+probeh maxh-function                        ok  'max.bf16 %bh, inc, %bh;'
+# `ptxas` takes no constant for any of the four types: "Arguments mismatch for instruction 'max'"
+probeh maxh-f16-hex-constant                err 'max.f16 %fh, %fh, 0x3c00;'
+probeh maxh-f16-single-constant             err 'max.f16 %fh, %fh, 0f3f800000;'
+probeh maxh-f16-decimal-constant            err 'max.f16 %fh, %fh, 1.0;'
+probeh maxh-f16x2-hex-constant              err 'max.f16x2 %br, %br, 0x3c003c00;'
+probeh maxh-f16x2-single-constant           err 'max.f16x2 %br, %br, 0f3f800000;'
+probeh maxh-f16x2-decimal-constant          err 'max.f16x2 %br, %br, 1.0;'
+probeh maxh-bf16-hex-constant               err 'max.bf16 %bh, %bh, 0x3f80;'
+probeh maxh-bf16-single-constant            err 'max.bf16 %bh, %bh, 0f3f800000;'
+probeh maxh-bf16-decimal-constant           err 'max.bf16 %bh, %bh, 1.0;'
+probeh maxh-bf16x2-hex-constant             err 'max.bf16x2 %br, %br, 0x3f803f80;'
+probeh maxh-bf16x2-single-constant          err 'max.bf16x2 %br, %br, 0f3f800000;'
+probeh maxh-bf16x2-decimal-constant         err 'max.bf16x2 %br, %br, 1.0;'
+probeh maxh-constant-first-source           err 'max.f16 %fh, 0x3c00, %fh;'
+# `ptxas`: "Result discard mode is not allowed for instruction 'max'"
+probeh maxh-bucket                          err 'max.f16 _, %fh, %fh;'
+# special registers are read by `mov` or `cvt` (chapter 10)
+probeh maxh-special-register                err 'max.f16x2 %br, %br, %laneid;'
+probeh maxh-two-operands                    err 'max.f16 %fh, %fh;'
+# three sources are of single-precision `max` (9.7.3.12) only
+probeh maxh-four-operands                   err 'max.f16 %fh, %fh, %fh, %fh;'
+probeh maxh-pred-not                        err 'max.f16 %fh, %fh, !%p;'
+probeh maxh-same-register                   ok  'max.ftz.NaN.f16 %fh, %fh, %fh;'
+probeh maxh-component-a                     ok  'max.xorsign.abs.f16 %fh, %vh.y, %fh;'
+probeh maxh-component-b                     ok  'max.NaN.f16x2 %br, %br, %vb.y;'
+probeh maxh-component-destination           ok  'max.ftz.f16x2 %vb.y, %br, %br;'
+probeh maxh-bf16-components                 ok  'max.bf16 %vh.x, %vh.y, %vh.x;'
+probeh maxh-guard                           ok  '@%p max.ftz.NaN.f16 %fh, %fh, %fh;'
+probeh maxh-guard-negated                   ok  '@!%p max.xorsign.abs.bf16x2 %br, %br, %br;'
+probeh maxh-guard-component-source          ok  '@%p max.bf16x2 %br, %br, %vb.y;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/max-half.py`)
+probeh maxh-guard-component                 ok  '@%p max.f16 %vh.y, %fh, %fh;'
+# DEVICE: D1. The first component keeps its value on the device, and is refused with the others
+probeh maxh-guard-first-component           ok  '@!%p max.NaN.f16x2 %vb.x, %br, %br;'
+# DEVICE: D1
+probeh maxh-guard-bf16-component            ok  '@%p max.xorsign.abs.bf16 %vh.y, %bh, %bh;'
+# the modifiers and the operands are checked before the guard
+probeh maxh-guard-not-ptx                   err '@%p max.ftz.bf16 %vh.y, %bh, %bh;'
+# the matrix: a register declared `.f16`, `.b16`, `.u16`, `.b32`, `.f16x2`, `.b64`, and a component of a `.v2` register of `.f16`, `.b16`, `.b32`, `.f16x2`, `.b64`, `.u32`, against the four types, as the destination, as `a` and as `b`; the section lists `.f16`/`.b16` for `.f16`, `.f16x2`/`.b32` for `.f16x2`, `.b16` for `.bf16`, `.b32` for `.bf16x2`
+probeh maxh-m-f16-f16-dst                   ok  'max.f16 %fh, %fh, %fh;'
+probeh maxh-m-f16-f16-a                     ok  'max.f16 %fh, %fh, %fh;'
+probeh maxh-m-f16-f16-b                     ok  'max.f16 %fh, %fh, %fh;'
+probeh maxh-m-f16-b16-dst                   ok  'max.f16 %bh, %fh, %fh;'
+probeh maxh-m-f16-b16-a                     ok  'max.f16 %fh, %bh, %fh;'
+probeh maxh-m-f16-b16-b                     ok  'max.f16 %fh, %fh, %bh;'
+probeh maxh-m-f16-u16-dst                   err 'max.f16 %h, %fh, %fh;'
+probeh maxh-m-f16-u16-a                     err 'max.f16 %fh, %h, %fh;'
+probeh maxh-m-f16-u16-b                     err 'max.f16 %fh, %fh, %h;'
+probeh maxh-m-f16-b32-dst                   err 'max.f16 %br, %fh, %fh;'
+probeh maxh-m-f16-b32-a                     err 'max.f16 %fh, %br, %fh;'
+probeh maxh-m-f16-b32-b                     err 'max.f16 %fh, %fh, %br;'
+probeh maxh-m-f16-f16x2-dst                 err 'max.f16 %hx, %fh, %fh;'
+probeh maxh-m-f16-f16x2-a                   err 'max.f16 %fh, %hx, %fh;'
+probeh maxh-m-f16-f16x2-b                   err 'max.f16 %fh, %fh, %hx;'
+probeh maxh-m-f16-b64-dst                   err 'max.f16 %bd, %fh, %fh;'
+probeh maxh-m-f16-b64-a                     err 'max.f16 %fh, %bd, %fh;'
+probeh maxh-m-f16-b64-b                     err 'max.f16 %fh, %fh, %bd;'
+probeh maxh-m-f16-vf16-dst                  ok  'max.f16 %vfh.y, %fh, %fh;'
+probeh maxh-m-f16-vf16-a                    ok  'max.f16 %fh, %vfh.y, %fh;'
+probeh maxh-m-f16-vf16-b                    ok  'max.f16 %fh, %fh, %vfh.y;'
+probeh maxh-m-f16-vb16-dst                  ok  'max.f16 %vh.y, %fh, %fh;'
+probeh maxh-m-f16-vb16-a                    ok  'max.f16 %fh, %vh.y, %fh;'
+probeh maxh-m-f16-vb16-b                    ok  'max.f16 %fh, %fh, %vh.y;'
+probeh maxh-m-f16-vb32-dst                  err 'max.f16 %vb.y, %fh, %fh;'
+probeh maxh-m-f16-vb32-a                    err 'max.f16 %fh, %vb.y, %fh;'
+probeh maxh-m-f16-vb32-b                    err 'max.f16 %fh, %fh, %vb.y;'
+probeh maxh-m-f16-vf16x2-dst                err 'max.f16 %vhx.y, %fh, %fh;'
+probeh maxh-m-f16-vf16x2-a                  err 'max.f16 %fh, %vhx.y, %fh;'
+probeh maxh-m-f16-vf16x2-b                  err 'max.f16 %fh, %fh, %vhx.y;'
+probeh maxh-m-f16-vb64-dst                  err 'max.f16 %vd.y, %fh, %fh;'
+probeh maxh-m-f16-vb64-a                    err 'max.f16 %fh, %vd.y, %fh;'
+probeh maxh-m-f16-vb64-b                    err 'max.f16 %fh, %fh, %vd.y;'
+probeh maxh-m-f16-vu32-dst                  err 'max.f16 %w.y, %fh, %fh;'
+probeh maxh-m-f16-vu32-a                    err 'max.f16 %fh, %w.y, %fh;'
+probeh maxh-m-f16-vu32-b                    err 'max.f16 %fh, %fh, %w.y;'
+probeh maxh-m-f16x2-f16-dst                 err 'max.f16x2 %fh, %br, %br;'
+probeh maxh-m-f16x2-f16-a                   err 'max.f16x2 %br, %fh, %br;'
+probeh maxh-m-f16x2-f16-b                   err 'max.f16x2 %br, %br, %fh;'
+probeh maxh-m-f16x2-b16-dst                 err 'max.f16x2 %bh, %br, %br;'
+probeh maxh-m-f16x2-b16-a                   err 'max.f16x2 %br, %bh, %br;'
+probeh maxh-m-f16x2-b16-b                   err 'max.f16x2 %br, %br, %bh;'
+probeh maxh-m-f16x2-u16-dst                 err 'max.f16x2 %h, %br, %br;'
+probeh maxh-m-f16x2-u16-a                   err 'max.f16x2 %br, %h, %br;'
+probeh maxh-m-f16x2-u16-b                   err 'max.f16x2 %br, %br, %h;'
+probeh maxh-m-f16x2-b32-dst                 ok  'max.f16x2 %br, %br, %br;'
+probeh maxh-m-f16x2-b32-a                   ok  'max.f16x2 %br, %br, %br;'
+probeh maxh-m-f16x2-b32-b                   ok  'max.f16x2 %br, %br, %br;'
+probeh maxh-m-f16x2-f16x2-dst               ok  'max.f16x2 %hx, %br, %br;'
+probeh maxh-m-f16x2-f16x2-a                 ok  'max.f16x2 %br, %hx, %br;'
+probeh maxh-m-f16x2-f16x2-b                 ok  'max.f16x2 %br, %br, %hx;'
+probeh maxh-m-f16x2-b64-dst                 err 'max.f16x2 %bd, %br, %br;'
+probeh maxh-m-f16x2-b64-a                   err 'max.f16x2 %br, %bd, %br;'
+probeh maxh-m-f16x2-b64-b                   err 'max.f16x2 %br, %br, %bd;'
+probeh maxh-m-f16x2-vf16-dst                err 'max.f16x2 %vfh.y, %br, %br;'
+probeh maxh-m-f16x2-vf16-a                  err 'max.f16x2 %br, %vfh.y, %br;'
+probeh maxh-m-f16x2-vf16-b                  err 'max.f16x2 %br, %br, %vfh.y;'
+probeh maxh-m-f16x2-vb16-dst                err 'max.f16x2 %vh.y, %br, %br;'
+probeh maxh-m-f16x2-vb16-a                  err 'max.f16x2 %br, %vh.y, %br;'
+probeh maxh-m-f16x2-vb16-b                  err 'max.f16x2 %br, %br, %vh.y;'
+probeh maxh-m-f16x2-vb32-dst                ok  'max.f16x2 %vb.y, %br, %br;'
+probeh maxh-m-f16x2-vb32-a                  ok  'max.f16x2 %br, %vb.y, %br;'
+probeh maxh-m-f16x2-vb32-b                  ok  'max.f16x2 %br, %br, %vb.y;'
+probeh maxh-m-f16x2-vf16x2-dst              ok  'max.f16x2 %vhx.y, %br, %br;'
+probeh maxh-m-f16x2-vf16x2-a                ok  'max.f16x2 %br, %vhx.y, %br;'
+probeh maxh-m-f16x2-vf16x2-b                ok  'max.f16x2 %br, %br, %vhx.y;'
+probeh maxh-m-f16x2-vb64-dst                err 'max.f16x2 %vd.y, %br, %br;'
+probeh maxh-m-f16x2-vb64-a                  err 'max.f16x2 %br, %vd.y, %br;'
+probeh maxh-m-f16x2-vb64-b                  err 'max.f16x2 %br, %br, %vd.y;'
+probeh maxh-m-f16x2-vu32-dst                err 'max.f16x2 %w.y, %br, %br;'
+probeh maxh-m-f16x2-vu32-a                  err 'max.f16x2 %br, %w.y, %br;'
+probeh maxh-m-f16x2-vu32-b                  err 'max.f16x2 %br, %br, %w.y;'
+probeh maxh-m-bf16-f16-dst                  err 'max.bf16 %fh, %bh, %bh;'
+probeh maxh-m-bf16-f16-a                    err 'max.bf16 %bh, %fh, %bh;'
+probeh maxh-m-bf16-f16-b                    err 'max.bf16 %bh, %bh, %fh;'
+probeh maxh-m-bf16-b16-dst                  ok  'max.bf16 %bh, %bh, %bh;'
+probeh maxh-m-bf16-b16-a                    ok  'max.bf16 %bh, %bh, %bh;'
+probeh maxh-m-bf16-b16-b                    ok  'max.bf16 %bh, %bh, %bh;'
+probeh maxh-m-bf16-u16-dst                  err 'max.bf16 %h, %bh, %bh;'
+probeh maxh-m-bf16-u16-a                    err 'max.bf16 %bh, %h, %bh;'
+probeh maxh-m-bf16-u16-b                    err 'max.bf16 %bh, %bh, %h;'
+probeh maxh-m-bf16-b32-dst                  err 'max.bf16 %br, %bh, %bh;'
+probeh maxh-m-bf16-b32-a                    err 'max.bf16 %bh, %br, %bh;'
+probeh maxh-m-bf16-b32-b                    err 'max.bf16 %bh, %bh, %br;'
+probeh maxh-m-bf16-f16x2-dst                err 'max.bf16 %hx, %bh, %bh;'
+probeh maxh-m-bf16-f16x2-a                  err 'max.bf16 %bh, %hx, %bh;'
+probeh maxh-m-bf16-f16x2-b                  err 'max.bf16 %bh, %bh, %hx;'
+probeh maxh-m-bf16-b64-dst                  err 'max.bf16 %bd, %bh, %bh;'
+probeh maxh-m-bf16-b64-a                    err 'max.bf16 %bh, %bd, %bh;'
+probeh maxh-m-bf16-b64-b                    err 'max.bf16 %bh, %bh, %bd;'
+probeh maxh-m-bf16-vf16-dst                 err 'max.bf16 %vfh.y, %bh, %bh;'
+probeh maxh-m-bf16-vf16-a                   err 'max.bf16 %bh, %vfh.y, %bh;'
+probeh maxh-m-bf16-vf16-b                   err 'max.bf16 %bh, %bh, %vfh.y;'
+probeh maxh-m-bf16-vb16-dst                 ok  'max.bf16 %vh.y, %bh, %bh;'
+probeh maxh-m-bf16-vb16-a                   ok  'max.bf16 %bh, %vh.y, %bh;'
+probeh maxh-m-bf16-vb16-b                   ok  'max.bf16 %bh, %bh, %vh.y;'
+probeh maxh-m-bf16-vb32-dst                 err 'max.bf16 %vb.y, %bh, %bh;'
+probeh maxh-m-bf16-vb32-a                   err 'max.bf16 %bh, %vb.y, %bh;'
+probeh maxh-m-bf16-vb32-b                   err 'max.bf16 %bh, %bh, %vb.y;'
+probeh maxh-m-bf16-vf16x2-dst               err 'max.bf16 %vhx.y, %bh, %bh;'
+probeh maxh-m-bf16-vf16x2-a                 err 'max.bf16 %bh, %vhx.y, %bh;'
+probeh maxh-m-bf16-vf16x2-b                 err 'max.bf16 %bh, %bh, %vhx.y;'
+probeh maxh-m-bf16-vb64-dst                 err 'max.bf16 %vd.y, %bh, %bh;'
+probeh maxh-m-bf16-vb64-a                   err 'max.bf16 %bh, %vd.y, %bh;'
+probeh maxh-m-bf16-vb64-b                   err 'max.bf16 %bh, %bh, %vd.y;'
+probeh maxh-m-bf16-vu32-dst                 err 'max.bf16 %w.y, %bh, %bh;'
+probeh maxh-m-bf16-vu32-a                   err 'max.bf16 %bh, %w.y, %bh;'
+probeh maxh-m-bf16-vu32-b                   err 'max.bf16 %bh, %bh, %w.y;'
+probeh maxh-m-bf16x2-f16-dst                err 'max.bf16x2 %fh, %br, %br;'
+probeh maxh-m-bf16x2-f16-a                  err 'max.bf16x2 %br, %fh, %br;'
+probeh maxh-m-bf16x2-f16-b                  err 'max.bf16x2 %br, %br, %fh;'
+probeh maxh-m-bf16x2-b16-dst                err 'max.bf16x2 %bh, %br, %br;'
+probeh maxh-m-bf16x2-b16-a                  err 'max.bf16x2 %br, %bh, %br;'
+probeh maxh-m-bf16x2-b16-b                  err 'max.bf16x2 %br, %br, %bh;'
+probeh maxh-m-bf16x2-u16-dst                err 'max.bf16x2 %h, %br, %br;'
+probeh maxh-m-bf16x2-u16-a                  err 'max.bf16x2 %br, %h, %br;'
+probeh maxh-m-bf16x2-u16-b                  err 'max.bf16x2 %br, %br, %h;'
+probeh maxh-m-bf16x2-b32-dst                ok  'max.bf16x2 %br, %br, %br;'
+probeh maxh-m-bf16x2-b32-a                  ok  'max.bf16x2 %br, %br, %br;'
+probeh maxh-m-bf16x2-b32-b                  ok  'max.bf16x2 %br, %br, %br;'
+probeh maxh-m-bf16x2-f16x2-dst              err 'max.bf16x2 %hx, %br, %br;'
+probeh maxh-m-bf16x2-f16x2-a                err 'max.bf16x2 %br, %hx, %br;'
+probeh maxh-m-bf16x2-f16x2-b                err 'max.bf16x2 %br, %br, %hx;'
+probeh maxh-m-bf16x2-b64-dst                err 'max.bf16x2 %bd, %br, %br;'
+probeh maxh-m-bf16x2-b64-a                  err 'max.bf16x2 %br, %bd, %br;'
+probeh maxh-m-bf16x2-b64-b                  err 'max.bf16x2 %br, %br, %bd;'
+probeh maxh-m-bf16x2-vf16-dst               err 'max.bf16x2 %vfh.y, %br, %br;'
+probeh maxh-m-bf16x2-vf16-a                 err 'max.bf16x2 %br, %vfh.y, %br;'
+probeh maxh-m-bf16x2-vf16-b                 err 'max.bf16x2 %br, %br, %vfh.y;'
+probeh maxh-m-bf16x2-vb16-dst               err 'max.bf16x2 %vh.y, %br, %br;'
+probeh maxh-m-bf16x2-vb16-a                 err 'max.bf16x2 %br, %vh.y, %br;'
+probeh maxh-m-bf16x2-vb16-b                 err 'max.bf16x2 %br, %br, %vh.y;'
+probeh maxh-m-bf16x2-vb32-dst               ok  'max.bf16x2 %vb.y, %br, %br;'
+probeh maxh-m-bf16x2-vb32-a                 ok  'max.bf16x2 %br, %vb.y, %br;'
+probeh maxh-m-bf16x2-vb32-b                 ok  'max.bf16x2 %br, %br, %vb.y;'
+probeh maxh-m-bf16x2-vf16x2-dst             err 'max.bf16x2 %vhx.y, %br, %br;'
+probeh maxh-m-bf16x2-vf16x2-a               err 'max.bf16x2 %br, %vhx.y, %br;'
+probeh maxh-m-bf16x2-vf16x2-b               err 'max.bf16x2 %br, %br, %vhx.y;'
+probeh maxh-m-bf16x2-vb64-dst               err 'max.bf16x2 %vd.y, %br, %br;'
+probeh maxh-m-bf16x2-vb64-a                 err 'max.bf16x2 %br, %vd.y, %br;'
+probeh maxh-m-bf16x2-vb64-b                 err 'max.bf16x2 %br, %br, %vd.y;'
+probeh maxh-m-bf16x2-vu32-dst               err 'max.bf16x2 %w.y, %br, %br;'
+probeh maxh-m-bf16x2-vu32-a                 err 'max.bf16x2 %br, %w.y, %br;'
+probeh maxh-m-bf16x2-vu32-b                 err 'max.bf16x2 %br, %br, %w.y;'
 
 ## popc (9.7.1.15); examples in Tests/Instructions/Popc.lean
 
@@ -10502,6 +11658,116 @@ probe bfi-length-double                      err 'bfi.b64 %d, %d, %d, 1, 0d3FF00
 probe bfi-start-float-component              err 'bfi.b32 %r, %r, %r, %vf.x, %r;'
 probe bfi-a-vector-component-float           ok  'bfi.b32 %r, %vf.y, %r, %r, %r;'
 probe bfi-half-component-source              err 'bfi.b32 %r, %vh.x, %r, %r, %r;'
+
+## bmsk (9.7.1.23); examples in Tests/Instructions/Bmsk.lean
+
+# The mode and the type: `.mode = { .clamp, .wrap }`, then `.b32`
+probe bmsk-clamp                               ok  'bmsk.clamp.b32 %r, %r, %r2;'
+probe bmsk-wrap                                ok  'bmsk.wrap.b32 %br, %br, %br;'
+# the examples of the section, `bmsk.clamp.b32 rd, ra, rb;` and `bmsk.wrap.b32 rd, 1, 2;`
+probe bmsk-example-clamp                       ok  'bmsk.clamp.b32 %br, %r, %s;'
+probe bmsk-example-wrap                        ok  'bmsk.wrap.b32 %r, 1, 2;'
+# a mode is required: "Clamp modifier required for instruction 'bmsk'"
+probe bmsk-no-mode                             err 'bmsk.b32 %r, %r, %r;'
+# one mode: "Multiple clamp modifiers specified"
+probe bmsk-two-modes                           err 'bmsk.clamp.wrap.b32 %r, %r, %r;'
+probe bmsk-modes-reversed                      err 'bmsk.wrap.clamp.b32 %r, %r, %r;'
+probe bmsk-mode-twice                          err 'bmsk.clamp.clamp.b32 %r, %r, %r;'
+probe bmsk-mode-after-type-twice               err 'bmsk.wrap.b32.wrap %r, %r, %r;'
+# STRICTER: the syntax has the mode before the type
+probe bmsk-type-first                          ok  'bmsk.b32.clamp %r, %r, %r;'
+# STRICTER: the same
+probe bmsk-type-first-wrap                     ok  'bmsk.b32.wrap %r, %r, %r;'
+# the type is required: "Unexpected instruction types specified for 'bmsk'"
+probe bmsk-no-type                             err 'bmsk.clamp %r, %r, %r;'
+probe bmsk-nothing                             err 'bmsk %r, %r, %r;'
+# not the type of the syntax
+probe bmsk-u32                                 err 'bmsk.clamp.u32 %r, %r, %r;'
+probe bmsk-s32                                 err 'bmsk.wrap.s32 %s, %s, %s;'
+probe bmsk-b64                                 err 'bmsk.clamp.b64 %bd, %r, %r;'
+probe bmsk-b16                                 err 'bmsk.clamp.b16 %bh, %r, %r;'
+probe bmsk-f32                                 err 'bmsk.clamp.f32 %f, %r, %r;'
+probe bmsk-pred                                err 'bmsk.clamp.pred %p, %r, %r;'
+probe bmsk-type-twice                          err 'bmsk.wrap.b32.b32 %r, %r, %r;'
+probe bmsk-sat                                 err 'bmsk.sat.b32 %r, %r, %r;'
+probe bmsk-clamp-sat                           err 'bmsk.clamp.sat.b32 %r, %r, %r;'
+probe bmsk-direction                           err 'bmsk.l.clamp.b32 %r, %r, %r;'
+# `d`, `a` and `b`: a register of `.b32`, `.u32` or `.s32`; `ptxas` refuses a floating-point register, which a `.b32` operand would take by 5.2.1: "Arguments mismatch for instruction 'bmsk'"
+probe bmsk-unsigned-registers                  ok  'bmsk.clamp.b32 %r, %r, %r2;'
+probe bmsk-signed-registers                    ok  'bmsk.wrap.b32 %s, %s, %s;'
+probe bmsk-bit-registers                       ok  'bmsk.clamp.b32 %br, %br, %br;'
+probe bmsk-mixed-registers                     ok  'bmsk.wrap.b32 %s, %br, %r;'
+probe bmsk-float-destination                   err 'bmsk.clamp.b32 %f, %r, %r;'
+probe bmsk-float-position                      err 'bmsk.clamp.b32 %r, %f, %r;'
+probe bmsk-float-width                         err 'bmsk.wrap.b32 %r, %r, %f;'
+probe bmsk-half-pair-destination               err 'bmsk.clamp.b32 %hx, %r, %r;'
+probe bmsk-half-pair-position                  err 'bmsk.clamp.b32 %r, %hx, %r;'
+probe bmsk-half-pair-width                     err 'bmsk.clamp.b32 %r, %r, %hx;'
+probe bmsk-wide-destination                    err 'bmsk.clamp.b32 %d, %r, %r;'
+probe bmsk-wide-position                       err 'bmsk.clamp.b32 %r, %d, %r;'
+probe bmsk-wide-width                          err 'bmsk.wrap.b32 %r, %r, %bd;'
+probe bmsk-narrow-destination                  err 'bmsk.clamp.b32 %sh, %r, %r;'
+probe bmsk-narrow-position                     err 'bmsk.clamp.b32 %r, %h, %r;'
+probe bmsk-narrow-width                        err 'bmsk.wrap.b32 %r, %r, %bh;'
+probe bmsk-byte-position                       err 'bmsk.clamp.b32 %r, %b, %r;'
+probe bmsk-predicate-destination               err 'bmsk.clamp.b32 %p, %r, %r;'
+probe bmsk-predicate-position                  err 'bmsk.clamp.b32 %r, %p, %r;'
+probe bmsk-predicate-width                     err 'bmsk.clamp.b32 %r, %r, %p;'
+probe bmsk-b128-position                       err 'bmsk.clamp.b32 %r, %q, %r;'
+# Constants as `a` and `b`: an integer constant, of which the low 32 bits are read (4.5.1); `a >= 32` and `b >= 32` compare them as an unsigned number (`scripts/probes/bmsk.py`)
+probe bmsk-constant-position                   ok  'bmsk.clamp.b32 %r, 5, %r;'
+probe bmsk-constant-width                      ok  'bmsk.clamp.b32 %r, %r, 33;'
+probe bmsk-negative-position                   ok  'bmsk.clamp.b32 %r, -1, %r;'
+probe bmsk-negative-width                      ok  'bmsk.wrap.b32 %r, %r, -33;'
+probe bmsk-wide-constants                      ok  'bmsk.clamp.b32 %r, 4294967301, 0x100000020;'
+probe bmsk-largest-constant                    ok  'bmsk.clamp.b32 %r, 18446744073709551615, 1;'
+probe bmsk-smallest-constant                   ok  'bmsk.wrap.b32 %r, -9223372036854775808, 1;'
+probe bmsk-warp-size                           ok  'bmsk.clamp.b32 %r, WARP_SZ, WARP_SZ;'
+probe bmsk-unsigned-shift                      ok  'bmsk.clamp.b32 %r, 5U, (1<<3);'
+probe bmsk-negative-zero-complement            ok  'bmsk.wrap.b32 %r, -0, ~0;'
+# a floating-point constant: "Arguments mismatch for instruction 'bmsk'"
+probe bmsk-single-position                     err 'bmsk.clamp.b32 %r, 0f3F800000, %r;'
+probe bmsk-single-width                        err 'bmsk.clamp.b32 %r, %r, 0f00000005;'
+probe bmsk-double-position                     err 'bmsk.clamp.b32 %r, 0d3FF0000000000000, 1;'
+probe bmsk-decimal-position                    err 'bmsk.wrap.b32 %r, 1.5, 3;'
+probe bmsk-constant-destination                err 'bmsk.clamp.b32 0, %r, %r;'
+# Other operands
+# components of vector registers, any of them, as `d`, `a` and `b`
+probe bmsk-components                          ok  'bmsk.clamp.b32 %v.y, %v.z, %v.w;'
+probe bmsk-component-sources                   ok  'bmsk.wrap.b32 %r, %vb.y, %w.x;'
+probe bmsk-component-destination               ok  'bmsk.wrap.b32 %w.y, 1, 2;'
+probe bmsk-float-component                     err 'bmsk.clamp.b32 %r, %vf.x, 3;'
+probe bmsk-64-component                        err 'bmsk.clamp.b32 %r, %vd.x, 3;'
+probe bmsk-16-component                        err 'bmsk.clamp.b32 %r, %vh.y, 3;'
+probe bmsk-same-registers                      ok  'bmsk.clamp.b32 %r, %r, %r;'
+# "Result discard mode is not allowed for instruction 'bmsk'"
+probe bmsk-bucket                              err 'bmsk.clamp.b32 _, %r, %r;'
+probe bmsk-vector-register                     err 'bmsk.clamp.b32 %w, %w, %w;'
+probe bmsk-two-operands                        err 'bmsk.clamp.b32 %r, %r;'
+probe bmsk-four-operands                       err 'bmsk.clamp.b32 %r, %r, %r, %r2;'
+probe bmsk-address-operand                     err 'bmsk.clamp.b32 %r, [%r], %r;'
+probe bmsk-vector-operand                      err 'bmsk.clamp.b32 %r, {%r, %r2}, %r;'
+probe bmsk-variable                            err 'bmsk.clamp.b32 %r, g, 3;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1, 9.7.10.3)
+probe bmsk-variable-offset                     ok  'bmsk.clamp.b32 %r, g+4, 3;'
+# STRICTER: the same as `b`
+probe bmsk-width-variable-offset               ok  'bmsk.wrap.b32 %r, 3, g+4;'
+probe bmsk-function                            err 'bmsk.clamp.b32 %r, inc, 3;'
+probe bmsk-kernel                              err 'bmsk.clamp.b32 %r, %r, k;'
+# "Special register argument not allowed for instruction 'bmsk'"
+probe bmsk-special-register                    err 'bmsk.clamp.b32 %r, %laneid, %r;'
+probe bmsk-not-pred                            err 'bmsk.clamp.b32 %r, !%p, 3;'
+# Guards, and writes to a component of a vector register
+probe bmsk-guard                               ok  '@%p bmsk.clamp.b32 %r, %r, %r2;'
+probe bmsk-guard-negated                       ok  '@!%p bmsk.wrap.b32 %r, 1, 2;'
+probe bmsk-guard-component-source              ok  '@%p bmsk.clamp.b32 %r, %v.x, %v.y;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/bmsk.py`).
+probe bmsk-guard-component                     ok  '@%p bmsk.clamp.b32 %v.y, %r, %r;'
+# DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
+probe bmsk-guard-first-component               ok  '@!%p bmsk.wrap.b32 %w.x, %r, %r;'
+# the operands are checked before the guard
+probe bmsk-guard-not-ptx                       err '@%p bmsk.clamp.b32 %v.y, %f, %r;'
+probe bmsk-guard-no-mode                       err '@%p bmsk.b32 %v.y, %r, %r;'
 
 ## selp (9.7.7.3); examples in Tests/Instructions/Selp.lean
 
