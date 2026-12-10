@@ -95,9 +95,9 @@ example : verdict (ins "abs" ["f32x2"] [r "%bd", r "%bd"])
 -- absf-f16-f32: a half-precision type beside `.f32`: this file's, and not PTX
 example : verdict (ins "abs" ["f16", "f32"] [r "%f", r "%f"])
     = .invalid := by decide +kernel
--- absf-ftz-f16: half precision (9.7.4.6). PART: no file defines it yet
+-- absf-ftz-f16: half precision (9.7.4.6, `Instructions/AbsHalf.lean`)
 example : verdict (ins "abs" ["ftz", "f16"] [r "%fh", r "%fh"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- absf-bits-registers
 example : verdict (ins "abs" ["f32"] [r "%br", r "%br"])
     = .accepted := by decide +kernel
@@ -255,11 +255,12 @@ example : (AbsFloat.claims { opcode := "neg", mods := ["f32"] },
     AbsFloat.claims { opcode := "sqrt", mods := ["rn", "f64"] }) = (false, false) := by
   decide +kernel
 
--- Half-precision `abs`, with `.ftz` or without, is not defined yet.
+-- Half-precision `abs`, with `.ftz` or without, is defined by its own file (9.7.4.6,
+-- `Instructions/AbsHalf.lean`).
 example : ([(["f16"], "%fh"), (["ftz", "f16"], "%fh"), (["f16x2"], "%hx"),
       (["ftz", "f16x2"], "%hx"), (["bf16"], "%bh"), (["bf16x2"], "%br")].map fun (mods, x) =>
         verdict (ins "abs" mods [r x, r x]))
-    = List.replicate 6 .undefined := by decide +kernel
+    = List.replicate 6 .accepted := by decide +kernel
 
 -- A guarded write to any component is refused, and without a guard a component is a
 -- destination like any other.

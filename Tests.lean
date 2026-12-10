@@ -29,6 +29,8 @@ import Tests.Instructions.MulInt
 import Tests.Instructions.MulIntVectors
 import Tests.Instructions.MadInt
 import Tests.Instructions.MadIntVectors
+import Tests.Instructions.Mul24
+import Tests.Instructions.Mul24Vectors
 import Tests.Instructions.DivInt
 import Tests.Instructions.DivIntVectors
 import Tests.Instructions.RemInt
@@ -53,6 +55,10 @@ import Tests.Instructions.Popc
 import Tests.Instructions.PopcVectors
 import Tests.Instructions.Clz
 import Tests.Instructions.ClzVectors
+import Tests.Instructions.Bfind
+import Tests.Instructions.BfindVectors
+import Tests.Instructions.Brev
+import Tests.Instructions.BrevVectors
 import Tests.Instructions.Bfe
 import Tests.Instructions.BfeVectors
 import Tests.Instructions.Bfi
@@ -104,12 +110,15 @@ import Tests.Instructions.AddFloatVectors
 import Tests.Instructions.SubFloat
 import Tests.Instructions.SubFloatVectors
 import Tests.Instructions.AddHalf
+import Tests.Instructions.SubHalf
+import Tests.Instructions.SubHalfVectors
 import Tests.Instructions.AddMixed
 import Tests.Instructions.Rcp
 import Tests.Instructions.RcpResults
 import Tests.Instructions.Mul
 import Tests.Instructions.MulFloatVectors
 import Tests.Instructions.MulHalf
+import Tests.Instructions.MulHalfTable
 import Tests.Instructions.MulHalfVectors
 import Tests.Instructions.MulHalfGpu
 import Tests.Instructions.Ld
@@ -124,6 +133,8 @@ import Tests.Instructions.Setp
 import Tests.Instructions.SetpVectors
 import Tests.Instructions.Selp
 import Tests.Instructions.SelpVectors
+import Tests.Instructions.Slct
+import Tests.Instructions.SlctVectors
 import Tests.Instructions.Call
 import Tests.Instructions.Fma
 import Tests.Instructions.FmaVectors
@@ -142,6 +153,8 @@ import Tests.Instructions.RcpVectors
 import Tests.Instructions.RcpGpu
 import Tests.Instructions.AbsFloat
 import Tests.Instructions.AbsFloatVectors
+import Tests.Instructions.AbsHalf
+import Tests.Instructions.AbsHalfVectors
 import Tests.Instructions.Sqrt
 import Tests.Instructions.Rsqrt
 import Tests.Instructions.SqrtVectors
@@ -156,6 +169,10 @@ import Tests.Instructions.CosEnclosure
 import Tests.Instructions.CosVectors
 import Tests.Instructions.NegFloat
 import Tests.Instructions.NegFloatVectors
+import Tests.Instructions.NegHalf
+import Tests.Instructions.NegHalfVectors
+import Tests.Instructions.NegHalfTable
+import Tests.Instructions.NegHalfGpu
 import Tests.Instructions.Lg2
 import Tests.Instructions.Lg2Enclosure
 import Tests.Instructions.Lg2Vectors

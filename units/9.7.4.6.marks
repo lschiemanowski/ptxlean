@@ -1,0 +1,4 @@
+# Marks for the sweep of 9.7.4.6, half-precision abs (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as the source of half-precision abs; the spec has a function name as an operand of call and of mov only (6.4.4), and the operands of 9.7.4.6 are registers of .f16, .b16, .f16x2 or .b32 type (absh-function, absh-kernel)
+STRICTER	^abs\.(\S*\.)?pred[. ]	ptxas accepts .pred as a modifier of half-precision abs, before the type or after it; the syntax of 9.7.4.6 has no modifier but .ftz and the type (absh-pred-modifier, absh-pred-after)
+STRICTER	^abs\.(\S+\.)?f16(x2)?\.(\S+\.)?ftz[. ]	ptxas accepts .ftz after the type; the syntax of 9.7.4.6 has it before (abs{.ftz}.f16, abs{.ftz}.f16x2), and the order of the syntax is followed (absh-type-first, absh-f16x2-type-first)

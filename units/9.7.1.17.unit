@@ -1,0 +1,31 @@
+# `bfind` (9.7.1.17). It writes nothing for the group: the rule for the operands is
+# `IntArith.operands` (PTXLean/Instructions/IntArith.lean) and the type is read by
+# `LogicShift.typeOf`, both as they are; it uses the count of `clz` (Clz.lean) in its
+# theorems, which is not changed.
+definition = PTXLean/Instructions/Bfind.lean
+tests      = Tests/Instructions/Bfind.lean Tests/Instructions/BfindVectors.lean
+probes     = scripts/probes/bfind.py
+vectors    = scripts/probes/bfind-vectors.py
+# The instruction, and then each kind of form the header of Bfind.lean says the random
+# programs have: each of the eight forms, a guard, a component of the vector register as
+# destination and as the source, an integer constant as the source, a register of `.s32`
+# or `.b32` as the destination, a register of a signed or bit-size type as the source, and
+# the destination as the source.
+fuzz = ^\s*(@!?\S+ )?bfind\.(shiftamt\.)?(u32|u64|s32|s64) %
+fuzz = ^\s*(@!?\S+ )?bfind\.u32 %
+fuzz = ^\s*(@!?\S+ )?bfind\.s32 %
+fuzz = ^\s*(@!?\S+ )?bfind\.u64 %
+fuzz = ^\s*(@!?\S+ )?bfind\.s64 %
+fuzz = ^\s*(@!?\S+ )?bfind\.shiftamt\.u32 %
+fuzz = ^\s*(@!?\S+ )?bfind\.shiftamt\.s32 %
+fuzz = ^\s*(@!?\S+ )?bfind\.shiftamt\.u64 %
+fuzz = ^\s*(@!?\S+ )?bfind\.shiftamt\.s64 %
+fuzz = ^\s*@!?\S+ bfind\.
+fuzz = ^\s*bfind\.\S+ %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?bfind\.\S+ %\S+, %v\.[xyzw];
+fuzz = ^\s*(@!?\S+ )?bfind\.\S+ %\S+, -?[0-9(]
+fuzz = ^\s*(@!?\S+ )?bfind\.\S+ %[sb]32[ab], 
+fuzz = ^\s*(@!?\S+ )?bfind\.\S+ %\S+, %[sb](32|64)[ab];
+fuzz = ^\s*(@!?\S+ )?bfind\.(shiftamt\.)?[us]32 (%\S+), \3;
+focus      = bfind
+device     = yes

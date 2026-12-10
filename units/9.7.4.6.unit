@@ -1,0 +1,33 @@
+# Half-precision `abs` (9.7.4.6), of the group "Half precision" (9.7.4). It adds to what the
+# group shares (PTXLean/Instructions/Half.lean) the list of operand types of this section,
+# which has `.f16x2` beside `.b32` for the `.f16x2` form (`operandTypesAbs`), and
+# `registersFitIn`, `registersFit` with a list of a section's own; nothing that `add` and the
+# others use changes. Integer and floating-point `abs` (9.7.1.11, 9.7.3.9) have the opcode:
+# their tests had examples saying that half-precision `abs` is not defined yet, which this
+# unit corrects.
+definition = PTXLean/Instructions/AbsHalf.lean
+shares     = PTXLean/Instructions/Half.lean
+tests      = Tests/Instructions/AbsHalf.lean Tests/Instructions/AbsHalfVectors.lean
+probes     = scripts/probes/abs-half.py
+vectors    = scripts/probes/abs-half-vectors.py
+corrects   = Tests/Instructions/AbsInt.lean Tests/Instructions/AbsFloat.lean
+# The instruction, and then each kind of form the header of AbsHalf.lean says the random
+# programs have: each of the six forms; a guard with each type; a component of the vector
+# register as destination and as the source (the packed types); the destination that is the
+# source.
+fuzz = ^\s*(@!?\S+ )?abs\.(ftz\.)?b?f16(x2)? %
+fuzz = ^\s*(@!?\S+ )?abs\.f16 %
+fuzz = ^\s*(@!?\S+ )?abs\.ftz\.f16 %
+fuzz = ^\s*(@!?\S+ )?abs\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?abs\.ftz\.f16x2 %
+fuzz = ^\s*(@!?\S+ )?abs\.bf16 %
+fuzz = ^\s*(@!?\S+ )?abs\.bf16x2 %
+fuzz = ^\s*@!?\S+ abs\.(ftz\.)?f16 %
+fuzz = ^\s*@!?\S+ abs\.(ftz\.)?f16x2 %
+fuzz = ^\s*@!?\S+ abs\.bf16 %
+fuzz = ^\s*@!?\S+ abs\.bf16x2 %
+fuzz = ^\s*abs\.(ftz\.)?b?f16x2 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?abs\.(ftz\.)?b?f16x2 %\S+, %v\.[xyzw];
+fuzz = ^\s*(@!?\S+ )?abs\.(ftz\.)?b?f16(x2)? (?P<d>%\S+), (?P=d);
+focus      = absHalf
+device     = yes
