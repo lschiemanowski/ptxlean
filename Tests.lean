@@ -33,6 +33,8 @@ import Tests.Instructions.Mul24
 import Tests.Instructions.Mul24Vectors
 import Tests.Instructions.Mad24
 import Tests.Instructions.Mad24Vectors
+import Tests.Instructions.Sad
+import Tests.Instructions.SadVectors
 import Tests.Instructions.DivInt
 import Tests.Instructions.DivIntVectors
 import Tests.Instructions.RemInt

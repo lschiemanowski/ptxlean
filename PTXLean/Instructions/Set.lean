@@ -11,6 +11,7 @@ public import PTXLean.Instructions.MadInt
 public import PTXLean.Instructions.Mul24
 public import PTXLean.Instructions.Mad24
 public import PTXLean.Instructions.MadFloat
+public import PTXLean.Instructions.Sad
 public import PTXLean.Instructions.DivInt
 public import PTXLean.Instructions.RemInt
 public import PTXLean.Instructions.AbsInt
@@ -159,6 +160,7 @@ inductive Form where
   | mul24 (f : Mul24.Form)
   | mad24 (f : Mad24.Form)
   | madFloat (f : MadFloat.Form)
+  | sad (f : Sad.Form)
   | divInt (f : DivInt.Form)
   | remInt (f : RemInt.Form)
   | absInt (f : AbsInt.Form)
@@ -276,6 +278,7 @@ def Form.typed : Form → Bool
   | .mul24 f => f.typed
   | .mad24 f => f.typed
   | .madFloat f => f.typed
+  | .sad f => f.typed
   | .divInt f => f.typed
   | .remInt f => f.typed
   | .absInt f => AbsInt.Form.typed f
@@ -478,6 +481,7 @@ def entries : List Entry :=
     .ofCfg MadFloat.claims MadFloat.decode .madFloat (fun h => MadFloat.typed_of_decode h),
     .of (·.opcode == "mul24") Mul24.decode .mul24 (fun h => Mul24.typed_of_decode h),
     .of (·.opcode == "mad24") Mad24.decode .mad24 (fun h => Mad24.typed_of_decode h),
+    .of (·.opcode == "sad") Sad.decode .sad (fun h => Sad.typed_of_decode h),
     .of DivInt.claims DivInt.decode .divInt (fun h => DivInt.typed_of_decode h),
     .of RemInt.claims RemInt.decode .remInt (fun h => RemInt.typed_of_decode h),
     .of AbsInt.claims AbsInt.decode .absInt (fun h => AbsInt.typed_of_decode h),
@@ -623,6 +627,7 @@ def features : Form → List Feature
   | .madInt f => MadInt.features f
   | .mul24 f => Mul24.features f
   | .mad24 f => Mad24.features f
+  | .sad f => Sad.features f
   | .madFloat f => MadFloat.features f
   | .divInt f => DivInt.features f
   | .remInt f => RemInt.features f
@@ -730,6 +735,7 @@ def exec : Form → Prog Eff Control
   | .madInt f => MadInt.exec f
   | .mul24 f => Mul24.exec f
   | .mad24 f => Mad24.exec f
+  | .sad f => Sad.exec f
   | .madFloat f => MadFloat.exec f
   | .divInt f => DivInt.exec f
   | .remInt f => RemInt.exec f

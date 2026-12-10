@@ -207,6 +207,12 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     kept, and with the guard false `v.x` keeps its value. A scalar destination keeps its
     value where the guard is false, also where it is `a` or `b`. A `.v4` register was not
     run as the destination of `bmsk`.
+  - `sad` (2026-12-10, with `ptxas -O0` and with the optimizer on): `@q sad.t v.y, a, b, c`
+    with `q` false leaves the value of `v.x` in `v.y`, for each of the six types (`.u16`,
+    `.u32`, `.u64`, `.s16`, `.s32`, `.s64`) with a `.v2` register of the type. With the guard
+    true the result is written to `v.y` and to `v.x`, with the other component kept, and with
+    the guard false `v.x` keeps its value. A scalar destination keeps its value where the
+    guard is false, also where it is `a`, `b` or `c`. A `.v4` register was not run for `sad`.
   - floating-point `add` (2026-12-08, with `ptxas -O0` and with the optimizer on):
     `@q add.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for `add.rn.f32`,
     `add.rz.ftz.f32`, `add.sat.f32` and `add.rp.ftz.sat.f32` with a `.v2 .f32` register, and
@@ -576,7 +582,8 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   `scripts/probes/sub.py`, the cases `to a component under a false guard` and
   `to the first component under a false guard`. For integer `mul`: `scripts/probes/mul.py`,
   the cases of the same two names. For integer `mad`: `scripts/probes/mad.py`, the cases of
-  the same two names. For integer `div`: `scripts/probes/div.py`, the cases of
+  the same two names. For `sad`: `scripts/probes/sad.py`, the cases of the same two names.
+  For integer `div`: `scripts/probes/div.py`, the cases of
   the same two names. For integer `rem`: `scripts/probes/rem.py`, the cases of
   the same two names. For integer `abs`: `scripts/probes/abs.py`, the cases of
   the same two names. For integer `neg`: `scripts/probes/neg.py`, the cases of
@@ -641,7 +648,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   false guard` and `... to .w of a .v4 under a false guard` (D1 in its `DEVIATES`). For `cvta`:
   `scripts/probes/cvta.py`, the observation `observed: a guarded component (D1)`.
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add` (integer, floating point and half precision), `fma`, `sub` (integer, floating point and half precision), integer, floating-point and half-precision `mul`, integer and floating-point `mad`, `mul24`, `mad24`, `div` (integer and floating point), integer `rem`, `abs` (integer and floating point), `neg` (integer and floating point), `min` and `max` (integer and floating point), half-precision `min` and `max`, `copysign`, `popc`, `clz`, `bfind`, `brev`, `bfe`, `bfi`, `bmsk`, `selp`, `slct`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr` and `cvt` answer
+  guard can have; the decoders of `mov`, `add` (integer, floating point and half precision), `fma`, `sub` (integer, floating point and half precision), integer, floating-point and half-precision `mul`, integer and floating-point `mad`, `mul24`, `mad24`, `sad`, `div` (integer and floating point), integer `rem`, `abs` (integer and floating point), `neg` (integer and floating point), `min` and `max` (integer and floating point), half-precision `min` and `max`, `copysign`, `popc`, `clz`, `bfind`, `brev`, `bfe`, `bfi`, `bmsk`, `selp`, `slct`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr` and `cvt` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination

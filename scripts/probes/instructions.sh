@@ -8965,6 +8965,113 @@ probe divint-double                        ok  'div.rn.f64 %fd, %fd, %fd;'
 # floating-point `div` (9.7.3.8): one of `.approx`, `.full` and a rounding modifier is required
 probe divint-float-no-rounding             err 'div.f32 %f, %f, %f;'
 
+## sad (9.7.1.8); examples in Tests/Instructions/Sad.lean
+
+probe sad-u16                                ok  'sad.u16 %h, %h, %h, %h;'
+probe sad-u32                                ok  'sad.u32 %r, %r, %r2, %r;'
+probe sad-u64                                ok  'sad.u64 %d, %d, %d, %d;'
+probe sad-s16                                ok  'sad.s16 %sh, %sh, %sh, %sh;'
+probe sad-s32                                ok  'sad.s32 %s, %s, %s, %s;'
+probe sad-s64                                ok  'sad.s64 %bd, %d, %bd, %d;'
+# the example of the section, `sad.s32 d,a,b,c;`
+probe sad-example                            ok  'sad.s32 %s, %r, %r2, %br;'
+# the example of the section, `sad.u32 d,a,b,d; // running sum`
+probe sad-example-running-sum                ok  'sad.u32 %r, %r2, %br, %r;'
+probe sad-b16                                err 'sad.b16 %bh, %bh, %bh, %bh;'
+probe sad-b32                                err 'sad.b32 %br, %br, %br, %br;'
+probe sad-b64                                err 'sad.b64 %bd, %bd, %bd, %bd;'
+probe sad-u8                                 err 'sad.u8 %h, %h, %h, %h;'
+probe sad-s8                                 err 'sad.s8 %h, %h, %h, %h;'
+probe sad-f16                                err 'sad.f16 %fh, %fh, %fh, %fh;'
+probe sad-f32                                err 'sad.f32 %f, %f, %f, %f;'
+probe sad-f64                                err 'sad.f64 %fd, %fd, %fd, %fd;'
+probe sad-pred                               err 'sad.pred %p, %p, %p2, %p;'
+probe sad-u16x2                              err 'sad.u16x2 %br, %br, %br, %br;'
+probe sad-s16x2                              err 'sad.s16x2 %br, %br, %br, %br;'
+probe sad-u8x4                               err 'sad.u8x4 %br, %br, %br, %br;'
+probe sad-u128                               err 'sad.u128 %q, %q, %q, %q;'
+probe sad-no-type                            err 'sad %r, %r, %r2, %r;'
+probe sad-type-twice                         err 'sad.u32.u32 %r, %r, %r2, %r;'
+probe sad-two-types                          err 'sad.u32.s32 %r, %r, %r2, %r;'
+probe sad-sat                                err 'sad.sat.u32 %r, %r, %r2, %r;'
+probe sad-sat-last                           err 'sad.s32.sat %s, %s, %s, %s;'
+probe sad-hi                                 err 'sad.hi.u32 %r, %r, %r2, %r;'
+probe sad-lo                                 err 'sad.lo.s32 %s, %s, %s, %s;'
+probe sad-lo-last                            err 'sad.u32.lo %r, %r, %r2, %r;'
+probe sad-wide                               err 'sad.wide.u32 %d, %r, %r2, %d;'
+probe sad-cc                                 err 'sad.cc.u32 %r, %r, %r2, %r;'
+probe sad-rounded                            err 'sad.rn.u32 %r, %r, %r2, %r;'
+probe sad-ftz                                err 'sad.ftz.u32 %r, %r, %r2, %r;'
+probe sad-relu                               err 'sad.relu.s32 %s, %s, %s, %s;'
+probe sad-vector                             err 'sad.v2.u32 %w, %w, %w, %w;'
+probe sad-bits-registers                     ok  'sad.u32 %br, %br, %r, %s;'
+probe sad-signed-unsigned-16                 ok  'sad.s16 %h, %bh, %sh, %h;'
+probe sad-narrow-source                      err 'sad.u32 %r, %h, %r, %r;'
+probe sad-wide-addend                        err 'sad.u32 %r, %r, %r, %d;'
+probe sad-wide-destination                   err 'sad.u32 %d, %r, %r, %r;'
+probe sad-wide-addend-16                     err 'sad.u16 %h, %h, %h, %r;'
+probe sad-byte-addend                        err 'sad.u16 %h, %h, %h, %b;'
+probe sad-b128-register                      err 'sad.u64 %q, %d, %d, %d;'
+probe sad-predicate-addend                   err 'sad.u32 %r, %r, %r, %p;'
+probe sad-float-register                     err 'sad.u32 %r, %f, %r, %r;'
+probe sad-float-addend                       err 'sad.u32 %r, %r, %r, %f;'
+probe sad-float-destination                  err 'sad.u32 %f, %r, %r, %r;'
+probe sad-double-addend                      err 'sad.u64 %d, %d, %d, %fd;'
+probe sad-half-addend                        err 'sad.u16 %h, %h, %h, %fh;'
+# STRICTER: 5.2.1 does not make `.f16x2` compatible with an integer type (`DataType.compatible`)
+probe sad-half-pair-register                 ok  'sad.u32 %r, %hx, %r, %r;'
+# STRICTER
+probe sad-half-pair-addend                   ok  'sad.u32 %r, %r, %r, %hx;'
+# STRICTER
+probe sad-half-pair-destination              ok  'sad.s32 %hx, %s, %s, %s;'
+probe sad-constants                          ok  'sad.u32 %r, 3, 5, 7;'
+# the low 16 bits of 70000: 4464
+probe sad-constants-16                       ok  'sad.s16 %sh, -7, 70000, -1;'
+# the low 32 bits: 1
+probe sad-constant-addend                    ok  'sad.u32 %r, %r, %r, 0x100000001;'
+probe sad-negative-constant                  ok  'sad.u64 %d, -1, %d, %d;'
+probe sad-warp-size                          ok  'sad.u32 %r, %r, %r, WARP_SZ;'
+probe sad-float-constant                     err 'sad.u32 %r, %r, %r, 1.5;'
+probe sad-single-constant                    err 'sad.u32 %r, %r, %r, 0f3F800000;'
+probe sad-double-constant                    err 'sad.u64 %d, %d, %d, 0d3FF0000000000000;'
+probe sad-component-sources                  ok  'sad.u32 %r, %v.x, %v.y, %v.z;'
+probe sad-component-destination              ok  'sad.u32 %v.w, %r, %r2, %r;'
+probe sad-component-64                       ok  'sad.u64 %vd.x, %vd.y, %d, %vd.x;'
+probe sad-component-16                       ok  'sad.u16 %vh.y, %vh.x, 7, %h;'
+probe sad-component-bits                     ok  'sad.s32 %r, %r, %r, %vb.x;'
+probe sad-component-float                    err 'sad.u32 %r, %vb.y, %vf.x, %r;'
+probe sad-bucket                             err 'sad.u32 _, %r, %r, %r;'
+probe sad-special-register                   err 'sad.u32 %r, %r, %r, %laneid;'
+probe sad-not-predicate                      err 'sad.u32 %r, %r, %r, !%p;'
+probe sad-three-operands                     err 'sad.u32 %r, %r, %r;'
+probe sad-five-operands                      err 'sad.u32 %r, %r, %r, %r, %r;'
+probe sad-address-operand                    err 'sad.u32 %r, %r, %r, [%r];'
+probe sad-vector-operand                     err 'sad.u32 %r, %r, %r, {%r, %r2};'
+probe sad-vector-register                    err 'sad.u32 %w, %w, %w, %w;'
+probe sad-variable                           err 'sad.u64 %d, %d, %d, g;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1, 9.7.10.3)
+probe sad-variable-offset                    ok  'sad.u64 %d, %d, %d, g+4;'
+# STRICTER
+probe sad-variable-offset-32                 ok  'sad.u32 %r, g+4, %r, %r;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+probe sad-function                           ok  'sad.u64 %d, %d, inc, %d;'
+# STRICTER
+probe sad-kernel                             ok  'sad.u32 %r, %r, %r, k;'
+probe sad-guard                              ok  '@%p sad.u32 %r, %r, %r, 3;'
+probe sad-guard-negated                      ok  '@!%p sad.s64 %d, %d, %bd, %d;'
+probe sad-guard-running-sum                  ok  '@%p sad.u32 %r, %r2, %br, %r;'
+probe sad-guard-component-source             ok  '@%p sad.u32 %r, %v.x, %r, %v.y;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/sad.py`).
+probe sad-guard-component                    ok  '@%p sad.u32 %v.y, %r, %r2, %r;'
+# DEVICE: D1. The first component keeps its value on the device, as the spec says, and is refused with the others (`Sem.guardSafe`).
+probe sad-guard-first-component              ok  '@%p sad.s32 %v.x, %r, %r2, %r;'
+# DEVICE: D1
+probe sad-guard-16-component                 ok  '@!%p sad.u16 %vh.y, %h, %h, %h;'
+# DEVICE: D1
+probe sad-guard-64-component                 ok  '@%p sad.s64 %vd.x, %d, %d, %d;'
+# the operands are checked before the guard
+probe sad-guard-not-ptx                      err '@%p sad.u32 %v.y, %f, %r, %r;'
+
 ## rem: integer (9.7.1.10); examples in Tests/Instructions/RemInt.lean
 
 probe remint-u16                           ok  'rem.u16 %h, %h, %h;'
