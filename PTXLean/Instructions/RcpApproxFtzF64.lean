@@ -73,7 +73,12 @@ word the result is a zero of its sign exactly where `|tmp| > 2^1022` (4,194,302 
 where `1 / tmp` is below `2^-1022`; `tmp = ±2^1022` gives `±2^-1022`. Every other result is
 within one unit of the 20-bit mantissa at `1 / tmp` (at most 0.9886 units), and its relative
 error at most `0.9704 * 2^-20`. The model does not have that function: another device may
-have another.
+have another. Allowing a zero only where `|tmp| > 2^1022` (the device's behaviour), or giving a
+bound, would be a change of `shaped` alone, the allowed set of a normal upper word: it would
+take results away for normal upper words only, and the table, the NaN and the low word would
+stay as they are. (Decided by the merger of the unit: the text says "gross approximation" and
+gives no bound, and "subnormal results are flushed" speaks of the result the instruction
+computed, not of the exact value; so a zero of the sign is allowed for every normal upper word.)
 
 **What the random programs show.** The harness of the fuzzer answers the oracle as the device
 does (`Harness/InstrFuzz.lean`, "The oracle"): the module for the GPU logs the result of every
