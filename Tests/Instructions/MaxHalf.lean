@@ -797,7 +797,12 @@ example : (res false false false f16x2 0x7e003c00 0x3c004000,
 -- result is the number, and it gets the sign of `.xorsign`, as in the scalar block and as the
 -- text says ("If the result of max is NaN then the .xorsign and .abs modifiers will be
 -- ignored"); the device does the same (`scripts/probes/max-half.py`,
--- `max-half-exhaustive.c`). Element 0 here: a negative NaN and 1, so -1.
+-- `max-half-exhaustive.c`; `docs/deviations.md`, "Where the spec contradicts itself"). The
+-- element that tells the readings apart, alone: `0xfe00` and `0x3c00` give `0xbc00` (-1), not
+-- `0x3c00` (+1).
+example : res false false true f16x2 0x0000fe00 0x00003c00 = [some 0xbc00, some 0x0000] := by
+  decide +kernel
+-- The same element beside others, and with `.ftz`, and in `.bf16x2`.
 example : (res false false true f16x2 0x3c00fe00 0x40003c00,
     res true false true f16x2 0x3c00fe00 0x40003c00,
     res false false true bf16x2 0x0000ffc1 0x00003f80)

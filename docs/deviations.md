@@ -2085,6 +2085,19 @@ device agree on, and says so here.
   there: a constant as an element of a source list is `invalid` (`ptxas` takes it:
   STRICTER, `st-vector-list-constant`, `st-shared-v4-list-constants`); so is a special
   register as the source, scalar and in a list, of which no example speaks.
+* **The sign of `.xorsign` in packed half-precision `max`** (9.7.4.8). The semantics block for
+  `.f16x2` and `.bf16x2` sets it "`if (.xorsign && !isNaN(fA[i]))`"; the block for `.f16` and
+  `.bf16` of the same section has "`if (.xorsign && !isNaN(d))`", the Description says "If the
+  result of max is NaN then the .xorsign and .abs modifiers will be ignored", and both blocks
+  of `min` (9.7.4.7) test the result. The readings differ where `fA[i]` is a NaN and `fB[i]`
+  a number, without `.NaN`: `max.xorsign.abs.f16x2` with element 0 of `a` `0xfe00` and of `b`
+  `0x3c00` gives `0xbc00` (-1) there by the sentence and the scalar block, `0x3c00` (+1) by the
+  packed line. The model takes the sentence and the scalar block (`Instructions/MaxHalf.lean`,
+  `Tests/Instructions/MaxHalf.lean`), and so does the device: of such elements in the run of
+  every pair (`scripts/probes/max-half-exhaustive.c`), 259,801,080 in each of
+  `max.xorsign.abs.f16x2` and `max.ftz.xorsign.abs.f16x2` and 33,163,256 in
+  `max.xorsign.abs.bf16x2`, none is `+|fB[i]|`; the sweeps of `scripts/probes/max-half.py` have
+  3,168, each with the sign of `.xorsign`.
 
 ## Where the spec is silent
 
