@@ -87,12 +87,12 @@ example : verdict (ins "fma" ["rn", "sat", "f64"] [r "%fd", r "%fd", r "%fd", r 
 -- fma-f32x2
 example : verdict (ins "fma" ["rn", "f32x2"] [r "%bd", r "%bd", r "%bd", r "%bd"])
     = .accepted := by decide +kernel
--- fma-f16: PART: half precision (9.7.4.4)
+-- fma-f16: half precision: defined by 9.7.4.4 (`FmaHalf.lean`)
 example : verdict (ins "fma" ["rn", "f16"] [r "%fh", r "%fh", r "%fh", r "%fh"])
-    = .undefined := by decide +kernel
--- fma-bf16: PART
+    = .accepted := by decide +kernel
+-- fma-bf16
 example : verdict (ins "fma" ["rn", "bf16"] [r "%bh", r "%bh", r "%bh", r "%bh"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- fma-mixed: PART: mixed precision (9.7.5.3)
 example : verdict (ins "fma" ["rn", "f32", "f16"] [r "%f", r "%fh", r "%fh", r "%f"])
     = .undefined := by decide +kernel
@@ -244,22 +244,23 @@ example : verdict (ins "fma" ["rn", "pred", "f32"] [r "%f", r "%f", r "%f", r "%
 
 /-! ### Fma: the other families (half precision, packed, mixed precision)
 
-Not defined, and still told apart from what is not PTX: each family has its rounding
-modes, its modifiers and its operand types (9.7.4.4, 9.7.3.6, 9.7.5.3). -/
+Half precision is defined by its own section (9.7.4.4, `FmaHalf.lean`) but for `.oob`; the
+others are not defined, and still told apart from what is not PTX: each family has its
+rounding modes, its modifiers and its operand types (9.7.3.6, 9.7.5.3). -/
 
 -- fma-half-rz: half precision has `.rn` only
 example : verdict (ins "fma" ["rz", "f16"] [r "%fh", r "%fh", r "%fh", r "%fh"])
     = .invalid := by decide +kernel
--- fma-half-ftz-sat: PART
+-- fma-half-ftz-sat
 example : verdict (ins "fma" ["rn", "ftz", "sat", "f16"] [r "%fh", r "%bh", r "%fh", r "%fh"])
-    = .undefined := by decide +kernel
--- fma-half-relu: PART
+    = .accepted := by decide +kernel
+-- fma-half-relu
 example : verdict (ins "fma" ["rn", "relu", "f16"] [r "%fh", r "%fh", r "%fh", r "%fh"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- fma-half-relu-sat
 example : verdict (ins "fma" ["rn", "sat", "relu", "f16"] [r "%fh", r "%fh", r "%fh", r "%fh"])
     = .invalid := by decide +kernel
--- fma-half-oob: PART
+-- fma-half-oob: PART: `.oob` is refused (9.7.4.4: the spec gives no encoding of the OOB-NaN)
 example : verdict (ins "fma" ["rn", "oob", "relu", "f16"] [r "%fh", r "%fh", r "%fh", r "%fh"])
     = .undefined := by decide +kernel
 -- fma-half-u16-register
@@ -268,22 +269,22 @@ example : verdict (ins "fma" ["rn", "f16"] [r "%fh", r "%h", r "%fh", r "%fh"])
 -- fma-half-constant
 example : verdict (ins "fma" ["rn", "f16"] [r "%fh", r "%fh", dec 1.0, r "%fh"])
     = .invalid := by decide +kernel
--- fma-f16x2: PART
+-- fma-f16x2
 example : verdict (ins "fma" ["rn", "f16x2"] [r "%br", r "%br", r "%br", r "%br"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- fma-f16x2-f32-register
 example : verdict (ins "fma" ["rn", "f16x2"] [r "%br", r "%f", r "%br", r "%br"])
     = .invalid := by decide +kernel
--- fma-half-component-source: PART: components of a vector register, as sources and as
+-- fma-half-component-source: components of a vector register, as sources and as
 -- destination
 example : verdict (ins "fma" ["rn", "f16"] [r "%fh", sel "%vh" 0, sel "%vh" 1, r "%fh"])
-    = .undefined := by decide +kernel
--- fma-half-component-destination: PART
+    = .accepted := by decide +kernel
+-- fma-half-component-destination
 example : verdict (ins "fma" ["rn", "f16"] [sel "%vh" 0, r "%fh", r "%fh", r "%fh"])
-    = .undefined := by decide +kernel
--- fma-f16x2-component: PART
+    = .accepted := by decide +kernel
+-- fma-f16x2-component
 example : verdict (ins "fma" ["rn", "f16x2"] [sel "%vb" 0, r "%br", sel "%vb" 1, r "%br"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- fma-f16x2-vector
 example : verdict (ins "fma" ["rn", "f16x2"] [r "%br", r "%vb", r "%br", r "%br"])
     = .invalid := by decide +kernel
@@ -293,9 +294,9 @@ example : verdict (ins "fma" ["rn", "ftz", "bf16"] [r "%bh", r "%bh", r "%bh", r
 -- fma-bf16-sat
 example : verdict (ins "fma" ["rn", "sat", "bf16"] [r "%bh", r "%bh", r "%bh", r "%bh"])
     = .invalid := by decide +kernel
--- fma-bf16-relu: PART
+-- fma-bf16-relu
 example : verdict (ins "fma" ["rn", "relu", "bf16"] [r "%bh", r "%bh", r "%bh", r "%bh"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- fma-bf16-f16-register
 example : verdict (ins "fma" ["rn", "bf16"] [r "%bh", r "%fh", r "%bh", r "%bh"])
     = .invalid := by decide +kernel

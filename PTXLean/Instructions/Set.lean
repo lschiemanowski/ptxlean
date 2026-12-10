@@ -64,6 +64,7 @@ public import PTXLean.Instructions.Selp
 public import PTXLean.Instructions.Slct
 public import PTXLean.Instructions.Call
 public import PTXLean.Instructions.Fma
+public import PTXLean.Instructions.FmaHalf
 public import PTXLean.Instructions.DivFloat
 public import PTXLean.Instructions.Rcp
 public import PTXLean.Instructions.AbsFloat
@@ -97,7 +98,7 @@ pilots, defined in part: `mov`, integer `add`,
 and with half-precision elements (a file each), half-precision `mul`,
 and half-precision and mixed-precision `add`, which have the opcode of the integer one and
 a file each, as floating-point `add` and `mul` have (two lines of the table each: `.f32x2`
-is a form of its own, `addFloatPair` and `mulPair`; so has `fma`, whose `.f32x2` is `fmaPair`); floating-point `sub` has
+is a form of its own, `addFloatPair` and `mulPair`; so has `fma`, whose `.f32x2` is `fmaPair` and whose half-precision types are `fmaHalf`, 9.7.4.4, defined but for `.oob`); floating-point `sub` has
 the same two (`subFloat`, `subFloatPair`). A
 `mul` that none of the three claims, which has the shape of mixed-precision `mul`, decodes
 as not defined yet, and so does a `mad` with `.cc` (`mad.cc`). A `mad` with a
@@ -216,6 +217,8 @@ inductive Form where
   | fma (f : Fma.Form)
   /-- `fma.f32x2`: `fma` of the packed type. -/
   | fmaPair (f : Fma.Pair)
+  /-- `fma` of a half-precision type (9.7.4.4). -/
+  | fmaHalf (f : FmaHalf.Form)
   | divFloat (f : DivFloat.Form)
   | rcp (f : Rcp.Form)
   | absFloat (f : AbsFloat.Form)
@@ -314,6 +317,7 @@ def Form.typed : Form → Bool
   | .call _ => true
   | .fma f => f.typed
   | .fmaPair f => f.typed
+  | .fmaHalf f => f.typed
   | .divFloat f => f.typed
   | .rcp f => f.typed
   | .absFloat f => f.typed
@@ -405,7 +409,7 @@ theorem typed_of_decodeSt {cfg : Config} {i : LInstr} {f : Form} (h : decodeSt c
 decoder takes the first line that claims an instruction, so where two lines can claim the
 same one, the narrower stands first: `add` with a floating-point type, and `add.cc`,
 before integer `add`; `cvt` with a floating-point type of the first two lines of its syntax
-(`Cvt.claimsFloat`) before the other `cvt`; `sub` with a floating-point type, and `sub.cc`, before integer `sub`; `fma.f32x2` before the other `fma`. Integer `mul` claims no `mul` that
+(`Cvt.claimsFloat`) before the other `cvt`; `sub` with a floating-point type, and `sub.cc`, before integer `sub`; `fma.f32x2` and `fma` of a half-precision type (`FmaHalf.claims`) before the other `fma`. Integer `mul` claims no `mul` that
 floating-point or half-precision `mul` claims (`MulInt.claims`), so its line can stand in
 the place of its section, before theirs; integer `mad` and floating-point `mad` claim no
 `mad` in common (`MadInt.claims`, `MadFloat.claims`), and stand in that order. Integer `div` claims no `div` that names a
@@ -480,6 +484,8 @@ def entries : List Entry :=
       (fun h => MulHalf.typed_of_decode h),
     .of (fun i => i.opcode == "fma" && Fma.claimsPair i) Fma.decodePair .fmaPair
       (fun h => Fma.typed_of_decodePair h),
+    .of (fun i => i.opcode == "fma" && FmaHalf.claims i) FmaHalf.decode .fmaHalf
+      (fun h => FmaHalf.typed_of_decode h),
     .of (·.opcode == "fma") Fma.decode .fma (fun h => Fma.typed_of_decode h),
     .of DivFloat.claims DivFloat.decode .divFloat (fun h => DivFloat.typed_of_decode h),
     .of AbsFloat.claims AbsFloat.decode .absFloat (fun h => AbsFloat.typed_of_decode h),
@@ -640,6 +646,7 @@ def features : Form → List Feature
   | .call f => Call.features f
   | .fma f => Fma.features f
   | .fmaPair f => Fma.pairFeatures f
+  | .fmaHalf f => FmaHalf.features f
   | .divFloat f => DivFloat.features f
   | .rcp f => Rcp.features f
   | .absFloat f => AbsFloat.features f
@@ -739,6 +746,7 @@ def exec : Form → Prog Eff Control
   | .call f => Call.exec f
   | .fma f => Fma.exec f
   | .fmaPair f => Fma.execPair f
+  | .fmaHalf f => FmaHalf.exec f
   | .divFloat f => DivFloat.exec f
   | .rcp f => Rcp.exec f
   | .absFloat f => AbsFloat.exec f
