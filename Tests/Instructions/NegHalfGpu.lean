@@ -22,7 +22,7 @@ element that is a NaN is always `0x7fff` there, in both formats.
 
 The check is run by the evaluator (`#guard`), not proved in the kernel, as in
 `Tests/Core/FloatGpu.lean`: the kernel takes milliseconds for one element, and the tables
-have 788,736. The kernel checks the rows of `Tests/Instructions/NegHalfVectors.lean`.
+have 986,496. The kernel checks the rows of `Tests/Instructions/NegHalfVectors.lean`.
 -/
 
 namespace PTX.Tests.NegHalfGpu

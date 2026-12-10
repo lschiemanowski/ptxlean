@@ -78,8 +78,8 @@ than the group's half-precision arithmetic (`halfFeature`, PTX 4.2). "`neg.bf16`
 `neg.bf16x2` introduced in PTX ISA 7.0", "requires architecture `sm_80` or higher": those
 forms name the feature `neg.bf16` (PTX 7.0, `sm_80`). `ptxas` of CUDA 13.2 rejects
 `neg.bf16x2` for `sm_75` at PTX 7.0 and takes both `.bf16` forms for `sm_80` at PTX 7.0;
-it knows no target below `sm_75` and no PTX version below 7.0 with `sm_80`, so the rest is
-from the spec only (`Tests/Instructions/NegHalf.lean`, `negOn`).
+it knows no target below `sm_75`, so the rest is from the spec only
+(`Tests/Instructions/NegHalf.lean`, `negOn`).
 
 **The other instructions with this opcode.** Integer `neg` (9.7.1.12) claims a `neg` that
 names an integer type or no floating-point type (`Neg.claims`); floating-point `neg`

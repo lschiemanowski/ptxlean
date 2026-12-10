@@ -13,7 +13,7 @@ Writes `Tests/Instructions/NegHalfTable.lean` from the part "every operand" of
   `neg.f16x2`, `neg.ftz.f16x2` and `neg.bf16x2`.
 
 `Tests/Instructions/NegHalfGpu.lean` checks `NegHalf.values` against every record, with the
-evaluator (`#guard`): in the kernel of Lean a record takes milliseconds, and the 788,736
+evaluator (`#guard`): in the kernel of Lean a record takes milliseconds, and the 986,496
 elements of the two tables would take most of an hour of every build.
 
 Nothing is random and no date is written: a rerun on the same GPU reproduces the file
