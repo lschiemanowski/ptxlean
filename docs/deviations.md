@@ -293,6 +293,12 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     minimum is written to the component, with the others kept, and with the guard false
     `v.x` keeps its value. A scalar destination keeps its value where the guard is false, also
     where it is the register of a source.
+  - half-precision `max` (9.7.4.8; 2026-12-10, with `ptxas -O0`): the same as half-precision
+    `min`, for each of the 24 forms (`max{.ftz}{.NaN}{.xorsign.abs}.f16` and `.f16x2`,
+    `max{.NaN}{.xorsign.abs}.bf16` and `.bf16x2`), with the same registers and pairs of sources
+    (320 cases): `@q max.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, and in
+    `v.y`, `v.z` and `v.w` of a `.v4` register. With the guard true the maximum is written to
+    the component, with the others kept, and with the guard false `v.x` keeps its value.
   - `rcp` (9.7.3.13; 2026-12-08, with `ptxas -O0`): `@q rcp.t v.y, a` with `q` false leaves
     the value of `v.x` in `v.y`, for `rcp.approx.f32`, `rcp.approx.ftz.f32`, `rcp.rn.f32`,
     `rcp.rz.ftz.f32` and `rcp.rm.f32` with a `.v2 .f32` register, and in `v.z` and `v.w` of a
@@ -449,7 +455,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     registers of the type of the destination (`.v2` only for 64 bits). Each component starts
     with a value of its own. With the guard true the result is written, with the others
     kept, and with the guard false `v.x` keeps its value.
-- **Not checked.** Other instructions than `mov`, `add` (integer and floating point), `fma`, `sub`, `mul` (integer and floating point), `mad` (integer and floating point), `div` (integer and floating point), `rem`, `abs`, `neg`, `min` and `max` (integer and floating point), half-precision `min`, `copysign`, `popc`, `clz`, `bfe`, `bfi`, `selp`, `and`, `or`, `xor`, `not`, `cnot`,
+- **Not checked.** Other instructions than `mov`, `add` (integer and floating point), `fma`, `sub`, `mul` (integer and floating point), `mad` (integer and floating point), `div` (integer and floating point), `rem`, `abs`, `neg`, `min` and `max` (integer and floating point), half-precision `min` and `max`, `copysign`, `popc`, `clz`, `bfe`, `bfi`, `selp`, `and`, `or`, `xor`, `not`, `cnot`,
   `lop3`, `shf`, `shl`, `shr`, `cvta` and `cvt`;
   whether the assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
@@ -495,14 +501,16 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   cases of the same three names. For floating-point `min`: `scripts/probes/min-float.py`, the cases
   of the same three names (D1 in the `deviates` of `max-float.py`, which it uses). For half-precision `min`: `scripts/probes/min-half.py`, the cases
   `to .y of a .v2 .f16 under a false guard`, and the like for `.y`, `.z` and `.w` of a `.v4`
-  and for each register type (D1 in its `deviates`). For floating-point `abs`: `scripts/probes/abs-float.py`, the
+  and for each register type (D1 in its `deviates`). For half-precision `max`:
+  `scripts/probes/max-half.py`, the cases of the same names with `max` (D1 in the `deviates` of
+  `min-half.py`, which it uses). For floating-point `abs`: `scripts/probes/abs-float.py`, the
   cases of the same three names. For `copysign`: `scripts/probes/copysign.py`, the cases of
   the same three names (D1 in its `deviates`). For `cvt`: `scripts/probes/cvt.py`, the kernel
   `v: guard false`, and `scripts/probes/cvt-float.py`, the cases `... to .y of a .v2 under a
   false guard` and `... to .w of a .v4 under a false guard` (D1 in its `DEVIATES`). For `cvta`:
   `scripts/probes/cvta.py`, the observation `observed: a guarded component (D1)`.
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add` (integer, floating point and half precision), `fma`, `sub` (integer and floating point), integer and floating-point `mul`, integer and floating-point `mad`, `div` (integer and floating point), integer `rem`, `abs` (integer and floating point), `neg` (integer and floating point), `min` and `max` (integer and floating point), half-precision `min`, `copysign`, `popc`, `clz`, `bfe`, `bfi`, `selp`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr` and `cvt` answer
+  guard can have; the decoders of `mov`, `add` (integer, floating point and half precision), `fma`, `sub` (integer and floating point), integer and floating-point `mul`, integer and floating-point `mad`, `div` (integer and floating point), integer `rem`, `abs` (integer and floating point), `neg` (integer and floating point), `min` and `max` (integer and floating point), half-precision `min` and `max`, `copysign`, `popc`, `clz`, `bfe`, `bfi`, `selp`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr` and `cvt` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination

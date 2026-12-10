@@ -17,7 +17,10 @@ Written by the unit of half-precision `min` (9.7.4.7) for it and for `max` (9.7.
 section has the same syntax with the opcode changed, the same list of operand types, the
 same notes of versions and targets, and a semantics block that differs in the comparison:
 `(a < b) ? a : b` for `min`, `(a > b) ? a : b` for `max`, both with "If values of both
-inputs are 0.0, then +0.0 > -0.0". So everything of the two is here once, with the
+inputs are 0.0, then +0.0 > -0.0"; and in one line of the packed block of `max`, which sets
+the sign of `.xorsign` `if (.xorsign && !isNaN(fA[i]))` where every other block of the two has
+`!isNaN(d)`, read in `MaxHalf.lean` as the scalar block and the text say, which is also what
+the device does. So everything of the two is here once, with the
 direction as a parameter (`MinMax.Dir`, as in `MinMaxFloat.lean`); the file of each names
 its direction and says what was checked of it. The unit of `max` reads its section against
 this file and says where it differs.

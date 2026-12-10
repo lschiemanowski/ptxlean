@@ -404,7 +404,7 @@ example : verdict (ins "max" ["relu", "u32"] [sel "%v" 1, r "%r", r "%r"] (gd "%
 example : verdict (ins "max" ["s32", "relu"] [r "%s", r "%s", r "%s"] (gd "%p"))
     = .invalid := by decide +kernel
 -- maxint-f32: the other instructions with the opcode: floating point (9.7.3.12,
--- `Instructions/MaxFloat.lean`), half precision (9.7.4.8), which no file defines yet
+-- `Instructions/MaxFloat.lean`), half precision (9.7.4.8, `Instructions/MaxHalf.lean`)
 example : verdict (ins "max" ["f32"] [r "%f", r "%f", r "%f"])
     = .accepted := by decide +kernel
 -- maxint-f64
@@ -413,24 +413,24 @@ example : verdict (ins "max" ["f64"] [r "%fd", r "%fd", r "%fd"])
 -- maxint-nan-f32
 example : verdict (ins "max" ["NaN", "f32"] [r "%f", r "%f", r "%f"])
     = .accepted := by decide +kernel
--- maxint-f16: PART
+-- maxint-f16
 example : verdict (ins "max" ["f16"] [r "%fh", r "%fh", r "%fh"])
-    = .undefined := by decide +kernel
--- maxint-bf16x2: PART
+    = .accepted := by decide +kernel
+-- maxint-bf16x2
 example : verdict (ins "max" ["bf16x2"] [r "%br", r "%br", r "%br"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- maxint-relu-f32: not PTX, for the decoder of floating-point `max`
 example : verdict (ins "max" ["relu", "f32"] [r "%f", r "%f", r "%f"])
     = .invalid := by decide +kernel
--- maxint-relu-f16x2: COARSE: not PTX, and not seen as that until a file defines half-precision `max`
+-- maxint-relu-f16x2: not PTX, for the decoder of half-precision `max`
 example : verdict (ins "max" ["relu", "f16x2"] [r "%hx", r "%hx", r "%hx"])
-    = .undefined := by decide +kernel
+    = .invalid := by decide +kernel
 
 /-! ### Which `max` is integer `max`
 
 A `max` that names an integer type, scalar or packed, or no floating-point type. One that
 names a floating-point type and no integer type is floating-point or half-precision `max`
-(9.7.3.12, `Instructions/MaxFloat.lean`; 9.7.4.8, which no file defines yet). -/
+(9.7.3.12, `Instructions/MaxFloat.lean`; 9.7.4.8, `Instructions/MaxHalf.lean`). -/
 
 open PTX.Instructions in
 example : ([["u32"], ["relu", "s32"], ["s16x2", "relu"], ["u8x4"], ["b32"], [], ["relu"],
@@ -445,12 +445,11 @@ example : (MaxInt.claims { opcode := "min", mods := ["u32"] },
   decide +kernel
 -- The floating-point forms are left to the files of 9.7.3.12 and 9.7.4.8. Single and
 -- double precision are floating-point `max` (`.f64` with `.f32` registers is not PTX); the
--- half-precision types no line of the decoder claims, so the instruction set says "not
--- defined yet".
+-- half-precision types are half-precision `max`, which takes no `.f32` register.
 example : ([["f32"], ["ftz", "f32"], ["NaN", "f32"], ["f64"], ["f16"], ["NaN", "f16x2"],
       ["bf16"], ["bf16x2"], ["xorsign", "abs", "f32"]].map fun mods =>
         verdict (ins "max" mods [r "%f", r "%f", r "%f"]))
-    = [.accepted, .accepted, .accepted, .invalid, .undefined, .undefined, .undefined, .undefined,
+    = [.accepted, .accepted, .accepted, .invalid, .invalid, .invalid, .invalid, .invalid,
        .accepted] := by decide +kernel
 -- `.relu` after the type is `min`'s, not `max`'s: the decoder of `min` takes it.
 example : (verdict (ins "min" ["s32", "relu"] [r "%s", r "%s", r "%s"]),

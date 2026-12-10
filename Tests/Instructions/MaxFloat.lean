@@ -259,8 +259,8 @@ example : verdict (ins "max" ["f64"] [r "%fd", r "k", r "%fd"])
 
 A `max` that names `.f32` or `.f64` and no integer type. One that names an integer type is
 integer `max`; one that names a half-precision type and neither `.f32` nor `.f64` is
-half-precision `max` (9.7.4.8), which no file defines: the instruction set says "not
-defined yet" of it, with or without the modifiers of floating-point `max`. -/
+half-precision `max` (9.7.4.8, `Instructions/MaxHalf.lean`), with or without the modifiers of
+floating-point `max`. -/
 
 open PTX.Instructions in
 example : ([["f32"], ["ftz", "NaN", "xorsign", "abs", "f32"], ["f64"], ["relu", "f32"],
@@ -271,14 +271,15 @@ example : ([["f32"], ["ftz", "NaN", "xorsign", "abs", "f32"], ["f64"], ["relu", 
 open PTX.Instructions in
 example : (MaxFloat.claims { opcode := "min", mods := ["f32"] },
     MaxFloat.claims { opcode := "vmax", mods := ["f32"] }) = (false, false) := by decide +kernel
--- Half precision stays "not defined yet", with registers of its types.
+-- Half precision is not taken for floating-point `max`: its forms are those of
+-- `Instructions/MaxHalf.lean`, and three sources are not among them.
 example : (verdict (ins "max" ["f16"] [r "%fh", r "%fh", r "%fh"]),
     verdict (ins "max" ["ftz", "NaN", "f16"] [r "%fh", r "%fh", r "%fh"]),
     verdict (ins "max" ["f16x2"] [r "%hx", r "%hx", r "%hx"]),
     verdict (ins "max" ["NaN", "xorsign", "abs", "bf16x2"] [r "%br", r "%br", r "%br"]),
     verdict (ins "max" ["bf16"] [r "%bh", r "%bh", r "%bh"]),
     verdict (ins "max" ["f16"] [r "%fh", r "%fh", r "%fh", r "%fh"]))
-    = (.undefined, .undefined, .undefined, .undefined, .undefined, .undefined) := by
+    = (.accepted, .accepted, .accepted, .accepted, .accepted, .invalid) := by
   decide +kernel
 
 /-! ### Versions and targets
