@@ -3518,9 +3518,9 @@ probe testp-upper-case                     err 'testp.Finite.f32 %p, %f;'
 probe rsqrt-approx                       ok  'rsqrt.approx.f32 %f, %f;'
 probe rsqrt-approx-ftz                   ok  'rsqrt.approx.ftz.f32 %f, %f;'
 probe rsqrt-f64                          ok  'rsqrt.approx.f64 %fd, %fd;'
-# PART: `rsqrt.approx.ftz.f64` is section 9.7.3.17, an instruction of its own, not defined yet
+# an instruction of its own, 9.7.3.17 (`RsqrtApproxFtzF64.lean`)
 probe rsqrt-approx-ftz-f64               ok  'rsqrt.approx.ftz.f64 %fd, %fd;'
-# PART
+# 9.7.3.17
 probe rsqrt-approx-ftz-f64-component     ok  'rsqrt.approx.ftz.f64 %vd.x, %fd;'
 probe rsqrt-no-approx                    err 'rsqrt.f32 %f, %f;'
 probe rsqrt-no-approx-f64                err 'rsqrt.f64 %fd, %fd;'
@@ -3605,6 +3605,58 @@ probe rsqrt-f64-function                 ok  'rsqrt.approx.f64 %fd, inc;'
 probe rsqrt-kernel                       ok  'rsqrt.approx.f64 %fd, k;'
 probe rsqrt-guard                        ok  '@%p rsqrt.approx.f64 %fd, %fd;'
 probe rsqrt-negated-guard                ok  '@!%p rsqrt.approx.ftz.f32 %f, %f;'
+
+## rsqrt.approx.ftz.f64 (9.7.3.17); examples in Tests/Instructions/RsqrtApproxFtzF64.lean
+# The form of the syntax, and a component as destination, is in the section of `rsqrt` above
+# (`rsqrt-approx-ftz-f64`, `-component`).
+# STRICTER: the syntax of the section is `rsqrt.approx.ftz.f64`, in this order
+probe rsqrtf64-ftz-approx                ok  'rsqrt.ftz.approx.f64 %fd, %fd;'
+# STRICTER
+probe rsqrtf64-type-first                ok  'rsqrt.f64.approx.ftz %fd, %fd;'
+# STRICTER
+probe rsqrtf64-ftz-after-type            ok  'rsqrt.approx.f64.ftz %fd, %fd;'
+# STRICTER: the syntax has `.approx` once
+probe rsqrtf64-approx-twice              ok  'rsqrt.approx.approx.ftz.f64 %fd, %fd;'
+probe rsqrtf64-ftz-twice                 err 'rsqrt.approx.ftz.ftz.f64 %fd, %fd;'
+# STRICTER: `.pred` as a modifier, which the syntax does not have
+probe rsqrtf64-pred-modifier             ok  'rsqrt.approx.ftz.pred.f64 %fd, %fd;'
+probe rsqrtf64-ftz-only                  err 'rsqrt.ftz.f64 %fd, %fd;'
+probe rsqrtf64-sat                       err 'rsqrt.approx.ftz.sat.f64 %fd, %fd;'
+probe rsqrtf64-rounded                   err 'rsqrt.rn.approx.ftz.f64 %fd, %fd;'
+probe rsqrtf64-two-types                 err 'rsqrt.approx.ftz.f32.f64 %fd, %fd;'
+probe rsqrtf64-bits-type                 err 'rsqrt.approx.ftz.b64 %fd, %fd;'
+probe rsqrtf64-guard                     ok  '@%p rsqrt.approx.ftz.f64 %fd, %fd;'
+probe rsqrtf64-negated-guard             ok  '@!%p rsqrt.approx.ftz.f64 %fd, %fd;'
+probe rsqrtf64-bits                      ok  'rsqrt.approx.ftz.f64 %bd, %bd;'
+probe rsqrtf64-bits-source               ok  'rsqrt.approx.ftz.f64 %fd, %bd;'
+probe rsqrtf64-integer-source            err 'rsqrt.approx.ftz.f64 %fd, %d;'
+probe rsqrtf64-integer-destination       err 'rsqrt.approx.ftz.f64 %d, %fd;'
+probe rsqrtf64-single-source             err 'rsqrt.approx.ftz.f64 %fd, %f;'
+probe rsqrtf64-constant                  ok  'rsqrt.approx.ftz.f64 %fd, 2.0;'
+probe rsqrtf64-double-constant           ok  'rsqrt.approx.ftz.f64 %fd, 0d4000000000000000;'
+probe rsqrtf64-negative-constant         ok  'rsqrt.approx.ftz.f64 %fd, -2.5;'
+probe rsqrtf64-integer-constant          err 'rsqrt.approx.ftz.f64 %fd, 2;'
+probe rsqrtf64-hex-integer-constant      err 'rsqrt.approx.ftz.f64 %fd, 0x4000000000000000;'
+# STRICTER: a single-precision constant where a double is expected; such a constant keeps its 32-bit value (4.5.2)
+probe rsqrtf64-single-constant           ok  'rsqrt.approx.ftz.f64 %fd, 0f40000000;'
+probe rsqrtf64-component-source          ok  'rsqrt.approx.ftz.f64 %fd, %vd.y;'
+probe rsqrtf64-components                ok  'rsqrt.approx.ftz.f64 %vd.y, %vd.x;'
+probe rsqrtf64-single-component          err 'rsqrt.approx.ftz.f64 %vf.x, %fd;'
+# DEVICE: D1. Under a guard that does not hold the device writes the first component into the second (`scripts/probes/rsqrt-approx-ftz-f64.py`).
+probe rsqrtf64-guard-component           ok  '@%p rsqrt.approx.ftz.f64 %vd.y, %fd;'
+# DEVICE: D1. The first component keeps its value on the device, and is refused with the others (`Sem.guardSafe`).
+probe rsqrtf64-guard-first-component     ok  '@!%p rsqrt.approx.ftz.f64 %vd.x, %fd;'
+probe rsqrtf64-guard-component-source    ok  '@%p rsqrt.approx.ftz.f64 %fd, %vd.x;'
+probe rsqrtf64-vector                    err 'rsqrt.approx.ftz.f64 %fd, %vd;'
+probe rsqrtf64-bucket                    err 'rsqrt.approx.ftz.f64 _, %fd;'
+# STRICTER: the name of a device function or of the kernel as the source (6.4.4)
+probe rsqrtf64-function                  ok  'rsqrt.approx.ftz.f64 %fd, inc;'
+# STRICTER
+probe rsqrtf64-kernel                    ok  'rsqrt.approx.ftz.f64 %fd, k;'
+probe rsqrtf64-special-register          err 'rsqrt.approx.ftz.f64 %fd, %clock64;'
+probe rsqrtf64-three-operands            err 'rsqrt.approx.ftz.f64 %fd, %fd, %fd;'
+probe rsqrtf64-one-operand               err 'rsqrt.approx.ftz.f64 %fd;'
+probe rsqrtf64-variable                  err 'rsqrt.approx.ftz.f64 %fd, g;'
 
 ## sin (9.7.3.18); examples in Tests/Instructions/Sin.lean
 

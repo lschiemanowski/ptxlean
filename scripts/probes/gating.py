@@ -4,7 +4,7 @@ the model say the same?
 
 The feature table of the instruction library (`PTXLean/Instructions/Features.lean`) says
 when each feature is there. This assembles one-instruction kernels under 18 versions and
-9 targets, 18954 cases, and compares whether `ptxas` takes each with what was recorded on
+9 targets, 19116 cases, and compares whether `ptxas` takes each with what was recorded on
 2026-12-02 (CUDA 13.2). With `--model` it also computes the check of the model
 (`Instructions.checkModule`) for every case and compares it with what `ptxas` answers
 now: they agree on all cases but those of `KNOWN`.
@@ -42,6 +42,7 @@ What the grid shows:
   `sm_90`, `cvta.to.param::entry` from 8.3;
 * `rcp.approx.ftz.f64`, which needs PTX 2.1 and `sm_20`, is taken wherever the version has
   the target, as `add`: the bound is below what the `ptxas` at hand takes;
+* `rsqrt.approx.ftz.f64`, which needs PTX 4.0 and `sm_20`, likewise;
 * the address of a kernel (`mov.u64 %d, k`), which needs PTX 3.1 and `sm_35`, is taken on
   every pair of the grid: the bound is below what the `ptxas` at hand takes.
 * a form of a later version: `set` of a packed type (`set.ge.s16x2`), "introduced in PTX ISA
@@ -261,6 +262,8 @@ CASES = [
    'ins "max" ["f32"] [.atom (.ident "%f"), .atom (.ident "%f"), .atom (.ident "%f"), .atom (.ident "%f")]'),
   ('rcp-approx-ftz-f64', 'rcp.approx.ftz.f64 %bd, %bd;',
    'ins "rcp" ["approx", "ftz", "f64"] [.atom (.ident "%bd"), .atom (.ident "%bd")]'),
+  ('rsqrt-approx-ftz-f64', 'rsqrt.approx.ftz.f64 %bd, %bd;',
+   'ins "rsqrt" ["approx", "ftz", "f64"] [.atom (.ident "%bd"), .atom (.ident "%bd")]'),
   ('tanh', 'tanh.approx.f32 %f, %f;',
    'ins "tanh" ["approx", "f32"] [.atom (.ident "%f"), .atom (.ident "%f")]'),
   ('mma-s8', 'mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 {%s,%s,%s,%s}, {%br,%br}, {%br}, {%s,%s,%s,%s};',
@@ -425,6 +428,7 @@ EXPECTED = {
   'max-xorsign': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
   'max-three': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000011111', '000011111', '000011111', '000011111'],
   'rcp-approx-ftz-f64': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'rsqrt-approx-ftz-f64': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
   'tanh': ['000000000', '000000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
   'mma-s8': ['000000000', '000000000', '010000000', '010000000', '010000000', '010000000', '011000000', '011100000', '011100000', '011100000', '011100000', '011100000', '011110000', '011110101', '011111111', '011111111', '011111111', '011111111'],
   'set-packed': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000'],

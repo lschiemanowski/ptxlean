@@ -74,6 +74,7 @@ public import PTXLean.Instructions.AbsHalf
 public import PTXLean.Instructions.Sqrt
 public import PTXLean.Instructions.Testp
 public import PTXLean.Instructions.Rsqrt
+public import PTXLean.Instructions.RsqrtApproxFtzF64
 public import PTXLean.Instructions.Sin
 public import PTXLean.Instructions.Cos
 public import PTXLean.Instructions.Lg2
@@ -93,7 +94,7 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), `mul24` (9.7.1.6), `mad24` (9.7.1.7), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfind` (9.7.1.17), `brev` (9.7.1.19), `bfe` (9.7.1.20), `bfi` (9.7.1.21), `testp` (9.7.3.1), `copysign` (9.7.3.2), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `mad` (9.7.3.7), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), half-precision `neg` (9.7.4.5), floating-point `min` (9.7.3.11), floating-point `max` (9.7.3.12), half-precision `min` (9.7.4.7), half-precision `max` (9.7.4.8), `rcp.approx.ftz.f64` (9.7.3.14, `RcpApproxFtzF64.lean`), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `sin` (9.7.3.18), `cos` (9.7.3.19), `lg2` (9.7.3.20), `ex2` (9.7.3.21), `tanh` (9.7.3.22), half-precision `abs` (9.7.4.6), `set` (9.7.7.1, `SetCompare.lean`; its packed types from the spec only), `selp` (9.7.7.3), `slct` (9.7.7.4), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8), `shr` (9.7.9.9) and `cvta` (9.7.10.23) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), `mul24` (9.7.1.6), `mad24` (9.7.1.7), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfind` (9.7.1.17), `brev` (9.7.1.19), `bfe` (9.7.1.20), `bfi` (9.7.1.21), `testp` (9.7.3.1), `copysign` (9.7.3.2), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `mad` (9.7.3.7), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), half-precision `neg` (9.7.4.5), floating-point `min` (9.7.3.11), floating-point `max` (9.7.3.12), half-precision `min` (9.7.4.7), half-precision `max` (9.7.4.8), `rcp.approx.ftz.f64` (9.7.3.14, `RcpApproxFtzF64.lean`), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `rsqrt.approx.ftz.f64` (9.7.3.17, `RsqrtApproxFtzF64.lean`), `sin` (9.7.3.18), `cos` (9.7.3.19), `lg2` (9.7.3.20), `ex2` (9.7.3.21), `tanh` (9.7.3.22), half-precision `abs` (9.7.4.6), `set` (9.7.7.1, `SetCompare.lean`; its packed types from the spec only), `selp` (9.7.7.3), `slct` (9.7.7.4), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8), `shr` (9.7.9.9) and `cvta` (9.7.10.23) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `rcp`, `shfl.sync`, `mma.sync` with integer
@@ -231,6 +232,8 @@ inductive Form where
   | sqrt (f : Sqrt.Form)
   | testp (f : Testp.Form)
   | rsqrt (f : Rsqrt.Form)
+  /-- `rsqrt.approx.ftz.f64` (9.7.3.17), a section of its own. -/
+  | rsqrtApproxF64 (f : RsqrtApproxFtzF64.Form)
   | sin (f : Sin.Form)
   | cos (f : Cos.Form)
   | lg2 (f : Lg2.Form)
@@ -332,6 +335,7 @@ def Form.typed : Form → Bool
   | .sqrt f => f.typed
   | .testp f => f.typed
   | .rsqrt f => f.typed
+  | .rsqrtApproxF64 f => f.typed
   | .sin f => f.typed
   | .cos f => f.typed
   | .lg2 f => f.typed
@@ -416,7 +420,7 @@ theorem typed_of_decodeSt {cfg : Config} {i : LInstr} {f : Form} (h : decodeSt c
 decoder takes the first line that claims an instruction, so where two lines can claim the
 same one, the narrower stands first: `add` with a floating-point type, and `add.cc`,
 before integer `add`; `cvt` with a floating-point type of the first two lines of its syntax
-(`Cvt.claimsFloat`) before the other `cvt`; `sub` with a floating-point type, and `sub.cc`, before integer `sub`; `fma.f32x2` and `fma` of a half-precision type (`FmaHalf.claims`) before the other `fma`; `rcp.approx.ftz.f64`, the instruction of 9.7.3.14, written with exactly the modifiers of its syntax (`RcpApproxFtzF64.claims`), before the other `rcp`. Integer `mul` claims no `mul` that
+(`Cvt.claimsFloat`) before the other `cvt`; `sub` with a floating-point type, and `sub.cc`, before integer `sub`; `fma.f32x2` and `fma` of a half-precision type (`FmaHalf.claims`) before the other `fma`; `rcp.approx.ftz.f64`, the instruction of 9.7.3.14, written with exactly the modifiers of its syntax (`RcpApproxFtzF64.claims`), before the other `rcp`; `rsqrt.approx.ftz.f64`, the instruction of 9.7.3.17, likewise (`RsqrtApproxFtzF64.claims`), before the other `rsqrt`. Integer `mul` claims no `mul` that
 floating-point or half-precision `mul` claims (`MulInt.claims`), so its line can stand in
 the place of its section, before theirs; integer `mad` and floating-point `mad` claim no
 `mad` in common (`MadInt.claims`, `MadFloat.claims`), and stand in that order. Integer `div` claims no `div` that names a
@@ -503,6 +507,9 @@ def entries : List Entry :=
       (fun h => RcpApproxFtzF64.typed_of_decode h),
     .of (·.opcode == "rcp") Rcp.decode .rcp (fun h => Rcp.typed_of_decode h),
     .of (·.opcode == "sqrt") Sqrt.decode .sqrt (fun h => Sqrt.typed_of_decode h),
+    -- With `rsqrt`: the spelling of 9.7.3.17, `rsqrt.approx.ftz.f64`, before the others.
+    .of RsqrtApproxFtzF64.claims RsqrtApproxFtzF64.decode .rsqrtApproxF64
+      (fun h => RsqrtApproxFtzF64.typed_of_decode h),
     .of (·.opcode == "rsqrt") Rsqrt.decode .rsqrt (fun h => Rsqrt.typed_of_decode h),
     .of (·.opcode == "sin") Sin.decode .sin (fun h => Sin.typed_of_decode h),
     .of (·.opcode == "cos") Cos.decode .cos (fun h => Cos.typed_of_decode h),
@@ -667,6 +674,7 @@ def features : Form → List Feature
   | .sqrt f => Sqrt.features f
   | .testp f => Testp.features f
   | .rsqrt f => Rsqrt.features f
+  | .rsqrtApproxF64 f => RsqrtApproxFtzF64.features f
   | .sin f => Sin.features f
   | .cos f => Cos.features f
   | .lg2 f => Lg2.features f
@@ -769,6 +777,7 @@ def exec : Form → Prog Eff Control
   | .sqrt f => Sqrt.exec f
   | .testp f => Testp.exec f
   | .rsqrt f => Rsqrt.exec f
+  | .rsqrtApproxF64 f => RsqrtApproxFtzF64.exec f
   | .sin f => Sin.exec f
   | .cos f => Cos.exec f
   | .lg2 f => Lg2.exec f
