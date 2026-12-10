@@ -126,6 +126,24 @@ example : verdictH (ins "abs" ["bf16"] [r "%bh", n 0x3f80])
 -- absh-bf16x2-constant
 example : verdictH (ins "abs" ["bf16x2"] [r "%br", n 0x3f803f80])
     = .invalid := by decide +kernel
+-- absh-f16x2-single-constant
+example : verdictH (ins "abs" ["f16x2"] [r "%br", .atom (.imm (.f32Bits 0x3f800000))])
+    = .invalid := by decide +kernel
+-- absh-f16x2-decimal-constant
+example : verdictH (ins "abs" ["f16x2"] [r "%br", dec 1.0])
+    = .invalid := by decide +kernel
+-- absh-bf16-single-constant
+example : verdictH (ins "abs" ["bf16"] [r "%bh", .atom (.imm (.f32Bits 0x3f800000))])
+    = .invalid := by decide +kernel
+-- absh-bf16-decimal-constant
+example : verdictH (ins "abs" ["bf16"] [r "%bh", dec 1.0])
+    = .invalid := by decide +kernel
+-- absh-bf16x2-single-constant
+example : verdictH (ins "abs" ["bf16x2"] [r "%br", .atom (.imm (.f32Bits 0x3f800000))])
+    = .invalid := by decide +kernel
+-- absh-bf16x2-decimal-constant
+example : verdictH (ins "abs" ["bf16x2"] [r "%br", dec 1.0])
+    = .invalid := by decide +kernel
 -- absh-bucket: `ptxas`: "Result discard mode is not allowed for instruction 'abs'"
 example : verdictH (ins "abs" ["f16"] [.atom .bucket, r "%fh"])
     = .invalid := by decide +kernel
