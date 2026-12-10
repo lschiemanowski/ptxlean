@@ -138,6 +138,8 @@ import Tests.Instructions.RcpVectors
 import Tests.Instructions.RcpGpu
 import Tests.Instructions.AbsFloat
 import Tests.Instructions.AbsFloatVectors
+import Tests.Instructions.AbsHalf
+import Tests.Instructions.AbsHalfVectors
 import Tests.Instructions.Sqrt
 import Tests.Instructions.Rsqrt
 import Tests.Instructions.SqrtVectors

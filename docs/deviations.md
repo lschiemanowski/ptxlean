@@ -243,6 +243,15 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     absolute value is written to the component, with the others kept, and with the guard
     false `v.x` keeps its value. A scalar destination keeps its value where the guard is
     false, also where it is the source.
+  - half-precision `abs` (9.7.4.6; 2026-12-10, with `ptxas -O0` and with the optimizer on):
+    `@q abs.t v.y, a` with `q` false leaves the value of `v.x` in `v.y`, and in `v.z` and
+    `v.w` of a `.v4` register, for each of the six forms, with `.v2` and `.v4` registers of
+    each type the section lists (`.f16` and `.b16` for the `.f16` forms, `.f16x2` and `.b32`
+    for the `.f16x2` forms, `.b16` for `.bf16`, `.b32` for `.bf16x2`), with three operands for
+    a scalar type and two for a packed one, each component holding a value of its own before (`scripts/probes/abs-half.py`). With the
+    guard true the result is written to the component, with the others kept, and with the
+    guard false `v.x` keeps its value. A scalar destination keeps its value where the guard
+    is false, also where it is the source.
   - floating-point `neg` (9.7.3.10; 2026-12-08, with `ptxas -O0` and with the optimizer on):
     `@q neg.t v.y, a` with `q` false leaves the value of `v.x` in `v.y`, for `neg.f32` and
     `neg.ftz.f32` with a `.v2 .f32` register, and in `v.z` and `v.w` of a `.v4 .f32` register
@@ -485,7 +494,9 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   three names. For floating-point `max`: `scripts/probes/max-float.py`, the
   cases of the same three names. For floating-point `min`: `scripts/probes/min-float.py`, the cases
   of the same three names (D1 in the `deviates` of `max-float.py`, which it uses). For floating-point `abs`: `scripts/probes/abs-float.py`, the
-  cases of the same three names. For `copysign`: `scripts/probes/copysign.py`, the cases of
+  cases of the same three names. For half-precision `abs`: `scripts/probes/abs-half.py`, the cases
+  `to .y of a .v2 .f16 under a false guard`, and the like for `.z` and `.w` of a `.v4` and
+  for each register type (D1 in its `deviates`). For `copysign`: `scripts/probes/copysign.py`, the cases of
   the same three names (D1 in its `deviates`). For `cvt`: `scripts/probes/cvt.py`, the kernel
   `v: guard false`, and `scripts/probes/cvt-float.py`, the cases `... to .y of a .v2 under a
   false guard` and `... to .w of a .v4 under a false guard` (D1 in its `DEVIATES`). For `cvta`:

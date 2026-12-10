@@ -1939,6 +1939,24 @@ def genAbsFloat (pool : Pool) : Gen (List Stmt) := do
   return [instr, ins "setp" ["nan", "f32"] [.ident nanPred, dst.atom, dst.atom],
           ins "mov" ["f32"] [dst.atom, .imm (.f32Bits 0x7fc00000)] (some { pred := nanPred })]
 
+/-- Half-precision `abs` (9.7.4.6): `.f16` or `.bf16` on 16-bit registers, `.f16x2` or
+`.bf16x2` on 32-bit ones and on the components of the vector register, as the source and as
+the destination, and for the `.f16` types `.ftz` one time in two. A component as destination
+gets no guard (`docs/deviations.md`, D1). One time in six the source is the destination. The
+operands are whatever bits the registers hold, so NaNs, infinities and subnormal numbers come
+up in one element or in both. Nothing is replaced afterwards: where an element is a NaN the
+harness answers the oracle with the NaN of the device, `0x7fff` (`scripts/probes/abs-half.py`),
+and the comparison is bit for bit. -/
+def genAbsHalf (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick [f16, f16x2, bf16, bf16x2]
+  let fits := pool.places.filter fun p => t.accepts p.type
+  if fits.isEmpty then return [← genMov pool]
+  let dst ← pick fits
+  let ftz ← if t == bf16 || t == bf16x2 then pure false else chance 1 2
+  let a ← if ← chance 1 6 then pure dst else pick fits
+  return [ins "abs" ((if ftz then ["ftz"] else []) ++ [typeName t]) [dst.atom, a.atom]
+    (← genGuard pool dst)]
+
 /-- Floating-point `neg` (9.7.3.10): `neg{.ftz}.f32` and `neg.f64`. The operands are
 registers of the type or of the bit-size type of its size, with `.f32` also components of the
 vector register, as the source and as the destination; one time in six the source is the
@@ -2338,7 +2356,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("sin", 2, genSin),
     ("cos", 2, genCos),
     ("movAddr", 2, genMovAddr),
-    ("bfi", 2, genBfi) ]
+    ("bfi", 2, genBfi),
+    ("absHalf", 2, genAbsHalf) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
@@ -3123,6 +3142,15 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
     -- A NaN of `abs.f32` in a register is replaced at once (`genAbsFloat`); in a component
     -- the answer is the device's NaN. `abs.f64` asks nothing.
     | .absFloat _ => step s [0x7fffffff] r
+    -- Half-precision `abs`: in an element that is a NaN the device's NaN, `0x7fff`; in the
+    -- other its result.
+    | .absHalf f =>
+      match Instructions.formatOf f.t with
+      | some fmt =>
+        let rs := Instructions.AbsHalf.results fmt f (BitVec.ofNat _ (read f.t f.a))
+        step s [(List.range f.t.count).foldl (init := 0) fun acc i =>
+          acc + ((rs.getD i none).map (·.toNat)).getD 0x7fff * 2 ^ (16 * i)] r
+      | none => step s [] r
     -- A NaN of a rounded `sqrt` in a register is replaced at once (`genSqrt`); in a
     -- component it is not, and the answer is the device's single-precision NaN.
     | .sqrt f =>

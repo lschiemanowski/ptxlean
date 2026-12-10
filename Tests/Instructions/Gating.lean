@@ -72,6 +72,7 @@ example : ([Szext.feature, Shf.feature, Vote.feature, Vote.removedFeature, Vote.
       Sqrt.directedFeature, halfFeature, Cvt.bf16FromF32Feature, Cvt.f32FromBf16Feature,
       Cvt.bf16Feature, Cvt.ftzBf16Feature,
       AddHalf.bf16Feature, AddHalf.bf16x2Feature, MulHalf.bf16Feature, MulHalf.bf16x2Feature,
+      AbsHalf.f16Feature, AbsHalf.bf16Feature, AbsHalf.bf16x2Feature,
       AddMixed.feature f16, AddMixed.feature bf16, weakFeature, genericFeature,
       Call.indirectFeature, Mma.feature, MmaFloat.feature, ⟨"fma.f32"⟩, ⟨"fma.f64"⟩, ⟨"::cta"⟩,
       ⟨"::cluster"⟩, ⟨"::entry"⟩, ⟨"::func"⟩, Mov.kernelFeature].all fun f => (PTX.Instructions.table f).isSome) = true := by

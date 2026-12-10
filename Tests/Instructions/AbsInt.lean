@@ -312,18 +312,18 @@ example : verdict (ins "abs" ["ftz", "f32"] [r "%f", r "%f"])
 -- absint-f64
 example : verdict (ins "abs" ["f64"] [r "%fd", r "%fd"])
     = .accepted := by decide +kernel
--- absint-f16: PART: no file defines half-precision `abs` yet
+-- absint-f16: half precision (9.7.4.6, `Instructions/AbsHalf.lean`)
 example : verdict (ins "abs" ["f16"] [r "%fh", r "%fh"])
-    = .undefined := by decide +kernel
--- absint-f16x2: PART
+    = .accepted := by decide +kernel
+-- absint-f16x2: half precision; the section lists `.f16x2` registers for `.f16x2`
 example : verdict (ins "abs" ["f16x2"] [r "%hx", r "%hx"])
-    = .undefined := by decide +kernel
--- absint-bf16: PART
+    = .accepted := by decide +kernel
+-- absint-bf16: half precision
 example : verdict (ins "abs" ["bf16"] [r "%bh", r "%bh"])
-    = .undefined := by decide +kernel
--- absint-bf16x2: PART
+    = .accepted := by decide +kernel
+-- absint-bf16x2: half precision
 example : verdict (ins "abs" ["bf16x2"] [r "%br", r "%br"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- absint-sat-f32
 example : verdict (ins "abs" ["sat", "f32"] [r "%f", r "%f"])
     = .invalid := by decide +kernel

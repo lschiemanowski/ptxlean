@@ -59,6 +59,7 @@ public import PTXLean.Instructions.Fma
 public import PTXLean.Instructions.DivFloat
 public import PTXLean.Instructions.Rcp
 public import PTXLean.Instructions.AbsFloat
+public import PTXLean.Instructions.AbsHalf
 public import PTXLean.Instructions.Sqrt
 public import PTXLean.Instructions.Testp
 public import PTXLean.Instructions.Rsqrt
@@ -81,7 +82,7 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfe` (9.7.1.20), `bfi` (9.7.1.21), `testp` (9.7.3.1), `copysign` (9.7.3.2), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `mad` (9.7.3.7), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), floating-point `min` (9.7.3.11), floating-point `max` (9.7.3.12), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `sin` (9.7.3.18), `cos` (9.7.3.19), `lg2` (9.7.3.20), `ex2` (9.7.3.21), `tanh` (9.7.3.22), `set` (9.7.7.1, `SetCompare.lean`; its packed types from the spec only), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8), `shr` (9.7.9.9) and `cvta` (9.7.10.23) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `bfe` (9.7.1.20), `bfi` (9.7.1.21), `testp` (9.7.3.1), `copysign` (9.7.3.2), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `mad` (9.7.3.7), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), floating-point `min` (9.7.3.11), floating-point `max` (9.7.3.12), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `sin` (9.7.3.18), `cos` (9.7.3.19), `lg2` (9.7.3.20), `ex2` (9.7.3.21), `tanh` (9.7.3.22), half-precision `abs` (9.7.4.6), `set` (9.7.7.1, `SetCompare.lean`; its packed types from the spec only), `selp` (9.7.7.3), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8), `shr` (9.7.9.9) and `cvta` (9.7.10.23) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `rcp`, `shfl.sync`, `mma.sync` with integer
@@ -200,6 +201,7 @@ inductive Form where
   | divFloat (f : DivFloat.Form)
   | rcp (f : Rcp.Form)
   | absFloat (f : AbsFloat.Form)
+  | absHalf (f : AbsHalf.Form)
   | sqrt (f : Sqrt.Form)
   | testp (f : Testp.Form)
   | rsqrt (f : Rsqrt.Form)
@@ -289,6 +291,7 @@ def Form.typed : Form → Bool
   | .divFloat f => f.typed
   | .rcp f => f.typed
   | .absFloat f => f.typed
+  | .absHalf f => f.typed
   | .sqrt f => f.typed
   | .testp f => f.typed
   | .rsqrt f => f.typed
@@ -383,8 +386,7 @@ the place of its section, before theirs; integer `mad` and floating-point `mad` 
 floating-point type and no integer type (`DivInt.claims`), which is floating-point `div`;
 the line of that claims exactly the others (`DivFloat.claims`). Integer `abs` claims no `abs` that names a floating-point type and
 no integer type (`AbsInt.claims`); of those, floating-point `abs` claims the ones that name
-`.f32` or `.f64` (`AbsFloat.claims`), and the others are half-precision `abs` and decode as
-not defined yet. Integer `neg` claims no `neg` that names a floating-point
+`.f32` or `.f64` (`AbsFloat.claims`), and half-precision `abs` the others (`AbsHalf.claims`). Integer `neg` claims no `neg` that names a floating-point
 type and no integer type (`Neg.claims`); floating-point `neg` claims those of them that name
 `.f32` or `.f64` (`NegFloat.claims`), and one that names only a half-precision type
 (9.7.4.5) decodes as not defined yet. Integer `rem` claims every `rem` (`RemInt.claims`): chapter 9.7 has
@@ -447,6 +449,7 @@ def entries : List Entry :=
     .of (·.opcode == "fma") Fma.decode .fma (fun h => Fma.typed_of_decode h),
     .of DivFloat.claims DivFloat.decode .divFloat (fun h => DivFloat.typed_of_decode h),
     .of AbsFloat.claims AbsFloat.decode .absFloat (fun h => AbsFloat.typed_of_decode h),
+    .of AbsHalf.claims AbsHalf.decode .absHalf (fun h => AbsHalf.typed_of_decode h),
     .of (·.opcode == "rcp") Rcp.decode .rcp (fun h => Rcp.typed_of_decode h),
     .of (·.opcode == "sqrt") Sqrt.decode .sqrt (fun h => Sqrt.typed_of_decode h),
     .of (·.opcode == "rsqrt") Rsqrt.decode .rsqrt (fun h => Rsqrt.typed_of_decode h),
@@ -597,6 +600,7 @@ def features : Form → List Feature
   | .divFloat f => DivFloat.features f
   | .rcp f => Rcp.features f
   | .absFloat f => AbsFloat.features f
+  | .absHalf f => AbsHalf.features f
   | .sqrt f => Sqrt.features f
   | .testp f => Testp.features f
   | .rsqrt f => Rsqrt.features f
@@ -687,6 +691,7 @@ def exec : Form → Prog Eff Control
   | .divFloat f => DivFloat.exec f
   | .rcp f => Rcp.exec f
   | .absFloat f => AbsFloat.exec f
+  | .absHalf f => AbsHalf.exec f
   | .sqrt f => Sqrt.exec f
   | .testp f => Testp.exec f
   | .rsqrt f => Rsqrt.exec f

@@ -137,6 +137,12 @@ theorem calm_absFloat_result (f : AbsFloat.Form) (a : BitVec f.t.width) :
 
 macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_absFloat_result _ _)
 
+theorem calm_absHalf_result (f : AbsHalf.Form) (a : BitVec f.t.width) :
+    Calm (AbsHalf.result f a) := by
+  unfold AbsHalf.result; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_absHalf_result _ _)
+
 theorem calm_sqrt_result (f : Sqrt.Form) (a : BitVec f.t.width) : Calm (Sqrt.result f a) := by
   unfold Sqrt.result; calm
 
@@ -389,6 +395,9 @@ theorem calm_divFloat : ∀ f, Calm (DivFloat.exec f) := by
 theorem calm_absFloat : ∀ f, Calm (AbsFloat.exec f) := by
   intro f; unfold AbsFloat.exec; calm
 
+theorem calm_absHalf : ∀ f, Calm (AbsHalf.exec f) := by
+  intro f; unfold AbsHalf.exec; calm
+
 theorem calm_sqrt : ∀ f, Calm (Sqrt.exec f) := by
   intro f; unfold Sqrt.exec; calm
 
@@ -567,6 +576,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .rcp f => .of_calm (calm_rcp f)
   | .divFloat f => .of_calm (calm_divFloat f)
   | .absFloat f => .of_calm (calm_absFloat f)
+  | .absHalf f => .of_calm (calm_absHalf f)
   | .sqrt f => .of_calm (calm_sqrt f)
   | .testp f => .of_calm (calm_testp f)
   | .rsqrt f => .of_calm (calm_rsqrt f)
