@@ -262,6 +262,9 @@ theorem calm_mulInt : ∀ f, Calm (MulInt.exec f) := by
 theorem calm_madInt : ∀ f, Calm (MadInt.exec f) := by
   intro f; unfold MadInt.exec; calm
 
+theorem calm_clmad : ∀ f, Calm (Clmad.exec f) := by
+  intro f; unfold Clmad.exec; calm
+
 theorem calm_mul24 : ∀ f, Calm (Mul24.exec f) := by
   intro f; unfold Mul24.exec; calm
 
@@ -620,6 +623,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .sub f => .of_calm (calm_sub f)
   | .mulInt f => .of_calm (calm_mulInt f)
   | .madInt f => .of_calm (calm_madInt f)
+  | .clmad f => .of_calm (calm_clmad f)
   | .madFloat f => .of_calm (calm_madFloat f)
   | .mul24 f => .of_calm (calm_mul24 f)
   | .mad24 f => .of_calm (calm_mad24 f)

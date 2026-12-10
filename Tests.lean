@@ -29,6 +29,7 @@ import Tests.Instructions.MulInt
 import Tests.Instructions.MulIntVectors
 import Tests.Instructions.MadInt
 import Tests.Instructions.MadIntVectors
+import Tests.Instructions.Clmad
 import Tests.Instructions.Mul24
 import Tests.Instructions.Mul24Vectors
 import Tests.Instructions.Mad24
