@@ -1962,17 +1962,20 @@ registers, `ex2.approx.f16x2` and `ex2.approx.ftz.bf16x2` on 32-bit ones and on 
 of the vector register, as the source and as the destination. A component as destination
 gets no guard (`docs/deviations.md`, D1). One time in six the source is the destination. The
 section has no constant as an operand, and `ptxas` takes none: the operands are whatever
-bits the registers hold, for about half of which `2^x` is neither `+Inf` nor `+0` in an
-element. The model has a set of results; which of them the device computed is read from its
-log (`withLog`), so nothing is replaced. -/
+bits the registers hold. For `.f16` and `.f16x2` an `abs` of the source comes first: a
+negative operand whose `2^x` is below the smallest normal number is not defined (D36), and
+the probe has every one of them. The model has a set of results; which of them the device
+computed is read from its log (`withLog`), so nothing is replaced. -/
 def genEx2Half (pool : Pool) : Gen (List Stmt) := do
   let t ← pick [f16, f16x2, bf16, bf16x2]
   let fits := pool.places.filter fun p => t.accepts p.type
   if fits.isEmpty then return [← genMov pool]
   let dst ← pick fits
   let a ← if ← chance 1 6 then pure dst else pick fits
-  let mods := ["approx"] ++ (if t == bf16 || t == bf16x2 then ["ftz"] else []) ++ [typeName t]
-  return [ins "ex2" mods [dst.atom, a.atom] (← genGuard pool dst)]
+  let brain := t == bf16 || t == bf16x2
+  let mods := ["approx"] ++ (if brain then ["ftz"] else []) ++ [typeName t]
+  let ex2 := ins "ex2" mods [dst.atom, a.atom] (← genGuard pool dst)
+  return if brain then [ex2] else [ins "abs" [typeName t] [a.atom, a.atom], ex2]
 
 /-- Floating-point `neg` (9.7.3.10): `neg{.ftz}.f32` and `neg.f64`. The operands are
 registers of the type or of the bit-size type of its size, with `.f32` also components of the

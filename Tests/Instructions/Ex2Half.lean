@@ -13,8 +13,8 @@ probe on half-precision `ex2` of `scripts/probes/instructions.sh`, under the sam
 declared type of a register against the type of the instruction (`ex2h-m-*`); which results
 one element allows, for the special operands, inside the range, at the edges of the format
 (overflow, the smallest normal number, subnormal results, the flushed results of `.ftz`),
-for subnormal operands and for NaNs; what the model allows for a packed value; and when the
-forms are there.
+for subnormal operands and for NaNs; which operands are refused at run time (D36); what the
+model allows for a packed value; and when the forms are there.
 
 What the device gives is in `Tests/Instructions/Ex2HalfVectors.lean`, which
 `scripts/probes/ex2-half-vectors.py` writes.
@@ -495,7 +495,7 @@ example : [0x0000, 0x8000, 0x0001].map (allowsBits f16 0xfc00)
 -- A zero of either sign gives `+1` and nothing else.
 example : [0x3c00, 0x3c01, 0x3bff].map (allowsBits f16 0x8000)
     = [true, false, false] := by decide +kernel
--- `+Inf` gives `+Inf`; a NaN gives any NaN, and nothing else.
+-- `+Inf` gives `+Inf`.
 example : [0x7c00, 0x7bff].map (allowsBits f16 0x7c00)
     = [true, false] := by decide +kernel
 -- A NaN gives any NaN.
@@ -513,33 +513,24 @@ example : [0x7c00, 0x7bff, 0x7bfe, 0x7bfd].map (allowsBits f16 0x4c00)
 -- `x = 15.9921875`, the largest number below 16: `2^x = 65181.7...`; no `+Inf` and not the largest number.
 example : [0x7c00, 0x7bff, 0x7bf6, 0x7bf5, 0x7bf4, 0x7bf3, 0x7bf2, 0x7bf1].map (allowsBits f16 0x4bff)
     = [false, false, true, true, true, true, false, false] := by decide +kernel
--- From the next number above 16 on only `+Inf` (`x = 16.015625`, `17` where `bounds` takes `2^17` without the enclosure, and the largest number).
+-- From the next number above 16 on only `+Inf`: `x = 16.015625`.
 example : [0x7c00, 0x7bff].map (allowsBits f16 0x4c01)
     = [true, false] := by decide +kernel
--- `x = 17`.
+-- `x = 17`, where `bounds` takes `2^17` without the enclosure.
 example : [0x7c00, 0x7bff].map (allowsBits f16 0x4c40)
     = [true, false] := by decide +kernel
 -- The largest number.
 example : [0x7c00, 0x7bff].map (allowsBits f16 0x7bff)
     = [true, false] := by decide +kernel
--- `x = -14`: `2^x` is the smallest normal number; the bound there is `2^-9.9 · 2^-14 = 1.07` smallest subnormal numbers: the largest subnormal number, the smallest normal number and the one above it.
+-- `x = -14`: `2^x` is the smallest normal number; the largest subnormal number and the number above it are within `2^-9.9` of it.
 example : [0x03fe, 0x03ff, 0x0400, 0x0401, 0x0402].map (allowsBits f16 0xcb00)
     = [false, true, true, true, false] := by decide +kernel
--- `x = -20`: `2^x` is 16 smallest subnormal numbers; within `1.07` of them: 15, 16 and 17.
+-- `x = -20`: `2^x` is 16 smallest subnormal numbers, which is the only number within the bound (15 and 17 are 1/16 off); the device gives it, so this operand is defined.
 example : [0x000e, 0x000f, 0x0010, 0x0011, 0x0012].map (allowsBits f16 0xcd00)
-    = [false, true, true, true, false] := by decide +kernel
--- `x = -24`: `2^x` is the smallest subnormal number: `+0`, it and twice it; not `-0`.
-example : [0x0000, 0x0001, 0x0002, 0x0003, 0x8000].map (allowsBits f16 0xce00)
-    = [true, true, true, false, false] := by decide +kernel
--- `x = -26`, where `bounds` takes `2^-26` without the enclosure, and below: `+0` and the smallest subnormal number.
-example : [0x0000, 0x0001, 0x0002].map (allowsBits f16 0xce80)
-    = [true, true, false] := by decide +kernel
--- `x = -30`.
-example : [0x0000, 0x0001, 0x0002].map (allowsBits f16 0xcf80)
-    = [true, true, false] := by decide +kernel
--- The most negative number.
-example : [0x0000, 0x0001, 0x0002, 0x8000].map (allowsBits f16 0xfbff)
-    = [true, true, false, false] := by decide +kernel
+    = [false, false, true, false, false] := by decide +kernel
+-- `x = -24`: `2^x` is the smallest subnormal number, the only result; not `+0`.
+example : [0x0000, 0x0001, 0x0002, 0x8000].map (allowsBits f16 0xce00)
+    = [false, true, false, false] := by decide +kernel
 -- `.bf16`: `2^1.5`: `0x4034` to `0x4036` (2.8125, 2.828125, 2.84375) are within `2^-7`, `0x4037` (2.859375) is not.
 example : [0x4034, 0x4035, 0x4036, 0x4037].map (allowsBits bf16 0x3fc0)
     = [true, true, true, false] := by decide +kernel
@@ -552,14 +543,17 @@ example : [0x3f80, 0x3f7f].map (allowsBits bf16 0x8001)
 -- The largest negative subnormal number.
 example : [0x3f80].map (allowsBits bf16 0x807f)
     = [true] := by decide +kernel
--- `x = -126`: `2^x` is the smallest normal number: it and the one above it, and `+0`, the flushed largest subnormal number, which is within `2^-7 · 2^-126`, the smallest subnormal number; no subnormal result and not `-0`.
+-- `x = -126`: `2^x` is the smallest normal number: it and the one above it are within `2^-7`, and `+0`, as `2^x (1 - 2^-7)` is below the smallest normal number; no subnormal result and not `-0`.
 example : [0x0000, 0x0080, 0x0081, 0x0082, 0x007f, 0x8000].map (allowsBits bf16 0xc2fc)
     = [true, true, true, false, false, false] := by decide +kernel
--- `x = -125.5`: `2^x (1 - 2^-7)` is above the largest subnormal number: no `+0`.
+-- `x = -125.5`: `2^x (1 - 2^-7)` is above the smallest normal number: no `+0`.
 example : [0x0000, 0x00b4, 0x00b5, 0x00b6].map (allowsBits bf16 0xc2fb)
     = [false, true, true, true] := by decide +kernel
--- `x = -127`: `2^x` is subnormal, which `.ftz` flushes: `+0` only.
+-- `x = -127`: `2^x` and everything within `2^-7` of it is below the smallest normal number, which `.ftz` flushes: `+0` only.
 example : [0x0000, 0x0080, 0x0040].map (allowsBits bf16 0xc2fe)
+    = [true, false, false] := by decide +kernel
+-- `x = -135`, where `bounds` takes `2^-135`: `+0` only.
+example : [0x0000, 0x0001, 0x0080].map (allowsBits bf16 0xc307)
     = [true, false, false] := by decide +kernel
 -- `x = 128`: `2^128` is the power of two above the largest number: `+Inf`, the largest number and the one below it.
 example : [0x7f80, 0x7f7f, 0x7f7e].map (allowsBits bf16 0x4300)
@@ -576,6 +570,23 @@ example : [0x7f80].map (allowsBits bf16 0x7f80)
 -- A NaN.
 example : [0x7fff, 0x3f80].map (allowsBits bf16 0x7fc1)
     = [true, false] := by decide +kernel
+
+/-! ### Refused at run time (D36)
+
+`.f16` where `2^x` is below `2^-14` and `2^x` rounded toward zero, the device's result, is
+not within the bound. At `-20` and `-24` it is `2^x` itself (`2^x` is a number), and the
+operand is defined; at `-20.03125` (`0xcd01`) it is 15 smallest subnormal numbers, 4% off;
+from `-25` (`0xce40`) down it is `+0`. `-14` and above are not below the smallest normal
+number, nor is any positive operand or the subnormal operand `0x8001`. -/
+
+def refusedBits (t : DataType) (a : Nat) : Bool :=
+  Ex2Half.refused ⟨t, .bucket, .bucket⟩ (BitVec.ofNat _ a)
+
+example : [0xcd00, 0xcd01, 0xce00, 0xce40, 0xce80, 0xcf80, 0xfbff, 0xcb00, 0xcbff, 0xcc00, 0x4e40, 0x8001].map (refusedBits f16)
+    = [false, true, false, true, true, true, true, false, true, false, false, false] := by decide +kernel
+-- An element of `.f16x2`: one refused element refuses the operand; `.bf16` refuses nothing.
+example : (refusedBits f16x2 0x3c00ce40, refusedBits f16x2 0xce403c00, refusedBits f16x2 0xcd003c00,
+    refusedBits bf16 0xc307, refusedBits bf16x2 0xc307c307) = (true, true, false, false, false) := by decide +kernel
 
 /-! ### A packed value
 

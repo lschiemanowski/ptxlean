@@ -16,8 +16,9 @@ operated in parallel and the results are packed appropriately".
 
 | Form | | How it was checked |
 |---|---|---|
-| `ex2.approx.f16` | defined, as a set of results (below) | against an RTX 5090, with the module assembled by `ptxas -O0`: every one of the 65,536 operands (`scripts/probes/ex2-half.py`, a loop on the device), each result tested against the set by the probe's own reference in Python (`decimal` at 80 digits, not the model): all allowed; 31,935 of the results recorded in `Tests/Instructions/Ex2HalfVectors.lean` and checked there by the kernel against the model (which ones: below); the 435 cases of the probe for operands and destinations; random programs (`lake exe instrfuzz`), where the oracle is answered with the device's result |
-| `ex2.approx.f16x2` | defined: the same, element by element | the same: every one of the 65,536 values of element 0 beside `-1.5` in element 1, every one of element 1 beside a negative signalling NaN (`0xfc05`) in element 0, and a grid of 24 kinds of element against the same 24 (zeros, the edges of the subnormal and the normal numbers, one, the infinities, NaNs, and the operands at the edges of the result); every element of every result is the result of `ex2.approx.f16` for the same operand, bit for bit (the probe compares them); the 576 results of the grid recorded and checked by the kernel |
+| `ex2.approx.f16` | defined, as a set of results (below), but for the operands of D36 | against an RTX 5090, with the module assembled by `ptxas -O0`: every one of the 65,536 operands (`scripts/probes/ex2-half.py`, a loop on the device), each result tested by the probe's own reference in Python (`decimal` at 80 digits, not the model): every result of an operand the model defines is allowed; 19,569 of the results recorded in `Tests/Instructions/Ex2HalfVectors.lean` and checked there by the kernel against the model (which ones: below); the 435 cases of the probe for operands and destinations; random programs (`lake exe instrfuzz`), where the oracle is answered with the device's result |
+| `ex2.approx.f16x2` | defined: the same, element by element | the same: every one of the 65,536 values of element 0 beside `-1.5` in element 1, every one of element 1 beside a negative signalling NaN (`0xfc05`) in element 0, and a grid of 24 kinds of element against the same 24 (zeros, the edges of the subnormal and the normal numbers, one, the infinities, NaNs, and the operands at the edges of the result); every element of every result is the result of `ex2.approx.f16` for the same operand, bit for bit (the probe compares them); the 484 results of the grid with no element refused recorded and checked by the kernel |
+| `ex2.approx.f16` and `ex2.approx.f16x2` with an element `x` for which `2^x` is below the smallest normal number `2^-14` and `2^x` rounded toward zero to the format is not within `2^-9.9` of `2^x`: 12,366 of the 65,536 values of an element, the greatest `x = -14.171875` (`refused`) | **refused at run time** (`unsupported`, `refusedReason`): the device gives `2^x` rounded toward zero there, which is outside the section's bound (`docs/deviations.md`, D36). The decoder accepts the form; the check is on the operand's bits | the probe: for each of the 12,543 values of an element with `2^x` below `2^-14` the device's result is `2^x` rounded toward zero, in the scalar sweep and in each element of the packed sweeps; 12,366 of them are refused and 177 defined; `scripts/probes/ex2-half-width.lean` counts the same 12,366 with the model's `refusedElem`, all decided by the enclosure |
 | `ex2.approx.ftz.bf16`, `ex2.approx.ftz.bf16x2` (PTX 7.8, `sm_90`) | defined: the same, in the format with 8 exponent bits, with `.ftz` | the same, `0xff85` the NaN beside element 1; 35,751 results of `ex2.approx.ftz.bf16` and the 576 of the grid recorded and checked by the kernel |
 | sources and destinations: registers of the types the section lists (`.f16` and `.b16` for `.f16`; `.f16x2` and `.b32` for `.f16x2`; `.b16` for `.bf16`; `.b32` for `.bf16x2`), components of vector registers of those types | defined | the probe, for each of the four forms: each register type as the source and as the destination, components `.x` and `.y` of a `.v2` and `.z` and `.w` of a `.v4` register of each of those types as the source (without a guard, under one that holds and one that does not) and as the destination without a guard; random programs (the registers of the fuzzer's pool that the type takes, and components of its vector register for the packed types, as the source and as the destination) |
 | a guard, with a register as destination, also the source | defined (the guard is the core's) | the probe, a guard that holds and one that does not; random programs |
@@ -39,11 +40,10 @@ whole register among those whose every element is allowed (`allows`, `result`), 
   zero of either sign gives `+1`, `+Inf` gives `+Inf`, a NaN gives a NaN (which NaN is the
   oracle's); with `.ftz` a subnormal operand of either sign is a zero and gives `+1`, the
   rows "`-subnormal`" and "`+subnormal`" of the table of `.ftz.bf16`;
-* **for a number `x`**, a result `r` that is not negative and has
-  `|r - y| ≤ E · max(y, 2^emin)` for some point `y` of the enclosure of `2^x`, with `E` the
-  bound of the type and `2^emin` the smallest normal number of the format (`2^-14`,
-  `2^-126`). Where `2^x` is a normal number this is the relative error the section states;
-  below the smallest normal number see "The edges".
+* **for a number `x`**, a result `r` within the relative bound `E` of the type of some point
+  `y` of the enclosure of `2^x`: `|r - y| ≤ E · y`, literally (`allowedElem`). `+Inf`
+  counts as the power of two above the largest number (see "The edges"); no zero is within
+  a relative bound below 1, so `+0` is a result only by flushing, with `.ftz`.
 * `2^-9.9` is not rational. It is replaced by the least `m · 2^-52` above it,
   `4713709537602 · 2^-52` (`f16Bound`), which is above it by `8.5 · 10^-14` of it; `2^-7`
   is exact (`bf16Bound`). So the model allows slightly more than the text, on the safe side.
@@ -51,14 +51,14 @@ whole register among those whose every element is allowed (`allows`, `result`), 
 **How the model knows `2^x`** without the real numbers: as `Ex2.lean` does, by an enclosure
 `lo ≤ 2^x ≤ hi` computed in integer arithmetic (`Enclosure.exp2`, `Instructions/Enclosure.lean`,
 unchanged); a result is allowed if it is within the bound of some point of `[lo, hi]`, and
-since `y - E · max(y, m)` and `y + E · max(y, m)` grow with `y`, that is
-`lo - E · max(lo, m) ≤ r ≤ hi + E · max(hi, m)`. On every operand of both formats the
+that is `lo · (1 - E) ≤ r ≤ hi · (1 + E)`. On every operand of both formats the
 enclosure is less than `2^-90` wide relative to `lo` (`scripts/probes/ex2-half-width.lean`,
 run by hand), against bounds of `2^-9.9` and `2^-7`. That the enclosure holds `2^x` is the
 proof owed to the library over the reals (`Instructions/Enclosure.lean`). From `x = 17` on
 for `.f16` (129 for `.bf16`) and from `x = -26` down (-135), `bounds` takes the power of two
 there for `2^x` without computing the enclosure: every value beyond it gives the same
-verdict, `+Inf` alone above, and `+0` and the smallest subnormal number below.
+verdict: `+Inf` alone above; below, nothing for `.f16`, whose operands there are refused
+(D36), and `+0` alone for `.bf16`.
 
 **The edges**, and what the text determines there:
 
@@ -75,37 +75,35 @@ verdict, `+Inf` alone above, and `+0` and the smallest subnormal number below.
 * **Results below the smallest normal number** (`.f16`, `x < -14`). The notes speak of
   subnormal *inputs* only ("For the .f16 type, subnormal inputs are supported"). The numbers
   there are `2^-24` apart, which relative to `2^x` is more than `2^-9.9` as soon as `2^x` is
-  below `2^-14.1`: for most such operands no number of the format is within the bound, and
-  for `x` below -25 none is (`+0` is never within a relative bound below 1). Read literally
-  the section allows no result there. The model measures the error there against the
-  smallest normal number instead of against `2^x`: `|r - 2^x| ≤ 2^-9.9 · 2^-14`, which is
-  `1.07 · 2^-24`, the bound continued below `2^-14` at its value there. So at `x = -20`
-  (`2^x = 16 · 2^-24`) the results `15`, `16` and `17 · 2^-24` are allowed, at `x = -24`
-  `+0`, `2^-24` and `2^-23`, and from `x = -25` down `+0` and `2^-24` (for every `x`, also
-  `-65504`). The device rounds toward zero there: for each of the 12,543 operands of
-  `ex2.approx.f16` for which `2^x` is below `2^-14` its result is `2^x` rounded toward zero
-  (so `+0` from `x = -24.015625` down); its largest error `|r - 2^x| / max(2^x, 2^-14)` over
-  all results is `2^-10.002`. A result of the
-  device below the smallest normal number has a relative error of up to 1 against `2^x`:
-  this is the reading that decides whether the device meets the section there, and with the
-  literal one nothing could.
+  below about `2^-14.1`: for 12,264 of the 12,543 values of an element with `2^x` below
+  `2^-14` no number of the format is within the bound (counted by the reference of the
+  probe), every `x` from -25 down among them, as `+0` is never within a relative bound
+  below 1. The
+  model takes the bound literally there too, and the device does not keep it: it gives
+  `2^x` rounded toward zero to the format, for each of the 12,543 values of an element with
+  `2^x` below `2^-14` (so `+0` from `x = -24.015625` down; at `x = -25` `+0`, relative error
+  1). Where that rounding is within the bound the operand is defined (177 values: every
+  integer `x` from -24 to -15, where `2^x` is a number, 96 between -15 and -14, and 71
+  others below -15); where
+  it is not, the operand is refused at run time (12,366 values, `refused`, D36). The
+  enclosure decides the rounding for every operand (`refusedElem` refuses where it would
+  not, and that never happens: `scripts/probes/ex2-half-width.lean`).
 * **`.ftz`** "flushes subnormal inputs and results to sign-preserving zero". Inputs: a
   subnormal operand is a zero of its sign and gives `+1` exactly (the table). Results: as
   `Ex2.lean` does, the set of allowed results is flushed: a result below the smallest normal
-  number is none, and `+0` is allowed where a number below the smallest normal number, or
-  `+0`, would be allowed without `.ftz`. For `.bf16` the bound below `2^-126` is
-  `2^-7 · 2^-126 = 2^-133`, the smallest subnormal number, so `+0` is allowed exactly where
-  `2^x ≤ 2^-126`, `x ≤ -126` (above it `2^x (1 - 2^-7)` is above the largest subnormal
-  number `2^-126 - 2^-133`); at
-  `x = -126` `+0`, `2^-126` and the number above it are allowed; at -125.5 no `+0`; at -127
-  only `+0`. The device gives a number at `x = -126`, and `+0` at -126.5, the
-  greatest operand for which it does. The result
-  has the sign of `2^x`: `-0` is never allowed.
+  number is none, and `+0` is allowed where some value within the bound of `2^x` is below the
+  smallest normal number, `2^x (1 - 2^-7) < 2^-126` (`.bf16`), that is
+  `x < -126 - log2 (1 - 2^-7) = -125.9887`. On the numbers of the format: at `x = -126`
+  `+0`, `2^-126` and the number above it are allowed; at -125.5, the next number, no `+0`;
+  at -127 only `+0`. The device is within this set on all 65,536 operands: it gives a
+  number at `x = -126`, and `+0` at -126.5, the greatest operand for which it does. The
+  result has the sign of `2^x`: `-0` is never allowed.
 * **The sign.** `2^x` is positive, and no negative result and no `-0` is allowed.
 * Subnormal operands of `.f16` are numbers: `2^x` is next to 1, and the results from
   `1 - 2^-10` to `1 + 2^-10` are within the bound.
 
-**A NaN.** On the RTX 5090, with `ptxas -O0` and with `-O3`, a NaN element gives `0x7fff`,
+**A NaN.** On the RTX 5090, with `ptxas -O0` (and with `-O3`, whose results are the same bit
+for bit), a NaN element gives `0x7fff`,
 in both formats and in each element, whatever the other element is, for every NaN operand of
 the sweeps and the cases (quiet and signalling, either sign, any payload; counted by the
 probe). The model leaves the NaN to the oracle.
@@ -116,27 +114,33 @@ result of the packed sweeps is the result of the scalar form for the same operan
 bit (262,144 elements of each packed form, and 1,152 of its grid): the elements do not
 depend on each other.
 
-**What an RTX 5090 does.** Every result of the probe is allowed: of `ex2.approx.f16` on all
-65,536 operands, the largest error `|r - 2^x| / max(2^x, 2^-14)` is `2^-10.002` (at
-`0x15c4`, where the device gives 1), against `2^-9.9`; of `ex2.approx.ftz.bf16` it is
-`2^-7.019` (at `0x3c37`), against `2^-7`. The device appears to round toward zero: where
-`RN(2^x)` is a normal number its result is `RN(2^x)` or the number below it (19,670 and
-18,985 operands of `.f16`, 30,549 and 3,496 of `.bf16`). The model does not have the
-device's function: another device may have another.
+**What an RTX 5090 does.** Every result of an operand the model defines is allowed: the
+largest relative error of such a result of `ex2.approx.f16` is `2^-9.905` (at `0xcbc5`, where
+`2^x` is a subnormal number and the device's result `2^x` rounded toward zero), against
+`2^-9.9`; of `ex2.approx.ftz.bf16` it is `2^-7.019` (at `0x3c37`), against `2^-7`. Rounding
+toward zero is established for the elements with `2^x` below `2^-14`, exhaustively (above).
+Elsewhere it was not checked as such: where `RN(2^x)` is a normal number the result is
+`RN(2^x)` or the number below it (19,670 and 18,985 values of `.f16`, 30,549 and 3,496 of
+`.bf16`), which need not be the rounding toward zero (`0x8001` gives `0x3c00`, which is
+above `2^x`). The model does not have the device's function: another device may have
+another.
 
 **What is checked by the kernel, and what by the reference only.** A result for which the
 model computes the enclosure costs the kernel about 15 ms, so not all are recorded
 (`scripts/probes/ex2-half-vectors.py` says which): of each scalar form every operand for
 which the model computes no enclosure, every one at the edges of the result (`.f16`:
 `15 ≤ x < 17`, `-27 ≤ x < -13`; `.bf16`: `127 ≤ x < 129`, `-136 ≤ x < -124`) and an eighth of
-the others; the grids of the packed forms; the cases. The other results of the sweeps are
-checked by the probe's reference, which follows the reading above and is not the model.
+the others; the grids of the packed forms; the cases; never an operand the model refuses.
+The other results of the sweeps are checked by the probe's reference, which follows the
+reading above and is not the model.
 
 **What the random programs show.** The harness of the fuzzer answers the oracle as the
 device does: the module for the GPU logs the result of every `ex2` that runs, both elements
 in one entry, and a result the model does not allow stops the comparison
 (`Harness/InstrFuzz.lean`). So random programs show that each result the device computed
-there is one the model allows, and that the registers and the memory agree at the end.
+there is one the model allows, and that the registers and the memory agree at the end. For
+`.f16` and `.f16x2` the generator takes the absolute value of the source first (an `abs`), so
+that no operand of D36 comes up; the probe has those.
 
 **Versions and targets.** "Introduced in PTX ISA version 7.0. `ex2.approx.ftz.{bf16/bf16x2}`
 introduced in PTX ISA version 7.8"; "Requires `sm_75` or higher.
@@ -151,7 +155,8 @@ names `.f32` or no half-precision type (`Ex2.claims`); this file claims the othe
 (`claims`), which name a half-precision type and not `.f32`.
 
 The model is of a module assembled without the optimizer (`docs/design.md`, 9.1); the probe
-gives the same with `-O3` on all its sweeps and cases (by hand).
+run by hand with `-O3` assembles every kernel with `ptxas -O3` and with `-O0` and finds every
+result of its sweeps and cases the same, bit for bit.
 
 What the half-precision instructions share is in `Instructions/Half.lean`.
 -/
@@ -271,11 +276,13 @@ def bounds (fmt : FloatFormat) (x : Rat) : Rat × Rat :=
 
 /-- The results the section allows for one element `a`, in the format `fmt`, with the bound
 `e` and `.ftz` if `ftz`: the table of the section for the special operands, `+0` for `-Inf`,
-`+1` for a zero, `+Inf` for `+Inf`, a NaN for a NaN; for a number `x`, a result `r` that is
-not negative with `|r - y| ≤ e · max(y, 2^emin)` for some point `y` of the enclosure of `2^x`
-(`bounds`), where `+Inf` counts as the power of two above the largest number (`beyond`). With
-`ftz` the operand is flushed, and a result below the smallest normal number is `+0`: `+0` is
-allowed where a number below the smallest normal number, or `+0`, would be. -/
+`+1` for a zero, `+Inf` for `+Inf`, a NaN for a NaN; for a number `x`, a result `r` with
+`|r - y| ≤ e · y` for some point `y` of the enclosure of `2^x` (`bounds`), that is
+`lo · (1 - e) ≤ r ≤ hi · (1 + e)`: the relative bound, literally. `+Inf` counts as the power
+of two above the largest number (`beyond`), as in `withinRel`, and is allowed where that is
+within the bound of `2^x` or below it. With `ftz` the operand is flushed, and the set is
+flushed: no result below the smallest normal number, and `+0` where some value within the
+bound is below it. Without `.ftz` no zero is within a relative bound below 1. -/
 def allowedElem (fmt : FloatFormat) (ftz : Bool) (e : Rat) (a r : FVal) : Bool :=
   match if ftz then flush fmt a else a with
   | .nan       => r.isNaN
@@ -285,14 +292,29 @@ def allowedElem (fmt : FloatFormat) (ftz : Bool) (e : Rat) (a r : FVal) : Bool :
   | .finite x  =>
     let b := bounds fmt x
     let m := pow2 fmt.emin
-    let lo := b.1 - e * (if b.1 < m then m else b.1)
-    let hi := b.2 + e * (if b.2 < m then m else b.2)
+    let lo := b.1 * (1 - e)
+    let hi := b.2 * (1 + e)
     match r with
     | .finite v => decide (0 < v) && decide (lo ≤ v) && decide (v ≤ hi) && !(ftz && v < m)
-    | .zero neg =>
-      !neg && if ftz then decide (lo ≤ m - pow2 (fmt.emin - fmt.manBits)) else decide (lo ≤ 0)
+    | .zero neg => !neg && ftz && decide (lo < m)
     | .inf neg  => !neg && decide (beyond fmt ≤ hi)
     | .nan      => false
+
+/-- An element the model does not define (`docs/deviations.md`, D36): without `.ftz` (so
+for `.f16` and `.f16x2`), a number `x` for which `2^x` is below the smallest normal number and
+`2^x` rounded toward zero to the format, which the device gives there, is not within the
+bound of `2^x`; or for which the enclosure does not decide that rounding (its two ends round
+toward zero to different numbers). Where that rounding is within the bound the element is
+defined, with the set of `allowedElem`. -/
+def refusedElem (fmt : FloatFormat) (ftz : Bool) (e : Rat) (a : FVal) : Bool :=
+  match ftz, a with
+  | false, .finite x =>
+    let b := bounds fmt x
+    let s := pow2 (fmt.emin - fmt.manBits)
+    let k := (b.1 / s).floor
+    decide (b.2 < pow2 fmt.emin) &&
+      (decide (k ≠ (b.2 / s).floor) || decide ((k : Rat) * s < b.1 * (1 - e)))
+  | _, _ => false
 
 /-- The bits `b` are a result the model allows for the operand `a`: each element of `b` is
 allowed for the same element of `a` (element 0 in the low 16 bits). The four types have no
@@ -305,14 +327,30 @@ def allows (f : Form) (a b : BitVec f.t.width) : Bool :=
         (fmt.decode (f.t.lane b i))
   | none => false
 
+/-- Some element of the operand is one the model does not define (`refusedElem`, D36). -/
+def refused (f : Form) (a : BitVec f.t.width) : Bool :=
+  match formatOf f.t with
+  | some fmt =>
+    (List.range f.t.count).any fun i =>
+      refusedElem fmt (Half.brain f.t) (bound f.t) (fmt.decode (f.t.lane a i))
+  | none => false
+
+def refusedReason : String :=
+  "ex2.approx.f16: 2^a is below the smallest normal number, and the device's result there, " ++
+  "2^a rounded toward zero, is not within the relative bound (docs/deviations.md, D36)"
+
 /-- Write the result for the bits of the operand: bits the oracle chooses among those
 allowed, one answer for the instruction. -/
 def result (f : Form) (a : BitVec f.t.width) : Prog Eff Unit :=
   (Sem.choose (.bits f.t.width) fun bits => allows f a bits = true).bind fun bits =>
     Sem.write f.t f.dst bits
 
+/-- The program: the source is read, and the result written; an operand of `refused` has no
+meaning in the model (D36). -/
 def exec (f : Form) : Prog Eff Control :=
-  (Sem.read f.t f.a).bind fun a => (result f a).bind fun _ => Prog.pure Control.next
+  (Sem.read f.t f.a).bind fun a =>
+    if refused f a then Sem.unsupported refusedReason
+    else (result f a).bind fun _ => Prog.pure Control.next
 
 /-- What the decoder accepts is well typed. -/
 theorem typed_of_decode {i : LInstr} {f : Form} (h : decode i = .ok f) : f.typed = true :=
@@ -320,9 +358,9 @@ theorem typed_of_decode {i : LInstr} {f : Form} (h : decode i = .ok f) : f.typed
 
 /-! ## What executing it does
 
-The instruction always asks the oracle, also where one result is allowed: the destination
-is set to the answer, if `allows` allows it, and an answer that is not allowed is no
-behaviour. -/
+Where the operand is not refused (D36) the instruction always asks the oracle, also where
+one result is allowed: the destination is set to the answer, if `allows` allows it, and an
+answer that is not allowed is no behaviour. -/
 
 section Laws
 
@@ -333,10 +371,12 @@ allowed for the operand, the program has one behaviour: the destination is set t
 answer, the answer is used up, and control goes on. -/
 theorem behaves_exec {s s' : Exec} (f : Form) {x bits : BitVec f.t.width}
     (ha : Interp.Reads d id f.t f.a s x) (hw : Interp.Writes d id f.t f.dst s)
+    (hr : refused f x = false)
     (hask : Interp.ask (.bits f.t.width) s = .ok (bits, s')) (hok : allows f x bits = true) :
     Interp.Behaves d id (exec f) s (.ok (.next, Interp.setDest id f.t f.dst bits s')) := by
   unfold exec
   rw [ha.behaves_bind]
+  simp only [hr, Bool.false_eq_true, ↓reduceIte]
   unfold result
   rw [Prog.bind_assoc, Interp.behaves_choose_bind hask hok]
   rw [(hw.of_ask hask).behaves_bind]
@@ -345,15 +385,26 @@ theorem behaves_exec {s s' : Exec} (f : Form) {x bits : BitVec f.t.width}
 /-- An answer of the oracle that is not allowed for the operand is no behaviour of
 half-precision `ex2`. -/
 theorem not_behaves_exec {s s' : Exec} (f : Form) {x bits : BitVec f.t.width}
-    (ha : Interp.Reads d id f.t f.a s x)
+    (ha : Interp.Reads d id f.t f.a s x) (hr : refused f x = false)
     (hask : Interp.ask (.bits f.t.width) s = .ok (bits, s')) (hok : allows f x bits = false)
     (out : Except Failure (Control × Exec)) :
     ¬ Interp.Behaves d id (exec f) s out := by
   unfold exec
   rw [ha.behaves_bind]
+  simp only [hr, Bool.false_eq_true, ↓reduceIte]
   unfold result
   rw [Prog.bind_assoc]
   exact Interp.not_behaves_choose_bind hask (by simp [hok]) _ out
+
+/-- **An operand of `refused` has no meaning in the model** (D36): the program stops as
+unsupported, with `refusedReason`, and changes nothing. -/
+theorem behaves_exec_refused {s : Exec} (f : Form) {x : BitVec f.t.width}
+    (ha : Interp.Reads d id f.t f.a s x) (hr : refused f x = true) :
+    Interp.Behaves d id (exec f) s (.error (.unsupported refusedReason)) := by
+  unfold exec
+  rw [ha.behaves_bind]
+  simp only [hr, ↓reduceIte]
+  exact ⟨Interp.admitted_unsupported _ _, Interp.run_fail _ _⟩
 
 end Laws
 

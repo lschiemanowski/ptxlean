@@ -1611,6 +1611,30 @@ with the device before the form is defined.
   (`docs/design.md`, 9.1), as D19. The core gives the section's result, as the device does
   with `ptxas -O0`.
 
+### D36. `ex2.approx.f16` where `2^a` is below the smallest normal number
+
+- **Spec.** "The maximum relative error for .f16 type is 2^-9.9" (9.7.4.10); the notes speak
+  of subnormal inputs only ("For the .f16 type, subnormal inputs are supported").
+- **Observed** (2026-12-10, `ptxas -O0` and `-O3` alike). For every value of an element of
+  `ex2.approx.f16` and `ex2.approx.f16x2` with `2^x` below `2^-14` (12,543 of the 65,536,
+  `x` from about -14.17 down to -65504), the result is `2^x` rounded toward zero to the
+  format: a subnormal number or `+0`. For 12,366 of them that is not within `2^-9.9` of
+  `2^x` relative; for 177 it is (every integer `x` from -24 to -15, where `2^x` is a
+  number, 96 values between -15 and -14 and 71 others). At `x = -25` the result is `+0`,
+  relative error 1. For 12,264 of the 12,543 no number of the format is within the bound at
+  all (the numbers there are `2^-24` apart), among them every `x` from -25 down: there the
+  section's bound cannot be kept by any result. The device's result is outside it for the
+  12,366 values. `.ftz.bf16` flushes these results, as its note says, and is
+  not affected.
+- **Reproduce.** `scripts/probes/ex2-half.py`: the lines "elements for which 2^x is below
+  the smallest normal number", which assert that each result is `2^x` rounded toward zero
+  and count the refused and the defined ones.
+- **Core.** The decoder accepts the forms; an operand with such an element is refused at run
+  time (`unsupported`, `Ex2Half.refused`), where `2^x` rounded toward zero is not within
+  the bound of `2^x` or the enclosure of `2^x` does not decide that rounding (it decides it
+  for every operand: `scripts/probes/ex2-half-width.lean`). The other 177 are defined, with
+  the section's bound; the device's result is then within it.
+
 ## 2. The assembler does not do what the spec says
 
 | | Spec | `ptxas` | Core | Reproduce |

@@ -20,13 +20,15 @@ digits, widened by `10^-70` relative; exact for an integer `x`). The reading of 
   a NaN a NaN; with `.ftz` (the `.bf16` types) a subnormal operand is a zero of its sign,
   and gives `+1`;
 * for a number `x`, with `E` the bound (`2^-9.9` for `.f16`, taken from above as
-  `4713709537602 · 2^-52`; `2^-7` for `.bf16`) and `m` the smallest normal number: a result
-  `r` that is not negative with `|r - 2^x| <= E · max(2^x, m)` (`allowed_elem`): the
-  relative error where `2^x` is a normal number, and below `m` the bound at `m`; `+Inf`
-  counts as the power of two above the largest number (`BEYOND`);
-* with `.ftz` no result is subnormal, and `+0` is allowed where a number below the smallest
-  normal number or `+0` would be without it (where `2^x - E · max(2^x, m)` is at most the
-  largest subnormal number).
+  `4713709537602 · 2^-52`; `2^-7` for `.bf16`): a result `r` that is not negative with
+  `|r - 2^x| <= E · 2^x`, the relative bound, literally (`allowed_elem`); `+Inf` counts as
+  the power of two above the largest number (`BEYOND`);
+* with `.ftz` the set flushed: no result is subnormal, and `+0` is allowed where some value
+  within the bound of `2^x` is below the smallest normal number;
+* `.f16` where `2^x` is below the smallest normal number: the device gives `2^x` rounded
+  toward zero to the format (`toward_zero`), which the probe asserts for every such element;
+  where that is not within the bound the model refuses the operand (`refused_elem`,
+  `docs/deviations.md`, D36), and the result is checked to be that rounding, as recorded.
 
 **The sweeps** (`SWEEPS`), run by a loop in one thread, the operand computed from the loop
 counter so that the assembler does not know it:
@@ -37,11 +39,13 @@ counter so that the assembler does not know it:
   negative signalling NaN with a payload (`0xfc05`, `0xff85`); and a grid of kinds of
   element (`kinds`), each in element 0 beside each in element 1, from memory.
 
-The probe prints, for each form, how many results are allowed, the largest error
-`|r - 2^x| / max(2^x, m)` of a result that is a number or `+0` (not a flushed one), how the results lie to `RN(2^x)` where that is a normal
-number (the number of steps of the format between them), the least operand for which the device gives `+Inf` and the
-greatest for which it gives `+0`, how many results are `2^x` rounded toward zero where `2^x`
-is below the smallest normal number, and what it gives for a NaN. For the packed forms it compares each
+The probe prints, for each form, how many results are allowed and how many operands are
+refused (D36), the largest relative error of a number for an operand the model defines, how
+the results lie to `RN(2^x)` where that is a normal number (the number of steps of the
+format between them), the least operand for which the device gives `+Inf` and the greatest
+for which it gives `+0`, how many elements have `2^x` below the smallest normal number and
+for how many of them the result is `2^x` rounded toward zero (all, or the probe fails), and
+what it gives for a NaN. For the packed forms it compares each
 element's result with the result of the scalar form for the same operand (the elements
 are independent if they agree).
 
@@ -60,7 +64,8 @@ these forms.
 and the entry of `docs/deviations.md`; the model does not define those forms (D1).
 
   ex2-half.py            compare with the reading of the spec; exit status 1 on a difference
-  ex2-half.py -O3        the same with the optimizer of the assembler on, which is not the model's
+  ex2-half.py -O3        the same with the optimizer of the assembler on, which is not the model's,
+                         and every result compared bit for bit with the one at -O0
 """
 import importlib.util, math, os, re, struct, sys
 from fractions import Fraction
@@ -129,7 +134,8 @@ def exp2_bounds(x):
 
 def allowed_elem(f, ftz_, a, r):
     """The model's reading of the section, for the bits `a` of an element and the bits `r` of
-    its result."""
+    its result: the relative bound, literally, with `+Inf` counted as `BEYOND`; with `.ftz`
+    the set flushed."""
     va, vr = decode(f, a), decode(f, r)
     if ftz_:
         va = ah.flush(f, va)
@@ -143,21 +149,63 @@ def allowed_elem(f, ftz_, a, r):
         return False
     e, m = BOUND[f.name], f.minnorm
     lo, hi = exp2_bounds(va[1])
-    L, H = lo - e * max(lo, m), hi + e * max(hi, m)
+    L, H = lo * (1 - e), hi * (1 + e)
     if vr[0] == "inf":
         return H >= BEYOND[f.name]
-    v = vr[1] if vr[0] == "num" else Fraction(0)
-    if ftz_ and v < m:
-        return v == 0 and L <= m - f.minsub
-    return L <= v <= H
+    if vr[0] == "zero":
+        return ftz_ and L < m
+    if ftz_ and vr[1] < m:
+        return False
+    return L <= vr[1] <= H
+
+
+def toward_zero(f, a):
+    """For an element `a` whose `2^x` is below the smallest normal number: the bits of `2^x`
+    rounded toward zero to the format, or None if the enclosure does not decide it."""
+    v = decode(f, a)
+    if v[0] != "num":
+        return None
+    lo, hi = exp2_bounds(v[1])
+    if hi >= f.minnorm:
+        return None
+    k = (lo / f.minsub).__floor__()
+    if k != (hi / f.minsub).__floor__():
+        return "undecided"
+    return k
+
+
+def refused_elem(f, ftz_, a):
+    """D36: without `.ftz`, `2^x` below the smallest normal number, and `2^x` rounded toward
+    zero not within the bound of `2^x` (or not decided by the enclosure)."""
+    if ftz_:
+        return False
+    k = toward_zero(f, a)
+    if k is None:
+        return False
+    if k == "undecided":
+        return True
+    lo, _ = exp2_bounds(decode(f, a)[1])
+    return k * f.minsub < lo * (1 - BOUND[f.name])
+
+
+def check(t, a, r):
+    """Each element: allowed, or refused (D36) with the device's result `2^x` rounded toward
+    zero, as recorded. Returns (ok, the number of refused elements)."""
+    f = elem(t)
+    n = 2 if packed(t) else 1
+    ok, refused = True, 0
+    for i in range(n):
+        x, y = (a >> (16 * i)) & 0xffff, (r >> (16 * i)) & 0xffff
+        if refused_elem(f, ftz(t), x):
+            refused += 1
+            ok = ok and y == toward_zero(f, x)
+        else:
+            ok = ok and allowed_elem(f, ftz(t), x, y)
+    return ok, refused
 
 
 def allowed(t, a, r):
-    f = elem(t)
-    if packed(t):
-        return all(allowed_elem(f, ftz(t), (a >> (16 * i)) & 0xffff, (r >> (16 * i)) & 0xffff)
-                   for i in range(2))
-    return allowed_elem(f, ftz(t), a, r)
+    return check(t, a, r)[0]
 
 
 # --- The sweeps -------------------------------------------------------------------------------
@@ -240,7 +288,7 @@ class Stats:
         self.inf_from = None      # the least operand giving +Inf
         self.finite_max = None    # the largest operand giving a number
         self.zero_from = None     # the greatest operand giving +0
-        self.sub = {"n": 0, "rz": 0}
+        self.sub = {"n": 0, "rz": 0, "undecided": 0, "refused": 0}
         self.nans = {}
 
     def add(self, a, r):
@@ -263,18 +311,16 @@ class Stats:
         if x < 200 and c == round_rn(f, hi) and c[0] == "num" and c[1] >= f.minnorm:
             s = steps_between(f, c, vr)
             self.steps[s] = self.steps.get(s, 0) + 1
-        if vr[0] == "num" or (vr[0] == "zero" and not ftz_of(f)):
-            v = vr[1] if vr[0] == "num" else Fraction(0)
-            if -200 < x:
-                err = max(abs(v - lo), abs(v - hi)) / max(lo, f.minnorm)
-                if err > self.worst[0]:
-                    self.worst = (err, a)
-            # Below -200 the stand-in `2^-200` has the same rounding toward zero, `+0`.
-            if hi < f.minnorm and not ftz_of(f):
-                k = (lo / f.minsub).__floor__()
-                assert k == (hi / f.minsub).__floor__()
-                self.sub["n"] += 1
-                self.sub["rz"] += v == k * f.minsub
+        if vr[0] == "num" and -200 < x and not refused_elem(f, ftz_of(f), a):
+            err = max(abs(vr[1] - lo), abs(vr[1] - hi)) / lo
+            if err > self.worst[0]:
+                self.worst = (err, a)
+        k = toward_zero(f, a) if not ftz_of(f) else None
+        if k is not None:
+            self.sub["n"] += 1
+            self.sub["rz"] += k != "undecided" and r == k
+            self.sub["undecided"] += k == "undecided"
+            self.sub["refused"] += refused_elem(f, False, a)
 
 
 def ftz_of(f):
@@ -465,8 +511,17 @@ def main():
         bad = 0
         stats = Stats(f)
         same = differ = 0
+        refused = 0
+        if opt != "-O0":
+            base = dict(run_sweep(sw, "-O0"))
+            diff = sum(base[a] != d for a, d in got)
+            print(f"{'ok  ' if not diff else 'FAIL'}  ex2.{mods(t)}, {what}: with {opt} {diff} of"
+                  f" {len(got)} results differ from those with -O0, bit for bit")
+            fail |= diff != 0
         for a, d in got:
-            if not allowed(t, a, d):
+            good, nr = check(t, a, d)
+            refused += nr != 0
+            if not good:
                 if bad < 10:
                     print(f"FAIL  ex2.{mods(t)} {a:#x}: the device gives {d:#x}, not an allowed result")
                 bad += 1
@@ -488,25 +543,39 @@ def main():
             print(f"FAIL  ex2.{mods(t)}, {what}: {bad} of {n} not allowed")
             fail = 1
         else:
-            print(f"ok    ex2.{mods(t)}, {what}: {n} operands, every result allowed")
+            print(f"ok    ex2.{mods(t)}, {what}: {n} operands, every result allowed, but"
+                  f" {refused} refused (D36), whose results are 2^x rounded toward zero as recorded")
         if packed(t):
             print(f"ok    ex2.{mods(t)}, {what}: of the {same + differ} elements, {same} are the result"
                   f" of ex2.{mods(t[:-2])} for the same operand, {differ} are not")
         w = stats.worst
-        print(f"ok    ex2.{mods(t)}, {what}: the largest error |r - 2^x| / max(2^x, 2^emin) of a result"
+        print(f"ok    ex2.{mods(t)}, {what}: the largest relative error of a number defined by the model"
               f" {float(w[0]):.4g} (2^{math.log2(w[0]) if w[0] else float('-inf'):.3f}) at"
               f" {w[1] if w[1] is None else hex(w[1])}, the bound 2^{math.log2(BOUND[f.name]):.3f}")
         st = ", ".join(f"{k}: {v}" for k, v in sorted(stats.steps.items(), key=lambda kv: (kv[0] is None, kv[0] or 0)))
         print(f"ok    ex2.{mods(t)}, {what}: steps from RN(2^x), where it is known and a normal number: {st}")
         print(f"ok    ex2.{mods(t)}, {what}: +Inf from x = {show_x(stats.inf_from)}, a number up to"
               f" x = {show_x(stats.finite_max)}, +0 up to x = {show_x(stats.zero_from)};"
-              f" {stats.sub['n']} operands for which 2^x is below the smallest normal number,"
-              f" for {stats.sub['rz']} of them the result is 2^x rounded toward zero")
+              f" {stats.sub['n']} elements for which 2^x is below the smallest normal number,"
+              f" for {stats.sub['rz']} of them the result is 2^x rounded toward zero"
+              f" ({stats.sub['undecided']} not decided by the enclosure); {stats.sub['refused']}"
+              f" refused (D36), {stats.sub['n'] - stats.sub['refused']} defined")
+        if stats.sub["rz"] != stats.sub["n"]:
+            print(f"FAIL  ex2.{mods(t)}, {what}: a result below the smallest normal number that is"
+                  f" not 2^x rounded toward zero")
+            fail = 1
         if stats.nans:
             print(f"ok    ex2.{mods(t)}, {what}: a NaN element gives " +
                   ", ".join(f"{b:#06x} {c} times" for b, c in sorted(stats.nans.items())))
     seen = set()
-    for k, (d, others) in observe(opt=opt):
+    seen_cases = observe(opt=opt)
+    if opt != "-O0":
+        base = observe(opt="-O0")
+        diff = sum(x[1] != y[1] for x, y in zip(seen_cases, base))
+        print(f"{'ok  ' if not diff else 'FAIL'}  the cases: with {opt} {diff} of {len(base)}"
+              f" differ from -O0, bit for bit (the destination and the other components)")
+        fail |= diff != 0
+    for k, (d, others) in seen_cases:
         n = name(k)
         if n in seen:
             print(f"FAIL  {n}: the case is there twice")
