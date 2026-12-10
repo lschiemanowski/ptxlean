@@ -8986,15 +8986,11 @@ probe fns-sat                              err 'fns.sat.b32 %br, %br, %r, %s;'
 probe fns-vector-modifier                  err 'fns.v2.b32 %vb, %vb, %r, %s;'
 # `d`: "Destination d has type .b32"
 probe fns-destination-component            ok  'fns.b32 %vb.y, %br, %r, %s;'
-# STRICTER: a `.u32` register as `d`, which the section gives the type `.b32`
+# `.b32` takes a register of any type of 32 bits (5.2.1, `Sem.canWrite .b32`)
 probe fns-destination-u32                  ok  'fns.b32 %r, %br, %r, %s;'
-# STRICTER: the same with `.s32`
 probe fns-destination-s32                  ok  'fns.b32 %s, %br, %r, %s;'
-# STRICTER: the same with `.f32`
 probe fns-destination-f32                  ok  'fns.b32 %f, %br, %r, %s;'
-# STRICTER: the same with `.f16x2`
 probe fns-destination-half-pair            ok  'fns.b32 %hx, %br, %r, %s;'
-# STRICTER: a component of a `.v4 .u32` register as `d`
 probe fns-destination-u32-component        ok  'fns.b32 %v.y, %br, %r, %s;'
 probe fns-destination-64                   err 'fns.b32 %bd, %br, %r, %s;'
 probe fns-destination-16                   err 'fns.b32 %bh, %br, %r, %s;'
@@ -9020,7 +9016,7 @@ probe fns-mask-constant                    ok  'fns.b32 %br, 0xaaaaaaaa, %r, %s;
 probe fns-mask-negative                    ok  'fns.b32 %br, -1, %r, %s;'
 # an integer constant is read as its low 32 bits (4.5.1)
 probe fns-mask-wide                        ok  'fns.b32 %br, 0x1aaaaaaaa, %r, %s;'
-# STRICTER: a floating-point literal is no value of the section's types; `mask` is an integer constant (`Fns.intConstant`)
+# the bits of an exact single-precision literal are a constant of `.b32` (`Const.toBits?`)
 probe fns-mask-single                      ok  'fns.b32 %br, 0f3F800000, %r, %s;'
 probe fns-mask-warp-size                   ok  'fns.b32 %br, WARP_SZ, %r, %s;'
 probe fns-mask-double                      err 'fns.b32 %br, 0d3FF0000000000000, %r, %s;'
@@ -9039,11 +9035,9 @@ probe fns-base-b32                         ok  'fns.b32 %br, %br, %br, %s;'
 probe fns-base-s32                         ok  'fns.b32 %br, %br, %s, %s;'
 probe fns-base-component                   ok  'fns.b32 %br, %br, %v.z, %s;'
 probe fns-base-b32-component               ok  'fns.b32 %br, %br, %vb.y, %s;'
-# STRICTER: an `.f32` register as `base`, which the section gives `.b32`, `.u32` or `.s32`
+# `base` is read as `.b32`: a register of any type of 32 bits
 probe fns-base-f32                         ok  'fns.b32 %br, %br, %f, %s;'
-# STRICTER: the same with `.f16x2`
 probe fns-base-half-pair                   ok  'fns.b32 %br, %br, %hx, %s;'
-# STRICTER: the same with a component of a `.v4 .f32` register
 probe fns-base-float-component             ok  'fns.b32 %br, %br, %vf.x, %s;'
 probe fns-base-64                          err 'fns.b32 %br, %br, %d, %s;'
 probe fns-base-16                          err 'fns.b32 %br, %br, %h, %s;'
@@ -9056,9 +9050,9 @@ probe fns-base-32                          ok  'fns.b32 %br, %br, 32, %s;'
 probe fns-base-negative                    ok  'fns.b32 %br, %br, -1, %s;'
 # its low 32 bits, 3
 probe fns-base-wide                        ok  'fns.b32 %br, %br, 0x100000003, %s;'
-# STRICTER: the same as `base`
+# the bits of a single-precision literal, read as `.b32`: here above 31, undefined at run time
 probe fns-base-single                      ok  'fns.b32 %br, %br, 0f3F800000, %s;'
-# STRICTER: the same, the literal of the review (its bits would be the base 1)
+# the literal of the review: its bits, 1, are the base
 probe fns-base-single-small                ok  'fns.b32 %br, 2, 0f00000001, 0;'
 probe fns-base-double                      err 'fns.b32 %br, %br, 0d3FF0000000000000, %s;'
 probe fns-base-warp-size                   ok  'fns.b32 %br, %br, WARP_SZ, %s;'
@@ -9069,15 +9063,13 @@ probe fns-base-variable-offset             ok  'fns.b32 %br, %br, g+4, %s;'
 probe fns-base-function                    ok  'fns.b32 %br, %br, inc, %s;'
 # `offset`: ".s32 type"; a constant is read as its low 32 bits
 EXTRA='.reg .v4 .s32 %vs;' probe fns-offset-component                 ok  'fns.b32 %br, %br, %r, %vs.w;'
-# STRICTER: a `.u32` register as `offset`, which the section gives `.s32`
+# `.s32` takes a register of `.u32` and `.b32` too (5.2.1, `Sem.canRead .s32`)
 probe fns-offset-u32                       ok  'fns.b32 %br, %br, %r, %r;'
-# STRICTER: the same with `.b32`
 probe fns-offset-b32                       ok  'fns.b32 %br, %br, %r, %br;'
-# STRICTER: the same with `.f32`
+# STRICTER: an `.f32` register as `offset`, whose type does not agree with `.s32`
 probe fns-offset-f32                       ok  'fns.b32 %br, %br, %r, %f;'
 # STRICTER: the same with `.f16x2`
 probe fns-offset-half-pair                 ok  'fns.b32 %br, %br, %r, %hx;'
-# STRICTER: the same with a component of a `.v4 .u32` register
 probe fns-offset-u32-component             ok  'fns.b32 %br, %br, %r, %v.x;'
 probe fns-offset-64                        err 'fns.b32 %br, %br, %r, %d;'
 probe fns-offset-16                        err 'fns.b32 %br, %br, %r, %sh;'
@@ -9098,7 +9090,7 @@ probe fns-offset-wide                      ok  'fns.b32 %br, %br, %r, 0x10000000
 probe fns-offset-below                     ok  'fns.b32 %br, %br, %r, -2147483649;'
 probe fns-offset-unsigned                  ok  'fns.b32 %br, %br, %r, 5U;'
 probe fns-offset-warp-size                 ok  'fns.b32 %br, %br, %r, WARP_SZ;'
-# STRICTER: a single-precision constant is no value of `.s32`
+# STRICTER: a single-precision literal is no constant of `.s32` (`Const.toBits?`)
 probe fns-offset-single                    ok  'fns.b32 %br, %br, %r, 0f3F800000;'
 probe fns-offset-decimal                   err 'fns.b32 %br, %br, %r, 1.5;'
 probe fns-offset-double                    err 'fns.b32 %br, %br, %r, 0d3FF0000000000000;'
@@ -9121,8 +9113,8 @@ probe fns-guard-component                  ok  '@%p fns.b32 %vb.y, %br, %r, %s;'
 probe fns-guard-first-component            ok  '@!%p fns.b32 %vb.x, %br, %r, %s;'
 # the operands are checked before the guard
 probe fns-guard-not-ptx                    err '@%p fns.b32 %vb.y, %d, %r, %s;'
-# STRICTER: the same with a `.u32` register as `offset`
-probe fns-guard-stricter                   ok  '@%p fns.b32 %vb.y, %br, %r, %r;'
+# DEVICE: D1, with a `.u32` register as `offset`
+probe fns-guard-component-offset-u32       ok  '@%p fns.b32 %vb.y, %br, %r, %r;'
 # Versions and targets: "Introduced in PTX ISA version 6.0", "fns requires sm_30 or higher" (a feature row)
 probev fns-ptx50                             err 5.0 sm_30 '.reg .b32 %r; .reg .s32 %s; fns.b32 %r, %r, %r, %s;'
 probev fns-ptx50-sm20                        err 5.0 sm_20 '.reg .b32 %r; .reg .s32 %s; fns.b32 %r, %r, %r, %s;'

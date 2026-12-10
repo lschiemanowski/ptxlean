@@ -13,7 +13,8 @@ an `fns.b32` and the result of an RTX 5090 (CUDA 13.2, the module assembled by
 defines the form: not those under a guard that does not hold, and not those with a
 component of a vector register as destination under a guard (D1). A source is a register
 with the bits it was loaded with (`r`), or a constant as the module has it: an integer
-(`c`), a negated one (`m`), `WARP_SZ` (`w`) or `WARP_SZ-1` (`w1`). The model reads `mask` and `base` with `Const.toBits?` for `.b32`
+(`c`), a negated one (`m`), the bits of a single-precision literal (`fs`), `WARP_SZ` (`w`)
+or `WARP_SZ-1` (`w1`). The model reads `mask` and `base` with `Const.toBits?` for `.b32`
 and `offset` for `.s32`, computes the result with `PTX.Instructions.Fns.closed` from `base`
 as an unsigned and `offset` as a signed number, which is `Fns.block`
 (`Fns.block_eq_closed`), and has the result of the device for every row.
@@ -31,6 +32,7 @@ inductive Src where
 def r (bits : Nat) : Src := .reg bits
 def c (k : Nat) : Src := .const (.int k)
 def m (k : Nat) : Src := .const (.un .neg (.int k))
+def fs (bits : Nat) : Src := .const (.f32Bits (BitVec.ofNat 32 bits))
 def w : Src := .const .warpSize
 def w1 : Src := .const (.bin .sub .warpSize (.int 1))
 
@@ -48,7 +50,7 @@ def holds (rows : List (Src × Src × Src × Nat)) : Bool :=
       decide (y.toNat ≤ 31) && (PTX.Instructions.Fns.closed x y.toNat z.toInt).toNat == d
     | _, _, _ => false
 
-/-! ### `fns.b32`: 22045 rows of sources -/
+/-! ### `fns.b32`: 22052 rows of sources -/
 
 example : holds [
     (r 0x0, r 0x0, r 0xffffffdf, 0xffffffff),
@@ -23101,6 +23103,11 @@ example : holds [
 example : holds [
     (m 0x1, r 0x1d, r 0xfffffffe, 0x1c),
     (m 0x1, r 0x1f, r 0xfffffffd, 0x1d),
+    (fs 0x3f800000, r 0x0, r 0x1, 0x17),
+    (fs 0x3f800000, r 0x5, r 0x1, 0x17),
+    (fs 0x3f800000, r 0x17, r 0x0, 0x17),
+    (fs 0x3f800000, r 0x1d, r 0xfffffffe, 0x1c),
+    (fs 0x3f800000, r 0x1f, r 0xfffffffd, 0x1b),
     (m 0x6, r 0x0, r 0x1, 0x1),
     (m 0x6, r 0x5, r 0x1, 0x5),
     (m 0x6, r 0x17, r 0x0, 0x17),
@@ -23111,6 +23118,7 @@ example : holds [
     (w, r 0x17, r 0x0, 0xffffffff),
     (w, r 0x1d, r 0xfffffffe, 0xffffffff),
     (w, r 0x1f, r 0xfffffffd, 0xffffffff),
+    (fs 0x3f800000, c 0x17, c 0x0, 0x17),
     (r 0xaaaaaaaa, c 0x100000003, r 0x1, 0x3),
     (r 0xaaaaaaaa, c 0x100000003, r 0xfffffffe, 0x1),
     (r 0x80000000, c 0x100000003, r 0x0, 0xffffffff),
@@ -23122,12 +23130,13 @@ example : holds [
     (r 0xf0f0f0f, r 0x14, r 0xfffffffd, 0x11),
     (r 0xffff0000, r 0xa, r 0x7, 0x16),
     (r 0x10, r 0x0, r 0x1, 0x4),
+    (r 0xf0f000, r 0x12, r 0xffffffff, 0xf),
     (r 0x3f800000, r 0x17, r 0x1, 0x17),
     (r 0x3f800000, r 0x1f, r 0xffffffff, 0x1d),
     (r 0xbf800000, r 0x0, r 0x3, 0x19),
     (r 0x7fc00000, r 0x16, r 0x2, 0x17),
-    (r 0xf00000, r 0x4, r 0x4, 0x17),
-    (r 0x6, r 0x1, r 0x0, 0x1)] = true := by
+    (r 0x6, r 0x1, r 0x0, 0x1),
+    (r 0xf00000, r 0x4, r 0x4, 0x17)] = true := by
   decide +kernel
 
 end PTX.Tests.Instructions.FnsVectors

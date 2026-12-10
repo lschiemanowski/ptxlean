@@ -65,16 +65,17 @@ The grid (`M` is a mask, `B` a base, `O` an offset):
   source a constant; constants outside the types: an `offset` of `0x80000000`,
   `0xffffffff`, `0x100000001` and `-2147483649` (whose low 32 bits are read), and
   -2147483648 also written `-2147483648` and `2147483648`, a `mask` of `0x1aaaaaaaa`, `-1`,
-  `-6` and `WARP_SZ`, and a `base` of `0x100000003` and `WARP_SZ - 1` (no floating-point
-  literal: the model takes integer constants only);
-* registers of the types each source takes: `mask` in `.b32`, `.u32`, `.s32`, `.f32` and
-  `.f16x2` registers, `base` in `.b32`, `.u32` and `.s32` registers, `offset` in an `.s32`
-  register; `mask` written by `ld.global.f32` and by `add.f32` of zero to that;
+  `0f3F800000` (the bits of 1.0), `-6` and `WARP_SZ`, and a `base` of `0x100000003` and
+  `WARP_SZ - 1`; and `fns.b32 d, 0f3F800000, 23, 0`, every source a constant;
+* registers of the types each source takes, those the core's check for its type takes:
+  `mask` and `base` in `.b32`, `.u32`, `.s32`, `.f32` and `.f16x2` registers, `offset` in
+  `.s32`, `.u32` and `.b32` registers (`0xffffffff` among them, -1), with six triples each;
+  the destination in a `.b32`, `.u32`, `.s32`, `.f32` and `.f16x2` register; `mask`
+  written by `ld.global.f32` and by `add.f32` of zero to that;
 * components of vector registers: `mask` in each component of a `.v4 .b32` register, `base`
-  in each component of `.v4` registers of `.u32`, `.s32` and `.b32`, `offset` in each
-  component of a `.v4 .s32` register, and the three in components of one register each;
-* the destination as `mask` (a `.b32` register) and as `base` (a `.b32` register); it cannot
-  be `offset`, which is an `.s32` register where the destination is a `.b32` one;
+  and `offset` in each component of `.v4` registers of `.u32`, `.s32` and `.b32`, and the
+  three in components of one `.v4 .s32` register;
+* the destination as `mask`, as `base` and as `offset` (each a `.b32` register);
 * a guard that holds and one that does not, with a register as destination, and a component
   of a `.v2 .b32` register as destination, the first and the second, with a guard and
   without (D1 for a guard that does not hold);
@@ -108,9 +109,14 @@ CUDA = os.environ.get("CUDA_HOME", "/usr/local/cuda")
 TMP = tempfile.mkdtemp()
 
 SOURCES = ("mask", "base", "offset")
-# The register types each source takes: "a 32-bit type"; ".b32, .u32 or .s32"; ".s32".
-TAKES = {"mask": ["b32", "u32", "s32", "f32", "f16x2"], "base": ["b32", "u32", "s32"],
-         "offset": ["s32"]}
+# The register types each source takes: those the core's check for the operand's type takes
+# (`Sem.canRead`): `mask` and `base` read as `.b32`, any type of 32 bits; `offset` read as
+# `.s32`, `.s32`, `.u32` and `.b32`. The destination, written as `.b32`, any type of 32 bits.
+TAKES = {"mask": ["b32", "u32", "s32", "f32", "f16x2"],
+         "base": ["b32", "u32", "s32", "f32", "f16x2"], "offset": ["s32", "u32", "b32"]}
+DTYPES = ["b32", "u32", "s32", "f32", "f16x2"]
+# The vector registers of each source's components: integer and bit-size types.
+VTYPES = {"mask": ["b32"], "base": ["b32", "u32", "s32"], "offset": ["s32", "u32", "b32"]}
 
 
 def r(v, rt=None): return ("reg", v, rt)            # a register of the type `rt`
@@ -124,14 +130,15 @@ WARP1 = ("warp1", 31)                               # `WARP_SZ-1`
 DEFAULT = {"mask": "b32", "base": "u32", "offset": "s32"}
 
 
-def case(m, b, o, dst="reg", guard=None, fl=None, pair=False):
+def case(m, b, o, dst="reg", guard=None, fl=None, pair=False, dt="b32"):
     """One instruction: `fns.b32 d, m, b, o`. `dst` is a `.b32` register (`reg`), the second
     component of a `.v2 .b32` register (`comp`), its first component (`first`), or the
-    register of `mask` or of `base` (`same_mask`, `same_base`). `guard` is None, True or
-    False. `fl` is the floating-point instruction that writes `mask` (`ld.f32`, `add.f32`).
-    With `pair` the three sources are components of one `.v4 .s32` register."""
+    register of `mask`, of `base` or of `offset` (`same_mask`, `same_base`, `same_offset`).
+    `guard` is None, True or False. `fl` is the floating-point instruction that writes `mask` (`ld.f32`, `add.f32`).
+    With `pair` the three sources are components of one `.v4 .s32` register. `dt` is the
+    type of the destination register where `dst` is `reg`."""
     return {"mask": m, "base": b, "offset": o, "dst": dst, "guard": guard, "fl": fl,
-            "pair": pair}
+            "pair": pair, "dt": dt}
 
 
 def bits(o):
@@ -194,6 +201,8 @@ def before(kc):
         return bits(kc["mask"])
     if kc["dst"] == "same_base":
         return bits(kc["base"])
+    if kc["dst"] == "same_offset":
+        return bits(kc["offset"])
     return BEFORE
 
 
@@ -233,8 +242,8 @@ def name(kc):
         if o[0] == "comp":
             return f"{bits(o):#x} in component .{o[2]} of a .v4 .{o[3]}"
         return f"const {text(o)}"
-    where = {"reg": "", "comp": " to a component", "first": " to the first component",
-             "same_mask": " to mask", "same_base": " to base"}[kc["dst"]]
+    where = {"reg": "" if kc["dt"] == "b32" else f" to a .{kc['dt']}", "comp": " to a component", "first": " to the first component",
+             "same_mask": " to mask", "same_base": " to base", "same_offset": " to offset"}[kc["dst"]]
     g = {None: "", True: " under a true guard", False: " under a false guard"}[kc["guard"]]
     pair = " (one vector register)" if kc["pair"] else ""
     return f"fns.b32 mask {op('mask')} base {op('base')} offset {op('offset')}{pair}{where}{g}"
@@ -282,9 +291,11 @@ for o in (-2147483648, 2147483648):
     for m in (0xAAAAAAAA, 0xFFFFFFFF):
         CASES.append(case(r(m), r(5), c(o)))
         CASES.append(case(hx(m), c(5), c(o)))
-for m in (hx(0x1AAAAAAAA), hx(-1), c(-6), WARP):
+for m in (hx(0x1AAAAAAAA), hx(-1), f32(0x3F800000), c(-6), WARP):
     for b, o in ((0, 1), (5, 1), (23, 0), (29, -2), (31, -3)):
         CASES.append(case(m, r(b), r(o & 0xFFFFFFFF)))
+# `0f3F800000` as `mask`, its bits: bit 23 is set.
+CASES.append(case(f32(0x3F800000), c(23), c(0)))
 for b in (hx(0x100000003), WARP1):
     for m, o in ((0xAAAAAAAA, 1), (0xAAAAAAAA, -2), (0x80000000, 0), (0x0000F000, -1)):
         CASES.append(case(r(m), b, r(o & 0xFFFFFFFF)))
@@ -294,7 +305,7 @@ for which, types in TAKES.items():
         if rt == DEFAULT[which]:
             continue
         for m, b, o in ((0xAAAAAAAA, 3, 2), (0x0F0F0F0F, 20, -3), (0x80000000, 31, 0),
-                        (0xFFFF0000, 10, 7), (0x00000010, 0, 1)):
+                        (0xFFFF0000, 10, 7), (0x00000010, 0, 1), (0x00F0F000, 18, -1)):
             ops = {"mask": r(m), "base": r(b), "offset": r(o & 0xFFFFFFFF)}
             ops[which] = r(bits(ops[which]), rt)
             CASES.append(case(ops["mask"], ops["base"], ops["offset"]))
@@ -308,15 +319,21 @@ for fl in ("ld.f32", "add.f32"):
 for comp in "xyzw":
     for m, b, o in ((0xAAAAAAAA, 3, 2), (0x0F0F0F0F, 20, -3), (0x80000000, 31, 0)):
         CASES.append(case(k(m, comp, "b32"), r(b), r(o & 0xFFFFFFFF)))
-        for rt in TAKES["base"]:
+        for rt in VTYPES["base"]:
             CASES.append(case(r(m), k(b, comp, rt), r(o & 0xFFFFFFFF)))
-        CASES.append(case(r(m), r(b), k(o & 0xFFFFFFFF, comp, "s32")))
+        for rt in VTYPES["offset"]:
+            CASES.append(case(r(m), r(b), k(o & 0xFFFFFFFF, comp, rt)))
+# The destination in a register of each type of 32 bits.
+for dt in DTYPES[1:]:
+    for m, b, o in ((0xAAAAAAAA, 3, 2), (0x0F0F0F0F, 20, -3), (0x80000000, 31, 0), (0x00000006, 1, 0)):
+        CASES.append(case(r(m), r(b), r(o & 0xFFFFFFFF), dt=dt))
 for m, b, o in ((0xAAAAAAAA, 3, 2), (0x0F0F0F0F, 20, -3), (0x80000000, 31, 0), (0x00F00000, 4, 4)):
     CASES.append(case(k(m, "y", "s32"), k(b, "w", "s32"), k(o & 0xFFFFFFFF, "x", "s32"), pair=True))
 # The destination as a source.
 for m, b, o in ((0xAAAAAAAA, 3, 2), (0x0F0F0F0F, 20, -3), (0x80000000, 31, 0), (0x00000006, 1, 0)):
     CASES.append(case(r(m), r(b), r(o & 0xFFFFFFFF), dst="same_mask"))
     CASES.append(case(r(m), r(b, "b32"), r(o & 0xFFFFFFFF), dst="same_base"))
+    CASES.append(case(r(m), r(b), r(o & 0xFFFFFFFF, "b32"), dst="same_offset"))
 # Guards and components as destination.
 for m, b, o in ((0xAAAAAAAA, 3, 2), (0x0F0F0F0F, 20, -3)):
     for g in (True, False):
@@ -342,6 +359,10 @@ DEVIATES = {
     'fns.b32 mask 0xf0f0f0f base 0x14 offset 0xfffffffd to a component under a false guard': (0x11111111, "D1"),
 }
 
+# What the device gives where `base` is above 31, which the section leaves undefined: an
+# observation (2026-12-10, RTX 5090, CUDA 13.2), not the definition, compared in each run.
+OBSERVED = 0xFFFFFFFF
+
 # What differs with `ptxas -O3` only (outside the model).
 DEVIATES_O3 = {
 }
@@ -361,8 +382,10 @@ def kernel(cases):
     for which, types in TAKES.items():
         for rt in types:
             lines.append(f" .reg .{rt} %{which}_{rt};")
-            if rt != "f16x2" and rt != "f32":
+            if rt in VTYPES[which]:
                 lines.append(f" .reg .v4 .{rt} %k{which}_{rt};")
+    for dt in DTYPES[1:]:
+        lines.append(f" .reg .{dt} %d_{dt};")
     mem = [1]
     lines += [" ld.param.u64 %buf, [pbuf];", " ld.global.u32 %one, [%buf];",
               " setp.eq.u32 %p, %one, 1;", " setp.eq.u32 %q, %one, 0;"]
@@ -409,8 +432,10 @@ def kernel(cases):
             dst = ops["mask"]
         elif kc["dst"] == "same_base":
             dst = ops["base"]
+        elif kc["dst"] == "same_offset":
+            dst = ops["offset"]
         elif kc["dst"] == "reg":
-            dst = "%d"
+            dst = "%d" if kc["dt"] == "b32" else f"%d_{kc['dt']}"
         else:
             dst = f"%vd.{put}"
             body.append(f" mov.b32 %vd.{other}, {FIRST};")
@@ -467,9 +492,14 @@ def main():
         seen_names.add(n)
         kept = kc["dst"] not in ("comp", "first") or other == FIRST
         if want is None:
-            # `base` above 31: no defined behaviour; what the device gives is an observation.
+            # `base` above 31: no defined behaviour; what the device gives is an observation,
+            # compared with what was recorded (`OBSERVED`), so that each run checks it.
             observed += 1
-            print(f"ok    {n}   (undefined by the section; the device gives {d:#x})")
+            if d == OBSERVED:
+                print(f"ok    {n}   (undefined by the section; the device gives {d:#x}, as recorded)")
+            else:
+                print(f"FAIL  {n}: undefined by the section; the device gives {d:#x}, recorded was {OBSERVED:#x}")
+                fail = 1
             continue
         if smallest(kc) and not record:
             # D35: the device gives 0, for every such case.
@@ -504,7 +534,7 @@ def main():
             print(f"FAIL  {n}: listed as a deviation, and not a case")
             fail = 1
         print(f"ok    D35: {smallest_zero} cases with offset -2147483648 give 0")
-        print(f"ok    cases: {len(CASES)}, of which {observed} with base above 31 (observations)")
+        print(f"ok    cases: {len(CASES)}, of which {observed} with base above 31 (observations, as recorded)")
     return fail
 
 

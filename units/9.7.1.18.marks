@@ -1,5 +1,3 @@
 # Marks for the sweep of 9.7.1.18, fns (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
 STRICTER	[ ,](fn|k|inc)[,;]	ptxas accepts the name of a device function or of the kernel as mask, base or offset of fns; the spec has a function name in call and in mov only (6.4.4) (probes fns-mask-function, fns-mask-kernel, fns-base-function, fns-offset-kernel)
 STRICTER	[ ,]g\+4[,;]	ptxas accepts a variable with an offset as mask, base or offset of fns; the spec has an address as an operand of the memory instructions and of mov (6.4.1) (probes fns-mask-variable-offset, fns-base-variable-offset, fns-offset-variable-offset)
-STRICTER	^fns\.b32 %r_u32, 	ptxas accepts a .u32 register as d of fns; the section says "Destination d has type .b32" (probes fns-destination-u32, fns-destination-s32, fns-destination-f32, fns-destination-half-pair)
-STRICTER	^fns\.b32 [^,]+, [^,]+, [^,]+, %r_(u32|b32);	ptxas accepts a .u32 or .b32 register as offset of fns; the section says "Operand offset has .s32 type" (probes fns-offset-u32, fns-offset-b32)

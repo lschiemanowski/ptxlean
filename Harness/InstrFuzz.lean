@@ -702,31 +702,33 @@ def genClz (pool : Pool) : Gen (List Stmt) := do
     return [first, ins "clz" ["b32"] [dst2.atom, dst.atom] (← genGuard pool dst2)]
   else return [first]
 
-/-- `fns` (9.7.1.18). The destination is a register of `.b32` (`%b32a`, `%b32b`) or a
-component of the `.v4 .b32` register: "Destination d has type .b32". `mask` is a register of
-any type of 32 bits (`.u32`, `.s32`, `.b32`, `.f32`, a component), or one time in three an
-integer constant, negated at times, of which the instruction reads the low bits (a
-floating-point literal is not one of the section's types). `base` is a register of `.u32`,
-`.s32` or `.b32` or a component, masked just before the instruction (`and.b32 b, b, 31`)
-so that it is in 0..31, or one time in three a constant in 0..31: a `base` above 31 has no
-defined behaviour, and a program in which it happens cannot be compared. `offset` is an
-`.s32` register (the vector register is of `.b32`, so never a component here), brought to
--32..31 one time in two (`and.b32 o, o, 63` and `add.s32 o, o, -32`) and else kept from
--2147483648 (`max.s32 o, o, -2147483647`), where the model has no meaning for the
-instruction (`docs/deviations.md`, D35); or one time in three a constant from -40 to 40 or
-an edge (±32, ±33, ±64, 2147483647, -2147483647), always so in a device function, which has
-no `.s32` register. One time in eight the destination is
-`mask` or `base`, where that is a `.b32` register or a component. The instructions that
-bring `offset` to its range come before the mask of `base`, which may be the same
-register. -/
+/-- `fns` (9.7.1.18). Each operand is what the core's check for the type the section gives it
+takes. The destination ("type .b32") is a register of any type of 32 bits (`.u32`, `.s32`,
+`.b32`, `.f32`) or a component of the `.v4 .b32` register. `mask` ("a 32-bit type") is such
+a register or component, or one time in three a constant of `.b32`: an integer, negated at
+times, of which the instruction reads the low bits, or one time in five the bits of a
+single-precision literal. `base` (read as `.b32`) is such a register or component, masked
+just before the instruction (`and.b32 b, b, 31`) so that it is in 0..31, or one time in
+three a constant in 0..31: a `base` above 31 has no defined behaviour, and a program in
+which it happens cannot be compared. `offset` (".s32") is a register of `.s32`, `.u32` or
+`.b32` or a component, brought to -32..31 one time in two (`and.b32 o, o, 63` and
+`add.s32 o, o, -32`) and else kept from -2147483648 (`max.s32 o, o, -2147483647`), where
+the model has no meaning for the instruction (`docs/deviations.md`, D35); or one time in
+three an integer constant from -40 to 40 or an edge (±32, ±33, ±64, 2147483647,
+-2147483647). One time in eight the destination is `mask` or `base`, where that is a
+register. The instructions that bring `offset` to its range come before the mask of `base`,
+which may be the same register. -/
 def genFns (pool : Pool) : Gen (List Stmt) := do
   let masks := pool.places.filter fun p => b32.accepts p.type
-  let bases := pool.places.filter fun p => Instructions.Fns.baseTypes.contains p.type
-  let offsets := pool.places.filter fun p => p.type == s32
-  let dsts := pool.places.filter fun p => p.type == b32
+  let bases := pool.places.filter fun p => b32.accepts p.type
+  let offsets := pool.places.filter fun p => s32.accepts p.type
+  let dsts := pool.places.filter fun p => b32.accepts p.type
   let (mm, mask, mplace) ← do
     if ← chance 1 3 then
-      pure ([], Atom.imm (← genInt), none)
+      if ← chance 1 5 then
+        let v ← if ← chance 1 2 then pick edges32 else rand (2 ^ 32)
+        pure ([], Atom.imm (.f32Bits (BitVec.ofNat 32 v)), none)
+      else pure ([], Atom.imm (← genInt), none)
     else
       let x ← pick masks
       pure ([], x.atom, some x)
@@ -750,7 +752,7 @@ def genFns (pool : Pool) : Gen (List Stmt) := do
                ins "add" ["s32"] [x.atom, x.atom, .imm (.un .neg (.int 32))]], x.atom)
       else
         pure ([ins "max" ["s32"] [x.atom, x.atom, .imm (.un .neg (.int 2147483647))]], x.atom)
-  let same := [mplace, bplace].filterMap id |>.filter (·.type == b32)
+  let same := [mplace, bplace].filterMap id
   let dst ← if !same.isEmpty && (← chance 1 8) then pick same else pick dsts
   -- `offset` is brought to its range first: where it is the register of `base`, the mask
   -- of `base` must come last.

@@ -42,15 +42,15 @@ if (offset == 0) {
 
 | Form | | Checked |
 |---|---|---|
-| `fns.b32` with `base` in 0..31 and `offset` not -2147483648 | defined: the semantics block, the walk as it is written (`block`, `walk`), with a closed form proved equal (`block_eq_closed`) | the device: random programs, and the probe: ten masks, every `base` from 0 to 31 and every `offset` from -33 to 33, the edges of `offset`, constants in each combination of positions, the four examples of the section, registers of each type a source takes, components, the destination as `mask` and as `base`, guards |
-| `fns.b32` with `base`, read as an unsigned 32-bit number, above 31 | **no defined behaviour** (`Sem.undefined`, `baseReason`): "Operand base must be <= 31, otherwise behavior is undefined" | the probe records what the device gives as an observation: `0xffffffff` for `base` 32, 33, 63, 255, `0x7fffffff`, `0x80000000` and `0xffffffff` in `.u32` and `.s32` registers and for the constants 32, 33 and -1, with each mask and offset tried |
+| `fns.b32` with `base` in 0..31 and `offset` not -2147483648 | defined: the semantics block, the walk as it is written (`block`, `walk`), with a closed form proved equal (`block_eq_closed`) | the device: random programs, and the probe: ten masks, every `base` from 0 to 31 and every `offset` from -33 to 33, the edges of `offset`, constants in each combination of positions, the four examples of the section, registers of each type a source and the destination take, components, the destination as each source, guards |
+| `fns.b32` with `base`, read as an unsigned 32-bit number, above 31 | **no defined behaviour** (`Sem.undefined`, `baseReason`): "Operand base must be <= 31, otherwise behavior is undefined" | the probe records what the device gives as an observation, and each run compares it with that recorded value (`OBSERVED`): `0xffffffff` for `base` 32, 33, 63, 255, `0x7fffffff`, `0x80000000` and `0xffffffff` in `.u32` and `.s32` registers and for the constants 32, 33 and -1, with each mask and offset tried |
 | `fns.b32` with `offset` -2147483648 (and `base` in 0..31) | **refused**: a constant whose value as an `.s32` is -2147483648 (`-2147483648`, and `2147483648` or `0x80000000`, read as their low 32 bits) by the decoder (`unsupported`, `smallestConstant`), as the decoder of `bfi` decides the constant case of D25; a register at run time, where the program stops as `unsupported` (`smallest`, `behaves_exec_smallest`). The device gives 0, for every mask and base, where the block gives `0xffffffff`: `fns.b32 d, 0xaaaaaaaa, 5, -2147483648` gives 0 (`docs/deviations.md`, D35) | the probe: the ten masks with the bases 0, 1, 16, 30 and 31, all in registers, and a constant `offset` written `0x80000000`, `-2147483648` and `2147483648` (whose low 32 bits are the same) with two masks and the base 5, the mask and the base in registers and as constants: 62 cases, 62 give 0. A constant is refused wherever the instruction stands, also under a guard that is false: more than the deviation needs |
 | under a guard, with a component of a vector register as destination | **refused** (`unsupported`), as for the other integer instructions (`Sem.guardSafe`; `docs/deviations.md`, D1) | the probe records what the device does with the first and the second component of a `.v2 .b32` register |
 | `fns` with another type (`.u32`, `.s32`, `.b64`, `.b16`), with none, or with two | invalid: the syntax has `.b32` only; `ptxas` agrees ("Unexpected instruction types specified for 'fns'") | `ptxas` (`scripts/probes/instructions.sh`) |
 
 **`base` and `offset` as numbers.** `offset` is read as an `.s32`, a signed number. `base`
-is read as its 32 bits, an unsigned number, whichever of `.b32`, `.u32` and `.s32` its
-register has. A negative number in an `.s32` register is so above 31, and "base must be
+is read as its 32 bits, an unsigned number, whatever the type of its register. A negative
+number in an `.s32` register is so above 31, and "base must be
 <= 31" does not hold: no defined behaviour. Two things in the section say that a negative
 `base` is not a `base` "<= 31": the description gives `base` as "an integer value base
 (between 0 and 31)", and the block treats a `pos` below 0 as outside the mask (`pos >= 0`
@@ -78,22 +78,22 @@ is set, in increasing order (`above`), the `offset`-th, or `0xffffffff` if there
 proves it equal to the block for every `base` in 0..31 and every `offset`. The examples of
 the device (`Tests/Instructions/FnsVectors.lean`) evaluate `closed`.
 
-**The operands**, each from the sentence of the section. A constant in any of the three
-places is an integer constant (`intConstant`), whose low 32 bits are read (4.5.1): a
-floating-point literal is a value of a floating-point type (4.5.2), none of the section's
-types for these operands. `ptxas` takes a single-precision literal (`0f...`) as `mask`,
-`base` and `offset` (`STRICTER`) and refuses double-precision and decimal ones. `mask` "has
-a 32-bit type": a register of any type of 32 bits (`.b32`, `.u32`, `.s32`, `.f32`,
-`.f16x2`), a component of a vector register of such a type, or an integer constant; `ptxas`
-takes these, and refuses registers of another size and predicates. `base` "has .b32, .u32
-or .s32 type": a register or a component of a vector register of one of these three types,
-or an integer constant; `ptxas` also takes `.f32` and `.f16x2` registers, which the
-section's list does not have (`STRICTER`). `offset` "has .s32 type": an `.s32` register or
-a component of an `.s32` vector register, or an integer constant: so `2147483648` and
-`0xffffffff` are -2147483648 and -1, as on the device; `ptxas` also takes `.u32`, `.b32`,
-`.f32` and `.f16x2` registers (`STRICTER`). `d` "has type
-.b32": a `.b32` register or a component of a `.b32` vector register; `ptxas` also takes
-`.u32`, `.s32`, `.f32` and `.f16x2` registers (`STRICTER`).
+**The operands**, each with the type the section's sentence gives it, and nothing more:
+which registers and constants agree with that type is the core's (`Sem.canRead`,
+`Sem.canWrite`, `Const.toBits?`; 5.2.1 and 4.5), as for `popc` and `bfe`. A constant is
+read as the core reads one of the operand's type. `d` "has type .b32" (`Sem.canWrite .b32`):
+a register or a component of a vector register of any type of 32 bits (`.b32`, `.u32`,
+`.s32`, `.f32`, `.f16x2`). `mask` "has a 32-bit type" and `base` "has .b32, .u32 or .s32
+type", both read as `.b32` (`Sem.canRead .b32`): such a register or component, or a
+constant of `.b32`: an integer, its low 32 bits, or the bits of an exact single-precision
+literal (`0f3F800000` as `mask` with `base` 23 and `offset` 0 gives 23). `offset` "has
+.s32 type" (`Sem.canRead .s32`): a register or component of `.s32`, `.u32` or `.b32`, or an
+integer constant, its low 32 bits, so `2147483648` and `0xffffffff` are -2147483648 and -1,
+as on the device; a `.u32` or `.b32` register holding `0xffffffff` is -1. `ptxas` takes all
+of these, and refuses registers of another size, predicates, special registers and
+double-precision and decimal literals. Where it takes more, the form is invalid and marked
+`STRICTER`: an `.f32` or `.f16x2` register and a single-precision literal as `offset`, which
+are not of a type that agrees with `.s32`.
 
 **A constant `base` above 31** is accepted by the decoder, and the program has no defined
 behaviour when it runs, as for a register: the case is the run-time one, known early. A
@@ -115,12 +115,13 @@ same for every case (D35 and the observations of `base` above 31 among them).
 `base` is in 0..31, `offset` is not -2147483648, and the model defines the form; there the
 model's result (`closed`, which is `block`) is checked against every row.
 `Tests/Instructions/Fns.lean` has examples chosen by hand, the four of the section among
-them. Random programs are those of `lake exe instrfuzz`, which has `mask` from registers of
-`.u32`, `.s32`, `.b32` and `.f32`, components of the `.v4 .b32` register and constants, `base` from
-registers of `.u32`, `.s32` and `.b32` and components, kept in 0..31 by an `and.b32` before
-the instruction, or a constant in 0..31, `offset` from `.s32` registers, brought to -32..31
-one time in two, or a constant from -40 to 40 or an edge, and guards; the vector register
-of the random programs is of `.b32`, so `offset` is never a component there.
+them. Random programs are those of `lake exe instrfuzz`, which has the destination, `mask`
+and `base` in registers of `.u32`, `.s32`, `.b32` and `.f32` and components of the `.v4
+.b32` register, `mask` also as an integer constant or the bits of a single-precision
+literal, `base` kept in 0..31 by an `and.b32` before the instruction, or a constant in
+0..31, `offset` in registers of `.s32`, `.u32` and `.b32` and components, brought to
+-32..31 one time in two and else kept from -2147483648, or an integer constant from -40 to
+40 or an edge, and guards.
 
 **A guard that does not hold** is compared with the spec by the probe, and not with the
 model. The random programs have `fns` under a guard, plain and negated, and a program that
@@ -140,7 +141,8 @@ bucket is not a destination ("Result discard mode is not allowed for instruction
 A special register is not a source ("Special register argument not allowed for instruction
 'fns'").
 
-**Where this follows the spec, and `ptxas` takes more**: the register types above; the
+**Where this follows the spec, and `ptxas` takes more**: an `.f32` or `.f16x2` register
+and a single-precision literal as `offset` (above); the
 address of a variable with an offset (`g+4`) as any source, and the name of a device
 function or of the kernel as `mask`, `base` or `offset`, which the spec gives to `mov`
 (9.7.10.3). Each is a probe of `scripts/probes/instructions.sh` marked `STRICTER`.
@@ -165,44 +167,26 @@ deriving DecidableEq, Repr
 /-- The one type of `fns`. -/
 def types : List DataType := [.b32]
 
-/-- The register types `base` takes: ".b32, .u32 or .s32". -/
-def baseTypes : List DataType := [.b32, .u32, .s32]
-
-/-- A register, or a component of a vector register, is of one of the types `ts`; anything
-else passes, for the other checks to decide. -/
-def regTypeIn (ts : List DataType) : LAtom → Bool
-  | .reg r _ => ts.contains r.type.base
-  | _        => true
-
 /-- The operands of the form can be read and written: `mask` and `base` as `.b32`, `offset`
 as `.s32`, `d` as `.b32`. -/
 def Form.typed (f : Form) : Bool :=
   Sem.canWrite .b32 f.dst && Sem.canRead .b32 f.mask && Sem.canRead .b32 f.base &&
     Sem.canRead .s32 f.offset
 
-/-- A constant is an integer constant; anything else passes, for the other checks to
-decide. A floating-point literal (`0f...`, `0d...`, a decimal with a point) is a value of a
-floating-point type (4.5.2), none of the types the section gives `mask`, `base` and
-`offset`; `ptxas` takes `0f...` in each of the three places (`STRICTER`) and refuses the
-others. -/
-def intConstant : LAtom → Bool
-  | .imm c => c.int?.isSome
-  | _      => true
-
-/-- The operands, checked: `d` a `.b32` register or component; `mask` a register of a 32-bit
-type or an integer constant; `base` a register or component of `.b32`, `.u32` or `.s32`, or
-an integer constant; `offset` an `.s32` register or component, or an integer constant. -/
+/-- The operands, checked, each with the type the section gives it and nothing more: which
+registers and constants agree with a type is the core's (`Sem.canRead`, `Sem.canWrite`,
+`Const.toBits?`; 5.2.1, 4.5). `d` "has type .b32" (`Sem.canWrite .b32`); `mask` "has a
+32-bit type" and `base` ".b32, .u32 or .s32 type", both read as `.b32`; `offset` ".s32
+type" (`Sem.canRead .s32`). -/
 def operands (dst mask base offset : LAtom) : Except DecodeError Unit :=
-  if !(isRegister dst && Sem.canWrite .b32 dst && regTypeIn [.b32] dst) then
-    invalid "fns: the destination is a .b32 register"
-  else if !(isValue mask && Sem.canRead .b32 mask && intConstant mask) then
-    invalid "fns: mask is a register of a 32-bit type, or an integer constant"
-  else if !(isValue base && Sem.canRead .b32 base && regTypeIn baseTypes base &&
-      intConstant base) then
-    invalid "fns: base is a .b32, .u32 or .s32 register, or an integer constant"
-  else if !(isValue offset && Sem.canRead .s32 offset && regTypeIn [.s32] offset &&
-      intConstant offset) then
-    invalid "fns: offset is an .s32 register, or an integer constant"
+  if !(isRegister dst && Sem.canWrite .b32 dst) then
+    invalid "fns: the destination is a register of a type that agrees with .b32"
+  else if !(isValue mask && Sem.canRead .b32 mask) then
+    invalid "fns: mask is a register of a 32-bit type, or a constant of .b32"
+  else if !(isValue base && Sem.canRead .b32 base) then
+    invalid "fns: base is a register of a 32-bit type, or a constant of .b32"
+  else if !(isValue offset && Sem.canRead .s32 offset) then
+    invalid "fns: offset is a register of a type that agrees with .s32, or an integer constant"
   else .ok ()
 
 /-- `offset` is -2147483648, where the device gives 0 and the block `0xffffffff`

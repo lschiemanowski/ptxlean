@@ -80,21 +80,21 @@ example : verdict (ins "fns" ["v2", "b32"] [r "%vb", r "%vb", r "%r", r "%s"])
 -- fns-destination-component
 example : verdict (ins "fns" ["b32"] [sel "%vb" 1, r "%br", r "%r", r "%s"])
     = .accepted := by decide +kernel
--- fns-destination-u32: STRICTER: a `.u32` register as `d`, which the section gives the type `.b32`
+-- fns-destination-u32: `.b32` takes a register of any type of 32 bits (5.2.1, `Sem.canWrite .b32`)
 example : verdict (ins "fns" ["b32"] [r "%r", r "%br", r "%r", r "%s"])
-    = .invalid := by decide +kernel
--- fns-destination-s32: STRICTER: the same with `.s32`
+    = .accepted := by decide +kernel
+-- fns-destination-s32
 example : verdict (ins "fns" ["b32"] [r "%s", r "%br", r "%r", r "%s"])
-    = .invalid := by decide +kernel
--- fns-destination-f32: STRICTER: the same with `.f32`
+    = .accepted := by decide +kernel
+-- fns-destination-f32
 example : verdict (ins "fns" ["b32"] [r "%f", r "%br", r "%r", r "%s"])
-    = .invalid := by decide +kernel
--- fns-destination-half-pair: STRICTER: the same with `.f16x2`
+    = .accepted := by decide +kernel
+-- fns-destination-half-pair
 example : verdict (ins "fns" ["b32"] [r "%hx", r "%br", r "%r", r "%s"])
-    = .invalid := by decide +kernel
--- fns-destination-u32-component: STRICTER: a component of a `.v4 .u32` register as `d`
+    = .accepted := by decide +kernel
+-- fns-destination-u32-component
 example : verdict (ins "fns" ["b32"] [sel "%v" 1, r "%br", r "%r", r "%s"])
-    = .invalid := by decide +kernel
+    = .accepted := by decide +kernel
 -- fns-destination-64
 example : verdict (ins "fns" ["b32"] [r "%bd", r "%br", r "%r", r "%s"])
     = .invalid := by decide +kernel
@@ -158,9 +158,9 @@ example : verdict (ins "fns" ["b32"] [r "%br", neg 1, r "%r", r "%s"])
 -- fns-mask-wide: an integer constant is read as its low 32 bits (4.5.1)
 example : verdict (ins "fns" ["b32"] [r "%br", n 0x1aaaaaaaa, r "%r", r "%s"])
     = .accepted := by decide +kernel
--- fns-mask-single: STRICTER: a floating-point literal is no value of the section's types; `mask` is an integer constant (`Fns.intConstant`)
+-- fns-mask-single: the bits of an exact single-precision literal are a constant of `.b32` (`Const.toBits?`)
 example : verdict (ins "fns" ["b32"] [r "%br", .const (.f32Bits 0x3F800000), r "%r", r "%s"])
-    = .invalid := by decide +kernel
+    = .accepted := by decide +kernel
 -- fns-mask-warp-size
 example : verdict (ins "fns" ["b32"] [r "%br", .const .warpSize, r "%r", r "%s"])
     = .accepted := by decide +kernel
@@ -203,15 +203,15 @@ example : verdict (ins "fns" ["b32"] [r "%br", r "%br", sel "%v" 2, r "%s"])
 -- fns-base-b32-component
 example : verdict (ins "fns" ["b32"] [r "%br", r "%br", sel "%vb" 1, r "%s"])
     = .accepted := by decide +kernel
--- fns-base-f32: STRICTER: an `.f32` register as `base`, which the section gives `.b32`, `.u32` or `.s32`
+-- fns-base-f32: `base` is read as `.b32`: a register of any type of 32 bits
 example : verdict (ins "fns" ["b32"] [r "%br", r "%br", r "%f", r "%s"])
-    = .invalid := by decide +kernel
--- fns-base-half-pair: STRICTER: the same with `.f16x2`
+    = .accepted := by decide +kernel
+-- fns-base-half-pair
 example : verdict (ins "fns" ["b32"] [r "%br", r "%br", r "%hx", r "%s"])
-    = .invalid := by decide +kernel
--- fns-base-float-component: STRICTER: the same with a component of a `.v4 .f32` register
+    = .accepted := by decide +kernel
+-- fns-base-float-component
 example : verdict (ins "fns" ["b32"] [r "%br", r "%br", sel "%vf" 0, r "%s"])
-    = .invalid := by decide +kernel
+    = .accepted := by decide +kernel
 -- fns-base-64
 example : verdict (ins "fns" ["b32"] [r "%br", r "%br", r "%d", r "%s"])
     = .invalid := by decide +kernel
@@ -239,12 +239,12 @@ example : verdict (ins "fns" ["b32"] [r "%br", r "%br", neg 1, r "%s"])
 -- fns-base-wide: its low 32 bits, 3
 example : verdict (ins "fns" ["b32"] [r "%br", r "%br", n 0x100000003, r "%s"])
     = .accepted := by decide +kernel
--- fns-base-single: STRICTER: the same as `base`
+-- fns-base-single: the bits of a single-precision literal, read as `.b32`: here above 31, undefined at run time
 example : verdict (ins "fns" ["b32"] [r "%br", r "%br", .const (.f32Bits 0x3F800000), r "%s"])
-    = .invalid := by decide +kernel
--- fns-base-single-small: STRICTER: the same, the literal of the review (its bits would be the base 1)
+    = .accepted := by decide +kernel
+-- fns-base-single-small: the literal of the review: its bits, 1, are the base
 example : verdict (ins "fns" ["b32"] [r "%br", n 2, .const (.f32Bits 0x00000001), n 0])
-    = .invalid := by decide +kernel
+    = .accepted := by decide +kernel
 -- fns-base-double
 example : verdict (ins "fns" ["b32"] [r "%br", r "%br", .const (.f64Bits 0x3FF0000000000000), r "%s"])
     = .invalid := by decide +kernel
@@ -266,21 +266,21 @@ example : verdict (ins "fns" ["b32"] [r "%br", r "%br", r "inc", r "%s"])
 -- fns-offset-component
 example : verdictOf [vs, ins "fns" ["b32"] [r "%br", r "%br", r "%r", sel "%vs" 3]]
     = .accepted := by decide +kernel
--- fns-offset-u32: STRICTER: a `.u32` register as `offset`, which the section gives `.s32`
+-- fns-offset-u32: `.s32` takes a register of `.u32` and `.b32` too (5.2.1, `Sem.canRead .s32`)
 example : verdict (ins "fns" ["b32"] [r "%br", r "%br", r "%r", r "%r"])
-    = .invalid := by decide +kernel
--- fns-offset-b32: STRICTER: the same with `.b32`
+    = .accepted := by decide +kernel
+-- fns-offset-b32
 example : verdict (ins "fns" ["b32"] [r "%br", r "%br", r "%r", r "%br"])
-    = .invalid := by decide +kernel
--- fns-offset-f32: STRICTER: the same with `.f32`
+    = .accepted := by decide +kernel
+-- fns-offset-f32: STRICTER: an `.f32` register as `offset`, whose type does not agree with `.s32`
 example : verdict (ins "fns" ["b32"] [r "%br", r "%br", r "%r", r "%f"])
     = .invalid := by decide +kernel
 -- fns-offset-half-pair: STRICTER: the same with `.f16x2`
 example : verdict (ins "fns" ["b32"] [r "%br", r "%br", r "%r", r "%hx"])
     = .invalid := by decide +kernel
--- fns-offset-u32-component: STRICTER: the same with a component of a `.v4 .u32` register
+-- fns-offset-u32-component
 example : verdict (ins "fns" ["b32"] [r "%br", r "%br", r "%r", sel "%v" 0])
-    = .invalid := by decide +kernel
+    = .accepted := by decide +kernel
 -- fns-offset-64
 example : verdict (ins "fns" ["b32"] [r "%br", r "%br", r "%r", r "%d"])
     = .invalid := by decide +kernel
@@ -323,7 +323,7 @@ example : verdict (ins "fns" ["b32"] [r "%br", r "%br", r "%r", .const (.int 5 t
 -- fns-offset-warp-size
 example : verdict (ins "fns" ["b32"] [r "%br", r "%br", r "%r", .const .warpSize])
     = .accepted := by decide +kernel
--- fns-offset-single: STRICTER: a single-precision constant is no value of `.s32`
+-- fns-offset-single: STRICTER: a single-precision literal is no constant of `.s32` (`Const.toBits?`)
 example : verdict (ins "fns" ["b32"] [r "%br", r "%br", r "%r", .const (.f32Bits 0x3F800000)])
     = .invalid := by decide +kernel
 -- fns-offset-decimal
@@ -374,9 +374,9 @@ example : verdict (ins "fns" ["b32"] [sel "%vb" 0, r "%br", r "%r", r "%s"] (gd 
 -- fns-guard-not-ptx: the operands are checked before the guard
 example : verdict (ins "fns" ["b32"] [sel "%vb" 1, r "%d", r "%r", r "%s"] (gd "%p"))
     = .invalid := by decide +kernel
--- fns-guard-stricter: STRICTER: the same with a `.u32` register as `offset`
+-- fns-guard-component-offset-u32: DEVICE: D1, with a `.u32` register as `offset`
 example : verdict (ins "fns" ["b32"] [sel "%vb" 1, r "%br", r "%r", r "%r"] (gd "%p"))
-    = .invalid := by decide +kernel
+    = .undefined := by decide +kernel
 
 /-! ### What the form computes
 
@@ -490,12 +490,13 @@ The decoded forms, executed by `Step.thread` for one thread:
 8  fns.b32 %d6, %m, 4, 0             // bit 4 is clear: 0xffffffff
 9  setp.eq.b32 %q, %d1, 3            // true
 10 @!%q fns.b32 %d1, %m, 1, 1        // not executed
+11 fns.b32 %d7, 0f3F800000, 23, 0    // the bits of 1.0 as mask: bit 23 is set, 23
 ```
 -/
 
 def regs : List Stmt :=
   [reg b32 "%m", reg u32 "%b", reg s32 "%o", reg b32 "%d1", reg b32 "%d2", reg b32 "%d3",
-   reg b32 "%d4", reg b32 "%d5", reg b32 "%d6", reg pred "%q"]
+   reg b32 "%d4", reg b32 "%d5", reg b32 "%d6", reg pred "%q", reg b32 "%d7"]
 
 def body : List Stmt :=
   [ins "mov" ["b32"] [r "%m", n 0xaaaaaaaa], ins "mov" ["u32"] [r "%b", n 3],
@@ -507,11 +508,12 @@ def body : List Stmt :=
    ins "fns" ["b32"] [r "%d5", r "%m", n 0, n 17],
    ins "fns" ["b32"] [r "%d6", r "%m", n 4, n 0],
    ins "setp" ["eq", "b32"] [r "%q", r "%d1", n 3],
-   ins "fns" ["b32"] [r "%d1", r "%m", n 1, n 1] (gd "%q" true)]
+   ins "fns" ["b32"] [r "%d1", r "%m", n 1, n 1] (gd "%q" true),
+   ins "fns" ["b32"] [r "%d7", .const (.f32Bits 0x3F800000), n 23, n 0]]
 
 def kernelModule : Module := modOf [kernel (regs ++ body ++ [ret])]
 
-/-- The registers 0 to 8 (`%m` to `%d6`) after the body, run by one thread; nothing if the
+/-- The registers 0 to 10 (`%m` to `%d7`) after the body, run by one thread; nothing if the
 module is not valid or a step stops. -/
 def results : Option (List (Option Nat)) :=
   ((PTX.Instructions.checkModule kernelModule).toOption.bind fun m =>
@@ -521,13 +523,14 @@ def results : Option (List (Option Nat)) :=
       { shared := [[]], frames := [[[]]] }).map (m, ·)).bind fun (m, M) =>
     (Run.exec PTX.Instructions.semantics m (List.replicate body.length ⟨0, 0⟩)
       ⟨M, []⟩).toOption.map fun s =>
-      (List.range 9).map fun k =>
+      (List.range 11).map fun k =>
         (s.machine.thread? ⟨0, 0⟩).bind fun th =>
-          (th.readReg ⟨k, ⟨[b32, u32, s32, b32, b32, b32, b32, b32, b32].getD k b32, 1⟩⟩).map
+          (th.readReg ⟨k, ⟨[b32, u32, s32, b32, b32, b32, b32, b32, b32, pred, b32].getD k b32,
+            1⟩⟩).map
             BitVec.toNat
 
 example : results = some [some 0xaaaaaaaa, some 3, some 0xffffffff, some 3, some 1, some 3,
-    some 1, some 0xffffffff, some 0xffffffff] := by
+    some 1, some 0xffffffff, some 0xffffffff, some 1, some 23] := by
   decide +kernel
 
 /-! ### `base` above 31, and `offset` -2147483648
