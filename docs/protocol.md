@@ -1,6 +1,6 @@
 # The protocol of a unit
 
-**Version 11** (2026-12-09).
+**Version 12** (2026-12-10).
 
 How one unit of work on the instruction set is done, from the row of the work list
 (`docs/instructions.md`) to the merge. Every unit follows it, and its pull request names
@@ -105,8 +105,9 @@ what is left.
    of the spec and the diff. The merger judges each finding: a witness is reproduced, by
    evaluation or on the device, before it is accepted.
 6. **Rework** (implementer). For each accepted finding a correction and a test. Then the
-   gate again. At most two rounds of review (section 6). Before the merge the implementer
-   merges `main` into the branch, if `main` has moved, and runs the gate once more.
+   gate again. At most two rounds of review (section 6). Before a merge of the unit alone
+   the implementer merges `main` into the branch, if `main` has moved, and runs the gate
+   once more; a unit that goes into a stack does not (step 7).
 7. **Merge** (merger). The merge pass of `main`'s gate, run in the worktree of the unit:
    `python3 MAIN/scripts/gate.py SECTION --merge`. It asks that the tree is committed
    and contains `main`, runs the gates of the unit and then the rest of the full check,
@@ -115,15 +116,30 @@ what is left.
    that passed is the tree `main` gets, so nothing is checked again after the merge. The
    row is then `done`.
 
-   Several units that are reviewed and wait for the merge can be merged as a stack.
-   Each merges the branch of the unit before it into its own, in the order the merger
-   gives, resolves the conflicts in the shared files and builds; the last merges `main`.
-   The merger runs `python3 MAIN/scripts/gate.py --stack S1=REF1,S2=REF2,...` in the
-   worktree of the last: gate 1 of each unit on what its branch added to the one before
-   it, gates 2 to 6 of each unit on the tree, and the full check once. If it is ok, the
-   pull request of the last unit is merged, which brings the others with it, and their
-   pull requests close as merged. If it fails, the stack is cut below the unit that
-   failed: the units before it are merged as a shorter stack, and the others wait.
+   Several units that are reviewed and wait for the merge are merged as a stack, and the
+   merger puts the stack together. A unit does not merge another unit's branch, and need
+   not merge `main` again after its review. The merger makes an integration branch
+   (`claude/stack-N`) in a worktree of its own, from `main` or from the tip of a stack
+   that is still in its pass, and merges the branch of each unit into it, one merge commit
+   for a unit, in the order it chooses (`scripts/stack/integrate.sh`); `main` is merged
+   last, if it has moved. The conflicts are in the shared files, where every unit adds to
+   the same lists: each is resolved by keeping what both sides added
+   (`scripts/stack/resolve.py`, which prints every resolution; the merger reads them, and
+   resolves by hand what it leaves and what it put in the wrong order). Nothing of a unit
+   is changed in a merge but the shared lines both sides wrote and the counts that follow
+   from the merged tables. Each merge commit is compared line by line with what its unit
+   added (`scripts/stack/audit.py`). Then one build of the branch, under the cap.
+
+   The merger opens a pull request for the integration branch and runs
+   `python3 MAIN/scripts/gate.py --stack S1=REF1,S2=REF2,...` in its worktree
+   (`scripts/stack/pass.sh`), where the REF of a unit is its merge commit and that of the
+   last unit is the tip: gate 1 of each unit on what its merge added to the one before it,
+   gates 2 to 6 of each unit on the tree, and the full check once. If it is ok, the pull
+   request of the integration branch is merged, which brings the heads of the units' pull
+   requests into `main`, and those close as merged. If it fails for a reason that is a
+   unit's, the stack is cut below that unit: the units before it are merged as a shorter
+   stack, and the others wait. Nothing is pushed to `main` while a pass runs: the tree
+   that passed is the tree `main` gets.
 8. **After the merge.** CI runs on the push to `main`: the build, the lock and the
    axioms on another machine. If it fails, the merge is reverted or corrected at once,
    before another unit is merged.
@@ -279,7 +295,7 @@ The merger gives this to the session that implements, with the section filled in
 
 ```
 You implement one unit of PTXLean: section {SECTION} of the PTX ISA spec, in this
-worktree, on the branch it has. Follow docs/protocol.md, version 11. Run
+worktree, on the branch it has. Follow docs/protocol.md, version 12. Run
 scripts/worktree.sh first.
 
 Read first: docs/protocol.md; the row of the section in docs/instructions.md;
@@ -309,6 +325,8 @@ Rules that are not negotiable:
   Where the device differs from the spec, refuse the form and record the deviation.
 - Do not weaken a test or the gate to pass, and do not state a check you did not run.
   If the gate fails three times without progress, stop and report what fails.
+- Do not merge the branch of another unit into yours: the merger puts the units of a
+  stack together. If you find a deviation of the device, ask the merger for its number.
 
 Your last message says: what is defined, what is refused and why, which forms were run
 on the device and which are from the spec only, what the gate printed, and anything you
@@ -338,3 +356,4 @@ are unsure of.
 | 9 | 2026-12-08 | After the first units of the floating-point group. The review prompt names what is settled for the whole project, so that it is not raised as a finding in every unit: the reviewer raised the signalling NaN in each of eight floating-point reviews and the guarded write to the first component in six. Agreed by the user on 2026-12-08. Nothing a unit delivers changes. |
 | 10 | 2026-12-08 | With ten reviewed units waiting, each merge pass took about 25 minutes and the queue four hours, while six units were implemented in under an hour. Units that wait are merged as a stack: every gate of every unit still runs, and the full check runs once for the stack and not once for each (`gate.py --stack`). Agreed by the user on 2026-12-08. |
 | 11 | 2026-12-09 | After the unit of half-precision `sub` (9.7.4.2), whose decoder decides every `sub` that names a half type, so that the `COARSE` mark of integer `sub` for such forms covered nothing and the sweep of that merged unit failed. A unit may remove a line from the marks of another unit that it makes stale (and only remove); the gate lists the file. Two limits of the sweep were lifted the same day, each after a unit that could not pass for a reason that was the sweep's: lists with the sources of one type and each choice of the last operand (`set` with a Boolean operator), and a list of registers as an operand of a form with a vector size (`ld`) |
+| 12 | 2026-12-10 | The stack was put together by its units, each merging the one before it and building: about 25 minutes for a link, one after the other, so that thirteen reviewed units waited behind a stack of eight. The merger now merges the units of a stack into one integration branch and builds once; a unit merges no other unit. For stack 9 that was ten minutes of merges and one build of half an hour for eight units, where the chain would have taken about three hours. The conflicts are all in the shared lists and are resolved by keeping both sides, with a script that prints what it did and an audit of every merge commit against what its unit added (`scripts/stack/`). The stack pass is as it was. Agreed by the user on 2026-12-10, as a trial that is written in here after it worked. |
