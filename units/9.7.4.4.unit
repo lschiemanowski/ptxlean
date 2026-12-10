@@ -6,6 +6,10 @@
 # Tests/Instructions/Fma.lean has examples, from the unit of 9.7.3.6, that said the
 # half-precision forms are not defined; they are corrected.
 definition = PTXLean/Instructions/FmaHalf.lean
+# scripts/probes/fma-half-oob.py sweeps every 16-bit value through the refused `.oob` forms;
+# it is run by hand (an observation for a later unit), not by the gate, and named here as a
+# file of the unit.
+definition = scripts/probes/fma-half-oob.py
 tests      = Tests/Instructions/FmaHalf.lean Tests/Instructions/FmaHalfVectors.lean
 probes     = scripts/probes/fma-half.py
 vectors    = scripts/probes/fma-half-vectors.py

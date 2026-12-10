@@ -30,7 +30,7 @@ fma.rnd.oob.{relu}.type     d, a, b, c;
 | a guard, with a register as destination | defined (the guard is the core's) | the probe, a guard that holds and one that does not; random programs |
 | a component of a vector register as destination under a guard | **refused** (`unsupported`): `docs/deviations.md`, D1 | the probe records it, for the four types |
 | `fma.rn{.ftz}.sat.f16` and `.f16x2` with a component of a vector register as destination, without a guard | **refused** (`unsupported`): the device does not clamp there, not even a NaN (D2, as for `fma.sat.f32` and `add.sat.f16`) | the probe records it, for the four forms with `.sat` |
-| no rounding modifier; `.rz`, `.rm`, `.rp`; `.rn` or `.ftz` twice; `.oob` twice; `.ftz` with `.oob`; `.ftz` or `.sat` with a `.bf16` type; `.sat` with `.relu`; `.cc`; `.satfinite`; a constant as a source; a register or a component of another type; a special register; the bit bucket | invalid | `ptxas` rejects each (`scripts/probes/instructions.sh`, the cases `fmah-`; `fmah-m-*` are the matrix of declared type against instruction type) |
+| no rounding modifier; `.rz`, `.rm`, `.rp` with `.f16` or `.f16x2`; `.rn` or `.ftz` twice; `.oob` twice; `.ftz` with `.oob`; `.ftz` or `.sat` with a `.bf16` type; `.sat` with `.relu`; `.cc`; `.satfinite`; a constant as a source; a register or a component of another type; a special register; the bit bucket | invalid | `ptxas` rejects each (`scripts/probes/instructions.sh`, the cases `fmah-`; `fmah-m-*` are the matrix of declared type against instruction type) |
 | `.rz`, `.rm` or `.rp` with `.bf16` or `.bf16x2` | invalid (`STRICTER`) | `ptxas` takes them; the section has `.rnd = { .rn }` |
 | an `.f16x2` register, or a component of a `.v2 .f16x2` register, as an operand of `.f16x2` | invalid (`STRICTER`) | `ptxas` takes it; the section says the operands of `.f16x2` "have `.b32` type" (as in 9.7.4.1) |
 | the modifiers in another order than the syntax's (`.rnd`, `.ftz`, then `.sat` or `.relu`, the type; `.rnd`, `.oob`, `.relu`, the type); `.sat` or `.relu` twice; `.sat` with `.oob`; `.pred` as a modifier; the name of a device function or of the kernel as a source | invalid (`STRICTER`) | `ptxas` accepts them (`units/9.7.4.4.marks`); the syntax of the section does not |
@@ -43,17 +43,29 @@ addition." For `.f16x2` and `.bf16x2`, "`fA[0] = a[0:15]; fA[1] = a[16:31]`", th
 binary16 for `.f16` and `.f16x2` and the 16-bit format with 8 exponent bits for `.bf16` and
 `.bf16x2`: the exact `a * b + c`, rounded once to nearest, a tie to even (`Fma.valueOf`
 with `.rn`); with `.ftz` the inputs flushed, and a result flushed that is below the smallest
-normal number after rounding with an unbounded exponent (`roundFtz`, the reading the unit of
-half-precision `mul` found on the device); with `.sat` the result clamped to `[0, 1]`, a
+normal number after rounding with an unbounded exponent (`roundFtz`, the reading of the whole
+floating-point group, which the unit of half-precision `mul` found on the device); with `.sat` the result clamped to `[0, 1]`, a
 NaN to `+0` (`saturate`). A rounding modifier is required: "`.rnd = { .rn }`" with no
 braces, and `ptxas` rejects an `fma` of a half type without one.
 
+The section does not say whether "subnormal results" are those below the smallest normal
+number before rounding or after it; the two readings part where the exact result rounds up
+to the smallest normal number (review of 9.7.4.4, finding 1, not accepted). The case that
+tells them apart: `fma.rn.ftz.f16` with `a = 0x0400`, `b = 0x3bff`, `c = 0`, whose exact
+result `2^-14 - 2^-25` is halfway between the largest subnormal number and the smallest
+normal one. Rounded straight to the format it is `0x0400`; rounded with an unbounded
+exponent it is `(1 - 2^-11) * 2^-14`, below the smallest normal number, so it is flushed. The
+model gives `0x0000`, and so does the device (`scripts/probes/fma-half.py`, the case
+`fma.rn.ftz.f16 0x0400 * 0x3bff + 0x0000`; without `.ftz` both give `0x0400`).
+
 **`.relu`** "clamps the result to 0 if negative. NaN result is converted to canonical NaN"
-(`relu`): a negative number and `-Inf` give `+0`. `-0` is read as negative, by its sign,
-and gives `+0` too: "0" is `+0` here, as the zero the section forces with `.oob` is
-"+0.0", and a `-0` result left as it is would be a negative zero after a clamp to 0. The
-device agrees: `+0` for `-0` (`-0 * 1 + -0`), for a negative number and for `-Inf`, in both
-formats (the probe). A NaN stays a NaN. With `.ftz` the result
+(`relu`): a negative number and `-Inf` give `+0`. For `-0` the text allows two readings:
+"negative" by the sign bit, so that `-0` is clamped to `+0`, or by the value, so that `-0`,
+which is not below 0, stays `-0` (review of 9.7.4.4, finding 2, not accepted). The model
+takes the sign bit, because the device does: `fma.rn.relu.f16` with `a = 0x8000`,
+`b = 0x3c00`, `c = 0x8000`, whose fused result is `-0`, gives `+0` (`0x0000`) on the device
+and in the model, in both formats (the probe), and `+0` also for a negative number and for
+`-Inf`. A NaN stays a NaN. With `.ftz` the result
 is flushed first, then clamped; the order does not matter, since a flushed negative result
 is `-0`, which `.relu` makes `+0` as it does the negative subnormal number.
 
@@ -70,13 +82,16 @@ gives an encoding of a 16-bit one. So a NaN result is a NaN the oracle chooses, 
 (`MinFloat.lean`, `MaxFloat.lean`, `MinMaxFloat.lean`). On the RTX 5090 the NaN is `0x7fff`
 in both formats, in each element, with `.relu` and without (the probe counts them).
 
-**`.oob` on the device**, observations for the unit that defines it, not the model
-(`scripts/probes/fma-half.py`, `OOB_CASES`, and by hand every one of the 2^16 values as `a`,
-as `b` and as `c` with 1 in the other two, for `.f16` and `.bf16` with `.relu` and without):
-the result is `+0` exactly when `a` or `b` is `0x7ff7` or `0xfff7`, in both formats, in each
-element; with `c` `0x7ff7` the result is the NaN `0x7fff`, although the text says "either of
-the operands": once the forms are defined, that is a deviation. Every other NaN input gives
-`0x7fff`, as without `.oob`.
+**`.oob` on the device**, observations for the unit that defines it, not the model:
+`scripts/probes/fma-half-oob.py`, run by hand, has every one of the 2^16 values as `a`, as
+`b` and as `c` with 1 in the other two, for `fma.rn.oob{.relu}.f16` and `.bf16`, and
+compares each result with the form without `.oob`; `scripts/probes/fma-half.py`
+(`OOB_CASES`, 104 cases, run by the gate) has a few values in each position and each
+element of the packed types. The result differs from the form without `.oob` exactly where
+`a` or `b` is `0x7ff7` or `0xfff7`, in both formats, in each element, and is `+0` there;
+with `c` `0x7ff7` or `0xfff7` the result is the NaN `0x7fff`, although the text says
+"either of the operands": an observation, which is to be a deviation when the forms are
+defined. Every other NaN input gives `0x7fff`, as without `.oob`.
 
 **A packed type** has two elements, element 0 in the low 16 bits. The instruction takes its
 operands apart, computes element by element (`Half.lanes3`), and writes the results as one

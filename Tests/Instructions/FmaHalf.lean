@@ -1027,9 +1027,17 @@ def run (ftz sat relu : Bool) (t : DataType) (a b c : Nat) : Option Nat :=
 example : run false false false f16 0x3c01 0x3c01 0xbc02 = some 0x0010 := by decide +kernel
 -- With `.ftz` the result `2^-20` is flushed.
 example : run true false false f16 0x3c01 0x3c01 0xbc02 = some 0x0000 := by decide +kernel
--- `-0 * 1 + -0` is `-0`; with `.relu` `+0`.
+-- The boundary of `.ftz` (review of 9.7.4.4, finding 1): `2^-14 * (1 - 2^-11)` is halfway
+-- between the largest subnormal number and the smallest normal one. Rounded to the format
+-- it is `0x0400`; with `.ftz` it is flushed, being tiny after rounding with an unbounded
+-- exponent. The device gives the same.
+example : run false false false f16 0x0400 0x3bff 0x0000 = some 0x0400 := by decide +kernel
+example : run true false false f16 0x0400 0x3bff 0x0000 = some 0x0000 := by decide +kernel
+-- `-0 * 1 + -0` is `-0`; with `.relu` `+0`, the sign bit read as negative (review of
+-- 9.7.4.4, finding 2), as the device has it.
 example : run false false false f16 0x8000 0x3c00 0x8000 = some 0x8000 := by decide +kernel
 example : run false false true f16 0x8000 0x3c00 0x8000 = some 0x0000 := by decide +kernel
+example : run false false true bf16 0x8000 0x3f80 0x8000 = some 0x0000 := by decide +kernel
 -- `-1 * 1 + 1/2` with `.relu`, in both formats: `+0`.
 example : run false false true f16 0xbc00 0x3c00 0x3800 = some 0x0000 := by decide +kernel
 example : run false false true bf16 0xbf80 0x3f80 0x3f00 = some 0x0000 := by decide +kernel

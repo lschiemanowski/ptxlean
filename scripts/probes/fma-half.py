@@ -506,10 +506,11 @@ def deviates(k):
 # Tensors) value", which 5.5.3.3 calls "a special NaN" and does not encode. The model
 # refuses the forms. What the device does, recorded for the unit that defines them and so
 # that a later toolkit that changes it shows: of every 16-bit value as `a`, as `b` and as `c`
-# with 1 in the other two (a sweep by hand on 2026-12-10, `.f16` and `.bf16`, with `.relu`
-# and without), the result is `+0` exactly when `a` or `b` is `0x7ff7` or `0xfff7`, in both
-# formats; with `c` `0x7ff7` it is the NaN `0x7fff`, although the text says "either of the
-# operands" (a deviation, once the forms are defined); every other NaN input gives `0x7fff`.
+# with 1 in the other two (`scripts/probes/fma-half-oob.py`, run by hand; `.f16` and `.bf16`,
+# with `.relu` and without), the result is `+0` exactly when `a` or `b` is `0x7ff7` or
+# `0xfff7`, in both formats; with `c` `0x7ff7` or `0xfff7` it is the NaN `0x7fff`, although the
+# text says "either of the operands" (an observation, which is to be a deviation when the
+# forms are defined); every other NaN input gives `0x7fff`.
 # These cases check that reading on a few values in each position, and element by element.
 OOB_BITS = (0x7ff7, 0xfff7)
 
