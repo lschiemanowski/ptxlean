@@ -942,7 +942,12 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     sign to 128 bits, and an unsigned or a floating-point destination type (`cvt.rzi.u32.f32`,
     `cvt.rn.f32.s32`, `cvt.f64.f32`, `cvt.rn.f16.f32`, `cvt.rni.u8.f64`, `cvt.rn.f16.u64`,
     `cvt.f64.f16`, `cvt.rpi.u64.f32`; `cvt.rzi.s64.f32` by its sign) is extended as the
-    section says; each was run once by the probe, and in random programs.
+    section says; each was run once by the probe, and in random programs. The upper half is
+    not the same on every run here either: in one run of the full check (2026-12-10) both
+    conversions gave ones above, which is what the section says, and in eight other runs of
+    that day, of the same binary, zeros (the full check before it, and seven runs of the
+    probe by hand after it). What it depends on is not known. The probe accepts both for
+    these two cases and prints which the run gave.
 - **Not checked.** Other instructions with a wider destination.
 - **Reproduce.** `scripts/probes/wide-load.ptx` (in `scripts/probes/run.sh`). Found by
   `lake exe instrfuzz`, programs 113, 125 and 170. For `cvt`: `scripts/probes/cvt.py`,

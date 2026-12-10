@@ -87,7 +87,8 @@ source.
 **Where the device does not do what the section says**, `deviates` says what was observed
 and the entry of `docs/deviations.md`; the model does not define those forms. Such a case is
 `ok` as long as the device gives what was recorded, and fails when a later toolkit changes
-it. These are D1 (a component under a guard that does not hold gets the value of the first
+it; a case of D3 is also `ok` where the device gives what the section says, which it does on
+some runs of the same binary (below, at `DEVIATES`). These are D1 (a component under a guard that does not hold gets the value of the first
 one), D2 (`.sat` to a floating-point type with a component as destination is not limited)
 and D3 (a signed result of less than 64 bits in a `.b128` register), as for the conversions
 between integer types; and D23, the forms of `UNSUPPORTED`: `cvt.rm.ftz.f16.f32`,
@@ -957,6 +958,12 @@ def deviates(k):
 # `.sat` to a floating-point type with a component as destination does not limit the
 # result; D3, a signed result of less than 64 bits in a `.b128` register is extended by its
 # sign to 64 bits and by zeros from there.
+#
+# The upper half of D3 is not the same on every run: in one run of the full check on
+# 2026-12-10 both cases gave ones there, which is what the section says, and in eight other
+# runs of the same day, of the same binary (`ptxas -O0`), zeros. The conversions between
+# integer types do the same (`scripts/probes/cvt.py`, 6 of 120 runs). So a case of D3 is
+# `ok` with either result, and the line says which the run gave.
 DEVIATES = {
     'cvt.rni.s32.f32 0x7fc00000 to .y of a .v2 under a false guard': (0x11111111, 'D1'),
     'cvt.rni.s32.f32 0x7fc00000 to .w of a .v4 under a false guard': (0x11111111, 'D1'),
@@ -1176,6 +1183,9 @@ def main():
             rec, entry = dev
             if got == rec and kept_others(k, others):
                 print(f"ok    {nm}   (the device gives {got:#x}, the section {show}: {entry})")
+            elif entry == "D3" and good:
+                print(f"ok    {nm}   (on this run the device gives what the section gives, {show}; "
+                      f"recorded was {rec:#x}: {entry}, the upper half is not the same on every run)")
             else:
                 print(f"FAIL  {nm}: the device gives {got:#x}, recorded was {rec:#x}")
                 fail = 1
