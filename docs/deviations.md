@@ -213,6 +213,12 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     true the result is written to `v.y` and to `v.x`, with the other component kept, and with
     the guard false `v.x` keeps its value. A scalar destination keeps its value where the
     guard is false, also where it is `a`, `b` or `c`. A `.v4` register was not run for `sad`.
+  - `fns` (2026-12-10, with `ptxas -O0` and with the optimizer on):
+    `@q fns.b32 v.y, mask, base, offset` with `q` false leaves the value of `v.x` in `v.y`,
+    with a `.v2 .b32` register, for two triples of sources in registers. With the guard true
+    the result is written to `v.y` and to `v.x`, with the other component kept, and with the
+    guard false `v.x` keeps its value. A scalar destination keeps its value where the guard
+    is false. A `.v4` register was not run for `fns`.
   - floating-point `add` (2026-12-08, with `ptxas -O0` and with the optimizer on):
     `@q add.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for `add.rn.f32`,
     `add.rz.ftz.f32`, `add.sat.f32` and `add.rp.ftz.sat.f32` with a `.v2 .f32` register, and
@@ -574,7 +580,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     registers of the type of the destination (`.v2` only for 64 bits). Each component starts
     with a value of its own. With the guard true the result is written, with the others
     kept, and with the guard false `v.x` keeps its value.
-- **Not checked.** Other instructions than `mov`, `add` (integer and floating point), `fma`, `sub`, `mul` (integer and floating point), `mad` (integer and floating point), `div` (integer and floating point), `rem`, `abs`, `neg`, `min` and `max` (integer and floating point), half-precision `min` and `max`, `copysign`, `popc`, `clz`, `bfind`, `brev`, `bfe`, `bfi`, `bmsk`, `selp`, `slct`, `and`, `or`, `xor`, `not`, `cnot`,
+- **Not checked.** Other instructions than `mov`, `add` (integer and floating point), `fma`, `sub`, `mul` (integer and floating point), `mad` (integer and floating point), `div` (integer and floating point), `rem`, `abs`, `neg`, `min` and `max` (integer and floating point), half-precision `min` and `max`, `copysign`, `popc`, `clz`, `bfind`, `brev`, `fns`, `bfe`, `bfi`, `bmsk`, `selp`, `slct`, `and`, `or`, `xor`, `not`, `cnot`,
   `lop3`, `shf`, `shl`, `shr`, `cvta` and `cvt`;
   whether the assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
@@ -596,7 +602,8 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   (`to .y of .v2 .u32`, `to .y`, `.z` and `.w of .v4 .u32`, `to .y of .v2 .u64`, each
   `under a false guard`) and the cases `to .x of ... under a false guard`. For `bfe`: `scripts/probes/bfe.py`, the cases of the same two names. For `bfi`:
   `scripts/probes/bfi.py`, the cases of the same two names. For `bmsk`:
-  `scripts/probes/bmsk.py`, the cases of the same two names. For `selp`: `scripts/probes/selp.py`, the cases of the same
+  `scripts/probes/bmsk.py`, the cases of the same two names. For `fns`:
+  `scripts/probes/fns.py`, the cases of the same two names (D1 in its `DEVIATES`). For `selp`: `scripts/probes/selp.py`, the cases of the same
   two names. For `slct`: `scripts/probes/slct.py`, the cases `to a component under @q` and
   `to the first component under @q`. For `and`: `scripts/probes/and.py`, the
   cases of the same two names. For `or`: `scripts/probes/or.py`, the cases of the same two
@@ -648,7 +655,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   false guard` and `... to .w of a .v4 under a false guard` (D1 in its `DEVIATES`). For `cvta`:
   `scripts/probes/cvta.py`, the observation `observed: a guarded component (D1)`.
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add` (integer, floating point and half precision), `fma`, `sub` (integer, floating point and half precision), integer, floating-point and half-precision `mul`, integer and floating-point `mad`, `mul24`, `mad24`, `sad`, `div` (integer and floating point), integer `rem`, `abs` (integer and floating point), `neg` (integer and floating point), `min` and `max` (integer and floating point), half-precision `min` and `max`, `copysign`, `popc`, `clz`, `bfind`, `brev`, `bfe`, `bfi`, `bmsk`, `selp`, `slct`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr` and `cvt` answer
+  guard can have; the decoders of `mov`, `add` (integer, floating point and half precision), `fma`, `sub` (integer, floating point and half precision), integer, floating-point and half-precision `mul`, integer and floating-point `mad`, `mul24`, `mad24`, `sad`, `div` (integer and floating point), integer `rem`, `abs` (integer and floating point), `neg` (integer and floating point), `min` and `max` (integer and floating point), half-precision `min` and `max`, `copysign`, `popc`, `clz`, `bfind`, `brev`, `fns`, `bfe`, `bfi`, `bmsk`, `selp`, `slct`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr` and `cvt` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination
@@ -2064,6 +2071,48 @@ with the device before the form is defined.
   model allows for `0x3f3f` (`Tests/Instructions/TanhHalf.lean`). The random
   programs give the instruction no such element: one in the source register is made
   `±0x3f3e` just before (`genTanhHalf`).
+
+### D35. `fns.b32` with the offset -2147483648
+
+- **Spec.** "find the n-th (given by offset) set bit in mask from the base bit [...]. If not
+  found, store 0xffffffff in d", and the semantics block: with a nonzero `offset`,
+  `count = |offset| - 1`, and the walk from `base` stops at the set bit where `count` is 0,
+  or leaves `d = 0xffffffff` when `pos` leaves 0..31 (9.7.1.18). For `offset` =
+  -2147483648, `|offset| - 1` is `2^31 - 1`, which no walk over 32 bits reaches: the result
+  is `0xffffffff`, for every `mask` and every `base` in 0..31.
+- **Observed** (2026-12-10, RTX 5090, CUDA 13.2; `ptxas -O0` and `-O3` agree). The device
+  gives 0: `fns.b32 d, 0xaaaaaaaa, 5, -2147483648` gives 0, where the section gives
+  `0xffffffff`; so does every case tried: the masks 0, `0xffffffff`, single bits 0, 15 and
+  31, `0xaaaaaaaa`, `0x55555555` and three random words, with the bases 0, 1, 16, 30 and 31,
+  all in registers (50 cases), and a constant `offset` written `0x80000000`, `-2147483648`
+  and `2147483648` (whose low 32 bits are the same), with two masks and the base 5, the mask
+  and the base in registers and as constants (12 cases): 62 cases, 62 give 0. Every
+  other offset tried gives the section's result: each from -33 to 33 with every base and the
+  ten masks, and -2147483647, ±63, ±64, ±65, 100, 2147483646 and 2147483647.
+- **Reading.** Not looked at in the code `ptxas` makes. In 32-bit arithmetic `|offset|` of
+  -2147483648 is -2147483648 again, and a `count` of `|offset| - 1` wraps to `2^31 - 1` or
+  is negative, depending on how it is computed; the device's 0 is consistent with neither
+  walk reading, so the cause is not known.
+- **Not checked.** Bases above 31 with this offset (they are undefined by the section);
+  other instructions writing the offset than `ld.global.b32`.
+- **Reproduce.** `scripts/probes/fns.py` checks every executed case with offset
+  -2147483648 and a base in 0..31 to give 0 (`smallest`), and prints how many do; at `-O0`
+  and `-O3`.
+- **Core.** Nothing in the core. Exactly `offset` -2147483648, as an `.s32` value, is
+  refused, and nothing else; which side decides follows D25 of `bfi`. A register: the check
+  is at run time, where the program of `fns` reads `offset` as `.s32`, and exactly where it
+  is -2147483648 (and `base` is in 0..31; above 31 there is no defined behaviour first) it
+  stops as `unsupported` (`Fns.smallest`, `Fns.behaves_exec_smallest`). A constant: the
+  decoder decides, as for the constant case of D25, and refuses the form as `unsupported`
+  (`Fns.smallestConstant`). The section gives `offset` the type `.s32`, and a constant that
+  does not fit it (`2147483648`, `0x80000000`, `0x180000000`) is first read as its low 32
+  bits (4.5.1, `Const.toBits?`), which the device does too; where those are -2147483648 the
+  decoder refuses it, and otherwise it is accepted with that value (`-2147483649` is
+  2147483647). The constant is refused wherever the instruction stands, also under a guard
+  that is false, where the instruction would not run: more than the deviation needs, and
+  on the safe side. The random programs keep an
+  `.s32` register `offset` from -2147483648 with `max.s32 o, o, -2147483647`, or bring it to
+  -32..31, just before the instruction, and have no such constant.
 
 ### D36. `ex2.approx.f16` where `2^a` is below the smallest normal number
 

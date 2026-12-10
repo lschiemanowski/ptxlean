@@ -11766,6 +11766,165 @@ probe brev-guard-b64-component             ok  '@!%p brev.b64 %vd.y, %d;'
 # the operands are checked before the guard
 probe brev-guard-not-ptx                   err '@%p brev.b32 %v.y, %d;'
 
+## fns (9.7.1.18); examples in Tests/Instructions/Fns.lean
+
+# The type: `fns.b32`, one modifier
+probe fns-b32                              ok  'fns.b32 %br, %br, %r, %s;'
+# the four examples of the section, `d = 3`, `3`, `3`, `1` (`scripts/probes/fns.py` runs them on the device as written)
+probe fns-example-1                        ok  'fns.b32 %br, 0xaaaaaaaa, 3, 1;'
+probe fns-example-2                        ok  'fns.b32 %br, 0xaaaaaaaa, 3, -1;'
+probe fns-example-3                        ok  'fns.b32 %br, 0xaaaaaaaa, 2, 1;'
+probe fns-example-4                        ok  'fns.b32 %br, 0xaaaaaaaa, 2, -1;'
+# not the type of the syntax: "Unexpected instruction types specified for 'fns'"
+probe fns-u32                              err 'fns.u32 %r, %r, %r, %s;'
+probe fns-s32                              err 'fns.s32 %s, %r, %r, %s;'
+probe fns-b64                              err 'fns.b64 %bd, %bd, %r, %s;'
+probe fns-b16                              err 'fns.b16 %bh, %bh, %r, %s;'
+probe fns-f32                              err 'fns.f32 %f, %f, %r, %s;'
+probe fns-no-type                          err 'fns %br, %br, %r, %s;'
+probe fns-type-twice                       err 'fns.b32.b32 %br, %br, %r, %s;'
+probe fns-two-types                        err 'fns.b32.u32 %br, %br, %r, %s;'
+probe fns-sat                              err 'fns.sat.b32 %br, %br, %r, %s;'
+probe fns-vector-modifier                  err 'fns.v2.b32 %vb, %vb, %r, %s;'
+# `d`: "Destination d has type .b32"
+probe fns-destination-component            ok  'fns.b32 %vb.y, %br, %r, %s;'
+# `.b32` takes a register of any type of 32 bits (5.2.1, `Sem.canWrite .b32`)
+probe fns-destination-u32                  ok  'fns.b32 %r, %br, %r, %s;'
+probe fns-destination-s32                  ok  'fns.b32 %s, %br, %r, %s;'
+probe fns-destination-f32                  ok  'fns.b32 %f, %br, %r, %s;'
+probe fns-destination-half-pair            ok  'fns.b32 %hx, %br, %r, %s;'
+probe fns-destination-u32-component        ok  'fns.b32 %v.y, %br, %r, %s;'
+probe fns-destination-64                   err 'fns.b32 %bd, %br, %r, %s;'
+probe fns-destination-16                   err 'fns.b32 %bh, %br, %r, %s;'
+# "Result discard mode is not allowed for instruction 'fns'"
+probe fns-bucket                           err 'fns.b32 _, %br, %r, %s;'
+probe fns-constant-destination             err 'fns.b32 0, %br, %r, %s;'
+probe fns-vector-register                  err 'fns.b32 %vb, %br, %r, %s;'
+# `mask`: "Operand mask has a 32-bit type": a register of any type of 32 bits, or a constant of `.b32`
+probe fns-mask-u32                         ok  'fns.b32 %br, %r, %r, %s;'
+probe fns-mask-s32                         ok  'fns.b32 %br, %s, %r, %s;'
+probe fns-mask-f32                         ok  'fns.b32 %br, %f, %r, %s;'
+probe fns-mask-half-pair                   ok  'fns.b32 %br, %hx, %r, %s;'
+probe fns-mask-component                   ok  'fns.b32 %br, %v.w, %r, %s;'
+probe fns-mask-float-component             ok  'fns.b32 %br, %vf.y, %r, %s;'
+probe fns-mask-64                          err 'fns.b32 %br, %d, %r, %s;'
+probe fns-mask-b64                         err 'fns.b32 %br, %bd, %r, %s;'
+probe fns-mask-16                          err 'fns.b32 %br, %h, %r, %s;'
+probe fns-mask-pred                        err 'fns.b32 %br, %p, %r, %s;'
+probe fns-mask-not-pred                    err 'fns.b32 %br, !%p, %r, %s;'
+# "Special register argument not allowed for instruction 'fns'"
+probe fns-mask-special-register            err 'fns.b32 %br, %laneid, %r, %s;'
+probe fns-mask-constant                    ok  'fns.b32 %br, 0xaaaaaaaa, %r, %s;'
+probe fns-mask-negative                    ok  'fns.b32 %br, -1, %r, %s;'
+# an integer constant is read as its low 32 bits (4.5.1)
+probe fns-mask-wide                        ok  'fns.b32 %br, 0x1aaaaaaaa, %r, %s;'
+# the bits of an exact single-precision literal are a constant of `.b32` (`Const.toBits?`)
+probe fns-mask-single                      ok  'fns.b32 %br, 0f3F800000, %r, %s;'
+probe fns-mask-warp-size                   ok  'fns.b32 %br, WARP_SZ, %r, %s;'
+probe fns-mask-double                      err 'fns.b32 %br, 0d3FF0000000000000, %r, %s;'
+probe fns-mask-decimal                     err 'fns.b32 %br, 1.5, %r, %s;'
+probe fns-mask-variable                    err 'fns.b32 %br, g, %r, %s;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1, 9.7.10.3)
+probe fns-mask-variable-offset             ok  'fns.b32 %br, g+4, %r, %s;'
+# STRICTER: the address of a function is an operand of `mov` (9.7.10.3)
+probe fns-mask-function                    ok  'fns.b32 %br, inc, %r, %s;'
+# STRICTER: the same, the entry function
+probe fns-mask-kernel                      ok  'fns.b32 %br, k, %r, %s;'
+probe fns-mask-address                     err 'fns.b32 %br, [%r], %r, %s;'
+probe fns-mask-vector-operand              err 'fns.b32 %br, {%r, %r2}, %r, %s;'
+# `base`: ".b32, .u32 or .s32 type"; a value above 31 has no defined behaviour, at run time
+probe fns-base-b32                         ok  'fns.b32 %br, %br, %br, %s;'
+probe fns-base-s32                         ok  'fns.b32 %br, %br, %s, %s;'
+probe fns-base-component                   ok  'fns.b32 %br, %br, %v.z, %s;'
+probe fns-base-b32-component               ok  'fns.b32 %br, %br, %vb.y, %s;'
+# `base` is read as `.b32`: a register of any type of 32 bits
+probe fns-base-f32                         ok  'fns.b32 %br, %br, %f, %s;'
+probe fns-base-half-pair                   ok  'fns.b32 %br, %br, %hx, %s;'
+probe fns-base-float-component             ok  'fns.b32 %br, %br, %vf.x, %s;'
+probe fns-base-64                          err 'fns.b32 %br, %br, %d, %s;'
+probe fns-base-16                          err 'fns.b32 %br, %br, %h, %s;'
+probe fns-base-pred                        err 'fns.b32 %br, %br, %p, %s;'
+probe fns-base-special-register            err 'fns.b32 %br, %br, %laneid, %s;'
+probe fns-base-constant                    ok  'fns.b32 %br, %br, 3, %s;'
+probe fns-base-31                          ok  'fns.b32 %br, %br, 31, %s;'
+# a constant above 31 decodes; the program has no defined behaviour when it runs (`Fns.baseReason`)
+probe fns-base-32                          ok  'fns.b32 %br, %br, 32, %s;'
+probe fns-base-negative                    ok  'fns.b32 %br, %br, -1, %s;'
+# its low 32 bits, 3
+probe fns-base-wide                        ok  'fns.b32 %br, %br, 0x100000003, %s;'
+# the bits of a single-precision literal, read as `.b32`: here above 31, undefined at run time
+probe fns-base-single                      ok  'fns.b32 %br, %br, 0f3F800000, %s;'
+# the literal of the review: its bits, 1, are the base
+probe fns-base-single-small                ok  'fns.b32 %br, 2, 0f00000001, 0;'
+probe fns-base-double                      err 'fns.b32 %br, %br, 0d3FF0000000000000, %s;'
+probe fns-base-warp-size                   ok  'fns.b32 %br, %br, WARP_SZ, %s;'
+probe fns-base-decimal                     err 'fns.b32 %br, %br, 1.5, %s;'
+# STRICTER: the same as `mask`
+probe fns-base-variable-offset             ok  'fns.b32 %br, %br, g+4, %s;'
+# STRICTER: the same as `mask`
+probe fns-base-function                    ok  'fns.b32 %br, %br, inc, %s;'
+# `offset`: ".s32 type"; a constant is read as its low 32 bits
+EXTRA='.reg .v4 .s32 %vs;' probe fns-offset-component                 ok  'fns.b32 %br, %br, %r, %vs.w;'
+# `.s32` takes a register of `.u32` and `.b32` too (5.2.1, `Sem.canRead .s32`)
+probe fns-offset-u32                       ok  'fns.b32 %br, %br, %r, %r;'
+probe fns-offset-b32                       ok  'fns.b32 %br, %br, %r, %br;'
+# STRICTER: an `.f32` register as `offset`, whose type does not agree with `.s32`
+probe fns-offset-f32                       ok  'fns.b32 %br, %br, %r, %f;'
+# STRICTER: the same with `.f16x2`
+probe fns-offset-half-pair                 ok  'fns.b32 %br, %br, %r, %hx;'
+probe fns-offset-u32-component             ok  'fns.b32 %br, %br, %r, %v.x;'
+probe fns-offset-64                        err 'fns.b32 %br, %br, %r, %d;'
+probe fns-offset-16                        err 'fns.b32 %br, %br, %r, %sh;'
+probe fns-offset-pred                      err 'fns.b32 %br, %br, %r, %p;'
+probe fns-offset-special-register          err 'fns.b32 %br, %br, %r, %laneid;'
+probe fns-offset-constant                  ok  'fns.b32 %br, %br, %r, -1;'
+# DEVICE: D35. The device gives 0 where the block gives 0xffffffff; the decoder refuses a constant whose value as an `.s32` is -2147483648, a register stops at run time (`scripts/probes/fns.py`)
+probe fns-offset-smallest                  ok  'fns.b32 %br, %br, %r, -2147483648;'
+# DEVICE: D35. Outside `.s32`: its low 32 bits, -2147483648, as on the device
+probe fns-offset-outside                   ok  'fns.b32 %br, %br, %r, 2147483648;'
+# DEVICE: D35. The same, written in hexadecimal
+probe fns-offset-smallest-hex                ok  'fns.b32 %br, %br, %r, 0x80000000;'
+# DEVICE: D35. Refused before the guard is looked at
+probe fns-guard-smallest                     ok  '@%p fns.b32 %br, 0xaaaaaaaa, 5, -2147483648;'
+# its low 32 bits, -1
+probe fns-offset-all-ones                  ok  'fns.b32 %br, %br, %r, 0xffffffff;'
+probe fns-offset-wide                      ok  'fns.b32 %br, %br, %r, 0x100000001;'
+probe fns-offset-below                     ok  'fns.b32 %br, %br, %r, -2147483649;'
+probe fns-offset-unsigned                  ok  'fns.b32 %br, %br, %r, 5U;'
+probe fns-offset-warp-size                 ok  'fns.b32 %br, %br, %r, WARP_SZ;'
+# STRICTER: a single-precision literal is no constant of `.s32` (`Const.toBits?`)
+probe fns-offset-single                    ok  'fns.b32 %br, %br, %r, 0f3F800000;'
+probe fns-offset-decimal                   err 'fns.b32 %br, %br, %r, 1.5;'
+probe fns-offset-double                    err 'fns.b32 %br, %br, %r, 0d3FF0000000000000;'
+# STRICTER: the same as `mask`
+probe fns-offset-variable-offset           ok  'fns.b32 %br, %br, %r, g+4;'
+# STRICTER: the same as `mask`
+probe fns-offset-kernel                    ok  'fns.b32 %br, %br, %r, k;'
+# Other operands
+EXTRA='.reg .v4 .s32 %vs;' probe fns-components                       ok  'fns.b32 %vb.x, %vb.y, %v.z, %vs.w;'
+probe fns-same-registers                   ok  'fns.b32 %br, %br, %br, %s;'
+probe fns-three-operands                   err 'fns.b32 %br, %br, %r;'
+probe fns-five-operands                    err 'fns.b32 %br, %br, %r, %s, %s;'
+# Guards, and writes to a component of a vector register
+probe fns-guard                            ok  '@%p fns.b32 %br, %br, %r, %s;'
+probe fns-guard-negated                    ok  '@!%p fns.b32 %br, 0xaaaaaaaa, 3, -1;'
+probe fns-guard-component-source           ok  '@%p fns.b32 %br, %vb.x, %v.y, %s;'
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/fns.py`).
+probe fns-guard-component                  ok  '@%p fns.b32 %vb.y, %br, %r, %s;'
+# DEVICE: D1. The first component is refused with the others (`Sem.guardSafe`).
+probe fns-guard-first-component            ok  '@!%p fns.b32 %vb.x, %br, %r, %s;'
+# the operands are checked before the guard
+probe fns-guard-not-ptx                    err '@%p fns.b32 %vb.y, %d, %r, %s;'
+# DEVICE: D1, with a `.u32` register as `offset`
+probe fns-guard-component-offset-u32       ok  '@%p fns.b32 %vb.y, %br, %r, %r;'
+# Versions and targets: "Introduced in PTX ISA version 6.0", "fns requires sm_30 or higher" (a feature row)
+probev fns-ptx50                             err 5.0 sm_30 '.reg .b32 %r; .reg .s32 %s; fns.b32 %r, %r, %r, %s;'
+probev fns-ptx50-sm20                        err 5.0 sm_20 '.reg .b32 %r; .reg .s32 %s; fns.b32 %r, %r, %r, %s;'
+probev fns-ptx60-sm30                        ok  6.0 sm_30 '.reg .b32 %r; .reg .s32 %s; fns.b32 %r, %r, %r, %s;'
+probev fns-ptx60-sm20                        err 6.0 sm_20 '.reg .b32 %r; .reg .s32 %s; fns.b32 %r, %r, %r, %s;'
+probev fns-ptx70-sm20                        err 7.0 sm_20 '.reg .b32 %r; .reg .s32 %s; fns.b32 %r, %r, %r, %s;'
+probev fns-ptx70-sm30                        ok  7.0 sm_30 '.reg .b32 %r; .reg .s32 %s; fns.b32 %r, %r, %r, %s;'
+
 ## bfe (9.7.1.20); examples in Tests/Instructions/Bfe.lean
 
 # The types: `.type = { .u32, .u64, .s32, .s64 }`, one modifier

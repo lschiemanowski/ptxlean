@@ -94,6 +94,7 @@ def named : List (Feature × Availability) :=
    (Clz.feature, [since 2 0 (.atLeast 20)]),
    (Bfind.feature, [since 2 0 (.atLeast 20)]),
    (Brev.feature, [since 2 0 (.atLeast 20)]),
+   (Fns.feature, [since 6 0 (.atLeast 30)]),
    (Bfe.feature, [since 2 0 (.atLeast 20)]),
    (Bfi.feature, [since 2 0 (.atLeast 20)]),
    (Szext.feature, [since 7 6 (.atLeast 70)]),

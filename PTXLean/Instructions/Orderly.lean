@@ -321,6 +321,9 @@ theorem calm_bfind : ∀ f, Calm (Bfind.exec f) := by
 theorem calm_brev : ∀ f, Calm (Brev.exec f) := by
   intro f; unfold Brev.exec LogicShift.Unary.exec; calm
 
+theorem calm_fns : ∀ f, Calm (Fns.exec f) := by
+  intro f; unfold Fns.exec; calm
+
 theorem calm_bfe : ∀ f, Calm (Bfe.exec f) := by
   intro f; unfold Bfe.exec; calm
 
@@ -637,6 +640,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .clz f => .of_calm (calm_clz f)
   | .bfind f => .of_calm (calm_bfind f)
   | .brev f => .of_calm (calm_brev f)
+  | .fns f => .of_calm (calm_fns f)
   | .bfe f => .of_calm (calm_bfe f)
   | .bfi f => .of_calm (calm_bfi f)
   | .cvt f => .of_calm (calm_cvt f)

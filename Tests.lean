@@ -65,6 +65,8 @@ import Tests.Instructions.Bfind
 import Tests.Instructions.BfindVectors
 import Tests.Instructions.Brev
 import Tests.Instructions.BrevVectors
+import Tests.Instructions.Fns
+import Tests.Instructions.FnsVectors
 import Tests.Instructions.Bfe
 import Tests.Instructions.BfeVectors
 import Tests.Instructions.Bfi
