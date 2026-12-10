@@ -1,0 +1,33 @@
+# `fns` (9.7.1.18), of the group "Integer arithmetic" (9.7.1). It uses the type and guard
+# checks of the logic and shift group (PTXLean/Instructions/LogicShift.lean, `typeOf` and
+# `guardedDst`) as they are, and changes no file of the group.
+definition = PTXLean/Instructions/Fns.lean
+tests      = Tests/Instructions/Fns.lean Tests/Instructions/FnsVectors.lean
+probes     = scripts/probes/fns.py
+vectors    = scripts/probes/fns-vectors.py
+# The instruction, and then each kind of form the header of Fns.lean says the random
+# programs have: a guard, a component of the vector register as destination, as `mask` and
+# as `base`, an integer constant and the bits of a single-precision constant as `mask`, a
+# register of `.f32` as `mask`, a constant `base`, an `.s32` register as `base`, an `.s32`
+# register and a constant (a negative one among them) as `offset`, the destination as
+# `mask` or `base`, and the instructions before it that keep `base` in 0..31 and bring
+# `offset` to -32..31 or keep it from -2147483648.
+fuzz = ^\s*(@!?\S+ )?fns\.b32 %
+fuzz = ^\s*@!?\S+ fns\.
+fuzz = ^\s*fns\.b32 %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?fns\.b32 %\S+, %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?fns\.b32 %\S+, \S+, %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?fns\.b32 %\S+, [-0-9(]
+fuzz = ^\s*(@!?\S+ )?fns\.b32 %\S+, 0f[0-9a-fA-F]{8}, 
+fuzz = ^\s*(@!?\S+ )?fns\.b32 %\S+, %(f32[ab]|e0), 
+fuzz = ^\s*(@!?\S+ )?fns\.b32 %\S+, \S+, [0-9]+, 
+fuzz = ^\s*(@!?\S+ )?fns\.b32 %\S+, \S+, %s32[ab], 
+fuzz = ^\s*(@!?\S+ )?fns\.b32 %\S+, \S+, \S+, %s32[ab];
+fuzz = ^\s*(@!?\S+ )?fns\.b32 %\S+, \S+, \S+, [0-9(]
+fuzz = ^\s*(@!?\S+ )?fns\.b32 %\S+, \S+, \S+, \(-
+fuzz = ^\s*(@!?\S+ )?fns\.b32 (%[^,]+), (\S+, )?\2, 
+fuzz = ^\s*and\.b32 (%\S+), \1, 31;
+fuzz = ^\s*add\.s32 (%\S+), \1, \(-\(32\)\);
+fuzz = ^\s*max\.s32 (%\S+), \1, \(-\(2147483647\)\);
+focus      = fns
+device     = yes
