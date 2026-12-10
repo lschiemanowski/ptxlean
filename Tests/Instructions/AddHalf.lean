@@ -12,7 +12,9 @@ probe on half-precision `add` of `scripts/probes/instructions.sh`, under the sam
 (`Tests/Instructions/Common.lean` says how to read them); what the instruction computes
 for the four types, with the results an RTX 5090 gave for the same operands; kernels in
 which the oracle chooses a NaN for one element; and kernels under each choice of the
-assembler. More results from the device are in `Tests/Instructions/AddHalfGpu.lean`.
+assembler. The results of the device on the cases of `scripts/probes/add-half.py` are in
+`Tests/Instructions/AddHalfVectors.lean`, checked by the kernel; the pilot's table of 2,800
+records, checked by the evaluator, in `Tests/Instructions/AddHalfGpu.lean`.
 -/
 
 namespace PTX.Tests.Instructions.AddHalf
@@ -20,10 +22,21 @@ namespace PTX.Tests.Instructions.AddHalf
 open DataType
 open PTX.Tests.Syntax PTX.Tests.Linked PTX.Tests.Variables PTX.Tests.Instructions
 
+/-- The verdict on one instruction in the kernel of the probes with two more registers, as
+`probeh` of `scripts/probes/instructions.sh` has them: `%vfh` `.v2 .f16` and `%vhx`
+`.v2 .f16x2`. -/
+def verdictH (i : Stmt) : Verdict :=
+  verdictOf [.decl { decl .reg f16 "%vfh" with type := .data ⟨f16, 2⟩ },
+             .decl { decl .reg f16x2 "%vhx" with type := .data ⟨f16x2, 2⟩ }, i]
+
 /-! ### Forms -/
 
 -- addh-bits-register
-example : verdict (ins "add" ["f16"] [r "%bh", r "%bh", r "%bh"]) = .accepted := by decide +kernel
+example : verdict (ins "add" ["f16"] [r "%bh", r "%bh", r "%bh"])
+    = .accepted := by decide +kernel
+-- addh-bits-destination
+example : verdict (ins "add" ["f16"] [r "%bh", r "%fh", r "%fh"])
+    = .accepted := by decide +kernel
 -- addh-rn
 example : verdict (ins "add" ["rn", "f16"] [r "%fh", r "%fh", r "%fh"])
     = .accepted := by decide +kernel
@@ -33,21 +46,70 @@ example : verdict (ins "add" ["rn", "ftz", "sat", "f16"] [r "%fh", r "%fh", r "%
 -- addh-rz: `.rn` is the only rounding mode
 example : verdict (ins "add" ["rz", "f16"] [r "%fh", r "%fh", r "%fh"])
     = .invalid := by decide +kernel
+-- addh-rm
+example : verdict (ins "add" ["rm", "ftz", "f16"] [r "%fh", r "%fh", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-rp-bf16x2
+example : verdict (ins "add" ["rp", "bf16x2"] [r "%br", r "%br", r "%br"])
+    = .invalid := by decide +kernel
 -- addh-single-register
-example : verdict (ins "add" ["f16"] [r "%fh", r "%fh", r "%f"]) = .invalid := by decide +kernel
+example : verdict (ins "add" ["f16"] [r "%fh", r "%fh", r "%f"])
+    = .invalid := by decide +kernel
 -- addh-single-destination
-example : verdict (ins "add" ["f16"] [r "%f", r "%fh", r "%fh"]) = .invalid := by decide +kernel
+example : verdict (ins "add" ["f16"] [r "%f", r "%fh", r "%fh"])
+    = .invalid := by decide +kernel
 -- addh-u16-register
-example : verdict (ins "add" ["f16"] [r "%fh", r "%h", r "%fh"]) = .invalid := by decide +kernel
--- addh-constant
-example : verdict (ins "add" ["f16"] [r "%fh", r "%fh", dec 1.0]) = .invalid := by decide +kernel
+example : verdict (ins "add" ["f16"] [r "%fh", r "%h", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-s16-register
+example : verdict (ins "add" ["f16"] [r "%fh", r "%sh", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-b32-register
+example : verdict (ins "add" ["f16"] [r "%fh", r "%br", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-constant: no constant of any kind is an operand of the four types
+example : verdict (ins "add" ["f16"] [r "%fh", r "%fh", dec 1.0])
+    = .invalid := by decide +kernel
+-- addh-constant-single
+example : verdict (ins "add" ["f16"] [r "%fh", r "%fh", .atom (.imm (.f32Bits 0x3f800000))])
+    = .invalid := by decide +kernel
+-- addh-constant-double
+example : verdict (ins "add" ["f16"] [r "%fh", .atom (.imm (.f64Bits 0x3ff0000000000000)), r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-constant-hex
+example : verdict (ins "add" ["f16"] [r "%fh", r "%fh", n 0x3c00])
+    = .invalid := by decide +kernel
+-- addh-constant-integer
+example : verdict (ins "add" ["f16"] [r "%fh", r "%fh", n 1])
+    = .invalid := by decide +kernel
 -- addh-component-source
 example : verdict (ins "add" ["f16"] [r "%fh", sel "%vh" 0, sel "%vh" 1])
     = .accepted := by decide +kernel
--- addh-component-destination: PART: a write to a component was not compared with the
---   device for this instruction
+-- addh-component-destination
 example : verdict (ins "add" ["f16"] [sel "%vh" 0, r "%fh", r "%fh"])
+    = .accepted := by decide +kernel
+-- addh-component-destination-rounded
+example : verdict (ins "add" ["rn", "ftz", "f16"] [sel "%vh" 1, r "%fh", r "%fh"])
+    = .accepted := by decide +kernel
+-- addh-component-destination-guard: DEVICE: under a guard that does not hold the device
+--  writes the first component into the second (D1); the first is refused with the others
+example : verdict (ins "add" ["f16"] [sel "%vh" 1, r "%fh", r "%fh"] (gd "%p"))
     = .undefined := by decide +kernel
+-- addh-component-destination-guard-first: DEVICE (D1)
+example : verdict (ins "add" ["rn", "f16"] [sel "%vh" 0, r "%fh", r "%fh"] (gd "%p" true))
+    = .undefined := by decide +kernel
+-- addh-sat-component: DEVICE: `.sat` does not clamp a result written to a component (D2)
+example : verdict (ins "add" ["sat", "f16"] [sel "%vh" 1, r "%fh", r "%fh"])
+    = .undefined := by decide +kernel
+-- addh-sat-component-rounded: DEVICE (D2)
+example : verdict (ins "add" ["rn", "ftz", "sat", "f16"] [sel "%vh" 0, r "%fh", r "%fh"])
+    = .undefined := by decide +kernel
+-- addh-sat-component-source
+example : verdict (ins "add" ["sat", "f16"] [r "%fh", sel "%vh" 0, sel "%vh" 1])
+    = .accepted := by decide +kernel
+-- addh-wide-component
+example : verdict (ins "add" ["f16"] [r "%fh", sel "%vb" 0, r "%fh"])
+    = .invalid := by decide +kernel
 -- addh-special-register
 example : verdict (ins "add" ["f16"] [r "%fh", r "%fh", r "%laneid"])
     = .invalid := by decide +kernel
@@ -57,8 +119,14 @@ example : verdict (ins "add" ["f16"] [.atom .bucket, r "%fh", r "%fh"])
 -- addh-cc
 example : verdict (ins "add" ["cc", "f16"] [r "%fh", r "%fh", r "%fh"])
     = .invalid := by decide +kernel
+-- addh-satfinite
+example : verdict (ins "add" ["rn", "satfinite", "f16"] [r "%fh", r "%fh", r "%fh"])
+    = .invalid := by decide +kernel
 -- addh-sat-twice: STRICTER: the syntax of the spec has `.sat` once
 example : verdict (ins "add" ["sat", "sat", "f16"] [r "%fh", r "%fh", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-f16x2-sat-twice: STRICTER
+example : verdict (ins "add" ["rn", "sat", "sat", "f16x2"] [r "%br", r "%br", r "%br"])
     = .invalid := by decide +kernel
 -- addh-ftz-twice
 example : verdict (ins "add" ["ftz", "ftz", "f16x2"] [r "%br", r "%br", r "%br"])
@@ -66,9 +134,50 @@ example : verdict (ins "add" ["ftz", "ftz", "f16x2"] [r "%br", r "%br", r "%br"]
 -- addh-rn-twice
 example : verdict (ins "add" ["rn", "rn", "f16x2"] [r "%br", r "%br", r "%br"])
     = .invalid := by decide +kernel
--- addh-modifier-order: modifiers come in any order
+-- addh-modifier-order: STRICTER: the syntax of the spec has `{.rnd}{.ftz}{.sat}` before the
+--  type, in that order
 example : verdict (ins "add" ["sat", "ftz", "f16x2", "rn"] [r "%br", r "%br", r "%br"])
-    = .accepted := by decide +kernel
+    = .invalid := by decide +kernel
+-- addh-rn-after-type: STRICTER
+example : verdict (ins "add" ["f16", "rn"] [r "%fh", r "%fh", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-sat-after-type: STRICTER
+example : verdict (ins "add" ["rn", "f16x2", "sat"] [r "%br", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-ftz-before-rounding: STRICTER
+example : verdict (ins "add" ["ftz", "rn", "f16"] [r "%fh", r "%fh", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-sat-before-rounding: STRICTER
+example : verdict (ins "add" ["sat", "rn", "f16x2"] [r "%br", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-sat-before-ftz: STRICTER
+example : verdict (ins "add" ["sat", "ftz", "f16"] [r "%fh", r "%fh", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-reversed: STRICTER
+example : verdict (ins "add" ["f16", "sat", "ftz", "rn"] [r "%fh", r "%fh", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-bf16-rn-after-type: STRICTER
+example : verdict (ins "add" ["bf16", "rn"] [r "%bh", r "%bh", r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-bf16x2-rn-after-type: STRICTER
+example : verdict (ins "add" ["bf16x2", "rn"] [r "%br", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-pred-modifier: STRICTER: `.pred` as a modifier, which the syntax does not have
+example : verdict (ins "add" ["rn", "pred", "f16"] [r "%fh", r "%fh", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-bf16x2-pred-modifier: STRICTER
+example : verdict (ins "add" ["bf16x2", "pred"] [r "%br", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-function: STRICTER: the name of a device function or of the kernel as a source; the
+--  spec has a function name as an operand of `call` and `mov` only (6.4.4)
+example : verdict (ins "add" ["f16"] [r "%fh", r "%fh", r "inc"])
+    = .invalid := by decide +kernel
+-- addh-kernel: STRICTER
+example : verdict (ins "add" ["bf16"] [r "%bh", r "k", r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-f16x2-function: STRICTER
+example : verdict (ins "add" ["rn", "f16x2"] [r "%br", r "inc", r "%br"])
+    = .invalid := by decide +kernel
 -- addh-guard
 example : verdict (ins "add" ["f16x2"] [r "%br", r "%br", r "%br"] (gd "%p"))
     = .accepted := by decide +kernel
@@ -78,22 +187,52 @@ example : verdict (ins "add" ["f16x2"] [r "%br", r "%br", r "%br"])
 -- addh-f16x2-modifiers
 example : verdict (ins "add" ["rn", "ftz", "sat", "f16x2"] [r "%br", r "%br", r "%br"])
     = .accepted := by decide +kernel
--- addh-f16x2-register: an `.f16x2` register is an operand of `.f16x2` too
+-- addh-f16x2-register: STRICTER: the operands of `.f16x2` "have `.b32` type" (9.7.4.1);
+--  ptxas takes an `.f16x2` register too (review round 1, finding 1; the pilot accepted it)
 example : verdict (ins "add" ["f16x2"] [r "%hx", r "%hx", r "%hx"])
-    = .accepted := by decide +kernel
--- addh-f16x2-register-mixed
+    = .invalid := by decide +kernel
+-- addh-f16x2-register-mixed: STRICTER
 example : verdict (ins "add" ["f16x2"] [r "%br", r "%hx", r "%br"])
-    = .accepted := by decide +kernel
+    = .invalid := by decide +kernel
+-- addh-f16x2-register-destination: STRICTER
+example : verdict (ins "add" ["f16x2"] [r "%hx", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-f16x2-half-register
+example : verdict (ins "add" ["f16x2"] [r "%br", r "%fh", r "%br"])
+    = .invalid := by decide +kernel
 -- addh-f16x2-single-register
-example : verdict (ins "add" ["f16x2"] [r "%br", r "%f", r "%br"]) = .invalid := by decide +kernel
+example : verdict (ins "add" ["f16x2"] [r "%br", r "%f", r "%br"])
+    = .invalid := by decide +kernel
 -- addh-f16x2-u32-register
-example : verdict (ins "add" ["f16x2"] [r "%br", r "%r", r "%br"]) = .invalid := by decide +kernel
+example : verdict (ins "add" ["f16x2"] [r "%br", r "%r", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-f16x2-u32-destination
+example : verdict (ins "add" ["f16x2"] [r "%r", r "%br", r "%br"])
+    = .invalid := by decide +kernel
 -- addh-f16x2-wide
-example : verdict (ins "add" ["f16x2"] [r "%br", r "%bd", r "%br"]) = .invalid := by decide +kernel
+example : verdict (ins "add" ["f16x2"] [r "%br", r "%bd", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-f16x2-wide-destination
+example : verdict (ins "add" ["f16x2"] [r "%bd", r "%br", r "%br"])
+    = .invalid := by decide +kernel
 -- addh-f16x2-narrow
-example : verdict (ins "add" ["f16x2"] [r "%br", r "%bh", r "%br"]) = .invalid := by decide +kernel
+example : verdict (ins "add" ["f16x2"] [r "%br", r "%bh", r "%br"])
+    = .invalid := by decide +kernel
 -- addh-f16x2-constant
-example : verdict (ins "add" ["f16x2"] [r "%br", r "%br", n 1]) = .invalid := by decide +kernel
+example : verdict (ins "add" ["f16x2"] [r "%br", r "%br", n 1])
+    = .invalid := by decide +kernel
+-- addh-f16x2-constant-single
+example : verdict (ins "add" ["f16x2"] [r "%br", r "%br", .atom (.imm (.f32Bits 0x3f800000))])
+    = .invalid := by decide +kernel
+-- addh-f16x2-constant-double
+example : verdict (ins "add" ["f16x2"] [r "%br", .atom (.imm (.f64Bits 0x3ff0000000000000)), r "%br"])
+    = .invalid := by decide +kernel
+-- addh-f16x2-constant-decimal
+example : verdict (ins "add" ["f16x2"] [r "%br", r "%br", dec 1.0])
+    = .invalid := by decide +kernel
+-- addh-f16x2-constant-hex
+example : verdict (ins "add" ["f16x2"] [r "%br", r "%br", n 0x3c003c00])
+    = .invalid := by decide +kernel
 -- addh-f16x2-rz
 example : verdict (ins "add" ["rz", "f16x2"] [r "%br", r "%br", r "%br"])
     = .invalid := by decide +kernel
@@ -109,17 +248,36 @@ example : verdict (ins "add" ["cc", "f16x2"] [r "%br", r "%br", r "%br"])
 -- addh-f16x2-component
 example : verdict (ins "add" ["f16x2"] [r "%br", sel "%vb" 0, r "%br"])
     = .accepted := by decide +kernel
--- addh-f16x2-component-destination: PART
+-- addh-f16x2-integer-component
+example : verdict (ins "add" ["f16x2"] [r "%br", sel "%w" 0, r "%br"])
+    = .invalid := by decide +kernel
+-- addh-f16x2-component-destination
 example : verdict (ins "add" ["f16x2"] [sel "%vb" 0, r "%br", r "%br"])
+    = .accepted := by decide +kernel
+-- addh-f16x2-ftz-component-destination
+example : verdict (ins "add" ["rn", "ftz", "f16x2"] [sel "%vb" 1, r "%br", r "%br"])
+    = .accepted := by decide +kernel
+-- addh-f16x2-component-guard: DEVICE (D1)
+example : verdict (ins "add" ["f16x2"] [sel "%vb" 1, r "%br", r "%br"] (gd "%p"))
+    = .undefined := by decide +kernel
+-- addh-f16x2-sat-component: DEVICE (D2)
+example : verdict (ins "add" ["sat", "f16x2"] [sel "%vb" 0, r "%br", r "%br"])
     = .undefined := by decide +kernel
 -- addh-f16-packed-register
-example : verdict (ins "add" ["f16"] [r "%fh", r "%hx", r "%fh"]) = .invalid := by decide +kernel
+example : verdict (ins "add" ["f16"] [r "%fh", r "%hx", r "%fh"])
+    = .invalid := by decide +kernel
 -- addh-bf16
-example : verdict (ins "add" ["bf16"] [r "%bh", r "%bh", r "%bh"]) = .accepted := by decide +kernel
+example : verdict (ins "add" ["bf16"] [r "%bh", r "%bh", r "%bh"])
+    = .accepted := by decide +kernel
 -- addh-bf16-f16-register
-example : verdict (ins "add" ["bf16"] [r "%bh", r "%fh", r "%bh"]) = .invalid := by decide +kernel
+example : verdict (ins "add" ["bf16"] [r "%bh", r "%fh", r "%bh"])
+    = .invalid := by decide +kernel
 -- addh-bf16-f16-destination
-example : verdict (ins "add" ["bf16"] [r "%fh", r "%bh", r "%bh"]) = .invalid := by decide +kernel
+example : verdict (ins "add" ["bf16"] [r "%fh", r "%bh", r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-bf16-u16-register
+example : verdict (ins "add" ["bf16"] [r "%bh", r "%h", r "%bh"])
+    = .invalid := by decide +kernel
 -- addh-bf16-sat
 example : verdict (ins "add" ["rn", "sat", "bf16"] [r "%bh", r "%bh", r "%bh"])
     = .invalid := by decide +kernel
@@ -129,16 +287,366 @@ example : verdict (ins "add" ["rn", "ftz", "bf16"] [r "%bh", r "%bh", r "%bh"])
 -- addh-bf16-rz
 example : verdict (ins "add" ["rz", "bf16"] [r "%bh", r "%bh", r "%bh"])
     = .invalid := by decide +kernel
+-- addh-bf16-constant
+example : verdict (ins "add" ["bf16"] [r "%bh", r "%bh", n 0x3f80])
+    = .invalid := by decide +kernel
+-- addh-bf16-constant-single
+example : verdict (ins "add" ["bf16"] [r "%bh", r "%bh", .atom (.imm (.f32Bits 0x3f800000))])
+    = .invalid := by decide +kernel
+-- addh-bf16-constant-double
+example : verdict (ins "add" ["bf16"] [r "%bh", .atom (.imm (.f64Bits 0x3ff0000000000000)), r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-bf16-constant-decimal
+example : verdict (ins "add" ["bf16"] [r "%bh", r "%bh", dec 1.0])
+    = .invalid := by decide +kernel
+-- addh-bf16-constant-integer
+example : verdict (ins "add" ["bf16"] [r "%bh", r "%bh", n 1])
+    = .invalid := by decide +kernel
+-- addh-bf16-packed-register
+example : verdict (ins "add" ["bf16"] [r "%bh", r "%hx", r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-bf16-wide
+example : verdict (ins "add" ["bf16"] [r "%bh", r "%br", r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-bf16-component-destination
+example : verdict (ins "add" ["bf16"] [sel "%vh" 0, r "%bh", r "%bh"])
+    = .accepted := by decide +kernel
+-- addh-bf16-component-guard: DEVICE (D1)
+example : verdict (ins "add" ["bf16"] [sel "%vh" 1, r "%bh", r "%bh"] (gd "%p"))
+    = .undefined := by decide +kernel
 -- addh-bf16x2
 example : verdict (ins "add" ["rn", "bf16x2"] [r "%br", r "%br", r "%br"])
     = .accepted := by decide +kernel
 -- addh-bf16x2-wide
-example : verdict (ins "add" ["bf16x2"] [r "%br", r "%bd", r "%br"]) = .invalid := by decide +kernel
+example : verdict (ins "add" ["bf16x2"] [r "%br", r "%bd", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-bf16x2-wide-component
+example : verdict (ins "add" ["bf16x2"] [r "%br", sel "%vd" 0, r "%br"])
+    = .invalid := by decide +kernel
+-- addh-bf16x2-u32-register
+example : verdict (ins "add" ["bf16x2"] [r "%br", r "%r", r "%br"])
+    = .invalid := by decide +kernel
 -- addh-bf16x2-sat
 example : verdict (ins "add" ["sat", "bf16x2"] [r "%br", r "%br", r "%br"])
     = .invalid := by decide +kernel
+-- addh-bf16x2-constant
+example : verdict (ins "add" ["bf16x2"] [r "%br", r "%br", n 0x3f803f80])
+    = .invalid := by decide +kernel
+-- addh-bf16x2-constant-single
+example : verdict (ins "add" ["bf16x2"] [r "%br", r "%br", .atom (.imm (.f32Bits 0x3f800000))])
+    = .invalid := by decide +kernel
+-- addh-bf16x2-constant-double
+example : verdict (ins "add" ["bf16x2"] [r "%br", .atom (.imm (.f64Bits 0x3ff0000000000000)), r "%br"])
+    = .invalid := by decide +kernel
+-- addh-bf16x2-constant-decimal
+example : verdict (ins "add" ["bf16x2"] [r "%br", r "%br", dec 1.0])
+    = .invalid := by decide +kernel
+-- addh-bf16x2-constant-integer
+example : verdict (ins "add" ["bf16x2"] [r "%br", r "%br", n 1])
+    = .invalid := by decide +kernel
+-- addh-bf16x2-half-register
+example : verdict (ins "add" ["bf16x2"] [r "%br", r "%fh", r "%br"])
+    = .invalid := by decide +kernel
 -- addh-bf16x2-packed-register: a `.bf16x2` operand is a `.b32` register only
 example : verdict (ins "add" ["bf16x2"] [r "%br", r "%hx", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-bf16x2-packed-destination
+example : verdict (ins "add" ["bf16x2"] [r "%hx", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-bf16x2-component-destination
+example : verdict (ins "add" ["rn", "bf16x2"] [sel "%vb" 1, r "%br", r "%br"])
+    = .accepted := by decide +kernel
+-- addh-m-f16-f16-src: The declared type of each operand against the instruction type, for a
+--  register and for a component of a `.v2` register of each element type, as the second
+--  source and as the destination (review round 2, finding 3). The section allows `.f16` and
+--  `.b16` for `.f16`, `.b32` for `.f16x2`, `.b16` for `.bf16`, `.b32` for `.bf16x2`; there
+--  is no `.bf16` or `.bf16x2` register type.
+example : verdictH (ins "add" ["f16"] [r "%fh", r "%fh", r "%fh"])
+    = .accepted := by decide +kernel
+-- addh-m-f16-f16-dst
+example : verdictH (ins "add" ["f16"] [r "%fh", r "%fh", r "%fh"])
+    = .accepted := by decide +kernel
+-- addh-m-f16-b16-src
+example : verdictH (ins "add" ["f16"] [r "%fh", r "%fh", r "%bh"])
+    = .accepted := by decide +kernel
+-- addh-m-f16-b16-dst
+example : verdictH (ins "add" ["f16"] [r "%bh", r "%fh", r "%fh"])
+    = .accepted := by decide +kernel
+-- addh-m-f16-u16-src
+example : verdictH (ins "add" ["f16"] [r "%fh", r "%fh", r "%h"])
+    = .invalid := by decide +kernel
+-- addh-m-f16-u16-dst
+example : verdictH (ins "add" ["f16"] [r "%h", r "%fh", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-m-f16-b32-src
+example : verdictH (ins "add" ["f16"] [r "%fh", r "%fh", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-f16-b32-dst
+example : verdictH (ins "add" ["f16"] [r "%br", r "%fh", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-m-f16-f16x2-src
+example : verdictH (ins "add" ["f16"] [r "%fh", r "%fh", r "%hx"])
+    = .invalid := by decide +kernel
+-- addh-m-f16-f16x2-dst
+example : verdictH (ins "add" ["f16"] [r "%hx", r "%fh", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-m-f16-b64-src
+example : verdictH (ins "add" ["f16"] [r "%fh", r "%fh", r "%bd"])
+    = .invalid := by decide +kernel
+-- addh-m-f16-b64-dst
+example : verdictH (ins "add" ["f16"] [r "%bd", r "%fh", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-m-f16-vf16-src
+example : verdictH (ins "add" ["f16"] [r "%fh", r "%fh", sel "%vfh" 1])
+    = .accepted := by decide +kernel
+-- addh-m-f16-vf16-dst
+example : verdictH (ins "add" ["f16"] [sel "%vfh" 1, r "%fh", r "%fh"])
+    = .accepted := by decide +kernel
+-- addh-m-f16-vb16-src
+example : verdictH (ins "add" ["f16"] [r "%fh", r "%fh", sel "%vh" 1])
+    = .accepted := by decide +kernel
+-- addh-m-f16-vb16-dst
+example : verdictH (ins "add" ["f16"] [sel "%vh" 1, r "%fh", r "%fh"])
+    = .accepted := by decide +kernel
+-- addh-m-f16-vb32-src
+example : verdictH (ins "add" ["f16"] [r "%fh", r "%fh", sel "%vb" 1])
+    = .invalid := by decide +kernel
+-- addh-m-f16-vb32-dst
+example : verdictH (ins "add" ["f16"] [sel "%vb" 1, r "%fh", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-m-f16-vf16x2-src
+example : verdictH (ins "add" ["f16"] [r "%fh", r "%fh", sel "%vhx" 1])
+    = .invalid := by decide +kernel
+-- addh-m-f16-vf16x2-dst
+example : verdictH (ins "add" ["f16"] [sel "%vhx" 1, r "%fh", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-m-f16-vb64-src
+example : verdictH (ins "add" ["f16"] [r "%fh", r "%fh", sel "%vd" 1])
+    = .invalid := by decide +kernel
+-- addh-m-f16-vb64-dst
+example : verdictH (ins "add" ["f16"] [sel "%vd" 1, r "%fh", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-m-f16-vu32-src
+example : verdictH (ins "add" ["f16"] [r "%fh", r "%fh", sel "%w" 1])
+    = .invalid := by decide +kernel
+-- addh-m-f16-vu32-dst
+example : verdictH (ins "add" ["f16"] [sel "%w" 1, r "%fh", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-f16-src
+example : verdictH (ins "add" ["f16x2"] [r "%br", r "%br", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-f16-dst
+example : verdictH (ins "add" ["f16x2"] [r "%fh", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-b16-src
+example : verdictH (ins "add" ["f16x2"] [r "%br", r "%br", r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-b16-dst
+example : verdictH (ins "add" ["f16x2"] [r "%bh", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-u16-src
+example : verdictH (ins "add" ["f16x2"] [r "%br", r "%br", r "%h"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-u16-dst
+example : verdictH (ins "add" ["f16x2"] [r "%h", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-b32-src
+example : verdictH (ins "add" ["f16x2"] [r "%br", r "%br", r "%br"])
+    = .accepted := by decide +kernel
+-- addh-m-f16x2-b32-dst
+example : verdictH (ins "add" ["f16x2"] [r "%br", r "%br", r "%br"])
+    = .accepted := by decide +kernel
+-- addh-m-f16x2-f16x2-src: STRICTER: not a type the section names for the operands
+example : verdictH (ins "add" ["f16x2"] [r "%br", r "%br", r "%hx"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-f16x2-dst: STRICTER: not a type the section names for the operands
+example : verdictH (ins "add" ["f16x2"] [r "%hx", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-b64-src
+example : verdictH (ins "add" ["f16x2"] [r "%br", r "%br", r "%bd"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-b64-dst
+example : verdictH (ins "add" ["f16x2"] [r "%bd", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-vf16-src
+example : verdictH (ins "add" ["f16x2"] [r "%br", r "%br", sel "%vfh" 1])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-vf16-dst
+example : verdictH (ins "add" ["f16x2"] [sel "%vfh" 1, r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-vb16-src
+example : verdictH (ins "add" ["f16x2"] [r "%br", r "%br", sel "%vh" 1])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-vb16-dst
+example : verdictH (ins "add" ["f16x2"] [sel "%vh" 1, r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-vb32-src
+example : verdictH (ins "add" ["f16x2"] [r "%br", r "%br", sel "%vb" 1])
+    = .accepted := by decide +kernel
+-- addh-m-f16x2-vb32-dst
+example : verdictH (ins "add" ["f16x2"] [sel "%vb" 1, r "%br", r "%br"])
+    = .accepted := by decide +kernel
+-- addh-m-f16x2-vf16x2-src: STRICTER: not a type the section names for the operands
+example : verdictH (ins "add" ["f16x2"] [r "%br", r "%br", sel "%vhx" 1])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-vf16x2-dst: STRICTER: not a type the section names for the operands
+example : verdictH (ins "add" ["f16x2"] [sel "%vhx" 1, r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-vb64-src
+example : verdictH (ins "add" ["f16x2"] [r "%br", r "%br", sel "%vd" 1])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-vb64-dst
+example : verdictH (ins "add" ["f16x2"] [sel "%vd" 1, r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-vu32-src
+example : verdictH (ins "add" ["f16x2"] [r "%br", r "%br", sel "%w" 1])
+    = .invalid := by decide +kernel
+-- addh-m-f16x2-vu32-dst
+example : verdictH (ins "add" ["f16x2"] [sel "%w" 1, r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-f16-src
+example : verdictH (ins "add" ["bf16"] [r "%bh", r "%bh", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-f16-dst
+example : verdictH (ins "add" ["bf16"] [r "%fh", r "%bh", r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-b16-src
+example : verdictH (ins "add" ["bf16"] [r "%bh", r "%bh", r "%bh"])
+    = .accepted := by decide +kernel
+-- addh-m-bf16-b16-dst
+example : verdictH (ins "add" ["bf16"] [r "%bh", r "%bh", r "%bh"])
+    = .accepted := by decide +kernel
+-- addh-m-bf16-u16-src
+example : verdictH (ins "add" ["bf16"] [r "%bh", r "%bh", r "%h"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-u16-dst
+example : verdictH (ins "add" ["bf16"] [r "%h", r "%bh", r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-b32-src
+example : verdictH (ins "add" ["bf16"] [r "%bh", r "%bh", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-b32-dst
+example : verdictH (ins "add" ["bf16"] [r "%br", r "%bh", r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-f16x2-src
+example : verdictH (ins "add" ["bf16"] [r "%bh", r "%bh", r "%hx"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-f16x2-dst
+example : verdictH (ins "add" ["bf16"] [r "%hx", r "%bh", r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-b64-src
+example : verdictH (ins "add" ["bf16"] [r "%bh", r "%bh", r "%bd"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-b64-dst
+example : verdictH (ins "add" ["bf16"] [r "%bd", r "%bh", r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-vf16-src
+example : verdictH (ins "add" ["bf16"] [r "%bh", r "%bh", sel "%vfh" 1])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-vf16-dst
+example : verdictH (ins "add" ["bf16"] [sel "%vfh" 1, r "%bh", r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-vb16-src
+example : verdictH (ins "add" ["bf16"] [r "%bh", r "%bh", sel "%vh" 1])
+    = .accepted := by decide +kernel
+-- addh-m-bf16-vb16-dst
+example : verdictH (ins "add" ["bf16"] [sel "%vh" 1, r "%bh", r "%bh"])
+    = .accepted := by decide +kernel
+-- addh-m-bf16-vb32-src
+example : verdictH (ins "add" ["bf16"] [r "%bh", r "%bh", sel "%vb" 1])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-vb32-dst
+example : verdictH (ins "add" ["bf16"] [sel "%vb" 1, r "%bh", r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-vf16x2-src
+example : verdictH (ins "add" ["bf16"] [r "%bh", r "%bh", sel "%vhx" 1])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-vf16x2-dst
+example : verdictH (ins "add" ["bf16"] [sel "%vhx" 1, r "%bh", r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-vb64-src
+example : verdictH (ins "add" ["bf16"] [r "%bh", r "%bh", sel "%vd" 1])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-vb64-dst
+example : verdictH (ins "add" ["bf16"] [sel "%vd" 1, r "%bh", r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-vu32-src
+example : verdictH (ins "add" ["bf16"] [r "%bh", r "%bh", sel "%w" 1])
+    = .invalid := by decide +kernel
+-- addh-m-bf16-vu32-dst
+example : verdictH (ins "add" ["bf16"] [sel "%w" 1, r "%bh", r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-f16-src
+example : verdictH (ins "add" ["bf16x2"] [r "%br", r "%br", r "%fh"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-f16-dst
+example : verdictH (ins "add" ["bf16x2"] [r "%fh", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-b16-src
+example : verdictH (ins "add" ["bf16x2"] [r "%br", r "%br", r "%bh"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-b16-dst
+example : verdictH (ins "add" ["bf16x2"] [r "%bh", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-u16-src
+example : verdictH (ins "add" ["bf16x2"] [r "%br", r "%br", r "%h"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-u16-dst
+example : verdictH (ins "add" ["bf16x2"] [r "%h", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-b32-src
+example : verdictH (ins "add" ["bf16x2"] [r "%br", r "%br", r "%br"])
+    = .accepted := by decide +kernel
+-- addh-m-bf16x2-b32-dst
+example : verdictH (ins "add" ["bf16x2"] [r "%br", r "%br", r "%br"])
+    = .accepted := by decide +kernel
+-- addh-m-bf16x2-f16x2-src
+example : verdictH (ins "add" ["bf16x2"] [r "%br", r "%br", r "%hx"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-f16x2-dst
+example : verdictH (ins "add" ["bf16x2"] [r "%hx", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-b64-src
+example : verdictH (ins "add" ["bf16x2"] [r "%br", r "%br", r "%bd"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-b64-dst
+example : verdictH (ins "add" ["bf16x2"] [r "%bd", r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-vf16-src
+example : verdictH (ins "add" ["bf16x2"] [r "%br", r "%br", sel "%vfh" 1])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-vf16-dst
+example : verdictH (ins "add" ["bf16x2"] [sel "%vfh" 1, r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-vb16-src
+example : verdictH (ins "add" ["bf16x2"] [r "%br", r "%br", sel "%vh" 1])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-vb16-dst
+example : verdictH (ins "add" ["bf16x2"] [sel "%vh" 1, r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-vb32-src
+example : verdictH (ins "add" ["bf16x2"] [r "%br", r "%br", sel "%vb" 1])
+    = .accepted := by decide +kernel
+-- addh-m-bf16x2-vb32-dst
+example : verdictH (ins "add" ["bf16x2"] [sel "%vb" 1, r "%br", r "%br"])
+    = .accepted := by decide +kernel
+-- addh-m-bf16x2-vf16x2-src
+example : verdictH (ins "add" ["bf16x2"] [r "%br", r "%br", sel "%vhx" 1])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-vf16x2-dst
+example : verdictH (ins "add" ["bf16x2"] [sel "%vhx" 1, r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-vb64-src
+example : verdictH (ins "add" ["bf16x2"] [r "%br", r "%br", sel "%vd" 1])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-vb64-dst
+example : verdictH (ins "add" ["bf16x2"] [sel "%vd" 1, r "%br", r "%br"])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-vu32-src
+example : verdictH (ins "add" ["bf16x2"] [r "%br", r "%br", sel "%w" 1])
+    = .invalid := by decide +kernel
+-- addh-m-bf16x2-vu32-dst
+example : verdictH (ins "add" ["bf16x2"] [sel "%w" 1, r "%br", r "%br"])
     = .invalid := by decide +kernel
 
 /-! ### The instruction is a feature
@@ -252,6 +760,22 @@ example : scalars.mapM (word f16 false true)
 example : scalars.mapM (word bf16 false false)
     = some [0x7e01, 0x4000, 0x0000, 0x7d55, 0x7b00, 0x03ff, 0x0080, 0xbc00, 0x7c7f, 0x3c01,
             0x8000, 0x7fff, 0x7fff] := by decide +kernel
+
+/-- The boundary of `.ftz` in binary16, in both signs: the smallest normal number less the
+smallest subnormal one; the largest subnormal number plus the smallest one; the largest
+subnormal number as the difference of two normal numbers; the smallest normal number from
+above. Every sum below the smallest normal number is exact, so none rounds up to it. -/
+def boundary : List (Nat × Nat) :=
+  [(0x0400, 0x8001), (0x8400, 0x0001), (0x03ff, 0x0001), (0x83ff, 0x8001), (0x0800, 0x8401),
+   (0x8800, 0x0401), (0x0401, 0x8001)]
+
+-- Without `.ftz` the largest subnormal number and the smallest normal one. With `.ftz` a
+--   subnormal operand is a zero of its sign, so the first two sums are their normal
+--   operand and the next two zeros of the operands' sign; a subnormal result is a zero of
+--   its sign. The device gives the same (`scripts/probes/add-half.py`).
+example : (boundary.mapM (word f16 false false), boundary.mapM (word f16 true false))
+    = (some [0x03ff, 0x83ff, 0x0400, 0x8400, 0x03ff, 0x83ff, 0x0400],
+       some [0x0400, 0x8400, 0x0000, 0x8000, 0x0000, 0x8000, 0x0401]) := by decide +kernel
 
 /-! ### What is asked of the oracle
 

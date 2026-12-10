@@ -3,12 +3,12 @@ module
 meta import PTXLean.Core
 meta import PTXLean.Instructions
 meta import Tests.Core.FloatVectors
-meta import Tests.Instructions.AddHalfVectors
+meta import Tests.Instructions.AddHalfTable
 
 /-!
 # Half-precision `add` against the GPU
 
-Every result in `Tests/Instructions/AddHalfVectors.lean` was computed by an RTX 5090, with
+Every result in `Tests/Instructions/AddHalfTable.lean` was computed by an RTX 5090, with
 the module assembled by `ptxas -O0` and the operands loaded from memory. Here
 `AddHalf.values` is run on the same operands and must give the same bits in every
 element; an element that is a NaN only has to be some NaN.
@@ -28,7 +28,7 @@ The check is run by the evaluator (`#guard`), not proved in the kernel, as in
 
 namespace PTX.Tests.AddHalfGpu
 
-open PTX PTX.Instructions PTX.Tests.FloatVectors PTX.Tests.AddHalfVectors
+open PTX PTX.Instructions PTX.Tests.FloatVectors PTX.Tests.AddHalfTable
 
 meta section
 

@@ -1,0 +1,7 @@
+# Marks for the sweep of 9.7.4.3, half-precision mul (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as a source of half-precision mul, for each of the four types; the spec has a function name as an operand of call and of mov only (6.4.4), and the operands of 9.7.4.3 are registers of .f16, .b16 or .b32 type (mulh-function, mulh-kernel, mulh-f16x2-function)
+STRICTER	^mul\.(\S*\.)?pred[. ]	ptxas accepts .pred as a modifier of half-precision mul, before the type or after it; the syntax of 9.7.4.3 has no modifier but .rnd, .ftz and .sat (mulh-pred-modifier, mulh-bf16x2-pred-modifier)
+STRICTER	^mul\.\S*sat\.\S*sat	ptxas takes .sat twice, also once before and once after the type; the syntax of 9.7.4.3 has it once (mulh-sat-twice, mulh-f16x2-sat-twice)
+STRICTER	^mul\.(\S+\.)?b?f16(x2)?\.(rn|ftz|sat)[. ]	ptxas accepts .rn, .ftz or .sat after the type; the syntax of 9.7.4.3 has them before it (mul{.rnd}{.ftz}{.sat}.f16, mul{.rnd}.bf16, and the same for the packed types), and the order of the syntax is followed (mulh-rn-after-type, mulh-sat-after-type, mulh-bf16-rn-after-type, mulh-bf16x2-rn-after-type, mulh-modifier-order, mulh-reversed)
+STRICTER	^mul\.(\S+\.)?(ftz|sat)\.(\S+\.)?rn[. ]	ptxas accepts .rn after .ftz or .sat; the syntax of 9.7.4.3 has it first (mulh-ftz-before-rounding, mulh-sat-before-rounding)
+STRICTER	^mul\.(\S+\.)?sat\.(\S+\.)?ftz[. ]	ptxas accepts .ftz after .sat; the syntax of 9.7.4.3 has {.ftz}{.sat} (mulh-sat-before-ftz)

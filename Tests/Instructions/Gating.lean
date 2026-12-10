@@ -71,10 +71,11 @@ example : ([Szext.feature, Shf.feature, Vote.feature, Vote.removedFeature, Vote.
       Mul.directedFeature, Mul.pairFeature, Rcp.roundedFeature, Rcp.directedFeature, Sqrt.roundedFeature,
       Sqrt.directedFeature, halfFeature, Cvt.bf16FromF32Feature, Cvt.f32FromBf16Feature,
       Cvt.bf16Feature, Cvt.ftzBf16Feature,
-      AddHalf.bf16Feature, AddHalf.bf16x2Feature, MulHalf.bf16Feature, MulHalf.bf16x2Feature,
+      AddHalf.bf16Feature, AddHalf.bf16x2Feature, SubHalf.bf16Feature, SubHalf.bf16x2Feature,
+      MulHalf.bf16Feature, MulHalf.bf16x2Feature,
       AddMixed.feature f16, AddMixed.feature bf16, weakFeature, genericFeature,
       Call.indirectFeature, Mma.feature, MmaFloat.feature, ⟨"fma.f32"⟩, ⟨"fma.f64"⟩, ⟨"::cta"⟩,
-      ⟨"::cluster"⟩, ⟨"::entry"⟩, ⟨"::func"⟩].all fun f => (PTX.Instructions.table f).isSome) = true := by
+      ⟨"::cluster"⟩, ⟨"::entry"⟩, ⟨"::func"⟩, Mov.kernelFeature].all fun f => (PTX.Instructions.table f).isSome) = true := by
   decide +kernel
 -- Every type and every special register is listed, and a name that is none is not.
 example : ((DataType.named.all fun p => (PTX.Instructions.table ⟨"." ++ p.1⟩).isSome) &&
@@ -115,6 +116,24 @@ example : (validAt ⟨7, 0⟩ ⟨60, .base⟩ (ins "vote" ["all", "pred"] [.atom
     validAt ⟨7, 0⟩ ⟨80, .base⟩ (ins "vote" ["all", "pred"] [.atom (.ident "%p"), .atom (.ident "%p2")]),
     (moduleAt ⟨7, 0⟩ ⟨60, .base⟩ ret false).config.hasSemantics)
     = (true, false, false) := by decide +kernel
+
+-- The address of a kernel: from PTX 3.1, on `sm_35` and higher (9.7.10.3), from the text
+-- only. The check of the module asks for it where a `mov` names a kernel, and not where it
+-- names a device function.
+example : ([(⟨3, 0⟩, ⟨35, .base⟩), (⟨3, 1⟩, ⟨30, .base⟩), (⟨3, 1⟩, ⟨35, .base⟩),
+      (⟨9, 2⟩, ⟨120, .base⟩)].map (there PTX.Instructions.Mov.kernelFeature))
+    = [false, false, true, true] := by decide +kernel
+/-- `mov.u64 %d, k`, the address of the kernel, and `mov.u64 %d, fn`, that of a device
+function, in a module with the device function `fn` and the kernel. -/
+def addressOf (version : Version) (arch : Arch) (name : String) : Bool :=
+  (PTX.Instructions.checkModule
+    { moduleAt version arch (ins "mov" ["u64"] [.atom (.ident "%d"), .atom (.ident name)]) false
+      with items := func "fn" (body := some [ret]) ::
+        (moduleAt version arch (ins "mov" ["u64"] [.atom (.ident "%d"), .atom (.ident name)]) false).items }).toOption.isSome
+-- (`sm_35` itself is a target from PTX 3.1 on, so PTX 3.0 is tried with `sm_30`.)
+example : ([(⟨3, 0⟩, ⟨30, .base⟩), (⟨3, 1⟩, ⟨30, .base⟩), (⟨3, 1⟩, ⟨35, .base⟩)].map
+      fun (v, a) => (addressOf v a "k", addressOf v a "fn"))
+    = [(false, true), (false, true), (true, true)] := by decide +kernel
 
 /-! ### The grid -/
 
@@ -354,6 +373,9 @@ example : rows (ins "cvt" ["rzi", "s32", "bf16"] [.atom (.ident "%s"), .atom (.i
     = [0b000000, 0b000000, 0b000000, 0b000000, 0b000000, 0b001000, 0b001000, 0b001000, 0b001000, 0b001100, 0b001111, 0b001111] := by decide +kernel
 -- cvt-f32-s32: `cvt.rn.f32.s32 %f, %s;`, on every target.
 example : rows (ins "cvt" ["rn", "f32", "s32"] [.atom (.ident "%f"), .atom (.ident "%s")])
+    = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
+-- kernel-address: `mov.u64 %d, k;`, the address of the kernel (from PTX 3.1 and `sm_35`)
+example : rows (ins "mov" ["u64"] [.atom (.ident "%d"), .atom (.ident "k")])
     = [0b100000, 0b100000, 0b110000, 0b110000, 0b110000, 0b111000, 0b111000, 0b111000, 0b111000, 0b111100, 0b111111, 0b111111] := by decide +kernel
 
 end PTX.Tests.Instructions.Gating
