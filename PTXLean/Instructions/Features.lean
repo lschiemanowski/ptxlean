@@ -90,6 +90,8 @@ def named : List (Feature × Availability) :=
    (MinMax.reluFeature .max, [since 8 0 (.atLeast 90)]),
    (MinMax.packedFeature .max .u8x4, [since 9 2 (.family 107), since 9 2 (.family 120)]),
    (MinMax.packedFeature .max .s8x4, [since 9 2 (.family 107), since 9 2 (.family 120)]),
+   -- "Introduced in PTX ISA version 9.3", "requires sm_80 or higher" (9.7.1.5)
+   (Clmad.feature, [since 9 3 (.atLeast 80)]),
    (Popc.feature, [since 2 0 (.atLeast 20)]),
    (Clz.feature, [since 2 0 (.atLeast 20)]),
    (Bfind.feature, [since 2 0 (.atLeast 20)]),

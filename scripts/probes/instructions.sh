@@ -7956,6 +7956,68 @@ probe madint-guard-sat-component             ok  '@%p mad.hi.sat.s32 %vb.y, %s, 
 # the operands are checked before the guard
 probe madint-guard-not-ptx                   err '@%p mad.lo.u32 %v.y, %r, %r, %f;'
 
+## clmad (9.7.1.5): from PTX 9.3, which this ptxas does not know; examples in Tests/Instructions/Clmad.lean
+# ptxas of CUDA 13.2 takes .version 9.2 at most and refuses every case ("Not a name of any known
+# instruction: 'clmad.lo'"). NEWER on a case: the decoder accepts it and names the feature clmad,
+# which the feature table gives PTX 9.3 and sm_80; on the others the decoder says invalid.
+# Modes and types
+# NEWER
+probe clmad-lo                               err 'clmad.lo.u64 %d, %d, %d, %d;'
+# NEWER
+probe clmad-hi                               err 'clmad.hi.u64 %d, %d, %d, %d;'
+probe clmad-no-mode                          err 'clmad.u64 %d, %d, %d, %d;'
+probe clmad-no-type                          err 'clmad.lo %d, %d, %d, %d;'
+probe clmad-nothing                          err 'clmad %d, %d, %d, %d;'
+probe clmad-type-first                       err 'clmad.u64.lo %d, %d, %d, %d;'
+probe clmad-wide                             err 'clmad.wide.u64 %d, %d, %d, %d;'
+probe clmad-two-modes                        err 'clmad.hi.lo.u64 %d, %d, %d, %d;'
+probe clmad-mode-twice                       err 'clmad.lo.lo.u64 %d, %d, %d, %d;'
+probe clmad-type-twice                       err 'clmad.lo.u64.u64 %d, %d, %d, %d;'
+probe clmad-b64                              err 'clmad.lo.b64 %bd, %bd, %bd, %bd;'
+probe clmad-s64                              err 'clmad.lo.s64 %d, %d, %d, %d;'
+probe clmad-u32                              err 'clmad.lo.u32 %r, %r, %r, %r;'
+probe clmad-u128                             err 'clmad.lo.b128 %q, %q, %q, %q;'
+probe clmad-sat                              err 'clmad.lo.sat.u64 %d, %d, %d, %d;'
+probe clmad-cc                               err 'clmad.lo.cc.u64 %d, %d, %d, %d;'
+probe clmad-rn                               err 'clmad.rn.u64 %d, %d, %d, %d;'
+# Operands
+# NEWER
+probe clmad-b64-registers                    err 'clmad.lo.u64 %bd, %bd, %d, %bd;'
+# NEWER
+probe clmad-constants                        err 'clmad.hi.u64 %d, 5, -1, 0xffffffffffffffff;'
+# NEWER
+probe clmad-components                       err 'clmad.lo.u64 %vd.x, %vd.y, %d, %vd.x;'
+probe clmad-u32-source                       err 'clmad.lo.u64 %d, %r, %d, %d;'
+probe clmad-u32-addend                       err 'clmad.lo.u64 %d, %d, %d, %r;'
+probe clmad-u32-destination                  err 'clmad.hi.u64 %r, %d, %d, %d;'
+probe clmad-double-source                    err 'clmad.lo.u64 %d, %d, %fd, %d;'
+probe clmad-double-destination               err 'clmad.lo.u64 %fd, %d, %d, %d;'
+probe clmad-b128-source                      err 'clmad.lo.u64 %d, %q, %d, %d;'
+probe clmad-predicate                        err 'clmad.lo.u64 %d, %d, %d, %p;'
+probe clmad-not-predicate                    err 'clmad.lo.u64 %d, %d, %d, !%p;'
+probe clmad-double-constant                  err 'clmad.lo.u64 %d, %d, %d, 1.5;'
+probe clmad-constant-destination             err 'clmad.lo.u64 1, %d, %d, %d;'
+probe clmad-bucket                           err 'clmad.lo.u64 _, %d, %d, %d;'
+probe clmad-special-register                 err 'clmad.lo.u64 %d, %d, %d, %laneid;'
+probe clmad-address-operand                  err 'clmad.lo.u64 %d, %d, %d, [%d];'
+probe clmad-vector-operand                   err 'clmad.lo.u64 %d, %d, %d, {%d, %bd};'
+probe clmad-vector-register                  err 'clmad.lo.u64 %d, %vd, %d, %d;'
+probe clmad-three-operands                   err 'clmad.lo.u64 %d, %d, %d;'
+probe clmad-five-operands                    err 'clmad.lo.u64 %d, %d, %d, %d, %d;'
+# Guards
+# NEWER
+probe clmad-guard                            err '@%p clmad.lo.u64 %d, %d, %d, %d;'
+# NEWER
+probe clmad-guard-negated                    err '@!%p clmad.hi.u64 %d, %d, %d, %d;'
+# NEWER
+probe clmad-guard-component-source           err '@%p clmad.hi.u64 %d, %vd.y, %d, %d;'
+# NEWER; under a guard a component is not defined (D1)
+probe clmad-guard-component                  err '@%p clmad.lo.u64 %vd.y, %d, %d, %d;'
+# NEWER; D1, the first component with the others
+probe clmad-guard-first-component            err '@!%p clmad.hi.u64 %vd.x, %d, %d, %d;'
+# the operands are checked before the guard
+probe clmad-guard-not-ptx                    err '@%p clmad.lo.u64 %vd.y, %r, %d, %d;'
+
 ## mul24 (9.7.1.6); examples in Tests/Instructions/Mul24.lean
 # Modes and types
 probe mul24-hi-u32                           ok  'mul24.hi.u32 %r, %r, %r;'
