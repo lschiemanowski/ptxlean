@@ -319,6 +319,15 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     the same as half-precision `abs`, for each of the four forms (`tanh.approx.f16`,
     `.f16x2`, `.bf16`, `.bf16x2`), with the cases of `scripts/probes/abs-half.py` for those
     forms run with `tanh.approx` in place of `abs` (`scripts/probes/tanh-half.py`).
+  - half-precision `ex2` (9.7.4.10; 2026-12-10, with `ptxas -O0`): `@q ex2.approx.t v.y, a`
+    (with `.ftz` for the `.bf16` types) with `q` false leaves the value of `v.x` in `v.y`,
+    and in `v.z` and `v.w` of a `.v4` register, for each of the four forms, with `.v2` and
+    `.v4` registers of each type the section lists, with three operands for a scalar type
+    and two for a packed one, each component holding a value of its own before
+    (`scripts/probes/ex2-half.py`). With the guard true a result is written to the
+    component, with the others kept, and with the guard false `v.x` keeps its value. A
+    scalar destination keeps its value where the guard is false, also where it is the
+    source.
   - floating-point `neg` (9.7.3.10; 2026-12-08, with `ptxas -O0` and with the optimizer on):
     `@q neg.t v.y, a` with `q` false leaves the value of `v.x` in `v.y`, for `neg.f32` and
     `neg.ftz.f32` with a `.v2 .f32` register, and in `v.z` and `v.w` of a `.v4 .f32` register
@@ -625,7 +634,8 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   cases of the same three names. For half-precision `abs`: `scripts/probes/abs-half.py`, the cases
   `to .y of a .v2 .f16 under a false guard`, and the like for `.z` and `.w` of a `.v4` and
   for each register type (D1 in its `deviates`); for half-precision `tanh`:
-  `scripts/probes/tanh-half.py`, the same cases with `tanh.approx`. For `copysign`: `scripts/probes/copysign.py`, the cases of
+  `scripts/probes/tanh-half.py`, the same cases with `tanh.approx`. For half-precision `ex2`:
+  `scripts/probes/ex2-half.py`, the cases of the same names (D1 in its `deviates`). For `copysign`: `scripts/probes/copysign.py`, the cases of
   the same three names (D1 in its `deviates`). For `cvt`: `scripts/probes/cvt.py`, the kernel
   `v: guard false`, and `scripts/probes/cvt-float.py`, the cases `... to .y of a .v2 under a
   false guard` and `... to .w of a .v4 under a false guard` (D1 in its `DEVIATES`). For `cvta`:
@@ -2047,6 +2057,31 @@ with the device before the form is defined.
   model allows for `0x3f3f` (`Tests/Instructions/TanhHalf.lean`). The random
   programs give the instruction no such element: one in the source register is made
   `±0x3f3e` just before (`genTanhHalf`).
+
+### D36. `ex2.approx.f16` where `2^a` is below the smallest normal number
+
+- **Spec.** "The maximum relative error for .f16 type is 2^-9.9" (9.7.4.10); the notes speak
+  of subnormal inputs only ("For the .f16 type, subnormal inputs are supported").
+- **Observed** (2026-12-10, `ptxas -O0` and `-O3` alike). For every value of an element of
+  `ex2.approx.f16` and `ex2.approx.f16x2` with `2^x` below `2^-14` (12,543 of the 65,536,
+  `x` from about -14.17 down to -65504), the result is `2^x` rounded toward zero to the
+  format: a subnormal number or `+0`. For 12,366 of them that is not within `2^-9.9` of
+  `2^x` relative; for 177 it is (every integer `x` from -24 to -15, where `2^x` is a
+  number, 96 values between -15 and -14 and 71 others). At `x = -25` the result is `+0`,
+  relative error 1. For 12,264 of the 12,543 no number of the format is within the bound at
+  all (the numbers there are `2^-24` apart), among them every `x` from -25 down: there the
+  section's bound cannot be kept by any result. The device's result is outside it for the
+  12,366 values. `.ftz.bf16` flushes these results, as its note says, and is
+  not affected.
+- **Reproduce.** `scripts/probes/ex2-half.py`: the lines "elements for which 2^x is below
+  the smallest normal number", which assert that each result is `2^x` rounded toward zero
+  and count the refused and the defined ones, and those for which neither neighbour of
+  `2^x` in the format is within the bound.
+- **Core.** The decoder accepts the forms; an operand with such an element is refused at run
+  time (`unsupported`, `Ex2Half.refused`), where `2^x` rounded toward zero is not within
+  the bound of `2^x` or the enclosure of `2^x` does not decide that rounding (it decides it
+  for every operand: `scripts/probes/ex2-half-width.lean`). The other 177 are defined, with
+  the section's bound; the device's result is then within it.
 
 ## 2. The assembler does not do what the spec says
 

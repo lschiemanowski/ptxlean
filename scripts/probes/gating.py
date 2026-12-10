@@ -4,7 +4,7 @@ the model say the same?
 
 The feature table of the instruction library (`PTXLean/Instructions/Features.lean`) says
 when each feature is there. This assembles one-instruction kernels under 18 versions and
-9 targets, 21060 cases, and compares whether `ptxas` takes each with what was recorded on
+9 targets, 21708 cases, and compares whether `ptxas` takes each with what was recorded on
 2026-12-02 (CUDA 13.2). With `--model` it also computes the check of the model
 (`Instructions.checkModule`) for every case and compares it with what `ptxas` answers
 now: they agree on all cases but those of `KNOWN`.
@@ -29,7 +29,8 @@ What the grid shows:
   not from 6.4 on, on every target here, all of which are `sm_70` or higher;
 * features of targets: `cp.async` and `mma` from `sm_80`, the cluster registers and
   `.bf16` arithmetic from `sm_90`, half-precision `abs` from PTX 6.5 and its `.bf16` forms
-  from PTX 7.0 on `sm_80`, `add.f32.f16`, `add.f32x2`, `sub.f32x2`, `mul.f32x2`
+  from PTX 7.0 on `sm_80`, half-precision `ex2` from PTX 7.0 on `sm_75` and its `.bf16`
+  forms from PTX 7.8 on `sm_90`, `add.f32.f16`, `add.f32x2`, `sub.f32x2`, `mul.f32x2`
   and `fma.f32x2` from `sm_100` (with PTX 8.6, whose targets of 100 and above are `sm_100` and `sm_100a`),
   half-precision `min` and `max` from PTX 7.0 on `sm_80` (with `.xorsign.abs` from `sm_90`
   here, which has no `sm_86`),
@@ -207,6 +208,14 @@ CASES = [
    'ins "abs" ["bf16"] [.atom (.ident "%bh"), .atom (.ident "%bh")]'),
   ('abs-bf16x2', 'abs.bf16x2 %br, %br;',
    'ins "abs" ["bf16x2"] [.atom (.ident "%br"), .atom (.ident "%br")]'),
+  ('ex2-f16', 'ex2.approx.f16 %fh, %fh;',
+   'ins "ex2" ["approx", "f16"] [.atom (.ident "%fh"), .atom (.ident "%fh")]'),
+  ('ex2-f16x2', 'ex2.approx.f16x2 %br, %br;',
+   'ins "ex2" ["approx", "f16x2"] [.atom (.ident "%br"), .atom (.ident "%br")]'),
+  ('ex2-bf16', 'ex2.approx.ftz.bf16 %bh, %bh;',
+   'ins "ex2" ["approx", "ftz", "bf16"] [.atom (.ident "%bh"), .atom (.ident "%bh")]'),
+  ('ex2-bf16x2', 'ex2.approx.ftz.bf16x2 %br, %br;',
+   'ins "ex2" ["approx", "ftz", "bf16x2"] [.atom (.ident "%br"), .atom (.ident "%br")]'),
   ('add-f32-f16', 'add.rn.f32.f16 %f, %fh, %f;',
    'ins "add" ["rn", "f32", "f16"] [.atom (.ident "%f"), .atom (.ident "%fh"), .atom (.ident "%f")]'),
   ('add-sat-u32', 'add.sat.u32 %r, %r, %r2;',
@@ -427,6 +436,10 @@ EXPECTED = {
   'abs-f16x2': ['000000000', '000000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
   'abs-bf16': ['000000000', '000000000', '010000000', '010000000', '010000000', '010000000', '011000000', '011100000', '011100000', '011100000', '011100000', '011100000', '011110000', '011110101', '011111111', '011111111', '011111111', '011111111'],
   'abs-bf16x2': ['000000000', '000000000', '010000000', '010000000', '010000000', '010000000', '011000000', '011100000', '011100000', '011100000', '011100000', '011100000', '011110000', '011110101', '011111111', '011111111', '011111111', '011111111'],
+  'ex2-f16': ['000000000', '000000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'ex2-f16x2': ['000000000', '000000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'ex2-bf16': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
+  'ex2-bf16x2': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
   'add-f32-f16': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000010000', '000010101', '000011111', '000011111', '000011111', '000011111'],
   'add-sat-u32': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000011'],
   'add-f32x2': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000010000', '000010101', '000011111', '000011111', '000011111', '000011111'],

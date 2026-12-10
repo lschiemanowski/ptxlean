@@ -89,17 +89,17 @@ example : verdict (ins "ex2" ["approx", "f32", "f32"] [r "%f", r "%f"])
 -- ex2-single-and-half
 example : verdict (ins "ex2" ["approx", "f32", "f16"] [r "%f", r "%f"])
     = .invalid := by decide +kernel
--- ex2-f16: PART: half-precision `ex2` (9.7.4.10), an instruction of its own, not defined yet
-example : verdict (ins "ex2" ["approx", "f16"] [r "%fh", r "%fh"]) = .undefined := by decide +kernel
--- ex2-f16x2: PART
+-- ex2-f16: half precision (9.7.4.10, `Instructions/Ex2Half.lean`)
+example : verdict (ins "ex2" ["approx", "f16"] [r "%fh", r "%fh"]) = .accepted := by decide +kernel
+-- ex2-f16x2: half precision; the section lists `.f16x2` registers for `.f16x2`
 example : verdict (ins "ex2" ["approx", "f16x2"] [r "%hx", r "%hx"])
-    = .undefined := by decide +kernel
--- ex2-bf16: PART
+    = .accepted := by decide +kernel
+-- ex2-bf16: half precision
 example : verdict (ins "ex2" ["approx", "ftz", "bf16"] [r "%bh", r "%bh"])
-    = .undefined := by decide +kernel
--- ex2-bf16x2: PART
+    = .accepted := by decide +kernel
+-- ex2-bf16x2: half precision
 example : verdict (ins "ex2" ["approx", "ftz", "bf16x2"] [r "%br", r "%br"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- ex2-bits-registers
 example : verdict (ins "ex2" ["approx", "f32"] [r "%br", r "%br"]) = .accepted := by decide +kernel
 -- ex2-bits-source
