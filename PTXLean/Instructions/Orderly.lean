@@ -438,6 +438,9 @@ theorem calm_shfl : ∀ f, Calm (Shfl.exec f) := by
 theorem calm_shflOld : ∀ f, Calm (Shfl.execLegacy f) := by
   intro f; unfold Shfl.execLegacy; calm
 
+theorem calm_prmt : ∀ f, Calm (Prmt.exec f) := by
+  intro f; unfold Prmt.exec; calm
+
 theorem calm_vote : ∀ f, Calm (Vote.exec f) := by
   intro f; unfold Vote.exec; calm
 
@@ -590,6 +593,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .mulHalf f => .of_calm (calm_mulHalf f)
   | .shfl f => .of_calm (calm_shfl f)
   | .shflOld f => .of_calm (calm_shflOld f)
+  | .prmt f => .of_calm (calm_prmt f)
   | .vote f => .of_calm (calm_vote f)
   | .mma f => .of_calm (calm_mma f)
   | .mmaFloat f => .of_calm (calm_mmaFloat f)

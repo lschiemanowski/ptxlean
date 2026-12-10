@@ -1,0 +1,29 @@
+# `prmt` (9.7.10.7), of the group "Data movement and conversion" (9.7.10). It uses `typeOf`
+# and `operands` of PTXLean/Instructions/LogicShift.lean, which it does not change, and has a
+# form of its own (the type, an optional mode, and three sources of `.b32`).
+definition = PTXLean/Instructions/Prmt.lean
+tests      = Tests/Instructions/Prmt.lean Tests/Instructions/PrmtVectors.lean
+probes     = scripts/probes/prmt.py
+vectors    = scripts/probes/prmt-vectors.py
+# The instruction, and then each kind of form the header of Prmt.lean says the random
+# programs have: the generic form, each of the six modes, a guard, a component of the vector
+# register as destination and as a source, a register and a constant as `c`, a constant as
+# `a` or `b`, the bits of a single as `a` or `b`, and an `.f32` register.
+fuzz = ^\s*(@!?\S+ )?prmt\.
+fuzz = ^\s*(@!?\S+ )?prmt\.b32 %
+fuzz = ^\s*(@!?\S+ )?prmt\.b32\.f4e %
+fuzz = ^\s*(@!?\S+ )?prmt\.b32\.b4e %
+fuzz = ^\s*(@!?\S+ )?prmt\.b32\.rc8 %
+fuzz = ^\s*(@!?\S+ )?prmt\.b32\.ecl %
+fuzz = ^\s*(@!?\S+ )?prmt\.b32\.ecr %
+fuzz = ^\s*(@!?\S+ )?prmt\.b32\.rc16 %
+fuzz = ^\s*@!?\S+ prmt\.
+fuzz = ^\s*prmt\.\S+ %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?prmt\.\S+ \S+,( \S+,){0,1} %v\.[xyzw][,;]
+fuzz = ^\s*(@!?\S+ )?prmt\.\S+ \S+, \S+, \S+, %
+fuzz = ^\s*(@!?\S+ )?prmt\.\S+ \S+, \S+, \S+, [-(0-9]
+fuzz = ^\s*(@!?\S+ )?prmt\.\S+ \S+,( \S+,)? [-(0-9]
+fuzz = ^\s*(@!?\S+ )?prmt\.\S+ \S+,( \S+,)? 0f[0-9A-F]{8},
+fuzz = ^\s*(@!?\S+ )?prmt\.\S+ .*%f32[ab]
+focus      = prmt
+device     = yes
