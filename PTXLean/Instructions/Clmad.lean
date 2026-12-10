@@ -38,15 +38,17 @@ d ^= c;  // carryless accumulation.
 **From the spec only.** `clmad` is "introduced in PTX ISA version 9.3" and "requires sm_80
 or higher". The `ptxas` at hand (CUDA 13.2) takes `.version 9.2` at most: under 9.2 it says
 of both forms "Not a name of any known instruction: 'clmad.lo'" (and `'clmad.hi'`), and a
-module of `.version 9.3` it refuses ("Unsupported .version 9.3; current version is '9.2'").
-So nothing of this file was assembled or run on the device: there is no generator in the
-fuzzer and no probe, and the manifest says `device = none`. The cases of
-`scripts/probes/instructions.sh` for `clmad` record that this `ptxas` refuses every one of
-them; the sweep's disagreements on the forms the decoder accepts are marked `NEWER`.
+module of `.version 9.3` it refuses ("Unsupported .version 9.3; current version is '9.2'",
+the case `clmad-version-9-3`). So nothing of this file was assembled or run on the device:
+there is no generator in the fuzzer and no probe, and the manifest says `device = none`.
+The cases of `scripts/probes/instructions.sh` for `clmad` record that this `ptxas` refuses
+every one of them; the sweep's disagreements on the forms the decoder accepts are marked
+`NEWER`. The results the tests assert are checked against the block of the section read in
+Python by `scripts/probes/clmad-reference.py`, a reference computation that needs no device.
 
 | Form | | Checked |
 |---|---|---|
-| `clmad.lo.u64`, `clmad.hi.u64` | defined: the carryless product of `a` and `b`, 128 bits, as the block of the section computes it; of it the bits `63..0` (`.lo`) or `127..64` (`.hi`), and that exclusive-or `c` | the spec only: examples of the result in `Tests/Instructions/Clmad.lean`, computed from the definition |
+| `clmad.lo.u64`, `clmad.hi.u64` | defined: the carryless product of `a` and `b`, 128 bits, as the block of the section computes it; of it the bits `63..0` (`.lo`) or `127..64` (`.hi`), and that exclusive-or `c` | the spec only: examples of the result in `Tests/Instructions/Clmad.lean`, computed from the definition and checked against the block read in Python (`scripts/probes/clmad-reference.py`) |
 | either, under a guard, with a component of a vector register as destination | **refused** (`unsupported`), as for integer `mad` and the other instructions of the group: a guarded write to a component is what the core does not trust (`Sem.guardSafe`; `docs/deviations.md`, D1). Not seen for `clmad`, which this device cannot be given | |
 | another mode, another type, no mode, the type before the mode, a modifier twice, `.sat`, `.wide`, `.cc`, a rounding mode | invalid: the syntax has `.mode` and then `.u64`, once each | the spec only |
 

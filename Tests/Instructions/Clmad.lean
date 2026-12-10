@@ -15,9 +15,9 @@ version and on which targets they are there; and a kernel, stepped.
 All of it is from the spec only. `clmad` is from PTX 9.3, and the `ptxas` of CUDA 13.2,
 which takes `.version 9.2` at most, refuses every case ("Not a name of any known
 instruction: 'clmad.lo'"): the cases record that, and those the decoder accepts are marked
-`NEWER`. The results below were computed, besides the definition, by the block of the
-section read in Python (`t ^= b << i` on integers without a bound); nothing was run on the
-device.
+`NEWER`. The results below are checked against the block of the section read in Python
+(`t ^= b << i` on integers without a bound) by `scripts/probes/clmad-reference.py`, a
+reference computation that reads them from this file; nothing was run on the device.
 -/
 
 namespace PTX.Tests.Instructions.Clmad
@@ -171,7 +171,8 @@ example : verdict (ins "clmad" ["lo", "u64"] [sel "%vd" 1, r "%r", r "%d", r "%d
 
 /-! ### What the forms compute
 
-`result hi a b c`; each line was also computed by the block of the section in Python. -/
+`result hi a b c`; `scripts/probes/clmad-reference.py` computes each pair, and the results of
+the stepped kernel below, by the block of the section in Python. -/
 
 open PTX.Instructions.Clmad in
 /-- `.lo` and `.hi` of the same operands. -/
@@ -218,6 +219,10 @@ def clmadOn (v : Nat) (sm : Nat) : Bool :=
 
 example : (clmadOn 2 120, clmadOn 3 75, clmadOn 3 80, clmadOn 3 120, clmadOn 5 90, clmadOn 4 52)
     = (false, false, true, true, true, false) := by decide +kernel
+
+-- clmad-version-9-3: NEWER; a module of PTX 9.3 for `sm_80`, which this ptxas refuses
+-- ("Unsupported .version 9.3; current version is '9.2'")
+example : clmadOn 3 80 = true := by decide +kernel
 
 /-! ### A kernel, stepped
 
@@ -268,7 +273,7 @@ def results : Option (List (Option Nat)) :=
             BitVec.toNat
 
 -- `%e`: the product of `x^0 + ... + x^63` and `a`, high half, which is the exclusive-or of
--- `a >> k` for k = 1 to 63 (the Python block gives the same)
+-- `a >> k` for k = 1 to 63 (`clmad-reference.py` gives the same)
 example : results = some [some 0x0123456789abcdef, some 0xfedcba9876543210,
     some 0x9e0dc677e236e0fd, some 0xde4d8637a276a0bd, some 0x00e13cdd789944a5,
     some 0xffffffffffffffff] := by

@@ -2,7 +2,9 @@
 # operands the group shares (PTXLean/Instructions/IntArith.lean, `operands`) and changes
 # nothing there. `clmad` is from PTX 9.3 and sm_80; the ptxas at hand (CUDA 13.2) takes
 # .version 9.2 at most and does not know the instruction, so the unit is from the spec only:
-# no generator in the fuzzer and no probe on the device.
+# no generator in the fuzzer and no probe on the device. scripts/probes/clmad-reference.py
+# checks the values the tests assert against the block of the section read in Python; it
+# needs no device and is run by hand (python3 scripts/probes/clmad-reference.py).
 definition = PTXLean/Instructions/Clmad.lean
 tests      = Tests/Instructions/Clmad.lean
 device     = none: clmad is from PTX 9.3; the ptxas of CUDA 13.2 takes .version 9.2 at most and says "Not a name of any known instruction: 'clmad.lo'", so no program with it can be assembled or run here

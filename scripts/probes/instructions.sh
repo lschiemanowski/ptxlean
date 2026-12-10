@@ -7960,6 +7960,12 @@ probe madint-guard-not-ptx                   err '@%p mad.lo.u32 %v.y, %r, %r, %
 # ptxas of CUDA 13.2 takes .version 9.2 at most and refuses every case ("Not a name of any known
 # instruction: 'clmad.lo'"). NEWER on a case: the decoder accepts it and names the feature clmad,
 # which the feature table gives PTX 9.3 and sm_80; on the others the decoder says invalid.
+# NEWER: a module of the version and the target of the section (probev, with the register
+# declared in the statement): this ptxas refuses the version ("Unsupported .version 9.3; current
+# version is '9.2'"), the decoder accepts the instruction and the feature table its version and
+# target (Tests/Instructions/Clmad.lean, clmadOn and the stepped kernel). A ptxas that knows
+# PTX 9.3 makes this case fail, and the unit can then be checked against it.
+probev clmad-version-9-3                    err 9.3 sm_80 '.reg .u64 %d; clmad.lo.u64 %d, 1, 1, 0;'
 # Modes and types
 # NEWER
 probe clmad-lo                               err 'clmad.lo.u64 %d, %d, %d, %d;'
