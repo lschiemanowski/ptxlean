@@ -22,6 +22,6 @@ fuzz = ^\s*(@!?\S+ )?dp4a\.\S+ %\S+, (\S+, )*%v\.[xyzw]
 fuzz = ^\s*(@!?\S+ )?dp4a\.\S+ %\S+, (\S+, )*[-0-9(]
 fuzz = ^\s*(@!?\S+ )?dp4a\.\S+ .*%s32
 fuzz = ^\s*(@!?\S+ )?dp4a\.\S+ .*%b32
-fuzz = ^\s*(@!?\S+ )?dp4a\.\S+ (%\S+), \S+, \S+, \1;
+fuzz = ^\s*(@!?\S+ )?dp4a\.\S+ (%\S+), \S+, \S+, \2;
 focus      = dp4a
 device     = yes
