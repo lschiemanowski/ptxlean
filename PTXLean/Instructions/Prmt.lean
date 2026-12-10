@@ -80,7 +80,7 @@ each mode: integers, negative ones, ones with bits above 32, the bits of singles
 `ptxas -O0` (the toolchain the model is of), and with `prmt.py -O3` by `ptxas -O3`. It
 compares the device with the section as read in Python (the Description and the tables),
 not with the model; its docstring lists the grid. Its sweeps are 21 loops over the 65,536
-values of `i`, 1,376,256 results; its cases are 1,801 single instructions, 532 of the
+values of `i`, 1,376,256 results; its cases are 2,277 single instructions, 588 of the
 generic form. At `-O0` the device gives the section's result for every one, but the three
 cases of D1 (a component as destination under a guard that does not hold). At `-O3` the
 same: the optimizer changes nothing on these cases.
@@ -88,8 +88,9 @@ same: the optimizer changes nothing on these cases.
 `Tests/Instructions/PrmtVectors.lean`, where the model (`value`) is checked against every
 row: every value of `c[15:0]` of the generic form on one pair (65,536), every 17th on the
 other and with the bits above `c[15:0]` (3,856 each), the values of `i` below 64 of each of
-the 18 sweeps of the modes (1,152), and the 1,556 cases of the probe in which the
-instruction is executed and whose form the model defines, 75,956 rows in all. The other
+the 18 sweeps of the modes (1,152), and the 2,256 cases of the probe in which the
+instruction is executed and whose form the model defines, of which those with the same
+mode and sources agree on the device and give 2,032 rows: 76,432 rows in all. The other
 sweep results the probe compares with the section only. `Tests/Instructions/Prmt.lean` has
 examples chosen by hand. Random programs are those of `lake exe instrfuzz`, which has the
 generic form and the six modes, registers of `.b32`, `.u32`, `.s32` and `.f32` and the

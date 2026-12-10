@@ -244,8 +244,8 @@ CONSTS_C = [c(0x3210), c(0x8BA9), c(-2), c(0x100004567), f32(0x3F807654), WARP, 
 for mode in [None] + MODES:
     for cc in ([r(0x6745)] + CONSTS_C if mode is None else [r(2)] + [c(s) for s in range(4)] +
                [c(0xFFFFFFFD), c(-4), c(0x100000001), WARP, f32(0x3F800002)]):
-        for a in (r(A1), CONSTS_AB[0], CONSTS_AB[1]):
-            for b in (r(B1), CONSTS_AB[3], CONSTS_AB[4]):
+        for a in (r(A1), CONSTS_AB[0], CONSTS_AB[1], WARP):
+            for b in (r(B1), CONSTS_AB[3], CONSTS_AB[4], WARP):
                 CASES.append(case(mode, a, b, cc))
 for a in CONSTS_AB:
     for b in CONSTS_AB:
