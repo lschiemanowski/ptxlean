@@ -110,10 +110,13 @@ size", 4.5.1): `-1` is `0xffffffff`, `4294967301` is 5, `WARP_SZ` is 32. A regis
 `opType` (`.u32`) can read and write; its bits are those of `.b32`.
 
 **Where this follows `ptxas`, which is narrower than the text of the section**: by 5.2.1 a
-`.b32` operand could be a floating-point register of 32 bits (`.f32`, `.f16x2`) or a
-floating-point constant of the size (`0f3F800000`); `ptxas` refuses each as `d`, `a` or
-`b` ("Arguments mismatch for instruction 'bmsk'"), and so does the decoder, also for a
-component of a `.f32` vector register. The bit bucket is not a destination ("Result discard
+`.b32` operand could be a floating-point register of 32 bits (`.f32`, `.f16x2`), and `a`
+and `b` a floating-point constant of the size (`0f3F800000`); `ptxas` refuses such a
+register as `d`, `a` or `b`, also a component of a `.f32` vector register as `a`, and such
+a constant as `a` or `b` ("Arguments mismatch for instruction 'bmsk'"), and so does the
+decoder. A constant is no destination by the spec itself (6.3: the destination is a
+register), whatever kind it is; `ptxas` was asked with an integer one ("Result register
+required for instruction 'bmsk'"). The bit bucket is not a destination ("Result discard
 mode is not allowed for instruction 'bmsk'"), and a special register is not a source
 ("Special register argument not allowed for instruction 'bmsk'"; the spec says itself that
 special registers are "accessed through mov or cvt instructions", chapter 10).
@@ -128,8 +131,10 @@ by `ptxas -O0`, compares the device with the semantics block as written in Pytho
 the model; its docstring lists the grid. It has 20,946 cases, 10,476 of `.clamp` and
 10,470 of `.wrap`, and the device gives what the block says for every one but the ten of
 D1. Every component of `.v2` and `.v4` registers of `.b32`, `.u32` and `.s32` as `a` and as
-`b` is read as the section says (no case like D20 of `bfe` or D26 of `bfi`). With the
-optimizer on (`bmsk.py -O3`) the device gave the same for all 20,946 cases.
+`b` is read as the section says (no case like D20 of `bfe` or D26 of `bfi`). The gate runs
+the probe at `-O0` only. With the optimizer on, run by hand on 2026-12-10 as
+`scripts/gpu.sh python3 scripts/probes/bmsk.py -O3`, the device gave the same for all
+20,946 cases (20,948 lines `ok`, the cases and the two count lines).
 `scripts/probes/bmsk-vectors.py` writes what the device gives into
 `Tests/Instructions/BmskVectors.lean` for the cases in which the instruction is executed
 and whose form the model defines (19,836 rows of distinct sources, 9,921 of `.clamp` and
@@ -137,7 +142,9 @@ and whose form the model defines (19,836 rows of distinct sources, 9,921 of `.cl
 against every row. `Tests/Instructions/Bmsk.lean` has examples chosen by hand, the example
 of the section among them (`bmsk.wrap.b32 rd, 1, 2` is `0x00000006`, also a case of the
 probe). Random programs are those of `lake exe instrfuzz`, which has both modes, registers
-of `.u32`, `.s32` and `.b32` and components of the `.v4 .u32` register as `d`, `a` and `b`,
+of `.u32`, `.s32` and `.b32` and components of the fuzzer's one vector register, of type
+`.v4 .b32`, as `d`, `a` and `b`; components of `.u32` and `.s32` vector registers are in the
+probe only,
 constants as `a` and `b` (edges of the mask, and integers of up to 63 bits, negated at times), a
 register source masked to below 64 one time in two, and guards.
 
