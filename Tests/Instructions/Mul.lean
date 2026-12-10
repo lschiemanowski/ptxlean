@@ -322,7 +322,7 @@ example : [claimedBy ["rn", "f32"], claimedBy ["f64"], claimedBy ["ftz", "f32x2"
      [false, false, true, false], [false, false, false, true], [false, false, false, true],
      [true, false, false, false], [true, false, false, false], [false, false, false, true],
      [true, false, false, false], [false, false, false, true],
-     [false, false, false, false], [false, false, false, false], [false, false, false, true]] := by
+     [false, false, false, false], [false, false, true, false], [false, false, false, true]] := by
   decide +kernel
 -- Mixed-precision `mul` (PTX 9.4): not defined yet.
 example : verdict (ins "mul" ["ftz", "rz", "f16x2", "f32x2", "f32x2"] [r "%br", r "%bd", r "%bd"])

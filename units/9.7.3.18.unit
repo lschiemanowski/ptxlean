@@ -1,0 +1,28 @@
+# `sin` (9.7.3.18), of the group "Floating point" (9.7.3), the first of its trigonometric
+# part. It adds to the enclosure the group shares (PTXLean/Instructions/Enclosure.lean) a
+# section of its own at the end: the sine and the cosine in radians and in cycles, with the
+# constants of π/2, which `cos` (9.7.3.19) is to use; nothing `ex2` uses is changed.
+# scripts/probes/sin-exhaustive.c runs both forms that ptxas takes on every operand; it is run
+# by hand (seconds of the GPU, minutes of the host, and a program of C), not by the gate.
+# `.2pi` is from PTX 9.5, which the ptxas at hand does not know: that form is from the spec only.
+definition = PTXLean/Instructions/Sin.lean
+shares     = PTXLean/Instructions/Enclosure.lean
+tests      = Tests/Instructions/Sin.lean Tests/Instructions/SinEnclosure.lean Tests/Instructions/SinVectors.lean
+probes     = scripts/probes/sin.py
+vectors    = scripts/probes/sin-vectors.py scripts/probes/sin-enclosure-vectors.py
+# The instruction, and then each kind of form the header of Sin.lean says the random
+# programs have: both forms; a guard with each; a constant as the source, `0f` and `0d`;
+# registers of the bit-size type; a component of the vector register as destination and as
+# the source.
+fuzz = ^\s*(@!?\S+ )?sin\.approx\.(ftz\.)?f32 %
+fuzz = ^\s*(@!?\S+ )?sin\.approx\.f32 %
+fuzz = ^\s*(@!?\S+ )?sin\.approx\.ftz\.f32 %
+fuzz = ^\s*@!?\S+ sin\.approx\.f32 %
+fuzz = ^\s*@!?\S+ sin\.approx\.ftz\.f32 %
+fuzz = ^\s*(@!?\S+ )?sin\.approx\.(ftz\.)?f32 %\S+, 0f
+fuzz = ^\s*(@!?\S+ )?sin\.approx\.(ftz\.)?f32 %\S+, 0d
+fuzz = ^\s*(@!?\S+ )?sin\.approx\.(ftz\.)?f32 .*%b32
+fuzz = ^\s*sin\.approx\.(ftz\.)?f32 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?sin\.approx\.(ftz\.)?f32 %\S+, %v\.[xyzw]
+focus      = sin
+device     = yes

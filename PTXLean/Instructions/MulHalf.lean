@@ -1,15 +1,36 @@
 module
 
 public import PTXLean.Instructions.Mul
+public import PTXLean.Instructions.Half
 
 /-!
 # `mul`, half precision (9.7.4.3)
 
-**Status: pilot, defined in part.**
+```
+mul{.rnd}{.ftz}{.sat}.f16   d, a, b;
+mul{.rnd}{.ftz}{.sat}.f16x2 d, a, b;
+mul{.rnd}.bf16   d, a, b;
+mul{.rnd}.bf16x2 d, a, b;
 
-| Defined | Not defined (decodes as `unsupported`) |
-|---|---|
-| `mul{.rn}{.ftz}{.sat}.f16`, `mul{.rn}{.ftz}{.sat}.f16x2`, `mul{.rn}.bf16` and `mul{.rn}.bf16x2`, with `.rn` or without; sources are registers or components of a vector register | a component of a vector register as destination |
+.rnd = { .rn };
+```
+
+| Form | | How it was checked |
+|---|---|---|
+| `mul{.rn}{.ftz}{.sat}.f16`: the eight forms (`Form`) | defined | against an RTX 5090, with the module assembled by `ptxas -O0`: each form on every one of the 2^32 pairs of operands, against a reference in C (`scripts/probes/mul-half-exhaustive.c`, run by hand); each form on the same 358 pairs and more for operands and destinations (`scripts/probes/mul-half.py`), the results recorded in `Tests/Instructions/MulHalfVectors.lean` and checked there by the kernel; in random programs (`lake exe instrfuzz`) |
+| `mul{.rn}{.ftz}{.sat}.f16x2`: eight forms | defined | the same: in the exhaustive run every pair in element 0 and in element 1, each beside another pair in the other element; in the probe the 358 pairs in each element, the two elements with different pairs, and a grid of ten kinds of result in element 0 against the ten in element 1 (a NaN from a quiet, a signalling, a negative NaN operand and from zero times infinity; an exact, a rounded, an overflowing, a subnormal product, `-0`, a product above 1) |
+| `mul{.rn}.bf16`, `mul{.rn}.bf16x2`: four forms (PTX 7.8, `sm_90`) | defined | the same, on 358 pairs of the format with 8 exponent bits |
+| sources: registers of the types the section gives (`.f16` and `.b16` for `.f16`; `.b32` for `.f16x2`; `.b16` for `.bf16`; `.b32` for `.bf16x2`), components of vector registers of those types | defined | the probe, for each of the twenty forms: each register type as each source and as the destination, components of `.v2` and `.v4` registers of each element type as sources; random programs (`.b16` and `.b32` registers, components of a `.v4 .b32` register as sources of the packed types) |
+| a component of a vector register as destination, without a guard, and for `.f16` and `.f16x2` without `.sat` | defined | the probe, for each of the twelve of the twenty forms that have no `.sat`: `.x` and `.y` of a `.v2` register, `.z` and `.w` of a `.v4` register, of each element type, and to `.x`, `.y` and `.w` the kinds of result where `.sat` would clamp or `.ftz` flush (above 1, at 1, below 0, `-0`, NaNs, infinities, an overflow, a product below the smallest normal number, a subnormal operand); random programs (the packed types) |
+| a guard, with a register as destination | defined (the guard is the core's) | the probe, a guard that holds and one that does not, for each form; random programs |
+| a component of a vector register as destination under a guard | **refused** (`unsupported`): where the guard does not hold the device writes the first component into the second, third or fourth (`docs/deviations.md`, D1); the first keeps its value and is refused with the others | the probe records it, for each of the twenty forms and each element type |
+| `mul.sat.f16` and `mul.sat.f16x2` with a component of a vector register as destination, without a guard | **refused** (`unsupported`): the device does not clamp there, not even a NaN (D2, as for `mul.sat.f32` and `add.sat.f16`) | the probe records it, with `.rn`, `.ftz`, both and neither, for `.f16` and `.f16x2`, with `.x`, `.y` of a `.v2` register and `.z`, `.w` of a `.v4` register, of each element type |
+| `.ftz` or `.sat` with `.bf16` or `.bf16x2`; a rounding modifier other than `.rn`; `.rn` or `.ftz` twice; `.cc`; `.satfinite`; `.approx`; the modes of integer `mul` (`.hi`, `.lo`, `.wide`); two types, as `mul.bf16.f16`, `mul.f16.f16`, `mul.f16x2.b32` (no `mul` of the spec has two; the pilot left these not defined yet, `claims`); a constant as a source; a register of another type (`.u16`, `.s16`, `.f32`, `.b32`, `.f16x2` for `.f16`; `.f16`, `.u16`, `.b32`, `.f16x2` for `.bf16`; `.u32`, `.f32`, `.b64`, `.b16`, `.f16` for `.f16x2`; `.f16x2`, `.u32`, `.b64`, `.f16` for `.bf16x2`), or a component of a vector register of another type | invalid | `ptxas` rejects each (`scripts/probes/instructions.sh`; the cases `mulh-m-*` are the whole matrix of a declared `.f16`, `.b16`, `.u16`, `.b32`, `.f16x2`, `.b64` register and of a component of a `.v2` register of `.f16`, `.b16`, `.b32`, `.f16x2`, `.b64`, `.u32` against the four types, as the second source and as the destination); of constants it rejects a `0f`, a `0d`, a decimal, an integer and a hexadecimal one for each of the four types (twenty cases) |
+| an `.f16x2` register as an operand of `.f16x2`, or a component of a `.v2` or `.v4 .f16x2` register | invalid (`STRICTER`) | `ptxas` takes it; the section says the operands of `.f16x2` "have `.b32` type" (the pilot accepted it). The probe records what the device gives (`mul-half.py`, `strict`): as with a `.b32` register, the section's product where the instruction has no `.sat` or the destination is not a component, D1's value of `v.x` in another component under a guard that does not hold, and D2's unclamped product with `.sat`, a component as destination and no guard. There is no `.bf16` or `.bf16x2` register type |
+| the modifiers in another order than the syntax's, `.rnd`, `.ftz`, `.sat`, the type | invalid (`STRICTER`) | `ptxas` accepts every order that was tried (`units/9.7.4.3.marks`); the model follows the syntax of the section, as the single-precision `mul` does (the pilot took any order) |
+| `.sat` twice; `.pred` as a modifier; the name of a device function or of the kernel as a source | invalid (`STRICTER`) | `ptxas` accepts them; the syntax of the section and 6.4.4 do not (`units/9.7.4.3.marks`) |
+| a special register as a source | invalid | the spec says it: special registers are read by `mov` or `cvt`; `ptxas` rejects it |
+| the bit bucket as destination | invalid | `ptxas` is narrower than the text here, and the model follows it |
 
 "Performs multiplication and writes the resulting value into a destination register. For
 `.f16x2` and `.bf16x2` instruction type, forms input vectors by half word values from
@@ -17,46 +38,94 @@ source operands. Half-word operands are then multiplied in parallel to produce `
 or `.bf16x2` result in destination."
 
 **One element** is the multiplication of `Instructions/Mul.lean` in the format of the
-element: the exact product of the two values, rounded once to nearest, with `.ftz` the
-inputs and the result flushed and with `.sat` the result clamped to `[0, 1]`
-(`Mul.valueOf`). A packed type has two elements, element 0 in the low 16 bits, each
-computed on its own; the results are written as one value, and a NaN in an element is one
-question to the oracle for the whole value (`writeFloats`,
-`Instructions/AddHalf.lean`).
+element, binary16 for `.f16` and `.f16x2` and the 16-bit format with 8 exponent bits for
+`.bf16` and `.bf16x2`: the exact product of the two values, with the rules of IEEE 754 for
+zeros, infinities and zero times infinity, rounded once to nearest, a tie to even ("The
+default value of rounding modifier is `.rn`", with it and without it), with `.ftz` the inputs
+and the result flushed and with `.sat` the result clamped to `[0, 1]` (`Mul.valueOf`).
 
-**Without `.rn`**, and without `.sat`, the instruction leaves its exact products with the
-destination register, one for each element, under the mark of its type and of `.ftz`
-(`kept`). A half-precision `add` without `.rn`, of the same type and with `.ftz` or
-without as this instruction, uses them where the assembler chose to fuse, each element
-with its own product (`Instructions/AddHalf.lean`, `fusedSum`). That is what `ptxas` does
-with its optimizer on, for the four types (`scripts/probes/fusion-packed.py`): both
-elements are fused or none; `.sat` on the multiplication, `.rn` on either instruction, or
-`.ftz` on one of the two only prevents it; the fused sum uses the exact product also where
-a `mul.ftz` on its own gives zero. Without the optimizer nothing is fused.
+**A packed type** has two elements, element 0 in the low 16 bits (`a[0:15]` in the spec).
+The instruction takes its operands apart, multiplies element by element (`Half.lanes`), and
+writes the results as one value (`values`, `writeFloats`). An element does not depend on
+the other one. The scalar types go the same way, with one element.
 
-**Registers, version and target** are as for half-precision `add`: `.f16` or `.b16`
-registers for `.f16`, `.b32` or `.f16x2` registers for `.f16x2`, `.b16` for `.bf16` and
-`.b32` for `.bf16x2`; the `.f16` forms need half-precision arithmetic (`halfFeature`,
-`sm_53`), and "`mul{.rnd}.bf16` and `mul{.rnd}.bf16x2` introduced in PTX ISA version 7.8"
-require "`sm_90` or higher" and name the features `mul.bf16` and `mul.bf16x2`.
+**`.ftz`** "flushes subnormal inputs and results to sign-preserving zero". The inputs are
+flushed first, so a subnormal number times infinity is a NaN. For a result there are three
+readings, and for `mul` they differ: an exact product can lie just below the smallest normal
+number `2^-14`. The model flushes a result that is below the smallest normal number after
+rounding with an unbounded exponent (`roundFtz`, as for single precision); the other
+readings would flush every exact product below it, or what is subnormal after rounding in
+the format. On the device (the probe has two products for each place where two readings
+part, in each format and sign; the exhaustive run counts every such element): `0x3955 *
+0x0600` is `2^-14 - 2^-26`, the tie below `2^-14` with an unbounded exponent, and with
+`.ftz` it is `0x0400`, not flushed; `0x2fff * 0x1000` is `2^-14 - 2^-25`, which with an
+unbounded exponent is below `2^-14` and in the format rounds up to it, and with `.ftz` it is
+`+0`, flushed; without `.ftz` both are `0x0400`.
 
-Follows `ptxas` where it is narrower than the text of the spec: a special register is not
-a source, the bit bucket is not a destination, and a constant is not a source. Stricter
-than `ptxas`, which accepts `.sat` twice. A modifier that is no rounding mode, `.ftz`,
-`.sat` or the type is invalid: `.hi`, `.lo` and `.wide` are for the integer types, and
-the instruction has no `.cc`.
+**`.sat`** "clamps the result to [0.0, 1.0]. NaN results are flushed to +0.0f": a NaN,
+`-0` and every negative result are `+0`, a result above 1 is 1; with `.ftz` the result is
+flushed first (`saturate`). There is no NaN with `.sat`, and nothing is asked.
 
-A component of a vector register as destination is not defined, as for the other
-arithmetic instructions (`docs/deviations.md`, D1 and D2): it was not compared with the
-device.
+**A NaN** in an element is asked of the oracle, once for the instruction: its answer is
+the whole value, in which that element is some NaN and the other one, if it is not a NaN,
+is the encoding of its product (`fitsValues`). "Half-precision instructions return an
+unspecified NaN" (9.7.4). On an RTX 5090 the NaN is `0x7fff`, in both formats and in each
+element, whatever the other element is: so in every one of the 1,878 NaN elements of the
+probe, the grid of the packed types among them, and in every NaN element of the exhaustive
+run (`mul-half-exhaustive.c` counts them).
 
-Checked: the decoder against `ptxas` (`scripts/probes/instructions.sh`, with an example
-for each probe in `Tests/Instructions/MulHalf.lean`); the values of the four types, with
-`.ftz` and `.sat`, against an RTX 5090 with the module assembled by `ptxas -O0`
-(`Tests/Instructions/MulHalfGpu.lean`); kernels with a `mul` and an `add` under each
-choice of the assembler, with the results that device gave with the optimizer off and on
-(`Tests/Instructions/MulHalf.lean`); the program on random programs
-(`lake exe instrfuzz`).
+**Without `.rn`** the instruction "may be optimized aggressively by the code optimizer. In
+particular, `mul`/`add` and `mul`/`sub` sequences with no rounding modifiers may be
+optimized to use fused-multiply-add instructions". The product itself is the same either
+way. What changes is a later addition, which may use the exact products in place of the
+rounded ones. So a `mul` without `.rn`, and without `.sat`, leaves its exact products with
+the destination register, one for each element, under the mark of its type and of `.ftz`
+(`kept`, `fusionTag`); a half-precision `add` without `.rn`, of the same type and with
+`.ftz` or without as this instruction, uses them where the assembler chose to fuse, each
+element with its own product (`Instructions/AddHalf.lean`, `fusedSum`). A component of a
+vector register as destination holds the products as a register does. That is what
+`ptxas` does with its optimizer on, for the four types (`scripts/probes/fusion-packed.py`,
+of the unit of `add`): both elements are fused or none; `.sat` on the multiplication, `.rn`
+on either instruction, or `.ftz` on one of the two only prevents it; the fused sum uses the
+exact product also where a `mul.ftz` on its own gives zero. The model is of a module
+assembled without the optimizer (`docs/design.md`, 9.1), and then nothing is fused.
+`Tests/Instructions/MulHalf.lean` runs kernels with a `mul` and an `add` under each choice of
+the assembler, with the results the device gave for them with the optimizer off and on.
+
+With its optimizer on, the assembler does more to a single-precision `mul` without a
+rounding modifier than fuse it (`docs/deviations.md`, D9: `mul.ftz` of a subnormal number
+and an infinity it knows; D12: two multiplications by constants). The half-precision
+forms take no constant, so the probe gives the operands the assembler knows through a `mov`
+of a constant: the smallest subnormal number and an infinity, in each order and each sign of
+each (eight pairs), and the smallest subnormal number times the largest number and times 1,
+each with both operands so given and with the second only, for each of the twenty forms; and
+`(x * c1) * c2` for four choices of `x`, `c1` and `c2` where a rounded and an exact
+intermediate product differ, with `c1` and `c2` so given, for each of the twenty forms. At
+`-O0` and at `-O3` each is what the section says: neither deviation shows here. These cases
+are checked by the probe only; the recorded vectors have the single products among them, not
+the two in a row. The whole probe gives the same at `-O3` as at `-O0`.
+
+**Versions and targets.** "Introduced in PTX ISA version 4.2" and "Requires `sm_53` or
+higher": that is more than the type `.f16` needs, which a register can have on any target,
+so the `.f16` and `.f16x2` forms name a feature for it, the one `ptxas` has for
+half-precision arithmetic (`halfFeature`, PTX 4.2, `sm_53`). "`mul{.rnd}.bf16` and
+`mul{.rnd}.bf16x2` introduced in PTX ISA version 7.8" and require "`sm_90` or higher";
+those forms name the features `mul.bf16` and `mul.bf16x2`, as `ptxas` calls them (PTX 7.8,
+`sm_90`). `ptxas` agrees on 18 versions and 9 targets (`scripts/probes/gating.py`: PTX 6.3
+to 9.2; `sm_75`, `sm_80`, `sm_90`, `sm_90a`, `sm_100`, `sm_100f`, `sm_120`, `sm_120f`,
+`sm_120a`; the cases `mul-f16`, `mul-f16x2`, `mul-bf16`, `mul-bf16x2`): the `.bf16` forms
+are rejected before PTX 7.8 and on `sm_80`, the `.f16` forms are taken on each. `sm_53`
+itself, and PTX 4.2, are below what this `ptxas` takes with the targets it has: the
+assembler cases `mulh-f16-target` and `mulh-f16-target-53` ask it on a module of PTX 7.0
+for `sm_52` and `sm_53`, which it checks without assembling.
+
+The forms of 9.7.4.3 have one half-precision type; the instruction set sends a `mul` here
+when it names one of the four (`claims`). Floating-point `mul` (9.7.3.5) is in
+`Instructions/Mul.lean`, integer `mul` (9.7.1.3) in `Instructions/MulInt.lean`.
+
+What the half-precision instructions share is in `Instructions/Half.lean`: the types, the
+order of the modifiers, the operands, the refusals of a component as destination, the
+values element by element.
 -/
 
 @[expose] public section
@@ -80,53 +149,59 @@ structure Form where
   b   : LAtom
 deriving DecidableEq, Repr
 
-/-- The types of half-precision `mul`. -/
-def types : List DataType := [.f16, .f16x2, .bf16, .bf16x2]
-
-def typeNames : List String := ["f16", "f16x2", "bf16", "bf16x2"]
-
-/-- The types of the 16-bit format with 8 exponent bits. They have no `.ftz` and no
-`.sat`, and are from PTX 7.8. -/
-def brain (t : DataType) : Bool := t == .bf16 || t == .bf16x2
-
 /-- A `mul` is one of this file's: it names one type, and that is a half-precision one,
-whatever its other modifiers are. -/
+whatever its other modifiers are; or it names two types, one of them a half-precision one,
+and no mode of integer `mul` and no integer type, and floating-point `mul` does not claim it
+(`Mul.claims`, which takes two types of which one is its own). No `mul` of the spec has two
+types (mixed-precision `mul`, 9.7.5.4, names three), and `ptxas` rejects such a `mul` as
+`mul.bf16.f16` ("Unexpected instruction types") or takes it as `mul.pred.f16`, which the
+syntax does not have: the decoder says invalid. Before, no line claimed these, and they were
+not defined yet. -/
 def claims (i : LInstr) : Bool :=
   match Mul.typeMods i with
-  | [name] => typeNames.contains name
+  | [name] => Half.typeNames.contains name
+  | [x, y] =>
+    (Half.typeNames.contains x || Half.typeNames.contains y) && !Mul.claims i &&
+      !i.mods.any Mul.integerMod
   | _      => false
 
 /-- The operands of the form can be read and written with its type, which is one of the
 four, and `.ftz` and `.sat` go with it. -/
 def Form.typed (f : Form) : Bool :=
-  types.contains f.t && !(brain f.t && (f.ftz || f.sat)) && Sem.canWrite f.t f.dst &&
+  Half.types.contains f.t && !(Half.brain f.t && (f.ftz || f.sat)) && Sem.canWrite f.t f.dst &&
     Sem.canRead f.t f.a && Sem.canRead f.t f.b
 
-/-- Which form an instruction is, if it is one that is defined. -/
+/-- Which form an instruction is, if it is one that is defined.
+
+The modifiers are those of `{.rnd}{.ftz}{.sat}` in that order, each once (`Half.modifiers`);
+a modifier that is no rounding mode, `.ftz`, `.sat` or a type is invalid (`Mul.strayMods`:
+`.hi`, `.lo` and `.wide` are for the integer types, and the instruction has no `.cc`,
+`.satfinite` or `.approx`). The operands are registers of the types the section lists, or
+components of vector registers of those types (`Half.registersFit`). A component of a
+vector register as destination is defined without a guard, and for the `.f16` types without
+`.sat`: under a guard that does not hold the device writes the first component into the
+second, third or fourth (`docs/deviations.md`, D1), and `mul.sat.f16` and `mul.sat.f16x2`
+to a component without a guard do not clamp (D2). -/
 def parse (i : LInstr) : Except DecodeError Form :=
-  let rnds := i.mods.filterMap (Mul.roundings.lookup ·)
   let has (m : String) : Bool := i.mods.contains m
-  if Mul.flags.any fun m => (i.mods.filter (· == m)).length > 1 then
-    invalid "mul: a modifier twice"
-  else if rnds.length > 1 then invalid "mul: more than one rounding modifier"
-  else if !(Mul.strayMods i).isEmpty then
+  if !(Mul.strayMods i).isEmpty then
     invalid "mul: a modifier that does not go with a half-precision type"
-  else if rnds.any (· != .rn) then invalid "mul: .rn is the only rounding mode in half precision"
   else
+    (Half.modifiers "mul" i.mods).bind fun rounded =>
     match Mul.typeMods i, i.operands.mapM atom? with
     | [name], some [dst, a, b] =>
       match DataType.ofName? name with
       | none   => invalid "mul: not a type"
       | some t =>
-        if !types.contains t then invalid "mul: a type the instruction does not have"
-        else if brain t && (has "ftz" || has "sat") then
+        if !Half.types.contains t then invalid "mul: a type the instruction does not have"
+        else if Half.brain t && (has "ftz" || has "sat") then
           invalid "mul: .ftz and .sat do not go with .bf16 and .bf16x2"
-        else if !([dst, a, b].all isRegister && Sem.canWrite t dst && Sem.canRead t a &&
-            Sem.canRead t b) then
+        else if !Half.registersFit t dst [a, b] then
           invalid "mul: an operand does not fit the type"
-        else if !Sem.guardSafe dst then
-          unsupported "mul: a component of a vector register as destination"
-        else .ok ⟨!rnds.isEmpty, has "ftz", has "sat", t, dst, a, b⟩
+        else
+          match Half.componentRefusal "mul" i.guarded (has "sat") dst with
+          | some why => unsupported why
+          | none     => .ok ⟨rounded, has "ftz", has "sat", t, dst, a, b⟩
     | _, _ => invalid "mul: one type and three operands, each a register, are expected"
 
 def decode (i : LInstr) : Except DecodeError Form := (parse i).bind (checked Form.typed)
@@ -151,17 +226,13 @@ the result flushed, with `sat` the result clamped. A NaN stands for whichever Na
 oracle chooses. -/
 def values (f : Form) (a b : BitVec f.t.width) : List FVal :=
   match formatOf f.t with
-  | some fmt =>
-    (List.range f.t.count).map fun i =>
-      Mul.valueOf fmt .rn f.ftz f.sat (fmt.decode (f.t.lane a i)) (fmt.decode (f.t.lane b i))
+  | some fmt => Half.lanes f.t fmt (fun _ => Mul.valueOf fmt .rn f.ftz f.sat) a b
   | none => []
 
 /-- The exact products of the elements, element 0 first; with `ftz` the inputs flushed. -/
 def products (f : Form) (a b : BitVec f.t.width) : List FVal :=
   match formatOf f.t with
-  | some fmt =>
-    (List.range f.t.count).map fun i =>
-      Mul.exactOf fmt f.ftz (fmt.decode (f.t.lane a i)) (fmt.decode (f.t.lane b i))
+  | some fmt => Half.lanes f.t fmt (fun _ => Mul.exactOf fmt f.ftz) a b
   | none => []
 
 /-- What the destination holds besides its bits after the instruction: the exact products
@@ -180,12 +251,12 @@ def exec (f : Form) : Prog Eff Control :=
 /-- A form has a value for each element of its type. -/
 theorem length_values (f : Form) {fmt : FloatFormat} (hf : formatOf f.t = some fmt)
     (a b : BitVec f.t.width) : (values f a b).length = f.t.count := by
-  simp [values, hf]
+  simp only [values, hf]; exact Half.length_lanes _ _ _ _ _
 
 /-- And an exact product for each element. -/
 theorem length_products (f : Form) {fmt : FloatFormat} (hf : formatOf f.t = some fmt)
     (a b : BitVec f.t.width) : (products f a b).length = f.t.count := by
-  simp [products, hf]
+  simp only [products, hf]; exact Half.length_lanes _ _ _ _ _
 
 /-- The value of element `i`. -/
 theorem getElem?_values (f : Form) {fmt : FloatFormat} (hf : formatOf f.t = some fmt)
@@ -193,14 +264,14 @@ theorem getElem?_values (f : Form) {fmt : FloatFormat} (hf : formatOf f.t = some
     (values f a b)[i]? =
       some (Mul.valueOf fmt .rn f.ftz f.sat (fmt.decode (f.t.lane a i))
         (fmt.decode (f.t.lane b i))) := by
-  simp [values, hf, hi]
+  simp only [values, hf]; exact Half.getElem?_lanes _ _ _ _ _ hi
 
 /-- The exact product of element `i`. -/
 theorem getElem?_products (f : Form) {fmt : FloatFormat} (hf : formatOf f.t = some fmt)
     (a b : BitVec f.t.width) {i : Nat} (hi : i < f.t.count) :
     (products f a b)[i]? =
       some (Mul.exactOf fmt f.ftz (fmt.decode (f.t.lane a i)) (fmt.decode (f.t.lane b i))) := by
-  simp [products, hf, hi]
+  simp only [products, hf]; exact Half.getElem?_lanes _ _ _ _ _ hi
 
 /-- The value of an element is its exact product, rounded once; with `ftz` flushed, with
 `sat` clamped. So what an addition is fused with is what this instruction rounded. -/
