@@ -4780,6 +4780,84 @@ probe atom-address-bits                        ok  'atom.global.add.u32 %r, [%bd
 probe atom-address-float                       err 'atom.global.add.u32 %r, [%fd], %r2;'
 probe atom-address-negative-offset             ok  'atom.global.add.u32 %r, [%d+-4], %r2;'
 
+## isspacep (9.7.10.22); examples in Tests/Instructions/Isspacep.lean
+
+probe isspacep-const                           ok  'isspacep.const %p, %d;'
+probe isspacep-global                          ok  'isspacep.global %p, %d;'
+probe isspacep-local                           ok  'isspacep.local %p, %d;'
+probe isspacep-shared                          ok  'isspacep.shared %p, %d;'
+probe isspacep-shared-cta                      ok  'isspacep.shared::cta %p, %d;'
+probe isspacep-shared-cluster                  ok  'isspacep.shared::cluster %p, %d;'
+probe isspacep-param                           ok  'isspacep.param %p, %d;'
+probe isspacep-param-entry                     ok  'isspacep.param::entry %p, %d;'
+probe isspacep-bits-register                   ok  'isspacep.shared %p, %bd;'
+probe isspacep-component                       ok  'isspacep.global %p, %vd.y;'
+# a `.u32` source: "the source address operand must be of type .u32 or .u64"; zero-extended
+probe isspacep-u32-local                       ok  'isspacep.local %p, %r;'
+probe isspacep-u32-shared                      ok  'isspacep.shared %p, %r;'
+probe isspacep-u32-shared-cta                  ok  'isspacep.shared::cta %p, %r;'
+probe isspacep-u32-shared-cluster              ok  'isspacep.shared::cluster %p, %r;'
+probe isspacep-b32                             ok  'isspacep.shared %p, %br;'
+probe isspacep-s32                             ok  'isspacep.local %p, %s;'
+# DEVICE: D33. A `.u32` source with `.const`, `.global` and `.param`: the device compares
+# the 32 bits with the low 32 bits of the window of `.const` and `.param`
+probe isspacep-u32-const                       ok  'isspacep.const %p, %r;'
+# DEVICE: D33
+probe isspacep-u32-global                      ok  'isspacep.global %p, %r;'
+# DEVICE: D33
+probe isspacep-u32-param                       ok  'isspacep.param %p, %r;'
+# DEVICE: D33
+probe isspacep-u32-param-entry                 ok  'isspacep.param::entry %p, %br;'
+probe isspacep-guard                           ok  '@%p2 isspacep.global %p, %d;'
+probe isspacep-guard-negated                   ok  '@!%p2 isspacep.shared::cluster %p, %d;'
+probe isspacep-guard-self                      ok  '@%p isspacep.param %p, %d;'
+probe isspacep-u16                             err 'isspacep.global %p, %h;'
+probe isspacep-u8                              err 'isspacep.local %p, %b;'
+probe isspacep-b128                            err 'isspacep.global %p, %q;'
+probe isspacep-float-register                  err 'isspacep.global %p, %fd;'
+probe isspacep-f32-register                    err 'isspacep.shared %p, %f;'
+probe isspacep-predicate-source                err 'isspacep.global %p, %p2;'
+probe isspacep-negated-source                  err 'isspacep.global %p, !%p2;'
+probe isspacep-vector                          err 'isspacep.global %p, %vd;'
+probe isspacep-special-register                err 'isspacep.global %p, %clock64;'
+probe isspacep-variable                        err 'isspacep.global %p, g;'
+probe isspacep-shared-variable                 err 'isspacep.shared %p, s;'
+probe isspacep-param-variable                  err 'isspacep.param %p, pbuf;'
+probe isspacep-function                        err 'isspacep.global %p, inc;'
+probe isspacep-kernel                          err 'isspacep.global %p, k;'
+probe isspacep-address-operand                 err 'isspacep.global %p, [%d];'
+# STRICTER: a constant as the source; the source is "the source address operand", of
+# type `.u32` or `.u64`, a register, as for `cvta`
+probe isspacep-constant                        ok  'isspacep.global %p, 4096;'
+# STRICTER: a register with an offset is no operand of the syntax
+probe isspacep-register-offset                 ok  'isspacep.global %p, %d+4;'
+# STRICTER: a name with an offset is no operand of the syntax (a name alone is rejected)
+probe isspacep-variable-offset                 ok  'isspacep.global %p, g+4;'
+# STRICTER: the same with `.const`
+probe isspacep-const-variable-offset           ok  'isspacep.const %p, c+4;'
+probe isspacep-array-element                   err 'isspacep.shared %p, s[2];'
+probe isspacep-destination-u64                 err 'isspacep.global %d, %d;'
+probe isspacep-destination-u32                 err 'isspacep.global %r, %d;'
+probe isspacep-destination-component           err 'isspacep.global %vd.x, %d;'
+probe isspacep-destination-bucket              err 'isspacep.global %_, %d;'
+probe isspacep-destination-negated             err 'isspacep.global !%p2, %d;'
+probe isspacep-destination-pair                err 'isspacep.global %p|%p2, %d;'
+probe isspacep-three-operands                  err 'isspacep.global %p, %d, %d;'
+probe isspacep-one-operand                     err 'isspacep.global %p;'
+probe isspacep-no-space                        err 'isspacep %p, %d;'
+probe isspacep-two-spaces                      err 'isspacep.global.shared %p, %d;'
+probe isspacep-space-twice                     err 'isspacep.global.global %p, %d;'
+probe isspacep-type                            err 'isspacep.global.u64 %p, %d;'
+probe isspacep-type-first                      err 'isspacep.u64.global %p, %d;'
+probe isspacep-param-func                      err 'isspacep.param::func %p, %d;'
+probe isspacep-global-cta                      err 'isspacep.global::cta %p, %d;'
+probe isspacep-shared-cta-cluster              err 'isspacep.shared::cta::cluster %p, %d;'
+probe isspacep-generic                         err 'isspacep.generic %p, %d;'
+probe isspacep-to                              err 'isspacep.to.global %p, %d;'
+probe isspacep-ftz                             err 'isspacep.global.ftz %p, %d;'
+TARGET=sm_80 probe isspacep-shared-cluster-sm80 err 'isspacep.shared::cluster %p, %d;'
+TARGET=sm_80 probe isspacep-param-sm80         ok  'isspacep.param %p, %d;'
+
 ## cvta (9.7.10.23); examples in Tests/Instructions/Cvta.lean
 
 probe cvta-global                              ok  'cvta.global.u64 %d, %d;'

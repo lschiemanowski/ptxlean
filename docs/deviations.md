@@ -1684,6 +1684,61 @@ with the device before the form is defined.
   `shl.b32` that shifts a set bit out wrote (`model: ...: 32-bit registers that wider
   operations wrote`, which the model runs too).
 
+### D32. `isspacep.shared::cluster` of shared memory outside the cluster
+
+- **Spec.** "Sub-qualifiers `::cta` or `::cluster` ... indicate whether the address belongs
+  to the shared memory window of the executing CTA or of any CTA in the cluster
+  respectively" (5.1.7); "`isspacep.shared::cluster` will return 1 for every shared memory
+  address that is accessible to the threads in the cluster" (9.7.10.22), and otherwise 0.
+  So an address of the shared window in the slice of a CTA whose rank is not in the
+  cluster is 0, as `Windows.inCluster` (offset below `n * slice`) has it.
+- **Observed** (2026-12-10, RTX 5090, CUDA 13.2, `ptxas -O0`; `scripts/probes/isspacep.py`,
+  the kernels `device: D32 without a cluster` and `device: D32 in a cluster of two`). The
+  shared window is 4 GB, in slices of 16 MB. In a launch without a cluster (one CTA, rank
+  0) `isspacep.shared::cluster` of the first byte of the slice of rank 1 and of the last
+  byte of the shared window is 1; in a cluster of two CTAs, each CTA gets 1 for the first
+  byte of the slice of rank 2. Four cases, all four 1. `.shared` and `.shared::cta` are 1
+  only in the CTA's own slice and `.global` is 0 in the whole shared window, as the
+  section says (the `model:` kernels of the probe). The disassembly has one `QSPC.E.D` for
+  `::cluster`, against `QSPC.E.S` for `::cta`.
+- **Reading.** The device tests whether the address is in the distributed shared window,
+  whatever the size of the cluster.
+- **Not checked.** Clusters of more than two CTAs; other slices than those named.
+- **Reproduce.** `scripts/probes/isspacep.py`.
+- **Core.** Nothing in the core. `isspacep.shared::cluster` of an address of the shared
+  window that is not in the shared memory of the cluster's CTAs is not defined
+  (`unsupported`, `Isspacep.beyond`); every other address is defined.
+
+### D33. `isspacep` with a `.u32` source and `.const`, `.global` or `.param`
+
+- **Spec.** "The source address operand must be of type `.u32` or `.u64`"; "addresses are
+  zero-extended to the specified width as needed" (6.4.1). In a module with
+  `.address_size 64` a `.u32` source is the generic address of its 32 bits zero-extended.
+  `ptxas` takes it (it rejects `.u32` for `cvta` there).
+- **Observed** (2026-12-10, the same toolchain; `scripts/probes/isspacep.py`, the kernel
+  `device: D33`). Every window of this device lies above `2^32`, so a zero-extended `.u32`
+  address is in none of them. With a `.u32` register holding the low 32 bits of the
+  generic address of `c` (in the `.const` window), `isspacep.const` is 1 and
+  `isspacep.global` 0; with the low 32 bits of that of `pbuf`, `isspacep.param` and
+  `isspacep.param::entry` are 1. The section has 0, 1, 0 and 0. Four cases, all four as
+  described. The disassembly: for `.const` and `.param` the 32 bits are compared with
+  32-bit comparisons (`ISETP.GE.U32`, `ISETP.LT.U32` / `ISETP.LE.U32`) with the low 32 bits
+  of the bounds of the window, and `.global` is `QSPC.E.G` of the zero-extended address and
+  not that `.const` test. For `.local`, `.shared`, `.shared::cta` and `.shared::cluster`
+  the register is zero-extended (`MOV R5, RZ`) and tested with `QSPC`, as the section says:
+  the kernel `model: u32` of the probe, which the model runs too (seven values and a
+  `.s32` register, each false for the four spellings).
+- **Reading.** The assembler tests the windows of `.const` and `.param` on the width of the
+  source register, as if the address were cut and not zero-extended.
+- **Not checked.** A device or a driver whose windows lie below `2^32`.
+- **Reproduce.** `scripts/probes/isspacep.py`; `cuobjdump -sass` of
+  `isspacep.const %p, %r`.
+- **Core.** Nothing in the core. `isspacep.const`, `isspacep.global`, `isspacep.param` and
+  `isspacep.param::entry` with a source of 32 bits are not defined (`unsupported`, by the
+  decoder): which values differ depends on the low 32 bits of where the windows are,
+  which a program does not see. The local and shared spellings with a `.u32` source are
+  defined.
+
 ## 2. The assembler does not do what the spec says
 
 | | Spec | `ptxas` | Core | Reproduce |

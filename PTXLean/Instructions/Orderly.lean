@@ -299,6 +299,9 @@ theorem calm_cvta_inParam : ∀ l x, Calm (Cvta.inParam l x) := by
   | nil => unfold Cvta.inParam; calm
   | cons e rest ih => obtain ⟨v, n⟩ := e; unfold Cvta.inParam; calm <;> exact ih
 
+theorem calm_isspacep : ∀ f, Calm (Isspacep.exec f) := by
+  intro f; unfold Isspacep.exec Isspacep.source Cvta.place; calm
+
 theorem calm_cvta : ∀ f, Calm (Cvta.exec f) := by
   intro f; unfold Cvta.exec Cvta.source Cvta.place Cvta.refuse Cvta.admits; calm
   all_goals exact calm_cvta_inParam _ _
@@ -538,6 +541,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .bfe f => .of_calm (calm_bfe f)
   | .bfi f => .of_calm (calm_bfi f)
   | .cvt f => .of_calm (calm_cvt f)
+  | .isspacep f => .of_calm (calm_isspacep f)
   | .cvta f => .of_calm (calm_cvta f)
   | .cvtFloat f => .of_calm (calm_cvtFloat f)
   | .szext f => .of_calm (calm_szext f)

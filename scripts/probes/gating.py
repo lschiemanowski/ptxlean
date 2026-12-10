@@ -4,7 +4,7 @@ the model say the same?
 
 The feature table of the instruction library (`PTXLean/Instructions/Features.lean`) says
 when each feature is there. This assembles one-instruction kernels under 18 versions and
-9 targets, 14418 cases, and compares whether `ptxas` takes each with what was recorded on
+9 targets, 15390 cases, and compares whether `ptxas` takes each with what was recorded on
 2026-12-02 (CUDA 13.2). With `--model` it also computes the check of the model
 (`Instructions.checkModule`) for every case and compares it with what `ptxas` answers
 now: they agree on all cases but those of `KNOWN`.
@@ -34,6 +34,9 @@ What the grid shows:
   with `.bf16` and `cvt.ftz.f32.bf16` from 7.8 on `sm_90`;
 * `cvta.param` from PTX 7.7, `cvta` with `::cta` and `::cluster` from 7.8, `::cluster` from
   `sm_90`, `cvta.to.param::entry` from 8.3;
+* `isspacep.param` from PTX 7.7, `isspacep` with `::cta` and `::cluster` from 7.8,
+  `::cluster` from `sm_90`, `isspacep.param::entry` from 8.3 (`.const`, from 3.1, and the
+  instruction, from 2.0, are below the versions here);
 * the address of a kernel (`mov.u64 %d, k`), which needs PTX 3.1 and `sm_35`, is taken on
   every pair of the grid: the bound is below what the `ptxas` at hand takes.
 * a form of a later version: `set` of a packed type (`set.ge.s16x2`), "introduced in PTX ISA
@@ -227,6 +230,18 @@ CASES = [
    'ins "cvta" ["param", "u64"] [.atom (.ident "%d"), .atom (.ident "%d")]'),
   ('cvta-param-entry', 'cvta.to.param::entry.u64 %d, %d;',
    'ins "cvta" ["to", "param::entry", "u64"] [.atom (.ident "%d"), .atom (.ident "%d")]'),
+  ('isspacep-global', 'isspacep.global %p, %d;',
+   'ins "isspacep" ["global"] [.atom (.ident "%p"), .atom (.ident "%d")]'),
+  ('isspacep-const', 'isspacep.const %p, %d;',
+   'ins "isspacep" ["const"] [.atom (.ident "%p"), .atom (.ident "%d")]'),
+  ('isspacep-shared-cta', 'isspacep.shared::cta %p, %d;',
+   'ins "isspacep" ["shared::cta"] [.atom (.ident "%p"), .atom (.ident "%d")]'),
+  ('isspacep-shared-cluster', 'isspacep.shared::cluster %p, %d;',
+   'ins "isspacep" ["shared::cluster"] [.atom (.ident "%p"), .atom (.ident "%d")]'),
+  ('isspacep-param', 'isspacep.param %p, %d;',
+   'ins "isspacep" ["param"] [.atom (.ident "%p"), .atom (.ident "%d")]'),
+  ('isspacep-param-entry', 'isspacep.param::entry %p, %d;',
+   'ins "isspacep" ["param::entry"] [.atom (.ident "%p"), .atom (.ident "%d")]'),
   ('cvt-bf16-f32', 'cvt.rn.bf16.f32 %bh, %f;',
    'ins "cvt" ["rn", "bf16", "f32"] [.atom (.ident "%bh"), .atom (.ident "%f")]'),
   ('cvt-f32-bf16', 'cvt.f32.bf16 %f, %bh;',
@@ -348,6 +363,12 @@ EXPECTED = {
   'cvta-shared-cluster': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
   'cvta-param': ['000000000', '000000000', '000000000', '000000000', '000000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
   'cvta-param-entry': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'isspacep-global': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'isspacep-const': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'isspacep-shared-cta': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'isspacep-shared-cluster': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
+  'isspacep-param': ['000000000', '000000000', '000000000', '000000000', '000000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'isspacep-param-entry': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
   'cvt-bf16-f32': ['000000000', '000000000', '010000000', '010000000', '010000000', '010000000', '011000000', '011100000', '011100000', '011100000', '011100000', '011100000', '011110000', '011110101', '011111111', '011111111', '011111111', '011111111'],
   'cvt-f32-bf16': ['000000000', '000000000', '000000000', '010000000', '010000000', '010000000', '011000000', '011100000', '011100000', '011100000', '011100000', '011100000', '011110000', '011110101', '011111111', '011111111', '011111111', '011111111'],
   'cvt-ftz-f32-bf16': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
