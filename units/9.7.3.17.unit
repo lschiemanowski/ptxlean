@@ -1,0 +1,28 @@
+# `rsqrt.approx.ftz.f64` (9.7.3.17), of the group "Floating point" (9.7.3). It uses what the
+# group shares (PTXLean/Instructions/Floats.lean, through RcpApproxFtzF64.lean) and changes
+# nothing there. The fields of the upper word (`sign`, `expField`, `manHigh`, `lowWord`) and the
+# canonical NaN and the infinities of a sign are those of 9.7.3.14 (RcpApproxFtzF64.lean), used
+# unchanged; that file is named under `shares` for that reason, and this unit does not change it.
+# The decoder of `rsqrt` (9.7.3.16) refused this spelling as "not defined yet"; the line of this
+# section stands before it in the table of the decoder and claims exactly
+# `rsqrt.approx.ftz.f64`, so that the verdicts of `rsqrt` on every other spelling stay as they
+# were. Rsqrt.lean is not changed.
+# scripts/probes/rsqrt-approx-ftz-f64-exhaustive.c runs every one of the 2^32 upper words; it is
+# run by hand (minutes, and a program of C), not by the gate.
+definition = PTXLean/Instructions/RsqrtApproxFtzF64.lean
+definition = scripts/probes/rsqrt-approx-ftz-f64-exhaustive.c
+shares     = PTXLean/Instructions/RcpApproxFtzF64.lean
+tests      = Tests/Instructions/RsqrtApproxFtzF64.lean Tests/Instructions/RsqrtApproxFtzF64Vectors.lean
+probes     = scripts/probes/rsqrt-approx-ftz-f64.py
+vectors    = scripts/probes/rsqrt-approx-ftz-f64-vectors.py
+# Two examples of Tests/Instructions/Rsqrt.lean said that `rsqrt.approx.ftz.f64` is not defined
+# yet (`rsqrt-approx-ftz-f64`, `-component`); it is now accepted.
+corrects   = Tests/Instructions/Rsqrt.lean
+# The instruction, and then each kind of form the header of RsqrtApproxFtzF64.lean says the
+# random programs have: a guard; a constant as the source (`0d`); registers of `.b64`.
+fuzz = ^\s*(@!?\S+ )?rsqrt\.approx\.ftz\.f64 %
+fuzz = ^\s*@!?\S+ rsqrt\.approx\.ftz\.f64 %
+fuzz = ^\s*(@!?\S+ )?rsqrt\.approx\.ftz\.f64 %\S+, 0d
+fuzz = ^\s*(@!?\S+ )?rsqrt\.approx\.ftz\.f64 .*%b64
+focus      = rsqrtApproxF64
+device     = yes

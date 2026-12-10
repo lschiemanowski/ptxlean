@@ -153,6 +153,12 @@ theorem calm_rsqrt_result (f : Rsqrt.Form) (a : BitVec f.t.width) : Calm (Rsqrt.
 
 macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_rsqrt_result _ _)
 
+theorem calm_rsqrtApproxF64_result (f : RsqrtApproxFtzF64.Form) (a : BitVec DataType.f64.width) :
+    Calm (RsqrtApproxFtzF64.result f a) := by
+  unfold RsqrtApproxFtzF64.result; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_rsqrtApproxF64_result _ _)
+
 theorem calm_sin_result (f : Sin.Form) (a : BitVec f.t.width) : Calm (Sin.result f a) := by
   unfold Sin.result; calm
 
@@ -417,6 +423,9 @@ theorem calm_testp : ∀ f, Calm (Testp.exec f) := by
 theorem calm_rsqrt : ∀ f, Calm (Rsqrt.exec f) := by
   intro f; unfold Rsqrt.exec; calm
 
+theorem calm_rsqrtApproxF64 : ∀ f, Calm (RsqrtApproxFtzF64.exec f) := by
+  intro f; unfold RsqrtApproxFtzF64.exec; calm
+
 theorem calm_sin : ∀ f, Calm (Sin.exec f) := by
   intro f; unfold Sin.exec; calm
 
@@ -590,6 +599,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .sqrt f => .of_calm (calm_sqrt f)
   | .testp f => .of_calm (calm_testp f)
   | .rsqrt f => .of_calm (calm_rsqrt f)
+  | .rsqrtApproxF64 f => .of_calm (calm_rsqrtApproxF64 f)
   | .sin f => .of_calm (calm_sin f)
   | .cos f => .of_calm (calm_cos f)
   | .lg2 f => .of_calm (calm_lg2 f)

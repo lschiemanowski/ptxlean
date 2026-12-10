@@ -148,6 +148,8 @@ import Tests.Instructions.SqrtVectors
 import Tests.Instructions.Testp
 import Tests.Instructions.TestpVectors
 import Tests.Instructions.RsqrtVectors
+import Tests.Instructions.RsqrtApproxFtzF64
+import Tests.Instructions.RsqrtApproxFtzF64Vectors
 import Tests.Instructions.Sin
 import Tests.Instructions.SinEnclosure
 import Tests.Instructions.SinVectors
