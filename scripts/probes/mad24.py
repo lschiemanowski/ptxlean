@@ -38,8 +38,8 @@ The cases, for each of the five forms (`.hi` and `.lo` by `.u32` and `.s32`, and
 * every pair of the sixteen 24-bit values of `edges(t)` as `a` and `b` (as for `mul24`),
   with `c` going round the sixteen values of `CEDGES`; for `.hi.sat.s32` every pair with
   every one of them as `c`;
-* the edges of the sum (`targets`): the pairs of edges whose part of the product (as a
-  number of the type) is the largest and the smallest, each with `c` at both ends of the
+* the edges of the sum (`targets`): the pairs of 24-bit values whose part of the product (as
+  a number of the type) is the largest and the smallest of all pairs (`EXTREMA`), each with `c` at both ends of the
   range of the type and with the `c` that puts the sum at either bound of the range of the
   type and one past it, on both sides;
 * each of eight values that are not 24-bit values of the type (`wides(t)`) with each of the
@@ -253,17 +253,30 @@ def number(t, v):
     return signed(v) if t == "s32" else v & M32
 
 
+# The pairs of 24-bit values whose part of the product is the largest and the smallest of
+# all 2^48 pairs, as a number of the type, found by a search over every `a` and the `b` that
+# gives a wanted low part (`a` times the inverse of its odd part modulo 2^32): for `.hi` the
+# products at the ends, for `.lo.u32` `257 * 16711935 = 2^32 - 1`, for `.lo.s32`
+# `1961 * -5475481`, whose low 32 bits are `0x7fffffff`, and `256 * -2^23 = -2^31`. The
+# extreme parts are checked when the cases are made (`targets`).
+EXTREMA = {
+    ("hi", "u32"): (((0xFFFFFF, 0xFFFFFF), 0xFFFFFE00), ((0, 0), 0)),
+    ("hi", "s32"): (((-2**23, -2**23), 2**30), ((2**23 - 1, -2**23), -2**30 + 2**7)),
+    ("lo", "u32"): (((257, 16711935), M32), ((0, 0), 0)),
+    ("lo", "s32"): (((1961, -5475481), 2**31 - 1), ((256, -2**23), -2**31)),
+}
+
+
 def targets(mode, t, sat):
-    """The edges of the sum: `(a, b, c)` with `a` and `b` the pair of edges whose part is the
-    largest and the smallest as a number of the type, and `c` each end of the range of the
-    type, and the `c` that puts the sum at either bound of the range and one past it."""
-    E = edges(t)
-    pairs = [(x, y) for x in E for y in E]
+    """The edges of the sum: `(a, b, c)` with `a` and `b` the pair whose part is the largest
+    and the smallest of the form as a number of the type (`EXTREMA`), and `c` each end of the
+    range of the type, and the `c` that puts the sum at either bound of the range and one past
+    it."""
     lo, hi = (-2**31, 2**31 - 1) if t == "s32" else (0, M32)
     out = []
-    for pick in (max, min):
-        x, y = pick(pairs, key=lambda q: number(t, part(mode, t, *q)))
-        p = number(t, part(mode, t, x, y))
+    for (x, y), p in EXTREMA[(mode, t)]:
+        x, y = x & M32, y & M32
+        assert number(t, part(mode, t, x, y)) == p
         for z in (lo, hi, hi - p, hi - p + 1, lo - p, lo - p - 1):
             out.append((x, y, z & M32))
     return list(dict.fromkeys(out))
@@ -379,6 +392,8 @@ for u, k1, k2 in ((0x1000, 0x7FF, -1), (0x800, -0x1000, 0)):
         CHAINS.append(case("hi", "s32", True, c(a), c(b), x))
 CASES += CHAINS
 
+# The witness of the review: the smallest part of `.lo.s32`, `-2^31`, with `c` = -1.
+CASES += [case("lo", "s32", False, c(-2**23), c(256), c(-1)), case("lo", "s32", False, r(-2**23), r(256), r(-1))]
 # The example of the section: `mad24.lo.s32 d,a,b,c;`.
 CASES += [case("lo", "s32", False, r(0xFF800001), r(0x7FFFFF), r(0x12345678))]
 
@@ -462,6 +477,16 @@ DEVIATES = {
     'mad24.hi.sat.s32 const 1 by const 1 plus 0x56cf569e from mad24.hi.s32 -8388608, 8388607, 0x96cf561e': (0x80000000, "D10", O3),
     'mad24.hi.sat.s32 const -1 by const 1 plus 0x56cf569e from mad24.hi.s32 -8388608, 8388607, 0x96cf561e': (0x80000000, "D10", O3),
 }
+
+
+def folded(k):
+    """What D10 reads the optimizer as doing, for a `mad24.hi.sat.s32` whose `c` an `add` or a
+    `mad24.hi.s32` with constants wrote from `u`: the constants added first, cut to 32 bits
+    (`K + t<47..16>`, or the two high parts), and then one limited sum with `u`."""
+    _, _, kind, u, k1, k2 = k["c"]
+    p = part("hi", "s32", bits(k["a"]), bits(k["b"]))
+    kc = k1 + p if kind == "add" else part("hi", "s32", k1, k2) + p
+    return satsum(kc & M32, u)
 
 
 def kernel(cases):
@@ -608,8 +633,13 @@ def main():
         elif dev and opt in dev[2]:
             used.add(n)
             got, entry, _ = dev
-            if d == got and d != want and kept:
-                print(f"ok    {n}   (the device gives {d:#x}, the section {want:#x}: {entry})")
+            # D10: the recorded value is also what the reading of D10 gives (`folded`).
+            if entry == "D10" and folded(k) != got:
+                print(f"FAIL  {n}: recorded {got:#x}, and the reading of D10 gives {folded(k):#x}")
+                fail = 1
+            elif d == got and d != want and kept:
+                print(f"ok    {n}   (the device gives {d:#x}, the section {want:#x}: {entry}" +
+                      (", as the constants added first and one limited sum give" if entry == "D10" else "") + ")")
             else:
                 print(f"FAIL  {n}: the device gives {d:#x}, recorded was {got:#x}, the section gives {want:#x}" +
                       ("" if kept else f"; the other component is {other:#x}"))

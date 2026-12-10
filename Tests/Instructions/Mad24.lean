@@ -337,6 +337,13 @@ example : (value .lo false s32 0xff800000 0x7fffff 5,
     MadInt.value ⟨.hi, false, s32, .bucket, .bucket, .bucket, .bucket⟩ (0x7fffff : BitVec 32) 0x7fffff 5)
     = (0x800005, 0x800005, 0x3fffff05, 0x4004) := by decide +kernel
 
+-- Review, finding 1: the true extremes of the part of `.lo`, which the sixteen edges miss.
+-- `256 * -2^23 = -2^31`, so `mad24.lo.s32 d, -8388608, 256, -1` is `0x7fffffff`;
+-- `1961 * -5475481` has the low 32 bits `0x7fffffff`, and `257 * 16711935 = 2^32 - 1`.
+example : (value .lo false s32 0xff800000 256 0xffffffff, value .lo false s32 1961 0xffac7367 0,
+    value .lo false u32 257 16711935 0) = (0x7fffffff, 0x7fffffff, 0xffffffff) := by
+  decide +kernel
+
 /-! ### Availability
 
 "Introduced in PTX ISA version 1.0", "supported on all target architectures": a form names

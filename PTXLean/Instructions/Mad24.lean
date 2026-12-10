@@ -71,8 +71,10 @@ probe (0, 1, 2, 3, 2^12 - 1, 2^12, 2^12 + 1, 2^23 - 1, 2^23, 2^23 + 1, 2^24 - 1,
 `a` and `b`, with `c` going round sixteen 32-bit values (0, 1, 2, 3, `0x7fffffff`,
 `0x80000000`, `0x80000001`, `0x7ffffffe`, `0xffffffff`, `0xfffffffe`, `0x3fffffff`,
 `0x40000000`, `0xbfffff80`, `0xbfffff7f`, `0x12345678`, `0xdeadbeef`), and for
-`mad24.hi.sat.s32` with every one of the sixteen as `c`; the edges of the sum: the pairs
-whose part is the largest and the smallest as a number of the type, with `c` at both ends of
+`mad24.hi.sat.s32` with every one of the sixteen as `c`; the edges of the sum: the pairs of
+24-bit values whose part is the largest and the smallest of all pairs, as a number of the
+type (`EXTREMA` in the probe: for `.lo.u32` `257 * 16711935`, whose part is `2^32 - 1`, for
+`.lo.s32` `1961 * -5475481` and `256 * -2^23`, whose parts are `2^31 - 1` and `-2^31`), with `c` at both ends of
 the range of the type and the `c` that puts the sum at either bound of the range and one
 past it, from registers and with constants in every combination of the three positions;
 eight values that are not 24-bit values of the type with each of the sixteen as `a` and as
@@ -89,7 +91,7 @@ none); the destination as each source; one register as `a` and `b`; a source wri
 before the instruction by an `add` with a constant, by a `mad24.hi.s32` or a
 `mad24.lo.s32` with constants, or by a `mad24.hi.sat.s32` (394 cases, 266 of them with
 `.sat`, as D10 found an `add` with a constant folded into an `add.sat`); and the example of
-the section. That is 8,508 cases (the probe prints the counts): 6,525 checked, the 6,523
+the section. That is 8,512 cases (the probe prints the counts): 6,529 checked, the 6,527
 with 24-bit `a` and `b` and 2 with a constant beyond 24 bits under a guard that does not
 hold, which keep the destination; the device gives the section's result for every one of
 them but the five of D1 and the twenty-four of D2. 1,983 are executed with `a` or `b` beyond
@@ -117,7 +119,7 @@ has: it adds the constants first and limits one sum. So `add.u32 x, u, 214748364
 `Tests/Instructions/Mad24Vectors.lean`, of the cases in which the instruction is executed and
 whose form the model defines (not under a guard that does not hold, not D1, no component as
 destination of `.sat`): for those with 24-bit `a` and `b` the three sources and the device's
-result, which the model's result is checked against (6,087 triples); for those with `a` or
+result, which the model's result is checked against (6,091 triples); for those with `a` or
 `b` beyond 24 bits `a` and `b` only, without the device's result, and the check that the
 model refuses them (998 pairs). What the device gives beyond 24 bits, and everything of
 `-O3`, only the probe has, printed when it runs. `Tests/Instructions/Mad24.lean` has
