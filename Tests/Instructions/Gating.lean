@@ -67,7 +67,7 @@ example : ([Szext.feature, Shf.feature, Vote.feature, Vote.removedFeature, Vote.
       AddFloat.pairFeature, SubFloat.directedFeature, SubFloat.pairFeature, Fma.pairFeature,
       MadFloat.roundedFeature,
       MinMaxFloat.nanFeature .min, MinMaxFloat.xorsignFeature .min, MinMaxFloat.threeFeature .min,
-      MinMaxFloat.nanFeature .max, MinMaxFloat.xorsignFeature .max, MinMaxFloat.threeFeature .max, Tanh.feature,
+      MinMaxFloat.nanFeature .max, MinMaxFloat.xorsignFeature .max, MinMaxFloat.threeFeature .max, Tanh.feature, Dp4a.feature,
       Mul.directedFeature, Mul.pairFeature, Rcp.roundedFeature, Rcp.directedFeature, Sqrt.roundedFeature,
       Sqrt.directedFeature, halfFeature, Cvt.bf16FromF32Feature, Cvt.f32FromBf16Feature,
       Cvt.bf16Feature, Cvt.ftzBf16Feature,

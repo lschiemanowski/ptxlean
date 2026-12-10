@@ -1,0 +1,27 @@
+# `dp4a` (9.7.1.24), of the group "Integer arithmetic" (9.7.1). It writes for itself and for
+# `dp2a` (9.7.1.25) what the two dot products share: the types, the type of `c`, the lanes of
+# a source extended by its type, the accumulation, and the rule for the operands
+# (PTXLean/Instructions/DotProduct.lean).
+definition = PTXLean/Instructions/Dp4a.lean
+shares     = PTXLean/Instructions/DotProduct.lean
+tests      = Tests/Instructions/Dp4a.lean Tests/Instructions/Dp4aVectors.lean
+probes     = scripts/probes/dp4a.py
+vectors    = scripts/probes/dp4a-vectors.py
+# The instruction, and then each kind of form the header of Dp4a.lean says the random
+# programs have: each of the four forms, a guard, a component of the vector register as
+# destination and as a source, a constant as a source, registers of the signed and of the
+# bit-size type, and `c` the destination.
+fuzz = ^\s*(@!?\S+ )?dp4a\.[us]32\.[us]32 %
+fuzz = ^\s*(@!?\S+ )?dp4a\.u32\.u32 %
+fuzz = ^\s*(@!?\S+ )?dp4a\.u32\.s32 %
+fuzz = ^\s*(@!?\S+ )?dp4a\.s32\.u32 %
+fuzz = ^\s*(@!?\S+ )?dp4a\.s32\.s32 %
+fuzz = ^\s*@!?\S+ dp4a\.
+fuzz = ^\s*dp4a\.\S+ %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?dp4a\.\S+ %\S+, (\S+, )*%v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?dp4a\.\S+ %\S+, (\S+, )*[-0-9(]
+fuzz = ^\s*(@!?\S+ )?dp4a\.\S+ .*%s32
+fuzz = ^\s*(@!?\S+ )?dp4a\.\S+ .*%b32
+fuzz = ^\s*(@!?\S+ )?dp4a\.\S+ (%\S+), \S+, \S+, \1;
+focus      = dp4a
+device     = yes

@@ -10503,6 +10503,69 @@ probe bfi-start-float-component              err 'bfi.b32 %r, %r, %r, %vf.x, %r;
 probe bfi-a-vector-component-float           ok  'bfi.b32 %r, %vf.y, %r, %r, %r;'
 probe bfi-half-component-source              err 'bfi.b32 %r, %vh.x, %r, %r, %r;'
 
+## dp4a (9.7.1.24); examples in Tests/Instructions/Dp4a.lean
+
+probe dp4a-u32-u32                           ok  'dp4a.u32.u32 %r, %r, %r2, %r;'
+probe dp4a-u32-s32                           ok  'dp4a.u32.s32 %s, %r, %s, %s;'
+probe dp4a-s32-u32                           ok  'dp4a.s32.u32 %s, %s, %r, %s;'
+probe dp4a-s32-s32                           ok  'dp4a.s32.s32 %s, %s, %s, %s;'
+probe dp4a-one-type                          err 'dp4a.u32 %r, %r, %r2, %r;'
+probe dp4a-no-type                           err 'dp4a %r, %r, %r2, %r;'
+probe dp4a-three-types                       err 'dp4a.u32.u32.u32 %r, %r, %r2, %r;'
+probe dp4a-b32                               err 'dp4a.b32.b32 %br, %br, %br, %br;'
+probe dp4a-b32-second                        err 'dp4a.u32.b32 %r, %r, %br, %r;'
+probe dp4a-u16                               err 'dp4a.u16.u16 %r, %r, %r2, %r;'
+probe dp4a-u8                                err 'dp4a.u8.u8 %r, %r, %r2, %r;'
+probe dp4a-s64                               err 'dp4a.s64.s64 %d, %d, %d, %d;'
+probe dp4a-f32                               err 'dp4a.f32.f32 %f, %f, %f, %f;'
+probe dp4a-sat                               err 'dp4a.u32.u32.sat %r, %r, %r2, %r;'
+probe dp4a-sat-first                         err 'dp4a.sat.s32.s32 %s, %s, %s, %s;'
+probe dp4a-lo                                err 'dp4a.lo.u32.u32 %r, %r, %r2, %r;'
+# Operands: registers of 32 bits of an integer or bit-size type (5.2.1), components of
+# vector registers of such a type, and integer constants, in every place, whatever the types
+probe dp4a-bits-registers                    ok  'dp4a.u32.u32 %br, %br, %br, %br;'
+probe dp4a-signed-registers                  ok  'dp4a.u32.u32 %s, %s, %s, %s;'
+probe dp4a-unsigned-registers                ok  'dp4a.s32.s32 %r, %r, %r, %r;'
+probe dp4a-mixed-registers                   ok  'dp4a.u32.s32 %r, %br, %s, %r;'
+probe dp4a-wide-destination                  err 'dp4a.u32.u32 %d, %r, %r2, %r;'
+probe dp4a-wide-a                            err 'dp4a.u32.u32 %r, %d, %r2, %r;'
+probe dp4a-wide-c                            err 'dp4a.s32.s32 %s, %s, %s, %bd;'
+probe dp4a-narrow-source                     err 'dp4a.u32.u32 %r, %h, %r2, %r;'
+probe dp4a-narrow-signed                     err 'dp4a.s32.s32 %s, %s, %sh, %s;'
+probe dp4a-float-register                    err 'dp4a.u32.u32 %r, %r, %f, %r;'
+probe dp4a-float-destination                 err 'dp4a.u32.u32 %f, %r, %r2, %r;'
+probe dp4a-float-c                           err 'dp4a.u32.u32 %r, %r, %r2, %f;'
+probe dp4a-predicate-source                  err 'dp4a.u32.u32 %r, %p, %r2, %r;'
+probe dp4a-half-pair-register                ok  'dp4a.u32.u32 %r, %hx, %r2, %r;'   # STRICTER
+probe dp4a-constants                         ok  'dp4a.u32.u32 %r, 1, 2, 3;'
+probe dp4a-negative-constants                ok  'dp4a.s32.s32 %s, -1, -128, -5;'
+probe dp4a-negative-c-u32                    ok  'dp4a.u32.u32 %r, %r, %r2, -1;'
+probe dp4a-constant-beyond-32                ok  'dp4a.u32.s32 %r, 8589934591, %r2, %r;'
+probe dp4a-warp-size                         ok  'dp4a.u32.u32 %r, %r, %r2, WARP_SZ;'
+probe dp4a-float-constant                    err 'dp4a.u32.u32 %r, 1.5, %r2, %r;'
+probe dp4a-single-constant                   err 'dp4a.u32.u32 %r, %r, %r2, 0f3F800000;'
+probe dp4a-component-operands                ok  'dp4a.u32.u32 %v.x, %v.y, %v.z, %v.w;'
+probe dp4a-component-v2                      ok  'dp4a.s32.u32 %w.x, %w.y, %r, %vb.x;'
+probe dp4a-component-wide                    err 'dp4a.u32.u32 %vd.x, %r, %r2, %r;'
+probe dp4a-bucket                            err 'dp4a.u32.u32 _, %r, %r2, %r;'
+probe dp4a-special-register                  err 'dp4a.u32.u32 %r, %r, %r2, %laneid;'
+probe dp4a-not-predicate                     err 'dp4a.u32.u32 %r, !%p, %r2, %r;'
+probe dp4a-three-operands                    err 'dp4a.u32.u32 %r, %r, %r2;'
+probe dp4a-five-operands                     err 'dp4a.u32.u32 %r, %r, %r2, %r, %r;'
+probe dp4a-vector-register                   err 'dp4a.u32.u32 %r, %w, %r2, %r;'
+probe dp4a-address-operand                   err 'dp4a.u32.u32 %r, [%r], %r2, %r;'
+probe dp4a-variable                          err 'dp4a.u32.u32 %r, %r, %r2, g;'
+probe dp4a-variable-offset                   ok  'dp4a.u32.u32 %r, %r, %r2, g+4;'   # STRICTER
+probe dp4a-function                          ok  'dp4a.u32.u32 %r, %r, inc, %r;'   # STRICTER
+probe dp4a-kernel                            ok  'dp4a.u32.u32 %r, k, %r2, %r;'   # STRICTER
+# Guards, and writes to a component of a vector register
+probe dp4a-guard                             ok  '@%p dp4a.u32.u32 %r, %r, 3, %r;'
+probe dp4a-guard-negated                     ok  '@!%p dp4a.s32.s32 %s, %s, %s, %s;'
+probe dp4a-guard-component-source            ok  '@%p dp4a.u32.s32 %r, %v.y, %r, %vb.x;'
+probe dp4a-guard-component                   ok  '@%p dp4a.u32.u32 %w.y, %r, %r2, %r;'   # DEVICE: D1
+probe dp4a-guard-first-component             ok  '@!%p dp4a.s32.u32 %w.x, %s, %r, %s;'   # DEVICE: D1
+probe dp4a-guard-not-ptx                     err '@%p dp4a.u32.u32 %w.y, %f, %r2, %r;'
+
 ## selp (9.7.7.3); examples in Tests/Instructions/Selp.lean
 
 probe selp-b16                                 ok  'selp.b16 %bh, %bh, %bh, %p;'
