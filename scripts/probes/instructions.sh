@@ -4856,6 +4856,29 @@ probe addc-two-operands                  err 'addc.u32 %r, %r;'
 probe addc-four-operands                 err 'addc.u32 %r, %r, %r, %r;'
 probe addc-rounding                      err 'addc.rn.u32 %r, %r, %r;'
 probe addc-pred                          err 'addc.u32 %r, %p, %r;'
+# addc (9.7.2.2), more; examples in Tests/Instructions/AddcForms.lean
+probe addc-s64                         ok  'addc.s64 %d, %d, %d;'
+probe addc-cc-s32                      ok  'addc.cc.s32 %s, %s, %s;'
+probe addc-cc-u64                      ok  'addc.cc.u64 %d, %d, %bd;'
+probe addc-cc-u64-constant             ok  'addc.cc.u64 %d, %d, 0xffffffffffffffff;'
+probe addc-s64-negative                ok  'addc.s64 %d, %d, -1;'
+probe addc-cc-component                ok  'addc.cc.u32 %w.y, %r, %w.x;'
+probe addc-cc-bucket                   err 'addc.cc.u32 _, %r, %r;'
+probe addc-cc-u16                      err 'addc.cc.u16 %h, %h, %h;'
+probe addc-cc-float                    err 'addc.cc.f32 %f, %f, %f;'
+probe addc-cc-narrow-register          err 'addc.cc.s64 %d, %d, %r;'
+probe addc-variable                    err 'addc.u32 %r, %r, g;'
+# PART: a guarded write to a component of a vector register (`docs/deviations.md`)
+probe addc-cc-guard-component          ok  '@%p addc.cc.u32 %v.y, %r, %r;'
+# STRICTER: the syntax of 9.7.2.2 is `addc{.cc}.type`
+probe addc-cc-after-type-u64           ok  'addc.u64.cc %d, %d, %d;'
+# STRICTER: the syntax of 9.7.2.2 has no `.sat`, and its notes say "No saturation"
+probe addc-sat-after-type              ok  'addc.s32.sat %s, %s, %s;'
+# STRICTER: the spec has a function name in call and in mov only (6.4.4), and an address
+# as an operand of the memory instructions and of mov (6.4.1)
+probe addc-variable-offset             ok  'addc.u32 %r, %r, g+4;'
+probe addc-function                    ok  'addc.u32 %r, %r, inc;'
+probe addc-kernel                      ok  'addc.cc.u32 %r, k, %r;'
 
 
 ## sub, integer (9.7.1.2); examples in Tests/Instructions/Sub.lean

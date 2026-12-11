@@ -240,6 +240,16 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     the other components keep their values, `v.x` among them. With the guard true the result
     is written to `v.c` and the other components keep their values. A scalar destination
     keeps its value where the guard is false, also where it is `a`, `b` or `c`.
+  - `addc` (2026-12-11, with `ptxas -O0` and with the optimizer on): `@q addc.t v.y, a, b`
+    with `q` false leaves the value of `v.x` in `v.y`, for each of the four types (`.u32`,
+    `.s32`, `.u64`, `.s64`), with the flag 0 and 1 before, with `v.y` each of `.y` of a
+    `.v2 .s32` register and `.y`, `.z`, `.w` of a `.v4 .u32` register (32 bits), and `.y`
+    of a `.v2 .u64` and of a `.v2 .s64` register (64 bits); the flag and the other
+    components keep their values, `v.x` among them. `addc.cc` and `add.cc` (9.7.2.1) do
+    what the spec says in the same cases: the component keeps its value. With the guard
+    true the sum is written to the component and the other components keep their values. A
+    scalar destination keeps its value where the guard is false, also where it is `a` or
+    `b`.
   - floating-point `add` (2026-12-08, with `ptxas -O0` and with the optimizer on):
     `@q add.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for `add.rn.f32`,
     `add.rz.ftz.f32`, `add.sat.f32` and `add.rp.ftz.sat.f32` with a `.v2 .f32` register, and
@@ -608,7 +618,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     registers of the type of the destination (`.v2` only for 64 bits). Each component starts
     with a value of its own. With the guard true the result is written, with the others
     kept, and with the guard false `v.x` keeps its value.
-- **Not checked.** Other instructions than `mov`, `add` (integer and floating point), `fma`, `sub`, `mul` (integer and floating point), `mad` (integer and floating point), `div` (integer and floating point), `rem`, `abs`, `neg`, `min` and `max` (integer and floating point), half-precision `min` and `max`, `copysign`, `popc`, `clz`, `bfind`, `brev`, `fns`, `bfe`, `bfi`, `szext`, `bmsk`, `selp`, `slct`, `and`, `or`, `xor`, `not`, `cnot`,
+- **Not checked.** Other instructions than `mov`, `add` (integer and floating point), `fma`, `sub`, `mul` (integer and floating point), `mad` (integer and floating point), `div` (integer and floating point), `rem`, `abs`, `neg`, `min` and `max` (integer and floating point), half-precision `min` and `max`, `copysign`, `addc`, `popc`, `clz`, `bfind`, `brev`, `fns`, `bfe`, `bfi`, `szext`, `bmsk`, `selp`, `slct`, `and`, `or`, `xor`, `not`, `cnot`,
   `lop3`, `shf`, `shl`, `shr`, `cvta` and `cvt`;
   whether the assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
@@ -637,7 +647,10 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   `.z` and `.w of .v4 .u32`, each `under a false guard`, for each form) and the cases
   `to .x of ... under a false guard`. For `dp2a`: `scripts/probes/dp2a.py`, the 32 cases of
   `DEVIATES` (the same four, for each of the eight forms) and the cases `to .x of ... under a
-  false guard`. For `selp`: `scripts/probes/selp.py`, the cases of the same
+  false guard`. For `addc`: `scripts/probes/addc.py`, the 24 cases of `DEVIATES` (`addc`
+  without `.cc`, the components after the first, each `under a false guard`, with the flag
+  0 and 1 before) and the cases `to .x of ... under a false guard`. For `selp`:
+  `scripts/probes/selp.py`, the cases of the same
   two names. For `slct`: `scripts/probes/slct.py`, the cases `to a component under @q` and
   `to the first component under @q`. For `and`: `scripts/probes/and.py`, the
   cases of the same two names. For `or`: `scripts/probes/or.py`, the cases of the same two

@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov` (also of the address of a variable), integer, floating-point, half-precision and
-mixed-precision `add`, `add.cc` (with `addc`, which reads its carry), integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `prmt`, `ld`, `st`, `cvta`, `isspacep`, `setp` (also half-precision), `selp`, `slct`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
+mixed-precision `add`, `add.cc` (with `addc`, which reads its carry), `addc` (with `add.cc`, which sets the carry it reads), integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `prmt`, `ld`, `st`, `cvta`, `isspacep`, `setp` (also half-precision), `selp`, `slct`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
 `abs`, floating-point `neg`, floating-point `min` and `max`,
 and floating-point and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
@@ -586,6 +586,47 @@ def genAddCc (pool : Pool) : Gen (List Stmt) := do
     else pure []
   return [ins "add" ["cc", typeName t] [dst.atom, a, b] guard] ++ between ++
     [ins "addc" ["u32"] [cy.atom, .imm (.int 0), .imm (.int 0)] guard]
+
+/-- `addc` (9.7.2.2): the four types, with `.cc` and without. The flag `addc` reads is set
+just before it by an `add.cc.u32` (9.7.2.1) into the register `cy`, of two 32-bit sources:
+one time in three all ones and a source, which carries unless the source is 0, else two
+sources, each a register of 32 bits or one time in three a constant. One time in three an
+integer `add`, `sub`, `mul` or `mad` comes between the two: "No other instructions access
+the condition code". The destination and the sources of `addc` are those of `add.cc`
+(`genAddCc`): registers of any integer or bit-size type of the width of the type,
+components of the vector register among them (with the 32-bit types), one time in three a
+constant, one time in six `b` is `a`. The flag after it, which `addc.cc` writes and `addc`
+keeps, is not compared at the end, so it is put into `cy` at once by `addc.u32 cy, 0, 0`.
+The three are under the same guard; nothing else comes between, no label and no branch,
+and the instruction between writes no predicate: the `addc` reads the flag of this
+`add.cc`, and the last `addc` the flag of the two before it, or none is executed. -/
+def genAddc (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick Instructions.Addc.types
+  let cc ← chance 1 2
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let operand : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> genInt
+  let dst ← pick fits
+  let a ← operand
+  let b ← if ← chance 1 6 then pure a else operand
+  let guard ← genGuard pool dst
+  let holders := pool.places.filter fun p => u32.accepts p.type && !isComponent p
+  let cy ← pick holders
+  let fits32 := pool.places.filter fun p => u32.accepts p.type
+  let operand32 : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick fits32 else .imm <$> genInt
+  let x ← if ← chance 1 3 then pure (.imm (.int 0xffffffff)) else operand32
+  let y ← operand32
+  let between : List Stmt ← if ← chance 1 3 then
+      (match ← rand 4 with
+       | 0 => do return [← genAdd pool]
+       | 1 => do return [← genSub pool]
+       | 2 => do return [← genMulInt pool]
+       | _ => do return [← genMadInt pool])
+    else pure []
+  return [ins "add" ["cc", "u32"] [cy.atom, x, y] guard] ++ between ++
+    [ins "addc" ((if cc then ["cc"] else []) ++ [typeName t]) [dst.atom, a, b] guard,
+     ins "addc" ["u32"] [cy.atom, .imm (.int 0), .imm (.int 0)] guard]
 
 /-- The low bits of a constant an instruction of type `t` reads, as the core reads it. -/
 def constBits (t : DataType) (e : ConstExpr) : Option Nat :=
@@ -3187,6 +3228,7 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("dp4a", 2, one genDp4a),
     ("dp2a", 2, one genDp2a),
     ("addCc", 2, genAddCc),
+    ("addc", 2, genAddc),
     ("setpHalf", 2, one genSetpHalf) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
