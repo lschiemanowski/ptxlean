@@ -413,7 +413,7 @@ Needs registers only. Forms outside in all of them: an operand with a byte selec
 |---|---|---|---|---|
 | 9.7.21.1 | `brkpt` | | outside | a debugger |
 | 9.7.21.2 | `nanosleep` | | open | no effect |
-| 9.7.21.3 | `pmevent` | | open | no effect |
+| 9.7.21.3 | `pmevent` | `Pmevent.lean` | done | Every form is defined: `pmevent a` with an event from 0 to 15 and `pmevent.mask a` with a mask of 16 bits, 0 among them, `a` an integer constant (a constant expression is folded); the program does nothing to the state of the model, whose state has no performance counters, and goes on. Not PTX: an event outside 0..15, a mask of more than 16 bits or negative, any operand but an integer constant, a type or another modifier; `ptxas` agrees on each. Against the device: random programs for both forms at the edges of their ranges and under guards; `scripts/probes/pmevent.py` runs each form at the edges between instructions whose results are stored and read back, with no guard, a guard and its complement, and the words are those without the instruction; each `pmevent` is one `PMTRIG` in the machine code. Nothing is claimed of the counters. Feature rows: `pmevent` PTX 1.4 on every target, `pmevent.mask` PTX 3.0 and `sm_20`. Refused: nothing |
 | 9.7.21.4 | `trap` | `Trap.lean` | part | |
 | 9.7.21.5 | `setmaxnreg` | | later | blocks on a pool of the CTA (coverage, decision 3) |
 | 9.7.21.6 | `trace.mark` | | open | no effect; forms outside: a metadata label |

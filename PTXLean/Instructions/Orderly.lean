@@ -420,6 +420,9 @@ theorem calm_fence : ∀ f, Calm (Fence.exec f) := by
 theorem calm_trap : ∀ f, Calm (Trap.exec f) := by
   intro f; unfold Trap.exec; calm
 
+theorem calm_pmevent : ∀ f, Calm (Pmevent.exec f) := by
+  intro f; unfold Pmevent.exec; calm
+
 theorem calm_discard : ∀ f, Calm (Discard.exec f) := by
   intro f; unfold Discard.exec; calm
 
@@ -689,6 +692,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .mbar f => .of_calm (calm_mbar f)
   | .fence f => .of_calm (calm_fence f)
   | .trap f => .of_calm (calm_trap f)
+  | .pmevent f => .of_calm (calm_pmevent f)
   | .discard f => .of_calm (calm_discard f)
   | .stack f => .of_calm (calm_stack f)
   | .activemask f => .of_calm (calm_activemask f)
