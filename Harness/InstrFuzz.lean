@@ -3104,6 +3104,19 @@ def genIsspacep (pool : Pool) : Gen (List Stmt) := do
   return [first, op "isspacep" [sp] [.atom p.atom, .atom cv] (← genAnyGuard pool),
           ins "selp" ["u32"] [d.atom, .imm (.int a), .imm (.int (a + 1 + 2 ^ 31)), p.atom]]
 
+/-- `trap` (9.7.21.4), under a guard that does not hold, plain or negated: the guard's
+predicate is set just before by comparing a register with itself (`setp.ne` for a plain
+guard, `setp.eq` for a negated one). A `trap` that is executed ends the launch, and there
+is then no state to compare. -/
+def genTrap (pool : Pool) : Gen (List Stmt) := do
+  let p ← pick pool.preds
+  let fits := pool.places.filter fun q => u32.accepts q.type
+  if fits.isEmpty then return [← genMov pool]
+  let a ← pick fits
+  let negated ← chance 1 2
+  return [ins "setp" [if negated then "eq" else "ne", "u32"] [p.atom, a.atom, a.atom],
+          ins "trap" [] [] (some { pred := guardName p, negated })]
+
 /-- **The generators of an instruction that is not a branch**, each with its name and its
 weight: how often it is chosen among the others. To add an instruction to the fuzzer,
 write its generator and add one line here, at the end; nothing else of the choice
@@ -3187,7 +3200,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("dp4a", 2, one genDp4a),
     ("dp2a", 2, one genDp2a),
     ("addCc", 2, genAddCc),
-    ("setpHalf", 2, one genSetpHalf) ]
+    ("setpHalf", 2, one genSetpHalf),
+    ("trap", 2, genTrap) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the

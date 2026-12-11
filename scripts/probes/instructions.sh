@@ -7521,12 +7521,15 @@ probe fence-fabric                         err 'fence.proxy.generic::fabric.alia
 # PART: in the spec from PTX 9.5; the ptxas of CUDA 13.2 does not know it
 probe fence-alias-read                     err 'fence.alias.sync_restrict::read.release.sys;'
 
-## trap (9.7.21.4), exit (9.7.14.7); examples in Tests/Instructions/Trap.lean
+## trap (9.7.21.4); examples in Tests/Instructions/Trap.lean
 probe trap                                 ok  'trap;'
 probe trap-guard                           ok  '@%p trap;'
+probe trap-guard-negated                   ok  '@!%p trap;'
 probe trap-operand                         err 'trap %r;'
 probe trap-constant                        err 'trap 0;'
 probe trap-modifier                        err 'trap.uni;'
+
+## exit (9.7.14.7); examples in Tests/Instructions/Exit.lean
 probe exit                                 ok  'exit;'
 probe exit-guard                           ok  '@%p exit;'
 probe exit-operand                         err 'exit %r;'

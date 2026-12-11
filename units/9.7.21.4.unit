@@ -1,0 +1,15 @@
+# `trap` (9.7.21.4). The pilot file held `exit` (9.7.14.7) too; it is in
+# PTXLean/Instructions/Exit.lean now, with its tests in Tests/Instructions/Exit.lean,
+# unchanged, and its kernels stay in the probe of `trap` (scripts/probes/trap.py), which
+# the full check runs.
+definition = PTXLean/Instructions/Trap.lean
+tests      = Tests/Instructions/Trap.lean
+probes     = scripts/probes/trap.py
+# The instruction, and each kind of form the random programs have: `trap` under a guard
+# that does not hold, plain and negated. A `trap` that is executed ends the launch, and
+# leaves no state to compare; the probe runs those.
+fuzz = ^\s*@!?\S+ trap;
+fuzz = ^\s*@[^!]\S* trap;
+fuzz = ^\s*@!\S+ trap;
+focus      = trap
+device     = yes

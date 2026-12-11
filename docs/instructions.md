@@ -414,6 +414,6 @@ Needs registers only. Forms outside in all of them: an operand with a byte selec
 | 9.7.21.1 | `brkpt` | | outside | a debugger |
 | 9.7.21.2 | `nanosleep` | | open | no effect |
 | 9.7.21.3 | `pmevent` | | open | no effect |
-| 9.7.21.4 | `trap` | `Trap.lean` | part | |
+| 9.7.21.4 | `trap` | `Trap.lean` | done | The one form, plain and under a guard, is defined: the launch ends with the step that executes it, as `Failure.aborted`, with no state left; under a guard that does not hold it does nothing. Nothing is refused. No feature rows (PTX 1.0, all targets). Against the device (`sm_120`): `scripts/probes/trap.py` for one thread, a guard that holds for one thread of 32, a guard that holds for no thread (of 1 and of 32), and a store before the `trap`; the host gets error 719, "unspecified launch failure", from `cuCtxSynchronize`, and a launch after each failing one runs as any other; random programs with `trap` under a guard that does not hold, plain and negated. `exit` (9.7.14.7), which was in the same pilot file, is in `Exit.lean` now, unchanged |
 | 9.7.21.5 | `setmaxnreg` | | later | blocks on a pool of the CTA (coverage, decision 3) |
 | 9.7.21.6 | `trace.mark` | | open | no effect; forms outside: a metadata label |

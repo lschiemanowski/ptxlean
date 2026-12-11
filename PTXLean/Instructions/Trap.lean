@@ -3,27 +3,63 @@ module
 public import PTXLean.Instructions.Common
 
 /-!
-# `trap` (9.7.21.4) and `exit` (9.7.14.7)
+# `trap` (9.7.21.4)
 
-**Status: pilots.** Two instructions without a modifier or an operand, in one file
-because each is one line.
+```
+trap;
+```
 
-* **`trap`**: "Abort execution and generate an interrupt to the host CPU." The launch
-  ends with the step that executes it, as a failure of a kind of its own
-  (`Failure.aborted`): it is neither undefined behaviour nor something the model has no
-  semantics for. No state is left. On an RTX 5090 a launch in which one thread of 32
-  executes `trap` fails as a whole (the host gets "unspecified launch failure"), also
-  after the thread has stored to global memory; with a guard that fails for every
-  thread it ends like any other (`scripts/probes/trap.py`).
-* **`exit`**: "Ends execution of a thread." The thread is done; the others go on.
-  "Barriers exclusively waiting on arrivals from exited threads are always released",
-  which is the kernel's rule for a barrier (`Step.barrierOpen`).
+"Perform trap operation." "Abort execution and generate an interrupt to the host CPU."
+No modifier and no operand; the examples of the section have it plain and under a guard
+(`@p trap;`).
 
-Both are of PTX 1.0 and "supported on all target architectures", so they name no feature.
+| Form | | Checked |
+|---|---|---|
+| `trap` | defined: the launch ends with the step that executes it, as a failure of a kind of its own (`Failure.aborted`); no state is left | the device: the probe |
+| `trap` under a guard that holds | the same | the device: the probe |
+| `trap` under a guard that does not hold | nothing: the core skips the instruction | the device: the probe; and the random programs |
 
-Checked: the decoder against `ptxas` (`scripts/probes/instructions.sh`, with an example
-for each probe in `Tests/Instructions/Trap.lean`); kernels on an RTX 5090
-(`scripts/probes/trap.py`), the same in the model.
+Nothing is refused: the section has one form.
+
+**What it means.** "Abort execution": the launch ends, for every thread of it, at the
+step at which one thread executes `trap`. It is neither undefined behaviour nor something
+the model has no semantics for, but a failure of its own kind (`Failure.aborted`), which
+the spec defines. "Generate an interrupt to the host CPU": the host is told that the
+launch failed. Nothing of the state is left to speak of: what the launch stored before
+cannot be read by the host. So a run that executes `trap` stops as
+`.failed .aborted`, whatever the threads did before and whatever the others would have
+done after; the model does not say which other threads had run how far.
+
+**What the device does.** The probe is `scripts/probes/trap.py`, run on an RTX 5090
+(CUDA 13.2, `ptxas -O0`, `sm_120`). It compares the device with what was observed and
+recorded, and the same kernels are stepped in the model in `Tests/Instructions/Trap.lean`
+under the same names:
+
+* `trap`: one thread executes it: the host's `cuCtxSynchronize` returns error 719,
+  "unspecified launch failure";
+* `trap, for one thread`: thread 1 of 32 executes it (a guard that holds for one thread
+  and not for the others, who store): the same failure;
+* `trap, for no thread` (one thread) and `trap, for no thread of 32` (a guard that holds
+  for no thread): the launch ends as without the `trap`, and its stores are there;
+* `trap after a store`: the thread stores and then executes `trap`: the same failure.
+
+After each launch that fails, the probe launches a kernel that stores and checks what it
+stored, so it shows that the GPU is usable after the `trap`. Each launch is a process of
+its own (`ptxrun`) with a context of its own; a launch failure leaves that context
+unusable, and the process ends with it, which frees it.
+
+**The random programs** (`lake exe instrfuzz`) have `trap` under a guard that does not
+hold, plain and negated: the guard's predicate is set just before by a comparison of a
+register with itself. A program that contains such a `trap` ends in the same state in
+the model and on the device. They cannot have a `trap` that is executed: the launch then
+fails and there is no state to compare.
+
+It is of PTX 1.0 and "supported on all target architectures", so it names no feature.
+
+The decoder is checked against `ptxas` (`scripts/probes/instructions.sh`, with an example
+for each probe in `Tests/Instructions/Trap.lean`).
+
+This file held `exit` (9.7.14.7) too, as a pilot; it is in `Exit.lean` now, unchanged.
 -/
 
 @[expose] public section
@@ -37,36 +73,34 @@ namespace Trap
 /-- A decoded instruction. -/
 inductive Form where
   | trap
-  | exit
 deriving DecidableEq, Repr
 
-/-- The instruction is one of these. -/
-def claims (i : LInstr) : Bool := i.opcode == "trap" || i.opcode == "exit"
+/-- The instruction is this one. -/
+def claims (i : LInstr) : Bool := i.opcode == "trap"
 
 def decode (i : LInstr) : Except DecodeError Form :=
   match i.mods, i.operands with
-  | [], [] => .ok (if i.opcode == "trap" then .trap else .exit)
-  | _, _   => invalid "trap, exit: no modifier and no operand are expected"
+  | [], [] => .ok .trap
+  | _, _   => invalid "trap: no modifier and no operand are expected"
 
-/-- The forms need nothing to be available. -/
+/-- The form needs nothing to be available. -/
 def features (_ : Form) : List Feature := []
 
 def exec : Form → Prog Eff Control
   | .trap => Sem.abort
-  | .exit => .pure .exit
 
 /-- There is no operand to read or write. -/
 def Form.typed (_ : Form) : Bool := true
 
-/-! ## What executing them does -/
+/-! ## What executing it does -/
 
 section Laws
 
 variable {d : Decls} {id : ThreadId}
 
-/-- **What `exit` does**: nothing to the state, and the thread ends. -/
-theorem behaves_exit (s : Exec) : Interp.Behaves d id (exec .exit) s (.ok (.exit, s)) :=
-  Interp.behaves_pure _ _
+/-- **What `trap` does**: the program stops, as aborted, from any state. -/
+theorem behaves_trap (s : Exec) : Interp.Behaves d id (exec .trap) s (.error .aborted) :=
+  ⟨Interp.admitted_fail _ _, Interp.run_fail _ _⟩
 
 end Laws
 

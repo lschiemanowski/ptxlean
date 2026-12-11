@@ -56,6 +56,7 @@ public import PTXLean.Instructions.CpAsync
 public import PTXLean.Instructions.Mbarrier
 public import PTXLean.Instructions.Fence
 public import PTXLean.Instructions.Trap
+public import PTXLean.Instructions.Exit
 public import PTXLean.Instructions.Discard
 public import PTXLean.Instructions.Stack
 public import PTXLean.Instructions.Activemask
@@ -209,6 +210,8 @@ inductive Form where
   | mbar (f : Mbarrier.Form)
   | fence (f : Fence.Form)
   | trap (f : Trap.Form)
+  /-- `exit` (9.7.14.7): moved out of `Trap.lean` by the unit of `trap`. -/
+  | exit (f : Exit.Form)
   | discard (f : Discard.Form)
   | stack (f : Stack.Form)
   | activemask (f : Activemask.Form)
@@ -332,6 +335,7 @@ def Form.typed : Form → Bool
   | .mbar f => f.typed
   | .fence f => f.typed
   | .trap f => f.typed
+  | .exit f => f.typed
   | .discard f => f.typed
   | .stack f => f.typed
   | .activemask f => f.typed
@@ -607,6 +611,7 @@ def entries : List Entry :=
     .of (·.opcode == "bra") Bra.decode .bra (fun _ => rfl),
     .of (·.opcode == "call") Call.decode .call (fun _ => rfl),
     .of (·.opcode == "ret") Ret.decode .ret (fun _ => rfl),
+    .of Exit.claims Exit.decode .exit (fun _ => rfl),
     -- 9.7.15: synchronization and communication.
     .ofCfg (fun i => Bar.claims i && !Bar.more i) Bar.decode .bar
       (fun h => Bar.typed_of_decode h),
@@ -621,7 +626,7 @@ def entries : List Entry :=
     .of (fun i => i.opcode == "mma" && MmaFloat.claims i) MmaFloat.decode .mmaFloat
       (fun h => MmaFloat.typed_of_decode h),
     .of (·.opcode == "mma") Mma.decode .mma (fun h => Mma.typed_of_decode h),
-    -- 9.7.19 and 9.7.21: the stack, and `trap` with `exit`.
+    -- 9.7.19 and 9.7.21: the stack, and `trap`.
     .ofCfg Stack.claims Stack.decode .stack (fun h => Stack.typed_of_decode h),
     .of Trap.claims Trap.decode .trap (fun _ => rfl) ]
 
@@ -702,6 +707,7 @@ def features : Form → List Feature
   | .mbar f => Mbarrier.features f
   | .fence f => Fence.features f
   | .trap f => Trap.features f
+  | .exit f => Exit.features f
   | .discard f => Discard.features f
   | .stack f => Stack.features f
   | .activemask f => Activemask.features f
@@ -818,6 +824,7 @@ def exec : Form → Prog Eff Control
   | .mbar f => Mbarrier.exec f
   | .fence f => Fence.exec f
   | .trap f => Trap.exec f
+  | .exit f => Exit.exec f
   | .discard f => Discard.exec f
   | .stack f => Stack.exec f
   | .activemask f => Activemask.exec f
