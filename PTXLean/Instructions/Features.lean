@@ -233,6 +233,11 @@ def named : List (Feature × Availability) :=
    (Mbarrier.relaxedFeature, [since 8 6 (.atLeast 90)]),
    (Mbarrier.txFeature, [since 8 0 (.atLeast 90)]),
    (Discard.feature, [since 7 4 (.atLeast 80)]),
+   -- `createpolicy`: "Introduced in PTX ISA version 7.4", "Requires sm_80 or higher";
+   -- "createpolicy.range.fabric introduced in PTX ISA version 9.4", "requires sm_100 or
+   -- higher" (9.7.10.21; the form is refused, and the row is the section's)
+   (Createpolicy.feature, [since 7 4 (.atLeast 80)]),
+   (Createpolicy.fabricFeature, [since 9 4 (.atLeast 100)]),
    -- conversion
    (Cvt.bf16FromF32Feature, [since 7 0 (.atLeast 80)]),
    (Cvt.f32FromBf16Feature, [since 7 1 (.atLeast 80)]),

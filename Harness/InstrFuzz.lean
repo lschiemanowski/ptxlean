@@ -70,7 +70,8 @@ show of it is that the device's results are among those the model allows, and th
 of the program agrees whatever the result was. The same holds for an `add` without a rounding
 modifier, which the assembler may have fused with a `mul`: its result is logged, and the
 model must have that result for a choice of the assembler, which may be another each time
-the instruction runs. For the NaN an `fma` returns the answer is
+the instruction runs. A `createpolicy` is logged too: its result is any 64 bits in the
+model, and the answer is the bits the device wrote. For the NaN an `fma` returns the answer is
 `deviceNaN`. For a half-precision `add`, `sub` or `mul` with a NaN in an element the answer
 is the whole value as the device has it, with `0x7fff` in that element (`halfWord`). A
 half-precision `add` or `sub` without `.rn` is logged as the single-precision one is, and the
@@ -3341,6 +3342,79 @@ def genIsspacep (pool : Pool) : Gen (List Stmt) := do
   return [first, op "isspacep" [sp] [.atom p.atom, .atom cv] (← genAnyGuard pool),
           ins "selp" ["u32"] [d.atom, .imm (.int a), .imm (.int (a + 1 + 2 ^ 31)), p.atom]]
 
+/-! ### `createpolicy`
+
+The result is "an opaque 64-bit register": the model gives its bits no meaning, and its
+oracle is answered with what the device wrote, which the module for the GPU logs
+(`isLogged`). So the programs show that the rest of a program agrees whatever the bits are,
+not that the bits are right. The destination is a 64-bit register of an integer or bit
+type, compared at the end like any other.
+
+Not generated: what the section makes undefined. The address of `.range` without `.global`
+is `g` or the host buffer, both of global memory, with an offset; with `.global` it is
+also any 64-bit register (the section has no rule for its value there). The sizes are
+constants with `primary-size` not above `total-size`, a 32-bit register with 0 before it
+or `0xffffffff` after it, or one register twice. A fraction in a register is put there
+first, a value in (0.0, 1.0]; a constant one is such a value too. The access property of
+`.cvt` is any 64-bit register. -/
+
+def createpolicyPrimaries : List String :=
+  ["L2::evict_last", "L2::evict_normal", "L2::evict_first", "L2::evict_unchanged"]
+
+def genCreatepolicy (pool : Pool) : Gen (List Stmt) := do
+  let dsts := pool.places.filter fun p => u64.accepts p.type && !isComponent p
+  let words := pool.places.filter fun p => u32.accepts p.type && !isComponent p
+  let fracs := pool.places.filter fun p => f32.accepts p.type && !isComponent p
+  if dsts.isEmpty || words.isEmpty || fracs.isEmpty then return [← genMov pool]
+  let d ← pick dsts
+  let guard ← genGuard pool d
+  let prios : List String ← do
+    let p ← pick createpolicyPrimaries
+    match ← rand 3 with
+    | 0 => pure [p]
+    | 1 => pure [p, "L2::evict_first"]
+    | _ => pure [p, "L2::evict_unchanged"]
+  -- A fraction in (0.0, 1.0], as its bits: 1.0, a half, or any of them.
+  let fracBits : Gen Nat := do
+    match ← rand 4 with
+    | 0 => pure 0x3F800000
+    | 1 => pure 0x3F000000
+    | 2 => pure 1
+    | _ => pure (1 + (← rand 0x3F800000))
+  match ← rand 4 with
+  | 0 | 1 =>
+    let global ← chance 1 2
+    let k := 8 * (← rand 8)
+    let hasBuf := pool.areas.any (·.name == "%buf")
+    let addr : Operand ← do
+      match ← rand 3 with
+      | 0 => pure (at_ "g" k)
+      | 1 => if hasBuf then pure (at_ "%buf" k) else pure (at_ "g" k)
+      | _ =>
+        if global then pure (.brackets [.atom (← pick dsts).atom])
+        else pure (at_ "g" k)
+    let sizes : List Atom ← do
+      let w := (← pick words).atom
+      match ← rand 4 with
+      | 0 =>
+        let t ← if ← chance 1 2 then pick [0, 1, 128, 0x200000, 0xffffffff] else rand (2 ^ 32)
+        pure [.imm (.int (← rand (t + 1))), .imm (.int t)]
+      | 1 => pure [.imm (.int 0), w]
+      | 2 => pure [w, .imm (.int 0xffffffff)]
+      | _ => pure [w, w]
+    return [op "createpolicy" (["range"] ++ (if global then ["global"] else []) ++ prios ++ ["b64"])
+      ([.atom d.atom, addr] ++ sizes.map .atom) guard]
+  | 2 =>
+    let mods := ["fractional"] ++ prios ++ ["b64"]
+    match ← rand 3 with
+    | 0 => return [ins "createpolicy" mods [d.atom] guard]
+    | 1 => return [ins "createpolicy" mods [d.atom, .imm (.f32Bits (BitVec.ofNat 32 (← fracBits)))] guard]
+    | _ =>
+      let f ← pick fracs
+      return [ins "mov" ["b32"] [f.atom, .imm (.f32Bits (BitVec.ofNat 32 (← fracBits)))],
+              ins "createpolicy" mods [d.atom, f.atom] guard]
+  | _ => return [ins "createpolicy" ["cvt", "L2", "b64"] [d.atom, (← pick dsts).atom] guard]
+
 /-- `nanosleep` (9.7.21.2): the delay `t` is a register of `.u32`, `.s32` or `.b32`, a
 component of the vector register among them, or one time in three an integer constant: one
 time in four any of `genInt`, of which the instruction reads the low 32 bits, and otherwise
@@ -3492,6 +3566,7 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("setpHalf", 2, one genSetpHalf),
     ("subMixed", 1, genSubMixed),
     ("setHalf", 2, one genSetHalf),
+    ("createpolicy", 2, genCreatepolicy),
     ("nanosleep", 2, one genNanosleep),
     ("pmevent", 2, one genPmevent),
     ("fmaMixed", 2, genFmaMixed),
@@ -3777,7 +3852,7 @@ def logVar : String := "logp"
 def logReg : String := "%lg"
 
 /-- An instruction whose result goes into the log: one the model has more than one result
-for. That is an approximate instruction, and a floating-point `add` without a rounding
+for; `createpolicy`, whose result is any 64 bits the oracle chooses. That is an approximate instruction, and a floating-point `add` without a rounding
 modifier (`.f32x2` too) or a half-precision `add` without `.rn`, which the assembler may have
 fused with a product; and a floating-point or half-precision `sub` without one. And
 `activemask`, whose mask the model leaves to the oracle. -/
@@ -3791,6 +3866,7 @@ def isLogged (i : Instr) : Bool :=
   i.opcode == "tanh" ||
   i.opcode == "sin" ||
   i.opcode == "cos" ||
+  i.opcode == "createpolicy" ||
   i.opcode == "activemask" ||
   ((i.opcode == "add" || i.opcode == "sub") &&
     (i.mods.contains "f32" || i.mods.contains "f64" || i.mods.contains "f32x2") &&
@@ -4490,6 +4566,14 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
       match Instructions.formatOf f.t with
       | some fmt => step s [halfWord fmt (Instructions.NegHalf.values f (BitVec.ofNat _ (read f.t f.a)))] r
       | none => step s [] r
+    -- The bits of a policy are the oracle's: the answer is what the device wrote, from its
+    -- log. An instruction under a guard that fails logged nothing and asks nothing.
+    | .createpolicy _ =>
+      if !runs then step s [] r
+      else
+        match r.log with
+        | v :: rest => step s [v] { r with log := rest }
+        | [] => .error "the device logged fewer results than the model asks for"
     -- Which threads are active together is the device's to say: the mask is read from its
     -- log, and the step is refused if the model does not allow it (`Interp.activeOk`).
     | .activemask _ =>

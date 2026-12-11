@@ -1,0 +1,26 @@
+# `createpolicy` (9.7.10.21), a cache eviction policy in "an opaque 64-bit register". The
+# bits are the oracle's, asked at each execution; what the section makes undefined is
+# (`primary-size` above `total-size`, a generic address outside the window of `.global`, a
+# fraction outside (0.0, 1.0]); `.range.fabric` is refused by name.
+definition = PTXLean/Instructions/Createpolicy.lean
+tests      = Tests/Instructions/Createpolicy.lean
+probes     = scripts/probes/createpolicy.py
+# The device logs each result, and the model takes it as the answer of the oracle
+# (`isLogged`): the programs compare the rest of the state, not the bits. One pattern for
+# each kind: the instruction; `.range` with a generic address and with `.global`; an address
+# in a register (the host buffer, or any register with `.global`); a size in a register;
+# two priorities; `.fractional` without a fraction, with a constant, with a register;
+# `.cvt`; and a guard.
+fuzz = ^\s*(@!?\S+ )?createpolicy\.
+fuzz = ^\s*(@!?\S+ )?createpolicy\.range\.L2::
+fuzz = ^\s*(@!?\S+ )?createpolicy\.range\.global\.
+fuzz = ^\s*(@!?\S+ )?createpolicy\.range\.\S+ %\w+, \[%
+fuzz = ^\s*(@!?\S+ )?createpolicy\.range\.\S+ [^;]*\], %
+fuzz = ^\s*(@!?\S+ )?createpolicy\.\S*L2::evict_\w+\.L2::evict_\w+\.b64
+fuzz = ^\s*(@!?\S+ )?createpolicy\.fractional\.\S+ %\w+;
+fuzz = ^\s*(@!?\S+ )?createpolicy\.fractional\.\S+ %\w+, 0[fF]
+fuzz = ^\s*(@!?\S+ )?createpolicy\.fractional\.\S+ %\w+, %
+fuzz = ^\s*(@!?\S+ )?createpolicy\.cvt\.L2\.b64 
+fuzz = ^\s*@!?\S+ createpolicy\.
+focus      = createpolicy
+device     = yes

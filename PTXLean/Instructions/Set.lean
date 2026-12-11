@@ -62,6 +62,7 @@ public import PTXLean.Instructions.Pmevent
 public import PTXLean.Instructions.Exit
 public import PTXLean.Instructions.TraceMark
 public import PTXLean.Instructions.Discard
+public import PTXLean.Instructions.Createpolicy
 public import PTXLean.Instructions.Stack
 public import PTXLean.Instructions.Vadd
 public import PTXLean.Instructions.Activemask
@@ -234,6 +235,7 @@ inductive Form where
   /-- `trace.mark` (9.7.21.6). -/
   | traceMark (f : TraceMark.Form)
   | discard (f : Discard.Form)
+  | createpolicy (f : Createpolicy.Form)
   | stack (f : Stack.Form)
   /-- `vadd`, `vsub`, `vabsdiff`, `vmin`, `vmax` (9.7.20.1.1). -/
   | vadd (f : Vadd.Form)
@@ -372,6 +374,7 @@ def Form.typed : Form → Bool
   | .exit f => f.typed
   | .traceMark f => f.typed
   | .discard f => f.typed
+  | .createpolicy f => f.typed
   | .stack f => f.typed
   | .vadd f => f.typed
   | .activemask f => f.typed
@@ -648,6 +651,8 @@ def entries : List Entry :=
     ⟨(·.opcode == "st"), decodeSt, fun _ _ _ h => typed_of_decodeSt h⟩,
     .ofCfg (·.opcode == "discard") Discard.decode .discard
       (fun h => Discard.typed_of_decode h),
+    .ofCfg (·.opcode == "createpolicy") Createpolicy.decode .createpolicy
+      (fun h => Createpolicy.typed_of_decode h),
     .ofCfg (·.opcode == "isspacep") Isspacep.decode .isspacep
       (fun h => Isspacep.typed_of_decode h),
     .ofCfg (·.opcode == "cvta") Cvta.decode .cvta (fun h => Cvta.typed_of_decode h),
@@ -772,6 +777,7 @@ def features : Form → List Feature
   | .exit f => Exit.features f
   | .traceMark f => TraceMark.features f
   | .discard f => Discard.features f
+  | .createpolicy f => Createpolicy.features f
   | .stack f => Stack.features f
   | .vadd f => Vadd.features f
   | .activemask f => Activemask.features f
@@ -900,6 +906,7 @@ def exec : Form → Prog Eff Control
   | .exit f => Exit.exec f
   | .traceMark f => TraceMark.exec f
   | .discard f => Discard.exec f
+  | .createpolicy f => Createpolicy.exec f
   | .stack f => Stack.exec f
   | .vadd f => Vadd.exec f
   | .activemask f => Activemask.exec f
