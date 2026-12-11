@@ -259,27 +259,35 @@ def assemble(texts, head, tail, arch, tmp, tag):
             f.write("\n".join(head + ["  " + texts[i] for i in idx] + tail) + "\n")
         p = subprocess.run([f"{CUDA}/bin/ptxas", "-O0", f"-arch=sm_{arch}", "-o", os.devnull, path],
                            capture_output=True, text=True, timeout=600)
-        errs = {}
+        errs, other = {}, []
         for l in (p.stdout + p.stderr).split("\n"):
-            m = re.search(r"line (\d+); (?:error|fatal)\s*: (.*)", l)
-            if m:
-                k = int(m.group(1)) - len(head) - 1
-                if 0 <= k < len(idx):
-                    errs.setdefault(idx[k], m.group(2).strip())
-        return p.returncode, errs, (p.stdout + p.stderr)
+            m = re.search(r"ptxas (.+?), line (\d+); (?:error|fatal)\s*: (.*)", l)
+            if not m:
+                continue
+            if m.group(1) != path:
+                # A message about code that is not the file's: `ptxas` expands some
+                # instructions (the video instructions) into built-in code and reports an
+                # operand it cannot take as an error of `<builtin>`, with a line number of
+                # that code. It says nothing of which line of the file it was.
+                other.append(f"{m.group(3).strip()} (in {m.group(1)})")
+                continue
+            k = int(m.group(2)) - len(head) - 1
+            if 0 <= k < len(idx):
+                errs.setdefault(idx[k], m.group(3).strip())
+        return p.returncode, errs, other, (p.stdout + p.stderr)
 
     def settle(idx):
         while idx:
-            code, errs, out = run(idx)
+            code, errs, other, out = run(idx)
             if code == 0:
                 return
             if errs:
                 result.update(errs)
                 idx = [i for i in idx if i not in errs]
                 continue
-            # A failure that names no line: halve.
+            # A failure that names no line of the file: halve.
             if len(idx) == 1:
-                msg = [l for l in out.split("\n") if l.strip()]
+                msg = other or [l for l in out.split("\n") if l.strip()]
                 result[idx[0]] = (msg[0] if msg else "ptxas fails")[:200]
                 return
             settle(idx[:len(idx) // 2]); settle(idx[len(idx) // 2:])
