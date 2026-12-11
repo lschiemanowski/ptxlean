@@ -56,6 +56,7 @@ public import PTXLean.Instructions.CpAsync
 public import PTXLean.Instructions.Mbarrier
 public import PTXLean.Instructions.Fence
 public import PTXLean.Instructions.Trap
+public import PTXLean.Instructions.TraceMark
 public import PTXLean.Instructions.Discard
 public import PTXLean.Instructions.Stack
 public import PTXLean.Instructions.Activemask
@@ -209,6 +210,8 @@ inductive Form where
   | mbar (f : Mbarrier.Form)
   | fence (f : Fence.Form)
   | trap (f : Trap.Form)
+  /-- `trace.mark` (9.7.21.6). -/
+  | traceMark (f : TraceMark.Form)
   | discard (f : Discard.Form)
   | stack (f : Stack.Form)
   | activemask (f : Activemask.Form)
@@ -332,6 +335,7 @@ def Form.typed : Form → Bool
   | .mbar f => f.typed
   | .fence f => f.typed
   | .trap f => f.typed
+  | .traceMark f => f.typed
   | .discard f => f.typed
   | .stack f => f.typed
   | .activemask f => f.typed
@@ -621,9 +625,10 @@ def entries : List Entry :=
     .of (fun i => i.opcode == "mma" && MmaFloat.claims i) MmaFloat.decode .mmaFloat
       (fun h => MmaFloat.typed_of_decode h),
     .of (·.opcode == "mma") Mma.decode .mma (fun h => Mma.typed_of_decode h),
-    -- 9.7.19 and 9.7.21: the stack, and `trap` with `exit`.
+    -- 9.7.19 and 9.7.21: the stack, `trap` with `exit`, and `trace.mark`.
     .ofCfg Stack.claims Stack.decode .stack (fun h => Stack.typed_of_decode h),
-    .of Trap.claims Trap.decode .trap (fun _ => rfl) ]
+    .of Trap.claims Trap.decode .trap (fun _ => rfl),
+    .of TraceMark.claims TraceMark.decode .traceMark (fun h => TraceMark.typed_of_decode h) ]
 
 /-- The decoder: the first line of the table that claims the instruction decodes it.
 An instruction no line claims is valid PTX that is not defined yet if its opcode is one
@@ -702,6 +707,7 @@ def features : Form → List Feature
   | .mbar f => Mbarrier.features f
   | .fence f => Fence.features f
   | .trap f => Trap.features f
+  | .traceMark f => TraceMark.features f
   | .discard f => Discard.features f
   | .stack f => Stack.features f
   | .activemask f => Activemask.features f
@@ -818,6 +824,7 @@ def exec : Form → Prog Eff Control
   | .mbar f => Mbarrier.exec f
   | .fence f => Fence.exec f
   | .trap f => Trap.exec f
+  | .traceMark f => TraceMark.exec f
   | .discard f => Discard.exec f
   | .stack f => Stack.exec f
   | .activemask f => Activemask.exec f

@@ -254,7 +254,10 @@ def named : List (Feature × Availability) :=
       since 6 4 (.between 12 70)]),
    (Vote.ballotFeature, [since 1 2 (.atLeast 20)]),
    (Mma.feature, [since 7 0 (.atLeast 80)]),
-   (MmaFloat.feature, [since 7 0 (.atLeast 80)])]
+   (MmaFloat.feature, [since 7 0 (.atLeast 80)]),
+   -- miscellaneous: `trace.mark`, "introduced in PTX ISA version 9.5", "supported on following
+   -- family-specific architectures: sm_107f or higher in the same family" (9.7.21.6)
+   (TraceMark.feature, [since 9 5 (.family 107)])]
 
 /-- When a special register is there (chapter 10, the notes of each). -/
 def sregAvailability : SpecialReg → Availability
