@@ -15,13 +15,15 @@ add{.rnd}{.satfinite}.cdtype.atype  d, a, c;
 
 | Form | | How it was checked |
 |---|---|---|
-| `add{.rn}{.satfinite}.cdtype.atype`: the 56 forms, with each of the two types of `d` and `c` and each of the seven of `a`, with `.rn` or without, with `.satfinite` or without (`Form`; PTX 9.4, `sm_100a`, `sm_103a`) | defined | from the spec only. The `ptxas` of CUDA 13.2 knows `.version 9.2` at most ("Unsupported .version 9.4; current version is '9.2'") and under 9.2 rejects every form, for `sm_100a` and `sm_120a` alike ("Unexpected instruction types specified for 'add'", and for `.satfinite` "Illegal modifier '.satfinite' for instruction 'add'"), run by hand on 2026-12-11; the test device is an RTX 5090, `sm_120`, which is not a target of the section. The values are checked against the text in `Tests/Instructions/AddAlt.lean` |
+| `add{.rn}{.satfinite}.cdtype.atype`: the 56 forms, with each of the two types of `d` and `c` and each of the seven of `a`, with `.rn` or without, with `.satfinite` or without (`Form`; PTX 9.4, `sm_100a`, `sm_103a`) | defined, but for the results below | from the spec only. The sweep of the gate and `instructions.sh` (PTX 9.2, `sm_120`, saved) show `ptxas` rejecting every form. By hand on 2026-12-11, not in the saved logs of the gate: the `ptxas` of CUDA 13.2 knows `.version 9.2` at most ("Unsupported .version 9.4; current version is '9.2'"), and under 9.2 rejects every form for `sm_100a` as for `sm_120a` ("Unexpected instruction types specified for 'add'", and for `.satfinite` "Illegal modifier '.satfinite' for instruction 'add'"). The test device is an RTX 5090, `sm_120`, which is not a target of the section. The values are checked against the text in `Tests/Instructions/AddAlt.lean` |
+| `.e4m3x4` as the type of `d` without `.satfinite`, where an element's exact sum is above 448 in magnitude and rounds to 448 (up to 464) | **refused at run time** (`unsupported`, `Alt.unsaid`): the section does not say whether the results "beyond the largest representable" that become a NaN are the exact ones or the rounded ones, and the two readings give a NaN or 448 here | open in the spec; no device at hand to settle it |
 | `d`, `c`: a `.b32` register or a component of a vector register of `.b32`; `a`: the same, or of `.b16` for `.e2m1x4` | defined | from the spec only |
 | a guard, with a register as destination | defined (the guard is the core's) | from the spec only |
 | a component of a vector register as destination under a guard | **refused** (`unsupported`): where the guard does not hold the device writes the first component into the others (`docs/deviations.md`, D1); the first is refused with the others | the deviation is that of other instructions; this one was not run |
 | `.satfinite` after the two types, `add.rn.e5m2x4.e4m3x4.satfinite`: the spelling of the example of the section | defined, as `add.rn.satfinite.e5m2x4.e4m3x4` | the syntax line puts `.satfinite` before the types and the example of the section after them; both are the spec's, so both places are taken (`Alt.inOrder`) |
 | a rounding modifier other than `.rn`; `.rn` or `.satfinite` twice; any other modifier (`.sat`, `.ftz`, `.cc`, ...); a type of `d` other than `.e5m2x4` and `.e4m3x4`, a type of `a` not in the list, other than two types; the modifiers in another order (`.satfinite` before `.rn`, `.rn` after a type, `.satfinite` between the types) | invalid | from the syntax |
-| a register of another type (`.b16` where `.b32` is asked and the other way round, `.u32`, `.f32`, ...), a constant, the bit bucket, a special register | invalid | from the operand types of the section and of the core (`Sem.canRead`, `Sem.canWrite`; `Instructions/Alt.lean`) |
+| a register of another type (`.b16` where `.b32` is asked and the other way round, `.u32`, `.f32`, ...), a constant, a special register | invalid | from the operand types of the section and of the core (`Sem.canRead`, `Sem.canWrite`; `Instructions/Alt.lean`) |
+| the bit bucket `_` as an operand | invalid | from the spec only: 9.2 allows `_` for "some instructions" without naming them, and the section asks for a destination ("Operands `d` and `c` must be of type `.b32`") and does not make it optional. `Sem.canWrite` would take the bucket; no `ptxas` at hand knows the forms, so there is no evidence of an assembler either way |
 
 **The value** (`Instructions/Alt.lean`). "First forms input vectors by extracting four values
 of the specified type from packed source operands. These extracted input vectors are then
@@ -31,7 +33,19 @@ exact sum of element `i` of `a`, in the format of `.atype`, and of element `i` o
 that of `.cdtype` (`d[i] = iA[i] + iC[i]`), rounded to nearest with ties to even in the
 format of `.cdtype` (`Alt.round`): with `.satfinite` a result beyond the format is its
 largest number of that sign (MAX_NORM, 57344 for `.e5m2` and 448 for `.e4m3`); without it,
-it is a NaN for `.e4m3` and the infinity of its sign for `.e5m2`. The exact sum is IEEE 754's:
+it is a NaN for `.e4m3` and the infinity of its sign for `.e5m2`. For `.e5m2` the section
+has no sentence of its own: the infinity is IEEE 754's rounding to a format that has
+infinities, read from "rounded to the destination type", and the section says nothing more
+of it.
+
+**What is open.** "In absence of `.satfinite` for `.e4m3x4` destination format, results
+beyond the largest representable in the destination format are converted to NaN" does not
+say whether the results are the exact sums or the rounded ones. They differ where the exact
+sum is above 448 in magnitude and rounds to 448, up to 464 (a tie, which goes to the even
+448): a NaN, or 448 of its sign. There the model has no value, and the instruction stops as
+`unsupported` at run time if any of its four elements is such a sum (`Alt.unsaid`,
+`Alt.write`). Elsewhere both readings agree: up to 448 the rounded value, where rounding
+leaves the format a NaN, and with `.satfinite` 448 of the sign in the whole band. The exact sum is IEEE 754's:
 an infinity plus a number is the infinity, two infinities of opposite signs are a NaN, a NaN
 gives a NaN; a sum that is exactly zero is `+0` but for two zeros of the sign minus. A NaN
 in an element is any NaN of the format, which the oracle chooses, for each element that is
@@ -118,30 +132,38 @@ def feature : Feature := ⟨"add with alternate floating-point types"⟩
 def features (f : Form) : List Feature :=
   f.cd.feature?.toList ++ f.ta.feature?.toList ++ [feature]
 
-/-- The values of a form with `.rn`, for the bits of its operands, element 0 first: the
-exact sum of the two elements, rounded to the type of `d`. A NaN stands for whichever NaN
-the oracle chooses. -/
-def values (f : Form) (a : BitVec f.ta.width) (c : BitVec f.cd.width) : List FVal :=
-  Alt.lanes f.ta f.cd (fun _ x y => Alt.round f.cd f.sat (x.add y)) a c
+/-- The exact sums of a form with `.rn`, for the bits of its operands, element 0 first. -/
+def sums (f : Form) (a : BitVec f.ta.width) (c : BitVec f.cd.width) : List FVal :=
+  Alt.lanes f.ta f.cd (fun _ x y => x.add y) a c
 
-/-- The values of a form without a rounding modifier, for the bits of its operands, what
+/-- The values of a form with `.rn`: the exact sums rounded to the type of `d`. A NaN stands
+for whichever NaN the oracle chooses. Where a sum is one the section gives no value for
+(`Alt.unsaid`) the instruction writes none of them (`Alt.write`). -/
+def values (f : Form) (a : BitVec f.ta.width) (c : BitVec f.cd.width) : List FVal :=
+  (sums f a c).map (Alt.round f.cd f.sat)
+
+/-- The exact sums of a form without a rounding modifier, for the bits of its operands, what
 they hold besides their bits, and the assembler's choice: in each element the sum `fusedSum`
-gives with the mark of the type of `d`, rounded as with `.rn`. `a` gives a product only
-where its type is that of `d`. The choice is one for the four elements. -/
-def fused (f : Form) (choice : Nat) (ea ec : Option Exact) (a : BitVec f.ta.width)
+gives with the mark of the type of `d`. `a` gives a product only where its type is that of
+`d`. The choice is one for the four elements. -/
+def fusedSums (f : Form) (choice : Nat) (ea ec : Option Exact) (a : BitVec f.ta.width)
     (c : BitVec f.cd.width) : List FVal :=
   Alt.lanes f.ta f.cd (fun i x y =>
-    Alt.round f.cd f.sat
-      (fusedSum .binary32 false (Alt.mark f.cd) choice (if f.ta == f.cd then ea else none)
-        ec i x y)) a c
+    fusedSum .binary32 false (Alt.mark f.cd) choice (if f.ta == f.cd then ea else none)
+      ec i x y) a c
+
+/-- The values of a form without a rounding modifier: its sums rounded as with `.rn`. -/
+def fused (f : Form) (choice : Nat) (ea ec : Option Exact) (a : BitVec f.ta.width)
+    (c : BitVec f.cd.width) : List FVal :=
+  (fusedSums f choice ea ec a c).map (Alt.round f.cd f.sat)
 
 /-- Write the results for two operands. A form with `.rn` writes its values; one without
 asks what the operands hold and what the assembler chose. -/
 def result (f : Form) (a : BitVec f.ta.width) (c : BitVec f.cd.width) : Prog Eff Unit :=
-  if f.rounded then writeFloats f.cd f.dst (values f a c)
+  if f.rounded then Alt.write f.cd f.sat f.dst (sums f a c)
   else
     (Sem.exactAt f.a).bind fun ea => (Sem.exactAt f.c).bind fun ec => Sem.choice.bind fun k =>
-      writeFloats f.cd f.dst (fused f k ea ec a c)
+      Alt.write f.cd f.sat f.dst (fusedSums f k ea ec a c)
 
 def exec (f : Form) : Prog Eff Control :=
   (Sem.read f.ta f.a).bind fun a => (Sem.read f.cd f.c).bind fun c =>
@@ -149,14 +171,14 @@ def exec (f : Form) : Prog Eff Control :=
 
 /-- A form has a value for each of the four elements. -/
 theorem length_values (f : Form) (a : BitVec f.ta.width) (c : BitVec f.cd.width) :
-    (values f a c).length = 4 :=
-  Alt.length_lanes _ _ _ _ _
+    (values f a c).length = 4 := by
+  simp [values, sums, Alt.length_lanes]
 
 /-- Where the assembler chose no fusion, a form without a rounding modifier has the values
 of the form with `.rn`. -/
 theorem fused_zero (f : Form) (ea ec : Option Exact) (a : BitVec f.ta.width)
     (c : BitVec f.cd.width) : fused f 0 ea ec a c = values f a c := by
-  unfold fused values
+  unfold fused values fusedSums sums
   simp only [fusedSum_plain, Bool.false_eq_true, ↓reduceIte]
 
 /-- What the decoder accepts is well typed. -/

@@ -97,6 +97,12 @@ theorem calm_addMixed_packedResult (f : AddMixed.Packed) (a : BitVec f.ta.width)
 
 macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_addMixed_packedResult _ _ _)
 
+theorem calm_altWrite (t : DataType) (sat : Bool) (dst : LAtom) (es : List FVal) :
+    Calm (Alt.write t sat dst es) := by
+  unfold Alt.write; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_altWrite _ _ _ _)
+
 theorem calm_addAlt_result (f : AddAlt.Form) (a : BitVec f.ta.width)
     (c : BitVec f.cd.width) : Calm (AddAlt.result f a c) := by
   unfold AddAlt.result; calm

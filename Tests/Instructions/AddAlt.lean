@@ -139,8 +139,9 @@ example : (altOn ⟨9, 3⟩ ⟨100, .a⟩ ["rn", "e4m3x4", "e2m1x4"],
 
 The operands as their bits, element 0 in the low byte (or nibble, for `.e2m1x4`); the
 result as the list of the encodings of its four elements, element 0 first, with `999` for
-a NaN, which the oracle chooses, and `1000` for a value the format cannot hold (there is
-none). In `.e4m3` 1 is `0x38`, 448 (MAX_NORM) `0x7e`, a NaN `0x7f` or `0xff`; in `.e5m2` 1
+a NaN, which the oracle chooses, `997` for a sum the section gives no value for
+(`Alt.unsaid`: with one of them the instruction stops), and `1000` for a value the format
+cannot hold (there is none). In `.e4m3` 1 is `0x38`, 448 (MAX_NORM) `0x7e`, a NaN `0x7f` or `0xff`; in `.e5m2` 1
 is `0x3c`, 57344 (MAX_NORM) `0x7b`, the infinity `0x7c`. -/
 
 open PTX.Instructions in
@@ -156,7 +157,8 @@ def code (t : DataType) (v : FVal) : Nat :=
 open PTX.Instructions in
 /-- The encodings of the elements of `add.rn{.satfinite}.cd.ta`. -/
 def out (cd ta : DataType) (sat : Bool) (a c : Nat) : List Nat :=
-  (AddAlt.values (form cd ta true sat) (BitVec.ofNat _ a) (BitVec.ofNat _ c)).map (code cd)
+  (AddAlt.sums (form cd ta true sat) (BitVec.ofNat _ a) (BitVec.ofNat _ c)).map fun e =>
+    if Alt.unsaid cd sat e then 997 else code cd (Alt.round cd sat e)
 
 -- `1 + 1`, `1 + 2`, `-1 + 1` (`+0`), `448 - 448` (`+0`).
 example : out e4m3x4 e4m3x4 false 0x7eb83838 0xfe384038 = [0x40, 0x44, 0x00, 0x00] := by
@@ -165,12 +167,25 @@ example : out e4m3x4 e4m3x4 false 0x7eb83838 0xfe384038 = [0x40, 0x44, 0x00, 0x0
 --   is `-0`, `+0 + -0` is `+0`.
 example : out e4m3x4 e4m3x4 false 0x00803938 0x80801818 = [0x38, 0x3a, 0x80, 0x00] := by
   decide +kernel
--- Beyond `.e4m3`: `448 + 448` is a NaN without `.satfinite`; `448 + 16 = 464`, a tie, goes to
---   448; `448 + 32 = 480` is beyond; so is `-448 - 448`. With `.satfinite` each is 448 with its
---   sign.
+-- Beyond `.e4m3`: `448 + 448` is a NaN without `.satfinite`; `448 + 16 = 464` rounds to 448
+--   and is above it, which the section leaves open; `448 + 32 = 480` is beyond; so is
+--   `-448 - 448`. With `.satfinite` each is 448 with its sign.
 example : (out e4m3x4 e4m3x4 false 0xfe7e7e7e 0xfe60587e,
     out e4m3x4 e4m3x4 true 0xfe7e7e7e 0xfe60587e)
-    = ([999, 0x7e, 999, 999], [0x7e, 0x7e, 0x7e, 0xfe]) := by decide +kernel
+    = ([999, 997, 999, 999], [0x7e, 0x7e, 0x7e, 0xfe]) := by decide +kernel
+-- The bounds of what is open, `448 + x` with `x` the smallest number `2^-9` (just above 448),
+--   16 (464, the tie), 18 (466, just above 464: the smallest sum of two numbers of `.e4m3`
+--   above it), and `+0` (448 itself): open, open, a NaN, 448; with `.satfinite` 448 in each.
+example : (out e4m3x4 e4m3x4 false 0x7e7e7e7e 0x00595801,
+    out e4m3x4 e4m3x4 true 0x7e7e7e7e 0x00595801)
+    = ([997, 997, 999, 0x7e], [0x7e, 0x7e, 0x7e, 0x7e]) := by decide +kernel
+-- The same with the sign minus (`-0` in element 3).
+example : (out e4m3x4 e4m3x4 false 0xfefefefe 0x80d9d881,
+    out e4m3x4 e4m3x4 true 0xfefefefe 0x80d9d881)
+    = ([997, 997, 999, 0xfe], [0xfe, 0xfe, 0xfe, 0xfe]) := by decide +kernel
+-- `.e5m2` has no such sentence: `57344 + 2048` rounds to 57344 and is that.
+example : out e5m2x4 e5m2x4 false 0x00000068 0x0000007b = [0x7b, 0x00, 0x00, 0x00] := by
+  decide +kernel
 -- `.e5m2`: `57344 + 57344` is the infinity, and with `.satfinite` 57344; the infinity plus 1
 --   likewise; minus infinity plus infinity, and a NaN plus 1, are NaNs with `.satfinite` too.
 example : (out e5m2x4 e5m2x4 false 0x7ffc7c7b 0x3c7c3c7b,
@@ -242,16 +257,20 @@ example : [unrounded e4m3x4 0 none (product (Alt.mark e4m3x4)) 0x18181818 0x3838
 0  mov.b32 %a, 0x3838387e
 1  add.rn.e4m3x4.e4m3x4 %d, %a, %a      // 448 + 448 is a NaN; 1 + 1 is 2 (0x40)
 2  add.rn.satfinite.e4m3x4.e4m3x4 %e, %a, %a   // 448, 2, 2, 2: nothing is asked
+3  mov.b32 %c, 0x38383858
+4  add.rn.e4m3x4.e4m3x4 %f, %a, %c      // 448 + 16 = 464: no value, the program stops
 ```
 
 One answer for the instruction: element 0 a NaN of `.e4m3` (`0x7f` or `0xff`), the others
 `0x40`. -/
 
 def kernelNaN : List Stmt :=
-  [reg b32 "%a", reg b32 "%d", reg b32 "%e",
+  [reg b32 "%a", reg b32 "%d", reg b32 "%e", reg b32 "%c", reg b32 "%f",
    ins "mov" ["b32"] [r "%a", n 0x3838387e],
    ins "add" ["rn", "e4m3x4", "e4m3x4"] [r "%d", r "%a", r "%a"],
-   ins "add" ["rn", "satfinite", "e4m3x4", "e4m3x4"] [r "%e", r "%a", r "%a"], ret]
+   ins "add" ["rn", "satfinite", "e4m3x4", "e4m3x4"] [r "%e", r "%a", r "%a"],
+   ins "mov" ["b32"] [r "%c", n 0x38383858],
+   ins "add" ["rn", "e4m3x4", "e4m3x4"] [r "%f", r "%a", r "%c"], ret]
 
 def launch : Launch :=
   { entry := 0, grid := ⟨1, 1, 1⟩, block := ⟨1, 1, 1⟩,
@@ -299,5 +318,9 @@ example : [asked 0x4040407f, asked 0x404040ff, asked 0x4040407e, asked 0x4040417
 -- With `.satfinite` nothing is asked: the answer that is left stays.
 example : withOracle [0x4040407f, 5] 2 = some (.inr (some 0x4040407f, some 0x4040407e, [5])) := by
   decide +kernel
+-- A sum the section gives no value for: the `add` after the second `mov` stops as
+--   `unsupported`, with the reason that names the sentence.
+example : withOracle [0x4040407f] 4
+    = some (.inl (.failed (.unsupported PTX.Instructions.Alt.unsaidWhy))) := by decide +kernel
 
 end PTX.Tests.Instructions.AddAlt

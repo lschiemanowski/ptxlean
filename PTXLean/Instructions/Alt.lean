@@ -39,14 +39,23 @@ and the merger and the reviewer read it).
   - without it, for `.e4m3` it is a NaN: "In absence of `.satfinite` for `.e4m3x4`
     destination format, results beyond the largest representable in the destination format
     are converted to NaN";
-  - without it, for `.e5m2`, which has infinities, it is the infinity of its sign, as
-    rounding to nearest gives it in IEEE 754 (the sections say nothing else for `.e5m2`).
+  - without it, for `.e5m2` it is the infinity of its sign: the sections have no sentence
+    like the one for `.e4m3`, and this is IEEE 754's rounding to nearest in a format that
+    has infinities, read from "rounded to the destination type"; the sections say nothing
+    more of it.
   A NaN stays a NaN, with `.satfinite` too: its absolute value is not greater than
   anything. Which NaN is not said for either format (5.2.3 names two for `.e4m3` and
-  chooses none); the oracle chooses one (`writeFloats`). The reading "beyond" as after the
-  rounding is the spec's order ("The resulting values are then rounded to the destination
-  type"); it matters only for `.e4m3` without `.satfinite` and exact results above 448
-  that round to 448, at most 464 (a tie, which goes to the even 448).
+  chooses none); the oracle chooses one (`writeFloats`).
+* **What is open, and the model has no value for** (`unsaid`, `write`): for `.e4m3`
+  without `.satfinite`, the sentence does not say whether "results" are the exact ones or
+  the rounded ones. The two readings differ where the exact result is above 448 in
+  magnitude and rounds to 448, which is up to 464 (a tie, which goes to the even 448): read
+  as exact it is a NaN, read as rounded it is 448 of its sign. The device that would settle
+  it is not at hand, so there the instruction stops as `unsupported` at run time, with a
+  reason that names the sentence (`unsaidWhy`), if any of its elements is such a result.
+  Up to 448 the result is the rounded value, where rounding leaves the format it is a NaN,
+  and with `.satfinite` it is 448 of its sign in the whole band: there the readings agree.
+  `round` gives the value of the second reading, and `write` does not write it.
 * **The modifiers** (`modifiers`): `.rn` and `.satfinite` each at most once, before the
   types in the order `{.rnd}{.satfinite}` of the syntax lines of the group, or
   `.satfinite` after the types as the last modifier, as the example of 9.7.6.1 writes it
@@ -152,6 +161,36 @@ def round (t : DataType) (sat : Bool) (exact : FVal) : FVal :=
       else .nan
     | v => v
   | none => .nan
+
+/-- The exact result is one the section gives no value for: the destination is `.e4m3x4`,
+without `.satfinite`, the magnitude of the result is above MAX_NORM (448), and rounding to
+nearest gives MAX_NORM, which is where it is at most 464. "Results beyond the largest
+representable in the destination format are converted to NaN" does not say whether the
+results are the exact ones or the rounded ones; read the first way such a result is a NaN,
+read the second way it is 448 of its sign. Both readings agree everywhere else, and
+`.satfinite` gives 448 of the sign in the whole band. -/
+def unsaid (t : DataType) (sat : Bool) (exact : FVal) : Bool :=
+  t == .e4m3x4 && !sat &&
+    match formatOf t, exact with
+    | some fmt, .finite q =>
+      (decide (fmt.maxFinite < q) || decide (q < -fmt.maxFinite)) &&
+        match fmt.round .rn exact with
+        | .finite _ => true
+        | _ => false
+    | _, _ => false
+
+/-- Why a result the section gives no value for stops the program (`unsaid`). -/
+def unsaidWhy : String :=
+  "a result of .e4m3x4 without .satfinite above 448 that rounds to 448: \"results beyond the " ++
+    "largest representable in the destination format are converted to NaN\" does not say " ++
+    "whether before or after rounding"
+
+/-- Write the exact results `exacts`, one for each element, rounded to the destination type
+`t` with `.satfinite` if `sat` (`round`); where one of them is a result the section gives no
+value for (`unsaid`), the program stops as `unsupported`. -/
+def write (t : DataType) (sat : Bool) (dst : LAtom) (exacts : List FVal) : Prog Eff Unit :=
+  if exacts.any (unsaid t sat) then Sem.unsupported unsaidWhy
+  else writeFloats t dst (exacts.map (round t sat))
 
 /-- The mark of an exact product a multiplication of the group leaves, and that an addition
 of the type `t` uses. -/
