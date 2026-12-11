@@ -81,6 +81,10 @@ def named : List (Feature × Availability) :=
    (Add.packedFeature .s8x4, [since 9 2 (.family 107), since 9 2 (.family 120)]),
    (Addc.wideFeature, [since 4 3 (.atLeast 20)]),
    (Subc.wideFeature, [since 4 3 (.atLeast 20)]),
+   -- `mad.cc` and `madc`: 32-bit from PTX 3.0, 64-bit from PTX 4.3, "Requires target sm_20
+   -- or higher" (9.7.2.5, 9.7.2.6)
+   (Madc.feature, [since 3 0 (.atLeast 20)]),
+   (Madc.wideFeature, [since 4 3 (.atLeast 20)]),
    (Sub.packedFeature .u8x4, [since 9 2 (.family 107), since 9 2 (.family 120)]),
    (Sub.packedFeature .s8x4, [since 9 2 (.family 107), since 9 2 (.family 120)]),
    (Neg.packedFeature, [since 9 2 (.family 107), since 9 2 (.family 120)]),

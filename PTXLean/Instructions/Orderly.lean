@@ -268,6 +268,9 @@ theorem calm_addc : ∀ f, Calm (Addc.exec f) := by
 theorem calm_subc : ∀ f, Calm (Subc.exec f) := by
   intro f; unfold Subc.exec; calm
 
+theorem calm_madc : ∀ f, Calm (Madc.exec f) := by
+  intro f; unfold Madc.exec; calm
+
 theorem calm_sub : ∀ f, Calm (Sub.exec f) := by
   intro f; unfold Sub.exec; calm
 
@@ -645,6 +648,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .addMixedPacked f => .of_calm (calm_addMixedPacked f)
   | .addc f => .of_calm (calm_addc f)
   | .subc f => .of_calm (calm_subc f)
+  | .madc f => .of_calm (calm_madc f)
   | .subFloat f => .of_calm (calm_subFloat f)
   | .subFloatPair f => .of_calm (calm_subFloatPair f)
   | .subHalf f => .of_calm (calm_subHalf f)

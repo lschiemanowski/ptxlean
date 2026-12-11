@@ -1,0 +1,6 @@
+# Marks for the sweep of 9.7.2.5, mad.cc (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+SPEC	^mad\.cc\.[us](32|64)$	the syntax block writes the mode in braces, mad{.hi,.lo}.cc.type, which the expansion reads as optional; the semantics gives a result only "for .hi variant" and "for .lo variant", and ptxas rejects mad.cc.type without a mode ("Unexpected instruction types specified for 'mad'"), so these four forms are not PTX (madcc-no-mode, madcc-no-mode-s64)
+STRICTER	^mad\.(hi|lo)\.(\S*\.)?[us](32|64)\.(\S*\.)?cc[. ]	ptxas takes .cc after the type; the syntax of 9.7.2.5 is mad{.hi,.lo}.cc.type (madcc-after-type, madcc-after-type-hi-s64)
+STRICTER	^mad\.(\S*\.)?cc\.(\S*\.)?cc[. ]	ptxas takes .cc twice; the syntax of 9.7.2.5 has it once (madcc-twice)
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as a source of mad.cc; the spec has a function name in call and in mov only (6.4.4) (madcc-function, madcc-kernel)
+STRICTER	[ ,]g\+4[,;]	ptxas accepts a variable with an offset as a source of mad.cc; the spec has an address as an operand of the memory instructions and of mov (6.4.1) (madcc-variable-offset)

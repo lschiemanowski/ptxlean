@@ -23,6 +23,8 @@ import Tests.Instructions.AddIntVectors
 import Tests.Instructions.Addc
 import Tests.Instructions.AddcLaw
 import Tests.Instructions.AddCcVectors
+import Tests.Instructions.MadCc
+import Tests.Instructions.MadCcVectors
 import Tests.Instructions.Subc
 import Tests.Instructions.Sub
 import Tests.Instructions.SubVectors
