@@ -6898,11 +6898,88 @@ probe szext-bucket                             err 'szext.wrap.u32 _, %r, %r2;'
 probe szext-special-register                   err 'szext.wrap.u32 %r, %laneid, %r2;'
 probe szext-special-register-width             err 'szext.wrap.u32 %r, %r, %laneid;'
 probe szext-guard                              ok  '@%p szext.wrap.s32 %s, %s, %r;'
-# PART: a guarded write to a component of a vector register (D1)
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/szext.py`); the first component keeps its value on the device, and is refused with the others (`Sem.guardSafe`).
 probe szext-guard-component                    ok  '@%p szext.wrap.u32 %v.x, %r, %r2;'
 probe szext-two-operands                       err 'szext.wrap.u32 %r, %r;'
 probe szext-four-operands                      err 'szext.wrap.u32 %r, %r, %r2, %r2;'
 probe szext-sat                                err 'szext.wrap.sat.u32 %r, %r, %r2;'
+# the example of the section, `szext.clamp.s32 rd, ra, rb;`
+probe szext-example-clamp                      ok  'szext.clamp.s32 %s, %r, %r2;'
+# one mode: "Multiple clamp modifiers specified"
+probe szext-modes-reversed                     err 'szext.wrap.clamp.s32 %s, %s, %r;'
+probe szext-mode-twice                         err 'szext.clamp.clamp.u32 %r, %r, %r2;'
+probe szext-mode-after-type-twice              err 'szext.wrap.u32.wrap %r, %r, %r2;'
+# STRICTER: the same, with `.wrap` and `.s32`
+probe szext-mode-after-type-wrap               ok  'szext.s32.wrap %s, %s, %r;'
+# one type, of the two: "Unexpected instruction types specified for 'szext'"
+probe szext-nothing                            err 'szext %r, %r, %r2;'
+probe szext-type-twice                         err 'szext.wrap.u32.u32 %r, %r, %r2;'
+probe szext-two-types                          err 'szext.wrap.u32.s32 %r, %r, %r2;'
+probe szext-s64                                err 'szext.wrap.s64 %d, %d, %r;'
+probe szext-s16                                err 'szext.wrap.s16 %sh, %sh, %r;'
+probe szext-pred                               err 'szext.wrap.pred %p, %p, %r;'
+probe szext-direction                          err 'szext.l.clamp.u32 %r, %r, %r2;'
+# `d` and `a` of the instruction type and `b` of `.u32`: a register of `.b32`, `.u32` or `.s32` (5.2.1); "Arguments mismatch for instruction 'szext'" for the rest
+probe szext-unsigned-register-signed-type      ok  'szext.wrap.s32 %r, %r, %r2;'
+probe szext-bits-registers-unsigned            ok  'szext.wrap.u32 %br, %br, %br;'
+probe szext-float-destination                  err 'szext.clamp.s32 %f, %s, %r;'
+probe szext-float-width                        err 'szext.wrap.u32 %r, %r, %f;'
+# STRICTER: an `.f16x2` register is not of an integer type of 32 bits (5.2.1)
+probe szext-half-pair-destination              ok  'szext.clamp.u32 %hx, %r, %r;'
+# STRICTER: the same, as `a`
+probe szext-half-pair-source                   ok  'szext.clamp.s32 %s, %hx, %r;'
+probe szext-half-pair-width                    err 'szext.clamp.u32 %r, %r, %hx;'
+probe szext-narrow-destination                 err 'szext.clamp.s32 %sh, %s, %r;'
+probe szext-narrow-source                      err 'szext.clamp.s32 %s, %sh, %r;'
+probe szext-byte-source                        err 'szext.clamp.u32 %r, %b, %r;'
+probe szext-b16-width                          err 'szext.wrap.u32 %r, %r, %bh;'
+probe szext-b64-width                          err 'szext.wrap.u32 %r, %r, %bd;'
+probe szext-predicate-destination              err 'szext.clamp.u32 %p, %r, %r;'
+probe szext-predicate-source                   err 'szext.clamp.u32 %r, %p, %r;'
+probe szext-b128-source                        err 'szext.clamp.u32 %r, %q, %r;'
+# Constants as `a` and `b`: an integer constant, of which the low 32 bits are read (4.5.1); `b >= 32` compares them as an unsigned number (`scripts/probes/szext.py`)
+probe szext-negative-constant-unsigned         ok  'szext.wrap.u32 %r, -1, 8;'
+probe szext-wide-constants                     ok  'szext.clamp.s32 %s, 0x100000080, 0x100000008;'
+probe szext-largest-constant                   ok  'szext.clamp.u32 %r, 18446744073709551615, 4;'
+probe szext-smallest-constant                  ok  'szext.wrap.s32 %s, -9223372036854775808, 1;'
+probe szext-warp-size                          ok  'szext.clamp.s32 %s, WARP_SZ, WARP_SZ;'
+probe szext-unsigned-shift                     ok  'szext.wrap.u32 %r, 5U, (1<<3);'
+probe szext-negative-zero-complement           ok  'szext.wrap.s32 %s, -0, ~0;'
+# a floating-point constant: "Arguments mismatch for instruction 'szext'"
+probe szext-single-source                      err 'szext.clamp.u32 %r, 0f3F800000, %r;'
+probe szext-single-width                       err 'szext.clamp.u32 %r, %r, 0f00000005;'
+probe szext-double-source                      err 'szext.clamp.s32 %s, 0d3FF0000000000000, 1;'
+probe szext-decimal-width                      err 'szext.wrap.u32 %r, %r, 1.5;'
+# "Result register required for instruction 'szext'"
+probe szext-constant-destination               err 'szext.clamp.u32 0, %r, %r;'
+# Other operands
+# components of vector registers, any of them, as `d`, `a` and `b`
+probe szext-components                         ok  'szext.clamp.s32 %v.y, %v.z, %v.w;'
+probe szext-component-sources                  ok  'szext.wrap.u32 %r, %vb.y, %w.x;'
+probe szext-component-destination              ok  'szext.wrap.s32 %w.y, 1, 2;'
+probe szext-float-component                    err 'szext.clamp.u32 %r, %vf.x, 3;'
+probe szext-64-component                       err 'szext.clamp.u32 %r, %vd.x, 3;'
+probe szext-16-component                       err 'szext.clamp.u32 %r, %vh.y, 3;'
+probe szext-same-registers                     ok  'szext.clamp.s32 %s, %s, %s;'
+probe szext-address-operand                    err 'szext.clamp.u32 %r, [%r], %r2;'
+probe szext-vector-operand                     err 'szext.clamp.u32 %r, {%r, %r2}, %r;'
+probe szext-variable                           err 'szext.clamp.u32 %r, g, 3;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1, 9.7.10.3)
+probe szext-variable-offset                    ok  'szext.clamp.u32 %r, g+4, 3;'
+# STRICTER: the same as `b`
+probe szext-width-variable-offset              ok  'szext.wrap.s32 %s, %s, g+4;'
+# STRICTER: the name of a device function is an operand of `call` and `mov` (9.7.10.3)
+probe szext-function                           ok  'szext.clamp.u32 %r, inc, 3;'
+probe szext-kernel                             err 'szext.clamp.u32 %r, %r, k;'
+# STRICTER: the same, the name of the kernel as `a`
+probe szext-kernel-source                      ok  'szext.wrap.s32 %s, k, %r;'
+probe szext-not-pred                           err 'szext.clamp.u32 %r, !%p, 3;'
+# Guards, and writes to a component of a vector register
+probe szext-guard-negated                      ok  '@!%p szext.clamp.u32 %r, %r, %r2;'
+# DEVICE: D1
+probe szext-guard-first-component              ok  '@%p szext.wrap.s32 %v.x, %r, %r2;'
+# the operands are checked before the guard
+probe szext-guard-not-ptx                      err '@%p szext.wrap.u32 %v.y, %d, %r;'
 
 ## vote.sync, and vote without .sync (9.7.15.9, 9.7.15.10); examples in Tests/Instructions/Vote.lean
 # The probes are assembled for PTX 9.2 and sm_120, where `vote` without `.sync` is removed; the

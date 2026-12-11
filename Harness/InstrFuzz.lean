@@ -1569,20 +1569,25 @@ def genCvtPack (pool : Pool) : Gen (List Stmt) := do
     return [first, second]
   else return [first]
 
-/-- `szext`: both modes and both types; the number of bits from a register, or a constant
-that is often near 0, 32 or beyond. -/
-def genSzext (pool : Pool) : Gen Stmt := do
+/-- `szext`: both modes and both types; the number of bits from a register, masked to below
+64 one time in two so that it is often below 32, or a constant that is often near 0, 32 or
+beyond. -/
+def genSzext (pool : Pool) : Gen (List Stmt) := do
   let t ← pick Instructions.Szext.types
   let fits := pool.places.filter fun p => t.accepts p.type
   let widths := pool.places.filter fun p => u32.accepts p.type
   let dst ← pick fits
   let a : Atom ← if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> genInt
-  let b : Atom ←
-    if ← chance 1 2 then (·.atom) <$> pick widths
-    else .imm <$> (.int <$> pick [0, 1, 2, 7, 8, 15, 16, 17, 31, 32, 33, 40, 63, 64, 65, 255,
-      0x80000000, 0xffffffff])
+  let (mb, b) : List Stmt × Atom ←
+    if ← chance 1 2 then do
+      let x ← pick widths
+      if ← chance 1 2 then
+        pure ([ins "and" ["b32"] [x.atom, x.atom, .imm (.int 63)]], x.atom)
+      else pure ([], x.atom)
+    else pure ([], .imm (.int (← pick [0, 1, 2, 7, 8, 15, 16, 17, 31, 32, 33, 40, 63, 64, 65,
+      255, 0x80000000, 0xffffffff])))
   let mode ← pick ["clamp", "wrap"]
-  return ins "szext" [mode, typeName t] [dst.atom, a, b] (← genGuard pool dst)
+  return mb ++ [ins "szext" [mode, typeName t] [dst.atom, a, b] (← genGuard pool dst)]
 
 /-- `[name]` or `[name+off]`. -/
 def at_ (name : String) (off : Nat) : Operand :=
@@ -3035,7 +3040,7 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("mulAddHalf", 1, genMulAddHalf), ("mulCancelHalf", 1, genMulCancelHalf),
     ("cvt", 2, one genCvt),
     ("cvtPack", 2, genCvtPack),
-    ("szext", 2, one genSzext),
+    ("szext", 2, genSzext),
     ("sub", 2, one genSub),
     ("and", 2, one genAnd),
     ("or", 2, one genOr),

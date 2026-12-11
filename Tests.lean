@@ -107,6 +107,7 @@ import Tests.Instructions.Activemask
 import Tests.Instructions.Discard
 import Tests.Instructions.Stack
 import Tests.Instructions.Szext
+import Tests.Instructions.SzextVectors
 import Tests.Instructions.Bmsk
 import Tests.Instructions.BmskVectors
 import Tests.Instructions.Dp4a
