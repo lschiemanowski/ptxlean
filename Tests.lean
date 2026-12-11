@@ -105,6 +105,7 @@ import Tests.Instructions.CpAsync
 import Tests.Instructions.Mbarrier
 import Tests.Instructions.Fence
 import Tests.Instructions.Trap
+import Tests.Instructions.Nanosleep
 import Tests.Instructions.Cluster
 import Tests.Instructions.Activemask
 import Tests.Instructions.Discard
