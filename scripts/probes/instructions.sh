@@ -491,12 +491,11 @@ probe addm-rz                          ok  'add.rz.f32.f16 %f, %fh, %f;'
 probe addm-rm                          ok  'add.rm.f32.f16 %f, %fh, %f;'
 probe addm-rp                          ok  'add.rp.f32.f16 %f, %fh, %f;'
 probe addm-sat                         ok  'add.rn.sat.f32.f16 %f, %fh, %f;'
-# PART: without a rounding modifier
+# without a rounding modifier
 probe addm-unrounded-sat               ok  'add.sat.f32.f16 %f, %fh, %f;'
 probe addm-bf16                        ok  'add.rn.f32.bf16 %f, %bh, %f;'
-# the example of the spec
+# the example of the spec, with `.sat` after the types
 probe addm-bf16-sat-last               ok  'add.rz.f32.bf16.sat %f, %bh, %f;'
-# PART
 probe addm-bf16-unrounded              ok  'add.f32.bf16 %f, %bh, %f;'
 probe addm-bf16-f16-register           err 'add.rn.f32.bf16 %f, %fh, %f;'
 probe addm-f16-bits-register           ok  'add.rn.f32.f16 %f, %bh, %f;'
@@ -520,8 +519,15 @@ probe addm-half-constant               err 'add.rn.f32.f16 %f, 1.0, %f;'
 probe addm-half-hex-constant           err 'add.rn.f32.f16 %f, 0f3f800000, %f;'
 probe addm-component-source            ok  'add.rn.f32.f16 %f, %vh.x, %vb.y;'
 probe addm-bf16-component-source       ok  'add.rn.f32.bf16 %f, %vh.x, %f;'
-# PART: not compared with the device (D1, D2)
 probe addm-component-destination       ok  'add.rn.f32.f16 %vb.x, %fh, %f;'
+probe addm-unrounded-component-destination ok 'add.f32.bf16 %vf.z, %bh, %f;'
+# DEVICE: a guarded write to a component (D1)
+probe addm-guarded-component           ok  '@%p add.rn.f32.f16 %vb.x, %fh, %f;'
+# DEVICE: `.sat` with a component as destination does not clamp (D2)
+probe addm-sat-component               ok  'add.rn.sat.f32.f16 %vb.y, %fh, %f;'
+probeh addm-half-component-source      ok  'add.rn.f32.f16 %f, %vfh.y, %vf.w;'
+probe addm-packed-half-register        err 'add.rn.f32.f16 %f, %hx, %f;'
+probe addm-negative-constant           ok  'add.rn.f32.f16 %f, %fh, -1.5;'
 probe addm-component-wide              err 'add.rn.f32.f16 %f, %vb.x, %f;'
 probe addm-vector                      err 'add.rn.f32.f16 %f, %vh, %f;'
 probe addm-bucket                      err 'add.rn.f32.f16 _, %fh, %f;'
@@ -533,23 +539,57 @@ probe addm-integer-type                err 'add.rn.u32.f16 %r, %fh, %r;'
 probe addm-rounding-twice              err 'add.rn.rn.f32.f16 %f, %fh, %f;'
 # STRICTER: the syntax of the spec has `.sat` once
 probe addm-sat-twice                   ok  'add.rn.sat.sat.f32.f16 %f, %fh, %f;'
+# STRICTER: the order of the syntax, `{.rnd}{.sat}` and then the types (or `.sat` last, as in
+# the example of the spec)
 probe addm-modifier-order              ok  'add.f32.sat.f16.rn %f, %fh, %f;'
+# STRICTER
+probe addm-rounding-after-types        ok  'add.f32.f16.rn %f, %fh, %f;'
+# STRICTER
+probe addm-sat-before-rounding         ok  'add.sat.rn.f32.f16 %f, %fh, %f;'
+# STRICTER
+probe addm-sat-between-types           ok  'add.rn.f32.sat.f16 %f, %fh, %f;'
+# STRICTER
+probe addm-sat-last-rounding-last      ok  'add.sat.f32.f16.rz %f, %fh, %f;'
+probe addm-sat-last-unrounded          ok  'add.f32.f16.sat %f, %fh, %f;'
+# STRICTER: `.sat` twice, also after the types
+probe addm-sat-last-twice              ok  'add.rz.f32.bf16.sat.sat %f, %bh, %f;'
+# STRICTER: `.pred` as a modifier
+probe addm-pred-modifier               ok  'add.rn.pred.f32.f16 %f, %fh, %f;'
+# STRICTER: a function as a source
+probe addm-function                    ok  'add.rn.f32.f16 %f, %fh, inc;'
+# STRICTER
+probe addm-kernel                      ok  'add.rn.f32.f16 %f, %fh, k;'
 probe addm-two-operands                err 'add.rn.f32.f16 %f, %fh;'
 probe addm-three-types                 err 'add.rn.f32.f16.f32 %f, %fh, %f;'
 probe addm-packed-narrow               err 'add.rn.f32.f16x2 %f, %br, %f;'
 probe addm-packed-wide                 err 'add.rn.f32x2.f16x2 %bd, %br, %bd;'
-# PART: in the spec from PTX 9.4 (9.7.5.1); the ptxas of CUDA 13.2 does not know it
+# NEWER: in the spec from PTX 9.4 (9.7.5.1); the ptxas of CUDA 13.2 does not know it
 probe addm-packed-up                   err 'add.rn.f32x2.f16x2.f32x2 %bd, %br, %bd;'
-# PART
+# NEWER
 probe addm-packed-up-bf16              err 'add.f32x2.bf16x2.f32x2 %bd, %br, %bd;'
-# PART
+# NEWER
+probe addm-packed-up-rp                err 'add.rp.f32x2.bf16x2.f32x2 %bd, %br, %bd;'
+# NEWER
+probe addm-packed-up-component         err 'add.rm.f32x2.f16x2.f32x2 %vd.y, %vb.x, %vd.x;'
+# NEWER: a guarded write to a component (D1)
+probe addm-packed-up-guarded-component err '@%p add.rm.f32x2.f16x2.f32x2 %vd.y, %br, %bd;'
+probe addm-packed-up-guard             err '@%p add.rn.f32x2.f16x2.f32x2 %bd, %br, %bd;'
+# PART: the section does not say what `.ftz` does here
 probe addm-packed-down                 err 'add.rz.ftz.f16x2.f32x2.f32x2 %br, %bd, %bd;'
-# PART
+# NEWER
 probe addm-packed-down-bf16            err 'add.rz.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
 probe addm-packed-down-rn              err 'add.rn.ftz.f16x2.f32x2.f32x2 %br, %bd, %bd;'
 probe addm-packed-down-no-ftz          err 'add.rz.f16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe addm-packed-down-bf16-ftz        err 'add.rz.ftz.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe addm-packed-down-bf16-rn         err 'add.rn.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe addm-packed-down-bf16-unrounded  err 'add.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe addm-packed-down-registers       err 'add.rz.bf16x2.f32x2.f32x2 %bd, %bd, %bd;'
 probe addm-packed-up-sat               err 'add.rn.sat.f32x2.f16x2.f32x2 %bd, %br, %bd;'
+probe addm-packed-up-ftz               err 'add.rn.ftz.f32x2.f16x2.f32x2 %bd, %br, %bd;'
 probe addm-packed-up-registers         err 'add.rn.f32x2.f16x2.f32x2 %bd, %bd, %bd;'
+probe addm-packed-up-constant          err 'add.rn.f32x2.f16x2.f32x2 %bd, %br, 0d3ff0000000000000;'
+probe addm-packed-up-order             err 'add.f32x2.f16x2.f32x2.rn %bd, %br, %bd;'
+probe addm-packed-four-types           err 'add.rn.f32x2.f16x2.f32x2.f32x2 %bd, %br, %bd;'
 TARGET=sm_100 probe addm-target        ok  'add.rn.f32.f16 %f, %fh, %f;'
 # TARGET: `sm_100` or higher
 TARGET=sm_90 probe addm-target-lower   err 'add.rn.f32.f16 %f, %fh, %f;'

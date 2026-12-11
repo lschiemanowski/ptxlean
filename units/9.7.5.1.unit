@@ -1,0 +1,47 @@
+# Mixed-precision `add` (9.7.5.1), the first unit of the group "Mixed precision" (9.7.5), and
+# one that finishes a pilot. It writes what the group shares into a file of its own
+# (PTXLean/Instructions/Mixed.lean): the types of a form, a source widened exactly, the order
+# of the modifiers, the refusal of a component as destination, the rows of the feature table.
+# The pilot's table (Tests/Instructions/AddMixedVectors.lean, checked by the evaluator in
+# Tests/Instructions/AddMixedGpu.lean) is kept with its generator
+# scripts/probes/add-mixed-vectors.py, so that the gate checks that a rerun reproduces it.
+definition = PTXLean/Instructions/AddMixed.lean
+shares     = PTXLean/Instructions/Mixed.lean
+tests      = Tests/Instructions/AddMixed.lean Tests/Instructions/AddMixedResults.lean
+tests      = Tests/Instructions/AddMixedGpu.lean Tests/Instructions/AddMixedVectors.lean
+probes     = scripts/probes/add-mixed.py scripts/probes/add-mixed-fusion.py
+vectors    = scripts/probes/add-mixed-results.py scripts/probes/add-mixed-vectors.py
+# The instruction, and then each kind of form the header of AddMixed.lean says the random
+# programs have: each of the 20 forms on .f32; a guard with each 16-bit type; a constant as
+# c; a component of a vector register as destination and as c. The forms on packed types
+# (PTX 9.4, sm_107f) are not run.
+fuzz = ^\s*(@!?\S+ )?add\.(r[nzmp]\.)?(sat\.)?f32\.b?f16 %
+# Each of the 20 forms.
+fuzz = ^\s*(@!?\S+ )?add\.f32\.f16 %
+fuzz = ^\s*(@!?\S+ )?add\.sat\.f32\.f16 %
+fuzz = ^\s*(@!?\S+ )?add\.rn\.f32\.f16 %
+fuzz = ^\s*(@!?\S+ )?add\.rn\.sat\.f32\.f16 %
+fuzz = ^\s*(@!?\S+ )?add\.rz\.f32\.f16 %
+fuzz = ^\s*(@!?\S+ )?add\.rz\.sat\.f32\.f16 %
+fuzz = ^\s*(@!?\S+ )?add\.rm\.f32\.f16 %
+fuzz = ^\s*(@!?\S+ )?add\.rm\.sat\.f32\.f16 %
+fuzz = ^\s*(@!?\S+ )?add\.rp\.f32\.f16 %
+fuzz = ^\s*(@!?\S+ )?add\.rp\.sat\.f32\.f16 %
+fuzz = ^\s*(@!?\S+ )?add\.f32\.bf16 %
+fuzz = ^\s*(@!?\S+ )?add\.sat\.f32\.bf16 %
+fuzz = ^\s*(@!?\S+ )?add\.rn\.f32\.bf16 %
+fuzz = ^\s*(@!?\S+ )?add\.rn\.sat\.f32\.bf16 %
+fuzz = ^\s*(@!?\S+ )?add\.rz\.f32\.bf16 %
+fuzz = ^\s*(@!?\S+ )?add\.rz\.sat\.f32\.bf16 %
+fuzz = ^\s*(@!?\S+ )?add\.rm\.f32\.bf16 %
+fuzz = ^\s*(@!?\S+ )?add\.rm\.sat\.f32\.bf16 %
+fuzz = ^\s*(@!?\S+ )?add\.rp\.f32\.bf16 %
+fuzz = ^\s*(@!?\S+ )?add\.rp\.sat\.f32\.bf16 %
+# A guard with each 16-bit type; a constant as c; components as destination and as c.
+fuzz = ^\s*@!?\S+ add\.(r[nzmp]\.)?(sat\.)?f32\.f16 %
+fuzz = ^\s*@!?\S+ add\.(r[nzmp]\.)?(sat\.)?f32\.bf16 %
+fuzz = ^\s*(@!?\S+ )?add\.(r[nzmp]\.)?(sat\.)?f32\.b?f16 %\S+, \S+, 0f
+fuzz = ^\s*add\.(r[nzmp]\.)?f32\.b?f16 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?add\.(r[nzmp]\.)?(sat\.)?f32\.b?f16 %\S+, \S+, %v\.[xyzw]
+focus      = addMixed
+device     = yes

@@ -64,6 +64,7 @@ public import PTXLean.Instructions.Stack
 public import PTXLean.Instructions.Activemask
 public import PTXLean.Instructions.AddFloat
 public import PTXLean.Instructions.Half
+public import PTXLean.Instructions.Mixed
 public import PTXLean.Instructions.AddHalf
 public import PTXLean.Instructions.SubHalf
 public import PTXLean.Instructions.AddMixed
@@ -143,6 +144,9 @@ Instruction definitions, written against the interface in `PTXLean.Core`. See
 * `Instructions/Half.lean`: what the half-precision instructions (9.7.4) share: their
   types, the order of their modifiers, their operands, the refusals of a component of a
   vector register as destination, and the values of a packed type element by element.
+* `Instructions/Mixed.lean`: what the mixed-precision instructions (9.7.5) share: the
+  types of a form, a source widened exactly, the order of the modifiers, the refusal of a
+  component of a vector register as destination, and the rows of the feature table.
 * `Instructions/IntArith.lean`: what the integer arithmetic instructions (9.7.1) share:
   their types, the modes of `mul` and the part of a product each keeps, and the rule for
   their operands.

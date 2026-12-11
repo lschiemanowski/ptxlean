@@ -152,6 +152,7 @@ inductive Form where
   | addFloatPair (f : AddFloat.Pair)
   | addHalf (f : AddHalf.Form)
   | addMixed (f : AddMixed.Form)
+  | addMixedPacked (f : AddMixed.Packed)
   | addc (f : Addc.Form)
   | subc (f : Subc.Form)
   | subFloat (f : SubFloat.Form)
@@ -278,6 +279,7 @@ def Form.typed : Form → Bool
   | .addFloatPair f => f.typed
   | .addHalf f => f.typed
   | .addMixed f => f.typed
+  | .addMixedPacked f => f.typed
   | .addc f => f.typed
   | .subc f => f.typed
   | .subFloat f => f.typed
@@ -483,6 +485,8 @@ def entries : List Entry :=
       (fun h => AddHalf.typed_of_decode h),
     .of (fun i => i.opcode == "add" && AddMixed.claims i) AddMixed.decode .addMixed
       (fun h => AddMixed.typed_of_decode h),
+    .of (fun i => i.opcode == "add" && AddMixed.claimsPacked i) AddMixed.decodePacked
+      .addMixedPacked (fun h => AddMixed.typed_of_decodePacked h),
     .of (fun i => i.opcode == "add" && Addc.claims i) Addc.decode .addc
       (fun h => Addc.typed_of_decode h),
     .of (·.opcode == "add") Add.decode .add (fun h => Add.typed_of_decode h),
@@ -640,6 +644,7 @@ def features : Form → List Feature
   | .addFloatPair f => AddFloat.pairFeatures f
   | .addHalf f => AddHalf.features f
   | .addMixed f => AddMixed.features f
+  | .addMixedPacked f => AddMixed.packedFeatures f
   | .addc f => Addc.features f
   | .subc f => Subc.features f
   | .subFloat f => SubFloat.features f
@@ -753,6 +758,7 @@ def exec : Form → Prog Eff Control
   | .addFloatPair f => AddFloat.execPair f
   | .addHalf f => AddHalf.exec f
   | .addMixed f => AddMixed.exec f
+  | .addMixedPacked f => AddMixed.execPacked f
   | .addc f => Addc.exec f
   | .subc f => Subc.exec f
   | .subFloat f => SubFloat.exec f
@@ -897,6 +903,8 @@ def Form.unrounded : Form → Bool
   | .subFloatPair f => !f.rounded
   | .addHalf f  => !f.rounded
   | .subHalf f  => !f.rounded
+  | .addMixed f => !f.rounded
+  | .addMixedPacked f => !f.rounded
   | _           => false
 
 /-- **Every floating-point instruction of the module names its rounding mode.** In such a

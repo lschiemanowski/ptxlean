@@ -167,6 +167,7 @@ import Tests.Instructions.AddHalfVectors
 import Tests.Instructions.AddHalfGpu
 import Tests.Instructions.AddMixedVectors
 import Tests.Instructions.AddMixedGpu
+import Tests.Instructions.AddMixedResults
 import Tests.Instructions.RcpVectors
 import Tests.Instructions.RcpGpu
 import Tests.Instructions.AbsFloat
