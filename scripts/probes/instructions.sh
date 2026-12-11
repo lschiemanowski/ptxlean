@@ -13912,5 +13912,88 @@ probe prmt-guard-pair-component                  ok  '@!%p prmt.b32.b4e %vb.y, %
 probe prmt-guard-not-ptx                         err '@%p prmt.b32 %v.y, %d, %r, %r;'
 probe prmt-guard-two-modes-not-ptx               err '@%p prmt.b32.f4e.ecl %v.y, %r, %r, %r;'
 
+## vadd, vsub, vabsdiff, vmin, vmax (9.7.20.1.1); examples in Tests/Instructions/Vadd.lean
+
+# Types and modifiers
+probe vadd-u32-u32-u32                         ok  'vadd.u32.u32.u32 %r, %r, %r2;'
+probe vsub-s32-u32-s32                         ok  'vsub.s32.u32.s32 %s, %r, %s;'
+probe vabsdiff-u32-s32-s32                     ok  'vabsdiff.u32.s32.s32 %r, %s, %s;'
+probe vmin-s32-s32-s32                         ok  'vmin.s32.s32.s32 %s, %s, %s;'
+probe vmax-u32-u32-s32                         ok  'vmax.u32.u32.s32 %r, %r, %s;'
+probe vadd-s32-s32-u32-sat                     ok  'vadd.s32.s32.u32.sat %s, %s, %r;'
+probe vsub-u32-u32-u32-add                     ok  'vsub.u32.u32.u32.add %r, %r, %r2, %r;'
+probe vabsdiff-s32-u32-u32-min                 ok  'vabsdiff.s32.u32.u32.min %s, %r, %r2, %s;'
+probe vmin-u32-s32-u32-max                     ok  'vmin.u32.s32.u32.max %r, %s, %r2, %r;'
+probe vmax-s32-s32-s32-sat-add                 ok  'vmax.s32.s32.s32.sat.add %s, %s, %s, %s;'
+probe vadd-u32-u32-u32-sat-min                 ok  'vadd.u32.u32.u32.sat.min %r, %r, %r2, %r;'
+probe vsub-s32-s32-u32-sat-max                 ok  'vsub.s32.s32.u32.sat.max %s, %s, %r, %s;'
+probe vmin-section-example                     ok  'vmin.s32.s32.s32.sat.add %s, %r, %r2, %br;'
+probe vadd-merge-without-selector              ok  'vadd.u32.u32.u32 %r, %r, %r2, %br;'   # STRICTER
+probe vabsdiff-merge-sat-without-selector      ok  'vabsdiff.s32.s32.s32.sat %s, %s, %s, %s;'   # STRICTER
+probe vadd-merge-not-ptx                       err 'vadd.u32.u32.u32 %r, %r, %r2, %f;'
+probe vadd-sat-before-types                    ok  'vadd.sat.u32.u32.u32 %r, %r, %r2;'   # STRICTER
+probe vmax-sat-between-types                   ok  'vmax.u32.u32.sat.u32 %r, %r, %r2;'   # STRICTER
+probe vmax-add-before-types                    ok  'vmax.add.u32.u32.u32 %r, %r, %r2, %r;'   # STRICTER
+probe vmax-add-between-types                   ok  'vmax.u32.add.u32.u32 %r, %r, %r2, %r;'   # STRICTER
+probe vmax-min-before-sat                      ok  'vmax.u32.u32.u32.min.sat %r, %r, %r2, %r;'   # STRICTER
+probe vadd-sat-twice                           ok  'vadd.u32.u32.u32.sat.sat %r, %r, %r2;'   # STRICTER
+probe vmax-sat-twice-add                       ok  'vmax.u32.u32.u32.sat.sat.add %r, %r, %r2, %r;'   # STRICTER
+probe vsub-two-secops                          err 'vsub.u32.u32.u32.add.min %r, %r, %r2, %r;'
+probe vmax-add-twice                           err 'vmax.u32.u32.u32.add.add %r, %r, %r2, %r;'
+probe vadd-two-types                           err 'vadd.u32.u32 %r, %r, %r2;'
+probe vadd-one-type                            err 'vadd.u32 %r, %r, %r2;'
+probe vadd-no-type                             err 'vadd %r, %r, %r2;'
+probe vadd-four-types                          err 'vadd.u32.u32.u32.u32 %r, %r, %r2;'
+probe vadd-b32                                 err 'vadd.b32.u32.u32 %r, %r, %r2;'
+probe vadd-s16                                 err 'vadd.s16.u32.u32 %r, %r, %r2;'
+probe vadd-u64                                 err 'vadd.u64.u64.u64 %d, %d, %d;'
+probe vadd-f32                                 err 'vadd.f32.f32.f32 %f, %f, %f;'
+probe vmax-lo                                  err 'vmax.u32.u32.u32.lo %r, %r, %r2;'
+probe vmax-ftz                                 err 'vmax.u32.u32.u32.ftz %r, %r, %r2;'
+probe vmax-selector-modifier                   err 'vmax.u32.u32.u32.b0 %r, %r, %r2;'
+# Operands
+probe vadd-secop-three-operands                err 'vmax.u32.u32.u32.add %r, %r, %r2;'
+probe vadd-five-operands                       err 'vmax.u32.u32.u32.add %r, %r, %r2, %r, %r;'
+probe vadd-two-operands                        err 'vadd.u32.u32.u32 %r, %r;'
+probe vadd-signed-registers                    ok  'vadd.u32.u32.u32 %s, %s, %s;'
+probe vadd-bits-registers                      ok  'vadd.s32.s32.s32.add %br, %br, %br, %br;'
+probe vadd-unsigned-registers                  ok  'vsub.s32.s32.s32.min %r, %r, %r2, %r;'
+probe vadd-wide-destination                    err 'vadd.u32.u32.u32 %d, %r, %r2;'
+probe vadd-wide-source                         err 'vadd.u32.u32.u32 %r, %d, %r2;'
+probe vadd-wide-c                              err 'vadd.u32.u32.u32.add %r, %r, %r2, %bd;'
+probe vadd-narrow-source                       err 'vadd.u32.u32.u32 %r, %h, %r2;'
+probe vadd-b16-source                          err 'vadd.u32.u32.u32 %r, %r, %bh;'
+probe vadd-float-source                        err 'vadd.u32.u32.u32 %r, %f, %r2;'
+probe vadd-float-destination                   err 'vadd.u32.u32.u32 %f, %r, %r2;'
+probe vadd-float-c                             err 'vadd.u32.u32.u32.max %r, %r, %r2, %f;'
+probe vadd-predicate-source                    err 'vadd.u32.u32.u32 %r, %p, %r2;'
+probe vadd-half-pair-register                  ok  'vadd.u32.u32.u32 %r, %r, %hx;'   # STRICTER
+probe vadd-constant-a                          ok  'vadd.u32.u32.u32 %r, 1, %r2;'   # STRICTER
+probe vadd-constant-b                          ok  'vadd.s32.s32.s32 %s, %s, -2;'   # STRICTER
+probe vadd-constant-c                          ok  'vadd.u32.u32.u32.add %r, %r, %r2, 3;'   # STRICTER
+probe vadd-warp-size                           ok  'vadd.u32.u32.u32 %r, WARP_SZ, %r2;'   # STRICTER
+probe vadd-float-constant                      err 'vadd.u32.u32.u32 %r, %r, 1.5;'
+probe vadd-constant-destination                err 'vadd.u32.u32.u32 1, %r, %r2;'
+probe vadd-component-source                    err 'vadd.u32.u32.u32 %r, %v.y, %r2;'
+probe vadd-component-first                     err 'vadd.u32.u32.u32 %r, %r, %w.x;'
+probe vadd-component-destination               err 'vadd.u32.u32.u32 %v.x, %r, %r2;'
+probe vadd-component-c                         err 'vadd.u32.u32.u32.add %r, %r, %r2, %vb.y;'
+probe vadd-vector-register                     err 'vadd.u32.u32.u32 %r, %w, %r2;'
+probe vadd-bucket                              err 'vadd.u32.u32.u32 _, %r, %r2;'
+probe vadd-special-register                    err 'vadd.u32.u32.u32 %r, %r, %laneid;'
+probe vadd-special-register-c                  err 'vadd.u32.u32.u32.add %r, %r, %r2, %laneid;'
+probe vadd-not-predicate                       err 'vadd.u32.u32.u32 %r, !%p, %r2;'
+probe vadd-address-operand                     err 'vadd.u32.u32.u32 %r, [%r], %r2;'
+probe vadd-variable                            err 'vadd.u32.u32.u32 %r, %r, g;'
+probe vadd-function                            ok  'vadd.u32.u32.u32 %r, %r, inc;'   # STRICTER
+probe vadd-kernel                              ok  'vadd.u32.u32.u32 %r, k, %r2;'   # STRICTER
+probe vadd-variable-offset                     err 'vadd.u32.u32.u32 %r, %r, g+4;'
+probe vadd-variable-offset-c                   ok  'vmin.u32.u32.u32.add %r, %r, %r2, g+4;'   # STRICTER
+probe vadd-merge-variable-offset               ok  'vmin.u32.u32.u32 %r, %r, %r2, g+4;'   # STRICTER
+# Guards
+probe vadd-guard                               ok  '@%p vadd.u32.u32.u32 %r, %r, %r2;'
+probe vmax-guard-negated                       ok  '@!%p vmax.s32.u32.s32.sat.min %s, %r, %s, %s;'
+probe vadd-guard-component                     err '@%p vadd.u32.u32.u32 %w.y, %r, %r2;'
+
 rm -rf "$dir"
 exit $fail

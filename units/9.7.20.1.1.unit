@@ -1,0 +1,34 @@
+# `vadd`, `vsub`, `vabsdiff`, `vmin`, `vmax` (9.7.20.1.1), the first unit of the group "Video
+# instructions" (9.7.20). It writes for itself and for the scalar video instructions after
+# it what they share: the three types and the order of the modifiers, the extension of a
+# source by its type, the saturation to the destination type, the secondary operations with
+# the third operand, the rule for the operands, the refusal of the data merge, and the
+# feature row (PTXLean/Instructions/Video.lean).
+definition = PTXLean/Instructions/Vadd.lean
+shares     = PTXLean/Instructions/Video.lean
+tests      = Tests/Instructions/Vadd.lean Tests/Instructions/VaddVectors.lean
+probes     = scripts/probes/vadd.py
+vectors    = scripts/probes/vadd-vectors.py
+# The instructions, and then each kind of form the header of Vadd.lean says the random
+# programs have: each of the five, each `.dtype`, `.sat`, each secondary operation, `.sat`
+# with a secondary operation, a guard, registers of the signed and of the bit-size type, and
+# `c` the destination.
+fuzz = ^\s*(@!?\S+ )?v(add|sub|absdiff|min|max)\.[us]32\.[us]32\.[us]32[ .]
+fuzz = ^\s*(@!?\S+ )?vadd\.[us]32\.
+fuzz = ^\s*(@!?\S+ )?vsub\.[us]32\.
+fuzz = ^\s*(@!?\S+ )?vabsdiff\.[us]32\.
+fuzz = ^\s*(@!?\S+ )?vmin\.[us]32\.
+fuzz = ^\s*(@!?\S+ )?vmax\.[us]32\.
+fuzz = ^\s*(@!?\S+ )?v(add|sub|absdiff|min|max)\.u32\.[us]32\.[us]32[ .]
+fuzz = ^\s*(@!?\S+ )?v(add|sub|absdiff|min|max)\.s32\.[us]32\.[us]32[ .]
+fuzz = ^\s*(@!?\S+ )?v(add|sub|absdiff|min|max)\.[us]32\.[us]32\.[us]32\.sat %
+fuzz = ^\s*(@!?\S+ )?v(add|sub|absdiff|min|max)\.[us]32\.[us]32\.[us]32\.add %
+fuzz = ^\s*(@!?\S+ )?v(add|sub|absdiff|min|max)\.[us]32\.[us]32\.[us]32\.min %
+fuzz = ^\s*(@!?\S+ )?v(add|sub|absdiff|min|max)\.[us]32\.[us]32\.[us]32\.max %
+fuzz = ^\s*(@!?\S+ )?v(add|sub|absdiff|min|max)\.[us]32\.[us]32\.[us]32\.sat\.(add|min|max) %
+fuzz = ^\s*@!?\S+ v(add|sub|absdiff|min|max)\.
+fuzz = ^\s*(@!?\S+ )?v(add|sub|absdiff|min|max)\.\S+ .*%s32
+fuzz = ^\s*(@!?\S+ )?v(add|sub|absdiff|min|max)\.\S+ .*%b32
+fuzz = ^\s*(@!?\S+ )?v(add|sub|absdiff|min|max)\.\S+ (%\S+), \S+, \S+, \3;
+focus      = vadd
+device     = yes

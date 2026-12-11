@@ -444,6 +444,9 @@ theorem calm_discard : ∀ f, Calm (Discard.exec f) := by
 theorem calm_stack : ∀ f, Calm (Stack.exec f) := by
   intro f; unfold Stack.exec; calm
 
+theorem calm_vadd : ∀ f, Calm (Vadd.exec f) := by
+  intro f; unfold Vadd.exec Vadd.readC; calm
+
 theorem calm_activemask : ∀ f, Calm (Activemask.exec f) := by
   intro f; unfold Activemask.exec; calm
 
@@ -717,6 +720,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .trap f => .of_calm (calm_trap f)
   | .discard f => .of_calm (calm_discard f)
   | .stack f => .of_calm (calm_stack f)
+  | .vadd f => .of_calm (calm_vadd f)
   | .activemask f => .of_calm (calm_activemask f)
   | .atom f => .of_calm (calm_atom f)
   | .ld f => .of_calm (calm_ld f)

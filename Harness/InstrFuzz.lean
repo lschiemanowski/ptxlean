@@ -556,6 +556,42 @@ def genDp2a (pool : Pool) : Gen Stmt := do
   let c ← if ← chance 1 6 then pure dst.atom else operand
   return ins "dp2a" [mode, typeName ta, typeName tb] [dst.atom, a, b, c] (← genGuard pool dst)
 
+/-- `vadd`, `vsub`, `vabsdiff`, `vmin`, `vmax` (9.7.20.1.1): each of the five, `.dtype`,
+`.atype` and `.btype` each `.u32` or `.s32`, `.sat` one time in two, and no secondary
+operation or `.add`, `.min` or `.max`. The destination and the sources are registers of any
+integer or bit-size type of 32 bits, which go with both types (5.2.1), and no component of
+the vector register or constant, which `ptxas` and the section do not take. One time in six
+`b` is `a`, and one time in six `c` is the destination. Where the model can stop at run time
+(`Vadd.outsideOf`: `.sat` with `.dtype = .u32` and a sum or difference, or `.min` and
+`.max` as the secondary operation; `docs/deviations.md`, D39), `a` and `b` are masked just
+before the instruction to `0..0x3fffffff`, and with `vsub` `a` is then set to
+`0x40000000..0x7fffffff`, so that `tmp` is a number from 0 to `2^31 - 1`, of either type,
+whatever the registers held: a program that stops cannot be compared. Elsewhere the
+registers have the values the program left in them. -/
+def genVadd (pool : Pool) : Gen (List Stmt) := do
+  let op ← pick ["vadd", "vsub", "vabsdiff", "vmin", "vmax"]
+  let dt ← pick Instructions.Video.types
+  let ta ← pick Instructions.Video.types
+  let tb ← pick Instructions.Video.types
+  let sat ← chance 1 2
+  let sec ← pick [none, some "add", some "min", some "max"]
+  let fits := pool.places.filter fun p => u32.accepts p.type && !isComponent p
+  let dst ← pick fits
+  let a ← pick fits
+  let b ← if ← chance 1 6 then pure a else pick fits
+  let c ← if ← chance 1 6 then pure dst else pick fits
+  let risky := (sat && dt == u32 && op != "vmin" && op != "vmax") ||
+    sec == some "min" || sec == some "max"
+  let mask (x : Place) (k : Nat) : Stmt := ins "and" ["b32"] [x.atom, x.atom, .imm (.int k)]
+  let pre : List Stmt :=
+    if risky then
+      [mask a 0x3fffffff, mask b 0x3fffffff] ++
+        (if op == "vsub" then [ins "or" ["b32"] [a.atom, a.atom, .imm (.int 0x40000000)]] else [])
+    else []
+  let mods := [typeName dt, typeName ta, typeName tb] ++ (if sat then ["sat"] else []) ++ sec.toList
+  let ops := [dst.atom, a.atom, b.atom] ++ (if sec.isSome then [c.atom] else [])
+  return pre ++ [ins op mods ops (← genGuard pool dst)]
+
 /-- `add.cc` (9.7.2.1): the four types. The destination and the sources are registers of
 any integer or bit-size type of the width of the type, components of the vector register
 among them (with the 32-bit types), and one time in three a source is a constant: an edge of
@@ -3298,6 +3334,7 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("fns", 2, genFns),
     ("dp4a", 2, one genDp4a),
     ("dp2a", 2, one genDp2a),
+    ("vadd", 2, genVadd),
     ("addCc", 2, genAddCc),
     ("addc", 2, genAddc),
     ("setpHalf", 2, one genSetpHalf),
