@@ -2611,7 +2611,7 @@ probe fma-f32x2                    ok  'fma.rn.f32x2 %bd, %bd, %bd, %bd;'
 # half precision: defined by 9.7.4.4 (FmaHalf.lean)
 probe fma-f16                      ok  'fma.rn.f16 %fh, %fh, %fh, %fh;'
 probe fma-bf16                     ok  'fma.rn.bf16 %bh, %bh, %bh, %bh;'
-# PART: mixed precision (9.7.5.3)
+# mixed precision: defined by 9.7.5.3 (FmaMixed.lean)
 probe fma-mixed                    ok  'fma.rn.f32.f16 %f, %fh, %fh, %f;'
 probe fma-u32                      err 'fma.rn.u32 %r, %r, %r, %r;'
 probe fma-bits-type                err 'fma.rn.b32 %br, %br, %br, %br;'
@@ -2740,28 +2740,24 @@ probe fma-f32x2-function           ok  'fma.rn.f32x2 %bd, %bd, %bd, inc;'
 probe fma-f32x2-pred-modifier      ok  'fma.rn.f32x2.pred %bd, %bd, %bd, %bd;'
 probe fma-relu-f32                 err 'fma.rn.relu.f32 %f, %f, %f, %f;'
 probe fma-oob-f32                  err 'fma.rn.oob.f32 %f, %f, %f, %f;'
-# PART
 probe fma-mixed-sat                ok  'fma.rn.sat.f32.f16 %f, %fh, %fh, %f;'
-# PART
 probe fma-mixed-bf16               ok  'fma.rz.f32.bf16 %f, %bh, %bh, %f;'
-# PART
 probe fma-mixed-constant           ok  'fma.rn.f32.f16 %f, %fh, %fh, 1.0;'
 probe fma-mixed-ftz                err 'fma.rn.ftz.f32.f16 %f, %fh, %fh, %f;'
 # the text of the spec makes the rounding mode optional here; ptxas requires it
 probe fma-mixed-no-rounding        err 'fma.f32.f16 %f, %fh, %fh, %f;'
 probe fma-mixed-operands           err 'fma.rn.f32.f16 %f, %f, %fh, %f;'
-# PART
 probe fma-mixed-component-source   ok  'fma.rn.f32.f16 %f, %vh.x, %fh, %vb.y;'
-# PART
 probe fma-mixed-component-destination ok 'fma.rn.f32.f16 %vb.x, %fh, %fh, %f;'
 probe fma-mixed-component-narrow   err 'fma.rn.f32.f16 %f, %vb.x, %fh, %f;'
 probe fma-mixed-f64                err 'fma.rn.f64.f16 %fd, %fh, %fh, %fd;'
-# PART: in the spec (9.7.5.3); the ptxas of CUDA 13.2 does not know it
+# PART: refused by name (9.7.5.3: the section does not say what the elements of b are); in the
+# spec from PTX 9.4, the ptxas of CUDA 13.2 does not know it
 probe fma-mixed-packed             err 'fma.rn.f32x2.f16x2.f32x2.f32x2 %bd, %br, %bd, %bd;'
 
 ## fma on packed mixed precision (9.7.5.3) and on the alternate formats (9.7.6.4): from
 ## PTX 9.4, which this ptxas does not know
-# PART: in the spec from PTX 9.4; the ptxas of CUDA 13.2 does not know it
+# PART: refused by name (9.7.5.3), as above
 probe fma-mixed-packed-bf16              err 'fma.rz.f32x2.bf16x2.f32x2.f32x2 %bd, %br, %bd, %bd;'
 # PART
 probe fma-mixed-packed-component         err 'fma.rn.f32x2.f16x2.f32x2.f32x2 %vd.x, %vb.x, %bd, %vd.y;'
@@ -3157,6 +3153,111 @@ probeh fmah-m-bf16x2-vu32-d                         err 'fma.rn.bf16x2 %w.y, %br
 probeh fmah-m-bf16x2-vu32-a                         err 'fma.rn.bf16x2 %br, %w.y, %br, %br;'
 probeh fmah-m-bf16x2-vu32-b                         err 'fma.rn.bf16x2 %br, %br, %w.y, %br;'
 probeh fmah-m-bf16x2-vu32-c                         err 'fma.rn.bf16x2 %br, %br, %br, %w.y;'
+
+## fma, mixed precision (9.7.5.3); examples in Tests/Instructions/FmaMixed.lean, and more
+## under fma above
+probe fmam-rz                          ok  'fma.rz.f32.f16 %f, %fh, %fh, %f;'
+probe fmam-rm                          ok  'fma.rm.f32.f16 %f, %fh, %fh, %f;'
+probe fmam-rp                          ok  'fma.rp.f32.f16 %f, %fh, %fh, %f;'
+# the example of the spec
+probe fmam-example                     ok  'fma.rz.sat.f32.f16 %f, %fh, %fh, %f;'
+probe fmam-bf16                        ok  'fma.rn.f32.bf16 %f, %bh, %bh, %f;'
+probe fmam-bf16-sat                    ok  'fma.rp.sat.f32.bf16 %f, %bh, %bh, %f;'
+# a rounding modifier is required: "no default" (SPEC for the sweep)
+probe fmam-unrounded                   err 'fma.f32.f16 %f, %fh, %fh, %f;'
+probe fmam-unrounded-sat               err 'fma.sat.f32.f16 %f, %fh, %fh, %f;'
+probe fmam-bf16-unrounded              err 'fma.f32.bf16 %f, %bh, %bh, %f;'
+probe fmam-bf16-f16-register           err 'fma.rn.f32.bf16 %f, %fh, %bh, %f;'
+probe fmam-bf16-f16-register-b         err 'fma.rn.f32.bf16 %f, %bh, %fh, %f;'
+probe fmam-f16-bits-registers          ok  'fma.rn.f32.f16 %f, %bh, %bh, %f;'
+probe fmam-f16-mixed-registers         ok  'fma.rn.f32.f16 %f, %fh, %bh, %f;'
+probe fmam-ftz                         err 'fma.rn.ftz.f32.f16 %f, %fh, %fh, %f;'
+probe fmam-relu                        err 'fma.rn.relu.f32.f16 %f, %fh, %fh, %f;'
+probe fmam-oob                         err 'fma.rn.oob.f32.f16 %f, %fh, %fh, %f;'
+probe fmam-satfinite                   err 'fma.rn.satfinite.f32.f16 %f, %fh, %fh, %f;'
+probe fmam-cc                          err 'fma.rn.cc.f32.f16 %f, %fh, %fh, %f;'
+probe fmam-types-swapped               err 'fma.rn.f16.f32 %f, %fh, %fh, %f;'
+probe fmam-two-singles                 err 'fma.rn.f32.f16 %f, %f, %f, %f;'
+probe fmam-single-factor               err 'fma.rn.f32.f16 %f, %fh, %f, %f;'
+probe fmam-half-addend                 err 'fma.rn.f32.f16 %f, %fh, %fh, %fh;'
+probe fmam-half-destination            err 'fma.rn.f32.f16 %fh, %fh, %fh, %f;'
+probe fmam-u16-register                err 'fma.rn.f32.f16 %f, %fh, %h, %f;'
+probe fmam-u32-register                err 'fma.rn.f32.f16 %f, %fh, %fh, %r;'
+probe fmam-u32-destination             err 'fma.rn.f32.f16 %r, %fh, %fh, %f;'
+probe fmam-double-register             err 'fma.rn.f32.f16 %f, %fh, %fh, %fd;'
+probe fmam-bits-registers              ok  'fma.rn.f32.f16 %br, %fh, %fh, %br;'
+probe fmam-constant                    ok  'fma.rn.f32.f16 %f, %fh, %fh, 1.0;'
+probe fmam-hex-constant                ok  'fma.rn.f32.f16 %f, %fh, %fh, 0f3f800000;'
+probe fmam-double-constant             ok  'fma.rn.f32.f16 %f, %fh, %fh, 0d3ff0000000000000;'
+probe fmam-negative-constant           ok  'fma.rm.f32.bf16 %f, %bh, %bh, -1.5;'
+probe fmam-integer-constant            err 'fma.rn.f32.f16 %f, %fh, %fh, 1;'
+# the 16-bit factors are not constants
+probe fmam-half-constant               err 'fma.rn.f32.f16 %f, %fh, 1.0, %f;'
+probe fmam-half-hex-constant           err 'fma.rn.f32.f16 %f, 0f3f800000, %fh, %f;'
+probe fmam-half-bits-constant          err 'fma.rn.f32.f16 %f, %fh, 0x3c00, %f;'
+probe fmam-component-source            ok  'fma.rn.f32.f16 %f, %vh.x, %vh.y, %vb.y;'
+probe fmam-bf16-component-source       ok  'fma.rn.f32.bf16 %f, %vh.x, %bh, %vf.z;'
+probe fmam-component-destination       ok  'fma.rn.f32.f16 %vb.x, %fh, %fh, %f;'
+probe fmam-v4-component-destination    ok  'fma.rm.f32.bf16 %vf.w, %bh, %bh, %vf.z;'
+# DEVICE: a guarded write to a component (D1)
+probe fmam-guarded-component           ok  '@%p fma.rn.f32.f16 %vb.x, %fh, %fh, %f;'
+# DEVICE: `.sat` with a component as destination does not clamp (D2)
+probe fmam-sat-component               ok  'fma.rz.sat.f32.f16 %vb.y, %fh, %fh, %f;'
+probeh fmam-half-component-source      ok  'fma.rn.f32.f16 %f, %vfh.y, %vfh.x, %vf.w;'
+probe fmam-packed-half-register        err 'fma.rn.f32.f16 %f, %hx, %fh, %f;'
+probe fmam-component-wide              err 'fma.rn.f32.f16 %f, %fh, %vb.x, %f;'
+probe fmam-vector                      err 'fma.rn.f32.f16 %f, %vh, %fh, %f;'
+probe fmam-bucket                      err 'fma.rn.f32.f16 _, %fh, %fh, %f;'
+probe fmam-special-register            err 'fma.rn.f32.f16 %f, %fh, %fh, %laneid;'
+probe fmam-guard                       ok  '@!%p fma.rp.f32.f16 %f, %fh, %fh, %f;'
+probe fmam-integer-type                err 'fma.rn.u32.f16 %r, %fh, %fh, %r;'
+probe fmam-rounding-twice              err 'fma.rn.rz.f32.f16 %f, %fh, %fh, %f;'
+probe fmam-three-operands              err 'fma.rn.f32.f16 %f, %fh, %fh;'
+probe fmam-five-operands               err 'fma.rn.f32.f16 %f, %fh, %fh, %f, %f;'
+probe fmam-three-types                 err 'fma.rn.f32.f16.f32 %f, %fh, %fh, %f;'
+probe fmam-packed-narrow               err 'fma.rn.f32.f16x2 %f, %br, %br, %f;'
+# STRICTER: the syntax of the spec has `.sat` once
+probe fmam-sat-twice                   ok  'fma.rn.sat.sat.f32.f16 %f, %fh, %fh, %f;'
+# STRICTER: the order of the syntax, `{.rnd}{.sat}` and then the types; the example of the
+# section has it too
+probe fmam-sat-last                    ok  'fma.rz.f32.f16.sat %f, %fh, %fh, %f;'
+# STRICTER
+probe fmam-rounding-after-types        ok  'fma.f32.f16.rn %f, %fh, %fh, %f;'
+# STRICTER
+probe fmam-sat-before-rounding         ok  'fma.sat.rn.f32.f16 %f, %fh, %fh, %f;'
+# STRICTER
+probe fmam-sat-between-types           ok  'fma.rn.f32.sat.f16 %f, %fh, %fh, %f;'
+# STRICTER
+probe fmam-modifier-order              ok  'fma.f32.sat.bf16.rm %f, %bh, %bh, %f;'
+# STRICTER: `.pred` as a modifier
+probe fmam-pred-modifier               ok  'fma.rn.pred.f32.f16 %f, %fh, %fh, %f;'
+# STRICTER: a function as a source
+probe fmam-function                    ok  'fma.rn.f32.f16 %f, %fh, %fh, inc;'
+# STRICTER
+probe fmam-kernel                      ok  'fma.rn.f32.f16 %f, %fh, %fh, k;'
+# STRICTER: a function as a factor
+probe fmam-function-factor             ok  'fma.rn.f32.f16 %f, inc, %fh, %f;'
+# PART: refused by name (9.7.5.3: the section does not say what the elements of b are); in
+# the spec from PTX 9.4, the ptxas of CUDA 13.2 does not know it
+probe fmam-packed                      err 'fma.rp.f32x2.bf16x2.f32x2.f32x2 %bd, %br, %bd, %bd;'
+# PART
+probe fmam-packed-component            err 'fma.rz.f32x2.f16x2.f32x2.f32x2 %vd.y, %vb.x, %bd, %vd.x;'
+# PART
+probe fmam-packed-guarded-component    err '@%p fma.rm.f32x2.f16x2.f32x2.f32x2 %vd.y, %br, %bd, %bd;'
+# a rounding modifier is required (SPEC for the sweep)
+probe fmam-packed-unrounded            err 'fma.f32x2.f16x2.f32x2.f32x2 %bd, %br, %bd, %bd;'
+probe fmam-packed-sat                  err 'fma.rn.sat.f32x2.f16x2.f32x2.f32x2 %bd, %br, %bd, %bd;'
+probe fmam-packed-ftz                  err 'fma.rn.ftz.f32x2.f16x2.f32x2.f32x2 %bd, %br, %bd, %bd;'
+# `b` of a packed 16-bit type: not the syntax of the section
+probe fmam-packed-half-b               err 'fma.rn.f32x2.f16x2.f16x2.f32x2 %bd, %br, %br, %bd;'
+probe fmam-packed-half-b-register      err 'fma.rn.f32x2.f16x2.f32x2.f32x2 %bd, %br, %br, %bd;'
+probe fmam-packed-constant             err 'fma.rn.f32x2.f16x2.f32x2.f32x2 %bd, %br, %bd, 0d3ff0000000000000;'
+probe fmam-packed-order                err 'fma.f32x2.f16x2.f32x2.f32x2.rn %bd, %br, %bd, %bd;'
+TARGET=sm_100 probe fmam-target        ok  'fma.rn.f32.f16 %f, %fh, %fh, %f;'
+# TARGET: `sm_100` or higher
+TARGET=sm_90 probe fmam-target-lower   err 'fma.rn.f32.f16 %f, %fh, %fh, %f;'
+# TARGET
+TARGET=sm_90 probe fmam-target-lower-bf16 err 'fma.rn.f32.bf16 %f, %bh, %bh, %f;'
 
 ## bra
 

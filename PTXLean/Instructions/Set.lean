@@ -81,6 +81,7 @@ public import PTXLean.Instructions.Slct
 public import PTXLean.Instructions.Call
 public import PTXLean.Instructions.Fma
 public import PTXLean.Instructions.FmaHalf
+public import PTXLean.Instructions.FmaMixed
 public import PTXLean.Instructions.DivFloat
 public import PTXLean.Instructions.Rcp
 public import PTXLean.Instructions.RcpApproxFtzF64
@@ -121,7 +122,7 @@ and with half-precision elements (a file each), half-precision `mul`, mixed-prec
 (9.7.5.4, from the spec only: one form of four),
 and half-precision and mixed-precision `add`, which have the opcode of the integer one and
 a file each, as floating-point `add` and `mul` have (two lines of the table each: `.f32x2`
-is a form of its own, `addFloatPair` and `mulPair`; so has `fma`, whose `.f32x2` is `fmaPair` and whose half-precision types are `fmaHalf`, 9.7.4.4, defined but for `.oob`); floating-point `sub` has
+is a form of its own, `addFloatPair` and `mulPair`; so has `fma`, whose `.f32x2` is `fmaPair` and whose half-precision types are `fmaHalf`, 9.7.4.4, defined but for `.oob`, and whose mixed-precision types are `fmaMixed`, 9.7.5.3, defined but for the packed types); floating-point `sub` has
 the same two (`subFloat`, `subFloatPair`). Mixed-precision
 `mul` (9.7.5.4, `MulMixed.lean`) claims a `mul` with three types or more, unless all of them
 are alternate formats (9.7.6.3, not defined yet). A `mad` with `.cc` is `mad.cc`
@@ -266,6 +267,8 @@ inductive Form where
   | fmaPair (f : Fma.Pair)
   /-- `fma` of a half-precision type (9.7.4.4). -/
   | fmaHalf (f : FmaHalf.Form)
+  /-- `fma` of mixed precision (9.7.5.3). -/
+  | fmaMixed (f : FmaMixed.Form)
   | divFloat (f : DivFloat.Form)
   | rcp (f : Rcp.Form)
   /-- `rcp.approx.ftz.f64` (9.7.3.14), a section of its own. -/
@@ -391,6 +394,7 @@ def Form.typed : Form → Bool
   | .fma f => f.typed
   | .fmaPair f => f.typed
   | .fmaHalf f => f.typed
+  | .fmaMixed f => f.typed
   | .divFloat f => f.typed
   | .rcp f => f.typed
   | .rcpApproxF64 f => f.typed
@@ -490,7 +494,7 @@ same one, the narrower stands first: `add` with a floating-point type, and `add.
 before integer `add`; `cvt.pack` (9.7.10.25, every `cvt` with `.pack`, `CvtPack.claims`)
 before the other lines of `cvt`, though its section comes after theirs, and `cvt` with a
 floating-point type of the first two lines of its syntax (`Cvt.claimsFloat`) before the other
-`cvt`; `sub` with a floating-point type, and `sub.cc`, before integer `sub`; `fma.f32x2` and `fma` of a half-precision type (`FmaHalf.claims`) before the other `fma`; `rcp.approx.ftz.f64`, the instruction of 9.7.3.14, written with exactly the modifiers of its syntax (`RcpApproxFtzF64.claims`), before the other `rcp`; `rsqrt.approx.ftz.f64`, the instruction of 9.7.3.17, likewise (`RsqrtApproxFtzF64.claims`), before the other `rsqrt`; `set` that names a half-precision type (`SetHalf.claims`, 9.7.8.1) before the other `set`, and `setp` that names one (`SetpHalf.claims`, 9.7.8.2) before the other `setp`, though their sections come after those of 9.7.7. Integer `mul` claims no `mul` that
+`cvt`; `sub` with a floating-point type, and `sub.cc`, before integer `sub`; `fma.f32x2`, `fma` of a half-precision type (`FmaHalf.claims`) and `fma` of mixed precision (`FmaMixed.claims`) before the other `fma`; `rcp.approx.ftz.f64`, the instruction of 9.7.3.14, written with exactly the modifiers of its syntax (`RcpApproxFtzF64.claims`), before the other `rcp`; `rsqrt.approx.ftz.f64`, the instruction of 9.7.3.17, likewise (`RsqrtApproxFtzF64.claims`), before the other `rsqrt`; `set` that names a half-precision type (`SetHalf.claims`, 9.7.8.1) before the other `set`, and `setp` that names one (`SetpHalf.claims`, 9.7.8.2) before the other `setp`, though their sections come after those of 9.7.7. Integer `mul` claims no `mul` that
 floating-point or half-precision `mul` claims (`MulInt.claims`), so its line can stand in
 the place of its section, before theirs; integer `mad` and floating-point `mad` claim no
 `mad` in common (`MadInt.claims`, `MadFloat.claims`), and stand in that order. Integer `div` claims no `div` that names a
@@ -582,6 +586,8 @@ def entries : List Entry :=
       (fun h => Fma.typed_of_decodePair h),
     .of (fun i => i.opcode == "fma" && FmaHalf.claims i) FmaHalf.decode .fmaHalf
       (fun h => FmaHalf.typed_of_decode h),
+    .of (fun i => i.opcode == "fma" && FmaMixed.claims i) FmaMixed.decode .fmaMixed
+      (fun h => FmaMixed.typed_of_decode h),
     .of (·.opcode == "fma") Fma.decode .fma (fun h => Fma.typed_of_decode h),
     .of DivFloat.claims DivFloat.decode .divFloat (fun h => DivFloat.typed_of_decode h),
     .of AbsFloat.claims AbsFloat.decode .absFloat (fun h => AbsFloat.typed_of_decode h),
@@ -781,6 +787,7 @@ def features : Form → List Feature
   | .fma f => Fma.features f
   | .fmaPair f => Fma.pairFeatures f
   | .fmaHalf f => FmaHalf.features f
+  | .fmaMixed f => FmaMixed.features f
   | .divFloat f => DivFloat.features f
   | .rcp f => Rcp.features f
   | .rcpApproxF64 f => RcpApproxFtzF64.features f
@@ -905,6 +912,7 @@ def exec : Form → Prog Eff Control
   | .fma f => Fma.exec f
   | .fmaPair f => Fma.execPair f
   | .fmaHalf f => FmaHalf.exec f
+  | .fmaMixed f => FmaMixed.exec f
   | .divFloat f => DivFloat.exec f
   | .rcp f => Rcp.exec f
   | .rcpApproxF64 f => RcpApproxFtzF64.exec f

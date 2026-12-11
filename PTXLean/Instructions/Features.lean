@@ -194,6 +194,10 @@ def named : List (Feature × Availability) :=
    (SubMixed.packedFeature, Mixed.packedSince),
    -- mixed-precision `mul` (9.7.5.4): `Mixed.packedSince`
    (MulMixed.feature, Mixed.packedSince),
+   -- mixed-precision `fma` (9.7.5.3): the packed forms are refused, their row is there
+   (FmaMixed.feature .f16, Mixed.scalarSince),
+   (FmaMixed.feature .bf16, Mixed.scalarSince),
+   (FmaMixed.packedFeature, Mixed.packedSince),
    -- memory
    (weakFeature, [since 6 0 (.atLeast 70)]),
    (genericFeature, [since 2 0 (.atLeast 20)]),
