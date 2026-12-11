@@ -1,0 +1,19 @@
+# `applypriority` (9.7.10.17). It changes nothing of the state the model has: the caches and
+# their eviction priorities are not a part of it (`docs/coverage.md`). What the unit decides is
+# which forms are PTX (`.global` or no state space, `.L2::evict_normal`, the size 128, the
+# address operands `ptxas` takes), the feature row, what is undefined (an address not in global
+# memory, or not aligned to 128), and that the registers and the memory are as without it.
+definition = PTXLean/Instructions/Applypriority.lean
+tests      = Tests/Instructions/Applypriority.lean
+probes     = scripts/probes/applypriority.py
+# The instruction, each of its two spellings, each offset the generator uses, and a guard. The
+# address is `%buf`, the pointer the host passed, which is aligned to 128 in the model and on
+# the device.
+fuzz = ^\s*(@!?\S+ )?applypriority(\.global)?\.L2::evict_normal \[%buf(\+128)?\], 128;
+fuzz = ^\s*(@!?\S+ )?applypriority\.global\.L2::evict_normal \[
+fuzz = ^\s*(@!?\S+ )?applypriority\.L2::evict_normal \[
+fuzz = ^\s*(@!?\S+ )?applypriority\S* \[%buf\], 128;
+fuzz = ^\s*(@!?\S+ )?applypriority\S* \[%buf\+128\], 128;
+fuzz = ^\s*@!?\S+ applypriority\.
+focus      = applypriority
+device     = yes

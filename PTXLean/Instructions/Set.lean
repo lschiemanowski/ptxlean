@@ -56,6 +56,7 @@ public import PTXLean.Instructions.CpAsync
 public import PTXLean.Instructions.Mbarrier
 public import PTXLean.Instructions.Fence
 public import PTXLean.Instructions.Trap
+public import PTXLean.Instructions.Applypriority
 public import PTXLean.Instructions.Discard
 public import PTXLean.Instructions.Stack
 public import PTXLean.Instructions.Activemask
@@ -209,6 +210,7 @@ inductive Form where
   | mbar (f : Mbarrier.Form)
   | fence (f : Fence.Form)
   | trap (f : Trap.Form)
+  | applypriority (f : Applypriority.Form)
   | discard (f : Discard.Form)
   | stack (f : Stack.Form)
   | activemask (f : Activemask.Form)
@@ -332,6 +334,7 @@ def Form.typed : Form → Bool
   | .mbar f => f.typed
   | .fence f => f.typed
   | .trap f => f.typed
+  | .applypriority f => f.typed
   | .discard f => f.typed
   | .stack f => f.typed
   | .activemask f => f.typed
@@ -593,6 +596,8 @@ def entries : List Entry :=
     .of (·.opcode == "prmt") Prmt.decode .prmt (fun h => Prmt.typed_of_decode h),
     ⟨(·.opcode == "ld"), decodeLd, fun _ _ _ h => typed_of_decodeLd h⟩,
     ⟨(·.opcode == "st"), decodeSt, fun _ _ _ h => typed_of_decodeSt h⟩,
+    .ofCfg (·.opcode == "applypriority") Applypriority.decode .applypriority
+      (fun h => Applypriority.typed_of_decode h),
     .ofCfg (·.opcode == "discard") Discard.decode .discard
       (fun h => Discard.typed_of_decode h),
     .ofCfg (·.opcode == "isspacep") Isspacep.decode .isspacep
@@ -702,6 +707,7 @@ def features : Form → List Feature
   | .mbar f => Mbarrier.features f
   | .fence f => Fence.features f
   | .trap f => Trap.features f
+  | .applypriority f => Applypriority.features f
   | .discard f => Discard.features f
   | .stack f => Stack.features f
   | .activemask f => Activemask.features f
@@ -818,6 +824,7 @@ def exec : Form → Prog Eff Control
   | .mbar f => Mbarrier.exec f
   | .fence f => Fence.exec f
   | .trap f => Trap.exec f
+  | .applypriority f => Applypriority.exec f
   | .discard f => Discard.exec f
   | .stack f => Stack.exec f
   | .activemask f => Activemask.exec f

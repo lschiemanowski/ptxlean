@@ -215,6 +215,8 @@ def named : List (Feature × Availability) :=
    (Mbarrier.semFeature, [since 8 0 (.atLeast 80)]),
    (Mbarrier.relaxedFeature, [since 8 6 (.atLeast 90)]),
    (Mbarrier.txFeature, [since 8 0 (.atLeast 90)]),
+   -- `applypriority`: "Introduced in PTX ISA version 7.4", "Requires sm_80 or higher" (9.7.10.17)
+   (Applypriority.feature, [since 7 4 (.atLeast 80)]),
    (Discard.feature, [since 7 4 (.atLeast 80)]),
    -- conversion
    (Cvt.bf16FromF32Feature, [since 7 0 (.atLeast 80)]),
