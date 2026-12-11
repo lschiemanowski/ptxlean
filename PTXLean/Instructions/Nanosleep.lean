@@ -71,26 +71,35 @@ offset (`g+4`), which the spec gives to `mov` (6.4.1, 9.7.10.3). It is a probe o
 has from PTX 6.3 on `sm_70` and higher. `scripts/probes/nanosleep.py` asks `ptxas` the form
 with a register and with a constant at nine pairs of version and target from PTX 7.0 and
 `sm_70` to PTX 9.2 and `sm_121`, and it takes each, and with PTX 7.0 and `sm_60`, `sm_61`
-and `sm_62`, and it refuses each ("requires .target sm_70 or higher"). That the form is not
-there before PTX 6.3 is from the spec only: the range of the project starts at 7.0, and this
-`ptxas` takes the form also under PTX 6.2 (asked by hand), which the table does not follow.
+and `sm_62`, and it refuses each; the probe checks that the message is "Instruction
+'nanosleep' requires .target sm_70 or higher". That the form is not there before PTX 6.3 is
+from the spec only: the range of the project starts at 7.0. This `ptxas` takes the form also
+under PTX 6.2 with `sm_70`, which the table does not follow: that was asked by hand on
+2026-12-11 (exit status 0), is in no probe, and is not in the saved logs of the gate.
 
 **What the probe ran.** `scripts/probes/nanosleep.py`, on an RTX 5090 with the module
 assembled by `ptxas -O0`, one thread: `nanosleep.u32` with `t` in a register of `.u32`,
 `.s32` and `.b32` and in the second component of a `.v2 .u32` register, each loaded from
 memory, and as a constant, with `t` 0, 1, 42, 1000, 1000000 (the longest sleep), 1000001
 and `0xffffffff`; constants beyond `.u32` (`-1`, `2^32`, `2^63 - 1`, `2^64 - 1`), `WARP_SZ`,
-`(1+2)`, `0b101`, `017` and `1U`; under a guard that holds (`@%p`, `@!%q`) and one that does
-not (`@%q`, `@!%p`), with registers, a component and constants; and the three examples of
-the section: 66 cases. Around each, registers are computed before and after it and a word of
-global memory is written before and read after; the device leaves every register, the
-operand (and the other component of the vector register), the word and the predicates as
-they were, and the whole buffer is the same as that of the kernel without the `nanosleep`
-lines. With the optimizer on (`nanosleep.py -O3`) it is the same. No time is measured, and
-nothing is claimed of the sleep. Random programs are those of `lake exe instrfuzz`, which has
-the form with a register of `.u32`, `.s32` and `.b32`, a component of the `.v4 .u32`
+`(1+2)`, `0b101`, `017` and `1U`; under each of a guard that holds (`@%p`, `@!%q`) and one
+that does not (`@%q`, `@!%p`), with a register of each of the three types, the component
+and a constant; and the three examples of the section: 86 cases. What is compared is what
+the kernel stores after each case, nine words: two registers loaded or computed before the
+instruction, one computed after it from them, the operand register or the component (and
+the other component of the vector register), a word of global memory written before and
+loaded back after, the two predicates and the register they were set from. Each is what the
+section gives, what was there before. The whole buffer the kernel leaves, the inputs and the
+bytes between them and the results among it, is compared byte for byte with that of the
+same kernel without the `nanosleep` lines, and the inputs with what was given. A register
+the kernel does not store is not compared. No time is measured, and nothing is claimed of
+the sleep. The gate runs the probe with `-O0`; with the optimizer on (`nanosleep.py -O3`)
+it was run by hand on 2026-12-11, exit status 0, every line ok, which is not in the saved
+logs of the gate. Random programs are those of `lake exe instrfuzz`, which has the form
+with a register of `.u32`, `.s32` and `.b32`, a component of the fuzzer's `.v4 .b32` vector
 register and an integer constant as the operand, and guards; a program with it ends in the
-same state in the model and on the device.
+same state in the model and on the device, compared on every register and every byte of the
+memory of the program.
 
 The model is of a module assembled without the optimizer (`docs/design.md`, 9.1).
 -/
