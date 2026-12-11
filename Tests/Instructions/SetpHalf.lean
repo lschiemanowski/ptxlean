@@ -319,18 +319,19 @@ example : (SetpHalf.features ⟨.lt, true, f16, .bucket, none, .bucket, .bucket,
        [⟨".bf16"⟩, SetpHalf.bf16Feature]) := by decide +kernel
 
 /-- A kernel with one half-precision `setp` of these modifiers, with sources of the register
-type `t`, is valid for the version and the target. -/
-def validOn (version : Version) (arch : Arch) (mods : List String) (t : DataType) : Bool :=
+type `t` and the pair of destinations if `pair`, is valid for the version and the target. -/
+def validOn (version : Version) (arch : Arch) (mods : List String) (t : DataType) (pair : Bool) :
+    Bool :=
   (PTX.Instructions.checkModule
     { modOf [kernel [reg pred "%p", reg pred "%q", reg t "%x",
-        ins "setp" mods [if mods.any (·.endsWith "x2") then .alt (.ident "%p") (.ident "%q") else r "%p",
+        ins "setp" mods [if pair then .alt (.ident "%p") (.ident "%q") else r "%p",
           r "%x", r "%x"], ret]] version
       with target := { arch } }).toOption.isSome
 
 example : ([(⟨7, 0⟩, ⟨75, .base⟩), (⟨7, 8⟩, ⟨80, .base⟩), (⟨7, 8⟩, ⟨90, .base⟩), (⟨7, 7⟩, ⟨90, .base⟩),
       (⟨9, 2⟩, ⟨120, .base⟩)].map fun (v, a) =>
-      (validOn v a ["lt", "ftz", "f16"] b16, validOn v a ["nan", "f16x2"] b32,
-       validOn v a ["gt", "bf16"] b16, validOn v a ["geu", "bf16x2"] b32))
+      (validOn v a ["lt", "ftz", "f16"] b16 false, validOn v a ["nan", "f16x2"] b32 true,
+       validOn v a ["gt", "bf16"] b16 false, validOn v a ["geu", "bf16x2"] b32 true))
     = [(true, true, false, false), (true, true, false, false), (true, true, true, true),
        (false, false, false, false), (true, true, true, true)] := by decide +kernel
 
