@@ -74,7 +74,9 @@ the instruction runs. For the NaN an `fma` returns the answer is
 `deviceNaN`. For a half-precision `add`, `sub` or `mul` with a NaN in an element the answer
 is the whole value as the device has it, with `0x7fff` in that element (`halfWord`). A
 half-precision `add` or `sub` without `.rn` is logged as the single-precision one is, and the
-model must have its result for a choice of the assembler, one for both elements. The model itself says only that the result is a NaN. For an integer `div` the
+model must have its result for a choice of the assembler, one for both elements. The model itself says only that the result is a NaN. For `activemask` the answer
+is the device's mask, logged in the same way: which threads are active together is not in
+the model. For an integer `div` the
 answer is what the device gives (`divAnswer`): all ones by zero, which `scripts/probes/div.py`
 established for each of the six types and every dividend it ran, and where the two
 roundings of the quotient differ, the quotient of C, rounded toward zero. For an integer `rem` the
@@ -3104,6 +3106,20 @@ def genIsspacep (pool : Pool) : Gen (List Stmt) := do
   return [first, op "isspacep" [sp] [.atom p.atom, .atom cv] (← genAnyGuard pool),
           ins "selp" ["u32"] [d.atom, .imm (.int a), .imm (.int (a + 1 + 2 ^ 31)), p.atom]]
 
+/-- `activemask` (9.7.15.12): the one form, `.b32`. The destination is a register of a type
+`.b32` takes (`.b32`, `.u32`, `.s32`, `.f32` here) or a component of the vector register,
+with a guard one time in four where it is a register. Which threads are active together is
+not in the model: the mask is an answer of the oracle, held to the bit of the thread itself
+and to the lanes of threads that are there and have not exited (`Interp.activeOk`). So the
+result is logged as an approximate one is (`isLogged`), and the model is run with the
+device's mask (`stepOnce`): what a program shows is that the device's mask is one the model
+allows, and that the program agrees with that mask. On the device the program is run by one
+thread, lane 13 of a warp of fifteen; the other threads have branched to the end. -/
+def genActivemask (pool : Pool) : Gen (List Stmt) := do
+  let dsts := pool.places.filter fun p => b32.accepts p.type
+  let dst ← pick dsts
+  return [ins "activemask" ["b32"] [dst.atom] (← genGuard pool dst)]
+
 /-- **The generators of an instruction that is not a branch**, each with its name and its
 weight: how often it is chosen among the others. To add an instruction to the fuzzer,
 write its generator and add one line here, at the end; nothing else of the choice
@@ -3187,7 +3203,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("dp4a", 2, one genDp4a),
     ("dp2a", 2, one genDp2a),
     ("addCc", 2, genAddCc),
-    ("setpHalf", 2, one genSetpHalf) ]
+    ("setpHalf", 2, one genSetpHalf),
+    ("activemask", 2, genActivemask) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
@@ -3469,7 +3486,8 @@ def logReg : String := "%lg"
 /-- An instruction whose result goes into the log: one the model has more than one result
 for. That is an approximate instruction, and a floating-point `add` without a rounding
 modifier (`.f32x2` too) or a half-precision `add` without `.rn`, which the assembler may have
-fused with a product; and a floating-point or half-precision `sub` without one. -/
+fused with a product; and a floating-point or half-precision `sub` without one. And
+`activemask`, whose mask the model leaves to the oracle. -/
 def isLogged (i : Instr) : Bool :=
   (i.opcode == "rcp" && i.mods.contains "approx") ||
   (i.opcode == "div" && (i.mods.contains "approx" || i.mods.contains "full")) ||
@@ -3480,6 +3498,7 @@ def isLogged (i : Instr) : Bool :=
   i.opcode == "tanh" ||
   i.opcode == "sin" ||
   i.opcode == "cos" ||
+  i.opcode == "activemask" ||
   ((i.opcode == "add" || i.opcode == "sub") &&
     (i.mods.contains "f32" || i.mods.contains "f64" || i.mods.contains "f32x2") &&
     !(i.mods.any (["rn", "rz", "rm", "rp", "f16", "bf16"].contains ·))) ||
@@ -3733,6 +3752,8 @@ structure Replay where
   quotients where they differ (`divAnswer`).
 * At an integer `rem` it says what the device writes by zero, and which of the two
   remainders where they differ (`remAnswer`).
+* At an `activemask` it says the next entry of the log, the device's mask, and the step is
+  refused if the model does not allow that mask.
 * An instruction under a guard that fails logged nothing, and no entry is used.
 
 An answer that is not asked for is dropped. -/
@@ -4172,6 +4193,19 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
       match Instructions.formatOf f.t with
       | some fmt => step s [halfWord fmt (Instructions.NegHalf.values f (BitVec.ofNat _ (read f.t f.a)))] r
       | none => step s [] r
+    -- Which threads are active together is the device's to say: the mask is read from its
+    -- log, and the step is refused if the model does not allow it (`Interp.activeOk`).
+    | .activemask _ =>
+      if !runs then step s [] r
+      else
+        match r.log with
+        | v :: rest =>
+          match Step.thread Instructions.semantics m me { s with oracle := [v % 2 ^ 32] } with
+          | .ok s' => .ok (s', { r with log := rest })
+          | .error why =>
+            .error s!"the mask {v % 2 ^ 32} of the device for the activemask at {site} is not \
+              one the model allows: {reprStr why}"
+        | [] => .error "the device logged fewer results than the model asks for"
     | _ => step s [] r
   | _, _ => step s [] r
 

@@ -32,6 +32,15 @@ example : verdict (ins "activemask" ["b32"] [.atom (.ident "%s")])
 -- activemask-f32-register
 example : verdict (ins "activemask" ["b32"] [.atom (.ident "%f")])
     = .accepted := by decide +kernel
+-- activemask-f16x2-register
+example : verdict (ins "activemask" ["b32"] [.atom (.ident "%hx")])
+    = .accepted := by decide +kernel
+-- activemask-f16-register
+example : verdict (ins "activemask" ["b32"] [.atom (.ident "%fh")])
+    = .invalid := by decide +kernel
+-- activemask-b16-register
+example : verdict (ins "activemask" ["b32"] [.atom (.ident "%bh")])
+    = .invalid := by decide +kernel
 -- activemask-u64-register
 example : verdict (ins "activemask" ["b32"] [.atom (.ident "%d")])
     = .invalid := by decide +kernel
@@ -59,6 +68,12 @@ example : verdict (ins "activemask" ["b32"] [.atom (.bucket)])
 -- activemask-component
 example : verdict (ins "activemask" ["b32"] [.atom (.ident "%vb" (some 0))])
     = .accepted := by decide +kernel
+-- activemask-component-v4
+example : verdict (ins "activemask" ["b32"] [.atom (.ident "%v" (some 3))])
+    = .accepted := by decide +kernel
+-- activemask-component-f32
+example : verdict (ins "activemask" ["b32"] [.atom (.ident "%vf" (some 1))])
+    = .accepted := by decide +kernel
 -- activemask-vector
 example : verdict (ins "activemask" ["b32"] [.atom (.ident "%vb")])
     = .invalid := by decide +kernel
@@ -77,7 +92,7 @@ example : verdict (ins "activemask" ["b32"] [.atom (.ident "%br")] (gd "%p"))
 -- activemask-guard-not
 example : verdict (ins "activemask" ["b32"] [.atom (.ident "%br")] (gd "%p" true))
     = .accepted := by decide +kernel
--- activemask-guard-component: PART: a component of a vector register as destination, under a guard
+-- activemask-guard-component: DEVICE: D1. A guarded write to a component of a vector register is refused for every instruction (`Sem.guardSafe`); not run with activemask.
 example : verdict (ins "activemask" ["b32"] [.atom (.ident "%vb" (some 0))] (gd "%p"))
     = .undefined := by decide +kernel
 -- activemask-sync
@@ -199,6 +214,18 @@ def later : List Stmt :=
 example : run later 32 (each 7 (List.range' 16 16) ++ each 16 (List.range 16))
       (List.replicate 32 0xffffffff) [0, 15, 16, 31]
     = some (.inr (List.replicate 4 (some 0xffffffff))) := by decide +kernel
+
+-- The same kernels in a CTA of 48 threads, a full warp and one of the lanes 0 to 15: the
+-- second warp has no thread in the lanes 16 to 31. Thread 32 got `0xffff` on the device in
+-- each; a mask with a bit of a lane that has no thread is none the device gives.
+example : run twoWays 48 (each 6 [0, 32]) [0xffff, 0xffff] [0, 32]
+    = some (.inr [some 0xffff, some 0xffff]) := by decide +kernel
+example : run later 48 (each 16 [32]) [0xffff] [32] = some (.inr [some 0xffff]) := by
+  decide +kernel
+example : run later 48 (each 16 [32]) [0x1ffff] [32] = some (.inl .noAnswer) := by
+  decide +kernel
+example : run [am (gd "%lo")] 48 (each 5 [32, 47]) [0xffff, 0xffff] [32, 47]
+    = some (.inr [some 0xffff, some 0xffff]) := by decide +kernel
 
 -- What the model does not say. The mask of the thread alone is an answer wherever the
 -- thread executes the instruction: that the others are active with it is the device's

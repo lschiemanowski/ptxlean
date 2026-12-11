@@ -1,0 +1,18 @@
+# `activemask` (9.7.15.12), of "Parallel synchronization and communication" (9.7.15). The
+# pilot of the instruction set defined it; this unit closes it. It uses nothing a group shares.
+definition = PTXLean/Instructions/Activemask.lean
+tests      = Tests/Instructions/Activemask.lean
+probes     = scripts/probes/activemask.py
+# The instruction, and then each kind of form the header of Activemask.lean says the random
+# programs have: with a guard, plain and negated; a component of the vector register as the
+# destination; registers of `.b32`, `.u32`, `.s32` and `.f32` as the destination.
+fuzz = ^\s*(@!?\S+ )?activemask\.b32 %
+fuzz = ^\s*@\S+ activemask\.b32 %
+fuzz = ^\s*@!\S+ activemask\.b32 %
+fuzz = ^\s*activemask\.b32 %v\.[xyzw];
+fuzz = ^\s*(@!?\S+ )?activemask\.b32 %b32
+fuzz = ^\s*(@!?\S+ )?activemask\.b32 %u32
+fuzz = ^\s*(@!?\S+ )?activemask\.b32 %s32
+fuzz = ^\s*(@!?\S+ )?activemask\.b32 %f32
+focus      = activemask
+device     = yes
