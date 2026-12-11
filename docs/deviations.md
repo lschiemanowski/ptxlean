@@ -266,6 +266,13 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     guard true the sum is written to the component, with the others kept, and with the guard
     false `v.x` keeps its value. A scalar destination keeps its value where the guard is
     false, also where it is `c`.
+  - mixed-precision `fma` (2026-12-11, with `ptxas -O0` and with the optimizer on):
+    `@q fma.t v.y, a, b, c` with `q` false leaves the value of `v.x` in `v.y`, and in `v.z`
+    and `v.w` of a `.v4 .f32` register, for `fma.rn.f32.f16`, `fma.rz.sat.f32.f16`,
+    `fma.rp.f32.f16`, `fma.rm.f32.bf16`, `fma.rp.sat.f32.bf16` and `fma.rn.f32.bf16`. With
+    the guard true the result is written to the component, with the others kept, and with
+    the guard false `v.x` keeps its value. A scalar destination keeps its value where the
+    guard is false, also where it is `c`.
   - half-precision `sub` (2026-12-09, with `ptxas -O0` and with the optimizer on):
     `@q sub.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, and in `v.z` and
     `v.w` of a `.v4` register, for each of the twenty forms of 9.7.4.2: the eight of `.f16`
@@ -662,7 +669,8 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   half-precision `sub`, `scripts/probes/sub-half.py`, the cases of the same names. For
   mixed-precision `add`: `scripts/probes/add-mixed.py`, the cases `to .y of a .v2 under a
   false guard`, `to .z of a .v4 under a false guard` and `to .w of a .v4 under a false
-  guard` (D1 in its `deviates`). For floating-point `sub`:
+  guard` (D1 in its `deviates`); for mixed-precision `fma`, `scripts/probes/fma-mixed.py`,
+  the cases of the same three names. For floating-point `sub`:
   `scripts/probes/sub-float.py`, the cases of the same three names (D1 in its `deviates`). For
   floating-point `mul`: `scripts/probes/mul-float.py`, the cases of the same three names (D1
   in its `deviates`). For half-precision `mul`: `scripts/probes/mul-half.py`, the cases
@@ -800,6 +808,19 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     1, where it gives `+0`. The same with `x.x` of a `.v2 .f32` register and `x.z` and `x.w`
     of a `.v4 .f32` register, and for `add.rp.sat.f32.bf16`. Within the range the result is
     what the spec says. Under a guard that holds the result is clamped.
+  - `fma.rz.sat.f32.f16` and `fma.rp.sat.f32.bf16` (2026-12-11, with `ptxas -O0` and with
+    the optimizer on; "`fma.sat` clamps the result to [0.0, 1.0]. NaN results are flushed to
+    +0.0f", 9.7.5.3): the same as `fma.sat.f32`. With a component of a vector register as
+    destination and no guard the result is that of the same form without `.sat`:
+    `fma.rz.sat.f32.f16 x.y, a, b, c` gives 1.5 (`0x3fc00000`) for 0.75, 1 and 0.75, and
+    2.125 (`0x40080000`) for 1.5, -0.25 and 2.5, where the spec gives 1; -0.25
+    (`0xbe800000`) for -0.5, 1 and 0.25, `-0` for `-0`, 1 and `-0`, minus infinity for minus
+    infinity, 1 and 1, where it gives `+0`; and the NaN `0x7fffffff` for infinity, 1 and
+    minus infinity, for a NaN, 1 and 1, and for zero, infinity and 1, where it gives `+0`.
+    `fma.rp.sat.f32.bf16` gives infinity for 2, 1 and the largest single, where the spec
+    gives 1. The same with `x.x` of a `.v2 .f32` register and `x.z` and `x.w` of a `.v4 .f32`
+    register. Within the range the result is what the spec says. Under a guard that holds
+    the result is clamped.
   - `sub.sat.f16` and `sub.sat.f16x2` (2026-12-09, with `ptxas -O0` and with the optimizer
     on; "`sub.sat.{f16, f16x2}` clamps the result to [0.0, 1.0]. NaN results are flushed to
     +0.0f", 9.7.4.2): the same as `add.sat.f16`. With a component of a vector register as
@@ -941,7 +962,9 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   to .x of a .v2 .f16` and the like, without a guard (D2 in its `deviates`). For
   `add.sat.f32.f16` and `add.sat.f32.bf16`: `scripts/probes/add-mixed.py`, the cases
   `add.sat.f32.f16 ... to .x of a .v2` and the like, without a guard (D2 in its
-  `deviates`). For
+  `deviates`). For `fma.rz.sat.f32.f16` and `fma.rp.sat.f32.bf16`:
+  `scripts/probes/fma-mixed.py`, the cases `fma.rz.sat.f32.f16 ... to .x of a .v2` and the
+  like, without a guard (D2 in its `deviates`). For
   `sub.sat.f16` and `sub.sat.f16x2`: `scripts/probes/sub-half.py`, the cases of the same
   names with `sub` (D2 in its `deviates`). For `sub.sat.f32`: `scripts/probes/sub-float.py`, the cases `sub.sat.f32 ... to .x of a .v2`
   and the like, without a guard (D2 in its `deviates`). For `mul.sat.f32`:
@@ -957,7 +980,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   without a guard (D2 in its `deviates`). For `cvt.sat` to a
   floating-point type: `scripts/probes/cvt-float.py`, the cases `cvt.rn.sat.f32.s32 ... to .y
   of a .v2` and the like, without a guard (D2 in its `DEVIATES`); found by that probe.
-- **Core.** Not defined: the decoders of `add` (integer, floating point, half precision and mixed precision), of `fma` (also half precision), of
+- **Core.** Not defined: the decoders of `add` (integer, floating point, half precision and mixed precision), of `fma` (also half precision and mixed precision), of
   floating-point `mad`, of
   `sub` (integer, floating point and half precision), of floating-point and half-precision `mul` and of `cvt` answer `unsupported`, for `.sat` with a
   component as destination whatever the types (for `cvt` but from a floating-point type to

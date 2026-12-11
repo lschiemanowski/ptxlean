@@ -1,0 +1,43 @@
+# Mixed-precision `fma` (9.7.5.3), a unit of the group "Mixed precision" (9.7.5). It uses what
+# the group shares (PTXLean/Instructions/Mixed.lean: the 16-bit types, the order of the
+# modifiers, the refusal of a component as destination, the rows of the feature table) and
+# the value of the single-precision `fma` (PTXLean/Instructions/Fma.lean); it changes
+# neither. The forms on packed types are refused by name: the section does not say what the
+# elements of `b` are.
+# Tests/Instructions/Fma.lean has examples, from the unit of 9.7.3.6, that said the
+# mixed-precision forms on `.f32` are not defined; they are corrected.
+definition = PTXLean/Instructions/FmaMixed.lean
+tests      = Tests/Instructions/FmaMixed.lean Tests/Instructions/FmaMixedResults.lean
+probes     = scripts/probes/fma-mixed.py
+vectors    = scripts/probes/fma-mixed-results.py
+corrects   = Tests/Instructions/Fma.lean
+# The instruction, and then each kind of form the header of FmaMixed.lean says the random
+# programs have: each of the 16 forms on .f32; a guard with each 16-bit type; a constant as
+# c; a component of a vector register as destination and as c. The forms on packed types
+# (PTX 9.4, sm_107f) are refused and not run.
+fuzz = ^\s*(@!?\S+ )?fma\.r[nzmp]\.(sat\.)?f32\.b?f16 %
+# Each of the 16 forms.
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.f32\.f16 %
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.sat\.f32\.f16 %
+fuzz = ^\s*(@!?\S+ )?fma\.rz\.f32\.f16 %
+fuzz = ^\s*(@!?\S+ )?fma\.rz\.sat\.f32\.f16 %
+fuzz = ^\s*(@!?\S+ )?fma\.rm\.f32\.f16 %
+fuzz = ^\s*(@!?\S+ )?fma\.rm\.sat\.f32\.f16 %
+fuzz = ^\s*(@!?\S+ )?fma\.rp\.f32\.f16 %
+fuzz = ^\s*(@!?\S+ )?fma\.rp\.sat\.f32\.f16 %
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.f32\.bf16 %
+fuzz = ^\s*(@!?\S+ )?fma\.rn\.sat\.f32\.bf16 %
+fuzz = ^\s*(@!?\S+ )?fma\.rz\.f32\.bf16 %
+fuzz = ^\s*(@!?\S+ )?fma\.rz\.sat\.f32\.bf16 %
+fuzz = ^\s*(@!?\S+ )?fma\.rm\.f32\.bf16 %
+fuzz = ^\s*(@!?\S+ )?fma\.rm\.sat\.f32\.bf16 %
+fuzz = ^\s*(@!?\S+ )?fma\.rp\.f32\.bf16 %
+fuzz = ^\s*(@!?\S+ )?fma\.rp\.sat\.f32\.bf16 %
+# A guard with each 16-bit type; a constant as c; components as destination and as c.
+fuzz = ^\s*@!?\S+ fma\.r[nzmp]\.(sat\.)?f32\.f16 %
+fuzz = ^\s*@!?\S+ fma\.r[nzmp]\.(sat\.)?f32\.bf16 %
+fuzz = ^\s*(@!?\S+ )?fma\.r[nzmp]\.(sat\.)?f32\.b?f16 %\S+, \S+, \S+, 0f
+fuzz = ^\s*fma\.r[nzmp]\.f32\.b?f16 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?fma\.r[nzmp]\.(sat\.)?f32\.b?f16 %\S+, \S+, \S+, %v\.[xyzw]
+focus      = fmaMixed
+device     = yes

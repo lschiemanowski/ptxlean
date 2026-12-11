@@ -496,6 +496,9 @@ theorem calm_fmaPair : ∀ f, Calm (Fma.execPair f) := by
 theorem calm_fmaHalf : ∀ f, Calm (FmaHalf.exec f) := by
   intro f; unfold FmaHalf.exec; calm
 
+theorem calm_fmaMixed : ∀ f, Calm (FmaMixed.exec f) := by
+  intro f; unfold FmaMixed.exec; calm
+
 theorem calm_madFloat : ∀ f, Calm (MadFloat.exec f) := fun f => calm_fma f.toFma
 
 theorem calm_rcp : ∀ f, Calm (Rcp.exec f) := by
@@ -720,6 +723,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .fma f => .of_calm (calm_fma f)
   | .fmaPair f => .of_calm (calm_fmaPair f)
   | .fmaHalf f => .of_calm (calm_fmaHalf f)
+  | .fmaMixed f => .of_calm (calm_fmaMixed f)
   | .rcp f => .of_calm (calm_rcp f)
   | .rcpApproxF64 f => .of_calm (calm_rcpApproxF64 f)
   | .divFloat f => .of_calm (calm_divFloat f)
