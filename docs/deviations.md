@@ -2200,6 +2200,49 @@ with the device before the form is defined.
   for every operand: `scripts/probes/ex2-half-width.lean`). The other 177 are defined, with
   the section's bound; the device's result is then within it.
 
+### DXX. `vadd`, `vsub`, `vabsdiff`, `vmin`, `vmax`: `.sat` with `.u32` above `U32_MAX`, and `.min` and `.max` as the secondary operation
+
+- **Spec.** `tmp` is the primary operation on the sources extended to 33 bits, "an .s34
+  intermediate result"; "The intermediate result is optionally clamped to the range of the
+  destination type": with `.sat`, `CLAMP(tmp, U32_MAX, U32_MIN)` for `.u32`; then
+  `optSecOp`: `MIN(tmp, c)` or `MAX(tmp, c)`, "The sign of the third operand is based on
+  dtype"; "The lower 32-bits are then written to the destination operand" (9.7.20.1,
+  9.7.20.1.1).
+- **Observed** (2026-12-11, `ptxas -O0` and `-O3` alike), with registers whose values the
+  assembler does not know:
+  - with `.sat` and `.dtype = .u32`, a `tmp` above `U32_MAX` is not clamped: its low 32 bits
+    are written. `vadd.u32.u32.u32.sat` of `0xffffffff` and `0xfffffffe` gives `0xfffffffd`,
+    where the section gives `0xffffffff`. A negative `tmp` is clamped to 0 as the section
+    says, and with `.s32` both bounds are. Seen with `vadd`, `vsub` and `vabsdiff`, with and
+    without a secondary operation (`vmin` and `vmax` cannot leave 32 bits);
+  - with `.min` or `.max` as the secondary operation and a `tmp` that is not a number of
+    `.dtype` (only without `.sat`), the result is not `MIN(tmp, c)` or `MAX(tmp, c)` of the
+    numbers: `vadd.s32.s32.s32.min` of `0x7fffffff`, `0x7fffffff` and `0xffffffff` gives
+    `0xfffffffe` (`tmp` compared as -2), where the section gives `0xffffffff`;
+  - with `vadd` and `vsub`, `.min` or `.max` and `.dtype = .u32`, where `tmp` and `c` are both
+    `2^31` or more: `vadd.u32.u32.u32.min` of `1`, `0x80000000` and `0xffffffff` gives
+    `0xffffffff`, where the section gives `0x80000001`.
+
+  No one reading of the comparison fits every form: for each form with `.min` or `.max` the
+  probe was checked against a comparison of the low 32 bits as signed and as unsigned
+  numbers, and of 33 and 34 bits, with `c` extended either way; for `vadd` and `vsub` with
+  `.u32` none of them fits. Outside the three cases the device gives the section's result:
+  in each of the 21,443 of the 23,913 cases of the probe that are in none of the three.
+- **Not checked.** Values other than those of the grid and the random ones; the forms with a
+  selector, which are outside the model.
+- **Reproduce.** `scripts/probes/vadd.py`: the three cases of `DEVIATES`, and the count of
+  the cases where the model stops and the device differs; the probe fails if a case outside
+  the three differs from the section.
+- **Core.** The forms decode, and the check is at run time, as for D18 and D25: where one of
+  the three holds of the values read, the program stops as `unsupported` (`Vadd.outsideOf`,
+  `Vadd.behaves_exec_outside`), and otherwise it gives the section's result
+  (`Vadd.behaves_exec`, `Vadd.behaves_exec_sec`). The rule is the three cases and nothing
+  more, so the program also stops where the device happens to give the section's result
+  (1,128 of the 2,470 cases of the probe). `Tests/Instructions/VaddVectors.lean` checks
+  `outsideOf` on each of the 2,392 cases of the probe in which the program stops, and the
+  value on the 20,811 others. The random programs mask `a` and `b` just before such a form,
+  so that `tmp` is from 0 to `2^31 - 1`.
+
 ## 2. The assembler does not do what the spec says
 
 | | Spec | `ptxas` | Core | Reproduce |
@@ -2569,6 +2612,10 @@ reaches a device, so a decoder rejects them too:
   modifier: the Notes require one there, and `ptxas` asks for it ("Rounding modifier
   required"; `cvt-f32-s32-unrounded`, `cvt-s32-f64-unrounded`), so the examples are what is
   wrong, and the model follows the Notes and `ptxas`;
+- a component of a vector register as an operand of `vadd`, `vsub`, `vabsdiff`, `vmin` and
+  `vmax`, as destination or as source: "The source and destination operands are all 32-bit
+  registers" (9.7.20.1), and `ptxas` says "Arguments mismatch for instruction 'mov'"
+  (`instructions.sh`, `vadd-component-source` and the three after it);
 - the comparisons `lo`, `ls`, `hi` and `hs` of `setp` with a signed, bit or floating-point
   type. The spec says they "may be used instead of" `lt`, `le`, `gt`, `ge` "for unsigned
   values" and does not exclude them elsewhere (`instructions.sh`, `setp-lo-s32` and the

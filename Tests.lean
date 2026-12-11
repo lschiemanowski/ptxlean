@@ -107,6 +107,8 @@ import Tests.Instructions.Cluster
 import Tests.Instructions.Activemask
 import Tests.Instructions.Discard
 import Tests.Instructions.Stack
+import Tests.Instructions.Vadd
+import Tests.Instructions.VaddVectors
 import Tests.Instructions.Szext
 import Tests.Instructions.SzextVectors
 import Tests.Instructions.Bmsk
