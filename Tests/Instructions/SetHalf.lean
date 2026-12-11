@@ -260,6 +260,12 @@ example : verdict (ins "set" ["lt", "u16", "bf16"] [r "%h", r "%fh", r "%fh"])
 -- seth-src-f16x2-regs
 example : verdict (ins "set" ["lt", "u32", "f16x2"] [r "%r", r "%hx", r "%hx"])
     = .accepted := by decide +kernel
+-- seth-src-f16x2-u32: STRICTER: `.f16x2` is not compatible with `.u32` (5.2.1)
+example : verdict (ins "set" ["eq", "f16", "u32"] [r "%fh", r "%hx", r "%hx"])
+    = .invalid := by decide +kernel
+-- seth-src-f16x2-b32
+example : verdict (ins "set" ["eq", "f16", "b32"] [r "%fh", r "%hx", r "%hx"])
+    = .accepted := by decide +kernel
 -- seth-src-f16x2-for-bf16x2
 example : verdict (ins "set" ["lt", "u32", "bf16x2"] [r "%r", r "%hx", r "%hx"])
     = .invalid := by decide +kernel

@@ -43,10 +43,15 @@ The cases:
 * each Boolean operator with comparisons that hold and that do not, `c` a predicate register
   that is true or false and its complement, and twelve constants (the `.f16` types; `ptxas`
   takes none with a `.bf16` type);
+* each Boolean operator with `.ftz` and without, for `.f16`, `.f16x2` and `.f32` sources, with
+  a subnormal operand that `.ftz` makes zero;
 * each destination type with each source type under a guard that holds and one that does
   not, also negated, with and without `.xor`, over seven values before;
-* registers of each type the destination type and the source type take (5.2.1), components
-  of `.v2` registers as destination and as sources, one register as both sources, the
+* registers of each type the destination type and the source type take (5.2.1: for a source
+  type that is not half precision every type of its size for a bit-size type, `.f16x2` among
+  those of 32 bits, the integer and bit-size types for an integer type, the type itself and
+  the bit-size type for `.f32` and `.f64`), components of `.v2` registers as destination and
+  as sources, one register as both sources, the
   register of a source as destination; constants as sources of the types that are not
   half precision;
 * the eight examples of the section.
@@ -276,6 +281,22 @@ def agrees(got, words):
     return len(got) == len(words) and all(w is None or g == w for g, w in zip(got, words))
 
 
+def refused(k, dt):
+    """Whether the decoder refuses the case with the destination type `dt`: a guard with a
+    form of D27 (whether it holds or not), a component under a guard (D1), a double-precision
+    constant as a source of `.bf16.f32` (D40), a constant third source of D4."""
+    if k["guard"] is not None and (not guard_agrees(dt, k["st"]) or k["dst"] in ("x", "y")):
+        return True
+    double = any(o[0] == "const" and not o[1].lower().startswith("0f") for o in (k["a"], k["b"]))
+    if dt == "bf16" and k["st"] == "f32" and double:
+        return True
+    if k["op"] and k["c"][0] == "int":
+        v = k["c"][1] % 2**64
+        if v != 0 and v % 2**32 == 0:
+            return True
+    return False
+
+
 def text_c(v): return f"{v:#x}" if v >= 0 else f"-{-v:#x}"
 
 
@@ -363,6 +384,17 @@ def bool_sources(st):
     return [("lt", 1, 2), ("lt", 2, 1)] if st[0] != "b" else [("eq", 1, 1), ("eq", 1, 2)]
 
 
+# The Boolean operators with `.ftz`: a subnormal operand that `.ftz` makes zero, so that the
+# comparison is false with it and true without (in element 0 of `.f16x2`; element 1 compares
+# normal numbers).
+FTZ_SOURCES = {"f16": ("gt", 0x0001, 0x0000), "f16x2": ("gt", pack(0x0001, 0x0400), 0),
+               "f32": ("gt", 0x00000001, 0x00000000)}
+for op in ("and", "or", "xor"):
+    for st, (cmp, a, b) in FTZ_SOURCES.items():
+        for ftz in (False, True):
+            for cc in (("preg", 0), ("preg", 1), ("not", 0), ("not", 1)):
+                CASES.append(case(cmp, st, reg(a), reg(b), ftz=ftz, op=op, cc=cc))
+
 PRED = [0, 1, 2, 0x80000000, 0xFFFFFFFF, 0x100000000, 0x100000001, 0x200000000,
         0x8000000000000000, -1, -0x100000000, 0xFFFFFFFF00000000]
 for op in ("and", "or", "xor"):
@@ -406,6 +438,17 @@ for st, rss in SREGS.items():
     for rs in rss:
         for (cmp, a, b) in bool_sources(st):
             CASES.append(case(cmp, st, reg(a), reg(b), regs=rs))
+# Every register type a source type that is not half precision takes (5.2.1): the bit-size
+# type of its size takes every type of the size, an integer type the integer and bit-size
+# ones, a floating-point type itself and the bit-size one.
+OREGS = {"b16": ["b16", "u16", "s16", "f16"], "b32": ["b32", "u32", "s32", "f32", "f16x2"],
+         "b64": ["b64", "u64", "s64", "f64"], "u16": ["u16", "s16", "b16"], "s16": ["s16", "u16", "b16"],
+         "u32": ["u32", "s32", "b32"], "s32": ["s32", "u32", "b32"], "u64": ["u64", "s64", "b64"],
+         "s64": ["s64", "u64", "b64"], "f32": ["f32", "b32"], "f64": ["f64", "b64"]}
+for st, rts in OREGS.items():
+    for rt in rts[1:]:      # the first, the type itself, is that of the grid
+        for (cmp, a, b) in bool_sources(st):
+            CASES.append(case(cmp, st, reg(a), reg(b), regs=(rt, rt)))
 # One register as both sources; the register of a source as destination.
 for st in HALF:
     for cmp in ("eq", "ne", "num", "nan"):
