@@ -1850,25 +1850,153 @@ probe set-packed-constants               err 'set.ge.s8x4 %br, -1, 0f3f800000;'
 # TARGET; under a guard a component is not defined (D1)
 probe set-packed-guarded-comp          err '@%p set.lt.u16x2 %vb.y, %br, %br;'
 
-## set: half precision (9.7.8.1), a unit of its own
+## set: half precision (9.7.8.1)
 
-# PART
 probe set-half-f16-dtype               ok  'set.eq.f16.u32 %fh, %r, %r2;'
-# PART
 probe set-half-u32-f16                 ok  'set.eq.u32.f16 %r, %fh, %fh;'
-# PART
 probe set-half-u16-f16                 ok  'set.eq.u16.f16 %h, %fh, %fh;'
-# PART
 probe set-half-f16x2                   ok  'set.eq.f16x2.f16x2 %br, %br, %br;'
-# PART
 probe set-half-ftz                     ok  'set.lt.ftz.u32.f16 %r, %fh, %fh;'
-# PART
 probe set-half-and                     ok  'set.eq.and.u32.f16 %r, %fh, %fh, !%p;'
 probe set-half-f32-f16                 err 'set.eq.f32.f16 %f, %fh, %fh;'
 probe set-half-const                   err 'set.eq.u32.f16 %r, %fh, 1.0;'
 probe set-half-u32-reg                 err 'set.eq.u32.f16 %r, %r, %r2;'
 # STRICTER: the comparisons of 9.7.8.1 are those for floating point
 probe set-half-lo                      ok  'set.lo.f16.u32 %fh, %r, %r2;'
+probe seth-f16-f32                       ok  'set.lt.ftz.f16.f32 %fh, %f, %f;'
+probe seth-f16-dst-b16                   ok  'set.eq.f16.u32 %bh, %r, %r2;'
+probe seth-f16-f64                       ok  'set.gtu.f16.f64 %fh, %fd, %fd;'
+probe seth-f16-s16                       ok  'set.ge.f16.s16 %fh, %sh, %sh;'
+probe seth-f16-b64                       ok  'set.ne.f16.b64 %fh, %bd, %bd;'
+probe seth-f16-f16                       ok  'set.nan.f16.f16 %fh, %fh, %fh;'
+probe seth-bf16-f32                      ok  'set.lt.bf16.f32 %bh, %f, %f;'
+probe seth-bf16-f16                      ok  'set.lt.bf16.f16 %bh, %fh, %fh;'
+probe seth-bf16-u64                      ok  'set.le.bf16.u64 %bh, %d, %d;'
+probe seth-u16-f16                       ok  'set.lt.u16.f16 %h, %fh, %fh;'
+probe seth-u16-dst-s16                   ok  'set.lt.u16.f16 %sh, %fh, %fh;'
+probe seth-s16-bf16                      ok  'set.lt.s16.bf16 %sh, %bh, %bh;'
+probe seth-s32-f16                       ok  'set.equ.s32.f16 %s, %fh, %fh;'
+probe seth-u32-f16-b16                   ok  'set.lt.u32.f16 %r, %bh, %bh;'
+probe seth-f16x2                         ok  'set.lt.ftz.f16x2.f16x2 %br, %br, %br;'
+probe seth-f16x2-regs                    ok  'set.lt.f16x2.f16x2 %hx, %hx, %hx;'
+probe seth-u32-f16x2                     ok  'set.lt.u32.f16x2 %r, %br, %br;'
+probe seth-bf16x2                        ok  'set.lt.bf16x2.bf16x2 %br, %br, %br;'
+probe seth-s32-bf16x2                    ok  'set.geu.s32.bf16x2 %s, %br, %br;'
+probe seth-f16-bf16                      err  'set.lt.f16.bf16 %fh, %bh, %bh;'
+# STRICTER: the source types of `set.CmpOp.bf16.stype` are those of `.stype`, which has no `.bf16`
+probe seth-bf16-bf16                     ok  'set.lt.bf16.bf16 %bh, %bh, %bh;'
+probe seth-b16-f16                       err  'set.lt.b16.f16 %bh, %fh, %fh;'
+probe seth-u16-f16x2                     err  'set.lt.u16.f16x2 %h, %br, %br;'
+probe seth-bf16x2-f16x2                  err  'set.lt.bf16x2.f16x2 %br, %br, %br;'
+probe seth-f16x2-bf16x2                  err  'set.lt.f16x2.bf16x2 %br, %br, %br;'
+probe seth-f16-f16x2                     err  'set.lt.f16.f16x2 %fh, %br, %br;'
+probe seth-f16x2-f32                     err  'set.lt.f16x2.f32 %br, %f, %f;'
+probe seth-one-type                      err  'set.lt.f16 %fh, %fh, %fh;'
+probe seth-three-types                   err  'set.lt.u32.f16.f16 %r, %fh, %fh;'
+probe seth-equ-u32                       err  'set.equ.f16.u32 %fh, %r, %r2;'
+probe seth-num-s16                       err  'set.num.bf16.s16 %bh, %sh, %sh;'
+probe seth-lt-b32                        err  'set.lt.f16.b32 %fh, %br, %br;'
+probe seth-eq-b32                        ok  'set.eq.f16.b32 %fh, %br, %br;'
+probe seth-lo-f16                        err  'set.lo.u32.f16 %r, %fh, %fh;'
+# STRICTER: the comparisons of 9.7.8.1 are those for floating point
+probe seth-hs-u16                        ok  'set.hs.bf16.u16 %bh, %h, %h;'
+probe seth-ftz-f16-f16                   ok  'set.lt.ftz.f16.f16 %fh, %fh, %fh;'
+probe seth-ftz-u16-f16                   ok  'set.lt.ftz.u16.f16 %h, %fh, %fh;'
+probe seth-ftz-f64                       err  'set.lt.ftz.f16.f64 %fh, %fd, %fd;'
+probe seth-ftz-u32                       err  'set.lt.ftz.f16.u32 %fh, %r, %r2;'
+probe seth-ftz-b16                       err  'set.eq.ftz.f16.b16 %fh, %bh, %bh;'
+probe seth-ftz-bf16-f32                  err  'set.lt.ftz.bf16.f32 %bh, %f, %f;'
+probe seth-ftz-u16-bf16                  err  'set.lt.ftz.u16.bf16 %h, %bh, %bh;'
+probe seth-ftz-u32-bf16x2                err  'set.lt.ftz.u32.bf16x2 %r, %br, %br;'
+probe seth-ftz-twice                     err  'set.lt.ftz.ftz.u32.f16 %r, %fh, %fh;'
+probe seth-rn                            err  'set.lt.rn.u32.f16 %r, %fh, %fh;'
+# STRICTER: the syntax is `set.CmpOp{.ftz}.dtype.f16`
+probe seth-ftz-last                      ok  'set.lt.u32.f16.ftz %r, %fh, %fh;'
+# STRICTER: the syntax has the two types last
+probe seth-type-first                    ok  'set.u32.lt.f16 %r, %fh, %fh;'
+# STRICTER: the syntax has the two types last
+probe seth-f16-first                     ok  'set.f16.lt.f32 %fh, %f, %f;'
+# STRICTER: the syntax is `set.CmpOp.BoolOp{.ftz}.dtype.f16`
+probe seth-ftz-before-bool               ok  'set.lt.ftz.and.u16.f16 %h, %fh, %fh, %p;'
+# STRICTER: the syntax has the comparison first
+probe seth-bool-first                    ok  'set.and.lt.u16.f16 %h, %fh, %fh, %p;'
+# STRICTER: the syntax has no `.pred` among the modifiers
+probe seth-pred-mod                      ok  'set.lt.pred.u32.f16 %r, %fh, %fh;'
+probe seth-and                           ok  'set.lt.and.ftz.u16.f16 %h, %fh, %fh, %p;'
+probe seth-or-not                        ok  'set.lt.or.f16.f32 %fh, %f, %f, !%p;'
+probe seth-xor-bf16                      ok  'set.lt.xor.bf16.f32 %bh, %f, %f, %p;'
+probe seth-c-const                       ok  'set.lt.and.f16.f16 %fh, %fh, %fh, 1;'
+probe seth-c-const-f16x2                 ok  'set.lt.and.u32.f16x2 %r, %br, %br, 0;'
+probe seth-c-const-bf16                  err  'set.lt.and.bf16.f32 %bh, %f, %f, 1;'
+probe seth-c-const-u32-bf16              err  'set.lt.and.u32.bf16 %r, %bh, %bh, 1;'
+probe seth-c-const-bf16x2                err  'set.lt.and.u32.bf16x2 %r, %br, %br, 0;'
+# DEVICE: D4, true by the spec and false on the device
+probe seth-c-const-high                  ok  'set.lt.and.u32.f16 %r, %fh, %fh, 0x100000000;'
+probe seth-c-no-bool                     err  'set.lt.u32.f16 %r, %fh, %fh, %p;'
+probe seth-bool-no-c                     err  'set.lt.and.u32.f16 %r, %fh, %fh;'
+probe seth-two-bools                     err  'set.lt.and.or.u32.f16 %r, %fh, %fh, %p;'
+probe seth-c-u32                         err  'set.lt.and.u32.f16 %r, %fh, %fh, %r;'
+probe seth-dst-bucket                    err  'set.lt.u32.f16 _, %fh, %fh;'
+probe seth-dst-u16-for-f16               err  'set.eq.f16.f16 %h, %fh, %fh;'
+probe seth-dst-f16-for-bf16              err  'set.lt.bf16.f16 %fh, %fh, %fh;'
+probe seth-dst-u32-for-f16x2             err  'set.lt.f16x2.f16x2 %r, %br, %br;'
+probe seth-dst-wide                      err  'set.lt.u16.f16 %r, %fh, %fh;'
+probe seth-dst-f32                       err  'set.lt.u32.f16 %f, %fh, %fh;'
+probe seth-dst-b32-u32                   ok  'set.lt.u32.f16 %br, %fh, %fh;'
+# STRICTER: `.f16x2` is not compatible with `.u32` (5.2.1)
+probe seth-dst-f16x2-u32                 ok  'set.lt.u32.f16x2 %hx, %br, %br;'
+probe seth-dst-f16x2-bf16x2              err  'set.lt.bf16x2.bf16x2 %hx, %br, %br;'
+probe seth-dst-comp                      ok  'set.lt.f16.f16 %vh.y, %fh, %fh;'
+probe seth-dst-comp-u32                  ok  'set.lt.u32.f16x2 %v.x, %br, %br;'
+probe seth-dst-vector                    err  'set.lt.u32.f16x2 %w, %br, %br;'
+probe seth-src-u16-for-f16               err  'set.lt.u32.f16 %r, %h, %h;'
+probe seth-src-f16-for-bf16              err  'set.lt.u16.bf16 %h, %fh, %fh;'
+probe seth-src-f16x2-regs                ok  'set.lt.u32.f16x2 %r, %hx, %hx;'
+# STRICTER: `.f16x2` is not compatible with `.u32` (5.2.1)
+probe seth-src-f16x2-u32                 ok  'set.eq.f16.u32 %fh, %hx, %hx;'
+probe seth-src-f16x2-b32                 ok  'set.eq.f16.b32 %fh, %hx, %hx;'
+probe seth-src-f16x2-for-bf16x2          err  'set.lt.u32.bf16x2 %r, %hx, %hx;'
+probe seth-src-comp                      ok  'set.lt.u32.f16 %r, %vh.x, %vh.y;'
+probe seth-src-comp-f16x2                ok  'set.lt.u32.f16x2 %r, %vb.x, %vb.y;'
+probe seth-src-const-f16                 err  'set.lt.f16.f16 %fh, %fh, 0x3c00;'
+probe seth-src-hexfloat-f16              err  'set.lt.u32.f16 %r, %fh, 0f3F800000;'
+probe seth-src-const-f16x2               err  'set.lt.u32.f16x2 %r, %br, 0x3c003c00;'
+probe seth-src-hexfloat-f32              ok  'set.lt.f16.f32 %fh, %f, 0f3F800000;'
+probe seth-src-decimal-f32               ok  'set.lt.f16.f32 %fh, %f, 1.5;'
+probe seth-src-int-u32                   ok  'set.lt.bf16.u32 %bh, %r, 5;'
+# DEVICE: the device compares the low 32 bits of a double-precision constant with .bf16 and .f32 (docs/deviations.md, D40)
+probe seth-bf16-f32-double               ok  'set.eq.bf16.f32 %bh, 0d3FF8000000000000, %f;'
+# DEVICE: D40
+probe seth-bf16-f32-decimal              ok  'set.eq.bf16.f32 %bh, %f, 1.5;'
+# DEVICE: D40
+probe seth-bf16-f32-two-consts           ok  'set.eq.bf16.f32 %bh, 0d3FF8000000000000, 0f3FC00000;'
+probe seth-bf16-f32-single               ok  'set.eq.bf16.f32 %bh, 0f3FC00000, %f;'
+probe seth-f16-f32-double                ok  'set.eq.f16.f32 %fh, 0d3FF8000000000000, %f;'
+probe seth-bf16-f64-double               ok  'set.eq.bf16.f64 %bh, 0d3FF8000000000000, %fd;'
+# STRICTER: a single-precision constant where `.f64` is expected
+probe seth-src-single-f64                ok  'set.lt.f16.f64 %fh, %fd, 0f3F800000;'
+probe seth-src-sreg                      err  'set.lt.f16.u32 %fh, %r, %tid.x;'
+# STRICTER: an address is an operand of the memory instructions and of `mov` (6.4.1)
+probe seth-src-var-offset                ok  'set.lt.f16.u32 %fh, %r, g+4;'
+# STRICTER: a function name is an operand of `call` and `mov` (6.4.4)
+probe seth-src-func                      ok  'set.lt.u32.f16 %r, %fh, inc;'
+# STRICTER
+probe seth-src-kernel                    ok  'set.lt.f16.u32 %fh, %r, k;'
+probe seth-src-vector                    err  'set.lt.u32.f16x2 %r, %vb, %br;'
+probe seth-two-operands                  err  'set.lt.u32.f16 %r, %fh;'
+probe seth-guarded-u16                   ok  '@%p set.lt.u16.f16 %h, %fh, %fh;'
+probe seth-guarded-u32-f16x2             ok  '@%p set.lt.u32.f16x2 %r, %br, %br;'
+probe seth-guarded-bf16x2                ok  '@!%p set.lt.or.bf16x2.bf16x2 %br, %br, %br, %p2;'
+# DEVICE: under a guard that does not hold the device changes the destination (docs/deviations.md, D27)
+probe seth-guarded-f16                   ok  '@%p set.lt.f16.f32 %fh, %f, %f;'
+# DEVICE: D27
+probe seth-guarded-bf16                  ok  '@!%p set.lt.bf16.u32 %bh, %r, %r2;'
+# DEVICE: D27
+probe seth-guarded-u32-f16               ok  '@%p set.lt.u32.f16 %r, %fh, %fh;'
+# DEVICE: D27
+probe seth-guarded-s32-bf16              ok  '@%p set.lt.s32.bf16 %s, %bh, %bh;'
+# DEVICE: a guarded write to a component (D1)
+probe seth-guarded-comp                  ok  '@%p set.lt.u32.f16x2 %v.x, %br, %br;'
 
 ## setp: comparisons and types
 

@@ -2021,6 +2021,53 @@ def genSetpHalf (pool : Pool) : Gen Stmt := do
   let guard ← if pair && k == 3 then pure none else genAnyGuard pool
   return op "setp" mods ([dst, .atom a.atom, .atom b.atom] ++ third) guard
 
+/-- Half-precision `set` (9.7.8.1): a source type, the half-precision ones two times in
+three and otherwise one of `.f32`, `.f64`, `.u32`, `.s16`, `.b16`, any destination type the
+syntax gives it, any comparison that goes with the source type, `.ftz` one time in two where
+it goes (`.f16`, `.f16x2` and `.f32` sources, not with `.bf16`). The destination is a register
+of a type the destination type takes or a component of the vector register (`.u32`, `.s32`,
+`.f16x2`, `.bf16x2`); the sources are registers of a type the source type takes, components,
+and for a source type that is not half precision constants one time in four. A Boolean
+operator one time in three with a predicate register, its complement or (not with a `.bf16`
+type, where `ptxas` takes none) a constant. A guard one time in four, but not with a
+component as destination (D1), with the destination type `.f16` or `.bf16`, or with `.u32`
+and `.s32` and a 16-bit source type, where the device changes the destination also where
+the guard does not hold (docs/deviations.md, D27); a constant third source has a bit among
+its low 32 (D4); with `.bf16` and `.f32` no double-precision constant is a source (D40). -/
+def genSetHalf (pool : Pool) : Gen Stmt := do
+  let st ← if ← chance 2 3 then pick [f16, f16x2, bf16, bf16x2] else pick [f32, f64, u32, s16, b16]
+  let dt ← pick (Instructions.SetHalf.dtypesOf st)
+  let half := [f16, f16x2, bf16, bf16x2].contains st
+  let fits := pool.places.filter fun p => st.accepts p.type
+  let dsts := pool.places.filter fun p => dt.accepts p.type
+  if fits.isEmpty || dsts.isEmpty then return ← genMov pool
+  let cmp ← pick (Instructions.SetHalf.cmps st)
+  let cmpName := ((Instructions.Setp.cmpNames.find? (·.2 == cmp)).map (·.1)).getD "eq"
+  let brain := Instructions.Half.brain dt || Instructions.Half.brain st
+  -- With `.bf16` and `.f32` a double-precision constant beside a register is not defined
+  -- (D40): the constants are then of single precision.
+  let operand : Gen Atom := do
+    if half || (← chance 3 4) then (·.atom) <$> pick fits
+    else
+      match ← genImm st with
+      | .f64Bits v => if dt == bf16 && st == f32 then (·.atom) <$> pick fits else pure (.imm (.f64Bits v))
+      | e          => pure (.imm e)
+  let dst ← pick dsts
+  let ftz ← if Instructions.SetHalf.ftzFits dt st then chance 1 2 else pure false
+  let bool ← if ← chance 1 3 then some <$> pick ["and", "or", "xor"] else pure none
+  let third : List Operand ← match bool with
+    | none   => pure []
+    | some _ => do
+      let j ← rand (if brain then 4 else 5)
+      let c ← pick pool.preds
+      let v ← pick [.int 0, .int 1, .int 0xffffffff, .int 0x100000001, ConstExpr.un .neg (.int 1)]
+      pure [.atom (if j < 2 then c.atom else if j < 4 then .not (guardName c) else .imm v)]
+  -- The modifiers in the order of the syntax: `set.CmpOp{.BoolOp}{.ftz}.dtype.stype`.
+  let mods := [cmpName] ++ bool.toList ++ (if ftz then ["ftz"] else []) ++
+    [typeName dt, typeName st]
+  let guard ← if Instructions.SetHalf.guardAgrees dt st then genGuard pool dst else pure none
+  return op "set" mods ([.atom dst.atom, .atom (← operand), .atom (← operand)] ++ third) guard
+
 /-- The predicate that says whether a double-precision result is a NaN; nothing else
 uses it. -/
 def nanPred : String := "%nanp"
@@ -3254,7 +3301,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("addCc", 2, genAddCc),
     ("addc", 2, genAddc),
     ("setpHalf", 2, one genSetpHalf),
-    ("subMixed", 1, genSubMixed) ]
+    ("subMixed", 1, genSubMixed),
+    ("setHalf", 2, one genSetHalf) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
