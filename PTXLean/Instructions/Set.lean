@@ -64,6 +64,7 @@ public import PTXLean.Instructions.Discard
 public import PTXLean.Instructions.Stack
 public import PTXLean.Instructions.Vadd
 public import PTXLean.Instructions.Activemask
+public import PTXLean.Instructions.Griddepcontrol
 public import PTXLean.Instructions.AddFloat
 public import PTXLean.Instructions.AddHalf
 public import PTXLean.Instructions.SubHalf
@@ -234,6 +235,7 @@ inductive Form where
   /-- `vadd`, `vsub`, `vabsdiff`, `vmin`, `vmax` (9.7.20.1.1). -/
   | vadd (f : Vadd.Form)
   | activemask (f : Activemask.Form)
+  | griddepcontrol (f : Griddepcontrol.Form)
   | atom (f : Atom.Form)
   | ld (f : Ld.Form)
   | ldVec (f : Ld.VecForm)
@@ -369,6 +371,7 @@ def Form.typed : Form → Bool
   | .stack f => f.typed
   | .vadd f => f.typed
   | .activemask f => f.typed
+  | .griddepcontrol f => f.typed
   | .atom f => f.typed
   | .ld f  => f.typed
   | .ldVec f => f.typed
@@ -663,6 +666,8 @@ def entries : List Entry :=
     .of (·.opcode == "vote") Vote.decode .vote (fun h => Vote.typed_of_decode h),
     .of (·.opcode == "activemask") Activemask.decode .activemask
       (fun h => Activemask.typed_of_decode h),
+    .of (·.opcode == "griddepcontrol") Griddepcontrol.decode .griddepcontrol
+      (fun h => Griddepcontrol.typed_of_decode h),
     .ofCfg Mbarrier.claims Mbarrier.decode .mbar (fun h => Mbarrier.typed_of_decode h),
     -- 9.7.16: matrix multiply-accumulate.
     .of (fun i => i.opcode == "mma" && MmaFloat.claims i) MmaFloat.decode .mmaFloat
@@ -764,6 +769,7 @@ def features : Form → List Feature
   | .stack f => Stack.features f
   | .vadd f => Vadd.features f
   | .activemask f => Activemask.features f
+  | .griddepcontrol f => Griddepcontrol.features f
   | .atom f => Atom.features f
   | .ld f  => Ld.features f
   | .ldVec f => Ld.featuresVec f
@@ -890,6 +896,7 @@ def exec : Form → Prog Eff Control
   | .stack f => Stack.exec f
   | .vadd f => Vadd.exec f
   | .activemask f => Activemask.exec f
+  | .griddepcontrol f => Griddepcontrol.exec f
   | .atom f => Atom.exec f
   | .ld f  => Ld.exec f
   | .ldVec f => Ld.execVec f

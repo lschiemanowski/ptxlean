@@ -1,0 +1,17 @@
+# `griddepcontrol` (9.7.15.14). Under decision 6 of `docs/coverage.md` the launch is alone,
+# with no prerequisite grid and no dependent grid: `.wait` has nothing to wait for and
+# `.launch_dependents` no one to signal, and neither changes the state the model has. What
+# the unit decides is which forms are PTX (one action, no operand), the feature row, and that
+# the registers and the memory are as without the instruction in a launch without
+# dependencies.
+definition = PTXLean/Instructions/Griddepcontrol.lean
+tests      = Tests/Instructions/Griddepcontrol.lean
+probes     = scripts/probes/griddepcontrol.py
+# The instruction, and then each kind of form the header of Griddepcontrol.lean says the
+# random programs have: each action, and a guard.
+fuzz = ^\s*(@!?\S+ )?griddepcontrol\.(launch_dependents|wait)\s*;
+fuzz = ^\s*(@!?\S+ )?griddepcontrol\.launch_dependents\s*;
+fuzz = ^\s*(@!?\S+ )?griddepcontrol\.wait\s*;
+fuzz = ^\s*@!?\S+ griddepcontrol\.
+focus      = griddepcontrol
+device     = yes

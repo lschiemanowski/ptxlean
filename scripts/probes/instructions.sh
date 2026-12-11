@@ -14337,5 +14337,42 @@ probev pmevent-mask-version-1.4                  err 1.4 sm_10 'pmevent.mask 0xf
 probev pmevent-mask-sm13                         err 3.0 sm_13 'pmevent.mask 0xff;'
 probev pmevent-mask-sm75                         ok  7.0 sm_75 'pmevent.mask 0xff;'
 
+
+## griddepcontrol (9.7.15.14); examples in Tests/Instructions/Griddepcontrol.lean
+probe griddepcontrol-launch-dependents                 ok  'griddepcontrol.launch_dependents;'
+probe griddepcontrol-wait                              ok  'griddepcontrol.wait;'
+probe griddepcontrol-launch-dependents-guard           ok  '@%p griddepcontrol.launch_dependents;'
+probe griddepcontrol-launch-dependents-guard-negated   ok  '@!%p griddepcontrol.launch_dependents;'
+probe griddepcontrol-wait-guard                        ok  '@%p griddepcontrol.wait;'
+probe griddepcontrol-wait-guard-negated                ok  '@!%p griddepcontrol.wait;'
+probe griddepcontrol-repeated                          ok  'griddepcontrol.launch_dependents; griddepcontrol.launch_dependents; griddepcontrol.wait; griddepcontrol.wait;'
+probe griddepcontrol-no-action                         err 'griddepcontrol;'
+probe griddepcontrol-both                              err 'griddepcontrol.wait.launch_dependents;'
+probe griddepcontrol-both-reversed                     err 'griddepcontrol.launch_dependents.wait;'
+probe griddepcontrol-wait-twice                        err 'griddepcontrol.wait.wait;'
+probe griddepcontrol-launch-dependents-twice           err 'griddepcontrol.launch_dependents.launch_dependents;'
+probe griddepcontrol-unknown-action                    err 'griddepcontrol.launch;'
+probe griddepcontrol-type-before                       err 'griddepcontrol.b32.wait;'
+probe griddepcontrol-type-after                        err 'griddepcontrol.wait.b32;'
+probe griddepcontrol-sync-before                       err 'griddepcontrol.sync.wait;'
+probe griddepcontrol-sync-after                        err 'griddepcontrol.wait.sync;'
+probe griddepcontrol-uni                               err 'griddepcontrol.uni.launch_dependents;'
+probe griddepcontrol-wait-register                     err 'griddepcontrol.wait %r;'
+probe griddepcontrol-wait-constant                     err 'griddepcontrol.wait 1;'
+probe griddepcontrol-wait-bucket                       err 'griddepcontrol.wait _;'
+probe griddepcontrol-launch-dependents-predicate       err 'griddepcontrol.launch_dependents %p;'
+probe griddepcontrol-launch-dependents-address         err 'griddepcontrol.launch_dependents [g];'
+probe griddepcontrol-guard-not-ptx                     err '@%p griddepcontrol;'
+# versions and targets: "Introduced in PTX ISA version 7.8", "Requires sm_90 or higher"
+probev griddepcontrol-wait-version-7.8                 ok  7.8 sm_90 'griddepcontrol.wait;'
+probev griddepcontrol-launch-dependents-version-7.8    ok  7.8 sm_90 'griddepcontrol.launch_dependents;'
+probev griddepcontrol-wait-version-7.7                 err 7.7 sm_90 'griddepcontrol.wait;'
+probev griddepcontrol-launch-dependents-version-7.7    err 7.7 sm_90 'griddepcontrol.launch_dependents;'
+probev griddepcontrol-wait-sm89                        err 7.8 sm_89 'griddepcontrol.wait;'
+probev griddepcontrol-launch-dependents-sm89           err 9.2 sm_89 'griddepcontrol.launch_dependents;'
+probev griddepcontrol-wait-sm80                        err 9.2 sm_80 'griddepcontrol.wait;'
+probev griddepcontrol-wait-sm120                       ok  9.2 sm_120 'griddepcontrol.wait;'
+probev griddepcontrol-launch-dependents-sm100          ok  8.6 sm_100 'griddepcontrol.launch_dependents;'
+
 rm -rf "$dir"
 exit $fail

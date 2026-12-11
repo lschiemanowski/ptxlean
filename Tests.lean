@@ -113,6 +113,7 @@ import Tests.Instructions.Pmevent
 import Tests.Instructions.Exit
 import Tests.Instructions.Cluster
 import Tests.Instructions.Activemask
+import Tests.Instructions.Griddepcontrol
 import Tests.Instructions.Discard
 import Tests.Instructions.Stack
 import Tests.Instructions.Vadd

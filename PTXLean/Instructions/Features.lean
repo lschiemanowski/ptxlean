@@ -249,6 +249,8 @@ def named : List (Feature × Availability) :=
    (Activemask.feature, [since 6 2 (.atLeast 30)]),
    -- `nanosleep`: "introduced in PTX ISA 6.3", "requires sm_70 or higher" (9.7.21.2)
    (Nanosleep.feature, [since 6 3 (.atLeast 70)]),
+   -- "Introduced in PTX ISA version 7.8", "Requires sm_90 or higher" (9.7.15.14)
+   (Griddepcontrol.feature, [since 7 8 (.atLeast 90)]),
    (Fence.membarFeature, [since 1 4]),
    (Fence.membarSysFeature, [since 2 0 (.atLeast 20)]),
    (Fence.feature, [since 6 0 (.atLeast 70)]),
