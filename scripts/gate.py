@@ -243,11 +243,15 @@ def from_main(files, base, head, main):
     return [f for f in files if any(blob(head, f) == blob(x, f) for x in xs)]
 
 
-def only_deletes(f, base, head):
-    """The change to `f` removes lines and adds none."""
+def marks_change(f, base, head):
+    """What a unit may do to the marks of another unit: remove lines, and add lines of the
+    kind `STRICTER`. The lines removed and the lines added, or None if the change does
+    anything else."""
     _, diff = sh(["git", "diff", "-U0", base] + ([head] if head else []) + ["--", f])
     lines = [l for l in diff.split("\n") if re.match(r"^[+-](?![+-])", l)]
-    return bool(lines) and all(l[0] == "-" for l in lines)
+    if not lines or any(l[0] == "+" and not l.startswith("+STRICTER\t") for l in lines):
+        return None
+    return [l for l in lines if l[0] == "-"], [l for l in lines if l[0] == "+"]
 
 
 def gate_scope(g, m, base, head=None, main=None):
@@ -260,7 +264,7 @@ def gate_scope(g, m, base, head=None, main=None):
     groups = group_files()
     bad, shared = [], []
     corrected, grouped = [], []
-    unmarked = []
+    unmarked, stricter = [], []
     for f in files:
         if matches(f, PROTECTED):
             bad.append(f"{f}: protected")
@@ -270,9 +274,14 @@ def gate_scope(g, m, base, head=None, main=None):
             pass
         elif f in m["corrects"] and f.startswith("Tests/Instructions/"):
             corrected.append(f)
-        elif re.fullmatch(r"units/[0-9.]+\.marks", f) and only_deletes(f, base, head):
-            # A mark of another unit that this unit's decoder leaves nothing to cover.
-            unmarked.append(f)
+        elif re.fullmatch(r"units/[0-9.]+\.marks", f) and marks_change(f, base, head):
+            # A mark of another unit that this unit's decoder leaves nothing to cover, or a
+            # form near another unit's that this unit's decoder now refuses and `ptxas` takes.
+            lost, gained = marks_change(f, base, head)
+            if lost:
+                unmarked.append(f)
+            if gained:
+                stricter.append(f)
         elif f in claims:
             bad.append(f"{f}: a file of unit {claims[f]}")
         elif f in SHARED:
@@ -309,6 +318,9 @@ def gate_scope(g, m, base, head=None, main=None):
     if unmarked:
         lines.append("marks of another unit that lost lines, for the merger and the reviewer "
                      f"to read: {', '.join(unmarked)}")
+    if stricter:
+        lines.append("marks of another unit that gained STRICTER lines, for the merger and the "
+                     f"reviewer to read: {', '.join(stricter)}")
     if corrected:
         lines.append("examples corrected in the tests of another unit, for the merger and the "
                      f"reviewer to read: {', '.join(corrected)}")
