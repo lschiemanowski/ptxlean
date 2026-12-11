@@ -1,0 +1,6 @@
+# Marks for the sweep of 9.7.2.2, addc (scripts/sweep.py).
+STRICTER	^addc\.(\S*\.)?cc\.(\S*\.)?cc[. ]	ptxas takes .cc twice; the syntax of 9.7.2.2 has it once, addc{.cc}.type (probe addc-cc-twice)
+STRICTER	^addc\.(\S*\.)?[us](32|64)\.(\S*\.)?cc[. ]	ptxas takes .cc after the type; the syntax of 9.7.2.2 is addc{.cc}.type (probe addc-cc-after-type)
+STRICTER	^addc\.(\S*\.)?sat[. ]	ptxas takes .sat with addc.s32, before and after the type; the syntax of 9.7.2.2 has no .sat, and its notes say "No saturation" (probe addc-sat)
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as a source of addc; the spec has a function name in call and in mov only (6.4.4)
+STRICTER	[ ,]g\+4[,;]	ptxas accepts a variable with an offset as a source of addc; the spec has an address as an operand of the memory instructions and of mov (6.4.1)

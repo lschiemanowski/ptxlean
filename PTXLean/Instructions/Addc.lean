@@ -56,16 +56,32 @@ Feature rows: "64-bit `add.cc` introduced in PTX ISA version 4.3", and it "requi
 or higher" (`wideFeature`); 32-bit `add.cc` is from PTX 1.2 on every target, before the
 versions of the project, and has none.
 
-**For `addc` (9.7.2.2).** What the two sections share is in this file and is used by both:
-the form, the decoder, the sum and the carry with a carry in (`value`, `carry`) and what the
-program does (`exec`). The forms of `addc` are defined here too, and their unit is the next
-one.
+What the two sections share is in this file and is used by both: the form, the decoder, the
+sum and the carry with a carry in (`value`, `carry`) and what the program does (`exec`).
+
+## `addc` (9.7.2.2): what is defined, and how it was checked
+
+| Form | | Checked |
+|---|---|---|
+| `addc.u32`, `addc.s32`, `addc.u64`, `addc.s64` | defined: `d` is the sum of `a`, `b` and the flag in the bits of the type (`value` with the flag as the carry in); the flag is read and left as it was ("`d = a + b + CC.CF;`", and "if .cc specified, carry-out written to CC.CF") | the device: random programs for the four types, each `addc` after an `add.cc.u32` that sets the flag (one time in three with all ones as a source, so that it is 1 unless the other is 0), one time in three with an integer `add`, `sub`, `mul` or `mad` between, and followed by an `addc.u32 r, 0, 0` that copies the flag after it into a register (the programs compare the registers and memory at the end, so a flag copied into a register that a later instruction writes again is not compared); `scripts/probes/addc.py` for each type, at every pair of thirteen values, with constants, registers of every integer type of the width, guards, components and the destination as a source, every case with the flag 0 and with the flag 1 before it, set by an `add.cc.u32` of its own, at `-O0` and `-O3`, each result and the flag after compared with the section. `Tests/Instructions/AddcVectors.lean` records the `-O0` cases in which the instruction is executed and the form is defined, with the flag before as a part of each row: the cases under a false guard, and those at `-O3`, are compared with the section by the probe only |
+| `addc.cc.u32`, `addc.cc.s32`, `addc.cc.u64`, `addc.cc.s64` | defined: the same sum, and the flag the carry out of the sum of the two unsigned numbers and the flag before (`carry`), also where the flag alone makes it leave the type | as for `addc`: the random programs have each of the four with `.cc`, and the probe runs every case of `addc` with `.cc` too |
+| a flag that has no value: no instruction of 9.7.2 has written it, or a call began or returned after it was written | no meaning in the model (`UBReason.noCarry`, above): the section gives the flag no value there, and the model invents none. As a record, not modelled: on an RTX 5090 an `addc` reads such a flag as 0, and a flag survives a call | the device: `scripts/probes/carry.py`, `never written` and `after a call` |
+| the flag written by `sub.cc` or `subc` | not defined (`unsupported`): the device keeps the flag of a subtraction the other way round (`docs/deviations.md`, D15) | the device: `scripts/probes/carry.py`, `sub.cc then addc` |
+| any of them under a guard, with a component of a vector register as destination | **refused** (`unsupported`), as for every instruction (`Sem.guardSafe`; `docs/deviations.md`, D1). On the device, `addc` without `.cc` under a guard that does not hold leaves the value of the first component in the component after it (each type; `.y` of a `.v2` register, `.y`, `.z` and `.w` of a `.v4 .u32` one), which the probe records; `addc.cc` does what the section says in the same cases | the probe (its `DEVIATES`) |
+| the bit bucket `_` as destination (`addc.u32 _, a, b`, `addc.cc.u32 _, a, b`) | invalid: 9.2 of the spec allows `_` as a destination, but `ptxas` refuses it for `addc`, and where `ptxas` is narrower than the spec the decoder follows `ptxas` | `ptxas` (probes `addc-bucket`, `addc-cc-bucket`) |
+| `.cc` after the type, `.cc` twice, `.sat` (before or after the type), the name of a device function or of the kernel or a variable with an offset as a source | invalid: not in the syntax of the section ("No saturation"); `ptxas` takes them, and the decoder refuses them (`STRICTER`, `units/9.7.2.2.marks`) | `ptxas` (`scripts/probes/instructions.sh`, `scripts/sweep.py`) |
+| a type other than the four (`.u16`, `.b32`, `.f32`, ...), two types or none, a rounding modifier, two or four operands, a register of another width or of a floating-point type, a predicate, a special register, a variable or a floating-point constant as an operand | invalid: not in the syntax of the section. `ptxas` takes `addc.u16` and refuses `addc.cc.u16`; the decoder refuses both (`STRICTER`) | `ptxas` (`scripts/probes/instructions.sh`, `scripts/sweep.py`) |
+
+Feature rows: "64-bit addc introduced in PTX ISA version 4.3", and it "requires sm_20 or
+higher" (`wideFeature`, the row of `add.cc`); 32-bit `addc` is from PTX 1.2 on every
+target, before the versions of the project, and has none.
 
 ## Evidence
 
 From the spec. The forms are compared with `ptxas` (`scripts/probes/instructions.sh`,
 `scripts/sweep.py`), and what a thread computes with an RTX 5090
-(`scripts/probes/carry.py`, `scripts/probes/add-cc.py` and `lake exe instrfuzz`).
+(`scripts/probes/carry.py`, `scripts/probes/add-cc.py`, `scripts/probes/addc.py` and
+`lake exe instrfuzz`).
 -/
 
 @[expose] public section

@@ -1,0 +1,34 @@
+# `addc` (9.7.2.2), the second unit of the group "Extended-precision integer arithmetic"
+# (9.7.2). It uses what `add.cc` (9.7.2.1) wrote for both in PTXLean/Instructions/Addc.lean
+# (the form, the decoder, the sum and the carry with a carry in, `exec`; `shares` of
+# 9.7.2.1), and changes there the header only: the table of the forms of `addc`. The first
+# examples of `addc` are in Tests/Instructions/Addc.lean, of the pilot and of 9.7.2.1, with
+# the kernels of scripts/probes/carry.py (the flag across other instructions, the example of
+# the section, a flag never written and after a call); this unit's are in its own files.
+definition = PTXLean/Instructions/Addc.lean
+tests      = Tests/Instructions/AddcForms.lean Tests/Instructions/AddcVectors.lean
+probes     = scripts/probes/addc.py
+vectors    = scripts/probes/addc-vectors.py
+# The instruction, and then each kind of form the header of Addc.lean says the random
+# programs have: each of the eight forms (the copy of the flag, `addc.u32 r, 0, 0`, is not
+# counted as `addc.u32`), a guard, a component of the vector register as destination and as
+# a source, a constant as a source, registers of the signed and of the bit-size types, and
+# the `add.cc.u32` with all ones that sets the flag before it.
+fuzz = ^\s*(@!?\S+ )?addc\.(cc\.)?[us](32|64) %\S+, (?!0, 0;)
+fuzz = ^\s*(@!?\S+ )?addc\.u32 %\S+, (?!0, 0;)
+fuzz = ^\s*(@!?\S+ )?addc\.s32 %
+fuzz = ^\s*(@!?\S+ )?addc\.u64 %
+fuzz = ^\s*(@!?\S+ )?addc\.s64 %
+fuzz = ^\s*(@!?\S+ )?addc\.cc\.u32 %
+fuzz = ^\s*(@!?\S+ )?addc\.cc\.s32 %
+fuzz = ^\s*(@!?\S+ )?addc\.cc\.u64 %
+fuzz = ^\s*(@!?\S+ )?addc\.cc\.s64 %
+fuzz = ^\s*@!?\S+ addc\.\S+ %\S+, (?!0, 0;)
+fuzz = ^\s*addc\.\S+ %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?addc\.\S+ %\S+, (\S+, )?%v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?addc\.\S+ (?!%\S+, 0, 0;)%\S+, (\S+, )?[-0-9(]
+fuzz = ^\s*(@!?\S+ )?addc\.\S+ (?!%\S+, 0, 0;).*%s(32|64)[ab]\b
+fuzz = ^\s*(@!?\S+ )?addc\.\S+ (?!%\S+, 0, 0;).*%b(32|64)[ab]\b
+fuzz = ^\s*(@!?\S+ )?add\.cc\.u32 %\S+, 4294967295, 
+focus      = addc
+device     = yes
