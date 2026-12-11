@@ -63,6 +63,7 @@ public import PTXLean.Instructions.AddFloat
 public import PTXLean.Instructions.AddHalf
 public import PTXLean.Instructions.SubHalf
 public import PTXLean.Instructions.AddMixed
+public import PTXLean.Instructions.SubMixed
 public import PTXLean.Instructions.Ret
 public import PTXLean.Instructions.Ld
 public import PTXLean.Instructions.St
@@ -162,6 +163,8 @@ inductive Form where
   | subFloatPair (f : SubFloat.Pair)
   /-- Half-precision `sub` (9.7.4.2). -/
   | subHalf (f : SubHalf.Form)
+  | subMixed (f : SubMixed.Form)
+  | subMixedPacked (f : SubMixed.Packed)
   | sub (f : Sub.Form)
   | mulInt (f : MulInt.Form)
   | madInt (f : MadInt.Form)
@@ -289,6 +292,8 @@ def Form.typed : Form → Bool
   | .subFloat f => f.typed
   | .subFloatPair f => f.typed
   | .subHalf f => f.typed
+  | .subMixed f => f.typed
+  | .subMixedPacked f => f.typed
   | .sub f => f.typed
   | .mulInt f => f.typed
   | .madInt f => f.typed
@@ -502,6 +507,10 @@ def entries : List Entry :=
       (fun h => SubFloat.typed_of_decodePair h),
     .of (fun i => i.opcode == "sub" && SubHalf.claims i) SubHalf.decode .subHalf
       (fun h => SubHalf.typed_of_decode h),
+    .of (fun i => i.opcode == "sub" && SubMixed.claims i) SubMixed.decode .subMixed
+      (fun h => SubMixed.typed_of_decode h),
+    .of (fun i => i.opcode == "sub" && SubMixed.claimsPacked i) SubMixed.decodePacked
+      .subMixedPacked (fun h => SubMixed.typed_of_decodePacked h),
     .of Subc.claims Subc.decode .subc (fun h => Subc.typed_of_decode h),
     .of Sub.claims Sub.decode .sub (fun h => Sub.typed_of_decode h),
     .of MulInt.claims MulInt.decode .mulInt (fun h => MulInt.typed_of_decode h),
@@ -659,6 +668,8 @@ def features : Form → List Feature
   | .subFloat f => SubFloat.features f
   | .subFloatPair f => SubFloat.pairFeatures f
   | .subHalf f => SubHalf.features f
+  | .subMixed f => SubMixed.features f
+  | .subMixedPacked f => SubMixed.packedFeatures f
   | .sub f => Sub.features f
   | .mulInt f => MulInt.features f
   | .madInt f => MadInt.features f
@@ -775,6 +786,8 @@ def exec : Form → Prog Eff Control
   | .subFloat f => SubFloat.exec f
   | .subFloatPair f => SubFloat.execPair f
   | .subHalf f => SubHalf.exec f
+  | .subMixed f => SubMixed.exec f
+  | .subMixedPacked f => SubMixed.execPacked f
   | .sub f => Sub.exec f
   | .mulInt f => MulInt.exec f
   | .madInt f => MadInt.exec f
@@ -918,6 +931,8 @@ def Form.unrounded : Form → Bool
   | .subHalf f  => !f.rounded
   | .addMixed f => !f.rounded
   | .addMixedPacked f => !f.rounded
+  | .subMixed f => !f.rounded
+  | .subMixedPacked f => !f.rounded
   | _           => false
 
 /-- **Every floating-point instruction of the module names its rounding mode.** In such a

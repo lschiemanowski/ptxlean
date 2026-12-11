@@ -2260,6 +2260,30 @@ def genAddMixed (pool : Pool) : Gen (List Stmt) := do
           ins "setp" ["nan", "f32"] [.ident nanPred, dst.atom, dst.atom],
           ins "mov" ["f32"] [dst.atom, .imm (.f32Bits 0x7fc00000)] (some { pred := nanPred })]
 
+/-- A mixed-precision `sub` (9.7.5.2, the forms on `.f32`), as `genAddMixed`: a 16-bit
+register or a component read as `.f16` or as `.bf16`, minus a single-precision register,
+component or constant, with each rounding modifier or none, sometimes `.sat`. A register
+destination gets a guard at times, and after it the two instructions that replace a NaN in
+the destination. A component as destination gets no guard and no `.sat`: those forms are
+not defined (`docs/deviations.md`, D1 and D2); its NaN is not replaced, and the harness
+answers the oracle with the device's NaN, `0x7fffffff`. -/
+def genSubMixed (pool : Pool) : Gen (List Stmt) := do
+  let n ← pick [f16, bf16]
+  let halves := pool.places.filter fun p => n.accepts p.type
+  let fits := pool.places.filter fun p => f32.accepts p.type
+  if halves.isEmpty || fits.isEmpty then return [← genMov pool]
+  let dst ← pick fits
+  let comp := isComponent dst
+  let c : Atom ← if ← chance 3 4 then (·.atom) <$> pick fits else .imm <$> genImm f32
+  let rnd ← pick [[], ["rn"], ["rz"], ["rm"], ["rp"]]
+  let sat ← if comp then pure false else chance 1 4
+  let mods := rnd ++ (if sat then ["sat"] else []) ++ ["f32", typeName n]
+  let instr := ins "sub" mods [dst.atom, (← pick halves).atom, c] (← genGuard pool dst)
+  if comp then return [instr]
+  return [instr,
+          ins "setp" ["nan", "f32"] [.ident nanPred, dst.atom, dst.atom],
+          ins "mov" ["f32"] [dst.atom, .imm (.f32Bits 0x7fc00000)] (some { pred := nanPred })]
+
 /-- A half-precision `add` (9.7.4.1): `.f16` or `.bf16` on 16-bit registers, `.f16x2` or
 `.bf16x2` on 32-bit ones and on the components of the vector register, with `.rn` or
 without, and for the `.f16` types `.ftz` one time in two and `.sat` one time in two. A
@@ -3187,7 +3211,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("dp4a", 2, one genDp4a),
     ("dp2a", 2, one genDp2a),
     ("addCc", 2, genAddCc),
-    ("setpHalf", 2, one genSetpHalf) ]
+    ("setpHalf", 2, one genSetpHalf),
+    ("subMixed", 1, genSubMixed) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
@@ -3885,6 +3910,8 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
     -- The device's single-precision NaN; a NaN in a register destination is replaced at
     -- once (`genAddMixed`). The forms on packed types are not generated.
     | .addMixed _ => step s [0x7fffffff] r
+    -- The same for mixed-precision `sub` (`genSubMixed`).
+    | .subMixed _ => step s [0x7fffffff] r
     -- A NaN result of `min` and `max` is the oracle's, with `.NaN` and without: the device's
     -- single-precision NaN, and a double-precision one is replaced at once (`genMinMaxFloat`).
     | .minFloat f => step s [if f.t == f64 then 0x7ff8000000000000 else 0x7fffffff] r

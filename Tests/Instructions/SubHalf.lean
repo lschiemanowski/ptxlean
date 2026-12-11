@@ -136,28 +136,29 @@ example : verdict (ins "sub" ["s16", "f16"] [r "%fh", r "%fh", r "%fh"])
 -- subh-single-and-packed: `.f32` with a packed type is not the shape of mixed-precision `sub`
 example : verdict (ins "sub" ["f32", "f16x2"] [r "%br", r "%br", r "%br"])
     = .invalid := by decide +kernel
--- subh-mixed-packed-f16x2: the packed forms of mixed-precision `sub` (9.7.5.2, PTX 9.4) are not
---  this file's (`SubHalf.mixedTypes`), and not defined yet (review round 1, finding 1); this
---  `ptxas` does not know PTX 9.4 and rejects them
+-- subh-mixed-packed-f16x2: NEWER: the packed forms of mixed-precision `sub` (9.7.5.2, PTX 9.4)
+--  are not this file's (`SubHalf.mixedTypes`, review round 1, finding 1), but
+--  `Instructions/SubMixed.lean`'s; this `ptxas` does not know PTX 9.4 and rejects them
 example : verdict (ins "sub" ["rn", "f32x2", "f16x2", "f32x2"] [r "%bd", r "%br", r "%bd"])
-    = .undefined := by decide +kernel
--- subh-mixed-packed-bf16x2
+    = .accepted := by decide +kernel
+-- subh-mixed-packed-bf16x2: NEWER
 example : verdict (ins "sub" ["f32x2", "bf16x2", "f32x2"] [r "%bd", r "%br", r "%bd"])
-    = .undefined := by decide +kernel
--- subh-mixed-packed-down-f16x2
+    = .accepted := by decide +kernel
+-- subh-mixed-packed-down-f16x2: PART: refused by mixed-precision `sub`, whose section does
+--  not say what `.ftz` does here
 example : verdict (ins "sub" ["rz", "ftz", "f16x2", "f32x2", "f32x2"] [r "%br", r "%bd", r "%bd"])
     = .undefined := by decide +kernel
--- subh-mixed-packed-down-bf16x2
+-- subh-mixed-packed-down-bf16x2: NEWER
 example : verdict (ins "sub" ["rz", "bf16x2", "f32x2", "f32x2"] [r "%br", r "%bd", r "%bd"])
-    = .undefined := by decide +kernel
--- Nor with other modifiers or operands: their verdict is for the unit of 9.7.5.2.
+    = .accepted := by decide +kernel
+-- With other modifiers or operands mixed-precision `sub` decides them too (9.7.5.2).
 example : (verdict (ins "sub" ["sat", "f32x2", "f16x2", "f32x2"] [r "%br", r "%br", r "%br"]),
     verdict (ins "sub" ["f32", "bf16"] [r "%bh", r "%bh", r "%bh"]))
-    = (.undefined, .undefined) := by decide +kernel
--- subh-mixed-shape-operands: PART: `.f32` with `.f16` is mixed-precision `sub` (9.7.5.2),
---  which no file defines yet; `ptxas` rejects these operands
+    = (.invalid, .invalid) := by decide +kernel
+-- subh-mixed-shape-operands: `.f32` with `.f16` is mixed-precision `sub` (9.7.5.2,
+--  `Instructions/SubMixed.lean`); `ptxas` rejects these operands, and so does it
 example : verdict (ins "sub" ["f32", "f16"] [r "%fh", r "%fh", r "%fh"])
-    = .undefined := by decide +kernel
+    = .invalid := by decide +kernel
 -- subh-satfinite
 example : verdict (ins "sub" ["rn", "satfinite", "f16"] [r "%fh", r "%fh", r "%fh"])
     = .invalid := by decide +kernel

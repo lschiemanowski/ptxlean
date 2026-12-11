@@ -133,6 +133,7 @@ import Tests.Instructions.AddHalf
 import Tests.Instructions.SubHalf
 import Tests.Instructions.SubHalfVectors
 import Tests.Instructions.AddMixed
+import Tests.Instructions.SubMixed
 import Tests.Instructions.Rcp
 import Tests.Instructions.RcpResults
 import Tests.Instructions.Mul
@@ -174,6 +175,7 @@ import Tests.Instructions.AddHalfGpu
 import Tests.Instructions.AddMixedVectors
 import Tests.Instructions.AddMixedGpu
 import Tests.Instructions.AddMixedResults
+import Tests.Instructions.SubMixedResults
 import Tests.Instructions.RcpVectors
 import Tests.Instructions.RcpGpu
 import Tests.Instructions.AbsFloat
