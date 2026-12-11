@@ -14,7 +14,9 @@ product with its own mark. This runs small programs on the local GPU, each assem
 The products. `x = 1 + 2^-12` (single): `x * x = 1 + 2^-11 + 2^-24`, which rounds to
 `1 + 2^-11`; subtracted from 1 (a half-precision or `.bf16` operand) that is `-2^-11`
 (`0xba000000`) if the product was rounded first, `-(2^-11 + 2^-24)` (`0xba000400`) if fused;
-with `.sat` either is `+0`. `1 + 2^-10` in half precision: its square rounds to `1 + 2^-9`;
+with `.sat` either would be `+0`, so the saturated case subtracts it from `1 + 2^-10` in half
+precision instead: `2^-11` (`0x3a000000`) if rounded first, `2^-11 - 2^-24` (`0x39fff800`) if
+fused, both within `[0, 1]`. `1 + 2^-10` in half precision: its square rounds to `1 + 2^-9`;
 minus the single 1 that is `2^-9` (`0x3b000000`), or fused `2^-9 + 2^-20` (`0x3b001000`).
 `1 + 2^-7` in `.bf16`: `2^-6` (`0x3c800000`), or fused `2^-6 + 2^-14` (`0x3c808000`).
 
@@ -49,9 +51,9 @@ OUT = 32
 LOAD = ["ld.global.b32 %x, [%buf+0]; ld.global.b16 %h, [%buf+4]; ld.global.b16 %bh, [%buf+8];",
         "ld.global.b16 %hx, [%buf+12]; ld.global.b16 %bx, [%buf+16]; ld.global.b32 %c, [%buf+20];"]
 
-def single(mul="", sub="", narrow="f16", via_mov=False):
-    """A single-precision product as `c`: `1 - x * x`."""
-    h = "%h" if narrow == "f16" else "%bh"
+def single(mul="", sub="", narrow="f16", via_mov=False, h=None):
+    """A single-precision product as `c`: `1 - x * x` (or `h - x * x`)."""
+    h = h or ("%h" if narrow == "f16" else "%bh")
     m = "%q" if via_mov else "%m"
     return LOAD + [f"mul{mul}.f32 %m, %x, %x;"] + (["mov.b32 %q, %m;"] if via_mov else []) + \
         [f"sub{sub}.f32.{narrow} %d, {h}, {m};"]
@@ -61,7 +63,7 @@ TESTS = [
     ("f32-product-as-c",          single(),                          0xba000000, 0xba000000),
     ("f32-product-as-c-bf16",     single(narrow="bf16"),             0xba000000, 0xba000000),
     ("f32-product-through-mov",   single(via_mov=True),              0xba000000, 0xba000000),
-    ("f32-product-sub-sat",       single(sub=".sat"),                0x00000000, 0x00000000),
+    ("f32-product-sub-sat",       single(sub=".sat", h="%hx"),       0x3a000000, 0x3a000000),
     ("f32-product-sub-rn",        single(sub=".rn"),                 0xba000000, 0xba000000),
     ("f32-product-mul-rn",        single(mul=".rn"),                 0xba000000, 0xba000000),
     ("f32-product-mul-ftz",       single(mul=".ftz"),                0xba000000, 0xba000000),

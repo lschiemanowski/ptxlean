@@ -813,10 +813,11 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     as destination and no guard the result is that of the same form without `.sat`:
     `sub.sat.f32.f16 x.y, a, c` gives -1 (`0xbf800000`) for 1.5 and 2.5, -0.75
     (`0xbf400000`) for -0.5 and 0.25, minus the largest single (`0xff7fffff`) for 2 and the
-    largest single, minus infinity for minus infinity and 1, where the spec gives `+0`;
-    infinity for infinity and minus infinity, where it gives 1; and the NaN `0x7fffffff`
-    for a NaN and 1, where it gives `+0`. The same with `x.x` of a `.v2 .f32` register and
-    `x.z` and `x.w` of a `.v4 .f32` register, and for `sub.rp.sat.f32.bf16` (with
+    largest single, minus infinity for minus infinity and 1, `-0` (`0x80000000`) for `-0`
+    and `+0`, where the spec gives `+0`; infinity for infinity and minus infinity, where it
+    gives 1; and the NaN `0x7fffffff` for a NaN and 1, where it gives `+0`. The same with
+    `x.x` of a `.v2 .f32` register and `x.z` and `x.w` of a `.v4 .f32` register, and for
+    `sub.rp.sat.f32.bf16` (with
     `0xff7ffffe` for 2 and the largest single, rounded toward plus infinity). Within the
     range the result is what the spec says. Under a guard that holds the result is clamped.
   - `sub.sat.f16` and `sub.sat.f16x2` (2026-12-09, with `ptxas -O0` and with the optimizer

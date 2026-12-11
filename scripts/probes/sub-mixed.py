@@ -253,11 +253,11 @@ for n, rnd, sat in [("f16", "rn", False), ("f16", "rz", False), ("f16", None, Tr
                   case(a=r(x), c=r(y), dst=d, guard=False, **K)]
     CASES.append(case(a=r(x), c=r(y), dst="comp:y", regs=("b32", at, "f32"), **K))
     if sat:
-        # Where `.sat` clamps, to a component: above 1, at 1, below 0, -0, a NaN, an
-        # infinity; and within the range.
+        # Where `.sat` clamps, to a component: above 1, at 1, below 0, -0 (`(-0) - (+0)`;
+        # `(-0) - (-0)` is `+0`), a NaN, an infinity; and within the range.
         for a, c in [(exact(fn, Fraction(3, 4)), num(F32, Fraction(3, 4))),
                      (exact(fn, Fraction(-1, 2)), num(F32, Fraction(1, 4))),
-                     (fn.sign, F32.sign), (fn.inf, F32.inf | F32.sign), (fn.inf | (1 << (fn.m - 1)), ONE32),
+                     (fn.sign, F32.sign), (fn.sign, 0), (fn.inf, F32.inf | F32.sign), (fn.inf | (1 << (fn.m - 1)), ONE32),
                      (fn.inf | fn.sign, ONE32), (exact(fn, 2), 0x7f7fffff),
                      (exact(fn, Fraction(1, 4)), num(F32, Fraction(1, 8))), (1, 4), (exact(fn, Fraction(1, 2)), num(F32, Fraction(1, 2)))]:
             for d in ["comp:x", "comp:y", "comp4:z", "comp4:w"]:
