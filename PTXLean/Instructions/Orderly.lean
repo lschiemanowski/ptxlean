@@ -447,6 +447,9 @@ theorem calm_nanosleep : ∀ f, Calm (Nanosleep.exec f) := by
 theorem calm_pmevent : ∀ f, Calm (Pmevent.exec f) := by
   intro f; unfold Pmevent.exec; calm
 
+theorem calm_exit : ∀ f, Calm (Exit.exec f) := by
+  intro f; unfold Exit.exec; calm
+
 theorem calm_discard : ∀ f, Calm (Discard.exec f) := by
   intro f; unfold Discard.exec; calm
 
@@ -733,6 +736,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .trap f => .of_calm (calm_trap f)
   | .nanosleep f => .of_calm (calm_nanosleep f)
   | .pmevent f => .of_calm (calm_pmevent f)
+  | .exit f => .of_calm (calm_exit f)
   | .discard f => .of_calm (calm_discard f)
   | .stack f => .of_calm (calm_stack f)
   | .vadd f => .of_calm (calm_vadd f)
