@@ -38,10 +38,13 @@ bits, which admits every value), asked at each execution: the section does not s
 two executions with the same operands give the same bits, and the model does not promise
 it. Nothing else changes: no register but the destination, no memory.
 
-What a program may do with the result in the model: pass it to an instruction that takes
-a cache policy (`.L2::cache_hint` of `ld`, `st` and others; none of those forms is defined
-yet, `docs/instructions.md`), or to `createpolicy.cvt`. Anything else reads the bits the
-oracle chose, and a theorem about such a program holds for every choice.
+What a program may do with the result in the model: no instruction of the set takes a
+cache policy yet (the forms with `.L2::cache_hint` and a `cache_policy` operand are
+refused, among them because on the device such an instruction can trap on a policy
+register that `createpolicy` did not write, `docs/deviations.md`, D41). So in the model the
+result is 64 bits of the oracle and nothing more: `createpolicy.cvt` takes it, and anything
+else that reads it reads the bits the oracle chose; a theorem about such a program holds
+for every choice. The oracle's bits are not limited to what the device was seen to give.
 
 ## The operands
 
