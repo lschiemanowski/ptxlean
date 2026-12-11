@@ -24,19 +24,21 @@ add.rz.dtype4.atype3.ctype2      d, a, c;
 
 | Form | | How it was checked |
 |---|---|---|
-| `add{.rnd}{.sat}.f32.f16` and `.f32.bf16`: twenty forms, with each rounding modifier or none (`Form`; PTX 8.6, `sm_100`) | defined | against an RTX 5090: each form on the same 209 (`.f16`) or 221 (`.bf16`) pairs of operands (`scripts/probes/add-mixed.py`, 4,658 cases in all), the results recorded in `Tests/Instructions/AddMixedResults.lean` and checked there by the kernel; the pilot's 69,520 results of nine forms (`Tests/Instructions/AddMixedGpu.lean`, by the evaluator); in random programs (`lake exe instrfuzz`) |
+| `add{.rnd}{.sat}.f32.f16` and `.f32.bf16`: twenty forms, with each rounding modifier or none (`Form`; PTX 8.6, `sm_100`) | defined | against an RTX 5090: each form on the same 209 (`.f16`) or 221 (`.bf16`) pairs of operands (`scripts/probes/add-mixed.py`, 4,698 cases in all), the results recorded in `Tests/Instructions/AddMixedResults.lean` and checked there by the kernel; the pilot's 69,520 results of eleven forms on 6,320 pairs (`add.rnd.f32.f16` with each of the four modes, `add.rn.sat.f32.f16`, `add.rz.sat.f32.f16`, `add.rnd.f32.bf16` with each of the four modes, `add.rn.sat.f32.bf16`; `scripts/probes/add-mixed-vectors.py`, `Tests/Instructions/AddMixedVectors.lean`, checked by the evaluator in `Tests/Instructions/AddMixedGpu.lean`); in random programs (`lake exe instrfuzz`) |
 | `a`: a register of `.f16` or `.b16` (`.f16`), of `.b16` (`.bf16`), or a component of a vector register of these; `c`: a register of `.f32` or `.b32`, a component, a constant (`0f`, `0d`, decimal) | defined | the probe, for six forms; random programs |
 | a component of a vector register as destination, without a guard and without `.sat` | defined | the probe: `.x` and `.y` of a `.v2`, `.z` and `.w` of a `.v4` register, for six forms; random programs |
 | a guard, with a register as destination | defined (the guard is the core's) | the probe, a guard that holds and one that does not; random programs |
 | a component of a vector register as destination under a guard | **refused** (`unsupported`): where the guard does not hold the device writes the first component into the second, third or fourth (`docs/deviations.md`, D1); the first keeps its value and is refused with the others | the probe records it, for both 16-bit types |
-| `add.sat.f32.f16` and `add.sat.f32.bf16` with a component of a vector register as destination, without a guard | **refused** (`unsupported`): the device does not clamp there, not even a NaN (D2) | the probe records it |
+| `add.sat.f32.f16` and `add.sat.f32.bf16` with a component of a vector register as destination, without a guard | **refused** (`unsupported`): the device does not clamp there, not even a NaN (D2) | the probe records it: above 1, below 0, `-0`, an infinity and a NaN, to `.x` and `.y` of a `.v2` and `.z` and `.w` of a `.v4` register |
 | `add{.rnd}.f32x2.f16x2.f32x2` and `.f32x2.bf16x2.f32x2`: ten forms (`Packed`; PTX 9.4, `sm_107f`) | defined | from the spec only: the `ptxas` of CUDA 13.2 does not know them, and the RTX 5090 is `sm_120`, of another family |
 | `add.rz.bf16x2.f32x2.f32x2` (`Packed`; PTX 9.4, `sm_107f`) | defined | from the spec only, as above |
 | `add.rz.ftz.f16x2.f32x2.f32x2` (PTX 9.4, `sm_107f`) | **refused** (`unsupported`): the section does not say what `.ftz` does here (below) | from the spec only |
 | `.ftz` with `.f32` or with a conversion up, `.sat` with a packed type, another rounding modifier than `.rz` or none with a conversion down, `.f16x2` down without `.ftz`, `.bf16x2` down with it, other lists of types, a modifier twice, two rounding modifiers, `.cc`, `.satfinite` | invalid | `ptxas` rejects each that it knows (the forms on `.f32`); the others from the syntax |
-| the modifiers in another order than the syntax's, `{.rnd}{.sat}` and then the types, or `.sat` after the types as in the example of the section (`add.rz.f32.bf16.sat`) | invalid (`STRICTER`) | `ptxas` accepts every order that was tried (`units/9.7.5.1.marks`) |
+| `.sat` after the two types, `add.rz.f32.bf16.sat`: the spelling of the example of the section | defined, as `add.rz.sat.f32.bf16` | the syntax line puts `.sat` before the types and the example of the section after them; both are the spec's, so both places are taken (`Mixed.inOrder` with `satLast`); `ptxas` accepts both |
+| the modifiers in any other order: a rounding modifier after `.sat` or after a type, `.sat` between the two types | invalid (`STRICTER`) | `ptxas` accepts every order that was tried (`units/9.7.5.1.marks`) |
 | `.sat` twice; `.pred` as a modifier; the name of a device function or of the kernel as `c` | invalid (`STRICTER`) | `ptxas` accepts them; the syntax of the section and 6.4.4 do not (`units/9.7.5.1.marks`) |
-| a constant as `a`, a `.bf16` operand in an `.f16` register, a special register as a source, the bit bucket as destination | invalid | `ptxas` rejects each: it is narrower than the text of 5.2.3, which the model follows there |
+| a `.bf16` operand in an `.f16` register | invalid | the spec: data of `.bf16` is held in a `.b16` register (5.2.3); `ptxas` rejects it too |
+| a constant as `a`, a special register as a source, the bit bucket as destination | invalid | `ptxas` rejects each; it is narrower there than the text of the spec, and the model follows it |
 
 **The value.** "Converts input operands, with performing addition, `a` and `c` to
 `cdtype`/`dtype`", and `d = convert(a) + c`. `a` is a half-precision number, or with `.bf16`
@@ -416,7 +418,9 @@ def parsePacked (i : LInstr) : Except DecodeError Packed :=
           !has "ftz" && !has "sat" && !has "satfinite"
         let down := Mixed.narrowPacked.contains td && tx == .f32x2 && ty == .f32x2 &&
           rnds == [.rz] && has "ftz" == (td == .f16x2) && !has "sat" && !has "satfinite"
-        if !(up || down) then invalid "add: three types that do not go together"
+        if has "sat" then invalid "add: .sat does not go with the packed types"
+        else if has "satfinite" then invalid "add: .satfinite goes with the alternate formats only"
+        else if !(up || down) then invalid "add: three types that do not go together"
         else if !([dst, a, c].all isRegister && Sem.canWrite td dst && Sem.canRead tx a &&
             Sem.canRead ty c) then
           invalid "add: an operand does not fit the types"

@@ -1,6 +1,6 @@
 # Marks for the sweep of 9.7.5.1, mixed-precision add (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
 STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as c of mixed-precision add; the spec has a function name as an operand of call and of mov only (6.4.4) (addm-function, addm-kernel)
-STRICTER	^add\.(\S*\.)?pred[. ]	ptxas accepts .pred as a modifier of mixed-precision add; the syntax of 9.7.5.1 has no modifier but .rnd, .sat and the types (addm-pred-modifier)
+STRICTER	^add\.(\S*\.)?pred[. ]	ptxas accepts .pred as a modifier of mixed-precision add; the syntax of 9.7.5.1 has no modifier but .rnd, .sat, .ftz (in the conversion down to .f16x2) and the types (addm-pred-modifier)
 STRICTER	^add\.\S*sat\.\S*sat	ptxas takes .sat twice, also after the types; the syntax of 9.7.5.1 has it once (addm-sat-twice, addm-sat-last-twice)
 STRICTER	^add\.(\S+\.)?(f32|b?f16)\.(\S+\.)?r[nzmp][. ]	ptxas accepts the rounding modifier after a type; the syntax of 9.7.5.1 has it first, add{.rnd}{.sat}.cdtype.atype, and the order of the syntax is followed (addm-modifier-order, addm-rounding-after-types, addm-sat-last-rounding-last)
 STRICTER	^add\.(\S+\.)?sat\.(\S+\.)?r[nzmp][. ]	ptxas accepts the rounding modifier after .sat; the syntax of 9.7.5.1 has {.rnd}{.sat} (addm-sat-before-rounding, addm-sat-last-rounding-last)

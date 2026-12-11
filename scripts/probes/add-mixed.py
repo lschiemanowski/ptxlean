@@ -343,7 +343,7 @@ for n, rnd, sat in [("f16", "rn", False), ("f16", "rz", False), ("f16", None, Tr
                      (fn.sign, F32.sign), (fn.inf, F32.inf | F32.sign), (fn.inf | (1 << (fn.m - 1)), ONE32),
                      (fn.inf | fn.sign, ONE32), (exact(fn, 2), 0x7f7fffff),
                      (exact(fn, Fraction(1, 4)), num(F32, Fraction(1, 8))), (1, 4), (exact(fn, Fraction(1, 2)), num(F32, Fraction(1, 2)))]:
-            for d in ["comp:x", "comp:y", "comp4:w"]:
+            for d in ["comp:x", "comp:y", "comp4:z", "comp4:w"]:
                 CASES.append(case(a=r(a), c=r(c), dst=d, **K))
                 CASES.append(case(a=r(a), c=r(c), dst=d, guard=True, **K))
 # The example of the section, `add.rz.f32.bf16.sat fd, fa, fc`, is in the order of the
@@ -363,7 +363,7 @@ def deviates(k):
       16-bit types and every form tried. The first component keeps its value;
     * D2: `add.sat.f32.f16` and `add.sat.f32.bf16` with a component of a vector register as
       destination and no guard do not clamp: the result is that of the same form without
-      `.sat`, for the first, the second and the fourth component, above 1, below 0, `-0`,
+      `.sat`, for the first, the second, the third and the fourth component, above 1, below 0, `-0`,
       an infinity and a NaN (`0x7fffffff`, the device's NaN). Within the range the result
       is the same either way. Under a guard that holds the result is clamped."""
     comp = k["dst"].split(":")[1] if k["dst"].startswith("comp") else None

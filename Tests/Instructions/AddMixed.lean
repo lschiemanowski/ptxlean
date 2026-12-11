@@ -263,6 +263,15 @@ example : verdict (ins "add" ["rz", "bf16x2", "f32x2", "f32x2"] [r "%bd", r "%bd
 -- addm-packed-up-sat
 example : verdict (ins "add" ["rn", "sat", "f32x2", "f16x2", "f32x2"] [r "%bd", r "%br", r "%bd"])
     = .invalid := by decide +kernel
+-- The reason for `.sat` with a packed type is `.sat` (review round 1).
+def packedSat : LInstr :=
+  { opcode := "add", mods := ["rn", "sat", "f32x2", "f16x2", "f32x2"],
+    operands := [b64, b32, b64].zipIdx.map fun (t, k) => .atom (.reg ⟨k, ⟨t, 1⟩⟩) }
+
+open PTX.Instructions in
+example : (match AddMixed.parsePacked packedSat with
+      | .error (.invalid why) => why
+      | _ => "") = "add: .sat does not go with the packed types" := by decide +kernel
 -- addm-packed-up-ftz
 example : verdict (ins "add" ["rn", "ftz", "f32x2", "f16x2", "f32x2"] [r "%bd", r "%br", r "%bd"])
     = .invalid := by decide +kernel
