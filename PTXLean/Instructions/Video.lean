@@ -51,29 +51,34 @@ lower 32-bits are then written to the destination operand."
   and "All video instructions operate on 32-bit register operands" (9.7.20).
 * `feature`: "Introduced in PTX ISA version 2.0", and each of the sections of 9.7.20.1
   requires `sm_20` or higher (`Instructions/Features.lean`).
+* `openWidth`: where the text gives no value for `.min` and `.max` (below), and
+  `openReason`, why a program stops there.
 * `deviceSaturate`: what the device does instead of `saturate` (below, and
   `docs/deviations.md`, D39), for the decoders that refuse where the two differ.
 
 **What is outside this version.** The byte and half-word selectors (`.asel`, `.bsel`,
-`.dsel`, and with them the data merge `optMerge`): the syntax tree has no place for a
-selector on an operand (`docs/design.md`, 11; `docs/coverage.md`, 5a), so an instruction
-with one never reaches a decoder. Without a selector `partSelectSignExtend` takes the whole
-word, `optSaturate` clamps to the 32-bit range (its `default`), and `optMerge` returns
-`tmp` (its `default`). A decoder that sees four operands and no secondary operation has the
-data merge in front of it with its selector lost, and refuses it by name
-(`mergeReason`).
+`.dsel`, and with them the data merge `optMerge`): they cannot be written in the model's
+syntax, which has no place for a selector on an operand (`docs/coverage.md`, 5a;
+`docs/design.md`, 11), so no instruction with one reaches a decoder. Without a selector
+`partSelectSignExtend` takes the whole word, `optSaturate` clamps to the 32-bit range (its
+`default`), and `optMerge` returns `tmp` (its `default`). Four operands and no secondary
+operation, without a selector on `d`, are not in the syntax (the section has four operands
+without `.op2` only as `d.dsel, a, b, c`): `ptxas` takes that spelling, and the decoders say
+invalid (`mergeInvalid`; `STRICTER`).
 
 **The widths of the intermediate results.** The pseudocode gives `tmp` as `.s34`,
 `optSaturate` as returning `.s33` (which, without `.sat`, would keep 33 of the 34 bits),
 and `optSecOp` as taking and returning `.s33`; the text says nothing of a value that does
-not fit. Here `tmp` and the result of the secondary operation are numbers (`Int`), not cut
-to 33 bits. Only the low 32 bits are written, so for an operation that ends in a sum, and
-with no secondary operation, the two readings give one result. For `.min` and `.max` they
-differ where `tmp` is outside the 33-bit range. There the device of 9.7.20.1.1 compares the
-exact number for `vabsdiff`: `vabsdiff.u32.u32.s32.min` of `0xffffffff`, `0x80000000` and
-`0xffffffff` gives `0xffffffff`, where 33 bits would make `tmp` negative and give
-`0x7fffffff` (`scripts/probes/vadd.py`, `BOUNDARY`). For `vadd` and `vsub` it follows
-neither, and the model stops where it differs from the exact reading (`Vadd.outsideOf`).
+not fit. Here `tmp` and the result of the secondary operation are numbers (`Int`). Only the
+low 32 bits are written, so with no secondary operation and with `.add` a `tmp` taken whole
+and one cut to 33 bits give one result; with `.sat` the clamp makes `tmp` fit. With `.min`
+and `.max` and without `.sat` they differ where `tmp` is outside the 33 bits, below `-2^32`
+or above `2^32 - 1`: there the section passes a 34-bit value through a 33-bit type without
+saying how, so it gives no value, and the model has none either, whatever the device gives
+(`openWidth`; the program stops as `unsupported` with `openReason`). `vabsdiff.s32.u32.s32.min`
+of `0xffffffff`, `0x80000000` and `0x7ffffff0` (`tmp` = `0x17fffffff`) is such a case: the
+whole number gives `0x7ffffff0`, 33 bits give `-0x80000001` and `0x7fffffff`. Within the 33
+bits the value is the section's.
 
 **The device and the saturation** (`deviceSaturate`): with CUDA 13.2 on an RTX 5090, `.sat` with
 `.dtype = .u32` clamps a negative `tmp` to 0 as the section says, and does not clamp a
@@ -166,6 +171,19 @@ def secondary : Option SecOp → Int → Int → Int
 /-- "The lower 32-bits are then written to the destination operand." -/
 def result (t : DataType) (v : Int) : BitVec t.width := BitVec.ofInt t.width v
 
+/-- With `.min` or `.max` and without `.sat`, a `tmp` outside the 33 bits of `.s33`, below
+`-2^32` or above `2^32 - 1`: the section passes it through `.s33 optSaturate(.s34 tmp, ...)`
+and `optSecOp(.., .s33 tmp, .s33 c)` without saying how, so it gives no value there. -/
+def openWidth (sat : Bool) (sec : Option SecOp) (tmp : Int) : Bool :=
+  !sat && (sec == some .min || sec == some .max) &&
+    !(decide (-(2 ^ 32 : Int) ≤ tmp) && decide (tmp ≤ (2 ^ 32 : Int) - 1))
+
+/-- Why a program stops where `openWidth` holds. -/
+def openReason : String :=
+  "a scalar video instruction with .min or .max and without .sat, where tmp is outside 33 " ++
+    "bits: the section passes a 34-bit value through a 33-bit type without saying how " ++
+    "(9.7.20.1, optSaturate and optSecOp)"
+
 /-- What the device does for `optSaturate` (`docs/deviations.md`, D39): with `.s32` the
 clamp of the section; with `.u32` a negative `tmp` set to 0 and no upper bound, so that a
 `tmp` above `U32_MAX` keeps its low 32 bits. Seen in the code `ptxas -O0` makes (only the
@@ -199,11 +217,12 @@ def operands (opcode : String) (dt ta tb : DataType) (dst a b : LAtom) (c : Opti
     invalid (opcode ++ ": c is a 32-bit register of an integer or bit-size type")
   else .ok ()
 
-/-- Why the data merge is refused: four operands and no secondary operation are the form
-`d.dsel, a, b, c`, whose selector the syntax tree has no place for. -/
-def mergeReason (opcode : String) : String :=
-  opcode ++ ": the data merge (d.dsel, a, b, c), whose destination has a byte or half-word " ++
-    "selector: a selector on an operand is outside this version (docs/coverage.md, 5a)"
+/-- Four operands and no secondary operation: the section has that only as the data merge
+`d.dsel, a, b, c`, with a selector on `d`; without one it is not in the syntax (`ptxas` takes
+it: `STRICTER`). -/
+def mergeInvalid {α : Type} (opcode : String) : Except DecodeError α :=
+  invalid (opcode ++ ": four operands without .add, .min or .max are the data merge, " ++
+    "d.dsel, a, b, c, which needs a selector on d")
 
 /-- The scalar video instructions: "Introduced in PTX ISA version 2.0", "require sm_20 or
 higher" (`Instructions/Features.lean`). -/

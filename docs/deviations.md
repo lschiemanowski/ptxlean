@@ -2202,9 +2202,12 @@ with the device before the form is defined.
 
 ### D39. `vadd`, `vsub`, `vabsdiff`, `vmin`, `vmax`: `.sat` with `.u32` above `U32_MAX`, and `.min` and `.max` as the secondary operation
 
-Two parts, each refused at run time for exactly the values for which the device differs
-from the section (`Vadd.outsideOf`: what the device computes, `Vadd.deviceOf`, differs from
-the section's result, `Vadd.valueOf`). Seen 2026-12-11 on the RTX 5090 with CUDA 13.2, the
+Two parts, each refused at run time for exactly the values for which the section gives a
+value and the device another (`Vadd.outsideOf`: what the device computes, `Vadd.deviceOf`,
+differs from the section's result, `Vadd.valueOf`). Not part of this entry: `.min` and
+`.max` without `.sat` where `tmp` is outside 33 bits, where the section gives no value
+(`Video.openWidth`; the program stops there too, with a reason of its own, and the probe
+does not compare the device with a value of the section). Seen 2026-12-11 on the RTX 5090 with CUDA 13.2, the
 module assembled by `ptxas -O0` and again by `ptxas -O3`, with the same results; registers
 loaded from memory, so that the assembler does not know their values.
 
@@ -2235,7 +2238,9 @@ loaded from memory, so that the assembler does not know their values.
 **(B) `.min` and `.max` as the secondary operation.**
 
 - **Spec.** `optSecOp`: `MIN(tmp, c)`, `MAX(tmp, c)` of `tmp` and `c`, "The sign of the third
-  operand is based on dtype"; the pseudocode has `tmp` of 34 bits (9.7.20.1).
+  operand is based on dtype"; the pseudocode has `tmp` of 34 bits and `optSecOp` takes
+  `.s33` (9.7.20.1). This part is about a `tmp` within those 33 bits (from `-2^32` to
+  `2^32 - 1`), or clamped by `.sat`.
 - **Observed.** The device compares something else than `tmp` and `c`:
 
   | Instruction | `a` | `b` | `c` | exact `tmp` | device | section |
@@ -2250,21 +2255,20 @@ loaded from memory, so that the assembler does not know their values.
   | `vadd.u32.u32.u32.min` | `0x7fffffff` | 0 | `0xffffffff` | `0x7fffffff` | `0x7fffffff` | `0x7fffffff` |
   | `vadd.u32.u32.u32.min` | `0x80000000` | 0 | `0x80000000` | `0x80000000` | `0x80000000` | `0x80000000` |
   | `vadd.u32.u32.u32.min` | `0x80000000` | 0 | `0x80000001` | `0x80000000` | `0x80000001` | `0x80000000` |
-  | `vadd.u32.u32.u32.min` | `0xffffffff` | 1 | 1 | `0x100000000` | 0 | 1 |
   | `vsub.u32.u32.u32.max` | 0 | 1 | 5 | -1 | `0xffffffff` | 5 |
-  | `vabsdiff.u32.u32.s32.min` | `0xffffffff` | `-2^31` | `0xffffffff` | `0x17fffffff` | `0xffffffff` | `0xffffffff` |
+  | `vabsdiff.s32.u32.s32.max` | `0xffffffff` | 1 | `0x7fffffff` | `0xfffffffe` | `0xfffffffe` | `0xfffffffe` |
 
-- **Refused** where the result differs from the section's, which is: with `.s32`, `vadd`
-  and `vsub` where `tmp` is outside the range of `.s32` and its low 32 bits read as `.s32`
-  fall on the other side of `c` (`.s32`) than `tmp`; with `.u32`, `vmin` and `vmax` where
-  `tmp` is negative and `c` is not its low 32 bits, and `vadd` and `vsub` where `tmp` is from
-  `2^31` to `0xffffffff` and below `c`, or `tmp` is outside 0 to `0xffffffff` and its low 32
-  bits (below `2^31`), or else a value above every `c` (from `2^31`), fall on the other side
-  of `c` than `tmp`. `vabsdiff` with `.min` and `.max`, and the instructions with `.s32` not
-  named, give the section's result in every case, also where `tmp` is beyond 33 bits. In
-  the probe: 1,086 cases differ (`vadd` and `vsub` with `.s32` 180 and 163, with `.u32` 206
-  and 267; `vmin` and `vmax` with `.u32` 238 and 32), and the other 10,693 cases with `.min`
-  or `.max` outside (A) give the section's result.
+- **Refused** where `tmp` is within 33 bits (or `.sat` is given) and the result differs from
+  the section's, which is: with `.s32`, `vadd` and `vsub` where `tmp` is outside the range of
+  `.s32` and its low 32 bits read as `.s32` fall on the other side of `c` (`.s32`) than
+  `tmp`; with `.u32`, `vmin` and `vmax` where `tmp` is negative and `c` is not its low 32
+  bits, and `vadd` and `vsub` where `tmp` is from `2^31` to `0xffffffff` and below `c`, or
+  `tmp` is negative and the device, which compares its low 32 bits (from `2^31` on as above
+  every `c`), picks the other operand than the section, where the two differ. `vabsdiff`,
+  and `vmin` and `vmax` with `.s32`, give the section's result in every such case. In the
+  probe: 956 cases differ (`vadd` and `vsub` with `.s32` 142 and 155, with `.u32` 152 and
+  237; `vmin` and `vmax` with `.u32` 238 and 32), and the other 10,484 cases with `.min` or
+  `.max` within 33 bits and outside (A) give the section's result.
 
 **One cause?** Not one. Both are seen in the code `ptxas -O0` makes (`cuobjdump -sass`),
 not inferred from the values alone. The operation is done on 64-bit numbers (`IADD.64` of
@@ -2276,19 +2280,21 @@ secondary operation, an intermediate kept in 32 bits; and the comparison is `IMN
 `.u32`, `IMNMX.S64` with `.s32`, so that with `.u32` a negative value (`tmp` of `vmin` and
 `vmax`, the sign-extended `tmp` of `vadd` and `vsub`) is above every `c`. With `.add` the
 sign extension changes nothing in the low 32 bits. `scripts/probes/vadd.py` computes this
-(`device`) for every case and finds the device giving it in all 23,944, at `-O0` and `-O3`.
-- **Not checked.** Values other than those of the grid, its random cases and `BOUNDARY`; the
-  forms with a selector, which are outside the model; the code of `-O3` (its results agree).
+(`device`) for every case and finds the device giving it in all 23,950, at `-O0` and `-O3`.
+- **Not checked.** Values other than those of the grid, its random cases and `BOUNDARY`: the
+  conditions above are sampled by them, not covered (`vadd.u32.u32.u32.sat` of `0x80000002`
+  and `0x80000002`, say, is refused and not a case); the forms with a selector, which are
+  outside the model; the code of `-O3` (its results agree).
 - **Reproduce.** `scripts/probes/vadd.py`: every case against `device` and against the
-  section, and the 43 cases of `BOUNDARY`, on each side of each edge of (A) and (B), with
-  what the device gave.
+  section, and the 53 cases of `BOUNDARY`, on each side of each edge of (A) and (B) and of
+  the bounds of 33 bits, with what the device gave.
 - **Core.** The forms decode, and the check is at run time, as for D18 and D25: where
   `Vadd.outsideOf` holds of the values read, the program stops as `unsupported`
   (`Vadd.behaves_exec_outside`), and otherwise it gives the section's result
   (`Vadd.behaves_exec`, `Vadd.behaves_exec_sec`). `Tests/Instructions/VaddVectors.lean`
-  checks `outsideOf` on each of the 1,324 distinct cases of the probe where the device
-  differs, and `valueOf` with `outsideOf` false on the 21,910 others; `Tests/Instructions/Vadd.lean`
-  on the cases of `BOUNDARY`. The random programs mask `a` and `b` just before a form where
+  checks `outsideOf` on each of the 1,194 distinct cases of the probe where the device
+  differs, `openOf` on the 344 where the section gives no value, and `valueOf` with both
+  false on the 21,702 others; `Tests/Instructions/Vadd.lean` on the cases of `BOUNDARY`. The random programs mask `a` and `b` just before a form where
   the model can stop, so that `tmp` is from 0 to `2^31 - 1`.
 
 ## 2. The assembler does not do what the spec says

@@ -64,12 +64,12 @@ example : verdict (ins "vsub" ["s32", "s32", "u32", "sat", "max"] [r "%s", r "%s
 -- vmin-section-example
 example : verdict (ins "vmin" ["s32", "s32", "s32", "sat", "add"] [r "%s", r "%r", r "%r2", r "%br"])
     = .accepted := by decide +kernel
--- vadd-merge-without-selector: PART
+-- vadd-merge-without-selector: STRICTER
 example : verdict (ins "vadd" ["u32", "u32", "u32"] [r "%r", r "%r", r "%r2", r "%br"])
-    = .undefined := by decide +kernel
--- vabsdiff-merge-sat-without-selector: PART
+    = .invalid := by decide +kernel
+-- vabsdiff-merge-sat-without-selector: STRICTER
 example : verdict (ins "vabsdiff" ["s32", "s32", "s32", "sat"] [r "%s", r "%s", r "%s", r "%s"])
-    = .undefined := by decide +kernel
+    = .invalid := by decide +kernel
 -- vadd-merge-not-ptx
 example : verdict (ins "vadd" ["u32", "u32", "u32"] [r "%r", r "%r", r "%r2", r "%f"])
     = .invalid := by decide +kernel
@@ -274,7 +274,7 @@ def v (op : Op) (dt ta tb : DataType) (sat : Bool) (sec : Option SecOp) (a b c :
   (PTX.Instructions.Vadd.valueOf op dt ta tb sat sec (BitVec.ofNat _ a) (BitVec.ofNat _ b)
     (BitVec.ofNat _ c)).toNat
 
-/-- Whether the model stops for these sources (`Vadd.outsideOf`). -/
+/-- Whether the device differs from the section for these sources (`Vadd.outsideOf`, D39). -/
 def stops (op : Op) (dt ta tb : DataType) (sat : Bool) (sec : Option SecOp) (a b c : Nat) : Bool :=
   PTX.Instructions.Vadd.outsideOf op dt ta tb sat sec (BitVec.ofNat _ a) (BitVec.ofNat _ b)
     (BitVec.ofNat _ c)
@@ -312,10 +312,83 @@ example : (v .vadd s32 s32 s32 true (some .add) 0x7FFFFFFF 1 1, v .vmax s32 s32 
 example : v .vmin s32 s32 s32 true (some .add) 0x12345678 0xFEDCBA98 100 = 0xFEDCBAFC := by
   decide +kernel
 
-/-! ### Where the model stops (`Vadd.outsideOf`)
+/-! ### Where the model stops
 
-Exactly where what the device computes (`Vadd.deviceOf`) differs from the section's result:
-the cases of `BOUNDARY` in `scripts/probes/vadd.py`, on each side of each edge of D39. -/
+Where the section gives no value (`Vadd.openOf`, `Video.openWidth`: `.min` or `.max` without
+`.sat`, `tmp` outside 33 bits), and where it gives one and the device another (`Vadd.outsideOf`:
+what the device computes, `Vadd.deviceOf`, differs from it; D39): the cases of `BOUNDARY` in
+`scripts/probes/vadd.py`, on each side of each edge. -/
+
+/-- Whether the section gives no value for these sources (`Vadd.openOf`). -/
+def opens (op : Op) (ta tb : DataType) (sat : Bool) (sec : Option SecOp) (a b : Nat) : Bool :=
+  PTX.Instructions.Vadd.openOf op ta tb sat sec (BitVec.ofNat _ a) (BitVec.ofNat _ b)
+
+example : [opens .vadd u32 u32 true none 0x7fffffff 0x80000000,
+    opens .vadd u32 u32 true none 0x80000000 0x80000000,
+    opens .vadd u32 u32 true none 0xffffffff 0xfffffffe,
+    opens .vsub u32 s32 true none 0xffffffff 0xffffffff,
+    opens .vabsdiff u32 s32 true none 0x7fffffff 0x80000000,
+    opens .vabsdiff u32 s32 true none 0x80000000 0x80000000,
+    opens .vsub u32 u32 true none 0x0 0x1,
+    opens .vsub s32 u32 true (some .add) 0x80000000 0x1]
+    = [false, false, false, false, false, false, false, false] := by decide +kernel
+
+example : [opens .vadd u32 u32 true (some .add) 0x80000000 0x7fffffff,
+    opens .vadd u32 u32 true (some .add) 0x80000000 0x80000000,
+    opens .vadd u32 u32 true none 0xffffffff 0xffffffff,
+    opens .vadd s32 s32 false (some .min) 0x7fffffff 0x0,
+    opens .vadd s32 s32 false (some .min) 0x7fffffff 0x1,
+    opens .vadd s32 s32 false (some .max) 0x7fffffff 0x1,
+    opens .vadd s32 s32 false (some .min) 0x7fffffff 0x1,
+    opens .vadd s32 s32 false (some .min) 0x7fffffff 0x1]
+    = [false, false, false, false, false, false, false, false] := by decide +kernel
+
+example : [opens .vsub s32 s32 false (some .max) 0x80000000 0x0,
+    opens .vsub s32 s32 false (some .max) 0x80000000 0x1,
+    opens .vsub s32 s32 false (some .max) 0x80000000 0x1,
+    opens .vsub s32 s32 false (some .min) 0x80000000 0x1,
+    opens .vadd s32 s32 true (some .min) 0x7fffffff 0x1,
+    opens .vmin s32 s32 false (some .min) 0x0 0x1,
+    opens .vmin s32 s32 false (some .min) 0xffffffff 0x0,
+    opens .vmin s32 s32 false (some .min) 0xffffffff 0x0]
+    = [false, false, false, false, false, false, false, false] := by decide +kernel
+
+example : [opens .vmax s32 s32 false (some .max) 0xffffffff 0xfffffffe,
+    opens .vmax s32 s32 false (some .max) 0xffffffff 0xfffffffe,
+    opens .vmin s32 s32 true (some .min) 0xffffffff 0x0,
+    opens .vmin u32 u32 false (some .max) 0xffffffff 0xffffffff,
+    opens .vadd u32 u32 false (some .min) 0x7fffffff 0x0,
+    opens .vadd u32 u32 false (some .min) 0x80000000 0x0,
+    opens .vadd u32 u32 false (some .min) 0x80000000 0x0,
+    opens .vadd u32 u32 false (some .min) 0x80000000 0x0]
+    = [false, false, false, false, false, false, false, false] := by decide +kernel
+
+example : [opens .vadd u32 u32 false (some .max) 0x80000000 0x0,
+    opens .vadd u32 u32 false (some .min) 0xffffffff 0x1,
+    opens .vadd u32 u32 false (some .min) 0xffffffff 0x1,
+    opens .vadd u32 u32 false (some .max) 0xffffffff 0x80000001,
+    opens .vsub u32 u32 false (some .max) 0x0 0x1,
+    opens .vsub u32 u32 false (some .max) 0x0 0x1,
+    opens .vsub s32 u32 false (some .min) 0x80000000 0x1,
+    opens .vsub s32 u32 false (some .min) 0x80000000 0x1]
+    = [false, true, true, true, false, false, false, false] := by decide +kernel
+
+example : [opens .vadd u32 u32 true (some .max) 0x7fffffff 0x1,
+    opens .vabsdiff u32 s32 false (some .min) 0x7fffffff 0x80000000,
+    opens .vabsdiff u32 s32 false (some .max) 0xffffffff 0x1,
+    opens .vadd u32 u32 false (some .max) 0xffffffff 0x0,
+    opens .vadd u32 u32 false (some .max) 0xffffffff 0x1,
+    opens .vadd u32 u32 false (some .min) 0xffffffff 0xffffffff,
+    opens .vsub s32 u32 false (some .max) 0x80000000 0x80000000,
+    opens .vsub s32 u32 false (some .max) 0x80000000 0x80000001]
+    = [false, false, false, false, true, true, false, true] := by decide +kernel
+
+example : [opens .vabsdiff s32 u32 false (some .min) 0x80000000 0x7fffffff,
+    opens .vabsdiff s32 u32 false (some .min) 0x80000000 0x80000000,
+    opens .vabsdiff u32 s32 false (some .min) 0xffffffff 0x80000000,
+    opens .vabsdiff u32 s32 true (some .min) 0xffffffff 0x80000000,
+    opens .vadd u32 u32 false (some .add) 0xffffffff 0xffffffff]
+    = [false, true, true, false, false] := by decide +kernel
 
 example : [stops .vadd u32 u32 u32 true none 0x7fffffff 0x80000000 0x0,
     stops .vadd u32 u32 u32 true none 0x80000000 0x80000000 0x0,
@@ -365,12 +438,24 @@ example : [stops .vadd u32 u32 u32 false (some .max) 0x80000000 0x0 0x80000001,
     stops .vsub u32 u32 u32 false (some .max) 0x0 0x1 0xffffffff,
     stops .vsub u32 s32 u32 false (some .min) 0x80000000 0x1 0x7ffffffe,
     stops .vsub u32 s32 u32 false (some .min) 0x80000000 0x1 0x80000000]
-    = [true, true, false, false, true, false, true, false] := by decide +kernel
+    = [true, false, false, false, true, false, true, false] := by decide +kernel
 
 example : [stops .vadd u32 u32 u32 true (some .max) 0x7fffffff 0x1 0x80000001,
-    stops .vabsdiff u32 u32 s32 false (some .min) 0xffffffff 0x80000000 0xffffffff,
-    stops .vabsdiff s32 u32 s32 false (some .max) 0xffffffff 0x80000000 0x7fffffff]
-    = [true, false, false] := by decide +kernel
+    stops .vabsdiff u32 u32 s32 false (some .min) 0x7fffffff 0x80000000 0xfffffff0,
+    stops .vabsdiff s32 u32 s32 false (some .max) 0xffffffff 0x1 0x7fffffff,
+    stops .vadd u32 u32 u32 false (some .max) 0xffffffff 0x0 0x5,
+    stops .vadd u32 u32 u32 false (some .max) 0xffffffff 0x1 0x5,
+    stops .vadd s32 u32 u32 false (some .min) 0xffffffff 0xffffffff 0x1,
+    stops .vsub s32 s32 u32 false (some .max) 0x80000000 0x80000000 0x5,
+    stops .vsub s32 s32 u32 false (some .max) 0x80000000 0x80000001 0x5]
+    = [true, false, false, false, false, false, false, false] := by decide +kernel
+
+example : [stops .vabsdiff u32 s32 u32 false (some .min) 0x80000000 0x7fffffff 0xfffffff0,
+    stops .vabsdiff u32 s32 u32 false (some .min) 0x80000000 0x80000000 0xfffffff0,
+    stops .vabsdiff s32 u32 s32 false (some .min) 0xffffffff 0x80000000 0x7ffffff0,
+    stops .vabsdiff s32 u32 s32 true (some .min) 0xffffffff 0x80000000 0x7ffffff0,
+    stops .vadd u32 u32 u32 false (some .add) 0xffffffff 0xffffffff 0x5]
+    = [false, false, false, false, false] := by decide +kernel
 
 /-! ### A kernel, stepped
 

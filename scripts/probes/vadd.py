@@ -48,9 +48,15 @@ and this probe has it too (`device` below):
   `.s32` (B);
 * the low 32 bits.
 
-For every case the probe checks that the device gives what `device` says, and so that the
-model stops where the device differs from the section and nowhere else; and that where the
-model defines the result the device gives the section's. The cases of `BOUNDARY` are on
+**Where the section gives no value** the model stops too (`Video.openWidth`): with `.min`
+or `.max` and without `.sat`, where `tmp` is outside 33 bits (below `-2^32` or above
+`2^32 - 1`), the section passes a 34-bit value through a 33-bit type without saying how.
+There the device is not compared with a value of the section (`open_width` below); what it
+gives is still checked against `device`.
+
+For every case the probe checks that the device gives what `device` says; where the section
+gives a value, that the model stops (D39) where the device differs from it and nowhere else,
+and that where the model defines the result the device gives the section's. The cases of `BOUNDARY` are on
 each side of each edge of the two parts, each with what the device gave (RTX 5090,
 CUDA 13.2), which must come again.
 
@@ -169,9 +175,19 @@ def device(kk):
     return t & M32
 
 
+def open_width(kk):
+    """The rule of `Video.openWidth`: `.min` or `.max` without `.sat`, and `tmp` outside 33
+    bits. The section gives no value there, and the device is not compared with one."""
+    if kk["guard"] is False or kk["sat"] or kk["sec"] not in ("min", "max"):
+        return False
+    raw, _ = tmp_of(kk)
+    return not -2**32 <= raw <= 2**32 - 1
+
+
 def outside(kk):
-    """The rule of `Vadd.outsideOf`: the model stops where the device differs."""
-    return device(kk) != section(kk)
+    """The rule of `Vadd.outsideOf`: where the section gives a value, the model stops where
+    the device differs from it (D39)."""
+    return not open_width(kk) and device(kk) != section(kk)
 
 
 def case(form, a, b, c, dst="reg", guard=None, regs=("u32",) * 4):
@@ -298,8 +314,20 @@ BOUNDARY = [
     (("vsub", "u32", "s32", "u32", False, "min"), 0x80000000, 0x00000001, 0x80000000, 0x7FFFFFFF),
     (("vadd", "u32", "u32", "u32", True, "max"), 0x7FFFFFFF, 0x00000001, 0x80000001, 0x80000000),
     # vabsdiff with .min and .max: the device gives the section's result
-    (("vabsdiff", "u32", "u32", "s32", False, "min"), 0xFFFFFFFF, 0x80000000, 0xFFFFFFFF, 0xFFFFFFFF),
-    (("vabsdiff", "s32", "u32", "s32", False, "max"), 0xFFFFFFFF, 0x80000000, 0x7FFFFFFF, 0x7FFFFFFF),
+    (("vabsdiff", "u32", "u32", "s32", False, "min"), 0x7FFFFFFF, 0x80000000, 0xFFFFFFF0, 0xFFFFFFF0),
+    (("vabsdiff", "s32", "u32", "s32", False, "max"), 0xFFFFFFFF, 0x00000001, 0x7FFFFFFF, 0xFFFFFFFE),
+    # The section gives no value: .min and .max without .sat, tmp outside 33 bits. Each side
+    # of 2^32 - 1 and of -2^32, and the case of the review
+    (("vadd", "u32", "u32", "u32", False, "max"), 0xFFFFFFFF, 0x00000000, 0x00000005, 0xFFFFFFFF),
+    (("vadd", "u32", "u32", "u32", False, "max"), 0xFFFFFFFF, 0x00000001, 0x00000005, 0x00000005),
+    (("vadd", "s32", "u32", "u32", False, "min"), 0xFFFFFFFF, 0xFFFFFFFF, 0x00000001, 0xFFFFFFFE),
+    (("vsub", "s32", "s32", "u32", False, "max"), 0x80000000, 0x80000000, 0x00000005, 0x00000005),
+    (("vsub", "s32", "s32", "u32", False, "max"), 0x80000000, 0x80000001, 0x00000005, 0x00000005),
+    (("vabsdiff", "u32", "s32", "u32", False, "min"), 0x80000000, 0x7FFFFFFF, 0xFFFFFFF0, 0xFFFFFFF0),
+    (("vabsdiff", "u32", "s32", "u32", False, "min"), 0x80000000, 0x80000000, 0xFFFFFFF0, 0xFFFFFFF0),
+    (("vabsdiff", "s32", "u32", "s32", False, "min"), 0xFFFFFFFF, 0x80000000, 0x7FFFFFF0, 0x7FFFFFF0),
+    (("vabsdiff", "s32", "u32", "s32", True, "min"), 0xFFFFFFFF, 0x80000000, 0x7FFFFFF0, 0x7FFFFFF0),
+    (("vadd", "u32", "u32", "u32", False, "add"), 0xFFFFFFFF, 0xFFFFFFFF, 0x00000005, 0x00000003),
 ]
 for _f, _a, _b, _c, _ in BOUNDARY:
     CASES.append(case(_f, _a, _b, _c))
@@ -418,28 +446,30 @@ def observe(opt="-O0"):
 
 def compare(opt, record):
     tag = "" if opt == "-O0" else f"{opt}: "
-    fail, stops, differ, seen = 0, 0, 0, set()
+    fail, stops, opens, seen = 0, 0, 0, set()
     for kk, d in observe(opt):
-        n, want, model, out = name(kk), section(kk), device(kk), outside(kk)
+        n, want, model, out, op = name(kk), section(kk), device(kk), outside(kk), open_width(kk)
         if record:
-            print(f"    {tag}{n!r}: {d:#x},   the section gives {want:#x}" +
-                  ("   (the model stops)" if out else ""))
+            print(f"    {tag}{n!r}: {d:#x}" + ("   (the section gives no value)" if op else
+                  f",   the section gives {want:#x}" + ("   (the model stops)" if out else "")))
         if d != model:
-            print(f"FAIL  {tag}{n}: the device gives {d:#x}, the rule of D39 {model:#x}, the section {want:#x}")
+            print(f"FAIL  {tag}{n}: the device gives {d:#x}, the rule of D39 {model:#x}")
             fail = 1
         stops += out
-        differ += d != want
-        if out and d == want:
-            print(f"FAIL  {tag}{n}: the model stops, and the device gives the section's result {d:#x}")
-            fail = 1
-        if not out and d != want:
-            print(f"FAIL  {tag}{n}: the device gives {d:#x}, the section gives {want:#x}, and the model defines it")
-            fail = 1
+        opens += op
+        if not op:
+            if out and d == want:
+                print(f"FAIL  {tag}{n}: the model stops, and the device gives the section's result {d:#x}")
+                fail = 1
+            if not out and d != want:
+                print(f"FAIL  {tag}{n}: the device gives {d:#x}, the section gives {want:#x}, and the model defines it")
+                fail = 1
         if n in RECORDED:
             seen.add(n)
-            side = "the model stops" if out else "the model defines it"
+            side = ("the section gives no value, the device was not compared with one" if op else
+                    f"the section {want:#x}: " + ("the model stops (D39)" if out else "the model defines it"))
             if d == RECORDED[n]:
-                print(f"ok    {tag}{n}: the device gives {d:#x}, the section {want:#x}: {side}")
+                print(f"ok    {tag}{n}: the device gives {d:#x}; {side}")
             else:
                 print(f"FAIL  {tag}{n}: the device gives {d:#x}, recorded was {RECORDED[n]:#x}")
                 fail = 1
@@ -447,8 +477,10 @@ def compare(opt, record):
         print(f"FAIL  {tag}{n}: recorded, and not a case")
         fail = 1
     print(f"ok    {tag}{len(CASES)} cases: the device gives what the rule of D39 says in each; "
-          f"the section's result in the {len(CASES) - stops} the model defines; the model stops "
-          f"in the {stops} where the device differs from the section ({differ})")
+          f"in {opens} the section gives no value (.min or .max, tmp outside 33 bits) and the "
+          f"device was not compared with one; of the other {len(CASES) - opens}, the device "
+          f"gives the section's result in the {len(CASES) - opens - stops} the model defines, "
+          f"and differs in the {stops} where the model stops (D39)")
     return fail
 
 

@@ -13606,8 +13606,8 @@ probe vmax-s32-s32-s32-sat-add                 ok  'vmax.s32.s32.s32.sat.add %s,
 probe vadd-u32-u32-u32-sat-min                 ok  'vadd.u32.u32.u32.sat.min %r, %r, %r2, %r;'
 probe vsub-s32-s32-u32-sat-max                 ok  'vsub.s32.s32.u32.sat.max %s, %s, %r, %s;'
 probe vmin-section-example                     ok  'vmin.s32.s32.s32.sat.add %s, %r, %r2, %br;'
-probe vadd-merge-without-selector              ok  'vadd.u32.u32.u32 %r, %r, %r2, %br;'   # PART
-probe vabsdiff-merge-sat-without-selector      ok  'vabsdiff.s32.s32.s32.sat %s, %s, %s, %s;'   # PART
+probe vadd-merge-without-selector              ok  'vadd.u32.u32.u32 %r, %r, %r2, %br;'   # STRICTER
+probe vabsdiff-merge-sat-without-selector      ok  'vabsdiff.s32.s32.s32.sat %s, %s, %s, %s;'   # STRICTER
 probe vadd-merge-not-ptx                       err 'vadd.u32.u32.u32 %r, %r, %r2, %f;'
 probe vadd-sat-before-types                    ok  'vadd.sat.u32.u32.u32 %r, %r, %r2;'   # STRICTER
 probe vmax-sat-between-types                   ok  'vmax.u32.u32.sat.u32 %r, %r, %r2;'   # STRICTER
