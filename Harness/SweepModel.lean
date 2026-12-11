@@ -28,6 +28,7 @@ separated by commas, and the operands separated by spaces. An operand is one of
 | `v:T:N` | `{%r_T, ...}`, `N` times |
 | `i`, `f` | the constants `1` and `0f3F800000` |
 | `m:T` | `[%r_T]`; `mo:T` is `[%r_T+4]` |
+| `m:T:U` | `[%r_T, %r_U]`: an address of two items |
 | `g:X` | `[X]` for the variable `X` (`g`, `s`, `pa`); `go:X` is `[X+4]` |
 | `n:X` | the name `X` alone: a variable, the label `L`, the function `fn`, the kernel `k` |
 | `a:X` | `X+4`: a name with an offset, not in brackets |
@@ -83,6 +84,7 @@ def operand? (tok : String) : Option Operand :=
   | ["i", n] => n.toNat?.map fun k => .atom (.imm (.int k))
   | ["f"] => some (.atom (.imm (.f32Bits 0x3F800000#32)))
   | ["m", t] => some (.brackets [.atom (.ident (regName t))])
+  | ["m", t, u] => some (.brackets [.atom (.ident (regName t)), .atom (.ident (regName u))])
   | ["mo", t] => some (.brackets [.atom (.sum (regName t) (.int 4))])
   | ["g", x] => some (.brackets [.atom (.ident x)])
   | ["go", x] => some (.brackets [.atom (.sum x (.int 4))])

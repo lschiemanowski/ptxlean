@@ -1,6 +1,6 @@
 # The protocol of a unit
 
-**Version 17** (2026-12-11).
+**Version 18** (2026-12-11).
 
 How one unit of work on the instruction set is done, from the row of the work list
 (`docs/instructions.md`) to the merge. Every unit follows it, and its pull request names
@@ -307,7 +307,7 @@ The merger gives this to the session that implements, with the section filled in
 
 ```
 You implement one unit of PTXLean: section {SECTION} of the PTX ISA spec, in this
-worktree, on the branch it has. Follow docs/protocol.md, version 17. Run
+worktree, on the branch it has. Follow docs/protocol.md, version 18. Run
 scripts/worktree.sh first.
 
 Read first: docs/protocol.md; the row of the section in docs/instructions.md;
@@ -374,3 +374,4 @@ are unsure of.
 | 15 | 2026-12-11 | After the first video unit (9.7.20.1.1) found that the reader of the spec took `vop` for the opcode of all its forms: the block writes `vop = { vadd, vsub, vabsdiff, vmin, vmax };` and the forms as `vop.dtype.atype.btype...`, so the sweep would have compared nothing of the real opcodes. `scripts/spec.py` now lets an opcode that the block defines stand for each of its members. The forms of the four video sections that write it so change (9.7.20.1.1, 9.7.20.1.2, 9.7.20.2.1, 9.7.20.2.3), those of no other section do. |
 | 16 | 2026-12-11 | After the same unit, whose sweep failed for a reason that was the sweep's. `ptxas` expands a video instruction into built-in code and reports an operand it cannot take there (`vadd.u32.u32.u32 r, r, g+4`) as `ptxas <builtin>, line 40; fatal`, with a line number of that code. The sweep read every `line N` as a line of the file it had written, blamed candidate 40 of the chunk, took it out, ran again and blamed the next one: about 3,000 disagreements on lines `ptxas` takes. It now attributes a message only if it names the chunk's own file; a failure that names no line of the file is found by halving, as before, and keeps the message with its source (`in <builtin>`). The sweeps of 9.7.1.1 and 9.7.8.2 give what they gave. |
 | 17 | 2026-12-11 | After the unit of `applypriority` (9.7.10.17), whose sweep could not pass for a reason that was the sweep's. The sweep's only constant was 1, and the section takes one constant only ("The only supported value for the size operand is 128"): `ptxas` and the decoder agreed on every candidate, all refused, so both forms of the spec counted as not PTX for the decoder, which only a `SPEC` mark covers, and that mark says the block is loose, which is false here. The manifest of a unit can name a constant (`constant = 128`, with the sentence of the section as a comment), and the sweep tries it wherever it tries 1 (`i:128` in `sweepmodel`). Only where the section takes no other constant: it is not a way to choose operands for a unit. Without the key the sweep is what it was (the candidates of `bfe` are the same, line for line). |
+| 18 | 2026-12-11 | After the unit of `createpolicy` (9.7.10.21), whose sweep could not pass for a reason that was the sweep's. The sweep wrote every address in brackets with one item, and the syntax of `createpolicy.range.fabric` has two (`[aLe, aOff]`): the decoder, which follows the syntax, said `invalid` for every candidate, so the twelve forms counted as not PTX for the decoder, which only a `SPEC` mark covers, and that mark says the block is loose, which is false here. Where the syntax of a form writes an address with a comma in the brackets, the sweep now writes two registers there, of 64 bits and of 32 each (`m:T:U` in `sweepmodel`), and then one register and one variable alone. No finished unit has such an address, so their sweeps are what they were. |
