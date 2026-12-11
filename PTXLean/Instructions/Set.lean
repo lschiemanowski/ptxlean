@@ -93,6 +93,7 @@ public import PTXLean.Instructions.Tanh
 public import PTXLean.Instructions.TanhHalf
 public import PTXLean.Instructions.Mul
 public import PTXLean.Instructions.MulHalf
+public import PTXLean.Instructions.MulMixed
 public import PTXLean.Instructions.Shfl
 public import PTXLean.Instructions.Prmt
 public import PTXLean.Instructions.Vote
@@ -110,13 +111,15 @@ Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), `clma
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `rcp`, `shfl.sync`, `mma.sync` with integer
-and with half-precision elements (a file each), half-precision `mul`,
+and with half-precision elements (a file each), half-precision `mul`, mixed-precision `mul`
+(9.7.5.4, from the spec only: one form of four),
 and half-precision and mixed-precision `add`, which have the opcode of the integer one and
 a file each, as floating-point `add` and `mul` have (two lines of the table each: `.f32x2`
 is a form of its own, `addFloatPair` and `mulPair`; so has `fma`, whose `.f32x2` is `fmaPair` and whose half-precision types are `fmaHalf`, 9.7.4.4, defined but for `.oob`); floating-point `sub` has
-the same two (`subFloat`, `subFloatPair`). A
-`mul` that none of the three claims, which has the shape of mixed-precision `mul`, decodes
-as not defined yet, and so does a `mad` with `.cc` (`mad.cc`). A `mad` with a
+the same two (`subFloat`, `subFloatPair`). Mixed-precision
+`mul` (9.7.5.4, `MulMixed.lean`) claims a `mul` with three types or more, unless all of them
+are alternate formats (9.7.6.3, not defined yet); a `mad` with `.cc` (`mad.cc`) decodes as
+not defined yet. A `mad` with a
 floating-point type and neither a mode nor an integer type is floating-point `mad`, which
 has a file of its own (`MadFloat.claims`; `MadInt.claims` leaves it), and whose decoder
 asks the version and the target: without a rounding modifier its forms are of `sm_1x` and
@@ -267,6 +270,7 @@ inductive Form where
   | mul (f : Mul.Form)
   | mulPair (f : Mul.Pair)
   | mulHalf (f : MulHalf.Form)
+  | mulMixed (f : MulMixed.Form)
   | shfl (f : Shfl.Form)
   | shflOld (f : Shfl.Legacy)
   | prmt (f : Prmt.Form)
@@ -382,6 +386,7 @@ def Form.typed : Form → Bool
   | .mul f => f.typed
   | .mulPair f => f.typed
   | .mulHalf f => f.typed
+  | .mulMixed f => f.typed
   | .shfl f => f.typed
   | .shflOld f => f.typed
   | .prmt f => f.typed
@@ -543,6 +548,7 @@ def entries : List Entry :=
       (fun h => Mul.typed_of_decodePair h),
     .of (fun i => i.opcode == "mul" && MulHalf.claims i) MulHalf.decode .mulHalf
       (fun h => MulHalf.typed_of_decode h),
+    .of MulMixed.claims MulMixed.decode .mulMixed (fun h => MulMixed.typed_of_decode h),
     .of (fun i => i.opcode == "fma" && Fma.claimsPair i) Fma.decodePair .fmaPair
       (fun h => Fma.typed_of_decodePair h),
     .of (fun i => i.opcode == "fma" && FmaHalf.claims i) FmaHalf.decode .fmaHalf
@@ -752,6 +758,7 @@ def features : Form → List Feature
   | .mul f => Mul.features f
   | .mulPair f => Mul.pairFeatures f
   | .mulHalf f => MulHalf.features f
+  | .mulMixed f => MulMixed.features f
   | .shfl f => Shfl.features f
   | .shflOld f => Shfl.featuresLegacy f
   | .prmt f => Prmt.features f
@@ -868,6 +875,7 @@ def exec : Form → Prog Eff Control
   | .mul f => Mul.exec f
   | .mulPair f => Mul.execPair f
   | .mulHalf f => MulHalf.exec f
+  | .mulMixed f => MulMixed.exec f
   | .shfl f => Shfl.exec f
   | .shflOld f => Shfl.execLegacy f
   | .prmt f => Prmt.exec f

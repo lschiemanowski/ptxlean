@@ -4778,6 +4778,58 @@ probet mulh-f16-register-only            ok  sm_52 'mov.b16 %bh, %fh;'
 TARGET=sm_80 probe mulh-bf16-target      err 'mul.bf16 %bh, %bh, %bh;'
 TARGET=sm_86 probe mulh-bf16x2-target    err 'mul.bf16x2 %br, %br, %br;'
 
+## mul, mixed precision (9.7.5.4): from PTX 9.4, which this ptxas does not know; examples
+## in Tests/Instructions/MulMixed.lean
+# NEWER: in the spec from PTX 9.4 (9.7.5.4); the ptxas of CUDA 13.2 does not know it
+probe mulm-down-bf16                     err 'mul.rz.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+# NEWER
+probe mulm-down-bf16-component           err 'mul.rz.bf16x2.f32x2.f32x2 %vb.y, %vd.x, %vd.y;'
+# NEWER
+probe mulm-down-bf16-guard               err '@%p mul.rz.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+# NEWER: a guarded write to a component (D1)
+probe mulm-down-bf16-guarded-component   err '@%p mul.rz.bf16x2.f32x2.f32x2 %vb.x, %bd, %bd;'
+# PART: the section does not say what `.ftz` does here
+probe mulm-down-f16                      err 'mul.ftz.rz.f16x2.f32x2.f32x2 %br, %bd, %bd;'
+# PART
+probe mulm-down-f16-register             err 'mul.ftz.rz.f16x2.f32x2.f32x2 %hx, %bd, %bd;'
+# PART: the section gives no rounding for the conversion of `c` nor for the product
+probe mulm-convert-bf16                  err 'mul.bf16x2.bf16x2.f16x2 %br, %br, %hx;'
+# PART
+probe mulm-convert-f16                   err 'mul.f16x2.f16x2.bf16x2 %hx, %hx, %br;'
+# PART
+probe mulm-convert-f16-bits              err 'mul.f16x2.f16x2.bf16x2 %br, %br, %br;'
+probe mulm-convert-bf16-half-register    err 'mul.bf16x2.bf16x2.f16x2 %hx, %br, %hx;'
+probe mulm-down-f16-add-order            err 'mul.rz.ftz.f16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe mulm-down-f16-no-ftz               err 'mul.rz.f16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe mulm-down-f16-rn                   err 'mul.ftz.rn.f16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe mulm-down-f16-unrounded            err 'mul.ftz.f16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe mulm-down-bf16-ftz                 err 'mul.ftz.rz.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe mulm-down-bf16-rn                  err 'mul.rn.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe mulm-down-bf16-unrounded           err 'mul.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe mulm-down-bf16-sat                 err 'mul.rz.sat.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe mulm-down-bf16-satfinite           err 'mul.rz.satfinite.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe mulm-down-bf16-order               err 'mul.bf16x2.f32x2.f32x2.rz %br, %bd, %bd;'
+probe mulm-down-bf16-rounding-twice      err 'mul.rz.rz.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe mulm-down-bf16-pred-modifier       err 'mul.rz.pred.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe mulm-down-bf16-approx              err 'mul.approx.rz.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe mulm-down-bf16-wide-destination    err 'mul.rz.bf16x2.f32x2.f32x2 %bd, %bd, %bd;'
+probe mulm-down-bf16-half-register       err 'mul.rz.bf16x2.f32x2.f32x2 %hx, %bd, %bd;'
+probe mulm-down-bf16-narrow-source       err 'mul.rz.bf16x2.f32x2.f32x2 %br, %br, %bd;'
+probe mulm-down-bf16-constant            err 'mul.rz.bf16x2.f32x2.f32x2 %br, %bd, 0d3ff0000000000000;'
+probe mulm-down-bf16-bucket              err 'mul.rz.bf16x2.f32x2.f32x2 _, %bd, %bd;'
+probe mulm-down-bf16-two-operands        err 'mul.rz.bf16x2.f32x2.f32x2 %br, %bd;'
+probe mulm-convert-rounded               err 'mul.rn.bf16x2.bf16x2.f16x2 %br, %br, %hx;'
+probe mulm-convert-rz                    err 'mul.rz.f16x2.f16x2.bf16x2 %hx, %hx, %br;'
+probe mulm-convert-ftz                   err 'mul.ftz.f16x2.f16x2.bf16x2 %hx, %hx, %br;'
+probe mulm-convert-swapped               err 'mul.bf16x2.f16x2.bf16x2 %br, %hx, %br;'
+probe mulm-convert-same                  err 'mul.f16x2.f16x2.f16x2 %hx, %hx, %hx;'
+# the conversion up of mixed-precision `add` (9.7.5.1); `mul` has none
+probe mulm-up                            err 'mul.rn.f32x2.f16x2.f32x2 %bd, %br, %bd;'
+probe mulm-four-types                    err 'mul.rz.bf16x2.f32x2.f32x2.f32x2 %br, %bd, %bd;'
+probe mulm-single-three-types            err 'mul.rn.f32.f32.f32 %f, %f, %f;'
+# PART: `mul` on the alternate formats (9.7.6.3), an instruction of its own
+probe mulm-alternate-formats             err 'mul.rn.e5m2x4.e4m3x4.e4m3x4 %br, %br, %br;'
+
 ## add.cc and addc (9.7.2.1, 9.7.2.2); examples in Tests/Instructions/Addc.lean
 
 probe add-cc                             ok  'add.cc.u32 %r, %r, %r2;'

@@ -141,6 +141,7 @@ import Tests.Instructions.MulHalf
 import Tests.Instructions.MulHalfTable
 import Tests.Instructions.MulHalfVectors
 import Tests.Instructions.MulHalfGpu
+import Tests.Instructions.MulMixed
 import Tests.Instructions.FmaHalf
 import Tests.Instructions.FmaHalfVectors
 import Tests.Instructions.Ld
