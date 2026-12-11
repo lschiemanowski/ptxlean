@@ -10,7 +10,7 @@
 # down). An example that is true is checked in a fraction of a second. So evaluate first,
 # and build under a memory cap:
 #
-#   systemd-run --user --scope -q -p MemoryMax=24G -p MemorySwapMax=0 lake build
+#   systemd-run --user --scope -q -p MemoryMax=48G -p MemorySwapMax=0 lake build
 #
 #   check-examples.sh Tests/Core/Step.lean
 set -uo pipefail
