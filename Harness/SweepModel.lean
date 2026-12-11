@@ -80,6 +80,7 @@ def operand? (tok : String) : Option Operand :=
   | ["r", t] => some (.atom (.ident (regName t)))
   | ["v", t, n] => n.toNat?.map fun k => .braces (List.replicate k (.ident (regName t)))
   | ["i"] => some (.atom (.imm (.int 1)))
+  | ["i", n] => n.toNat?.map fun k => .atom (.imm (.int k))
   | ["f"] => some (.atom (.imm (.f32Bits 0x3F800000#32)))
   | ["m", t] => some (.brackets [.atom (.ident (regName t))])
   | ["mo", t] => some (.brackets [.atom (.sum (regName t) (.int 4))])

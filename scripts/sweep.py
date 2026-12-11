@@ -17,7 +17,10 @@ the file that defines it:
   device function and of the kernel, a name with an offset, for a pair `d|p` a register
   with a predicate register, and for an address in brackets a register, a variable and
   a variable with an offset; every operand the spec
-  marks optional there and not, one operand less, and one more;
+  marks optional there and not, one operand less, and one more. The constant is 1. Where
+  a section takes only another constant (`applypriority`: "the only supported value for
+  the size operand is 128"), the manifest of the unit names it (`constant = 128`, with the
+  sentence of the section as a comment), and that constant is tried wherever 1 is;
 * *forms near them*: a form of the spec with a modifier left out, with two exchanged, and
   with a modifier of the section or a common one of PTX put in.
 
@@ -116,7 +119,19 @@ def stride_sample(items, n):
     return [items[int(i * step)] for i in range(n)]
 
 
-def shapes(form, cap):
+def manifest_constants(section):
+    """The constants the manifest of the unit names (`constant = 128`), besides 1."""
+    path = os.path.join("units", f"{section}.unit")
+    out = []
+    if os.path.exists(path):
+        for line in open(path):
+            m = re.fullmatch(r"constant\s*=\s*([0-9 ]+)", line.split("#")[0].strip())
+            if m:
+                out += [c for c in m.group(1).split() if c not in out and c != "1"]
+    return out
+
+
+def shapes(form, cap, constants=()):
     """Operand lists for a form, as lists of tokens of `sweepmodel`."""
     types = []
     for w in form["mods"]:
@@ -128,6 +143,8 @@ def shapes(form, cap):
     for extra in ["r:u32", "r:u64", "r:pred", "i"]:
         if extra not in val:
             val.append(extra)
+    # A constant the section names as the only one it takes, after 1.
+    val += [f"i:{c}" for c in constants]
     if any(t.startswith("f") for t in main):
         val.append("f")
     # What is no value by the spec and what ptxas was seen to take as one: the complement
@@ -383,8 +400,9 @@ def main():
     vocab = sorted({w for f in forms for w in f["mods"]} | set(COMMON))
 
     cands, origin = [], []      # origin: (index of the spec form or None)
+    constants = manifest_constants(a.section)
     for k, f in enumerate(spell):
-        for ops in shapes(f, per):
+        for ops in shapes(f, per, constants):
             cands.append(candidate(f["opcode"], f["mods"], ops)); origin.append(k)
     cands_spec = len(cands)
     model = run_model(cands, a.version, a.arch)
