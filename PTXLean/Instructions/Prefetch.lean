@@ -74,9 +74,13 @@ address in the `.const` or `.param` memory state space for subsequent use by the
 `cp.async.bulk.tensor` instruction": a prefetch of a tensor map, "the opaque tensor-map
 object" of 1024 bits (9.7.10.29), which is where the address is. The section gives no
 meaning to the form where no tensor map is, and the device does not treat it as a hint
-there: on the RTX 5090 a launch fails with "misaligned address" where the address is not a
-multiple of 64, and with "an illegal memory access" where a `.const` prefetch of a tensor
-map at an address of no memory is followed by another (`scripts/probes/prefetch.py`). So
+there: on the RTX 5090 a launch fails with "misaligned address" for an address 8 past a
+multiple of 64, of `.const` and `.param` memory and generic, and with "an illegal memory
+access" where a `.const` prefetch of a tensor map at an address of no memory is followed by
+another (`scripts/probes/prefetch.py`, which records these). That it fails for every
+address that is not a multiple of 64 (1 to 48 and 96 past one) and not for one that is
+(64, 128, 192, 256, 1024) was asked by hand on 2026-12-11, exit status 0, and is in no
+saved log. So
 the form has a meaning only where a tensor map is at the address, which is to ask whether
 bytes are there without reading them: the core cannot (`docs/coverage.md`, 5a, and
 `docs/design.md`, 11, for `.valid_addr`). The decoder recognizes the form, with `.const`,
