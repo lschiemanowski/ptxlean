@@ -72,9 +72,9 @@ and `optSecOp` as taking and returning `.s33`; the text says nothing of a value 
 not fit. Here `tmp` and the result of the secondary operation are numbers (`Int`). Only the
 low 32 bits are written, so with no secondary operation and with `.add` a `tmp` taken whole
 and one cut to 33 bits give one result; with `.sat` the clamp makes `tmp` fit. With `.min`
-and `.max` and without `.sat` they differ where `tmp` is outside the 33 bits, below `-2^32`
-or above `2^32 - 1`: there the section passes a 34-bit value through a 33-bit type without
-saying how, so it gives no value, and the model has none either, whatever the device gives
+and `.max` and without `.sat`, where `tmp` is outside the 33 bits, below `-2^32` or above
+`2^32 - 1`, the section passes a 34-bit value through a 33-bit type without saying how, so it
+gives no value (also where two readings happen to agree), and the model has none either, whatever the device gives
 (`openWidth`; the program stops as `unsupported` with `openReason`). `vabsdiff.s32.u32.s32.min`
 of `0xffffffff`, `0x80000000` and `0x7ffffff0` (`tmp` = `0x17fffffff`) is such a case: the
 whole number gives `0x7ffffff0`, 33 bits give `-0x80000001` and `0x7fffffff`. Within the 33

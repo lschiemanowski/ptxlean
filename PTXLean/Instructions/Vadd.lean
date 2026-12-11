@@ -54,9 +54,10 @@ operands, the feature) is in `Instructions/Video.lean`, with the sentence each r
   takes the numbers as they are (`Video.saturate`, `Video.secondary` over `Int`) and writes
   the low 32 bits. With no secondary operation and with `.add` a `tmp` taken whole and one
   cut to 33 bits give the same low 32 bits, and with `.sat` the clamp makes `tmp` fit. With
-  `.min` and `.max` and without `.sat`, where `tmp` is outside 33 bits, the readings differ
-  and the section gives no value: the model has none, whatever the device gives
-  (`Video.openWidth`). `vabsdiff.s32.u32.s32.min` of `0xffffffff`, `0x80000000` and
+  `.min` and `.max` and without `.sat`, where `tmp` is outside 33 bits, the section has no
+  rule for the passage and gives no value: the model has none, whatever the device gives
+  (`Video.openWidth`), also where two readings happen to agree (`vadd.u32.u32.u32.min` of
+  `0xffffffff`, 1 and 0 gives 0 whole and cut, and on the device). `vabsdiff.s32.u32.s32.min` of `0xffffffff`, `0x80000000` and
   `0x7ffffff0` (`tmp` = `0x17fffffff`) is such a case: the whole number gives `0x7ffffff0`,
   33 bits `0x7fffffff`; the device gives `0x7ffffff0`, which is not compared. Within 33 bits
   the value is the section's.
@@ -69,14 +70,22 @@ operands, the feature) is in `Instructions/Video.lean`, with the sentence each r
   operation).
 * *The sign of `c`*: "The sign of the third operand is based on dtype": `c` is extended by
   `.dtype`, as `a` by `.atype`.
+* *The sign of the intermediate result.* 9.7.20.1 says "The sign of the intermediate result
+  depends on dtype", and the pseudocode compares `.s33` values in `optSecOp`. The model reads
+  the sentence as about the clamp (`isSigned(dtype)` in `optSaturate`) and the extension of
+  `c`, and compares the signed numbers of the pseudocode: `vsub.u32.s32.u32.min` of
+  `0x80000000`, 1 and `0x80000000` gives `0x7fffffff` (`tmp` = `-2^31 - 1` below `c` =
+  `2^31`), as the device does; an unsigned comparison of the 33-bit value would give
+  `0x80000000`.
 
 **Where the device differs** (`docs/deviations.md`, D39). The code `ptxas -O0` makes for
-these instructions (`cuobjdump -sass`) computes `tmp` exactly in 64 bits, and then: with
+these instructions, as read by hand from `cuobjdump -sass` (the listing is not saved, and
+nothing checks it), computes `tmp` exactly in 64 bits, and then: with
 `.sat` and `.u32` it sets a negative `tmp` to 0 and has no upper bound; for `vadd` and `vsub`
 it sign-extends the low 32 bits of `tmp` before the secondary operation; and it compares for
 `.min` and `.max` in 64 bits, unsigned with `.u32`, so that a negative value is above every
-`c`. `deviceOf` is that, and the probe finds the device giving it in every one of its cases,
-at `-O0` and `-O3`. Where the section gives a value (all but the cases of `Video.openWidth`)
+`c`. `deviceOf` is that reading; what is checked is `deviceOf` against the device, which the
+probe finds giving it in every one of its cases, at `-O0` and `-O3`. Where the section gives a value (all but the cases of `Video.openWidth`)
 and `deviceOf` differs from it, the model has no meaning, and only there (`outsideOf`,
 `behaves_exec_outside`): the program stops as `unsupported`. Two parts:
 
@@ -241,8 +250,8 @@ def valueOf (op : Op) (dt ta tb : DataType) (sat : Bool) (sec : Option SecOp)
   result dt (secondary sec (saturate sat dt (raw op ta tb x y)) (ext dt z))
 
 /-- **What the device computes** (`docs/deviations.md`, D39), as the code `ptxas -O0` makes
-for these instructions has it (`cuobjdump -sass`), and as `scripts/probes/vadd.py` finds it
-on every one of its cases: `tmp` the primary operation on the extended sources; with `.sat`
+for these instructions has it, read by hand from `cuobjdump -sass` (not saved, not checked),
+and as `scripts/probes/vadd.py` finds the device giving it on every one of its cases: `tmp` the primary operation on the extended sources; with `.sat`
 the device's saturation (`Video.deviceSaturate`: no upper bound with `.u32`); for `vadd` and
 `vsub` the low 32 bits of `tmp` sign-extended; `c` extended by `.dtype`; `.add` the sum, and
 `.min` and `.max` a comparison of 64 bits, unsigned with `.u32` (a negative value is above

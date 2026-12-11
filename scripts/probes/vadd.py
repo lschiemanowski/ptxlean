@@ -36,8 +36,9 @@ and are not run.
 **Where the device does not give the section's result** (`docs/deviations.md`, D39), the
 model stops as unsupported at run time, exactly there: `Vadd.outsideOf` holds where what the
 device computes (`Vadd.deviceOf`) differs from the section's result. What the device
-computes is read from the code `ptxas -O0` makes for these instructions (`cuobjdump -sass`),
-and this probe has it too (`device` below):
+computes was read by hand from the code `ptxas -O0` makes for these instructions
+(`cuobjdump -sass`; the listing is not saved), and this probe has it too (`device` below)
+and checks it against the device in every case:
 
 * `a` and `b` extended to 64 bits by their types, the primary operation in 64 bits: `tmp`;
 * with `.sat` and `.dtype = .s32`, `tmp` clamped to the range of `.s32`; with `.sat` and

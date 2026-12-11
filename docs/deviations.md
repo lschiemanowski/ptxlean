@@ -2270,8 +2270,10 @@ loaded from memory, so that the assembler does not know their values.
   237; `vmin` and `vmax` with `.u32` 238 and 32), and the other 10,484 cases with `.min` or
   `.max` within 33 bits and outside (A) give the section's result.
 
-**One cause?** Not one. Both are seen in the code `ptxas -O0` makes (`cuobjdump -sass`),
-not inferred from the values alone. The operation is done on 64-bit numbers (`IADD.64` of
+**One cause?** Not one. Both are seen in the code `ptxas -O0` makes, read by hand from
+`cuobjdump -sass` (the listing is not saved, and nothing checks it), not inferred from the
+values alone; what is checked is the rule read from it (`device` in the probe,
+`Vadd.deviceOf`) against the device, in every case of the probe. The operation is done on 64-bit numbers (`IADD.64` of
 the sources extended by their types, `IMNMX.S64` for `vmin` and `vmax`, a negation for
 `vabsdiff`), so `tmp` is exact there. (A): the saturation to `.u32` tests the sign of the
 upper word only (`ISETP.GE`, `SEL`, `LOP3`) and has no upper bound. (B): for `vadd` and
