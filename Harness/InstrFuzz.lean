@@ -3216,6 +3216,25 @@ def genIsspacep (pool : Pool) : Gen (List Stmt) := do
   return [first, op "isspacep" [sp] [.atom p.atom, .atom cv] (← genAnyGuard pool),
           ins "selp" ["u32"] [d.atom, .imm (.int a), .imm (.int (a + 1 + 2 ^ 31)), p.atom]]
 
+/-- `discard` (9.7.10.20), through `%buf`, the pointer the host passed: an address of global
+memory, aligned to 128 bytes in the model (`bufferAt`) and on the device (`cuMemAlloc`
+aligns to 256). With `.global` or without a state space, always at the offset 128: those
+128 bytes are behind the area the programs access, so no instruction of a program loads
+from them, and a load of a discarded byte, which the model leaves to the oracle, is never
+made. A guard one time in four. The bytes are in the slots of the registers, which the GPU
+writes after the program only in part (`bytesOf` has zeros in the rest, as the host put
+them), so stores of zeros over all 128 bytes follow at once, unguarded: the buffer the
+comparison reads then has no byte without a value. A branch goes over this as a whole; the
+shortening of a program after a difference may cut between them. -/
+def genDiscard (pool : Pool) : Gen (List Stmt) := do
+  if !pool.areas.any (·.name == "%buf") then return [← genMov pool]
+  let mods ← pick [["global", "L2"], ["L2"]]
+  -- A constant in the list of a vector store is not PTX for the model (`st`), so the
+  -- zeros are sixteen stores of 64 bits.
+  return op "discard" mods [at_ "%buf" 128, .atom (.imm (.int 128))] (← genAnyGuard pool) ::
+    (List.range 16).map fun k =>
+      op "st" ["global", "u64"] [at_ "%buf" (128 + 8 * k), .atom (.imm (.int 0))]
+
 /-- **The generators of an instruction that is not a branch**, each with its name and its
 weight: how often it is chosen among the others. To add an instruction to the fuzzer,
 write its generator and add one line here, at the end; nothing else of the choice
@@ -3302,7 +3321,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("addc", 2, genAddc),
     ("setpHalf", 2, one genSetpHalf),
     ("subMixed", 1, genSubMixed),
-    ("setHalf", 2, one genSetHalf) ]
+    ("setHalf", 2, one genSetHalf),
+    ("discard", 2, genDiscard) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the

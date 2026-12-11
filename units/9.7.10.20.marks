@@ -1,0 +1,2 @@
+# Marks for the sweep of 9.7.10.20, discard (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+STRICTER	^discard\.L2\.global 	ptxas accepts the level before the state space; the syntax of the section is discard{.global}.level, the state space first (probe discard-level-first)

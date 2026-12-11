@@ -10,16 +10,24 @@ nothing to compare with: every value is one the model allows.
 
 This runs kernels of one thread on the local GPU, assembled by `ptxas -O0`. The buffer of
 the launch has 512 bytes, the words 0x101, 0x202, ... of 64 bits; a kernel stores words
-to its beginning. Compared with what was observed on 2026-12-03 (RTX 5090, CUDA 13.2) is
-what does not depend on bytes without a value:
+to its beginning. Compared with what was observed (RTX 5090, CUDA 13.2; the first two on
+2026-12-03, the others on 2026-12-11) is what does not depend on bytes without a value:
 
-* `store after discard`: `discard` of the 128 bytes at 128, a store of 7 to the first
-  word of them, and loads of that word and of the word at 256: 7, and what the buffer
-  held;
+* `store after discard`: `discard.global.L2` of the 128 bytes at 128, a store of 7 to the
+  first word of them, and loads of that word and of the word at 256: 7, and what the
+  buffer held;
 * `beside a discard`: loads of the words before and behind the 128 bytes: what the buffer
-  held.
+  held;
+* `generic, store after discard` and `generic, beside a discard`: the same with
+  `discard.L2`, the words loaded at 128 and 120, and at 120 and 0;
+* `another register`: `discard.L2 [%z+64], 128` with `%z` the buffer plus 64, then the
+  store and the loads at 128 and 120;
+* `guard false`, `negated guard true`: a `discard` under a guard that does not hold: the
+  words at 128 and 248 are what the buffer held;
+* `guard true`: under a guard that holds, the store and the loads at 128 and 120.
 
-The same two are computed by the model in `Tests/Instructions/Discard.lean`.
+The model's results for the same kernels, on a `.global` array that holds the same words,
+are in `Tests/Instructions/Discard.lean` under the same names.
 
   discard.py            compare with the recorded observations; exit status 1 on a
                         difference
@@ -39,18 +47,32 @@ HEAD = """.version 7.4
 .target sm_80
 .address_size 64
 .visible .entry k(.param .u64 pbuf) {
- .reg .u64 %buf, %x, %y, %d;
+ .reg .u64 %buf, %x, %y, %z, %d;
+ .reg .pred %p;
  ld.param.u64 %buf, [pbuf];
 """
 TAIL = " ret;\n}\n"
 def out(k, reg): return f" st.global.u64 [%buf+{8*k}], {reg};\n"
 DISCARD = " discard.global.L2 [%buf+128], 128;\n"
 
+GDISCARD = " discard.L2 [%buf+128], 128;\n"
+STORE7 = " mov.u64 %d, 7;\n st.global.u64 [%buf+128], %d;\n"
+def loads(a, b): return f" ld.global.u64 %x, [%buf+{a}];\n ld.global.u64 %y, [%buf+{b}];\n" + out(0, "%x") + out(1, "%y")
+FALSE = " mov.u64 %d, 0;\n setp.ne.u64 %p, %d, 0;\n"
+TRUE = " mov.u64 %d, 0;\n setp.eq.u64 %p, %d, 0;\n"
+
 TESTS = {
   "store after discard": (DISCARD + " mov.u64 %d, 7;\n st.global.u64 [%buf+128], %d;\n" +
       " ld.global.u64 %x, [%buf+128];\n ld.global.u64 %y, [%buf+256];\n" + out(0, "%x") + out(1, "%y")),
   "beside a discard": (DISCARD + " ld.global.u64 %x, [%buf+120];\n ld.global.u64 %y, [%buf+256];\n" +
       out(0, "%x") + out(1, "%y")),
+  "generic, store after discard": GDISCARD + STORE7 + loads(128, 120),
+  "generic, beside a discard": GDISCARD + loads(120, 0),
+  "another register": (" add.u64 %z, %buf, 64;\n discard.L2 [%z+64], 128;\n" + STORE7 +
+      loads(128, 120)),
+  "guard false": FALSE + " @%p" + DISCARD + loads(128, 248),
+  "negated guard true": TRUE + " @!%p" + DISCARD + loads(128, 248),
+  "guard true": TRUE + " @%p" + DISCARD + STORE7 + loads(128, 120),
 }
 OBSERVE = DISCARD + " ld.global.u64 %x, [%buf+128];\n ld.global.u64 %y, [%buf+128];\n" + out(0, "%x") + out(1, "%y")
 
@@ -70,6 +92,12 @@ def run(body):
 EXPECTED = {
   'store after discard': [0x7, 0x2121],
   'beside a discard': [0x1010, 0x2121],
+  'generic, store after discard': [0x7, 0x1010],
+  'generic, beside a discard': [0x1010, 0x101],
+  'another register': [0x7, 0x1010],
+  'guard false': [0x1111, 0x2020],
+  'negated guard true': [0x1111, 0x2020],
+  'guard true': [0x7, 0x1010],
 }
 
 def main():

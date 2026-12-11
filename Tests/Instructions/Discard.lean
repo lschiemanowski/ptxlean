@@ -72,6 +72,28 @@ example : verdict (ins "discard" ["global", "L2"] [.brackets [.atom (.ident "s")
 -- discard-generic-shared
 example : verdict (ins "discard" ["L2"] [.brackets [.atom (.ident "s")], .atom (.imm (.int 128))])
     = .invalid := by decide +kernel
+-- discard-generic-local: `ptxas` takes a `.local` variable without a state space; it is
+-- undefined when it runs (below)
+example : verdict (ins "discard" ["L2"] [.brackets [.atom (.ident "l")], .atom (.imm (.int 128))])
+    = .accepted := by decide +kernel
+-- discard-generic-local-offset
+example : verdict (ins "discard" ["L2"] [.brackets [.atom (.sum "l" (.int 128))], .atom (.imm (.int 128))])
+    = .accepted := by decide +kernel
+-- discard-global-local
+example : verdict (ins "discard" ["global", "L2"] [.brackets [.atom (.ident "l")], .atom (.imm (.int 128))])
+    = .invalid := by decide +kernel
+-- discard-generic-const
+example : verdict (ins "discard" ["L2"] [.brackets [.atom (.ident "c")], .atom (.imm (.int 128))])
+    = .invalid := by decide +kernel
+-- discard-generic-param
+example : verdict (ins "discard" ["L2"] [.brackets [.atom (.ident "pa")], .atom (.imm (.int 128))])
+    = .invalid := by decide +kernel
+-- discard-imm
+example : verdict (ins "discard" ["global", "L2"] [.brackets [.atom (.imm (.int 256))], .atom (.imm (.int 128))])
+    = .invalid := by decide +kernel
+-- discard-generic-imm
+example : verdict (ins "discard" ["L2"] [.brackets [.atom (.imm (.int 256))], .atom (.imm (.int 128))])
+    = .invalid := by decide +kernel
 -- discard-local
 example : verdict (ins "discard" ["local", "L2"] [.brackets [.atom (.ident "l")], .atom (.imm (.int 128))])
     = .invalid := by decide +kernel
@@ -184,6 +206,41 @@ example : [run [ins "mov" ["u64"] [r "%d", n 0x100080],
       ins "discard" ["global", "L2"] [.brackets [.atom (.ident "%d")], n 128], ld "%x" 128, ld "%y"] [4]]
     = [some (.inr ([some 4, some 0x101, none], 0)), some (.inr ([some 4, some 0x101, none], 0))] := by
   decide +kernel
+
+/-! #### The cases of `scripts/probes/discard.py`
+
+Under the same names, on `g` instead of the buffer, with the `discard` at 128 and loads
+inside `g`. -/
+
+def gdiscard : Stmt := ins "discard" ["L2"] [at_ "g" 128, n 128]
+def setFalse : List Stmt :=
+  [ins "mov" ["u64"] [r "%d", n 0], ins "setp" ["ne", "u64"] [r "%p", r "%d", n 0]]
+def setTrue : List Stmt :=
+  [ins "mov" ["u64"] [r "%d", n 0], ins "setp" ["eq", "u64"] [r "%p", r "%d", n 0]]
+
+-- generic, store after discard
+example : run ([gdiscard] ++ st 7 128 ++ [ld "%x" 128, ld "%y" 120]) []
+    = some (.inr ([some 7, some 0x1010, none], 0)) := by decide +kernel
+-- generic, beside a discard
+example : run [gdiscard, ld "%x" 120, ld "%y" 0] []
+    = some (.inr ([some 0x1010, some 0x101, none], 0)) := by decide +kernel
+-- another register: `%z` is `g` plus 64
+example : run ([ins "mov" ["u64"] [r "%z", n 0x100040],
+      ins "discard" ["L2"] [.brackets [.atom (.sum "%z" (.int 64))], n 128]] ++ st 7 128 ++
+      [ld "%x" 128, ld "%y" 120]) []
+    = some (.inr ([some 7, some 0x1010, some 0x100040], 0)) := by decide +kernel
+-- guard false
+example : run (setFalse ++ [discard "g" 128 (gd "%p"), ld "%x" 128, ld "%y" 248]) []
+    = some (.inr ([some 0x1111, some 0x2020, none], 0)) := by decide +kernel
+-- negated guard true
+example : run (setTrue ++ [discard "g" 128 (gd "%p" true), ld "%x" 128, ld "%y" 248]) []
+    = some (.inr ([some 0x1111, some 0x2020, none], 0)) := by decide +kernel
+-- guard true
+example : run (setTrue ++ [discard "g" 128 (gd "%p")] ++ st 7 128 ++ [ld "%x" 128, ld "%y" 120]) []
+    = some (.inr ([some 7, some 0x1010, none], 0)) := by decide +kernel
+-- Under a guard that holds, a load of the range asks.
+example : run (setTrue ++ [discard "g" 128 (gd "%p"), ld "%x" 128]) [0xee]
+    = some (.inr ([some 0xee, none, none], 0)) := by decide +kernel
 
 /-! #### What has no meaning -/
 

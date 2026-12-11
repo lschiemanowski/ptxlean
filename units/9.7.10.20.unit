@@ -1,0 +1,20 @@
+# `discard` (9.7.10.20). A pilot from before the protocol defined the instruction; this unit
+# checks it against the section, sentence by sentence, takes a `.local` variable without a
+# state space as `ptxas` does, and writes the manifest. The 128 bytes lose their value: a
+# load of one of them asks the oracle, each time, until a store gives it a value again
+# (`Sem.discard` of the core). Undefined: an address not in the window of `.global`, or not
+# aligned to 128.
+definition = PTXLean/Instructions/Discard.lean
+tests      = Tests/Instructions/Discard.lean
+probes     = scripts/probes/discard.py
+# The instruction, each of its two spellings through the host buffer's register at the
+# offset 128, and a guard. Each is followed by stores of zeros over the 128 bytes, which the
+# patterns do not ask for.
+fuzz = ^\s*(@!?\S+ )?discard\.
+fuzz = ^\s*(@!?\S+ )?discard\.global\.L2 \[%buf\+128\], 128;
+fuzz = ^\s*(@!?\S+ )?discard\.L2 \[%buf\+128\], 128;
+fuzz = ^\s*@!?\S+ discard\.
+focus      = discard
+# "The only supported value for the size operand is 128." (9.7.10.20)
+constant   = 128
+device     = yes
