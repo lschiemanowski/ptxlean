@@ -529,6 +529,33 @@ def genDp4a (pool : Pool) : Gen Stmt := do
   let c ← if ← chance 1 6 then pure dst.atom else operand
   return ins "dp4a" [typeName ta, typeName tb] [dst.atom, a, b, c] (← genGuard pool dst)
 
+/-- `dp2a` (9.7.1.25): the eight forms, `.mode` `.lo` or `.hi` and `.atype` and `.btype` each
+`.u32` or `.s32`. The destination and the sources are registers of any integer or bit-size
+type of 32 bits, which go with both types (5.2.1), components of the vector register among
+them. A source is one time in three a constant: one time in two a pattern at the edges of
+`.u32` and `.s32` halves and bytes (0x7fff, 0x8000, 0xffff in each half, 0x7f, 0x80, 0xff in
+every byte, one half or byte set, a negative one), else any integer, of which the instruction
+reads the low 32 bits. One time in six `b` is `a`, and one time in six `c` is the destination.
+Every value of a source is defined, so nothing is made of the register before. -/
+def genDp2a (pool : Pool) : Gen Stmt := do
+  let mode ← pick ["lo", "hi"]
+  let ta ← pick Instructions.DotProduct.types
+  let tb ← pick Instructions.DotProduct.types
+  let fits := pool.places.filter fun p => u32.accepts p.type
+  let constant : Gen Atom := do
+    if ← chance 1 2 then
+      let k : Int ← pick [0, 1, 0x7fff, 0x8000, 0xffff, 0x80008000, 0x7fff7fff, 0xffff0000,
+        0x80808080, 0x7f7f7f7f, 0xffffffff, 0x807f01ff, 0x01020304, -1, -128, -0x7fff8000]
+      return .imm (if k < 0 then .un .neg (.int k.natAbs) else .int k.toNat)
+    else return .imm (← genInt)
+  let operand : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick fits else constant
+  let dst ← pick fits
+  let a ← operand
+  let b ← if ← chance 1 6 then pure a else operand
+  let c ← if ← chance 1 6 then pure dst.atom else operand
+  return ins "dp2a" [mode, typeName ta, typeName tb] [dst.atom, a, b, c] (← genGuard pool dst)
+
 /-- The low bits of a constant an instruction of type `t` reads, as the core reads it. -/
 def constBits (t : DataType) (e : ConstExpr) : Option Nat :=
   (e.eval.bind (·.toBits? t)).map (·.toNat)
@@ -3073,7 +3100,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("tanhHalf", 2, genTanhHalf),
     ("ex2Half", 2, genEx2Half),
     ("fns", 2, genFns),
-    ("dp4a", 2, one genDp4a) ]
+    ("dp4a", 2, one genDp4a),
+    ("dp2a", 2, one genDp2a) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
