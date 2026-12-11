@@ -64,11 +64,13 @@ assembled by `ptxas -O0`: a warp of 32 threads in which each thread computes val
 index and from memory, stores them, loads them back and computes on, with `pmevent` and
 `pmevent.mask` between those instructions, under no guard, a guard that holds for some
 threads, and its complement; the forms `pmevent 0`, `1`, `7`, `15`, `(16-1)`, and
-`pmevent.mask 0`, `1`, `0x8000`, `0xff`, `0xffff`, `WARP_SZ`. Each kernel is run once as it
-is and once with every `pmevent` taken out, and the words of the buffer are the same, and
-those the section's arithmetic gives (computed in Python). The probe also reads the machine
-code `ptxas` made: one `PMTRIG` for each `pmevent`, so the instruction is in the program
-that ran. Random programs are those of `lake exe instrfuzz`, which has both forms with a
+`pmevent.mask 0`, `1`, `0x8000`, `0xff`, `0xffff`, `WARP_SZ`. The kernel without any
+`pmevent` is run once, and each case once; that run and every case are compared with the same
+expected words, those the section's arithmetic gives (computed in Python), and are equal to
+them. The probe also reads the machine code `ptxas` made: the operands of its `PMTRIG`
+instructions, in order, are those of the `pmevent` sites in the order of the kernel (`2^k`
+for event `k`, the mask itself for `.mask`), so the instruction is in the program that ran,
+once for each site; the guard of a site is not compared there. Random programs are those of `lake exe instrfuzz`, which has both forms with a
 constant at an edge of its range or within it, and guards.
 
 **A guard that does not hold** is the core's: the instruction does nothing whatever it is,

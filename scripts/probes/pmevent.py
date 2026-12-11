@@ -13,20 +13,24 @@ A warp of 32 threads runs a fixed sequence of instructions (the skeleton): each 
 computes from its index, stores, loads back, computes under guards that hold for some
 threads and not for others, and stores again, eight words for each thread. Each case puts
 `pmevent` statements between every two instructions of the skeleton, and after the last.
-The kernel is assembled by `ptxas -O0` (or the level given) and run twice, as it is and with
-every `pmevent` taken out; both must give the words the skeleton gives as computed here in
-Python.
+The kernel is assembled by `ptxas -O0` (or the level given). The skeleton without any
+`pmevent` is run once, and each case once; that run and every case are compared with the same
+expected words, those the skeleton gives as computed here in Python.
 
-The probe also reads the machine code (`cuobjdump -sass`): each `pmevent k` must be one
-`PMTRIG` with the operand `2^k`, and each `pmevent.mask m` one with the operand `m`, so that
-the instruction is in the program that ran and with the event or mask written.
+The probe also reads the machine code (`cuobjdump -sass`): the operands of the `PMTRIG`
+instructions, in the order of the listing, must be those of the `pmevent` sites in the order
+of the kernel, `2^k` for `pmevent k` and `m` for `pmevent.mask m`; so the instruction is in
+the program that ran, once for each site, with the event or mask of that site. The guard of a
+site is not compared: with `-O0` `ptxas` puts a branch around a guarded `PMTRIG`, and the
+listing gives the `PMTRIG` itself no predicate.
 
 The cases: each form alone at the edges of its range and within it (`pmevent 0`, `1`, `7`,
 `15`, `(16-1)`; `pmevent.mask 0`, `1`, `0x8000`, `0xff`, `0xffff`, `WARP_SZ`), each under
 no guard, a guard (`@%g`, which holds for threads 0 to 12) and its complement (`@!%g`); and
 a case with all of them mixed.
 
-On an RTX 5090 with CUDA 13.2 (2026-12-11) every case passed, with `-O0` and with `-O3`.
+On an RTX 5090 with CUDA 13.2 (2026-12-11) every case passed with `-O0` (in the gate) and,
+run by hand, with `-O3`.
 
   pmevent.py         compare; exit status 1 on a difference
   pmevent.py -O3     the same, with the optimizer on
@@ -130,13 +134,14 @@ def kernel(pm):
     return HEAD + body + TAIL
 
 def pmtrigs(pm):
-    """The operands the `PMTRIG` instructions should have, one for each `pmevent`."""
+    """The operands the `PMTRIG` instructions should have, one for each `pmevent` site, in
+    the order of the sites in the kernel."""
     want = []
     for i in range(len(SKELETON) + 1):
         s = pm[i % len(pm)]
         arg = s.rstrip(";").split()[-1]
         want.append(value(arg) if ".mask" in s else 1 << value(arg))
-    return sorted(want)
+    return want
 
 def run(src):
     path, image = os.path.join(TMP, "t.ptx"), os.path.join(TMP, "t.o")
@@ -145,7 +150,7 @@ def run(src):
                        capture_output=True, text=True)
     if r.returncode: return "ptxas: " + r.stderr.strip()[:300], None
     sass = subprocess.run([f"{CUDA}/bin/cuobjdump", "-sass", image], capture_output=True, text=True).stdout
-    trig = sorted(int(x, 16) for x in re.findall(r"PMTRIG\s+(0x[0-9a-f]+)", sass))
+    trig = [int(x, 16) for x in re.findall(r"PMTRIG\s+(0x[0-9a-f]+)", sass)]
     size = 4 * WORDS * THREADS
     o = subprocess.run([RUN, image, "k", "00", str(size), "1", "1", "1", str(THREADS), "1", "1"],
                        capture_output=True, text=True, timeout=60)
