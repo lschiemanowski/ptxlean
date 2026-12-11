@@ -72,6 +72,7 @@ example : ([Szext.feature, Shf.feature, Vote.feature, Vote.removedFeature, Vote.
       Sqrt.directedFeature, halfFeature, Cvt.bf16FromF32Feature, Cvt.f32FromBf16Feature,
       Cvt.bf16Feature, Cvt.ftzBf16Feature, CvtPack.feature, CvtPack.subByteFeature,
       AddHalf.bf16Feature, AddHalf.bf16x2Feature, SubHalf.bf16Feature, SubHalf.bf16x2Feature,
+      SetpHalf.bf16Feature, SetpHalf.bf16x2Feature,
       MulHalf.bf16Feature, MulHalf.bf16x2Feature,
       AbsHalf.f16Feature, AbsHalf.bf16Feature, AbsHalf.bf16x2Feature,
       MinMaxHalf.f16Feature .min, MinMaxHalf.bf16Feature .min, MinMaxHalf.bf16x2Feature .min,

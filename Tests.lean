@@ -149,6 +149,8 @@ import Tests.Instructions.SetCompare
 import Tests.Instructions.SetVectors
 import Tests.Instructions.Setp
 import Tests.Instructions.SetpVectors
+import Tests.Instructions.SetpHalf
+import Tests.Instructions.SetpHalfVectors
 import Tests.Instructions.Selp
 import Tests.Instructions.SelpVectors
 import Tests.Instructions.Slct

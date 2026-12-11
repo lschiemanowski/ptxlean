@@ -457,6 +457,9 @@ theorem calm_setPacked : ∀ f, Calm (SetCompare.execPacked f) := by
 theorem calm_setp : ∀ f, Calm (Setp.exec f) := by
   intro f; unfold Setp.exec; calm
 
+theorem calm_setpHalf : ∀ f, Calm (SetpHalf.exec f) := by
+  intro f; unfold SetpHalf.exec SetpHalf.third; calm
+
 theorem calm_selp : ∀ f, Calm (Selp.exec f) := by
   intro f; unfold Selp.exec CompareSelect.Select.exec; calm
 
@@ -681,6 +684,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .setCmp f => .of_calm (calm_setCmp f)
   | .setPacked f => .of_calm (calm_setPacked f)
   | .setp f => .of_calm (calm_setp f)
+  | .setpHalf f => .of_calm (calm_setpHalf f)
   | .selp f => .of_calm (calm_selp f)
   | .slct f => .of_calm (calm_slct f)
   | .and f => .of_calm (calm_and f)
