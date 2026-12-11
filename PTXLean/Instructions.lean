@@ -69,6 +69,7 @@ public import PTXLean.Instructions.Mixed
 public import PTXLean.Instructions.AddHalf
 public import PTXLean.Instructions.SubHalf
 public import PTXLean.Instructions.AddMixed
+public import PTXLean.Instructions.SubMixed
 public import PTXLean.Instructions.Ret
 public import PTXLean.Instructions.Address
 public import PTXLean.Instructions.Ld
@@ -77,6 +78,7 @@ public import PTXLean.Instructions.Bra
 public import PTXLean.Instructions.SetCompare
 public import PTXLean.Instructions.Setp
 public import PTXLean.Instructions.SetpHalf
+public import PTXLean.Instructions.SetHalf
 public import PTXLean.Instructions.CompareSelect
 public import PTXLean.Instructions.Selp
 public import PTXLean.Instructions.Slct
@@ -104,6 +106,7 @@ public import PTXLean.Instructions.Ex2Half
 public import PTXLean.Instructions.Tanh
 public import PTXLean.Instructions.Mul
 public import PTXLean.Instructions.MulHalf
+public import PTXLean.Instructions.MulMixed
 public import PTXLean.Instructions.FmaHalf
 public import PTXLean.Instructions.Shfl
 public import PTXLean.Instructions.Prmt
@@ -124,12 +127,13 @@ Instruction definitions, written against the interface in `PTXLean.Core`. See
 `docs/design.md`, 8.3.
 
 * One file for each instruction or family of instructions: `Instructions/Mov.lean`,
-  `Add.lean`, `Sub.lean`, `MulInt.lean`, `MadInt.lean`, `Clmad.lean`, `Mul24.lean`, `Mad24.lean`, `Sad.lean`, `DivInt.lean`, `RemInt.lean`, `AbsInt.lean`, `Neg.lean`, `MinInt.lean`, `MaxInt.lean`, `MinFloat.lean`, `MaxFloat.lean`, `MinHalf.lean`, `MaxHalf.lean`, `Popc.lean`, `Clz.lean`, `Bfind.lean`, `Brev.lean`, `Fns.lean`, `Bfe.lean`, `Bfi.lean`, `And.lean`, `Or.lean`, `Xor.lean`, `Not.lean`, `Cnot.lean`, `Lop3.lean`, `Shf.lean`, `Shl.lean`, `Shr.lean`, `Addc.lean`, `Subc.lean`, `Cvt.lean`, `Cvta.lean`, `CvtPack.lean`, `Isspacep.lean`, `Szext.lean`, `Bmsk.lean`, `Dp4a.lean` and `Dp2a.lean` (with `DotProduct.lean`), `CopySign.lean`, `Atom.lean`, `CpAsync.lean`, `Mbarrier.lean`, `Fence.lean`, `Trap.lean`, `Discard.lean`, `Stack.lean`, `Activemask.lean`, `Bar.lean`, `AddFloat.lean`, `SubFloat.lean`, `AddHalf.lean`, `SubHalf.lean`, `AddMixed.lean`, `Ld.lean`, `St.lean`, `Ret.lean`,
-  `Bra.lean`, `SetCompare.lean` (`set`), `Setp.lean`, `SetpHalf.lean`, `Selp.lean`, `Slct.lean`, `Call.lean`, `Fma.lean`, `MadFloat.lean`, `DivFloat.lean`, `Rcp.lean`, `RcpApproxFtzF64.lean`, `AbsFloat.lean`, `AbsHalf.lean`, `Sqrt.lean`, `Rsqrt.lean`, `RsqrtApproxFtzF64.lean`, `Sin.lean`, `Cos.lean`, `Lg2.lean`, `Ex2.lean`, `Ex2Half.lean`, `Tanh.lean`, `TanhHalf.lean`, `NegFloat.lean`, `NegHalf.lean`, `Testp.lean`, `Mul.lean`, `MulHalf.lean`, `FmaHalf.lean`,
+  `Add.lean`, `Sub.lean`, `MulInt.lean`, `MadInt.lean`, `Clmad.lean`, `Mul24.lean`, `Mad24.lean`, `Sad.lean`, `DivInt.lean`, `RemInt.lean`, `AbsInt.lean`, `Neg.lean`, `MinInt.lean`, `MaxInt.lean`, `MinFloat.lean`, `MaxFloat.lean`, `MinHalf.lean`, `MaxHalf.lean`, `Popc.lean`, `Clz.lean`, `Bfind.lean`, `Brev.lean`, `Fns.lean`, `Bfe.lean`, `Bfi.lean`, `And.lean`, `Or.lean`, `Xor.lean`, `Not.lean`, `Cnot.lean`, `Lop3.lean`, `Shf.lean`, `Shl.lean`, `Shr.lean`, `Addc.lean`, `Subc.lean`, `Cvt.lean`, `Cvta.lean`, `CvtPack.lean`, `Isspacep.lean`, `Szext.lean`, `Bmsk.lean`, `Dp4a.lean` and `Dp2a.lean` (with `DotProduct.lean`), `CopySign.lean`, `Atom.lean`, `CpAsync.lean`, `Mbarrier.lean`, `Fence.lean`, `Trap.lean`, `Discard.lean`, `Stack.lean`, `Activemask.lean`, `Bar.lean`, `AddFloat.lean`, `SubFloat.lean`, `AddHalf.lean`, `SubHalf.lean`, `AddMixed.lean`, `SubMixed.lean`, `MulMixed.lean`, `Ld.lean`, `St.lean`, `Ret.lean`,
+  `Bra.lean`, `SetCompare.lean` (`set`), `Setp.lean`, `SetpHalf.lean`, `SetHalf.lean`, `Selp.lean`, `Slct.lean`, `Call.lean`, `Fma.lean`, `MadFloat.lean`, `DivFloat.lean`, `Rcp.lean`, `RcpApproxFtzF64.lean`, `AbsFloat.lean`, `AbsHalf.lean`, `Sqrt.lean`, `Rsqrt.lean`, `RsqrtApproxFtzF64.lean`, `Sin.lean`, `Cos.lean`, `Lg2.lean`, `Ex2.lean`, `Ex2Half.lean`, `Tanh.lean`, `TanhHalf.lean`, `NegFloat.lean`, `NegHalf.lean`, `Testp.lean`, `Mul.lean`, `MulHalf.lean`, `FmaHalf.lean`,
   `Shfl.lean`, `Prmt.lean`, `Vote.lean`, `Mma.lean`, `MmaFloat.lean`. The header of each says which part of
   the instruction it defines and how it was checked. An instruction is one of the spec's:
   integer, floating-point, half-precision and mixed-precision `add` have one opcode and a
-  file each, and so have integer, floating-point and half-precision `mul`, and integer and
+  file each, and so have integer, floating-point, half-precision and mixed-precision
+  `mul`, and integer and
   floating-point `div`, `min` and `max`.
 * `Instructions/Common.lean`: what the files share, and the parts each of them has.
 * `Instructions/Address.lean`: what the memory instructions share: the address operand

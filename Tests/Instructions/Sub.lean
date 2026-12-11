@@ -254,8 +254,8 @@ says of an opcode no file defines. `sub.cc` is decoded by
 example : verdict (ins "sub" ["f32"] [r "%f", r "%f", r "%f"]) = .accepted := by decide +kernel
 -- sub-f16: half-precision `sub` (9.7.4.2, `Instructions/SubHalf.lean`)
 example : verdict (ins "sub" ["f16"] [r "%fh", r "%fh", r "%fh"]) = .accepted := by decide +kernel
--- sub-mixed-precision: PART (9.7.5.2)
-example : verdict (ins "sub" ["rn", "f32", "f16"] [r "%f", r "%fh", r "%f"]) = .undefined := by
+-- sub-mixed-precision: mixed-precision `sub` (9.7.5.2, `Instructions/SubMixed.lean`)
+example : verdict (ins "sub" ["rn", "f32", "f16"] [r "%f", r "%fh", r "%f"]) = .accepted := by
   decide +kernel
 -- sub-float-and-integer: not PTX: a floating-point type of 9.7.3.4 with an integer type
 --   (`Instructions/SubFloat.lean`)

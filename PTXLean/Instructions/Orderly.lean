@@ -121,6 +121,18 @@ theorem calm_subHalf_result (f : SubHalf.Form) (a b : BitVec f.t.width) :
 
 macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_subHalf_result _ _ _)
 
+theorem calm_subMixed_result (f : SubMixed.Form) (a : BitVec f.n.width)
+    (c : BitVec DataType.f32.width) : Calm (SubMixed.result f a c) := by
+  unfold SubMixed.result; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_subMixed_result _ _ _)
+
+theorem calm_subMixed_packedResult (f : SubMixed.Packed) (a : BitVec f.ta.width)
+    (c : BitVec DataType.f32x2.width) : Calm (SubMixed.packedResult f a c) := by
+  unfold SubMixed.packedResult; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_subMixed_packedResult _ _ _)
+
 theorem calm_minMaxFloat_result (f : MinMaxFloat.Form) (v : FVal) :
     Calm (MinMaxFloat.result f v) := by
   unfold MinMaxFloat.result; calm
@@ -255,6 +267,12 @@ theorem calm_addHalf : ∀ f, Calm (AddHalf.exec f) := by
 
 theorem calm_subHalf : ∀ f, Calm (SubHalf.exec f) := by
   intro f; unfold SubHalf.exec; calm
+
+theorem calm_subMixed : ∀ f, Calm (SubMixed.exec f) := by
+  intro f; unfold SubMixed.exec; calm
+
+theorem calm_subMixedPacked : ∀ f, Calm (SubMixed.execPacked f) := by
+  intro f; unfold SubMixed.execPacked; calm
 
 theorem calm_addMixed : ∀ f, Calm (AddMixed.exec f) := by
   intro f; unfold AddMixed.exec; calm
@@ -475,6 +493,9 @@ theorem calm_setPacked : ∀ f, Calm (SetCompare.execPacked f) := by
 theorem calm_setp : ∀ f, Calm (Setp.exec f) := by
   intro f; unfold Setp.exec; calm
 
+theorem calm_setHalf : ∀ f, Calm (SetHalf.exec f) := by
+  intro f; unfold SetHalf.exec; calm
+
 theorem calm_setpHalf : ∀ f, Calm (SetpHalf.exec f) := by
   intro f; unfold SetpHalf.exec SetpHalf.third; calm
 
@@ -554,6 +575,9 @@ theorem calm_mulPair : ∀ f, Calm (Mul.execPair f) := by
 
 theorem calm_mulHalf : ∀ f, Calm (MulHalf.exec f) := by
   intro f; unfold MulHalf.exec; calm
+
+theorem calm_mulMixed : ∀ f, Calm (MulMixed.exec f) := by
+  intro f; unfold MulMixed.exec; calm
 
 theorem calm_shfl : ∀ f, Calm (Shfl.exec f) := by
   intro f; unfold Shfl.exec; calm
@@ -648,6 +672,8 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .subFloat f => .of_calm (calm_subFloat f)
   | .subFloatPair f => .of_calm (calm_subFloatPair f)
   | .subHalf f => .of_calm (calm_subHalf f)
+  | .subMixed f => .of_calm (calm_subMixed f)
+  | .subMixedPacked f => .of_calm (calm_subMixedPacked f)
   | .sub f => .of_calm (calm_sub f)
   | .mulInt f => .of_calm (calm_mulInt f)
   | .madInt f => .of_calm (calm_madInt f)
@@ -703,6 +729,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .bra f => .of_calm (calm_bra f)
   | .setCmp f => .of_calm (calm_setCmp f)
   | .setPacked f => .of_calm (calm_setPacked f)
+  | .setHalf f => .of_calm (calm_setHalf f)
   | .setp f => .of_calm (calm_setp f)
   | .setpHalf f => .of_calm (calm_setpHalf f)
   | .selp f => .of_calm (calm_selp f)
@@ -739,6 +766,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .mul f => .of_calm (calm_mul f)
   | .mulPair f => .of_calm (calm_mulPair f)
   | .mulHalf f => .of_calm (calm_mulHalf f)
+  | .mulMixed f => .of_calm (calm_mulMixed f)
   | .shfl f => .of_calm (calm_shfl f)
   | .shflOld f => .of_calm (calm_shflOld f)
   | .prmt f => .of_calm (calm_prmt f)

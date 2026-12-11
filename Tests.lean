@@ -23,6 +23,8 @@ import Tests.Instructions.AddIntVectors
 import Tests.Instructions.Addc
 import Tests.Instructions.AddcLaw
 import Tests.Instructions.AddCcVectors
+import Tests.Instructions.AddcForms
+import Tests.Instructions.AddcVectors
 import Tests.Instructions.Subc
 import Tests.Instructions.Sub
 import Tests.Instructions.SubVectors
@@ -133,6 +135,7 @@ import Tests.Instructions.AddHalf
 import Tests.Instructions.SubHalf
 import Tests.Instructions.SubHalfVectors
 import Tests.Instructions.AddMixed
+import Tests.Instructions.SubMixed
 import Tests.Instructions.Rcp
 import Tests.Instructions.RcpResults
 import Tests.Instructions.Mul
@@ -141,6 +144,7 @@ import Tests.Instructions.MulHalf
 import Tests.Instructions.MulHalfTable
 import Tests.Instructions.MulHalfVectors
 import Tests.Instructions.MulHalfGpu
+import Tests.Instructions.MulMixed
 import Tests.Instructions.FmaHalf
 import Tests.Instructions.FmaHalfVectors
 import Tests.Instructions.Ld
@@ -155,6 +159,8 @@ import Tests.Instructions.Setp
 import Tests.Instructions.SetpVectors
 import Tests.Instructions.SetpHalf
 import Tests.Instructions.SetpHalfVectors
+import Tests.Instructions.SetHalf
+import Tests.Instructions.SetHalfVectors
 import Tests.Instructions.Selp
 import Tests.Instructions.SelpVectors
 import Tests.Instructions.Slct
@@ -174,6 +180,7 @@ import Tests.Instructions.AddHalfGpu
 import Tests.Instructions.AddMixedVectors
 import Tests.Instructions.AddMixedGpu
 import Tests.Instructions.AddMixedResults
+import Tests.Instructions.SubMixedResults
 import Tests.Instructions.RcpVectors
 import Tests.Instructions.RcpGpu
 import Tests.Instructions.AbsFloat

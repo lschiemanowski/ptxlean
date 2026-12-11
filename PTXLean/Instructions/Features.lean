@@ -155,6 +155,9 @@ def named : List (Feature × Availability) :=
    (SubHalf.bf16x2Feature, [since 7 8 (.atLeast 90)]),
    (SetpHalf.bf16Feature, [since 7 8 (.atLeast 90)]),
    (SetpHalf.bf16x2Feature, [since 7 8 (.atLeast 90)]),
+   (SetHalf.intFeature, [since 6 5 (.atLeast 53)]),
+   (SetHalf.bf16Feature, [since 7 8 (.atLeast 90)]),
+   (SetHalf.bf16x2Feature, [since 7 8 (.atLeast 90)]),
    (MulHalf.bf16Feature, [since 7 8 (.atLeast 90)]),
    (MulHalf.bf16x2Feature, [since 7 8 (.atLeast 90)]),
    (NegHalf.feature, [since 6 0 (.atLeast 53)]),
@@ -181,6 +184,12 @@ def named : List (Feature × Availability) :=
    (AddMixed.feature .f16, Mixed.scalarSince),
    (AddMixed.feature .bf16, Mixed.scalarSince),
    (AddMixed.packedFeature, Mixed.packedSince),
+   -- mixed-precision `sub` (9.7.5.2), in the same words
+   (SubMixed.feature .f16, Mixed.scalarSince),
+   (SubMixed.feature .bf16, Mixed.scalarSince),
+   (SubMixed.packedFeature, Mixed.packedSince),
+   -- mixed-precision `mul` (9.7.5.4): `Mixed.packedSince`
+   (MulMixed.feature, Mixed.packedSince),
    -- memory
    (weakFeature, [since 6 0 (.atLeast 70)]),
    (genericFeature, [since 2 0 (.atLeast 20)]),

@@ -1,0 +1,57 @@
+# Half-precision `set` (9.7.8.1), of the group "Half precision comparison" (9.7.8), whose other
+# section is half-precision `setp` (9.7.8.2). The comparison of an element is that of
+# half-precision `setp` (PTXLean/Instructions/SetpHalf.lean, `holds`, unchanged) for the
+# half-precision source types and that of `setp` (PTXLean/Instructions/Setp.lean, `holds`,
+# unchanged) for the others; the types are those of the half-precision group
+# (PTXLean/Instructions/Half.lean, unchanged) and of `set` (CompareSelect.types). The decoder
+# of `set` (9.7.7.1, SetCompare.lean, unchanged) told these forms apart and left them
+# undefined; its line now comes after this unit's, which claims every `set` that names a
+# half-precision type. Tests/Instructions/SetCompare.lean had examples saying that these forms
+# are not defined.
+definition = PTXLean/Instructions/SetHalf.lean
+tests      = Tests/Instructions/SetHalf.lean Tests/Instructions/SetHalfVectors.lean
+probes     = scripts/probes/set-half.py
+vectors    = scripts/probes/set-half-vectors.py
+corrects   = Tests/Instructions/SetCompare.lean
+# The instruction, and then each kind of form the header of SetHalf.lean says the random
+# programs have: each of the fourteen comparisons, each half-precision source type and the
+# others the generator has, each destination type, each Boolean operator, `.ftz`, a guard, a
+# constant as a source, a component of the vector register as a source and as the
+# destination, and a third source that is a register, a complement or a constant. The
+# patterns name a half-precision type, so that `set` of 9.7.7.1 is not counted.
+fuzz = ^\s*(@!?\S+ )?set\.\S*b?f16(x2)?[.\s]
+fuzz = ^\s*(@!?\S+ )?set\.eq\.\S*b?f16(x2)?[.\s]
+fuzz = ^\s*(@!?\S+ )?set\.ne\.\S*b?f16(x2)?[.\s]
+fuzz = ^\s*(@!?\S+ )?set\.lt\.\S*b?f16(x2)?[.\s]
+fuzz = ^\s*(@!?\S+ )?set\.le\.\S*b?f16(x2)?[.\s]
+fuzz = ^\s*(@!?\S+ )?set\.gt\.\S*b?f16(x2)?[.\s]
+fuzz = ^\s*(@!?\S+ )?set\.ge\.\S*b?f16(x2)?[.\s]
+fuzz = ^\s*(@!?\S+ )?set\.equ\.\S*b?f16(x2)?[.\s]
+fuzz = ^\s*(@!?\S+ )?set\.neu\.\S*b?f16(x2)?[.\s]
+fuzz = ^\s*(@!?\S+ )?set\.ltu\.\S*b?f16(x2)?[.\s]
+fuzz = ^\s*(@!?\S+ )?set\.leu\.\S*b?f16(x2)?[.\s]
+fuzz = ^\s*(@!?\S+ )?set\.gtu\.\S*b?f16(x2)?[.\s]
+fuzz = ^\s*(@!?\S+ )?set\.geu\.\S*b?f16(x2)?[.\s]
+fuzz = ^\s*(@!?\S+ )?set\.num\.\S*b?f16(x2)?[.\s]
+fuzz = ^\s*(@!?\S+ )?set\.nan\.\S*b?f16(x2)?[.\s]
+fuzz = ^\s*(@!?\S+ )?set\.\S*\.(u16|s16|u32|s32|f16|bf16)\.f16\s
+fuzz = ^\s*(@!?\S+ )?set\.\S*\.(u16|s16|u32|s32|bf16)\.bf16\s
+fuzz = ^\s*(@!?\S+ )?set\.\S*\.(f16x2|u32|s32)\.f16x2\s
+fuzz = ^\s*(@!?\S+ )?set\.\S*\.(bf16x2|u32|s32)\.bf16x2\s
+fuzz = ^\s*(@!?\S+ )?set\.\S*\.f16\.(f32|f64|u32|s16|b16)\s
+fuzz = ^\s*(@!?\S+ )?set\.\S*\.bf16\.(f32|f64|u32|s16|b16)\s
+fuzz = ^\s*(@!?\S+ )?set\.\S*\.u16\.b?f16\s
+fuzz = ^\s*(@!?\S+ )?set\.\S*\.s16\.b?f16\s
+fuzz = ^\s*(@!?\S+ )?set\.\w+\.and\.\S*b?f16(x2)?[.\s]
+fuzz = ^\s*(@!?\S+ )?set\.\w+\.or\.\S*b?f16(x2)?[.\s]
+fuzz = ^\s*(@!?\S+ )?set\.\w+\.xor\.\S*b?f16(x2)?[.\s]
+fuzz = ^\s*(@!?\S+ )?set\.\w+(\.(and|or|xor))?\.ftz\.\S*f16
+fuzz = ^\s*@!?\S+ set\.\S*b?f16(x2)?[.\s]
+fuzz = ^\s*(@!?\S+ )?set\.\S*\.b?f16\.(f32|f64|u32|s16|b16) [^,;]+, ([^,;]+, )?[-0-9(][^,;]*[,;]
+fuzz = ^\s*(@!?\S+ )?set\.\S*b?f16(x2)?\S* [^,;]+, ([^,;]+, )?%v\.[xyzw][,;]
+fuzz = ^\s*set\.\S*b?f16(x2)?\S* %v\.[xyzw],\s
+fuzz = ^\s*(@!?\S+ )?set\.\w+\.(and|or|xor)\.\S*b?f16(x2)?\S* [^,;]+, [^,;]+, [^,;]+, %\S+;
+fuzz = ^\s*(@!?\S+ )?set\.\w+\.(and|or|xor)\.\S*b?f16(x2)?\S* [^,;]+, [^,;]+, [^,;]+, !%\S+;
+fuzz = ^\s*(@!?\S+ )?set\.\w+\.(and|or|xor)\.\S*f16(x2)?\S* [^,;]+, [^,;]+, [^,;]+, [-0-9(][^,;]*;
+focus      = setHalf
+device     = yes
