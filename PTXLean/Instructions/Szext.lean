@@ -77,11 +77,11 @@ bits are read ("converted to the appropriate size", 4.5.1): `-1` is `0xffffffff`
 `4294967301` is 5, `WARP_SZ` is 32. A floating-point register or constant is refused, by the
 rule of 5.2.1 and by `ptxas` ("Arguments mismatch for instruction 'szext'"). A constant is no
 destination (6.3: the destination is a register; "Result register required for instruction
-'szext'").
+'szext'"). A special register is not a source: the spec says that special registers are
+"accessed through mov or cvt instructions" (chapter 10), and `ptxas` agrees.
 
 **Where this follows `ptxas`, which is narrower than the text of the spec**: the bit bucket
-is not a destination, and a special register is not a source (the spec says itself that
-special registers are "accessed through mov or cvt instructions", chapter 10).
+is not a destination.
 
 **Where this follows the spec, and `ptxas` takes more** (each a probe of
 `scripts/probes/instructions.sh` marked `STRICTER`; what `ptxas` makes of these forms was not
@@ -89,7 +89,7 @@ looked at): the type before the mode (`szext.u32.clamp`); the address of a varia
 offset (`g+4`) as `a` or `b`, which the spec gives to `mov` (9.7.10.3); an `.f16x2` register
 as `d` or `a`, which 5.2.1 does not give an integer type of 32 bits (`ptxas` refuses it as
 `b`, and refuses `.f32`); and the name of a device function or of the kernel as `a` (not as
-`b`), which the spec gives to `call` and `mov`.
+`b`), where the spec has a function name in `call` and in `mov` only (6.4.4).
 
 **What the probe ran.** `scripts/probes/szext.py`, on an RTX 5090 with the module assembled
 by `ptxas -O0`, compares the device with the semantics block as written in Python, not with

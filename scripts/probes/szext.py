@@ -75,8 +75,9 @@ A register operand is loaded from memory, and a component through a scalar regis
 `mov` (`docs/deviations.md`, A10), so that the assembler does not know its value.
 
 **Where the device does not do what the section says**, the case is listed in `DEVIATES`
-with what was observed and the entry of `docs/deviations.md`; the model does not define
-those forms (D1). Such a case is `ok` as long as the device gives what was recorded, and
+with what was observed, in the destination and in the other component of its vector
+register, and the entry of `docs/deviations.md`; the model does not define those forms (D1).
+Such a case is `ok` as long as the device gives what was recorded in both, and
 fails when a later toolkit changes it. `DEVIATES_O3` lists what differs with the optimizer
 of the assembler on only, which is outside the model; `-O3` compares with both lists.
 
@@ -307,30 +308,31 @@ CASES = [expand(k) for k in CASES]
 # A case is there once: the lists above meet where a value of one is an edge of another.
 CASES = list({name(k): k for k in reversed(CASES)}.values())[::-1]
 
-# name -> (what the device gives, the entry of docs/deviations.md)
+# name -> (what the device gives in the destination, in the other component of its vector
+# register, the entry of docs/deviations.md); both are compared
 DEVIATES = {
     # D1: under a guard that does not hold, the second component of a `.v2` register as
-    # destination gets the value of the first.
-    'szext.clamp.u32 0x1280, 0x8 to a component under a false guard': (0x11111111, "D1"),
-    'szext.clamp.u32 const 4736, const 8 to a component under a false guard': (0x11111111, "D1"),
-    'szext.clamp.u32 0xabcd, 0x24 to a component under a false guard': (0x11111111, "D1"),
-    'szext.clamp.u32 0x1280, 0x8 into a .u32 to a component under a false guard': (0x11111111, "D1"),
-    'szext.clamp.u32 0x1280, 0x8 into a .s32 to a component under a false guard': (0x11111111, "D1"),
-    'szext.clamp.s32 0x1280, 0x8 to a component under a false guard': (0x11111111, "D1"),
-    'szext.clamp.s32 const 4736, const 8 to a component under a false guard': (0x11111111, "D1"),
-    'szext.clamp.s32 0xabcd, 0x24 to a component under a false guard': (0x11111111, "D1"),
-    'szext.clamp.s32 0x1280, 0x8 into a .u32 to a component under a false guard': (0x11111111, "D1"),
-    'szext.clamp.s32 0x1280, 0x8 into a .s32 to a component under a false guard': (0x11111111, "D1"),
-    'szext.wrap.u32 0x1280, 0x8 to a component under a false guard': (0x11111111, "D1"),
-    'szext.wrap.u32 const 4736, const 8 to a component under a false guard': (0x11111111, "D1"),
-    'szext.wrap.u32 0xabcd, 0x24 to a component under a false guard': (0x11111111, "D1"),
-    'szext.wrap.u32 0x1280, 0x8 into a .u32 to a component under a false guard': (0x11111111, "D1"),
-    'szext.wrap.u32 0x1280, 0x8 into a .s32 to a component under a false guard': (0x11111111, "D1"),
-    'szext.wrap.s32 0x1280, 0x8 to a component under a false guard': (0x11111111, "D1"),
-    'szext.wrap.s32 const 4736, const 8 to a component under a false guard': (0x11111111, "D1"),
-    'szext.wrap.s32 0xabcd, 0x24 to a component under a false guard': (0x11111111, "D1"),
-    'szext.wrap.s32 0x1280, 0x8 into a .u32 to a component under a false guard': (0x11111111, "D1"),
-    'szext.wrap.s32 0x1280, 0x8 into a .s32 to a component under a false guard': (0x11111111, "D1"),
+    # destination gets the value of the first, and the first keeps its value.
+    'szext.clamp.u32 0x1280, 0x8 to a component under a false guard': (0x11111111, 0x11111111, "D1"),
+    'szext.clamp.u32 const 4736, const 8 to a component under a false guard': (0x11111111, 0x11111111, "D1"),
+    'szext.clamp.u32 0xabcd, 0x24 to a component under a false guard': (0x11111111, 0x11111111, "D1"),
+    'szext.clamp.u32 0x1280, 0x8 into a .u32 to a component under a false guard': (0x11111111, 0x11111111, "D1"),
+    'szext.clamp.u32 0x1280, 0x8 into a .s32 to a component under a false guard': (0x11111111, 0x11111111, "D1"),
+    'szext.clamp.s32 0x1280, 0x8 to a component under a false guard': (0x11111111, 0x11111111, "D1"),
+    'szext.clamp.s32 const 4736, const 8 to a component under a false guard': (0x11111111, 0x11111111, "D1"),
+    'szext.clamp.s32 0xabcd, 0x24 to a component under a false guard': (0x11111111, 0x11111111, "D1"),
+    'szext.clamp.s32 0x1280, 0x8 into a .u32 to a component under a false guard': (0x11111111, 0x11111111, "D1"),
+    'szext.clamp.s32 0x1280, 0x8 into a .s32 to a component under a false guard': (0x11111111, 0x11111111, "D1"),
+    'szext.wrap.u32 0x1280, 0x8 to a component under a false guard': (0x11111111, 0x11111111, "D1"),
+    'szext.wrap.u32 const 4736, const 8 to a component under a false guard': (0x11111111, 0x11111111, "D1"),
+    'szext.wrap.u32 0xabcd, 0x24 to a component under a false guard': (0x11111111, 0x11111111, "D1"),
+    'szext.wrap.u32 0x1280, 0x8 into a .u32 to a component under a false guard': (0x11111111, 0x11111111, "D1"),
+    'szext.wrap.u32 0x1280, 0x8 into a .s32 to a component under a false guard': (0x11111111, 0x11111111, "D1"),
+    'szext.wrap.s32 0x1280, 0x8 to a component under a false guard': (0x11111111, 0x11111111, "D1"),
+    'szext.wrap.s32 const 4736, const 8 to a component under a false guard': (0x11111111, 0x11111111, "D1"),
+    'szext.wrap.s32 0xabcd, 0x24 to a component under a false guard': (0x11111111, 0x11111111, "D1"),
+    'szext.wrap.s32 0x1280, 0x8 into a .u32 to a component under a false guard': (0x11111111, 0x11111111, "D1"),
+    'szext.wrap.s32 0x1280, 0x8 into a .s32 to a component under a false guard': (0x11111111, 0x11111111, "D1"),
 }
 
 # What differs with `ptxas -O3` only, outside the model.
@@ -467,14 +469,15 @@ def main():
                   ("" if kept else f"; the other component is {other:#x}") + "   <-- differs")
         elif n in deviates:
             used.add(n)
-            seen, entry = deviates[n]
-            # The destination is what was recorded: a deviation is the one that was seen.
-            if d == seen and (d != want or not kept):
-                print(f"ok    {n}   (the device gives {d:#x}, the section {want:#x}" +
-                      ("" if kept else f", the other component is {other:#x}") + f": {entry})")
+            seen, seen_other, entry = deviates[n]
+            # The destination and the other component are what was recorded: a deviation is
+            # the one that was seen.
+            if d == seen and other == seen_other and (d != want or not kept):
+                print(f"ok    {n}   (the device gives {d:#x}, the other component {other:#x}, "
+                      f"the section {want:#x}: {entry})")
             else:
-                print(f"FAIL  {n}: the device gives {d:#x}, recorded was {seen:#x}, the section gives {want:#x}" +
-                      ("" if kept else f"; the other component is {other:#x}"))
+                print(f"FAIL  {n}: the device gives {d:#x}, the other component {other:#x}; recorded "
+                      f"were {seen:#x} and {seen_other:#x}, the section gives {want:#x}")
                 fail = 1
         elif d == want and kept:
             print(f"ok    {n}")
