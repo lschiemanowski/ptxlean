@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov` (also of the address of a variable), integer, floating-point, half-precision and
-mixed-precision `add`, `add.cc` (with `addc`, which reads its carry), integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `prmt`, `ld`, `st`, `cvta`, `isspacep`, `setp`, `selp`, `slct`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
+mixed-precision `add`, `add.cc` (with `addc`, which reads its carry), integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `prmt`, `ld`, `st`, `cvta`, `isspacep`, `setp` (also half-precision), `selp`, `slct`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
 `abs`, floating-point `neg`, floating-point `min` and `max`,
 and floating-point and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
@@ -1939,6 +1939,47 @@ def genSetp (pool : Pool) : Gen Stmt := do
   let guard ← if k == 7 then pure none else genAnyGuard pool
   return op "setp" mods ([dst, .atom (← operand), .atom (← operand)] ++ third) guard
 
+/-- A half-precision comparison (9.7.8.2): `.f16` or `.bf16` on 16-bit registers, `.f16x2`
+or `.bf16x2` on 32-bit ones and on the components of the vector register, any of the
+fourteen comparisons, `.ftz` one time in two with the `.f16` types, one destination for a
+scalar type and for a packed one the pair, the bit bucket first or second; a Boolean
+operator one time in three with a predicate, its complement, or (the `.f16` types only,
+which `ptxas` takes it with) a constant. One time in six the second source is the first.
+Not generated, because not defined: the same register as both destinations, a guard with
+the bit bucket first (A11), and the constants of D4. -/
+def genSetpHalf (pool : Pool) : Gen Stmt := do
+  let t ← pick [f16, f16x2, bf16, bf16x2]
+  let fits := pool.places.filter fun p => t.accepts p.type
+  if fits.isEmpty then return ← genMov pool
+  let cmp ← pick (Instructions.Setp.cmpsOf t)
+  let cmpName := ((Instructions.Setp.cmpNames.find? (·.2 == cmp)).map (·.1)).getD "eq"
+  let brain := t == bf16 || t == bf16x2
+  let pair := t == f16x2 || t == bf16x2
+  let p ← pick pool.preds
+  let others := pool.preds.filter (guardName · != guardName p)
+  let k ← rand 4
+  let dst : Operand ←
+    if !pair then pure (.atom p.atom)
+    else if k < 2 then (fun (q : Place) => (.alt p.atom q.atom : Operand)) <$> pick others
+    else if k == 2 then pure (.alt p.atom .bucket)
+    else pure (.alt .bucket p.atom)
+  let ftz ← if brain then pure false else chance 1 2
+  let bool ← if ← chance 1 3 then some <$> pick ["and", "or", "xor"] else pure none
+  let third : List Operand ← match bool with
+    | none   => pure []
+    | some _ => do
+      let j ← rand (if brain then 4 else 5)
+      let c ← pick pool.preds
+      let v ← pick [.int 0, .int 1, .int 0xffffffff, .int 0x100000001, ConstExpr.un .neg (.int 1)]
+      pure [.atom (if j < 2 then c.atom else if j < 4 then .not (guardName c) else .imm v)]
+  -- The modifiers in the order of the syntax: `setp.CmpOp{.BoolOp}{.ftz}.type`.
+  let mods := [cmpName] ++ bool.toList ++ (if ftz then ["ftz"] else []) ++ [typeName t]
+  let a ← pick fits
+  let b ← if ← chance 1 6 then pure a else pick fits
+  -- Under a guard the bit bucket is not the first destination (A11).
+  let guard ← if pair && k == 3 then pure none else genAnyGuard pool
+  return op "setp" mods ([dst, .atom a.atom, .atom b.atom] ++ third) guard
+
 /-- The predicate that says whether a double-precision result is a NaN; nothing else
 uses it. -/
 def nanPred : String := "%nanp"
@@ -3138,7 +3179,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("fns", 2, genFns),
     ("dp4a", 2, one genDp4a),
     ("dp2a", 2, one genDp2a),
-    ("addCc", 2, genAddCc) ]
+    ("addCc", 2, genAddCc),
+    ("setpHalf", 2, one genSetpHalf) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the

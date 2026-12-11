@@ -4,7 +4,7 @@ the model say the same?
 
 The feature table of the instruction library (`PTXLean/Instructions/Features.lean`) says
 when each feature is there. This assembles one-instruction kernels under 18 versions and
-9 targets, 22032 cases, and compares whether `ptxas` takes each with what was recorded on
+9 targets, 22680 cases, and compares whether `ptxas` takes each with what was recorded on
 2026-12-02 (CUDA 13.2). With `--model` it also computes the check of the model
 (`Instructions.checkModule`) for every case and compares it with what `ptxas` answers
 now: they agree on all cases but those of `KNOWN`.
@@ -28,7 +28,7 @@ What the grid shows:
 * forms that were removed: `vote` and `shfl` without `.sync` are taken with PTX 6.3 and
   not from 6.4 on, on every target here, all of which are `sm_70` or higher;
 * features of targets: `cp.async` and `mma` from `sm_80`, the cluster registers and
-  `.bf16` arithmetic from `sm_90`, half-precision `abs` from PTX 6.5 and its `.bf16` forms
+  `.bf16` arithmetic and comparison (`setp.bf16`) from `sm_90`, half-precision `abs` from PTX 6.5 and its `.bf16` forms
   from PTX 7.0 on `sm_80`, half-precision `ex2` from PTX 7.0 on `sm_75` and its `.bf16`
   forms from PTX 7.8 on `sm_90`, `add.f32.f16`, `add.f32x2`, `sub.f32x2`, `mul.f32x2`
   and `fma.f32x2` from `sm_100` (with PTX 8.6, whose targets of 100 and above are `sm_100` and `sm_100a`),
@@ -202,6 +202,14 @@ CASES = [
    'ins "sub" ["rn", "f16x2"] [.atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br")]'),
   ('sub-bf16x2', 'sub.bf16x2 %br, %br, %br;',
    'ins "sub" ["bf16x2"] [.atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br")]'),
+  ('setp-f16', 'setp.lt.ftz.f16 %p, %fh, %fh;',
+   'ins "setp" ["lt", "ftz", "f16"] [.atom (.ident "%p"), .atom (.ident "%fh"), .atom (.ident "%fh")]'),
+  ('setp-bf16', 'setp.lt.bf16 %p, %bh, %bh;',
+   'ins "setp" ["lt", "bf16"] [.atom (.ident "%p"), .atom (.ident "%bh"), .atom (.ident "%bh")]'),
+  ('setp-f16x2', 'setp.nan.f16x2 %p|%p2, %br, %br;',
+   'ins "setp" ["nan", "f16x2"] [.alt (.ident "%p") (.ident "%p2"), .atom (.ident "%br"), .atom (.ident "%br")]'),
+  ('setp-bf16x2', 'setp.geu.and.bf16x2 %p|%p2, %br, %br, %p;',
+   'ins "setp" ["geu", "and", "bf16x2"] [.alt (.ident "%p") (.ident "%p2"), .atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%p")]'),
   ('abs-f16', 'abs.ftz.f16 %fh, %fh;',
    'ins "abs" ["ftz", "f16"] [.atom (.ident "%fh"), .atom (.ident "%fh")]'),
   ('abs-f16x2', 'abs.f16x2 %br, %br;',
@@ -440,6 +448,10 @@ EXPECTED = {
   'sub-bf16': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
   'sub-f16x2': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
   'sub-bf16x2': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
+  'setp-f16': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'setp-bf16': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
+  'setp-f16x2': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'setp-bf16x2': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
   'abs-f16': ['000000000', '000000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
   'abs-f16x2': ['000000000', '000000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
   'abs-bf16': ['000000000', '000000000', '010000000', '010000000', '010000000', '010000000', '011000000', '011100000', '011100000', '011100000', '011100000', '011100000', '011110000', '011110101', '011111111', '011111111', '011111111', '011111111'],

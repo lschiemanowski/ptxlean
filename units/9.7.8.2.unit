@@ -1,0 +1,55 @@
+# Half-precision `setp` (9.7.8.2), of the group "Half precision comparison" (9.7.8), whose
+# other section is half-precision `set` (9.7.8.1). The comparisons, the Boolean operators and
+# the reading of the third source are those of `setp` (PTXLean/Instructions/Setp.lean, 9.7.7.2,
+# unchanged); the types and the operand list those of the half-precision group
+# (PTXLean/Instructions/Half.lean, unchanged). What half-precision `set` will share (the
+# comparison of an element, `SetpHalf.holds` and `compares`) is in this unit's file.
+# Tests/Instructions/Setp.lean had examples saying that `setp` with a half-precision type is
+# not defined yet.
+definition = PTXLean/Instructions/SetpHalf.lean
+tests      = Tests/Instructions/SetpHalf.lean Tests/Instructions/SetpHalfVectors.lean
+probes     = scripts/probes/setp-half.py
+vectors    = scripts/probes/setp-half-vectors.py
+corrects   = Tests/Instructions/Setp.lean
+# The instruction, and then each kind of form the header of SetpHalf.lean says the random
+# programs have: each of the fourteen comparisons, each of the four types, each Boolean
+# operator, `.ftz` with `.f16` and with `.f16x2`, a guard, the pair, the bit bucket first and
+# second, a component of the vector register as a source, one register as both sources, and
+# a third source that is a register, a complement or a constant. The destination is a
+# predicate register of the generators (`%preda`, `%predb`, `%q0`, `%q1`) or the bit bucket:
+# the harness's own `setp` (`%nanp` after a half-precision result, among others) is not counted.
+fuzz = ^\s*(@!?\S+ )?setp\.\S+\.b?f16(x2)? (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.eq(\.\S+)?\.b?f16(x2)? (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.ne(\.\S+)?\.b?f16(x2)? (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.lt(\.\S+)?\.b?f16(x2)? (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.le(\.\S+)?\.b?f16(x2)? (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.gt(\.\S+)?\.b?f16(x2)? (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.ge(\.\S+)?\.b?f16(x2)? (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.equ(\.\S+)?\.b?f16(x2)? (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.neu(\.\S+)?\.b?f16(x2)? (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.ltu(\.\S+)?\.b?f16(x2)? (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.leu(\.\S+)?\.b?f16(x2)? (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.gtu(\.\S+)?\.b?f16(x2)? (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.geu(\.\S+)?\.b?f16(x2)? (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.num(\.\S+)?\.b?f16(x2)? (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.nan(\.\S+)?\.b?f16(x2)? (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.\S+\.f16 (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.\S+\.f16x2 (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.\S+\.bf16 (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.\S+\.bf16x2 (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.\w+\.and(\.ftz)?\.b?f16(x2)? (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.\w+\.or(\.ftz)?\.b?f16(x2)? (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.\w+\.xor(\.ftz)?\.b?f16(x2)? (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.\S+\.ftz\.f16 (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.\S+\.ftz\.f16x2 (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*@!?\S+ setp\.\S+\.b?f16(x2)? (%pred[ab]|%q[01]|_)[|,]
+fuzz = ^\s*(@!?\S+ )?setp\.\S+\.b?f16x2 (%pred[ab]|%q[01])\|(%pred[ab]|%q[01]), 
+fuzz = ^\s*(@!?\S+ )?setp\.\S+\.b?f16x2 _\|
+fuzz = ^\s*(@!?\S+ )?setp\.\S+\.b?f16x2 (%pred[ab]|%q[01])\|_, 
+fuzz = ^\s*(@!?\S+ )?setp\.\S+\.b?f16(x2)? (%pred[ab]|%q[01]|_)\S*, ([^,;]+, )?%v\.[xyzw][,;]
+fuzz = ^\s*(@!?\S+ )?setp\.\S+\.b?f16(x2)? (%pred[ab]|%q[01]|_)\S*, (?P<s>%[^,;]+), (?P=s)[,;]
+fuzz = ^\s*(@!?\S+ )?setp\.\w+\.(and|or|xor)(\.ftz)?\.b?f16(x2)? (%pred[ab]|%q[01]|_)\S*, [^,;]+, [^,;]+, %\S+;
+fuzz = ^\s*(@!?\S+ )?setp\.\w+\.(and|or|xor)(\.ftz)?\.b?f16(x2)? (%pred[ab]|%q[01]|_)\S*, [^,;]+, [^,;]+, !%\S+;
+fuzz = ^\s*(@!?\S+ )?setp\.\w+\.(and|or|xor)(\.ftz)?\.f16(x2)? (%pred[ab]|%q[01]|_)\S*, [^,;]+, [^,;]+, [-0-9(][^,;]*;
+focus      = setpHalf
+device     = yes

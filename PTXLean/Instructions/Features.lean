@@ -153,6 +153,8 @@ def named : List (Feature × Availability) :=
    (AddHalf.bf16x2Feature, [since 7 8 (.atLeast 90)]),
    (SubHalf.bf16Feature, [since 7 8 (.atLeast 90)]),
    (SubHalf.bf16x2Feature, [since 7 8 (.atLeast 90)]),
+   (SetpHalf.bf16Feature, [since 7 8 (.atLeast 90)]),
+   (SetpHalf.bf16x2Feature, [since 7 8 (.atLeast 90)]),
    (MulHalf.bf16Feature, [since 7 8 (.atLeast 90)]),
    (MulHalf.bf16x2Feature, [since 7 8 (.atLeast 90)]),
    (NegHalf.feature, [since 6 0 (.atLeast 53)]),

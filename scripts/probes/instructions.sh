@@ -1812,11 +1812,9 @@ probe setp-b64                     ok  'setp.ne.b64 %p, %bd, %bd;'
 probe setp-u8                      err 'setp.eq.u8 %p, %b, %b;'
 probe setp-pred                    err 'setp.eq.pred %p, %p2, %p2;'
 probe setp-b128                    err 'setp.eq.b128 %p, %q, %q;'
-# PART: half precision (9.7.8.2)
+# half precision (9.7.8.2, SetpHalf.lean)
 probe setp-f16                     ok  'setp.eq.f16 %p, %fh, %fh;'
-# PART
 probe setp-bf16                    ok  'setp.lt.bf16 %p, %bh, %bh;'
-# PART
 probe setp-f16x2                   ok  'setp.lt.f16x2 %p|%p2, %br, %br;'
 
 ## setp: modifiers
@@ -1835,7 +1833,6 @@ probe setp-ftz-last                ok  'setp.lt.f32.ftz %p, %f, %f;'
 probe setp-ftz-f64                 err 'setp.lt.ftz.f64 %p, %fd, %fd;'
 probe setp-ftz-u32                 err 'setp.lt.ftz.u32 %p, %r, %r;'
 probe setp-ftz-twice               err 'setp.lt.ftz.ftz.f32 %p, %f, %f;'
-# PART
 probe setp-ftz-f16                 ok  'setp.lt.ftz.f16 %p, %fh, %fh;'
 probe setp-rn                      err 'setp.lt.rn.f32 %p, %f, %f;'
 # STRICTER: .pred is no modifier of setp
@@ -1949,13 +1946,9 @@ probe mov-nan-double-const         ok  'mov.f32 %f, 0d7ff8000000000000;'
 
 ## setp: the half-precision forms
 
-# PART
 probe setp-half-lt                 ok  'setp.lt.f16 %p, %bh, %fh;'
-# PART
 probe setp-half-nan-bf16x2         ok  'setp.nan.bf16x2 %p|%p2, %br, %br;'
-# PART
 probe setp-half-and                ok  'setp.eq.and.f16 %p, %fh, %fh, !%p2;'
-# PART
 probe setp-half-ftz-f16x2          ok  'setp.lt.ftz.f16x2 %p|%p2, %br, %br;'
 probe setp-half-lo                 err 'setp.lo.f16 %p, %bh, %bh;'
 probe setp-half-hs-bf16x2          err 'setp.hs.bf16x2 %p|%p2, %br, %br;'
@@ -1973,6 +1966,97 @@ probe setp-half-bf16-pair          err 'setp.eq.bf16 %p|%p2, %bh, %bh;'
 probe setp-half-f16x2-single       ok  'setp.eq.f16x2 %p, %br, %br;'
 probe setp-half-dst-u32            err 'setp.eq.f16 %r, %fh, %fh;'
 probe setp-half-two-operands       err 'setp.eq.f16 %p, %fh;'
+
+## setp, half precision (9.7.8.2): destinations
+
+probe setph-bucket                  ok  'setp.eq.f16 _, %fh, %fh;'
+probe setph-bucket-first            ok  'setp.eq.f16x2 _|%p, %br, %br;'
+probe setph-bucket-second           ok  'setp.eq.f16x2 %p|_, %br, %br;'
+probe setph-bucket-both             err 'setp.eq.f16x2 _|_, %br, %br;'
+# PART: which of the two results the register holds is not said
+probe setph-pair-same               ok  'setp.eq.f16x2 %p|%p, %br, %br;'
+# STRICTER: the spec writes p|q for the types with two lanes
+probe setph-bucket-alone-f16x2      ok  'setp.eq.f16x2 _, %br, %br;'
+# DEVICE: ptxas crashes (segmentation fault) on the next two, as for setp (A11)
+probe setph-guarded-bucket          err '@%p2 setp.eq.f16 _, %fh, %fh;'
+probe setph-guarded-bucket-first    err '@%p2 setp.eq.f16x2 _|%p, %br, %br;'
+probe setph-guarded-bucket-second   ok  '@%p2 setp.eq.f16x2 %p|_, %br, %br;'
+probe setph-guarded                 ok  '@%p2 setp.eq.f16 %p, %fh, %fh;'
+probe setph-guarded-not             ok  '@!%p2 setp.eq.and.bf16x2 %p|%p2, %br, %br, %p2;'
+probe setph-dst-b16                 err 'setp.eq.f16 %bh, %fh, %fh;'
+# STRICTER: the spec writes p alone for .f16 and .bf16
+probe setph-f16-bucket-second       ok  'setp.eq.f16 %p|_, %fh, %fh;'
+# STRICTER
+probe setph-bf16-bucket-second      ok  'setp.eq.and.bf16 %p|_, %bh, %bh, %p2;'
+probe setph-f16-bucket-first        err 'setp.eq.f16 _|%p, %fh, %fh;'
+
+## setp, half precision: comparisons and modifiers
+
+probe setph-num-bf16                ok  'setp.num.bf16 %p, %bh, %bh;'
+probe setph-geu-ftz-f16x2           ok  'setp.geu.ftz.f16x2 %p|%p2, %br, %br;'
+probe setph-ls-f16x2                err 'setp.ls.f16x2 %p|%p2, %br, %br;'
+probe setph-two-types               err 'setp.eq.f16.f16 %p, %fh, %fh;'
+probe setph-f16-bf16                err 'setp.eq.f16.bf16 %p, %bh, %bh;'
+probe setph-rn                      err 'setp.eq.rn.f16 %p, %fh, %fh;'
+probe setph-ftz-twice               err 'setp.eq.ftz.ftz.f16 %p, %fh, %fh;'
+probe setph-bool-ftz                ok  'setp.eq.and.ftz.f16 %p, %fh, %fh, %p2;'
+# STRICTER: the syntax has setp.CmpOp{.BoolOp}{.ftz}.type, in this order
+probe setph-ftz-last                ok  'setp.eq.f16.ftz %p, %fh, %fh;'
+# STRICTER
+probe setph-ftz-first               ok  'setp.ftz.eq.f16 %p, %fh, %fh;'
+# STRICTER
+probe setph-bool-first              ok  'setp.and.eq.f16 %p, %fh, %fh, %p2;'
+# STRICTER
+probe setph-bool-last               ok  'setp.eq.f16.and %p, %fh, %fh, %p2;'
+# STRICTER
+probe setph-ftz-before-bool         ok  'setp.eq.ftz.and.f16 %p, %fh, %fh, %p2;'
+# STRICTER: .pred is no modifier of setp
+probe setph-pred-mod                ok  'setp.eq.pred.f16 %p, %fh, %fh;'
+# STRICTER
+probe setph-pred-last               ok  'setp.eq.f16.pred %p, %fh, %fh;'
+probe setph-two-bool                err 'setp.eq.and.or.f16 %p, %fh, %fh, %p2;'
+probe setph-bool-no-c               err 'setp.eq.and.f16 %p, %fh, %fh;'
+probe setph-c-no-bool               err 'setp.eq.f16 %p, %fh, %fh, %p2;'
+
+## setp, half precision: sources
+
+probe setph-b16-f16                 ok  'setp.eq.f16 %p, %fh, %bh;'
+probeh setph-comp-f16               ok  'setp.eq.f16 %p, %vfh.x, %vfh.y;'
+probe setph-comp-b16                ok  'setp.eq.f16 %p, %vh.x, %vh.y;'
+probe setph-comp-b32                ok  'setp.eq.f16x2 %p|%p2, %vb.x, %vb.y;'
+# STRICTER: the operands of .f16x2 "have type .b32"
+probe setph-f16x2-reg               ok  'setp.eq.f16x2 %p|%p2, %hx, %hx;'
+# STRICTER
+probeh setph-f16x2-comp             ok  'setp.eq.f16x2 %p|%p2, %vhx.x, %vhx.y;'
+probe setph-bf16x2-f16x2-reg        err 'setp.eq.bf16x2 %p|%p2, %hx, %hx;'
+probe setph-f16-b32                 err 'setp.eq.f16 %p, %br, %fh;'
+probe setph-f16-f32                 err 'setp.eq.f16 %p, %f, %fh;'
+probe setph-f16-b64                 err 'setp.eq.f16 %p, %bd, %fh;'
+probe setph-f16x2-b64               err 'setp.eq.f16x2 %p|%p2, %bd, %br;'
+probe setph-bf16-u16                err 'setp.eq.bf16 %p, %h, %bh;'
+probe setph-sreg                    err 'setp.eq.f16 %p, %tid.x, %fh;'
+probe setph-const-hex               err 'setp.eq.f16 %p, %bh, 0x3c00;'
+probe setph-const-single            err 'setp.eq.f16 %p, %fh, 0f3f800000;'
+probe setph-const-f16x2             err 'setp.eq.f16x2 %p|%p2, %br, 0;'
+probe setph-var-offset              err 'setp.eq.f16 %p, g+4, %fh;'
+# STRICTER: a function name is an operand of call and of mov (6.4.4)
+probe setph-func                    ok  'setp.eq.f16 %p, inc, %fh;'
+# STRICTER
+probe setph-kernel                  ok  'setp.eq.f16x2 %p|%p2, %br, k;'
+
+## setp, half precision: the third source
+
+probe setph-c-const                 ok  'setp.eq.and.f16 %p, %fh, %fh, 1;'
+probe setph-c-const-f16x2           ok  'setp.lt.and.f16x2 %p|%p2, %br, %br, 1;'
+# DEVICE: true by the spec, false on the device (D4, as for setp)
+probe setph-c-const-high            ok  'setp.eq.and.f16 %p, %fh, %fh, 0x100000000;'
+# ptxas takes no constant third source with the .bf16 types; the decoder follows it
+probe setph-c-const-bf16            err 'setp.lt.and.bf16 %p, %bh, %bh, 1;'
+probe setph-c-const-bf16x2          err 'setp.lt.and.bf16x2 %p|%p2, %br, %br, 0;'
+probe setph-c-not-bf16x2            ok  'setp.lt.and.bf16x2 %p|%p2, %br, %br, !%p2;'
+probe setph-c-dest                  ok  'setp.eq.and.f16x2 %p|%p2, %br, %br, %p;'
+probe setph-c-var-offset            err 'setp.eq.and.f16 %p, %fh, %fh, g+4;'
+probe setph-c-u32                   err 'setp.eq.and.f16 %p, %fh, %fh, %r;'
 
 ## call: forms
 
