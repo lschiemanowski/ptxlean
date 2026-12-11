@@ -5472,6 +5472,76 @@ probe sub-plain                            ok  'sub.u32 %r, %r, %r2;'
 probe sub-plain-s64                        ok  'sub.s64 %d, %d, %d;'
 
 
+## mad.cc (9.7.2.5); examples in Tests/Instructions/MadCc.lean
+
+probe madcc-lo-u32                         ok  'mad.lo.cc.u32 %r, %r, %r2, %r;'
+probe madcc-hi-u32                         ok  'mad.hi.cc.u32 %r, %r, %r2, %r;'
+probe madcc-lo-s32                         ok  'mad.lo.cc.s32 %s, %s, %s, %s;'
+probe madcc-hi-s32                         ok  'mad.hi.cc.s32 %s, %s, %s, %s;'
+probe madcc-lo-u64                         ok  'mad.lo.cc.u64 %d, %d, %d, %d;'
+probe madcc-hi-u64                         ok  'mad.hi.cc.u64 %d, %d, %d, %d;'
+probe madcc-lo-s64                         ok  'mad.lo.cc.s64 %bd, %bd, %bd, %bd;'
+probe madcc-hi-s64                         ok  'mad.hi.cc.s64 %d, %d, %d, %d;'
+# the block writes the mode in braces, `mad{.hi,.lo}.cc.type`; ptxas refuses a `mad.cc`
+# without one ("Unexpected instruction types specified for 'mad'"), and the semantics gives
+# a result only for `.hi` and for `.lo`
+probe madcc-no-mode                        err 'mad.cc.u32 %r, %r, %r2, %r;'
+probe madcc-no-mode-s64                    err 'mad.cc.s64 %d, %d, %d, %d;'
+probe madcc-wide                           err 'mad.wide.cc.u32 %d, %r, %r2, %d;'
+probe madcc-u16                            err 'mad.lo.cc.u16 %h, %h, %h, %h;'
+probe madcc-b32                            err 'mad.lo.cc.b32 %br, %br, %br, %br;'
+probe madcc-f32                            err 'mad.lo.cc.f32 %f, %f, %f, %f;'
+probe madcc-sat                            err 'mad.hi.sat.cc.s32 %s, %s, %s, %s;'
+probe madcc-sat-after-cc                   err 'mad.hi.cc.sat.s32 %s, %s, %s, %s;'
+probe madcc-before-mode                    err 'mad.cc.lo.u32 %r, %r, %r2, %r;'
+probe madcc-two-modes                      err 'mad.hi.lo.cc.u32 %r, %r, %r2, %r;'
+probe madcc-two-types                      err 'mad.lo.cc.u32.u32 %r, %r, %r2, %r;'
+probe madcc-ftz                            err 'mad.lo.ftz.cc.u32 %r, %r, %r2, %r;'
+probe madcc-rounding                       err 'mad.lo.cc.rn.u32 %r, %r, %r2, %r;'
+probe madcc-pred-modifier                  err 'mad.lo.cc.pred.u32 %r, %r, %r2, %r;'
+# STRICTER: the syntax of 9.7.2.5 is `mad{.hi,.lo}.cc.type`, with `.cc` once and before the type
+probe madcc-after-type                     ok  'mad.lo.u32.cc %r, %r, %r2, %r;'
+probe madcc-after-type-hi-s64              ok  'mad.hi.s64.cc %d, %d, %d, %d;'
+probe madcc-twice                          ok  'mad.lo.cc.cc.u32 %r, %r, %r2, %r;'
+# Operands: registers of an integer or bit-size type of the width of the type (5.2.1),
+# components of vector registers of such a type, and integer constants, in every place
+probe madcc-signed-bits                    ok  'mad.lo.cc.s32 %r, %s, %br, %r;'
+probe madcc-constants                      ok  'mad.lo.cc.u32 %r, -1, 0xffffffffff, WARP_SZ;'
+probe madcc-constant-c-s64                 ok  'mad.lo.cc.s64 %d, %d, %d, -1;'
+probe madcc-float-constant                 err 'mad.lo.cc.u32 %r, %r, %r2, 1.0;'
+probe madcc-single-constant                err 'mad.lo.cc.u32 %r, %r, %r2, 0f3F800000;'
+probe madcc-float-register                 err 'mad.lo.cc.u32 %r, %f, %r2, %r;'
+probe madcc-float-destination              err 'mad.lo.cc.u32 %f, %r, %r2, %r;'
+probe madcc-wide-c                         err 'mad.lo.cc.u32 %r, %r, %r2, %d;'
+probe madcc-narrow-b                       err 'mad.hi.cc.u64 %d, %d, %r, %d;'
+probe madcc-component                      ok  'mad.lo.cc.u32 %v.x, %v.y, %w.x, %vb.y;'
+probe madcc-component-64                   ok  'mad.hi.cc.u64 %vd.x, %d, %vd.y, %d;'
+probe madcc-bucket                         err 'mad.lo.cc.u32 _, %r, %r2, %r;'
+probe madcc-special-register               err 'mad.lo.cc.u32 %r, %r, %r2, %laneid;'
+probe madcc-predicate                      err 'mad.lo.cc.u32 %r, %r, %r2, %p;'
+probe madcc-not-predicate                  err 'mad.lo.cc.u32 %r, !%p, %r2, %r;'
+probe madcc-variable                       err 'mad.lo.cc.u32 %r, %r, %r2, g;'
+probe madcc-vector-register                err 'mad.lo.cc.u32 %r, %w, %r2, %r;'
+probe madcc-three-operands                 err 'mad.lo.cc.u32 %r, %r, %r2;'
+probe madcc-five-operands                  err 'mad.lo.cc.u32 %r, %r, %r2, %r, %r;'
+# STRICTER: 5.2.1 does not make `.f16x2` compatible with an integer type
+probe madcc-half-pair-register             ok  'mad.lo.cc.u32 %r, %hx, %r2, %r;'
+probe madcc-half-pair-destination          ok  'mad.hi.cc.u32 %hx, %r, %r2, %r;'
+# STRICTER: the spec has a function name in call and in mov only (6.4.4), and an address
+# as an operand of the memory instructions and of mov (6.4.1)
+probe madcc-variable-offset                ok  'mad.lo.cc.u32 %r, %r, %r2, g+4;'
+probe madcc-function                       ok  'mad.lo.cc.u32 %r, inc, %r2, %r;'
+probe madcc-kernel                         ok  'mad.hi.cc.u32 %r, %r, k, %r;'
+# Guards, and writes to a component of a vector register
+probe madcc-guard                          ok  '@%p mad.lo.cc.u32 %r, %r, %r2, %r;'
+probe madcc-guard-negated                  ok  '@!%p mad.hi.cc.s64 %d, %d, %d, %d;'
+probe madcc-guard-component-source         ok  '@%p mad.hi.cc.u32 %r, %v.x, %r2, %v.y;'
+# PART: a guarded write to a component of a vector register (`docs/deviations.md`)
+probe madcc-guard-component                ok  '@%p mad.lo.cc.u32 %v.y, %r, %r2, %r;'
+probe madcc-guard-not-ptx                  err '@%p mad.lo.cc.u32 %v.y, %f, %r2, %r;'
+# the second example of the section, `mad.lo.cc.u32 r,p,q,r;`
+probe madcc-example                        ok  'mad.lo.cc.u32 %r, %r2, %br, %r;'
+
 ## bar and barrier (9.7.15.1); examples in Tests/Instructions/Bar.lean
 
 probe bar-sync                             ok  'bar.sync 0;'
@@ -9233,13 +9303,13 @@ probe madint-float-and-integer               err 'mad.f32.u32 %r, %r, %r2, %r;'
 probe madint-float                           ok  'mad.rn.f32 %f, %f, %f, %f;'
 # floating-point `mad` (9.7.3.7)
 probe madint-float-sat                       ok  'mad.rn.sat.f32 %f, %f, %f, %f;'
-# PART: `mad.cc` (9.7.2.5), an instruction no file defines yet
+# `mad.cc` (9.7.2.5, `Tests/Instructions/MadCc.lean`)
 probe madint-cc                              ok  'mad.lo.cc.u32 %r, %r, %r2, %r;'
-# PART: `mad.cc` (9.7.2.5)
+# `mad.cc` (9.7.2.5)
 probe madint-hi-cc                           ok  'mad.hi.cc.s64 %d, %d, %d, %d;'
-# PART: a `mad` with `.cc` is left to `mad.cc` (9.7.2.5), which no file defines yet; ptxas refuses this one ("Modifier '.cc' cannot be combined with modifier '.sat'"), which is for that unit to say
+# a `mad` with `.cc` is `mad.cc` (9.7.2.5), which has no `.sat`; ptxas refuses it ("Modifier '.cc' cannot be combined with modifier '.sat'")
 probe madint-cc-sat                          err 'mad.hi.sat.cc.s32 %s, %s, %s, %s;'
-# PART: left to `mad.cc` (9.7.2.5); ptxas refuses it ("Modifier '.cc' applies only to mad.lo integer types")
+# `mad.cc` (9.7.2.5), which has no `.u16`; ptxas refuses it ("Modifier '.cc' applies only to mad.lo integer types")
 probe madint-cc-u16                          err 'mad.lo.cc.u16 %h, %h, %h, %h;'
 probe madint-bits-registers                  ok  'mad.lo.u32 %br, %br, %r, %br;'
 probe madint-signed-unsigned                 ok  'mad.hi.s32 %r, %r, %s, %br;'

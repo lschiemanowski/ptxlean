@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov` (also of the address of a variable), integer, floating-point, half-precision and
-mixed-precision `add`, `add.cc` (with `addc`, which reads its carry), `addc` (with `add.cc`, which sets the carry it reads), `sub.cc` (with `subc`, which reads its borrow), integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `prmt`, `ld`, `st`, `cvta`, `isspacep`, `setp` (also half-precision), `selp`, `slct`, `nanosleep`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
+mixed-precision `add`, `add.cc` and `mad.cc` (each with `addc`, which reads its carry), `addc` (with `add.cc`, which sets the carry it reads), `sub.cc` (with `subc`, which reads its borrow), integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `prmt`, `ld`, `st`, `cvta`, `isspacep`, `setp` (also half-precision), `selp`, `slct`, `nanosleep`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
 `abs`, floating-point `neg`, floating-point `min` and `max`,
 and floating-point and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
@@ -692,6 +692,38 @@ def genSubCc (pool : Pool) : Gen (List Stmt) := do
     else pure []
   return [ins "sub" ["cc", typeName t] [dst.atom, a, b] guard] ++ between ++
     [ins "subc" ["u32"] [bo.atom, .imm (.int 0), .imm (.int 0)] guard]
+
+/-- `mad.cc` (9.7.2.5): `.hi` and `.lo` with the four types. The destination and the
+sources are registers of any integer or bit-size type of the width of the type, components
+of the vector register among them (with the 32-bit types), and one time in three a source is
+a constant: an edge of a type or any integer, negated at times, of which the instruction
+reads the low bits. One time in six `b` is `a`, and one time in six `c` is the destination,
+as in the example of the section (`mad.lo.cc.u32 r,p,q,r;`). The carry the instruction
+writes is not compared at the end, so it is put into a register of 32 bits at once, by
+`addc.u32 r, 0, 0` (9.7.2.2) under the same guard, one time in three with an integer `add`,
+`sub`, `mul` or `mad` between, as for `add.cc` (`genAddCc`). -/
+def genMadCc (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick Instructions.Madc.types
+  let mode ← pick ["hi", "lo"]
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let operand : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> genInt
+  let dst ← pick fits
+  let a ← operand
+  let b ← if ← chance 1 6 then pure a else operand
+  let c ← if ← chance 1 6 then pure dst.atom else operand
+  let guard ← genGuard pool dst
+  let holders := pool.places.filter fun p => u32.accepts p.type && !isComponent p
+  let cy ← pick holders
+  let between : List Stmt ← if ← chance 1 3 then
+      (match ← rand 4 with
+       | 0 => do return [← genAdd pool]
+       | 1 => do return [← genSub pool]
+       | 2 => do return [← genMulInt pool]
+       | _ => do return [← genMadInt pool])
+    else pure []
+  return [ins "mad" [mode, "cc", typeName t] [dst.atom, a, b, c] guard] ++ between ++
+    [ins "addc" ["u32"] [cy.atom, .imm (.int 0), .imm (.int 0)] guard]
 
 /-- The low bits of a constant an instruction of type `t` reads, as the core reads it. -/
 def constBits (t : DataType) (e : ConstExpr) : Option Nat :=
@@ -3394,6 +3426,7 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("addCc", 2, genAddCc),
     ("addc", 2, genAddc),
     ("subCc", 2, genSubCc),
+    ("madCc", 2, genMadCc),
     ("setpHalf", 2, one genSetpHalf),
     ("subMixed", 1, genSubMixed),
     ("setHalf", 2, one genSetHalf),
