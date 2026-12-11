@@ -313,24 +313,24 @@ example : verdict (ins "add" ["cc", "s32", "u32"] [r "%r", r "%r", r "%r"])
 as well. It is from PTX 9.4, which the `ptxas` of CUDA 13.2 does not know: it rejects
 every one of these, and what is said here follows the spec alone. -/
 
--- adda-example: PART: the example of the spec; in the spec from PTX 9.4; the ptxas of CUDA 13.2 does not know it
+-- adda-example: NEWER: the example of the spec; in the spec from PTX 9.4 (9.7.6.1); the ptxas of CUDA 13.2 does not know it
 example : verdict (ins "add" ["rn", "e5m2x4", "e4m3x4", "satfinite"] [r "%br", r "%br", r "%br"])
-    = .undefined := by decide +kernel
--- adda-plain: PART
+    = .accepted := by decide +kernel
+-- adda-plain: NEWER
 example : verdict (ins "add" ["rn", "e5m2x4", "e4m3x4"] [r "%br", r "%br", r "%br"])
-    = .undefined := by decide +kernel
--- adda-unrounded: PART
+    = .accepted := by decide +kernel
+-- adda-unrounded: NEWER
 example : verdict (ins "add" ["e4m3x4", "e4m3x4"] [r "%br", r "%br", r "%br"])
-    = .undefined := by decide +kernel
--- adda-e2m1x4: PART: four numbers of 4 bits in a `.b16` register
+    = .accepted := by decide +kernel
+-- adda-e2m1x4: NEWER: four numbers of 4 bits in a `.b16` register
 example : verdict (ins "add" ["rn", "e4m3x4", "e2m1x4"] [r "%br", r "%bh", r "%br"])
-    = .undefined := by decide +kernel
--- adda-e2m1p4x4: PART
+    = .accepted := by decide +kernel
+-- adda-e2m1p4x4: NEWER
 example : verdict (ins "add" ["rn", "e4m3x4", "e2m1p4x4"] [r "%br", r "%br", r "%br"])
-    = .undefined := by decide +kernel
--- adda-component: PART
+    = .accepted := by decide +kernel
+-- adda-component: NEWER
 example : verdict (ins "add" ["rn", "e5m2x4", "ue8m0x4"] [sel "%vb" 0, sel "%vb" 1, r "%br"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- adda-e2m1x4-wide
 example : verdict (ins "add" ["rn", "e4m3x4", "e2m1x4"] [r "%br", r "%br", r "%br"])
     = .invalid := by decide +kernel

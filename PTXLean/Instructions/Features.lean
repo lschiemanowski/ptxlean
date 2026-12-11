@@ -181,6 +181,8 @@ def named : List (Feature × Availability) :=
    (AddMixed.feature .f16, Mixed.scalarSince),
    (AddMixed.feature .bf16, Mixed.scalarSince),
    (AddMixed.packedFeature, Mixed.packedSince),
+   -- `add` on the alternate formats (9.7.6.1): `Alt.since`
+   (AddAlt.feature, Alt.since),
    -- memory
    (weakFeature, [since 6 0 (.atLeast 70)]),
    (genericFeature, [since 2 0 (.atLeast 20)]),

@@ -1,0 +1,16 @@
+# `add` on the alternate formats (9.7.6.1), the first unit of the group "Alternate
+# floating-point formats" (9.7.6: `add`, `sub`, `mul`, `fma`). It writes what the group
+# shares into a file of its own (PTXLean/Instructions/Alt.lean): the types of a form, the
+# extraction of the four elements, the rounding to the destination format with and without
+# .satfinite, the order of the modifiers, the mark of a fused product, the refusal of a
+# guarded component, the rows of the feature table. The formats themselves are the core's.
+# The section is of PTX 9.4 and sm_100a/sm_103a; the ptxas at hand (CUDA 13.2) takes
+# .version 9.2 at most and rejects every form under it, and the RTX 5090 (sm_120) is not a
+# target of the section, so the unit is from the spec only.
+definition = PTXLean/Instructions/AddAlt.lean
+shares     = PTXLean/Instructions/Alt.lean
+tests      = Tests/Instructions/AddAlt.lean
+# Mixed-precision add (9.7.5.1) has the examples of the probes adda-*, which said "not
+# defined" for the forms of this section: those that are forms of it are accepted now.
+corrects   = Tests/Instructions/AddMixed.lean
+device     = none: add on the alternate formats is from PTX 9.4 and for sm_100a and sm_103a; the ptxas of CUDA 13.2 takes .version 9.2 at most ("Unsupported .version 9.4; current version is '9.2'") and under 9.2 rejects every form ("Unexpected instruction types specified for 'add'"), and the RTX 5090 is sm_120, so no program with it can be assembled or run here
