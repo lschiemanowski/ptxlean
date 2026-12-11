@@ -11,6 +11,9 @@ tests      = Tests/Instructions/AddMixed.lean Tests/Instructions/AddMixedResults
 tests      = Tests/Instructions/AddMixedGpu.lean Tests/Instructions/AddMixedVectors.lean
 probes     = scripts/probes/add-mixed.py scripts/probes/add-mixed-fusion.py
 vectors    = scripts/probes/add-mixed-results.py scripts/probes/add-mixed-vectors.py
+# Integer `add` (9.7.1.1, a pilot) has the example of the probe `add-mixed-precision`, which
+# said "not defined": `add.f32.f16` without a rounding modifier is accepted now.
+corrects   = Tests/Instructions/Add.lean
 # The instruction, and then each kind of form the header of AddMixed.lean says the random
 # programs have: each of the 20 forms on .f32; a guard with each 16-bit type; a constant as
 # c; a component of a vector register as destination and as c. The forms on packed types

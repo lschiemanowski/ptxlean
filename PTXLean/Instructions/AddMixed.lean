@@ -137,6 +137,15 @@ def claims (i : LInstr) : Bool := (Mixed.typeMods i).length == 2
 /-- An `add` is one of `Packed`: it names more than two types. -/
 def claimsPacked (i : LInstr) : Bool := (Mixed.typeMods i).length > 2
 
+/-- The names of the types of this section, and of the alternate formats (9.7.6.1), which
+it recognizes. -/
+def typeNames : List String := ["f32", "f16", "bf16", "f32x2", "f16x2", "bf16x2"] ++ altTypes
+
+/-- The instruction names none of them: it is claimed here for the number of its types
+only (`add.cc.pred.u32`), and what is wrong with it is that it has more than one type and
+none of this section. -/
+def namesNone (i : LInstr) : Bool := !((Mixed.typeMods i).any typeNames.contains)
+
 /-- The operands of the form can be read and written with its types. -/
 def Form.typed (f : Form) : Bool :=
   narrow.contains f.n && (f.rounded || f.rnd == .rn) && Sem.canWrite .f32 f.dst &&
@@ -150,6 +159,7 @@ second, third or fourth (`docs/deviations.md`, D1), and `add.sat.f32.f16` to a c
 without a guard does not clamp (D2): those forms are not defined. -/
 def parse (i : LInstr) : Except DecodeError Form :=
   let has (m : String) : Bool := i.mods.contains m
+  if namesNone i then invalid "add: two types, and none of them a type of mixed precision" else
   (Mixed.modifiers "add" true i).bind fun rnds =>
     match Mixed.typeMods i, i.operands.mapM atom? with
     | [wide, name], some [dst, a, c] =>
@@ -396,6 +406,7 @@ and that form is not defined. As for the other types, a component of a vector re
 destination is defined without a guard only (`docs/deviations.md`, D1). -/
 def parsePacked (i : LInstr) : Except DecodeError Packed :=
   let has (m : String) : Bool := i.mods.contains m
+  if namesNone i then invalid "add: more than two types, and none of them a type of mixed precision" else
   (Mixed.modifiers "add" false i).bind fun rnds =>
     match Mixed.typeMods i, i.operands.mapM atom? with
     | [d, x, y], some [dst, a, c] =>

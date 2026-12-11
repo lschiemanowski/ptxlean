@@ -168,9 +168,9 @@ example : verdict (ins "add" ["rn", "u32"] [r "%r", r "%r", r "%r2"])
 -- add-ftz-integer
 example : verdict (ins "add" ["ftz", "u32"] [r "%r", r "%r", r "%r2"])
     = .invalid := by decide +kernel
--- add-mixed-precision: PART (9.7.5.1): without a rounding modifier
+-- add-mixed-precision: without a rounding modifier (9.7.5.1, `Tests/Instructions/AddMixed.lean`)
 example : verdict (ins "add" ["f32", "f16"] [r "%f", r "%fh", r "%f"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- add-mixed-precision-rounded
 example : verdict (ins "add" ["rn", "f32", "f16"] [r "%f", r "%fh", r "%f"])
     = .accepted := by decide +kernel

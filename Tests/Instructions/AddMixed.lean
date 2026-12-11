@@ -279,6 +279,23 @@ example : verdict (ins "add" ["f32x2", "f16x2", "f32x2", "rn"] [r "%bd", r "%br"
 example : verdict (ins "add" ["rn", "f32x2", "f16x2", "f32x2", "f32x2"] [r "%bd", r "%br", r "%bd"])
     = .invalid := by decide +kernel
 
+-- An `add` with two types of which none is one of this section, such as `.cc` with `.pred`
+--   and `.u32` (found in the review of `add.cc`): invalid, and the reason says so, not that
+--   `.cc` does not go with a floating-point type. The same with three such types.
+open PTX.Instructions in
+example : ((match AddMixed.parse { opcode := "add", mods := ["cc", "pred", "u32"] } with
+      | .error (.invalid why) => why
+      | _ => ""),
+    (match AddMixed.parsePacked { opcode := "add", mods := ["u32", "s32", "b32"] } with
+      | .error (.invalid why) => why
+      | _ => ""))
+    = ("add: two types, and none of them a type of mixed precision",
+       "add: more than two types, and none of them a type of mixed precision") := by
+  decide +kernel
+-- addm-cc-pred-u32
+example : verdict (ins "add" ["cc", "pred", "u32"] [r "%r", r "%r", r "%r"])
+    = .invalid := by decide +kernel
+
 /-! ### The alternate formats
 
 `add` on the alternate formats (9.7.6.1) is an instruction of its own that names two types

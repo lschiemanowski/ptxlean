@@ -268,7 +268,7 @@ probe ret-uni                 ok  'ret.uni;'
 
 probe add-rounded-integer                err 'add.rn.u32 %r, %r, %r2;'
 probe add-ftz-integer                    err 'add.ftz.u32 %r, %r, %r2;'
-# PART (9.7.5.1): without a rounding modifier
+# without a rounding modifier (9.7.5.1)
 probe add-mixed-precision                ok  'add.f32.f16 %f, %fh, %f;'
 probe add-mixed-precision-rounded        ok  'add.rn.f32.f16 %f, %fh, %f;'
 probe add-two-types                      err 'add.f32.f32 %f, %f, %f;'
@@ -559,6 +559,7 @@ probe addm-pred-modifier               ok  'add.rn.pred.f32.f16 %f, %fh, %f;'
 probe addm-function                    ok  'add.rn.f32.f16 %f, %fh, inc;'
 # STRICTER
 probe addm-kernel                      ok  'add.rn.f32.f16 %f, %fh, k;'
+probe addm-cc-pred-u32                 err 'add.cc.pred.u32 %r, %r, %r;'
 probe addm-two-operands                err 'add.rn.f32.f16 %f, %fh;'
 probe addm-three-types                 err 'add.rn.f32.f16.f32 %f, %fh, %f;'
 probe addm-packed-narrow               err 'add.rn.f32.f16x2 %f, %br, %f;'
