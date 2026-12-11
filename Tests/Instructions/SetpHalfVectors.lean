@@ -51,7 +51,8 @@ def Src.pred : Src → Option Bool
 def code (b : Bool) : Nat := if b then 1 else 0
 
 /-- The model has the results of each row of `setp.cmp{.op}{.ftz}.t`, `(a, b, c, p, q)`. -/
-def holds (cmp : PTX.Instructions.Setp.Cmp) (op : Option PTX.Instructions.Setp.BoolOp) (ftz : Bool) (t : DataType)
+def holds (cmp : PTX.Instructions.Setp.Cmp) (op : Option PTX.Instructions.Setp.BoolOp)
+    (ftz : Bool) (t : DataType)
     (rows : List (Nat × Nat × Src × Nat × Nat)) : Bool :=
   rows.all fun (a, b, z, p, q) =>
     match z.pred with
