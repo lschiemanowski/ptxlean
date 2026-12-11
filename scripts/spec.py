@@ -15,7 +15,8 @@ A section is named by its number, `9.7.1.1`.
     .type2 = { .u32, .u16x2, .u8x4, .s32, .s16x2, .s8x4 };
 
 `forms` expands them: an option in braces is there or not, and a word that a line of the
-block defines stands for each of its members. A form is the opcode, the modifiers in
+block defines stands for each of its members, also where it stands for the opcode
+(`vop = { vadd, vsub, ... }`). A form is the opcode, the modifiers in
 order, and for each operand whether it is a value, a pair (`d|p`), an address in brackets
 or a list in braces, and whether it can be left out. This is what the unit of the section has to
 define or refuse by name (`docs/protocol.md`), and what `scripts/sweep.py` compares with
@@ -170,6 +171,10 @@ def split_block(block):
             for name in re.findall(r"(?:\.|::)?[A-Za-z_][\w:]*", m.group(1)):
                 key = name if name.startswith((".", "::")) else "." + name
                 defs[key] = members(inner)
+                # A name written without a dot can stand for the opcode:
+                # `vop = { vadd, vsub, vabsdiff, vmin, vmax };` (9.7.20.1.1).
+                if not name.startswith((".", "::")):
+                    defs["=" + name] = members(inner)
     groups.append((forms, defs))
     return [g for g in groups if g[0] or g[1]]
 
@@ -386,8 +391,11 @@ def forms(number, limit=20000):
                 continue
             opcode, segs = parsed
             ops = parse_operands(m.group(2).split(";")[0])
+            # An opcode the block defines stands for each of its members.
+            opcodes = scope.get("=" + opcode, [opcode])
             for mods in expand(segs, scope, limit):
-                out.append({"opcode": opcode, "mods": mods, "operands": ops, "line": line})
+                for o in opcodes:
+                    out.append({"opcode": o, "mods": mods, "operands": ops, "line": line})
     # The same form can come from two lines.
     seen, uniq = set(), []
     for f in out:
