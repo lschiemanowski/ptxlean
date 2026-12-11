@@ -1874,6 +1874,49 @@ with the device before the form is defined.
   also where the guard holds and the device agrees with the section: whether the guard holds
   is not known when the instruction is decoded (as with `testp`, D22). The random programs
   give these forms no guard.
+- **Half-precision `set` (9.7.8.1)**, added 2026-12-11 (RTX 5090, CUDA 13.2, `ptxas -O0` and
+  `-O3`). The same under a guard that does not hold, with and without a Boolean operator:
+  * the destination types `.u32` and `.s32` with the source type `.f16` or `.bf16` get the
+    sign extension of the low 16 bits, as above for a 16-bit source type;
+  * the destination types `.f16` and `.bf16`, with every source type, get the integer in the
+    32-bit machine register converted to the format. The disassembly (`-O0`,
+    `@%p set.lt.f16.f32 h, f, f`): `FSETP.LT.AND P1, ...`; `SEL R0, RZ, 0xffffffff, !P1`;
+    `SEL R0, R0, R4, P0` (R4 the old value, where the guard does not hold); then `IABS R0, R0`
+    and `I2F.F16 R0, R0` without the guard. The 16-bit register lives in a 32-bit one whose
+    upper half the program does not set, so the value depends on bits outside the register
+    and is no function of what it held (`0x0000` became `0x7c00` and `0x4ce0` in one kernel,
+    stayed 0 in another).
+
+  | destination type, source type | `v` before (16 bits) | after |
+  |---|---|---|
+  | `.u32` or `.s32`, `.f16`/`.bf16` | `0x5a5a5a5a` | `0x00005a5a` |
+  | | `0x00008000` | `0xffff8000` |
+  | | `0x80000000`, `0x3f800000` | `0` |
+  | `.f16`, a 16-bit source type | `0x5a5a` | `0x75a6`, 23130.0 |
+  | | `0x8000` | `0xf800`, -32768.0 |
+  | | `0xffff` | `0x3c00`, 1.0 (the absolute value of -1) |
+  | `.f16`, `.f32` or `.u32` source | `0x5a5a` | `0x75a6` |
+  | | `0x8000` | `0x7800`, 32768.0 |
+  | | `0xffff` | `0x7c00`, infinity (65535 rounded) |
+  | | `0x0000` | `0x7c00` or `0`, by the upper half of the machine register |
+  | `.bf16`, a 16-bit source type | `0x5a5a` | `0x46b5` |
+  | | `0x8000` | `0xc700`, -32768.0 |
+  | `.bf16`, `.f32` or `.u32` source | `0x8000` | `0x4700`, 32768.0 |
+  | | `0x0000` | `0x4ce0` or `0`, by the upper half of the machine register |
+
+  What stays right: the destination types `.u16`, `.s16`, `.f16x2` and `.bf16x2`, and `.u32`
+  and `.s32` with `.f16x2` or `.bf16x2`, keep the destination where the guard does not hold
+  (280 words), and every case under a guard that holds is as the section says (1,092 words).
+  The grid: `scripts/probes/set-half.py`, each of the fifteen source types with every
+  destination type it has, a comparison that holds, the four guards, with and without
+  `.xor`, over seven values before (`0x5a5a5a5a`, `0x00008000`, `0x80000000`, `0x3f800000`,
+  `0x0000ffff`, `0xffffffff`, `0x00007bff`, cut to the width of the destination): 840 cases,
+  420 under a guard that does not hold, with 1,092 words, of which 812 are of the forms that
+  change. The integer destinations are checked against the rule (`kept`); of the `.f16` and
+  `.bf16` ones the probe asks that some change (292 cases with `-O0`, 260 with `-O3`). The
+  decoder of half-precision `set` answers `unsupported` for those forms under a guard
+  (`SetHalf.guardAgrees`), with the reason naming D27; the forms that keep the destination
+  stay defined, and the random programs give them guards.
 
 ### D28. `bfi.b32` with a constant start and a constant length of 32 or more, with the optimizer
 
@@ -2200,65 +2243,48 @@ with the device before the form is defined.
   for every operand: `scripts/probes/ex2-half-width.lean`). The other 177 are defined, with
   the section's bound; the device's result is then within it.
 
-### DEVNUM. Half-precision `set` under a guard, with a 16-bit floating-point destination type or source type
-
-- **Spec.** "Threads with a False guard predicate do nothing" (9.7.14.2): the destination
-  of `set` (9.7.8.1) keeps its value.
-- **Observed** (2026-12-11, RTX 5090, CUDA 13.2, `ptxas -O0` and `-O3` alike). Under a guard
-  that does not hold (`@p` with `p` false, `@!p` with `p` true), with and without a Boolean
-  operator, half-precision `set` changes its destination in these forms, as `set` of 9.7.7.1
-  does (D27):
-  * the destination types `.u32` and `.s32` with the source type `.f16` or `.bf16`: the
-    destination gets the sign extension of its low 16 bits (`0x5a5a5a5a` becomes
-    `0x00005a5a`, `0x00008000` becomes `0xffff8000`, `0x3f800000` becomes 0), as D27 has it
-    for a 16-bit source type;
-  * the destination types `.f16` and `.bf16`, with every source type: the destination gets a
-    floating-point number made from the integer the machine register holds, and the upper
-    half of that register is not set by the program: `0x5a5a` became `0x75a6` (23130 in
-    `.f16`) and `0x46b5` (in `.bf16`), `0x8000` became `0x7800` (32768) or, with a 16-bit
-    source type, `0xf800` (-32768), but `0x0000` became `0x7c00` (infinity) or `0x4eb2`,
-    from bits outside the 16-bit register. So the value is not a function of what the
-    register held.
-  The destination types `.u16`, `.s16`, `.f16x2` and `.bf16x2`, and `.u32` and `.s32` with
-  `.f16x2` or `.bf16x2`, keep the destination. Every guarded case with a guard that holds is
-  as the section says.
-- **Found** by `scripts/probes/set-half.py`, which runs every destination type with every
-  source type under four guards (two that hold, two that do not), with and without `.xor`,
-  over seven values before (`0x5a5a5a5a`, `0x00008000`, `0x80000000`, `0x3f800000`,
-  `0x0000ffff`, `0xffffffff`, `0x00007bff`, cut to the width of the destination), each with every destination type of the source type: 840
-  cases, 420 under a guard that does not hold.
-- **Reproduce.** `scripts/probes/set-half.py` and `set-half.py -O3`: the integer destinations
-  are checked against the rule (`kept`), and of the `.f16` and `.bf16` ones the probe asks
-  that some change (292 cases with `-O0`, 260 with `-O3`).
-- **Core.** Not defined: the decoder of half-precision `set` answers `unsupported` for a
-  guard with the destination type `.f16` or `.bf16`, or `.u32` or `.s32` with a 16-bit source
-  type (`SetHalf.guardAgrees`), also where the guard holds: whether it holds is not known
-  when the instruction is decoded (as with D27). The random programs do not generate these
-  forms.
-
-### DEVNUM2. `set.bf16.f32` with a double-precision constant as a source
+### D40. `set.bf16.f32` with a double-precision constant as a source
 
 - **Spec.** "Each 64-bit floating-point constant is converted to the appropriate
   floating-point size based on the data or instruction type at its use" (4.5.2): with the
-  source type `.f32`, to the single it stands for, as `set` of 9.7.7.1 does and half-precision
-  `set` with the destination `.f16`.
-- **Observed** (2026-12-11, RTX 5090, CUDA 13.2, `ptxas -O0` and `-O3` alike). With the
-  destination type `.bf16` and the source type `.f32`, a `0d` constant or a decimal one as
-  `a` or `b` is read as its low 32 bits taken as a single: `set.eq.bf16.f32 d,
-  0d3ff8000000000000, r` with `r` 1.5 writes 0 (the low bits are 0, so 0.0 is compared), and so
-  does `1.5` in place of the constant, and `0f3fc00000` in place of `r`;
-  `set.lt.bf16.f32 d, 0de512cfe5163ca2f4, r` (a double far below the singles, so minus
-  infinity) with `r` -1.0 writes 0, as `0x163ca2f4`, a small positive single, is compared.
-  The same instructions with the destination `.f16` give what the section says, as do `0f`
-  constants and `.bf16` with `.f64` sources.
+  source type `.f32`, to the single it stands for. A decimal constant is such a 64-bit value
+  too ("literals are always represented in 64-bit double-precision format").
+- **Observed** (2026-12-11, RTX 5090, CUDA 13.2, `ptxas -O0` and `-O3` alike). Half-precision
+  `set` with the destination type `.bf16` and the source type `.f32` reads a `0d` or a
+  decimal constant as its low 32 bits taken as a single:
+
+  | instruction | register | the section | the device |
+  |---|---|---|---|
+  | `set.eq.bf16.f32 d, 0d3ff8000000000000, r` | `r` = 1.5 | `0x3f80` | `0` (1.5 has low bits 0: 0.0 is compared) |
+  | `set.eq.bf16.f32 d, r, 1.5` | `r` = 1.5 | `0x3f80` | `0` |
+  | `set.lt.bf16.f32 d, 0de512cfe5163ca2f4, r` | `r` = -1.0 | `0x3f80` (minus infinity < -1) | `0` (`0x163ca2f4`, a small positive single) |
+  | `set.eq.bf16.f32 d, 0d3ff8000000000000, 0f3fc00000` | | `0x3f80` | `0` |
+  | `set.eq.bf16.f32 d, 1.5, 2.5` | | `0` | `0x3f80` (both read as 0.0) |
+  | `set.eq.and.bf16.f32 d, 0d3ff8000000000000, r, p` | `r` = 1.5, `p` true | `0x3f80` | `0` |
+
+  The cause is seen in the disassembly (`-O0`, the first line of the table):
+  `FSETP.EQ.AND P0, PT, R0, 0, PT`, the constant 0, then `SEL` and `I2F.BF16`. The limits,
+  each with cases on both sides in `scripts/probes/set-half.py` (the cases run the
+  destination `.f16` beside `.bf16` with the same sources): the destination `.bf16`, and not
+  `.f16`; the source type `.f32`, and not `.f64` (`set.eq.bf16.f64 d, 0d3ff8000000000000, r`
+  is right); a `0d` or decimal constant, and not a `0f` one; the constant as `a` and as `b`;
+  beside a register and beside another constant (a `0f` one or a decimal one); with and
+  without a Boolean operator (`.and`, `.xor`); at `-O0` and at `-O3`. The half-precision
+  source types take no constant (`ptxas` refuses one), and the integer and bit-size ones no
+  floating-point constant. `set` of 9.7.7.1 with `.u32`, `.s32` or `.f32` and `.f32` sources
+  reads such a constant as the section says (by hand on 2026-12-11: `set.eq.u32.f32`,
+  `set.eq.s32.f32`, `set.eq.f32.f32` and `set.eq.and.u32.f32` with `0d3ff8000000000000` or
+  `1.5` beside a register holding 1.5, and beside `0f3fc00000`, at `-O0` and `-O3`; and
+  `scripts/probes/set.py` runs `0d` and decimal constants with `.f32`).
 - **Found** by the random programs of the unit of half-precision `set` (`instrfuzz 200 932`,
   focus `setHalf`, program 942: `set.leu.bf16.f32 %b16a, 0de512cfe5163ca2f4, %b32a;` wrote 0
   where the model wrote `0x3f80`).
-- **Reproduce.** `scripts/probes/set-half.py`: six cases with `0d` and decimal constants as
-  `a` and as `b`, beside a register and beside a `0f` constant, recorded in `DEVIATES`.
+- **Reproduce.** `scripts/probes/set-half.py` and `set-half.py -O3`: thirteen cases recorded
+  in `DEVIATES`, the `.f16` word of each as the section says.
 - **Core.** Not defined: the decoder of half-precision `set` answers `unsupported` for
-  `.bf16` with `.f32` and a double-precision constant as a source (`SetHalf.constantsAgree`).
-  The random programs generate no such constant.
+  `.bf16` with `.f32` and a double-precision constant as a source, with the reason naming
+  D40 (`SetHalf.constantsAgree`). It is a condition on the form. The random programs give
+  that form no such constant.
 
 ## 2. The assembler does not do what the spec says
 

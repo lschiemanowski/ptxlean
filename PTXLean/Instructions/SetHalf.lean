@@ -47,9 +47,9 @@ type: read as written, `set.lt.u32.bf16x2` would write 1.0 in a half where `lt` 
 | any of these with `.and`, `.or`, `.xor` and a third source `c` or `!c`, or a constant (not with a `.bf16` type) | defined: `BoolOp(t[i], c)` decides each element | the device: the probe with each operator, comparisons that hold and that do not, `c` true and false, complemented, twelve constants; random programs |
 | the destination a register of a type compatible with the destination type (5.2.1: `.f16` or `.b16` for `.f16`; `.b16` for `.bf16`; `.u16`, `.s16`, `.b16` for `.u16` and `.s16`; `.u32`, `.s32`, `.b32` for `.u32` and `.s32`; `.f16x2` or `.b32` for `.f16x2`; `.b32` for `.bf16x2`), or a component of a vector register of one; the sources registers compatible with the source type, components, and for a source type that is not half precision constants of it, as for `set` (9.7.7.1) | defined | the probe: each of these destination register types, components `.x` and `.y` of a `.v2` register as destination (the other component read after the case), components and the register types of the sources, one register as both sources, the register of a source as destination, constants (`0f`, `0d`, decimal, integer) as sources, also two; random programs (registers of the fuzzer's pool, which has no `.f16` or `.f16x2` register, components of the `.v4 .b32` register, constants) |
 | a guard with the destination types `.u16`, `.s16`, `.f16x2`, `.bf16x2`, and `.u32` or `.s32` with a packed source type | defined (the core skips an instruction whose guard does not hold) | the probe: a guard that holds and one that does not, also negated, over seven values before, with and without `.xor`; random programs |
-| a guard with the destination type `.f16` or `.bf16`, or `.u32` or `.s32` with `.f16` or `.bf16` | **refused** (`unsupported`): where the guard does not hold, the device changes the destination, as with `set` of 9.7.7.1 (`docs/deviations.md`, DEVNUM) | the probe: the integer destinations get the sign extension of their low 16 bits; the `.f16` and `.bf16` ones a number made from bits outside the register (260 to 292 cases changed) |
+| a guard with the destination type `.f16` or `.bf16`, or `.u32` or `.s32` with `.f16` or `.bf16` | **refused** (`unsupported`): where the guard does not hold, the device changes the destination, as with `set` of 9.7.7.1 (`docs/deviations.md`, D27) | the probe: the integer destinations get the sign extension of their low 16 bits; the `.f16` and `.bf16` ones a number made from bits outside the register (260 to 292 cases changed) |
 | a component of a vector register as destination under a guard | **refused** (`unsupported`, D1) | `scripts/probes/instructions.sh` |
-| `.bf16` with `.f32` sources, a double-precision constant (`0d`, or a decimal number) as a source | **refused** (`unsupported`): the device compares the low 32 bits of the double and not the single it stands for (`docs/deviations.md`, DEVNUM2); the destination `.f16`, `.f64` sources and `0f` constants are as the section says (`constantsAgree`) | the probe: `0d` and decimal constants as `a` and as `b`, beside a register and beside a `0f` constant, with values that tell the readings apart; the deviating words recorded |
+| `.bf16` with `.f32` sources, a double-precision constant (`0d`, or a decimal number) as a source | **refused** (`unsupported`): the device compares the low 32 bits of the double and not the single it stands for (`docs/deviations.md`, D40); the destination `.f16`, `.f64` sources and `0f` constants are as the section says (`constantsAgree`) | the probe: `0d` and decimal constants as `a` and as `b`, beside a register and beside a `0f` constant, with values that tell the readings apart; the deviating words recorded |
 | a constant third source that is not zero and whose low 32 bits are zero (`0x100000000`) | **refused** (`unsupported`): the spec reads it as true (4.5.3), the device as false (D4) | the probe records sixty such cases |
 | a comparison other than `eq` and `ne` with a bit-size source type, or than `eq` to `ge` with an integer one; `.ftz` with another source type than `.f16`, `.f16x2` and `.f32`; a constant third source with a `.bf16` type; a constant as a source of a half-precision type | invalid: `ptxas` is narrower than the text here ("Mismatch between instruction type and comparison qualifier", "Illegal modifier '.ftz'", "Arguments mismatch"), and the model follows it. The `.CmpOp` of the section has the fourteen comparisons with every `.stype`, and `{.ftz}` stands with every `.stype` of `set.CmpOp.f16.stype` | `ptxas` (`scripts/probes/instructions.sh`) |
 | `lo`, `ls`, `hi`, `hs` with an unsigned source type; `set.CmpOp.bf16.bf16`; an `.f16x2` register as destination of `.u32` or `.s32`; the modifiers in another order than the syntax's; `.pred` as a modifier; a variable with an offset, a device function or the kernel as a source; a single-precision constant where `.f64` is expected | invalid (`STRICTER`): not in the syntax of the section, or not compatible (5.2.1) | `ptxas` takes each (`units/9.7.8.1.marks`, `scripts/probes/instructions.sh`) |
@@ -71,14 +71,14 @@ where the device reads it so (D4).
 
 **What the probe ran.** `scripts/probes/set-half.py`, on an RTX 5090 with the module assembled
 by `ptxas -O0`, compares the device with the section as read in Python, not with the model:
-38,082 cases, each running the instruction once for every destination type its source type
+38,090 cases, each running the instruction once for every destination type its source type
 has (or for the one of a case with another destination), each destination holding
 `0x5a5a5a5a` cut to its width before: the grid of the edges (nineteen for `.f16` and `.bf16`,
 in each element of the packed types; nine for `.f32` and `.f64`: both zeros, one, minus one,
 the smallest subnormal and the largest finite number, an infinity, a quiet and a signalling
 NaN; eight for an integer type) for every comparison, source type and `.ftz`; the Boolean
 operators; the guards; the operand shapes of the table; the eight examples of the section.
-Every case is as the section says but those of D4 (sixty), DEVNUM and DEVNUM2 (six); with the optimizer on
+Every case is as the section says but those of D4 (sixty), D27 and D40; with the optimizer on
 (`set-half.py -O3`) the same. `scripts/probes/set-half-vectors.py` writes what the device gives
 into `Tests/Instructions/SetHalfVectors.lean` for the cases in which the instruction is
 executed and whose form the model defines (36,979 rows), and `value` is checked against it
@@ -169,7 +169,7 @@ def Form.typed (f : Form) : Bool :=
 
 /-- A guard is defined: the destination is not `.f16` or `.bf16`, and not `.u32` or `.s32`
 with a 16-bit source type. Where the guard does not hold the device changes the
-destination in those forms, as with `set` of 9.7.7.1 (`docs/deviations.md`, DEVNUM). -/
+destination in those forms, as with `set` of 9.7.7.1 (`docs/deviations.md`, D27). -/
 def guardAgrees (dt st : DataType) : Bool :=
   !(dt == .f16 || dt == .bf16) && !((dt == .u32 || dt == .s32) && st.width == 16)
 
@@ -184,7 +184,7 @@ compares the low 32 bits of the double and not the single it stands for:
 `set.eq.bf16.f32 d, 0d3ff8000000000000, r` with `r` 1.5 writes 0, as does `1.5` in place of
 the `0d` constant, and so does `0f3fc00000` in place of `r`. With `.f16`, with `.f64` sources
 and with `0f` constants it is as the spec says (`scripts/probes/set-half.py`;
-`docs/deviations.md`, DEVNUM2). -/
+`docs/deviations.md`, D40). -/
 def constantsAgree (dt st : DataType) (a b : LAtom) : Bool :=
   !(dt == .bf16 && st == .f32 && (isDouble a || isDouble b))
 
@@ -205,9 +205,9 @@ def operands (guarded : Bool) (cmp : Cmp) (ftz : Bool) (dt st : DataType) (d a b
     unsupported "set: a guarded write to a component of a vector register"
   else if guarded && !guardAgrees dt st then
     unsupported "set: a guard with the destination type .f16 or .bf16, or .u32 or .s32 with \
-      a 16-bit source type"
+      a 16-bit source type (D27)"
   else if !constantsAgree dt st a b then
-    unsupported "set.bf16.f32: a double-precision constant as a source"
+    unsupported "set.bf16.f32: a double-precision constant as a source (D40)"
   else if !(comb.all fun (_, c) => Setp.thirdAgrees c) then
     unsupported "set: a constant third source of more than 32 bits"
   else .ok ⟨cmp, ftz, dt, st, d, a, b, comb⟩

@@ -9,7 +9,7 @@ a case with another destination). The examples of that file say that the model w
 words: `PTX.Instructions.SetHalf.value` of the form. The kernel of Lean checks them.
 
 Left out are the cases under a guard that does not hold, where the instruction is not executed
-(and where the device changes some destinations, `docs/deviations.md`, DEVNUM), and those with
+(and where the device changes some destinations, `docs/deviations.md`, D27), and those with
 a constant third source that the device reads otherwise than the spec (D4). A source given as a
 constant is written as the bits it stands for in the source type. A row does not say of which
 types the registers were, nor whether the destination or a source was a component: the words

@@ -287,13 +287,13 @@ example : verdict (ins "set" ["lt", "f16", "f32"] [r "%fh", r "%f", dec (3/2)])
 -- seth-src-int-u32
 example : verdict (ins "set" ["lt", "bf16", "u32"] [r "%bh", r "%r", n 5])
     = .accepted := by decide +kernel
--- seth-bf16-f32-double: DEVICE: the device compares the low 32 bits of a double-precision constant with .bf16 and .f32 (docs/deviations.md, DEVNUM2)
+-- seth-bf16-f32-double: DEVICE: the device compares the low 32 bits of a double-precision constant with .bf16 and .f32 (docs/deviations.md, D40)
 example : verdict (ins "set" ["eq", "bf16", "f32"] [r "%bh", .const (.f64Bits 0x3ff8000000000000), r "%f"])
     = .undefined := by decide +kernel
--- seth-bf16-f32-decimal: DEVICE: DEVNUM2
+-- seth-bf16-f32-decimal: DEVICE: D40
 example : verdict (ins "set" ["eq", "bf16", "f32"] [r "%bh", r "%f", dec (3/2)])
     = .undefined := by decide +kernel
--- seth-bf16-f32-two-consts: DEVICE: DEVNUM2
+-- seth-bf16-f32-two-consts: DEVICE: D40
 example : verdict (ins "set" ["eq", "bf16", "f32"] [r "%bh", .const (.f64Bits 0x3ff8000000000000), .const (.f32Bits 0x3fc00000)])
     = .undefined := by decide +kernel
 -- seth-bf16-f32-single
@@ -335,16 +335,16 @@ example : verdict (ins "set" ["lt", "u32", "f16x2"] [r "%r", r "%br", r "%br"] (
 -- seth-guarded-bf16x2
 example : verdict (ins "set" ["lt", "or", "bf16x2", "bf16x2"] [r "%br", r "%br", r "%br", r "%p2"] (gd "%p" true))
     = .accepted := by decide +kernel
--- seth-guarded-f16: DEVICE: under a guard that does not hold the device changes the destination (docs/deviations.md, DEVNUM)
+-- seth-guarded-f16: DEVICE: under a guard that does not hold the device changes the destination (docs/deviations.md, D27)
 example : verdict (ins "set" ["lt", "f16", "f32"] [r "%fh", r "%f", r "%f"] (gd "%p"))
     = .undefined := by decide +kernel
--- seth-guarded-bf16: DEVICE: DEVNUM
+-- seth-guarded-bf16: DEVICE: D27
 example : verdict (ins "set" ["lt", "bf16", "u32"] [r "%bh", r "%r", r "%r2"] (gd "%p" true))
     = .undefined := by decide +kernel
--- seth-guarded-u32-f16: DEVICE: DEVNUM
+-- seth-guarded-u32-f16: DEVICE: D27
 example : verdict (ins "set" ["lt", "u32", "f16"] [r "%r", r "%fh", r "%fh"] (gd "%p"))
     = .undefined := by decide +kernel
--- seth-guarded-s32-bf16: DEVICE: DEVNUM
+-- seth-guarded-s32-bf16: DEVICE: D27
 example : verdict (ins "set" ["lt", "s32", "bf16"] [r "%s", r "%bh", r "%bh"] (gd "%p"))
     = .undefined := by decide +kernel
 -- seth-guarded-comp: DEVICE: a guarded write to a component (D1)

@@ -1844,11 +1844,11 @@ probe seth-src-const-f16x2               err  'set.lt.u32.f16x2 %r, %br, 0x3c003
 probe seth-src-hexfloat-f32              ok  'set.lt.f16.f32 %fh, %f, 0f3F800000;'
 probe seth-src-decimal-f32               ok  'set.lt.f16.f32 %fh, %f, 1.5;'
 probe seth-src-int-u32                   ok  'set.lt.bf16.u32 %bh, %r, 5;'
-# DEVICE: the device compares the low 32 bits of a double-precision constant with .bf16 and .f32 (docs/deviations.md, DEVNUM2)
+# DEVICE: the device compares the low 32 bits of a double-precision constant with .bf16 and .f32 (docs/deviations.md, D40)
 probe seth-bf16-f32-double               ok  'set.eq.bf16.f32 %bh, 0d3FF8000000000000, %f;'
-# DEVICE: DEVNUM2
+# DEVICE: D40
 probe seth-bf16-f32-decimal              ok  'set.eq.bf16.f32 %bh, %f, 1.5;'
-# DEVICE: DEVNUM2
+# DEVICE: D40
 probe seth-bf16-f32-two-consts           ok  'set.eq.bf16.f32 %bh, 0d3FF8000000000000, 0f3FC00000;'
 probe seth-bf16-f32-single               ok  'set.eq.bf16.f32 %bh, 0f3FC00000, %f;'
 probe seth-f16-f32-double                ok  'set.eq.f16.f32 %fh, 0d3FF8000000000000, %f;'
@@ -1867,13 +1867,13 @@ probe seth-two-operands                  err  'set.lt.u32.f16 %r, %fh;'
 probe seth-guarded-u16                   ok  '@%p set.lt.u16.f16 %h, %fh, %fh;'
 probe seth-guarded-u32-f16x2             ok  '@%p set.lt.u32.f16x2 %r, %br, %br;'
 probe seth-guarded-bf16x2                ok  '@!%p set.lt.or.bf16x2.bf16x2 %br, %br, %br, %p2;'
-# DEVICE: under a guard that does not hold the device changes the destination (docs/deviations.md, DEVNUM)
+# DEVICE: under a guard that does not hold the device changes the destination (docs/deviations.md, D27)
 probe seth-guarded-f16                   ok  '@%p set.lt.f16.f32 %fh, %f, %f;'
-# DEVICE: DEVNUM
+# DEVICE: D27
 probe seth-guarded-bf16                  ok  '@!%p set.lt.bf16.u32 %bh, %r, %r2;'
-# DEVICE: DEVNUM
+# DEVICE: D27
 probe seth-guarded-u32-f16               ok  '@%p set.lt.u32.f16 %r, %fh, %fh;'
-# DEVICE: DEVNUM
+# DEVICE: D27
 probe seth-guarded-s32-bf16              ok  '@%p set.lt.s32.bf16 %s, %bh, %bh;'
 # DEVICE: a guarded write to a component (D1)
 probe seth-guarded-comp                  ok  '@%p set.lt.u32.f16x2 %v.x, %br, %br;'

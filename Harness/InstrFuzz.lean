@@ -1991,8 +1991,8 @@ operator one time in three with a predicate register, its complement or (not wit
 type, where `ptxas` takes none) a constant. A guard one time in four, but not with a
 component as destination (D1), with the destination type `.f16` or `.bf16`, or with `.u32`
 and `.s32` and a 16-bit source type, where the device changes the destination also where
-the guard does not hold (docs/deviations.md, DEVNUM); a constant third source has a bit among
-its low 32 (D4); with `.bf16` and `.f32` no double-precision constant is a source (DEVNUM2). -/
+the guard does not hold (docs/deviations.md, D27); a constant third source has a bit among
+its low 32 (D4); with `.bf16` and `.f32` no double-precision constant is a source (D40). -/
 def genSetHalf (pool : Pool) : Gen Stmt := do
   let st ← if ← chance 2 3 then pick [f16, f16x2, bf16, bf16x2] else pick [f32, f64, u32, s16, b16]
   let dt ← pick (Instructions.SetHalf.dtypesOf st)
@@ -2004,7 +2004,7 @@ def genSetHalf (pool : Pool) : Gen Stmt := do
   let cmpName := ((Instructions.Setp.cmpNames.find? (·.2 == cmp)).map (·.1)).getD "eq"
   let brain := Instructions.Half.brain dt || Instructions.Half.brain st
   -- With `.bf16` and `.f32` a double-precision constant beside a register is not defined
-  -- (DEVNUM2): the constants are then of single precision.
+  -- (D40): the constants are then of single precision.
   let operand : Gen Atom := do
     if half || (← chance 3 4) then (·.atom) <$> pick fits
     else

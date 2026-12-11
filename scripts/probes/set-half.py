@@ -53,7 +53,7 @@ The cases:
 
 **Where the device does not do what the section says**: under a guard that does not hold
 with the destination type `.f16` or `.bf16`, or `.u32` and `.s32` with a 16-bit source type,
-the destination changes (`docs/deviations.md`, DEVNUM): an integer destination by the rule in
+the destination changes (`docs/deviations.md`, D27): an integer destination by the rule in
 `kept`, an `.f16` or `.bf16` one to a value that depends on bits outside the register, of
 which the probe asks only that some case shows the change; and a constant third source whose
 low 32 bits are zero is read as false (D4). Such a case is `ok` as long as the device gives
@@ -246,7 +246,7 @@ def guard_agrees(dt, st):
 
 
 def kept(k, dt, v):
-    """DEVNUM: what the destination holds after a case under a guard that does not hold
+    """D27: what the destination holds after a case under a guard that does not hold
     (observed 2026-12-11, RTX 5090, CUDA 13.2), or None where it is not a function of what
     the register held. As with `set` of 9.7.7.1 (D27) the assembler writes the result under
     the guard and converts the destination after it without the guard: with `.u32` and
@@ -264,12 +264,12 @@ def kept(k, dt, v):
 
 
 def deviation(k):
-    """The words the device gives by the rule of DEVNUM (None for a word the rule does not
+    """The words the device gives by the rule of D27 (None for a word the rule does not
     fix), where the rule differs from the spec."""
     if holds_guard(k) or k["dst"] not in ("all", "reg"):
         return None
     words = tuple(kept(k, dt, k["before"]) for dt in dts(k))
-    return (words, "DEVNUM") if words != spec(k) else None
+    return (words, "D27") if words != spec(k) else None
 
 
 def agrees(got, words):
@@ -424,14 +424,20 @@ for (st, a, b) in (("f32", ("const", "0f3F800000", 0x3F800000), reg(0x40000000))
                    ("u32", ("const", "5", 5), reg(7)), ("s16", reg(0xFFFF), ("const", "-1", 0xFFFF)),
                    ("b64", ("const", "0x100000000", 0x100000000), ("const", "0x100000000", 0x100000000)),
                    # Double-precision constants whose low 32 bits are not the single they stand
-                   # for: with `.bf16` the device compares those bits (DEVNUM2).
+                   # for: with `.bf16` the device compares those bits (D40).
                    ("f32", ("const", "0d3FF8000000000000", 0x3FC00000), reg(0x3FC00000)),
                    ("f32", reg(0x3FC00000), ("const", "1.5", 0x3FC00000)),
                    ("f32", ("const", "0dE512CFE5163CA2F4", 0xFF800000), reg(0xBF800000)),
                    ("f32", ("const", "0d3FF8000000000000", 0x3FC00000), ("const", "0f3FC00000", 0x3FC00000)),
+                   ("f32", ("const", "1.5", 0x3FC00000), ("const", "2.5", 0x40200000)),
+                   ("f32", ("const", "0f3FC00000", 0x3FC00000), ("const", "1.5", 0x3FC00000)),
                    ("f64", ("const", "0d3FF8000000000000", 0x3FF8000000000000), reg(0x3FF8000000000000))):
     for cmp in ("eq", "lt") if st[0] != "b" else ("eq", "ne"):
         CASES.append(case(cmp, st, a, b))
+# The same with a Boolean operator (D40).
+for op in ("and", "xor"):
+    CASES.append(case("eq", "f32", ("const", "0d3FF8000000000000", 0x3FC00000), reg(0x3FC00000), op=op, cc=("preg", 1)))
+    CASES.append(case("eq", "f32", reg(0x3FC00000), ("const", "1.5", 0x3FC00000), op=op, cc=("preg", 1)))
 
 # The examples of the section.
 CASES += [case("lt", "f16", reg(0x3C00), reg(0x4000), op="and", cc=("preg", 1), dst="reg", dt="f16",
@@ -512,14 +518,23 @@ DEVIATES = {
     'set.lt.xor.*.u32 0x1 0x2 c const 0x8000000000000000': ((0x3c00,), "D4"),
     'set.lt.xor.*.u32 0x1 0x2 c const -0x100000000': ((0x3c00,), "D4"),
     'set.lt.xor.*.u32 0x1 0x2 c const 0xffffffff00000000': ((0x3c00,), "D4"),
-    # DEVNUM2: `.bf16` with `.f32` sources and a double-precision constant as a source
-    # compares the low 32 bits of the double (the second word; the first, `.f16`, is right).
-    'set.eq.*.f32 0d3FF8000000000000 0x3fc00000': ((0x3c00, 0x0,), "DEVNUM2"),
-    'set.lt.*.f32 0d3FF8000000000000 0x3fc00000': ((0x0, 0x3f80,), "DEVNUM2"),
-    'set.eq.*.f32 0x3fc00000 1.5': ((0x3c00, 0x0,), "DEVNUM2"),
-    'set.lt.*.f32 0dE512CFE5163CA2F4 0xbf800000': ((0x3c00, 0x0,), "DEVNUM2"),
-    'set.eq.*.f32 0d3FF8000000000000 0f3FC00000': ((0x3c00, 0x0,), "DEVNUM2"),
-    'set.lt.*.f32 0d3FF8000000000000 0f3FC00000': ((0x0, 0x3f80,), "DEVNUM2"),
+    # D40: `.bf16` with `.f32` sources and a double-precision constant (`0d` or decimal) as a
+    # source compares the low 32 bits of the double (the second word; the first, `.f16`, is
+    # right), as `a` and as `b`, beside a register or another constant, with and without a
+    # Boolean operator. `0f` constants and `.f64` sources are right (the cases beside these).
+    'set.eq.*.f32 0d3FF8000000000000 0x3fc00000': ((0x3c00, 0x0,), "D40"),
+    'set.lt.*.f32 0d3FF8000000000000 0x3fc00000': ((0x0, 0x3f80,), "D40"),
+    'set.eq.*.f32 0x3fc00000 1.5': ((0x3c00, 0x0,), "D40"),
+    'set.lt.*.f32 0dE512CFE5163CA2F4 0xbf800000': ((0x3c00, 0x0,), "D40"),
+    'set.eq.*.f32 0d3FF8000000000000 0f3FC00000': ((0x3c00, 0x0,), "D40"),
+    'set.lt.*.f32 0d3FF8000000000000 0f3FC00000': ((0x0, 0x3f80,), "D40"),
+    'set.eq.*.f32 1.5 2.5': ((0x0, 0x3f80,), "D40"),
+    'set.lt.*.f32 1.5 2.5': ((0x3c00, 0x0,), "D40"),
+    'set.eq.*.f32 0f3FC00000 1.5': ((0x3c00, 0x0,), "D40"),
+    'set.eq.and.*.f32 0d3FF8000000000000 0x3fc00000 c reg 1': ((0x3c00, 0x0,), "D40"),
+    'set.eq.and.*.f32 0x3fc00000 1.5 c reg 1': ((0x3c00, 0x0,), "D40"),
+    'set.eq.xor.*.f32 0d3FF8000000000000 0x3fc00000 c reg 1': ((0x0, 0x3f80,), "D40"),
+    'set.eq.xor.*.f32 0x3fc00000 1.5 c reg 1': ((0x0, 0x3f80,), "D40"),
 }
 
 
@@ -691,13 +706,14 @@ def main():
         for n in sorted(set(DEVIATES) - used):
             print(f"FAIL  {n}: listed as recorded, and not a case")
             fail = 1
-        # The values of DEVNUM that no rule fixes: the deviation must still show.
+        # The values of D27 that no rule fixes: the deviation must still show.
         if not changed:
-            print("FAIL  no case with an .f16 or .bf16 destination under a false guard changed it (DEVNUM)")
+            print("FAIL  no case with an .f16 or .bf16 destination under a false guard changed it (D27)")
             fail = 1
         else:
-            print(f"ok    {len(changed)} cases with an .f16 or .bf16 destination under a false guard changed it (DEVNUM)")
-    print(f"{len(CASES)} cases")
+            print(f"ok    {len(changed)} cases with an .f16 or .bf16 destination under a false guard changed it (D27)")
+    if not fail:
+        print(f"ok    {len(CASES)} cases")
     return fail
 
 
