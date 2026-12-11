@@ -41,12 +41,13 @@ The grid, for each of the eight forms (`.hi` and `.lo`, each with the four types
 
 * **every pair** of twelve values as `a` and `b` (`VALUES`: 0, 1, 2, `2^(n/2) - 1`,
   `2^(n/2)`, the largest and the smallest signed number and the one above it, all ones and
-  all ones but the lowest bit, and two random ones, `random.Random(925)`), each with four
-  values of `c` (`addends`): 0, all ones, the one that makes the sum `2^n` exactly (the
-  half of the product taken from `2^n`, so a carry and a result of 0, unless the half is 0)
-  and the one that makes it `2^n - 1` (all ones, and no carry). So the half of the product
-  is all ones (`.lo` of all ones by 1; `.hi` of -1 by 1 with a signed type) and `c` all
-  ones, and each half meets the edge of the carry from both sides;
+  all ones but the lowest bit, and two random ones, `random.Random(925)`), each with up to
+  four values of `c` (`addends`): 0, all ones, the one that makes the sum `2^n` exactly (the
+  half of the product taken from `2^n`, so a carry and a result of 0) and the one that makes
+  it `2^n - 1` (all ones, and no carry). Where two coincide the case is there once; where the
+  half is 0 the value for `2^n` is 0 again, and no value of `c` reaches the carry. So the half
+  of the product is all ones (`.lo` of all ones by 1; `.hi` of -1 by 1 with a signed type)
+  and `c` all ones, and each half that is not 0 meets the edge of the carry from both sides;
 * **every value as `c`** for three pairs (all ones by all ones, the smallest signed number
   by itself, all ones by 1);
 * **constants** as `a`, as `b`, as `c` and as all three: 0, 1, -1, the edges of the signed
@@ -272,7 +273,7 @@ for mode, t in FORMS:
     w, m = width(t), mask(t)
     h = 2 ** (w - 1)
     V = VALUES[t]
-    # Every pair of values, each with four addends.
+    # Every pair of values, each with up to four addends.
     for x in V:
         for y in V:
             for z in addends(mode, t, x, y):
@@ -538,7 +539,7 @@ def compare(opt, record):
         for n in sorted(set(deviates) - used):
             print(f"FAIL  {tag}{n}: listed as a deviation, and not a case")
             fail = 1
-    print(f"ok    {tag}{len(seen)} cases")
+    print(f"ok    {tag}{len(seen)} runs: {len(seen) // 2} cases, each with the flag 0 and 1 before")
     return fail
 
 

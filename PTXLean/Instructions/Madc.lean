@@ -54,7 +54,7 @@ writes the flag.
 | `mad.hi.cc` and `mad.lo.cc`, each with `.u32`, `.s32`, `.u64`, `.s64` | defined: `d` the half of the product plus `c` in the bits of the type, and the flag the carry out of that sum; the flag before is not read | the device: `scripts/probes/mad-cc.py`, and random programs for the eight forms |
 | `mad.cc.type` without a mode | invalid: the block writes the mode in braces, but `ptxas` refuses the form ("Unexpected instruction types specified for 'mad'"), and the semantics gives a result only for `.hi` and for `.lo`; where `ptxas` is narrower than the text the decoder follows it (`SPEC` in `units/9.7.2.5.marks`) | `ptxas` |
 | any of them under a guard, with a component of a vector register as destination | **refused** (`unsupported`), as for every instruction: a guarded write to a component is what the core does not trust (`Sem.guardSafe`; `docs/deviations.md`, D1). For `mad.cc` the device does what the spec says there, with each form, a guard that holds and one that does not, every component of two vector registers of the width, and the flag 0 and 1 before | the probe |
-| the bit bucket `_` as destination | invalid: 9.2 of the spec allows `_` as a destination, but `ptxas` refuses it ("Result discard mode is not allowed for instruction 'mad.lo'"), and the decoder follows `ptxas` | `ptxas` (probe `madcc-bucket`) |
+| the bit bucket `_` as destination | invalid: 9.2 of the spec says that "for some instructions the destination operand is optional" and that `_` "may be used in place of a destination register", and names no instruction; the section gives `mad.cc` a destination register and does not make it optional, and `ptxas` refuses `_` ("Result discard mode is not allowed for instruction 'mad.lo'") | `ptxas` (probe `madcc-bucket`) |
 | `.cc` after the type (`mad.lo.u32.cc`), `.cc` twice, a register of type `.f16x2` as an operand, the address of a variable with an offset (`g+4`), the name of a device function or of the kernel as a source | invalid: not in the syntax of the section, nor compatible with an integer type (5.2.1), nor an operand of an arithmetic instruction (6.4.1, 6.4.4); `ptxas` takes each, and the decoder refuses it (`STRICTER`) | `ptxas` (`scripts/probes/instructions.sh`, `scripts/sweep.py`) |
 | `.wide`, `.sat`, `.ftz`, a rounding modifier, `.cc` before the mode, two modes, two types, a type other than the four (`.u16`, `.b32`, `.f32`), three or five operands, a floating-point register or constant, a register of another width, a predicate, a special register, a variable, a vector register | invalid; `ptxas` refuses each | `ptxas` |
 
@@ -62,10 +62,12 @@ writes the flag.
 by `ptxas -O0`, compares the device with the section as read in Python, not with the model.
 For each of the eight forms: every pair of twelve values as `a` and `b` (0, 1, 2,
 `2^(n/2) - 1`, `2^(n/2)`, `2^(n-1) - 1`, `2^(n-1)`, `2^(n-1) + 1`, `2^n - 2`, `2^n - 1` and two
-random ones), each with four values of `c`: 0, all ones, and those that make the sum of the
-half and `c` exactly `2^n` and `2^n - 1`, so that a half that is all ones (`.lo` of all ones by
-1; `.hi` of -1 by 1 with a signed type) and a `c` that is all ones are among them and every
-half meets the edge of the carry from both sides; every value as `c` for three pairs;
+random ones), each with up to four values of `c`: 0, all ones, and those that make the sum of
+the half and `c` exactly `2^n` and `2^n - 1`. Where two of them coincide the case is run once,
+and where the half is 0 (360 of the 1,152 pairs) the value for `2^n` is 0 again and no value
+of `c` reaches the carry, since `c` alone has none. So a half that is all ones (`.lo` of all
+ones by 1; `.hi` of -1 by 1 with a signed type) and a `c` that is all ones are among them,
+and every half that is not 0 meets the edge of the carry from both sides; every value as `c` for three pairs;
 constants as `a`, as `b`, as `c` and as all three (negative, wider than the type,
 `WARP_SZ`); registers of the three integer and bit-size types of the width in each place and
 in all four; guards that hold and that do not; each source in each component of two vector
@@ -73,8 +75,8 @@ registers of the width, written by `mov` and by a vector load; the destination i
 component without a guard and under a true and a false one, the other components read back;
 the destination as `a`, as `b` and as `c`; one register as `a` and `b`, and as all four; and
 the two examples of the section. Every case runs twice, with the flag set to 0 before it and
-to 1, and the flag after it is read by an `addc.u32 %cy, 0, 0` and compared: 9,634 cases, and
-the device gives what the section says for every one, the carry of `.hi` and `.lo` included.
+to 1, and the flag after it is read by an `addc.u32 %cy, 0, 0` and compared: 4,817 cases, 9,634
+runs at each level of optimization, and the device gives what the section says in every run, the carry of `.hi` and `.lo` included.
 With the optimizer on (`-O3`) it gives the same. `ptxas` takes the eight forms with PTX 7.0
 on `sm_75` and `sm_80` and with later versions and targets up to PTX 9.2 and `sm_121a`.
 `scripts/probes/mad-cc-vectors.py` writes what the device gives at `-O0` into
