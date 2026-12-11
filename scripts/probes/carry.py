@@ -24,7 +24,17 @@ As the spec says, and as the model has it:
 * `guard false keeps carry`: an `add.cc` whose guard fails does not write it;
 * `addc without .cc keeps`: it reads the carry and leaves it, also where its own sum has a
   carry out;
-* `across a branch`, `u64`, `signed`.
+* `across a branch`, `u64`, `signed`;
+* `64-bit add between`, `sub, mul and mad between`, `setp and selp between`, `shifts and
+  cvt between` (observed 2026-12-11): instructions that do not belong to 9.7.2, a 64-bit
+  `add` and `sub`, `mul.wide`, `mad.lo` and `mul.hi`, which have carries of their own in
+  the machine, leave the flag as it was, 1 and 0;
+* `branch not taken`: a branch whose guard fails leaves it, 1 and 0;
+* `addc.cc guard false keeps`: an `addc.cc` whose guard fails neither adds nor writes it;
+* `section example`: the example of 9.7.2.1 under a guard that holds, the sum of two
+  numbers of 128 bits in four words, `0x00000001_ffffffff_ffffffff_ffffffff + 1`, which is
+  `0x00000002_00000000_00000000_00000000` (`%d` to `%a`); `section example, guard false`:
+  under a guard that fails nothing of it is executed, and no flag is read.
 
 Where the model says less than the device does:
 
@@ -88,6 +98,12 @@ SETB1 = " sub.cc.u32 %e, %zero, %one;\n"
 SETB0 = " sub.cc.u32 %e, %one, %zero;\n"
 def bto(r): return f" subc.u32 %{r}, %zero, %zero;\n"
 
+# Instructions that do not belong to 9.7.2, with carries and borrows of their own inside.
+MIX = (" sub.u64 %z, %y, %x;\n mul.wide.u32 %z, %max, %max;\n mad.lo.u32 %f, %max, %max, %max;\n"
+       " mul.hi.u32 %f, %max, %max;\n sub.u32 %f, %zero, %one;\n")
+CMP = " setp.lt.u32 %q, %one, %max;\n selp.u32 %f, %max, %one, %q;\n setp.eq.u32 %q, %one, 0;\n"
+SHIFT = " shl.b64 %z, %x, 1;\n shr.u64 %z, %x, 63;\n cvt.u64.u32 %z, %max;\n cvt.u32.u64 %f, %x;\n"
+
 # name -> (functions, body)
 TESTS = {
   "carry in": ("", SET1 + to("a") + SET0 + to("b")),
@@ -99,6 +115,21 @@ TESTS = {
   "across a branch": ("", SET1 + " @%p bra l;\n mov.u32 %f, 1;\nl:\n" + to("a")),
   "u64": ("", " mov.u64 %x, 0xffffffffffffffff; mov.u64 %y, 1;\n add.cc.u64 %z, %x, %y;\n" + to("a")),
   "signed": ("", " add.cc.s32 %e, %max, %one;\n addc.s32 %a, %zero, %zero;\n"),
+  "64-bit add between": ("", " mov.u64 %x, 0xffffffffffffffff; mov.u64 %y, 1;\n" + SET1 +
+                         " add.u64 %z, %x, %y;\n" + to("a") + SET0 + " add.u64 %z, %x, %x;\n" + to("b")),
+  "sub, mul and mad between": ("", " mov.u64 %x, 0xffffffffffffffff; mov.u64 %y, 1;\n" + SET1 + MIX + to("a") +
+                               SET0 + MIX + to("b")),
+  "setp and selp between": ("", SET1 + CMP + to("a") + SET0 + CMP + to("b")),
+  "shifts and cvt between": ("", " mov.u64 %x, 0xffffffffffffffff;\n" + SET1 + SHIFT + to("a") + SET0 + SHIFT +
+                             to("b")),
+  "branch not taken": ("", SET1 + " @%q bra l;\n mov.u32 %f, 1;\nl:\n" + to("a") + SET0 +
+                       " @%q bra m;\n mov.u32 %f, 2;\nm:\n" + to("b")),
+  "addc.cc guard false keeps": ("", SET1 + " @%q addc.cc.u32 %e, %zero, %zero;\n" + to("a") + SET0 +
+                                " @%q addc.cc.u32 %e, %max, %max;\n" + to("b")),
+  "section example": ("", " @%p add.cc.u32 %a, %max, %one;\n @%p addc.cc.u32 %b, %max, %zero;\n"
+                          " @%p addc.cc.u32 %c, %max, %zero;\n @%p addc.u32 %d, %one, %zero;\n"),
+  "section example, guard false": ("", " @%q add.cc.u32 %a, %max, %one;\n @%q addc.cc.u32 %b, %max, %zero;\n"
+                                       " @%q addc.cc.u32 %c, %max, %zero;\n @%q addc.u32 %d, %one, %zero;\n"),
   "never written": ("", to("a")),
   "after a call": (NOP, SET1 + " call nop;\n" + to("a")),
   "sub.cc then addc": ("", " sub.cc.u32 %e, %zero, %one;\n" + to("a") + " sub.cc.u32 %e, %one, %zero;\n" + to("b")),
@@ -129,6 +160,14 @@ EXPECTED = {
   'across a branch': [0x1, 0xdead, 0xdead, 0xdead],
   'u64': [0x1, 0xdead, 0xdead, 0xdead],
   'signed': [0x1, 0xdead, 0xdead, 0xdead],
+  '64-bit add between': [0x1, 0x0, 0xdead, 0xdead],
+  'sub, mul and mad between': [0x1, 0x0, 0xdead, 0xdead],
+  'setp and selp between': [0x1, 0x0, 0xdead, 0xdead],
+  'shifts and cvt between': [0x1, 0x0, 0xdead, 0xdead],
+  'branch not taken': [0x1, 0x0, 0xdead, 0xdead],
+  'addc.cc guard false keeps': [0x1, 0x0, 0xdead, 0xdead],
+  'section example': [0x0, 0x0, 0x0, 0x2],
+  'section example, guard false': [0xdead, 0xdead, 0xdead, 0xdead],
   'never written': [0x0, 0xdead, 0xdead, 0xdead],
   'after a call': [0x1, 0xdead, 0xdead, 0xdead],
   'sub.cc then addc': [0x0, 0x1, 0xdead, 0xdead],

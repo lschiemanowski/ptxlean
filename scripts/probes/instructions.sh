@@ -4676,6 +4676,23 @@ probe add-cc-guard                       ok  '@%p add.cc.u32 %r, %r, %r;'
 probe add-cc-twice                       ok  'add.cc.cc.u32 %r, %r, %r;'
 # PART: a guarded write to a component of a vector register (`docs/deviations.md`)
 probe add-cc-guard-component             ok  '@%p add.cc.u32 %v.x, %r, %r;'
+probe add-cc-s64-negative                ok  'add.cc.s64 %d, %d, -1;'
+probe add-cc-u64-constant                ok  'add.cc.u64 %d, %d, 0xffffffffffffffff;'
+probe add-cc-no-type                     err 'add.cc %r, %r, %r;'
+probe add-cc-two-types                   err 'add.cc.u32.s32 %r, %r, %r;'
+probe add-cc-two-operands                err 'add.cc.u32 %r, %r;'
+probe add-cc-four-operands               err 'add.cc.u32 %r, %r, %r, %r;'
+probe add-cc-rounding                    err 'add.cc.rn.u32 %r, %r, %r;'
+probe add-cc-float-constant              err 'add.cc.u32 %r, %r, 1.0;'
+probe add-cc-pred                        err 'add.cc.u32 %r, %p, %r;'
+probe add-cc-variable                    err 'add.cc.u32 %r, %r, g;'
+# STRICTER: the syntax of 9.7.2.1 has no modifier but `.cc` and the type
+probe add-cc-pred-modifier               ok  'add.cc.pred.u32 %r, %r, %r;'
+# STRICTER: the spec has a function name in call and in mov only (6.4.4), and an address
+# as an operand of the memory instructions and of mov (6.4.1)
+probe add-cc-variable-offset             ok  'add.cc.u32 %r, %r, g+4;'
+probe add-cc-function                    ok  'add.cc.u32 %r, %r, inc;'
+probe add-cc-kernel                      ok  'add.cc.u32 %r, k, %r;'
 probe addc-u32                           ok  'addc.u32 %r, %r, %r2;'
 probe addc-cc                            ok  'addc.cc.u32 %r, %r, %r2;'
 probe addc-cc-after-type                 ok  'addc.u32.cc %r, %r, %r2;'

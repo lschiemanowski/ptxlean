@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov` (also of the address of a variable), integer, floating-point, half-precision and
-mixed-precision `add`, integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `prmt`, `ld`, `st`, `cvta`, `isspacep`, `setp`, `selp`, `slct`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
+mixed-precision `add`, `add.cc` (with `addc`, which reads its carry), integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `prmt`, `ld`, `st`, `cvta`, `isspacep`, `setp`, `selp`, `slct`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
 `abs`, floating-point `neg`, floating-point `min` and `max`,
 and floating-point and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
@@ -528,6 +528,37 @@ def genDp4a (pool : Pool) : Gen Stmt := do
   let b ← if ← chance 1 6 then pure a else operand
   let c ← if ← chance 1 6 then pure dst.atom else operand
   return ins "dp4a" [typeName ta, typeName tb] [dst.atom, a, b, c] (← genGuard pool dst)
+
+/-- `add.cc` (9.7.2.1): the four types. The destination and the sources are registers of
+any integer or bit-size type of the width of the type, components of the vector register
+among them (with the 32-bit types), and one time in three a source is a constant: an edge of
+a type or any integer, negated at times, of which the instruction reads the low bits. One
+time in six `b` is `a`. The carry the instruction writes is not compared at the end, so it
+is put into a register of 32 bits at once, by `addc.u32 r, 0, 0` (9.7.2.2) under the same
+guard. One time in three an integer `add`, `sub`, `mul` or `mad` comes between the two:
+"No other instructions access the condition code", so it must leave the carry. Nothing else
+comes between, no label and no branch, and the instruction between writes no predicate: the
+`addc` reads the carry of this `add.cc`, or neither is executed. -/
+def genAddCc (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick Instructions.Addc.types
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let operand : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> genInt
+  let dst ← pick fits
+  let a ← operand
+  let b ← if ← chance 1 6 then pure a else operand
+  let guard ← genGuard pool dst
+  let holders := pool.places.filter fun p => u32.accepts p.type && !isComponent p
+  let cy ← pick holders
+  let between : List Stmt ← if ← chance 1 3 then
+      (match ← rand 4 with
+       | 0 => do return [← genAdd pool]
+       | 1 => do return [← genSub pool]
+       | 2 => do return [← genMulInt pool]
+       | _ => do return [← genMadInt pool])
+    else pure []
+  return [ins "add" ["cc", typeName t] [dst.atom, a, b] guard] ++ between ++
+    [ins "addc" ["u32"] [cy.atom, .imm (.int 0), .imm (.int 0)] guard]
 
 /-- The low bits of a constant an instruction of type `t` reads, as the core reads it. -/
 def constBits (t : DataType) (e : ConstExpr) : Option Nat :=
@@ -3073,7 +3104,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("tanhHalf", 2, genTanhHalf),
     ("ex2Half", 2, genEx2Half),
     ("fns", 2, genFns),
-    ("dp4a", 2, one genDp4a) ]
+    ("dp4a", 2, one genDp4a),
+    ("addCc", 2, genAddCc) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the

@@ -77,6 +77,48 @@ example : verdict (ins "add" ["cc", "cc", "u32"] [.atom (.ident "%r"), .atom (.i
 -- add-cc-guard-component: PART: a guarded write to a component of a vector register (`docs/deviations.md`)
 example : verdict (ins "add" ["cc", "u32"] [.atom (.ident "%v" (some 0)), .atom (.ident "%r"), .atom (.ident "%r")] (gd "%p"))
     = .undefined := by decide +kernel
+-- add-cc-s64-negative
+example : verdict (ins "add" ["cc", "s64"] [.atom (.ident "%d"), .atom (.ident "%d"), .atom (.imm (.un .neg (.int 1)))])
+    = .accepted := by decide +kernel
+-- add-cc-u64-constant
+example : verdict (ins "add" ["cc", "u64"] [.atom (.ident "%d"), .atom (.ident "%d"), .atom (.imm (.int 0xffffffffffffffff))])
+    = .accepted := by decide +kernel
+-- add-cc-no-type
+example : verdict (ins "add" ["cc"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r")])
+    = .invalid := by decide +kernel
+-- add-cc-two-types
+example : verdict (ins "add" ["cc", "u32", "s32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r")])
+    = .invalid := by decide +kernel
+-- add-cc-two-operands
+example : verdict (ins "add" ["cc", "u32"] [.atom (.ident "%r"), .atom (.ident "%r")])
+    = .invalid := by decide +kernel
+-- add-cc-four-operands
+example : verdict (ins "add" ["cc", "u32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r")])
+    = .invalid := by decide +kernel
+-- add-cc-rounding
+example : verdict (ins "add" ["cc", "rn", "u32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r")])
+    = .invalid := by decide +kernel
+-- add-cc-float-constant
+example : verdict (ins "add" ["cc", "u32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.imm (.float 1.0))])
+    = .invalid := by decide +kernel
+-- add-cc-pred
+example : verdict (ins "add" ["cc", "u32"] [.atom (.ident "%r"), .atom (.ident "%p"), .atom (.ident "%r")])
+    = .invalid := by decide +kernel
+-- add-cc-variable
+example : verdict (ins "add" ["cc", "u32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "g")])
+    = .invalid := by decide +kernel
+-- add-cc-pred-modifier: STRICTER: the syntax of 9.7.2.1 has no modifier but `.cc` and the type
+example : verdict (ins "add" ["cc", "pred", "u32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r")])
+    = .invalid := by decide +kernel
+-- add-cc-variable-offset: STRICTER
+example : verdict (ins "add" ["cc", "u32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.sum "g" (.int 4))])
+    = .invalid := by decide +kernel
+-- add-cc-function: STRICTER
+example : verdict (ins "add" ["cc", "u32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "inc")])
+    = .invalid := by decide +kernel
+-- add-cc-kernel: STRICTER
+example : verdict (ins "add" ["cc", "u32"] [.atom (.ident "%r"), .atom (.ident "k"), .atom (.ident "%r")])
+    = .invalid := by decide +kernel
 -- addc-u32
 example : verdict (ins "addc" ["u32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r2")])
     = .accepted := by decide +kernel
@@ -279,6 +321,70 @@ example : results [ins "mov" ["u64"] [r "%x", n 0xffffffffffffffff], ins "mov" [
 example : results [ins "add" ["cc", "s32"] [r "%e", r "%max", r "%one"],
       ins "addc" ["s32"] [r "%a", r "%zero", r "%zero"]]
     = some [some 1, none, none, none] := by decide +kernel
+
+/-! #### Instructions that do not belong to 9.7.2
+
+"No other instructions access the condition code": in the model no other instruction
+reads or writes the flag, and on the device these leave it (`scripts/probes/carry.py`,
+under the same names). -/
+
+def ones64 : Stmt := ins "mov" ["u64"] [r "%x", n 0xffffffffffffffff]
+def mix : List Stmt :=
+  [ins "sub" ["u64"] [r "%z", r "%y", r "%x"], ins "mul" ["wide", "u32"] [r "%z", r "%max", r "%max"],
+   ins "mad" ["lo", "u32"] [r "%f", r "%max", r "%max", r "%max"],
+   ins "mul" ["hi", "u32"] [r "%f", r "%max", r "%max"], ins "sub" ["u32"] [r "%f", r "%zero", r "%one"]]
+def cmp : List Stmt :=
+  [ins "setp" ["lt", "u32"] [r "%q", r "%one", r "%max"], ins "selp" ["u32"] [r "%f", r "%max", r "%one", r "%q"],
+   ins "setp" ["eq", "u32"] [r "%q", r "%one", n 0]]
+def shift : List Stmt :=
+  [ins "shl" ["b64"] [r "%z", r "%x", n 1], ins "shr" ["u64"] [r "%z", r "%x", n 63],
+   ins "cvt" ["u64", "u32"] [r "%z", r "%max"], ins "cvt" ["u32", "u64"] [r "%f", r "%x"]]
+
+-- `64-bit add between`
+example : results [ones64, ins "mov" ["u64"] [r "%y", n 1], set1, ins "add" ["u64"] [r "%z", r "%x", r "%y"],
+      carryTo "%a", set0, ins "add" ["u64"] [r "%z", r "%x", r "%x"], carryTo "%b"]
+    = some [some 1, some 0, none, none] := by decide +kernel
+-- `sub, mul and mad between`
+example : results ([ones64, ins "mov" ["u64"] [r "%y", n 1], set1] ++ mix ++ [carryTo "%a", set0] ++ mix ++
+      [carryTo "%b"])
+    = some [some 1, some 0, none, none] := by decide +kernel
+-- `setp and selp between`
+example : results ([set1] ++ cmp ++ [carryTo "%a", set0] ++ cmp ++ [carryTo "%b"])
+    = some [some 1, some 0, none, none] := by decide +kernel
+-- `shifts and cvt between`
+example : results ([ones64, set1] ++ shift ++ [carryTo "%a", set0] ++ shift ++ [carryTo "%b"])
+    = some [some 1, some 0, none, none] := by decide +kernel
+-- `branch not taken`: a branch whose guard fails.
+example : results [set1, ins "bra" [] [r "l"] (gd "%q"), ins "mov" ["u32"] [r "%f", n 1], L "l",
+      carryTo "%a", set0, ins "bra" [] [r "m"] (gd "%q"), ins "mov" ["u32"] [r "%f", n 2], L "m",
+      carryTo "%b"]
+    = some [some 1, some 0, none, none] := by decide +kernel
+-- `addc.cc guard false keeps`: an `addc.cc` whose guard fails neither adds nor writes it.
+example : results [set1, ins "addc" ["cc", "u32"] [r "%e", r "%zero", r "%zero"] (gd "%q"),
+      carryTo "%a", set0, ins "addc" ["cc", "u32"] [r "%e", r "%max", r "%max"] (gd "%q"), carryTo "%b"]
+    = some [some 1, some 0, none, none] := by decide +kernel
+
+/-! #### The example of the section
+
+```
+@p  add.cc.u32   x1,y1,z1;   // extended-precision addition of
+@p  addc.cc.u32  x2,y2,z2;   // two 128-bit values
+@p  addc.cc.u32  x3,y3,z3;
+@p  addc.u32     x4,y4,z4;
+```
+
+with `%a` to `%d` as `x1` to `x4`: `0x00000001_ffffffff_ffffffff_ffffffff + 1`. -/
+
+def example128 (g : String) : List Stmt :=
+  [ins "add" ["cc", "u32"] [r "%a", r "%max", r "%one"] (gd g),
+   ins "addc" ["cc", "u32"] [r "%b", r "%max", r "%zero"] (gd g),
+   ins "addc" ["cc", "u32"] [r "%c", r "%max", r "%zero"] (gd g),
+   ins "addc" ["u32"] [r "%d", r "%one", r "%zero"] (gd g)]
+
+-- `section example`
+example : results (example128 "%p") = some [some 0, some 0, some 0, some 2] := by decide +kernel
+-- `section example, guard false`: nothing is executed, and no flag is read.
+example : results (example128 "%q") = some [none, none, none, none] := by decide +kernel
 
 /-! #### Where the carry has no value
 
