@@ -12609,6 +12609,78 @@ probe dp4a-guard-component                   ok  '@%p dp4a.u32.u32 %w.y, %r, %r2
 probe dp4a-guard-first-component             ok  '@!%p dp4a.s32.u32 %w.x, %s, %r, %s;'   # DEVICE: D1
 probe dp4a-guard-not-ptx                     err '@%p dp4a.u32.u32 %w.y, %f, %r2, %r;'
 
+## dp2a (9.7.1.25); examples in Tests/Instructions/Dp2a.lean
+
+probe dp2a-lo-u32-u32                          ok  'dp2a.lo.u32.u32 %r, %r, %r2, %r;'
+probe dp2a-lo-u32-s32                          ok  'dp2a.lo.u32.s32 %s, %r, %s, %s;'
+probe dp2a-lo-s32-u32                          ok  'dp2a.lo.s32.u32 %s, %s, %r, %s;'
+probe dp2a-lo-s32-s32                          ok  'dp2a.lo.s32.s32 %s, %s, %s, %s;'
+probe dp2a-hi-u32-u32                          ok  'dp2a.hi.u32.u32 %r, %r, %r2, %r;'
+probe dp2a-hi-u32-s32                          ok  'dp2a.hi.u32.s32 %s, %r, %s, %s;'
+probe dp2a-hi-s32-u32                          ok  'dp2a.hi.s32.u32 %s, %s, %r, %s;'
+probe dp2a-hi-s32-s32                          ok  'dp2a.hi.s32.s32 %s, %s, %s, %s;'
+probe dp2a-no-mode                             err 'dp2a.u32.u32 %r, %r, %r2, %r;'
+probe dp2a-mode-last                           err 'dp2a.u32.u32.lo %r, %r, %r2, %r;'
+probe dp2a-mode-between                        err 'dp2a.u32.hi.u32 %r, %r, %r2, %r;'
+probe dp2a-two-modes                           err 'dp2a.lo.hi.u32.u32 %r, %r, %r2, %r;'
+probe dp2a-mode-twice                          err 'dp2a.lo.lo.u32.u32 %r, %r, %r2, %r;'
+probe dp2a-mode-only                           err 'dp2a.lo %r, %r, %r2, %r;'
+probe dp2a-one-type                            err 'dp2a.lo.u32 %r, %r, %r2, %r;'
+probe dp2a-three-types                         err 'dp2a.hi.u32.u32.u32 %r, %r, %r2, %r;'
+probe dp2a-other-mode                          err 'dp2a.mid.u32.u32 %r, %r, %r2, %r;'
+probe dp2a-upper-case-mode                     err 'dp2a.LO.u32.u32 %r, %r, %r2, %r;'
+probe dp2a-b32                                 err 'dp2a.lo.b32.b32 %br, %br, %br, %br;'
+probe dp2a-b32-second                          err 'dp2a.hi.u32.b32 %r, %r, %br, %r;'
+probe dp2a-u16                                 err 'dp2a.lo.u16.u32 %r, %r, %r2, %r;'
+probe dp2a-u16-u8                              err 'dp2a.lo.u16.u8 %r, %r, %r2, %r;'
+probe dp2a-s64                                 err 'dp2a.hi.s64.s64 %d, %d, %d, %d;'
+probe dp2a-sat                                 err 'dp2a.lo.u32.u32.sat %r, %r, %r2, %r;'
+probe dp2a-sat-first                           err 'dp2a.sat.lo.s32.s32 %s, %s, %s, %s;'
+# Operands: registers of 32 bits of an integer or bit-size type (5.2.1), components of
+# vector registers of such a type, and integer constants, in every place, whatever the types
+probe dp2a-bits-registers                      ok  'dp2a.hi.u32.u32 %br, %br, %br, %br;'
+probe dp2a-signed-registers                    ok  'dp2a.lo.u32.u32 %s, %s, %s, %s;'
+probe dp2a-unsigned-registers                  ok  'dp2a.hi.s32.s32 %r, %r, %r, %r;'
+probe dp2a-mixed-registers                     ok  'dp2a.hi.u32.s32 %r, %br, %s, %r;'
+probe dp2a-wide-destination                    err 'dp2a.lo.u32.u32 %d, %r, %r2, %r;'
+probe dp2a-wide-a                              err 'dp2a.lo.u32.u32 %r, %d, %r2, %r;'
+probe dp2a-wide-c                              err 'dp2a.hi.s32.s32 %s, %s, %s, %bd;'
+probe dp2a-narrow-source                       err 'dp2a.lo.u32.u32 %r, %h, %r2, %r;'
+probe dp2a-narrow-signed                       err 'dp2a.lo.s32.s32 %s, %s, %sh, %s;'
+probe dp2a-float-register                      err 'dp2a.lo.u32.u32 %r, %r, %f, %r;'
+probe dp2a-float-destination                   err 'dp2a.lo.u32.u32 %f, %r, %r2, %r;'
+probe dp2a-float-c                             err 'dp2a.hi.u32.u32 %r, %r, %r2, %f;'
+probe dp2a-predicate-source                    err 'dp2a.lo.u32.u32 %r, %p, %r2, %r;'
+probe dp2a-half-pair-register                  ok  'dp2a.lo.u32.u32 %r, %hx, %r2, %r;'   # STRICTER
+probe dp2a-constants                           ok  'dp2a.lo.u32.u32 %r, 1, 2, 3;'
+probe dp2a-negative-constants                  ok  'dp2a.hi.s32.s32 %s, -1, -128, -5;'
+probe dp2a-negative-c-u32                      ok  'dp2a.lo.u32.u32 %r, %r, %r2, -1;'
+probe dp2a-constant-beyond-32                  ok  'dp2a.lo.u32.s32 %r, 8589934591, %r2, %r;'
+probe dp2a-warp-size                           ok  'dp2a.hi.u32.u32 %r, %r, %r2, WARP_SZ;'
+probe dp2a-float-constant                      err 'dp2a.lo.u32.u32 %r, 1.5, %r2, %r;'
+probe dp2a-single-constant                     err 'dp2a.lo.u32.u32 %r, %r, %r2, 0f3F800000;'
+probe dp2a-component-operands                  ok  'dp2a.hi.u32.u32 %v.x, %v.y, %v.z, %v.w;'
+probe dp2a-component-v2                        ok  'dp2a.lo.s32.u32 %w.x, %w.y, %r, %vb.x;'
+probe dp2a-component-wide                      err 'dp2a.lo.u32.u32 %vd.x, %r, %r2, %r;'
+probe dp2a-bucket                              err 'dp2a.lo.u32.u32 _, %r, %r2, %r;'
+probe dp2a-special-register                    err 'dp2a.lo.u32.u32 %r, %r, %r2, %laneid;'
+probe dp2a-not-predicate                       err 'dp2a.lo.u32.u32 %r, !%p, %r2, %r;'
+probe dp2a-three-operands                      err 'dp2a.lo.u32.u32 %r, %r, %r2;'
+probe dp2a-five-operands                       err 'dp2a.lo.u32.u32 %r, %r, %r2, %r, %r;'
+probe dp2a-vector-register                     err 'dp2a.lo.u32.u32 %r, %w, %r2, %r;'
+probe dp2a-address-operand                     err 'dp2a.lo.u32.u32 %r, [%r], %r2, %r;'
+probe dp2a-variable                            err 'dp2a.lo.u32.u32 %r, %r, %r2, g;'
+probe dp2a-variable-offset                     ok  'dp2a.lo.u32.u32 %r, %r, %r2, g+4;'   # STRICTER
+probe dp2a-function                            ok  'dp2a.lo.u32.u32 %r, %r, inc, %r;'   # STRICTER
+probe dp2a-kernel                              ok  'dp2a.hi.u32.u32 %r, k, %r2, %r;'   # STRICTER
+# Guards, and writes to a component of a vector register
+probe dp2a-guard                               ok  '@%p dp2a.lo.u32.u32 %r, %r, 3, %r;'
+probe dp2a-guard-negated                       ok  '@!%p dp2a.hi.s32.s32 %s, %s, %s, %s;'
+probe dp2a-guard-component-source              ok  '@%p dp2a.hi.u32.s32 %r, %v.y, %r, %vb.x;'
+probe dp2a-guard-component                     ok  '@%p dp2a.hi.u32.u32 %w.y, %r, %r2, %r;'   # DEVICE: D1
+probe dp2a-guard-first-component               ok  '@!%p dp2a.lo.s32.u32 %w.x, %s, %r, %s;'   # DEVICE: D1
+probe dp2a-guard-not-ptx                       err '@%p dp2a.lo.u32.u32 %w.y, %f, %r2, %r;'
+
 ## selp (9.7.7.3); examples in Tests/Instructions/Selp.lean
 
 probe selp-b16                                 ok  'selp.b16 %bh, %bh, %bh, %p;'

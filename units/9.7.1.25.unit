@@ -1,0 +1,30 @@
+# `dp2a` (9.7.1.25), of the group "Integer arithmetic" (9.7.1). It uses what `dp4a`
+# (9.7.1.24) wrote for the two dot products (PTXLean/Instructions/DotProduct.lean) as it is:
+# the types, the type of `c`, the lanes of a source extended by its type, the accumulation,
+# and the rule for the operands. The mode and the choice of the bytes of `b` are its own.
+definition = PTXLean/Instructions/Dp2a.lean
+tests      = Tests/Instructions/Dp2a.lean Tests/Instructions/Dp2aVectors.lean
+probes     = scripts/probes/dp2a.py
+vectors    = scripts/probes/dp2a-vectors.py
+# The instruction, and then each kind of form the header of Dp2a.lean says the random
+# programs have: each of the eight forms, a guard, a component of the vector register as
+# destination and as a source, a constant as a source, registers of the signed and of the
+# bit-size type, and `c` the destination.
+fuzz = ^\s*(@!?\S+ )?dp2a\.(lo|hi)\.[us]32\.[us]32 %
+fuzz = ^\s*(@!?\S+ )?dp2a\.lo\.u32\.u32 %
+fuzz = ^\s*(@!?\S+ )?dp2a\.lo\.u32\.s32 %
+fuzz = ^\s*(@!?\S+ )?dp2a\.lo\.s32\.u32 %
+fuzz = ^\s*(@!?\S+ )?dp2a\.lo\.s32\.s32 %
+fuzz = ^\s*(@!?\S+ )?dp2a\.hi\.u32\.u32 %
+fuzz = ^\s*(@!?\S+ )?dp2a\.hi\.u32\.s32 %
+fuzz = ^\s*(@!?\S+ )?dp2a\.hi\.s32\.u32 %
+fuzz = ^\s*(@!?\S+ )?dp2a\.hi\.s32\.s32 %
+fuzz = ^\s*@!?\S+ dp2a\.
+fuzz = ^\s*dp2a\.\S+ %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?dp2a\.\S+ %\S+, (\S+, )*%v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?dp2a\.\S+ %\S+, (\S+, )*[-0-9(]
+fuzz = ^\s*(@!?\S+ )?dp2a\.\S+ .*%s32
+fuzz = ^\s*(@!?\S+ )?dp2a\.\S+ .*%b32
+fuzz = ^\s*(@!?\S+ )?dp2a\.\S+ (%\S+), \S+, \S+, \2;
+focus      = dp2a
+device     = yes

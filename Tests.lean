@@ -111,6 +111,8 @@ import Tests.Instructions.Bmsk
 import Tests.Instructions.BmskVectors
 import Tests.Instructions.Dp4a
 import Tests.Instructions.Dp4aVectors
+import Tests.Instructions.Dp2a
+import Tests.Instructions.Dp2aVectors
 import Tests.Instructions.CopySign
 import Tests.Instructions.CopySignVectors
 import Tests.Instructions.Vote

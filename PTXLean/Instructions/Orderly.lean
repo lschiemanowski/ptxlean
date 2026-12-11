@@ -390,6 +390,9 @@ theorem calm_bmsk : ∀ f, Calm (Bmsk.exec f) := by
 theorem calm_dp4a : ∀ f, Calm (Dp4a.exec f) := by
   intro f; unfold Dp4a.exec; calm
 
+theorem calm_dp2a : ∀ f, Calm (Dp2a.exec f) := by
+  intro f; unfold Dp2a.exec; calm
+
 theorem calm_cp : ∀ f, Calm (CpAsync.exec f) := by
   intro f; unfold CpAsync.exec; calm
 
@@ -661,6 +664,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .szext f => .of_calm (calm_szext f)
   | .bmsk f => .of_calm (calm_bmsk f)
   | .dp4a f => .of_calm (calm_dp4a f)
+  | .dp2a f => .of_calm (calm_dp2a f)
   | .copysign f => .of_calm (calm_copysign f)
   | .cp f => .of_calm (calm_cp f)
   | .mbar f => .of_calm (calm_mbar f)
