@@ -237,8 +237,9 @@ def out (a c : Nat) : Option Nat :=
   | none => none
 
 -- `1 · 1` and `2 · 3`; `(1 + 2^-8) · 1`, which is not a number of `.bf16`, cut to 1, and its
---   negative to -1; `(1 - 2^-24)^2`, just below 1, cut to `1 - 2^-8` (to nearest it would be
---   1, and so it would be rounded to single precision first, to nearest), beside the largest
+--   negative to -1; `(1 - 2^-24)^2`, just below 1, cut to `1 - 2^-8` (rounded to nearest it
+--   would be 1, and so would `1 - 2^-23`, which rounding it to single precision first, to
+--   nearest, gives), beside the largest
 --   single times 2, the largest `.bf16` number and not an infinity; `-0 · 1` is `-0`, beside
 --   minus the largest single times 2; `2^-126 · 2^-2 = 2^-128`, a subnormal number of
 --   `.bf16`, kept, beside `-2^-126 · 2^-10`, below the smallest one and cut to `-0`; an

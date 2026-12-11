@@ -70,10 +70,8 @@ number of `.bf16` can be beyond the range of `.f16` (above `65504`, or below `2^
 to 16 bits. The section names a rounding for neither: these forms have no rounding modifier
 in the syntax, the notes list `.rz` only and give no default (mixed-precision `add` says
 "the default value of rounding modifier is `.rn`", this section does not), and the comment
-"Apply rz for output" stands at the conversion down from `.f32x2` only. Whether the product
-is of `convert(c)` or of `c` itself rounded once ("while performing multiplication") is not
-said either. The model invents no rounding, and no device of the family is at hand to show
-one.
+"Apply rz for output" stands at the conversion down from `.f32x2` only. The model invents no
+rounding, and no device of the family is at hand to show one.
 
 **The registers.** "The register variable to be used for holding a particular operand
 depends upon the combination of the instruction types. Refer Fundamental Types and
