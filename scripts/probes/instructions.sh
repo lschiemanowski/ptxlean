@@ -598,17 +598,17 @@ TARGET=sm_90 probe addm-target-lower   err 'add.rn.f32.f16 %f, %fh, %f;'
 TARGET=sm_90 probe addm-target-lower-bf16 err 'add.rn.f32.bf16 %f, %bh, %f;'
 
 ## add on the alternate formats (9.7.6.1): from PTX 9.4, which this ptxas does not know
-# PART: the example of the spec; in the spec from PTX 9.4; the ptxas of CUDA 13.2 does not know it
+# NEWER: the example of the spec; in the spec from PTX 9.4 (9.7.6.1); the ptxas of CUDA 13.2 does not know it
 probe adda-example                       err 'add.rn.e5m2x4.e4m3x4.satfinite %br, %br, %br;'
-# PART
+# NEWER
 probe adda-plain                         err 'add.rn.e5m2x4.e4m3x4 %br, %br, %br;'
-# PART
+# NEWER
 probe adda-unrounded                     err 'add.e4m3x4.e4m3x4 %br, %br, %br;'
-# PART: four numbers of 4 bits in a `.b16` register
+# NEWER: four numbers of 4 bits in a `.b16` register
 probe adda-e2m1x4                        err 'add.rn.e4m3x4.e2m1x4 %br, %bh, %br;'
-# PART
+# NEWER
 probe adda-e2m1p4x4                      err 'add.rn.e4m3x4.e2m1p4x4 %br, %br, %br;'
-# PART
+# NEWER
 probe adda-component                     err 'add.rn.e5m2x4.ue8m0x4 %vb.x, %vb.y, %br;'
 probe adda-e2m1x4-wide                   err 'add.rn.e4m3x4.e2m1x4 %br, %br, %br;'
 probe adda-narrow                        err 'add.rn.e5m2x4.e4m3x4 %br, %bh, %br;'
@@ -622,6 +622,45 @@ probe adda-constant                      err 'add.rn.e5m2x4.e4m3x4 %br, %br, 1;'
 probe adda-satfinite-f32                 err 'add.rn.satfinite.f32 %f, %f, %f;'
 probe adda-satfinite-u32                 err 'add.satfinite.u32 %r, %r, %r2;'
 probe adda-satfinite-mixed               err 'add.rn.satfinite.f32.f16 %f, %fh, %f;'
+# The cases of the unit of 9.7.6.1 (`Tests/Instructions/AddAlt.lean`)
+# NEWER: in the spec from PTX 9.4 (9.7.6.1); the ptxas of CUDA 13.2 does not know it
+probe addalt-satfinite-first             err 'add.rn.satfinite.e4m3x4.e2m3x4 %br, %br, %br;'
+# NEWER
+probe addalt-e5m2-e3m2                   err 'add.e5m2x4.e3m2x4 %br, %br, %br;'
+# NEWER
+probe addalt-ue8m0-satfinite-last        err 'add.e4m3x4.ue8m0x4.satfinite %br, %br, %br;'
+# NEWER
+probe addalt-e5m2-e5m2                   err 'add.rn.e5m2x4.e5m2x4 %br, %br, %br;'
+# NEWER
+probe addalt-guard                       err '@%p add.rn.e4m3x4.e4m3x4 %br, %br, %br;'
+# NEWER
+probe addalt-component-c                 err 'add.rn.e5m2x4.e5m2x4 %br, %br, %vb.x;'
+# NEWER: a guarded write to a component (D1)
+probe addalt-guarded-component           err '@%p add.rn.e4m3x4.e4m3x4 %vb.y, %br, %br;'
+# NEWER: a guarded write to a component (D1)
+probe addalt-guarded-first-component     err '@!%p add.rn.e4m3x4.e4m3x4 %vb.x, %br, %br;'
+probe addalt-satfinite-before-rn         err 'add.satfinite.rn.e4m3x4.e4m3x4 %br, %br, %br;'
+probe addalt-rn-after-type               err 'add.e4m3x4.rn.e4m3x4 %br, %br, %br;'
+probe addalt-rn-last                     err 'add.e4m3x4.e4m3x4.rn %br, %br, %br;'
+probe addalt-satfinite-between           err 'add.rn.e4m3x4.satfinite.e4m3x4 %br, %br, %br;'
+probe addalt-satfinite-twice             err 'add.rn.satfinite.e4m3x4.e4m3x4.satfinite %br, %br, %br;'
+probe addalt-rn-twice                    err 'add.rn.rn.e4m3x4.e4m3x4 %br, %br, %br;'
+probe addalt-rna                         err 'add.rna.e4m3x4.e4m3x4 %br, %br, %br;'
+probe addalt-ftz                         err 'add.rn.ftz.e4m3x4.e4m3x4 %br, %br, %br;'
+probe addalt-relu                        err 'add.rn.relu.e4m3x4.e4m3x4 %br, %br, %br;'
+probe addalt-one-type                    err 'add.rn.e4m3x4 %br, %br, %br;'
+probe addalt-three-types                 err 'add.rn.e4m3x4.e4m3x4.e4m3x4 %br, %br, %br;'
+probe addalt-f32-source                  err 'add.rn.e4m3x4.f32 %br, %f, %br;'
+probe addalt-scalar-source               err 'add.rn.e4m3x4.e2m1 %br, %bh, %br;'
+probe addalt-types-exchanged             err 'add.rn.e2m1x4.e4m3x4 %bh, %br, %bh;'
+probe addalt-c-b16                       err 'add.rn.e4m3x4.e2m1x4 %br, %bh, %bh;'
+probe addalt-e2m1p4x4-b16                err 'add.rn.e4m3x4.e2m1p4x4 %br, %bh, %br;'
+probe addalt-f32-register                err 'add.rn.e4m3x4.e4m3x4 %f, %br, %br;'
+probe addalt-b64-register                err 'add.rn.e4m3x4.e4m3x4 %br, %bd, %br;'
+probe addalt-bucket                      err 'add.rn.e4m3x4.e4m3x4 _, %br, %br;'
+probe addalt-constant-a                  err 'add.rn.e4m3x4.e4m3x4 %br, 0x38383838, %br;'
+probe addalt-two-operands                err 'add.rn.e4m3x4.e4m3x4 %br, %br;'
+probe addalt-special-register            err 'add.rn.e4m3x4.e4m3x4 %br, %br, %laneid;'
 
 ## add: half precision (9.7.4.1); examples in Tests/Instructions/AddHalf.lean
 probe addh-bits-register                 ok  'add.f16 %bh, %bh, %bh;'

@@ -133,6 +133,7 @@ import Tests.Instructions.AddHalf
 import Tests.Instructions.SubHalf
 import Tests.Instructions.SubHalfVectors
 import Tests.Instructions.AddMixed
+import Tests.Instructions.AddAlt
 import Tests.Instructions.Rcp
 import Tests.Instructions.RcpResults
 import Tests.Instructions.Mul

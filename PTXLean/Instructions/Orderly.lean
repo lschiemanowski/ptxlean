@@ -97,6 +97,12 @@ theorem calm_addMixed_packedResult (f : AddMixed.Packed) (a : BitVec f.ta.width)
 
 macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_addMixed_packedResult _ _ _)
 
+theorem calm_addAlt_result (f : AddAlt.Form) (a : BitVec f.ta.width)
+    (c : BitVec f.cd.width) : Calm (AddAlt.result f a c) := by
+  unfold AddAlt.result; calm
+
+macro_rules | `(tactic| calm_leaf) => `(tactic| exact calm_addAlt_result _ _ _)
+
 theorem calm_subFloat_result (f : SubFloat.Form) (a b : BitVec f.t.width) :
     Calm (SubFloat.result f a b) := by
   unfold SubFloat.result; calm
@@ -261,6 +267,9 @@ theorem calm_addMixed : ∀ f, Calm (AddMixed.exec f) := by
 
 theorem calm_addMixedPacked : ∀ f, Calm (AddMixed.execPacked f) := by
   intro f; unfold AddMixed.execPacked; calm
+
+theorem calm_addAlt : ∀ f, Calm (AddAlt.exec f) := by
+  intro f; unfold AddAlt.exec; calm
 
 theorem calm_addc : ∀ f, Calm (Addc.exec f) := by
   intro f; unfold Addc.exec; calm
@@ -643,6 +652,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .addHalf f => .of_calm (calm_addHalf f)
   | .addMixed f => .of_calm (calm_addMixed f)
   | .addMixedPacked f => .of_calm (calm_addMixedPacked f)
+  | .addAlt f => .of_calm (calm_addAlt f)
   | .addc f => .of_calm (calm_addc f)
   | .subc f => .of_calm (calm_subc f)
   | .subFloat f => .of_calm (calm_subFloat f)

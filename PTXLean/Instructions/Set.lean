@@ -63,6 +63,7 @@ public import PTXLean.Instructions.AddFloat
 public import PTXLean.Instructions.AddHalf
 public import PTXLean.Instructions.SubHalf
 public import PTXLean.Instructions.AddMixed
+public import PTXLean.Instructions.AddAlt
 public import PTXLean.Instructions.Ret
 public import PTXLean.Instructions.Ld
 public import PTXLean.Instructions.St
@@ -155,6 +156,8 @@ inductive Form where
   | addHalf (f : AddHalf.Form)
   | addMixed (f : AddMixed.Form)
   | addMixedPacked (f : AddMixed.Packed)
+  /-- `add` on the alternate formats (9.7.6.1). -/
+  | addAlt (f : AddAlt.Form)
   | addc (f : Addc.Form)
   | subc (f : Subc.Form)
   | subFloat (f : SubFloat.Form)
@@ -284,6 +287,7 @@ def Form.typed : Form → Bool
   | .addHalf f => f.typed
   | .addMixed f => f.typed
   | .addMixedPacked f => f.typed
+  | .addAlt f => f.typed
   | .addc f => f.typed
   | .subc f => f.typed
   | .subFloat f => f.typed
@@ -461,7 +465,7 @@ same one, the narrower stands first: `add` with a floating-point type, and `add.
 before integer `add`; `cvt.pack` (9.7.10.25, every `cvt` with `.pack`, `CvtPack.claims`)
 before the other lines of `cvt`, though its section comes after theirs, and `cvt` with a
 floating-point type of the first two lines of its syntax (`Cvt.claimsFloat`) before the other
-`cvt`; `sub` with a floating-point type, and `sub.cc`, before integer `sub`; `fma.f32x2` and `fma` of a half-precision type (`FmaHalf.claims`) before the other `fma`; `rcp.approx.ftz.f64`, the instruction of 9.7.3.14, written with exactly the modifiers of its syntax (`RcpApproxFtzF64.claims`), before the other `rcp`; `rsqrt.approx.ftz.f64`, the instruction of 9.7.3.17, likewise (`RsqrtApproxFtzF64.claims`), before the other `rsqrt`; `setp` that names a half-precision type (`SetpHalf.claims`, 9.7.8.2) before the other `setp`, though its section comes after those of 9.7.7. Integer `mul` claims no `mul` that
+`cvt`; `sub` with a floating-point type, and `sub.cc`, before integer `sub`; `fma.f32x2` and `fma` of a half-precision type (`FmaHalf.claims`) before the other `fma`; `rcp.approx.ftz.f64`, the instruction of 9.7.3.14, written with exactly the modifiers of its syntax (`RcpApproxFtzF64.claims`), before the other `rcp`; `rsqrt.approx.ftz.f64`, the instruction of 9.7.3.17, likewise (`RsqrtApproxFtzF64.claims`), before the other `rsqrt`; `setp` that names a half-precision type (`SetpHalf.claims`, 9.7.8.2) before the other `setp`, though its section comes after those of 9.7.7. `add` that names a type of the alternate formats (`AddAlt.claims`, 9.7.6.1) before mixed-precision `add`, which would claim it for its two types, though its section comes after that of 9.7.5.1. Integer `mul` claims no `mul` that
 floating-point or half-precision `mul` claims (`MulInt.claims`), so its line can stand in
 the place of its section, before theirs; integer `mad` and floating-point `mad` claim no
 `mad` in common (`MadInt.claims`, `MadFloat.claims`), and stand in that order. Integer `div` claims no `div` that names a
@@ -489,6 +493,8 @@ def entries : List Entry :=
       (fun h => AddFloat.typed_of_decodePair h),
     .of (fun i => i.opcode == "add" && AddHalf.claims i) AddHalf.decode .addHalf
       (fun h => AddHalf.typed_of_decode h),
+    .of (fun i => i.opcode == "add" && AddAlt.claims i) AddAlt.decode .addAlt
+      (fun h => AddAlt.typed_of_decode h),
     .of (fun i => i.opcode == "add" && AddMixed.claims i) AddMixed.decode .addMixed
       (fun h => AddMixed.typed_of_decode h),
     .of (fun i => i.opcode == "add" && AddMixed.claimsPacked i) AddMixed.decodePacked
@@ -654,6 +660,7 @@ def features : Form → List Feature
   | .addHalf f => AddHalf.features f
   | .addMixed f => AddMixed.features f
   | .addMixedPacked f => AddMixed.packedFeatures f
+  | .addAlt f => AddAlt.features f
   | .addc f => Addc.features f
   | .subc f => Subc.features f
   | .subFloat f => SubFloat.features f
@@ -770,6 +777,7 @@ def exec : Form → Prog Eff Control
   | .addHalf f => AddHalf.exec f
   | .addMixed f => AddMixed.exec f
   | .addMixedPacked f => AddMixed.execPacked f
+  | .addAlt f => AddAlt.exec f
   | .addc f => Addc.exec f
   | .subc f => Subc.exec f
   | .subFloat f => SubFloat.exec f
@@ -918,6 +926,7 @@ def Form.unrounded : Form → Bool
   | .subHalf f  => !f.rounded
   | .addMixed f => !f.rounded
   | .addMixedPacked f => !f.rounded
+  | .addAlt f => !f.rounded
   | _           => false
 
 /-- **Every floating-point instruction of the module names its rounding mode.** In such a
