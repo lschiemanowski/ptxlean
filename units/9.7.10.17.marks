@@ -1,0 +1,2 @@
+# Marks for the sweep of 9.7.10.17, applypriority (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+STRICTER	^applypriority\.L2::evict_normal\.global 	ptxas accepts the level before the state space; the syntax of the section is applypriority{.global}.level::eviction_priority, the state space first (probe applypriority-level-first)
