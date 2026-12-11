@@ -123,7 +123,8 @@ example : seenAt ⟨7, 8⟩ 90 (ins "griddepcontrol" ["wait"] []) = .accepted :=
 -- griddepcontrol-launch-dependents-version-7.8
 example : seenAt ⟨7, 8⟩ 90 (ins "griddepcontrol" ["launch_dependents"] []) = .accepted := by
   decide +kernel
-/- Before PTX 7.8. `ptxas` says "Modifier '.wait' requires PTX ISA .version 7.8 or later";
+/- Before PTX 7.8. `ptxas` refuses it (its message, read by hand on 2026-12-11 and not in the
+saved logs: "Modifier '.wait' requires PTX ISA .version 7.8 or later");
 the model refuses the module one step earlier, for its target: `sm_90` is a target from
 PTX 7.8 on (`CheckError.badTarget`). Both refuse it. Since no target of PTX 7.7 is `sm_90` or
 higher, the version of the feature row is checked by the row itself, below. -/
@@ -133,7 +134,8 @@ example : seenAt ⟨7, 7⟩ 90 (ins "griddepcontrol" ["wait"] []) = .other := by
 -- griddepcontrol-launch-dependents-version-7.7
 example : seenAt ⟨7, 7⟩ 90 (ins "griddepcontrol" ["launch_dependents"] []) = .other := by
   decide +kernel
--- griddepcontrol-wait-sm89: "requires .target sm_90 or higher"
+-- griddepcontrol-wait-sm89: `ptxas` refuses it (by hand, 2026-12-11: "requires .target sm_90
+-- or higher")
 example : seenAt ⟨7, 8⟩ 89 (ins "griddepcontrol" ["wait"] []) = .unavailable := by
   decide +kernel
 -- griddepcontrol-launch-dependents-sm89

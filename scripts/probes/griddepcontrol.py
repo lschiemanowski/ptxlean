@@ -26,8 +26,9 @@ The guard of a site is not compared: `ptxas` puts a branch around a guarded one.
 The cases: each action under no guard, a guard (`@%g`, which holds for lanes 0 to 12) and its
 complement (`@!%g`); and a case with both actions and the three guards mixed.
 
-Run by hand on 2026-12-11 through `scripts/gpu.sh`, on an RTX 5090 with CUDA 13.2: every case
-ok with `-O0` (exit status 0) and with `-O3`.
+The gate runs it with `-O0`. Run by hand on 2026-12-11 through `scripts/gpu.sh`, on an RTX
+5090 with CUDA 13.2: every case ok with `-O0` and with `-O3`, each with exit status 0; these
+runs by hand are not in the saved logs of the gate.
 
   griddepcontrol.py         compare; exit status 1 on a difference
   griddepcontrol.py -O3     the same, with the optimizer on

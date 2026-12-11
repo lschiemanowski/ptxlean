@@ -75,13 +75,18 @@ predicate, a constant, the bit bucket). `ptxas` refuses each of these
 
 **Versions and targets** (`Instructions/Features.lean`). "Introduced in PTX ISA version
 7.8", "Requires `sm_90` or higher": the feature `griddepcontrol`, `since 7 8 (.atLeast 90)`,
-for both actions. `ptxas` says the same at the edges: with PTX 7.8 and `sm_90` it takes both;
-with PTX 7.7 it says "Modifier '.wait' requires PTX ISA .version 7.8 or later", with `sm_89`
-"requires .target sm_90 or higher".
+for both actions. `ptxas` says the same at the edges (`scripts/probes/instructions.sh`, whose
+saved log records only whether it takes each case): with PTX 7.8 and `sm_90` it takes both,
+with PTX 7.7 or with `sm_89` it does not. Its messages there, "Modifier '.wait' requires PTX
+ISA .version 7.8 or later" and "Modifier '.wait' requires .target sm_90 or higher" (the same
+with '.launch_dependents'), were read by hand on 2026-12-11, from the cases of
+`griddepcontrol` in that script run alone with `-v` (exit status 0); they are not in the
+saved logs.
 
 **What the probe ran.** `scripts/probes/griddepcontrol.py`, on an RTX 5090 (`sm_120`) with
 the module assembled by `ptxas -O0`, in an ordinary launch of one grid, the case the model
-covers (no dependent launch is built): a warp of 32 threads in which each thread computes
+covers (no dependent launch is built): two CTAs of 32 threads, one warp each, in which each
+thread computes
 values from its index and from memory, stores them, loads them back and computes on, with
 `griddepcontrol` between those instructions, under no guard, a guard that holds for some
 threads, and its complement; each action alone, and both mixed. The kernel without any
@@ -89,7 +94,9 @@ threads, and its complement; each action alone, and both mixed. The kernel witho
 with the same expected words, those the arithmetic gives (computed in Python), and are equal
 to them. The probe also reads the machine code `ptxas` made: `.wait` is an `ACQBULK` and
 `.launch_dependents` a `PREEXIT`, and the sequence of these is that of the sites in the
-kernel, so the instruction is in the program that ran, once for each site. Random programs
+kernel, so the instruction is in the program that ran, once for each site. The gate runs the
+probe with `-O0`; a run with `-O3`, by hand through `scripts/gpu.sh` on 2026-12-11, had every
+case ok (exit status 0), and is not in the saved logs. Random programs
 are those of `lake exe instrfuzz`, which has both actions, with and without a guard.
 
 **A guard that does not hold** is the core's: the instruction does nothing whatever it is,
