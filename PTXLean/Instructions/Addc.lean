@@ -46,10 +46,10 @@ subtraction has no meaning in the model (`unsupported`).
 
 | Form | | Checked |
 |---|---|---|
-| `add.cc.u32`, `add.cc.s32`, `add.cc.u64`, `add.cc.s64` | defined: `d` is the sum of `a` and `b` in the bits of the type (`value` with no carry in), and the flag the carry out of the sum of the two unsigned numbers (`carry`); the flag before is not read ("`d = a + b;`") | the device: random programs for the four types, each followed by an `addc` that reads the flag; `scripts/probes/add-cc.py` for each type, at every pair of thirteen values with the flag 0 and 1 before, with constants, registers of every integer type of the width, guards, components and the destination as a source, at `-O0` and `-O3`; recorded in `Tests/Instructions/AddCcVectors.lean` |
-| the flag across other instructions, a guard that fails, a branch, and the example of the section | other instructions, and an instruction of 9.7.2 whose guard fails, leave the flag | the device: `scripts/probes/carry.py`, and the same kernels in the model (`Tests/Instructions/Addc.lean`) |
+| `add.cc.u32`, `add.cc.s32`, `add.cc.u64`, `add.cc.s64` | defined: `d` is the sum of `a` and `b` in the bits of the type (`value` with no carry in), and the flag the carry out of the sum of the two unsigned numbers (`carry`); the flag before is not read ("`d = a + b;`") | the device: random programs for the four types, each followed by an `addc` that reads the flag; `scripts/probes/add-cc.py` for each type, at every pair of thirteen values, with constants, registers of every integer type of the width, guards, components and the destination as a source, every case with the flag 0 and with the flag 1 before, at `-O0` and `-O3`; recorded in `Tests/Instructions/AddCcVectors.lean` |
+| the flag across other instructions, a guard that fails, a branch, and the example of the section | other instructions, and an instruction of 9.7.2 whose guard fails, leave the flag | the device: `scripts/probes/carry.py`, and the same kernels, with the same initial values, in the model (`Tests/Instructions/Addc.lean`) |
 | any of them under a guard, with a component of a vector register as destination | **refused** (`unsupported`), as for every instruction: a guarded write to a component is what the core does not trust (`Sem.guardSafe`; `docs/deviations.md`, D1). For `add.cc` the device does what the spec says there, with each type, a guard that holds and one that does not, every component of two vector registers of the width, and the flag 0 and 1 before | the probe |
-| `.cc` twice, `.sat`, a rounding modifier, a type other than the four, two types, two or four operands, a special register or a register of another width as an operand | invalid: not in the syntax of the section; `ptxas` takes `.cc` twice (and `.pred`, a function name and a variable with an offset as a source), and the decoder refuses them (`STRICTER`, `units/9.7.2.1.marks`) | `ptxas` (`scripts/probes/instructions.sh`, `scripts/sweep.py`) |
+| `.cc` after the type, `.cc` twice, `.sat`, a rounding modifier, a type other than the four, two types, two or four operands, a special register or a register of another width as an operand | invalid: not in the syntax of the section; `ptxas` takes `.cc` after the type and twice (and `.pred`, a function name and a variable with an offset as a source), and the decoder refuses them (`STRICTER`, `units/9.7.2.1.marks`) | `ptxas` (`scripts/probes/instructions.sh`, `scripts/sweep.py`) |
 
 Feature rows: "64-bit `add.cc` introduced in PTX ISA version 4.3", and it "requires `sm_20`
 or higher" (`wideFeature`); 32-bit `add.cc` is from PTX 1.2 on every target, before the
@@ -100,6 +100,9 @@ def claims (i : LInstr) : Bool := i.opcode == "addc" || (i.opcode == "add" && i.
 def parse (i : LInstr) : Except DecodeError Form :=
   let cc := (i.mods.filter (· == "cc")).length
   if cc > 1 then invalid "add.cc, addc: a modifier twice"
+  -- `add.cc.type` and `addc{.cc}.type`: `.cc` comes first. `ptxas` takes it after the type
+  -- too; the decoder follows the syntax of the sections (`STRICTER`).
+  else if cc == 1 && i.mods.head? != some "cc" then invalid "add.cc, addc: .cc comes before the type"
   else
     match i.mods.filter (· != "cc"), i.operands.mapM atom? with
     | [name], some [dst, a, b] =>

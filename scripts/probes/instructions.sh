@@ -4676,6 +4676,9 @@ probe add-cc-guard                       ok  '@%p add.cc.u32 %r, %r, %r;'
 probe add-cc-twice                       ok  'add.cc.cc.u32 %r, %r, %r;'
 # PART: a guarded write to a component of a vector register (`docs/deviations.md`)
 probe add-cc-guard-component             ok  '@%p add.cc.u32 %v.x, %r, %r;'
+# STRICTER: the syntax of 9.7.2.1 is `add.cc.type`
+probe add-cc-after-type                  ok  'add.u32.cc %r, %r, %r2;'
+probe add-cc-after-type-u64              ok  'add.u64.cc %d, %d, %d;'
 probe add-cc-s64-negative                ok  'add.cc.s64 %d, %d, -1;'
 probe add-cc-u64-constant                ok  'add.cc.u64 %d, %d, 0xffffffffffffffff;'
 probe add-cc-no-type                     err 'add.cc %r, %r, %r;'
@@ -4695,6 +4698,7 @@ probe add-cc-function                    ok  'add.cc.u32 %r, %r, inc;'
 probe add-cc-kernel                      ok  'add.cc.u32 %r, k, %r;'
 probe addc-u32                           ok  'addc.u32 %r, %r, %r2;'
 probe addc-cc                            ok  'addc.cc.u32 %r, %r, %r2;'
+# STRICTER: the syntax of 9.7.2.2 is `addc{.cc}.type`
 probe addc-cc-after-type                 ok  'addc.u32.cc %r, %r, %r2;'
 probe addc-s32                           ok  'addc.s32 %s, %s, %r;'
 probe addc-u64                           ok  'addc.u64 %d, %d, %d;'

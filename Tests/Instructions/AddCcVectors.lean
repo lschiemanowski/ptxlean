@@ -11,8 +11,8 @@ an `add.cc`, the result and the carry flag after it, from an RTX 5090 (CUDA 13.2
 assembled by `ptxas -O0`), for the cases of `scripts/probes/add-cc.py` in which the
 instruction is executed and whose form the model defines: not those under a guard that does
 not hold, and not those with a component of a vector register as destination under a guard
-(`docs/deviations.md`, D1). The flag was 0 before some cases and 1 before others, and a row
-is there once for both: the device gave the same result and the same carry. A source is a
+(`docs/deviations.md`, D1). Every case was run with the flag 0 before it and with the flag 1,
+and a row is there once for both: the device gave the same result and the same carry. A source is a
 register, or a component of a vector register, with the bits it holds (`r`), or a constant
 as the module has it: an integer (`c`), a negated one (`m`), or `WARP_SZ` (`w`). The model
 reads a source with `Const.toBits?` for the type of the instruction, and computes the sum

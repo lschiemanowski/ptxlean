@@ -15,7 +15,7 @@ reference is computed here, from the text of the section and not from the model:
 of the two sources as numbers of the width of the type, in the bits of the type, and the
 carry out of it, 1 where the sum of the two unsigned numbers does not fit. After every
 case the carry flag is read with `addc.u32 %cy, %zero, %zero`, which gives it as 0 or 1
-(9.7.2.2). Before every case the flag is set, one case to 0 and the next to 1, with an
+(9.7.2.2). Every case is run twice, the flag set to 0 before it once and to 1 once, with an
 `add.cc.u32` of its own: the flag `add.cc` writes must not depend on it ("d = a + b"), and
 under a guard that does not hold it is what it was. The module is assembled by `ptxas -O0`,
 which is the toolchain the model is of, and then once more by `ptxas -O3`, which is not
@@ -29,15 +29,15 @@ The grid, for each of the four types:
 
 * **every pair** of thirteen values as `a` and `b` (`VALUES`: 0, 1, 2, the largest and the
   smallest signed number and their neighbours, all ones and all ones but the lowest bit,
-  two patterns, and three random ones, `random.Random(921)`), each with the flag 0 and with
-  the flag 1 before it: the sum with a carry out and without, signed and unsigned;
+  two patterns, and three random ones, `random.Random(921)`): the sum with a carry out and
+  without, signed and unsigned;
 * **constants** as `a`, as `b` and as both: 0, 1, -1, the edges of the signed and unsigned
   numbers of the width, a constant wider than the type (an integer constant "is converted
   to the appropriate size", 4.5.1: its low bits), and `WARP_SZ`;
 * **registers of every integer type of the width** (`.u32`, `.s32`, `.b32`; `.u64`,
   `.s64`, `.b64`) as `d`, `a` and `b`, each operand in each type with the others of the
   default type, and all three in each;
-* **guards**: one that holds and one that does not, each with the flag 0 and 1 before;
+* **guards**: one that holds and one that does not;
 * **`a` and `b` in each component** of two vector registers of the width (`.v2 .s32` and
   `.v4 .u32`; `.v2 .u64` and `.v2 .s64`), the vector written once component by component
   with `mov`, the component that is read last, and once by one vector load;
@@ -275,6 +275,8 @@ for t in TYPES:
                     CASES.append(case(t, r(m - 1), r(h + 2), cin, dst=("comp", i), guard=g,
                                       vec=(et, nn)))
 
+# Every case is run with the flag 0 and with the flag 1 before it.
+CASES = [dict(kk, cin=cin) for kk in CASES for cin in (0, 1)]
 # A case is there once: the lists above meet where a value of one is a value of another.
 CASES = list({name(kk): kk for kk in reversed(CASES)}.values())[::-1]
 
