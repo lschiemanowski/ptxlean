@@ -1,0 +1,24 @@
+# `cp.async.bulk.prefetch` (9.7.10.28.4.3). It changes nothing of the state the model has: the
+# caches are not a part of it (`docs/coverage.md`). What the unit decides is which forms are PTX
+# (`.L2.global`, `.L2::cache_hint` with a cache policy, `.L2::evict_last`, the size a 32-bit
+# register or a constant multiple of 16 up to 2^20 - 16, the address operands `ptxas` takes), the
+# feature rows, what is undefined (an address not aligned to 16, a size not a multiple of 16), and
+# that the registers and the memory are as without it. The forms with `.L2::cache_hint` and a
+# cache policy are refused whatever the policy holds: the model cannot tell for which registers
+# the instruction is the section's, and the device stops for some (D41).
+definition = PTXLean/Instructions/BulkPrefetch.lean
+tests      = Tests/Instructions/BulkPrefetch.lean
+probes     = scripts/probes/bulk-prefetch.py
+# The instruction, through each of the two areas, each kind of size (a constant, 0 among them,
+# and a register), an offset, and a guard. The addresses are `%buf`, the pointer the host passed,
+# and the array `g`, both aligned to 16 in the model and on the device.
+fuzz = ^\s*(@!?\S+ )?cp\.async\.bulk\.prefetch\.L2\.global \[(%buf|g)(\+(16|32|48))?\], (\d+|%\S+);
+fuzz = ^\s*(@!?\S+ )?cp\.async\.bulk\.prefetch\S* \[%buf
+fuzz = ^\s*(@!?\S+ )?cp\.async\.bulk\.prefetch\S* \[g
+fuzz = ^\s*(@!?\S+ )?cp\.async\.bulk\.prefetch\S* \[\S+\], \d+;
+fuzz = ^\s*(@!?\S+ )?cp\.async\.bulk\.prefetch\S* \[\S+\], 0;
+fuzz = ^\s*(@!?\S+ )?cp\.async\.bulk\.prefetch\S* \[\S+\], %
+fuzz = ^\s*(@!?\S+ )?cp\.async\.bulk\.prefetch\S* \[\S+\+(16|32|48)\]
+fuzz = ^\s*@!?\S+ cp\.async\.bulk\.prefetch\.
+focus      = bulkPrefetch
+device     = yes

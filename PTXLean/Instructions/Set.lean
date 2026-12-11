@@ -53,6 +53,7 @@ public import PTXLean.Instructions.Dp2a
 public import PTXLean.Instructions.Bar
 public import PTXLean.Instructions.Atom
 public import PTXLean.Instructions.CpAsync
+public import PTXLean.Instructions.BulkPrefetch
 public import PTXLean.Instructions.Mbarrier
 public import PTXLean.Instructions.Fence
 public import PTXLean.Instructions.Trap
@@ -213,6 +214,7 @@ inductive Form where
   | bar (f : Bar.Form)
   | barMore (f : Bar.More)
   | cp (f : CpAsync.Form)
+  | bulkPrefetch (f : BulkPrefetch.Form)
   | mbar (f : Mbarrier.Form)
   | fence (f : Fence.Form)
   | trap (f : Trap.Form)
@@ -341,6 +343,7 @@ def Form.typed : Form → Bool
   | .bar f => f.typed
   | .barMore f => f.typed
   | .cp f => f.typed
+  | .bulkPrefetch f => f.typed
   | .mbar f => f.typed
   | .fence f => f.typed
   | .trap f => f.typed
@@ -622,6 +625,9 @@ def entries : List Entry :=
     .of (fun i => i.opcode == "cvt" && Cvt.claimsFloat i) Cvt.decodeFloat .cvtFloat
       (fun h => Cvt.typed_of_decodeFloat h),
     .of (·.opcode == "cvt") Cvt.decode .cvt (fun h => Cvt.typed_of_decode h),
+    -- With `cp`: the spelling of 9.7.10.28.4.3, `cp.async.bulk.prefetch`, before the others.
+    .ofCfg BulkPrefetch.claims BulkPrefetch.decode .bulkPrefetch
+      (fun h => BulkPrefetch.typed_of_decode h),
     .ofCfg CpAsync.claims CpAsync.decode .cp (fun h => CpAsync.typed_of_decode h),
     -- 9.7.14: control flow.
     .of (·.opcode == "bra") Bra.decode .bra (fun _ => rfl),
@@ -721,6 +727,7 @@ def features : Form → List Feature
   | .bar f => Bar.features f
   | .barMore f => Bar.featuresMore f
   | .cp f => CpAsync.features f
+  | .bulkPrefetch f => BulkPrefetch.features f
   | .mbar f => Mbarrier.features f
   | .fence f => Fence.features f
   | .trap f => Trap.features f
@@ -841,6 +848,7 @@ def exec : Form → Prog Eff Control
   | .bar f => Bar.exec f
   | .barMore f => Bar.execMore f
   | .cp f => CpAsync.exec f
+  | .bulkPrefetch f => BulkPrefetch.exec f
   | .mbar f => Mbarrier.exec f
   | .fence f => Fence.exec f
   | .trap f => Trap.exec f

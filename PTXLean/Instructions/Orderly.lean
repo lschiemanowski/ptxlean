@@ -429,6 +429,9 @@ theorem calm_dp2a : ∀ f, Calm (Dp2a.exec f) := by
 theorem calm_cp : ∀ f, Calm (CpAsync.exec f) := by
   intro f; unfold CpAsync.exec; calm
 
+theorem calm_bulkPrefetch : ∀ f, Calm (BulkPrefetch.exec f) := by
+  intro f; unfold BulkPrefetch.exec; calm
+
 theorem calm_mbar : ∀ f, Calm (Mbarrier.exec f) := by
   intro f; unfold Mbarrier.exec; calm
 
@@ -712,6 +715,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .dp2a f => .of_calm (calm_dp2a f)
   | .copysign f => .of_calm (calm_copysign f)
   | .cp f => .of_calm (calm_cp f)
+  | .bulkPrefetch f => .of_calm (calm_bulkPrefetch f)
   | .mbar f => .of_calm (calm_mbar f)
   | .fence f => .of_calm (calm_fence f)
   | .trap f => .of_calm (calm_trap f)

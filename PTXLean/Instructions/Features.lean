@@ -215,6 +215,11 @@ def named : List (Feature × Availability) :=
    (CpAsync.ctaFeature, [since 7 8 (.atLeast 80)]),
    (CpAsync.bulkFeature, [since 8 0 (.atLeast 90)]),
    (CpAsync.bulkCtaFeature, [since 8 6 (.atLeast 90)]),
+   -- `cp.async.bulk.prefetch`: "Introduced in PTX ISA version 8.0", "Requires sm_90 or
+   -- higher"; `.L2::evict_last`: "introduced in PTX ISA version 9.4", "sm_107f or higher in
+   -- the same family" (9.7.10.28.4.3)
+   (BulkPrefetch.feature, [since 8 0 (.atLeast 90)]),
+   (BulkPrefetch.evictLastFeature, [since 9 4 (.family 107)]),
    (Mbarrier.feature, [since 7 0 (.atLeast 80)]),
    (Mbarrier.sinkFeature, [since 7 1 (.atLeast 80)]),
    (Mbarrier.parityFeature, [since 7 1 (.atLeast 80)]),

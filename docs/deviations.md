@@ -2791,6 +2791,48 @@ observations are in `docs/design.md`, section 12, with their probes.
   that is to be this device's gives the window one byte more than the parameters. Not
   checked: kernels with more parameters or of other sizes.
 
+### D41. A cache policy with bit 59 set
+
+- **Spec.** "The 64-bit operand `cache_policy` specifies the cache eviction policy that may
+  be used during the memory access. `cache_policy` is a hint to the cache subsystem and may
+  not always be respected. It is treated as a performance hint only, and does not change the
+  memory consistency behavior of the program" (9.7.10.28.4.3, `cp.async.bulk.prefetch`).
+  The section gives no rule for bits that `createpolicy` (9.7.10.21) did not write, and
+  `createpolicy` says only that it writes the policy "in an opaque 64-bit register". So this
+  is not the device against a value of the text: the spec is silent on such a policy.
+- **Observed** (2026-12-11, RTX 5090, CUDA 13.2). `cp.async.bulk.prefetch.L2.global.L2::cache_hint
+  [a], 32, p`, `a` aligned to 16 (assembled to `UBLKPF.L2 [UR8], UR4, desc[UR6]`, the policy
+  as the descriptor), each value in a launch of its own:
+  - the launch stops with "an illegal instruction was encountered" (error 715) for
+    `0xffffffffffffffff` (a register and the constant -1), `0x7fffffffffffffff`,
+    `0xffffffff00000000`, `0x0f00000000000000`, and the values of the bits 56 to 59 from 8
+    to 15 with every other bit 0 and with every other bit 1 (`0x08...0` to `0x0f...0`,
+    `0xf8ff...f` to `0xffff...f`);
+  - it runs, and the registers and memory are as without it, for a policy that
+    `createpolicy.fractional.L2::evict_last.b64` wrote, 0 (a register and the constant),
+    `0x0123456789abcdef`, `0x8000000000000000`, `0xf000000000000000`, `0x00000000ffffffff`,
+    `0x1`, `0x2`, `0x4`, `0x8`, each other nibble set to `0xf` alone, and the values of the
+    bits 56 to 59 from 0 to 7 with every other bit 0 and with every other bit 1.
+
+  Of the 57 values tried (one of them the policy of `createpolicy`, whose bits the probe
+  does not print), those that stop the launch are exactly those with bit 59 set, of those
+  whose bits are known. That is a reading of these values, not a rule known of the device. Run by hand through
+  `scripts/gpu.sh` (`ptxas -O0`): the 32 values of the bits 56 to 59 once, the others once or
+  more, under no guard, a guard and its complement for the policies of the probe; the probe
+  below also at `-O3`.
+- **About `ld`, another unit's.** By hand on 2026-12-11: `ld.global.L2::cache_hint.u32`
+  with the policy -1, in the same kernel, stops the launch with error 715 too (the probe
+  keeps that case).
+- **Reproduce.** `scripts/probes/bulk-prefetch.py` (and `-O3`), the cases named
+  `device: D41`: the launch must stop with error 715, or run as without the instruction,
+  as above.
+- **Core.** Not defined: the decoder of `cp.async.bulk.prefetch` answers `unsupported` for
+  the forms with `.L2::cache_hint` and a `cache_policy` operand, whatever the register
+  holds, with the reason naming D41, after it has said what of the form is not PTX. The
+  model gives the bits of a policy no meaning and cannot tell where the bits of a 64-bit
+  register came from, so it cannot say for which registers the instruction is the
+  section's; and the device stops for some. The forms without a policy are defined.
+
 ### D37. `cvt.pack` into a register of more than 32 bits
 
 - **Spec.** "Destination d is an unsigned 32-bit integer" (9.7.10.25), and `cvt` takes a

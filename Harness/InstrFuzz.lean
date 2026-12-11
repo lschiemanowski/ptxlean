@@ -3216,6 +3216,26 @@ def genIsspacep (pool : Pool) : Gen (List Stmt) := do
   return [first, op "isspacep" [sp] [.atom p.atom, .atom cv] (← genAnyGuard pool),
           ins "selp" ["u32"] [d.atom, .imm (.int a), .imm (.int (a + 1 + 2 ^ 31)), p.atom]]
 
+/-- `cp.async.bulk.prefetch.L2.global` (9.7.10.28.4.3), through `%buf`, the pointer the host
+passed, or the `.global` array `g`: an address of global memory aligned to 16 in the model
+and on the device, at an offset of 0, 16, 32 or 48, and a size that keeps the bytes in the
+64 of the area: a constant, or a 32-bit register that a `mov` before it sets; a guard one
+time in four. The form with `.L2::cache_hint` is not defined (D41), and `.L2::evict_last` is
+not on the device. It writes nothing, so a program with it ends as without it. -/
+def genBulkPrefetch (pool : Pool) : Gen (List Stmt) := do
+  if !pool.areas.any (·.name == "%buf") then return [← genMov pool]
+  let area ← pick ["%buf", "g"]
+  let k ← rand 4
+  let size := 16 * (← rand (5 - k))
+  let place := at_ area (16 * k)
+  let mods := ["async", "bulk", "prefetch", "L2", "global"]
+  let fits := pool.places.filter fun q => q.type == u32
+  if (← chance 1 2) || fits.isEmpty then
+    return [op "cp" mods [place, .atom (.imm (.int size))] (← genAnyGuard pool)]
+  let d ← pick fits
+  return [ins "mov" ["u32"] [d.atom, .imm (.int size)],
+          op "cp" mods [place, .atom d.atom] (← genAnyGuard pool)]
+
 /-- **The generators of an instruction that is not a branch**, each with its name and its
 weight: how often it is chosen among the others. To add an instruction to the fuzzer,
 write its generator and add one line here, at the end; nothing else of the choice
@@ -3302,7 +3322,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("addc", 2, genAddc),
     ("setpHalf", 2, one genSetpHalf),
     ("subMixed", 1, genSubMixed),
-    ("setHalf", 2, one genSetHalf) ]
+    ("setHalf", 2, one genSetHalf),
+    ("bulkPrefetch", 2, genBulkPrefetch) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
