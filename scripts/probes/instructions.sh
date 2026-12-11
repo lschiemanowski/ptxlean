@@ -4864,6 +4864,8 @@ probe addc-cc-u64-constant             ok  'addc.cc.u64 %d, %d, 0xffffffffffffff
 probe addc-s64-negative                ok  'addc.s64 %d, %d, -1;'
 probe addc-cc-component                ok  'addc.cc.u32 %w.y, %r, %w.x;'
 probe addc-cc-bucket                   err 'addc.cc.u32 _, %r, %r;'
+probe addc-u64-bucket                  err 'addc.u64 _, %d, %d;'
+probe addc-cc-u64-bucket               err 'addc.cc.u64 _, %d, %d;'
 probe addc-cc-u16                      err 'addc.cc.u16 %h, %h, %h;'
 probe addc-cc-float                    err 'addc.cc.f32 %f, %f, %f;'
 probe addc-cc-narrow-register          err 'addc.cc.s64 %d, %d, %r;'

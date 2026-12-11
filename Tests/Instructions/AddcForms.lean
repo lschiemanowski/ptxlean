@@ -44,6 +44,12 @@ example : verdict (ins "addc" ["cc", "u32"] [.atom (.ident "%w" (some 1)), .atom
 -- addc-cc-bucket: `ptxas` refuses the bit bucket as destination, which 9.2 of the spec allows
 example : verdict (ins "addc" ["cc", "u32"] [.atom (.bucket), .atom (.ident "%r"), .atom (.ident "%r")])
     = .invalid := by decide +kernel
+-- addc-u64-bucket: `ptxas` refuses the bit bucket as destination of a 64-bit form too
+example : verdict (ins "addc" ["u64"] [.atom (.bucket), .atom (.ident "%d"), .atom (.ident "%d")])
+    = .invalid := by decide +kernel
+-- addc-cc-u64-bucket
+example : verdict (ins "addc" ["cc", "u64"] [.atom (.bucket), .atom (.ident "%d"), .atom (.ident "%d")])
+    = .invalid := by decide +kernel
 -- addc-cc-u16
 example : verdict (ins "addc" ["cc", "u16"] [.atom (.ident "%h"), .atom (.ident "%h"), .atom (.ident "%h")])
     = .invalid := by decide +kernel
