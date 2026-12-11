@@ -4,6 +4,7 @@ public import PTXLean.Instructions.Mov
 public import PTXLean.Instructions.Add
 public import PTXLean.Instructions.Addc
 public import PTXLean.Instructions.Subc
+public import PTXLean.Instructions.Madc
 public import PTXLean.Instructions.Sub
 public import PTXLean.Instructions.SubFloat
 public import PTXLean.Instructions.MulInt
@@ -56,8 +57,11 @@ public import PTXLean.Instructions.CpAsync
 public import PTXLean.Instructions.Mbarrier
 public import PTXLean.Instructions.Fence
 public import PTXLean.Instructions.Trap
+public import PTXLean.Instructions.Nanosleep
+public import PTXLean.Instructions.Pmevent
 public import PTXLean.Instructions.Discard
 public import PTXLean.Instructions.Stack
+public import PTXLean.Instructions.Vadd
 public import PTXLean.Instructions.Activemask
 public import PTXLean.Instructions.AddFloat
 public import PTXLean.Instructions.AddHalf
@@ -77,6 +81,7 @@ public import PTXLean.Instructions.Slct
 public import PTXLean.Instructions.Call
 public import PTXLean.Instructions.Fma
 public import PTXLean.Instructions.FmaHalf
+public import PTXLean.Instructions.FmaMixed
 public import PTXLean.Instructions.DivFloat
 public import PTXLean.Instructions.Rcp
 public import PTXLean.Instructions.RcpApproxFtzF64
@@ -109,7 +114,7 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), `clmad` (9.7.1.5, from the spec only), `mul24` (9.7.1.6), `mad24` (9.7.1.7), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `fns` (9.7.1.18), `bfind` (9.7.1.17), `brev` (9.7.1.19), `bfe` (9.7.1.20), `bfi` (9.7.1.21), `bmsk` (9.7.1.23), `dp4a` (9.7.1.24), `dp2a` (9.7.1.25), `testp` (9.7.3.1), `copysign` (9.7.3.2), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `mad` (9.7.3.7), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), half-precision `neg` (9.7.4.5), floating-point `min` (9.7.3.11), floating-point `max` (9.7.3.12), half-precision `min` (9.7.4.7), half-precision `max` (9.7.4.8), `rcp.approx.ftz.f64` (9.7.3.14, `RcpApproxFtzF64.lean`), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `rsqrt.approx.ftz.f64` (9.7.3.17, `RsqrtApproxFtzF64.lean`), `sin` (9.7.3.18), `cos` (9.7.3.19), `lg2` (9.7.3.20), `ex2` (9.7.3.21), `tanh` (9.7.3.22), half-precision `abs` (9.7.4.6), half-precision `tanh` (9.7.4.9), half-precision `ex2` (9.7.4.10), `set` (9.7.7.1, `SetCompare.lean`; its packed types from the spec only), half-precision `set` (9.7.8.1), half-precision `setp` (9.7.8.2), `selp` (9.7.7.3), `slct` (9.7.7.4), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8), `shr` (9.7.9.9), `prmt` (9.7.10.7), `isspacep` (9.7.10.22) `cvta` (9.7.10.23) and `cvt.pack` (9.7.10.25) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), `clmad` (9.7.1.5, from the spec only), `mul24` (9.7.1.6), `mad24` (9.7.1.7), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `fns` (9.7.1.18), `bfind` (9.7.1.17), `brev` (9.7.1.19), `bfe` (9.7.1.20), `bfi` (9.7.1.21), `bmsk` (9.7.1.23), `dp4a` (9.7.1.24), `dp2a` (9.7.1.25), `mad.cc` (9.7.2.5, `Madc.lean`), `testp` (9.7.3.1), `copysign` (9.7.3.2), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `mad` (9.7.3.7), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), half-precision `neg` (9.7.4.5), floating-point `min` (9.7.3.11), floating-point `max` (9.7.3.12), half-precision `min` (9.7.4.7), half-precision `max` (9.7.4.8), `rcp.approx.ftz.f64` (9.7.3.14, `RcpApproxFtzF64.lean`), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `rsqrt.approx.ftz.f64` (9.7.3.17, `RsqrtApproxFtzF64.lean`), `sin` (9.7.3.18), `cos` (9.7.3.19), `lg2` (9.7.3.20), `ex2` (9.7.3.21), `tanh` (9.7.3.22), half-precision `abs` (9.7.4.6), half-precision `tanh` (9.7.4.9), half-precision `ex2` (9.7.4.10), `set` (9.7.7.1, `SetCompare.lean`; its packed types from the spec only), half-precision `set` (9.7.8.1), half-precision `setp` (9.7.8.2), `selp` (9.7.7.3), `slct` (9.7.7.4), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8), `shr` (9.7.9.9), `prmt` (9.7.10.7), `isspacep` (9.7.10.22), `cvta` (9.7.10.23), `cvt.pack` (9.7.10.25), `vadd`, `vsub`, `vabsdiff`, `vmin`, `vmax` (9.7.20.1.1, `Vadd.lean`, without the operand selectors, which are outside this version), `nanosleep` (9.7.21.2) and `pmevent` (9.7.21.3) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `rcp`, `shfl.sync`, `mma.sync` with integer
@@ -117,11 +122,12 @@ and with half-precision elements (a file each), half-precision `mul`, mixed-prec
 (9.7.5.4, from the spec only: one form of four),
 and half-precision and mixed-precision `add`, which have the opcode of the integer one and
 a file each, as floating-point `add` and `mul` have (two lines of the table each: `.f32x2`
-is a form of its own, `addFloatPair` and `mulPair`; so has `fma`, whose `.f32x2` is `fmaPair` and whose half-precision types are `fmaHalf`, 9.7.4.4, defined but for `.oob`); floating-point `sub` has
+is a form of its own, `addFloatPair` and `mulPair`; so has `fma`, whose `.f32x2` is `fmaPair` and whose half-precision types are `fmaHalf`, 9.7.4.4, defined but for `.oob`, and whose mixed-precision types are `fmaMixed`, 9.7.5.3, defined but for the packed types); floating-point `sub` has
 the same two (`subFloat`, `subFloatPair`). Mixed-precision
 `mul` (9.7.5.4, `MulMixed.lean`) claims a `mul` with three types or more, unless all of them
-are alternate formats (9.7.6.3, not defined yet); a `mad` with `.cc` (`mad.cc`) decodes as
-not defined yet. A `mad` with a
+are alternate formats (9.7.6.3, not defined yet). A `mad` with `.cc` is `mad.cc`
+(`Madc.claims`), unless it has
+floating-point types and neither a mode nor an integer type. A `mad` with a
 floating-point type and neither a mode nor an integer type is floating-point `mad`, which
 has a file of its own (`MadFloat.claims`; `MadInt.claims` leaves it), and whose decoder
 asks the version and the target: without a rounding modifier its forms are of `sm_1x` and
@@ -162,6 +168,8 @@ inductive Form where
   | addMixedPacked (f : AddMixed.Packed)
   | addc (f : Addc.Form)
   | subc (f : Subc.Form)
+  /-- `mad.cc` (9.7.2.5); `madc` (9.7.2.6) has the same form. -/
+  | madc (f : Madc.Form)
   | subFloat (f : SubFloat.Form)
   /-- `sub.f32x2`: floating-point `sub` of the packed type. -/
   | subFloatPair (f : SubFloat.Pair)
@@ -216,8 +224,12 @@ inductive Form where
   | mbar (f : Mbarrier.Form)
   | fence (f : Fence.Form)
   | trap (f : Trap.Form)
+  | nanosleep (f : Nanosleep.Form)
+  | pmevent (f : Pmevent.Form)
   | discard (f : Discard.Form)
   | stack (f : Stack.Form)
+  /-- `vadd`, `vsub`, `vabsdiff`, `vmin`, `vmax` (9.7.20.1.1). -/
+  | vadd (f : Vadd.Form)
   | activemask (f : Activemask.Form)
   | atom (f : Atom.Form)
   | ld (f : Ld.Form)
@@ -255,6 +267,8 @@ inductive Form where
   | fmaPair (f : Fma.Pair)
   /-- `fma` of a half-precision type (9.7.4.4). -/
   | fmaHalf (f : FmaHalf.Form)
+  /-- `fma` of mixed precision (9.7.5.3). -/
+  | fmaMixed (f : FmaMixed.Form)
   | divFloat (f : DivFloat.Form)
   | rcp (f : Rcp.Form)
   /-- `rcp.approx.ftz.f64` (9.7.3.14), a section of its own. -/
@@ -296,6 +310,7 @@ def Form.typed : Form → Bool
   | .addMixedPacked f => f.typed
   | .addc f => f.typed
   | .subc f => f.typed
+  | .madc f => f.typed
   | .subFloat f => f.typed
   | .subFloatPair f => f.typed
   | .subHalf f => f.typed
@@ -344,8 +359,11 @@ def Form.typed : Form → Bool
   | .mbar f => f.typed
   | .fence f => f.typed
   | .trap f => f.typed
+  | .nanosleep f => f.typed
+  | .pmevent f => f.typed
   | .discard f => f.typed
   | .stack f => f.typed
+  | .vadd f => f.typed
   | .activemask f => f.typed
   | .atom f => f.typed
   | .ld f  => f.typed
@@ -376,6 +394,7 @@ def Form.typed : Form → Bool
   | .fma f => f.typed
   | .fmaPair f => f.typed
   | .fmaHalf f => f.typed
+  | .fmaMixed f => f.typed
   | .divFloat f => f.typed
   | .rcp f => f.typed
   | .rcpApproxF64 f => f.typed
@@ -475,7 +494,7 @@ same one, the narrower stands first: `add` with a floating-point type, and `add.
 before integer `add`; `cvt.pack` (9.7.10.25, every `cvt` with `.pack`, `CvtPack.claims`)
 before the other lines of `cvt`, though its section comes after theirs, and `cvt` with a
 floating-point type of the first two lines of its syntax (`Cvt.claimsFloat`) before the other
-`cvt`; `sub` with a floating-point type, and `sub.cc`, before integer `sub`; `fma.f32x2` and `fma` of a half-precision type (`FmaHalf.claims`) before the other `fma`; `rcp.approx.ftz.f64`, the instruction of 9.7.3.14, written with exactly the modifiers of its syntax (`RcpApproxFtzF64.claims`), before the other `rcp`; `rsqrt.approx.ftz.f64`, the instruction of 9.7.3.17, likewise (`RsqrtApproxFtzF64.claims`), before the other `rsqrt`; `set` that names a half-precision type (`SetHalf.claims`, 9.7.8.1) before the other `set`, and `setp` that names one (`SetpHalf.claims`, 9.7.8.2) before the other `setp`, though their sections come after those of 9.7.7. Integer `mul` claims no `mul` that
+`cvt`; `sub` with a floating-point type, and `sub.cc`, before integer `sub`; `fma.f32x2`, `fma` of a half-precision type (`FmaHalf.claims`) and `fma` of mixed precision (`FmaMixed.claims`) before the other `fma`; `rcp.approx.ftz.f64`, the instruction of 9.7.3.14, written with exactly the modifiers of its syntax (`RcpApproxFtzF64.claims`), before the other `rcp`; `rsqrt.approx.ftz.f64`, the instruction of 9.7.3.17, likewise (`RsqrtApproxFtzF64.claims`), before the other `rsqrt`; `set` that names a half-precision type (`SetHalf.claims`, 9.7.8.1) before the other `set`, and `setp` that names one (`SetpHalf.claims`, 9.7.8.2) before the other `setp`, though their sections come after those of 9.7.7. Integer `mul` claims no `mul` that
 floating-point or half-precision `mul` claims (`MulInt.claims`), so its line can stand in
 the place of its section, before theirs; integer `mad` and floating-point `mad` claim no
 `mad` in common (`MadInt.claims`, `MadFloat.claims`), and stand in that order. Integer `div` claims no `div` that names a
@@ -553,6 +572,7 @@ def entries : List Entry :=
     .of (·.opcode == "dp4a") Dp4a.decode .dp4a (fun h => Dp4a.typed_of_decode h),
     .of (·.opcode == "dp2a") Dp2a.decode .dp2a (fun h => Dp2a.typed_of_decode h),
     .of (·.opcode == "addc") Addc.decode .addc (fun h => Addc.typed_of_decode h),
+    .of Madc.claims Madc.decode .madc (fun h => Madc.typed_of_decode h),
     .of (·.opcode == "testp") Testp.decode .testp (fun h => Testp.typed_of_decode h),
     .of CopySign.claims CopySign.decode .copysign (fun h => CopySign.typed_of_decode h),
     .of (fun i => i.opcode == "mul" && Mul.claimsScalar i) Mul.decode .mul
@@ -566,6 +586,8 @@ def entries : List Entry :=
       (fun h => Fma.typed_of_decodePair h),
     .of (fun i => i.opcode == "fma" && FmaHalf.claims i) FmaHalf.decode .fmaHalf
       (fun h => FmaHalf.typed_of_decode h),
+    .of (fun i => i.opcode == "fma" && FmaMixed.claims i) FmaMixed.decode .fmaMixed
+      (fun h => FmaMixed.typed_of_decode h),
     .of (·.opcode == "fma") Fma.decode .fma (fun h => Fma.typed_of_decode h),
     .of DivFloat.claims DivFloat.decode .divFloat (fun h => DivFloat.typed_of_decode h),
     .of AbsFloat.claims AbsFloat.decode .absFloat (fun h => AbsFloat.typed_of_decode h),
@@ -641,8 +663,13 @@ def entries : List Entry :=
     .of (fun i => i.opcode == "mma" && MmaFloat.claims i) MmaFloat.decode .mmaFloat
       (fun h => MmaFloat.typed_of_decode h),
     .of (·.opcode == "mma") Mma.decode .mma (fun h => Mma.typed_of_decode h),
-    -- 9.7.19 and 9.7.21: the stack, and `trap` with `exit`.
+    -- 9.7.19, 9.7.20 and 9.7.21: the stack, the video instructions, `nanosleep`, `pmevent`,
+    -- and `trap` with `exit`.
     .ofCfg Stack.claims Stack.decode .stack (fun h => Stack.typed_of_decode h),
+    .of Vadd.claims Vadd.decode .vadd (fun h => Vadd.typed_of_decode h),
+    .of (·.opcode == "nanosleep") Nanosleep.decode .nanosleep
+      (fun h => Nanosleep.typed_of_decode h),
+    .of (·.opcode == "pmevent") Pmevent.decode .pmevent (fun h => Pmevent.typed_of_decode h),
     .of Trap.claims Trap.decode .trap (fun _ => rfl) ]
 
 /-- The decoder: the first line of the table that claims the instruction decodes it.
@@ -676,6 +703,7 @@ def features : Form → List Feature
   | .addMixedPacked f => AddMixed.packedFeatures f
   | .addc f => Addc.features f
   | .subc f => Subc.features f
+  | .madc f => Madc.features f
   | .subFloat f => SubFloat.features f
   | .subFloatPair f => SubFloat.pairFeatures f
   | .subHalf f => SubHalf.features f
@@ -724,8 +752,11 @@ def features : Form → List Feature
   | .mbar f => Mbarrier.features f
   | .fence f => Fence.features f
   | .trap f => Trap.features f
+  | .nanosleep f => Nanosleep.features f
+  | .pmevent f => Pmevent.features f
   | .discard f => Discard.features f
   | .stack f => Stack.features f
+  | .vadd f => Vadd.features f
   | .activemask f => Activemask.features f
   | .atom f => Atom.features f
   | .ld f  => Ld.features f
@@ -756,6 +787,7 @@ def features : Form → List Feature
   | .fma f => Fma.features f
   | .fmaPair f => Fma.pairFeatures f
   | .fmaHalf f => FmaHalf.features f
+  | .fmaMixed f => FmaMixed.features f
   | .divFloat f => DivFloat.features f
   | .rcp f => Rcp.features f
   | .rcpApproxF64 f => RcpApproxFtzF64.features f
@@ -796,6 +828,7 @@ def exec : Form → Prog Eff Control
   | .addMixedPacked f => AddMixed.execPacked f
   | .addc f => Addc.exec f
   | .subc f => Subc.exec f
+  | .madc f => Madc.exec f
   | .subFloat f => SubFloat.exec f
   | .subFloatPair f => SubFloat.execPair f
   | .subHalf f => SubHalf.exec f
@@ -844,8 +877,11 @@ def exec : Form → Prog Eff Control
   | .mbar f => Mbarrier.exec f
   | .fence f => Fence.exec f
   | .trap f => Trap.exec f
+  | .nanosleep f => Nanosleep.exec f
+  | .pmevent f => Pmevent.exec f
   | .discard f => Discard.exec f
   | .stack f => Stack.exec f
+  | .vadd f => Vadd.exec f
   | .activemask f => Activemask.exec f
   | .atom f => Atom.exec f
   | .ld f  => Ld.exec f
@@ -876,6 +912,7 @@ def exec : Form → Prog Eff Control
   | .fma f => Fma.exec f
   | .fmaPair f => Fma.execPair f
   | .fmaHalf f => FmaHalf.exec f
+  | .fmaMixed f => FmaMixed.exec f
   | .divFloat f => DivFloat.exec f
   | .rcp f => Rcp.exec f
   | .rcpApproxF64 f => RcpApproxFtzF64.exec f

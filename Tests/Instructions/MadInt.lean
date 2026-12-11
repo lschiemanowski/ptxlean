@@ -207,18 +207,18 @@ example : verdict (ins "mad" ["rn", "f32"] [r "%f", r "%f", r "%f", r "%f"])
 -- madint-float-sat: floating-point `mad` (9.7.3.7)
 example : verdict (ins "mad" ["rn", "sat", "f32"] [r "%f", r "%f", r "%f", r "%f"])
     = .accepted := by decide +kernel
--- madint-cc: PART: `mad.cc` (9.7.2.5), an instruction no file defines yet
+-- madint-cc: `mad.cc` (9.7.2.5, `Tests/Instructions/MadCc.lean`)
 example : verdict (ins "mad" ["lo", "cc", "u32"] [r "%r", r "%r", r "%r2", r "%r"])
-    = .undefined := by decide +kernel
--- madint-hi-cc: PART: `mad.cc` (9.7.2.5)
+    = .accepted := by decide +kernel
+-- madint-hi-cc: `mad.cc` (9.7.2.5)
 example : verdict (ins "mad" ["hi", "cc", "s64"] [r "%d", r "%d", r "%d", r "%d"])
-    = .undefined := by decide +kernel
--- madint-cc-sat: PART: a `mad` with `.cc` is left to `mad.cc` (9.7.2.5), which no file defines yet; ptxas refuses this one ("Modifier '.cc' cannot be combined with modifier '.sat'"), which is for that unit to say
+    = .accepted := by decide +kernel
+-- madint-cc-sat: a `mad` with `.cc` is `mad.cc` (9.7.2.5), which has no `.sat`; ptxas refuses it ("Modifier '.cc' cannot be combined with modifier '.sat'")
 example : verdict (ins "mad" ["hi", "sat", "cc", "s32"] [r "%s", r "%s", r "%s", r "%s"])
-    = .undefined := by decide +kernel
--- madint-cc-u16: PART: left to `mad.cc` (9.7.2.5); ptxas refuses it ("Modifier '.cc' applies only to mad.lo integer types")
+    = .invalid := by decide +kernel
+-- madint-cc-u16: `mad.cc` (9.7.2.5), which has no `.u16`; ptxas refuses it ("Modifier '.cc' applies only to mad.lo integer types")
 example : verdict (ins "mad" ["lo", "cc", "u16"] [r "%h", r "%h", r "%h", r "%h"])
-    = .undefined := by decide +kernel
+    = .invalid := by decide +kernel
 
 /-! ### Operands
 

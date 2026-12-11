@@ -286,6 +286,9 @@ theorem calm_addc : ∀ f, Calm (Addc.exec f) := by
 theorem calm_subc : ∀ f, Calm (Subc.exec f) := by
   intro f; unfold Subc.exec; calm
 
+theorem calm_madc : ∀ f, Calm (Madc.exec f) := by
+  intro f; unfold Madc.exec; calm
+
 theorem calm_sub : ∀ f, Calm (Sub.exec f) := by
   intro f; unfold Sub.exec; calm
 
@@ -438,11 +441,20 @@ theorem calm_fence : ∀ f, Calm (Fence.exec f) := by
 theorem calm_trap : ∀ f, Calm (Trap.exec f) := by
   intro f; unfold Trap.exec; calm
 
+theorem calm_nanosleep : ∀ f, Calm (Nanosleep.exec f) := by
+  intro f; unfold Nanosleep.exec; calm
+
+theorem calm_pmevent : ∀ f, Calm (Pmevent.exec f) := by
+  intro f; unfold Pmevent.exec; calm
+
 theorem calm_discard : ∀ f, Calm (Discard.exec f) := by
   intro f; unfold Discard.exec; calm
 
 theorem calm_stack : ∀ f, Calm (Stack.exec f) := by
   intro f; unfold Stack.exec; calm
+
+theorem calm_vadd : ∀ f, Calm (Vadd.exec f) := by
+  intro f; unfold Vadd.exec Vadd.readC; calm
 
 theorem calm_activemask : ∀ f, Calm (Activemask.exec f) := by
   intro f; unfold Activemask.exec; calm
@@ -516,6 +528,9 @@ theorem calm_fmaPair : ∀ f, Calm (Fma.execPair f) := by
 
 theorem calm_fmaHalf : ∀ f, Calm (FmaHalf.exec f) := by
   intro f; unfold FmaHalf.exec; calm
+
+theorem calm_fmaMixed : ∀ f, Calm (FmaMixed.exec f) := by
+  intro f; unfold FmaMixed.exec; calm
 
 theorem calm_madFloat : ∀ f, Calm (MadFloat.exec f) := fun f => calm_fma f.toFma
 
@@ -669,6 +684,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .addMixedPacked f => .of_calm (calm_addMixedPacked f)
   | .addc f => .of_calm (calm_addc f)
   | .subc f => .of_calm (calm_subc f)
+  | .madc f => .of_calm (calm_madc f)
   | .subFloat f => .of_calm (calm_subFloat f)
   | .subFloatPair f => .of_calm (calm_subFloatPair f)
   | .subHalf f => .of_calm (calm_subHalf f)
@@ -715,8 +731,11 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .mbar f => .of_calm (calm_mbar f)
   | .fence f => .of_calm (calm_fence f)
   | .trap f => .of_calm (calm_trap f)
+  | .nanosleep f => .of_calm (calm_nanosleep f)
+  | .pmevent f => .of_calm (calm_pmevent f)
   | .discard f => .of_calm (calm_discard f)
   | .stack f => .of_calm (calm_stack f)
+  | .vadd f => .of_calm (calm_vadd f)
   | .activemask f => .of_calm (calm_activemask f)
   | .atom f => .of_calm (calm_atom f)
   | .ld f => .of_calm (calm_ld f)
@@ -747,6 +766,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .fma f => .of_calm (calm_fma f)
   | .fmaPair f => .of_calm (calm_fmaPair f)
   | .fmaHalf f => .of_calm (calm_fmaHalf f)
+  | .fmaMixed f => .of_calm (calm_fmaMixed f)
   | .rcp f => .of_calm (calm_rcp f)
   | .rcpApproxF64 f => .of_calm (calm_rcpApproxF64 f)
   | .divFloat f => .of_calm (calm_divFloat f)

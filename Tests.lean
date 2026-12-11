@@ -25,7 +25,10 @@ import Tests.Instructions.AddcLaw
 import Tests.Instructions.AddCcVectors
 import Tests.Instructions.AddcForms
 import Tests.Instructions.AddcVectors
+import Tests.Instructions.MadCc
+import Tests.Instructions.MadCcVectors
 import Tests.Instructions.Subc
+import Tests.Instructions.SubCcVectors
 import Tests.Instructions.Sub
 import Tests.Instructions.SubVectors
 import Tests.Instructions.MulInt
@@ -105,10 +108,14 @@ import Tests.Instructions.CpAsync
 import Tests.Instructions.Mbarrier
 import Tests.Instructions.Fence
 import Tests.Instructions.Trap
+import Tests.Instructions.Nanosleep
+import Tests.Instructions.Pmevent
 import Tests.Instructions.Cluster
 import Tests.Instructions.Activemask
 import Tests.Instructions.Discard
 import Tests.Instructions.Stack
+import Tests.Instructions.Vadd
+import Tests.Instructions.VaddVectors
 import Tests.Instructions.Szext
 import Tests.Instructions.SzextVectors
 import Tests.Instructions.Bmsk
@@ -147,6 +154,8 @@ import Tests.Instructions.MulHalfGpu
 import Tests.Instructions.MulMixed
 import Tests.Instructions.FmaHalf
 import Tests.Instructions.FmaHalfVectors
+import Tests.Instructions.FmaMixed
+import Tests.Instructions.FmaMixedResults
 import Tests.Instructions.Ld
 import Tests.Instructions.LdAddr
 import Tests.Instructions.St
