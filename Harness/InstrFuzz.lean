@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov` (also of the address of a variable), integer, floating-point, half-precision and
-mixed-precision `add`, `add.cc` (with `addc`, which reads its carry), integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `prmt`, `ld`, `st`, `cvta`, `isspacep`, `setp` (also half-precision), `selp`, `slct`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
+mixed-precision `add`, `add.cc` (with `addc`, which reads its carry), integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `prmt`, `ld`, `st`, `cvta`, `isspacep`, `setp` (also half-precision), `selp`, `slct`, `nanosleep`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
 `abs`, floating-point `neg`, floating-point `min` and `max`,
 and floating-point and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
@@ -3104,6 +3104,21 @@ def genIsspacep (pool : Pool) : Gen (List Stmt) := do
   return [first, op "isspacep" [sp] [.atom p.atom, .atom cv] (← genAnyGuard pool),
           ins "selp" ["u32"] [d.atom, .imm (.int a), .imm (.int (a + 1 + 2 ^ 31)), p.atom]]
 
+/-- `nanosleep` (9.7.21.2): the delay `t` is a register of `.u32`, `.s32` or `.b32`, a
+component of the vector register among them, or one time in three an integer constant: one
+time in four any of `genInt`, of which the instruction reads the low 32 bits, and otherwise
+one of the edges of the section (0, 1000000, the longest sleep, the values above it) or a
+small delay. A guard one time in four. The model reads `t` and goes on; nothing else
+changes, and the program shows that the device leaves every register and the memory so.
+A register holds what the program put there, so a sleep may be a millisecond, the longest
+there is: the programs stay short. -/
+def genNanosleep (pool : Pool) : Gen Stmt := do
+  let fits := pool.places.filter fun p => Instructions.Nanosleep.type.accepts p.type
+  let t ← if !fits.isEmpty && (← chance 2 3) then (·.atom) <$> pick fits
+          else if ← chance 1 4 then .imm <$> genInt
+          else (fun k => .imm (.int k)) <$> pick [0, 1, 42, 1000, 1000000, 1000001, 0xffffffff]
+  return ins "nanosleep" ["u32"] [t] (← genAnyGuard pool)
+
 /-- **The generators of an instruction that is not a branch**, each with its name and its
 weight: how often it is chosen among the others. To add an instruction to the fuzzer,
 write its generator and add one line here, at the end; nothing else of the choice
@@ -3187,7 +3202,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("dp4a", 2, one genDp4a),
     ("dp2a", 2, one genDp2a),
     ("addCc", 2, genAddCc),
-    ("setpHalf", 2, one genSetpHalf) ]
+    ("setpHalf", 2, one genSetpHalf),
+    ("nanosleep", 2, one genNanosleep) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the

@@ -412,7 +412,7 @@ Needs registers only. Forms outside in all of them: an operand with a byte selec
 | Section | Instruction | File | State | Note |
 |---|---|---|---|---|
 | 9.7.21.1 | `brkpt` | | outside | a debugger |
-| 9.7.21.2 | `nanosleep` | | open | no effect |
+| 9.7.21.2 | `nanosleep` | `Nanosleep.lean` | done | The one form is defined: `nanosleep.u32 t` reads `t`, a register of `.u32`, `.s32` or `.b32`, a component of a vector register of such a type, or an integer constant (its low 32 bits), writes nothing and goes on to the next instruction; the model has no time, and the sleep is nothing a program can see. Every value of `t` is defined: the section calls none invalid, and of one above a millisecond says only that the sleep is at most that. A register that was never written is undefined as the operand, as anywhere. Against the device: random programs (registers, components, constants, guards); `scripts/probes/nanosleep.py` runs 66 cases (each kind of operand with `t` 0 to `0xffffffff` and the edges of a millisecond, constants beyond `.u32`, guards that hold and that do not) between instructions whose results are read back, and the registers and memory are as before and as without the instruction; no time is measured. Feature row `nanosleep`: PTX 6.3, `sm_70`. Refused: nothing. `STRICTER`: `g+4` as the operand |
 | 9.7.21.3 | `pmevent` | | open | no effect |
 | 9.7.21.4 | `trap` | `Trap.lean` | part | |
 | 9.7.21.5 | `setmaxnreg` | | later | blocks on a pool of the CTA (coverage, decision 3) |

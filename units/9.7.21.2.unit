@@ -1,0 +1,16 @@
+# `nanosleep` (9.7.21.2). It writes nothing for a group and shares no file: the operand is
+# checked with `Sem.canRead` of the core, as it is.
+definition = PTXLean/Instructions/Nanosleep.lean
+tests      = Tests/Instructions/Nanosleep.lean
+probes     = scripts/probes/nanosleep.py
+# The instruction, and then each kind of form the header of Nanosleep.lean says the random
+# programs have: a register of `.u32`, of `.s32` or `.b32`, a component of the vector
+# register, an integer constant, and a guard.
+fuzz = ^\s*(@!?\S+ )?nanosleep\.u32 
+fuzz = ^\s*(@!?\S+ )?nanosleep\.u32 %u32[ab];
+fuzz = ^\s*(@!?\S+ )?nanosleep\.u32 %[sb]32[ab];
+fuzz = ^\s*(@!?\S+ )?nanosleep\.u32 %v\.[xyzw];
+fuzz = ^\s*(@!?\S+ )?nanosleep\.u32 -?[0-9(]
+fuzz = ^\s*@!?\S+ nanosleep\.
+focus      = nanosleep
+device     = yes
