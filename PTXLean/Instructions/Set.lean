@@ -60,6 +60,7 @@ public import PTXLean.Instructions.Trap
 public import PTXLean.Instructions.Nanosleep
 public import PTXLean.Instructions.Pmevent
 public import PTXLean.Instructions.Exit
+public import PTXLean.Instructions.TraceMark
 public import PTXLean.Instructions.Discard
 public import PTXLean.Instructions.Stack
 public import PTXLean.Instructions.Vadd
@@ -230,6 +231,8 @@ inductive Form where
   | pmevent (f : Pmevent.Form)
   /-- `exit` (9.7.14.7): moved out of `Trap.lean` by the unit of `trap`. -/
   | exit (f : Exit.Form)
+  /-- `trace.mark` (9.7.21.6). -/
+  | traceMark (f : TraceMark.Form)
   | discard (f : Discard.Form)
   | stack (f : Stack.Form)
   /-- `vadd`, `vsub`, `vabsdiff`, `vmin`, `vmax` (9.7.20.1.1). -/
@@ -367,6 +370,7 @@ def Form.typed : Form → Bool
   | .nanosleep f => f.typed
   | .pmevent f => f.typed
   | .exit f => f.typed
+  | .traceMark f => f.typed
   | .discard f => f.typed
   | .stack f => f.typed
   | .vadd f => f.typed
@@ -674,13 +678,14 @@ def entries : List Entry :=
       (fun h => MmaFloat.typed_of_decode h),
     .of (·.opcode == "mma") Mma.decode .mma (fun h => Mma.typed_of_decode h),
     -- 9.7.19, 9.7.20 and 9.7.21: the stack, the video instructions, `nanosleep`, `pmevent`,
-    -- and `trap`.
+    -- `trap` and `trace.mark`.
     .ofCfg Stack.claims Stack.decode .stack (fun h => Stack.typed_of_decode h),
     .of Vadd.claims Vadd.decode .vadd (fun h => Vadd.typed_of_decode h),
     .of (·.opcode == "nanosleep") Nanosleep.decode .nanosleep
       (fun h => Nanosleep.typed_of_decode h),
     .of (·.opcode == "pmevent") Pmevent.decode .pmevent (fun h => Pmevent.typed_of_decode h),
-    .of Trap.claims Trap.decode .trap (fun _ => rfl) ]
+    .of Trap.claims Trap.decode .trap (fun _ => rfl),
+    .of TraceMark.claims TraceMark.decode .traceMark (fun h => TraceMark.typed_of_decode h) ]
 
 /-- The decoder: the first line of the table that claims the instruction decodes it.
 An instruction no line claims is valid PTX that is not defined yet if its opcode is one
@@ -765,6 +770,7 @@ def features : Form → List Feature
   | .nanosleep f => Nanosleep.features f
   | .pmevent f => Pmevent.features f
   | .exit f => Exit.features f
+  | .traceMark f => TraceMark.features f
   | .discard f => Discard.features f
   | .stack f => Stack.features f
   | .vadd f => Vadd.features f
@@ -892,6 +898,7 @@ def exec : Form → Prog Eff Control
   | .nanosleep f => Nanosleep.exec f
   | .pmevent f => Pmevent.exec f
   | .exit f => Exit.exec f
+  | .traceMark f => TraceMark.exec f
   | .discard f => Discard.exec f
   | .stack f => Stack.exec f
   | .vadd f => Vadd.exec f

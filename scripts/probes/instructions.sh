@@ -14379,5 +14379,98 @@ probev griddepcontrol-wait-sm80                        err 9.2 sm_80 'griddepcon
 probev griddepcontrol-wait-sm120                       ok  9.2 sm_120 'griddepcontrol.wait;'
 probev griddepcontrol-launch-dependents-sm100          ok  8.6 sm_100 'griddepcontrol.launch_dependents;'
 
+## trace.mark (9.7.21.6): from PTX 9.5 and sm_107f, which this ptxas does not know; examples in Tests/Instructions/TraceMark.lean
+# ptxas of CUDA 13.2 takes .version 9.2 at most and refuses every case ("Not a name of any known
+# instruction: 'trace.mark'"; with .cond also "Unknown modifier '.cond'"). NEWER on a case: the
+# decoder accepts it and names the feature trace.mark, which the feature table gives PTX 9.5 and
+# sm_107f; PART: the decoder refuses it by name, as an event-label (a .metadata_label of the
+# .metadata_section, which the syntax of the model does not keep); on the others the decoder
+# says invalid, or the name does not link.
+# NEWER: a module of the version and the target of the section: this ptxas refuses the version
+# ("Unsupported .version 9.5; current version is '9.2'"), the decoder accepts the instruction and
+# the feature table its version and target (Tests/Instructions/TraceMark.lean, traceOn).
+probev trace-mark-version-9-5               err 9.5 sm_107f 'trace.mark.cond 1, !%p;'
+# Modifiers and the event-id
+# NEWER
+probe trace-mark-event                      err 'trace.mark 0;'
+# NEWER
+probe trace-mark-event-max                  err 'trace.mark 4095;'
+probe trace-mark-event-4096                 err 'trace.mark 4096;'
+probe trace-mark-event-negative             err 'trace.mark -1;'
+probe trace-mark-event-register             err 'trace.mark %r;'
+probe trace-mark-event-float                err 'trace.mark 1.5;'
+probe trace-mark-no-event                   err 'trace.mark;'
+probe trace-mark-no-mark                    err 'trace 1;'
+probe trace-mark-u32                        err 'trace.mark.u32 1, %r;'
+probe trace-mark-b16                        err 'trace.mark.b16 1, %bh;'
+probe trace-mark-two-sizes                  err 'trace.mark.b32.b64 1, %br;'
+probe trace-mark-size-first                 err 'trace.mark.b32.cond 1, %p, %br;'
+probe trace-mark-cond-twice                 err 'trace.mark.cond.cond 1, %p;'
+probe trace-mark-sync                       err 'trace.mark.sync 1;'
+# The payload
+# NEWER
+probe trace-mark-b32-payload                err 'trace.mark.b32 1, %br;'
+# NEWER
+probe trace-mark-b64-payload                err 'trace.mark.b64 2, %bd;'
+# NEWER: a register of another type of the size (5.2.1)
+probe trace-mark-u32-payload                err 'trace.mark.b32 1, %r;'
+# NEWER
+probe trace-mark-f32-payload                err 'trace.mark.b32 1, %f;'
+# NEWER
+probe trace-mark-u64-payload                err 'trace.mark.b64 1, %d;'
+# NEWER
+probe trace-mark-constant-payload           err 'trace.mark.b32 1, 7;'
+# NEWER
+probe trace-mark-component-payload          err 'trace.mark.b32 1, %v.x;'
+# NEWER: the syntax block writes .payload_size without a payload
+probe trace-mark-size-no-payload            err 'trace.mark.b32 3;'
+probe trace-mark-payload-no-size            err 'trace.mark 1, %br;'
+probe trace-mark-b32-wide-payload           err 'trace.mark.b32 1, %bd;'
+probe trace-mark-b64-narrow-payload         err 'trace.mark.b64 1, %br;'
+probe trace-mark-predicate-payload          err 'trace.mark.b32 1, %p;'
+probe trace-mark-not-payload                err 'trace.mark.b32 1, !%p;'
+probe trace-mark-special-register-payload   err 'trace.mark.b32 1, %laneid;'
+probe trace-mark-vector-payload             err 'trace.mark.b64 1, %vb;'
+probe trace-mark-address-payload            err 'trace.mark.b64 1, [%d];'
+probe trace-mark-too-many                   err 'trace.mark.b32 1, %br, g, g;'
+# .cond and its predicate
+# NEWER
+probe trace-mark-cond                       err 'trace.mark.cond 1, %p;'
+# NEWER
+probe trace-mark-cond-negated               err 'trace.mark.cond 1, !%p;'
+# NEWER: the third example of the section, without the event-label
+probe trace-mark-cond-b64                   err 'trace.mark.cond.b64 2, !%p, %bd;'
+probe trace-mark-cond-no-predicate          err 'trace.mark.cond 1;'
+probe trace-mark-cond-register              err 'trace.mark.cond 1, %r;'
+# NEWER: an integer constant as the predicate, non-zero is True (4.5.3)
+probe trace-mark-cond-constant              err 'trace.mark.cond 1, 1;'
+# NEWER: zero is False (4.5.3)
+probe trace-mark-cond-zero                  err 'trace.mark.cond 1, 0;'
+# NEWER
+probe trace-mark-cond-constant-payload      err 'trace.mark.cond.b32 1, 1, %br;'
+probe trace-mark-cond-float                 err 'trace.mark.cond 1, 1.5;'
+probe trace-mark-not-without-cond           err 'trace.mark 1, !%p;'
+# The event-label
+# PART
+probe trace-mark-label-variable             err 'trace.mark 0, g;'
+# PART
+probe trace-mark-label-function             err 'trace.mark.b32 1, %br, inc;'
+# PART
+probe trace-mark-label-kernel               err 'trace.mark.cond.b64 2, !%p, %bd, k;'
+# a name nothing declares: linking stops before the decoder
+probe trace-mark-label-undeclared           err 'trace.mark 0, event_label1;'
+probe trace-mark-label-register             err 'trace.mark.b32 1, %br, %r;'
+probe trace-mark-label-offset               err 'trace.mark 0, g+4;'
+# PART: linking writes g+0 as g, so the decoder refuses it by name like g, where the spec
+# makes it invalid (PTXLean/Instructions/TraceMark.lean, the event-label)
+probe trace-mark-label-offset-zero          err 'trace.mark 0, g+0;'
+probe trace-mark-label-offset-zero-unsigned err 'trace.mark 0, g+0U;'
+probe trace-mark-label-after-bad-payload    err 'trace.mark.b32 1, %bd, g;'
+# Guards
+# NEWER
+probe trace-mark-guard                      err '@%p trace.mark.b32 1, %br;'
+# NEWER
+probe trace-mark-guard-cond                 err '@!%p2 trace.mark.cond 0, %p;'
+
 rm -rf "$dir"
 exit $fail

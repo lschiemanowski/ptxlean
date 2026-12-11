@@ -281,7 +281,10 @@ def named : List (Feature × Availability) :=
    (MmaFloat.feature, [since 7 0 (.atLeast 80)]),
    -- miscellaneous: `pmevent` (9.7.21.3)
    (Pmevent.feature, [since 1 4]),
-   (Pmevent.maskFeature, [since 3 0 (.atLeast 20)])]
+   (Pmevent.maskFeature, [since 3 0 (.atLeast 20)]),
+   -- miscellaneous: `trace.mark`, "introduced in PTX ISA version 9.5", "supported on following
+   -- family-specific architectures: sm_107f or higher in the same family" (9.7.21.6)
+   (TraceMark.feature, [since 9 5 (.family 107)])]
 
 /-- When a special register is there (chapter 10, the notes of each). -/
 def sregAvailability : SpecialReg → Availability
