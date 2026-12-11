@@ -19,7 +19,7 @@ event record (a timestamp, the event-id and the payload) is for performance tool
 |---|---|---|
 | `trace.mark id`, `trace.mark.b32 id`, `trace.mark.b64 id` | defined: does nothing to the state of the model, and goes on to the next instruction | from the spec only |
 | `trace.mark.b32 id, a`, `trace.mark.b64 id, a`, `a` a register or a constant of 32 or 64 bits | defined: the same | from the spec only |
-| `trace.mark.cond{.b32, .b64} id, {!}p {, a}`, `p` a predicate register | defined: the same | from the spec only |
+| `trace.mark.cond{.b32, .b64} id, {!}p {, a}`, `p` a predicate register, or an integer constant in place of `{!}p` | defined: the same | from the spec only |
 | any of these with a guard | defined: the guard is the core's | from the spec only |
 | any of these with an `event-label` | refused by name (`unsupported`), where the name reaches the decoder; see below | from the spec only |
 
@@ -40,8 +40,11 @@ model's.
   constant, whose value the decoder reads (`Const.int?`; a constant expression is folded, so
   `(4096-1)` is 4095). A value outside, a negative one (its 64 bits are read as a number
   above the range), a floating-point constant, a register or any other operand is invalid.
-* `.cond` takes `{!}predicate`: a predicate register or its complement. Anything else in
-  that place is invalid, and so is a complement of a predicate anywhere else, or `.cond`
+* `.cond` takes `{!}predicate`: a predicate register, its complement, or an integer
+  constant, since "integer constants may be used as predicates ... zero values are False and
+  non-zero values are True" (4.5.3), as `setp`, `set` and `bar` take one where a predicate
+  is asked. Anything else in that place is invalid (a register of another type, a
+  floating-point constant), and so is a complement of a predicate anywhere else, or `.cond`
   without the predicate.
 * `payload` has "the size specified by the `.payload_size` modifier", 32 or 64 bits. It is
   read as a source of the type the modifier names, by the ordinary rule of 5.2.1 (a
@@ -72,6 +75,12 @@ what is written in its place goes one of two ways:
   section does not say. The decoder does not call it invalid: it refuses it by name
   (`unsupported`, "an event-label"), after the other operands are checked.
 
+A variable with an offset is not a name and cannot be a label: `g+4` is invalid. But
+linking writes `g+0` as it writes `g`, the variable with the offset `0` of 64 bits
+(`LAtom.var v (.s64 0)`), so the decoder cannot tell them apart: `trace.mark 0, g+0` is
+refused by name like `trace.mark 0, g`, where the spec makes it invalid. An offset of
+another type, `g+0U`, is told apart and is invalid.
+
 **Versions and targets** (`Instructions/Features.lean`). "Introduced in PTX ISA version
 9.5"; "supported on following family-specific architectures: `sm_107f` or higher in the
 same family": the feature `trace.mark`, `since 9 5 (.family 107)`. The types `.b32` and
@@ -85,8 +94,11 @@ opcode `trace` all the same, since 9.7.21.6 is an instruction of the spec.
 CUDA 13.2 takes `.version 9.2` at most ("Unsupported .version 9.5; current version is
 '9.2'") and, under 9.2, says of every form "Not a name of any known instruction:
 'trace.mark'" (`scripts/probes/instructions.sh`, the cases on `trace.mark`, each with an
-example in `Tests/Instructions/TraceMark.lean`); it does not know `.metadata_section` either
-("Parsing error near '.metadata_domain'", by hand on 2026-12-11). The test device, an RTX
+example in `Tests/Instructions/TraceMark.lean`). That it does not know `.metadata_section`
+either is from a run by hand, not in the saved logs: on 2026-12-11, `ptxas -O0 -arch=sm_120`
+on a module of PTX 9.2 for `sm_120` with the section `.metadata_section { .metadata_domain 1
+.metadata 1 { "x", .b32 0, .metadata_label "l1", .metadata_index 1 } }` and an empty
+kernel said "Parsing error near '.metadata_domain': syntax error". The test device, an RTX
 5090, is `sm_120`, which is not of the family of `sm_107`. Everything here is from the spec
 only.
 -/
@@ -99,8 +111,8 @@ namespace Instructions
 
 namespace TraceMark
 
-/-- A decoded instruction: the event-id, the predicate of `.cond` (a predicate register or
-its complement), the type of `.payload_size`, and the payload. -/
+/-- A decoded instruction: the event-id, the predicate of `.cond` (a predicate register,
+its complement or an integer constant), the type of `.payload_size`, and the payload. -/
 structure Form where
   event   : Fin 4096
   cond    : Option LAtom
@@ -138,14 +150,17 @@ def eventId : LAtom → Option (Fin 4096)
     | none   => none
   | _ => none
 
-/-- `{!}predicate`: a predicate register or its complement. -/
+/-- `{!}predicate`: a predicate register, its complement, or an integer constant ("integer
+constants may be used as predicates", 4.5.3). -/
 def isPredicate : LAtom → Bool
   | .reg r none => r.type == ⟨.pred, 1⟩
   | .notReg _   => true
+  | .imm c      => c.int?.isSome
   | _           => false
 
 /-- A name the module declares as something other than a register: what an event-label
-resolves to, if it reaches the decoder at all. -/
+resolves to, if it reaches the decoder at all. A variable with an offset is none, but
+`g+0` links as `g` does and cannot be told apart. -/
 def isName : LAtom → Bool
   | .var _ off       => off == .s64 0
   | .func _          => true
@@ -195,11 +210,11 @@ def parse (i : LInstr) : Except DecodeError Form :=
         match ops with
         | p :: ops' =>
           if !isPredicate p then
-            invalid "trace.mark.cond: a predicate register or its complement follows the \
-              event-id"
+            invalid "trace.mark.cond: a predicate register, its complement or an integer \
+              constant follows the event-id"
           else (rest size ops').map fun a => ⟨k, some p, size, a⟩
-        | [] => invalid "trace.mark.cond: a predicate register or its complement follows \
-            the event-id"
+        | [] => invalid "trace.mark.cond: a predicate register, its complement or an integer \
+            constant follows the event-id"
       else (rest size ops).map fun a => ⟨k, none, size, a⟩
 
 /-- The instruction is `trace`. -/

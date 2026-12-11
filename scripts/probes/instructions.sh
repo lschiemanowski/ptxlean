@@ -13653,7 +13653,13 @@ probe trace-mark-cond-negated               err 'trace.mark.cond 1, !%p;'
 probe trace-mark-cond-b64                   err 'trace.mark.cond.b64 2, !%p, %bd;'
 probe trace-mark-cond-no-predicate          err 'trace.mark.cond 1;'
 probe trace-mark-cond-register              err 'trace.mark.cond 1, %r;'
+# NEWER: an integer constant as the predicate, non-zero is True (4.5.3)
 probe trace-mark-cond-constant              err 'trace.mark.cond 1, 1;'
+# NEWER: zero is False (4.5.3)
+probe trace-mark-cond-zero                  err 'trace.mark.cond 1, 0;'
+# NEWER
+probe trace-mark-cond-constant-payload      err 'trace.mark.cond.b32 1, 1, %br;'
+probe trace-mark-cond-float                 err 'trace.mark.cond 1, 1.5;'
 probe trace-mark-not-without-cond           err 'trace.mark 1, !%p;'
 # The event-label
 # PART
@@ -13666,6 +13672,10 @@ probe trace-mark-label-kernel               err 'trace.mark.cond.b64 2, !%p, %bd
 probe trace-mark-label-undeclared           err 'trace.mark 0, event_label1;'
 probe trace-mark-label-register             err 'trace.mark.b32 1, %br, %r;'
 probe trace-mark-label-offset               err 'trace.mark 0, g+4;'
+# PART: linking writes g+0 as g, so the decoder refuses it by name like g, where the spec
+# makes it invalid (PTXLean/Instructions/TraceMark.lean, the event-label)
+probe trace-mark-label-offset-zero          err 'trace.mark 0, g+0;'
+probe trace-mark-label-offset-zero-unsigned err 'trace.mark 0, g+0U;'
 probe trace-mark-label-after-bad-payload    err 'trace.mark.b32 1, %bd, g;'
 # Guards
 # NEWER

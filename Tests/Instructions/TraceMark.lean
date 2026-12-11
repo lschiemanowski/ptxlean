@@ -112,7 +112,8 @@ example : verdict (tm ["b32"] [n 1, r "%br", r "g", r "g"]) = .invalid := by dec
 /-! ### `.cond` and its predicate
 
 "If specified, the event generation is conditional to the evaluation of the predicate
-operand": `{!}predicate`, a predicate register or its complement. -/
+operand": `{!}predicate`, a predicate register, its complement, or an integer constant
+("integer constants may be used as predicates", 4.5.3). -/
 
 -- trace-mark-cond: NEWER
 example : verdict (tm ["cond"] [n 1, r "%p"]) = .accepted := by decide +kernel
@@ -125,8 +126,14 @@ example : verdict (tm ["cond", "b64"] [n 2, notP "%p", r "%bd"]) = .accepted := 
 example : verdict (tm ["cond"] [n 1]) = .invalid := by decide +kernel
 -- trace-mark-cond-register
 example : verdict (tm ["cond"] [n 1, r "%r"]) = .invalid := by decide +kernel
--- trace-mark-cond-constant
-example : verdict (tm ["cond"] [n 1, n 1]) = .invalid := by decide +kernel
+-- trace-mark-cond-constant: NEWER; non-zero is True (4.5.3)
+example : verdict (tm ["cond"] [n 1, n 1]) = .accepted := by decide +kernel
+-- trace-mark-cond-zero: NEWER; zero is False (4.5.3)
+example : verdict (tm ["cond"] [n 1, n 0]) = .accepted := by decide +kernel
+-- trace-mark-cond-constant-payload: NEWER
+example : verdict (tm ["cond", "b32"] [n 1, n 1, r "%br"]) = .accepted := by decide +kernel
+-- trace-mark-cond-float
+example : verdict (tm ["cond"] [n 1, dec 1.5]) = .invalid := by decide +kernel
 -- trace-mark-not-without-cond
 example : verdict (tm [] [n 1, notP "%p"]) = .invalid := by decide +kernel
 
@@ -154,6 +161,11 @@ example : verdict (tm [] [n 0, r "event_label1"]) = .unlinked := by decide +kern
 example : verdict (tm ["b32"] [n 1, r "%br", r "%r"]) = .invalid := by decide +kernel
 -- trace-mark-label-offset
 example : verdict (tm [] [n 0, .atom (.sum "g" (.int 4))]) = .invalid := by decide +kernel
+-- trace-mark-label-offset-zero: PART; linked as `g`, so refused by name where the spec makes
+-- it invalid (`TraceMark.lean`, the event-label)
+example : verdict (tm [] [n 0, .atom (.sum "g" (.int 0))]) = .undefined := by decide +kernel
+-- trace-mark-label-offset-zero-unsigned: `g+0U` has an offset of another type, told apart
+example : verdict (tm [] [n 0, .atom (.sum "g" (.int 0 true))]) = .invalid := by decide +kernel
 -- trace-mark-label-after-bad-payload: the payload is checked first
 example : verdict (tm ["b32"] [n 1, r "%bd", r "g"]) = .invalid := by decide +kernel
 
@@ -176,12 +188,15 @@ with the feature table of the instruction set. -/
 open PTX.Instructions in
 example : (TraceMark.features ⟨0, none, none, none⟩) = [⟨"trace.mark"⟩] := by decide +kernel
 
+/-- A kernel with the statement is valid for the version and the target. -/
+def validOn (s : Stmt) (version : Version) (arch : Arch) : Bool :=
+  (PTX.Instructions.checkModule
+    { modOf [kernel [reg pred "%p", reg b32 "%r", s, ret]] version
+      with target := { arch } }).toOption.isSome
+
 /-- A kernel with `trace.mark.cond.b32 1, %p, %r` is valid for the version and the target. -/
 def traceOn (version : Version) (arch : Arch) : Bool :=
-  (PTX.Instructions.checkModule
-    { modOf [kernel [reg pred "%p", reg b32 "%r",
-        tm ["cond", "b32"] [n 1, r "%p", r "%r"], ret]] version
-      with target := { arch } }).toOption.isSome
+  validOn (tm ["cond", "b32"] [n 1, r "%p", r "%r"]) version arch
 
 -- From PTX 9.5, on `sm_107f` and the higher targets of its family (`sm_107a`); not with
 -- PTX 9.4, not on `sm_107` without the suffix, and not in another family.
@@ -192,7 +207,7 @@ example : (traceOn ⟨9, 5⟩ ⟨107, .f⟩, traceOn ⟨9, 5⟩ ⟨107, .a⟩, t
 
 -- trace-mark-version-9-5: NEWER; a module of PTX 9.5 for `sm_107f`, which this ptxas
 -- refuses ("Unsupported .version 9.5; current version is '9.2'")
-example : traceOn ⟨9, 5⟩ ⟨107, .f⟩ = true := by decide +kernel
+example : validOn (tm ["cond"] [n 1, notP "%p"]) ⟨9, 5⟩ ⟨107, .f⟩ = true := by decide +kernel
 
 /-! ### A kernel, stepped
 

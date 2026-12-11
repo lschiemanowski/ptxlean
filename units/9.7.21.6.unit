@@ -1,8 +1,8 @@
 # `trace.mark` (9.7.21.6). It changes nothing of the state the model has: the event record is
 # for performance tools and is not a part of it. What the unit decides is which forms are PTX
-# (an event-id from 0 to 4095, `.cond` with a predicate or its complement, a payload of the
-# size `.b32` or `.b64` names), the feature row, and that an event-label is refused by name
-# where it reaches the decoder. `trace.mark` is from PTX 9.5 and sm_107f; the ptxas at hand
+# (an event-id from 0 to 4095, `.cond` with a predicate, its complement or an integer
+# constant, a payload of the size `.b32` or `.b64` names), the feature row, and that an
+# event-label is refused by name where it reaches the decoder. `trace.mark` is from PTX 9.5 and sm_107f; the ptxas at hand
 # (CUDA 13.2) takes .version 9.2 at most and does not know the instruction, and the test
 # device is sm_120, not of the family: the unit is from the spec only, with no generator in
 # the fuzzer and no probe on the device.
