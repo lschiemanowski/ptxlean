@@ -32,16 +32,23 @@ done after; the model does not say which other threads had run how far.
 
 **What the device does.** The probe is `scripts/probes/trap.py`, run on an RTX 5090
 (CUDA 13.2, `ptxas -O0`, `sm_120`). It compares the device with what was observed and
-recorded, and the same kernels are stepped in the model in `Tests/Instructions/Trap.lean`
-under the same names:
+recorded. Where a launch fails, the probe sees the error the host is given and nothing
+else: the runner stops at the failed `cuCtxSynchronize`, before the buffer is read back,
+so nothing shows what any thread stored before the launch stopped. The kernels, with the
+threads of a launch on the device and in the model (`Tests/Instructions/Trap.lean`, under
+the same names):
 
-* `trap`: one thread executes it: the host's `cuCtxSynchronize` returns error 719,
-  "unspecified launch failure";
-* `trap, for one thread`: thread 1 of 32 executes it (a guard that holds for one thread
-  and not for the others, who store): the same failure;
-* `trap, for no thread` (one thread) and `trap, for no thread of 32` (a guard that holds
-  for no thread): the launch ends as without the `trap`, and its stores are there;
-* `trap after a store`: the thread stores and then executes `trap`: the same failure.
+| Kernel | Device | Model | What the device shows |
+|---|---|---|---|
+| `trap`: the thread executes it | 1 thread | 1 thread | `cuCtxSynchronize` returns error 719, "unspecified launch failure"; the buffer is not read |
+| `trap, for one thread`: the guard holds for thread 1 only | 32 threads | 2 threads | the same error; the buffer is not read |
+| `trap, for no thread`: the guard holds for no thread | 1 thread | 1 thread | the launch ends; the store of 7 is there |
+| `trap, for no thread of 32`: the guard holds for no thread | 32 threads | 2 threads | the launch ends; the store of 7 is there |
+| `trap after a store`: the thread stores and then executes `trap` | 1 thread | 1 thread | the same error; the buffer is not read |
+
+In the model each kernel is stepped under a schedule written by hand, and a launch stops
+with `.failed .aborted` when a thread reaches the `trap`, whatever the others have done:
+the section says nothing of the other threads.
 
 After each launch that fails, the probe launches a kernel that stores and checks what it
 stored, so it shows that the GPU is usable after the `trap`. Each launch is a process of

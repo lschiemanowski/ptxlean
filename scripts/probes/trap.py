@@ -5,8 +5,9 @@
 `exit`: "Ends execution of a thread. Barriers exclusively waiting on arrivals from exited
 threads are always released" (9.7.14.7). This runs kernels on the local GPU, assembled by
 `ptxas -O0`, and compares what comes out with what was observed on 2026-12-03 (RTX 5090,
-CUDA 13.2). The same kernels are computed by the model in `Tests/Instructions/Trap.lean`,
-under the same names.
+CUDA 13.2). The same kernels are computed by the model in `Tests/Instructions/Trap.lean`
+and `Tests/Instructions/Exit.lean`, under the same names, with two threads where a kernel
+here has 32.
 
 A kernel stores words of 32 bits to the buffer of the launch, which starts as zeros. The
 outcome is the two first words, or `failed` with the error the host is given where it is
@@ -19,7 +20,8 @@ each launch that fails, the probe launches a kernel that stores 7 and checks tha
 there (`..., then a launch`): the GPU is usable for the next run.
 
 * `trap`: one thread executes it: failed;
-* `trap, for one thread`: thread 1 of 32 executes it, and the others store 7: failed;
+* `trap, for one thread`: thread 1 of 32 executes it (the others would store 7, which
+  the probe cannot read when the launch fails): failed;
 * `trap, for no thread`: the guard fails for the one thread, and it stores 7;
 * `trap, for no thread of 32`: the guard fails for every thread of 32, and they store 7;
 * `trap after a store`: the thread stores 7 and executes `trap`: failed;
