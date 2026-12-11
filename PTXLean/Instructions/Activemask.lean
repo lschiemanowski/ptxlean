@@ -20,6 +20,12 @@ will contribute 0 for its entry in the result."
 | Form | | Checked |
 |---|---|---|
 | `activemask.b32 d` | defined: the mask is an answer of the oracle, held to the bit of the executing thread and to no bit of a lane whose thread has exited or that has no thread (`Interp.activeOk`); it is written to `d`, a register of 32 bits or a component of a vector register | the device: the probe (twelve kernels, below), and random programs, in which the model is run with the device's mask and refuses a mask it does not allow |
+
+**What the model does not enforce.** The section's "predicated-off thread will contribute 0"
+(and its 0 for an "inactive" thread) is not enforced: the model cannot tell which threads
+execute the instruction together, so the oracle may set the bit of such a thread. The masks
+the model allows are a superset of those the device gives, so a theorem proved for every
+allowed mask holds of the device; a tighter rule would need a change to the core.
 | the same under a guard, with a component of a vector register as destination | **refused** (`unsupported`), as for every instruction: a guarded write to a component is what the core does not trust (`Sem.guardSafe`; `docs/deviations.md`, D1) | from the decision for every instruction; not run with `activemask` |
 | `activemask` without the type, with another type (`.u32`, `.b64`), the type twice, with another modifier (`.sync`) | invalid: not the syntax; `ptxas` agrees | `ptxas` (`scripts/probes/instructions.sh`) |
 | a destination that is not a register of 32 bits: a register of 16 or 64 bits, a predicate, a whole vector register, a constant, a special register (`%tid`), the bit bucket `_`; none, or two operands | invalid; `ptxas` agrees | `ptxas` |
@@ -90,8 +96,8 @@ threads, and these four again with 48 threads (a full warp, and a warp with the 
 `scripts/gpu.sh python3 scripts/probes/activemask.py -O3`, with the optimizer of `ptxas`
 on, every kernel gave the recorded masks (exit status 0).
 
-**The tests** (`Tests/Instructions/Activemask.lean`) run the kernels of the probe in the
-model, as far as the instruction, with the masks the device gave as the answers of the
+**The tests** (`Tests/Instructions/Activemask.lean`) run each of the twelve kernels of the
+probe in the model, as far as the instruction, with the masks the device gave as the answers of the
 oracle, and show that each is allowed; they also show masks that are not allowed (a bit of
 a lane without a thread, a mask without the executing thread's bit, the bit of a thread
 that has exited). The model's kernels read the register and do not store it, and their loop

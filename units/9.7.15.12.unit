@@ -7,7 +7,7 @@ probes     = scripts/probes/activemask.py
 # programs have: with a guard, plain and negated; a component of the vector register as the
 # destination; registers of `.b32`, `.u32`, `.s32` and `.f32` as the destination.
 fuzz = ^\s*(@!?\S+ )?activemask\.b32 %
-fuzz = ^\s*@\S+ activemask\.b32 %
+fuzz = ^\s*@%\S+ activemask\.b32 %
 fuzz = ^\s*@!\S+ activemask\.b32 %
 fuzz = ^\s*activemask\.b32 %v\.[xyzw];
 fuzz = ^\s*(@!?\S+ )?activemask\.b32 %b32
