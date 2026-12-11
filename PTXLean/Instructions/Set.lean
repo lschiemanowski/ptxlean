@@ -59,10 +59,13 @@ public import PTXLean.Instructions.Fence
 public import PTXLean.Instructions.Trap
 public import PTXLean.Instructions.Nanosleep
 public import PTXLean.Instructions.Pmevent
+public import PTXLean.Instructions.Exit
+public import PTXLean.Instructions.TraceMark
 public import PTXLean.Instructions.Discard
 public import PTXLean.Instructions.Stack
 public import PTXLean.Instructions.Vadd
 public import PTXLean.Instructions.Activemask
+public import PTXLean.Instructions.Griddepcontrol
 public import PTXLean.Instructions.AddFloat
 public import PTXLean.Instructions.AddHalf
 public import PTXLean.Instructions.SubHalf
@@ -226,11 +229,16 @@ inductive Form where
   | trap (f : Trap.Form)
   | nanosleep (f : Nanosleep.Form)
   | pmevent (f : Pmevent.Form)
+  /-- `exit` (9.7.14.7): moved out of `Trap.lean` by the unit of `trap`. -/
+  | exit (f : Exit.Form)
+  /-- `trace.mark` (9.7.21.6). -/
+  | traceMark (f : TraceMark.Form)
   | discard (f : Discard.Form)
   | stack (f : Stack.Form)
   /-- `vadd`, `vsub`, `vabsdiff`, `vmin`, `vmax` (9.7.20.1.1). -/
   | vadd (f : Vadd.Form)
   | activemask (f : Activemask.Form)
+  | griddepcontrol (f : Griddepcontrol.Form)
   | atom (f : Atom.Form)
   | ld (f : Ld.Form)
   | ldVec (f : Ld.VecForm)
@@ -361,10 +369,13 @@ def Form.typed : Form → Bool
   | .trap f => f.typed
   | .nanosleep f => f.typed
   | .pmevent f => f.typed
+  | .exit f => f.typed
+  | .traceMark f => f.typed
   | .discard f => f.typed
   | .stack f => f.typed
   | .vadd f => f.typed
   | .activemask f => f.typed
+  | .griddepcontrol f => f.typed
   | .atom f => f.typed
   | .ld f  => f.typed
   | .ldVec f => f.typed
@@ -649,6 +660,7 @@ def entries : List Entry :=
     .of (·.opcode == "bra") Bra.decode .bra (fun _ => rfl),
     .of (·.opcode == "call") Call.decode .call (fun _ => rfl),
     .of (·.opcode == "ret") Ret.decode .ret (fun _ => rfl),
+    .of Exit.claims Exit.decode .exit (fun _ => rfl),
     -- 9.7.15: synchronization and communication.
     .ofCfg (fun i => Bar.claims i && !Bar.more i) Bar.decode .bar
       (fun h => Bar.typed_of_decode h),
@@ -658,19 +670,22 @@ def entries : List Entry :=
     .of (·.opcode == "vote") Vote.decode .vote (fun h => Vote.typed_of_decode h),
     .of (·.opcode == "activemask") Activemask.decode .activemask
       (fun h => Activemask.typed_of_decode h),
+    .of (·.opcode == "griddepcontrol") Griddepcontrol.decode .griddepcontrol
+      (fun h => Griddepcontrol.typed_of_decode h),
     .ofCfg Mbarrier.claims Mbarrier.decode .mbar (fun h => Mbarrier.typed_of_decode h),
     -- 9.7.16: matrix multiply-accumulate.
     .of (fun i => i.opcode == "mma" && MmaFloat.claims i) MmaFloat.decode .mmaFloat
       (fun h => MmaFloat.typed_of_decode h),
     .of (·.opcode == "mma") Mma.decode .mma (fun h => Mma.typed_of_decode h),
     -- 9.7.19, 9.7.20 and 9.7.21: the stack, the video instructions, `nanosleep`, `pmevent`,
-    -- and `trap` with `exit`.
+    -- `trap` and `trace.mark`.
     .ofCfg Stack.claims Stack.decode .stack (fun h => Stack.typed_of_decode h),
     .of Vadd.claims Vadd.decode .vadd (fun h => Vadd.typed_of_decode h),
     .of (·.opcode == "nanosleep") Nanosleep.decode .nanosleep
       (fun h => Nanosleep.typed_of_decode h),
     .of (·.opcode == "pmevent") Pmevent.decode .pmevent (fun h => Pmevent.typed_of_decode h),
-    .of Trap.claims Trap.decode .trap (fun _ => rfl) ]
+    .of Trap.claims Trap.decode .trap (fun _ => rfl),
+    .of TraceMark.claims TraceMark.decode .traceMark (fun h => TraceMark.typed_of_decode h) ]
 
 /-- The decoder: the first line of the table that claims the instruction decodes it.
 An instruction no line claims is valid PTX that is not defined yet if its opcode is one
@@ -754,10 +769,13 @@ def features : Form → List Feature
   | .trap f => Trap.features f
   | .nanosleep f => Nanosleep.features f
   | .pmevent f => Pmevent.features f
+  | .exit f => Exit.features f
+  | .traceMark f => TraceMark.features f
   | .discard f => Discard.features f
   | .stack f => Stack.features f
   | .vadd f => Vadd.features f
   | .activemask f => Activemask.features f
+  | .griddepcontrol f => Griddepcontrol.features f
   | .atom f => Atom.features f
   | .ld f  => Ld.features f
   | .ldVec f => Ld.featuresVec f
@@ -879,10 +897,13 @@ def exec : Form → Prog Eff Control
   | .trap f => Trap.exec f
   | .nanosleep f => Nanosleep.exec f
   | .pmevent f => Pmevent.exec f
+  | .exit f => Exit.exec f
+  | .traceMark f => TraceMark.exec f
   | .discard f => Discard.exec f
   | .stack f => Stack.exec f
   | .vadd f => Vadd.exec f
   | .activemask f => Activemask.exec f
+  | .griddepcontrol f => Griddepcontrol.exec f
   | .atom f => Atom.exec f
   | .ld f  => Ld.exec f
   | .ldVec f => Ld.execVec f

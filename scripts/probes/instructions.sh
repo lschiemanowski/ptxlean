@@ -8036,12 +8036,15 @@ probe fence-fabric                         err 'fence.proxy.generic::fabric.alia
 # PART: in the spec from PTX 9.5; the ptxas of CUDA 13.2 does not know it
 probe fence-alias-read                     err 'fence.alias.sync_restrict::read.release.sys;'
 
-## trap (9.7.21.4), exit (9.7.14.7); examples in Tests/Instructions/Trap.lean
+## trap (9.7.21.4); examples in Tests/Instructions/Trap.lean
 probe trap                                 ok  'trap;'
 probe trap-guard                           ok  '@%p trap;'
+probe trap-guard-negated                   ok  '@!%p trap;'
 probe trap-operand                         err 'trap %r;'
 probe trap-constant                        err 'trap 0;'
 probe trap-modifier                        err 'trap.uni;'
+
+## exit (9.7.14.7); examples in Tests/Instructions/Exit.lean
 probe exit                                 ok  'exit;'
 probe exit-guard                           ok  '@%p exit;'
 probe exit-operand                         err 'exit %r;'
@@ -8182,6 +8185,11 @@ probe activemask                           ok  'activemask.b32 %br;'
 probe activemask-u32-register              ok  'activemask.b32 %r;'
 probe activemask-s32-register              ok  'activemask.b32 %s;'
 probe activemask-f32-register              ok  'activemask.b32 %f;'
+probe activemask-f16x2-register            ok  'activemask.b32 %hx;'
+probe activemask-f16-register              err 'activemask.b32 %fh;'
+probe activemask-b16-register              err 'activemask.b32 %bh;'
+probe activemask-component-v4              ok  'activemask.b32 %v.w;'
+probe activemask-component-f32             ok  'activemask.b32 %vf.y;'
 probe activemask-u64-register              err 'activemask.b32 %d;'
 probe activemask-b64-register              err 'activemask.b32 %bd;'
 probe activemask-u16-register              err 'activemask.b32 %h;'
@@ -8197,7 +8205,7 @@ probe activemask-two                       err 'activemask.b32 %br, %br;'
 probe activemask-none                      err 'activemask.b32;'
 probe activemask-guard                     ok  '@%p activemask.b32 %br;'
 probe activemask-guard-not                 ok  '@!%p activemask.b32 %br;'
-# PART: a component of a vector register as destination, under a guard
+# DEVICE: D1. A guarded write to a component of a vector register is refused for every instruction (`Sem.guardSafe`); not run with activemask.
 probe activemask-guard-component           ok  '@%p activemask.b32 %vb.x;'
 probe activemask-sync                      err 'activemask.sync.b32 %br;'
 probe activemask-type-twice                err 'activemask.b32.b32 %br;'
@@ -14333,6 +14341,136 @@ probev pmevent-mask-version-2.3                  err 2.3 sm_20 'pmevent.mask 0xf
 probev pmevent-mask-version-1.4                  err 1.4 sm_10 'pmevent.mask 0xff;'
 probev pmevent-mask-sm13                         err 3.0 sm_13 'pmevent.mask 0xff;'
 probev pmevent-mask-sm75                         ok  7.0 sm_75 'pmevent.mask 0xff;'
+
+
+## griddepcontrol (9.7.15.14); examples in Tests/Instructions/Griddepcontrol.lean
+probe griddepcontrol-launch-dependents                 ok  'griddepcontrol.launch_dependents;'
+probe griddepcontrol-wait                              ok  'griddepcontrol.wait;'
+probe griddepcontrol-launch-dependents-guard           ok  '@%p griddepcontrol.launch_dependents;'
+probe griddepcontrol-launch-dependents-guard-negated   ok  '@!%p griddepcontrol.launch_dependents;'
+probe griddepcontrol-wait-guard                        ok  '@%p griddepcontrol.wait;'
+probe griddepcontrol-wait-guard-negated                ok  '@!%p griddepcontrol.wait;'
+probe griddepcontrol-repeated                          ok  'griddepcontrol.launch_dependents; griddepcontrol.launch_dependents; griddepcontrol.wait; griddepcontrol.wait;'
+probe griddepcontrol-no-action                         err 'griddepcontrol;'
+probe griddepcontrol-both                              err 'griddepcontrol.wait.launch_dependents;'
+probe griddepcontrol-both-reversed                     err 'griddepcontrol.launch_dependents.wait;'
+probe griddepcontrol-wait-twice                        err 'griddepcontrol.wait.wait;'
+probe griddepcontrol-launch-dependents-twice           err 'griddepcontrol.launch_dependents.launch_dependents;'
+probe griddepcontrol-unknown-action                    err 'griddepcontrol.launch;'
+probe griddepcontrol-type-before                       err 'griddepcontrol.b32.wait;'
+probe griddepcontrol-type-after                        err 'griddepcontrol.wait.b32;'
+probe griddepcontrol-sync-before                       err 'griddepcontrol.sync.wait;'
+probe griddepcontrol-sync-after                        err 'griddepcontrol.wait.sync;'
+probe griddepcontrol-uni                               err 'griddepcontrol.uni.launch_dependents;'
+probe griddepcontrol-wait-register                     err 'griddepcontrol.wait %r;'
+probe griddepcontrol-wait-constant                     err 'griddepcontrol.wait 1;'
+probe griddepcontrol-wait-bucket                       err 'griddepcontrol.wait _;'
+probe griddepcontrol-launch-dependents-predicate       err 'griddepcontrol.launch_dependents %p;'
+probe griddepcontrol-launch-dependents-address         err 'griddepcontrol.launch_dependents [g];'
+probe griddepcontrol-guard-not-ptx                     err '@%p griddepcontrol;'
+# versions and targets: "Introduced in PTX ISA version 7.8", "Requires sm_90 or higher"
+probev griddepcontrol-wait-version-7.8                 ok  7.8 sm_90 'griddepcontrol.wait;'
+probev griddepcontrol-launch-dependents-version-7.8    ok  7.8 sm_90 'griddepcontrol.launch_dependents;'
+probev griddepcontrol-wait-version-7.7                 err 7.7 sm_90 'griddepcontrol.wait;'
+probev griddepcontrol-launch-dependents-version-7.7    err 7.7 sm_90 'griddepcontrol.launch_dependents;'
+probev griddepcontrol-wait-sm89                        err 7.8 sm_89 'griddepcontrol.wait;'
+probev griddepcontrol-launch-dependents-sm89           err 9.2 sm_89 'griddepcontrol.launch_dependents;'
+probev griddepcontrol-wait-sm80                        err 9.2 sm_80 'griddepcontrol.wait;'
+probev griddepcontrol-wait-sm120                       ok  9.2 sm_120 'griddepcontrol.wait;'
+probev griddepcontrol-launch-dependents-sm100          ok  8.6 sm_100 'griddepcontrol.launch_dependents;'
+
+## trace.mark (9.7.21.6): from PTX 9.5 and sm_107f, which this ptxas does not know; examples in Tests/Instructions/TraceMark.lean
+# ptxas of CUDA 13.2 takes .version 9.2 at most and refuses every case ("Not a name of any known
+# instruction: 'trace.mark'"; with .cond also "Unknown modifier '.cond'"). NEWER on a case: the
+# decoder accepts it and names the feature trace.mark, which the feature table gives PTX 9.5 and
+# sm_107f; PART: the decoder refuses it by name, as an event-label (a .metadata_label of the
+# .metadata_section, which the syntax of the model does not keep); on the others the decoder
+# says invalid, or the name does not link.
+# NEWER: a module of the version and the target of the section: this ptxas refuses the version
+# ("Unsupported .version 9.5; current version is '9.2'"), the decoder accepts the instruction and
+# the feature table its version and target (Tests/Instructions/TraceMark.lean, traceOn).
+probev trace-mark-version-9-5               err 9.5 sm_107f 'trace.mark.cond 1, !%p;'
+# Modifiers and the event-id
+# NEWER
+probe trace-mark-event                      err 'trace.mark 0;'
+# NEWER
+probe trace-mark-event-max                  err 'trace.mark 4095;'
+probe trace-mark-event-4096                 err 'trace.mark 4096;'
+probe trace-mark-event-negative             err 'trace.mark -1;'
+probe trace-mark-event-register             err 'trace.mark %r;'
+probe trace-mark-event-float                err 'trace.mark 1.5;'
+probe trace-mark-no-event                   err 'trace.mark;'
+probe trace-mark-no-mark                    err 'trace 1;'
+probe trace-mark-u32                        err 'trace.mark.u32 1, %r;'
+probe trace-mark-b16                        err 'trace.mark.b16 1, %bh;'
+probe trace-mark-two-sizes                  err 'trace.mark.b32.b64 1, %br;'
+probe trace-mark-size-first                 err 'trace.mark.b32.cond 1, %p, %br;'
+probe trace-mark-cond-twice                 err 'trace.mark.cond.cond 1, %p;'
+probe trace-mark-sync                       err 'trace.mark.sync 1;'
+# The payload
+# NEWER
+probe trace-mark-b32-payload                err 'trace.mark.b32 1, %br;'
+# NEWER
+probe trace-mark-b64-payload                err 'trace.mark.b64 2, %bd;'
+# NEWER: a register of another type of the size (5.2.1)
+probe trace-mark-u32-payload                err 'trace.mark.b32 1, %r;'
+# NEWER
+probe trace-mark-f32-payload                err 'trace.mark.b32 1, %f;'
+# NEWER
+probe trace-mark-u64-payload                err 'trace.mark.b64 1, %d;'
+# NEWER
+probe trace-mark-constant-payload           err 'trace.mark.b32 1, 7;'
+# NEWER
+probe trace-mark-component-payload          err 'trace.mark.b32 1, %v.x;'
+# NEWER: the syntax block writes .payload_size without a payload
+probe trace-mark-size-no-payload            err 'trace.mark.b32 3;'
+probe trace-mark-payload-no-size            err 'trace.mark 1, %br;'
+probe trace-mark-b32-wide-payload           err 'trace.mark.b32 1, %bd;'
+probe trace-mark-b64-narrow-payload         err 'trace.mark.b64 1, %br;'
+probe trace-mark-predicate-payload          err 'trace.mark.b32 1, %p;'
+probe trace-mark-not-payload                err 'trace.mark.b32 1, !%p;'
+probe trace-mark-special-register-payload   err 'trace.mark.b32 1, %laneid;'
+probe trace-mark-vector-payload             err 'trace.mark.b64 1, %vb;'
+probe trace-mark-address-payload            err 'trace.mark.b64 1, [%d];'
+probe trace-mark-too-many                   err 'trace.mark.b32 1, %br, g, g;'
+# .cond and its predicate
+# NEWER
+probe trace-mark-cond                       err 'trace.mark.cond 1, %p;'
+# NEWER
+probe trace-mark-cond-negated               err 'trace.mark.cond 1, !%p;'
+# NEWER: the third example of the section, without the event-label
+probe trace-mark-cond-b64                   err 'trace.mark.cond.b64 2, !%p, %bd;'
+probe trace-mark-cond-no-predicate          err 'trace.mark.cond 1;'
+probe trace-mark-cond-register              err 'trace.mark.cond 1, %r;'
+# NEWER: an integer constant as the predicate, non-zero is True (4.5.3)
+probe trace-mark-cond-constant              err 'trace.mark.cond 1, 1;'
+# NEWER: zero is False (4.5.3)
+probe trace-mark-cond-zero                  err 'trace.mark.cond 1, 0;'
+# NEWER
+probe trace-mark-cond-constant-payload      err 'trace.mark.cond.b32 1, 1, %br;'
+probe trace-mark-cond-float                 err 'trace.mark.cond 1, 1.5;'
+probe trace-mark-not-without-cond           err 'trace.mark 1, !%p;'
+# The event-label
+# PART
+probe trace-mark-label-variable             err 'trace.mark 0, g;'
+# PART
+probe trace-mark-label-function             err 'trace.mark.b32 1, %br, inc;'
+# PART
+probe trace-mark-label-kernel               err 'trace.mark.cond.b64 2, !%p, %bd, k;'
+# a name nothing declares: linking stops before the decoder
+probe trace-mark-label-undeclared           err 'trace.mark 0, event_label1;'
+probe trace-mark-label-register             err 'trace.mark.b32 1, %br, %r;'
+probe trace-mark-label-offset               err 'trace.mark 0, g+4;'
+# PART: linking writes g+0 as g, so the decoder refuses it by name like g, where the spec
+# makes it invalid (PTXLean/Instructions/TraceMark.lean, the event-label)
+probe trace-mark-label-offset-zero          err 'trace.mark 0, g+0;'
+probe trace-mark-label-offset-zero-unsigned err 'trace.mark 0, g+0U;'
+probe trace-mark-label-after-bad-payload    err 'trace.mark.b32 1, %bd, g;'
+# Guards
+# NEWER
+probe trace-mark-guard                      err '@%p trace.mark.b32 1, %br;'
+# NEWER
+probe trace-mark-guard-cond                 err '@!%p2 trace.mark.cond 0, %p;'
 
 rm -rf "$dir"
 exit $fail
