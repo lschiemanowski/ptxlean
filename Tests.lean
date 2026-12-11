@@ -22,6 +22,7 @@ import Tests.Instructions.Add
 import Tests.Instructions.AddIntVectors
 import Tests.Instructions.Addc
 import Tests.Instructions.AddcLaw
+import Tests.Instructions.AddCcVectors
 import Tests.Instructions.Subc
 import Tests.Instructions.Sub
 import Tests.Instructions.SubVectors
@@ -107,10 +108,13 @@ import Tests.Instructions.Activemask
 import Tests.Instructions.Discard
 import Tests.Instructions.Stack
 import Tests.Instructions.Szext
+import Tests.Instructions.SzextVectors
 import Tests.Instructions.Bmsk
 import Tests.Instructions.BmskVectors
 import Tests.Instructions.Dp4a
 import Tests.Instructions.Dp4aVectors
+import Tests.Instructions.Dp2a
+import Tests.Instructions.Dp2aVectors
 import Tests.Instructions.CopySign
 import Tests.Instructions.CopySignVectors
 import Tests.Instructions.Vote
@@ -149,6 +153,8 @@ import Tests.Instructions.SetCompare
 import Tests.Instructions.SetVectors
 import Tests.Instructions.Setp
 import Tests.Instructions.SetpVectors
+import Tests.Instructions.SetpHalf
+import Tests.Instructions.SetpHalfVectors
 import Tests.Instructions.Selp
 import Tests.Instructions.SelpVectors
 import Tests.Instructions.Slct

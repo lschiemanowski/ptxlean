@@ -200,6 +200,13 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     other component kept, and with the guard false `v.x` keeps its value. A scalar
     destination keeps its value where the guard is false, also where it is `a` or `b`, and
     with `.b32` where it is `c` or `d`. A `.v4` register was not run for `bfi`.
+  - `szext` (2026-12-11, with `ptxas -O0` and with the optimizer on): `@q szext.mode.type
+    v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for both modes and both types
+    with a `.v2` register of `.b32`, `.u32` and `.s32`, with `a` and `b` from registers and as
+    constants. With the guard true the result is written to `v.y` and to `v.x`, with the other
+    component kept, and with the guard false `v.x` keeps its value. A scalar destination keeps
+    its value where the guard is false, also where it is `a` or `b`. A `.v4` register was not
+    run as the destination of `szext`.
   - `bmsk` (2026-12-10, with `ptxas -O0` and with the optimizer on): `@q bmsk.mode.b32 v.y,
     a, b` with `q` false leaves the value of `v.x` in `v.y`, for both modes with a `.v2`
     register of `.b32`, `.u32` and `.s32`, with `a` and `b` from registers and as constants.
@@ -226,6 +233,13 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     With the guard true the result is written to `v.c` and the other components keep their
     values. A scalar destination keeps its value where the guard is false, also where it is
     `a`, `b` or `c`.
+  - `dp2a` (2026-12-11, with `ptxas -O0` and with the optimizer on):
+    `@q dp2a.mode.atype.btype v.c, a, b, c` with `q` false leaves the value of `v.x` in `v.c`,
+    for each of the eight forms (`.lo` and `.hi`, each with the four pairs of types), with
+    `v.c` each of `.y` of a `.v2 .s32` register and `.y`, `.z`, `.w` of a `.v4 .u32` register;
+    the other components keep their values, `v.x` among them. With the guard true the result
+    is written to `v.c` and the other components keep their values. A scalar destination
+    keeps its value where the guard is false, also where it is `a`, `b` or `c`.
   - floating-point `add` (2026-12-08, with `ptxas -O0` and with the optimizer on):
     `@q add.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for `add.rn.f32`,
     `add.rz.ftz.f32`, `add.sat.f32` and `add.rp.ftz.sat.f32` with a `.v2 .f32` register, and
@@ -587,7 +601,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     registers of the type of the destination (`.v2` only for 64 bits). Each component starts
     with a value of its own. With the guard true the result is written, with the others
     kept, and with the guard false `v.x` keeps its value.
-- **Not checked.** Other instructions than `mov`, `add` (integer and floating point), `fma`, `sub`, `mul` (integer and floating point), `mad` (integer and floating point), `div` (integer and floating point), `rem`, `abs`, `neg`, `min` and `max` (integer and floating point), half-precision `min` and `max`, `copysign`, `popc`, `clz`, `bfind`, `brev`, `fns`, `bfe`, `bfi`, `bmsk`, `selp`, `slct`, `and`, `or`, `xor`, `not`, `cnot`,
+- **Not checked.** Other instructions than `mov`, `add` (integer and floating point), `fma`, `sub`, `mul` (integer and floating point), `mad` (integer and floating point), `div` (integer and floating point), `rem`, `abs`, `neg`, `min` and `max` (integer and floating point), half-precision `min` and `max`, `copysign`, `popc`, `clz`, `bfind`, `brev`, `fns`, `bfe`, `bfi`, `szext`, `bmsk`, `selp`, `slct`, `and`, `or`, `xor`, `not`, `cnot`,
   `lop3`, `shf`, `shl`, `shr`, `cvta` and `cvt`;
   whether the assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
@@ -608,12 +622,15 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   a false guard` and `to component .x of a .v2 under a false guard`. For `brev`: `scripts/probes/brev.py`, the five cases of `DEVIATES`
   (`to .y of .v2 .u32`, `to .y`, `.z` and `.w of .v4 .u32`, `to .y of .v2 .u64`, each
   `under a false guard`) and the cases `to .x of ... under a false guard`. For `bfe`: `scripts/probes/bfe.py`, the cases of the same two names. For `bfi`:
-  `scripts/probes/bfi.py`, the cases of the same two names. For `bmsk`:
+  `scripts/probes/bfi.py`, the cases of the same two names. For `szext`:
+  `scripts/probes/szext.py`, the cases of the same two names. For `bmsk`:
   `scripts/probes/bmsk.py`, the cases of the same two names. For `fns`:
   `scripts/probes/fns.py`, the cases of the same two names (D1 in its `DEVIATES`). For `dp4a`:
   `scripts/probes/dp4a.py`, the sixteen cases of `DEVIATES` (`to .y of .v2 .s32`, `to .y`,
   `.z` and `.w of .v4 .u32`, each `under a false guard`, for each form) and the cases
-  `to .x of ... under a false guard`. For `selp`: `scripts/probes/selp.py`, the cases of the same
+  `to .x of ... under a false guard`. For `dp2a`: `scripts/probes/dp2a.py`, the 32 cases of
+  `DEVIATES` (the same four, for each of the eight forms) and the cases `to .x of ... under a
+  false guard`. For `selp`: `scripts/probes/selp.py`, the cases of the same
   two names. For `slct`: `scripts/probes/slct.py`, the cases `to a component under @q` and
   `to the first component under @q`. For `and`: `scripts/probes/and.py`, the
   cases of the same two names. For `or`: `scripts/probes/or.py`, the cases of the same two
@@ -665,7 +682,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   false guard` and `... to .w of a .v4 under a false guard` (D1 in its `DEVIATES`). For `cvta`:
   `scripts/probes/cvta.py`, the observation `observed: a guarded component (D1)`.
 - **Core.** Not defined. `Sem.guardSafe` says which destinations an instruction under a
-  guard can have; the decoders of `mov`, `add` (integer, floating point and half precision), `fma`, `sub` (integer, floating point and half precision), integer, floating-point and half-precision `mul`, integer and floating-point `mad`, `mul24`, `mad24`, `sad`, `div` (integer and floating point), integer `rem`, `abs` (integer and floating point), `neg` (integer and floating point), `min` and `max` (integer and floating point), half-precision `min` and `max`, `copysign`, `popc`, `clz`, `bfind`, `brev`, `fns`, `bfe`, `bfi`, `bmsk`, `dp4a`, `selp`, `slct`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr` and `cvt` answer
+  guard can have; the decoders of `mov`, `add` (integer, floating point and half precision), `fma`, `sub` (integer, floating point and half precision), integer, floating-point and half-precision `mul`, integer and floating-point `mad`, `mul24`, `mad24`, `sad`, `div` (integer and floating point), integer `rem`, `abs` (integer and floating point), `neg` (integer and floating point), `min` and `max` (integer and floating point), half-precision `min` and `max`, `copysign`, `popc`, `clz`, `bfind`, `brev`, `fns`, `bfe`, `bfi`, `szext`, `bmsk`, `dp4a`, `dp2a`, `selp`, `slct`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr` and `cvt` answer
   `unsupported` for the rest (`LInstr.guarded` tells a decoder that there is a guard).
 
 ### D2. `add.sat` with a component of a vector register as destination
@@ -983,13 +1000,18 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   operator and each of the five constants above, `set` with each of the destination types
   `.u32`, `.s32` and `.f32` writes what `BoolOp(t, false)` gives, and the `setp` beside it
   gives the same (`scripts/probes/set.py`, fifteen cases, the same with `ptxas -O3`).
+- **Half-precision `setp`** (9.7.8.2) reads its third source the same way (2026-12-11):
+  with each Boolean operator and each of the five constants above, `setp.lt.{and,or,xor}`
+  of `.f16` and of `.f16x2` writes what `BoolOp(t, false)` gives, in both destinations of
+  `.f16x2` (`scripts/probes/setp-half.py`, thirty cases, the same with `ptxas -O3`). With
+  `.bf16` and `.bf16x2` `ptxas` takes no constant as the third source.
 - **Not checked.** Whether the assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/pred-const.ptx` (in `scripts/probes/run.sh`), and
-  `scripts/probes/setp.py` and `scripts/probes/set.py`, which record five such constants
+  `scripts/probes/setp.py`, `scripts/probes/set.py` and `scripts/probes/setp-half.py`, which record five such constants
   with each Boolean operator (2026-12-08 and 2026-12-09, the same with `ptxas -O3`). Found by a review of `setp`; the random programs
   only had the constants 0, 1 and 2 there.
-- **Core.** Not defined: the decoders of `setp` and of `set` answer `unsupported` for a
-  constant third source that is not zero and whose low 32 bits are zero. For every other constant the
+- **Core.** Not defined: the decoders of `setp`, of `set` and of half-precision `setp`
+  answer `unsupported` for a constant third source that is not zero and whose low 32 bits are zero. For every other constant the
   two readings agree.
 
 ### D5. A return with several threads of a warp in the function
@@ -2167,7 +2189,7 @@ with the device before the form is defined.
 | A7 | `mov.u32 r1, %pm0_64` is an example in the spec (10.26) | rejected: "Arguments mismatch" | invalid: the register has 64 bits | `operands.sh`, `pm64-32` |
 | A8 | A vector of two has the components `.x` and `.y` (5.4.2) | a read of `.z` crashes the assembler (segmentation fault); a write to `.z` is accepted | both rejected in linking | `linking.sh`, `selector-beyond-vector`, `selector-beyond-vector-destination` |
 | A10 | A load can have a component of a vector register as destination (`ptxas` accepts `ld.global.u32 v.x, [g]`) | a 32-bit load from `.shared` memory into a component (`ld.shared.u32 v.y, [s]`, also without the state space) crashes the assembler when the component is used afterwards, offline and in the driver: "Internal compiler error" (C7907). From the other state spaces, and with `.u8`, it assembles, and the cases tried in November ran correctly. Not always (2026-12-07, found by the unit of `shf`, whose probe failed in one run of five): a module with three `ld.global.b32` into the components `x`, `y`, `z` of a `.v4 .b32` register gives another binary at every assembly with `ptxas -O0`, and the kernel stopped with "an illegal instruction was encountered" (error 715) in 17 of 40 assemblies there, and in 7 of 20 when run again; the others gave the right result | no load into a component is defined | `instructions.sh`, `ld-shared-component`; found by `lake exe instrfuzz`, programs 110 and 114. `scripts/probes/ld-component-global.ptx` |
-| A11 | A `setp` can stand under a guard, and the bit bucket can stand for one of its destinations (9.7.7.2, 9.7.14.2) | a `setp` under a guard whose first destination is the bit bucket (`@c setp.lt.u32 _, a, b`, `@c setp.lt.u32 _\|q, a, b`, any type, with or without a Boolean operator) crashes the assembler with a segmentation fault, offline and in the driver. Without the guard, and with the bucket second (`p\|_`), it assembles and runs correctly | that form is not defined | `instructions.sh`, `setp-guarded-bucket` and the one after it; found by `lake exe instrfuzz`, program 20001 |
+| A11 | A `setp` can stand under a guard, and the bit bucket can stand for one of its destinations (9.7.7.2, 9.7.14.2) | a `setp` under a guard whose first destination is the bit bucket (`@c setp.lt.u32 _, a, b`, `@c setp.lt.u32 _\|q, a, b`, any type, with or without a Boolean operator; also the half-precision types of 9.7.8.2, `@c setp.eq.f16 _, a, b`, `@c setp.eq.f16x2 _\|q, a, b`) crashes the assembler with a segmentation fault, offline and in the driver. Without the guard, and with the bucket second (`p\|_`), it assembles and runs correctly | that form is not defined | `instructions.sh`, `setp-guarded-bucket` and the one after it, `setph-guarded-bucket` and the one after it; found by `lake exe instrfuzz`, program 20001 |
 | A12 | (not a difference in meaning: the spec rules these out, and the core rejects them) | the assembler crashes with a segmentation fault on a constant where a call wants a return value (`call (5), f, (a)`), on an `ld.param` from a variable that passes an argument, on an `ld.param` from a result variable before its call, on an `st.param` through a register, and on a scalar register passed for a vector register | rejected, or not defined (`st.param` through a register) | `instructions.sh`, `call-const-ret`, `call-ld-from-argument`, `call-ld-before` |
 | A13 | An argument of a call is "a constant that can be represented in the type of the formal parameter" (7.1) | accepts `0x123456789` for a 32-bit parameter and passes it cut | invalid: the constant is no number of the type, by its sign and the type's; `-1` is none for `.u32` and one for `.s32` and `.b32`; a double for a `.f32` parameter must be a single exactly (`Const.represented`) | `instructions.sh`, `call-const-too-big`; `call-const.ptx` |
 | A14 | "The last parameter in the parameter list may be a `.param` array of type `.b8` with no size specified" (11.3.2) | accepts an open size with other element types | rejected for another type, and for a parameter that is not the last | `instructions.sh`; `Tests/Core/Variables.lean`, `open-function-parameter` |

@@ -1,0 +1,30 @@
+# `add.cc` (9.7.2.1), the first unit of the group "Extended-precision integer arithmetic"
+# (9.7.2). It was a pilot with `addc` (9.7.2.2), written before the protocol, in one file
+# for both; this unit finishes `add.cc`. What `addc` uses of it (the form, the decoder, the
+# sum and the carry with a carry in, `exec`) is in that file, which is named under `shares`
+# so that the unit of `addc` may change it. `scripts/probes/carry.py` and
+# `Tests/Instructions/Addc.lean` show `sub.cc` and `subc` and `addc` too. The laws of the pilot
+# (`Tests/Instructions/AddcLaw.lean`) are not a part of the unit (`docs/protocol.md`, 2).
+definition = PTXLean/Instructions/Addc.lean
+shares     = PTXLean/Instructions/Addc.lean
+tests      = Tests/Instructions/Addc.lean Tests/Instructions/AddCcVectors.lean
+probes     = scripts/probes/add-cc.py scripts/probes/carry.py
+vectors    = scripts/probes/add-cc-vectors.py
+# The instruction, and then each kind of form the header of Addc.lean says the random
+# programs have: each of the four types, a guard, a component of the vector register as
+# destination and as a source, a constant as a source, registers of the signed and of the
+# bit-size types, and the `addc` that reads the carry after it.
+fuzz = ^\s*(@!?\S+ )?add\.cc\.[us](32|64) %
+fuzz = ^\s*(@!?\S+ )?add\.cc\.u32 %
+fuzz = ^\s*(@!?\S+ )?add\.cc\.s32 %
+fuzz = ^\s*(@!?\S+ )?add\.cc\.u64 %
+fuzz = ^\s*(@!?\S+ )?add\.cc\.s64 %
+fuzz = ^\s*@!?\S+ add\.cc\.
+fuzz = ^\s*add\.cc\.\S+ %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?add\.cc\.\S+ %\S+, (\S+, )?%v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?add\.cc\.\S+ %\S+, (\S+, )?[-0-9(]
+fuzz = ^\s*(@!?\S+ )?add\.cc\.\S+ .*%s(32|64)[ab]\b
+fuzz = ^\s*(@!?\S+ )?add\.cc\.\S+ .*%b(32|64)[ab]\b
+fuzz = ^\s*(@!?\S+ )?addc\.u32 %\S+, 0, 0;
+focus      = addCc
+device     = yes

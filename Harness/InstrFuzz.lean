@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov` (also of the address of a variable), integer, floating-point, half-precision and
-mixed-precision `add`, integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `prmt`, `ld`, `st`, `cvta`, `isspacep`, `setp`, `selp`, `slct`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
+mixed-precision `add`, `add.cc` (with `addc`, which reads its carry), integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `prmt`, `ld`, `st`, `cvta`, `isspacep`, `setp` (also half-precision), `selp`, `slct`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
 `abs`, floating-point `neg`, floating-point `min` and `max`,
 and floating-point and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
@@ -528,6 +528,64 @@ def genDp4a (pool : Pool) : Gen Stmt := do
   let b ← if ← chance 1 6 then pure a else operand
   let c ← if ← chance 1 6 then pure dst.atom else operand
   return ins "dp4a" [typeName ta, typeName tb] [dst.atom, a, b, c] (← genGuard pool dst)
+
+/-- `dp2a` (9.7.1.25): the eight forms, `.mode` `.lo` or `.hi` and `.atype` and `.btype` each
+`.u32` or `.s32`. The destination and the sources are registers of any integer or bit-size
+type of 32 bits, which go with both types (5.2.1), components of the vector register among
+them. A source is one time in three a constant: one time in two a pattern at the edges of
+`.u32` and `.s32` halves and bytes (0x7fff, 0x8000, 0xffff in each half, 0x7f, 0x80, 0xff in
+every byte, one half or byte set, a negative one), else any integer, of which the instruction
+reads the low 32 bits. One time in six `b` is `a`, and one time in six `c` is the destination.
+Every value of a source is defined, so nothing is made of the register before. -/
+def genDp2a (pool : Pool) : Gen Stmt := do
+  let mode ← pick ["lo", "hi"]
+  let ta ← pick Instructions.DotProduct.types
+  let tb ← pick Instructions.DotProduct.types
+  let fits := pool.places.filter fun p => u32.accepts p.type
+  let constant : Gen Atom := do
+    if ← chance 1 2 then
+      let k : Int ← pick [0, 1, 0x7fff, 0x8000, 0xffff, 0x80008000, 0x7fff7fff, 0xffff0000,
+        0x80808080, 0x7f7f7f7f, 0xffffffff, 0x807f01ff, 0x01020304, -1, -128, -0x7fff8000]
+      return .imm (if k < 0 then .un .neg (.int k.natAbs) else .int k.toNat)
+    else return .imm (← genInt)
+  let operand : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick fits else constant
+  let dst ← pick fits
+  let a ← operand
+  let b ← if ← chance 1 6 then pure a else operand
+  let c ← if ← chance 1 6 then pure dst.atom else operand
+  return ins "dp2a" [mode, typeName ta, typeName tb] [dst.atom, a, b, c] (← genGuard pool dst)
+
+/-- `add.cc` (9.7.2.1): the four types. The destination and the sources are registers of
+any integer or bit-size type of the width of the type, components of the vector register
+among them (with the 32-bit types), and one time in three a source is a constant: an edge of
+a type or any integer, negated at times, of which the instruction reads the low bits. One
+time in six `b` is `a`. The carry the instruction writes is not compared at the end, so it
+is put into a register of 32 bits at once, by `addc.u32 r, 0, 0` (9.7.2.2) under the same
+guard. One time in three an integer `add`, `sub`, `mul` or `mad` comes between the two:
+"No other instructions access the condition code", so it must leave the carry. Nothing else
+comes between, no label and no branch, and the instruction between writes no predicate: the
+`addc` reads the carry of this `add.cc`, or neither is executed. -/
+def genAddCc (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick Instructions.Addc.types
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let operand : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> genInt
+  let dst ← pick fits
+  let a ← operand
+  let b ← if ← chance 1 6 then pure a else operand
+  let guard ← genGuard pool dst
+  let holders := pool.places.filter fun p => u32.accepts p.type && !isComponent p
+  let cy ← pick holders
+  let between : List Stmt ← if ← chance 1 3 then
+      (match ← rand 4 with
+       | 0 => do return [← genAdd pool]
+       | 1 => do return [← genSub pool]
+       | 2 => do return [← genMulInt pool]
+       | _ => do return [← genMadInt pool])
+    else pure []
+  return [ins "add" ["cc", typeName t] [dst.atom, a, b] guard] ++ between ++
+    [ins "addc" ["u32"] [cy.atom, .imm (.int 0), .imm (.int 0)] guard]
 
 /-- The low bits of a constant an instruction of type `t` reads, as the core reads it. -/
 def constBits (t : DataType) (e : ConstExpr) : Option Nat :=
@@ -1542,20 +1600,25 @@ def genCvtPack (pool : Pool) : Gen (List Stmt) := do
     return [first, second]
   else return [first]
 
-/-- `szext`: both modes and both types; the number of bits from a register, or a constant
-that is often near 0, 32 or beyond. -/
-def genSzext (pool : Pool) : Gen Stmt := do
+/-- `szext`: both modes and both types; the number of bits from a register, masked to below
+64 one time in two so that it is often below 32, or a constant that is often near 0, 32 or
+beyond. -/
+def genSzext (pool : Pool) : Gen (List Stmt) := do
   let t ← pick Instructions.Szext.types
   let fits := pool.places.filter fun p => t.accepts p.type
   let widths := pool.places.filter fun p => u32.accepts p.type
   let dst ← pick fits
   let a : Atom ← if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> genInt
-  let b : Atom ←
-    if ← chance 1 2 then (·.atom) <$> pick widths
-    else .imm <$> (.int <$> pick [0, 1, 2, 7, 8, 15, 16, 17, 31, 32, 33, 40, 63, 64, 65, 255,
-      0x80000000, 0xffffffff])
+  let (mb, b) : List Stmt × Atom ←
+    if ← chance 1 2 then do
+      let x ← pick widths
+      if ← chance 1 2 then
+        pure ([ins "and" ["b32"] [x.atom, x.atom, .imm (.int 63)]], x.atom)
+      else pure ([], x.atom)
+    else pure ([], .imm (.int (← pick [0, 1, 2, 7, 8, 15, 16, 17, 31, 32, 33, 40, 63, 64, 65,
+      255, 0x80000000, 0xffffffff])))
   let mode ← pick ["clamp", "wrap"]
-  return ins "szext" [mode, typeName t] [dst.atom, a, b] (← genGuard pool dst)
+  return mb ++ [ins "szext" [mode, typeName t] [dst.atom, a, b] (← genGuard pool dst)]
 
 /-- `[name]` or `[name+off]`. -/
 def at_ (name : String) (off : Nat) : Operand :=
@@ -1875,6 +1938,47 @@ def genSetp (pool : Pool) : Gen Stmt := do
   -- and is not defined (docs/deviations.md, A11).
   let guard ← if k == 7 then pure none else genAnyGuard pool
   return op "setp" mods ([dst, .atom (← operand), .atom (← operand)] ++ third) guard
+
+/-- A half-precision comparison (9.7.8.2): `.f16` or `.bf16` on 16-bit registers, `.f16x2`
+or `.bf16x2` on 32-bit ones and on the components of the vector register, any of the
+fourteen comparisons, `.ftz` one time in two with the `.f16` types, one destination for a
+scalar type and for a packed one the pair, the bit bucket first or second; a Boolean
+operator one time in three with a predicate, its complement, or (the `.f16` types only,
+which `ptxas` takes it with) a constant. One time in six the second source is the first.
+Not generated, because not defined: the same register as both destinations, a guard with
+the bit bucket first (A11), and the constants of D4. -/
+def genSetpHalf (pool : Pool) : Gen Stmt := do
+  let t ← pick [f16, f16x2, bf16, bf16x2]
+  let fits := pool.places.filter fun p => t.accepts p.type
+  if fits.isEmpty then return ← genMov pool
+  let cmp ← pick (Instructions.Setp.cmpsOf t)
+  let cmpName := ((Instructions.Setp.cmpNames.find? (·.2 == cmp)).map (·.1)).getD "eq"
+  let brain := t == bf16 || t == bf16x2
+  let pair := t == f16x2 || t == bf16x2
+  let p ← pick pool.preds
+  let others := pool.preds.filter (guardName · != guardName p)
+  let k ← rand 4
+  let dst : Operand ←
+    if !pair then pure (.atom p.atom)
+    else if k < 2 then (fun (q : Place) => (.alt p.atom q.atom : Operand)) <$> pick others
+    else if k == 2 then pure (.alt p.atom .bucket)
+    else pure (.alt .bucket p.atom)
+  let ftz ← if brain then pure false else chance 1 2
+  let bool ← if ← chance 1 3 then some <$> pick ["and", "or", "xor"] else pure none
+  let third : List Operand ← match bool with
+    | none   => pure []
+    | some _ => do
+      let j ← rand (if brain then 4 else 5)
+      let c ← pick pool.preds
+      let v ← pick [.int 0, .int 1, .int 0xffffffff, .int 0x100000001, ConstExpr.un .neg (.int 1)]
+      pure [.atom (if j < 2 then c.atom else if j < 4 then .not (guardName c) else .imm v)]
+  -- The modifiers in the order of the syntax: `setp.CmpOp{.BoolOp}{.ftz}.type`.
+  let mods := [cmpName] ++ bool.toList ++ (if ftz then ["ftz"] else []) ++ [typeName t]
+  let a ← pick fits
+  let b ← if ← chance 1 6 then pure a else pick fits
+  -- Under a guard the bit bucket is not the first destination (A11).
+  let guard ← if pair && k == 3 then pure none else genAnyGuard pool
+  return op "setp" mods ([dst, .atom a.atom, .atom b.atom] ++ third) guard
 
 /-- The predicate that says whether a double-precision result is a NaN; nothing else
 uses it. -/
@@ -3008,7 +3112,7 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("mulAddHalf", 1, genMulAddHalf), ("mulCancelHalf", 1, genMulCancelHalf),
     ("cvt", 2, one genCvt),
     ("cvtPack", 2, genCvtPack),
-    ("szext", 2, one genSzext),
+    ("szext", 2, genSzext),
     ("sub", 2, one genSub),
     ("and", 2, one genAnd),
     ("or", 2, one genOr),
@@ -3073,7 +3177,10 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("tanhHalf", 2, genTanhHalf),
     ("ex2Half", 2, genEx2Half),
     ("fns", 2, genFns),
-    ("dp4a", 2, one genDp4a) ]
+    ("dp4a", 2, one genDp4a),
+    ("dp2a", 2, one genDp2a),
+    ("addCc", 2, genAddCc),
+    ("setpHalf", 2, one genSetpHalf) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the

@@ -390,6 +390,9 @@ theorem calm_bmsk : ∀ f, Calm (Bmsk.exec f) := by
 theorem calm_dp4a : ∀ f, Calm (Dp4a.exec f) := by
   intro f; unfold Dp4a.exec; calm
 
+theorem calm_dp2a : ∀ f, Calm (Dp2a.exec f) := by
+  intro f; unfold Dp2a.exec; calm
+
 theorem calm_cp : ∀ f, Calm (CpAsync.exec f) := by
   intro f; unfold CpAsync.exec; calm
 
@@ -456,6 +459,9 @@ theorem calm_setPacked : ∀ f, Calm (SetCompare.execPacked f) := by
 
 theorem calm_setp : ∀ f, Calm (Setp.exec f) := by
   intro f; unfold Setp.exec; calm
+
+theorem calm_setpHalf : ∀ f, Calm (SetpHalf.exec f) := by
+  intro f; unfold SetpHalf.exec SetpHalf.third; calm
 
 theorem calm_selp : ∀ f, Calm (Selp.exec f) := by
   intro f; unfold Selp.exec CompareSelect.Select.exec; calm
@@ -661,6 +667,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .szext f => .of_calm (calm_szext f)
   | .bmsk f => .of_calm (calm_bmsk f)
   | .dp4a f => .of_calm (calm_dp4a f)
+  | .dp2a f => .of_calm (calm_dp2a f)
   | .copysign f => .of_calm (calm_copysign f)
   | .cp f => .of_calm (calm_cp f)
   | .mbar f => .of_calm (calm_mbar f)
@@ -681,6 +688,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .setCmp f => .of_calm (calm_setCmp f)
   | .setPacked f => .of_calm (calm_setPacked f)
   | .setp f => .of_calm (calm_setp f)
+  | .setpHalf f => .of_calm (calm_setpHalf f)
   | .selp f => .of_calm (calm_selp f)
   | .slct f => .of_calm (calm_slct f)
   | .and f => .of_calm (calm_and f)

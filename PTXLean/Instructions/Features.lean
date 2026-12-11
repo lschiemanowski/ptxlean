@@ -70,6 +70,8 @@ def named : List (Feature × Availability) :=
   [-- integer arithmetic
    -- `dp4a`: "Introduced in PTX ISA version 5.0", "Requires sm_61 or higher" (9.7.1.24)
    (Dp4a.feature, [since 5 0 (.atLeast 61)]),
+   -- `dp2a`: "Introduced in PTX ISA version 5.0", "Requires sm_61 or higher" (9.7.1.25)
+   (Dp2a.feature, [since 5 0 (.atLeast 61)]),
    (Add.satU32Feature, [since 9 2 (.family 107), since 9 2 (.family 120)]),
    (Add.packedFeature .u16x2, [since 8 0 (.atLeast 90)]),
    (Add.packedFeature .s16x2, [since 8 0 (.atLeast 90)]),
@@ -151,6 +153,8 @@ def named : List (Feature × Availability) :=
    (AddHalf.bf16x2Feature, [since 7 8 (.atLeast 90)]),
    (SubHalf.bf16Feature, [since 7 8 (.atLeast 90)]),
    (SubHalf.bf16x2Feature, [since 7 8 (.atLeast 90)]),
+   (SetpHalf.bf16Feature, [since 7 8 (.atLeast 90)]),
+   (SetpHalf.bf16x2Feature, [since 7 8 (.atLeast 90)]),
    (MulHalf.bf16Feature, [since 7 8 (.atLeast 90)]),
    (MulHalf.bf16x2Feature, [since 7 8 (.atLeast 90)]),
    (NegHalf.feature, [since 6 0 (.atLeast 53)]),

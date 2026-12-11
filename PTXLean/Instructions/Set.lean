@@ -49,6 +49,7 @@ public import PTXLean.Instructions.CvtPack
 public import PTXLean.Instructions.Szext
 public import PTXLean.Instructions.Bmsk
 public import PTXLean.Instructions.Dp4a
+public import PTXLean.Instructions.Dp2a
 public import PTXLean.Instructions.Bar
 public import PTXLean.Instructions.Atom
 public import PTXLean.Instructions.CpAsync
@@ -68,6 +69,7 @@ public import PTXLean.Instructions.St
 public import PTXLean.Instructions.Bra
 public import PTXLean.Instructions.SetCompare
 public import PTXLean.Instructions.Setp
+public import PTXLean.Instructions.SetpHalf
 public import PTXLean.Instructions.Selp
 public import PTXLean.Instructions.Slct
 public import PTXLean.Instructions.Call
@@ -104,7 +106,7 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), `clmad` (9.7.1.5, from the spec only), `mul24` (9.7.1.6), `mad24` (9.7.1.7), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `fns` (9.7.1.18), `bfind` (9.7.1.17), `brev` (9.7.1.19), `bfe` (9.7.1.20), `bfi` (9.7.1.21), `bmsk` (9.7.1.23), `dp4a` (9.7.1.24), `testp` (9.7.3.1), `copysign` (9.7.3.2), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `mad` (9.7.3.7), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), half-precision `neg` (9.7.4.5), floating-point `min` (9.7.3.11), floating-point `max` (9.7.3.12), half-precision `min` (9.7.4.7), half-precision `max` (9.7.4.8), `rcp.approx.ftz.f64` (9.7.3.14, `RcpApproxFtzF64.lean`), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `rsqrt.approx.ftz.f64` (9.7.3.17, `RsqrtApproxFtzF64.lean`), `sin` (9.7.3.18), `cos` (9.7.3.19), `lg2` (9.7.3.20), `ex2` (9.7.3.21), `tanh` (9.7.3.22), half-precision `abs` (9.7.4.6), half-precision `tanh` (9.7.4.9), half-precision `ex2` (9.7.4.10), `set` (9.7.7.1, `SetCompare.lean`; its packed types from the spec only), `selp` (9.7.7.3), `slct` (9.7.7.4), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8), `shr` (9.7.9.9), `prmt` (9.7.10.7), `isspacep` (9.7.10.22) `cvta` (9.7.10.23) and `cvt.pack` (9.7.10.25) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), `clmad` (9.7.1.5, from the spec only), `mul24` (9.7.1.6), `mad24` (9.7.1.7), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `fns` (9.7.1.18), `bfind` (9.7.1.17), `brev` (9.7.1.19), `bfe` (9.7.1.20), `bfi` (9.7.1.21), `bmsk` (9.7.1.23), `dp4a` (9.7.1.24), `dp2a` (9.7.1.25), `testp` (9.7.3.1), `copysign` (9.7.3.2), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `mad` (9.7.3.7), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), half-precision `neg` (9.7.4.5), floating-point `min` (9.7.3.11), floating-point `max` (9.7.3.12), half-precision `min` (9.7.4.7), half-precision `max` (9.7.4.8), `rcp.approx.ftz.f64` (9.7.3.14, `RcpApproxFtzF64.lean`), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `rsqrt.approx.ftz.f64` (9.7.3.17, `RsqrtApproxFtzF64.lean`), `sin` (9.7.3.18), `cos` (9.7.3.19), `lg2` (9.7.3.20), `ex2` (9.7.3.21), `tanh` (9.7.3.22), half-precision `abs` (9.7.4.6), half-precision `tanh` (9.7.4.9), half-precision `ex2` (9.7.4.10), `set` (9.7.7.1, `SetCompare.lean`; its packed types from the spec only), half-precision `setp` (9.7.8.2), `selp` (9.7.7.3), `slct` (9.7.7.4), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8), `shr` (9.7.9.9), `prmt` (9.7.10.7), `isspacep` (9.7.10.22) `cvta` (9.7.10.23) and `cvt.pack` (9.7.10.25) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `rcp`, `shfl.sync`, `mma.sync` with integer
@@ -198,6 +200,7 @@ inductive Form where
   | szext (f : Szext.Form)
   | bmsk (f : Bmsk.Form)
   | dp4a (f : Dp4a.Form)
+  | dp2a (f : Dp2a.Form)
   | copysign (f : CopySign.Form)
   | bar (f : Bar.Form)
   | barMore (f : Bar.More)
@@ -224,6 +227,7 @@ inductive Form where
   /-- `set` of a packed type (`.u16x2`, `.s16x2`, `.u8x4`, `.s8x4`). -/
   | setPacked (f : SetCompare.Packed)
   | setp (f : Setp.Form)
+  | setpHalf (f : SetpHalf.Form)
   | selp (f : Selp.Form)
   | slct (f : Slct.Form)
   | and (f : And.Form)
@@ -318,6 +322,7 @@ def Form.typed : Form → Bool
   | .szext f => f.typed
   | .bmsk f => f.typed
   | .dp4a f => f.typed
+  | .dp2a f => f.typed
   | .copysign f => f.typed
   | .bar f => f.typed
   | .barMore f => f.typed
@@ -340,6 +345,7 @@ def Form.typed : Form → Bool
   | .setCmp f => f.typed
   | .setPacked f => f.typed
   | .setp f => f.typed
+  | .setpHalf f => f.typed
   | .selp f => f.typed
   | .slct f => f.typed
   | .and f => f.typed
@@ -453,7 +459,7 @@ same one, the narrower stands first: `add` with a floating-point type, and `add.
 before integer `add`; `cvt.pack` (9.7.10.25, every `cvt` with `.pack`, `CvtPack.claims`)
 before the other lines of `cvt`, though its section comes after theirs, and `cvt` with a
 floating-point type of the first two lines of its syntax (`Cvt.claimsFloat`) before the other
-`cvt`; `sub` with a floating-point type, and `sub.cc`, before integer `sub`; `fma.f32x2` and `fma` of a half-precision type (`FmaHalf.claims`) before the other `fma`; `rcp.approx.ftz.f64`, the instruction of 9.7.3.14, written with exactly the modifiers of its syntax (`RcpApproxFtzF64.claims`), before the other `rcp`; `rsqrt.approx.ftz.f64`, the instruction of 9.7.3.17, likewise (`RsqrtApproxFtzF64.claims`), before the other `rsqrt`. Integer `mul` claims no `mul` that
+`cvt`; `sub` with a floating-point type, and `sub.cc`, before integer `sub`; `fma.f32x2` and `fma` of a half-precision type (`FmaHalf.claims`) before the other `fma`; `rcp.approx.ftz.f64`, the instruction of 9.7.3.14, written with exactly the modifiers of its syntax (`RcpApproxFtzF64.claims`), before the other `rcp`; `rsqrt.approx.ftz.f64`, the instruction of 9.7.3.17, likewise (`RsqrtApproxFtzF64.claims`), before the other `rsqrt`; `setp` that names a half-precision type (`SetpHalf.claims`, 9.7.8.2) before the other `setp`, though its section comes after those of 9.7.7. Integer `mul` claims no `mul` that
 floating-point or half-precision `mul` claims (`MulInt.claims`), so its line can stand in
 the place of its section, before theirs; integer `mad` and floating-point `mad` claim no
 `mad` in common (`MadInt.claims`, `MadFloat.claims`), and stand in that order. Integer `div` claims no `div` that names a
@@ -523,6 +529,7 @@ def entries : List Entry :=
     .of (·.opcode == "szext") Szext.decode .szext (fun h => Szext.typed_of_decode h),
     .of (·.opcode == "bmsk") Bmsk.decode .bmsk (fun h => Bmsk.typed_of_decode h),
     .of (·.opcode == "dp4a") Dp4a.decode .dp4a (fun h => Dp4a.typed_of_decode h),
+    .of (·.opcode == "dp2a") Dp2a.decode .dp2a (fun h => Dp2a.typed_of_decode h),
     .of (·.opcode == "addc") Addc.decode .addc (fun h => Addc.typed_of_decode h),
     .of (·.opcode == "testp") Testp.decode .testp (fun h => Testp.typed_of_decode h),
     .of CopySign.claims CopySign.decode .copysign (fun h => CopySign.typed_of_decode h),
@@ -556,10 +563,12 @@ def entries : List Entry :=
     .of Ex2Half.claims Ex2Half.decode .ex2Half (fun h => Ex2Half.typed_of_decode h),
     .of Tanh.claims Tanh.decode .tanh (fun h => Tanh.typed_of_decode h),
     .of TanhHalf.claims TanhHalf.decode .tanhHalf (fun h => TanhHalf.typed_of_decode h),
-    -- 9.7.7: comparison and selection. With `set`: the packed types before the others.
+    -- 9.7.7 and 9.7.8: comparison and selection. With `set`: the packed types before the
+    -- others; with `setp`: the half-precision types (9.7.8.2) before the others.
     .of SetCompare.claimsPacked SetCompare.decodePacked .setPacked
       (fun h => SetCompare.typed_of_decodePacked h),
     .of (·.opcode == "set") SetCompare.decode .setCmp (fun h => SetCompare.typed_of_decode h),
+    .of SetpHalf.claims SetpHalf.decode .setpHalf (fun h => SetpHalf.typed_of_decode h),
     .of (·.opcode == "setp") Setp.decode .setp (fun h => Setp.typed_of_decode h),
     .of (·.opcode == "selp") Selp.decode .selp (fun h => Selp.typed_of_decode h),
     .of (·.opcode == "slct") Slct.decode .slct (fun h => Slct.typed_of_decode h),
@@ -680,6 +689,7 @@ def features : Form → List Feature
   | .szext f => Szext.features f
   | .bmsk f => Bmsk.features f
   | .dp4a f => Dp4a.features f
+  | .dp2a f => Dp2a.features f
   | .copysign f => CopySign.features f
   | .bar f => Bar.features f
   | .barMore f => Bar.featuresMore f
@@ -702,6 +712,7 @@ def features : Form → List Feature
   | .setCmp f => SetCompare.features f
   | .setPacked f => SetCompare.packedFeatures f
   | .setp f => Setp.features f
+  | .setpHalf f => SetpHalf.features f
   | .selp f => Selp.features f
   | .slct f => Slct.features f
   | .and f => And.features f
@@ -793,6 +804,7 @@ def exec : Form → Prog Eff Control
   | .szext f => Szext.exec f
   | .bmsk f => Bmsk.exec f
   | .dp4a f => Dp4a.exec f
+  | .dp2a f => Dp2a.exec f
   | .copysign f => CopySign.exec f
   | .bar f => Bar.exec f
   | .barMore f => Bar.execMore f
@@ -815,6 +827,7 @@ def exec : Form → Prog Eff Control
   | .setCmp f => SetCompare.exec f
   | .setPacked f => SetCompare.execPacked f
   | .setp f => Setp.exec f
+  | .setpHalf f => SetpHalf.exec f
   | .selp f => Selp.exec f
   | .slct f => Slct.exec f
   | .and f => And.exec f

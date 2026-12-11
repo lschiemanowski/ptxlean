@@ -313,15 +313,15 @@ example : verdict (ins "setp" ["eq", "pred"] [r "%p", r "%p2", r "%p2"])
 -- setp-b128
 example : verdict (ins "setp" ["eq", "b128"] [r "%p", r "%q", r "%q"])
     = .invalid := by decide +kernel
--- setp-f16: PART: half precision (9.7.8.2); its forms are checked for validity below
+-- setp-f16: half precision (9.7.8.2, `SetpHalf.lean`)
 example : verdict (ins "setp" ["eq", "f16"] [r "%p", r "%fh", r "%fh"])
-    = .undefined := by decide +kernel
--- setp-bf16: PART
+    = .accepted := by decide +kernel
+-- setp-bf16
 example : verdict (ins "setp" ["lt", "bf16"] [r "%p", r "%bh", r "%bh"])
-    = .undefined := by decide +kernel
--- setp-f16x2: PART
+    = .accepted := by decide +kernel
+-- setp-f16x2
 example : verdict (ins "setp" ["lt", "f16x2"] [.alt (.ident "%p") (.ident "%p2"), r "%br", r "%br"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 
 /-! ### Setp: modifiers -/
 
@@ -356,9 +356,9 @@ example : verdict (ins "setp" ["lt", "ftz", "u32"] [r "%p", r "%r", r "%r"])
 -- setp-ftz-twice
 example : verdict (ins "setp" ["lt", "ftz", "ftz", "f32"] [r "%p", r "%f", r "%f"])
     = .invalid := by decide +kernel
--- setp-ftz-f16: PART
+-- setp-ftz-f16
 example : verdict (ins "setp" ["lt", "ftz", "f16"] [r "%p", r "%fh", r "%fh"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- setp-rn
 example : verdict (ins "setp" ["lt", "rn", "f32"] [r "%p", r "%f", r "%f"])
     = .invalid := by decide +kernel
@@ -604,23 +604,23 @@ example : verdict (ins "mov" ["f32"] [r "%f", .const (.f64Bits 0x7ff800000000000
 
 /-! ### Setp: the half-precision forms (9.7.8.2)
 
-Not defined yet, and still told apart from what is not PTX: the floating-point
-comparisons only, `.ftz` with `.f16` and `.f16x2` only, registers of the right type as
-sources (no constants), one destination for a scalar type and a pair for a type with two
-lanes. -/
+Defined by `PTXLean/Instructions/SetpHalf.lean`, whose tests are
+`Tests/Instructions/SetpHalf.lean`: the floating-point comparisons only, `.ftz` with `.f16`
+and `.f16x2` only, registers of the right type as sources (no constants), one destination
+for a scalar type and a pair for a type with two lanes. -/
 
--- setp-half-lt: PART
-example : verdict (ins "setp" ["lt", "f16"] [r "%p", r "%bh", r "%fh"]) = .undefined := by
+-- setp-half-lt
+example : verdict (ins "setp" ["lt", "f16"] [r "%p", r "%bh", r "%fh"]) = .accepted := by
   decide +kernel
--- setp-half-nan-bf16x2: PART
+-- setp-half-nan-bf16x2
 example : verdict (ins "setp" ["nan", "bf16x2"] [.alt (.ident "%p") (.ident "%p2"), r "%br", r "%br"])
-    = .undefined := by decide +kernel
--- setp-half-and: PART
+    = .accepted := by decide +kernel
+-- setp-half-and
 example : verdict (ins "setp" ["eq", "and", "f16"] [r "%p", r "%fh", r "%fh", .atom (.not "%p2")])
-    = .undefined := by decide +kernel
--- setp-half-ftz-f16x2: PART
+    = .accepted := by decide +kernel
+-- setp-half-ftz-f16x2
 example : verdict (ins "setp" ["lt", "ftz", "f16x2"] [.alt (.ident "%p") (.ident "%p2"), r "%br", r "%br"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- setp-half-lo
 example : verdict (ins "setp" ["lo", "f16"] [r "%p", r "%bh", r "%bh"]) = .invalid := by
   decide +kernel

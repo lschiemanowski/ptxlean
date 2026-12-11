@@ -1812,11 +1812,9 @@ probe setp-b64                     ok  'setp.ne.b64 %p, %bd, %bd;'
 probe setp-u8                      err 'setp.eq.u8 %p, %b, %b;'
 probe setp-pred                    err 'setp.eq.pred %p, %p2, %p2;'
 probe setp-b128                    err 'setp.eq.b128 %p, %q, %q;'
-# PART: half precision (9.7.8.2)
+# half precision (9.7.8.2, SetpHalf.lean)
 probe setp-f16                     ok  'setp.eq.f16 %p, %fh, %fh;'
-# PART
 probe setp-bf16                    ok  'setp.lt.bf16 %p, %bh, %bh;'
-# PART
 probe setp-f16x2                   ok  'setp.lt.f16x2 %p|%p2, %br, %br;'
 
 ## setp: modifiers
@@ -1835,7 +1833,6 @@ probe setp-ftz-last                ok  'setp.lt.f32.ftz %p, %f, %f;'
 probe setp-ftz-f64                 err 'setp.lt.ftz.f64 %p, %fd, %fd;'
 probe setp-ftz-u32                 err 'setp.lt.ftz.u32 %p, %r, %r;'
 probe setp-ftz-twice               err 'setp.lt.ftz.ftz.f32 %p, %f, %f;'
-# PART
 probe setp-ftz-f16                 ok  'setp.lt.ftz.f16 %p, %fh, %fh;'
 probe setp-rn                      err 'setp.lt.rn.f32 %p, %f, %f;'
 # STRICTER: .pred is no modifier of setp
@@ -1949,13 +1946,9 @@ probe mov-nan-double-const         ok  'mov.f32 %f, 0d7ff8000000000000;'
 
 ## setp: the half-precision forms
 
-# PART
 probe setp-half-lt                 ok  'setp.lt.f16 %p, %bh, %fh;'
-# PART
 probe setp-half-nan-bf16x2         ok  'setp.nan.bf16x2 %p|%p2, %br, %br;'
-# PART
 probe setp-half-and                ok  'setp.eq.and.f16 %p, %fh, %fh, !%p2;'
-# PART
 probe setp-half-ftz-f16x2          ok  'setp.lt.ftz.f16x2 %p|%p2, %br, %br;'
 probe setp-half-lo                 err 'setp.lo.f16 %p, %bh, %bh;'
 probe setp-half-hs-bf16x2          err 'setp.hs.bf16x2 %p|%p2, %br, %br;'
@@ -1973,6 +1966,97 @@ probe setp-half-bf16-pair          err 'setp.eq.bf16 %p|%p2, %bh, %bh;'
 probe setp-half-f16x2-single       ok  'setp.eq.f16x2 %p, %br, %br;'
 probe setp-half-dst-u32            err 'setp.eq.f16 %r, %fh, %fh;'
 probe setp-half-two-operands       err 'setp.eq.f16 %p, %fh;'
+
+## setp, half precision (9.7.8.2): destinations
+
+probe setph-bucket                  ok  'setp.eq.f16 _, %fh, %fh;'
+probe setph-bucket-first            ok  'setp.eq.f16x2 _|%p, %br, %br;'
+probe setph-bucket-second           ok  'setp.eq.f16x2 %p|_, %br, %br;'
+probe setph-bucket-both             err 'setp.eq.f16x2 _|_, %br, %br;'
+# PART: which of the two results the register holds is not said
+probe setph-pair-same               ok  'setp.eq.f16x2 %p|%p, %br, %br;'
+# STRICTER: the spec writes p|q for the types with two lanes
+probe setph-bucket-alone-f16x2      ok  'setp.eq.f16x2 _, %br, %br;'
+# DEVICE: ptxas crashes (segmentation fault) on the next two, as for setp (A11)
+probe setph-guarded-bucket          err '@%p2 setp.eq.f16 _, %fh, %fh;'
+probe setph-guarded-bucket-first    err '@%p2 setp.eq.f16x2 _|%p, %br, %br;'
+probe setph-guarded-bucket-second   ok  '@%p2 setp.eq.f16x2 %p|_, %br, %br;'
+probe setph-guarded                 ok  '@%p2 setp.eq.f16 %p, %fh, %fh;'
+probe setph-guarded-not             ok  '@!%p2 setp.eq.and.bf16x2 %p|%p2, %br, %br, %p2;'
+probe setph-dst-b16                 err 'setp.eq.f16 %bh, %fh, %fh;'
+# STRICTER: the spec writes p alone for .f16 and .bf16
+probe setph-f16-bucket-second       ok  'setp.eq.f16 %p|_, %fh, %fh;'
+# STRICTER
+probe setph-bf16-bucket-second      ok  'setp.eq.and.bf16 %p|_, %bh, %bh, %p2;'
+probe setph-f16-bucket-first        err 'setp.eq.f16 _|%p, %fh, %fh;'
+
+## setp, half precision: comparisons and modifiers
+
+probe setph-num-bf16                ok  'setp.num.bf16 %p, %bh, %bh;'
+probe setph-geu-ftz-f16x2           ok  'setp.geu.ftz.f16x2 %p|%p2, %br, %br;'
+probe setph-ls-f16x2                err 'setp.ls.f16x2 %p|%p2, %br, %br;'
+probe setph-two-types               err 'setp.eq.f16.f16 %p, %fh, %fh;'
+probe setph-f16-bf16                err 'setp.eq.f16.bf16 %p, %bh, %bh;'
+probe setph-rn                      err 'setp.eq.rn.f16 %p, %fh, %fh;'
+probe setph-ftz-twice               err 'setp.eq.ftz.ftz.f16 %p, %fh, %fh;'
+probe setph-bool-ftz                ok  'setp.eq.and.ftz.f16 %p, %fh, %fh, %p2;'
+# STRICTER: the syntax has setp.CmpOp{.BoolOp}{.ftz}.type, in this order
+probe setph-ftz-last                ok  'setp.eq.f16.ftz %p, %fh, %fh;'
+# STRICTER
+probe setph-ftz-first               ok  'setp.ftz.eq.f16 %p, %fh, %fh;'
+# STRICTER
+probe setph-bool-first              ok  'setp.and.eq.f16 %p, %fh, %fh, %p2;'
+# STRICTER
+probe setph-bool-last               ok  'setp.eq.f16.and %p, %fh, %fh, %p2;'
+# STRICTER
+probe setph-ftz-before-bool         ok  'setp.eq.ftz.and.f16 %p, %fh, %fh, %p2;'
+# STRICTER: .pred is no modifier of setp
+probe setph-pred-mod                ok  'setp.eq.pred.f16 %p, %fh, %fh;'
+# STRICTER
+probe setph-pred-last               ok  'setp.eq.f16.pred %p, %fh, %fh;'
+probe setph-two-bool                err 'setp.eq.and.or.f16 %p, %fh, %fh, %p2;'
+probe setph-bool-no-c               err 'setp.eq.and.f16 %p, %fh, %fh;'
+probe setph-c-no-bool               err 'setp.eq.f16 %p, %fh, %fh, %p2;'
+
+## setp, half precision: sources
+
+probe setph-b16-f16                 ok  'setp.eq.f16 %p, %fh, %bh;'
+probeh setph-comp-f16               ok  'setp.eq.f16 %p, %vfh.x, %vfh.y;'
+probe setph-comp-b16                ok  'setp.eq.f16 %p, %vh.x, %vh.y;'
+probe setph-comp-b32                ok  'setp.eq.f16x2 %p|%p2, %vb.x, %vb.y;'
+# STRICTER: the operands of .f16x2 "have type .b32"
+probe setph-f16x2-reg               ok  'setp.eq.f16x2 %p|%p2, %hx, %hx;'
+# STRICTER
+probeh setph-f16x2-comp             ok  'setp.eq.f16x2 %p|%p2, %vhx.x, %vhx.y;'
+probe setph-bf16x2-f16x2-reg        err 'setp.eq.bf16x2 %p|%p2, %hx, %hx;'
+probe setph-f16-b32                 err 'setp.eq.f16 %p, %br, %fh;'
+probe setph-f16-f32                 err 'setp.eq.f16 %p, %f, %fh;'
+probe setph-f16-b64                 err 'setp.eq.f16 %p, %bd, %fh;'
+probe setph-f16x2-b64               err 'setp.eq.f16x2 %p|%p2, %bd, %br;'
+probe setph-bf16-u16                err 'setp.eq.bf16 %p, %h, %bh;'
+probe setph-sreg                    err 'setp.eq.f16 %p, %tid.x, %fh;'
+probe setph-const-hex               err 'setp.eq.f16 %p, %bh, 0x3c00;'
+probe setph-const-single            err 'setp.eq.f16 %p, %fh, 0f3f800000;'
+probe setph-const-f16x2             err 'setp.eq.f16x2 %p|%p2, %br, 0;'
+probe setph-var-offset              err 'setp.eq.f16 %p, g+4, %fh;'
+# STRICTER: a function name is an operand of call and of mov (6.4.4)
+probe setph-func                    ok  'setp.eq.f16 %p, inc, %fh;'
+# STRICTER
+probe setph-kernel                  ok  'setp.eq.f16x2 %p|%p2, %br, k;'
+
+## setp, half precision: the third source
+
+probe setph-c-const                 ok  'setp.eq.and.f16 %p, %fh, %fh, 1;'
+probe setph-c-const-f16x2           ok  'setp.lt.and.f16x2 %p|%p2, %br, %br, 1;'
+# DEVICE: true by the spec, false on the device (D4, as for setp)
+probe setph-c-const-high            ok  'setp.eq.and.f16 %p, %fh, %fh, 0x100000000;'
+# ptxas takes no constant third source with the .bf16 types; the decoder follows it
+probe setph-c-const-bf16            err 'setp.lt.and.bf16 %p, %bh, %bh, 1;'
+probe setph-c-const-bf16x2          err 'setp.lt.and.bf16x2 %p|%p2, %br, %br, 0;'
+probe setph-c-not-bf16x2            ok  'setp.lt.and.bf16x2 %p|%p2, %br, %br, !%p2;'
+probe setph-c-dest                  ok  'setp.eq.and.f16x2 %p|%p2, %br, %br, %p;'
+probe setph-c-var-offset            err 'setp.eq.and.f16 %p, %fh, %fh, g+4;'
+probe setph-c-u32                   err 'setp.eq.and.f16 %p, %fh, %fh, %r;'
 
 ## call: forms
 
@@ -4676,8 +4760,29 @@ probe add-cc-guard                       ok  '@%p add.cc.u32 %r, %r, %r;'
 probe add-cc-twice                       ok  'add.cc.cc.u32 %r, %r, %r;'
 # PART: a guarded write to a component of a vector register (`docs/deviations.md`)
 probe add-cc-guard-component             ok  '@%p add.cc.u32 %v.x, %r, %r;'
+# STRICTER: the syntax of 9.7.2.1 is `add.cc.type`
+probe add-cc-after-type                  ok  'add.u32.cc %r, %r, %r2;'
+probe add-cc-after-type-u64              ok  'add.u64.cc %d, %d, %d;'
+probe add-cc-s64-negative                ok  'add.cc.s64 %d, %d, -1;'
+probe add-cc-u64-constant                ok  'add.cc.u64 %d, %d, 0xffffffffffffffff;'
+probe add-cc-no-type                     err 'add.cc %r, %r, %r;'
+probe add-cc-two-types                   err 'add.cc.u32.s32 %r, %r, %r;'
+probe add-cc-two-operands                err 'add.cc.u32 %r, %r;'
+probe add-cc-four-operands               err 'add.cc.u32 %r, %r, %r, %r;'
+probe add-cc-rounding                    err 'add.cc.rn.u32 %r, %r, %r;'
+probe add-cc-float-constant              err 'add.cc.u32 %r, %r, 1.0;'
+probe add-cc-pred                        err 'add.cc.u32 %r, %p, %r;'
+probe add-cc-variable                    err 'add.cc.u32 %r, %r, g;'
+# STRICTER: the syntax of 9.7.2.1 has no modifier but `.cc` and the type
+probe add-cc-pred-modifier               ok  'add.cc.pred.u32 %r, %r, %r;'
+# STRICTER: the spec has a function name in call and in mov only (6.4.4), and an address
+# as an operand of the memory instructions and of mov (6.4.1)
+probe add-cc-variable-offset             ok  'add.cc.u32 %r, %r, g+4;'
+probe add-cc-function                    ok  'add.cc.u32 %r, %r, inc;'
+probe add-cc-kernel                      ok  'add.cc.u32 %r, k, %r;'
 probe addc-u32                           ok  'addc.u32 %r, %r, %r2;'
 probe addc-cc                            ok  'addc.cc.u32 %r, %r, %r2;'
+# STRICTER: the syntax of 9.7.2.2 is `addc{.cc}.type`
 probe addc-cc-after-type                 ok  'addc.u32.cc %r, %r, %r2;'
 probe addc-s32                           ok  'addc.s32 %s, %s, %r;'
 probe addc-u64                           ok  'addc.u64 %d, %d, %d;'
@@ -6898,11 +7003,88 @@ probe szext-bucket                             err 'szext.wrap.u32 _, %r, %r2;'
 probe szext-special-register                   err 'szext.wrap.u32 %r, %laneid, %r2;'
 probe szext-special-register-width             err 'szext.wrap.u32 %r, %r, %laneid;'
 probe szext-guard                              ok  '@%p szext.wrap.s32 %s, %s, %r;'
-# PART: a guarded write to a component of a vector register (D1)
+# DEVICE: D1. Where the guard is false the second component gets the value of the first (`scripts/probes/szext.py`); the first component keeps its value on the device, and is refused with the others (`Sem.guardSafe`).
 probe szext-guard-component                    ok  '@%p szext.wrap.u32 %v.x, %r, %r2;'
 probe szext-two-operands                       err 'szext.wrap.u32 %r, %r;'
 probe szext-four-operands                      err 'szext.wrap.u32 %r, %r, %r2, %r2;'
 probe szext-sat                                err 'szext.wrap.sat.u32 %r, %r, %r2;'
+# the example of the section, `szext.clamp.s32 rd, ra, rb;`
+probe szext-example-clamp                      ok  'szext.clamp.s32 %s, %r, %r2;'
+# one mode: "Multiple clamp modifiers specified"
+probe szext-modes-reversed                     err 'szext.wrap.clamp.s32 %s, %s, %r;'
+probe szext-mode-twice                         err 'szext.clamp.clamp.u32 %r, %r, %r2;'
+probe szext-mode-after-type-twice              err 'szext.wrap.u32.wrap %r, %r, %r2;'
+# STRICTER: the same, with `.wrap` and `.s32`
+probe szext-mode-after-type-wrap               ok  'szext.s32.wrap %s, %s, %r;'
+# one type, of the two: "Unexpected instruction types specified for 'szext'"
+probe szext-nothing                            err 'szext %r, %r, %r2;'
+probe szext-type-twice                         err 'szext.wrap.u32.u32 %r, %r, %r2;'
+probe szext-two-types                          err 'szext.wrap.u32.s32 %r, %r, %r2;'
+probe szext-s64                                err 'szext.wrap.s64 %d, %d, %r;'
+probe szext-s16                                err 'szext.wrap.s16 %sh, %sh, %r;'
+probe szext-pred                               err 'szext.wrap.pred %p, %p, %r;'
+probe szext-direction                          err 'szext.l.clamp.u32 %r, %r, %r2;'
+# `d` and `a` of the instruction type and `b` of `.u32`: a register of `.b32`, `.u32` or `.s32` (5.2.1); "Arguments mismatch for instruction 'szext'" for the rest
+probe szext-unsigned-register-signed-type      ok  'szext.wrap.s32 %r, %r, %r2;'
+probe szext-bits-registers-unsigned            ok  'szext.wrap.u32 %br, %br, %br;'
+probe szext-float-destination                  err 'szext.clamp.s32 %f, %s, %r;'
+probe szext-float-width                        err 'szext.wrap.u32 %r, %r, %f;'
+# STRICTER: an `.f16x2` register is not of an integer type of 32 bits (5.2.1)
+probe szext-half-pair-destination              ok  'szext.clamp.u32 %hx, %r, %r;'
+# STRICTER: the same, as `a`
+probe szext-half-pair-source                   ok  'szext.clamp.s32 %s, %hx, %r;'
+probe szext-half-pair-width                    err 'szext.clamp.u32 %r, %r, %hx;'
+probe szext-narrow-destination                 err 'szext.clamp.s32 %sh, %s, %r;'
+probe szext-narrow-source                      err 'szext.clamp.s32 %s, %sh, %r;'
+probe szext-byte-source                        err 'szext.clamp.u32 %r, %b, %r;'
+probe szext-b16-width                          err 'szext.wrap.u32 %r, %r, %bh;'
+probe szext-b64-width                          err 'szext.wrap.u32 %r, %r, %bd;'
+probe szext-predicate-destination              err 'szext.clamp.u32 %p, %r, %r;'
+probe szext-predicate-source                   err 'szext.clamp.u32 %r, %p, %r;'
+probe szext-b128-source                        err 'szext.clamp.u32 %r, %q, %r;'
+# Constants as `a` and `b`: an integer constant, of which the low 32 bits are read (4.5.1); `b >= 32` compares them as an unsigned number (`scripts/probes/szext.py`)
+probe szext-negative-constant-unsigned         ok  'szext.wrap.u32 %r, -1, 8;'
+probe szext-wide-constants                     ok  'szext.clamp.s32 %s, 0x100000080, 0x100000008;'
+probe szext-largest-constant                   ok  'szext.clamp.u32 %r, 18446744073709551615, 4;'
+probe szext-smallest-constant                  ok  'szext.wrap.s32 %s, -9223372036854775808, 1;'
+probe szext-warp-size                          ok  'szext.clamp.s32 %s, WARP_SZ, WARP_SZ;'
+probe szext-unsigned-shift                     ok  'szext.wrap.u32 %r, 5U, (1<<3);'
+probe szext-negative-zero-complement           ok  'szext.wrap.s32 %s, -0, ~0;'
+# a floating-point constant: "Arguments mismatch for instruction 'szext'"
+probe szext-single-source                      err 'szext.clamp.u32 %r, 0f3F800000, %r;'
+probe szext-single-width                       err 'szext.clamp.u32 %r, %r, 0f00000005;'
+probe szext-double-source                      err 'szext.clamp.s32 %s, 0d3FF0000000000000, 1;'
+probe szext-decimal-width                      err 'szext.wrap.u32 %r, %r, 1.5;'
+# "Result register required for instruction 'szext'"
+probe szext-constant-destination               err 'szext.clamp.u32 0, %r, %r;'
+# Other operands
+# components of vector registers, any of them, as `d`, `a` and `b`
+probe szext-components                         ok  'szext.clamp.s32 %v.y, %v.z, %v.w;'
+probe szext-component-sources                  ok  'szext.wrap.u32 %r, %vb.y, %w.x;'
+probe szext-component-destination              ok  'szext.wrap.s32 %w.y, 1, 2;'
+probe szext-float-component                    err 'szext.clamp.u32 %r, %vf.x, 3;'
+probe szext-64-component                       err 'szext.clamp.u32 %r, %vd.x, 3;'
+probe szext-16-component                       err 'szext.clamp.u32 %r, %vh.y, 3;'
+probe szext-same-registers                     ok  'szext.clamp.s32 %s, %s, %s;'
+probe szext-address-operand                    err 'szext.clamp.u32 %r, [%r], %r2;'
+probe szext-vector-operand                     err 'szext.clamp.u32 %r, {%r, %r2}, %r;'
+probe szext-variable                           err 'szext.clamp.u32 %r, g, 3;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1, 9.7.10.3)
+probe szext-variable-offset                    ok  'szext.clamp.u32 %r, g+4, 3;'
+# STRICTER: the same as `b`
+probe szext-width-variable-offset              ok  'szext.wrap.s32 %s, %s, g+4;'
+# STRICTER: the name of a device function is an operand of `call` and `mov` (9.7.10.3)
+probe szext-function                           ok  'szext.clamp.u32 %r, inc, 3;'
+probe szext-kernel                             err 'szext.clamp.u32 %r, %r, k;'
+# STRICTER: the same, the name of the kernel as `a`
+probe szext-kernel-source                      ok  'szext.wrap.s32 %s, k, %r;'
+probe szext-not-pred                           err 'szext.clamp.u32 %r, !%p, 3;'
+# Guards, and writes to a component of a vector register
+probe szext-guard-negated                      ok  '@!%p szext.clamp.u32 %r, %r, %r2;'
+# DEVICE: D1
+probe szext-guard-first-component              ok  '@%p szext.wrap.s32 %v.x, %r, %r2;'
+# the operands are checked before the guard
+probe szext-guard-not-ptx                      err '@%p szext.wrap.u32 %v.y, %d, %r;'
 
 ## vote.sync, and vote without .sync (9.7.15.9, 9.7.15.10); examples in Tests/Instructions/Vote.lean
 # The probes are assembled for PTX 9.2 and sm_120, where `vote` without `.sync` is removed; the
@@ -12608,6 +12790,78 @@ probe dp4a-guard-component-source            ok  '@%p dp4a.u32.s32 %r, %v.y, %r,
 probe dp4a-guard-component                   ok  '@%p dp4a.u32.u32 %w.y, %r, %r2, %r;'   # DEVICE: D1
 probe dp4a-guard-first-component             ok  '@!%p dp4a.s32.u32 %w.x, %s, %r, %s;'   # DEVICE: D1
 probe dp4a-guard-not-ptx                     err '@%p dp4a.u32.u32 %w.y, %f, %r2, %r;'
+
+## dp2a (9.7.1.25); examples in Tests/Instructions/Dp2a.lean
+
+probe dp2a-lo-u32-u32                          ok  'dp2a.lo.u32.u32 %r, %r, %r2, %r;'
+probe dp2a-lo-u32-s32                          ok  'dp2a.lo.u32.s32 %s, %r, %s, %s;'
+probe dp2a-lo-s32-u32                          ok  'dp2a.lo.s32.u32 %s, %s, %r, %s;'
+probe dp2a-lo-s32-s32                          ok  'dp2a.lo.s32.s32 %s, %s, %s, %s;'
+probe dp2a-hi-u32-u32                          ok  'dp2a.hi.u32.u32 %r, %r, %r2, %r;'
+probe dp2a-hi-u32-s32                          ok  'dp2a.hi.u32.s32 %s, %r, %s, %s;'
+probe dp2a-hi-s32-u32                          ok  'dp2a.hi.s32.u32 %s, %s, %r, %s;'
+probe dp2a-hi-s32-s32                          ok  'dp2a.hi.s32.s32 %s, %s, %s, %s;'
+probe dp2a-no-mode                             err 'dp2a.u32.u32 %r, %r, %r2, %r;'
+probe dp2a-mode-last                           err 'dp2a.u32.u32.lo %r, %r, %r2, %r;'
+probe dp2a-mode-between                        err 'dp2a.u32.hi.u32 %r, %r, %r2, %r;'
+probe dp2a-two-modes                           err 'dp2a.lo.hi.u32.u32 %r, %r, %r2, %r;'
+probe dp2a-mode-twice                          err 'dp2a.lo.lo.u32.u32 %r, %r, %r2, %r;'
+probe dp2a-mode-only                           err 'dp2a.lo %r, %r, %r2, %r;'
+probe dp2a-one-type                            err 'dp2a.lo.u32 %r, %r, %r2, %r;'
+probe dp2a-three-types                         err 'dp2a.hi.u32.u32.u32 %r, %r, %r2, %r;'
+probe dp2a-other-mode                          err 'dp2a.mid.u32.u32 %r, %r, %r2, %r;'
+probe dp2a-upper-case-mode                     err 'dp2a.LO.u32.u32 %r, %r, %r2, %r;'
+probe dp2a-b32                                 err 'dp2a.lo.b32.b32 %br, %br, %br, %br;'
+probe dp2a-b32-second                          err 'dp2a.hi.u32.b32 %r, %r, %br, %r;'
+probe dp2a-u16                                 err 'dp2a.lo.u16.u32 %r, %r, %r2, %r;'
+probe dp2a-u16-u8                              err 'dp2a.lo.u16.u8 %r, %r, %r2, %r;'
+probe dp2a-s64                                 err 'dp2a.hi.s64.s64 %d, %d, %d, %d;'
+probe dp2a-sat                                 err 'dp2a.lo.u32.u32.sat %r, %r, %r2, %r;'
+probe dp2a-sat-first                           err 'dp2a.sat.lo.s32.s32 %s, %s, %s, %s;'
+# Operands: registers of 32 bits of an integer or bit-size type (5.2.1), components of
+# vector registers of such a type, and integer constants, in every place, whatever the types
+probe dp2a-bits-registers                      ok  'dp2a.hi.u32.u32 %br, %br, %br, %br;'
+probe dp2a-signed-registers                    ok  'dp2a.lo.u32.u32 %s, %s, %s, %s;'
+probe dp2a-unsigned-registers                  ok  'dp2a.hi.s32.s32 %r, %r, %r, %r;'
+probe dp2a-mixed-registers                     ok  'dp2a.hi.u32.s32 %r, %br, %s, %r;'
+probe dp2a-wide-destination                    err 'dp2a.lo.u32.u32 %d, %r, %r2, %r;'
+probe dp2a-wide-a                              err 'dp2a.lo.u32.u32 %r, %d, %r2, %r;'
+probe dp2a-wide-c                              err 'dp2a.hi.s32.s32 %s, %s, %s, %bd;'
+probe dp2a-narrow-source                       err 'dp2a.lo.u32.u32 %r, %h, %r2, %r;'
+probe dp2a-narrow-signed                       err 'dp2a.lo.s32.s32 %s, %s, %sh, %s;'
+probe dp2a-float-register                      err 'dp2a.lo.u32.u32 %r, %r, %f, %r;'
+probe dp2a-float-destination                   err 'dp2a.lo.u32.u32 %f, %r, %r2, %r;'
+probe dp2a-float-c                             err 'dp2a.hi.u32.u32 %r, %r, %r2, %f;'
+probe dp2a-predicate-source                    err 'dp2a.lo.u32.u32 %r, %p, %r2, %r;'
+probe dp2a-half-pair-register                  ok  'dp2a.lo.u32.u32 %r, %hx, %r2, %r;'   # STRICTER
+probe dp2a-constants                           ok  'dp2a.lo.u32.u32 %r, 1, 2, 3;'
+probe dp2a-negative-constants                  ok  'dp2a.hi.s32.s32 %s, -1, -128, -5;'
+probe dp2a-negative-c-u32                      ok  'dp2a.lo.u32.u32 %r, %r, %r2, -1;'
+probe dp2a-constant-beyond-32                  ok  'dp2a.lo.u32.s32 %r, 8589934591, %r2, %r;'
+probe dp2a-warp-size                           ok  'dp2a.hi.u32.u32 %r, %r, %r2, WARP_SZ;'
+probe dp2a-float-constant                      err 'dp2a.lo.u32.u32 %r, 1.5, %r2, %r;'
+probe dp2a-single-constant                     err 'dp2a.lo.u32.u32 %r, %r, %r2, 0f3F800000;'
+probe dp2a-component-operands                  ok  'dp2a.hi.u32.u32 %v.x, %v.y, %v.z, %v.w;'
+probe dp2a-component-v2                        ok  'dp2a.lo.s32.u32 %w.x, %w.y, %r, %vb.x;'
+probe dp2a-component-wide                      err 'dp2a.lo.u32.u32 %vd.x, %r, %r2, %r;'
+probe dp2a-bucket                              err 'dp2a.lo.u32.u32 _, %r, %r2, %r;'
+probe dp2a-special-register                    err 'dp2a.lo.u32.u32 %r, %r, %r2, %laneid;'
+probe dp2a-not-predicate                       err 'dp2a.lo.u32.u32 %r, !%p, %r2, %r;'
+probe dp2a-three-operands                      err 'dp2a.lo.u32.u32 %r, %r, %r2;'
+probe dp2a-five-operands                       err 'dp2a.lo.u32.u32 %r, %r, %r2, %r, %r;'
+probe dp2a-vector-register                     err 'dp2a.lo.u32.u32 %r, %w, %r2, %r;'
+probe dp2a-address-operand                     err 'dp2a.lo.u32.u32 %r, [%r], %r2, %r;'
+probe dp2a-variable                            err 'dp2a.lo.u32.u32 %r, %r, %r2, g;'
+probe dp2a-variable-offset                     ok  'dp2a.lo.u32.u32 %r, %r, %r2, g+4;'   # STRICTER
+probe dp2a-function                            ok  'dp2a.lo.u32.u32 %r, %r, inc, %r;'   # STRICTER
+probe dp2a-kernel                              ok  'dp2a.hi.u32.u32 %r, k, %r2, %r;'   # STRICTER
+# Guards, and writes to a component of a vector register
+probe dp2a-guard                               ok  '@%p dp2a.lo.u32.u32 %r, %r, 3, %r;'
+probe dp2a-guard-negated                       ok  '@!%p dp2a.hi.s32.s32 %s, %s, %s, %s;'
+probe dp2a-guard-component-source              ok  '@%p dp2a.hi.u32.s32 %r, %v.y, %r, %vb.x;'
+probe dp2a-guard-component                     ok  '@%p dp2a.hi.u32.u32 %w.y, %r, %r2, %r;'   # DEVICE: D1
+probe dp2a-guard-first-component               ok  '@!%p dp2a.lo.s32.u32 %w.x, %s, %r, %s;'   # DEVICE: D1
+probe dp2a-guard-not-ptx                       err '@%p dp2a.lo.u32.u32 %w.y, %f, %r2, %r;'
 
 ## selp (9.7.7.3); examples in Tests/Instructions/Selp.lean
 

@@ -11,7 +11,7 @@ The check of a module with the feature table of the instruction library
 (`Instructions.checkModule`, `PTXLean/Instructions/Features.lean`), on kernels of one
 instruction, under twelve PTX versions and six targets. It is a part of the grid on which
 the check was compared with `ptxas` (`scripts/probes/gating.py`, under the same names:
-eighteen versions and nine targets, 22032 cases, all in agreement but the four noted
+eighteen versions and nine targets, 22680 cases, all in agreement but the four noted
 there; `gating.py --model` repeats the comparison on all of them).
 
 Each example gives, for the versions 6.3, 6.4, 7.0, 7.5, 7.6, 7.8, 8.0, 8.1, 8.3, 8.6, 8.8
@@ -67,11 +67,12 @@ example : ([Szext.feature, Shf.feature, Vote.feature, Vote.removedFeature, Vote.
       AddFloat.pairFeature, SubFloat.directedFeature, SubFloat.pairFeature, Fma.pairFeature,
       MadFloat.roundedFeature,
       MinMaxFloat.nanFeature .min, MinMaxFloat.xorsignFeature .min, MinMaxFloat.threeFeature .min,
-      MinMaxFloat.nanFeature .max, MinMaxFloat.xorsignFeature .max, MinMaxFloat.threeFeature .max, Tanh.feature, Dp4a.feature,
+      MinMaxFloat.nanFeature .max, MinMaxFloat.xorsignFeature .max, MinMaxFloat.threeFeature .max, Tanh.feature, Dp4a.feature, Dp2a.feature,
       Mul.directedFeature, Mul.pairFeature, Rcp.roundedFeature, Rcp.directedFeature, RcpApproxFtzF64.feature, RsqrtApproxFtzF64.feature, Sqrt.roundedFeature,
       Sqrt.directedFeature, halfFeature, Cvt.bf16FromF32Feature, Cvt.f32FromBf16Feature,
       Cvt.bf16Feature, Cvt.ftzBf16Feature, CvtPack.feature, CvtPack.subByteFeature,
       AddHalf.bf16Feature, AddHalf.bf16x2Feature, SubHalf.bf16Feature, SubHalf.bf16x2Feature,
+      SetpHalf.bf16Feature, SetpHalf.bf16x2Feature,
       MulHalf.bf16Feature, MulHalf.bf16x2Feature,
       AbsHalf.f16Feature, AbsHalf.bf16Feature, AbsHalf.bf16x2Feature,
       MinMaxHalf.f16Feature .min, MinMaxHalf.bf16Feature .min, MinMaxHalf.bf16x2Feature .min,

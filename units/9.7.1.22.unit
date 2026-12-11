@@ -1,0 +1,25 @@
+# `szext` (9.7.1.22), of the group "Integer arithmetic" (9.7.1). The pilot of the
+# instruction set defined it; this unit closes it. It uses nothing the group shares.
+definition = PTXLean/Instructions/Szext.lean
+tests      = Tests/Instructions/Szext.lean Tests/Instructions/SzextVectors.lean
+probes     = scripts/probes/szext.py
+vectors    = scripts/probes/szext-vectors.py
+# The instruction, and then each kind of form the header of Szext.lean says the random
+# programs have: the two modes, the two types, a guard, a component of the vector register
+# as destination and as a source, registers as both sources, an integer constant as `a` and
+# as `b`, and registers of `.u32` and `.s32` as an operand.
+fuzz = ^\s*(@!?\S+ )?szext\.(clamp|wrap)\.[us]32 %
+fuzz = ^\s*(@!?\S+ )?szext\.clamp\.
+fuzz = ^\s*(@!?\S+ )?szext\.wrap\.
+fuzz = ^\s*(@!?\S+ )?szext\.\S+\.u32 %
+fuzz = ^\s*(@!?\S+ )?szext\.\S+\.s32 %
+fuzz = ^\s*@!?\S+ szext\.
+fuzz = ^\s*szext\.\S+ %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?szext\.\S+ %\S+, (\S+, )?%v\.[xyzw][,;]
+fuzz = ^\s*(@!?\S+ )?szext\.\S+ %\S+, %\S+, %\S+;
+fuzz = ^\s*(@!?\S+ )?szext\.\S+ %\S+, [-0-9(]
+fuzz = ^\s*(@!?\S+ )?szext\.\S+ %\S+, \S+, [-0-9(]
+fuzz = ^\s*(@!?\S+ )?szext\.\S+ (\S+, ){0,2}%u32
+fuzz = ^\s*(@!?\S+ )?szext\.\S+ (\S+, ){0,2}%s32
+focus      = szext
+device     = yes
