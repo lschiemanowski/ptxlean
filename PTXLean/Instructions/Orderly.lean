@@ -441,6 +441,9 @@ theorem calm_trap : ∀ f, Calm (Trap.exec f) := by
 theorem calm_discard : ∀ f, Calm (Discard.exec f) := by
   intro f; unfold Discard.exec; calm
 
+theorem calm_createpolicy : ∀ f, Calm (Createpolicy.exec f) := by
+  intro f; unfold Createpolicy.exec Createpolicy.policy; calm
+
 theorem calm_stack : ∀ f, Calm (Stack.exec f) := by
   intro f; unfold Stack.exec; calm
 
@@ -716,6 +719,7 @@ theorem parks_exec : ∀ f : Form, Parks (arrives f) (exec f)
   | .fence f => .of_calm (calm_fence f)
   | .trap f => .of_calm (calm_trap f)
   | .discard f => .of_calm (calm_discard f)
+  | .createpolicy f => .of_calm (calm_createpolicy f)
   | .stack f => .of_calm (calm_stack f)
   | .activemask f => .of_calm (calm_activemask f)
   | .atom f => .of_calm (calm_atom f)

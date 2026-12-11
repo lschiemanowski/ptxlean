@@ -1,0 +1,4 @@
+# Marks for the sweep of 9.7.10.21, createpolicy (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+STRICTER	^createpolicy\.\S*\.b64\.\S+ 	the syntax of the section ends every form in .b64, after the kind, the state space and the priorities; ptxas takes the type before them too ("createpolicy.range.b64.L2::evict_last", "createpolicy.cvt.b64.L2"); the decoder follows the spec
+STRICTER	^createpolicy\.range\.(\S+\.)?L2::evict_\w+\.(\S+\.)?global[. ]	the syntax of the section has .global right after .range, before the priorities ("createpolicy.range{.global}.level::primary_priority..."); ptxas takes it after them too; the decoder follows the spec
+STRICTER	^createpolicy\.cvt\.L2\.b64 \S+, \d+;	"The source operand access-property is a 64-bit opaque register" (9.7.10.21); ptxas takes an integer constant there too; the decoder follows the spec and refuses it
