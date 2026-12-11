@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov` (also of the address of a variable), integer, floating-point, half-precision and
-mixed-precision `add`, `add.cc` (with `addc`, which reads its carry), `addc` (with `add.cc`, which sets the carry it reads), integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `prmt`, `ld`, `st`, `cvta`, `isspacep`, `setp` (also half-precision), `selp`, `slct`, `nanosleep`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
+mixed-precision `add`, `add.cc` (with `addc`, which reads its carry), `addc` (with `add.cc`, which sets the carry it reads), `sub.cc` (with `subc`, which reads its borrow), integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `prmt`, `ld`, `st`, `cvta`, `isspacep`, `setp` (also half-precision), `selp`, `slct`, `nanosleep`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
 `abs`, floating-point `neg`, floating-point `min` and `max`,
 and floating-point and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
@@ -663,6 +663,35 @@ def genAddc (pool : Pool) : Gen (List Stmt) := do
   return [ins "add" ["cc", "u32"] [cy.atom, x, y] guard] ++ between ++
     [ins "addc" ((if cc then ["cc"] else []) ++ [typeName t]) [dst.atom, a, b] guard,
      ins "addc" ["u32"] [cy.atom, .imm (.int 0), .imm (.int 0)] guard]
+
+/-- `sub.cc` (9.7.2.3): the four types, with operands as for `add.cc` (`genAddCc`). The
+borrow the instruction writes is not compared at the end, so it is put into a register of 32
+bits at once, by `subc.u32 r, 0, 0` (9.7.2.4: `0 - (0 + CC.CF)`, all ones for a borrow)
+under the same guard: an addition does not read the flag of a subtraction on the device
+(`docs/deviations.md`, D15). One time in three an integer `add`, `sub`, `mul` or `mad` comes
+between the two: "No other instructions access the condition code", so it must leave the
+flag. Nothing else comes between, no label and no branch, and the instruction between
+writes no predicate: the `subc` reads the flag of this `sub.cc`, or neither is executed. -/
+def genSubCc (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick Instructions.Subc.types
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let operand : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> genInt
+  let dst ← pick fits
+  let a ← operand
+  let b ← if ← chance 1 6 then pure a else operand
+  let guard ← genGuard pool dst
+  let holders := pool.places.filter fun p => u32.accepts p.type && !isComponent p
+  let bo ← pick holders
+  let between : List Stmt ← if ← chance 1 3 then
+      (match ← rand 4 with
+       | 0 => do return [← genAdd pool]
+       | 1 => do return [← genSub pool]
+       | 2 => do return [← genMulInt pool]
+       | _ => do return [← genMadInt pool])
+    else pure []
+  return [ins "sub" ["cc", typeName t] [dst.atom, a, b] guard] ++ between ++
+    [ins "subc" ["u32"] [bo.atom, .imm (.int 0), .imm (.int 0)] guard]
 
 /-- The low bits of a constant an instruction of type `t` reads, as the core reads it. -/
 def constBits (t : DataType) (e : ConstExpr) : Option Nat :=
@@ -3364,6 +3393,7 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("vadd", 2, genVadd),
     ("addCc", 2, genAddCc),
     ("addc", 2, genAddc),
+    ("subCc", 2, genSubCc),
     ("setpHalf", 2, one genSetpHalf),
     ("subMixed", 1, genSubMixed),
     ("setHalf", 2, one genSetHalf),

@@ -5411,8 +5411,30 @@ probe sub-cc-guard                         ok  '@%p sub.cc.u32 %r, %r, %r;'
 probe sub-cc-twice                         ok  'sub.cc.cc.u32 %r, %r, %r;'
 # PART: a guarded write to a component of a vector register (`docs/deviations.md`)
 probe sub-cc-guard-component               ok  '@%p sub.cc.u32 %v.x, %r, %r;'
+# STRICTER: the syntax of 9.7.2.3 is `sub.cc.type`
+probe sub-cc-after-type                    ok  'sub.u32.cc %r, %r, %r2;'
+probe sub-cc-after-type-u64                ok  'sub.u64.cc %d, %d, %d;'
+probe sub-cc-s64-negative                  ok  'sub.cc.s64 %d, %d, -1;'
+probe sub-cc-u64-constant                  ok  'sub.cc.u64 %d, %d, 0xffffffffffffffff;'
+probe sub-cc-no-type                       err 'sub.cc %r, %r, %r;'
+probe sub-cc-two-types                     err 'sub.cc.u32.s32 %r, %r, %r;'
+probe sub-cc-two-operands                  err 'sub.cc.u32 %r, %r;'
+probe sub-cc-four-operands                 err 'sub.cc.u32 %r, %r, %r, %r;'
+probe sub-cc-rounding                      err 'sub.cc.rn.u32 %r, %r, %r;'
+probe sub-cc-float-constant                err 'sub.cc.u32 %r, %r, 1.0;'
+probe sub-cc-pred                          err 'sub.cc.u32 %r, %p, %r;'
+probe sub-cc-variable                      err 'sub.cc.u32 %r, %r, g;'
+probe sub-cc-b32                           err 'sub.cc.b32 %br, %br, %br;'
+# STRICTER: the syntax of 9.7.2.3 has no modifier but `.cc` and the type
+probe sub-cc-pred-modifier                 ok  'sub.cc.pred.u32 %r, %r, %r;'
+# STRICTER: the spec has a function name in call and in mov only (6.4.4); sub.cc takes an
+# integer value as a source, and 9.7.2.3 has no address expression (6.4.1)
+probe sub-cc-variable-offset               ok  'sub.cc.u32 %r, %r, g+4;'
+probe sub-cc-function                      ok  'sub.cc.u32 %r, %r, inc;'
+probe sub-cc-kernel                        ok  'sub.cc.u32 %r, k, %r;'
 probe subc-u32                             ok  'subc.u32 %r, %r, %r2;'
 probe subc-cc                              ok  'subc.cc.u32 %r, %r, %r2;'
+# STRICTER: the syntax of 9.7.2.4 is `subc{.cc}.type`
 probe subc-cc-after-type                   ok  'subc.u32.cc %r, %r, %r2;'
 probe subc-s32                             ok  'subc.s32 %s, %s, %r;'
 probe subc-u64                             ok  'subc.u64 %d, %d, %d;'

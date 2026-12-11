@@ -77,15 +77,66 @@ example : verdict (ins "sub" ["cc", "cc", "u32"] [.atom (.ident "%r"), .atom (.i
 -- sub-cc-guard-component: PART: a guarded write to a component of a vector register (`docs/deviations.md`)
 example : verdict (ins "sub" ["cc", "u32"] [.atom (.ident "%v" (some 0)), .atom (.ident "%r"), .atom (.ident "%r")] (gd "%p"))
     = .undefined := by decide +kernel
+-- sub-cc-after-type: STRICTER: the syntax of the spec is `sub.cc.type` (9.7.2.3)
+example : verdict (ins "sub" ["u32", "cc"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r2")])
+    = .invalid := by decide +kernel
+-- sub-cc-after-type-u64: STRICTER
+example : verdict (ins "sub" ["u64", "cc"] [.atom (.ident "%d"), .atom (.ident "%d"), .atom (.ident "%d")])
+    = .invalid := by decide +kernel
+-- sub-cc-s64-negative
+example : verdict (ins "sub" ["cc", "s64"] [.atom (.ident "%d"), .atom (.ident "%d"), .atom (.imm (.un .neg (.int 1)))])
+    = .accepted := by decide +kernel
+-- sub-cc-u64-constant
+example : verdict (ins "sub" ["cc", "u64"] [.atom (.ident "%d"), .atom (.ident "%d"), .atom (.imm (.int 0xffffffffffffffff))])
+    = .accepted := by decide +kernel
+-- sub-cc-no-type
+example : verdict (ins "sub" ["cc"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r")])
+    = .invalid := by decide +kernel
+-- sub-cc-two-types
+example : verdict (ins "sub" ["cc", "u32", "s32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r")])
+    = .invalid := by decide +kernel
+-- sub-cc-two-operands
+example : verdict (ins "sub" ["cc", "u32"] [.atom (.ident "%r"), .atom (.ident "%r")])
+    = .invalid := by decide +kernel
+-- sub-cc-four-operands
+example : verdict (ins "sub" ["cc", "u32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r")])
+    = .invalid := by decide +kernel
+-- sub-cc-rounding
+example : verdict (ins "sub" ["cc", "rn", "u32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r")])
+    = .invalid := by decide +kernel
+-- sub-cc-float-constant
+example : verdict (ins "sub" ["cc", "u32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.imm (.float 1.0))])
+    = .invalid := by decide +kernel
+-- sub-cc-pred
+example : verdict (ins "sub" ["cc", "u32"] [.atom (.ident "%r"), .atom (.ident "%p"), .atom (.ident "%r")])
+    = .invalid := by decide +kernel
+-- sub-cc-variable
+example : verdict (ins "sub" ["cc", "u32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "g")])
+    = .invalid := by decide +kernel
+-- sub-cc-b32
+example : verdict (ins "sub" ["cc", "b32"] [.atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br")])
+    = .invalid := by decide +kernel
+-- sub-cc-pred-modifier: STRICTER: the syntax of 9.7.2.3 has no modifier but `.cc` and the type
+example : verdict (ins "sub" ["cc", "pred", "u32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r")])
+    = .invalid := by decide +kernel
+-- sub-cc-variable-offset: STRICTER
+example : verdict (ins "sub" ["cc", "u32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.sum "g" (.int 4))])
+    = .invalid := by decide +kernel
+-- sub-cc-function: STRICTER
+example : verdict (ins "sub" ["cc", "u32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "inc")])
+    = .invalid := by decide +kernel
+-- sub-cc-kernel: STRICTER
+example : verdict (ins "sub" ["cc", "u32"] [.atom (.ident "%r"), .atom (.ident "k"), .atom (.ident "%r")])
+    = .invalid := by decide +kernel
 -- subc-u32
 example : verdict (ins "subc" ["u32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r2")])
     = .accepted := by decide +kernel
 -- subc-cc
 example : verdict (ins "subc" ["cc", "u32"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r2")])
     = .accepted := by decide +kernel
--- subc-cc-after-type
+-- subc-cc-after-type: STRICTER: the syntax of the spec is `subc{.cc}.type` (9.7.2.4)
 example : verdict (ins "subc" ["u32", "cc"] [.atom (.ident "%r"), .atom (.ident "%r"), .atom (.ident "%r2")])
-    = .accepted := by decide +kernel
+    = .invalid := by decide +kernel
 -- subc-s32
 example : verdict (ins "subc" ["s32"] [.atom (.ident "%s"), .atom (.ident "%s"), .atom (.ident "%r")])
     = .accepted := by decide +kernel
@@ -203,7 +254,11 @@ Every kernel begins with
 2  mov.u32 %max, 0xffffffff
 3  setp.eq.u32 %p, %one, 1         // true
 4  setp.eq.u32 %q, %one, 0         // false
+5  mov.u32 %a, 0xdead              // and %b, %c, %d the same
 ```
+
+as the kernels of `scripts/probes/carry.py` and `scripts/probes/borrow.py` do: a register of
+`%a` to `%d` that the body does not write holds `0xdead` at the end.
 
 `setB1` is `sub.cc.u32 %e, %zero, %one`, which borrows, and `setB0` is
 `sub.cc.u32 %e, %one, %zero`, which does not. `borrowTo d` is `subc.u32 d, %zero, %zero`:
@@ -219,7 +274,8 @@ def regs : List Stmt :=
 def prologue : List Stmt :=
   [ins "mov" ["u32"] [r "%one", n 1], ins "mov" ["u32"] [r "%zero", n 0],
    ins "mov" ["u32"] [r "%max", n 0xffffffff],
-   ins "setp" ["eq", "u32"] [r "%p", r "%one", n 1], ins "setp" ["eq", "u32"] [r "%q", r "%one", n 0]]
+   ins "setp" ["eq", "u32"] [r "%p", r "%one", n 1], ins "setp" ["eq", "u32"] [r "%q", r "%one", n 0]] ++
+  ["%a", "%b", "%c", "%d"].map fun x => ins "mov" ["u32"] [r x, n 0xdead]
 
 def set1 : Stmt := ins "add" ["cc", "u32"] [r "%e", r "%max", r "%one"]
 def carryTo (d : String) : Stmt := ins "addc" ["u32"] [r d, r "%zero", r "%zero"]
@@ -245,7 +301,8 @@ def run (body : List Stmt) (skipped : Nat := 0) (fns : List Item := []) (extra :
     Run.exec PTX.Instructions.semantics m
       (List.replicate (prologue.length + instructions body - skipped + extra) ⟨0, 0⟩) ⟨M, []⟩
 
-/-- The registers `%a` to `%d` (0 to 3) at the end, where they were written. -/
+/-- The registers `%a` to `%d` (0 to 3) at the end, where they were written (the prologue
+writes them). -/
 def results (body : List Stmt) (skipped : Nat := 0) : Option (List (Option Nat)) :=
   (run body skipped).bind fun r => r.toOption.map fun s =>
     (List.range 4).map fun k =>
@@ -256,32 +313,32 @@ def stop (body : List Stmt) (fns : List Item := []) (extra : Nat := 0) : Option 
 
 -- `borrow in`: `subc` takes away the borrow `sub.cc` left.
 example : results [setB1, borrowTo "%a", setB0, borrowTo "%b"]
-    = some [some 0xffffffff, some 0, none, none] := by decide +kernel
+    = some [some 0xffffffff, some 0, some 0xdead, some 0xdead] := by decide +kernel
 -- `subc.cc chain`: `0 - 1` over three words of 32 bits is all ones.
 example : results [ins "sub" ["cc", "u32"] [r "%a", r "%zero", r "%one"],
       ins "subc" ["cc", "u32"] [r "%b", r "%zero", r "%zero"],
       ins "subc" ["u32"] [r "%c", r "%zero", r "%zero"]]
-    = some [some 0xffffffff, some 0xffffffff, some 0xffffffff, none] := by decide +kernel
+    = some [some 0xffffffff, some 0xffffffff, some 0xffffffff, some 0xdead] := by decide +kernel
 -- `sub.cc then subc`: `5 - 0` after a borrow is 4, and without one 5.
 example : results [ins "mov" ["u32"] [r "%f", n 5], setB1,
       ins "subc" ["u32"] [r "%a", r "%f", r "%zero"], setB0,
       ins "subc" ["u32"] [r "%b", r "%f", r "%zero"]]
-    = some [some 4, some 5, none, none] := by decide +kernel
+    = some [some 4, some 5, some 0xdead, some 0xdead] := by decide +kernel
 -- `sub: values`: `5 - 7` borrows; `max - max - 1` is all ones and borrows; `5 - 0 - 1`.
 example : results [ins "mov" ["u32"] [r "%f", n 5],
       ins "sub" ["cc", "u32"] [r "%a", r "%f", n 7],
       ins "subc" ["cc", "u32"] [r "%b", r "%max", r "%max"],
       ins "subc" ["u32"] [r "%c", r "%f", r "%zero"]]
-    = some [some 0xfffffffe, some 0xffffffff, some 4, none] := by decide +kernel
+    = some [some 0xfffffffe, some 0xffffffff, some 4, some 0xdead] := by decide +kernel
 -- `sub: other instructions between`: "No other instructions access the condition code".
 example : results [setB1, ins "mov" ["u32"] [r "%f", r "%max"],
       ins "add" ["u32"] [r "%f", r "%f", r "%one"], borrowTo "%a"]
-    = some [some 0xffffffff, none, none, none] := by decide +kernel
+    = some [some 0xffffffff, some 0xdead, some 0xdead, some 0xdead] := by decide +kernel
 -- `sub: guard false keeps`: an instruction whose guard fails is not executed.
 example : results [setB1, ins "sub" ["cc", "u32"] [r "%e", r "%one", r "%zero"] (gd "%q"),
       borrowTo "%a", setB0, ins "sub" ["cc", "u32"] [r "%e", r "%zero", r "%one"] (gd "%q"),
       borrowTo "%b"]
-    = some [some 0xffffffff, some 0, none, none] := by decide +kernel
+    = some [some 0xffffffff, some 0, some 0xdead, some 0xdead] := by decide +kernel
 -- `subc without .cc keeps`: it reads the flag and leaves it, also where its own
 -- difference has a borrow out.
 example : results [setB1, borrowTo "%a", borrowTo "%b", setB0,
@@ -290,15 +347,87 @@ example : results [setB1, borrowTo "%a", borrowTo "%b", setB0,
 -- `sub: across a branch`
 example : results [setB1, ins "bra" [] [r "l"] (gd "%p"), ins "mov" ["u32"] [r "%f", n 1],
       L "l", borrowTo "%a"] (skipped := 1)
-    = some [some 0xffffffff, none, none, none] := by decide +kernel
+    = some [some 0xffffffff, some 0xdead, some 0xdead, some 0xdead] := by decide +kernel
 -- `sub: u64`: the borrow out of 64 bits.
 example : results [ins "mov" ["u64"] [r "%x", n 0], ins "mov" ["u64"] [r "%y", n 1],
       ins "sub" ["cc", "u64"] [r "%z", r "%x", r "%y"], borrowTo "%a"]
-    = some [some 0xffffffff, none, none, none] := by decide +kernel
+    = some [some 0xffffffff, some 0xdead, some 0xdead, some 0xdead] := by decide +kernel
 -- `sub: signed`: "Behavior is the same for unsigned and signed integers."
 example : results [ins "sub" ["cc", "s32"] [r "%e", r "%zero", r "%one"],
       ins "subc" ["s32"] [r "%a", r "%zero", r "%zero"]]
-    = some [some 0xffffffff, none, none, none] := by decide +kernel
+    = some [some 0xffffffff, some 0xdead, some 0xdead, some 0xdead] := by decide +kernel
+
+/-! #### Instructions that do not belong to 9.7.2
+
+"No other instructions access the condition code": in the model no other instruction
+reads or writes the flag, and on the device these leave the flag of a subtraction
+(`scripts/probes/borrow.py`, under the same names). The flag is read after each group, not
+after each instruction of it. -/
+
+def ones64 : List Stmt :=
+  [ins "mov" ["u64"] [r "%x", n 0xffffffffffffffff], ins "mov" ["u64"] [r "%y", n 1]]
+def mix : List Stmt :=
+  [ins "sub" ["u64"] [r "%z", r "%y", r "%x"], ins "mul" ["wide", "u32"] [r "%z", r "%max", r "%max"],
+   ins "mad" ["lo", "u32"] [r "%f", r "%max", r "%max", r "%max"],
+   ins "mul" ["hi", "u32"] [r "%f", r "%max", r "%max"], ins "sub" ["u32"] [r "%f", r "%zero", r "%one"]]
+def cmp : List Stmt :=
+  [ins "setp" ["lt", "u32"] [r "%q", r "%one", r "%max"], ins "selp" ["u32"] [r "%f", r "%max", r "%one", r "%q"],
+   ins "setp" ["eq", "u32"] [r "%q", r "%one", n 0]]
+def shift : List Stmt :=
+  [ins "shl" ["b64"] [r "%z", r "%x", n 1], ins "shr" ["u64"] [r "%z", r "%x", n 63],
+   ins "cvt" ["u64", "u32"] [r "%z", r "%max"], ins "cvt" ["u32", "u64"] [r "%f", r "%x"]]
+
+-- `sub: 64-bit sub between`: one that borrows, and one that does not.
+example : results (ones64 ++ [setB1, ins "sub" ["u64"] [r "%z", r "%y", r "%x"], borrowTo "%a", setB0,
+      ins "sub" ["u64"] [r "%z", r "%x", r "%y"], borrowTo "%b"])
+    = some [some 0xffffffff, some 0, some 0xdead, some 0xdead] := by decide +kernel
+-- `sub: sub, mul and mad between`
+example : results (ones64 ++ [setB1] ++ mix ++ [borrowTo "%a", setB0] ++ mix ++ [borrowTo "%b"])
+    = some [some 0xffffffff, some 0, some 0xdead, some 0xdead] := by decide +kernel
+-- `sub: setp and selp between`
+example : results ([setB1] ++ cmp ++ [borrowTo "%a", setB0] ++ cmp ++ [borrowTo "%b"])
+    = some [some 0xffffffff, some 0, some 0xdead, some 0xdead] := by decide +kernel
+-- `sub: shifts and cvt between`
+example : results (ones64 ++ [setB1] ++ shift ++ [borrowTo "%a", setB0] ++ shift ++ [borrowTo "%b"])
+    = some [some 0xffffffff, some 0, some 0xdead, some 0xdead] := by decide +kernel
+-- `sub: branch not taken`: a branch whose guard fails.
+example : results [setB1, ins "bra" [] [r "l"] (gd "%q"), ins "mov" ["u32"] [r "%f", n 1], L "l",
+      borrowTo "%a", setB0, ins "bra" [] [r "m"] (gd "%q"), ins "mov" ["u32"] [r "%f", n 2], L "m",
+      borrowTo "%b"]
+    = some [some 0xffffffff, some 0, some 0xdead, some 0xdead] := by decide +kernel
+-- `subc.cc guard false keeps`: a `subc.cc` whose guard fails neither takes the borrow away
+-- nor writes the flag.
+example : results [setB1, ins "subc" ["cc", "u32"] [r "%e", r "%max", r "%zero"] (gd "%q"),
+      borrowTo "%a", setB0, ins "subc" ["cc", "u32"] [r "%e", r "%zero", r "%max"] (gd "%q"), borrowTo "%b"]
+    = some [some 0xffffffff, some 0, some 0xdead, some 0xdead] := by decide +kernel
+
+/-! #### The example of the section
+
+```
+@p  sub.cc.u32   x1,y1,z1;   // extended-precision subtraction
+@p  subc.cc.u32  x2,y2,z2;   // of two 128-bit values
+@p  subc.cc.u32  x3,y3,z3;
+@p  subc.u32     x4,y4,z4;
+```
+
+with `0x00000002_00000000_00000000_00000000 - 1` (`y4` = 2, the other words of `y` 0, `z1`
+= 1, the other words of `z` 0), which is `0x00000001_ffffffff_ffffffff_ffffffff` in `%d` to
+`%a` (`sub.cc section example` in `scripts/probes/borrow.py`); under a guard that fails
+nothing of it is executed, and no flag is read. -/
+
+def sectionExample (g : String) : List Stmt :=
+  [ins "mov" ["u32"] [r "%f", n 2],
+   ins "sub" ["cc", "u32"] [r "%a", r "%zero", r "%one"] (gd g),
+   ins "subc" ["cc", "u32"] [r "%b", r "%zero", r "%zero"] (gd g),
+   ins "subc" ["cc", "u32"] [r "%c", r "%zero", r "%zero"] (gd g),
+   ins "subc" ["u32"] [r "%d", r "%f", r "%zero"] (gd g)]
+
+-- `sub.cc section example`
+example : results (sectionExample "%p")
+    = some [some 0xffffffff, some 0xffffffff, some 0xffffffff, some 1] := by decide +kernel
+-- `sub.cc section example, guard false`
+example : results (sectionExample "%q")
+    = some [some 0xdead, some 0xdead, some 0xdead, some 0xdead] := by decide +kernel
 
 /-! #### An addition and a subtraction do not share the flag
 
@@ -316,7 +445,7 @@ example : (stop [set1, borrowTo "%a"], stop [setB1, carryTo "%a"])
   decide +kernel
 -- Each kind writes over the flag of the other: after `sub.cc`, an `add.cc` and its `addc`.
 example : results [setB1, set1, carryTo "%a", setB0, borrowTo "%b"]
-    = some [some 1, some 0, none, none] := by decide +kernel
+    = some [some 1, some 0, some 0xdead, some 0xdead] := by decide +kernel
 
 /-! #### Where the flag has no value
 
@@ -331,6 +460,6 @@ example : stop [setB1, ins "call" [] [r "nop"], borrowTo "%a"] [func "nop" [] (s
     = some (.failed (.undefined .noCarry)) := by decide +kernel
 -- A `subc` whose guard fails does not read it.
 example : results [ins "subc" ["u32"] [r "%a", r "%zero", r "%zero"] (gd "%q")]
-    = some [none, none, none, none] := by decide +kernel
+    = some [some 0xdead, some 0xdead, some 0xdead, some 0xdead] := by decide +kernel
 
 end PTX.Tests.Instructions.Subc

@@ -26,6 +26,7 @@ import Tests.Instructions.AddCcVectors
 import Tests.Instructions.AddcForms
 import Tests.Instructions.AddcVectors
 import Tests.Instructions.Subc
+import Tests.Instructions.SubCcVectors
 import Tests.Instructions.Sub
 import Tests.Instructions.SubVectors
 import Tests.Instructions.MulInt
