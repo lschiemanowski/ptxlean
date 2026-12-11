@@ -13590,5 +13590,115 @@ probe prmt-guard-pair-component                  ok  '@!%p prmt.b32.b4e %vb.y, %
 probe prmt-guard-not-ptx                         err '@%p prmt.b32 %v.y, %d, %r, %r;'
 probe prmt-guard-two-modes-not-ptx               err '@%p prmt.b32.f4e.ecl %v.y, %r, %r, %r;'
 
+
+## prefetch, prefetchu (9.7.10.16); examples in Tests/Instructions/Prefetch.lean
+# the examples of the section
+probe prefetch-global-L1                         ok  'prefetch.global.L1 [g];'
+probe prefetch-evict-last                        ok  'prefetch.global.L2::evict_last [g];'
+probe prefetchu                                  ok  'prefetchu.L1 [%d];'
+# PART: `.tensormap` has a meaning only where a tensor map is at the address, which the core cannot ask (docs/coverage.md, 5a)
+probe prefetch-tensormap-const                   ok  'prefetch.const.tensormap [c];'
+# PART: `.valid_addr` and `.L1::32B` are PTX 9.4, which this ptxas does not know; outside this version (docs/coverage.md, 5a)
+probe prefetch-valid-addr                        err 'prefetch.global.L1::32B.valid_addr [g];'
+# state spaces and levels
+probe prefetch-global-L2                         ok  'prefetch.global.L2 [g];'
+probe prefetch-local-L1                          ok  'prefetch.local.L1 [l];'
+probe prefetch-local-L2-register                 ok  'prefetch.local.L2 [%d];'
+probe prefetch-local-offset                      ok  'prefetch.local.L2 [l+4];'
+probe prefetch-generic-L1                        ok  'prefetch.L1 [%d];'
+probe prefetch-generic-L2-global-var             ok  'prefetch.L2 [g];'
+# COARSE: ptxas fails with an internal error (C7907; C7901 with -O0); the section makes it PTX
+probe prefetch-generic-shared-var                err 'prefetch.L1 [s];'
+# COARSE: ptxas fails with an internal error (C7901)
+probe prefetch-generic-local-var                 err 'prefetch.L1 [l];'
+probe prefetch-generic-const-var                 err 'prefetch.L1 [c];'
+probe prefetch-global-param-var                 err 'prefetch.global.L1 [pbuf];'
+probe prefetch-shared                            err 'prefetch.shared.L1 [s];'
+probe prefetch-const                             err 'prefetch.const.L1 [c];'
+probe prefetch-param                             err 'prefetch.param.L1 [pa];'
+# STRICTER: the syntax of the section has the state space before the level
+probe prefetch-level-first                       ok  'prefetch.L1.global [g];'
+probe prefetch-no-level                          err 'prefetch.global [g];'
+probe prefetch-bare                              err 'prefetch [g];'
+probe prefetch-two-levels                        err 'prefetch.global.L1.L2 [g];'
+probe prefetch-type                              err 'prefetch.global.L1.u32 [g];'
+# eviction priorities
+probe prefetch-evict-normal-register             ok  'prefetch.global.L2::evict_normal [%d];'
+probe prefetch-evict-bits-register               ok  'prefetch.global.L2::evict_last [%bd];'
+# STRICTER: the syntax of the section has `prefetch.global.level::eviction_priority`
+probe prefetch-evict-generic                     ok  'prefetch.L2::evict_last [%d];'
+# STRICTER: the syntax of the section has the state space first
+probe prefetch-evict-space-last                  ok  'prefetch.L2::evict_last.global [g];'
+probe prefetch-evict-local                       err 'prefetch.local.L2::evict_last [l];'
+probe prefetch-evict-first                       err 'prefetch.global.L2::evict_first [g];'
+probe prefetch-evict-L1                          err 'prefetch.global.L1::evict_last [g];'
+probe prefetch-evict-with-level                  err 'prefetch.global.L2::evict_last.L1 [g];'
+# prefetchu
+probe prefetchu-global-var                       ok  'prefetchu.L1 [g];'
+probe prefetchu-offset                           ok  'prefetchu.L1 [g+8];'
+# ptxas: "Non-generic address is not supported as operand for prefetchu instruction"; the decoder follows ptxas
+probe prefetchu-shared-var                       err 'prefetchu.L1 [s];'
+probe prefetchu-local-var                        err 'prefetchu.L1 [l];'
+probe prefetchu-L2                               err 'prefetchu.L2 [%d];'
+probe prefetchu-global                           err 'prefetchu.global.L1 [g];'
+probe prefetchu-guard-negated                    ok  '@!%p prefetchu.L1 [%d];'
+# .tensormap
+# PART: `.tensormap` has a meaning only where a tensor map is at the address, which the core cannot ask (docs/coverage.md, 5a)
+probe prefetch-tensormap                         ok  'prefetch.tensormap [%d];'
+# PART: `.tensormap` has a meaning only where a tensor map is at the address, which the core cannot ask (docs/coverage.md, 5a)
+probe prefetch-tensormap-const-offset            ok  'prefetch.const.tensormap [c+8];'
+# PART: `.tensormap` has a meaning only where a tensor map is at the address, which the core cannot ask (docs/coverage.md, 5a)
+probe prefetch-tensormap-const-register          ok  'prefetch.const.tensormap [%d];'
+# PART: `.tensormap` has a meaning only where a tensor map is at the address, which the core cannot ask (docs/coverage.md, 5a)
+probe prefetch-tensormap-param-register          ok  'prefetch.param.tensormap [%d];'
+# PART: `.tensormap` has a meaning only where a tensor map is at the address, which the core cannot ask (docs/coverage.md, 5a)
+probe prefetch-tensormap-kernel-param            ok  'prefetch.param.tensormap [pbuf];'
+# COARSE: "Illegal to take address of parameter 'pa'": not a parameter of the kernel; the decoder says not defined, as for every `.tensormap`
+probe prefetch-tensormap-param-var               err 'prefetch.param.tensormap [pa];'
+# PART: `.tensormap` has a meaning only where a tensor map is at the address, which the core cannot ask (docs/coverage.md, 5a)
+probe prefetch-tensormap-global-var              ok  'prefetch.tensormap [g];'
+# PART: `.tensormap` has a meaning only where a tensor map is at the address, which the core cannot ask (docs/coverage.md, 5a)
+probe prefetch-tensormap-shared-var              ok  'prefetch.tensormap [s];'
+# PART: `.tensormap` has a meaning only where a tensor map is at the address, which the core cannot ask (docs/coverage.md, 5a)
+probe prefetch-tensormap-local-var               ok  'prefetch.tensormap [l];'
+probe prefetch-tensormap-generic-param           err 'prefetch.tensormap [pbuf];'
+probe prefetch-tensormap-generic-const           err 'prefetch.tensormap [c];'
+probe prefetch-tensormap-global                  err 'prefetch.global.tensormap [g];'
+# STRICTER: the syntax of the section has the state space first
+probe prefetch-tensormap-space-last              ok  'prefetch.tensormap.const [c];'
+# the address
+probe prefetch-var-offset                        ok  'prefetch.global.L1 [g+8];'
+probe prefetch-register-offset                   ok  'prefetch.global.L1 [%d+8];'
+# STRICTER: an offset is a signed 32-bit number (6.4.1)
+probe prefetch-large-offset                      ok  'prefetch.global.L1 [g+4294967296];'
+probe prefetch-register-u32                      err 'prefetch.global.L1 [%r];'
+probe prefetch-generic-register-u32              err 'prefetch.L1 [%r];'
+probe prefetch-s32-register                      err 'prefetch.global.L1 [%s];'
+probe prefetchu-register-u32                     err 'prefetchu.L1 [%r];'
+# PART: an address register of 32 bits
+probe prefetch-local-register-u32                ok  'prefetch.local.L1 [%r];'
+# PART: an address register of 16 bits
+probe prefetch-local-register-u16                ok  'prefetch.local.L1 [%h];'
+# PART: `.tensormap` has a meaning only where a tensor map is at the address, which the core cannot ask (docs/coverage.md, 5a)
+probe prefetch-tensormap-const-register-u32      ok  'prefetch.const.tensormap [%r];'
+# PART: `.tensormap` has a meaning only where a tensor map is at the address, which the core cannot ask (docs/coverage.md, 5a); ptxas takes a register of 32 bits as a generic address here
+probe prefetch-tensormap-generic-register-u32    ok  'prefetch.tensormap [%r];'
+# COARSE: a constant address; ptxas -O0 takes it, and with the optimizer fails with an internal error (C7907)
+probe prefetch-local-constant-address            err 'prefetch.local.L1 [8];'
+probe prefetch-global-constant-address           err 'prefetch.global.L1 [8];'
+probe prefetch-bits-register                     ok  'prefetch.global.L1 [%bd];'
+probe prefetch-b128-register                     err 'prefetch.global.L1 [%q];'
+probe prefetch-float-register                    err 'prefetch.global.L1 [%fd];'
+probe prefetch-no-brackets                       err 'prefetch.global.L1 %d;'
+probe prefetch-two-operands                      err 'prefetch.global.L1 [g], 1;'
+probe prefetch-guard                             ok  '@%p prefetch.global.L1 [g];'
+# .valid_addr
+# PART: PTX 9.4, which this ptxas does not know; outside this version
+probe prefetch-valid-addr-generic                err 'prefetch.L1::32B.valid_addr [%d];'
+probe prefetch-valid-addr-local                  err 'prefetch.local.L1::32B.valid_addr [l];'
+probe prefetch-32B-alone                         err 'prefetch.global.L1::32B [g];'
+probe prefetch-valid-addr-first                  err 'prefetch.global.valid_addr.L1::32B [g];'
+probe prefetch-L2-64B                            err 'prefetch.global.L2::64B [g];'
+
 rm -rf "$dir"
 exit $fail

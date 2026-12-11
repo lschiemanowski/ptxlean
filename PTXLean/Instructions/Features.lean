@@ -215,6 +215,13 @@ def named : List (Feature × Availability) :=
    (Mbarrier.semFeature, [since 8 0 (.atLeast 80)]),
    (Mbarrier.relaxedFeature, [since 8 6 (.atLeast 90)]),
    (Mbarrier.txFeature, [since 8 0 (.atLeast 90)]),
+   -- `prefetch`, `prefetchu`: "Introduced in PTX ISA version 2.0", "require sm_20 or
+   -- higher"; the eviction priority 7.4 and sm_80, `.tensormap` 8.0 and sm_90, `.valid_addr`
+   -- and `.L1::32B` 9.4 and sm_90 (9.7.10.16)
+   (Prefetch.feature, [since 2 0 (.atLeast 20)]),
+   (Prefetch.evictFeature, [since 7 4 (.atLeast 80)]),
+   (Prefetch.tensormapFeature, [since 8 0 (.atLeast 90)]),
+   (Prefetch.validAddrFeature, [since 9 4 (.atLeast 90)]),
    (Discard.feature, [since 7 4 (.atLeast 80)]),
    -- conversion
    (Cvt.bf16FromF32Feature, [since 7 0 (.atLeast 80)]),

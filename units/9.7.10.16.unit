@@ -1,0 +1,21 @@
+# `prefetch`, `prefetchu` (9.7.10.16). It writes nothing for a group and shares no file: the
+# address operand is that of `Instructions/Address.lean`, used as it is.
+definition = PTXLean/Instructions/Prefetch.lean
+tests      = Tests/Instructions/Prefetch.lean
+probes     = scripts/probes/prefetch.py
+# The instructions, and then each kind of form the header of Prefetch.lean says the random
+# programs have: `.L1` and `.L2` with `.global`, with `.local` and without a state space, the
+# two eviction priorities, `prefetchu`, an address that is the name of an array and one in a
+# register, and a guard.
+fuzz = ^\s*(@!?\S+ )?prefetchu?\.
+fuzz = ^\s*(@!?\S+ )?prefetch\.global\.L[12] \[
+fuzz = ^\s*(@!?\S+ )?prefetch\.local\.L[12] \[
+fuzz = ^\s*(@!?\S+ )?prefetch\.L[12] \[
+fuzz = ^\s*(@!?\S+ )?prefetch\.global\.L2::evict_last \[
+fuzz = ^\s*(@!?\S+ )?prefetch\.global\.L2::evict_normal \[
+fuzz = ^\s*(@!?\S+ )?prefetchu\.L1 \[
+fuzz = ^\s*(@!?\S+ )?prefetchu?\.\S+ \[[gl][\]+]
+fuzz = ^\s*(@!?\S+ )?prefetchu?\.\S+ \[%
+fuzz = ^\s*@!?\S+ prefetchu?\.
+focus      = prefetch
+device     = yes

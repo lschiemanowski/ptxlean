@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov` (also of the address of a variable), integer, floating-point, half-precision and
-mixed-precision `add`, `add.cc` (with `addc`, which reads its carry), integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `prmt`, `ld`, `st`, `cvta`, `isspacep`, `setp` (also half-precision), `selp`, `slct`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
+mixed-precision `add`, `add.cc` (with `addc`, which reads its carry), integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `prmt`, `ld`, `st`, `cvta`, `isspacep`, `setp` (also half-precision), `selp`, `slct`, `prefetch`, `prefetchu`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
 `abs`, floating-point `neg`, floating-point `min` and `max`,
 and floating-point and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
@@ -3104,6 +3104,32 @@ def genIsspacep (pool : Pool) : Gen (List Stmt) := do
   return [first, op "isspacep" [sp] [.atom p.atom, .atom cv] (← genAnyGuard pool),
           ins "selp" ["u32"] [d.atom, .imm (.int a), .imm (.int (a + 1 + 2 ^ 31)), p.atom]]
 
+/-- `prefetch` and `prefetchu` (9.7.10.16): one of the defined forms, `.L1` and `.L2` with
+`.global`, `.local` or no state space, the eviction priorities with `.global`, and
+`prefetchu.L1`. The address one time in three the name of an array of the space the form
+names (a `.global` one without a state space; with an offset of a multiple of 8), and
+otherwise a whole register of 64 bits of an integer or bit type, with any value, or the
+pointer to the host buffer, either with such an offset sometimes. A guard one time in four.
+The model reads the register and goes on; nothing else changes, and the program shows that
+the device leaves every register and the memory so. -/
+def genPrefetch (pool : Pool) : Gen Stmt := do
+  let (opc, mods, sp) ← pick
+    [("prefetch", ["global", "L1"], "global"), ("prefetch", ["global", "L2"], "global"),
+     ("prefetch", ["local", "L1"], "local"), ("prefetch", ["local", "L2"], "local"),
+     ("prefetch", ["L1"], "global"), ("prefetch", ["L2"], "global"),
+     ("prefetch", ["global", "L2::evict_last"], "global"),
+     ("prefetch", ["global", "L2::evict_normal"], "global"), ("prefetchu", ["L1"], "global")]
+  let names := pool.areas.filter fun a => a.space == sp && !a.name.startsWith "%"
+  let regs : List String := (pool.places.filter fun p =>
+      !isComponent p && (p.type == u64 || p.type == s64 || p.type == b64)).filterMap
+      (fun p => match p.atom with | .ident r none => some r | _ => none) ++
+    (if pool.areas.any (·.name == "%buf") then ["%buf"] else [])
+  let k ← do if ← chance 1 2 then pure 0 else pure (8 * (← rand (areaBytes / 8)))
+  let a : Atom ← if !names.isEmpty && ((← chance 1 3) || regs.isEmpty) then
+      (fun n => plus n.name k) <$> pick names
+    else (fun r => plus r k) <$> pick regs
+  return op opc mods [.brackets [.atom a]] (← genAnyGuard pool)
+
 /-- **The generators of an instruction that is not a branch**, each with its name and its
 weight: how often it is chosen among the others. To add an instruction to the fuzzer,
 write its generator and add one line here, at the end; nothing else of the choice
@@ -3187,7 +3213,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("dp4a", 2, one genDp4a),
     ("dp2a", 2, one genDp2a),
     ("addCc", 2, genAddCc),
-    ("setpHalf", 2, one genSetpHalf) ]
+    ("setpHalf", 2, one genSetpHalf),
+    ("prefetch", 2, one genPrefetch) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
