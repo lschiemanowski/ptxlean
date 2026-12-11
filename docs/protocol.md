@@ -1,6 +1,6 @@
 # The protocol of a unit
 
-**Version 15** (2026-12-11).
+**Version 16** (2026-12-11).
 
 How one unit of work on the instruction set is done, from the row of the work list
 (`docs/instructions.md`) to the merge. Every unit follows it, and its pull request names
@@ -307,7 +307,7 @@ The merger gives this to the session that implements, with the section filled in
 
 ```
 You implement one unit of PTXLean: section {SECTION} of the PTX ISA spec, in this
-worktree, on the branch it has. Follow docs/protocol.md, version 15. Run
+worktree, on the branch it has. Follow docs/protocol.md, version 16. Run
 scripts/worktree.sh first.
 
 Read first: docs/protocol.md; the row of the section in docs/instructions.md;
@@ -372,3 +372,4 @@ are unsure of.
 | 13 | 2026-12-11 | The cap on a build is 48 GB, in the gate and in the brief; it was 24 GB. With 71 units in the set, a change to `Instructions/Set.lean` rebuilds every test module at once, and that build no longer fits in 24 GB: on 2026-12-10 the builds of several units and the first build of a stack were killed for memory with no false example among them, and went through on a second run or under 48 GB, each second run costing about 25 minutes. The cap is there to stop a false `decide +kernel` before it takes the machine, which 48 GB of 251 still does, also with five units building at once. An exit code of 137 or 143 still means: look for a false example first. |
 | 14 | 2026-12-11 | After the unit of `add.cc` (9.7.2.1), which on a review finding refuses `.cc` after the type (`add.u32.cc`; `ptxas` takes it, the section writes `add.cc.type`). The sweep of the merged integer `add` tries those spellings as forms near its own and had no mark for them, so the full check of stack 12 failed; the gate of the unit, which runs its own sweep only, had passed. A unit may now add a line of the kind `STRICTER` to the marks of another unit (the gate allowed it to remove lines only, since version 11), the gate lists the file, and a unit runs the sweeps of the finished units with its opcode before its pull request. For stack 12 the merger added the line in the integration branch. |
 | 15 | 2026-12-11 | After the first video unit (9.7.20.1.1) found that the reader of the spec took `vop` for the opcode of all its forms: the block writes `vop = { vadd, vsub, vabsdiff, vmin, vmax };` and the forms as `vop.dtype.atype.btype...`, so the sweep would have compared nothing of the real opcodes. `scripts/spec.py` now lets an opcode that the block defines stand for each of its members. The forms of the four video sections that write it so change (9.7.20.1.1, 9.7.20.1.2, 9.7.20.2.1, 9.7.20.2.3), those of no other section do. |
+| 16 | 2026-12-11 | After the same unit, whose sweep failed for a reason that was the sweep's. `ptxas` expands a video instruction into built-in code and reports an operand it cannot take there (`vadd.u32.u32.u32 r, r, g+4`) as `ptxas <builtin>, line 40; fatal`, with a line number of that code. The sweep read every `line N` as a line of the file it had written, blamed candidate 40 of the chunk, took it out, ran again and blamed the next one: about 3,000 disagreements on lines `ptxas` takes. It now attributes a message only if it names the chunk's own file; a failure that names no line of the file is found by halving, as before, and keeps the message with its source (`in <builtin>`). The sweeps of 9.7.1.1 and 9.7.8.2 give what they gave. |
