@@ -29,18 +29,18 @@ the second element.
 
 | Form | | Checked |
 |---|---|---|
-| `.f16` (with `.ftz` and without) and `.bf16`, each with the fourteen comparisons | defined: `p` is the comparison of the two values the 16 bits stand for, in binary16 or in the format with 8 exponent bits; with `.ftz` a subnormal operand is a zero of its sign | the device: the probe with every pair of nineteen edges of the format for each of the forty-two forms; random programs |
-| `.f16x2` (with `.ftz` and without) and `.bf16x2`, each with the fourteen comparisons | defined: `p` is the comparison of the elements 0 (bits 0 to 15), `q` that of the elements 1 | the same, with each of the 361 pairs in element 0 and in element 1, beside another pair in the other element |
+| `.f16` (with `.ftz` and without) and `.bf16`, each with the fourteen comparisons | defined: `p` is the comparison of the two values the 16 bits stand for, in binary16 or in the format with 8 exponent bits; with `.ftz` a subnormal operand is a zero of its sign | the device: the probe with every pair of nineteen edges of the format for each of these forty-two forms; random programs |
+| `.f16x2` (with `.ftz` and without) and `.bf16x2`, each with the fourteen comparisons | defined: `p` is the comparison of the elements 0 (bits 0 to 15), `q` that of the elements 1 | the same for each of these forty-two forms (eighty-four with the scalar ones), with each of the 361 pairs in element 0 and in element 1, beside another pair in the other element |
 | any of these with `.and`, `.or`, `.xor` and a third source `c` or `!c`, or a constant (`.f16`, `.f16x2`) | defined: `p = BoolOp(t[0], c)`, `q = BoolOp(t[1], c)` | the device: the probe with each operator, comparisons that hold and that do not (in a packed type one of each), `c` true and false, complemented, a destination itself, twelve constants; random programs |
-| the destinations `p` (`.f16`, `.bf16`), `p\|q`, `p\|_`, `_\|q` (`.f16x2`, `.bf16x2`), and the bit bucket alone `_` (all four) | defined: the bit bucket writes nothing | the probe, which reads both predicate registers after each case; random programs for `p`, `p\|q`, `p\|_`, `_\|q` |
+| the destinations `p` and the bit bucket alone `_` (`.f16`, `.bf16`), `p\|q`, `p\|_`, `_\|q` (`.f16x2`, `.bf16x2`) | defined: the bit bucket writes nothing | the probe, which reads both predicate registers after each case; random programs for `p`, `p\|q`, `p\|_`, `_\|q`. The bit bucket alone of `.f16` and `.bf16` is the probe's only (thirty cases): the random programs give the scalar forms a predicate register, and the vectors leave it out, as nothing is written |
 | a guard | defined (the core skips an instruction whose guard does not hold) | the probe: a guard that holds and one that does not, also negated, for each type |
 | the sources: registers of `.f16` or `.b16` for `.f16`, of `.b16` for `.bf16`, of `.b32` for the packed types, components of vector registers of those types, one register as both sources | defined | the probe: each register type, components of `.v2` and `.v4` registers, one register as both sources; random programs (`.b16`, `.b32`, components of the `.v4 .b32` register) |
 | a constant third source that is not zero and whose low 32 bits are zero (`0x100000000`) | **refused** (`unsupported`): the spec reads it as true (4.5.3), the device as false, as for `setp` (`docs/deviations.md`, D4) | the probe records what the device gives for five such constants with each operator, for `.f16` and `.f16x2` |
 | the same register as both destinations (`p\|p`, the packed types) | **refused** (`unsupported`) as a form: the section does not say which of the two results the register holds. `ptxas` takes it; the device gives the register the first result, `BoolOp(t[0], c)`, as for `setp` | the probe records it, twelve cases |
-| a guard with the bit bucket as first destination | **refused** (`unsupported`): `ptxas` crashes on it, as for `setp` (`docs/deviations.md`, A11) | `ptxas` (`scripts/probes/instructions.sh`) |
+| a guard with the bit bucket as first destination | **refused** (`unsupported`): `ptxas` crashes on it, as for `setp` (`docs/deviations.md`, A11) | `scripts/probes/instructions.sh` (`setph-guarded-bucket`, `setph-guarded-bucket-first`) shows that `ptxas` does not assemble it (any nonzero exit); the crash was seen by hand on 2026-12-11: `ptxas -arch=sm_120 -o /dev/null` of a kernel with `@%p2 setp.eq.f16 _, %fh, %fh;`, and one with `@%p2 setp.eq.f16x2 _\|%p, %br, %br;`, each ended with "Segmentation fault" and exit status 139 |
 | a comparison `lo`, `ls`, `hi`, `hs`; `.ftz` with `.bf16` or `.bf16x2`, or twice; a rounding modifier; two Boolean operators, an operator without `c` or `c` without one; a second type; the pair for `.f16` or `.bf16`; the bit bucket for both; a register of another type or size, a special register, a constant, a variable with an offset as a source; a third source that is not a predicate | invalid | `ptxas` rejects each (`scripts/probes/instructions.sh`) |
 | a constant as `c` with `.bf16` or `.bf16x2` | invalid: `ptxas` is narrower than the text here ("Arguments mismatch"; it takes a predicate register and its complement), and the model follows it | `ptxas` |
-| one destination, or the bit bucket alone, for `.f16x2` or `.bf16x2` | invalid (`STRICTER`): the syntax gives `p\|q` for the packed types. `ptxas` takes it, and the device writes `p` with the first result (the probe, twelve cases with `wider`) | `ptxas`, the probe |
+| one destination, or the bit bucket alone, for `.f16x2` or `.bf16x2` | invalid (`STRICTER`): the syntax gives `p\|q` for the packed types. `ptxas` takes it, and the device writes `p` with the first result and nothing for `_` (the probe, eight cases of one destination marked `wider`, and twenty-six of the bit bucket alone, four of them marked `wider`: all run a form the model refuses, compared with that reading and not recorded as vectors) | `ptxas`, the probe |
 | `p\|_` for `.f16` or `.bf16` | invalid (`STRICTER`): the syntax gives `p` alone for the scalar types. `ptxas` takes it (and refuses `_\|q` and `p\|q` there) | `ptxas` |
 | an `.f16x2` register, or a component of a `.v2 .f16x2` register, as a source of `.f16x2` | invalid (`STRICTER`): "For instruction type `.f16x2`, operands `a` and `b` have type `.b32`". `ptxas` takes it; the device compares its bits as a `.b32` register's (the probe, twelve cases) | `ptxas`, the probe |
 | the modifiers in another order than the syntax's (`CmpOp`, `BoolOp`, `.ftz`, the type); `.pred` as a modifier; the name of a device function or of the kernel as a source | invalid (`STRICTER`) | `ptxas` takes each (`units/9.7.8.2.marks`, `scripts/probes/instructions.sh`) |
@@ -85,14 +85,15 @@ the model: 31,570 cases, every one as the section says but the thirty of D4 and 
 `scripts/probes/setp-half-vectors.py` writes what the device gives into
 `Tests/Instructions/SetpHalfVectors.lean` for the cases in which the instruction is
 executed and whose form the model defines, and the model's `results` is checked against
-it there. The cases under a guard that does not hold are compared with the spec by the
-probe only.
+it there. The cases under a guard that does not hold, and those with the bit bucket alone
+(of `.f16` and `.bf16` a defined form that writes nothing), are compared with the spec by
+the probe only.
 
 **Random programs** are those of `lake exe instrfuzz`, whose generator `genSetpHalf` has the
 four types, the fourteen comparisons, `.ftz`, the Boolean operators with a register, its
 complement or a constant (`.f16` types), `.b16` and `.b32` registers and components of the
-`.v4 .b32` register as sources, the destinations `p`, `p|q`, `p|_`, `_|q`, and guards. A
-program does not record whether a guard held.
+`.v4 .b32` register as sources, the destinations `p`, `p|q`, `p|_`, `_|q` (not the bit
+bucket alone), and guards. A program does not record whether a guard held.
 
 **Versions and targets.** "Introduced in PTX ISA version 4.2" and "Requires `sm_53` or
 higher": the `.f16` forms name the feature of half-precision arithmetic and comparison
