@@ -7,7 +7,8 @@ and the header of the probe states the number of cases, so two units always conf
 * `check`, during a merge (before the commit): every case and every recorded row of the
   merged file is one side's, none of either side is missing, no name is there twice.
 * `markers`: where the only conflict left is the number of cases in the header, take ours.
-* `count`: set that number to what the merged tables give (cases x versions x targets).
+* `count`: set that number to what the merged tables give (cases x versions x targets),
+  also where the header of `Tests/Instructions/Gating.lean` quotes it.
 """
 import importlib.util
 import os
@@ -17,6 +18,7 @@ import sys
 import tempfile
 
 P = "scripts/probes/gating.py"
+QUOTE = "Tests/Instructions/Gating.lean"
 COUNT = (r"<<<<<<< ours\n(.*\d+ cases, .*\n)\|\|\|\|\|\|\| base\n.*\d+ cases, .*\n=======\n"
          r".*\d+ cases, .*\n>>>>>>> theirs\n")
 
@@ -82,6 +84,13 @@ def count():
     u = re.sub(r"\d+ cases, and compares", f"{n} cases, and compares", t, count=1)
     if u != t:
         open(P, "w").write(u)
+    # The header of the tests quotes the same number.
+    if os.path.exists(QUOTE):
+        q = open(QUOTE).read()
+        v = re.sub(r"(targets, )\d+( cases, all in agreement)", rf"\g<1>{n}\g<2>", q, count=1)
+        if v != q:
+            open(QUOTE, "w").write(v)
+            print("the number quoted in", QUOTE, "is set to", n)
     print("gating cases", n, "rows", len(g.EXPECTED), "cases", len(g.CASES))
     return 0
 
