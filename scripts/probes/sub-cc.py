@@ -506,8 +506,8 @@ def compare(opt, record):
         for n in sorted(set(deviates) - used):
             print(f"FAIL  {tag}{n}: listed as a deviation, and not a case")
             fail = 1
-    print(f"ok    {tag}{len(seen)} cases")
-    print(f"ok    {tag}D15: in {d15} of {len(seen)} cases addc read the flag as 1 less the borrow")
+    print(f"ok    {tag}{len(seen)} runs: {len(seen) // 2} cases, each with the flag 0 and 1 before")
+    print(f"ok    {tag}D15: in {d15} of {len(seen)} runs addc read the flag as 1 less the borrow")
     return fail
 
 

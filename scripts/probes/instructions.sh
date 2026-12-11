@@ -5105,8 +5105,8 @@ probe sub-cc-variable                      err 'sub.cc.u32 %r, %r, g;'
 probe sub-cc-b32                           err 'sub.cc.b32 %br, %br, %br;'
 # STRICTER: the syntax of 9.7.2.3 has no modifier but `.cc` and the type
 probe sub-cc-pred-modifier                 ok  'sub.cc.pred.u32 %r, %r, %r;'
-# STRICTER: the spec has a function name in call and in mov only (6.4.4), and an address
-# as an operand of the memory instructions and of mov (6.4.1)
+# STRICTER: the spec has a function name in call and in mov only (6.4.4); sub.cc takes an
+# integer value as a source, and 9.7.2.3 has no address expression (6.4.1)
 probe sub-cc-variable-offset               ok  'sub.cc.u32 %r, %r, g+4;'
 probe sub-cc-function                      ok  'sub.cc.u32 %r, %r, inc;'
 probe sub-cc-kernel                        ok  'sub.cc.u32 %r, k, %r;'
