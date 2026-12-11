@@ -3216,6 +3216,16 @@ def genIsspacep (pool : Pool) : Gen (List Stmt) := do
   return [first, op "isspacep" [sp] [.atom p.atom, .atom cv] (← genAnyGuard pool),
           ins "selp" ["u32"] [d.atom, .imm (.int a), .imm (.int (a + 1 + 2 ^ 31)), p.atom]]
 
+/-- `applypriority` (9.7.10.17), through `%buf`, the pointer the host passed: an address of
+global memory, aligned to 128 bytes in the model (`bufferAt`) and on the device (`cuMemAlloc`
+aligns to 256). With `.global` or without a state space, at the offset 0 or 128; a guard one
+time in four. It writes nothing, so a program with it ends as without it. -/
+def genApplypriority (pool : Pool) : Gen Stmt := do
+  if !pool.areas.any (·.name == "%buf") then return ← genMov pool
+  let mods ← pick [["global", "L2::evict_normal"], ["L2::evict_normal"]]
+  let off ← pick [0, 128]
+  return op "applypriority" mods [at_ "%buf" off, .atom (.imm (.int 128))] (← genAnyGuard pool)
+
 /-- **The generators of an instruction that is not a branch**, each with its name and its
 weight: how often it is chosen among the others. To add an instruction to the fuzzer,
 write its generator and add one line here, at the end; nothing else of the choice
@@ -3302,7 +3312,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("addc", 2, genAddc),
     ("setpHalf", 2, one genSetpHalf),
     ("subMixed", 1, genSubMixed),
-    ("setHalf", 2, one genSetHalf) ]
+    ("setHalf", 2, one genSetHalf),
+    ("applypriority", 2, one genApplypriority) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
