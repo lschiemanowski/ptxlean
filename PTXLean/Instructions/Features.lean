@@ -181,6 +181,10 @@ def named : List (Feature × Availability) :=
    (AddMixed.feature .f16, Mixed.scalarSince),
    (AddMixed.feature .bf16, Mixed.scalarSince),
    (AddMixed.packedFeature, Mixed.packedSince),
+   -- mixed-precision `sub` (9.7.5.2), in the same words
+   (SubMixed.feature .f16, Mixed.scalarSince),
+   (SubMixed.feature .bf16, Mixed.scalarSince),
+   (SubMixed.packedFeature, Mixed.packedSince),
    -- memory
    (weakFeature, [since 6 0 (.atLeast 70)]),
    (genericFeature, [since 2 0 (.atLeast 20)]),

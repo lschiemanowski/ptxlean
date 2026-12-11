@@ -923,15 +923,19 @@ probe subh-packed-and-integer            err 'sub.f16x2.u32 %br, %br, %br;'
 probe subh-integer-first                 err 'sub.s16.f16 %fh, %fh, %fh;'
 # `.f32` with a packed type is not the shape of mixed-precision `sub` (9.7.5.2)
 probe subh-single-and-packed             err 'sub.f32.f16x2 %br, %br, %br;'
-# the packed forms of mixed-precision `sub` (9.7.5.2, PTX 9.4): not half-precision `sub`'s,
-# not defined yet (review round 1, finding 1). This ptxas (PTX 9.2) does not know them and
-# rejects them, which says nothing of whether they are PTX
+# the packed forms of mixed-precision `sub` (9.7.5.2, PTX 9.4): not half-precision `sub`'s
+# (review round 1, finding 1), but mixed-precision `sub`'s. This ptxas (PTX 9.2) does not
+# know them and rejects them, which says nothing of whether they are PTX
+# NEWER
 probe subh-mixed-packed-f16x2            err 'sub.rn.f32x2.f16x2.f32x2 %bd, %br, %bd;'
+# NEWER
 probe subh-mixed-packed-bf16x2           err 'sub.f32x2.bf16x2.f32x2 %bd, %br, %bd;'
+# PART: refused by mixed-precision `sub`, whose section does not say what `.ftz` does here
 probe subh-mixed-packed-down-f16x2       err 'sub.rz.ftz.f16x2.f32x2.f32x2 %br, %bd, %bd;'
+# NEWER
 probe subh-mixed-packed-down-bf16x2      err 'sub.rz.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
-# PART: `.f32` with `.f16` is the shape of mixed-precision `sub` (9.7.5.2), which no file
-# defines yet; ptxas rejects an `.f16` register as its destination
+# `.f32` with `.f16` is mixed-precision `sub` (9.7.5.2); ptxas rejects an `.f16` register as
+# its destination
 probe subh-mixed-shape-operands          err 'sub.f32.f16 %fh, %fh, %fh;'
 probe subh-satfinite                     err 'sub.rn.satfinite.f16 %fh, %fh, %fh;'
 # STRICTER: the syntax of the spec has `.sat` once
@@ -1152,6 +1156,119 @@ probet subh-f16-register-only            ok  sm_52 'mov.b16 %bh, %fh;'
 # TARGET: `sub.bf16` and `sub.bf16x2` are from PTX 7.8 and need sm_90
 TARGET=sm_80 probe subh-bf16-target      err 'sub.bf16 %bh, %bh, %bh;'
 TARGET=sm_86 probe subh-bf16x2-target    err 'sub.bf16x2 %br, %br, %br;'
+
+## sub, mixed precision (9.7.5.2); examples in Tests/Instructions/SubMixed.lean; one more under
+## sub, integer, and five under sub, half precision
+# the example of the spec: `.sat` after the types, an `.f16` register as `a`
+probe subm-example                     ok  'sub.rz.f32.f16.sat %f, %fh, %f;'
+probe subm-rz                          ok  'sub.rz.f32.f16 %f, %fh, %f;'
+probe subm-rm                          ok  'sub.rm.f32.f16 %f, %fh, %f;'
+probe subm-rp                          ok  'sub.rp.f32.f16 %f, %fh, %f;'
+probe subm-sat                         ok  'sub.rn.sat.f32.f16 %f, %fh, %f;'
+# without a rounding modifier
+probe subm-unrounded-sat               ok  'sub.sat.f32.f16 %f, %fh, %f;'
+probe subm-bf16                        ok  'sub.rn.f32.bf16 %f, %bh, %f;'
+# `.sat` after the types, as in the example of the spec
+probe subm-bf16-sat-last               ok  'sub.rz.f32.bf16.sat %f, %bh, %f;'
+probe subm-bf16-unrounded              ok  'sub.f32.bf16 %f, %bh, %f;'
+probe subm-bf16-f16-register           err 'sub.rn.f32.bf16 %f, %fh, %f;'
+probe subm-f16-bits-register           ok  'sub.rn.f32.f16 %f, %bh, %f;'
+probe subm-ftz                         err 'sub.rn.ftz.f32.f16 %f, %fh, %f;'
+probe subm-cc                          err 'sub.rn.cc.f32.f16 %f, %fh, %f;'
+probe subm-types-swapped               err 'sub.rn.f16.f32 %f, %fh, %f;'
+probe subm-operands-swapped            err 'sub.rn.f32.f16 %f, %f, %fh;'
+probe subm-two-halves                  err 'sub.rn.f32.f16 %f, %fh, %fh;'
+probe subm-two-singles                 err 'sub.rn.f32.f16 %f, %f, %f;'
+probe subm-u16-register                err 'sub.rn.f32.f16 %f, %h, %f;'
+probe subm-u32-register                err 'sub.rn.f32.f16 %f, %fh, %r;'
+probe subm-u32-destination             err 'sub.rn.f32.f16 %r, %fh, %f;'
+probe subm-double-register             err 'sub.rn.f32.f16 %f, %fh, %fd;'
+probe subm-bits-registers              ok  'sub.rn.f32.f16 %br, %fh, %br;'
+probe subm-constant                    ok  'sub.rn.f32.f16 %f, %fh, 1.0;'
+probe subm-hex-constant                ok  'sub.rn.f32.f16 %f, %fh, 0f3f800000;'
+probe subm-double-constant             ok  'sub.rn.f32.f16 %f, %fh, 0d3ff0000000000000;'
+probe subm-integer-constant            err 'sub.rn.f32.f16 %f, %fh, 1;'
+# the 16-bit operand is not a constant
+probe subm-half-constant               err 'sub.rn.f32.f16 %f, 1.0, %f;'
+probe subm-half-hex-constant           err 'sub.rn.f32.f16 %f, 0f3f800000, %f;'
+probe subm-component-source            ok  'sub.rn.f32.f16 %f, %vh.x, %vb.y;'
+probe subm-bf16-component-source       ok  'sub.rn.f32.bf16 %f, %vh.x, %f;'
+probe subm-component-destination       ok  'sub.rn.f32.f16 %vb.x, %fh, %f;'
+probe subm-unrounded-component-destination ok 'sub.f32.bf16 %vf.z, %bh, %f;'
+# DEVICE: a guarded write to a component (D1)
+probe subm-guarded-component           ok  '@%p sub.rn.f32.f16 %vb.x, %fh, %f;'
+# DEVICE: `.sat` with a component as destination does not clamp (D2)
+probe subm-sat-component               ok  'sub.rn.sat.f32.f16 %vb.y, %fh, %f;'
+probeh subm-half-component-source      ok  'sub.rn.f32.f16 %f, %vfh.y, %vf.w;'
+probe subm-packed-half-register        err 'sub.rn.f32.f16 %f, %hx, %f;'
+probe subm-negative-constant           ok  'sub.rn.f32.f16 %f, %fh, -1.5;'
+probe subm-component-wide              err 'sub.rn.f32.f16 %f, %vb.x, %f;'
+probe subm-vector                      err 'sub.rn.f32.f16 %f, %vh, %f;'
+probe subm-bucket                      err 'sub.rn.f32.f16 _, %fh, %f;'
+probe subm-special-register            err 'sub.rn.f32.f16 %f, %fh, %laneid;'
+probe subm-guard                       ok  '@%p sub.rn.f32.f16 %f, %fh, %f;'
+probe subm-f64                         err 'sub.rn.f64.f16 %fd, %fh, %fd;'
+probe subm-f64-f32                     err 'sub.rn.f64.f32 %fd, %f, %fd;'
+probe subm-integer-type                err 'sub.rn.u32.f16 %r, %fh, %r;'
+probe subm-rounding-twice              err 'sub.rn.rn.f32.f16 %f, %fh, %f;'
+# STRICTER: the syntax of the spec has `.sat` once
+probe subm-sat-twice                   ok  'sub.rn.sat.sat.f32.f16 %f, %fh, %f;'
+# STRICTER: the order of the syntax, `{.rnd}{.sat}` and then the types (or `.sat` last, as in
+# the example of the spec)
+probe subm-modifier-order              ok  'sub.f32.sat.f16.rn %f, %fh, %f;'
+# STRICTER
+probe subm-rounding-after-types        ok  'sub.f32.f16.rn %f, %fh, %f;'
+# STRICTER
+probe subm-sat-before-rounding         ok  'sub.sat.rn.f32.f16 %f, %fh, %f;'
+# STRICTER
+probe subm-sat-between-types           ok  'sub.rn.f32.sat.f16 %f, %fh, %f;'
+# STRICTER
+probe subm-sat-last-rounding-last      ok  'sub.sat.f32.f16.rz %f, %fh, %f;'
+probe subm-sat-last-unrounded          ok  'sub.f32.f16.sat %f, %fh, %f;'
+# STRICTER: `.sat` twice, also after the types
+probe subm-sat-last-twice              ok  'sub.rz.f32.bf16.sat.sat %f, %bh, %f;'
+# STRICTER: `.pred` as a modifier
+probe subm-pred-modifier               ok  'sub.rn.pred.f32.f16 %f, %fh, %f;'
+# STRICTER: a function as a source
+probe subm-function                    ok  'sub.rn.f32.f16 %f, %fh, inc;'
+# STRICTER
+probe subm-kernel                      ok  'sub.rn.f32.f16 %f, %fh, k;'
+probe subm-two-operands                err 'sub.rn.f32.f16 %f, %fh;'
+probe subm-three-types                 err 'sub.rn.f32.f16.f32 %f, %fh, %f;'
+probe subm-packed-narrow               err 'sub.rn.f32.f16x2 %f, %br, %f;'
+probe subm-packed-wide                 err 'sub.rn.f32x2.f16x2 %bd, %br, %bd;'
+# NEWER: in the spec from PTX 9.4 (9.7.5.2); the ptxas of CUDA 13.2 does not know it
+probe subm-packed-up                   err 'sub.rn.f32x2.f16x2.f32x2 %bd, %br, %bd;'
+# NEWER
+probe subm-packed-up-bf16              err 'sub.f32x2.bf16x2.f32x2 %bd, %br, %bd;'
+# NEWER
+probe subm-packed-up-rp                err 'sub.rp.f32x2.bf16x2.f32x2 %bd, %br, %bd;'
+# NEWER
+probe subm-packed-up-component         err 'sub.rm.f32x2.f16x2.f32x2 %vd.y, %vb.x, %vd.x;'
+# NEWER: a guarded write to a component (D1)
+probe subm-packed-up-guarded-component err '@%p sub.rm.f32x2.f16x2.f32x2 %vd.y, %br, %bd;'
+probe subm-packed-up-guard             err '@%p sub.rn.f32x2.f16x2.f32x2 %bd, %br, %bd;'
+# PART: the section does not say what `.ftz` does here
+probe subm-packed-down                 err 'sub.rz.ftz.f16x2.f32x2.f32x2 %br, %bd, %bd;'
+# NEWER
+probe subm-packed-down-bf16            err 'sub.rz.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe subm-packed-down-rn              err 'sub.rn.ftz.f16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe subm-packed-down-no-ftz          err 'sub.rz.f16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe subm-packed-down-bf16-ftz        err 'sub.rz.ftz.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe subm-packed-down-bf16-rn         err 'sub.rn.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe subm-packed-down-bf16-unrounded  err 'sub.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe subm-packed-down-registers       err 'sub.rz.bf16x2.f32x2.f32x2 %bd, %bd, %bd;'
+probe subm-packed-up-sat               err 'sub.rn.sat.f32x2.f16x2.f32x2 %bd, %br, %bd;'
+probe subm-packed-up-ftz               err 'sub.rn.ftz.f32x2.f16x2.f32x2 %bd, %br, %bd;'
+probe subm-packed-up-registers         err 'sub.rn.f32x2.f16x2.f32x2 %bd, %bd, %bd;'
+probe subm-packed-up-constant          err 'sub.rn.f32x2.f16x2.f32x2 %bd, %br, 0d3ff0000000000000;'
+probe subm-packed-up-order             err 'sub.f32x2.f16x2.f32x2.rn %bd, %br, %bd;'
+probe subm-packed-four-types           err 'sub.rn.f32x2.f16x2.f32x2.f32x2 %bd, %br, %bd;'
+TARGET=sm_100 probe subm-target        ok  'sub.rn.f32.f16 %f, %fh, %f;'
+# TARGET: `sm_100` or higher
+TARGET=sm_90 probe subm-target-lower   err 'sub.rn.f32.f16 %f, %fh, %f;'
+# TARGET
+TARGET=sm_90 probe subm-target-lower-bf16 err 'sub.rn.f32.bf16 %f, %bh, %f;'
 
 ## add: the packed integer types (9.7.1.1); more under add above (add.cc is under add.cc and addc)
 probe addp-s16x2                         ok  'add.s16x2 %br, %br, %br;'
@@ -4979,7 +5096,7 @@ TARGET=sm_120f probe subp-guard-first-component ok '@%p sub.s8x4 %vb.x, %br, %br
 probe sub-f32                            ok  'sub.f32 %f, %f, %f;'
 # half precision (9.7.4.2, Tests/Instructions/SubHalf.lean)
 probe sub-f16                            ok  'sub.f16 %fh, %fh, %fh;'
-# mixed precision (9.7.5.2). PART: no file defines it yet
+# mixed precision (9.7.5.2, Tests/Instructions/SubMixed.lean)
 probe sub-mixed-precision                ok  'sub.rn.f32.f16 %f, %fh, %f;'
 # not PTX: a floating-point type of 9.7.3.4 with an integer type (Instructions/SubFloat.lean)
 probe sub-float-and-integer              err 'sub.f32.s32 %s, %s, %s;'
