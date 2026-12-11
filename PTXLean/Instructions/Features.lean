@@ -268,7 +268,10 @@ def named : List (Feature × Availability) :=
       since 6 4 (.between 12 70)]),
    (Vote.ballotFeature, [since 1 2 (.atLeast 20)]),
    (Mma.feature, [since 7 0 (.atLeast 80)]),
-   (MmaFloat.feature, [since 7 0 (.atLeast 80)])]
+   (MmaFloat.feature, [since 7 0 (.atLeast 80)]),
+   -- miscellaneous: `pmevent` (9.7.21.3)
+   (Pmevent.feature, [since 1 4]),
+   (Pmevent.maskFeature, [since 3 0 (.atLeast 20)])]
 
 /-- When a special register is there (chapter 10, the notes of each). -/
 def sregAvailability : SpecialReg → Availability

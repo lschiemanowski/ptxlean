@@ -57,6 +57,7 @@ public import PTXLean.Instructions.Mbarrier
 public import PTXLean.Instructions.Fence
 public import PTXLean.Instructions.Trap
 public import PTXLean.Instructions.Nanosleep
+public import PTXLean.Instructions.Pmevent
 public import PTXLean.Instructions.Discard
 public import PTXLean.Instructions.Stack
 public import PTXLean.Instructions.Vadd
@@ -111,7 +112,7 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), `clmad` (9.7.1.5, from the spec only), `mul24` (9.7.1.6), `mad24` (9.7.1.7), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `fns` (9.7.1.18), `bfind` (9.7.1.17), `brev` (9.7.1.19), `bfe` (9.7.1.20), `bfi` (9.7.1.21), `bmsk` (9.7.1.23), `dp4a` (9.7.1.24), `dp2a` (9.7.1.25), `testp` (9.7.3.1), `copysign` (9.7.3.2), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `mad` (9.7.3.7), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), half-precision `neg` (9.7.4.5), floating-point `min` (9.7.3.11), floating-point `max` (9.7.3.12), half-precision `min` (9.7.4.7), half-precision `max` (9.7.4.8), `rcp.approx.ftz.f64` (9.7.3.14, `RcpApproxFtzF64.lean`), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `rsqrt.approx.ftz.f64` (9.7.3.17, `RsqrtApproxFtzF64.lean`), `sin` (9.7.3.18), `cos` (9.7.3.19), `lg2` (9.7.3.20), `ex2` (9.7.3.21), `tanh` (9.7.3.22), half-precision `abs` (9.7.4.6), half-precision `tanh` (9.7.4.9), half-precision `ex2` (9.7.4.10), `set` (9.7.7.1, `SetCompare.lean`; its packed types from the spec only), half-precision `set` (9.7.8.1), half-precision `setp` (9.7.8.2), `selp` (9.7.7.3), `slct` (9.7.7.4), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8), `shr` (9.7.9.9), `prmt` (9.7.10.7), `isspacep` (9.7.10.22), `cvta` (9.7.10.23), `cvt.pack` (9.7.10.25), `vadd`, `vsub`, `vabsdiff`, `vmin`, `vmax` (9.7.20.1.1, `Vadd.lean`, without the operand selectors, which are outside this version) and `nanosleep` (9.7.21.2) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), `clmad` (9.7.1.5, from the spec only), `mul24` (9.7.1.6), `mad24` (9.7.1.7), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `fns` (9.7.1.18), `bfind` (9.7.1.17), `brev` (9.7.1.19), `bfe` (9.7.1.20), `bfi` (9.7.1.21), `bmsk` (9.7.1.23), `dp4a` (9.7.1.24), `dp2a` (9.7.1.25), `testp` (9.7.3.1), `copysign` (9.7.3.2), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `mad` (9.7.3.7), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), half-precision `neg` (9.7.4.5), floating-point `min` (9.7.3.11), floating-point `max` (9.7.3.12), half-precision `min` (9.7.4.7), half-precision `max` (9.7.4.8), `rcp.approx.ftz.f64` (9.7.3.14, `RcpApproxFtzF64.lean`), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `rsqrt.approx.ftz.f64` (9.7.3.17, `RsqrtApproxFtzF64.lean`), `sin` (9.7.3.18), `cos` (9.7.3.19), `lg2` (9.7.3.20), `ex2` (9.7.3.21), `tanh` (9.7.3.22), half-precision `abs` (9.7.4.6), half-precision `tanh` (9.7.4.9), half-precision `ex2` (9.7.4.10), `set` (9.7.7.1, `SetCompare.lean`; its packed types from the spec only), half-precision `set` (9.7.8.1), half-precision `setp` (9.7.8.2), `selp` (9.7.7.3), `slct` (9.7.7.4), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8), `shr` (9.7.9.9), `prmt` (9.7.10.7), `isspacep` (9.7.10.22), `cvta` (9.7.10.23), `cvt.pack` (9.7.10.25), `vadd`, `vsub`, `vabsdiff`, `vmin`, `vmax` (9.7.20.1.1, `Vadd.lean`, without the operand selectors, which are outside this version), `nanosleep` (9.7.21.2) and `pmevent` (9.7.21.3) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `rcp`, `shfl.sync`, `mma.sync` with integer
@@ -219,6 +220,7 @@ inductive Form where
   | fence (f : Fence.Form)
   | trap (f : Trap.Form)
   | nanosleep (f : Nanosleep.Form)
+  | pmevent (f : Pmevent.Form)
   | discard (f : Discard.Form)
   | stack (f : Stack.Form)
   /-- `vadd`, `vsub`, `vabsdiff`, `vmin`, `vmax` (9.7.20.1.1). -/
@@ -350,6 +352,7 @@ def Form.typed : Form → Bool
   | .fence f => f.typed
   | .trap f => f.typed
   | .nanosleep f => f.typed
+  | .pmevent f => f.typed
   | .discard f => f.typed
   | .stack f => f.typed
   | .vadd f => f.typed
@@ -648,11 +651,13 @@ def entries : List Entry :=
     .of (fun i => i.opcode == "mma" && MmaFloat.claims i) MmaFloat.decode .mmaFloat
       (fun h => MmaFloat.typed_of_decode h),
     .of (·.opcode == "mma") Mma.decode .mma (fun h => Mma.typed_of_decode h),
-    -- 9.7.19, 9.7.20 and 9.7.21: the stack, the video instructions, `nanosleep`, and `trap` with `exit`.
+    -- 9.7.19, 9.7.20 and 9.7.21: the stack, the video instructions, `nanosleep`, `pmevent`,
+    -- and `trap` with `exit`.
     .ofCfg Stack.claims Stack.decode .stack (fun h => Stack.typed_of_decode h),
     .of Vadd.claims Vadd.decode .vadd (fun h => Vadd.typed_of_decode h),
     .of (·.opcode == "nanosleep") Nanosleep.decode .nanosleep
       (fun h => Nanosleep.typed_of_decode h),
+    .of (·.opcode == "pmevent") Pmevent.decode .pmevent (fun h => Pmevent.typed_of_decode h),
     .of Trap.claims Trap.decode .trap (fun _ => rfl) ]
 
 /-- The decoder: the first line of the table that claims the instruction decodes it.
@@ -735,6 +740,7 @@ def features : Form → List Feature
   | .fence f => Fence.features f
   | .trap f => Trap.features f
   | .nanosleep f => Nanosleep.features f
+  | .pmevent f => Pmevent.features f
   | .discard f => Discard.features f
   | .stack f => Stack.features f
   | .vadd f => Vadd.features f
@@ -857,6 +863,7 @@ def exec : Form → Prog Eff Control
   | .fence f => Fence.exec f
   | .trap f => Trap.exec f
   | .nanosleep f => Nanosleep.exec f
+  | .pmevent f => Pmevent.exec f
   | .discard f => Discard.exec f
   | .stack f => Stack.exec f
   | .vadd f => Vadd.exec f

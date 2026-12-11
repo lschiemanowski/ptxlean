@@ -3267,6 +3267,18 @@ def genNanosleep (pool : Pool) : Gen Stmt := do
           else (fun k => .imm (.int k)) <$> pick [0, 1, 42, 1000, 1000000, 1000001, 0xffffffff]
   return ins "nanosleep" ["u32"] [t] (← genAnyGuard pool)
 
+/-- `pmevent` (9.7.21.3): the event, a constant from 0 to 15, half the time an edge of the
+range (0 or 15); or `.mask` with a constant of 16 bits, half the time one of `0` (no event),
+`1`, `0x8000` and `0xffff`. A guard one time in four. It writes nothing, so a program with it
+ends as without it. -/
+def genPmevent (pool : Pool) : Gen Stmt := do
+  if ← chance 1 2 then
+    let k ← if ← chance 1 2 then pick [0, 15] else rand 16
+    return ins "pmevent" [] [.imm (.int k)] (← genAnyGuard pool)
+  else
+    let m ← if ← chance 1 2 then pick [0, 1, 0x8000, 0xffff] else rand 0x10000
+    return ins "pmevent" ["mask"] [.imm (.int m)] (← genAnyGuard pool)
+
 /-- **The generators of an instruction that is not a branch**, each with its name and its
 weight: how often it is chosen among the others. To add an instruction to the fuzzer,
 write its generator and add one line here, at the end; nothing else of the choice
@@ -3355,7 +3367,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("setpHalf", 2, one genSetpHalf),
     ("subMixed", 1, genSubMixed),
     ("setHalf", 2, one genSetHalf),
-    ("nanosleep", 2, one genNanosleep) ]
+    ("nanosleep", 2, one genNanosleep),
+    ("pmevent", 2, one genPmevent) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
