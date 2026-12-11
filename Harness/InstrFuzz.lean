@@ -2236,20 +2236,27 @@ def genMul (pool : Pool) : Gen (List Stmt) := do
           ins "setp" ["nan", typeName t] [.ident nanPred, dst.atom, dst.atom],
           ins "mov" [typeName t] [dst.atom, .imm nan] (some { pred := nanPred })]
 
-/-- A mixed-precision `add` with a rounding modifier: a 16-bit register read as `.f16` or
-as `.bf16`, a single-precision register or constant, sometimes `.sat`; after it the two
-instructions that replace a NaN in the destination, as for `genAddFloat`. -/
+/-- A mixed-precision `add` (9.7.5.1, the forms on `.f32`): a 16-bit register or a
+component read as `.f16` or as `.bf16`, a single-precision register, component or constant,
+with each rounding modifier or none, sometimes `.sat`. A register destination gets a guard
+at times, and after it the two instructions that replace a NaN in the destination, as for
+`genAddFloat`. A component as destination gets no guard and no `.sat`: those forms are not
+defined (`docs/deviations.md`, D1 and D2); its NaN is not replaced, and the harness answers
+the oracle with the device's NaN, `0x7fffffff`. -/
 def genAddMixed (pool : Pool) : Gen (List Stmt) := do
   let n ← pick [f16, bf16]
   let halves := pool.places.filter fun p => n.accepts p.type
-  let fits := pool.places.filter fun p => f32.accepts p.type && !isComponent p
+  let fits := pool.places.filter fun p => f32.accepts p.type
   if halves.isEmpty || fits.isEmpty then return [← genMov pool]
   let dst ← pick fits
+  let comp := isComponent dst
   let c : Atom ← if ← chance 3 4 then (·.atom) <$> pick fits else .imm <$> genImm f32
-  let rnd ← pick ["rn", "rz", "rm", "rp"]
-  let sat ← chance 1 4
-  let mods := [rnd] ++ (if sat then ["sat"] else []) ++ ["f32", typeName n]
-  return [ins "add" mods [dst.atom, (← pick halves).atom, c] (← genGuard pool dst),
+  let rnd ← pick [[], ["rn"], ["rz"], ["rm"], ["rp"]]
+  let sat ← if comp then pure false else chance 1 4
+  let mods := rnd ++ (if sat then ["sat"] else []) ++ ["f32", typeName n]
+  let instr := ins "add" mods [dst.atom, (← pick halves).atom, c] (← genGuard pool dst)
+  if comp then return [instr]
+  return [instr,
           ins "setp" ["nan", "f32"] [.ident nanPred, dst.atom, dst.atom],
           ins "mov" ["f32"] [dst.atom, .imm (.f32Bits 0x7fc00000)] (some { pred := nanPred })]
 
@@ -3875,7 +3882,9 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
             step { s with machine := { s.machine with launch } } (picked r.choices k ++ [v])
               { r with log := rest }
         | [] => .error "the device logged fewer results than the model asks for"
-    | .addMixed _ => step s [0x7fc00000] r
+    -- The device's single-precision NaN; a NaN in a register destination is replaced at
+    -- once (`genAddMixed`). The forms on packed types are not generated.
+    | .addMixed _ => step s [0x7fffffff] r
     -- A NaN result of `min` and `max` is the oracle's, with `.NaN` and without: the device's
     -- single-precision NaN, and a double-precision one is replaced at once (`genMinMaxFloat`).
     | .minFloat f => step s [if f.t == f64 then 0x7ff8000000000000 else 0x7fffffff] r

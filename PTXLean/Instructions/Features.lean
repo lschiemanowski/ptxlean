@@ -177,8 +177,10 @@ def named : List (Feature × Availability) :=
    (Ex2Half.f16Feature, [since 7 0 (.atLeast 75)]),
    (Ex2Half.bf16Feature, [since 7 8 (.atLeast 90)]),
    (Ex2Half.bf16x2Feature, [since 7 8 (.atLeast 90)]),
-   (AddMixed.feature .f16, [since 8 6 (.atLeast 100)]),
-   (AddMixed.feature .bf16, [since 8 6 (.atLeast 100)]),
+   -- mixed-precision `add` (9.7.5.1): `Mixed.scalarSince`, `Mixed.packedSince`
+   (AddMixed.feature .f16, Mixed.scalarSince),
+   (AddMixed.feature .bf16, Mixed.scalarSince),
+   (AddMixed.packedFeature, Mixed.packedSince),
    -- memory
    (weakFeature, [since 6 0 (.atLeast 70)]),
    (genericFeature, [since 2 0 (.atLeast 20)]),
