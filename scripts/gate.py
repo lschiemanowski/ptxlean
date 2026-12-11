@@ -88,7 +88,7 @@ import argparse, fnmatch, glob, os, re, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TREE = os.getcwd()
-CAP = ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=24G", "-p", "MemorySwapMax=0"]
+CAP = ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=48G", "-p", "MemorySwapMax=0"]
 if not shutil.which("systemd-run"):
     CAP = []
 

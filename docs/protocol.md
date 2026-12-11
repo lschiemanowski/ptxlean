@@ -1,6 +1,6 @@
 # The protocol of a unit
 
-**Version 12** (2026-12-10).
+**Version 13** (2026-12-11).
 
 How one unit of work on the instruction set is done, from the row of the work list
 (`docs/instructions.md`) to the merge. Every unit follows it, and its pull request names
@@ -295,7 +295,7 @@ The merger gives this to the session that implements, with the section filled in
 
 ```
 You implement one unit of PTXLean: section {SECTION} of the PTX ISA spec, in this
-worktree, on the branch it has. Follow docs/protocol.md, version 12. Run
+worktree, on the branch it has. Follow docs/protocol.md, version 13. Run
 scripts/worktree.sh first.
 
 Read first: docs/protocol.md; the row of the section in docs/instructions.md;
@@ -312,7 +312,7 @@ Rules that are not negotiable:
 - Do not change anything under PTXLean/Core, core.lock, the gate, CI or the protocol. If
   the instruction cannot be defined on the core as it is, refuse those forms by name and
   say so in the pull request.
-- Every build is capped: systemd-run --user --scope -q -p MemoryMax=24G -p
+- Every build is capped: systemd-run --user --scope -q -p MemoryMax=48G -p
   MemorySwapMax=0 lake build. Evaluate new examples with scripts/check-examples.sh
   before building them: a false `decide +kernel` can take all the memory there is.
 - No well-founded recursion in a definition that a test checks with `decide +kernel`.
@@ -357,3 +357,4 @@ are unsure of.
 | 10 | 2026-12-08 | With ten reviewed units waiting, each merge pass took about 25 minutes and the queue four hours, while six units were implemented in under an hour. Units that wait are merged as a stack: every gate of every unit still runs, and the full check runs once for the stack and not once for each (`gate.py --stack`). Agreed by the user on 2026-12-08. |
 | 11 | 2026-12-09 | After the unit of half-precision `sub` (9.7.4.2), whose decoder decides every `sub` that names a half type, so that the `COARSE` mark of integer `sub` for such forms covered nothing and the sweep of that merged unit failed. A unit may remove a line from the marks of another unit that it makes stale (and only remove); the gate lists the file. Two limits of the sweep were lifted the same day, each after a unit that could not pass for a reason that was the sweep's: lists with the sources of one type and each choice of the last operand (`set` with a Boolean operator), and a list of registers as an operand of a form with a vector size (`ld`) |
 | 12 | 2026-12-10 | The stack was put together by its units, each merging the one before it and building: about 25 minutes for a link, one after the other, so that thirteen reviewed units waited behind a stack of eight. The merger now merges the units of a stack into one integration branch and builds once; a unit merges no other unit. For stack 9 that was ten minutes of merges and one build of half an hour for eight units, where the chain would have taken about three hours. The conflicts are all in the shared lists and are resolved by keeping both sides, with a script that prints what it did and an audit of every merge commit against what its unit added (`scripts/stack/`). The stack pass is as it was. Agreed by the user on 2026-12-10, as a trial that is written in here after it worked. |
+| 13 | 2026-12-11 | The cap on a build is 48 GB, in the gate and in the brief; it was 24 GB. With 71 units in the set, a change to `Instructions/Set.lean` rebuilds every test module at once, and that build no longer fits in 24 GB: on 2026-12-10 the builds of several units and the first build of a stack were killed for memory with no false example among them, and went through on a second run or under 48 GB, each second run costing about 25 minutes. The cap is there to stop a false `decide +kernel` before it takes the machine, which 48 GB of 251 still does, also with five units building at once. An exit code of 137 or 143 still means: look for a false example first. |
