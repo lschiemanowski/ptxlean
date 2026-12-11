@@ -11,7 +11,7 @@ The check of a module with the feature table of the instruction library
 (`Instructions.checkModule`, `PTXLean/Instructions/Features.lean`), on kernels of one
 instruction, under twelve PTX versions and six targets. It is a part of the grid on which
 the check was compared with `ptxas` (`scripts/probes/gating.py`, under the same names:
-eighteen versions and nine targets, 22032 cases, all in agreement but the four noted
+eighteen versions and nine targets, 22680 cases, all in agreement but the four noted
 there; `gating.py --model` repeats the comparison on all of them).
 
 Each example gives, for the versions 6.3, 6.4, 7.0, 7.5, 7.6, 7.8, 8.0, 8.1, 8.3, 8.6, 8.8
