@@ -282,6 +282,13 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     false guard `v.y`, and `v.z` and `v.w` of a `.v4 .f32` register, get the value of `v.x`,
     which keeps its own; with the guard true the difference is written to the component
     (clamped, with `.sat`), with the others kept.
+  - mixed-precision `fma` (2026-12-11, with `ptxas -O0` and with the optimizer on):
+    `@q fma.t v.y, a, b, c` with `q` false leaves the value of `v.x` in `v.y`, and in `v.z`
+    and `v.w` of a `.v4 .f32` register, for `fma.rn.f32.f16`, `fma.rz.sat.f32.f16`,
+    `fma.rp.f32.f16`, `fma.rm.f32.bf16`, `fma.rp.sat.f32.bf16` and `fma.rn.f32.bf16`. With
+    the guard true the result is written to the component, with the others kept, and with
+    the guard false `v.x` keeps its value. A scalar destination keeps its value where the
+    guard is false, also where it is `c`.
   - half-precision `sub` (2026-12-09, with `ptxas -O0` and with the optimizer on):
     `@q sub.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, and in `v.z` and
     `v.w` of a `.v4` register, for each of the twenty forms of 9.7.4.2: the eight of `.f16`
@@ -682,6 +689,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   mixed-precision `add`: `scripts/probes/add-mixed.py`, the cases `to .y of a .v2 under a
   false guard`, `to .z of a .v4 under a false guard` and `to .w of a .v4 under a false
   guard` (D1 in its `deviates`); for mixed-precision `sub`, `scripts/probes/sub-mixed.py`,
+  the cases of the same three names; for mixed-precision `fma`, `scripts/probes/fma-mixed.py`,
   the cases of the same three names. For floating-point `sub`:
   `scripts/probes/sub-float.py`, the cases of the same three names (D1 in its `deviates`). For
   floating-point `mul`: `scripts/probes/mul-float.py`, the cases of the same three names (D1
@@ -833,6 +841,19 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     `sub.rp.sat.f32.bf16` (with
     `0xff7ffffe` for 2 and the largest single, rounded toward plus infinity). Within the
     range the result is what the spec says. Under a guard that holds the result is clamped.
+  - `fma.rz.sat.f32.f16` and `fma.rp.sat.f32.bf16` (2026-12-11, with `ptxas -O0` and with
+    the optimizer on; "`fma.sat` clamps the result to [0.0, 1.0]. NaN results are flushed to
+    +0.0f", 9.7.5.3): the same as `fma.sat.f32`. With a component of a vector register as
+    destination and no guard the result is that of the same form without `.sat`:
+    `fma.rz.sat.f32.f16 x.y, a, b, c` gives 1.5 (`0x3fc00000`) for 0.75, 1 and 0.75, and
+    2.125 (`0x40080000`) for 1.5, -0.25 and 2.5, where the spec gives 1; -0.25
+    (`0xbe800000`) for -0.5, 1 and 0.25, `-0` for `-0`, 1 and `-0`, minus infinity for minus
+    infinity, 1 and 1, where it gives `+0`; and the NaN `0x7fffffff` for infinity, 1 and
+    minus infinity, for a NaN, 1 and 1, and for zero, infinity and 1, where it gives `+0`.
+    `fma.rp.sat.f32.bf16` gives infinity for 2, 1 and the largest single, where the spec
+    gives 1. The same with `x.x` of a `.v2 .f32` register and `x.z` and `x.w` of a `.v4 .f32`
+    register. Within the range the result is what the spec says. Under a guard that holds
+    the result is clamped.
   - `sub.sat.f16` and `sub.sat.f16x2` (2026-12-09, with `ptxas -O0` and with the optimizer
     on; "`sub.sat.{f16, f16x2}` clamps the result to [0.0, 1.0]. NaN results are flushed to
     +0.0f", 9.7.4.2): the same as `add.sat.f16`. With a component of a vector register as
@@ -975,7 +996,9 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   `add.sat.f32.f16` and `add.sat.f32.bf16`: `scripts/probes/add-mixed.py`, the cases
   `add.sat.f32.f16 ... to .x of a .v2` and the like, without a guard (D2 in its
   `deviates`); for `sub.sat.f32.f16` and `sub.sat.f32.bf16`, `scripts/probes/sub-mixed.py`,
-  the cases of the same names with `sub` (D2 in its `deviates`). For
+  the cases of the same names with `sub` (D2 in its `deviates`). For `fma.rz.sat.f32.f16` and `fma.rp.sat.f32.bf16`:
+  `scripts/probes/fma-mixed.py`, the cases `fma.rz.sat.f32.f16 ... to .x of a .v2` and the
+  like, without a guard (D2 in its `deviates`). For
   `sub.sat.f16` and `sub.sat.f16x2`: `scripts/probes/sub-half.py`, the cases of the same
   names with `sub` (D2 in its `deviates`). For `sub.sat.f32`: `scripts/probes/sub-float.py`, the cases `sub.sat.f32 ... to .x of a .v2`
   and the like, without a guard (D2 in its `deviates`). For `mul.sat.f32`:
@@ -991,7 +1014,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   without a guard (D2 in its `deviates`). For `cvt.sat` to a
   floating-point type: `scripts/probes/cvt-float.py`, the cases `cvt.rn.sat.f32.s32 ... to .y
   of a .v2` and the like, without a guard (D2 in its `DEVIATES`); found by that probe.
-- **Core.** Not defined: the decoders of `add` (integer, floating point, half precision and mixed precision), of `fma` (also half precision), of
+- **Core.** Not defined: the decoders of `add` (integer, floating point, half precision and mixed precision), of `fma` (also half precision and mixed precision), of
   floating-point `mad`, of
   `sub` (integer, floating point, half precision and mixed precision), of floating-point and half-precision `mul` and of `cvt` answer `unsupported`, for `.sat` with a
   component as destination whatever the types (for `cvt` but from a floating-point type to
@@ -2277,6 +2300,105 @@ with the device before the form is defined.
   for every operand: `scripts/probes/ex2-half-width.lean`). The other 177 are defined, with
   the section's bound; the device's result is then within it.
 
+### D39. `vadd`, `vsub`, `vabsdiff`, `vmin`, `vmax`: `.sat` with `.u32` above `U32_MAX`, and `.min` and `.max` as the secondary operation
+
+Two parts, each refused at run time for exactly the values for which the section gives a
+value and the device another (`Vadd.outsideOf`: what the device computes, `Vadd.deviceOf`,
+differs from the section's result, `Vadd.valueOf`). Not part of this entry: `.min` and
+`.max` without `.sat` where `tmp` is outside 33 bits, where the section gives no value
+(`Video.openWidth`; the program stops there too, with a reason of its own, and the probe
+does not compare the device with a value of the section). Seen 2026-12-11 on the RTX 5090 with CUDA 13.2, the
+module assembled by `ptxas -O0` and again by `ptxas -O3`, with the same results; registers
+loaded from memory, so that the assembler does not know their values.
+
+**(A) `.sat` with `.dtype = .u32`.**
+
+- **Spec.** "The intermediate result is optionally clamped to the range of the destination
+  type (signed or unsigned)": `CLAMP( tmp, U32_MAX, U32_MIN )` (9.7.20.1, `optSaturate`).
+- **Observed.** A `tmp` above `0xffffffff` is not clamped; its low 32 bits are written.
+  A negative `tmp` is clamped to 0, as the section says (1,339 cases of the probe with `.sat`,
+  `.u32` and a negative `tmp`, all right); with `.s32` both bounds are as the section says.
+
+  | Instruction | `a` | `b` | `c` | exact `tmp` | device | section |
+  |---|---|---|---|---|---|---|
+  | `vadd.u32.u32.u32.sat` | `0x7fffffff` | `0x80000000` | | `0xffffffff` | `0xffffffff` | `0xffffffff` |
+  | `vadd.u32.u32.u32.sat` | `0x80000000` | `0x80000000` | | `0x100000000` | `0x00000000` | `0xffffffff` |
+  | `vadd.u32.u32.u32.sat` | `0xffffffff` | `0xfffffffe` | | `0x1fffffffd` | `0xfffffffd` | `0xffffffff` |
+  | `vsub.u32.u32.s32.sat` | `0xffffffff` | -1 | | `0x100000000` | `0x00000000` | `0xffffffff` |
+  | `vabsdiff.u32.u32.s32.sat` | `0x80000000` | `-2^31` | | `0x100000000` | `0x00000000` | `0xffffffff` |
+  | `vsub.u32.u32.u32.sat` | 0 | 1 | | -1 | 0 | 0 |
+  | `vadd.u32.u32.u32.sat.add` | `0x80000000` | `0x80000000` | 1 | `0x100000000` | 1 | 0 |
+
+- **Refused** where `.sat`, `.dtype = .u32` and the exact `tmp` above `0xffffffff` give a
+  result other than the section's: with no secondary operation and with `.add` every such
+  `tmp` (its low 32 bits are never `0xffffffff`), with `.max` every one, with `.min` not
+  where `c` is picked either way. In the probe 308 cases have such a `tmp`: 268 differ, and
+  the 40 others (all with `.min`) are defined.
+
+**(B) `.min` and `.max` as the secondary operation.**
+
+- **Spec.** `optSecOp`: `MIN(tmp, c)`, `MAX(tmp, c)` of `tmp` and `c`, "The sign of the third
+  operand is based on dtype"; the pseudocode has `tmp` of 34 bits and `optSecOp` takes
+  `.s33` (9.7.20.1). This part is about a `tmp` within those 33 bits (from `-2^32` to
+  `2^32 - 1`), or clamped by `.sat`.
+- **Observed.** The device compares something else than `tmp` and `c`:
+
+  | Instruction | `a` | `b` | `c` | exact `tmp` | device | section |
+  |---|---|---|---|---|---|---|
+  | `vadd.s32.s32.s32.min` | `0x7fffffff` | 0 | 0 | `0x7fffffff` | 0 | 0 |
+  | `vadd.s32.s32.s32.min` | `0x7fffffff` | 1 | 0 | `0x80000000` | `0x80000000` | 0 |
+  | `vadd.s32.s32.s32.min` | `0x7fffffff` | 1 | `0x80000000` | `0x80000000` | `0x80000000` | `0x80000000` |
+  | `vsub.s32.s32.s32.max` | `-2^31` | 1 | 0 | `-0x80000001` | `0x7fffffff` | 0 |
+  | `vmin.u32.s32.s32.min` | 0 | 1 | 5 | 0 | 0 | 0 |
+  | `vmin.u32.s32.s32.min` | -1 | 0 | 5 | -1 | 5 | `0xffffffff` |
+  | `vmin.u32.s32.s32.min` | -1 | 0 | `0xffffffff` | -1 | `0xffffffff` | `0xffffffff` |
+  | `vadd.u32.u32.u32.min` | `0x7fffffff` | 0 | `0xffffffff` | `0x7fffffff` | `0x7fffffff` | `0x7fffffff` |
+  | `vadd.u32.u32.u32.min` | `0x80000000` | 0 | `0x80000000` | `0x80000000` | `0x80000000` | `0x80000000` |
+  | `vadd.u32.u32.u32.min` | `0x80000000` | 0 | `0x80000001` | `0x80000000` | `0x80000001` | `0x80000000` |
+  | `vsub.u32.u32.u32.max` | 0 | 1 | 5 | -1 | `0xffffffff` | 5 |
+  | `vabsdiff.s32.u32.s32.max` | `0xffffffff` | 1 | `0x7fffffff` | `0xfffffffe` | `0xfffffffe` | `0xfffffffe` |
+
+- **Refused** where `tmp` is within 33 bits (or `.sat` is given) and the result differs from
+  the section's, which is: with `.s32`, `vadd` and `vsub` where `tmp` is outside the range of
+  `.s32` and its low 32 bits read as `.s32` fall on the other side of `c` (`.s32`) than
+  `tmp`; with `.u32`, `vmin` and `vmax` where `tmp` is negative and `c` is not its low 32
+  bits, and `vadd` and `vsub` where `tmp` is from `2^31` to `0xffffffff` and below `c`, or
+  `tmp` is negative and the device, which compares its low 32 bits (from `2^31` on as above
+  every `c`), picks the other operand than the section, where the two differ. `vabsdiff`,
+  and `vmin` and `vmax` with `.s32`, give the section's result in every such case. In the
+  probe: 956 cases differ (`vadd` and `vsub` with `.s32` 142 and 155, with `.u32` 152 and
+  237; `vmin` and `vmax` with `.u32` 238 and 32), and the other 10,484 cases with `.min` or
+  `.max` within 33 bits and outside (A) give the section's result.
+
+**One cause?** Not one. Both are seen in the code `ptxas -O0` makes, read by hand from
+`cuobjdump -sass` (the listing is not saved, and nothing checks it), not inferred from the
+values alone; what is checked is the rule read from it (`device` in the probe,
+`Vadd.deviceOf`) against the device, in every case of the probe. The operation is done on 64-bit numbers (`IADD.64` of
+the sources extended by their types, `IMNMX.S64` for `vmin` and `vmax`, a negation for
+`vabsdiff`), so `tmp` is exact there. (A): the saturation to `.u32` tests the sign of the
+upper word only (`ISETP.GE`, `SEL`, `LOP3`) and has no upper bound. (B): for `vadd` and
+`vsub` the low 32 bits of the sum are sign-extended again (`SHF.R.S32.HI`) before the
+secondary operation, an intermediate kept in 32 bits; and the comparison is `IMNMX.U64` with
+`.u32`, `IMNMX.S64` with `.s32`, so that with `.u32` a negative value (`tmp` of `vmin` and
+`vmax`, the sign-extended `tmp` of `vadd` and `vsub`) is above every `c`. With `.add` the
+sign extension changes nothing in the low 32 bits. `scripts/probes/vadd.py` computes this
+(`device`) for every case and finds the device giving it in all 23,950, at `-O0` and `-O3`.
+- **Not checked.** Values other than those of the grid, its random cases and `BOUNDARY`: the
+  conditions above are sampled by them, not covered (`vadd.u32.u32.u32.sat` of `0x80000002`
+  and `0x80000002`, say, is refused and not a case); the forms with a selector, which are
+  outside the model; the code of `-O3` (its results agree).
+- **Reproduce.** `scripts/probes/vadd.py`: every case against `device` and against the
+  section, and the 53 cases of `BOUNDARY`, on each side of each edge of (A) and (B) and of
+  the bounds of 33 bits, with what the device gave.
+- **Core.** The forms decode, and the check is at run time, as for D18 and D25: where
+  `Vadd.outsideOf` holds of the values read, the program stops as `unsupported`
+  (`Vadd.behaves_exec_outside`), and otherwise it gives the section's result
+  (`Vadd.behaves_exec`, `Vadd.behaves_exec_sec`). `Tests/Instructions/VaddVectors.lean`
+  checks `outsideOf` on each of the 1,194 distinct cases of the probe where the device
+  differs, `openOf` on the 344 where the section gives no value, and `valueOf` with both
+  false on the 21,702 others; `Tests/Instructions/Vadd.lean` on the cases of `BOUNDARY`. The random programs mask `a` and `b` just before a form where
+  the model can stop, so that `tmp` is from 0 to `2^31 - 1`.
+
 ### D40. `set.bf16.f32` with a double-precision constant as a source
 
 - **Spec.** "Each 64-bit floating-point constant is converted to the appropriate
@@ -2689,6 +2811,10 @@ reaches a device, so a decoder rejects them too:
   modifier: the Notes require one there, and `ptxas` asks for it ("Rounding modifier
   required"; `cvt-f32-s32-unrounded`, `cvt-s32-f64-unrounded`), so the examples are what is
   wrong, and the model follows the Notes and `ptxas`;
+- a component of a vector register as an operand of `vadd`, `vsub`, `vabsdiff`, `vmin` and
+  `vmax`, as destination or as source: "The source and destination operands are all 32-bit
+  registers" (9.7.20.1), and `ptxas` says "Arguments mismatch for instruction 'mov'"
+  (`instructions.sh`, `vadd-component-source` and the three after it);
 - the comparisons `lo`, `ls`, `hi` and `hs` of `setp` with a signed, bit or floating-point
   type. The spec says they "may be used instead of" `lt`, `le`, `gt`, `ge` "for unsigned
   values" and does not exclude them elsewhere (`instructions.sh`, `setp-lo-s32` and the

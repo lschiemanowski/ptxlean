@@ -5,11 +5,12 @@ import PTXLean.Instructions
 import Tests.Instructions.Common
 
 /-!
-# Checked examples for `trap` and `exit`
+# Checked examples for `trap`
 
 What the decoder of `PTXLean/Instructions/Trap.lean` says, with an example for each probe
 of `scripts/probes/instructions.sh` under the same name; and kernels with what an RTX
-5090 did (`scripts/probes/trap.py`, under the same names).
+5090 did (`scripts/probes/trap.py`, under the same names). The examples of `exit`, which
+were here with those of `trap`, are in `Tests/Instructions/Exit.lean`.
 -/
 
 namespace PTX.Tests.Instructions.Trap
@@ -25,6 +26,9 @@ example : verdict (ins "trap" [] [])
 -- trap-guard
 example : verdict (ins "trap" [] [] (gd "%p"))
     = .accepted := by decide +kernel
+-- trap-guard-negated
+example : verdict (ins "trap" [] [] (gd "%p" true))
+    = .accepted := by decide +kernel
 -- trap-operand
 example : verdict (ins "trap" [] [.atom (.ident "%r")])
     = .invalid := by decide +kernel
@@ -33,18 +37,6 @@ example : verdict (ins "trap" [] [.atom (.imm (.int 0))])
     = .invalid := by decide +kernel
 -- trap-modifier
 example : verdict (ins "trap" ["uni"] [])
-    = .invalid := by decide +kernel
--- exit
-example : verdict (ins "exit" [] [])
-    = .accepted := by decide +kernel
--- exit-guard
-example : verdict (ins "exit" [] [] (gd "%p"))
-    = .accepted := by decide +kernel
--- exit-operand
-example : verdict (ins "exit" [] [.atom (.ident "%r")])
-    = .invalid := by decide +kernel
--- exit-modifier
-example : verdict (ins "exit" ["uni"] [])
     = .invalid := by decide +kernel
 
 /-! ### Kernels
@@ -61,7 +53,8 @@ and ends with `ret`. A schedule names the threads by their number. -/
 
 abbrev IForm := PTX.Instructions.Form
 
-def regs : List Stmt := [reg u32 "%t", reg u32 "%v", reg pred "%p", reg pred "%q"]
+def regs : List Stmt :=
+  [reg u32 "%t", reg u32 "%v", reg pred "%p", reg pred "%q", reg pred "%n"]
 
 def prologue : List Stmt :=
   [ins "mov" ["u32"] [r "%t", sel "%tid" 0], ins "setp" ["eq", "u32"] [r "%p", r "%t", n 1],
@@ -118,38 +111,14 @@ example : run ([ins "trap" [] [] (gd "%p")] ++ put 0 7) 2 (each 7 [0] ++ each 3 
 -- `trap, for no thread`: the guard fails for every thread, and the launch ends.
 example : run ([ins "trap" [] [] (gd "%p")] ++ put 0 7) 1 (each 7 [0])
     = some (.inr (true, [some 7, some 0])) := by decide +kernel
+-- `trap, for no thread of 32`: the guard holds for no thread of several (two here, 32 in
+-- the probe), and the launch ends as without the `trap`.
+example : run ([ins "setp" ["gt", "u32"] [r "%n", r "%t", n 31], ins "trap" [] [] (gd "%n")]
+      ++ put 0 7) 2 (each 8 [0] ++ each 8 [1])
+    = some (.inr (true, [some 7, some 0])) := by decide +kernel
 -- `trap after a store`: the store was made, and the launch is stopped; no state is
 -- left to ask about.
 example : run (put 0 7 ++ [ins "trap" [] []]) 1 (each 6 [0])
     = some (.inl (.failed .aborted)) := by decide +kernel
-
-/-! #### `exit`
-
-The thread is done, and the others go on. -/
-
--- `exit`: every thread but thread 0 exits before the store.
-example : run ([ins "exit" [] [] (gd "%q")] ++ put 0 7 ++ put 1 9) 2 (each 4 [1] ++ each 9 [0])
-    = some (.inr (true, [some 7, some 9])) := by decide +kernel
--- The thread that exited takes no further step.
-example : run ([ins "exit" [] [] (gd "%q")] ++ put 0 7) 2 (each 5 [1])
-    = some (.inl (.failed (.unsupported "a thread that is not at an instruction"))) := by
-  decide +kernel
--- `exit and a barrier`: thread 1 exits, and the barrier thread 0 comes to completes
--- for it alone: "barriers exclusively waiting on arrivals from exited threads are always
--- released". The barrier is one of `barrier.sync`, which a thread may leave out; with
--- `bar.sync`, which every thread of the CTA is to execute, the exit of thread 1 has no
--- meaning.
-example : run ([ins "exit" [] [] (gd "%q"), ins "barrier" ["sync"] [n 0]] ++ put 0 7) 2
-      (each 4 [1] ++ each 9 [0])
-    = some (.inr (true, [some 7, some 0])) := by decide +kernel
-example : run ([ins "exit" [] [] (gd "%q"), ins "bar" ["sync"] [n 0]] ++ put 0 7) 2
-      (each 4 [1] ++ each 6 [0])
-    = some (.inl (.failed (.undefined (.violated
-        "an aligned barrier that a thread exited without coming to")))) := by decide +kernel
--- While thread 1 has not exited, thread 0 waits.
-example : run ([ins "exit" [] [] (gd "%q"), ins "barrier" ["sync"] [n 0]] ++ put 0 7) 2
-      (each 6 [0])
-    = some (.inl (.failed (.unsupported "a thread that waits at a barrier that is not complete"))) := by
-  decide +kernel
 
 end PTX.Tests.Instructions.Trap

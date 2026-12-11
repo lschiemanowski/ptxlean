@@ -1,0 +1,20 @@
+# `pmevent` (9.7.21.3). It changes nothing of the state the model has: the performance
+# counters are not a part of it. What the unit decides is which forms are PTX (an event
+# from 0 to 15, a mask of 16 bits, a constant only), the feature rows, and that the
+# registers and the memory are as without the instruction.
+definition = PTXLean/Instructions/Pmevent.lean
+tests      = Tests/Instructions/Pmevent.lean
+probes     = scripts/probes/pmevent.py
+# The instruction, and then each kind of form the header of Pmevent.lean says the random
+# programs have: `pmevent` with an event and at each edge of its range (0, 15);
+# `pmevent.mask` with a mask, with no event (0) and with all sixteen (65535); a guard.
+fuzz = ^\s*(@!?\S+ )?pmevent(\.mask)? [0-9]+;
+fuzz = ^\s*(@!?\S+ )?pmevent [0-9]+;
+fuzz = ^\s*(@!?\S+ )?pmevent 0;
+fuzz = ^\s*(@!?\S+ )?pmevent 15;
+fuzz = ^\s*(@!?\S+ )?pmevent\.mask [0-9]+;
+fuzz = ^\s*(@!?\S+ )?pmevent\.mask 0;
+fuzz = ^\s*(@!?\S+ )?pmevent\.mask 65535;
+fuzz = ^\s*@!?\S+ pmevent[ .]
+focus      = pmevent
+device     = yes

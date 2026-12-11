@@ -4,4 +4,4 @@ STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the ke
 STRICTER	[ ,]g\+4[,;]	ptxas accepts a variable with an offset as a source of mad; the spec has an address as an operand of the memory instructions and of mov (6.4.1)
 STRICTER	^mad\.hi\.s32\.sat 	ptxas accepts .sat after the type; the syntax of 9.7.1.4 has it between .hi and .s32 only (mad.hi.sat.s32)
 STRICTER	^mad\.hi\.sat\.(sat\.s32|s32\.sat) 	ptxas accepts .sat twice, also once before and once after the type; the syntax of 9.7.1.4 has it once, between .hi and .s32
-PART	^mad(\.\w+)*\.cc[. ]	a mad with .cc is mad.cc (9.7.2.5, extended-precision arithmetic), which no file defines yet and integer mad does not claim; ptxas refuses this spelling, and whether it is PTX is for the unit of mad.cc to say
+STRICTER	^mad\.(hi|lo)\.[us](32|64)\.cc[. ]	ptxas takes .cc after the type; a mad with .cc is mad.cc (9.7.2.5), whose syntax is mad{.hi,.lo}.cc.type, and its decoder follows that order (madcc-after-type, madcc-after-type-hi-s64)

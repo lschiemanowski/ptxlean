@@ -5,17 +5,25 @@
 `exit`: "Ends execution of a thread. Barriers exclusively waiting on arrivals from exited
 threads are always released" (9.7.14.7). This runs kernels on the local GPU, assembled by
 `ptxas -O0`, and compares what comes out with what was observed on 2026-12-03 (RTX 5090,
-CUDA 13.2). The same kernels are computed by the model in `Tests/Instructions/Trap.lean`,
-under the same names.
+CUDA 13.2). The same kernels are computed by the model in `Tests/Instructions/Trap.lean`
+and `Tests/Instructions/Exit.lean`, under the same names, with two threads where a kernel
+here has 32.
 
 A kernel stores words of 32 bits to the buffer of the launch, which starts as zeros. The
-outcome is the two first words, or `failed` where the host is told that the launch
-failed (`cuCtxSynchronize` returns "unspecified launch failure"); what the launch stored
+outcome is the two first words, or `failed` with the error the host is given where it is
+told that the launch failed (`cuCtxSynchronize` returns an error); what the launch stored
 before cannot be read then.
 
+Each launch is a process of its own (`ptxrun`) with a context of its own. A launch that
+fails leaves its context unusable, and the process ends with it, which frees it. After
+each launch that fails, the probe launches a kernel that stores 7 and checks that it is
+there (`..., then a launch`): the GPU is usable for the next run.
+
 * `trap`: one thread executes it: failed;
-* `trap, for one thread`: thread 1 of 32 executes it, and the others store 7: failed;
-* `trap, for no thread`: the guard fails for every thread, and thread 0 stores 7;
+* `trap, for one thread`: thread 1 of 32 executes it (the others would store 7, which
+  the probe cannot read when the launch fails): failed;
+* `trap, for no thread`: the guard fails for the one thread, and it stores 7;
+* `trap, for no thread of 32`: the guard fails for every thread of 32, and they store 7;
 * `trap after a store`: the thread stores 7 and executes `trap`: failed;
 * `exit`: every thread but thread 0 exits; thread 0 stores 7 and 9;
 * `exit and a barrier`: every thread but thread 0 exits, and thread 0 comes to
@@ -36,7 +44,7 @@ HEAD = """.version 7.0
 .target sm_75
 .address_size 64
 .visible .entry k(.param .u64 pbuf) {
- .reg .u64 %buf; .reg .u32 %t, %v; .reg .pred %p, %q;
+ .reg .u64 %buf; .reg .u32 %t, %v; .reg .pred %p, %q, %n;
  ld.param.u64 %buf, [pbuf];
  mov.u32 %t, %tid.x;
  setp.eq.u32 %p, %t, 1;
@@ -45,18 +53,22 @@ HEAD = """.version 7.0
 TAIL = " ret;\n}\n"
 def put(k, v, guard=""): return f" mov.u32 %v, {v};\n {guard}st.global.u32 [%buf+{4*k}], %v;\n"
 
+# A kernel that stores, launched after each launch that fails.
+AFTER = {"a launch": (1, put(0, 7))}
+
 TESTS = {
   # name -> (threads, body)
   "trap": (1, " trap;\n"),
   "trap, for one thread": (32, " @%p trap;\n" + put(0, 7)),
   "trap, for no thread": (1, " @%p trap;\n" + put(0, 7)),
+  "trap, for no thread of 32": (32, " setp.gt.u32 %n, %t, 31;\n @%n trap;\n" + put(0, 7)),
   "trap after a store": (1, put(0, 7) + " trap;\n"),
   "exit": (32, " @%q exit;\n" + put(0, 7) + put(1, 9)),
   "exit and a barrier": (32, " @%q exit;\n barrier.sync 0;\n" + put(0, 7)),
 }
 
 def run(name):
-    threads, body = TESTS[name]
+    threads, body = {**TESTS, **AFTER}[name]
     src, image = os.path.join(TMP, "t.ptx"), os.path.join(TMP, "t.o")
     open(src, "w").write(HEAD + body + TAIL)
     r = subprocess.run([f"{CUDA}/bin/ptxas", "-O0", "-arch=sm_120", "-o", image, src], capture_output=True, text=True)
@@ -68,16 +80,19 @@ def run(name):
     if o.returncode:
         # only a failure of the launch itself counts as one; a context that cannot be
         # created (no memory on the device) is a failure of the probe
-        return "failed" if "launch failure" in o.stderr and "cuCtxSynchronize" in o.stderr else "probe: " + o.stderr.strip()[:200]
+        if "cuCtxSynchronize" in o.stderr and o.stderr.startswith("error "):
+            return "failed: " + o.stderr.split(" at ")[0][len("error "):]
+        return "probe: " + o.stderr.strip()[:200]
     data = bytes(int(x, 16) for x in o.stdout.split())
     return list(struct.unpack_from("<2I", data, 0))
 
 # What an RTX 5090 gave.
 EXPECTED = {
-  'trap': 'failed',
-  'trap, for one thread': 'failed',
+  'trap': 'failed: 719 (unspecified launch failure)',
+  'trap, for one thread': 'failed: 719 (unspecified launch failure)',
   'trap, for no thread': [7, 0],
-  'trap after a store': 'failed',
+  'trap, for no thread of 32': [7, 0],
+  'trap after a store': 'failed: 719 (unspecified launch failure)',
   'exit': [7, 9],
   'exit and a barrier': [7, 0],
 }
@@ -91,6 +106,12 @@ def main():
         if "--record" in sys.argv: print(f"  {name!r}: {got!r},")
         elif got == EXPECTED.get(name, "?"): print(f"ok    {name}")
         else: print(f"FAIL  {name}: got {got!r}"); fail = 1
+        if isinstance(got, str) and got.startswith("failed"):
+            # The next launch, in a process and a context of its own, runs as any other.
+            after = run("a launch")
+            if "--record" in sys.argv: print(f"  # {name}, then a launch: {after!r}")
+            elif after == [7, 0]: print(f"ok    {name}, then a launch")
+            else: print(f"FAIL  {name}, then a launch: got {after!r}"); fail = 1
     return fail
 
 if __name__ == "__main__":

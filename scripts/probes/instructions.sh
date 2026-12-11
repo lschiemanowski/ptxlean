@@ -2611,7 +2611,7 @@ probe fma-f32x2                    ok  'fma.rn.f32x2 %bd, %bd, %bd, %bd;'
 # half precision: defined by 9.7.4.4 (FmaHalf.lean)
 probe fma-f16                      ok  'fma.rn.f16 %fh, %fh, %fh, %fh;'
 probe fma-bf16                     ok  'fma.rn.bf16 %bh, %bh, %bh, %bh;'
-# PART: mixed precision (9.7.5.3)
+# mixed precision: defined by 9.7.5.3 (FmaMixed.lean)
 probe fma-mixed                    ok  'fma.rn.f32.f16 %f, %fh, %fh, %f;'
 probe fma-u32                      err 'fma.rn.u32 %r, %r, %r, %r;'
 probe fma-bits-type                err 'fma.rn.b32 %br, %br, %br, %br;'
@@ -2740,28 +2740,24 @@ probe fma-f32x2-function           ok  'fma.rn.f32x2 %bd, %bd, %bd, inc;'
 probe fma-f32x2-pred-modifier      ok  'fma.rn.f32x2.pred %bd, %bd, %bd, %bd;'
 probe fma-relu-f32                 err 'fma.rn.relu.f32 %f, %f, %f, %f;'
 probe fma-oob-f32                  err 'fma.rn.oob.f32 %f, %f, %f, %f;'
-# PART
 probe fma-mixed-sat                ok  'fma.rn.sat.f32.f16 %f, %fh, %fh, %f;'
-# PART
 probe fma-mixed-bf16               ok  'fma.rz.f32.bf16 %f, %bh, %bh, %f;'
-# PART
 probe fma-mixed-constant           ok  'fma.rn.f32.f16 %f, %fh, %fh, 1.0;'
 probe fma-mixed-ftz                err 'fma.rn.ftz.f32.f16 %f, %fh, %fh, %f;'
 # the text of the spec makes the rounding mode optional here; ptxas requires it
 probe fma-mixed-no-rounding        err 'fma.f32.f16 %f, %fh, %fh, %f;'
 probe fma-mixed-operands           err 'fma.rn.f32.f16 %f, %f, %fh, %f;'
-# PART
 probe fma-mixed-component-source   ok  'fma.rn.f32.f16 %f, %vh.x, %fh, %vb.y;'
-# PART
 probe fma-mixed-component-destination ok 'fma.rn.f32.f16 %vb.x, %fh, %fh, %f;'
 probe fma-mixed-component-narrow   err 'fma.rn.f32.f16 %f, %vb.x, %fh, %f;'
 probe fma-mixed-f64                err 'fma.rn.f64.f16 %fd, %fh, %fh, %fd;'
-# PART: in the spec (9.7.5.3); the ptxas of CUDA 13.2 does not know it
+# PART: refused by name (9.7.5.3: the section does not say what the elements of b are); in the
+# spec from PTX 9.4, the ptxas of CUDA 13.2 does not know it
 probe fma-mixed-packed             err 'fma.rn.f32x2.f16x2.f32x2.f32x2 %bd, %br, %bd, %bd;'
 
 ## fma on packed mixed precision (9.7.5.3) and on the alternate formats (9.7.6.4): from
 ## PTX 9.4, which this ptxas does not know
-# PART: in the spec from PTX 9.4; the ptxas of CUDA 13.2 does not know it
+# PART: refused by name (9.7.5.3), as above
 probe fma-mixed-packed-bf16              err 'fma.rz.f32x2.bf16x2.f32x2.f32x2 %bd, %br, %bd, %bd;'
 # PART
 probe fma-mixed-packed-component         err 'fma.rn.f32x2.f16x2.f32x2.f32x2 %vd.x, %vb.x, %bd, %vd.y;'
@@ -3157,6 +3153,111 @@ probeh fmah-m-bf16x2-vu32-d                         err 'fma.rn.bf16x2 %w.y, %br
 probeh fmah-m-bf16x2-vu32-a                         err 'fma.rn.bf16x2 %br, %w.y, %br, %br;'
 probeh fmah-m-bf16x2-vu32-b                         err 'fma.rn.bf16x2 %br, %br, %w.y, %br;'
 probeh fmah-m-bf16x2-vu32-c                         err 'fma.rn.bf16x2 %br, %br, %br, %w.y;'
+
+## fma, mixed precision (9.7.5.3); examples in Tests/Instructions/FmaMixed.lean, and more
+## under fma above
+probe fmam-rz                          ok  'fma.rz.f32.f16 %f, %fh, %fh, %f;'
+probe fmam-rm                          ok  'fma.rm.f32.f16 %f, %fh, %fh, %f;'
+probe fmam-rp                          ok  'fma.rp.f32.f16 %f, %fh, %fh, %f;'
+# the example of the spec
+probe fmam-example                     ok  'fma.rz.sat.f32.f16 %f, %fh, %fh, %f;'
+probe fmam-bf16                        ok  'fma.rn.f32.bf16 %f, %bh, %bh, %f;'
+probe fmam-bf16-sat                    ok  'fma.rp.sat.f32.bf16 %f, %bh, %bh, %f;'
+# a rounding modifier is required: "no default" (SPEC for the sweep)
+probe fmam-unrounded                   err 'fma.f32.f16 %f, %fh, %fh, %f;'
+probe fmam-unrounded-sat               err 'fma.sat.f32.f16 %f, %fh, %fh, %f;'
+probe fmam-bf16-unrounded              err 'fma.f32.bf16 %f, %bh, %bh, %f;'
+probe fmam-bf16-f16-register           err 'fma.rn.f32.bf16 %f, %fh, %bh, %f;'
+probe fmam-bf16-f16-register-b         err 'fma.rn.f32.bf16 %f, %bh, %fh, %f;'
+probe fmam-f16-bits-registers          ok  'fma.rn.f32.f16 %f, %bh, %bh, %f;'
+probe fmam-f16-mixed-registers         ok  'fma.rn.f32.f16 %f, %fh, %bh, %f;'
+probe fmam-ftz                         err 'fma.rn.ftz.f32.f16 %f, %fh, %fh, %f;'
+probe fmam-relu                        err 'fma.rn.relu.f32.f16 %f, %fh, %fh, %f;'
+probe fmam-oob                         err 'fma.rn.oob.f32.f16 %f, %fh, %fh, %f;'
+probe fmam-satfinite                   err 'fma.rn.satfinite.f32.f16 %f, %fh, %fh, %f;'
+probe fmam-cc                          err 'fma.rn.cc.f32.f16 %f, %fh, %fh, %f;'
+probe fmam-types-swapped               err 'fma.rn.f16.f32 %f, %fh, %fh, %f;'
+probe fmam-two-singles                 err 'fma.rn.f32.f16 %f, %f, %f, %f;'
+probe fmam-single-factor               err 'fma.rn.f32.f16 %f, %fh, %f, %f;'
+probe fmam-half-addend                 err 'fma.rn.f32.f16 %f, %fh, %fh, %fh;'
+probe fmam-half-destination            err 'fma.rn.f32.f16 %fh, %fh, %fh, %f;'
+probe fmam-u16-register                err 'fma.rn.f32.f16 %f, %fh, %h, %f;'
+probe fmam-u32-register                err 'fma.rn.f32.f16 %f, %fh, %fh, %r;'
+probe fmam-u32-destination             err 'fma.rn.f32.f16 %r, %fh, %fh, %f;'
+probe fmam-double-register             err 'fma.rn.f32.f16 %f, %fh, %fh, %fd;'
+probe fmam-bits-registers              ok  'fma.rn.f32.f16 %br, %fh, %fh, %br;'
+probe fmam-constant                    ok  'fma.rn.f32.f16 %f, %fh, %fh, 1.0;'
+probe fmam-hex-constant                ok  'fma.rn.f32.f16 %f, %fh, %fh, 0f3f800000;'
+probe fmam-double-constant             ok  'fma.rn.f32.f16 %f, %fh, %fh, 0d3ff0000000000000;'
+probe fmam-negative-constant           ok  'fma.rm.f32.bf16 %f, %bh, %bh, -1.5;'
+probe fmam-integer-constant            err 'fma.rn.f32.f16 %f, %fh, %fh, 1;'
+# the 16-bit factors are not constants
+probe fmam-half-constant               err 'fma.rn.f32.f16 %f, %fh, 1.0, %f;'
+probe fmam-half-hex-constant           err 'fma.rn.f32.f16 %f, 0f3f800000, %fh, %f;'
+probe fmam-half-bits-constant          err 'fma.rn.f32.f16 %f, %fh, 0x3c00, %f;'
+probe fmam-component-source            ok  'fma.rn.f32.f16 %f, %vh.x, %vh.y, %vb.y;'
+probe fmam-bf16-component-source       ok  'fma.rn.f32.bf16 %f, %vh.x, %bh, %vf.z;'
+probe fmam-component-destination       ok  'fma.rn.f32.f16 %vb.x, %fh, %fh, %f;'
+probe fmam-v4-component-destination    ok  'fma.rm.f32.bf16 %vf.w, %bh, %bh, %vf.z;'
+# DEVICE: a guarded write to a component (D1)
+probe fmam-guarded-component           ok  '@%p fma.rn.f32.f16 %vb.x, %fh, %fh, %f;'
+# DEVICE: `.sat` with a component as destination does not clamp (D2)
+probe fmam-sat-component               ok  'fma.rz.sat.f32.f16 %vb.y, %fh, %fh, %f;'
+probeh fmam-half-component-source      ok  'fma.rn.f32.f16 %f, %vfh.y, %vfh.x, %vf.w;'
+probe fmam-packed-half-register        err 'fma.rn.f32.f16 %f, %hx, %fh, %f;'
+probe fmam-component-wide              err 'fma.rn.f32.f16 %f, %fh, %vb.x, %f;'
+probe fmam-vector                      err 'fma.rn.f32.f16 %f, %vh, %fh, %f;'
+probe fmam-bucket                      err 'fma.rn.f32.f16 _, %fh, %fh, %f;'
+probe fmam-special-register            err 'fma.rn.f32.f16 %f, %fh, %fh, %laneid;'
+probe fmam-guard                       ok  '@!%p fma.rp.f32.f16 %f, %fh, %fh, %f;'
+probe fmam-integer-type                err 'fma.rn.u32.f16 %r, %fh, %fh, %r;'
+probe fmam-rounding-twice              err 'fma.rn.rz.f32.f16 %f, %fh, %fh, %f;'
+probe fmam-three-operands              err 'fma.rn.f32.f16 %f, %fh, %fh;'
+probe fmam-five-operands               err 'fma.rn.f32.f16 %f, %fh, %fh, %f, %f;'
+probe fmam-three-types                 err 'fma.rn.f32.f16.f32 %f, %fh, %fh, %f;'
+probe fmam-packed-narrow               err 'fma.rn.f32.f16x2 %f, %br, %br, %f;'
+# STRICTER: the syntax of the spec has `.sat` once
+probe fmam-sat-twice                   ok  'fma.rn.sat.sat.f32.f16 %f, %fh, %fh, %f;'
+# STRICTER: the order of the syntax, `{.rnd}{.sat}` and then the types; the example of the
+# section has it too
+probe fmam-sat-last                    ok  'fma.rz.f32.f16.sat %f, %fh, %fh, %f;'
+# STRICTER
+probe fmam-rounding-after-types        ok  'fma.f32.f16.rn %f, %fh, %fh, %f;'
+# STRICTER
+probe fmam-sat-before-rounding         ok  'fma.sat.rn.f32.f16 %f, %fh, %fh, %f;'
+# STRICTER
+probe fmam-sat-between-types           ok  'fma.rn.f32.sat.f16 %f, %fh, %fh, %f;'
+# STRICTER
+probe fmam-modifier-order              ok  'fma.f32.sat.bf16.rm %f, %bh, %bh, %f;'
+# STRICTER: `.pred` as a modifier
+probe fmam-pred-modifier               ok  'fma.rn.pred.f32.f16 %f, %fh, %fh, %f;'
+# STRICTER: a function as a source
+probe fmam-function                    ok  'fma.rn.f32.f16 %f, %fh, %fh, inc;'
+# STRICTER
+probe fmam-kernel                      ok  'fma.rn.f32.f16 %f, %fh, %fh, k;'
+# STRICTER: a function as a factor
+probe fmam-function-factor             ok  'fma.rn.f32.f16 %f, inc, %fh, %f;'
+# PART: refused by name (9.7.5.3: the section does not say what the elements of b are); in
+# the spec from PTX 9.4, the ptxas of CUDA 13.2 does not know it
+probe fmam-packed                      err 'fma.rp.f32x2.bf16x2.f32x2.f32x2 %bd, %br, %bd, %bd;'
+# PART
+probe fmam-packed-component            err 'fma.rz.f32x2.f16x2.f32x2.f32x2 %vd.y, %vb.x, %bd, %vd.x;'
+# PART
+probe fmam-packed-guarded-component    err '@%p fma.rm.f32x2.f16x2.f32x2.f32x2 %vd.y, %br, %bd, %bd;'
+# a rounding modifier is required (SPEC for the sweep)
+probe fmam-packed-unrounded            err 'fma.f32x2.f16x2.f32x2.f32x2 %bd, %br, %bd, %bd;'
+probe fmam-packed-sat                  err 'fma.rn.sat.f32x2.f16x2.f32x2.f32x2 %bd, %br, %bd, %bd;'
+probe fmam-packed-ftz                  err 'fma.rn.ftz.f32x2.f16x2.f32x2.f32x2 %bd, %br, %bd, %bd;'
+# `b` of a packed 16-bit type: not the syntax of the section
+probe fmam-packed-half-b               err 'fma.rn.f32x2.f16x2.f16x2.f32x2 %bd, %br, %br, %bd;'
+probe fmam-packed-half-b-register      err 'fma.rn.f32x2.f16x2.f32x2.f32x2 %bd, %br, %br, %bd;'
+probe fmam-packed-constant             err 'fma.rn.f32x2.f16x2.f32x2.f32x2 %bd, %br, %bd, 0d3ff0000000000000;'
+probe fmam-packed-order                err 'fma.f32x2.f16x2.f32x2.f32x2.rn %bd, %br, %bd, %bd;'
+TARGET=sm_100 probe fmam-target        ok  'fma.rn.f32.f16 %f, %fh, %fh, %f;'
+# TARGET: `sm_100` or higher
+TARGET=sm_90 probe fmam-target-lower   err 'fma.rn.f32.f16 %f, %fh, %fh, %f;'
+# TARGET
+TARGET=sm_90 probe fmam-target-lower-bf16 err 'fma.rn.f32.bf16 %f, %bh, %bh, %f;'
 
 ## bra
 
@@ -5411,8 +5512,30 @@ probe sub-cc-guard                         ok  '@%p sub.cc.u32 %r, %r, %r;'
 probe sub-cc-twice                         ok  'sub.cc.cc.u32 %r, %r, %r;'
 # PART: a guarded write to a component of a vector register (`docs/deviations.md`)
 probe sub-cc-guard-component               ok  '@%p sub.cc.u32 %v.x, %r, %r;'
+# STRICTER: the syntax of 9.7.2.3 is `sub.cc.type`
+probe sub-cc-after-type                    ok  'sub.u32.cc %r, %r, %r2;'
+probe sub-cc-after-type-u64                ok  'sub.u64.cc %d, %d, %d;'
+probe sub-cc-s64-negative                  ok  'sub.cc.s64 %d, %d, -1;'
+probe sub-cc-u64-constant                  ok  'sub.cc.u64 %d, %d, 0xffffffffffffffff;'
+probe sub-cc-no-type                       err 'sub.cc %r, %r, %r;'
+probe sub-cc-two-types                     err 'sub.cc.u32.s32 %r, %r, %r;'
+probe sub-cc-two-operands                  err 'sub.cc.u32 %r, %r;'
+probe sub-cc-four-operands                 err 'sub.cc.u32 %r, %r, %r, %r;'
+probe sub-cc-rounding                      err 'sub.cc.rn.u32 %r, %r, %r;'
+probe sub-cc-float-constant                err 'sub.cc.u32 %r, %r, 1.0;'
+probe sub-cc-pred                          err 'sub.cc.u32 %r, %p, %r;'
+probe sub-cc-variable                      err 'sub.cc.u32 %r, %r, g;'
+probe sub-cc-b32                           err 'sub.cc.b32 %br, %br, %br;'
+# STRICTER: the syntax of 9.7.2.3 has no modifier but `.cc` and the type
+probe sub-cc-pred-modifier                 ok  'sub.cc.pred.u32 %r, %r, %r;'
+# STRICTER: the spec has a function name in call and in mov only (6.4.4); sub.cc takes an
+# integer value as a source, and 9.7.2.3 has no address expression (6.4.1)
+probe sub-cc-variable-offset               ok  'sub.cc.u32 %r, %r, g+4;'
+probe sub-cc-function                      ok  'sub.cc.u32 %r, %r, inc;'
+probe sub-cc-kernel                        ok  'sub.cc.u32 %r, k, %r;'
 probe subc-u32                             ok  'subc.u32 %r, %r, %r2;'
 probe subc-cc                              ok  'subc.cc.u32 %r, %r, %r2;'
+# STRICTER: the syntax of 9.7.2.4 is `subc{.cc}.type`
 probe subc-cc-after-type                   ok  'subc.u32.cc %r, %r, %r2;'
 probe subc-s32                             ok  'subc.s32 %s, %s, %r;'
 probe subc-u64                             ok  'subc.u64 %d, %d, %d;'
@@ -5449,6 +5572,76 @@ probe subc-pred                            err 'subc.u32 %r, %p, %r;'
 probe sub-plain                            ok  'sub.u32 %r, %r, %r2;'
 probe sub-plain-s64                        ok  'sub.s64 %d, %d, %d;'
 
+
+## mad.cc (9.7.2.5); examples in Tests/Instructions/MadCc.lean
+
+probe madcc-lo-u32                         ok  'mad.lo.cc.u32 %r, %r, %r2, %r;'
+probe madcc-hi-u32                         ok  'mad.hi.cc.u32 %r, %r, %r2, %r;'
+probe madcc-lo-s32                         ok  'mad.lo.cc.s32 %s, %s, %s, %s;'
+probe madcc-hi-s32                         ok  'mad.hi.cc.s32 %s, %s, %s, %s;'
+probe madcc-lo-u64                         ok  'mad.lo.cc.u64 %d, %d, %d, %d;'
+probe madcc-hi-u64                         ok  'mad.hi.cc.u64 %d, %d, %d, %d;'
+probe madcc-lo-s64                         ok  'mad.lo.cc.s64 %bd, %bd, %bd, %bd;'
+probe madcc-hi-s64                         ok  'mad.hi.cc.s64 %d, %d, %d, %d;'
+# the block writes the mode in braces, `mad{.hi,.lo}.cc.type`; ptxas refuses a `mad.cc`
+# without one ("Unexpected instruction types specified for 'mad'"), and the semantics gives
+# a result only for `.hi` and for `.lo`
+probe madcc-no-mode                        err 'mad.cc.u32 %r, %r, %r2, %r;'
+probe madcc-no-mode-s64                    err 'mad.cc.s64 %d, %d, %d, %d;'
+probe madcc-wide                           err 'mad.wide.cc.u32 %d, %r, %r2, %d;'
+probe madcc-u16                            err 'mad.lo.cc.u16 %h, %h, %h, %h;'
+probe madcc-b32                            err 'mad.lo.cc.b32 %br, %br, %br, %br;'
+probe madcc-f32                            err 'mad.lo.cc.f32 %f, %f, %f, %f;'
+probe madcc-sat                            err 'mad.hi.sat.cc.s32 %s, %s, %s, %s;'
+probe madcc-sat-after-cc                   err 'mad.hi.cc.sat.s32 %s, %s, %s, %s;'
+probe madcc-before-mode                    err 'mad.cc.lo.u32 %r, %r, %r2, %r;'
+probe madcc-two-modes                      err 'mad.hi.lo.cc.u32 %r, %r, %r2, %r;'
+probe madcc-two-types                      err 'mad.lo.cc.u32.u32 %r, %r, %r2, %r;'
+probe madcc-ftz                            err 'mad.lo.ftz.cc.u32 %r, %r, %r2, %r;'
+probe madcc-rounding                       err 'mad.lo.cc.rn.u32 %r, %r, %r2, %r;'
+probe madcc-pred-modifier                  err 'mad.lo.cc.pred.u32 %r, %r, %r2, %r;'
+# STRICTER: the syntax of 9.7.2.5 is `mad{.hi,.lo}.cc.type`, with `.cc` once and before the type
+probe madcc-after-type                     ok  'mad.lo.u32.cc %r, %r, %r2, %r;'
+probe madcc-after-type-hi-s64              ok  'mad.hi.s64.cc %d, %d, %d, %d;'
+probe madcc-twice                          ok  'mad.lo.cc.cc.u32 %r, %r, %r2, %r;'
+# Operands: registers of an integer or bit-size type of the width of the type (5.2.1),
+# components of vector registers of such a type, and integer constants, in every place
+probe madcc-signed-bits                    ok  'mad.lo.cc.s32 %r, %s, %br, %r;'
+probe madcc-constants                      ok  'mad.lo.cc.u32 %r, -1, 0xffffffffff, WARP_SZ;'
+probe madcc-constant-c-s64                 ok  'mad.lo.cc.s64 %d, %d, %d, -1;'
+probe madcc-float-constant                 err 'mad.lo.cc.u32 %r, %r, %r2, 1.0;'
+probe madcc-single-constant                err 'mad.lo.cc.u32 %r, %r, %r2, 0f3F800000;'
+probe madcc-float-register                 err 'mad.lo.cc.u32 %r, %f, %r2, %r;'
+probe madcc-float-destination              err 'mad.lo.cc.u32 %f, %r, %r2, %r;'
+probe madcc-wide-c                         err 'mad.lo.cc.u32 %r, %r, %r2, %d;'
+probe madcc-narrow-b                       err 'mad.hi.cc.u64 %d, %d, %r, %d;'
+probe madcc-component                      ok  'mad.lo.cc.u32 %v.x, %v.y, %w.x, %vb.y;'
+probe madcc-component-64                   ok  'mad.hi.cc.u64 %vd.x, %d, %vd.y, %d;'
+probe madcc-bucket                         err 'mad.lo.cc.u32 _, %r, %r2, %r;'
+probe madcc-special-register               err 'mad.lo.cc.u32 %r, %r, %r2, %laneid;'
+probe madcc-predicate                      err 'mad.lo.cc.u32 %r, %r, %r2, %p;'
+probe madcc-not-predicate                  err 'mad.lo.cc.u32 %r, !%p, %r2, %r;'
+probe madcc-variable                       err 'mad.lo.cc.u32 %r, %r, %r2, g;'
+probe madcc-vector-register                err 'mad.lo.cc.u32 %r, %w, %r2, %r;'
+probe madcc-three-operands                 err 'mad.lo.cc.u32 %r, %r, %r2;'
+probe madcc-five-operands                  err 'mad.lo.cc.u32 %r, %r, %r2, %r, %r;'
+# STRICTER: 5.2.1 does not make `.f16x2` compatible with an integer type
+probe madcc-half-pair-register             ok  'mad.lo.cc.u32 %r, %hx, %r2, %r;'
+probe madcc-half-pair-destination          ok  'mad.hi.cc.u32 %hx, %r, %r2, %r;'
+# STRICTER: the spec has a function name in call and in mov only (6.4.4), and an address
+# as an operand of the memory instructions and of mov (6.4.1)
+probe madcc-variable-offset                ok  'mad.lo.cc.u32 %r, %r, %r2, g+4;'
+probe madcc-function                       ok  'mad.lo.cc.u32 %r, inc, %r2, %r;'
+probe madcc-kernel                         ok  'mad.hi.cc.u32 %r, %r, k, %r;'
+# Guards, and writes to a component of a vector register
+probe madcc-guard                          ok  '@%p mad.lo.cc.u32 %r, %r, %r2, %r;'
+probe madcc-guard-negated                  ok  '@!%p mad.hi.cc.s64 %d, %d, %d, %d;'
+probe madcc-guard-component-source         ok  '@%p mad.hi.cc.u32 %r, %v.x, %r2, %v.y;'
+# PART: a guarded write to a component of a vector register (`docs/deviations.md`)
+probe madcc-guard-component                ok  '@%p mad.lo.cc.u32 %v.y, %r, %r2, %r;'
+probe madcc-guard-not-ptx                  err '@%p mad.lo.cc.u32 %v.y, %f, %r2, %r;'
+# the second example of the section, `mad.lo.cc.u32 r,p,q,r;`
+probe madcc-example                        ok  'mad.lo.cc.u32 %r, %r2, %br, %r;'
 
 ## bar and barrier (9.7.15.1); examples in Tests/Instructions/Bar.lean
 
@@ -7843,12 +8036,15 @@ probe fence-fabric                         err 'fence.proxy.generic::fabric.alia
 # PART: in the spec from PTX 9.5; the ptxas of CUDA 13.2 does not know it
 probe fence-alias-read                     err 'fence.alias.sync_restrict::read.release.sys;'
 
-## trap (9.7.21.4), exit (9.7.14.7); examples in Tests/Instructions/Trap.lean
+## trap (9.7.21.4); examples in Tests/Instructions/Trap.lean
 probe trap                                 ok  'trap;'
 probe trap-guard                           ok  '@%p trap;'
+probe trap-guard-negated                   ok  '@!%p trap;'
 probe trap-operand                         err 'trap %r;'
 probe trap-constant                        err 'trap 0;'
 probe trap-modifier                        err 'trap.uni;'
+
+## exit (9.7.14.7); examples in Tests/Instructions/Exit.lean
 probe exit                                 ok  'exit;'
 probe exit-guard                           ok  '@%p exit;'
 probe exit-operand                         err 'exit %r;'
@@ -8109,6 +8305,11 @@ probe activemask                           ok  'activemask.b32 %br;'
 probe activemask-u32-register              ok  'activemask.b32 %r;'
 probe activemask-s32-register              ok  'activemask.b32 %s;'
 probe activemask-f32-register              ok  'activemask.b32 %f;'
+probe activemask-f16x2-register            ok  'activemask.b32 %hx;'
+probe activemask-f16-register              err 'activemask.b32 %fh;'
+probe activemask-b16-register              err 'activemask.b32 %bh;'
+probe activemask-component-v4              ok  'activemask.b32 %v.w;'
+probe activemask-component-f32             ok  'activemask.b32 %vf.y;'
 probe activemask-u64-register              err 'activemask.b32 %d;'
 probe activemask-b64-register              err 'activemask.b32 %bd;'
 probe activemask-u16-register              err 'activemask.b32 %h;'
@@ -8124,7 +8325,7 @@ probe activemask-two                       err 'activemask.b32 %br, %br;'
 probe activemask-none                      err 'activemask.b32;'
 probe activemask-guard                     ok  '@%p activemask.b32 %br;'
 probe activemask-guard-not                 ok  '@!%p activemask.b32 %br;'
-# PART: a component of a vector register as destination, under a guard
+# DEVICE: D1. A guarded write to a component of a vector register is refused for every instruction (`Sem.guardSafe`); not run with activemask.
 probe activemask-guard-component           ok  '@%p activemask.b32 %vb.x;'
 probe activemask-sync                      err 'activemask.sync.b32 %br;'
 probe activemask-type-twice                err 'activemask.b32.b32 %br;'
@@ -9331,13 +9532,13 @@ probe madint-float-and-integer               err 'mad.f32.u32 %r, %r, %r2, %r;'
 probe madint-float                           ok  'mad.rn.f32 %f, %f, %f, %f;'
 # floating-point `mad` (9.7.3.7)
 probe madint-float-sat                       ok  'mad.rn.sat.f32 %f, %f, %f, %f;'
-# PART: `mad.cc` (9.7.2.5), an instruction no file defines yet
+# `mad.cc` (9.7.2.5, `Tests/Instructions/MadCc.lean`)
 probe madint-cc                              ok  'mad.lo.cc.u32 %r, %r, %r2, %r;'
-# PART: `mad.cc` (9.7.2.5)
+# `mad.cc` (9.7.2.5)
 probe madint-hi-cc                           ok  'mad.hi.cc.s64 %d, %d, %d, %d;'
-# PART: a `mad` with `.cc` is left to `mad.cc` (9.7.2.5), which no file defines yet; ptxas refuses this one ("Modifier '.cc' cannot be combined with modifier '.sat'"), which is for that unit to say
+# a `mad` with `.cc` is `mad.cc` (9.7.2.5), which has no `.sat`; ptxas refuses it ("Modifier '.cc' cannot be combined with modifier '.sat'")
 probe madint-cc-sat                          err 'mad.hi.sat.cc.s32 %s, %s, %s, %s;'
-# PART: left to `mad.cc` (9.7.2.5); ptxas refuses it ("Modifier '.cc' applies only to mad.lo integer types")
+# `mad.cc` (9.7.2.5), which has no `.u16`; ptxas refuses it ("Modifier '.cc' applies only to mad.lo integer types")
 probe madint-cc-u16                          err 'mad.lo.cc.u16 %h, %h, %h, %h;'
 probe madint-bits-registers                  ok  'mad.lo.u32 %br, %br, %r, %br;'
 probe madint-signed-unsigned                 ok  'mad.hi.s32 %r, %r, %s, %br;'
@@ -14031,6 +14232,365 @@ probe prmt-guard-pair-component                  ok  '@!%p prmt.b32.b4e %vb.y, %
 # the operands are checked before the guard
 probe prmt-guard-not-ptx                         err '@%p prmt.b32 %v.y, %d, %r, %r;'
 probe prmt-guard-two-modes-not-ptx               err '@%p prmt.b32.f4e.ecl %v.y, %r, %r, %r;'
+
+## vadd, vsub, vabsdiff, vmin, vmax (9.7.20.1.1); examples in Tests/Instructions/Vadd.lean
+
+# Types and modifiers
+probe vadd-u32-u32-u32                         ok  'vadd.u32.u32.u32 %r, %r, %r2;'
+probe vsub-s32-u32-s32                         ok  'vsub.s32.u32.s32 %s, %r, %s;'
+probe vabsdiff-u32-s32-s32                     ok  'vabsdiff.u32.s32.s32 %r, %s, %s;'
+probe vmin-s32-s32-s32                         ok  'vmin.s32.s32.s32 %s, %s, %s;'
+probe vmax-u32-u32-s32                         ok  'vmax.u32.u32.s32 %r, %r, %s;'
+probe vadd-s32-s32-u32-sat                     ok  'vadd.s32.s32.u32.sat %s, %s, %r;'
+probe vsub-u32-u32-u32-add                     ok  'vsub.u32.u32.u32.add %r, %r, %r2, %r;'
+probe vabsdiff-s32-u32-u32-min                 ok  'vabsdiff.s32.u32.u32.min %s, %r, %r2, %s;'
+probe vmin-u32-s32-u32-max                     ok  'vmin.u32.s32.u32.max %r, %s, %r2, %r;'
+probe vmax-s32-s32-s32-sat-add                 ok  'vmax.s32.s32.s32.sat.add %s, %s, %s, %s;'
+probe vadd-u32-u32-u32-sat-min                 ok  'vadd.u32.u32.u32.sat.min %r, %r, %r2, %r;'
+probe vsub-s32-s32-u32-sat-max                 ok  'vsub.s32.s32.u32.sat.max %s, %s, %r, %s;'
+probe vmin-section-example                     ok  'vmin.s32.s32.s32.sat.add %s, %r, %r2, %br;'
+probe vadd-merge-without-selector              ok  'vadd.u32.u32.u32 %r, %r, %r2, %br;'   # STRICTER
+probe vabsdiff-merge-sat-without-selector      ok  'vabsdiff.s32.s32.s32.sat %s, %s, %s, %s;'   # STRICTER
+probe vadd-merge-not-ptx                       err 'vadd.u32.u32.u32 %r, %r, %r2, %f;'
+probe vadd-sat-before-types                    ok  'vadd.sat.u32.u32.u32 %r, %r, %r2;'   # STRICTER
+probe vmax-sat-between-types                   ok  'vmax.u32.u32.sat.u32 %r, %r, %r2;'   # STRICTER
+probe vmax-add-before-types                    ok  'vmax.add.u32.u32.u32 %r, %r, %r2, %r;'   # STRICTER
+probe vmax-add-between-types                   ok  'vmax.u32.add.u32.u32 %r, %r, %r2, %r;'   # STRICTER
+probe vmax-min-before-sat                      ok  'vmax.u32.u32.u32.min.sat %r, %r, %r2, %r;'   # STRICTER
+probe vadd-sat-twice                           ok  'vadd.u32.u32.u32.sat.sat %r, %r, %r2;'   # STRICTER
+probe vmax-sat-twice-add                       ok  'vmax.u32.u32.u32.sat.sat.add %r, %r, %r2, %r;'   # STRICTER
+probe vsub-two-secops                          err 'vsub.u32.u32.u32.add.min %r, %r, %r2, %r;'
+probe vmax-add-twice                           err 'vmax.u32.u32.u32.add.add %r, %r, %r2, %r;'
+probe vadd-two-types                           err 'vadd.u32.u32 %r, %r, %r2;'
+probe vadd-one-type                            err 'vadd.u32 %r, %r, %r2;'
+probe vadd-no-type                             err 'vadd %r, %r, %r2;'
+probe vadd-four-types                          err 'vadd.u32.u32.u32.u32 %r, %r, %r2;'
+probe vadd-b32                                 err 'vadd.b32.u32.u32 %r, %r, %r2;'
+probe vadd-s16                                 err 'vadd.s16.u32.u32 %r, %r, %r2;'
+probe vadd-u64                                 err 'vadd.u64.u64.u64 %d, %d, %d;'
+probe vadd-f32                                 err 'vadd.f32.f32.f32 %f, %f, %f;'
+probe vmax-lo                                  err 'vmax.u32.u32.u32.lo %r, %r, %r2;'
+probe vmax-ftz                                 err 'vmax.u32.u32.u32.ftz %r, %r, %r2;'
+probe vmax-selector-modifier                   err 'vmax.u32.u32.u32.b0 %r, %r, %r2;'
+# Operands
+probe vadd-secop-three-operands                err 'vmax.u32.u32.u32.add %r, %r, %r2;'
+probe vadd-five-operands                       err 'vmax.u32.u32.u32.add %r, %r, %r2, %r, %r;'
+probe vadd-two-operands                        err 'vadd.u32.u32.u32 %r, %r;'
+probe vadd-signed-registers                    ok  'vadd.u32.u32.u32 %s, %s, %s;'
+probe vadd-bits-registers                      ok  'vadd.s32.s32.s32.add %br, %br, %br, %br;'
+probe vadd-unsigned-registers                  ok  'vsub.s32.s32.s32.min %r, %r, %r2, %r;'
+probe vadd-wide-destination                    err 'vadd.u32.u32.u32 %d, %r, %r2;'
+probe vadd-wide-source                         err 'vadd.u32.u32.u32 %r, %d, %r2;'
+probe vadd-wide-c                              err 'vadd.u32.u32.u32.add %r, %r, %r2, %bd;'
+probe vadd-narrow-source                       err 'vadd.u32.u32.u32 %r, %h, %r2;'
+probe vadd-b16-source                          err 'vadd.u32.u32.u32 %r, %r, %bh;'
+probe vadd-float-source                        err 'vadd.u32.u32.u32 %r, %f, %r2;'
+probe vadd-float-destination                   err 'vadd.u32.u32.u32 %f, %r, %r2;'
+probe vadd-float-c                             err 'vadd.u32.u32.u32.max %r, %r, %r2, %f;'
+probe vadd-predicate-source                    err 'vadd.u32.u32.u32 %r, %p, %r2;'
+probe vadd-half-pair-register                  ok  'vadd.u32.u32.u32 %r, %r, %hx;'   # STRICTER
+probe vadd-constant-a                          ok  'vadd.u32.u32.u32 %r, 1, %r2;'   # STRICTER
+probe vadd-constant-b                          ok  'vadd.s32.s32.s32 %s, %s, -2;'   # STRICTER
+probe vadd-constant-c                          ok  'vadd.u32.u32.u32.add %r, %r, %r2, 3;'   # STRICTER
+probe vadd-warp-size                           ok  'vadd.u32.u32.u32 %r, WARP_SZ, %r2;'   # STRICTER
+probe vadd-float-constant                      err 'vadd.u32.u32.u32 %r, %r, 1.5;'
+probe vadd-constant-destination                err 'vadd.u32.u32.u32 1, %r, %r2;'
+probe vadd-component-source                    err 'vadd.u32.u32.u32 %r, %v.y, %r2;'
+probe vadd-component-first                     err 'vadd.u32.u32.u32 %r, %r, %w.x;'
+probe vadd-component-destination               err 'vadd.u32.u32.u32 %v.x, %r, %r2;'
+probe vadd-component-c                         err 'vadd.u32.u32.u32.add %r, %r, %r2, %vb.y;'
+probe vadd-vector-register                     err 'vadd.u32.u32.u32 %r, %w, %r2;'
+probe vadd-bucket                              err 'vadd.u32.u32.u32 _, %r, %r2;'
+probe vadd-special-register                    err 'vadd.u32.u32.u32 %r, %r, %laneid;'
+probe vadd-special-register-c                  err 'vadd.u32.u32.u32.add %r, %r, %r2, %laneid;'
+probe vadd-not-predicate                       err 'vadd.u32.u32.u32 %r, !%p, %r2;'
+probe vadd-address-operand                     err 'vadd.u32.u32.u32 %r, [%r], %r2;'
+probe vadd-variable                            err 'vadd.u32.u32.u32 %r, %r, g;'
+probe vadd-function                            ok  'vadd.u32.u32.u32 %r, %r, inc;'   # STRICTER
+probe vadd-kernel                              ok  'vadd.u32.u32.u32 %r, k, %r2;'   # STRICTER
+probe vadd-variable-offset                     err 'vadd.u32.u32.u32 %r, %r, g+4;'
+probe vadd-variable-offset-c                   ok  'vmin.u32.u32.u32.add %r, %r, %r2, g+4;'   # STRICTER
+probe vadd-merge-variable-offset               ok  'vmin.u32.u32.u32 %r, %r, %r2, g+4;'   # STRICTER
+# Guards
+probe vadd-guard                               ok  '@%p vadd.u32.u32.u32 %r, %r, %r2;'
+probe vmax-guard-negated                       ok  '@!%p vmax.s32.u32.s32.sat.min %s, %r, %s, %s;'
+probe vadd-guard-component                     err '@%p vadd.u32.u32.u32 %w.y, %r, %r2;'
+
+
+## nanosleep (9.7.21.2); examples in Tests/Instructions/Nanosleep.lean
+# the examples of the section: `nanosleep.u32 r;`, `nanosleep.u32 42;`, `@p nanosleep.u32 r;`
+probe nanosleep-register                       ok  'nanosleep.u32 %r;'
+probe nanosleep-constant                       ok  'nanosleep.u32 42;'
+probe nanosleep-guard                          ok  '@%p nanosleep.u32 %r;'
+probe nanosleep-guard-negated                  ok  '@!%p nanosleep.u32 42;'
+probe nanosleep-no-type                        err 'nanosleep %r;'
+probe nanosleep-s32                            err 'nanosleep.s32 %s;'
+probe nanosleep-b32                            err 'nanosleep.b32 %br;'
+probe nanosleep-u64                            err 'nanosleep.u64 %d;'
+probe nanosleep-u16                            err 'nanosleep.u16 %h;'
+probe nanosleep-type-twice                     err 'nanosleep.u32.u32 %r;'
+probe nanosleep-sync                           err 'nanosleep.sync.u32 %r;'
+probe nanosleep-sync-last                      err 'nanosleep.u32.sync %r;'
+probe nanosleep-signed-register                ok  'nanosleep.u32 %s;'
+probe nanosleep-bits-register                  ok  'nanosleep.u32 %br;'
+probe nanosleep-wide-register                  err 'nanosleep.u32 %d;'
+probe nanosleep-wide-bits-register             err 'nanosleep.u32 %bd;'
+probe nanosleep-narrow-register                err 'nanosleep.u32 %h;'
+probe nanosleep-narrow-bits-register           err 'nanosleep.u32 %bh;'
+probe nanosleep-float-register                 err 'nanosleep.u32 %f;'
+probe nanosleep-half-register                  err 'nanosleep.u32 %fh;'
+probe nanosleep-half-pair-register             err 'nanosleep.u32 %hx;'
+probe nanosleep-b128-register                  err 'nanosleep.u32 %q;'
+probe nanosleep-predicate                      err 'nanosleep.u32 %p;'
+probe nanosleep-not-predicate                  err 'nanosleep.u32 !%p;'
+probe nanosleep-component                      ok  'nanosleep.u32 %v.y;'
+probe nanosleep-bits-component                 ok  'nanosleep.u32 %vb.x;'
+probe nanosleep-float-component                err 'nanosleep.u32 %vf.x;'
+probe nanosleep-wide-component                 err 'nanosleep.u32 %vd.x;'
+probe nanosleep-narrow-component               err 'nanosleep.u32 %vh.x;'
+probe nanosleep-vector-register                err 'nanosleep.u32 %w;'
+probe nanosleep-zero                           ok  'nanosleep.u32 0;'
+# the longest sleep, "1 millisecond", and above it, of which the section says only that the sleep is at most that
+probe nanosleep-millisecond                    ok  'nanosleep.u32 1000000;'
+probe nanosleep-above-millisecond              ok  'nanosleep.u32 1000001;'
+probe nanosleep-largest                        ok  'nanosleep.u32 4294967295;'
+# an integer constant is "converted to the appropriate size" (4.5.1)
+probe nanosleep-constant-too-big               ok  'nanosleep.u32 4294967296;'
+probe nanosleep-negative-constant              ok  'nanosleep.u32 -1;'
+probe nanosleep-largest-constant               ok  'nanosleep.u32 0xffffffffffffffff;'
+probe nanosleep-warp-size                      ok  'nanosleep.u32 WARP_SZ;'
+probe nanosleep-constant-expression            ok  'nanosleep.u32 (1+2);'
+probe nanosleep-single-constant                err 'nanosleep.u32 0f3F800000;'
+probe nanosleep-double-constant                err 'nanosleep.u32 0d3FF0000000000000;'
+probe nanosleep-decimal-constant               err 'nanosleep.u32 1.5;'
+probe nanosleep-bucket                         err 'nanosleep.u32 _;'
+probe nanosleep-special-register               err 'nanosleep.u32 %laneid;'
+probe nanosleep-special-register-tid           err 'nanosleep.u32 %tid.x;'
+probe nanosleep-no-operand                     err 'nanosleep.u32;'
+probe nanosleep-two-operands                   err 'nanosleep.u32 %r, %r;'
+probe nanosleep-address-operand                err 'nanosleep.u32 [%d];'
+probe nanosleep-vector-operand                 err 'nanosleep.u32 {%r};'
+probe nanosleep-variable                       err 'nanosleep.u32 g;'
+# STRICTER: the address of a variable is an operand of `mov` (6.4.1, 9.7.10.3)
+probe nanosleep-variable-offset                ok  'nanosleep.u32 g+4;'
+probe nanosleep-function                       err 'nanosleep.u32 inc;'
+probe nanosleep-kernel                         err 'nanosleep.u32 k;'
+# no destination: a component as the operand under a guard is defined
+probe nanosleep-guard-component                ok  '@%p nanosleep.u32 %v.y;'
+# the operand is checked under a guard too
+probe nanosleep-guard-not-ptx                  err '@%p nanosleep.u32 %d;'
+
+## pmevent (9.7.21.3); examples in Tests/Instructions/Pmevent.lean
+probe pmevent                                    ok  'pmevent 1;'
+probe pmevent-zero                               ok  'pmevent 0;'
+probe pmevent-fifteen                            ok  'pmevent 15;'
+probe pmevent-hex                                ok  'pmevent 0x0f;'
+probe pmevent-sixteen                            err 'pmevent 16;'
+probe pmevent-negative                           err 'pmevent -1;'
+probe pmevent-negative-zero                      ok  'pmevent -0;'
+probe pmevent-unsigned                           ok  'pmevent 1U;'
+probe pmevent-expression                         ok  'pmevent (16-1);'
+probe pmevent-wide                               err 'pmevent 0xffff;'
+probe pmevent-large                              err 'pmevent 0x7fffffff;'
+probe pmevent-warp-size                          err 'pmevent WARP_SZ;'
+probe pmevent-single-constant                    err 'pmevent 0f3F800000;'
+probe pmevent-double-constant                    err 'pmevent 0d3FF0000000000000;'
+probe pmevent-decimal-constant                   err 'pmevent 1.5;'
+probe pmevent-register                           err 'pmevent %r;'
+probe pmevent-u16-register                       err 'pmevent %h;'
+probe pmevent-u64-register                       err 'pmevent %d;'
+probe pmevent-predicate                          err 'pmevent %p;'
+probe pmevent-not-predicate                      err 'pmevent !%p;'
+probe pmevent-component                          err 'pmevent %v.x;'
+probe pmevent-special-register                   err 'pmevent %laneid;'
+probe pmevent-variable                           err 'pmevent g;'
+probe pmevent-variable-offset                    err 'pmevent g+4;'
+probe pmevent-function                           err 'pmevent nop;'
+probe pmevent-kernel                             err 'pmevent k;'
+probe pmevent-address                            err 'pmevent [g];'
+probe pmevent-bucket                             err 'pmevent _;'
+probe pmevent-no-operand                         err 'pmevent;'
+probe pmevent-two-operands                       err 'pmevent 1, 2;'
+probe pmevent-guard                              ok  '@%p pmevent 7;'
+probe pmevent-guard-negated                      ok  '@!%p pmevent 7;'
+probe pmevent-guard-not-ptx                      err '@%p pmevent 16;'
+probe pmevent-type                               err 'pmevent.u32 1;'
+probe pmevent-b16                                err 'pmevent.b16 1;'
+probe pmevent-uni                                err 'pmevent.uni 1;'
+probe pmevent-sync                               err 'pmevent.sync 1;'
+probe pmevent-mask                               ok  'pmevent.mask 0xff;'
+probe pmevent-mask-zero                          ok  'pmevent.mask 0;'
+probe pmevent-mask-one                           ok  'pmevent.mask 1;'
+probe pmevent-mask-high                          ok  'pmevent.mask 0x8000;'
+probe pmevent-mask-all                           ok  'pmevent.mask 0xffff;'
+probe pmevent-mask-wide                          err 'pmevent.mask 0x10000;'
+probe pmevent-mask-wider                         err 'pmevent.mask 0x1ffff;'
+probe pmevent-mask-negative                      err 'pmevent.mask -1;'
+probe pmevent-mask-negative-zero                 ok  'pmevent.mask -0;'
+probe pmevent-mask-32                            err 'pmevent.mask 0xffffffff;'
+probe pmevent-mask-64                            err 'pmevent.mask 0x100000000;'
+probe pmevent-mask-unsigned                      ok  'pmevent.mask 1U;'
+probe pmevent-mask-warp-size                     ok  'pmevent.mask WARP_SZ;'
+probe pmevent-mask-expression                    ok  'pmevent.mask (0x10000 - 1);'
+probe pmevent-mask-single-constant               err 'pmevent.mask 0f3F800000;'
+probe pmevent-mask-decimal-constant              err 'pmevent.mask 15.0;'
+probe pmevent-mask-register                      err 'pmevent.mask %r;'
+probe pmevent-mask-u16-register                  err 'pmevent.mask %h;'
+probe pmevent-mask-not-predicate                 err 'pmevent.mask !%p;'
+probe pmevent-mask-variable-offset               err 'pmevent.mask g+4;'
+probe pmevent-mask-function                      err 'pmevent.mask nop;'
+probe pmevent-mask-address                       err 'pmevent.mask [g];'
+probe pmevent-mask-bucket                        err 'pmevent.mask _;'
+probe pmevent-mask-no-operand                    err 'pmevent.mask;'
+probe pmevent-mask-two-operands                  err 'pmevent.mask 1, 2;'
+probe pmevent-mask-guard                         ok  '@%p pmevent.mask 0xff;'
+probe pmevent-mask-guard-negated                 ok  '@!%p pmevent.mask 0;'
+probe pmevent-mask-twice                         err 'pmevent.mask.mask 1;'
+probe pmevent-mask-type                          err 'pmevent.mask.b16 1;'
+probe pmevent-mask-b32                           err 'pmevent.mask.b32 1;'
+probe pmevent-mask-uni                           err 'pmevent.mask.uni 1;'
+probe pmevent-uni-mask                           err 'pmevent.uni.mask 1;'
+# versions and targets: "pmevent introduced in PTX ISA version 1.4", on all targets;
+# "pmevent.mask introduced in PTX ISA version 3.0", "requires sm_20 or higher"
+probev pmevent-version-1.4                       ok  1.4 sm_10 'pmevent 1;'
+probev pmevent-version-1.3                       err 1.3 sm_10 'pmevent 1;'
+probev pmevent-sm10                              ok  3.0 sm_10 'pmevent 1;'
+probev pmevent-sm75                              ok  7.0 sm_75 'pmevent 1;'
+probev pmevent-mask-version-3.0                  ok  3.0 sm_20 'pmevent.mask 0xff;'
+probev pmevent-mask-version-2.3                  err 2.3 sm_20 'pmevent.mask 0xff;'
+probev pmevent-mask-version-1.4                  err 1.4 sm_10 'pmevent.mask 0xff;'
+probev pmevent-mask-sm13                         err 3.0 sm_13 'pmevent.mask 0xff;'
+probev pmevent-mask-sm75                         ok  7.0 sm_75 'pmevent.mask 0xff;'
+
+
+## griddepcontrol (9.7.15.14); examples in Tests/Instructions/Griddepcontrol.lean
+probe griddepcontrol-launch-dependents                 ok  'griddepcontrol.launch_dependents;'
+probe griddepcontrol-wait                              ok  'griddepcontrol.wait;'
+probe griddepcontrol-launch-dependents-guard           ok  '@%p griddepcontrol.launch_dependents;'
+probe griddepcontrol-launch-dependents-guard-negated   ok  '@!%p griddepcontrol.launch_dependents;'
+probe griddepcontrol-wait-guard                        ok  '@%p griddepcontrol.wait;'
+probe griddepcontrol-wait-guard-negated                ok  '@!%p griddepcontrol.wait;'
+probe griddepcontrol-repeated                          ok  'griddepcontrol.launch_dependents; griddepcontrol.launch_dependents; griddepcontrol.wait; griddepcontrol.wait;'
+probe griddepcontrol-no-action                         err 'griddepcontrol;'
+probe griddepcontrol-both                              err 'griddepcontrol.wait.launch_dependents;'
+probe griddepcontrol-both-reversed                     err 'griddepcontrol.launch_dependents.wait;'
+probe griddepcontrol-wait-twice                        err 'griddepcontrol.wait.wait;'
+probe griddepcontrol-launch-dependents-twice           err 'griddepcontrol.launch_dependents.launch_dependents;'
+probe griddepcontrol-unknown-action                    err 'griddepcontrol.launch;'
+probe griddepcontrol-type-before                       err 'griddepcontrol.b32.wait;'
+probe griddepcontrol-type-after                        err 'griddepcontrol.wait.b32;'
+probe griddepcontrol-sync-before                       err 'griddepcontrol.sync.wait;'
+probe griddepcontrol-sync-after                        err 'griddepcontrol.wait.sync;'
+probe griddepcontrol-uni                               err 'griddepcontrol.uni.launch_dependents;'
+probe griddepcontrol-wait-register                     err 'griddepcontrol.wait %r;'
+probe griddepcontrol-wait-constant                     err 'griddepcontrol.wait 1;'
+probe griddepcontrol-wait-bucket                       err 'griddepcontrol.wait _;'
+probe griddepcontrol-launch-dependents-predicate       err 'griddepcontrol.launch_dependents %p;'
+probe griddepcontrol-launch-dependents-address         err 'griddepcontrol.launch_dependents [g];'
+probe griddepcontrol-guard-not-ptx                     err '@%p griddepcontrol;'
+# versions and targets: "Introduced in PTX ISA version 7.8", "Requires sm_90 or higher"
+probev griddepcontrol-wait-version-7.8                 ok  7.8 sm_90 'griddepcontrol.wait;'
+probev griddepcontrol-launch-dependents-version-7.8    ok  7.8 sm_90 'griddepcontrol.launch_dependents;'
+probev griddepcontrol-wait-version-7.7                 err 7.7 sm_90 'griddepcontrol.wait;'
+probev griddepcontrol-launch-dependents-version-7.7    err 7.7 sm_90 'griddepcontrol.launch_dependents;'
+probev griddepcontrol-wait-sm89                        err 7.8 sm_89 'griddepcontrol.wait;'
+probev griddepcontrol-launch-dependents-sm89           err 9.2 sm_89 'griddepcontrol.launch_dependents;'
+probev griddepcontrol-wait-sm80                        err 9.2 sm_80 'griddepcontrol.wait;'
+probev griddepcontrol-wait-sm120                       ok  9.2 sm_120 'griddepcontrol.wait;'
+probev griddepcontrol-launch-dependents-sm100          ok  8.6 sm_100 'griddepcontrol.launch_dependents;'
+
+## trace.mark (9.7.21.6): from PTX 9.5 and sm_107f, which this ptxas does not know; examples in Tests/Instructions/TraceMark.lean
+# ptxas of CUDA 13.2 takes .version 9.2 at most and refuses every case ("Not a name of any known
+# instruction: 'trace.mark'"; with .cond also "Unknown modifier '.cond'"). NEWER on a case: the
+# decoder accepts it and names the feature trace.mark, which the feature table gives PTX 9.5 and
+# sm_107f; PART: the decoder refuses it by name, as an event-label (a .metadata_label of the
+# .metadata_section, which the syntax of the model does not keep); on the others the decoder
+# says invalid, or the name does not link.
+# NEWER: a module of the version and the target of the section: this ptxas refuses the version
+# ("Unsupported .version 9.5; current version is '9.2'"), the decoder accepts the instruction and
+# the feature table its version and target (Tests/Instructions/TraceMark.lean, traceOn).
+probev trace-mark-version-9-5               err 9.5 sm_107f 'trace.mark.cond 1, !%p;'
+# Modifiers and the event-id
+# NEWER
+probe trace-mark-event                      err 'trace.mark 0;'
+# NEWER
+probe trace-mark-event-max                  err 'trace.mark 4095;'
+probe trace-mark-event-4096                 err 'trace.mark 4096;'
+probe trace-mark-event-negative             err 'trace.mark -1;'
+probe trace-mark-event-register             err 'trace.mark %r;'
+probe trace-mark-event-float                err 'trace.mark 1.5;'
+probe trace-mark-no-event                   err 'trace.mark;'
+probe trace-mark-no-mark                    err 'trace 1;'
+probe trace-mark-u32                        err 'trace.mark.u32 1, %r;'
+probe trace-mark-b16                        err 'trace.mark.b16 1, %bh;'
+probe trace-mark-two-sizes                  err 'trace.mark.b32.b64 1, %br;'
+probe trace-mark-size-first                 err 'trace.mark.b32.cond 1, %p, %br;'
+probe trace-mark-cond-twice                 err 'trace.mark.cond.cond 1, %p;'
+probe trace-mark-sync                       err 'trace.mark.sync 1;'
+# The payload
+# NEWER
+probe trace-mark-b32-payload                err 'trace.mark.b32 1, %br;'
+# NEWER
+probe trace-mark-b64-payload                err 'trace.mark.b64 2, %bd;'
+# NEWER: a register of another type of the size (5.2.1)
+probe trace-mark-u32-payload                err 'trace.mark.b32 1, %r;'
+# NEWER
+probe trace-mark-f32-payload                err 'trace.mark.b32 1, %f;'
+# NEWER
+probe trace-mark-u64-payload                err 'trace.mark.b64 1, %d;'
+# NEWER
+probe trace-mark-constant-payload           err 'trace.mark.b32 1, 7;'
+# NEWER
+probe trace-mark-component-payload          err 'trace.mark.b32 1, %v.x;'
+# NEWER: the syntax block writes .payload_size without a payload
+probe trace-mark-size-no-payload            err 'trace.mark.b32 3;'
+probe trace-mark-payload-no-size            err 'trace.mark 1, %br;'
+probe trace-mark-b32-wide-payload           err 'trace.mark.b32 1, %bd;'
+probe trace-mark-b64-narrow-payload         err 'trace.mark.b64 1, %br;'
+probe trace-mark-predicate-payload          err 'trace.mark.b32 1, %p;'
+probe trace-mark-not-payload                err 'trace.mark.b32 1, !%p;'
+probe trace-mark-special-register-payload   err 'trace.mark.b32 1, %laneid;'
+probe trace-mark-vector-payload             err 'trace.mark.b64 1, %vb;'
+probe trace-mark-address-payload            err 'trace.mark.b64 1, [%d];'
+probe trace-mark-too-many                   err 'trace.mark.b32 1, %br, g, g;'
+# .cond and its predicate
+# NEWER
+probe trace-mark-cond                       err 'trace.mark.cond 1, %p;'
+# NEWER
+probe trace-mark-cond-negated               err 'trace.mark.cond 1, !%p;'
+# NEWER: the third example of the section, without the event-label
+probe trace-mark-cond-b64                   err 'trace.mark.cond.b64 2, !%p, %bd;'
+probe trace-mark-cond-no-predicate          err 'trace.mark.cond 1;'
+probe trace-mark-cond-register              err 'trace.mark.cond 1, %r;'
+# NEWER: an integer constant as the predicate, non-zero is True (4.5.3)
+probe trace-mark-cond-constant              err 'trace.mark.cond 1, 1;'
+# NEWER: zero is False (4.5.3)
+probe trace-mark-cond-zero                  err 'trace.mark.cond 1, 0;'
+# NEWER
+probe trace-mark-cond-constant-payload      err 'trace.mark.cond.b32 1, 1, %br;'
+probe trace-mark-cond-float                 err 'trace.mark.cond 1, 1.5;'
+probe trace-mark-not-without-cond           err 'trace.mark 1, !%p;'
+# The event-label
+# PART
+probe trace-mark-label-variable             err 'trace.mark 0, g;'
+# PART
+probe trace-mark-label-function             err 'trace.mark.b32 1, %br, inc;'
+# PART
+probe trace-mark-label-kernel               err 'trace.mark.cond.b64 2, !%p, %bd, k;'
+# a name nothing declares: linking stops before the decoder
+probe trace-mark-label-undeclared           err 'trace.mark 0, event_label1;'
+probe trace-mark-label-register             err 'trace.mark.b32 1, %br, %r;'
+probe trace-mark-label-offset               err 'trace.mark 0, g+4;'
+# PART: linking writes g+0 as g, so the decoder refuses it by name like g, where the spec
+# makes it invalid (PTXLean/Instructions/TraceMark.lean, the event-label)
+probe trace-mark-label-offset-zero          err 'trace.mark 0, g+0;'
+probe trace-mark-label-offset-zero-unsigned err 'trace.mark 0, g+0U;'
+probe trace-mark-label-after-bad-payload    err 'trace.mark.b32 1, %bd, g;'
+# Guards
+# NEWER
+probe trace-mark-guard                      err '@%p trace.mark.b32 1, %br;'
+# NEWER
+probe trace-mark-guard-cond                 err '@!%p2 trace.mark.cond 0, %p;'
 
 rm -rf "$dir"
 exit $fail

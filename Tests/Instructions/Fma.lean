@@ -93,9 +93,9 @@ example : verdict (ins "fma" ["rn", "f16"] [r "%fh", r "%fh", r "%fh", r "%fh"])
 -- fma-bf16
 example : verdict (ins "fma" ["rn", "bf16"] [r "%bh", r "%bh", r "%bh", r "%bh"])
     = .accepted := by decide +kernel
--- fma-mixed: PART: mixed precision (9.7.5.3)
+-- fma-mixed: mixed precision: defined by 9.7.5.3 (`FmaMixed.lean`)
 example : verdict (ins "fma" ["rn", "f32", "f16"] [r "%f", r "%fh", r "%fh", r "%f"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- fma-u32
 example : verdict (ins "fma" ["rn", "u32"] [r "%r", r "%r", r "%r", r "%r"])
     = .invalid := by decide +kernel
@@ -244,9 +244,10 @@ example : verdict (ins "fma" ["rn", "pred", "f32"] [r "%f", r "%f", r "%f", r "%
 
 /-! ### Fma: the other families (half precision, packed, mixed precision)
 
-Half precision is defined by its own section (9.7.4.4, `FmaHalf.lean`) but for `.oob`; the
-others are not defined, and still told apart from what is not PTX: each family has its
-rounding modes, its modifiers and its operand types (9.7.3.6, 9.7.5.3). -/
+Half precision is defined by its own section (9.7.4.4, `FmaHalf.lean`) but for `.oob`, and
+mixed precision by its own (9.7.5.3, `FmaMixed.lean`) but for the packed types; the others
+are not defined, and still told apart from what is not PTX: each family has its rounding
+modes, its modifiers and its operand types (9.7.3.6, 9.7.5.3). -/
 
 -- fma-half-rz: half precision has `.rn` only
 example : verdict (ins "fma" ["rz", "f16"] [r "%fh", r "%fh", r "%fh", r "%fh"])
@@ -381,15 +382,15 @@ example : verdict (ins "fma" ["rn", "relu", "f32"] [r "%f", r "%f", r "%f", r "%
 -- fma-oob-f32
 example : verdict (ins "fma" ["rn", "oob", "f32"] [r "%f", r "%f", r "%f", r "%f"])
     = .invalid := by decide +kernel
--- fma-mixed-sat: PART
+-- fma-mixed-sat
 example : verdict (ins "fma" ["rn", "sat", "f32", "f16"] [r "%f", r "%fh", r "%fh", r "%f"])
-    = .undefined := by decide +kernel
--- fma-mixed-bf16: PART
+    = .accepted := by decide +kernel
+-- fma-mixed-bf16
 example : verdict (ins "fma" ["rz", "f32", "bf16"] [r "%f", r "%bh", r "%bh", r "%f"])
-    = .undefined := by decide +kernel
--- fma-mixed-constant: PART
+    = .accepted := by decide +kernel
+-- fma-mixed-constant
 example : verdict (ins "fma" ["rn", "f32", "f16"] [r "%f", r "%fh", r "%fh", dec 1.0])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- fma-mixed-ftz
 example : verdict (ins "fma" ["rn", "ftz", "f32", "f16"] [r "%f", r "%fh", r "%fh", r "%f"])
     = .invalid := by decide +kernel
@@ -399,19 +400,20 @@ example : verdict (ins "fma" ["f32", "f16"] [r "%f", r "%fh", r "%fh", r "%f"])
 -- fma-mixed-operands
 example : verdict (ins "fma" ["rn", "f32", "f16"] [r "%f", r "%f", r "%fh", r "%f"])
     = .invalid := by decide +kernel
--- fma-mixed-component-source: PART
+-- fma-mixed-component-source
 example : verdict (ins "fma" ["rn", "f32", "f16"] [r "%f", sel "%vh" 0, r "%fh", sel "%vb" 1])
-    = .undefined := by decide +kernel
--- fma-mixed-component-destination: PART
+    = .accepted := by decide +kernel
+-- fma-mixed-component-destination
 example : verdict (ins "fma" ["rn", "f32", "f16"] [sel "%vb" 0, r "%fh", r "%fh", r "%f"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- fma-mixed-component-narrow
 example : verdict (ins "fma" ["rn", "f32", "f16"] [r "%f", sel "%vb" 0, r "%fh", r "%f"])
     = .invalid := by decide +kernel
 -- fma-mixed-f64
 example : verdict (ins "fma" ["rn", "f64", "f16"] [r "%fd", r "%fh", r "%fh", r "%fd"])
     = .invalid := by decide +kernel
--- fma-mixed-packed: PART: in the spec (9.7.5.3); the `ptxas` of CUDA 13.2 does not know it
+-- fma-mixed-packed: PART: refused by name (9.7.5.3: the section does not say what the elements of `b`
+--   are); in the spec from PTX 9.4, the `ptxas` of CUDA 13.2 does not know it
 example : verdict (ins "fma" ["rn", "f32x2", "f16x2", "f32x2", "f32x2"] [r "%bd", r "%br", r "%bd", r "%bd"])
     = .undefined := by decide +kernel
 
@@ -422,7 +424,7 @@ of these, and what is said here follows the spec alone. An operand has to fit th
 instruction gives it: in the packed mixed form the first source holds two 16-bit numbers
 and is 32 bits wide. -/
 
--- fma-mixed-packed-bf16: PART: in the spec from PTX 9.4; the ptxas of CUDA 13.2 does not know it
+-- fma-mixed-packed-bf16: PART: refused by name (9.7.5.3), as above
 example : verdict (ins "fma" ["rz", "f32x2", "bf16x2", "f32x2", "f32x2"] [r "%bd", r "%br", r "%bd", r "%bd"])
     = .undefined := by decide +kernel
 -- fma-mixed-packed-component: PART

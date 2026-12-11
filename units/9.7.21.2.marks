@@ -1,0 +1,2 @@
+# Marks for the sweep of 9.7.21.2, nanosleep (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+STRICTER	[ ,]g\+4[,;]	ptxas accepts a variable with an offset as the operand of nanosleep; the spec has an address as an operand of the memory instructions and of mov (6.4.1) (probe nanosleep-variable-offset)

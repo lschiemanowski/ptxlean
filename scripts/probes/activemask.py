@@ -6,7 +6,8 @@ destination `d` with 32-bit integer mask where bit position in the mask correspo
 thread's `laneid`. [...] An active thread will contribute 1 for its entry in the result and
 exited or inactive or predicated-off thread will contribute 0" (PTX ISA 9.7.15.12). This
 runs kernels on the local GPU, assembled by `ptxas -O0`, and compares what comes out with
-what was observed on 2026-12-03 (RTX 5090, CUDA 13.2). The model computes these
+what was observed on 2026-12-03 and, for the cases of 48 threads, on 2026-12-11
+(RTX 5090, CUDA 13.2). The model computes these
 kernels as far as the instruction in `Tests/Instructions/Activemask.lean`, under the same
 names (it reads the register and does not store it), with the mask the device gave as the
 answer of the oracle: which threads are active together is not in the
@@ -36,8 +37,12 @@ and 0 one that exited before it stored.
 * `one way, later`: the lanes 0 to 15 go round a loop first and all come to the same
   `activemask`.
 
+Each of the last four is run again with 48 threads (`..., 48 threads`): a full warp and a
+second one with the lanes 0 to 15 only.
+
   activemask.py            compare with the recorded observations; exit status 1 on a difference
   activemask.py --record   print the observations in the form of the table below
+  activemask.py -O3        the same with the optimizer of ptxas on (not run by the gate)
 """
 import os, struct, subprocess, sys, tempfile
 
@@ -45,6 +50,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CUDA = os.environ.get("CUDA_HOME", "/usr/local/cuda")
 TMP = tempfile.mkdtemp()
 RUN = os.path.join(TMP, "ptxrun")
+# The level of the assembler's optimizer: -O0, which the model is of, unless one is given.
+OPT = next((a for a in sys.argv[1:] if a.startswith("-O")), "-O0")
 
 HEAD = """.version 7.0
 .target sm_75
@@ -75,12 +82,16 @@ TESTS = {
   "one way, later": (32, " mov.u32 %i, 0;\n @!%lo bra b;\nloop:\n add.u32 %i, %i, 1;\n setp.lt.u32 %go, %i, 100000;\n"
                          " @%go bra loop;\nb:\n" + AM),
 }
+# Each case of one warp again in a CTA of 48 threads: a full warp and a warp of 16 lanes,
+# so that the lanes 16 to 31 of the second warp have no thread.
+for _name in ["exited", "guard", "two ways", "one way, later"]:
+    TESTS[_name + ", 48 threads"] = (48, TESTS[_name][1])
 
 def run(name):
     threads, body = TESTS[name]
     src, image = os.path.join(TMP, "t.ptx"), os.path.join(TMP, "t.o")
     open(src, "w").write(HEAD + body + TAIL)
-    r = subprocess.run([f"{CUDA}/bin/ptxas", "-O0", "-arch=sm_120", "-o", image, src], capture_output=True, text=True)
+    r = subprocess.run([f"{CUDA}/bin/ptxas", OPT, "-arch=sm_120", "-o", image, src], capture_output=True, text=True)
     if r.returncode: return "ptxas: " + r.stderr.strip()[:300]
     try:
         o = subprocess.run([RUN, image, "k", "00", str(4 * threads), "1", "1", "1", str(threads), "1", "1"],
@@ -103,6 +114,11 @@ EXPECTED = {
   'guard': [('0xdead', '0xffff0000'), ('0xffff', '0xffff')],
   'two ways': [('0xffff', '0xffff'), ('0xffff0000', '0xffff0000')],
   'one way, later': [('0xffffffff', '0xffffffff')],
+  # Recorded on 2026-12-11, same device and toolkit.
+  'exited, 48 threads': [('0x0', '0xffff0000'), ('0xffff', '0xffff0000ffff')],
+  'guard, 48 threads': [('0xdead', '0xffff0000'), ('0xffff', '0xffff0000ffff')],
+  'two ways, 48 threads': [('0xffff', '0xffff0000ffff'), ('0xffff0000', '0xffff0000')],
+  'one way, later, 48 threads': [('0xffff', '0xffff00000000'), ('0xffffffff', '0xffffffff')],
 }
 
 def main():

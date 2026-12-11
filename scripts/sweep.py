@@ -20,7 +20,10 @@ the file that defines it:
   marks optional there and not, one operand less, and one more. The constant is 1. Where
   a section takes only another constant (`applypriority`: "the only supported value for
   the size operand is 128"), the manifest of the unit names it (`constant = 128`, with the
-  sentence of the section as a comment), and that constant is tried wherever 1 is;
+  sentence of the section as a comment), and that constant is tried wherever 1 is. Where
+  the syntax writes an address with two items (`createpolicy.range.fabric`:
+  `[aLe, aOff]`), the choices are two registers in brackets, of `.u64` and of `.u32` each,
+  and then a register and a variable alone;
 * *forms near them*: a form of the spec with a modifier left out, with two exchanged, and
   with a modifier of the section or a common one of PTX put in.
 
@@ -159,7 +162,12 @@ def shapes(form, cap, constants=()):
     lists = [f"v:{t}:{vecn}" for t in (main or ["u32"])] if vecn else []
     palettes, optional = [], []
     for o in form["operands"]:
-        if o["kind"] == "mem":
+        if o["kind"] == "mem" and "," in o["text"]:
+            # `[aLe, aOff]`: an address of two items. The sections that have one give the
+            # items no type, so each is a register of 64 bits and of 32; then one item.
+            palettes.append(["m:u64:u64", "m:u64:u32", "m:u32:u64", "m:u32:u32",
+                             "m:u64", "g:g"])
+        elif o["kind"] == "mem":
             palettes.append(mem)
         elif o["kind"] == "pair":
             # `d|p`: the pair with a register of each type, and a register alone.

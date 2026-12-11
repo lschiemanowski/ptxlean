@@ -81,6 +81,10 @@ def named : List (Feature × Availability) :=
    (Add.packedFeature .s8x4, [since 9 2 (.family 107), since 9 2 (.family 120)]),
    (Addc.wideFeature, [since 4 3 (.atLeast 20)]),
    (Subc.wideFeature, [since 4 3 (.atLeast 20)]),
+   -- `mad.cc` and `madc`: 32-bit from PTX 3.0, 64-bit from PTX 4.3, "Requires target sm_20
+   -- or higher" (9.7.2.5, 9.7.2.6)
+   (Madc.feature, [since 3 0 (.atLeast 20)]),
+   (Madc.wideFeature, [since 4 3 (.atLeast 20)]),
    (Sub.packedFeature .u8x4, [since 9 2 (.family 107), since 9 2 (.family 120)]),
    (Sub.packedFeature .s8x4, [since 9 2 (.family 107), since 9 2 (.family 120)]),
    (Neg.packedFeature, [since 9 2 (.family 107), since 9 2 (.family 120)]),
@@ -190,6 +194,10 @@ def named : List (Feature × Availability) :=
    (SubMixed.packedFeature, Mixed.packedSince),
    -- mixed-precision `mul` (9.7.5.4): `Mixed.packedSince`
    (MulMixed.feature, Mixed.packedSince),
+   -- mixed-precision `fma` (9.7.5.3): the packed forms are refused, their row is there
+   (FmaMixed.feature .f16, Mixed.scalarSince),
+   (FmaMixed.feature .bf16, Mixed.scalarSince),
+   (FmaMixed.packedFeature, Mixed.packedSince),
    -- memory
    (weakFeature, [since 6 0 (.atLeast 70)]),
    (genericFeature, [since 2 0 (.atLeast 20)]),
@@ -240,7 +248,14 @@ def named : List (Feature × Availability) :=
    (CvtPack.feature, [since 6 5 (.atLeast 72)]),
    (CvtPack.subByteFeature, [since 6 5 (.atLeast 75)]),
    (Stack.feature, [since 7 3 (.atLeast 52)]),
+   -- the scalar video instructions: "Introduced in PTX ISA version 2.0", "vadd, vsub,
+   -- vabsdiff, vmin, vmax require sm_20 or higher" (9.7.20.1.1)
+   (Video.feature, [since 2 0 (.atLeast 20)]),
    (Activemask.feature, [since 6 2 (.atLeast 30)]),
+   -- `nanosleep`: "introduced in PTX ISA 6.3", "requires sm_70 or higher" (9.7.21.2)
+   (Nanosleep.feature, [since 6 3 (.atLeast 70)]),
+   -- "Introduced in PTX ISA version 7.8", "Requires sm_90 or higher" (9.7.15.14)
+   (Griddepcontrol.feature, [since 7 8 (.atLeast 90)]),
    (Fence.membarFeature, [since 1 4]),
    (Fence.membarSysFeature, [since 2 0 (.atLeast 20)]),
    (Fence.feature, [since 6 0 (.atLeast 70)]),
@@ -268,7 +283,13 @@ def named : List (Feature × Availability) :=
       since 6 4 (.between 12 70)]),
    (Vote.ballotFeature, [since 1 2 (.atLeast 20)]),
    (Mma.feature, [since 7 0 (.atLeast 80)]),
-   (MmaFloat.feature, [since 7 0 (.atLeast 80)])]
+   (MmaFloat.feature, [since 7 0 (.atLeast 80)]),
+   -- miscellaneous: `pmevent` (9.7.21.3)
+   (Pmevent.feature, [since 1 4]),
+   (Pmevent.maskFeature, [since 3 0 (.atLeast 20)]),
+   -- miscellaneous: `trace.mark`, "introduced in PTX ISA version 9.5", "supported on following
+   -- family-specific architectures: sm_107f or higher in the same family" (9.7.21.6)
+   (TraceMark.feature, [since 9 5 (.family 107)])]
 
 /-- When a special register is there (chapter 10, the notes of each). -/
 def sregAvailability : SpecialReg → Availability
