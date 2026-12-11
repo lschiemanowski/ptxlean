@@ -24,6 +24,7 @@ import Tests.Instructions.Addc
 import Tests.Instructions.AddcLaw
 import Tests.Instructions.AddCcVectors
 import Tests.Instructions.Subc
+import Tests.Instructions.SubCcVectors
 import Tests.Instructions.Sub
 import Tests.Instructions.SubVectors
 import Tests.Instructions.MulInt

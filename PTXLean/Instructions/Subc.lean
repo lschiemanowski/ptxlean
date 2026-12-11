@@ -11,32 +11,60 @@ subc{.cc}.type     d, a, b;     d = a - (b + CC.CF);   if .cc specified, borrow-
   .type = { .u32, .s32, .u64, .s64 }
 ```
 
-"Behavior is the same for unsigned and signed integers." The borrow out is 1 where what is
-taken away, `b + CC.CF`, is more than `a`, as unsigned numbers.
+"Instructions `add.cc`, `addc`, `sub.cc`, `subc`, `mad.cc` and `madc` reference an
+implicitly specified condition code register (CC) having a single carry flag bit (CC.CF)
+holding carry-in/carry-out or borrow-in/borrow-out." "Behavior is the same for unsigned and
+signed integers." The borrow out is 1 where what is taken away, `b + CC.CF`, is more than
+`a`, as unsigned numbers.
 
 ## The flag is one of a subtraction
 
 The carry flag is the thread's (`Thread.carry`), with no value until an instruction
 writes it and none again after a call, as for `add.cc` and `addc`
-(`Instructions/Addc.lean`). The spec has one flag for additions and subtractions. On an
-RTX 5090 the two do not agree about it: the flag of a subtraction is kept the other way
-round, set when there is no borrow, so `addc` after `sub.cc`, and `subc` after `add.cc`,
-do not give what the formulas of the spec give (`docs/deviations.md`, D15;
-`scripts/probes/carry.py`). Among themselves `sub.cc` and `subc` give what the formulas
-give.
+(`Instructions/Addc.lean`, which says why reading a flag with no value is a restriction of
+the model). The spec has one flag for additions and subtractions. On an RTX 5090 the two do
+not agree about it: the flag of a subtraction is kept the other way round, set when there
+is no borrow, so `addc` after `sub.cc`, and `subc` after `add.cc`, do not give what the
+formulas of the spec give (`docs/deviations.md`, D15; `scripts/probes/carry.py`, and
+`scripts/probes/sub-cc.py` for every case of its grid). Among themselves `sub.cc` and
+`subc` give what the formulas give.
 
 So the flag remembers which kind of instruction wrote it (`FlagKind`). `sub.cc` and
 `subc.cc` write it as the borrow of a subtraction, `subc` reads it as one, and a `subc`
 that finds the carry of an addition has no meaning in the model (`unsupported`), as an
 `addc` that finds the borrow of a subtraction has none. Which bit the device keeps is not
-modelled: it cannot be seen without mixing the two.
+modelled: it cannot be seen without mixing the two. So what `sub.cc` writes is what the
+section says, "borrow-out written to CC.CF", as `subc` reads it; that the device keeps it
+the other way round is seen only by `addc`, which the model refuses there.
 
-Plain `sub` is not defined yet.
+## `sub.cc` (9.7.2.3): what is defined, and how it was checked
+
+| Form | | Checked |
+|---|---|---|
+| `sub.cc.u32`, `sub.cc.s32`, `sub.cc.u64`, `sub.cc.s64` | defined: `d` is `a` less `b` in the bits of the type (`value` with no borrow in), and the flag the borrow out of it, 1 where `b` is more than `a` as unsigned numbers (`borrow`), written as the flag of a subtraction; the flag before is not read ("`d = a - b;`") | the device: random programs for the four types, each `sub.cc` followed by a `subc.u32 r, 0, 0` that copies the borrow into a register (compared at the end of the program, so a copy that a later instruction overwrites is not), one time in three with an integer `add`, `sub`, `mul` or `mad` between; `scripts/probes/sub-cc.py`, 1,992 cases at `-O0` and again at `-O3`, each with a borrow and with none before (set by `sub.cc.u32`): every pair of thirteen values for each type, constants (negative, wider than the type, `WARP_SZ`), registers of every integer type of the width in each place, guards, each source in each component of two vector registers of the width, written by `mov` and by a vector load, the destination in each component without a guard and under a true and a false one, the destination as each source; the borrow is read by `subc.u32 r, 0, 0` after each case. The `-O0` cases in which the instruction is executed and the form is defined are recorded in `Tests/Instructions/SubCcVectors.lean` (812 rows); the cases under a false guard and at `-O3` are compared with the section by the probe only |
+| the flag of a subtraction across other instructions, a guard that fails, a branch, and the example of the section | other instructions, and an instruction of 9.7.2 whose guard fails, leave the flag. `scripts/probes/borrow.py` sets the flag (a borrow, and in a second part none), runs a group of instructions that do not belong to 9.7.2, and reads the flag after the group: a 64-bit `sub` alone; `sub.u64`, `mul.wide.u32`, `mad.lo.u32`, `mul.hi.u32` and `sub.u32` together; `setp`, `selp` and `setp` together; `shl.b64`, `shr.u64` and two `cvt` together. It does not read the flag after each of a group alone. Also a branch not taken, a `subc.cc` whose guard fails, and the example of the section under a guard that holds and one that does not; and in `scripts/probes/carry.py`, a `mov` and an `add` between, a `sub.cc` whose guard fails, a branch taken, `.u64` and `.s32` | the device: `scripts/probes/borrow.py` and `scripts/probes/carry.py`, and the same kernels, with the same initial values, in the model (`Tests/Instructions/Subc.lean`) |
+| what `addc` reads after `sub.cc` | not defined (`unsupported`, D15): on the device `addc` adds 1 where `sub.cc` left no borrow and 0 where it left one | the device: `scripts/probes/sub-cc.py` checks D15 in each of its cases, at `-O0` and `-O3`, by an `addc.u32 r, 0, 0` after the `subc` that reads the borrow; `scripts/probes/carry.py` |
+| any of them under a guard, with a component of a vector register as destination | **refused** (`unsupported`), as for every instruction: a guarded write to a component is what the core does not trust (`Sem.guardSafe`; `docs/deviations.md`, D1). For `sub.cc` the device does what the spec says there, with each type, a guard that holds and one that does not, every component of two vector registers of the width, and a borrow and none before | the probe |
+| the bit bucket `_` as destination (`sub.cc.u32 _, a, b`) | invalid: 9.2 of the spec allows `_` as a destination, but `ptxas` refuses it for `sub.cc`, and where `ptxas` is narrower than the spec the decoder follows `ptxas` | `ptxas` (probe `sub-cc-bucket`) |
+| `.cc` after the type, `.cc` twice, `.sat`, a rounding modifier, a type other than the four (`.u16`, `.b32`, `.f32`), no type, two types, two or four operands, a special register, a predicate or a register of another width as an operand | invalid: not in the syntax of the section; `ptxas` takes `.cc` after the type and twice (and `.pred` as a modifier, a function name and a variable with an offset as a source), and the decoder refuses them (`STRICTER`, `units/9.7.2.3.marks`). `.cc` after the type is refused for `subc` too (`subc.u32.cc`), whose syntax is `subc{.cc}.type` | `ptxas` (`scripts/probes/instructions.sh`, `scripts/sweep.py`) |
+
+Feature rows: "64-bit `sub.cc` introduced in PTX ISA version 4.3", and it "requires `sm_20`
+or higher" (`wideFeature`); 32-bit `sub.cc` is from PTX 1.2 on every target, before the
+versions of the project, and has none.
+
+**For `subc` (9.7.2.4).** What the two sections share is in this file and is used by both:
+the form, the decoder, the difference and the borrow with a borrow in (`value`, `borrow`)
+and what the program does (`exec`). The forms of `subc` are defined here too, and their unit
+is the next one.
+
+Plain `sub` is integer `sub` (`Instructions/Sub.lean`, 9.7.1.2).
 
 ## Evidence
 
-From the spec. The forms are compared with `ptxas` (`scripts/probes/instructions.sh`),
-and what a thread computes with an RTX 5090 (`scripts/probes/carry.py`).
+From the spec. The forms are compared with `ptxas` (`scripts/probes/instructions.sh`,
+`scripts/sweep.py`), and what a thread computes with an RTX 5090
+(`scripts/probes/carry.py`, `scripts/probes/borrow.py`, `scripts/probes/sub-cc.py` and
+`lake exe instrfuzz`).
 -/
 
 @[expose] public section
@@ -72,6 +100,9 @@ def claims (i : LInstr) : Bool := i.opcode == "subc" || (i.opcode == "sub" && i.
 def parse (i : LInstr) : Except DecodeError Form :=
   let cc := (i.mods.filter (· == "cc")).length
   if cc > 1 then invalid "sub.cc, subc: a modifier twice"
+  -- `sub.cc.type` and `subc{.cc}.type`: `.cc` comes first. `ptxas` takes it after the type
+  -- too; the decoder follows the syntax of the sections (`STRICTER`).
+  else if cc == 1 && i.mods.head? != some "cc" then invalid "sub.cc, subc: .cc comes before the type"
   else
     match i.mods.filter (· != "cc"), i.operands.mapM atom? with
     | [name], some [dst, a, b] =>

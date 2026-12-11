@@ -3,3 +3,4 @@ STRICTER	^sub\.(\S*\.)?pred[. ]	ptxas accepts .pred as a modifier of sub; the sy
 STRICTER	^sub\.\S*sat\.\S*sat	ptxas accepts .sat twice; the syntax of 9.7.1.2 has it once
 STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as a source of sub; the spec has a function name in call and in mov only (6.4.4)
 STRICTER	[ ,]g\+4[,;]	ptxas accepts a variable with an offset as a source of sub; the spec has an address as an operand of the memory instructions and of mov (6.4.1)
+STRICTER	^sub\.(\S*\.)?[us](32|64)\.(\S*\.)?cc[. ]	ptxas takes .cc after the type; the syntax of 9.7.2.3 is sub.cc.type, and the decoder of sub.cc follows it (9.7.1.2 has no .cc)

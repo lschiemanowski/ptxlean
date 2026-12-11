@@ -1,0 +1,32 @@
+# `sub.cc` (9.7.2.3), of the group "Extended-precision integer arithmetic" (9.7.2). It was a
+# pilot with `subc` (9.7.2.4), written before the protocol, in one file for both; this unit
+# finishes `sub.cc`. What `subc` uses of it (the form, the decoder, the difference and the
+# borrow with a borrow in, `exec`) is in that file, which is named under `shares` so that the
+# unit of `subc` may change it. `Tests/Instructions/Subc.lean` shows `subc` too, and
+# `scripts/probes/borrow.py` the flag of a subtraction across other instructions;
+# `scripts/probes/carry.py` belongs to the unit of `add.cc` and has the first kernels of the
+# subtractions. The laws of the pilot (`Tests/Instructions/SubcLaw.lean`) are not a part of
+# the unit (`docs/protocol.md`, 2).
+definition = PTXLean/Instructions/Subc.lean
+shares     = PTXLean/Instructions/Subc.lean
+tests      = Tests/Instructions/Subc.lean Tests/Instructions/SubCcVectors.lean
+probes     = scripts/probes/sub-cc.py scripts/probes/borrow.py
+vectors    = scripts/probes/sub-cc-vectors.py
+# The instruction, and then each kind of form the header of Subc.lean says the random
+# programs have: each of the four types, a guard, a component of the vector register as
+# destination and as a source, a constant as a source, registers of the signed and of the
+# bit-size types, and the `subc` that reads the borrow after it.
+fuzz = ^\s*(@!?\S+ )?sub\.cc\.[us](32|64) %
+fuzz = ^\s*(@!?\S+ )?sub\.cc\.u32 %
+fuzz = ^\s*(@!?\S+ )?sub\.cc\.s32 %
+fuzz = ^\s*(@!?\S+ )?sub\.cc\.u64 %
+fuzz = ^\s*(@!?\S+ )?sub\.cc\.s64 %
+fuzz = ^\s*@!?\S+ sub\.cc\.
+fuzz = ^\s*sub\.cc\.\S+ %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?sub\.cc\.\S+ %\S+, (\S+, )?%v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?sub\.cc\.\S+ %\S+, (\S+, )?[-0-9(]
+fuzz = ^\s*(@!?\S+ )?sub\.cc\.\S+ .*%s(32|64)[ab]\b
+fuzz = ^\s*(@!?\S+ )?sub\.cc\.\S+ .*%b(32|64)[ab]\b
+fuzz = ^\s*(@!?\S+ )?subc\.u32 %\S+, 0, 0;
+focus      = subCc
+device     = yes

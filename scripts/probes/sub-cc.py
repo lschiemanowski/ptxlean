@@ -1,0 +1,529 @@
+#!/usr/bin/env python3
+"""`sub.cc` on the device (PTX ISA 9.7.2.3).
+
+```
+sub.cc.type  d, a, b;
+.type = { .u32, .s32, .u64, .s64 };
+```
+
+"Performs integer subtraction and writes the borrow-out value into the condition code
+register." `d = a - b;` "borrow-out written to CC.CF". "Behavior is the same for unsigned
+and signed integers."
+
+This runs `sub.cc` on the local GPU and compares every result with the section. The
+reference is computed here, from the text of the section and not from the model: the
+difference of the two sources as numbers of the width of the type, in the bits of the type,
+and the borrow out of it, 1 where `b` is more than `a` as unsigned numbers. After every case
+the flag is read with `subc.u32 %cy, %zero, %zero` (9.7.2.4), which gives `0 - (0 + CC.CF)`:
+0 for no borrow and `0xffffffff` for a borrow; the probe takes the borrow from it, and any
+other value is a difference. Every case is run twice, the flag set before it once with a
+`sub.cc.u32` that borrows (`0 - 1`) and once with one that does not (`1 - 0`): the flag
+`sub.cc` writes must not depend on it ("d = a - b"), and under a guard that does not hold it
+is what it was. The flag is set and read by subtractions only, since an addition and a
+subtraction do not share it on the device (`docs/deviations.md`, D15).
+
+**D15 over the grid.** After the `subc`, which leaves the flag, every case reads it once more
+with `addc.u32 %cx, %zero, %zero` (9.7.2.2), and checks what D15 records: the device keeps
+the flag of a subtraction the other way round, so `addc` adds 1 where there was no borrow
+and 0 where there was one. The model gives that read no meaning; the probe only shows that
+D15 holds in every case here, and a case where it does not fails.
+
+The module is assembled by `ptxas -O0`, which is the toolchain the model is of, and then once
+more by `ptxas -O3`, which is not (`docs/design.md`, 9.1): a difference there is an
+observation, listed in `DEVIATES_O3`, and changes nothing in the model. What the device
+gives at `-O0` for the cases in which the instruction is executed and whose form the model
+defines is written into `Tests/Instructions/SubCcVectors.lean`
+(`scripts/probes/sub-cc-vectors.py`), where the model's value and borrow are checked
+against it.
+
+The grid, for each of the four types:
+
+* **every pair** of thirteen values as `a` and `b` (`VALUES`: 0, 1, 2, the largest and the
+  smallest signed number and their neighbours, all ones and all ones but the lowest bit,
+  two patterns, and three random ones, `random.Random(923)`): the difference with a borrow
+  and without, signed and unsigned, and `a` equal to `b`;
+* **constants** as `a`, as `b` and as both: 0, 1, -1, the edges of the signed and unsigned
+  numbers of the width, a constant wider than the type (an integer constant "is converted
+  to the appropriate size", 4.5.1: its low bits), and `WARP_SZ`;
+* **registers of every integer type of the width** (`.u32`, `.s32`, `.b32`; `.u64`,
+  `.s64`, `.b64`) as `d`, `a` and `b`, each operand in each type with the others of the
+  default type, and all three in each;
+* **guards**: one that holds and one that does not;
+* **`a` and `b` in each component** of two vector registers of the width (`.v2 .s32` and
+  `.v4 .u32`; `.v2 .u64` and `.v2 .s64`), the vector written once component by component
+  with `mov`, the component that is read last, and once by one vector load;
+* **the destination in each component** of the same vector registers, without a guard,
+  with a guard that holds and with one that does not; the other components are read back
+  after the instruction and must keep their values. Under a guard the form is refused
+  (`docs/deviations.md`, D1), and what the device does there is recorded;
+* the destination the same register as `a` and as `b`, under no guard, a true and a false
+  one; one register as `a` and `b` (the difference 0, no borrow); one register as all three
+  operands.
+
+A register operand is loaded from memory, so that the assembler does not know its value.
+
+What the flag of a subtraction does across other instructions, a branch and the example of
+the section is `scripts/probes/borrow.py`.
+
+After the device, `ptxas` alone is asked whether it takes the four forms under versions
+from PTX 7.0 and targets from `sm_75`: the section has 32-bit `sub.cc` on every target and
+64-bit `sub.cc` from PTX 4.3 on `sm_20`.
+
+**Where the device does not do what the section says**, the case is listed in `DEVIATES`
+with what was observed (RTX 5090, CUDA 13.2) and the entry of `docs/deviations.md`; the
+model does not define those forms. Such a case is `ok` as long as the device gives what was
+recorded, and fails when a later toolkit changes it.
+
+  sub-cc.py            -O0 and -O3: compare with the spec and the recorded deviations; exit status 1 on a difference
+  sub-cc.py --record   print what the device gives beside what the section says, at -O0 and -O3
+"""
+import os, random, re, struct, subprocess, sys, tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CUDA = os.environ.get("CUDA_HOME", "/usr/local/cuda")
+TMP = tempfile.mkdtemp()
+OP = "sub.cc"
+
+TYPES = ["u32", "s32", "u64", "s64"]
+
+
+def width(t): return int(t[1:])
+
+
+def mask(t): return 2 ** width(t) - 1
+
+
+# The types of the registers an operand of an integer type of the width can be (5.2.1).
+def regtypes(t): return [f"u{width(t)}", f"s{width(t)}", f"b{width(t)}"]
+
+
+# The vector registers of the cases with components, and their lengths.
+def vecs(t): return [("s32", 2), ("u32", 4)] if width(t) == 32 else [("u64", 2), ("s64", 2)]
+
+
+RNG = random.Random(923)
+
+
+def values(t):
+    w = width(t)
+    m = mask(t)
+    h = 2 ** (w - 1)
+    pat = int("12345678" * (w // 32), 16)
+    return [0, 1, 2, h - 1, h, h + 1, m - 1, m, pat, pat ^ m] + [RNG.getrandbits(w) for _ in range(3)]
+
+
+VALUES = {t: values(t) for t in TYPES}
+
+
+def subcc(t, a, b):
+    """The section: `d = a - b`, in the bits of the type, and the borrow out of it: 1 where
+    `b` is more than `a`, as unsigned numbers."""
+    a, b = a & mask(t), b & mask(t)
+    return (a - b) & mask(t), int(b > a)
+
+
+def r(v): return ("reg", v)
+def k(v): return ("int", v)          # an integer constant, written in hexadecimal (negative: in decimal)
+WARP = ("warp", 32)                  # the predefined constant `WARP_SZ`
+
+
+def case(t, a, b, cin, dst="reg", guard=None, regs=None, vec=None):
+    """One instruction: `sub.cc.t d, a, b`, with the borrow `cin` in the flag before it.
+
+    `a`, `b`: a register `("reg", v)`, a constant, or `("comp", vals, i, how)` component
+    `i` of a vector register whose components hold `vals`, written by `mov` or `ld`.
+    `b` may be `"a"`: the register of `a` again. `dst`: a register (`reg`), the register
+    of `a` or `b` (`a`, `b`; then that operand is a register), `all` (one register as all
+    three operands, `a` the value it holds), or `("comp", i)` component `i` of a vector
+    register. `regs`: the types of the scalar registers of `d`, `a` and `b`. `vec`:
+    `(element type, length)` of the vector register of a component operand. `guard`: None,
+    True (a guard that holds) or False (one that does not)."""
+    w = width(t)
+    return {"t": t, "a": a, "b": b, "cin": cin, "dst": dst, "guard": guard,
+            "regs": regs or (f"u{w}",) * 3, "vec": vec}
+
+
+def val(t, o):
+    """The operand as the instruction reads it, by the spec, in the bits of the type."""
+    kind, v = o[0], o[1]
+    if kind == "comp":
+        return v[o[2]]
+    return v & mask(t)
+
+
+def ops(kk):
+    """The values of `a` and `b`."""
+    a = val(kk["t"], kk["a"])
+    b = a if kk["b"] == "a" or kk["dst"] == "all" else val(kk["t"], kk["b"])
+    return a, b
+
+
+def text(o):
+    kind, v = o[0], o[1]
+    if kind == "int":
+        return f"{v}" if v < 0 else f"{v:#x}"
+    assert kind == "warp"
+    return "WARP_SZ"
+
+
+XYZW = "xyzw"
+
+
+def opname(t, o):
+    kind = o[0]
+    if kind == "reg":
+        return f"{o[1]:#x}"
+    if kind == "comp":
+        return f"{val(t, o):#x} in .{XYZW[o[2]]} by {o[3]}"
+    return f"const {text(o)}"
+
+
+def name(kk):
+    t = kk["t"]
+    a = opname(t, kk["a"])
+    b = "a" if kk["b"] == "a" or kk["dst"] == "all" else opname(t, kk["b"])
+    dst = kk["dst"]
+    if dst == "reg":
+        where = ""
+    elif dst == "all":
+        where = " all one register"
+    elif isinstance(dst, tuple):
+        where = f" to .{XYZW[dst[1]]}"
+    else:
+        where = f" to the register of {dst}"
+    vec = f" of .v{kk['vec'][1]} .{kk['vec'][0]}" if kk["vec"] else ""
+    g = {None: "", True: " under a true guard", False: " under a false guard"}[kk["guard"]]
+    w = width(t)
+    types = "" if kk["regs"] == (f"u{w}",) * 3 else " with registers " + ", ".join("." + x for x in kk["regs"])
+    return f"{OP}.{t} {a}, {b}{where}{vec}{g}{types}, borrow {kk['cin']} before"
+
+
+def fill(t, j):
+    """What component `j` of the vector register of the case holds before the instruction."""
+    return (0x1111111111111111 * (j + 1) + 0x0F) & mask(t)
+
+
+BEFORE = 0x0D0C0B0A09080706
+
+
+def before(kk):
+    """What the destination holds before the instruction."""
+    dst = kk["dst"]
+    a, b = ops(kk)
+    if isinstance(dst, tuple):
+        return BEFORE & mask(kk["t"])
+    return {"a": a, "b": b, "all": a}.get(dst, BEFORE & mask(kk["t"]))
+
+
+def spec(kk):
+    """The destination and the borrow in the flag after the instruction, as the section gives
+    them."""
+    if kk["guard"] is False:
+        return before(kk), kk["cin"]
+    a, b = ops(kk)
+    return subcc(kk["t"], a, b)
+
+
+def kept(kk):
+    """What the other components of the destination's vector register hold after the
+    instruction, as the section gives it: what they held before. {component: value}."""
+    if not isinstance(kk["dst"], tuple):
+        return {}
+    n, i = kk["vec"][1], kk["dst"][1]
+    return {j: fill(kk["t"], j) for j in range(n) if j != i}
+
+
+CASES = []
+for t in TYPES:
+    w, m = width(t), mask(t)
+    h = 2 ** (w - 1)
+    V = VALUES[t]
+    # Every pair of values, with the flag 0 and 1 before.
+    for x in V:
+        for y in V:
+            for cin in (0, 1):
+                CASES.append(case(t, r(x), r(y), cin))
+    # Constants.
+    consts = [k(0), k(1), k(-1), k(h - 1), k(h), k(m), k(-(h - 1)), k(0xDEADBEEFCAFEF00D),
+              WARP] + ([k(2 ** w + 5)] if w == 32 else [])
+    n = 0
+    for o in consts:
+        CASES.append(case(t, o, r(m - 3), n % 2))
+        CASES.append(case(t, r(h + 7), o, (n + 1) % 2))
+        n += 1
+    CASES.append(case(t, k(-1), k(1), 0))
+    CASES.append(case(t, k(h), k(h), 1))
+    CASES.append(case(t, k(h - 1), WARP, 1))
+    # Registers of every integer type of the width.
+    rts = regtypes(t)
+    for pos in range(3):
+        for rt in rts[1:]:
+            regs = [rts[0]] * 3
+            regs[pos] = rt
+            CASES.append(case(t, r(m - 1), r(h + 1), pos % 2, regs=tuple(regs)))
+    for rt in rts[1:]:
+        CASES.append(case(t, r(m - 1), r(h + 1), 1, regs=(rt,) * 3))
+    # Guards.
+    for g in (True, False):
+        for cin in (0, 1):
+            CASES.append(case(t, r(m), r(1), cin, guard=g))
+            CASES.append(case(t, r(5), r(7), cin, guard=g))
+            CASES.append(case(t, k(-2), k(h), cin, guard=g))
+    # The destination one of the sources; one register as `a` and `b`; one as all three.
+    for dst in ("a", "b"):
+        for g in (None, True, False):
+            CASES.append(case(t, r(h + 3), r(m - 1), 1, dst=dst, guard=g))
+    CASES.append(case(t, r(h + 3), "a", 0))
+    CASES.append(case(t, r(h + 3), None, 0, dst="all"))
+    CASES.append(case(t, r(h - 3), None, 1, dst="all"))
+    # Vector registers: each source in each component, the destination in each component.
+    for et, nn in vecs(t):
+        vals = [(0x8091A2B3C4D5E6F7 * (j + 1) + 0x7F7F * j) & m for j in range(nn)]
+        for i in range(nn):
+            for how in ("mov", "ld"):
+                comp = ("comp", vals, i, how)
+                CASES.append(case(t, comp, r(m - 0x10), i % 2, vec=(et, nn)))
+                CASES.append(case(t, r(h + 0x10), comp, (i + 1) % 2, vec=(et, nn)))
+            for g in (None, True, False):
+                for cin in (0, 1):
+                    CASES.append(case(t, r(m - 1), r(h + 2), cin, dst=("comp", i), guard=g,
+                                      vec=(et, nn)))
+
+# Every case is run with the flag 0 and with the flag 1 before it.
+CASES = [dict(kk, cin=cin) for kk in CASES for cin in (0, 1)]
+# A case is there once: the lists above meet where a value of one is a value of another.
+CASES = list({name(kk): kk for kk in reversed(CASES)}.values())[::-1]
+
+# name -> (what the device gives in the destination, the borrow, {component: value} of the
+# others, the entry of docs/deviations.md), at -O0.
+DEVIATES = {}
+# The same, with the optimizer of the assembler on (outside the model).
+DEVIATES_O3 = {}
+
+# Versions and targets `ptxas` is asked about: the oldest version of the project, the
+# oldest target this `ptxas` takes, and later ones.
+GATE_FORMS = [f"sub.cc.{t} %{'x' if width(t) == 32 else 'y'}, %{'x' if width(t) == 32 else 'y'}, "
+              f"%{'x' if width(t) == 32 else 'y'};" for t in TYPES]
+GATE_AT = [("7.0", "75"), ("7.0", "80"), ("7.8", "90"), ("8.0", "90a"), ("8.6", "100"),
+           ("9.2", "120"), ("9.2", "120f"), ("9.2", "121a")]
+
+
+def takes(form, version, tgt):
+    """Whether `ptxas` takes the form under the version and for the target."""
+    src = os.path.join(TMP, "gate.ptx")
+    open(src, "w").write(f".version {version}\n.target sm_{tgt}\n.address_size 64\n"
+                         ".visible .entry k() { .reg .b32 %x; .reg .b64 %y; " + form + " ret; }\n")
+    p = subprocess.run([f"{CUDA}/bin/ptxas", "-O0", f"-arch=sm_{tgt}", "-o", os.devnull, src],
+                       capture_output=True, text=True)
+    return p.returncode == 0
+
+
+SLOT = 56   # the bytes of the results of a case: the destination, the flag by subc, four
+            # components, the flag by addc
+
+
+def kernel(cases):
+    """The module for the cases, the 8-byte words of memory its registers are loaded from,
+    and where the results begin."""
+    allvecs = sorted({kk["vec"] for kk in cases if kk["vec"]})
+    lines = [".version 9.2", ".target sm_120", ".address_size 64",
+             ".visible .entry k(.param .u64 pbuf) {",
+             " .reg .u64 %buf; .reg .u32 %one, %zero, %ones, %cy, %cx; .reg .pred %p, %q;",
+             " .reg .b32 %o, %t; .reg .b64 %o64, %t64;"]
+    for rt in ["u32", "s32", "b32", "u64", "s64", "b64"]:
+        lines.append(f" .reg .{rt} %d_{rt}, %a_{rt}, %b_{rt};")
+    for et, n in allvecs:
+        lines.append(f" .reg .v{n} .{et} %v{n}_{et}, %s{n}_{et};")
+    mem = [1, 0, 0xFFFFFFFF]
+    lines += [" ld.param.u64 %buf, [pbuf];", " ld.global.u32 %one, [%buf];",
+              " ld.global.u32 %zero, [%buf+8];", " ld.global.u32 %ones, [%buf+16];",
+              " setp.eq.u32 %p, %one, 1;", " setp.eq.u32 %q, %one, 0;"]
+    body = []
+
+    def slot(v):
+        if v not in mem:
+            mem.append(v)
+        return 8 * mem.index(v)
+
+    def block(words, align):
+        while (8 * len(mem)) % align:
+            mem.append(0)
+        at = 8 * len(mem)
+        mem.extend(words)
+        return at
+
+    for i, kk in enumerate(cases):
+        t = kk["t"]
+        w = width(t)
+        bits = f"b{w}"
+        tmp = "%t" if w == 32 else "%t64"
+        rd, ra, rb = kk["regs"]
+        base = f"OUT+{SLOT * i}"
+        vec = kk["vec"]
+
+        def source(o, which, rt):
+            """The operand text of a source, and the lines that load it."""
+            if o[0] in ("int", "warp"):
+                return text(o)
+            if o[0] == "comp":
+                vals, ci, how = o[1], o[2], o[3]
+                et, n = vec
+                v = f"%s{n}_{et}"
+                if how == "ld":
+                    words = ([vals[j] | (vals[j + 1] << 32) for j in range(0, n, 2)] if w == 32
+                             else list(vals))
+                    at = block(words, 8 * len(words))
+                    body.append(f" ld.global.v{n}.{bits} {v}, [%buf+{at}];")
+                else:
+                    for j in [j for j in range(n) if j != ci] + [ci]:
+                        body.append(f" ld.global.{bits} {tmp}, [%buf+{slot(vals[j])}]; mov.{bits} {v}.{XYZW[j]}, {tmp};")
+                return f"{v}.{XYZW[ci]}"
+            reg = f"%{which}_{rt}"
+            body.append(f" ld.global.{bits} {reg}, [%buf+{slot(o[1])}];")
+            return reg
+
+        if isinstance(kk["dst"], tuple):
+            et, n = vec
+            v = f"%v{n}_{et}"
+            for j in range(n):
+                x = BEFORE & mask(t) if j == kk["dst"][1] else fill(t, j)
+                body.append(f" ld.global.{bits} {tmp}, [%buf+{slot(x)}]; mov.{bits} {v}.{XYZW[j]}, {tmp};")
+            dst = f"{v}.{XYZW[kk['dst'][1]]}"
+        if kk["dst"] == "all":
+            a = source(kk["a"], "a", ra)
+            b = dst = a
+        else:
+            a = source(kk["a"], "a", ra)
+            b = a if kk["b"] == "a" else source(kk["b"], "b", rb)
+            if kk["dst"] in ("a", "b"):
+                dst = {"a": a, "b": b}[kk["dst"]]
+            elif kk["dst"] == "reg":
+                dst = f"%d_{rd}"
+                body.append(f" ld.global.{bits} {dst}, [%buf+{slot(BEFORE & mask(t))}];")
+        # The flag before: 0 - 1 borrows, 1 - 0 does not.
+        body.append(" sub.cc.u32 %t, %zero, %one;" if kk["cin"] else " sub.cc.u32 %t, %one, %zero;")
+        guard = {None: "", True: "@%p ", False: "@%q "}[kk["guard"]]
+        body.append(f" {guard}{OP}.{t} {dst}, {a}, {b};")
+        # The flag: `0 - (0 + CC.CF)`; and then as `addc` reads it (D15), `subc` having left it.
+        body.append(" subc.u32 %cy, %zero, %zero;")
+        body.append(" addc.u32 %cx, %zero, %zero;")
+        o = "%o" if w == 32 else "%o64"
+        body.append(f" mov.{bits} {o}, {dst}; st.global.{bits} [%buf+{base}], {o};")
+        body.append(f" st.global.u32 [%buf+{base}+8], %cy;")
+        body.append(f" st.global.u32 [%buf+{base}+48], %cx;")
+        if isinstance(kk["dst"], tuple):
+            et, n = vec
+            for j in range(n):
+                body.append(f" mov.{bits} {o}, %v{n}_{et}.{XYZW[j]}; st.global.{bits} [%buf+{base}+{16 + 8 * j}], {o};")
+    out = 8 * len(mem)
+
+    def place(l):
+        l = l.replace("OUT+", f"{out}+")
+        return re.sub(r"\[%buf\+([0-9+]+)\]", lambda mm: f"[%buf+{sum(int(x) for x in mm.group(1).split('+'))}]", l)
+    lines += [place(l) for l in body] + [" ret;", "}"]
+    return "\n".join(lines) + "\n", mem, out
+
+
+def run(cases, runner, opt):
+    """What the device gives for each case: the destination, the borrow, the components of
+    the destination's vector register, and what `addc` read of the flag. The borrow is taken
+    from what `subc` of 0 and 0 gave: 0 is 0 and `0xffffffff` is 1; any other value is kept
+    as it is, and differs from the section."""
+    src, image = os.path.join(TMP, f"subcc{opt}.ptx"), os.path.join(TMP, f"subcc{opt}.o")
+    code, mem, out = kernel(cases)
+    open(src, "w").write(code)
+    subprocess.run([f"{CUDA}/bin/ptxas", opt, "-arch=sm_120", "-o", image, src], check=True)
+    size = out + SLOT * len(cases)
+    hexin = b"".join(struct.pack("<Q", v) for v in mem).hex()
+    res = subprocess.run([runner, image, "k", hexin, str(size), "p:0"],
+                         capture_output=True, text=True, check=True).stdout
+    data = bytes(int(x, 16) for x in res.split())
+    got = []
+    for i, kk in enumerate(cases):
+        words = struct.unpack_from("<7Q", data, out + SLOT * i)
+        m = mask(kk["t"])
+        raw = words[1] & 0xFFFFFFFF
+        d, cy = words[0] & m, {0: 0, 0xFFFFFFFF: 1}.get(raw, raw)
+        comps = {}
+        if isinstance(kk["dst"], tuple):
+            comps = {j: words[2 + j] & m for j in range(kk["vec"][1]) if j != kk["dst"][1]}
+        got.append((d, cy, comps, words[6] & 0xFFFFFFFF))
+    return got
+
+
+def runner():
+    path = os.path.join(TMP, "kernelrun")
+    if not os.path.exists(path):
+        subprocess.run(["gcc", "-O1", "-o", path, os.path.join(HERE, "kernelrun.c"),
+                        f"-I{CUDA}/include", "-lcuda"], check=True)
+    return path
+
+
+def observe(opt="-O0"):
+    """Every case with what the device gives."""
+    return list(zip(CASES, run(CASES, runner(), opt)))
+
+
+def fmt(comps):
+    return "{" + ", ".join(f".{XYZW[j]}: {v:#x}" for j, v in sorted(comps.items())) + "}"
+
+
+def compare(opt, record):
+    deviates = DEVIATES if opt == "-O0" else {**DEVIATES, **DEVIATES_O3}
+    tag = "" if opt == "-O0" else f"{opt}: "
+    fail, used, seen, d15 = 0, set(), set(), 0
+    for kk, (d, cy, comps, cx) in observe(opt):
+        n, (want, wcy), others = name(kk), spec(kk), kept(kk)
+        if n in seen:
+            print(f"FAIL  {tag}{n}: the case is there twice")
+            fail = 1
+        seen.add(n)
+        good = d == want and cy == wcy and comps == others
+        about = "" if comps == others else f"; the other components are {fmt(comps)}, the section keeps {fmt(others)}"
+        # D15: `addc` reads the flag of a subtraction the other way round.
+        if cx != 1 - wcy:
+            print(f"FAIL  {tag}{n}: addc reads {cx:#x} after it, where D15 has {1 - wcy} for the borrow {wcy}")
+            fail = 1
+        else:
+            d15 += 1
+        if record:
+            print(f"    {tag}{n!r}: ({d:#x}, {cy}, {fmt(comps)}),   the section gives {want:#x}, borrow {wcy}{about}" +
+                  ("" if good else "   <-- differs"))
+        elif n in deviates:
+            used.add(n)
+            dv, dcy, dc, entry = deviates[n]
+            if d == dv and cy == dcy and comps == dc and not good:
+                print(f"ok    {tag}{n}   (the device gives {d:#x}, borrow {cy}, the section {want:#x}, borrow {wcy}{about}: {entry})")
+            else:
+                print(f"FAIL  {tag}{n}: the device gives {d:#x}, borrow {cy} {fmt(comps)}, recorded was {dv:#x}, borrow {dcy} {fmt(dc)}, the section gives {want:#x}, borrow {wcy} {fmt(others)}")
+                fail = 1
+        elif good:
+            print(f"ok    {tag}{n}")
+        else:
+            print(f"FAIL  {tag}{n}: the device gives {d:#x}, borrow {cy}, the section gives {want:#x}, borrow {wcy}{about}")
+            fail = 1
+    if not record:
+        for n in sorted(set(deviates) - used):
+            print(f"FAIL  {tag}{n}: listed as a deviation, and not a case")
+            fail = 1
+    print(f"ok    {tag}{len(seen)} cases")
+    print(f"ok    {tag}D15: in {d15} of {len(seen)} cases addc read the flag as 1 less the borrow")
+    return fail
+
+
+def main():
+    record = "--record" in sys.argv
+    fail = compare("-O0", record) | compare("-O3", record)
+    for form in GATE_FORMS:
+        for v, tgt in GATE_AT:
+            spelling = form.split(" ")[0]
+            if takes(form, v, tgt):
+                print(f"ok    ptxas, PTX {v}, sm_{tgt}: {spelling}: takes it")
+            else:
+                print(f"FAIL  ptxas, PTX {v}, sm_{tgt}: {spelling}: rejects it, and the section has it")
+                fail = 1
+    return fail
+
+
+if __name__ == "__main__":
+    sys.exit(main())
