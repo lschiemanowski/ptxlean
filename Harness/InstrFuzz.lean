@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov` (also of the address of a variable), integer, floating-point, half-precision and
-mixed-precision `add`, `add.cc` (with `addc`, which reads its carry), integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `prmt`, `ld`, `st`, `cvta`, `isspacep`, `setp` (also half-precision), `selp`, `slct`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
+mixed-precision `add`, `add.cc` (with `addc`, which reads its carry), `addc` (with `add.cc`, which sets the carry it reads), integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `prmt`, `ld`, `st`, `cvta`, `isspacep`, `setp` (also half-precision), `selp`, `slct`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
 `abs`, floating-point `neg`, floating-point `min` and `max`,
 and floating-point and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
@@ -586,6 +586,47 @@ def genAddCc (pool : Pool) : Gen (List Stmt) := do
     else pure []
   return [ins "add" ["cc", typeName t] [dst.atom, a, b] guard] ++ between ++
     [ins "addc" ["u32"] [cy.atom, .imm (.int 0), .imm (.int 0)] guard]
+
+/-- `addc` (9.7.2.2): the four types, with `.cc` and without. The flag `addc` reads is set
+just before it by an `add.cc.u32` (9.7.2.1) into the register `cy`, of two 32-bit sources:
+one time in three all ones and a source, which carries unless the source is 0, else two
+sources, each a register of 32 bits or one time in three a constant. One time in three an
+integer `add`, `sub`, `mul` or `mad` comes between the two: "No other instructions access
+the condition code". The destination and the sources of `addc` are those of `add.cc`
+(`genAddCc`): registers of any integer or bit-size type of the width of the type,
+components of the vector register among them (with the 32-bit types), one time in three a
+constant, one time in six `b` is `a`. The flag after it, which `addc.cc` writes and `addc`
+keeps, is not compared at the end, so it is put into `cy` at once by `addc.u32 cy, 0, 0`.
+The three are under the same guard; nothing else comes between, no label and no branch,
+and the instruction between writes no predicate: the `addc` reads the flag of this
+`add.cc`, and the last `addc` the flag of the two before it, or none is executed. -/
+def genAddc (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick Instructions.Addc.types
+  let cc ← chance 1 2
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let operand : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> genInt
+  let dst ← pick fits
+  let a ← operand
+  let b ← if ← chance 1 6 then pure a else operand
+  let guard ← genGuard pool dst
+  let holders := pool.places.filter fun p => u32.accepts p.type && !isComponent p
+  let cy ← pick holders
+  let fits32 := pool.places.filter fun p => u32.accepts p.type
+  let operand32 : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick fits32 else .imm <$> genInt
+  let x ← if ← chance 1 3 then pure (.imm (.int 0xffffffff)) else operand32
+  let y ← operand32
+  let between : List Stmt ← if ← chance 1 3 then
+      (match ← rand 4 with
+       | 0 => do return [← genAdd pool]
+       | 1 => do return [← genSub pool]
+       | 2 => do return [← genMulInt pool]
+       | _ => do return [← genMadInt pool])
+    else pure []
+  return [ins "add" ["cc", "u32"] [cy.atom, x, y] guard] ++ between ++
+    [ins "addc" ((if cc then ["cc"] else []) ++ [typeName t]) [dst.atom, a, b] guard,
+     ins "addc" ["u32"] [cy.atom, .imm (.int 0), .imm (.int 0)] guard]
 
 /-- The low bits of a constant an instruction of type `t` reads, as the core reads it. -/
 def constBits (t : DataType) (e : ConstExpr) : Option Nat :=
@@ -1980,6 +2021,53 @@ def genSetpHalf (pool : Pool) : Gen Stmt := do
   let guard ← if pair && k == 3 then pure none else genAnyGuard pool
   return op "setp" mods ([dst, .atom a.atom, .atom b.atom] ++ third) guard
 
+/-- Half-precision `set` (9.7.8.1): a source type, the half-precision ones two times in
+three and otherwise one of `.f32`, `.f64`, `.u32`, `.s16`, `.b16`, any destination type the
+syntax gives it, any comparison that goes with the source type, `.ftz` one time in two where
+it goes (`.f16`, `.f16x2` and `.f32` sources, not with `.bf16`). The destination is a register
+of a type the destination type takes or a component of the vector register (`.u32`, `.s32`,
+`.f16x2`, `.bf16x2`); the sources are registers of a type the source type takes, components,
+and for a source type that is not half precision constants one time in four. A Boolean
+operator one time in three with a predicate register, its complement or (not with a `.bf16`
+type, where `ptxas` takes none) a constant. A guard one time in four, but not with a
+component as destination (D1), with the destination type `.f16` or `.bf16`, or with `.u32`
+and `.s32` and a 16-bit source type, where the device changes the destination also where
+the guard does not hold (docs/deviations.md, D27); a constant third source has a bit among
+its low 32 (D4); with `.bf16` and `.f32` no double-precision constant is a source (D40). -/
+def genSetHalf (pool : Pool) : Gen Stmt := do
+  let st ← if ← chance 2 3 then pick [f16, f16x2, bf16, bf16x2] else pick [f32, f64, u32, s16, b16]
+  let dt ← pick (Instructions.SetHalf.dtypesOf st)
+  let half := [f16, f16x2, bf16, bf16x2].contains st
+  let fits := pool.places.filter fun p => st.accepts p.type
+  let dsts := pool.places.filter fun p => dt.accepts p.type
+  if fits.isEmpty || dsts.isEmpty then return ← genMov pool
+  let cmp ← pick (Instructions.SetHalf.cmps st)
+  let cmpName := ((Instructions.Setp.cmpNames.find? (·.2 == cmp)).map (·.1)).getD "eq"
+  let brain := Instructions.Half.brain dt || Instructions.Half.brain st
+  -- With `.bf16` and `.f32` a double-precision constant beside a register is not defined
+  -- (D40): the constants are then of single precision.
+  let operand : Gen Atom := do
+    if half || (← chance 3 4) then (·.atom) <$> pick fits
+    else
+      match ← genImm st with
+      | .f64Bits v => if dt == bf16 && st == f32 then (·.atom) <$> pick fits else pure (.imm (.f64Bits v))
+      | e          => pure (.imm e)
+  let dst ← pick dsts
+  let ftz ← if Instructions.SetHalf.ftzFits dt st then chance 1 2 else pure false
+  let bool ← if ← chance 1 3 then some <$> pick ["and", "or", "xor"] else pure none
+  let third : List Operand ← match bool with
+    | none   => pure []
+    | some _ => do
+      let j ← rand (if brain then 4 else 5)
+      let c ← pick pool.preds
+      let v ← pick [.int 0, .int 1, .int 0xffffffff, .int 0x100000001, ConstExpr.un .neg (.int 1)]
+      pure [.atom (if j < 2 then c.atom else if j < 4 then .not (guardName c) else .imm v)]
+  -- The modifiers in the order of the syntax: `set.CmpOp{.BoolOp}{.ftz}.dtype.stype`.
+  let mods := [cmpName] ++ bool.toList ++ (if ftz then ["ftz"] else []) ++
+    [typeName dt, typeName st]
+  let guard ← if Instructions.SetHalf.guardAgrees dt st then genGuard pool dst else pure none
+  return op "set" mods ([.atom dst.atom, .atom (← operand), .atom (← operand)] ++ third) guard
+
 /-- The predicate that says whether a double-precision result is a NaN; nothing else
 uses it. -/
 def nanPred : String := "%nanp"
@@ -2255,6 +2343,30 @@ def genAddMixed (pool : Pool) : Gen (List Stmt) := do
   let sat ← if comp then pure false else chance 1 4
   let mods := rnd ++ (if sat then ["sat"] else []) ++ ["f32", typeName n]
   let instr := ins "add" mods [dst.atom, (← pick halves).atom, c] (← genGuard pool dst)
+  if comp then return [instr]
+  return [instr,
+          ins "setp" ["nan", "f32"] [.ident nanPred, dst.atom, dst.atom],
+          ins "mov" ["f32"] [dst.atom, .imm (.f32Bits 0x7fc00000)] (some { pred := nanPred })]
+
+/-- A mixed-precision `sub` (9.7.5.2, the forms on `.f32`), as `genAddMixed`: a 16-bit
+register or a component read as `.f16` or as `.bf16`, minus a single-precision register,
+component or constant, with each rounding modifier or none, sometimes `.sat`. A register
+destination gets a guard at times, and after it the two instructions that replace a NaN in
+the destination. A component as destination gets no guard and no `.sat`: those forms are
+not defined (`docs/deviations.md`, D1 and D2); its NaN is not replaced, and the harness
+answers the oracle with the device's NaN, `0x7fffffff`. -/
+def genSubMixed (pool : Pool) : Gen (List Stmt) := do
+  let n ← pick [f16, bf16]
+  let halves := pool.places.filter fun p => n.accepts p.type
+  let fits := pool.places.filter fun p => f32.accepts p.type
+  if halves.isEmpty || fits.isEmpty then return [← genMov pool]
+  let dst ← pick fits
+  let comp := isComponent dst
+  let c : Atom ← if ← chance 3 4 then (·.atom) <$> pick fits else .imm <$> genImm f32
+  let rnd ← pick [[], ["rn"], ["rz"], ["rm"], ["rp"]]
+  let sat ← if comp then pure false else chance 1 4
+  let mods := rnd ++ (if sat then ["sat"] else []) ++ ["f32", typeName n]
+  let instr := ins "sub" mods [dst.atom, (← pick halves).atom, c] (← genGuard pool dst)
   if comp then return [instr]
   return [instr,
           ins "setp" ["nan", "f32"] [.ident nanPred, dst.atom, dst.atom],
@@ -3197,7 +3309,10 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("dp4a", 2, one genDp4a),
     ("dp2a", 2, one genDp2a),
     ("addCc", 2, genAddCc),
+    ("addc", 2, genAddc),
     ("setpHalf", 2, one genSetpHalf),
+    ("subMixed", 1, genSubMixed),
+    ("setHalf", 2, one genSetHalf),
     ("applypriority", 2, one genApplypriority) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
@@ -3896,6 +4011,8 @@ def stepOnce (m : LModule Instructions.Form) (r : Replay) (s : Exec) :
     -- The device's single-precision NaN; a NaN in a register destination is replaced at
     -- once (`genAddMixed`). The forms on packed types are not generated.
     | .addMixed _ => step s [0x7fffffff] r
+    -- The same for mixed-precision `sub` (`genSubMixed`).
+    | .subMixed _ => step s [0x7fffffff] r
     -- A NaN result of `min` and `max` is the oracle's, with `.NaN` and without: the device's
     -- single-precision NaN, and a double-precision one is replaced at once (`genMinMaxFloat`).
     | .minFloat f => step s [if f.t == f64 then 0x7ff8000000000000 else 0x7fffffff] r

@@ -1,0 +1,45 @@
+# Mixed-precision `sub` (9.7.5.2), the second unit of the group "Mixed precision" (9.7.5).
+# It uses what the group shares (PTXLean/Instructions/Mixed.lean) and changes nothing there.
+definition = PTXLean/Instructions/SubMixed.lean
+tests      = Tests/Instructions/SubMixed.lean Tests/Instructions/SubMixedResults.lean
+probes     = scripts/probes/sub-mixed.py scripts/probes/sub-mixed-fusion.py
+vectors    = scripts/probes/sub-mixed-results.py
+# The examples of integer, floating-point and half-precision `sub` that said a form of this
+# section is not defined: `sub.rn.f32.f16` (the probe `sub-mixed-precision`), the same with
+# `.bf16`, and the packed forms and operand shapes of 9.7.5.2 (`subh-mixed-*`).
+corrects   = Tests/Instructions/Sub.lean Tests/Instructions/SubFloat.lean
+corrects   = Tests/Instructions/SubHalf.lean
+# The instruction, and then each kind of form the header of SubMixed.lean says the random
+# programs have: each of the 20 forms on .f32; a guard with each 16-bit type; a constant as
+# c; a component of a vector register as destination and as c. The forms on packed types
+# (PTX 9.4, sm_107f) are not run.
+fuzz = ^\s*(@!?\S+ )?sub\.(r[nzmp]\.)?(sat\.)?f32\.b?f16 %
+# Each of the 20 forms.
+fuzz = ^\s*(@!?\S+ )?sub\.f32\.f16 %
+fuzz = ^\s*(@!?\S+ )?sub\.sat\.f32\.f16 %
+fuzz = ^\s*(@!?\S+ )?sub\.rn\.f32\.f16 %
+fuzz = ^\s*(@!?\S+ )?sub\.rn\.sat\.f32\.f16 %
+fuzz = ^\s*(@!?\S+ )?sub\.rz\.f32\.f16 %
+fuzz = ^\s*(@!?\S+ )?sub\.rz\.sat\.f32\.f16 %
+fuzz = ^\s*(@!?\S+ )?sub\.rm\.f32\.f16 %
+fuzz = ^\s*(@!?\S+ )?sub\.rm\.sat\.f32\.f16 %
+fuzz = ^\s*(@!?\S+ )?sub\.rp\.f32\.f16 %
+fuzz = ^\s*(@!?\S+ )?sub\.rp\.sat\.f32\.f16 %
+fuzz = ^\s*(@!?\S+ )?sub\.f32\.bf16 %
+fuzz = ^\s*(@!?\S+ )?sub\.sat\.f32\.bf16 %
+fuzz = ^\s*(@!?\S+ )?sub\.rn\.f32\.bf16 %
+fuzz = ^\s*(@!?\S+ )?sub\.rn\.sat\.f32\.bf16 %
+fuzz = ^\s*(@!?\S+ )?sub\.rz\.f32\.bf16 %
+fuzz = ^\s*(@!?\S+ )?sub\.rz\.sat\.f32\.bf16 %
+fuzz = ^\s*(@!?\S+ )?sub\.rm\.f32\.bf16 %
+fuzz = ^\s*(@!?\S+ )?sub\.rm\.sat\.f32\.bf16 %
+fuzz = ^\s*(@!?\S+ )?sub\.rp\.f32\.bf16 %
+fuzz = ^\s*(@!?\S+ )?sub\.rp\.sat\.f32\.bf16 %
+# A guard with each 16-bit type; a constant as c; components as destination and as c.
+fuzz = ^\s*@!?\S+ sub\.(r[nzmp]\.)?(sat\.)?f32\.f16 %
+fuzz = ^\s*@!?\S+ sub\.(r[nzmp]\.)?(sat\.)?f32\.bf16 %
+fuzz = ^\s*(@!?\S+ )?sub\.(r[nzmp]\.)?(sat\.)?f32\.b?f16 %\S+, \S+, 0f
+fuzz = ^\s*sub\.(r[nzmp]\.)?f32\.b?f16 %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?sub\.(r[nzmp]\.)?(sat\.)?f32\.b?f16 %\S+, \S+, %v\.[xyzw]
+focus      = subMixed
+device     = yes

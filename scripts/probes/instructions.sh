@@ -923,15 +923,19 @@ probe subh-packed-and-integer            err 'sub.f16x2.u32 %br, %br, %br;'
 probe subh-integer-first                 err 'sub.s16.f16 %fh, %fh, %fh;'
 # `.f32` with a packed type is not the shape of mixed-precision `sub` (9.7.5.2)
 probe subh-single-and-packed             err 'sub.f32.f16x2 %br, %br, %br;'
-# the packed forms of mixed-precision `sub` (9.7.5.2, PTX 9.4): not half-precision `sub`'s,
-# not defined yet (review round 1, finding 1). This ptxas (PTX 9.2) does not know them and
-# rejects them, which says nothing of whether they are PTX
+# the packed forms of mixed-precision `sub` (9.7.5.2, PTX 9.4): not half-precision `sub`'s
+# (review round 1, finding 1), but mixed-precision `sub`'s. This ptxas (PTX 9.2) does not
+# know them and rejects them, which says nothing of whether they are PTX
+# NEWER
 probe subh-mixed-packed-f16x2            err 'sub.rn.f32x2.f16x2.f32x2 %bd, %br, %bd;'
+# NEWER
 probe subh-mixed-packed-bf16x2           err 'sub.f32x2.bf16x2.f32x2 %bd, %br, %bd;'
+# PART: refused by mixed-precision `sub`, whose section does not say what `.ftz` does here
 probe subh-mixed-packed-down-f16x2       err 'sub.rz.ftz.f16x2.f32x2.f32x2 %br, %bd, %bd;'
+# NEWER
 probe subh-mixed-packed-down-bf16x2      err 'sub.rz.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
-# PART: `.f32` with `.f16` is the shape of mixed-precision `sub` (9.7.5.2), which no file
-# defines yet; ptxas rejects an `.f16` register as its destination
+# `.f32` with `.f16` is mixed-precision `sub` (9.7.5.2); ptxas rejects an `.f16` register as
+# its destination
 probe subh-mixed-shape-operands          err 'sub.f32.f16 %fh, %fh, %fh;'
 probe subh-satfinite                     err 'sub.rn.satfinite.f16 %fh, %fh, %fh;'
 # STRICTER: the syntax of the spec has `.sat` once
@@ -1152,6 +1156,119 @@ probet subh-f16-register-only            ok  sm_52 'mov.b16 %bh, %fh;'
 # TARGET: `sub.bf16` and `sub.bf16x2` are from PTX 7.8 and need sm_90
 TARGET=sm_80 probe subh-bf16-target      err 'sub.bf16 %bh, %bh, %bh;'
 TARGET=sm_86 probe subh-bf16x2-target    err 'sub.bf16x2 %br, %br, %br;'
+
+## sub, mixed precision (9.7.5.2); examples in Tests/Instructions/SubMixed.lean; one more under
+## sub, integer, and five under sub, half precision
+# the example of the spec: `.sat` after the types, an `.f16` register as `a`
+probe subm-example                     ok  'sub.rz.f32.f16.sat %f, %fh, %f;'
+probe subm-rz                          ok  'sub.rz.f32.f16 %f, %fh, %f;'
+probe subm-rm                          ok  'sub.rm.f32.f16 %f, %fh, %f;'
+probe subm-rp                          ok  'sub.rp.f32.f16 %f, %fh, %f;'
+probe subm-sat                         ok  'sub.rn.sat.f32.f16 %f, %fh, %f;'
+# without a rounding modifier
+probe subm-unrounded-sat               ok  'sub.sat.f32.f16 %f, %fh, %f;'
+probe subm-bf16                        ok  'sub.rn.f32.bf16 %f, %bh, %f;'
+# `.sat` after the types, as in the example of the spec
+probe subm-bf16-sat-last               ok  'sub.rz.f32.bf16.sat %f, %bh, %f;'
+probe subm-bf16-unrounded              ok  'sub.f32.bf16 %f, %bh, %f;'
+probe subm-bf16-f16-register           err 'sub.rn.f32.bf16 %f, %fh, %f;'
+probe subm-f16-bits-register           ok  'sub.rn.f32.f16 %f, %bh, %f;'
+probe subm-ftz                         err 'sub.rn.ftz.f32.f16 %f, %fh, %f;'
+probe subm-cc                          err 'sub.rn.cc.f32.f16 %f, %fh, %f;'
+probe subm-types-swapped               err 'sub.rn.f16.f32 %f, %fh, %f;'
+probe subm-operands-swapped            err 'sub.rn.f32.f16 %f, %f, %fh;'
+probe subm-two-halves                  err 'sub.rn.f32.f16 %f, %fh, %fh;'
+probe subm-two-singles                 err 'sub.rn.f32.f16 %f, %f, %f;'
+probe subm-u16-register                err 'sub.rn.f32.f16 %f, %h, %f;'
+probe subm-u32-register                err 'sub.rn.f32.f16 %f, %fh, %r;'
+probe subm-u32-destination             err 'sub.rn.f32.f16 %r, %fh, %f;'
+probe subm-double-register             err 'sub.rn.f32.f16 %f, %fh, %fd;'
+probe subm-bits-registers              ok  'sub.rn.f32.f16 %br, %fh, %br;'
+probe subm-constant                    ok  'sub.rn.f32.f16 %f, %fh, 1.0;'
+probe subm-hex-constant                ok  'sub.rn.f32.f16 %f, %fh, 0f3f800000;'
+probe subm-double-constant             ok  'sub.rn.f32.f16 %f, %fh, 0d3ff0000000000000;'
+probe subm-integer-constant            err 'sub.rn.f32.f16 %f, %fh, 1;'
+# the 16-bit operand is not a constant
+probe subm-half-constant               err 'sub.rn.f32.f16 %f, 1.0, %f;'
+probe subm-half-hex-constant           err 'sub.rn.f32.f16 %f, 0f3f800000, %f;'
+probe subm-component-source            ok  'sub.rn.f32.f16 %f, %vh.x, %vb.y;'
+probe subm-bf16-component-source       ok  'sub.rn.f32.bf16 %f, %vh.x, %f;'
+probe subm-component-destination       ok  'sub.rn.f32.f16 %vb.x, %fh, %f;'
+probe subm-unrounded-component-destination ok 'sub.f32.bf16 %vf.z, %bh, %f;'
+# DEVICE: a guarded write to a component (D1)
+probe subm-guarded-component           ok  '@%p sub.rn.f32.f16 %vb.x, %fh, %f;'
+# DEVICE: `.sat` with a component as destination does not clamp (D2)
+probe subm-sat-component               ok  'sub.rn.sat.f32.f16 %vb.y, %fh, %f;'
+probeh subm-half-component-source      ok  'sub.rn.f32.f16 %f, %vfh.y, %vf.w;'
+probe subm-packed-half-register        err 'sub.rn.f32.f16 %f, %hx, %f;'
+probe subm-negative-constant           ok  'sub.rn.f32.f16 %f, %fh, -1.5;'
+probe subm-component-wide              err 'sub.rn.f32.f16 %f, %vb.x, %f;'
+probe subm-vector                      err 'sub.rn.f32.f16 %f, %vh, %f;'
+probe subm-bucket                      err 'sub.rn.f32.f16 _, %fh, %f;'
+probe subm-special-register            err 'sub.rn.f32.f16 %f, %fh, %laneid;'
+probe subm-guard                       ok  '@%p sub.rn.f32.f16 %f, %fh, %f;'
+probe subm-f64                         err 'sub.rn.f64.f16 %fd, %fh, %fd;'
+probe subm-f64-f32                     err 'sub.rn.f64.f32 %fd, %f, %fd;'
+probe subm-integer-type                err 'sub.rn.u32.f16 %r, %fh, %r;'
+probe subm-rounding-twice              err 'sub.rn.rn.f32.f16 %f, %fh, %f;'
+# STRICTER: the syntax of the spec has `.sat` once
+probe subm-sat-twice                   ok  'sub.rn.sat.sat.f32.f16 %f, %fh, %f;'
+# STRICTER: the order of the syntax, `{.rnd}{.sat}` and then the types (or `.sat` last, as in
+# the example of the spec)
+probe subm-modifier-order              ok  'sub.f32.sat.f16.rn %f, %fh, %f;'
+# STRICTER
+probe subm-rounding-after-types        ok  'sub.f32.f16.rn %f, %fh, %f;'
+# STRICTER
+probe subm-sat-before-rounding         ok  'sub.sat.rn.f32.f16 %f, %fh, %f;'
+# STRICTER
+probe subm-sat-between-types           ok  'sub.rn.f32.sat.f16 %f, %fh, %f;'
+# STRICTER
+probe subm-sat-last-rounding-last      ok  'sub.sat.f32.f16.rz %f, %fh, %f;'
+probe subm-sat-last-unrounded          ok  'sub.f32.f16.sat %f, %fh, %f;'
+# STRICTER: `.sat` twice, also after the types
+probe subm-sat-last-twice              ok  'sub.rz.f32.bf16.sat.sat %f, %bh, %f;'
+# STRICTER: `.pred` as a modifier
+probe subm-pred-modifier               ok  'sub.rn.pred.f32.f16 %f, %fh, %f;'
+# STRICTER: a function as a source
+probe subm-function                    ok  'sub.rn.f32.f16 %f, %fh, inc;'
+# STRICTER
+probe subm-kernel                      ok  'sub.rn.f32.f16 %f, %fh, k;'
+probe subm-two-operands                err 'sub.rn.f32.f16 %f, %fh;'
+probe subm-three-types                 err 'sub.rn.f32.f16.f32 %f, %fh, %f;'
+probe subm-packed-narrow               err 'sub.rn.f32.f16x2 %f, %br, %f;'
+probe subm-packed-wide                 err 'sub.rn.f32x2.f16x2 %bd, %br, %bd;'
+# NEWER: in the spec from PTX 9.4 (9.7.5.2); the ptxas of CUDA 13.2 does not know it
+probe subm-packed-up                   err 'sub.rn.f32x2.f16x2.f32x2 %bd, %br, %bd;'
+# NEWER
+probe subm-packed-up-bf16              err 'sub.f32x2.bf16x2.f32x2 %bd, %br, %bd;'
+# NEWER
+probe subm-packed-up-rp                err 'sub.rp.f32x2.bf16x2.f32x2 %bd, %br, %bd;'
+# NEWER
+probe subm-packed-up-component         err 'sub.rm.f32x2.f16x2.f32x2 %vd.y, %vb.x, %vd.x;'
+# NEWER: a guarded write to a component (D1)
+probe subm-packed-up-guarded-component err '@%p sub.rm.f32x2.f16x2.f32x2 %vd.y, %br, %bd;'
+probe subm-packed-up-guard             err '@%p sub.rn.f32x2.f16x2.f32x2 %bd, %br, %bd;'
+# PART: the section does not say what `.ftz` does here
+probe subm-packed-down                 err 'sub.rz.ftz.f16x2.f32x2.f32x2 %br, %bd, %bd;'
+# NEWER
+probe subm-packed-down-bf16            err 'sub.rz.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe subm-packed-down-rn              err 'sub.rn.ftz.f16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe subm-packed-down-no-ftz          err 'sub.rz.f16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe subm-packed-down-bf16-ftz        err 'sub.rz.ftz.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe subm-packed-down-bf16-rn         err 'sub.rn.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe subm-packed-down-bf16-unrounded  err 'sub.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe subm-packed-down-registers       err 'sub.rz.bf16x2.f32x2.f32x2 %bd, %bd, %bd;'
+probe subm-packed-up-sat               err 'sub.rn.sat.f32x2.f16x2.f32x2 %bd, %br, %bd;'
+probe subm-packed-up-ftz               err 'sub.rn.ftz.f32x2.f16x2.f32x2 %bd, %br, %bd;'
+probe subm-packed-up-registers         err 'sub.rn.f32x2.f16x2.f32x2 %bd, %bd, %bd;'
+probe subm-packed-up-constant          err 'sub.rn.f32x2.f16x2.f32x2 %bd, %br, 0d3ff0000000000000;'
+probe subm-packed-up-order             err 'sub.f32x2.f16x2.f32x2.rn %bd, %br, %bd;'
+probe subm-packed-four-types           err 'sub.rn.f32x2.f16x2.f32x2.f32x2 %bd, %br, %bd;'
+TARGET=sm_100 probe subm-target        ok  'sub.rn.f32.f16 %f, %fh, %f;'
+# TARGET: `sm_100` or higher
+TARGET=sm_90 probe subm-target-lower   err 'sub.rn.f32.f16 %f, %fh, %f;'
+# TARGET
+TARGET=sm_90 probe subm-target-lower-bf16 err 'sub.rn.f32.bf16 %f, %bh, %f;'
 
 ## add: the packed integer types (9.7.1.1); more under add above (add.cc is under add.cc and addc)
 probe addp-s16x2                         ok  'add.s16x2 %br, %br, %br;'
@@ -1733,25 +1850,153 @@ probe set-packed-constants               err 'set.ge.s8x4 %br, -1, 0f3f800000;'
 # TARGET; under a guard a component is not defined (D1)
 probe set-packed-guarded-comp          err '@%p set.lt.u16x2 %vb.y, %br, %br;'
 
-## set: half precision (9.7.8.1), a unit of its own
+## set: half precision (9.7.8.1)
 
-# PART
 probe set-half-f16-dtype               ok  'set.eq.f16.u32 %fh, %r, %r2;'
-# PART
 probe set-half-u32-f16                 ok  'set.eq.u32.f16 %r, %fh, %fh;'
-# PART
 probe set-half-u16-f16                 ok  'set.eq.u16.f16 %h, %fh, %fh;'
-# PART
 probe set-half-f16x2                   ok  'set.eq.f16x2.f16x2 %br, %br, %br;'
-# PART
 probe set-half-ftz                     ok  'set.lt.ftz.u32.f16 %r, %fh, %fh;'
-# PART
 probe set-half-and                     ok  'set.eq.and.u32.f16 %r, %fh, %fh, !%p;'
 probe set-half-f32-f16                 err 'set.eq.f32.f16 %f, %fh, %fh;'
 probe set-half-const                   err 'set.eq.u32.f16 %r, %fh, 1.0;'
 probe set-half-u32-reg                 err 'set.eq.u32.f16 %r, %r, %r2;'
 # STRICTER: the comparisons of 9.7.8.1 are those for floating point
 probe set-half-lo                      ok  'set.lo.f16.u32 %fh, %r, %r2;'
+probe seth-f16-f32                       ok  'set.lt.ftz.f16.f32 %fh, %f, %f;'
+probe seth-f16-dst-b16                   ok  'set.eq.f16.u32 %bh, %r, %r2;'
+probe seth-f16-f64                       ok  'set.gtu.f16.f64 %fh, %fd, %fd;'
+probe seth-f16-s16                       ok  'set.ge.f16.s16 %fh, %sh, %sh;'
+probe seth-f16-b64                       ok  'set.ne.f16.b64 %fh, %bd, %bd;'
+probe seth-f16-f16                       ok  'set.nan.f16.f16 %fh, %fh, %fh;'
+probe seth-bf16-f32                      ok  'set.lt.bf16.f32 %bh, %f, %f;'
+probe seth-bf16-f16                      ok  'set.lt.bf16.f16 %bh, %fh, %fh;'
+probe seth-bf16-u64                      ok  'set.le.bf16.u64 %bh, %d, %d;'
+probe seth-u16-f16                       ok  'set.lt.u16.f16 %h, %fh, %fh;'
+probe seth-u16-dst-s16                   ok  'set.lt.u16.f16 %sh, %fh, %fh;'
+probe seth-s16-bf16                      ok  'set.lt.s16.bf16 %sh, %bh, %bh;'
+probe seth-s32-f16                       ok  'set.equ.s32.f16 %s, %fh, %fh;'
+probe seth-u32-f16-b16                   ok  'set.lt.u32.f16 %r, %bh, %bh;'
+probe seth-f16x2                         ok  'set.lt.ftz.f16x2.f16x2 %br, %br, %br;'
+probe seth-f16x2-regs                    ok  'set.lt.f16x2.f16x2 %hx, %hx, %hx;'
+probe seth-u32-f16x2                     ok  'set.lt.u32.f16x2 %r, %br, %br;'
+probe seth-bf16x2                        ok  'set.lt.bf16x2.bf16x2 %br, %br, %br;'
+probe seth-s32-bf16x2                    ok  'set.geu.s32.bf16x2 %s, %br, %br;'
+probe seth-f16-bf16                      err  'set.lt.f16.bf16 %fh, %bh, %bh;'
+# STRICTER: the source types of `set.CmpOp.bf16.stype` are those of `.stype`, which has no `.bf16`
+probe seth-bf16-bf16                     ok  'set.lt.bf16.bf16 %bh, %bh, %bh;'
+probe seth-b16-f16                       err  'set.lt.b16.f16 %bh, %fh, %fh;'
+probe seth-u16-f16x2                     err  'set.lt.u16.f16x2 %h, %br, %br;'
+probe seth-bf16x2-f16x2                  err  'set.lt.bf16x2.f16x2 %br, %br, %br;'
+probe seth-f16x2-bf16x2                  err  'set.lt.f16x2.bf16x2 %br, %br, %br;'
+probe seth-f16-f16x2                     err  'set.lt.f16.f16x2 %fh, %br, %br;'
+probe seth-f16x2-f32                     err  'set.lt.f16x2.f32 %br, %f, %f;'
+probe seth-one-type                      err  'set.lt.f16 %fh, %fh, %fh;'
+probe seth-three-types                   err  'set.lt.u32.f16.f16 %r, %fh, %fh;'
+probe seth-equ-u32                       err  'set.equ.f16.u32 %fh, %r, %r2;'
+probe seth-num-s16                       err  'set.num.bf16.s16 %bh, %sh, %sh;'
+probe seth-lt-b32                        err  'set.lt.f16.b32 %fh, %br, %br;'
+probe seth-eq-b32                        ok  'set.eq.f16.b32 %fh, %br, %br;'
+probe seth-lo-f16                        err  'set.lo.u32.f16 %r, %fh, %fh;'
+# STRICTER: the comparisons of 9.7.8.1 are those for floating point
+probe seth-hs-u16                        ok  'set.hs.bf16.u16 %bh, %h, %h;'
+probe seth-ftz-f16-f16                   ok  'set.lt.ftz.f16.f16 %fh, %fh, %fh;'
+probe seth-ftz-u16-f16                   ok  'set.lt.ftz.u16.f16 %h, %fh, %fh;'
+probe seth-ftz-f64                       err  'set.lt.ftz.f16.f64 %fh, %fd, %fd;'
+probe seth-ftz-u32                       err  'set.lt.ftz.f16.u32 %fh, %r, %r2;'
+probe seth-ftz-b16                       err  'set.eq.ftz.f16.b16 %fh, %bh, %bh;'
+probe seth-ftz-bf16-f32                  err  'set.lt.ftz.bf16.f32 %bh, %f, %f;'
+probe seth-ftz-u16-bf16                  err  'set.lt.ftz.u16.bf16 %h, %bh, %bh;'
+probe seth-ftz-u32-bf16x2                err  'set.lt.ftz.u32.bf16x2 %r, %br, %br;'
+probe seth-ftz-twice                     err  'set.lt.ftz.ftz.u32.f16 %r, %fh, %fh;'
+probe seth-rn                            err  'set.lt.rn.u32.f16 %r, %fh, %fh;'
+# STRICTER: the syntax is `set.CmpOp{.ftz}.dtype.f16`
+probe seth-ftz-last                      ok  'set.lt.u32.f16.ftz %r, %fh, %fh;'
+# STRICTER: the syntax has the two types last
+probe seth-type-first                    ok  'set.u32.lt.f16 %r, %fh, %fh;'
+# STRICTER: the syntax has the two types last
+probe seth-f16-first                     ok  'set.f16.lt.f32 %fh, %f, %f;'
+# STRICTER: the syntax is `set.CmpOp.BoolOp{.ftz}.dtype.f16`
+probe seth-ftz-before-bool               ok  'set.lt.ftz.and.u16.f16 %h, %fh, %fh, %p;'
+# STRICTER: the syntax has the comparison first
+probe seth-bool-first                    ok  'set.and.lt.u16.f16 %h, %fh, %fh, %p;'
+# STRICTER: the syntax has no `.pred` among the modifiers
+probe seth-pred-mod                      ok  'set.lt.pred.u32.f16 %r, %fh, %fh;'
+probe seth-and                           ok  'set.lt.and.ftz.u16.f16 %h, %fh, %fh, %p;'
+probe seth-or-not                        ok  'set.lt.or.f16.f32 %fh, %f, %f, !%p;'
+probe seth-xor-bf16                      ok  'set.lt.xor.bf16.f32 %bh, %f, %f, %p;'
+probe seth-c-const                       ok  'set.lt.and.f16.f16 %fh, %fh, %fh, 1;'
+probe seth-c-const-f16x2                 ok  'set.lt.and.u32.f16x2 %r, %br, %br, 0;'
+probe seth-c-const-bf16                  err  'set.lt.and.bf16.f32 %bh, %f, %f, 1;'
+probe seth-c-const-u32-bf16              err  'set.lt.and.u32.bf16 %r, %bh, %bh, 1;'
+probe seth-c-const-bf16x2                err  'set.lt.and.u32.bf16x2 %r, %br, %br, 0;'
+# DEVICE: D4, true by the spec and false on the device
+probe seth-c-const-high                  ok  'set.lt.and.u32.f16 %r, %fh, %fh, 0x100000000;'
+probe seth-c-no-bool                     err  'set.lt.u32.f16 %r, %fh, %fh, %p;'
+probe seth-bool-no-c                     err  'set.lt.and.u32.f16 %r, %fh, %fh;'
+probe seth-two-bools                     err  'set.lt.and.or.u32.f16 %r, %fh, %fh, %p;'
+probe seth-c-u32                         err  'set.lt.and.u32.f16 %r, %fh, %fh, %r;'
+probe seth-dst-bucket                    err  'set.lt.u32.f16 _, %fh, %fh;'
+probe seth-dst-u16-for-f16               err  'set.eq.f16.f16 %h, %fh, %fh;'
+probe seth-dst-f16-for-bf16              err  'set.lt.bf16.f16 %fh, %fh, %fh;'
+probe seth-dst-u32-for-f16x2             err  'set.lt.f16x2.f16x2 %r, %br, %br;'
+probe seth-dst-wide                      err  'set.lt.u16.f16 %r, %fh, %fh;'
+probe seth-dst-f32                       err  'set.lt.u32.f16 %f, %fh, %fh;'
+probe seth-dst-b32-u32                   ok  'set.lt.u32.f16 %br, %fh, %fh;'
+# STRICTER: `.f16x2` is not compatible with `.u32` (5.2.1)
+probe seth-dst-f16x2-u32                 ok  'set.lt.u32.f16x2 %hx, %br, %br;'
+probe seth-dst-f16x2-bf16x2              err  'set.lt.bf16x2.bf16x2 %hx, %br, %br;'
+probe seth-dst-comp                      ok  'set.lt.f16.f16 %vh.y, %fh, %fh;'
+probe seth-dst-comp-u32                  ok  'set.lt.u32.f16x2 %v.x, %br, %br;'
+probe seth-dst-vector                    err  'set.lt.u32.f16x2 %w, %br, %br;'
+probe seth-src-u16-for-f16               err  'set.lt.u32.f16 %r, %h, %h;'
+probe seth-src-f16-for-bf16              err  'set.lt.u16.bf16 %h, %fh, %fh;'
+probe seth-src-f16x2-regs                ok  'set.lt.u32.f16x2 %r, %hx, %hx;'
+# STRICTER: `.f16x2` is not compatible with `.u32` (5.2.1)
+probe seth-src-f16x2-u32                 ok  'set.eq.f16.u32 %fh, %hx, %hx;'
+probe seth-src-f16x2-b32                 ok  'set.eq.f16.b32 %fh, %hx, %hx;'
+probe seth-src-f16x2-for-bf16x2          err  'set.lt.u32.bf16x2 %r, %hx, %hx;'
+probe seth-src-comp                      ok  'set.lt.u32.f16 %r, %vh.x, %vh.y;'
+probe seth-src-comp-f16x2                ok  'set.lt.u32.f16x2 %r, %vb.x, %vb.y;'
+probe seth-src-const-f16                 err  'set.lt.f16.f16 %fh, %fh, 0x3c00;'
+probe seth-src-hexfloat-f16              err  'set.lt.u32.f16 %r, %fh, 0f3F800000;'
+probe seth-src-const-f16x2               err  'set.lt.u32.f16x2 %r, %br, 0x3c003c00;'
+probe seth-src-hexfloat-f32              ok  'set.lt.f16.f32 %fh, %f, 0f3F800000;'
+probe seth-src-decimal-f32               ok  'set.lt.f16.f32 %fh, %f, 1.5;'
+probe seth-src-int-u32                   ok  'set.lt.bf16.u32 %bh, %r, 5;'
+# DEVICE: the device compares the low 32 bits of a double-precision constant with .bf16 and .f32 (docs/deviations.md, D40)
+probe seth-bf16-f32-double               ok  'set.eq.bf16.f32 %bh, 0d3FF8000000000000, %f;'
+# DEVICE: D40
+probe seth-bf16-f32-decimal              ok  'set.eq.bf16.f32 %bh, %f, 1.5;'
+# DEVICE: D40
+probe seth-bf16-f32-two-consts           ok  'set.eq.bf16.f32 %bh, 0d3FF8000000000000, 0f3FC00000;'
+probe seth-bf16-f32-single               ok  'set.eq.bf16.f32 %bh, 0f3FC00000, %f;'
+probe seth-f16-f32-double                ok  'set.eq.f16.f32 %fh, 0d3FF8000000000000, %f;'
+probe seth-bf16-f64-double               ok  'set.eq.bf16.f64 %bh, 0d3FF8000000000000, %fd;'
+# STRICTER: a single-precision constant where `.f64` is expected
+probe seth-src-single-f64                ok  'set.lt.f16.f64 %fh, %fd, 0f3F800000;'
+probe seth-src-sreg                      err  'set.lt.f16.u32 %fh, %r, %tid.x;'
+# STRICTER: an address is an operand of the memory instructions and of `mov` (6.4.1)
+probe seth-src-var-offset                ok  'set.lt.f16.u32 %fh, %r, g+4;'
+# STRICTER: a function name is an operand of `call` and `mov` (6.4.4)
+probe seth-src-func                      ok  'set.lt.u32.f16 %r, %fh, inc;'
+# STRICTER
+probe seth-src-kernel                    ok  'set.lt.f16.u32 %fh, %r, k;'
+probe seth-src-vector                    err  'set.lt.u32.f16x2 %r, %vb, %br;'
+probe seth-two-operands                  err  'set.lt.u32.f16 %r, %fh;'
+probe seth-guarded-u16                   ok  '@%p set.lt.u16.f16 %h, %fh, %fh;'
+probe seth-guarded-u32-f16x2             ok  '@%p set.lt.u32.f16x2 %r, %br, %br;'
+probe seth-guarded-bf16x2                ok  '@!%p set.lt.or.bf16x2.bf16x2 %br, %br, %br, %p2;'
+# DEVICE: under a guard that does not hold the device changes the destination (docs/deviations.md, D27)
+probe seth-guarded-f16                   ok  '@%p set.lt.f16.f32 %fh, %f, %f;'
+# DEVICE: D27
+probe seth-guarded-bf16                  ok  '@!%p set.lt.bf16.u32 %bh, %r, %r2;'
+# DEVICE: D27
+probe seth-guarded-u32-f16               ok  '@%p set.lt.u32.f16 %r, %fh, %fh;'
+# DEVICE: D27
+probe seth-guarded-s32-bf16              ok  '@%p set.lt.s32.bf16 %s, %bh, %bh;'
+# DEVICE: a guarded write to a component (D1)
+probe seth-guarded-comp                  ok  '@%p set.lt.u32.f16x2 %v.x, %br, %br;'
 
 ## setp: comparisons and types
 
@@ -4778,6 +5023,58 @@ probet mulh-f16-register-only            ok  sm_52 'mov.b16 %bh, %fh;'
 TARGET=sm_80 probe mulh-bf16-target      err 'mul.bf16 %bh, %bh, %bh;'
 TARGET=sm_86 probe mulh-bf16x2-target    err 'mul.bf16x2 %br, %br, %br;'
 
+## mul, mixed precision (9.7.5.4): from PTX 9.4, which this ptxas does not know; examples
+## in Tests/Instructions/MulMixed.lean
+# NEWER: in the spec from PTX 9.4 (9.7.5.4); the ptxas of CUDA 13.2 does not know it
+probe mulm-down-bf16                     err 'mul.rz.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+# NEWER
+probe mulm-down-bf16-component           err 'mul.rz.bf16x2.f32x2.f32x2 %vb.y, %vd.x, %vd.y;'
+# NEWER
+probe mulm-down-bf16-guard               err '@%p mul.rz.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+# NEWER: a guarded write to a component (D1)
+probe mulm-down-bf16-guarded-component   err '@%p mul.rz.bf16x2.f32x2.f32x2 %vb.x, %bd, %bd;'
+# PART: the section does not say what `.ftz` does here
+probe mulm-down-f16                      err 'mul.ftz.rz.f16x2.f32x2.f32x2 %br, %bd, %bd;'
+# PART
+probe mulm-down-f16-register             err 'mul.ftz.rz.f16x2.f32x2.f32x2 %hx, %bd, %bd;'
+# PART: the section gives no rounding for the conversion of `c` nor for the product
+probe mulm-convert-bf16                  err 'mul.bf16x2.bf16x2.f16x2 %br, %br, %hx;'
+# PART
+probe mulm-convert-f16                   err 'mul.f16x2.f16x2.bf16x2 %hx, %hx, %br;'
+# PART
+probe mulm-convert-f16-bits              err 'mul.f16x2.f16x2.bf16x2 %br, %br, %br;'
+probe mulm-convert-bf16-half-register    err 'mul.bf16x2.bf16x2.f16x2 %hx, %br, %hx;'
+probe mulm-down-f16-add-order            err 'mul.rz.ftz.f16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe mulm-down-f16-no-ftz               err 'mul.rz.f16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe mulm-down-f16-rn                   err 'mul.ftz.rn.f16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe mulm-down-f16-unrounded            err 'mul.ftz.f16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe mulm-down-bf16-ftz                 err 'mul.ftz.rz.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe mulm-down-bf16-rn                  err 'mul.rn.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe mulm-down-bf16-unrounded           err 'mul.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe mulm-down-bf16-sat                 err 'mul.rz.sat.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe mulm-down-bf16-satfinite           err 'mul.rz.satfinite.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe mulm-down-bf16-order               err 'mul.bf16x2.f32x2.f32x2.rz %br, %bd, %bd;'
+probe mulm-down-bf16-rounding-twice      err 'mul.rz.rz.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe mulm-down-bf16-pred-modifier       err 'mul.rz.pred.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe mulm-down-bf16-approx              err 'mul.approx.rz.bf16x2.f32x2.f32x2 %br, %bd, %bd;'
+probe mulm-down-bf16-wide-destination    err 'mul.rz.bf16x2.f32x2.f32x2 %bd, %bd, %bd;'
+probe mulm-down-bf16-half-register       err 'mul.rz.bf16x2.f32x2.f32x2 %hx, %bd, %bd;'
+probe mulm-down-bf16-narrow-source       err 'mul.rz.bf16x2.f32x2.f32x2 %br, %br, %bd;'
+probe mulm-down-bf16-constant            err 'mul.rz.bf16x2.f32x2.f32x2 %br, %bd, 0d3ff0000000000000;'
+probe mulm-down-bf16-bucket              err 'mul.rz.bf16x2.f32x2.f32x2 _, %bd, %bd;'
+probe mulm-down-bf16-two-operands        err 'mul.rz.bf16x2.f32x2.f32x2 %br, %bd;'
+probe mulm-convert-rounded               err 'mul.rn.bf16x2.bf16x2.f16x2 %br, %br, %hx;'
+probe mulm-convert-rz                    err 'mul.rz.f16x2.f16x2.bf16x2 %hx, %hx, %br;'
+probe mulm-convert-ftz                   err 'mul.ftz.f16x2.f16x2.bf16x2 %hx, %hx, %br;'
+probe mulm-convert-swapped               err 'mul.bf16x2.f16x2.bf16x2 %br, %hx, %br;'
+probe mulm-convert-same                  err 'mul.f16x2.f16x2.f16x2 %hx, %hx, %hx;'
+# the conversion up of mixed-precision `add` (9.7.5.1); `mul` has none
+probe mulm-up                            err 'mul.rn.f32x2.f16x2.f32x2 %bd, %br, %bd;'
+probe mulm-four-types                    err 'mul.rz.bf16x2.f32x2.f32x2.f32x2 %br, %bd, %bd;'
+probe mulm-single-three-types            err 'mul.rn.f32.f32.f32 %f, %f, %f;'
+# PART: `mul` on the alternate formats (9.7.6.3), an instruction of its own
+probe mulm-alternate-formats             err 'mul.rn.e5m2x4.e4m3x4.e4m3x4 %br, %br, %br;'
+
 ## add.cc and addc (9.7.2.1, 9.7.2.2); examples in Tests/Instructions/Addc.lean
 
 probe add-cc                             ok  'add.cc.u32 %r, %r, %r2;'
@@ -4856,6 +5153,31 @@ probe addc-two-operands                  err 'addc.u32 %r, %r;'
 probe addc-four-operands                 err 'addc.u32 %r, %r, %r, %r;'
 probe addc-rounding                      err 'addc.rn.u32 %r, %r, %r;'
 probe addc-pred                          err 'addc.u32 %r, %p, %r;'
+# addc (9.7.2.2), more; examples in Tests/Instructions/AddcForms.lean
+probe addc-s64                         ok  'addc.s64 %d, %d, %d;'
+probe addc-cc-s32                      ok  'addc.cc.s32 %s, %s, %s;'
+probe addc-cc-u64                      ok  'addc.cc.u64 %d, %d, %bd;'
+probe addc-cc-u64-constant             ok  'addc.cc.u64 %d, %d, 0xffffffffffffffff;'
+probe addc-s64-negative                ok  'addc.s64 %d, %d, -1;'
+probe addc-cc-component                ok  'addc.cc.u32 %w.y, %r, %w.x;'
+probe addc-cc-bucket                   err 'addc.cc.u32 _, %r, %r;'
+probe addc-u64-bucket                  err 'addc.u64 _, %d, %d;'
+probe addc-cc-u64-bucket               err 'addc.cc.u64 _, %d, %d;'
+probe addc-cc-u16                      err 'addc.cc.u16 %h, %h, %h;'
+probe addc-cc-float                    err 'addc.cc.f32 %f, %f, %f;'
+probe addc-cc-narrow-register          err 'addc.cc.s64 %d, %d, %r;'
+probe addc-variable                    err 'addc.u32 %r, %r, g;'
+# PART: a guarded write to a component of a vector register (`docs/deviations.md`)
+probe addc-cc-guard-component          ok  '@%p addc.cc.u32 %v.y, %r, %r;'
+# STRICTER: the syntax of 9.7.2.2 is `addc{.cc}.type`
+probe addc-cc-after-type-u64           ok  'addc.u64.cc %d, %d, %d;'
+# STRICTER: the syntax of 9.7.2.2 has no `.sat`, and its notes say "No saturation"
+probe addc-sat-after-type              ok  'addc.s32.sat %s, %s, %s;'
+# STRICTER: the spec has a function name in call and in mov only (6.4.4), and an address
+# as an operand of the memory instructions and of mov (6.4.1)
+probe addc-variable-offset             ok  'addc.u32 %r, %r, g+4;'
+probe addc-function                    ok  'addc.u32 %r, %r, inc;'
+probe addc-kernel                      ok  'addc.cc.u32 %r, k, %r;'
 
 
 ## sub, integer (9.7.1.2); examples in Tests/Instructions/Sub.lean
@@ -4954,7 +5276,7 @@ TARGET=sm_120f probe subp-guard-first-component ok '@%p sub.s8x4 %vb.x, %br, %br
 probe sub-f32                            ok  'sub.f32 %f, %f, %f;'
 # half precision (9.7.4.2, Tests/Instructions/SubHalf.lean)
 probe sub-f16                            ok  'sub.f16 %fh, %fh, %fh;'
-# mixed precision (9.7.5.2). PART: no file defines it yet
+# mixed precision (9.7.5.2, Tests/Instructions/SubMixed.lean)
 probe sub-mixed-precision                ok  'sub.rn.f32.f16 %f, %fh, %f;'
 # not PTX: a floating-point type of 9.7.3.4 with an integer type (Instructions/SubFloat.lean)
 probe sub-float-and-integer              err 'sub.f32.s32 %s, %s, %s;'

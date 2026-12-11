@@ -414,26 +414,29 @@ example : verdict (ins "set" ["lt", "u16x2"] [r "%br", r "%r", n 1])
 example : verdict (ins "set" ["lt", "u16x2"] [sel "%vb" 1, r "%br", r "%br"] (gd "%p"))
     = .undefined := by decide +kernel
 
-/-! ### Set: half precision (9.7.8.1), a unit of its own -/
+/-! ### Set: half precision (9.7.8.1)
 
--- set-half-f16-dtype: PART
+Decided by the decoder of `PTXLean/Instructions/SetHalf.lean`; its own cases are in
+`Tests/Instructions/SetHalf.lean`. -/
+
+-- set-half-f16-dtype
 example : verdict (ins "set" ["eq", "f16", "u32"] [r "%fh", r "%r", r "%r2"])
-    = .undefined := by decide +kernel
--- set-half-u32-f16: PART
+    = .accepted := by decide +kernel
+-- set-half-u32-f16
 example : verdict (ins "set" ["eq", "u32", "f16"] [r "%r", r "%fh", r "%fh"])
-    = .undefined := by decide +kernel
--- set-half-u16-f16: PART
+    = .accepted := by decide +kernel
+-- set-half-u16-f16
 example : verdict (ins "set" ["eq", "u16", "f16"] [r "%h", r "%fh", r "%fh"])
-    = .undefined := by decide +kernel
--- set-half-f16x2: PART
+    = .accepted := by decide +kernel
+-- set-half-f16x2
 example : verdict (ins "set" ["eq", "f16x2", "f16x2"] [r "%br", r "%br", r "%br"])
-    = .undefined := by decide +kernel
--- set-half-ftz: PART
+    = .accepted := by decide +kernel
+-- set-half-ftz
 example : verdict (ins "set" ["lt", "ftz", "u32", "f16"] [r "%r", r "%fh", r "%fh"])
-    = .undefined := by decide +kernel
--- set-half-and: PART
+    = .accepted := by decide +kernel
+-- set-half-and
 example : verdict (ins "set" ["eq", "and", "u32", "f16"] [r "%r", r "%fh", r "%fh", .atom (.not "%p")])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 -- set-half-f32-f16
 example : verdict (ins "set" ["eq", "f32", "f16"] [r "%f", r "%fh", r "%fh"])
     = .invalid := by decide +kernel

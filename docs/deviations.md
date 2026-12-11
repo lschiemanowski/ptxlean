@@ -240,6 +240,16 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     the other components keep their values, `v.x` among them. With the guard true the result
     is written to `v.c` and the other components keep their values. A scalar destination
     keeps its value where the guard is false, also where it is `a`, `b` or `c`.
+  - `addc` (2026-12-11, with `ptxas -O0` and with the optimizer on): `@q addc.t v.y, a, b`
+    with `q` false leaves the value of `v.x` in `v.y`, for each of the four types (`.u32`,
+    `.s32`, `.u64`, `.s64`), with the flag 0 and 1 before, with `v.y` each of `.y` of a
+    `.v2 .s32` register and `.y`, `.z`, `.w` of a `.v4 .u32` register (32 bits), and `.y`
+    of a `.v2 .u64` and of a `.v2 .s64` register (64 bits); the flag and the other
+    components keep their values, `v.x` among them. `addc.cc` and `add.cc` (9.7.2.1) do
+    what the spec says in the same cases: the component keeps its value. With the guard
+    true the sum is written to the component and the other components keep their values. A
+    scalar destination keeps its value where the guard is false, also where it is `a` or
+    `b`.
   - floating-point `add` (2026-12-08, with `ptxas -O0` and with the optimizer on):
     `@q add.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for `add.rn.f32`,
     `add.rz.ftz.f32`, `add.sat.f32` and `add.rp.ftz.sat.f32` with a `.v2 .f32` register, and
@@ -266,6 +276,12 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     guard true the sum is written to the component, with the others kept, and with the guard
     false `v.x` keeps its value. A scalar destination keeps its value where the guard is
     false, also where it is `c`.
+  - mixed-precision `sub` (2026-12-11, with `ptxas -O0` and with the optimizer on): the
+    same as mixed-precision `add`, for `sub.rn.f32.f16`, `sub.rz.f32.f16`,
+    `sub.sat.f32.f16`, `sub.rm.f32.bf16`, `sub.rp.sat.f32.bf16` and `sub.f32.bf16`: under a
+    false guard `v.y`, and `v.z` and `v.w` of a `.v4 .f32` register, get the value of `v.x`,
+    which keeps its own; with the guard true the difference is written to the component
+    (clamped, with `.sat`), with the others kept.
   - half-precision `sub` (2026-12-09, with `ptxas -O0` and with the optimizer on):
     `@q sub.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, and in `v.z` and
     `v.w` of a `.v4` register, for each of the twenty forms of 9.7.4.2: the eight of `.f16`
@@ -608,7 +624,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     registers of the type of the destination (`.v2` only for 64 bits). Each component starts
     with a value of its own. With the guard true the result is written, with the others
     kept, and with the guard false `v.x` keeps its value.
-- **Not checked.** Other instructions than `mov`, `add` (integer and floating point), `fma`, `sub`, `mul` (integer and floating point), `mad` (integer and floating point), `div` (integer and floating point), `rem`, `abs`, `neg`, `min` and `max` (integer and floating point), half-precision `min` and `max`, `copysign`, `popc`, `clz`, `bfind`, `brev`, `fns`, `bfe`, `bfi`, `szext`, `bmsk`, `selp`, `slct`, `and`, `or`, `xor`, `not`, `cnot`,
+- **Not checked.** Other instructions than `mov`, `add` (integer and floating point), `fma`, `sub`, `mul` (integer and floating point), `mad` (integer and floating point), `div` (integer and floating point), `rem`, `abs`, `neg`, `min` and `max` (integer and floating point), half-precision `min` and `max`, `copysign`, `addc`, `popc`, `clz`, `bfind`, `brev`, `fns`, `bfe`, `bfi`, `szext`, `bmsk`, `selp`, `slct`, `and`, `or`, `xor`, `not`, `cnot`,
   `lop3`, `shf`, `shl`, `shr`, `cvta` and `cvt`;
   whether the assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
@@ -637,7 +653,10 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   `.z` and `.w of .v4 .u32`, each `under a false guard`, for each form) and the cases
   `to .x of ... under a false guard`. For `dp2a`: `scripts/probes/dp2a.py`, the 32 cases of
   `DEVIATES` (the same four, for each of the eight forms) and the cases `to .x of ... under a
-  false guard`. For `selp`: `scripts/probes/selp.py`, the cases of the same
+  false guard`. For `addc`: `scripts/probes/addc.py`, the 24 cases of `DEVIATES` (`addc`
+  without `.cc`, the components after the first, each `under a false guard`, with the flag
+  0 and 1 before) and the cases `to .x of ... under a false guard`. For `selp`:
+  `scripts/probes/selp.py`, the cases of the same
   two names. For `slct`: `scripts/probes/slct.py`, the cases `to a component under @q` and
   `to the first component under @q`. For `and`: `scripts/probes/and.py`, the
   cases of the same two names. For `or`: `scripts/probes/or.py`, the cases of the same two
@@ -662,7 +681,8 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   half-precision `sub`, `scripts/probes/sub-half.py`, the cases of the same names. For
   mixed-precision `add`: `scripts/probes/add-mixed.py`, the cases `to .y of a .v2 under a
   false guard`, `to .z of a .v4 under a false guard` and `to .w of a .v4 under a false
-  guard` (D1 in its `deviates`). For floating-point `sub`:
+  guard` (D1 in its `deviates`); for mixed-precision `sub`, `scripts/probes/sub-mixed.py`,
+  the cases of the same three names. For floating-point `sub`:
   `scripts/probes/sub-float.py`, the cases of the same three names (D1 in its `deviates`). For
   floating-point `mul`: `scripts/probes/mul-float.py`, the cases of the same three names (D1
   in its `deviates`). For half-precision `mul`: `scripts/probes/mul-half.py`, the cases
@@ -800,6 +820,19 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     1, where it gives `+0`. The same with `x.x` of a `.v2 .f32` register and `x.z` and `x.w`
     of a `.v4 .f32` register, and for `add.rp.sat.f32.bf16`. Within the range the result is
     what the spec says. Under a guard that holds the result is clamped.
+  - `sub.sat.f32.f16` and `sub.sat.f32.bf16` (2026-12-11, with `ptxas -O0` and with the
+    optimizer on; "`sub.sat` clamps the result to [0.0, 1.0]. NaN results are flushed to
+    +0.0f", 9.7.5.2): the same as `add.sat.f32.f16`. With a component of a vector register
+    as destination and no guard the result is that of the same form without `.sat`:
+    `sub.sat.f32.f16 x.y, a, c` gives -1 (`0xbf800000`) for 1.5 and 2.5, -0.75
+    (`0xbf400000`) for -0.5 and 0.25, minus the largest single (`0xff7fffff`) for 2 and the
+    largest single, minus infinity for minus infinity and 1, `-0` (`0x80000000`) for `-0`
+    and `+0`, where the spec gives `+0`; infinity for infinity and minus infinity, where it
+    gives 1; and the NaN `0x7fffffff` for a NaN and 1, where it gives `+0`. The same with
+    `x.x` of a `.v2 .f32` register and `x.z` and `x.w` of a `.v4 .f32` register, and for
+    `sub.rp.sat.f32.bf16` (with
+    `0xff7ffffe` for 2 and the largest single, rounded toward plus infinity). Within the
+    range the result is what the spec says. Under a guard that holds the result is clamped.
   - `sub.sat.f16` and `sub.sat.f16x2` (2026-12-09, with `ptxas -O0` and with the optimizer
     on; "`sub.sat.{f16, f16x2}` clamps the result to [0.0, 1.0]. NaN results are flushed to
     +0.0f", 9.7.4.2): the same as `add.sat.f16`. With a component of a vector register as
@@ -941,7 +974,8 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   to .x of a .v2 .f16` and the like, without a guard (D2 in its `deviates`). For
   `add.sat.f32.f16` and `add.sat.f32.bf16`: `scripts/probes/add-mixed.py`, the cases
   `add.sat.f32.f16 ... to .x of a .v2` and the like, without a guard (D2 in its
-  `deviates`). For
+  `deviates`); for `sub.sat.f32.f16` and `sub.sat.f32.bf16`, `scripts/probes/sub-mixed.py`,
+  the cases of the same names with `sub` (D2 in its `deviates`). For
   `sub.sat.f16` and `sub.sat.f16x2`: `scripts/probes/sub-half.py`, the cases of the same
   names with `sub` (D2 in its `deviates`). For `sub.sat.f32`: `scripts/probes/sub-float.py`, the cases `sub.sat.f32 ... to .x of a .v2`
   and the like, without a guard (D2 in its `deviates`). For `mul.sat.f32`:
@@ -959,7 +993,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   of a .v2` and the like, without a guard (D2 in its `DEVIATES`); found by that probe.
 - **Core.** Not defined: the decoders of `add` (integer, floating point, half precision and mixed precision), of `fma` (also half precision), of
   floating-point `mad`, of
-  `sub` (integer, floating point and half precision), of floating-point and half-precision `mul` and of `cvt` answer `unsupported`, for `.sat` with a
+  `sub` (integer, floating point, half precision and mixed precision), of floating-point and half-precision `mul` and of `cvt` answer `unsupported`, for `.sat` with a
   component as destination whatever the types (for `cvt` but from a floating-point type to
   an integer type, which the device limits as the section says, and the model defines), and the decoder of integer `mad` for
   `mad.hi.sat.s32` with a component as
@@ -1874,6 +1908,49 @@ with the device before the form is defined.
   also where the guard holds and the device agrees with the section: whether the guard holds
   is not known when the instruction is decoded (as with `testp`, D22). The random programs
   give these forms no guard.
+- **Half-precision `set` (9.7.8.1)**, added 2026-12-11 (RTX 5090, CUDA 13.2, `ptxas -O0` and
+  `-O3`). The same under a guard that does not hold, with and without a Boolean operator:
+  * the destination types `.u32` and `.s32` with the source type `.f16` or `.bf16` get the
+    sign extension of the low 16 bits, as above for a 16-bit source type;
+  * the destination types `.f16` and `.bf16`, with every source type, get the integer in the
+    32-bit machine register converted to the format. The disassembly (`-O0`,
+    `@%p set.lt.f16.f32 h, f, f`): `FSETP.LT.AND P1, ...`; `SEL R0, RZ, 0xffffffff, !P1`;
+    `SEL R0, R0, R4, P0` (R4 the old value, where the guard does not hold); then `IABS R0, R0`
+    and `I2F.F16 R0, R0` without the guard. The 16-bit register lives in a 32-bit one whose
+    upper half the program does not set, so the value depends on bits outside the register
+    and is no function of what it held (`0x0000` became `0x7c00` and `0x4ce0` in one kernel,
+    stayed 0 in another).
+
+  | destination type, source type | `v` before (16 bits) | after |
+  |---|---|---|
+  | `.u32` or `.s32`, `.f16`/`.bf16` | `0x5a5a5a5a` | `0x00005a5a` |
+  | | `0x00008000` | `0xffff8000` |
+  | | `0x80000000`, `0x3f800000` | `0` |
+  | `.f16`, a 16-bit source type | `0x5a5a` | `0x75a6`, 23130.0 |
+  | | `0x8000` | `0xf800`, -32768.0 |
+  | | `0xffff` | `0x3c00`, 1.0 (the absolute value of -1) |
+  | `.f16`, `.f32` or `.u32` source | `0x5a5a` | `0x75a6` |
+  | | `0x8000` | `0x7800`, 32768.0 |
+  | | `0xffff` | `0x7c00`, infinity (65535 rounded) |
+  | | `0x0000` | `0x7c00` or `0`, by the upper half of the machine register |
+  | `.bf16`, a 16-bit source type | `0x5a5a` | `0x46b5` |
+  | | `0x8000` | `0xc700`, -32768.0 |
+  | `.bf16`, `.f32` or `.u32` source | `0x8000` | `0x4700`, 32768.0 |
+  | | `0x0000` | `0x4ce0` or `0`, by the upper half of the machine register |
+
+  What stays right: the destination types `.u16`, `.s16`, `.f16x2` and `.bf16x2`, and `.u32`
+  and `.s32` with `.f16x2` or `.bf16x2`, keep the destination where the guard does not hold
+  (280 words), and every case under a guard that holds is as the section says (1,092 words).
+  The grid: `scripts/probes/set-half.py`, each of the fifteen source types with every
+  destination type it has, a comparison that holds, the four guards, with and without
+  `.xor`, over seven values before (`0x5a5a5a5a`, `0x00008000`, `0x80000000`, `0x3f800000`,
+  `0x0000ffff`, `0xffffffff`, `0x00007bff`, cut to the width of the destination): 840 cases,
+  420 under a guard that does not hold, with 1,092 words, of which 812 are of the forms that
+  change. The integer destinations are checked against the rule (`kept`); of the `.f16` and
+  `.bf16` ones the probe asks that some change (292 cases with `-O0`, 260 with `-O3`). The
+  decoder of half-precision `set` answers `unsupported` for those forms under a guard
+  (`SetHalf.guardAgrees`), with the reason naming D27; the forms that keep the destination
+  stay defined, and the random programs give them guards.
 
 ### D28. `bfi.b32` with a constant start and a constant length of 32 or more, with the optimizer
 
@@ -2199,6 +2276,49 @@ with the device before the form is defined.
   the bound of `2^x` or the enclosure of `2^x` does not decide that rounding (it decides it
   for every operand: `scripts/probes/ex2-half-width.lean`). The other 177 are defined, with
   the section's bound; the device's result is then within it.
+
+### D40. `set.bf16.f32` with a double-precision constant as a source
+
+- **Spec.** "Each 64-bit floating-point constant is converted to the appropriate
+  floating-point size based on the data or instruction type at its use" (4.5.2): with the
+  source type `.f32`, to the single it stands for. A decimal constant is such a 64-bit value
+  too ("literals are always represented in 64-bit double-precision format").
+- **Observed** (2026-12-11, RTX 5090, CUDA 13.2, `ptxas -O0` and `-O3` alike). Half-precision
+  `set` with the destination type `.bf16` and the source type `.f32` reads a `0d` or a
+  decimal constant as its low 32 bits taken as a single:
+
+  | instruction | register | the section | the device |
+  |---|---|---|---|
+  | `set.eq.bf16.f32 d, 0d3ff8000000000000, r` | `r` = 1.5 | `0x3f80` | `0` (1.5 has low bits 0: 0.0 is compared) |
+  | `set.eq.bf16.f32 d, r, 1.5` | `r` = 1.5 | `0x3f80` | `0` |
+  | `set.lt.bf16.f32 d, 0de512cfe5163ca2f4, r` | `r` = -1.0 | `0x3f80` (minus infinity < -1) | `0` (`0x163ca2f4`, a small positive single) |
+  | `set.eq.bf16.f32 d, 0d3ff8000000000000, 0f3fc00000` | | `0x3f80` | `0` |
+  | `set.eq.bf16.f32 d, 1.5, 2.5` | | `0` | `0x3f80` (both read as 0.0) |
+  | `set.eq.and.bf16.f32 d, 0d3ff8000000000000, r, p` | `r` = 1.5, `p` true | `0x3f80` | `0` |
+
+  The cause is seen in the disassembly (`-O0`, the first line of the table):
+  `FSETP.EQ.AND P0, PT, R0, 0, PT`, the constant 0, then `SEL` and `I2F.BF16`. The limits,
+  each with cases on both sides in `scripts/probes/set-half.py` (the cases run the
+  destination `.f16` beside `.bf16` with the same sources): the destination `.bf16`, and not
+  `.f16`; the source type `.f32`, and not `.f64` (`set.eq.bf16.f64 d, 0d3ff8000000000000, r`
+  is right); a `0d` or decimal constant, and not a `0f` one; the constant as `a` and as `b`;
+  beside a register and beside another constant (a `0f` one or a decimal one); with and
+  without a Boolean operator (`.and`, `.xor`); at `-O0` and at `-O3`. The half-precision
+  source types take no constant (`ptxas` refuses one), and the integer and bit-size ones no
+  floating-point constant. `set` of 9.7.7.1 with `.u32`, `.s32` or `.f32` and `.f32` sources
+  reads such a constant as the section says (by hand on 2026-12-11: `set.eq.u32.f32`,
+  `set.eq.s32.f32`, `set.eq.f32.f32` and `set.eq.and.u32.f32` with `0d3ff8000000000000` or
+  `1.5` beside a register holding 1.5, and beside `0f3fc00000`, at `-O0` and `-O3`; and
+  `scripts/probes/set.py` runs `0d` and decimal constants with `.f32`).
+- **Found** by the random programs of the unit of half-precision `set` (`instrfuzz 200 932`,
+  focus `setHalf`, program 942: `set.leu.bf16.f32 %b16a, 0de512cfe5163ca2f4, %b32a;` wrote 0
+  where the model wrote `0x3f80`).
+- **Reproduce.** `scripts/probes/set-half.py` and `set-half.py -O3`: thirteen cases recorded
+  in `DEVIATES`, the `.f16` word of each as the section says.
+- **Core.** Not defined: the decoder of half-precision `set` answers `unsupported` for
+  `.bf16` with `.f32` and a double-precision constant as a source, with the reason naming
+  D40 (`SetHalf.constantsAgree`). It is a condition on the form. The random programs give
+  that form no such constant.
 
 ## 2. The assembler does not do what the spec says
 
@@ -2640,6 +2760,18 @@ device agree on, and says so here.
   gives the saturated value in every case, where the literal reading differs in 3,074 to
   6,569 cases of each form. The model takes the Description: `min(MAX, max(MIN, a))`
   (`Instructions/CvtPack.lean`, `clamp`).
+
+* **The destination type in the Semantics of half-precision `set`** (9.7.8.1). The block
+  tests `if (dtype == .f16x2 || stype == .bf16x2)` before it writes 1.0 or 0.0 in each half,
+  and `else if (dtype == .f16 || stype == .bf16)` before it writes 1.0 or 0.0; read as
+  written, `set.lt.u32.bf16x2` writes 1.0 in a half where `lt` holds, `set.lt.u32.bf16` 1.0,
+  and `set.lt.bf16.f32` (which falls to the integer branch) `0xffffffff`. The Description
+  says "0xffffffff is written for destination types .u32/.s32. ... 1.0 in target precision
+  floating point format is written for destination type .f16, .bf16", and the `.f16` line
+  beside each test reads `dtype`. The device follows the Description: `scripts/probes/set-half.py`
+  gives `0xffff` in each half for `.u32.bf16x2` and `.s32.bf16x2`, `0xffffffff` for
+  `.u32.bf16` and `.s32.bf16`, and `0x3f80` for `.bf16` with every source type, in every
+  case. The model takes the Description (`Instructions/SetHalf.lean`, `trueBits`).
 
 ## Where the spec is silent
 

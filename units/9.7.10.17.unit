@@ -16,4 +16,6 @@ fuzz = ^\s*(@!?\S+ )?applypriority\S* \[%buf\], 128;
 fuzz = ^\s*(@!?\S+ )?applypriority\S* \[%buf\+128\], 128;
 fuzz = ^\s*@!?\S+ applypriority\.
 focus      = applypriority
+# "The only supported value for the size operand is 128." (9.7.10.17)
+constant   = 128
 device     = yes

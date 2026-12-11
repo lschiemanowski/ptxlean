@@ -1,0 +1,14 @@
+# Mixed-precision `mul` (9.7.5.4), of the group "Mixed precision" (9.7.5). It uses what the
+# group shares (PTXLean/Instructions/Mixed.lean) and changes nothing there. Every form of the
+# section is from PTX 9.4 and for sm_107f; the ptxas at hand (CUDA 13.2) takes .version 9.2
+# at most and does not know them, and the RTX 5090 is sm_120, of another family, so the
+# unit is from the spec only: no generator in the fuzzer and no probe on the device.
+# scripts/probes/mul-mixed-reference.py checks the values the tests assert against the
+# section's semantics computed in Python with exact fractions; it needs no device and is
+# run by hand (python3 scripts/probes/mul-mixed-reference.py).
+definition = PTXLean/Instructions/MulMixed.lean
+tests      = Tests/Instructions/MulMixed.lean
+device     = none: every form of mixed-precision mul is from PTX 9.4 and for sm_107f; the ptxas of CUDA 13.2 takes .version 9.2 at most and says "Unexpected instruction types specified for 'mul'", so no program with it can be assembled or run here
+# Half-precision `mul` (9.7.4.3) has an example that said the four forms of this section are
+# not defined: `mul.rz.bf16x2.f32x2.f32x2` is accepted now.
+corrects   = Tests/Instructions/MulHalf.lean

@@ -4,7 +4,7 @@ the model say the same?
 
 The feature table of the instruction library (`PTXLean/Instructions/Features.lean`) says
 when each feature is there. This assembles one-instruction kernels under 18 versions and
-9 targets, 22680 cases, and compares whether `ptxas` takes each with what was recorded on
+9 targets, 23814 cases, and compares whether `ptxas` takes each with what was recorded on
 2026-12-02 (CUDA 13.2). With `--model` it also computes the check of the model
 (`Instructions.checkModule`) for every case and compares it with what `ptxas` answers
 now: they agree on all cases but those of `KNOWN`.
@@ -53,6 +53,9 @@ What the grid shows:
   instruction, from 2.0, are below the versions here);
 * the address of a kernel (`mov.u64 %d, k`), which needs PTX 3.1 and `sm_35`, is taken on
   every pair of the grid: the bound is below what the `ptxas` at hand takes.
+* half-precision `set` (9.7.8.1): `set.f16.f32` and `set.f16x2.f16x2` from PTX 4.2 (below the
+  versions here), with an integer destination (`set.u32.f16`, `set.s32.f16x2`) from 6.5, and
+  with a `.bf16` type (`set.bf16.u32`, `set.u32.bf16`, `set.bf16x2.bf16x2`) from 7.8 on `sm_90`;
 * a form of a later version: `set` of a packed type (`set.ge.s16x2`), "introduced in PTX ISA
   version 9.4" on `sm_107f`, which no version and no target here has; the model agrees from
   the feature table, and what it says of PTX 9.4 is checked in
@@ -306,6 +309,20 @@ CASES = [
    'ins "mma" ["sync", "aligned", "m16n8k16", "row", "col", "s32", "s8", "s8", "s32"] [.braces [.ident "%s", .ident "%s", .ident "%s", .ident "%s"], .braces [.ident "%br", .ident "%br"], .braces [.ident "%br"], .braces [.ident "%s", .ident "%s", .ident "%s", .ident "%s"]]'),
   ('set-packed', 'set.ge.s16x2 %br, %br, %br;',
    'ins "set" ["ge", "s16x2"] [.atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br")]'),
+  ('set-half-f16', 'set.lt.ftz.f16.f32 %fh, %f, %f;',
+   'ins "set" ["lt", "ftz", "f16", "f32"] [.atom (.ident "%fh"), .atom (.ident "%f"), .atom (.ident "%f")]'),
+  ('set-half-int', 'set.lt.u32.f16 %r, %fh, %fh;',
+   'ins "set" ["lt", "u32", "f16"] [.atom (.ident "%r"), .atom (.ident "%fh"), .atom (.ident "%fh")]'),
+  ('set-half-f16x2', 'set.ne.f16x2.f16x2 %br, %br, %br;',
+   'ins "set" ["ne", "f16x2", "f16x2"] [.atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br")]'),
+  ('set-half-int-f16x2', 'set.geu.s32.f16x2 %s, %br, %br;',
+   'ins "set" ["geu", "s32", "f16x2"] [.atom (.ident "%s"), .atom (.ident "%br"), .atom (.ident "%br")]'),
+  ('set-half-bf16', 'set.lt.bf16.u32 %bh, %r, %r2;',
+   'ins "set" ["lt", "bf16", "u32"] [.atom (.ident "%bh"), .atom (.ident "%r"), .atom (.ident "%r2")]'),
+  ('set-half-int-bf16', 'set.num.and.u32.bf16 %r, %bh, %bh, %p;',
+   'ins "set" ["num", "and", "u32", "bf16"] [.atom (.ident "%r"), .atom (.ident "%bh"), .atom (.ident "%bh"), .atom (.ident "%p")]'),
+  ('set-half-bf16x2', 'set.equ.bf16x2.bf16x2 %br, %br, %br;',
+   'ins "set" ["equ", "bf16x2", "bf16x2"] [.atom (.ident "%br"), .atom (.ident "%br"), .atom (.ident "%br")]'),
   ('laneid', 'mov.u32 %r, %laneid;',
    'ins "mov" ["u32"] [.atom (.ident "%r"), .atom (.ident "%laneid")]'),
   ('cluster-ctarank', 'mov.u32 %r, %cluster_ctarank;',
@@ -500,6 +517,13 @@ EXPECTED = {
   'tanh-bf16x2': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
   'mma-s8': ['000000000', '000000000', '010000000', '010000000', '010000000', '010000000', '011000000', '011100000', '011100000', '011100000', '011100000', '011100000', '011110000', '011110101', '011111111', '011111111', '011111111', '011111111'],
   'set-packed': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '000000000'],
+  'set-half-f16': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'set-half-int': ['000000000', '000000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'set-half-f16x2': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'set-half-int-f16x2': ['000000000', '000000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
+  'set-half-bf16': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
+  'set-half-int-bf16': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
+  'set-half-bf16x2': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
   'laneid': ['100000000', '100000000', '110000000', '110000000', '110000000', '110000000', '111000000', '111100000', '111100000', '111100000', '111100000', '111100000', '111110000', '111110101', '111111111', '111111111', '111111111', '111111111'],
   'cluster-ctarank': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],
   'is-explicit-cluster': ['000000000', '000000000', '000000000', '000000000', '000000000', '000000000', '001000000', '001100000', '001100000', '001100000', '001100000', '001100000', '001110000', '001110101', '001111111', '001111111', '001111111', '001111111'],

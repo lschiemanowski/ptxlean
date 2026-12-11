@@ -64,6 +64,7 @@ public import PTXLean.Instructions.AddFloat
 public import PTXLean.Instructions.AddHalf
 public import PTXLean.Instructions.SubHalf
 public import PTXLean.Instructions.AddMixed
+public import PTXLean.Instructions.SubMixed
 public import PTXLean.Instructions.Ret
 public import PTXLean.Instructions.Ld
 public import PTXLean.Instructions.St
@@ -71,6 +72,7 @@ public import PTXLean.Instructions.Bra
 public import PTXLean.Instructions.SetCompare
 public import PTXLean.Instructions.Setp
 public import PTXLean.Instructions.SetpHalf
+public import PTXLean.Instructions.SetHalf
 public import PTXLean.Instructions.Selp
 public import PTXLean.Instructions.Slct
 public import PTXLean.Instructions.Call
@@ -94,6 +96,7 @@ public import PTXLean.Instructions.Tanh
 public import PTXLean.Instructions.TanhHalf
 public import PTXLean.Instructions.Mul
 public import PTXLean.Instructions.MulHalf
+public import PTXLean.Instructions.MulMixed
 public import PTXLean.Instructions.Shfl
 public import PTXLean.Instructions.Prmt
 public import PTXLean.Instructions.Vote
@@ -107,17 +110,19 @@ The instructions that are defined, put together: a decoded instruction is a form
 of them, the decoder goes by the opcode, and the program of a form is the one its file
 gives. This is what the core is given as its instruction set (`InstrSet`).
 
-Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), `clmad` (9.7.1.5, from the spec only), `mul24` (9.7.1.6), `mad24` (9.7.1.7), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `fns` (9.7.1.18), `bfind` (9.7.1.17), `brev` (9.7.1.19), `bfe` (9.7.1.20), `bfi` (9.7.1.21), `bmsk` (9.7.1.23), `dp4a` (9.7.1.24), `dp2a` (9.7.1.25), `testp` (9.7.3.1), `copysign` (9.7.3.2), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `mad` (9.7.3.7), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), half-precision `neg` (9.7.4.5), floating-point `min` (9.7.3.11), floating-point `max` (9.7.3.12), half-precision `min` (9.7.4.7), half-precision `max` (9.7.4.8), `rcp.approx.ftz.f64` (9.7.3.14, `RcpApproxFtzF64.lean`), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `rsqrt.approx.ftz.f64` (9.7.3.17, `RsqrtApproxFtzF64.lean`), `sin` (9.7.3.18), `cos` (9.7.3.19), `lg2` (9.7.3.20), `ex2` (9.7.3.21), `tanh` (9.7.3.22), half-precision `abs` (9.7.4.6), half-precision `tanh` (9.7.4.9), half-precision `ex2` (9.7.4.10), `set` (9.7.7.1, `SetCompare.lean`; its packed types from the spec only), half-precision `setp` (9.7.8.2), `selp` (9.7.7.3), `slct` (9.7.7.4), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8), `shr` (9.7.9.9), `prmt` (9.7.10.7), `isspacep` (9.7.10.22) `cvta` (9.7.10.23) and `cvt.pack` (9.7.10.25) are defined in whole. The others so far are
+Integer `sub` (9.7.1.2), integer `mul` (9.7.1.3), integer `mad` (9.7.1.4), `clmad` (9.7.1.5, from the spec only), `mul24` (9.7.1.6), `mad24` (9.7.1.7), integer `div` (9.7.1.9), integer `rem` (9.7.1.10), integer `abs` (9.7.1.11), integer `neg` (9.7.1.12), integer `min` (9.7.1.13), integer `max` (9.7.1.14), `clz` (9.7.1.16), `fns` (9.7.1.18), `bfind` (9.7.1.17), `brev` (9.7.1.19), `bfe` (9.7.1.20), `bfi` (9.7.1.21), `bmsk` (9.7.1.23), `dp4a` (9.7.1.24), `dp2a` (9.7.1.25), `testp` (9.7.3.1), `copysign` (9.7.3.2), floating-point `add` (9.7.3.3), floating-point `sub` (9.7.3.4), floating-point `mul` (9.7.3.5), `fma` (9.7.3.6), floating-point `mad` (9.7.3.7), floating-point `div` (9.7.3.8), floating-point `abs` (9.7.3.9), floating-point `neg` (9.7.3.10), half-precision `neg` (9.7.4.5), floating-point `min` (9.7.3.11), floating-point `max` (9.7.3.12), half-precision `min` (9.7.4.7), half-precision `max` (9.7.4.8), `rcp.approx.ftz.f64` (9.7.3.14, `RcpApproxFtzF64.lean`), `sqrt` (9.7.3.15), `rsqrt` (9.7.3.16), `rsqrt.approx.ftz.f64` (9.7.3.17, `RsqrtApproxFtzF64.lean`), `sin` (9.7.3.18), `cos` (9.7.3.19), `lg2` (9.7.3.20), `ex2` (9.7.3.21), `tanh` (9.7.3.22), half-precision `abs` (9.7.4.6), half-precision `tanh` (9.7.4.9), half-precision `ex2` (9.7.4.10), `set` (9.7.7.1, `SetCompare.lean`; its packed types from the spec only), half-precision `set` (9.7.8.1), half-precision `setp` (9.7.8.2), `selp` (9.7.7.3), `slct` (9.7.7.4), `and` (9.7.9.1), `or` (9.7.9.2), `xor` (9.7.9.3), `not` (9.7.9.4), `cnot` (9.7.9.5), `lop3` (9.7.9.6), `shf` (9.7.9.7), `shl` (9.7.9.8), `shr` (9.7.9.9), `prmt` (9.7.10.7), `isspacep` (9.7.10.22) `cvta` (9.7.10.23) and `cvt.pack` (9.7.10.25) are defined in whole. The others so far are
 pilots, defined in part: `mov`, integer `add`,
 `add.cc` with `addc`, `sub.cc` with `subc`, `atom`, `bar.sync`, `ld`,
 `st`, `ret`, `bra`, `setp`, `call`, `rcp`, `shfl.sync`, `mma.sync` with integer
-and with half-precision elements (a file each), half-precision `mul`,
+and with half-precision elements (a file each), half-precision `mul`, mixed-precision `mul`
+(9.7.5.4, from the spec only: one form of four),
 and half-precision and mixed-precision `add`, which have the opcode of the integer one and
 a file each, as floating-point `add` and `mul` have (two lines of the table each: `.f32x2`
 is a form of its own, `addFloatPair` and `mulPair`; so has `fma`, whose `.f32x2` is `fmaPair` and whose half-precision types are `fmaHalf`, 9.7.4.4, defined but for `.oob`); floating-point `sub` has
-the same two (`subFloat`, `subFloatPair`). A
-`mul` that none of the three claims, which has the shape of mixed-precision `mul`, decodes
-as not defined yet, and so does a `mad` with `.cc` (`mad.cc`). A `mad` with a
+the same two (`subFloat`, `subFloatPair`). Mixed-precision
+`mul` (9.7.5.4, `MulMixed.lean`) claims a `mul` with three types or more, unless all of them
+are alternate formats (9.7.6.3, not defined yet); a `mad` with `.cc` (`mad.cc`) decodes as
+not defined yet. A `mad` with a
 floating-point type and neither a mode nor an integer type is floating-point `mad`, which
 has a file of its own (`MadFloat.claims`; `MadInt.claims` leaves it), and whose decoder
 asks the version and the target: without a rounding modifier its forms are of `sm_1x` and
@@ -163,6 +168,8 @@ inductive Form where
   | subFloatPair (f : SubFloat.Pair)
   /-- Half-precision `sub` (9.7.4.2). -/
   | subHalf (f : SubHalf.Form)
+  | subMixed (f : SubMixed.Form)
+  | subMixedPacked (f : SubMixed.Packed)
   | sub (f : Sub.Form)
   | mulInt (f : MulInt.Form)
   | madInt (f : MadInt.Form)
@@ -229,6 +236,8 @@ inductive Form where
   | setCmp (f : SetCompare.Form)
   /-- `set` of a packed type (`.u16x2`, `.s16x2`, `.u8x4`, `.s8x4`). -/
   | setPacked (f : SetCompare.Packed)
+  /-- Half-precision `set` (9.7.8.1). -/
+  | setHalf (f : SetHalf.Form)
   | setp (f : Setp.Form)
   | setpHalf (f : SetpHalf.Form)
   | selp (f : Selp.Form)
@@ -269,6 +278,7 @@ inductive Form where
   | mul (f : Mul.Form)
   | mulPair (f : Mul.Pair)
   | mulHalf (f : MulHalf.Form)
+  | mulMixed (f : MulMixed.Form)
   | shfl (f : Shfl.Form)
   | shflOld (f : Shfl.Legacy)
   | prmt (f : Prmt.Form)
@@ -291,6 +301,8 @@ def Form.typed : Form → Bool
   | .subFloat f => f.typed
   | .subFloatPair f => f.typed
   | .subHalf f => f.typed
+  | .subMixed f => f.typed
+  | .subMixedPacked f => f.typed
   | .sub f => f.typed
   | .mulInt f => f.typed
   | .madInt f => f.typed
@@ -349,6 +361,7 @@ def Form.typed : Form → Bool
   | .bra _ => true
   | .setCmp f => f.typed
   | .setPacked f => f.typed
+  | .setHalf f => f.typed
   | .setp f => f.typed
   | .setpHalf f => f.typed
   | .selp f => f.typed
@@ -385,6 +398,7 @@ def Form.typed : Form → Bool
   | .mul f => f.typed
   | .mulPair f => f.typed
   | .mulHalf f => f.typed
+  | .mulMixed f => f.typed
   | .shfl f => f.typed
   | .shflOld f => f.typed
   | .prmt f => f.typed
@@ -464,7 +478,7 @@ same one, the narrower stands first: `add` with a floating-point type, and `add.
 before integer `add`; `cvt.pack` (9.7.10.25, every `cvt` with `.pack`, `CvtPack.claims`)
 before the other lines of `cvt`, though its section comes after theirs, and `cvt` with a
 floating-point type of the first two lines of its syntax (`Cvt.claimsFloat`) before the other
-`cvt`; `sub` with a floating-point type, and `sub.cc`, before integer `sub`; `fma.f32x2` and `fma` of a half-precision type (`FmaHalf.claims`) before the other `fma`; `rcp.approx.ftz.f64`, the instruction of 9.7.3.14, written with exactly the modifiers of its syntax (`RcpApproxFtzF64.claims`), before the other `rcp`; `rsqrt.approx.ftz.f64`, the instruction of 9.7.3.17, likewise (`RsqrtApproxFtzF64.claims`), before the other `rsqrt`; `setp` that names a half-precision type (`SetpHalf.claims`, 9.7.8.2) before the other `setp`, though its section comes after those of 9.7.7. Integer `mul` claims no `mul` that
+`cvt`; `sub` with a floating-point type, and `sub.cc`, before integer `sub`; `fma.f32x2` and `fma` of a half-precision type (`FmaHalf.claims`) before the other `fma`; `rcp.approx.ftz.f64`, the instruction of 9.7.3.14, written with exactly the modifiers of its syntax (`RcpApproxFtzF64.claims`), before the other `rcp`; `rsqrt.approx.ftz.f64`, the instruction of 9.7.3.17, likewise (`RsqrtApproxFtzF64.claims`), before the other `rsqrt`; `set` that names a half-precision type (`SetHalf.claims`, 9.7.8.1) before the other `set`, and `setp` that names one (`SetpHalf.claims`, 9.7.8.2) before the other `setp`, though their sections come after those of 9.7.7. Integer `mul` claims no `mul` that
 floating-point or half-precision `mul` claims (`MulInt.claims`), so its line can stand in
 the place of its section, before theirs; integer `mad` and floating-point `mad` claim no
 `mad` in common (`MadInt.claims`, `MadFloat.claims`), and stand in that order. Integer `div` claims no `div` that names a
@@ -505,6 +519,10 @@ def entries : List Entry :=
       (fun h => SubFloat.typed_of_decodePair h),
     .of (fun i => i.opcode == "sub" && SubHalf.claims i) SubHalf.decode .subHalf
       (fun h => SubHalf.typed_of_decode h),
+    .of (fun i => i.opcode == "sub" && SubMixed.claims i) SubMixed.decode .subMixed
+      (fun h => SubMixed.typed_of_decode h),
+    .of (fun i => i.opcode == "sub" && SubMixed.claimsPacked i) SubMixed.decodePacked
+      .subMixedPacked (fun h => SubMixed.typed_of_decodePacked h),
     .of Subc.claims Subc.decode .subc (fun h => Subc.typed_of_decode h),
     .of Sub.claims Sub.decode .sub (fun h => Sub.typed_of_decode h),
     .of MulInt.claims MulInt.decode .mulInt (fun h => MulInt.typed_of_decode h),
@@ -546,6 +564,7 @@ def entries : List Entry :=
       (fun h => Mul.typed_of_decodePair h),
     .of (fun i => i.opcode == "mul" && MulHalf.claims i) MulHalf.decode .mulHalf
       (fun h => MulHalf.typed_of_decode h),
+    .of MulMixed.claims MulMixed.decode .mulMixed (fun h => MulMixed.typed_of_decode h),
     .of (fun i => i.opcode == "fma" && Fma.claimsPair i) Fma.decodePair .fmaPair
       (fun h => Fma.typed_of_decodePair h),
     .of (fun i => i.opcode == "fma" && FmaHalf.claims i) FmaHalf.decode .fmaHalf
@@ -570,10 +589,11 @@ def entries : List Entry :=
     .of Ex2Half.claims Ex2Half.decode .ex2Half (fun h => Ex2Half.typed_of_decode h),
     .of Tanh.claims Tanh.decode .tanh (fun h => Tanh.typed_of_decode h),
     .of TanhHalf.claims TanhHalf.decode .tanhHalf (fun h => TanhHalf.typed_of_decode h),
-    -- 9.7.7 and 9.7.8: comparison and selection. With `set`: the packed types before the
-    -- others; with `setp`: the half-precision types (9.7.8.2) before the others.
+    -- 9.7.7 and 9.7.8: comparison and selection. With `set`: the packed types, then the
+    -- half-precision types (9.7.8.1), before the others; with `setp`: the half-precision types (9.7.8.2) before the others.
     .of SetCompare.claimsPacked SetCompare.decodePacked .setPacked
       (fun h => SetCompare.typed_of_decodePacked h),
+    .of SetHalf.claims SetHalf.decode .setHalf (fun h => SetHalf.typed_of_decode h),
     .of (·.opcode == "set") SetCompare.decode .setCmp (fun h => SetCompare.typed_of_decode h),
     .of SetpHalf.claims SetpHalf.decode .setpHalf (fun h => SetpHalf.typed_of_decode h),
     .of (·.opcode == "setp") Setp.decode .setp (fun h => Setp.typed_of_decode h),
@@ -664,6 +684,8 @@ def features : Form → List Feature
   | .subFloat f => SubFloat.features f
   | .subFloatPair f => SubFloat.pairFeatures f
   | .subHalf f => SubHalf.features f
+  | .subMixed f => SubMixed.features f
+  | .subMixedPacked f => SubMixed.packedFeatures f
   | .sub f => Sub.features f
   | .mulInt f => MulInt.features f
   | .madInt f => MadInt.features f
@@ -722,6 +744,7 @@ def features : Form → List Feature
   | .bra f => Bra.features f
   | .setCmp f => SetCompare.features f
   | .setPacked f => SetCompare.packedFeatures f
+  | .setHalf f => SetHalf.features f
   | .setp f => Setp.features f
   | .setpHalf f => SetpHalf.features f
   | .selp f => Selp.features f
@@ -758,6 +781,7 @@ def features : Form → List Feature
   | .mul f => Mul.features f
   | .mulPair f => Mul.pairFeatures f
   | .mulHalf f => MulHalf.features f
+  | .mulMixed f => MulMixed.features f
   | .shfl f => Shfl.features f
   | .shflOld f => Shfl.featuresLegacy f
   | .prmt f => Prmt.features f
@@ -781,6 +805,8 @@ def exec : Form → Prog Eff Control
   | .subFloat f => SubFloat.exec f
   | .subFloatPair f => SubFloat.execPair f
   | .subHalf f => SubHalf.exec f
+  | .subMixed f => SubMixed.exec f
+  | .subMixedPacked f => SubMixed.execPacked f
   | .sub f => Sub.exec f
   | .mulInt f => MulInt.exec f
   | .madInt f => MadInt.exec f
@@ -839,6 +865,7 @@ def exec : Form → Prog Eff Control
   | .bra f => Bra.exec f
   | .setCmp f => SetCompare.exec f
   | .setPacked f => SetCompare.execPacked f
+  | .setHalf f => SetHalf.exec f
   | .setp f => Setp.exec f
   | .setpHalf f => SetpHalf.exec f
   | .selp f => Selp.exec f
@@ -875,6 +902,7 @@ def exec : Form → Prog Eff Control
   | .mul f => Mul.exec f
   | .mulPair f => Mul.execPair f
   | .mulHalf f => MulHalf.exec f
+  | .mulMixed f => MulMixed.exec f
   | .shfl f => Shfl.exec f
   | .shflOld f => Shfl.execLegacy f
   | .prmt f => Prmt.exec f
@@ -925,6 +953,8 @@ def Form.unrounded : Form → Bool
   | .subHalf f  => !f.rounded
   | .addMixed f => !f.rounded
   | .addMixedPacked f => !f.rounded
+  | .subMixed f => !f.rounded
+  | .subMixedPacked f => !f.rounded
   | _           => false
 
 /-- **Every floating-point instruction of the module names its rounding mode.** In such a

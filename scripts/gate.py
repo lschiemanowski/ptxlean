@@ -79,6 +79,10 @@ The tree that passes is the tree `main` gets by merging the last branch.
   focus      = sub                                  the name of the unit's generator in
                                                     the fuzzer (`simples`): the random
                                                     programs of the unit's gate favour it
+  constant   = 128                                  a constant the sweep tries wherever
+                                                    it tries 1: only where the section
+                                                    takes no other constant, with its
+                                                    sentence as a comment
   device     = yes                                  or `none: REASON`
 
 A key can be given more than once, and a value can name several files. The marks of the
@@ -142,7 +146,7 @@ def sh(cmd, log=None, cap=False, timeout=None, env=None):
 def read_manifest(section):
     path = os.path.join(TREE, "units", f"{section}.unit")
     m = {"definition": [], "shares": [], "tests": [], "probes": [], "vectors": [], "corrects": [],
-         "fuzz": [], "focus": [], "device": []}
+         "fuzz": [], "focus": [], "constant": [], "device": []}
     if not os.path.exists(path):
         return None
     for n, line in enumerate(open(path), 1):
