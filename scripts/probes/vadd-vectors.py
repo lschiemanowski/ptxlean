@@ -36,7 +36,7 @@ and the model defines the result: the model computes it with
 `PTX.Instructions.Vadd.valueOf` and has the device's for every row, and `outsideOf` does not
 hold. Each row of `stops` is the three sources of a case where the model stops as
 unsupported (`outsideOf` holds), which are all the cases where the device differs from the
-section (`docs/deviations.md`, DXX). Without a secondary operation `c` is 0 and not read.
+section (`docs/deviations.md`, D39). Without a secondary operation `c` is 0 and not read.
 -/
 
 namespace PTX.Tests.Instructions.VaddVectors

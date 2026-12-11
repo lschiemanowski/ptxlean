@@ -51,8 +51,8 @@ lower 32-bits are then written to the destination operand."
   and "All video instructions operate on 32-bit register operands" (9.7.20).
 * `feature`: "Introduced in PTX ISA version 2.0", and each of the sections of 9.7.20.1
   requires `sm_20` or higher (`Instructions/Features.lean`).
-* `satHigh`: where the device does not do what `saturate` says (below, and
-  `docs/deviations.md`).
+* `deviceSaturate`: what the device does instead of `saturate` (below, and
+  `docs/deviations.md`, D39), for the decoders that refuse where the two differ.
 
 **What is outside this version.** The byte and half-word selectors (`.asel`, `.bsel`,
 `.dsel`, and with them the data merge `optMerge`): the syntax tree has no place for a
@@ -69,10 +69,13 @@ and `optSecOp` as taking and returning `.s33`; the text says nothing of a value 
 not fit. Here `tmp` and the result of the secondary operation are numbers (`Int`), not cut
 to 33 bits. Only the low 32 bits are written, so for an operation that ends in a sum, and
 with no secondary operation, the two readings give one result. For `.min` and `.max` they
-differ only where `tmp` is outside the 33-bit range, which the decoders of 9.7.20.1.1 do not
-define (their headers say where the device stops them).
+differ where `tmp` is outside the 33-bit range. There the device of 9.7.20.1.1 compares the
+exact number for `vabsdiff`: `vabsdiff.u32.u32.s32.min` of `0xffffffff`, `0x80000000` and
+`0xffffffff` gives `0xffffffff`, where 33 bits would make `tmp` negative and give
+`0x7fffffff` (`scripts/probes/vadd.py`, `BOUNDARY`). For `vadd` and `vsub` it follows
+neither, and the model stops where it differs from the exact reading (`Vadd.outsideOf`).
 
-**The device and the saturation** (`satHigh`): with CUDA 13.2 on an RTX 5090, `.sat` with
+**The device and the saturation** (`deviceSaturate`): with CUDA 13.2 on an RTX 5090, `.sat` with
 `.dtype = .u32` clamps a negative `tmp` to 0 as the section says, and does not clamp a
 `tmp` above `U32_MAX`: the low 32 bits are written (`vadd.u32.u32.u32.sat` of `0xffffffff`
 and `0xffffffff` gives `0xfffffffe`, where the section gives `0xffffffff`). With `.s32`
@@ -163,10 +166,13 @@ def secondary : Option SecOp → Int → Int → Int
 /-- "The lower 32-bits are then written to the destination operand." -/
 def result (t : DataType) (v : Int) : BitVec t.width := BitVec.ofInt t.width v
 
-/-- `.sat` with `.dtype = .u32` and a `tmp` above `U32_MAX`: the device writes the low 32
-bits where the section clamps (`docs/deviations.md`). -/
-def satHigh (sat : Bool) (t : DataType) (tmp : Int) : Bool :=
-  sat && !t.elem.isSignedInt && decide (high t < tmp)
+/-- What the device does for `optSaturate` (`docs/deviations.md`, D39): with `.s32` the
+clamp of the section; with `.u32` a negative `tmp` set to 0 and no upper bound, so that a
+`tmp` above `U32_MAX` keeps its low 32 bits. Seen in the code `ptxas -O0` makes (only the
+upper word of `tmp` is tested, for its sign) and on the device, for the instructions of
+9.7.20.1.1. -/
+def deviceSaturate (sat : Bool) (t : DataType) (tmp : Int) : Int :=
+  if !sat then tmp else if t.elem.isSignedInt then clamp t tmp else Max.max 0 tmp
 
 /-- A register of the instruction, not a component of a vector register: `ptxas` takes no
 component in these instructions, as a destination or as a source ("Arguments mismatch for

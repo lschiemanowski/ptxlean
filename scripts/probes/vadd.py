@@ -33,22 +33,26 @@ operation takes `c` extended by `.dtype` ("The sign of the third operand is base
 dtype"); and the low 32 bits are written. The forms with a selector are outside the model
 and are not run.
 
-**Where the device does not give the section's result**, the model stops as unsupported at
-run time (`Vadd.outside`), and this probe holds the same rule (`outside` below):
+**Where the device does not give the section's result** (`docs/deviations.md`, D39), the
+model stops as unsupported at run time, exactly there: `Vadd.outsideOf` holds where what the
+device computes (`Vadd.deviceOf`) differs from the section's result. What the device
+computes is read from the code `ptxas -O0` makes for these instructions (`cuobjdump -sass`),
+and this probe has it too (`device` below):
 
-* (A) `.sat` with `.dtype = .u32` and `tmp` above `U32_MAX`: not clamped, the low 32 bits
-  are written;
-* (B) `.min` or `.max` as the secondary operation where `tmp` (after `.sat`) is not a number
-  of `.dtype`;
-* (C) `vadd` and `vsub` with `.min` or `.max` and `.dtype = .u32`, where `tmp` and `c` are
-  both `2^31` or more.
+* `a` and `b` extended to 64 bits by their types, the primary operation in 64 bits: `tmp`;
+* with `.sat` and `.dtype = .s32`, `tmp` clamped to the range of `.s32`; with `.sat` and
+  `.dtype = .u32`, a negative `tmp` set to 0, and no upper bound (A);
+* for `vadd` and `vsub`, the low 32 bits of `tmp` sign-extended to 64 bits (B);
+* `c` extended by `.dtype`; `.add` the sum; `.min` and `.max` a comparison of 64 bits,
+  unsigned with `.dtype = .u32` (a negative value is above every `c`) and signed with
+  `.s32` (B);
+* the low 32 bits.
 
-For every case the probe checks that the device gives the section's result where the rule
-does not hold, and that every case where the device differs from the section is one where
-the rule holds. Where it holds, the case is not compared, and the count of those where the
-device differs is printed. The cases of `DEVIATES` are recorded: one for each part of the
-rule, with what the device gave (RTX 5090, CUDA 13.2; `docs/deviations.md`, DXX), which must
-come again.
+For every case the probe checks that the device gives what `device` says, and so that the
+model stops where the device differs from the section and nowhere else; and that where the
+model defines the result the device gives the section's. The cases of `BOUNDARY` are on
+each side of each edge of the two parts, each with what the device gave (RTX 5090,
+CUDA 13.2), which must come again.
 
 The grid, for each of the 320 forms (five instructions, eight triples of types, with and
 without `.sat`, with no secondary operation and with each of the three):
@@ -72,6 +76,7 @@ versions from PTX 7.0 and targets from `sm_75`: the section has them from PTX 2.
 
   vadd.py            -O0 and -O3: compare with the spec; exit status 1 on a difference
   vadd.py --record   also print what the device gives for every case
+  vadd.py --dump F   write every case with what the device gives at -O0 to F, as JSON
 """
 import itertools, os, random, re, struct, subprocess, sys, tempfile
 
@@ -138,20 +143,35 @@ def section(kk):
     return v & M32
 
 
-def outside(kk):
-    """The rule of `Vadd.outside`: where the model stops as unsupported."""
+def sext32(v):
+    v &= M32
+    return v - 2**32 if v >= 2**31 else v
+
+
+def device(kk):
+    """What the device computes, as the code of `ptxas -O0` has it (D39)."""
     if kk["guard"] is False:
-        return False
-    raw, t = tmp_of(kk)
-    c = ext(kk["dt"], ops(kk)[2])
-    if kk["sat"] and kk["dt"] == "u32" and raw > M32:
-        return True
-    if kk["sec"] in ("min", "max"):
-        if not lo(kk["dt"]) <= t <= hi(kk["dt"]):
-            return True
-        if kk["op"] in ("vadd", "vsub") and kk["dt"] == "u32" and t >= 2**31 and c >= 2**31:
-            return True
-    return False
+        return before(kk)
+    a, b, c = ops(kk)
+    t = primary(kk["op"], ext(kk["at"], a), ext(kk["bt"], b))
+    if kk["sat"]:
+        t = max(t, 0) if kk["dt"] == "u32" else max(-2**31, min(2**31 - 1, t))
+    if kk["op"] in ("vadd", "vsub"):
+        t = sext32(t)
+    c = ext(kk["dt"], c)
+    key = (lambda v: v % 2**64) if kk["dt"] == "u32" else (lambda v: v)
+    if kk["sec"] == "add":
+        t = t + c
+    elif kk["sec"] == "min":
+        t = c if key(c) < key(t) else t
+    elif kk["sec"] == "max":
+        t = c if key(t) < key(c) else t
+    return t & M32
+
+
+def outside(kk):
+    """The rule of `Vadd.outsideOf`: the model stops where the device differs."""
+    return device(kk) != section(kk)
 
 
 def case(form, a, b, c, dst="reg", guard=None, regs=("u32",) * 4):
@@ -227,24 +247,68 @@ for op in OPS:
             CASES.append(case((op, "u32", "u32", "u32", sat, sec), 0x7FFF0000, 0x00FF00FF, 0x00001234, dst="all"))
 # The example of the section that has no selector.
 CASES.append(case(("vmin", "s32", "s32", "s32", True, "add"), 0x12345678, 0xFEDCBA98, 0x00000064))
-# The recorded cases of DEVIATES.
-CASES.append(case(("vadd", "s32", "s32", "s32", False, "min"), 0x7FFFFFFF, 0x7FFFFFFF, 0xFFFFFFFF))
-CASES.append(case(("vadd", "u32", "u32", "u32", False, "min"), 0x00000001, 0x80000000, 0xFFFFFFFF))
+# Each side of each edge of D39: (form, a, b, c, what the device gives). Where the device
+# gives the section's result the model defines the case; elsewhere it stops.
+BOUNDARY = [
+    # (A) .sat with .u32: the exact result 0xffffffff, and one above it; a negative one
+    (("vadd", "u32", "u32", "u32", True, None), 0x7FFFFFFF, 0x80000000, 0, 0xFFFFFFFF),
+    (("vadd", "u32", "u32", "u32", True, None), 0x80000000, 0x80000000, 0, 0x00000000),
+    (("vadd", "u32", "u32", "u32", True, None), 0xFFFFFFFF, 0xFFFFFFFE, 0, 0xFFFFFFFD),
+    (("vsub", "u32", "u32", "s32", True, None), 0xFFFFFFFF, 0xFFFFFFFF, 0, 0x00000000),
+    (("vabsdiff", "u32", "u32", "s32", True, None), 0x7FFFFFFF, 0x80000000, 0, 0xFFFFFFFF),
+    (("vabsdiff", "u32", "u32", "s32", True, None), 0x80000000, 0x80000000, 0, 0x00000000),
+    (("vsub", "u32", "u32", "u32", True, None), 0x00000000, 0x00000001, 0, 0x00000000),
+    (("vsub", "u32", "s32", "u32", True, "add"), 0x80000000, 0x00000001, 7, 0x00000007),
+    (("vadd", "u32", "u32", "u32", True, "add"), 0x80000000, 0x7FFFFFFF, 1, 0x00000000),
+    (("vadd", "u32", "u32", "u32", True, "add"), 0x80000000, 0x80000000, 1, 0x00000001),
+    (("vadd", "s32", "u32", "u32", True, None), 0xFFFFFFFF, 0xFFFFFFFF, 0, 0x7FFFFFFF),
+    # (B) vadd, vsub with .s32: tmp at S32_MAX, and above it with its low 32 bits as .s32
+    # below c, equal to c, above c; tmp below S32_MIN the same way
+    (("vadd", "s32", "s32", "s32", False, "min"), 0x7FFFFFFF, 0x00000000, 0, 0x00000000),
+    (("vadd", "s32", "s32", "s32", False, "min"), 0x7FFFFFFF, 0x00000001, 0, 0x80000000),
+    (("vadd", "s32", "s32", "s32", False, "max"), 0x7FFFFFFF, 0x00000001, 0, 0x00000000),
+    (("vadd", "s32", "s32", "s32", False, "min"), 0x7FFFFFFF, 0x00000001, 0x80000000, 0x80000000),
+    (("vadd", "s32", "s32", "s32", False, "min"), 0x7FFFFFFF, 0x00000001, 0x80000001, 0x80000000),
+    (("vsub", "s32", "s32", "s32", False, "max"), 0x80000000, 0x00000000, 0, 0x00000000),
+    (("vsub", "s32", "s32", "s32", False, "max"), 0x80000000, 0x00000001, 0, 0x7FFFFFFF),
+    (("vsub", "s32", "s32", "s32", False, "max"), 0x80000000, 0x00000001, 0x7FFFFFFF, 0x7FFFFFFF),
+    (("vsub", "s32", "s32", "s32", False, "min"), 0x80000000, 0x00000001, 0x7FFFFFFE, 0x7FFFFFFE),
+    (("vadd", "s32", "s32", "s32", True, "min"), 0x7FFFFFFF, 0x00000001, 0, 0x00000000),
+    # (B) vmin, vmax with .u32: tmp 0 and -1, with c the low 32 bits of tmp and another
+    (("vmin", "u32", "s32", "s32", False, "min"), 0x00000000, 0x00000001, 5, 0x00000000),
+    (("vmin", "u32", "s32", "s32", False, "min"), 0xFFFFFFFF, 0x00000000, 5, 0x00000005),
+    (("vmin", "u32", "s32", "s32", False, "min"), 0xFFFFFFFF, 0x00000000, 0xFFFFFFFF, 0xFFFFFFFF),
+    (("vmax", "u32", "s32", "s32", False, "max"), 0xFFFFFFFF, 0xFFFFFFFE, 5, 0xFFFFFFFF),
+    (("vmax", "u32", "s32", "s32", False, "max"), 0xFFFFFFFF, 0xFFFFFFFE, 0xFFFFFFFF, 0xFFFFFFFF),
+    (("vmin", "u32", "s32", "s32", True, "min"), 0xFFFFFFFF, 0x00000000, 5, 0x00000000),
+    (("vmin", "s32", "u32", "u32", False, "max"), 0xFFFFFFFF, 0xFFFFFFFF, 5, 0xFFFFFFFF),
+    # (B) vadd, vsub with .u32: tmp below 2^31 and at it, with c above, equal and below;
+    # tmp 2^32 and above with its low 32 bits below and not below c; tmp -1 and below -2^31
+    (("vadd", "u32", "u32", "u32", False, "min"), 0x7FFFFFFF, 0x00000000, 0xFFFFFFFF, 0x7FFFFFFF),
+    (("vadd", "u32", "u32", "u32", False, "min"), 0x80000000, 0x00000000, 0x80000001, 0x80000001),
+    (("vadd", "u32", "u32", "u32", False, "min"), 0x80000000, 0x00000000, 0x80000000, 0x80000000),
+    (("vadd", "u32", "u32", "u32", False, "min"), 0x80000000, 0x00000000, 0x7FFFFFFF, 0x7FFFFFFF),
+    (("vadd", "u32", "u32", "u32", False, "max"), 0x80000000, 0x00000000, 0x80000001, 0x80000000),
+    (("vadd", "u32", "u32", "u32", False, "min"), 0xFFFFFFFF, 0x00000001, 0x00000001, 0x00000000),
+    (("vadd", "u32", "u32", "u32", False, "min"), 0xFFFFFFFF, 0x00000001, 0x00000000, 0x00000000),
+    (("vadd", "u32", "u32", "u32", False, "max"), 0xFFFFFFFF, 0x80000001, 0x00000001, 0x80000000),
+    (("vsub", "u32", "u32", "u32", False, "max"), 0x00000000, 0x00000001, 5, 0xFFFFFFFF),
+    (("vsub", "u32", "u32", "u32", False, "max"), 0x00000000, 0x00000001, 0xFFFFFFFF, 0xFFFFFFFF),
+    (("vsub", "u32", "s32", "u32", False, "min"), 0x80000000, 0x00000001, 0x7FFFFFFE, 0x7FFFFFFE),
+    (("vsub", "u32", "s32", "u32", False, "min"), 0x80000000, 0x00000001, 0x80000000, 0x7FFFFFFF),
+    (("vadd", "u32", "u32", "u32", True, "max"), 0x7FFFFFFF, 0x00000001, 0x80000001, 0x80000000),
+    # vabsdiff with .min and .max: the device gives the section's result
+    (("vabsdiff", "u32", "u32", "s32", False, "min"), 0xFFFFFFFF, 0x80000000, 0xFFFFFFFF, 0xFFFFFFFF),
+    (("vabsdiff", "s32", "u32", "s32", False, "max"), 0xFFFFFFFF, 0x80000000, 0x7FFFFFFF, 0x7FFFFFFF),
+]
+for _f, _a, _b, _c, _ in BOUNDARY:
+    CASES.append(case(_f, _a, _b, _c))
 
 # A case is there once.
 CASES = list({name(kk): kk for kk in reversed(CASES)}.values())[::-1]
 
-# name -> what the device gives, where the model stops (`outside`): one case of each part
-# of the rule, seen 2026-12-11, RTX 5090, CUDA 13.2, at -O0 and -O3 (DXX).
-DEVIATES = {
-    # (A) .sat with .u32 and tmp above U32_MAX: not clamped
-    "vadd.u32.u32.u32.sat 0xffffffff, 0xfffffffe": 0xFFFFFFFD,
-    # (B) .min with tmp not a number of .s32: 0x7fffffff + 0x7fffffff compared as -2
-    "vadd.s32.s32.s32.min 0x7fffffff, 0x7fffffff, 0xffffffff": 0xFFFFFFFE,
-    # (C) vadd with .u32 and .min, tmp and c both 2^31 or more
-    "vadd.u32.u32.u32.min 0x1, 0x80000000, 0xffffffff": 0xFFFFFFFF,
-}
-DEVIATES_O3 = {}
+# name -> what the device gave for the cases of BOUNDARY (2026-12-11, at -O0 and -O3).
+RECORDED = {name(case(f, a, b, c)): d for f, a, b, c, d in BOUNDARY}
 
 GATE_FORMS = [f"{op}.u32.u32.u32 %x, %x, %x;" for op in OPS] + \
              [f"{op}.s32.s32.s32.sat.max %x, %x, %x, %x;" for op in OPS]
@@ -353,44 +417,48 @@ def observe(opt="-O0"):
 
 
 def compare(opt, record):
-    deviates = DEVIATES if opt == "-O0" else {**DEVIATES, **DEVIATES_O3}
     tag = "" if opt == "-O0" else f"{opt}: "
-    fail, used, stops, differ = 0, set(), 0, 0
+    fail, stops, differ, seen = 0, 0, 0, set()
     for kk, d in observe(opt):
-        n, want, out = name(kk), section(kk), outside(kk)
+        n, want, model, out = name(kk), section(kk), device(kk), outside(kk)
         if record:
             print(f"    {tag}{n!r}: {d:#x},   the section gives {want:#x}" +
-                  ("   (the model stops)" if out else "") + ("" if d == want else "   <-- differs"))
-        if out:
-            stops += 1
-            differ += d != want
-            if n in deviates:
-                used.add(n)
-                if d == deviates[n] and d != want:
-                    print(f"ok    {tag}{n}   (the device gives {d:#x}, the section {want:#x}: DXX)")
-                else:
-                    print(f"FAIL  {tag}{n}: the device gives {d:#x}, recorded was {deviates[n]:#x}, the section gives {want:#x}")
-                    fail = 1
-        elif n in deviates:
-            print(f"FAIL  {tag}{n}: listed as a deviation, and the model defines it")
+                  ("   (the model stops)" if out else ""))
+        if d != model:
+            print(f"FAIL  {tag}{n}: the device gives {d:#x}, the rule of D39 {model:#x}, the section {want:#x}")
             fail = 1
-        elif d == want:
-            if record:
-                continue
-        else:
+        stops += out
+        differ += d != want
+        if out and d == want:
+            print(f"FAIL  {tag}{n}: the model stops, and the device gives the section's result {d:#x}")
+            fail = 1
+        if not out and d != want:
             print(f"FAIL  {tag}{n}: the device gives {d:#x}, the section gives {want:#x}, and the model defines it")
             fail = 1
-    for n in sorted(set(deviates) - used):
-        print(f"FAIL  {tag}{n}: listed as a deviation, and not a case")
+        if n in RECORDED:
+            seen.add(n)
+            side = "the model stops" if out else "the model defines it"
+            if d == RECORDED[n]:
+                print(f"ok    {tag}{n}: the device gives {d:#x}, the section {want:#x}: {side}")
+            else:
+                print(f"FAIL  {tag}{n}: the device gives {d:#x}, recorded was {RECORDED[n]:#x}")
+                fail = 1
+    for n in sorted(set(RECORDED) - seen):
+        print(f"FAIL  {tag}{n}: recorded, and not a case")
         fail = 1
-    print(f"ok    {tag}{len(CASES)} cases: the device gives the section's result in each of the "
-          f"{len(CASES) - stops} the model defines; the model stops in {stops}, of which the "
-          f"device differs from the section in {differ}")
+    print(f"ok    {tag}{len(CASES)} cases: the device gives what the rule of D39 says in each; "
+          f"the section's result in the {len(CASES) - stops} the model defines; the model stops "
+          f"in the {stops} where the device differs from the section ({differ})")
     return fail
 
 
 def main():
     record = "--record" in sys.argv
+    if "--dump" in sys.argv:
+        import json
+        path = sys.argv[sys.argv.index("--dump") + 1]
+        json.dump([[kk, d] for kk, d in observe("-O0")], open(path, "w"))
+        return 0
     fail = compare("-O0", record) | compare("-O3", record)
     for form, want in SELECTOR_FORMS:
         got = takes(form, "9.2", "120")

@@ -39,9 +39,9 @@ operands, the feature) is in `Instructions/Video.lean`, with the sentence each r
 |---|---|---|
 | `vop.dtype.atype.btype d, a, b` and `vop.dtype.atype.btype.sat d, a, b`, each `vop` and each of the eight triples of types | defined: `a` and `b` extended by their types, the primary operation on the numbers, with `.sat` the clamp to the range of `.dtype`, the low 32 bits (`valueOf`) | the device: random programs, and the probe for each of the 80 forms |
 | the same with `.add`, `.min` or `.max` and `c` (`.sat` or not) | defined: then the secondary operation with `c` extended by `.dtype` | the device: random programs, and the probe for each of the 240 forms |
-| where the device does not give the section's result (below) | **no meaning in the model**: the program stops as `unsupported` at run time (`outsideOf`, `behaves_exec_outside`; `docs/deviations.md`, DXX) | the probe: every case where the device differs is one of them |
+| where the device does not give the section's result (below) | **no meaning in the model**: the program stops as `unsupported` at run time (`outsideOf`, `behaves_exec_outside`; `docs/deviations.md`, D39) | the probe: every case where the device differs is one of them |
 | an operand with a selector, `a.asel`, `b.bsel`, and the data merge `d.dsel, a, b, c` | **outside this version**: the syntax tree has no place for a selector on an operand (`docs/coverage.md`, 5a), so no such instruction reaches the decoder. Four operands and no secondary operation are the data merge with its selector lost: refused by name (`unsupported`, `Video.mergeReason`), after its operands are checked. `ptxas` takes that spelling without a selector, which the section does not have | `ptxas`: the probe asks it for the selectors of the section's examples (taken), `.dsel` with a secondary operation and without `c`, `.b4` and `.b7654` (refused) |
-| `.sat` or the secondary operation before or between the types, `.add.sat`, `.sat` twice; a constant as a source; a register of `.f16x2`; the name of a device function or of the kernel | invalid, where `ptxas` takes them: the section writes `vop.dtype.atype.btype{.sat}.op2`, "The source and destination operands are all 32-bit registers" (9.7.20.1), and 5.2.1 makes no `.f16x2` register compatible with an integer type (`STRICTER`) | `ptxas` (`scripts/probes/instructions.sh`) |
+| `.sat` or the secondary operation before or between the types, `.add.sat`, `.sat` twice; a constant as a source; a register of `.f16x2`; the name of a device function or of the kernel; a variable with an offset (`g+4`) as `c` | invalid, where `ptxas` takes them: the section writes `vop.dtype.atype.btype{.sat}.op2`, "The source and destination operands are all 32-bit registers" (9.7.20.1), and 5.2.1 makes no `.f16x2` register compatible with an integer type (`STRICTER`). `g+4` as `a` or `b` `ptxas` refuses, with a parse error in the code it makes for the instruction ("ptxas <builtin>") | `ptxas` (`scripts/probes/instructions.sh`) |
 | a component of a vector register as any operand | invalid: `ptxas` takes none in these instructions ("Arguments mismatch for instruction 'mov'"), where the text says 32-bit registers; the decoder follows `ptxas`, which is narrower than the text (`docs/deviations.md`, section 4) | `ptxas` |
 | two or four types, a type other than `.u32` and `.s32`, two secondary operations, `.lo`, `.ftz`, `.b0` as a modifier, a secondary operation with three operands, two or five operands, the bit bucket, a special register, `!p`, an address, the name of a variable | invalid; `ptxas` agrees | `ptxas` |
 
@@ -63,24 +63,34 @@ operands, the feature) is in `Instructions/Video.lean`, with the sentence each r
 * *The sign of `c`*: "The sign of the third operand is based on dtype": `c` is extended by
   `.dtype`, as `a` by `.atype`.
 
-**Where the device differs** (`outsideOf`; `docs/deviations.md`, DXX). With CUDA 13.2 on the
-RTX 5090:
+**Where the device differs** (`docs/deviations.md`, D39). The code `ptxas -O0` makes for
+these instructions (`cuobjdump -sass`) computes `tmp` exactly in 64 bits, and then: with
+`.sat` and `.u32` it sets a negative `tmp` to 0 and has no upper bound; for `vadd` and `vsub`
+it sign-extends the low 32 bits of `tmp` before the secondary operation; and it compares for
+`.min` and `.max` in 64 bits, unsigned with `.u32`, so that a negative value is above every
+`c`. `deviceOf` is that, and the probe finds the device giving it in every one of its cases,
+at `-O0` and `-O3`. Where it differs from the section the model has no meaning, and only
+there (`outsideOf`, `behaves_exec_outside`): the program stops as `unsupported`. Two parts:
 
-* *`.sat` with `.dtype = .u32`*: a `tmp` above `U32_MAX` is not clamped, its low 32 bits are
-  written (`vadd.u32.u32.u32.sat` of `0xffffffff` and `0xfffffffe` gives `0xfffffffd`). A
-  negative `tmp` is clamped to 0, and with `.s32` both bounds are as the section says.
-* *`.min` and `.max` as the secondary operation*, where `tmp` after the saturation is not a
-  number of `.dtype` (without `.sat`): `vadd.s32.s32.s32.min` of `0x7fffffff`,
-  `0x7fffffff` and `0xffffffff` gives `0xfffffffe`, `tmp` compared as -2, where the section
-  compares `2^32 - 2` with -1 and gives `0xffffffff`.
-* *`vadd` and `vsub` with `.min` or `.max` and `.dtype = .u32`*, where `tmp` and `c` are both
-  `2^31` or more: `vadd.u32.u32.u32.min` of `1`, `0x80000000` and `0xffffffff` gives
-  `0xffffffff`, where the section gives `0x80000001`.
+* (A) *`.sat` with `.dtype = .u32` and a `tmp` above `U32_MAX`*: not clamped, the low 32
+  bits are written. `vadd.u32.u32.u32.sat` of `0x7fffffff` and `0x80000000` gives
+  `0xffffffff` as the section does; of `0x80000000` and `0x80000000` it gives 0, where the
+  section gives `0xffffffff`. A negative `tmp` is clamped to 0, and with `.s32` both bounds
+  are as the section says. With no secondary operation and with `.add` every such `tmp`
+  deviates; with `.min` and `.max` not where the comparison picks `c` either way.
+* (B) *`.min` and `.max`*, for `vadd`, `vsub`, `vmin` and `vmax` (`vabsdiff` gives the
+  section's result in every case): with `.s32`, `vadd` and `vsub` where `tmp` is outside
+  the range of `.s32` and its low 32 bits, read as `.s32`, fall on the other side of `c`
+  (`vadd.s32.s32.s32.min` of `0x7fffffff`, `1` and `0` gives `0x80000000`, the section 0);
+  with `.u32`, `vmin` and `vmax` where `tmp` is negative and `c` is not its low 32 bits
+  (`vmin.u32.s32.s32.min` of -1, 0 and 5 gives 5, the section `0xffffffff`), and `vadd` and
+  `vsub` where `tmp` is from `2^31` to `U32_MAX` and below `c`
+  (`vadd.u32.u32.u32.min` of `0x80000000`, 0 and `0x80000001` gives `0x80000001`, the
+  section `0x80000000`), or `tmp` is outside 0 to `U32_MAX` and its low 32 bits, below
+  `2^31` or else above every `c`, fall on the other side of `c` than `tmp`.
 
-There the program stops as `unsupported`; the rule is that and nothing more, so it also
-stops where the device happens to give the section's result. No simpler reading of what the
-device does there (a comparison of 32 bits, signed or unsigned, or of 33 or 34 bits) fits
-every form, and the model takes none of them.
+The probe has cases on each side of each of these edges (`BOUNDARY`), and
+`Tests/Instructions/Vadd.lean` checks `outsideOf` on each of them.
 
 **What the probe ran.** `scripts/probes/vadd.py`, on an RTX 5090 with the module assembled
 by `ptxas -O0`, checks the device against the section as read in Python, not against the
@@ -88,13 +98,14 @@ model: for each of the 320 forms every pair of eight values as `a` and `b` (zero
 edges of `.s32` and `.u32`, and one more) with `c` one of eleven values in turn, and eight
 random cases; registers of `.s32` and `.b32` in each place; a guard that holds and one that
 does not; the destination the same register as `a`, as `b` and as `c`; one register as all
-operands; the example of the section without its selectors. 23,913 cases: the device gives
-the section's result in each of the 21,443 the model defines, and the model stops in 2,470,
-of which the device differs from the section in 1,342. With the optimizer on (`-O3`) the
-same. `scripts/probes/vadd-vectors.py` runs the cases at `-O0` and writes
-`Tests/Instructions/VaddVectors.lean`: for each case in which the instruction is executed,
-the sources and the device's result where the model defines it (20,811 rows, checked against
-`valueOf`), and the sources where it stops (2,392 rows, checked against `outsideOf`).
+operands; the example of the section without its selectors; and the 43 cases of `BOUNDARY`.
+23,944 cases: the device gives what `deviceOf` says in each, the section's result in each of
+the 22,590 the model defines, and differs from the section in the other 1,354, where the
+model stops. With the optimizer on (`-O3`) the same. `scripts/probes/vadd-vectors.py` runs
+the cases at `-O0` and writes `Tests/Instructions/VaddVectors.lean`: for each case in which
+the instruction is executed, the sources and the device's result where the model defines it
+(21,910 rows, checked against `valueOf` and `outsideOf`), and the sources where it stops
+(1,324 rows, checked against `outsideOf`).
 `Tests/Instructions/Vadd.lean` has examples chosen by hand. Random programs are those of
 `lake exe instrfuzz` (`Harness/InstrFuzz.lean`, `genVadd`): the five instructions, every
 triple of types, `.sat`, the three secondary operations, registers of the 32-bit integer
@@ -216,24 +227,40 @@ def valueOf (op : Op) (dt ta tb : DataType) (sat : Bool) (sec : Option SecOp)
     (x : BitVec ta.width) (y : BitVec tb.width) (z : BitVec dt.width) : BitVec dt.width :=
   result dt (secondary sec (saturate sat dt (raw op ta tb x y)) (ext dt z))
 
-/-- Where the device does not give the section's result (`docs/deviations.md`, DXX):
+/-- **What the device computes** (`docs/deviations.md`, D39), as the code `ptxas -O0` makes
+for these instructions has it (`cuobjdump -sass`), and as `scripts/probes/vadd.py` finds it
+on every one of its cases: `tmp` the primary operation on the extended sources; with `.sat`
+the device's saturation (`Video.deviceSaturate`: no upper bound with `.u32`); for `vadd` and
+`vsub` the low 32 bits of `tmp` sign-extended; `c` extended by `.dtype`; `.add` the sum, and
+`.min` and `.max` a comparison of 64 bits, unsigned with `.u32` (a negative value is above
+every `c`: `Int.emod` by `2^64`) and signed with `.s32`; the low 32 bits. This is not the
+model of the instruction (`valueOf` is): it says where the model has no meaning
+(`outsideOf`). -/
+def deviceOf (op : Op) (dt ta tb : DataType) (sat : Bool) (sec : Option SecOp)
+    (x : BitVec ta.width) (y : BitVec tb.width) (z : BitVec dt.width) : BitVec dt.width :=
+  let t1 := Video.deviceSaturate sat dt (raw op ta tb x y)
+  let t := if op == .vadd || op == .vsub then (BitVec.ofInt dt.width t1).toInt else t1
+  let c := ext dt z
+  let key (v : Int) : Int := if dt.elem.isSignedInt then v else v % (2 ^ 64 : Nat)
+  result dt <|
+    match sec with
+    | some .add => t + c
+    | some .min => if key c < key t then c else t
+    | some .max => if key t < key c then c else t
+    | none      => t
 
-* `.sat` with `.dtype = .u32` and a `tmp` above `U32_MAX`, which the device does not clamp
-  (`Video.satHigh`);
-* `.min` or `.max` as the secondary operation, where `tmp` after the saturation is not a
-  number of `.dtype` (only without `.sat`);
-* `vadd` and `vsub` with `.min` or `.max` and `.dtype = .u32`, where `tmp` after the
-  saturation and `c` are both `2^31` or more. -/
+/-- **Where the model has no meaning** (`docs/deviations.md`, D39): exactly where the device
+gives another result than the section, `deviceOf` and `valueOf`. That is (A) `.sat` with
+`.dtype = .u32` and `tmp` above `U32_MAX`, but where a secondary `.min` or `.max` gives the
+same either way; and (B) with `.min` or `.max`, `vadd` and `vsub` where the low 32 bits of
+`tmp`, read as `.s32`, and `tmp` fall on different sides of `c` (`.s32`), or with `.u32`
+where `tmp` is from `2^31` to `U32_MAX` and below `c`, or where `tmp` is outside 0 to
+`U32_MAX` and its low 32 bits as the device compares them fall on another side of `c` than
+`tmp`; and `vmin` and `vmax` with `.u32` where `tmp` is negative and `c` is not its low 32
+bits. -/
 def outsideOf (op : Op) (dt ta tb : DataType) (sat : Bool) (sec : Option SecOp)
     (x : BitVec ta.width) (y : BitVec tb.width) (z : BitVec dt.width) : Bool :=
-  let t := saturate sat dt (raw op ta tb x y)
-  Video.satHigh sat dt (raw op ta tb x y) ||
-    match sec with
-    | some .min | some .max =>
-      !inRange dt t ||
-        ((op == .vadd || op == .vsub) && !dt.elem.isSignedInt &&
-          decide ((2 : Int) ^ 31 ≤ t) && decide ((2 : Int) ^ 31 ≤ ext dt z))
-    | _ => false
+  deviceOf op dt ta tb sat sec x y z != valueOf op dt ta tb sat sec x y z
 
 /-- The result of the form. -/
 def value (f : Form) (x : BitVec f.ta.width) (y : BitVec f.tb.width) (z : BitVec f.dt.width) :
@@ -248,7 +275,7 @@ def outside (f : Form) (x : BitVec f.ta.width) (y : BitVec f.tb.width) (z : BitV
 /-- Why a program stops where `outside` holds. -/
 def outsideReason : String :=
   "vadd, vsub, vabsdiff, vmin, vmax: a result the device does not give as the section " ++
-    "says (docs/deviations.md, DXX)"
+    "says (docs/deviations.md, D39)"
 
 /-- `c`, where there is a secondary operation; nothing is read otherwise. -/
 def readC (f : Form) : Prog Eff (BitVec f.dt.width) :=
@@ -310,7 +337,7 @@ theorem behaves_exec_sec {d : Decls} {id : ThreadId} {s : Exec} (f : Form) {op :
   rw [hw.behaves_bind]
   exact Interp.behaves_pure _ _
 
-/-- **Where the device differs, the model has no meaning** (DXX): if the sources read as
+/-- **Where the device differs, the model has no meaning** (D39): if the sources read as
 `x`, `y` and `z` and `outside` holds, the program stops as unsupported, with
 `outsideReason`, and changes nothing. -/
 theorem behaves_exec_outside {d : Decls} {id : ThreadId} {s : Exec} (f : Form) {op : SecOp}
@@ -326,18 +353,6 @@ theorem behaves_exec_outside {d : Decls} {id : ThreadId} {s : Exec} (f : Form) {
   rw [ha.behaves_bind, hb.behaves_bind, hr, hc.behaves_bind]
   simp only [hout, ↓reduceIte]
   exact ⟨Interp.admitted_unsupported _ _, Interp.run_fail _ _⟩
-
-/-- Without `.sat` and without `.min` and `.max` the model has a meaning for every source. -/
-theorem outsideOf_plain (op : Op) (dt ta tb : DataType) (sec : Option SecOp)
-    (hs : sec ≠ some .min ∧ sec ≠ some .max)
-    (x : BitVec ta.width) (y : BitVec tb.width) (z : BitVec dt.width) :
-    outsideOf op dt ta tb false sec x y z = false := by
-  unfold outsideOf Video.satHigh
-  rcases sec with _ | _ | _ | _
-  · rfl
-  · rfl
-  · exact absurd rfl hs.1
-  · exact absurd rfl hs.2
 
 end Vadd
 

@@ -241,6 +241,15 @@ example : verdict (ins "vadd" ["u32", "u32", "u32"] [r "%r", r "%r", r "inc"])
 -- vadd-kernel: STRICTER
 example : verdict (ins "vadd" ["u32", "u32", "u32"] [r "%r", r "k", r "%r2"])
     = .invalid := by decide +kernel
+-- vadd-variable-offset
+example : verdict (ins "vadd" ["u32", "u32", "u32"] [r "%r", r "%r", .atom (.sum "g" (.int 4))])
+    = .invalid := by decide +kernel
+-- vadd-variable-offset-c: STRICTER
+example : verdict (ins "vmin" ["u32", "u32", "u32", "add"] [r "%r", r "%r", r "%r2", .atom (.sum "g" (.int 4))])
+    = .invalid := by decide +kernel
+-- vadd-merge-variable-offset: STRICTER
+example : verdict (ins "vmin" ["u32", "u32", "u32"] [r "%r", r "%r", r "%r2", .atom (.sum "g" (.int 4))])
+    = .invalid := by decide +kernel
 
 /-! ### Guards -/
 
@@ -305,22 +314,63 @@ example : v .vmin s32 s32 s32 true (some .add) 0x12345678 0xFEDCBA98 100 = 0xFED
 
 /-! ### Where the model stops (`Vadd.outsideOf`)
 
-The three cases of `DEVIATES` in `scripts/probes/vadd.py`, and the forms next to them that
-the model defines. -/
+Exactly where what the device computes (`Vadd.deviceOf`) differs from the section's result:
+the cases of `BOUNDARY` in `scripts/probes/vadd.py`, on each side of each edge of D39. -/
 
-example : (stops .vadd u32 u32 u32 true none 0xFFFFFFFF 0xFFFFFFFE 0,
-    stops .vadd s32 s32 s32 false (some .min) 0x7FFFFFFF 0x7FFFFFFF 0xFFFFFFFF,
-    stops .vadd u32 u32 u32 false (some .min) 1 0x80000000 0xFFFFFFFF)
-    = (true, true, true) := by decide +kernel
+example : [stops .vadd u32 u32 u32 true none 0x7fffffff 0x80000000 0x0,
+    stops .vadd u32 u32 u32 true none 0x80000000 0x80000000 0x0,
+    stops .vadd u32 u32 u32 true none 0xffffffff 0xfffffffe 0x0,
+    stops .vsub u32 u32 s32 true none 0xffffffff 0xffffffff 0x0,
+    stops .vabsdiff u32 u32 s32 true none 0x7fffffff 0x80000000 0x0,
+    stops .vabsdiff u32 u32 s32 true none 0x80000000 0x80000000 0x0,
+    stops .vsub u32 u32 u32 true none 0x0 0x1 0x0,
+    stops .vsub u32 s32 u32 true (some .add) 0x80000000 0x1 0x7]
+    = [false, true, true, true, false, true, false, false] := by decide +kernel
 
-example : (stops .vadd s32 u32 u32 true none 0xFFFFFFFF 0xFFFFFFFE 0,
-    stops .vadd u32 u32 u32 true none 0x7FFFFFFF 0x80000000 0,
-    stops .vadd s32 s32 s32 false (some .add) 0x7FFFFFFF 0x7FFFFFFF 0xFFFFFFFF,
-    stops .vadd u32 u32 u32 false (some .min) 1 0x80000000 5,
-    stops .vadd u32 u32 u32 false (some .min) 1 0x7FFFFFFE 0xFFFFFFFF,
-    stops .vmin u32 u32 u32 false (some .min) 0x80000000 0x80000001 0xFFFFFFFF,
-    stops .vadd u32 u32 u32 true (some .min) 0xFFFFFFFF 0 0x80000000)
-    = (false, false, false, false, false, false, true) := by decide +kernel
+example : [stops .vadd u32 u32 u32 true (some .add) 0x80000000 0x7fffffff 0x1,
+    stops .vadd u32 u32 u32 true (some .add) 0x80000000 0x80000000 0x1,
+    stops .vadd s32 u32 u32 true none 0xffffffff 0xffffffff 0x0,
+    stops .vadd s32 s32 s32 false (some .min) 0x7fffffff 0x0 0x0,
+    stops .vadd s32 s32 s32 false (some .min) 0x7fffffff 0x1 0x0,
+    stops .vadd s32 s32 s32 false (some .max) 0x7fffffff 0x1 0x0,
+    stops .vadd s32 s32 s32 false (some .min) 0x7fffffff 0x1 0x80000000,
+    stops .vadd s32 s32 s32 false (some .min) 0x7fffffff 0x1 0x80000001]
+    = [false, true, false, false, true, true, false, true] := by decide +kernel
+
+example : [stops .vsub s32 s32 s32 false (some .max) 0x80000000 0x0 0x0,
+    stops .vsub s32 s32 s32 false (some .max) 0x80000000 0x1 0x0,
+    stops .vsub s32 s32 s32 false (some .max) 0x80000000 0x1 0x7fffffff,
+    stops .vsub s32 s32 s32 false (some .min) 0x80000000 0x1 0x7ffffffe,
+    stops .vadd s32 s32 s32 true (some .min) 0x7fffffff 0x1 0x0,
+    stops .vmin u32 s32 s32 false (some .min) 0x0 0x1 0x5,
+    stops .vmin u32 s32 s32 false (some .min) 0xffffffff 0x0 0x5,
+    stops .vmin u32 s32 s32 false (some .min) 0xffffffff 0x0 0xffffffff]
+    = [false, true, false, true, false, false, true, false] := by decide +kernel
+
+example : [stops .vmax u32 s32 s32 false (some .max) 0xffffffff 0xfffffffe 0x5,
+    stops .vmax u32 s32 s32 false (some .max) 0xffffffff 0xfffffffe 0xffffffff,
+    stops .vmin u32 s32 s32 true (some .min) 0xffffffff 0x0 0x5,
+    stops .vmin s32 u32 u32 false (some .max) 0xffffffff 0xffffffff 0x5,
+    stops .vadd u32 u32 u32 false (some .min) 0x7fffffff 0x0 0xffffffff,
+    stops .vadd u32 u32 u32 false (some .min) 0x80000000 0x0 0x80000001,
+    stops .vadd u32 u32 u32 false (some .min) 0x80000000 0x0 0x80000000,
+    stops .vadd u32 u32 u32 false (some .min) 0x80000000 0x0 0x7fffffff]
+    = [true, false, false, false, false, true, false, false] := by decide +kernel
+
+example : [stops .vadd u32 u32 u32 false (some .max) 0x80000000 0x0 0x80000001,
+    stops .vadd u32 u32 u32 false (some .min) 0xffffffff 0x1 0x1,
+    stops .vadd u32 u32 u32 false (some .min) 0xffffffff 0x1 0x0,
+    stops .vadd u32 u32 u32 false (some .max) 0xffffffff 0x80000001 0x1,
+    stops .vsub u32 u32 u32 false (some .max) 0x0 0x1 0x5,
+    stops .vsub u32 u32 u32 false (some .max) 0x0 0x1 0xffffffff,
+    stops .vsub u32 s32 u32 false (some .min) 0x80000000 0x1 0x7ffffffe,
+    stops .vsub u32 s32 u32 false (some .min) 0x80000000 0x1 0x80000000]
+    = [true, true, false, false, true, false, true, false] := by decide +kernel
+
+example : [stops .vadd u32 u32 u32 true (some .max) 0x7fffffff 0x1 0x80000001,
+    stops .vabsdiff u32 u32 s32 false (some .min) 0xffffffff 0x80000000 0xffffffff,
+    stops .vabsdiff s32 u32 s32 false (some .max) 0xffffffff 0x80000000 0x7fffffff]
+    = [true, false, false] := by decide +kernel
 
 /-! ### A kernel, stepped
 

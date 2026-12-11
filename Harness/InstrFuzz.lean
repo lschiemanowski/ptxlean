@@ -563,7 +563,7 @@ integer or bit-size type of 32 bits, which go with both types (5.2.1), and no co
 the vector register or constant, which `ptxas` and the section do not take. One time in six
 `b` is `a`, and one time in six `c` is the destination. Where the model can stop at run time
 (`Vadd.outsideOf`: `.sat` with `.dtype = .u32` and a sum or difference, or `.min` and
-`.max` as the secondary operation; `docs/deviations.md`, DXX), `a` and `b` are masked just
+`.max` as the secondary operation; `docs/deviations.md`, D39), `a` and `b` are masked just
 before the instruction to `0..0x3fffffff`, and with `vsub` `a` is then set to
 `0x40000000..0x7fffffff`, so that `tmp` is a number from 0 to `2^31 - 1`, of either type,
 whatever the registers held: a program that stops cannot be compared. Elsewhere the

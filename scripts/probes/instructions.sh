@@ -13665,6 +13665,9 @@ probe vadd-address-operand                     err 'vadd.u32.u32.u32 %r, [%r], %
 probe vadd-variable                            err 'vadd.u32.u32.u32 %r, %r, g;'
 probe vadd-function                            ok  'vadd.u32.u32.u32 %r, %r, inc;'   # STRICTER
 probe vadd-kernel                              ok  'vadd.u32.u32.u32 %r, k, %r2;'   # STRICTER
+probe vadd-variable-offset                     err 'vadd.u32.u32.u32 %r, %r, g+4;'
+probe vadd-variable-offset-c                   ok  'vmin.u32.u32.u32.add %r, %r, %r2, g+4;'   # STRICTER
+probe vadd-merge-variable-offset               ok  'vmin.u32.u32.u32 %r, %r, %r2, g+4;'   # STRICTER
 # Guards
 probe vadd-guard                               ok  '@%p vadd.u32.u32.u32 %r, %r, %r2;'
 probe vmax-guard-negated                       ok  '@!%p vmax.s32.u32.s32.sat.min %s, %r, %s, %s;'
