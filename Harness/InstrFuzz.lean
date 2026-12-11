@@ -3104,6 +3104,13 @@ def genIsspacep (pool : Pool) : Gen (List Stmt) := do
   return [first, op "isspacep" [sp] [.atom p.atom, .atom cv] (← genAnyGuard pool),
           ins "selp" ["u32"] [d.atom, .imm (.int a), .imm (.int (a + 1 + 2 ^ 31)), p.atom]]
 
+/-- `griddepcontrol` (9.7.15.14): `.launch_dependents` or `.wait`, half the time each; a guard
+one time in four. The programs are a launch of one grid, with no prerequisite grid and no
+dependent grid, the case the model covers: the instruction writes nothing, and a program with
+it ends as without it. -/
+def genGriddepcontrol (pool : Pool) : Gen Stmt := do
+  return ins "griddepcontrol" [← pick ["launch_dependents", "wait"]] [] (← genAnyGuard pool)
+
 /-- **The generators of an instruction that is not a branch**, each with its name and its
 weight: how often it is chosen among the others. To add an instruction to the fuzzer,
 write its generator and add one line here, at the end; nothing else of the choice
@@ -3187,7 +3194,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("dp4a", 2, one genDp4a),
     ("dp2a", 2, one genDp2a),
     ("addCc", 2, genAddCc),
-    ("setpHalf", 2, one genSetpHalf) ]
+    ("setpHalf", 2, one genSetpHalf),
+    ("griddepcontrol", 2, one genGriddepcontrol) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the
