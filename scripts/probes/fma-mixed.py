@@ -612,7 +612,7 @@ def check_reference():
 def main():
     opt = next((a for a in sys.argv[1:] if a.startswith("-O")), "-O0")
     record = "--record" in sys.argv
-    fail, seen, nans = 0, set(), {}
+    fail, seen, nans, others_nan = 0, set(), {}, 0
     if not record:
         fail = check_reference()
     for k, (d, others) in observe(opt=opt):
@@ -624,6 +624,8 @@ def main():
         good = agrees(want, d) and kept_others(k, others)
         if want is None and good:
             nans[d] = nans.get(d, 0) + 1
+        elif want is not None and af.is_nan(F32, d):
+            others_nan = others_nan + 1
         nan_note = f"   (the device's NaN: {d:#x})" if want is None else ""
         if record:
             print(f"    {n!r}: {d:#x},   the section gives {show(want)}" +
@@ -644,8 +646,10 @@ def main():
             fail = 1
     if not record:
         # A summary, as a line of its own: `ok` where every case was, `FAIL` otherwise.
-        print(("ok    " if not fail else "FAIL  ") + f"{len(seen)} cases; the NaN results of the device: " +
-              ", ".join(f"{v:#x} ({c} times)" for v, c in sorted(nans.items())))
+        print(("ok    " if not fail else "FAIL  ") + f"{len(seen)} cases; the NaN results of the device "
+              "where the section gives a NaN: " +
+              ", ".join(f"{v:#x} ({c} times)" for v, c in sorted(nans.items())) +
+              f"; NaNs where it gives a number (D2): {others_nan}")
     return fail
 
 

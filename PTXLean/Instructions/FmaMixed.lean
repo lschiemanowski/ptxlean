@@ -19,17 +19,17 @@ fma{.rnd}.dtype.atype.btype.ctype d, a, b, c;
 
 | Form | | How it was checked |
 |---|---|---|
-| `fma.rnd{.sat}.f32.f16` and `.f32.bf16`: sixteen forms, each rounding modifier with `.sat` and without (`Form`; PTX 8.6, `sm_100`) | defined | against an RTX 5090, with the module assembled by `ptxas -O0`: each form on the same 270 (`.f16`) or 288 (`.bf16`) triples of operands (`scripts/probes/fma-mixed.py`, 4,892 cases in all; with `ptxas -O3` the same, run by hand), the results recorded in `Tests/Instructions/FmaMixedResults.lean` and checked there by the kernel; in random programs (`lake exe instrfuzz`) |
+| `fma.rnd{.sat}.f32.f16` and `.f32.bf16`: sixteen forms, each rounding modifier with `.sat` and without (`Form`; PTX 8.6, `sm_100`) | defined | against an RTX 5090, with the module assembled by `ptxas -O0`: each form on the same 270 (`.f16`) or 288 (`.bf16`) triples of operands (`scripts/probes/fma-mixed.py`, 4,892 cases in all, run by the gate; with `ptxas -O3` the same, run by hand on 2026-12-11 with exit status 0, which the logs of the gate do not hold), the results recorded in `Tests/Instructions/FmaMixedResults.lean` and checked there by the kernel; in random programs (`lake exe instrfuzz`) |
 | `a` and `b`: registers of `.f16` or `.b16` (`.f16`), of `.b16` (`.bf16`), or components of vector registers of these; `c`: a register of `.f32` or `.b32`, a component, a constant (`0f`, `0d`, decimal) | defined | the probe, for six forms; random programs |
-| a component of a vector register as destination, without a guard and without `.sat` | defined | the probe: `.x` and `.y` of a `.v2`, `.z` and `.w` of a `.v4` register, for six forms; random programs |
+| a component of a vector register as destination, without a guard and without `.sat` | defined | the probe: `.x` and `.y` of a `.v2`, `.z` and `.w` of a `.v4` register, for four forms (`fma.rn.f32.f16`, `fma.rp.f32.f16`, `fma.rm.f32.bf16`, `fma.rn.f32.bf16`; the other two of its six, `fma.rz.sat.f32.f16` and `fma.rp.sat.f32.bf16`, are the cases of D2); random programs |
 | a guard, with a register as destination | defined (the guard is the core's) | the probe, a guard that holds and one that does not; random programs |
 | a component of a vector register as destination under a guard | **refused** (`unsupported`): where the guard does not hold the device writes the first component into the second, third or fourth (`docs/deviations.md`, D1); the first keeps its value and is refused with the others | the probe records it, for both 16-bit types |
 | `fma.rnd.sat.f32.f16` and `.f32.bf16` with a component of a vector register as destination, without a guard | **refused** (`unsupported`): the device does not clamp there, not even a NaN (D2) | the probe records it: above 1, below 0, `-0`, an infinity and a NaN, to `.x` and `.y` of a `.v2` and `.z` and `.w` of a `.v4` register, for both 16-bit types |
 | `fma.rnd.f32x2.f16x2.f32x2.f32x2` and `.f32x2.bf16x2.f32x2.f32x2`: eight forms (PTX 9.4, `sm_107f`) | **refused** (`unsupported`): the section does not say what the elements of `b` are (below) | from the spec only: the `ptxas` of CUDA 13.2 does not know them, and the RTX 5090 is `sm_120`, of another family |
 | no rounding modifier | invalid | the notes say "Rounding modifiers (no default)", and `ptxas` requires one ("Rounding modifier required for instruction 'fma'"); the braces of `{.rnd}` in the syntax are looser than that (`SPEC` in `units/9.7.5.3.marks`). The packed forms likewise, from the spec only |
-| `.ftz`, `.relu`, `.oob`, `.satfinite`, `.cc`; `.sat` with a packed type; other lists of types; a modifier twice; two rounding modifiers | invalid | `ptxas` rejects each that it knows (the forms on `.f32`); the others from the syntax |
+| `.ftz`, `.relu`, `.oob`, `.satfinite`, `.cc`; `.sat` with a packed type; other lists of types; a rounding modifier twice; two rounding modifiers | invalid | `ptxas` rejects each that it knows (the forms on `.f32`; a rounding modifier twice: "Multiple rounding modifiers specified"); the others from the syntax. `.sat` twice `ptxas` takes: it is below (`STRICTER`) |
 | the modifiers in another order than the syntax's: a rounding modifier after `.sat` or after a type, `.sat` after a type | invalid (`STRICTER`) | `ptxas` accepts them (`units/9.7.5.3.marks`). The example of the section, `fma.rz.sat.f32.f16`, has the order of the syntax, so `.sat` is taken before the types only |
-| `.sat` twice; `.pred` as a modifier; the name of a device function or of the kernel as `c` | invalid (`STRICTER`) | `ptxas` accepts them; the syntax of the section and 6.4.4 do not (`units/9.7.5.3.marks`) |
+| `.sat` twice; `.pred` as a modifier; the name of a device function or of the kernel as `c` or as a factor | invalid (`STRICTER`) | `ptxas` accepts them; the syntax of the section and 6.4.4 do not (`units/9.7.5.3.marks`) |
 | a `.bf16` operand in an `.f16` register | invalid | the spec: data of `.bf16` is held in a `.b16` register (5.2.3); `ptxas` rejects it too |
 | a constant as `a` or `b`, a special register as a source, the bit bucket as destination | invalid | `ptxas` rejects each; it is narrower there than the text of the spec, and the model follows it |
 
@@ -48,7 +48,8 @@ once in the mode the instruction names (`Fma.valueOf` with `.binary32` and witho
 the result is clamped to `[0, 1]`, with `+0` for a NaN and for `-0` ("`fma.sat` clamps the
 result to [0.0, 1.0]. NaN results are flushed to +0.0f"). The program reads the three
 operands, takes the value, and writes it; if the value is a NaN, the oracle chooses which.
-On the RTX 5090 it is always `0x7fffffff` (596 NaN results of the probe). With `.sat` there is no
+On the RTX 5090 it is always `0x7fffffff`: 596 results of the probe where the section gives a
+NaN, and 24 more in the cases of D2, where the section gives a number (620 in all). With `.sat` there is no
 NaN result, and nothing is asked.
 
 The product of two `.f16` numbers has at most 22 significant bits and lies between `2^-48`
