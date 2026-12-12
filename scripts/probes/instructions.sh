@@ -14197,6 +14197,79 @@ probe vmax-guard-negated                       ok  '@!%p vmax.s32.u32.s32.sat.mi
 probe vadd-guard-component                     err '@%p vadd.u32.u32.u32 %w.y, %r, %r2;'
 
 
+## vset (9.7.20.1.4); examples in Tests/Instructions/Vset.lean
+
+# Types and modifiers
+probe vset-u32-u32-eq                          ok  'vset.u32.u32.eq %r, %r, %r2;'
+probe vset-u32-s32-ne                          ok  'vset.u32.s32.ne %r, %r, %s;'
+probe vset-section-example                     ok  'vset.s32.u32.lt %r, %s, %r2;'
+probe vset-s32-s32-le                          ok  'vset.s32.s32.le %r, %s, %s;'
+probe vset-u32-u32-gt                          ok  'vset.u32.u32.gt %r, %r, %r2;'
+probe vset-s32-u32-ge                          ok  'vset.s32.u32.ge %r, %s, %r;'
+probe vset-u32-u32-lt-add                      ok  'vset.u32.u32.lt.add %r, %r, %r2, %r;'
+probe vset-s32-s32-eq-min                      ok  'vset.s32.s32.eq.min %r, %s, %s, %r;'
+probe vset-u32-s32-ge-max                      ok  'vset.u32.s32.ge.max %r, %r, %s, %r2;'
+probe vset-merge-without-selector              ok  'vset.u32.u32.lt %r, %r, %r2, %r;'   # STRICTER
+probe vset-merge-not-ptx                       err 'vset.u32.u32.lt %r, %r, %r2, %f;'
+probe vset-cmp-before-types                    ok  'vset.lt.u32.u32 %r, %r, %r2;'   # STRICTER
+probe vset-cmp-between-types                   ok  'vset.u32.lt.u32 %r, %r, %r2;'   # STRICTER
+probe vset-add-before-cmp                      ok  'vset.u32.u32.add.lt %r, %r, %r2, %r;'   # STRICTER
+probe vset-add-before-types                    ok  'vset.add.u32.u32.lt %r, %r, %r2, %r;'   # STRICTER
+probe vset-sat                                 err 'vset.u32.u32.lt.sat %r, %r, %r2;'
+probe vset-sat-before-cmp                      err 'vset.u32.u32.sat.lt %r, %r, %r2;'
+probe vset-sat-add                             err 'vset.u32.u32.lt.sat.add %r, %r, %r2, %r;'
+probe vset-three-types                         err 'vset.u32.u32.u32.lt %r, %r, %r2;'
+probe vset-one-type                            err 'vset.u32.lt %r, %r, %r2;'
+probe vset-no-cmp                              err 'vset.u32.u32 %r, %r, %r2;'
+probe vset-cmp-twice                           err 'vset.u32.u32.lt.lt %r, %r, %r2;'
+probe vset-lo                                  err 'vset.u32.u32.lo %r, %r, %r2;'
+probe vset-hs                                  err 'vset.u32.u32.hs %r, %r, %r2;'
+probe vset-ltu                                 err 'vset.u32.u32.ltu %r, %r, %r2;'
+probe vset-two-secops                          err 'vset.u32.u32.lt.add.min %r, %r, %r2, %r;'
+probe vset-ftz                                 err 'vset.u32.u32.eq.ftz %r, %r, %r2;'
+probe vset-b32                                 err 'vset.b32.u32.lt %r, %r, %r2;'
+probe vset-s16                                 err 'vset.s16.s16.lt %r, %r, %r2;'
+probe vset-u64                                 err 'vset.u64.u64.lt %r, %d, %d;'
+
+# Operands
+probe vset-secop-three-operands                err 'vset.u32.u32.lt.min %r, %r, %r2;'
+probe vset-five-operands                       err 'vset.u32.u32.lt.add %r, %r, %r2, %r, %r;'
+probe vset-two-operands                        err 'vset.u32.u32.lt %r, %r;'
+probe vset-signed-destination                  ok  'vset.u32.u32.lt %s, %r, %r2;'
+probe vset-bits-registers                      ok  'vset.s32.s32.lt.max %br, %br, %br, %br;'
+probe vset-signed-c                            ok  'vset.u32.u32.lt.add %r, %r, %r2, %s;'
+probe vset-wide-destination                    err 'vset.u32.u32.lt %d, %r, %r2;'
+probe vset-wide-source                         err 'vset.u32.u32.lt %r, %d, %r2;'
+probe vset-wide-c                              err 'vset.u32.u32.lt.add %r, %r, %r2, %bd;'
+probe vset-narrow-source                       err 'vset.u32.u32.lt %r, %h, %r2;'
+probe vset-float-source                        err 'vset.u32.u32.lt %r, %f, %r2;'
+probe vset-float-destination                   err 'vset.u32.u32.lt %f, %r, %r2;'
+probe vset-predicate-destination               err 'vset.u32.u32.lt %p, %r, %r2;'
+probe vset-half-pair-register                  ok  'vset.u32.u32.lt %r, %r, %hx;'   # STRICTER
+probe vset-constant-a                          ok  'vset.u32.u32.lt %r, 1, %r2;'   # STRICTER
+probe vset-constant-b                          ok  'vset.s32.s32.lt %r, %s, -2;'   # STRICTER
+probe vset-constant-c                          ok  'vset.u32.u32.lt.add %r, %r, %r2, 3;'   # STRICTER
+probe vset-warp-size                           ok  'vset.u32.u32.lt %r, %r, WARP_SZ;'   # STRICTER
+probe vset-constant-destination                err 'vset.u32.u32.lt 1, %r, %r2;'
+probe vset-component-source                    err 'vset.u32.u32.lt %r, %v.y, %r2;'
+probe vset-component-destination               err 'vset.u32.u32.lt %v.x, %r, %r2;'
+probe vset-component-c                         err 'vset.u32.u32.lt.add %r, %r, %r2, %vb.y;'
+probe vset-bucket                              err 'vset.u32.u32.lt _, %r, %r2;'
+probe vset-special-register                    err 'vset.u32.u32.lt %r, %r, %laneid;'
+probe vset-not-predicate                       err 'vset.u32.u32.lt %r, !%p, %r2;'
+probe vset-address-operand                     err 'vset.u32.u32.lt %r, [%r], %r2;'
+probe vset-variable                            err 'vset.u32.u32.lt %r, %r, g;'
+probe vset-function                            ok  'vset.u32.u32.lt %r, %r, inc;'   # STRICTER
+probe vset-kernel                              ok  'vset.u32.u32.lt %r, k, %r2;'   # STRICTER
+probe vset-variable-offset                     err 'vset.u32.u32.lt %r, %r, g+4;'
+probe vset-variable-offset-c                   ok  'vset.u32.u32.lt.add %r, %r, %r2, g+4;'   # STRICTER
+probe vset-merge-variable-offset               ok  'vset.u32.u32.lt %r, %r, %r2, g+4;'   # STRICTER
+
+# Guards
+probe vset-guard                               ok  '@%p vset.u32.u32.lt %r, %r, %r2;'
+probe vset-guard-negated                       ok  '@!%p vset.s32.u32.ge.min %r, %s, %r, %r;'
+probe vset-guard-component                     err '@%p vset.u32.u32.lt %w.y, %r, %r2;'
+
 ## nanosleep (9.7.21.2); examples in Tests/Instructions/Nanosleep.lean
 # the examples of the section: `nanosleep.u32 r;`, `nanosleep.u32 42;`, `@p nanosleep.u32 r;`
 probe nanosleep-register                       ok  'nanosleep.u32 %r;'

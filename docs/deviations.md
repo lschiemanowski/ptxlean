@@ -2442,6 +2442,59 @@ sign extension changes nothing in the low 32 bits. `scripts/probes/vadd.py` comp
   D40 (`SetHalf.constantsAgree`). It is a condition on the form. The random programs give
   that form no such constant.
 
+### D42. `vset` with `.atype = .s32` and `.min` or `.max`: `c` compared as a signed number
+
+- **Spec.** "The intermediate result of the comparison is always unsigned, and therefore
+  destination d and operand c are also unsigned" (9.7.20.1.4); `tmp = compare( ta, tb, cmp )
+  ? 1 : 0`, and `optSecOp` gives `MIN(tmp, c)` and `MAX(tmp, c)` (9.7.20.1). With `c` from
+  `0x80000000` to `0xffffffff`, a number above 1: `.min` gives `tmp`, `.max` gives `c`.
+- **Observed** (2026-12-12, RTX 5090, CUDA 13.2, the module assembled by `ptxas -O0` and
+  again by `ptxas -O3`, with the same results; registers loaded from memory, so that the
+  assembler does not know their values). With `.atype = .s32` the device compares `tmp` with
+  `c` sign-extended, as a `.s32`: for a `c` from `0x80000000` on, `.min` gives `c` and `.max`
+  gives `tmp`.
+
+  | Instruction | `a` | `b` | `c` | `tmp` | device | section |
+  |---|---|---|---|---|---|---|
+  | `vset.s32.u32.eq.max` | 0 | 0 | `0x7fffffff` | 1 | `0x7fffffff` | `0x7fffffff` |
+  | `vset.s32.u32.eq.max` | 0 | 0 | `0x80000000` | 1 | 1 | `0x80000000` |
+  | `vset.s32.u32.eq.max` | 0 | 1 | `0xffffffff` | 0 | 0 | `0xffffffff` |
+  | `vset.s32.s32.lt.min` | -1 | 0 | `0x7fffffff` | 1 | 1 | 1 |
+  | `vset.s32.s32.lt.min` | -1 | 0 | `0x80000000` | 1 | `0x80000000` | 1 |
+  | `vset.s32.s32.lt.min` | -1 | 0 | `0xfffffff0` | 1 | `0xfffffff0` | 1 |
+  | `vset.u32.s32.gt.max` | `0xffffffff` | -1 | `0x80000000` | 1 | `0x80000000` | `0x80000000` |
+  | `vset.u32.u32.ge.min` | `0x80000000` | `0x7fffffff` | `0xffffffff` | 1 | 1 | 1 |
+
+  The condition follows `.atype` alone: `.btype` plays no part, and with `.atype = .u32`
+  the device gives the section's result also for a `c` from `0x80000000` on. With `.add`, and
+  without a secondary operation, it gives the section's result. `-O0` and `-O3` agree. The
+  probe's log, at each level: 30,474 cases; the device gives the rule's result in each, the
+  section's in the 25,765 the model defines, and differs in the 4,709 where the model stops.
+- **Every case of the condition differs.** `tmp` is 0 or 1 and `c` from `0x80000000` on is
+  above it as an unsigned number and below it as a `.s32`: with `.min` the section gives
+  `tmp` and the device `c`, with `.max` the section `c` and the device `tmp`, and `c` is never
+  `tmp`. So no case in the set has the same result under both readings; the model still
+  refuses by the difference (`Vset.outsideOf`), which here is the condition itself.
+- **Related** to D39 (B), where the comparison of the secondary operation of `vadd` and the
+  others also goes by a type, but not the same rule (D39 is about the low 32 bits of `tmp`
+  and an unsigned comparison of 64 bits with `.u32`; here `tmp` is 0 or 1 and only the sign
+  of `c` differs). A guess about the cause, not checked (the code `ptxas` makes was not
+  read): as if `.atype` stood for the `.dtype` that `vset` lacks, whose sign 9.7.20.1 gives
+  to `c`.
+- **Not checked.** Values of `c` other than those of the grid (0, 1, `0xffffffff`,
+  `0x7fffffff`, `0x80000000`, `0xfffffff0`) and of the random cases: the condition is
+  sampled, not covered; the forms with a selector, which are outside the model.
+- **Reproduce.** `scripts/probes/vset.py`: every case against `device` (the rule above) and
+  against the section, and the 27 cases of `BOUNDARY`, recorded with what the device gave:
+  among them `c` = `0x7fffffff` and `0x80000000` with `.min` and with `.max`, for each
+  `.atype`.
+- **Core.** The forms decode, and the check is at run time, as for D39: where
+  `Vset.outsideOf` holds of the values read (`.min` or `.max`, `.atype = .s32`, `c` from
+  `0x80000000` on), the program stops as `unsupported` (`Vset.behaves_exec_outside`), and
+  otherwise it gives the section's result (`Vset.behaves_exec`, `Vset.behaves_exec_sec`).
+  `Tests/Instructions/Vset.lean` checks `outsideOf` on the cases of `BOUNDARY`. The random
+  programs mask `c` to `0..0x7fffffff` just before such a form.
+
 ## 2. The assembler does not do what the spec says
 
 | | Spec | `ptxas` | Core | Reproduce |
