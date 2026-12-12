@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov` (also of the address of a variable), integer, floating-point, half-precision and
-mixed-precision `add`, `add.cc` and `mad.cc` (each with `addc`, which reads its carry), `addc` (with `add.cc`, which sets the carry it reads), `sub.cc` (with `subc`, which reads its borrow), integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `prmt`, `ld`, `st`, `cvta`, `isspacep`, `setp` (also half-precision), `selp`, `slct`, `nanosleep`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
+mixed-precision `add`, `add.cc` and `mad.cc` (each with `addc`, which reads its carry), `addc` (with `add.cc`, which sets the carry it reads), `sub.cc` (with `subc`, which reads its borrow), `subc` (with `sub.cc`, which sets the borrow it reads), integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `prmt`, `ld`, `st`, `cvta`, `isspacep`, `setp` (also half-precision), `selp`, `slct`, `nanosleep`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
 `abs`, floating-point `neg`, floating-point `min` and `max`,
 and floating-point and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
@@ -694,6 +694,48 @@ def genSubCc (pool : Pool) : Gen (List Stmt) := do
     else pure []
   return [ins "sub" ["cc", typeName t] [dst.atom, a, b] guard] ++ between ++
     [ins "subc" ["u32"] [bo.atom, .imm (.int 0), .imm (.int 0)] guard]
+
+/-- `subc` (9.7.2.4): the four types, with `.cc` and without. The flag `subc` reads is set
+just before it by a `sub.cc.u32` (9.7.2.3) into the register `bo`, of two 32-bit sources:
+one time in three 0 and a source, which borrows unless the source is 0, else two sources,
+each a register of 32 bits or one time in three a constant; a subtraction, since an addition
+and a subtraction do not share the flag on the device (`docs/deviations.md`, D15). One time
+in three an integer `add`, `sub`, `mul` or `mad` comes between the two: "No other
+instructions access the condition code". The destination and the sources of `subc` are those
+of `sub.cc` (`genSubCc`): registers of any integer or bit-size type of the width of the type,
+components of the vector register among them (with the 32-bit types), one time in three a
+constant, one time in six `b` is `a`. The flag after it, which `subc.cc` writes and `subc`
+keeps, is not compared at the end, so it is put into `bo` at once by `subc.u32 bo, 0, 0`.
+The three are under the same guard; nothing else comes between, no label and no branch,
+and the instruction between writes no predicate: the `subc` reads the flag of this
+`sub.cc`, and the last `subc` the flag of the two before it, or none is executed. -/
+def genSubc (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick Instructions.Subc.types
+  let cc ← chance 1 2
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let operand : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> genInt
+  let dst ← pick fits
+  let a ← operand
+  let b ← if ← chance 1 6 then pure a else operand
+  let guard ← genGuard pool dst
+  let holders := pool.places.filter fun p => u32.accepts p.type && !isComponent p
+  let bo ← pick holders
+  let fits32 := pool.places.filter fun p => u32.accepts p.type
+  let operand32 : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick fits32 else .imm <$> genInt
+  let x ← if ← chance 1 3 then pure (.imm (.int 0)) else operand32
+  let y ← operand32
+  let between : List Stmt ← if ← chance 1 3 then
+      (match ← rand 4 with
+       | 0 => do return [← genAdd pool]
+       | 1 => do return [← genSub pool]
+       | 2 => do return [← genMulInt pool]
+       | _ => do return [← genMadInt pool])
+    else pure []
+  return [ins "sub" ["cc", "u32"] [bo.atom, x, y] guard] ++ between ++
+    [ins "subc" ((if cc then ["cc"] else []) ++ [typeName t]) [dst.atom, a, b] guard,
+     ins "subc" ["u32"] [bo.atom, .imm (.int 0), .imm (.int 0)] guard]
 
 /-- `mad.cc` (9.7.2.5): `.hi` and `.lo` with the four types. The destination and the
 sources are registers of any integer or bit-size type of the width of the type, components
@@ -3488,6 +3530,7 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("addCc", 2, genAddCc),
     ("addc", 2, genAddc),
     ("subCc", 2, genSubCc),
+    ("subc", 2, genSubc),
     ("madCc", 2, genMadCc),
     ("setpHalf", 2, one genSetpHalf),
     ("subMixed", 1, genSubMixed),

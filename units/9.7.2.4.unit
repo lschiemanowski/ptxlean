@@ -1,0 +1,36 @@
+# `subc` (9.7.2.4), of the group "Extended-precision integer arithmetic" (9.7.2). It uses
+# what `sub.cc` (9.7.2.3) wrote for both in PTXLean/Instructions/Subc.lean (the form, the
+# decoder, the difference and the borrow with a borrow in, `exec`; `shares` of 9.7.2.3),
+# and changes there the header only: the table of the forms of `subc`, and the sentence on
+# the bit bucket of `sub.cc`. The first examples of `subc` are in
+# Tests/Instructions/Subc.lean, of the pilot and of 9.7.2.3, with the kernels of
+# scripts/probes/carry.py and scripts/probes/borrow.py (the flag across other instructions,
+# the example of the section, a flag never written and after a call); this unit's are in its
+# own files.
+definition = PTXLean/Instructions/Subc.lean
+tests      = Tests/Instructions/SubcForms.lean Tests/Instructions/SubcVectors.lean
+probes     = scripts/probes/subc.py
+vectors    = scripts/probes/subc-vectors.py
+# The instruction, and then each kind of form the header of Subc.lean says the random
+# programs have: each of the eight forms (the copy of the flag, `subc.u32 r, 0, 0`, is not
+# counted as `subc.u32`), a guard, a component of the vector register as destination and as
+# a source, a constant as a source, registers of the signed and of the bit-size types, and
+# the `sub.cc.u32` with 0 as `a` that sets the flag before it.
+fuzz = ^\s*(@!?\S+ )?subc\.(cc\.)?[us](32|64) %\S+, (?!0, 0;)
+fuzz = ^\s*(@!?\S+ )?subc\.u32 %\S+, (?!0, 0;)
+fuzz = ^\s*(@!?\S+ )?subc\.s32 %
+fuzz = ^\s*(@!?\S+ )?subc\.u64 %
+fuzz = ^\s*(@!?\S+ )?subc\.s64 %
+fuzz = ^\s*(@!?\S+ )?subc\.cc\.u32 %
+fuzz = ^\s*(@!?\S+ )?subc\.cc\.s32 %
+fuzz = ^\s*(@!?\S+ )?subc\.cc\.u64 %
+fuzz = ^\s*(@!?\S+ )?subc\.cc\.s64 %
+fuzz = ^\s*@!?\S+ subc\.\S+ %\S+, (?!0, 0;)
+fuzz = ^\s*subc\.\S+ %v\.[xyzw], 
+fuzz = ^\s*(@!?\S+ )?subc\.\S+ %\S+, (\S+, )?%v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?subc\.\S+ (?!%\S+, 0, 0;)%\S+, (\S+, )?[-0-9(]
+fuzz = ^\s*(@!?\S+ )?subc\.\S+ (?!%\S+, 0, 0;).*%s(32|64)[ab]\b
+fuzz = ^\s*(@!?\S+ )?subc\.\S+ (?!%\S+, 0, 0;).*%b(32|64)[ab]\b
+fuzz = ^\s*(@!?\S+ )?sub\.cc\.u32 %\S+, 0, 
+focus      = subc
+device     = yes
