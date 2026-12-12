@@ -25,6 +25,6 @@ fuzz = ^\s*(@!?\S+ )?vsh[lr]\.\S+\.sat\.(clamp|wrap)\.(add|min|max) %
 fuzz = ^\s*@!?\S+ vsh[lr]\.
 fuzz = ^\s*(@!?\S+ )?vsh[lr]\.\S+ .*%s32
 fuzz = ^\s*(@!?\S+ )?vsh[lr]\.\S+ .*%b32
-fuzz = ^\s*(@!?\S+ )?vsh[lr]\.\S+ (%\S+), \S+, \S+, \3;
+fuzz = ^\s*(@!?\S+ )?vsh[lr]\.\S+ (%\S+), \S+, \S+, \2;
 focus      = vshl
 device     = yes
