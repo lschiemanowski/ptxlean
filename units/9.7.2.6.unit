@@ -1,0 +1,39 @@
+# `madc` (9.7.2.6), the last unit of the group "Extended-precision integer arithmetic"
+# (9.7.2). It uses what `mad.cc` (9.7.2.5) wrote for both in PTXLean/Instructions/Madc.lean
+# (the form, the half of the product, the sum and the carry with a carry in, the features,
+# `exec`; `shares` of 9.7.2.5), and adds there the decoder of `madc` (`claimsMadc`,
+# `parseMadc`, `decodeMadc`) and the table of its forms in the header. One example of
+# `mad.cc` said that `madc` is not defined yet; it is corrected (`corrects`).
+definition = PTXLean/Instructions/Madc.lean
+tests      = Tests/Instructions/MadcForms.lean Tests/Instructions/MadcVectors.lean
+corrects   = Tests/Instructions/MadCc.lean
+probes     = scripts/probes/madc.py
+vectors    = scripts/probes/madc-vectors.py
+# The instruction, and then each kind of form the header of Madc.lean says the random
+# programs have: `.hi` and `.lo` with each of the four types, with `.cc` and without, a
+# guard, a component of the vector register as destination and as a source, a constant as a
+# source, `c` the destination, registers of the signed and of the bit-size types, the flag
+# set by `add.cc.u32` and by `mad.lo.cc.u32` with all ones before it, and the `addc` that
+# copies the flag after it.
+fuzz = ^\s*(@!?\S+ )?madc\.(hi|lo)\.(cc\.)?[us](32|64) %
+fuzz = ^\s*(@!?\S+ )?madc\.hi\.(cc\.)?u32 %
+fuzz = ^\s*(@!?\S+ )?madc\.hi\.(cc\.)?s32 %
+fuzz = ^\s*(@!?\S+ )?madc\.hi\.(cc\.)?u64 %
+fuzz = ^\s*(@!?\S+ )?madc\.hi\.(cc\.)?s64 %
+fuzz = ^\s*(@!?\S+ )?madc\.lo\.(cc\.)?u32 %
+fuzz = ^\s*(@!?\S+ )?madc\.lo\.(cc\.)?s32 %
+fuzz = ^\s*(@!?\S+ )?madc\.lo\.(cc\.)?u64 %
+fuzz = ^\s*(@!?\S+ )?madc\.lo\.(cc\.)?s64 %
+fuzz = ^\s*(@!?\S+ )?madc\.(hi|lo)\.[us](32|64) %
+fuzz = ^\s*(@!?\S+ )?madc\.(hi|lo)\.cc\.[us](32|64) %
+fuzz = ^\s*@!?\S+ madc\.
+fuzz = ^\s*madc\.\S+ %v\.[xyzw],
+fuzz = ^\s*(@!?\S+ )?madc\.\S+ %\S+, (\S+, ){0,2}%v\.[xyzw]
+fuzz = ^\s*(@!?\S+ )?madc\.\S+ %\S+, (\S+, ){0,2}[-0-9(]
+fuzz = ^\s*(@!?\S+ )?madc\.\S+ (?P<d>%\S+), \S+, \S+, (?P=d);
+fuzz = ^\s*(@!?\S+ )?madc\.\S+ .*%s(32|64)[ab]\b
+fuzz = ^\s*(@!?\S+ )?madc\.\S+ .*%b(32|64)[ab]\b
+fuzz = ^\s*(@!?\S+ )?add\.cc\.u32 %\S+, 4294967295, 
+fuzz = ^\s*(@!?\S+ )?mad\.lo\.cc\.u32 %\S+, 4294967295, 4294967295, 4294967295;
+focus      = madc
+device     = yes

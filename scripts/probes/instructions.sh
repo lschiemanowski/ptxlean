@@ -5643,6 +5643,107 @@ probe madcc-guard-not-ptx                  err '@%p mad.lo.cc.u32 %v.y, %f, %r2,
 # the second example of the section, `mad.lo.cc.u32 r,p,q,r;`
 probe madcc-example                        ok  'mad.lo.cc.u32 %r, %r2, %br, %r;'
 
+## madc (9.7.2.6); examples in Tests/Instructions/MadcForms.lean
+
+# Forms: madc{.hi,.lo}{.cc}.type with .type = { .u32, .s32, .u64, .s64 }
+probe madc-lo-u32                            ok  'madc.lo.u32 %r, %r, %r2, %r;'
+probe madc-hi-u32                            ok  'madc.hi.u32 %r, %r, %r2, %r;'
+probe madc-lo-s32                            ok  'madc.lo.s32 %s, %s, %s, %s;'
+probe madc-hi-s32                            ok  'madc.hi.s32 %s, %s, %s, %s;'
+probe madc-lo-u64                            ok  'madc.lo.u64 %d, %d, %d, %d;'
+probe madc-hi-u64                            ok  'madc.hi.u64 %d, %d, %d, %d;'
+probe madc-lo-s64                            ok  'madc.lo.s64 %bd, %bd, %bd, %bd;'
+probe madc-hi-s64                            ok  'madc.hi.s64 %d, %d, %d, %d;'
+probe madc-lo-cc-u32                         ok  'madc.lo.cc.u32 %r, %r, %r2, %r;'
+probe madc-hi-cc-u32                         ok  'madc.hi.cc.u32 %r, %r, %r2, %r;'
+probe madc-lo-cc-s32                         ok  'madc.lo.cc.s32 %s, %s, %s, %s;'
+probe madc-hi-cc-s32                         ok  'madc.hi.cc.s32 %s, %s, %s, %s;'
+probe madc-lo-cc-u64                         ok  'madc.lo.cc.u64 %d, %d, %d, %d;'
+probe madc-hi-cc-u64                         ok  'madc.hi.cc.u64 %d, %d, %d, %d;'
+probe madc-lo-cc-s64                         ok  'madc.lo.cc.s64 %bd, %bd, %bd, %bd;'
+probe madc-hi-cc-s64                         ok  'madc.hi.cc.s64 %d, %d, %d, %d;'
+# the block writes the mode in braces; ptxas refuses a madc without one, and the semantics has .hi and .lo only (SPEC in units/9.7.2.6.marks)
+probe madc-no-mode                           err 'madc.u32 %r, %r, %r2, %r;'
+probe madc-cc-no-mode                        err 'madc.cc.u32 %r, %r, %r2, %r;'
+probe madc-no-mode-s64                       err 'madc.s64 %d, %d, %d, %d;'
+probe madc-cc-no-mode-u64                    err 'madc.cc.u64 %d, %d, %d, %d;'
+# Not in the syntax, and refused by ptxas
+probe madc-cc-before-mode                    err 'madc.cc.lo.u32 %r, %r, %r2, %r;'
+probe madc-cc-before-mode-hi                 err 'madc.cc.hi.u32 %r, %r, %r2, %r;'
+probe madc-wide                              err 'madc.wide.u32 %d, %r, %r2, %d;'
+probe madc-b32                               err 'madc.lo.b32 %br, %br, %br, %br;'
+probe madc-f32                               err 'madc.lo.f32 %f, %f, %f, %f;'
+probe madc-u8                                err 'madc.lo.u8 %b, %b, %b, %b;'
+probe madc-cc-u16                            err 'madc.lo.cc.u16 %h, %h, %h, %h;'
+probe madc-cc-s16                            err 'madc.lo.cc.s16 %sh, %sh, %sh, %sh;'
+probe madc-two-modes                         err 'madc.hi.lo.u32 %r, %r, %r2, %r;'
+probe madc-two-types                         err 'madc.lo.u32.u32 %r, %r, %r2, %r;'
+probe madc-rounding                          err 'madc.lo.rn.u32 %r, %r, %r2, %r;'
+probe madc-ftz                               err 'madc.lo.ftz.u32 %r, %r, %r2, %r;'
+probe madc-cc-pred-modifier                  err 'madc.lo.cc.pred.u32 %r, %r, %r2, %r;'
+probe madc-sat-cc                            err 'madc.hi.sat.cc.s32 %s, %s, %s, %s;'
+probe madc-cc-sat                            err 'madc.hi.cc.sat.s32 %s, %s, %s, %s;'
+probe madc-lo-sat                            err 'madc.lo.sat.s32 %s, %s, %s, %s;'
+probe madc-sat-u32                           err 'madc.hi.sat.u32 %r, %r, %r2, %r;'
+probe madc-sat-before-mode                   err 'madc.sat.hi.s32 %s, %s, %s, %s;'
+probe madc-f16x2-type                        err 'madc.hi.cc.f16x2 %hx, %hx, %hx, %hx;'
+# STRICTER: the syntax of 9.7.2.6 is madc{.hi,.lo}{.cc}.type, with .cc at most once and before the type
+probe madc-after-type                        ok  'madc.lo.u32.cc %r, %r, %r2, %r;'
+probe madc-after-type-hi-s64                 ok  'madc.hi.s64.cc %d, %d, %d, %d;'
+probe madc-twice                             ok  'madc.lo.cc.cc.u32 %r, %r, %r2, %r;'
+probe madc-twice-hi-u64                      ok  'madc.hi.cc.cc.u64 %d, %d, %d, %d;'
+# STRICTER: .type = { .u32, .s32, .u64, .s64 }; ptxas takes the 16-bit types without .cc
+probe madc-u16                               ok  'madc.lo.u16 %h, %h, %h, %h;'
+probe madc-hi-u16                            ok  'madc.hi.u16 %h, %h, %h, %h;'
+probe madc-s16                               ok  'madc.lo.s16 %sh, %sh, %sh, %sh;'
+# STRICTER: the syntax of 9.7.2.6 has no .sat; ptxas takes it with madc.hi.s32 without .cc, before and after the type and twice
+probe madc-sat                               ok  'madc.hi.sat.s32 %s, %s, %s, %s;'
+probe madc-sat-after-type                    ok  'madc.hi.s32.sat %s, %s, %s, %s;'
+probe madc-sat-twice                         ok  'madc.hi.sat.sat.s32 %s, %s, %s, %s;'
+# Operands: registers of an integer or bit-size type of the width of the type (5.2.1), components of vector registers of such a type, and integer constants, in every place
+probe madc-signed-bits                       ok  'madc.lo.cc.s32 %r, %s, %br, %r;'
+probe madc-constants                         ok  'madc.lo.u32 %r, -1, 0xffffffffff, WARP_SZ;'
+probe madc-constant-c-s64                    ok  'madc.hi.cc.s64 %d, %d, %d, -1;'
+probe madc-float-constant                    err 'madc.lo.u32 %r, %r, %r2, 1.0;'
+probe madc-single-constant                   err 'madc.lo.cc.u32 %r, %r, %r2, 0f3F800000;'
+probe madc-float-register                    err 'madc.lo.u32 %r, %f, %r2, %r;'
+probe madc-float-destination                 err 'madc.lo.cc.u32 %f, %r, %r2, %r;'
+probe madc-wide-c                            err 'madc.lo.cc.u32 %r, %r, %r2, %d;'
+probe madc-narrow-b                          err 'madc.hi.cc.u64 %d, %d, %r, %d;'
+probe madc-narrow-c                          err 'madc.hi.u64 %d, %d, %d, %r;'
+probe madc-component                         ok  'madc.lo.cc.u32 %v.x, %v.y, %w.x, %vb.y;'
+probe madc-component-64                      ok  'madc.hi.u64 %vd.x, %d, %vd.y, %d;'
+probe madc-special-register                  err 'madc.lo.u32 %r, %r, %r2, %laneid;'
+probe madc-predicate                         err 'madc.lo.u32 %r, %r, %r2, %p;'
+probe madc-not-predicate                     err 'madc.lo.u32 %r, !%p, %r2, %r;'
+probe madc-variable                          err 'madc.lo.u32 %r, %r, %r2, g;'
+probe madc-vector-register                   err 'madc.lo.u32 %r, %w, %r2, %r;'
+probe madc-three-operands                    err 'madc.lo.u32 %r, %r, %r2;'
+probe madc-five-operands                     err 'madc.lo.u32 %r, %r, %r2, %r, %r;'
+# the bit bucket: 9.2 allows it for "some instructions" without naming them; the section does not make the destination optional, and ptxas refuses it
+probe madc-bucket                            err 'madc.lo.u32 _, %r, %r2, %r;'
+probe madc-cc-bucket                         err 'madc.lo.cc.u32 _, %r, %r2, %r;'
+probe madc-bucket-u64                        err 'madc.hi.u64 _, %d, %d, %d;'
+probe madc-cc-bucket-s64                     err 'madc.hi.cc.s64 _, %d, %d, %d;'
+# STRICTER: 5.2.1 does not make .f16x2 compatible with an integer type
+probe madc-half-pair-register                ok  'madc.lo.u32 %r, %hx, %r2, %r;'
+probe madc-half-pair-destination             ok  'madc.lo.cc.u32 %hx, %r, %r2, %r;'
+# STRICTER: the spec has a function name in call and in mov only (6.4.4), and an address as an operand of the memory instructions and of mov (6.4.1)
+probe madc-variable-offset                   ok  'madc.lo.cc.u32 %r, %r, %r2, g+4;'
+probe madc-function                          ok  'madc.lo.cc.u32 %r, inc, %r2, %r;'
+probe madc-kernel                            ok  'madc.hi.u32 %r, %r, k, %r;'
+# Guards, and writes to a component of a vector register
+probe madc-guard                             ok  '@%p madc.lo.u32 %r, %r, %r2, %r;'
+probe madc-guard-negated                     ok  '@!%p madc.hi.cc.s64 %d, %d, %d, %d;'
+probe madc-guard-component-source            ok  '@%p madc.hi.cc.u32 %r, %v.x, %r2, %v.y;'
+# PART: a guarded write to a component of a vector register (`docs/deviations.md`)
+probe madc-guard-component                   ok  '@%p madc.lo.u32 %v.y, %r, %r2, %r;'
+probe madc-cc-guard-component                ok  '@!%p madc.hi.cc.u64 %vd.y, %d, %d, %d;'
+probe madc-guard-not-ptx                     err '@%p madc.lo.u32 %v.y, %f, %r2, %r;'
+# the madc lines of the example of the section
+probe madc-example-hi                        ok  'madc.hi.u32 %r2, %r, %r2, 0;'
+probe madc-example-hi-cc                     ok  'madc.hi.cc.u32 %r2, %r, %r2, %r2;'
+
 ## bar and barrier (9.7.15.1); examples in Tests/Instructions/Bar.lean
 
 probe bar-sync                             ok  'bar.sync 0;'
