@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov` (also of the address of a variable), integer, floating-point, half-precision and
-mixed-precision `add`, `add.cc` and `mad.cc` (each with `addc`, which reads its carry), `addc` (with `add.cc`, which sets the carry it reads), `sub.cc` (with `subc`, which reads its borrow), integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `prmt`, `ld`, `st`, `cvta`, `isspacep`, `setp` (also half-precision), `selp`, `slct`, `nanosleep`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
+mixed-precision `add`, `add.cc` and `mad.cc` (each with `addc`, which reads its carry), `addc` (with `add.cc`, which sets the carry it reads), `sub.cc` (with `subc`, which reads its borrow), integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `prmt`, `ld`, `st`, `cvta`, `isspacep`, `setp` (also half-precision), `selp`, `slct`, `nanosleep`, `exit` (under a guard that does not hold), `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
 `abs`, floating-point `neg`, floating-point `min` and `max`,
 and floating-point and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
@@ -3402,6 +3402,19 @@ def genActivemask (pool : Pool) : Gen (List Stmt) := do
   let dst ← pick dsts
   return [ins "activemask" ["b32"] [dst.atom] (← genGuard pool dst)]
 
+/-- `exit` (9.7.14.7), under a guard that does not hold, plain or negated: the guard's
+predicate is set just before by comparing a register with itself (`setp.ne` for a plain
+guard, `setp.eq` for a negated one). An `exit` that is executed ends the thread that runs the
+program, which then does not come to the end where the device stores its registers. -/
+def genExit (pool : Pool) : Gen (List Stmt) := do
+  let p ← pick pool.preds
+  let fits := pool.places.filter fun q => u32.accepts q.type
+  if fits.isEmpty then return [← genMov pool]
+  let a ← pick fits
+  let negated ← chance 1 2
+  return [ins "setp" [if negated then "eq" else "ne", "u32"] [p.atom, a.atom, a.atom],
+          ins "exit" [] [] (some { pred := guardName p, negated })]
+
 /-- **The generators of an instruction that is not a branch**, each with its name and its
 weight: how often it is chosen among the others. To add an instruction to the fuzzer,
 write its generator and add one line here, at the end; nothing else of the choice
@@ -3497,7 +3510,8 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("fmaMixed", 2, genFmaMixed),
     ("trap", 2, genTrap),
     ("griddepcontrol", 2, one genGriddepcontrol),
-    ("activemask", 2, genActivemask) ]
+    ("activemask", 2, genActivemask),
+    ("exit", 2, genExit) ]
 
 /-- An instruction that is not a branch, with what belongs to it: one of `simples`, by
 weight. With a focus, the generators it names are chosen about as often as all the

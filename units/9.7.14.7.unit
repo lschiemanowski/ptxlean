@@ -1,0 +1,14 @@
+# `exit` (9.7.14.7). The pilot was written together with `trap` (9.7.21.4) and moved into
+# PTXLean/Instructions/Exit.lean by the unit of `trap`, whose probe (scripts/probes/trap.py)
+# still runs two kernels with `exit`; this unit's probe repeats them and runs the rest.
+definition = PTXLean/Instructions/Exit.lean
+tests      = Tests/Instructions/Exit.lean
+probes     = scripts/probes/exit.py
+# The instruction, and each kind of form the random programs have: `exit` under a guard
+# that does not hold, plain and negated. An `exit` that is executed ends the thread that runs
+# the program before the device stores its registers; the probe runs those.
+fuzz = ^\s*@!?\S+ exit;
+fuzz = ^\s*@[^!]\S* exit;
+fuzz = ^\s*@!\S+ exit;
+focus      = exit
+device     = yes
