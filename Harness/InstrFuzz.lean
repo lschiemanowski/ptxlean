@@ -600,7 +600,7 @@ sources are registers of any integer or bit-size type of 32 bits, which go with 
 (5.2.1), and no component of the vector register or constant, which `ptxas` and the section
 do not take. One time in six `b` is `a`, and one time in six `c` is the destination. Where
 the model can stop at run time (`Vset.outsideOf`: `.min` and `.max` with `.atype = .s32`
-and `c` from `0x80000000` on; `docs/deviations.md`, D__), `c` is masked just before the
+and `c` from `0x80000000` on; `docs/deviations.md`, D42), `c` is masked just before the
 instruction to `0..0x7fffffff`, whatever it held: a program that stops cannot be compared.
 Elsewhere the registers have the values the program left in them. -/
 def genVset (pool : Pool) : Gen (List Stmt) := do

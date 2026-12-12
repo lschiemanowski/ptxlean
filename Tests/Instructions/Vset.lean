@@ -286,6 +286,17 @@ example : [stops s32 u32 .eq (some .max) 0x0 0x0 0x7fffffff,
     stops s32 s32 .lt (some .min) 0xffffffff 0x0 0xfffffff0]
     = [false, true, true, true, false, false, false, false, true, true] := by decide +kernel
 
+example : [stops u32 u32 .lt (some .max) 0x0 0x1 0x7fffffff,
+    stops u32 u32 .lt (some .max) 0x0 0x1 0x80000000,
+    stops u32 s32 .lt (some .min) 0x0 0x1 0x7fffffff,
+    stops u32 s32 .lt (some .min) 0x0 0x1 0x80000000]
+    = [false, false, false, false] := by decide +kernel
+
+-- The device's result is the section's there: `c` unsigned with `.atype = .u32`.
+example : [v u32 u32 .lt (some .max) 0 1 0x7FFFFFFF, v u32 u32 .lt (some .max) 0 1 0x80000000,
+    v u32 s32 .lt (some .min) 0 1 0x7FFFFFFF, v u32 s32 .lt (some .min) 0 1 0x80000000]
+    = [0x7FFFFFFF, 0x80000000, 1, 1] := by decide +kernel
+
 example : [stops u32 s32 .gt (some .max) 0xffffffff 0xffffffff 0x80000000,
     stops u32 s32 .gt (some .min) 0xffffffff 0xffffffff 0xffffffff,
     stops u32 u32 .ge (some .min) 0x80000000 0x7fffffff 0xffffffff,

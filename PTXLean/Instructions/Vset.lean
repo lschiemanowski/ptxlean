@@ -38,7 +38,7 @@ a selector, `optSecOp`, the operands, the four-operand spelling, the feature) is
 | `vset.atype.btype.cmp d, a, b`, each of the four pairs of types and the six comparisons | defined: `a` and `b` extended by their types and compared as numbers, 1 where the comparison holds and 0 where it does not (`valueOf`) | the device: the probe for each of the 24 forms; random programs (the counts of the gate show each comparison and each pair of types) |
 | `vset.atype.btype.cmp.op2 d, a, b, c`, with `.add` | defined: `tmp + c`, `c` unsigned, the low 32 bits | the device: the probe for each of the 24 forms; random programs |
 | the same with `.min` or `.max`, `.atype = .u32` | defined: `MIN(tmp, c)` or `MAX(tmp, c)`, `c` unsigned | the device: the probe for each of the 24 forms; random programs |
-| the same with `.min` or `.max`, `.atype = .s32` | defined, except where the device differs from the section (below): the program stops as `unsupported` at run time there (`outsideOf`, `behaves_exec_outside`; `docs/deviations.md`, D__) | the device: the probe for each of the 24 forms, in each of whose cases the device gives what `deviceOf` says; random programs (`c` masked to 31 bits before such a form) |
+| the same with `.min` or `.max`, `.atype = .s32` | defined, except where the device differs from the section (below): the program stops as `unsupported` at run time there (`outsideOf`, `behaves_exec_outside`; `docs/deviations.md`, D42) | the device: the probe for each of the 24 forms, in each of whose cases the device gives what `deviceOf` says; random programs (`c` masked to 31 bits before such a form) |
 | an operand with a selector, `a.asel`, `b.bsel`, `d.dsel` (the data merge) | **outside this version**: cannot be written in the model's syntax, which has no place for a selector on an operand (`docs/coverage.md`, 5a), so no such instruction reaches the decoder | `ptxas`: the probe asks it for the selector of the section's example and three more (taken), `.dsel` with a secondary operation and without `c`, `.b4` (refused) |
 | four operands without a secondary operation and without a selector on `d` | invalid, where `ptxas` takes it: the section has four operands without `.op2` only as `d.dsel, a, b, c` (`Video.mergeInvalid`; `STRICTER`) | `ptxas` |
 | the comparison before or between the types, the secondary operation before the comparison or the types; a constant as a source; a register of `.f16x2`; the name of a device function or of the kernel; a variable with an offset (`g+4`) as `c` | invalid, where `ptxas` takes them: the section writes `vset.atype.btype.cmp.op2`, "The source and destination operands are all 32-bit registers" (9.7.20.1), and 5.2.1 makes no `.f16x2` register compatible with an integer type (`STRICTER`). `g+4` as `a` or `b` `ptxas` refuses, with a parse error in the code it makes for the instruction ("ptxas <builtin>") | `ptxas` (`scripts/probes/instructions.sh`) |
@@ -71,13 +71,14 @@ a selector, `optSecOp`, the operands, the four-operand spelling, the feature) is
   modifier '.sat' for instruction 'vset'"), and `tmp` is 0 or 1, so `Video.openWidth` cannot
   hold and `optSaturate` does not come into it.
 
-**Where the device differs** (`docs/deviations.md`, D__). With `.atype = .s32` and `.min` or
+**Where the device differs** (`docs/deviations.md`, D42). With `.atype = .s32` and `.min` or
 `.max`, the device compares `tmp` with `c` sign-extended, as a `.s32`, where the section has
 `c` unsigned; with `.atype = .u32`, whatever `.btype`, and with `.add`, it gives the
 section's result. So for a `c` from `0x80000000` to `0xffffffff` the device gives `c` for
 `.min` and `tmp` for `.max`, the section `tmp` and `c`: `vset.s32.u32.eq.max` of 0, 0 and
-`0xffffffff` gives 1, the section `0xffffffff`. `deviceOf` is that rule, found from the
-values (no code of `ptxas` was read); `scripts/probes/vset.py` finds the device giving it in
+`0xffffffff` gives 1, the section `0xffffffff`. Every case of that condition differs:
+`c` is never `tmp`. The condition follows `.atype` alone, `.btype` plays no part. `deviceOf`
+is that rule, found from the values (no code of `ptxas` was read); `scripts/probes/vset.py` finds the device giving it in
 every one of its cases, at `-O0` and `-O3`. Where `deviceOf` differs from the section's
 result (`valueOf`), the model has no meaning, and only there (`outsideOf`,
 `behaves_exec_outside`): the program stops as `unsupported`.
@@ -90,7 +91,7 @@ operation each with each of six values as `c` (0, 1, `0xffffffff`, `0x7fffffff`,
 `0x80000000`, `0xfffffff0`), and eight random cases; registers of `.s32` and `.b32` in each
 place; a guard that holds and one that does not; the destination the same register as `a`,
 as `b` and as `c`; one register as all operands; the first example of the section (the
-second has a selector); and the cases of `BOUNDARY`, each side of the edge of D__ with what
+second has a selector); and the cases of `BOUNDARY`, each side of the edge of D42 with what
 the device gave. The counts are what the probe prints (in the pull request).
 `Tests/Instructions/Vset.lean` has examples chosen by hand, among them the cases of
 `BOUNDARY`. Random programs are those of `lake exe instrfuzz` (`Harness/InstrFuzz.lean`,
@@ -211,7 +212,7 @@ def valueOf (ta tb : DataType) (cmp : Cmp) (sec : Option SecOp)
     (x : BitVec ta.width) (y : BitVec tb.width) (z : BitVec dt.width) : BitVec dt.width :=
   result dt (secondary sec (tmpOf cmp ta tb x y) (ext dt z))
 
-/-- **What the device computes** (`docs/deviations.md`, D__), as `scripts/probes/vset.py`
+/-- **What the device computes** (`docs/deviations.md`, D42), as `scripts/probes/vset.py`
 finds it giving in every one of its cases: `tmp` as the section has it; with `.min` and
 `.max` and `.atype = .s32`, `c` sign-extended, a `.s32`; otherwise `c` unsigned; the
 secondary operation; the low 32 bits. This is not the model of the instruction (`valueOf`
@@ -222,10 +223,11 @@ def deviceOf (ta tb : DataType) (cmp : Cmp) (sec : Option SecOp)
     else ext dt z
   result dt (secondary sec (tmpOf cmp ta tb x y) c)
 
-/-- **Where the model has no meaning** (`docs/deviations.md`, D__): exactly where the device
+/-- **Where the model has no meaning** (`docs/deviations.md`, D42): exactly where the device
 gives another result than the section, `deviceOf` and `valueOf`. That is `.min` or `.max`,
-`.atype = .s32`, and `c` from `0x80000000` to `0xffffffff`, where `c` and `tmp` differ
-(always: `tmp` is 0 or 1). -/
+`.atype = .s32`, and `c` from `0x80000000` to `0xffffffff`: every such case, since `c` is never `tmp` (0 or
+1), so that with `.min` the section gives `tmp` and the device `c`, and with `.max` the
+other way. -/
 def outsideOf (ta tb : DataType) (cmp : Cmp) (sec : Option SecOp)
     (x : BitVec ta.width) (y : BitVec tb.width) (z : BitVec dt.width) : Bool :=
   deviceOf ta tb cmp sec x y z != valueOf ta tb cmp sec x y z
@@ -242,7 +244,7 @@ def outside (f : Form) (x : BitVec f.ta.width) (y : BitVec f.tb.width) (z : BitV
 
 /-- Why a program stops where `outside` holds. -/
 def outsideReason : String :=
-  "vset: a result the device does not give as the section says (docs/deviations.md, D__)"
+  "vset: a result the device does not give as the section says (docs/deviations.md, D42)"
 
 /-- `c`, where there is a secondary operation; nothing is read otherwise. -/
 def readC (f : Form) : Prog Eff (BitVec dt.width) :=
@@ -252,7 +254,7 @@ def readC (f : Form) : Prog Eff (BitVec dt.width) :=
 
 /-- The program: `a`, `b` and `c` are read, and the destination is written with the
 result, where the device gives the section's; elsewhere the model has no meaning for the
-instruction (`outside`, D__). -/
+instruction (`outside`, D42). -/
 def exec (f : Form) : Prog Eff Control := do
   let x ← Sem.read f.ta f.a
   let y ← Sem.read f.tb f.b
@@ -310,7 +312,7 @@ theorem behaves_exec_sec {d : Decls} {id : ThreadId} {s : Exec} (f : Form) {op :
   rw [hw.behaves_bind]
   exact Interp.behaves_pure _ _
 
-/-- **Where the device differs, the model has no meaning** (D__): if the sources read as
+/-- **Where the device differs, the model has no meaning** (D42): if the sources read as
 `x`, `y` and `z` and `outside` holds, the program stops as unsupported, with
 `outsideReason`, and changes nothing. -/
 theorem behaves_exec_outside {d : Decls} {id : ThreadId} {s : Exec} (f : Form) {op : SecOp}

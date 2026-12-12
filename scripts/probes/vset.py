@@ -29,7 +29,7 @@ takes `c` as an unsigned number, `tmp + c`, `MIN(tmp, c)` or `MAX(tmp, c)` (`opt
 9.7.20.1); the low 32 bits are written. The forms with a selector are outside the model and
 are not run (`ptxas` is asked whether it takes some of them).
 
-**Where the device does not give the section's result** (`docs/deviations.md`, D__), the
+**Where the device does not give the section's result** (`docs/deviations.md`, D42), the
 model stops as unsupported at run time, exactly there: `Vset.outsideOf` holds where what the
 device computes (`Vset.deviceOf`) differs from the section's result. What the device
 computes was found from the values (no code of `ptxas` was read), and this probe has it too
@@ -40,8 +40,8 @@ that with `.min` and `.max` and `.atype = .s32` the comparison takes `c` sign-ex
 device gives the section's result.
 
 For every case the probe checks that the device gives what `device` says, and that the
-model stops (D__) where the device differs from the section and nowhere else. The cases of
-`BOUNDARY` are on each side of the edge of D__ and at the comparisons of a `.u32` with a
+model stops (D42) where the device differs from the section and nowhere else. The cases of
+`BOUNDARY` are on each side of the edge of D42 and at the comparisons of a `.u32` with a
 `.s32`, each with what the device gave (RTX 5090, CUDA 13.2), which must come again.
 
 The grid, for each of the 96 forms (four pairs of types, six comparisons, no secondary
@@ -122,7 +122,7 @@ def section(kk):
 
 
 def device(kk):
-    """What the device computes (D__): as the section, but with `.min` and `.max` and
+    """What the device computes (D42): as the section, but with `.min` and `.max` and
     `.atype = .s32` the comparison takes `c` sign-extended, as a `.s32`."""
     if kk["guard"] is False:
         return before(kk)
@@ -205,7 +205,7 @@ for cmp in CMPS:
         CASES.append(case(("s32", "s32", cmp, sec), 0x00000007, 0, 0, dst="all"))
 # The first example of the section (the second has a selector).
 CASES.append(case(("s32", "u32", "lt", None), 0xFFFFFFFF, 0x00000000, 0))
-# Each side of the edge of D__, and the comparisons of the numbers: (form, a, b, c, what
+# Each side of the edge of D42, and the comparisons of the numbers: (form, a, b, c, what
 # the device gives). Where the device gives the section's result the model defines the
 # case; elsewhere it stops.
 BOUNDARY = [
@@ -221,7 +221,12 @@ BOUNDARY = [
     (("s32", "s32", "lt", "min"), 0xFFFFFFFF, 0x00000000, 0x7FFFFFFF, 0x00000001),
     (("s32", "s32", "lt", "min"), 0xFFFFFFFF, 0x00000000, 0x80000000, 0x80000000),
     (("s32", "s32", "lt", "min"), 0xFFFFFFFF, 0x00000000, 0xFFFFFFF0, 0xFFFFFFF0),
-    # .atype = .u32: c unsigned, as the section says, whatever .btype
+    # .atype = .u32: c unsigned, as the section says, whatever .btype; c 0x7fffffff and
+    # 0x80000000 with .max and .min, the edge of D42 with the other .atype
+    (("u32", "u32", "lt", "max"), 0x00000000, 0x00000001, 0x7FFFFFFF, 0x7FFFFFFF),
+    (("u32", "u32", "lt", "max"), 0x00000000, 0x00000001, 0x80000000, 0x80000000),
+    (("u32", "s32", "lt", "min"), 0x00000000, 0x00000001, 0x7FFFFFFF, 0x00000001),
+    (("u32", "s32", "lt", "min"), 0x00000000, 0x00000001, 0x80000000, 0x00000001),
     (("u32", "s32", "gt", "max"), 0xFFFFFFFF, 0xFFFFFFFF, 0x80000000, 0x80000000),
     (("u32", "s32", "gt", "min"), 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0x00000001),
     (("u32", "u32", "ge", "min"), 0x80000000, 0x7FFFFFFF, 0xFFFFFFFF, 0x00000001),
@@ -352,7 +357,7 @@ def check(opt, record):
             print(f"    {tag}{n!r}: {d:#x},   the section gives {want:#x}"
                   + ("   (the model stops)" if out else ""))
         if d != dev:
-            print(f"FAIL  {tag}{n}: the device gives {d:#x}, the rule of D__ {dev:#x}"
+            print(f"FAIL  {tag}{n}: the device gives {d:#x}, the rule of D42 {dev:#x}"
                   f" (the section {want:#x})")
             fail = 1
         if out and d == want:
@@ -364,7 +369,7 @@ def check(opt, record):
         stops += out
         if n in RECORDED:
             seen.add(n)
-            side = f"the section {want:#x}: " + ("the model stops (D__)" if out else "the model defines it")
+            side = f"the section {want:#x}: " + ("the model stops (D42)" if out else "the model defines it")
             if d == RECORDED[n]:
                 print(f"ok    {tag}{n}: the device gives {d:#x}; {side}")
             else:
@@ -373,9 +378,9 @@ def check(opt, record):
     for n in sorted(set(RECORDED) - seen):
         print(f"FAIL  {tag}{n}: recorded, and not a case")
         fail = 1
-    print(f"ok    {tag}{len(CASES)} cases: the device gives what the rule of D__ says in "
+    print(f"ok    {tag}{len(CASES)} cases: the device gives what the rule of D42 says in "
           f"each; it gives the section's result in the {len(CASES) - stops} the model defines, "
-          f"and differs in the {stops} where the model stops (D__)")
+          f"and differs in the {stops} where the model stops (D42)")
     return fail
 
 
