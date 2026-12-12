@@ -244,7 +244,8 @@ def named : List (Feature × Availability) :=
    (CvtPack.subByteFeature, [since 6 5 (.atLeast 75)]),
    (Stack.feature, [since 7 3 (.atLeast 52)]),
    -- the scalar video instructions: "Introduced in PTX ISA version 2.0", "vadd, vsub,
-   -- vabsdiff, vmin, vmax require sm_20 or higher" (9.7.20.1.1)
+   -- vabsdiff, vmin, vmax require sm_20 or higher" (9.7.20.1.1); "vshl, vshr require sm_20 or
+   -- higher" (9.7.20.1.2)
    (Video.feature, [since 2 0 (.atLeast 20)]),
    (Activemask.feature, [since 6 2 (.atLeast 30)]),
    -- `nanosleep`: "introduced in PTX ISA 6.3", "requires sm_70 or higher" (9.7.21.2)

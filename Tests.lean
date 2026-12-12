@@ -119,6 +119,7 @@ import Tests.Instructions.Discard
 import Tests.Instructions.Stack
 import Tests.Instructions.Vadd
 import Tests.Instructions.VaddVectors
+import Tests.Instructions.Vshl
 import Tests.Instructions.Szext
 import Tests.Instructions.SzextVectors
 import Tests.Instructions.Bmsk

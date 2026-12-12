@@ -1,0 +1,30 @@
+# `vshl`, `vshr` (9.7.20.1.2), a scalar video instruction after the first unit of the group
+# (9.7.20.1.1), whose shared file (PTXLean/Instructions/Video.lean) it uses as it is: the
+# types, the extension of a source by its type, the saturation, the secondary operations,
+# the bound of 33 bits, the operands, the refusal of the data merge, and the feature. The
+# modifiers with the mode, the shift amount and the bound of 34 bits are in its own file.
+definition = PTXLean/Instructions/Vshl.lean
+tests      = Tests/Instructions/Vshl.lean
+probes     = scripts/probes/vshl.py
+# The instructions, and then each kind of form the header of Vshl.lean says the random
+# programs have: each of the two, each `.dtype`, each mode, `.sat`, each secondary
+# operation, `.sat` with one, a guard, registers of the signed and of the bit-size type,
+# and `c` the destination.
+fuzz = ^\s*(@!?\S+ )?vsh[lr]\.[us]32\.[us]32\.u32\.
+fuzz = ^\s*(@!?\S+ )?vshl\.[us]32\.
+fuzz = ^\s*(@!?\S+ )?vshr\.[us]32\.
+fuzz = ^\s*(@!?\S+ )?vsh[lr]\.u32\.[us]32\.u32\.
+fuzz = ^\s*(@!?\S+ )?vsh[lr]\.s32\.[us]32\.u32\.
+fuzz = ^\s*(@!?\S+ )?vsh[lr]\.[us]32\.[us]32\.u32\.(sat\.)?clamp[ .]
+fuzz = ^\s*(@!?\S+ )?vsh[lr]\.[us]32\.[us]32\.u32\.(sat\.)?wrap[ .]
+fuzz = ^\s*(@!?\S+ )?vsh[lr]\.[us]32\.[us]32\.u32\.sat\.
+fuzz = ^\s*(@!?\S+ )?vsh[lr]\.\S+\.(clamp|wrap)\.add %
+fuzz = ^\s*(@!?\S+ )?vsh[lr]\.\S+\.(clamp|wrap)\.min %
+fuzz = ^\s*(@!?\S+ )?vsh[lr]\.\S+\.(clamp|wrap)\.max %
+fuzz = ^\s*(@!?\S+ )?vsh[lr]\.\S+\.sat\.(clamp|wrap)\.(add|min|max) %
+fuzz = ^\s*@!?\S+ vsh[lr]\.
+fuzz = ^\s*(@!?\S+ )?vsh[lr]\.\S+ .*%s32
+fuzz = ^\s*(@!?\S+ )?vsh[lr]\.\S+ .*%b32
+fuzz = ^\s*(@!?\S+ )?vsh[lr]\.\S+ (%\S+), \S+, \S+, \3;
+focus      = vshl
+device     = yes

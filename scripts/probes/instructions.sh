@@ -14196,6 +14196,75 @@ probe vadd-guard                               ok  '@%p vadd.u32.u32.u32 %r, %r,
 probe vmax-guard-negated                       ok  '@!%p vmax.s32.u32.s32.sat.min %s, %r, %s, %s;'
 probe vadd-guard-component                     err '@%p vadd.u32.u32.u32 %w.y, %r, %r2;'
 
+## vshl, vshr (9.7.20.1.2); examples in Tests/Instructions/Vshl.lean
+
+# Types and modifiers: vop.dtype.atype.u32{.sat}.mode{.op2}
+probe vshl-u32-u32-u32-clamp                   ok  'vshl.u32.u32.u32.clamp %r, %r, %r2;'
+probe vshr-s32-s32-u32-wrap                    ok  'vshr.s32.s32.u32.wrap %s, %s, %r;'
+probe vshl-s32-u32-u32-sat-clamp               ok  'vshl.s32.u32.u32.sat.clamp %s, %r, %r2;'
+probe vshr-u32-s32-u32-sat-wrap                ok  'vshr.u32.s32.u32.sat.wrap %r, %s, %r2;'
+probe vshl-u32-u32-u32-wrap-add                ok  'vshl.u32.u32.u32.wrap.add %r, %r, %r2, %r;'
+probe vshr-s32-u32-u32-clamp-min               ok  'vshr.s32.u32.u32.clamp.min %s, %r, %r2, %s;'
+probe vshl-u32-s32-u32-sat-wrap-max            ok  'vshl.u32.s32.u32.sat.wrap.max %r, %s, %r2, %r;'
+probe vshr-s32-s32-u32-sat-clamp-add           ok  'vshr.s32.s32.u32.sat.clamp.add %s, %s, %r, %s;'
+probe vshl-section-example                     ok  'vshl.s32.u32.u32.clamp %s, %r, %r2;'
+probe vshl-merge-without-selector              ok  'vshl.u32.u32.u32.clamp %r, %r, %r2, %br;'   # STRICTER
+probe vshr-merge-sat-without-selector          ok  'vshr.s32.s32.u32.sat.wrap %s, %s, %r, %s;'   # STRICTER
+probe vshl-no-mode                             err 'vshl.u32.u32.u32 %r, %r, %r2;'
+probe vshl-no-mode-sat                         err 'vshl.u32.u32.u32.sat %r, %r, %r2;'
+probe vshl-no-mode-add                         err 'vshl.u32.u32.u32.add %r, %r, %r2, %r;'
+probe vshl-two-modes                           err 'vshl.u32.u32.u32.clamp.wrap %r, %r, %r2;'
+probe vshl-mode-twice                          err 'vshl.u32.u32.u32.clamp.clamp %r, %r, %r2;'
+probe vshl-mode-before-sat                     ok  'vshl.u32.u32.u32.clamp.sat %r, %r, %r2;'   # STRICTER
+probe vshl-mode-before-types                   ok  'vshl.clamp.u32.u32.u32 %r, %r, %r2;'   # STRICTER
+probe vshl-mode-between-types                  ok  'vshl.u32.wrap.u32.u32 %r, %r, %r2;'   # STRICTER
+probe vshl-sat-before-types                    ok  'vshl.sat.u32.u32.u32.clamp %r, %r, %r2;'   # STRICTER
+probe vshl-add-before-mode                     ok  'vshl.u32.u32.u32.add.clamp %r, %r, %r2, %r;'   # STRICTER
+probe vshl-sat-twice                           ok  'vshl.u32.u32.u32.sat.sat.clamp %r, %r, %r2;'   # STRICTER
+probe vshl-btype-s32                           err 'vshl.u32.u32.s32.clamp %r, %r, %s;'
+probe vshr-btype-b32                           err 'vshr.u32.u32.b32.wrap %r, %r, %br;'
+probe vshl-two-types                           err 'vshl.u32.u32.clamp %r, %r, %r2;'
+probe vshl-four-types                          err 'vshl.u32.u32.u32.u32.clamp %r, %r, %r2;'
+probe vshl-b32                                 err 'vshl.b32.u32.u32.clamp %r, %r, %r2;'
+probe vshl-u64                                 err 'vshl.u64.u64.u32.clamp %d, %d, %r;'
+probe vshl-two-secops                          err 'vshl.u32.u32.u32.clamp.add.min %r, %r, %r2, %r;'
+probe vshl-ftz                                 err 'vshl.u32.u32.u32.clamp.ftz %r, %r, %r2;'
+probe vshl-selector-modifier                   err 'vshl.u32.u32.u32.clamp.b0 %r, %r, %r2;'
+probe vshl-shr-mode                            err 'vshr.u32.u32.u32.lo %r, %r, %r2;'
+
+# Operands
+probe vshl-secop-three-operands                err 'vshl.u32.u32.u32.clamp.add %r, %r, %r2;'
+probe vshl-five-operands                       err 'vshl.u32.u32.u32.clamp.add %r, %r, %r2, %r, %r;'
+probe vshl-two-operands                        err 'vshl.u32.u32.u32.clamp %r, %r;'
+probe vshl-signed-registers                    ok  'vshl.u32.u32.u32.clamp %s, %s, %s;'
+probe vshl-bits-registers                      ok  'vshr.s32.s32.u32.wrap.add %br, %br, %br, %br;'
+probe vshl-wide-destination                    err 'vshl.u32.u32.u32.clamp %d, %r, %r2;'
+probe vshl-wide-shift                          err 'vshl.u32.u32.u32.clamp %r, %r, %d;'
+probe vshl-narrow-shift                        err 'vshl.u32.u32.u32.clamp %r, %r, %h;'
+probe vshl-wide-c                              err 'vshl.u32.u32.u32.clamp.add %r, %r, %r2, %bd;'
+probe vshl-float-source                        err 'vshl.u32.u32.u32.clamp %r, %f, %r2;'
+probe vshl-float-shift                         err 'vshl.u32.u32.u32.clamp %r, %r, %f;'
+probe vshl-predicate-shift                     err 'vshl.u32.u32.u32.clamp %r, %r, %p;'
+probe vshl-half-pair-shift                     ok  'vshl.u32.u32.u32.clamp %r, %r, %hx;'   # STRICTER
+probe vshl-constant-a                          ok  'vshl.u32.u32.u32.clamp %r, 1, %r2;'   # STRICTER
+probe vshl-constant-shift                      ok  'vshl.u32.u32.u32.wrap %r, %r, 3;'   # STRICTER
+probe vshl-constant-c                          ok  'vshl.u32.u32.u32.clamp.add %r, %r, %r2, 3;'   # STRICTER
+probe vshl-component-source                    err 'vshl.u32.u32.u32.clamp %r, %v.y, %r2;'
+probe vshl-component-shift                     err 'vshl.u32.u32.u32.clamp %r, %r, %w.x;'
+probe vshl-component-destination               err 'vshl.u32.u32.u32.clamp %v.x, %r, %r2;'
+probe vshl-component-c                         err 'vshl.u32.u32.u32.clamp.add %r, %r, %r2, %vb.y;'
+probe vshl-bucket                              err 'vshl.u32.u32.u32.clamp _, %r, %r2;'
+probe vshl-special-register                    err 'vshl.u32.u32.u32.clamp %r, %r, %laneid;'
+probe vshl-variable                            err 'vshl.u32.u32.u32.clamp %r, %r, g;'
+probe vshl-function                            ok  'vshl.u32.u32.u32.clamp %r, %r, inc;'   # STRICTER
+probe vshl-kernel                              ok  'vshl.u32.u32.u32.clamp %r, k, %r2;'   # STRICTER
+probe vshl-variable-offset                     err 'vshl.u32.u32.u32.clamp %r, %r, g+4;'
+probe vshl-variable-offset-c                   ok  'vshl.u32.u32.u32.clamp.min %r, %r, %r2, g+4;'   # STRICTER
+
+# Guards
+probe vshl-guard                               ok  '@%p vshl.u32.u32.u32.clamp %r, %r, %r2;'
+probe vshr-guard-negated                       ok  '@!%p vshr.s32.u32.u32.sat.wrap.min %s, %r, %r2, %s;'
+probe vshl-guard-component                     err '@%p vshl.u32.u32.u32.clamp %w.y, %r, %r2;'
 
 ## nanosleep (9.7.21.2); examples in Tests/Instructions/Nanosleep.lean
 # the examples of the section: `nanosleep.u32 r;`, `nanosleep.u32 42;`, `@p nanosleep.u32 r;`
