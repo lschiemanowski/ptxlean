@@ -2442,6 +2442,46 @@ sign extension changes nothing in the low 32 bits. `scripts/probes/vadd.py` comp
   D40 (`SetHalf.constantsAgree`). It is a condition on the form. The random programs give
   that form no such constant.
 
+### D43. `vshl`, `vshr`: `.min` and `.max` as the secondary operation with `.dtype = .u32`
+
+`vshl` and `vshr` (9.7.20.1.2) show the behaviour of D39 (B), and not that of D39 (A); the
+rule is described there. What is this entry's own:
+
+- **Forms.** `vshl` and `vshr` with `.dtype = .u32` and `.min` or `.max`, either `.atype`,
+  either mode, with and without `.sat` (32 of the 128 forms).
+- **Seen** 2026-12-12 on the RTX 5090 with CUDA 13.2, the module assembled by `ptxas -O0` and
+  again by `ptxas -O3`, with the same results; registers loaded from memory.
+- **Observed**, one case for each of the two paths:
+
+  | Instruction | `a` | `b` | `c` | exact `tmp` | device | section |
+  |---|---|---|---|---|---|---|
+  | `vshr.u32.s32.u32.clamp.min` | -1 | 0 | 5 | -1 | 5 | `0xffffffff` |
+  | `vshl.u32.u32.u32.sat.clamp.min` | `0x80000000` | 0 | `0xc0000000` | `0x80000000` | `0xc0000000` | `0x80000000` |
+
+  Without `.sat` a negative `tmp`, and with `.sat` a clamped `tmp` from `2^31` to
+  `U32_MAX - 1`, come out as if compared above every `c`. The rule that fits all the cases
+  of the probe is that of D39 (B): a comparison of 64 bits, unsigned with `.u32`, of `tmp`
+  without `.sat` and of the clamped `tmp` sign-extended from 32 bits with it
+  (`Vshl.deviceOf`). It is inferred from the values the device gives, not read from code.
+- **Not (A).** `.sat` with `.dtype = .u32` clamps as the section says: of the cases of the
+  probe with `.sat`, `.u32` and an exact `tmp` above `U32_MAX` within 34 bits (111; 55 of
+  them with no secondary operation or `.add`) and with a negative `tmp` (588), the device
+  gives the section's result in every one. `vshl.u32.u32.u32.sat.clamp` of 1 by 32 (`tmp`
+  `0x100000000`) gives `0xffffffff`, and of 3 by 31 (`tmp` `0x180000000`) `0xffffffff`.
+- **Counts** (`scripts/probes/vshl.py`, as it prints them): 11,989 cases; the device gives
+  the rule's result in each, at `-O0` and `-O3`. In 2,013 the section gives no value
+  (`Vshl.openOf`), and the device is not compared with one. Of the other 9,976, the device
+  gives the section's result in 9,674 and differs in 302 (`vshl` without `.sat` 102, with
+  20; `vshr` without 167, with 13), all of them in the forms above.
+- **Reproduce.** `scripts/probes/vshl.py`; its 41 cases of `BOUNDARY` are on each side of
+  each edge, with what the device gave.
+- **Core.** As for D39 (B): the forms decode, and where `Vshl.outsideOf` holds of the values
+  read (the device's result, `Vshl.deviceOf`, differs from the section's, `Vshl.valueOf`),
+  the program stops as `unsupported` (`Vshl.behaves_exec_outside`); elsewhere it gives the
+  section's result. The test is the one of `Vadd.outsideOf`, written beside it for the
+  shifts; `Vadd.lean` is unchanged. `Tests/Instructions/VshlVectors.lean` checks it on
+  every distinct case of the probe, the cases of `BOUNDARY` among them.
+
 ## 2. The assembler does not do what the spec says
 
 | | Spec | `ptxas` | Core | Reproduce |
@@ -2815,6 +2855,8 @@ reaches a device, so a decoder rejects them too:
   `vmax`, as destination or as source: "The source and destination operands are all 32-bit
   registers" (9.7.20.1), and `ptxas` says "Arguments mismatch for instruction 'mov'"
   (`instructions.sh`, `vadd-component-source` and the three after it);
+- the same for `vshl` and `vshr` (`instructions.sh`, `vshl-component-source` and the three
+  after it);
 - the comparisons `lo`, `ls`, `hi` and `hs` of `setp` with a signed, bit or floating-point
   type. The spec says they "may be used instead of" `lt`, `le`, `gt`, `ge` "for unsigned
   values" and does not exclude them elsewhere (`instructions.sh`, `setp-lo-s32` and the
