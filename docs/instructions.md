@@ -300,7 +300,7 @@ Not on the test device: `ptxas` of CUDA 13.2 does not know them.
 | 9.7.14.4 | `brx.idx` | | open | forms outside: `.uni` |
 | 9.7.14.5 | `call` | `Call.lean` | part | forms outside: `.uni` |
 | 9.7.14.6 | `ret` | `Ret.lean` | part | |
-| 9.7.14.7 | `exit` | `Trap.lean` | part | one file with `trap` |
+| 9.7.14.7 | `exit` | `Exit.lean` | done | The one form, plain and under a guard, is defined: the thread that executes it ends (`Control.exit`, `Thread.halt`), with all its frames, also in a called function; the others go on, what it stored stays, and the launch ends without a failure; under a guard that does not hold it does nothing. At the top of the kernel it does what `ret` does (`control_ret_top`). Nothing is refused. No feature rows (PTX 1.0, all targets). "Barriers exclusively waiting on arrivals from exited threads are always released" is the kernel's rule (`Step.participants`, `Step.barrierOpen`), with a model example on `barrier.sync`. Against the device (`sm_120`, `ptxas -O0` and `-O3`): `scripts/probes/exit.py`, nine kernels (one thread; one of 32 exits; all exit; a guard for some; for none; a store before and after; `exit` and `ret` in a called function; `barrier.sync`) with the same outcome in the model, every launch with `cuCtxSynchronize` returning success; a tenth kernel shows that on the device the threads left get past `bar.sync` after others exited, where the model of `bar` (`part`) has undefined behaviour, so it is no comparison; random programs with `exit` under a guard that does not hold, plain and negated |
 
 ### 9.7.15 Parallel synchronization and communication
 

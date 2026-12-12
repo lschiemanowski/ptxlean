@@ -229,7 +229,7 @@ inductive Form where
   | trap (f : Trap.Form)
   | nanosleep (f : Nanosleep.Form)
   | pmevent (f : Pmevent.Form)
-  /-- `exit` (9.7.14.7): moved out of `Trap.lean` by the unit of `trap`. -/
+  /-- `exit` (9.7.14.7). -/
   | exit (f : Exit.Form)
   /-- `trace.mark` (9.7.21.6). -/
   | traceMark (f : TraceMark.Form)
