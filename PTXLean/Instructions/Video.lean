@@ -230,6 +230,42 @@ def feature : Feature := ⟨"video.scalar"⟩
 
 end Video
 
+/-! ## The comparisons of `vset`, `vset2` and `vset4`
+
+Written with `vset` (9.7.20.1.4, `Instructions/Vset.lean`); `vset2` (9.7.20.2.2) and `vset4`
+(9.7.20.2.4) have the same list. `.cmp = { .eq, .ne, .lt, .le, .gt, .ge }`, and
+`tmp = compare( ta, tb, cmp ) ? 1 : 0` of the sources extended by their types: a comparison
+of the numbers, not of the bits. -/
+
+namespace Video
+
+/-- The comparisons, `.cmp = { .eq, .ne, .lt, .le, .gt, .ge }`. -/
+inductive Cmp where
+  | eq | ne | lt | le | gt | ge
+deriving DecidableEq, Repr
+
+/-- A comparison by its name; no other name (`.lo`, `.hs`, `.ltu` and the like are not in
+the list). -/
+def Cmp.ofName? : String → Option Cmp
+  | "eq" => some .eq
+  | "ne" => some .ne
+  | "lt" => some .lt
+  | "le" => some .le
+  | "gt" => some .gt
+  | "ge" => some .ge
+  | _    => none
+
+/-- `compare( ta, tb, cmp )` of two numbers. -/
+def Cmp.holds : Cmp → Int → Int → Bool
+  | .eq, a, b => decide (a = b)
+  | .ne, a, b => decide (a ≠ b)
+  | .lt, a, b => decide (a < b)
+  | .le, a, b => decide (a ≤ b)
+  | .gt, a, b => decide (a > b)
+  | .ge, a, b => decide (a ≥ b)
+
+end Video
+
 end Instructions
 
 end PTX

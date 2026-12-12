@@ -1,0 +1,28 @@
+# `vset` (9.7.20.1.4), a scalar video instruction after the first unit of the group
+# (9.7.20.1.1). It uses what that unit wrote for the group (PTXLean/Instructions/Video.lean)
+# and adds to its end, in a part of its own, the comparisons `vset2` and `vset4` share.
+definition = PTXLean/Instructions/Vset.lean
+tests      = Tests/Instructions/Vset.lean
+probes     = scripts/probes/vset.py
+# The instruction, and then each kind of form the header of Vset.lean says the random
+# programs have: each comparison, each `.atype`, each secondary operation, a guard,
+# registers of the signed and of the bit-size type, and `c` the destination.
+fuzz = ^\s*(@!?\S+ )?vset\.[us]32\.[us]32\.(eq|ne|lt|le|gt|ge)[ .]
+fuzz = ^\s*(@!?\S+ )?vset\.[us]32\.[us]32\.eq[ .]
+fuzz = ^\s*(@!?\S+ )?vset\.[us]32\.[us]32\.ne[ .]
+fuzz = ^\s*(@!?\S+ )?vset\.[us]32\.[us]32\.lt[ .]
+fuzz = ^\s*(@!?\S+ )?vset\.[us]32\.[us]32\.le[ .]
+fuzz = ^\s*(@!?\S+ )?vset\.[us]32\.[us]32\.gt[ .]
+fuzz = ^\s*(@!?\S+ )?vset\.[us]32\.[us]32\.ge[ .]
+fuzz = ^\s*(@!?\S+ )?vset\.u32\.[us]32\.
+fuzz = ^\s*(@!?\S+ )?vset\.s32\.[us]32\.
+fuzz = ^\s*(@!?\S+ )?vset\.[us]32\.[us]32\.[a-z]+\.add %
+fuzz = ^\s*(@!?\S+ )?vset\.[us]32\.[us]32\.[a-z]+\.min %
+fuzz = ^\s*(@!?\S+ )?vset\.[us]32\.[us]32\.[a-z]+\.max %
+fuzz = ^\s*(@!?\S+ )?vset\.s32\.[us]32\.[a-z]+\.(min|max) %
+fuzz = ^\s*@!?\S+ vset\.
+fuzz = ^\s*(@!?\S+ )?vset\.\S+ .*%s32
+fuzz = ^\s*(@!?\S+ )?vset\.\S+ .*%b32
+fuzz = ^\s*(@!?\S+ )?vset\.\S+ (%\S+), \S+, \S+, \2;
+focus      = vset
+device     = yes
