@@ -1,0 +1,8 @@
+# Marks for the sweep of 9.7.20.1.3, vmad (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+STRICTER	^vmad\.(\S+\.)?(po|sat|shr7|shr15)\.(\S+\.)?[us]32[. ]	ptxas takes .po, .sat or .shr7 and .shr15 before or between the types; the syntax of 9.7.20.1.3 is vmad.dtype.atype.btype{.sat}{.scale} and vmad.dtype.atype.btype.po{.sat}{.scale} (probes vmad-po-before-types, vmad-sat-before-types, vmad-shr7-between-types)
+STRICTER	^vmad\.[us]32\.[us]32\.[us]32\.(\S+\.)?(sat|shr7|shr15)\.(\S+\.)?po[. ]	ptxas takes .po after .sat or after .shr7 and .shr15; the syntax of 9.7.20.1.3 writes vmad.dtype.atype.btype.po{.sat}{.scale} (probes vmad-sat-before-po, vmad-shr15-before-po)
+STRICTER	^vmad\.[us]32\.[us]32\.[us]32\.(\S+\.)?(shr7|shr15)\.(\S+\.)?sat[. ]	ptxas takes .sat after .shr7 and .shr15; the syntax of 9.7.20.1.3 writes {.sat}{.scale} (probe vmad-shr7-before-sat)
+STRICTER	^vmad\.(\S+\.)?sat\.(\S+\.)?sat[. ]	ptxas takes .sat twice; the syntax of 9.7.20.1.3 has it once (probe vmad-sat-twice)
+STRICTER	^vmad\.\S+ \S+, (\S+, )*1[,;]	ptxas takes a constant as a source; "The source and destination operands are all 32-bit registers" (9.7.20.1) (probes vmad-constant-a, vmad-constant-b, vmad-constant-c)
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as a source; the spec has a function name in call and in mov only (6.4.4), and these sources are 32-bit registers (9.7.20.1) (probes vmad-function, vmad-kernel)
+STRICTER	[ ,]g\+4[,;]	ptxas accepts a variable with an offset as c; "The source and destination operands are all 32-bit registers" (9.7.20.1), and the spec has an address as an operand of the memory instructions and of mov (6.4.1) (probe vmad-variable-offset-c)

@@ -1,0 +1,27 @@
+# `vmad` (9.7.20.1.3), a scalar video instruction after the first unit of the group
+# (9.7.20.1.1, which wrote PTXLean/Instructions/Video.lean; this unit uses it and changes
+# nothing in it). The negated operands and the operand selectors cannot be written in the
+# model's syntax; the device sign-extends every source (docs/deviations.md).
+definition = PTXLean/Instructions/Vmad.lean
+tests      = Tests/Instructions/Vmad.lean Tests/Instructions/VmadVectors.lean
+probes     = scripts/probes/vmad.py
+vectors    = scripts/probes/vmad-vectors.py
+# The instruction, and then each kind of form the header of Vmad.lean says the random
+# programs have: each `.dtype`, a `.s32` source, `.po`, `.sat`, each `.scale`, neither
+# `.sat` nor `.scale`, a guard, registers of the signed and of the bit-size type, and `c`
+# the destination.
+fuzz = ^\s*(@!?\S+ )?vmad\.[us]32\.[us]32\.[us]32[ .]
+fuzz = ^\s*(@!?\S+ )?vmad\.u32\.
+fuzz = ^\s*(@!?\S+ )?vmad\.s32\.
+fuzz = ^\s*(@!?\S+ )?vmad\.[us]32\.(s32\.[us]32|u32\.s32)[ .]
+fuzz = ^\s*(@!?\S+ )?vmad\.[us]32\.[us]32\.[us]32\.po[ .]
+fuzz = ^\s*(@!?\S+ )?vmad\.\S*\.sat[ .]
+fuzz = ^\s*(@!?\S+ )?vmad\.\S*\.shr7 %
+fuzz = ^\s*(@!?\S+ )?vmad\.\S*\.shr15 %
+fuzz = ^\s*(@!?\S+ )?vmad\.[us]32\.[us]32\.[us]32(\.po)? %
+fuzz = ^\s*@!?\S+ vmad\.
+fuzz = ^\s*(@!?\S+ )?vmad\.\S+ .*%s32
+fuzz = ^\s*(@!?\S+ )?vmad\.\S+ .*%b32
+fuzz = ^\s*(@!?\S+ )?vmad\.\S+ (%\S+), \S+, \S+, \2;
+focus      = vmad
+device     = yes
