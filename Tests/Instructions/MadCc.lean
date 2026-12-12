@@ -221,9 +221,9 @@ open PTX.Instructions in
 example : (Madc.claims { opcode := "madc", mods := ["lo", "cc", "u32"] },
     Madc.claims { opcode := "mad24", mods := ["lo", "cc", "u32"] }) = (false, false) := by
   decide +kernel
--- `madc` (9.7.2.6) is not defined yet.
+-- `madc` (9.7.2.6) is decided by its own decoder (`Madc.decodeMadc`).
 example : verdict (ins "madc" ["lo", "cc", "u32"] [r "%r", r "%r", r "%r2", r "%r"])
-    = .undefined := by decide +kernel
+    = .accepted := by decide +kernel
 
 /-! ### The instruction is a feature
 

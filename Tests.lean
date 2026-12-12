@@ -27,6 +27,8 @@ import Tests.Instructions.AddcForms
 import Tests.Instructions.AddcVectors
 import Tests.Instructions.MadCc
 import Tests.Instructions.MadCcVectors
+import Tests.Instructions.MadcForms
+import Tests.Instructions.MadcVectors
 import Tests.Instructions.Subc
 import Tests.Instructions.SubCcVectors
 import Tests.Instructions.Sub

@@ -8,7 +8,7 @@ public import Harness.Print
 # `lake exe instrfuzz`: the instructions against a GPU
 
 Generates random programs of `mov` (also of the address of a variable), integer, floating-point, half-precision and
-mixed-precision `add`, `add.cc` and `mad.cc` (each with `addc`, which reads its carry), `addc` (with `add.cc`, which sets the carry it reads), `sub.cc` (with `subc`, which reads its borrow), integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `prmt`, `ld`, `st`, `cvta`, `isspacep`, `setp` (also half-precision), `selp`, `slct`, `nanosleep`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
+mixed-precision `add`, `add.cc` and `mad.cc` (each with `addc`, which reads its carry), `addc` (with `add.cc`, which sets the carry it reads), `madc` (with `add.cc` or `mad.cc`, which set the carry it reads, and `addc`, which reads the carry after it), `sub.cc` (with `subc`, which reads its borrow), integer `sub`, `mul`, `div`, `rem`, `min` and `max`, `clz`, `bfind`, `brev`, `and`, `or`, `xor`, `not`, `cnot`, `lop3`, `shf`, `shl`, `shr`, `prmt`, `ld`, `st`, `cvta`, `isspacep`, `setp` (also half-precision), `selp`, `slct`, `nanosleep`, `bra`, `call`, `fma`, `rcp`, `sqrt`, `rsqrt`, floating-point `div`, floating-point
 `abs`, floating-point `neg`, floating-point `min` and `max`,
 and floating-point and half-precision `mul` (with guards,
 special registers, components of a vector register, constants at the edges of the types,
@@ -726,6 +726,58 @@ def genMadCc (pool : Pool) : Gen (List Stmt) := do
     else pure []
   return [ins "mad" [mode, "cc", typeName t] [dst.atom, a, b, c] guard] ++ between ++
     [ins "addc" ["u32"] [cy.atom, .imm (.int 0), .imm (.int 0)] guard]
+
+/-- `madc` (9.7.2.6): `.hi` and `.lo`, with `.cc` and without, with the four types. The flag
+`madc` reads is set just before it into the register `cy`, by an `add.cc.u32` (9.7.2.1) of
+two 32-bit sources, one time in three all ones and a source, which carries unless the source
+is 0, or one time in three by a `mad.lo.cc.u32` (9.7.2.5) of three such sources, one time in
+three all ones for each, whose low half 1 and `c` then carry. One time in three an integer
+`add`, `sub`, `mul` or `mad` comes between the two: "No other instructions access the
+condition code". The destination and the sources of `madc` are those of `mad.cc`
+(`genMadCc`): registers of any integer or bit-size type of the width of the type,
+components of the vector register among them (with the 32-bit types), one time in three a
+constant, one time in six `b` is `a`, and one time in six `c` is the destination, as in the
+example of the section (`madc.hi.cc.u32 r2,r4,r7,r2;`). The flag after it, which
+`madc.cc` writes and `madc` keeps, is not compared at the end, so it is put into `cy` at
+once by `addc.u32 cy, 0, 0`. All are under the same guard; nothing else comes between, no
+label and no branch, and the instruction between writes no predicate: the `madc` reads the
+flag set before it, and the last `addc` the flag of the instructions before it, or none is
+executed. -/
+def genMadc (pool : Pool) : Gen (List Stmt) := do
+  let t ← pick Instructions.Madc.types
+  let mode ← pick ["hi", "lo"]
+  let cc ← chance 1 2
+  let fits := pool.places.filter fun p => t.accepts p.type
+  let operand : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick fits else .imm <$> genInt
+  let dst ← pick fits
+  let a ← operand
+  let b ← if ← chance 1 6 then pure a else operand
+  let c ← if ← chance 1 6 then pure dst.atom else operand
+  let guard ← genGuard pool dst
+  let holders := pool.places.filter fun p => u32.accepts p.type && !isComponent p
+  let cy ← pick holders
+  let fits32 := pool.places.filter fun p => u32.accepts p.type
+  let operand32 : Gen Atom := do
+    if ← chance 2 3 then (·.atom) <$> pick fits32 else .imm <$> genInt
+  let ones : Atom := .imm (.int 0xffffffff)
+  let set : Stmt ← if ← chance 1 3 then do
+      if ← chance 1 3 then pure (ins "mad" ["lo", "cc", "u32"] [cy.atom, ones, ones, ones] guard)
+      else pure (ins "mad" ["lo", "cc", "u32"] [cy.atom, ← operand32, ← operand32, ← operand32] guard)
+    else do
+      let x ← if ← chance 1 3 then pure ones else operand32
+      let y ← operand32
+      pure (ins "add" ["cc", "u32"] [cy.atom, x, y] guard)
+  let between : List Stmt ← if ← chance 1 3 then
+      (match ← rand 4 with
+       | 0 => do return [← genAdd pool]
+       | 1 => do return [← genSub pool]
+       | 2 => do return [← genMulInt pool]
+       | _ => do return [← genMadInt pool])
+    else pure []
+  return [set] ++ between ++
+    [ins "madc" ([mode] ++ (if cc then ["cc"] else []) ++ [typeName t]) [dst.atom, a, b, c] guard,
+     ins "addc" ["u32"] [cy.atom, .imm (.int 0), .imm (.int 0)] guard]
 
 /-- The low bits of a constant an instruction of type `t` reads, as the core reads it. -/
 def constBits (t : DataType) (e : ConstExpr) : Option Nat :=
@@ -3489,6 +3541,7 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("addc", 2, genAddc),
     ("subCc", 2, genSubCc),
     ("madCc", 2, genMadCc),
+    ("madc", 2, genMadc),
     ("setpHalf", 2, one genSetpHalf),
     ("subMixed", 1, genSubMixed),
     ("setHalf", 2, one genSetHalf),

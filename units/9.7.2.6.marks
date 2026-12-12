@@ -1,0 +1,7 @@
+# Marks for the sweep of 9.7.2.6, madc (scripts/sweep.py). Each is also a probe of scripts/probes/instructions.sh.
+SPEC	^madc\.(cc\.)?[us](32|64)$	the syntax block writes the mode in braces, madc{.hi,.lo}{.cc}.type, which the expansion reads as optional; the semantics gives a result only "for .hi variant" and "for .lo variant", and ptxas rejects madc without a mode ("Not a name of any known instruction: 'madc'"), so these eight forms are not PTX (madc-no-mode, madc-cc-no-mode, madc-no-mode-s64, madc-cc-no-mode-u64)
+STRICTER	^madc\.(hi|lo)\.(\S*\.)?[us](32|64)\.(\S*\.)?cc[. ]	ptxas takes .cc after the type; the syntax of 9.7.2.6 is madc{.hi,.lo}{.cc}.type (madc-after-type, madc-after-type-hi-s64)
+STRICTER	^madc\.(\S*\.)?cc\.(\S*\.)?cc[. ]	ptxas takes .cc twice; the syntax of 9.7.2.6 has it once (madc-twice, madc-twice-hi-u64)
+STRICTER	^madc\.(\S*\.)?sat[. ]	ptxas takes .sat with madc.hi.s32 without .cc, before and after the type and twice; the syntax of 9.7.2.6 has no .sat (madc-sat, madc-sat-after-type, madc-sat-twice)
+STRICTER	[ ,](fn|k)[,;]	ptxas accepts the name of a device function or of the kernel as a source of madc; the spec has a function name in call and in mov only (6.4.4) (madc-function, madc-kernel)
+STRICTER	[ ,]g\+4[,;]	ptxas accepts a variable with an offset as a source of madc; the spec has an address as an operand of the memory instructions and of mov (6.4.1) (madc-variable-offset)
