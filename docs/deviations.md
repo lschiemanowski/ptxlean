@@ -250,6 +250,16 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     true the sum is written to the component and the other components keep their values. A
     scalar destination keeps its value where the guard is false, also where it is `a` or
     `b`.
+  - `subc` (2026-12-12, with `ptxas -O0` and with the optimizer on): `@q subc.t v.y, a, b`
+    with `q` false leaves the value of `v.x` in `v.y`, for each of the four types (`.u32`,
+    `.s32`, `.u64`, `.s64`), with a borrow and none before, with `v.y` each of `.y` of a
+    `.v2 .s32` register and `.y`, `.z`, `.w` of a `.v4 .u32` register (32 bits), and `.y`
+    of a `.v2 .u64` and of a `.v2 .s64` register (64 bits); the flag and the other
+    components keep their values, `v.x` among them. `subc.cc` and `sub.cc` (9.7.2.3) do
+    what the spec says in the same cases: the component keeps its value. With the guard
+    true the difference is written to the component and the other components keep their
+    values. A scalar destination keeps its value where the guard is false, also where it is
+    `a` or `b`.
   - floating-point `add` (2026-12-08, with `ptxas -O0` and with the optimizer on):
     `@q add.t v.y, a, b` with `q` false leaves the value of `v.x` in `v.y`, for `add.rn.f32`,
     `add.rz.ftz.f32`, `add.sat.f32` and `add.rp.ftz.sat.f32` with a `.v2 .f32` register, and
@@ -631,7 +641,7 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
     registers of the type of the destination (`.v2` only for 64 bits). Each component starts
     with a value of its own. With the guard true the result is written, with the others
     kept, and with the guard false `v.x` keeps its value.
-- **Not checked.** Other instructions than `mov`, `add` (integer and floating point), `fma`, `sub`, `mul` (integer and floating point), `mad` (integer and floating point), `div` (integer and floating point), `rem`, `abs`, `neg`, `min` and `max` (integer and floating point), half-precision `min` and `max`, `copysign`, `addc`, `popc`, `clz`, `bfind`, `brev`, `fns`, `bfe`, `bfi`, `szext`, `bmsk`, `selp`, `slct`, `and`, `or`, `xor`, `not`, `cnot`,
+- **Not checked.** Other instructions than `mov`, `add` (integer and floating point), `fma`, `sub`, `mul` (integer and floating point), `mad` (integer and floating point), `div` (integer and floating point), `rem`, `abs`, `neg`, `min` and `max` (integer and floating point), half-precision `min` and `max`, `copysign`, `addc`, `subc`, `popc`, `clz`, `bfind`, `brev`, `fns`, `bfe`, `bfi`, `szext`, `bmsk`, `selp`, `slct`, `and`, `or`, `xor`, `not`, `cnot`,
   `lop3`, `shf`, `shl`, `shr`, `cvta` and `cvt`;
   whether the assembler or the driver's compiler is responsible.
 - **Reproduce.** `scripts/probes/component-writes.ptx` (in `scripts/probes/run.sh`),
@@ -662,7 +672,10 @@ optimizer, except the four of D9 to D13 and the NaN of an `fma` the assembler ev
   `DEVIATES` (the same four, for each of the eight forms) and the cases `to .x of ... under a
   false guard`. For `addc`: `scripts/probes/addc.py`, the 24 cases of `DEVIATES` (`addc`
   without `.cc`, the components after the first, each `under a false guard`, with the flag
-  0 and 1 before) and the cases `to .x of ... under a false guard`. For `selp`:
+  0 and 1 before) and the cases `to .x of ... under a false guard`. For `subc`:
+  `scripts/probes/subc.py`, the 24 cases of `DEVIATES` (`subc` without `.cc`, the
+  components after the first, each `under a false guard`, with a borrow and none before)
+  and the cases `to .x of ... under a false guard`. For `selp`:
   `scripts/probes/selp.py`, the cases of the same
   two names. For `slct`: `scripts/probes/slct.py`, the cases `to a component under @q` and
   `to the first component under @q`. For `and`: `scripts/probes/and.py`, the
@@ -1390,8 +1403,18 @@ with the device before the form is defined.
   instructions agree with the formulas, in the cases tried; mixed, they do not.
   - A flag that no instruction has written reads as no carry for `addc` and as a borrow
     for `subc` (2026-12-02): one bit, 0, read the two ways.
-- **Not checked.** More values of the mixed forms; `mad.cc` and `madc`.
-- **Reproduce.** `scripts/probes/carry.py`: `sub.cc then addc`, `add.cc then subc`,
+  - `subc` after each writer (2026-12-12, `ptxas -O0` and `-O3`): after `add.cc.u32`,
+    `add.cc.u64`, `addc.cc.u32`, `mad.lo.cc.u32` and `mad.hi.cc.u64`, each leaving the
+    flag 1 and 0, `subc.u32`, `subc.cc.u32`, `subc.s64` and `subc.cc.u64` of 0 and 0, 7 and
+    5, 5 and 7 take away `1 - carry`, and the flag after (read by `subc` and by `addc`) is
+    that of a subtraction for `subc.cc` and the carry of the addition, kept, for `subc`: 120
+    runs, each as this reading says. After `sub.cc.u32`, `sub.cc.u64` and `subc.cc.u32` the
+    72 runs of the same readers give what the formulas give. And over the grid of `scripts/probes/subc.py`
+    (3,984 runs), `addc` after `subc` and after `subc.cc` adds 1 where the flag is no borrow
+    and 0 where it is one.
+- **Not checked.** More values of the mixed forms; `madc`, which is not in the set yet.
+- **Reproduce.** `scripts/probes/subc.py` (`WRITERS`, and the read by `addc` in every case
+  of the grid); `scripts/probes/carry.py`: `sub.cc then addc`, `add.cc then subc`,
   `sub.cc then subc`, `subc.cc chain`.
 - **Core** (2026-12-02). The carry flag of a thread has the kind of instruction that wrote
   it (`FlagKind`, `Thread.carry`). A `subc` that reads a flag an addition wrote, and an
