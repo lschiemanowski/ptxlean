@@ -2442,65 +2442,45 @@ sign extension changes nothing in the low 32 bits. `scripts/probes/vadd.py` comp
   D40 (`SetHalf.constantsAgree`). It is a condition on the form. The random programs give
   that form no such constant.
 
-### D41. `vshl`, `vshr`: `.min` and `.max` as the secondary operation with `.dtype = .u32`
+### D43. `vshl`, `vshr`: `.min` and `.max` as the secondary operation with `.dtype = .u32`
 
-The mechanism of D39 (B), on the shifts of 9.7.20.1.2; D39 (A) does not occur there.
-Refused at run time for exactly the values for which the section gives a value and the
-device another (`Vshl.outsideOf`: what the device computes, `Vshl.deviceOf`, differs from
-the section's result, `Vshl.valueOf`). Not part of this entry: where the section gives no
-value (`Vshl.openOf`: `.min` or `.max` without `.sat` and `tmp` outside 33 bits, `.sat` and
-`tmp` outside 34 bits; the program stops there too, with a reason of its own, and the probe
-does not compare the device with a value of the section). Seen 2026-12-12 on the RTX 5090
-with CUDA 13.2, the module assembled by `ptxas -O0` and again by `ptxas -O3`, with the same
-results; registers loaded from memory, so that the assembler does not know their values.
+`vshl` and `vshr` (9.7.20.1.2) show the behaviour of D39 (B), and not that of D39 (A); the
+rule is described there. What is this entry's own:
 
-- **Spec.** `optSecOp`: `MIN(tmp, c)`, `MAX(tmp, c)` of `tmp` and `c`, "The sign of the third
-  operand is based on dtype" (9.7.20.1); `tmp` is `ta << tb` or `ta >> tb` with `ta` extended
-  by `.atype`, clamped with `.sat` to the range of `.dtype` (9.7.20.1.2).
-- **Observed.** With `.dtype = .u32` the device compares something else than `tmp` and `c`:
+- **Forms.** `vshl` and `vshr` with `.dtype = .u32` and `.min` or `.max`, either `.atype`,
+  either mode, with and without `.sat` (32 of the 128 forms).
+- **Seen** 2026-12-12 on the RTX 5090 with CUDA 13.2, the module assembled by `ptxas -O0` and
+  again by `ptxas -O3`, with the same results; registers loaded from memory.
+- **Observed**, one case for each of the two paths:
 
   | Instruction | `a` | `b` | `c` | exact `tmp` | device | section |
   |---|---|---|---|---|---|---|
-  | `vshr.u32.s32.u32.clamp.min` | 0 | 0 | 5 | 0 | 0 | 0 |
   | `vshr.u32.s32.u32.clamp.min` | -1 | 0 | 5 | -1 | 5 | `0xffffffff` |
-  | `vshr.u32.s32.u32.clamp.min` | -1 | 0 | `0xffffffff` | -1 | `0xffffffff` | `0xffffffff` |
-  | `vshl.u32.s32.u32.wrap.max` | -1 | 1 | 5 | -2 | `0xfffffffe` | 5 |
-  | `vshl.u32.u32.u32.sat.clamp.min` | `0x7fffffff` | 0 | `0xc0000000` | `0x7fffffff` | `0x7fffffff` | `0x7fffffff` |
   | `vshl.u32.u32.u32.sat.clamp.min` | `0x80000000` | 0 | `0xc0000000` | `0x80000000` | `0xc0000000` | `0x80000000` |
-  | `vshl.u32.u32.u32.sat.wrap.max` | `0x80000001` | 0 | `0x80000005` | `0x80000001` | `0x80000001` | `0x80000005` |
-  | `vshr.u32.u32.u32.sat.wrap.max` | `0x80000000` | 32 | `0xfffffff0` | `0x80000000` | `0x80000000` | `0xfffffff0` |
-  | `vshl.u32.u32.u32.sat.clamp.max` | 1 | 32 | 5 | `0x100000000` | `0xffffffff` | `0xffffffff` |
 
-- **Refused** where the section gives a value and the result differs from it, which is,
-  with `.dtype = .u32` and `.min` or `.max`: without `.sat`, a negative `tmp` (`.atype =
-  .s32`) where `c` is not its low 32 bits, which the device compares above every `c`; with
-  `.sat`, a clamped `tmp` from `2^31` to `U32_MAX - 1` where `c` is not it, which the device
-  compares, sign-extended from 32 bits, above every `c` (at `U32_MAX` the two agree: `MIN`
-  is `c` and `MAX` is `tmp` either way). With `.dtype = .s32`, and with no secondary operation
-  or `.add`, the device gives the section's result wherever the section gives one; and
-  `.sat` with `.u32` clamps a `tmp` above `U32_MAX` (within 34 bits) as the section says,
-  unlike D39 (A). In the probe: 302 cases differ (`vshl` without `.sat` 102, with 20; `vshr`
-  without 167, with 13), and the other 4,261 cases with `.min` or `.max` where the section
-  gives a value give the section's result.
-- **One cause?** The rule is inferred from the values the device gives, not read from code:
-  `tmp` the shift in 64 bits; with `.sat` its low 34 bits, signed, clamped, and the low 32
-  bits of that sign-extended; the comparison of 64 bits, unsigned with `.u32` and signed with
-  `.s32`. `scripts/probes/vshl.py` computes this (`device`) for every case and finds the
-  device giving it in all 11,989, at `-O0` and `-O3`. It is the comparison of D39 (B): with
-  `.u32` a negative value (`tmp` without `.sat`, the sign-extended clamped `tmp` with it) is
-  above every `c`.
-- **Not checked.** Values other than those of the grid, its random cases and `BOUNDARY`: the
-  conditions above are sampled by them, not covered; the forms with a selector, which are
-  outside the model; the code `ptxas` makes.
-- **Reproduce.** `scripts/probes/vshl.py`: every case against `device` and against the
-  section, and the 41 cases of `BOUNDARY`, on each side of each edge and of the bounds of 33
-  and 34 bits, with what the device gave.
-- **Core.** The forms decode, and the check is at run time, as for D39: where
-  `Vshl.outsideOf` holds of the values read, the program stops as `unsupported`
-  (`Vshl.behaves_exec_outside`), and otherwise it gives the section's result
-  (`Vshl.behaves_exec`). `Tests/Instructions/Vshl.lean` checks `openOf` and `outsideOf` on
-  the cases of `BOUNDARY`. The random programs mask `a` (and for `vshl` `b`) just before a
-  form where the model can stop, so that `tmp` is from 0 to `2^30 - 1`.
+  Without `.sat` a negative `tmp`, and with `.sat` a clamped `tmp` from `2^31` to
+  `U32_MAX - 1`, come out as if compared above every `c`. The rule that fits all the cases
+  of the probe is that of D39 (B): a comparison of 64 bits, unsigned with `.u32`, of `tmp`
+  without `.sat` and of the clamped `tmp` sign-extended from 32 bits with it
+  (`Vshl.deviceOf`). It is inferred from the values the device gives, not read from code.
+- **Not (A).** `.sat` with `.dtype = .u32` clamps as the section says: of the cases of the
+  probe with `.sat`, `.u32` and an exact `tmp` above `U32_MAX` within 34 bits (111; 55 of
+  them with no secondary operation or `.add`) and with a negative `tmp` (588), the device
+  gives the section's result in every one. `vshl.u32.u32.u32.sat.clamp` of 1 by 32 (`tmp`
+  `0x100000000`) gives `0xffffffff`, and of 3 by 31 (`tmp` `0x180000000`) `0xffffffff`.
+- **Counts** (`scripts/probes/vshl.py`, as it prints them): 11,989 cases; the device gives
+  the rule's result in each, at `-O0` and `-O3`. In 2,013 the section gives no value
+  (`Vshl.openOf`), and the device is not compared with one. Of the other 9,976, the device
+  gives the section's result in 9,674 and differs in 302 (`vshl` without `.sat` 102, with
+  20; `vshr` without 167, with 13), all of them in the forms above.
+- **Reproduce.** `scripts/probes/vshl.py`; its 41 cases of `BOUNDARY` are on each side of
+  each edge, with what the device gave.
+- **Core.** As for D39 (B): the forms decode, and where `Vshl.outsideOf` holds of the values
+  read (the device's result, `Vshl.deviceOf`, differs from the section's, `Vshl.valueOf`),
+  the program stops as `unsupported` (`Vshl.behaves_exec_outside`); elsewhere it gives the
+  section's result. The test is the one of `Vadd.outsideOf`, written beside it for the
+  shifts; `Vadd.lean` is unchanged. `Tests/Instructions/VshlVectors.lean` checks it on
+  every distinct case of the probe, the cases of `BOUNDARY` among them.
 
 ## 2. The assembler does not do what the spec says
 

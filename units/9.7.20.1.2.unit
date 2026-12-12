@@ -4,8 +4,9 @@
 # the bound of 33 bits, the operands, the refusal of the data merge, and the feature. The
 # modifiers with the mode, the shift amount and the bound of 34 bits are in its own file.
 definition = PTXLean/Instructions/Vshl.lean
-tests      = Tests/Instructions/Vshl.lean
+tests      = Tests/Instructions/Vshl.lean Tests/Instructions/VshlVectors.lean
 probes     = scripts/probes/vshl.py
+vectors    = scripts/probes/vshl-vectors.py
 # The instructions, and then each kind of form the header of Vshl.lean says the random
 # programs have: each of the two, each `.dtype`, each mode, `.sat`, each secondary
 # operation, `.sat` with one, a guard, registers of the signed and of the bit-size type,

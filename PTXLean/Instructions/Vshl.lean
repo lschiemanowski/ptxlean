@@ -43,7 +43,7 @@ value because of the width of `tmp` (`wide`).
 | `vop.dtype.atype.u32{.sat}.mode d, a, b`, each `vop`, each pair of `.dtype` and `.atype`, `.clamp` and `.wrap`, with and without `.sat` | defined: `a` extended by `.atype`, `b` zero-extended, the shift amount by the mode, the shift on the number, with `.sat` the clamp to the range of `.dtype`, the low 32 bits (`valueOf`) | the device: the probe for each of the 32 forms; random programs (the counts of the gate show each instruction, each `.dtype`, each mode, `.sat`) |
 | the same with `.add`, `.min` or `.max` and `c` | defined: then the secondary operation with `c` extended by `.dtype` | the device: the probe for each of the 96 forms; random programs (the counts of the gate show each secondary operation) |
 | `.min` or `.max` without `.sat` where `tmp` is outside 33 bits; `.sat` where `tmp` is outside the 34 bits of `.s34` (only `vshl` reaches either) | **no meaning in the model**, because the section gives no value (below): the program stops as `unsupported` at run time (`opens`, `behaves_exec_open`, `openReason`) | the probe: those of its cases are not compared with a value of the section; each side of the bounds is a case of `BOUNDARY` |
-| `.min` or `.max` with `.dtype = .u32`, where the section gives a value and the device another | **no meaning in the model**: the program stops as `unsupported` at run time (`outsideOf`, `behaves_exec_outside`; `docs/deviations.md`, D41) | the probe: in each of its cases the device gives what `deviceOf` says, so the model stops in those of its cases where the device differs, and in no other; the conditions are sampled by the grid and `BOUNDARY`, not covered |
+| `.min` or `.max` with `.dtype = .u32`, where the section gives a value and the device another | **no meaning in the model**: the program stops as `unsupported` at run time (`outsideOf`, `behaves_exec_outside`; `docs/deviations.md`, D43) | the probe: in each of its cases the device gives what `deviceOf` says, so the model stops in those of its cases where the device differs, and in no other; the conditions are sampled by the grid and `BOUNDARY`, not covered |
 | an operand with a selector, `a.asel`, `b.bsel`, `d.dsel` (the data merge) | **outside this version**: cannot be written in the model's syntax, which has no place for a selector on an operand (`docs/coverage.md`, 5a), so no such instruction reaches the decoder | `ptxas`: the probe asks it for the selector of the section's example and three more (taken), `.dsel` with a secondary operation and without `c`, and `.b4` (refused) |
 | four operands without a secondary operation and without a selector on `d` | invalid, where `ptxas` takes it: the section has four operands without `.op2` only as `d.dsel, a, b, c` (`Video.mergeInvalid`; `STRICTER`) | `ptxas` |
 | `.btype` other than `.u32`; no mode, two modes, the mode before `.sat` or the types; `.sat` twice; the secondary operation before the mode; a constant as a source; a register of `.f16x2`; the name of a device function or of the kernel; `g+4` as `c` | invalid; where `ptxas` takes one, it is marked `STRICTER` with the sentence of the section (`units/9.7.20.1.2.marks`) | `ptxas` (`scripts/probes/instructions.sh`) |
@@ -89,27 +89,29 @@ calls the amount "unsigned", and the pseudocode extends `b` as `.u32`: they agre
 syntax writes `.sat` before `.mode`, and the text no other order: the decoder takes that
 order only.
 
-**Where the device differs** (`docs/deviations.md`, D41; the same mechanism as D39 (B), on
-these instructions). The rule below (`deviceOf`) is inferred from the values the device gave
-in the probe, not read from code, and the probe finds the device giving it in every one of
-its cases, at `-O0` and `-O3`: `tmp` the shift in 64 bits (the low 64 bits of the number,
-signed); with `.sat`, the low 34 bits of it, signed, clamped to the range of `.dtype` (so
-that with `.u32` a `tmp` above `U32_MAX` is clamped, unlike D39 (A)), and then the low 32
-bits of that sign-extended; `c` extended by `.dtype`; `.add` the sum, `.min` and `.max` a
-comparison of 64 bits, unsigned with `.u32` and signed with `.s32`; the low 32 bits. Where
-the section gives a value and `deviceOf` another, the model has no meaning, and only there
-(`outsideOf`): with `.dtype = .u32` and `.min` or `.max`,
+**Where the device differs** (`docs/deviations.md`, D43: the behaviour of D39 (B), on these
+instructions, and not that of D39 (A)). `deviceOf` is a rule that fits every case of the
+probe, at `-O0` and `-O3`; it is inferred from the values the device gave, not read from
+code, and says nothing of how the device computes: `tmp` the shift in 64 bits (the low 64
+bits of the number, signed); with `.sat`, the low 34 bits of it, signed, clamped to the
+range of `.dtype`, and then the low 32 bits of that sign-extended; `c` extended by `.dtype`;
+`.add` the sum, `.min` and `.max` a comparison of 64 bits, unsigned with `.u32` and signed
+with `.s32`; the low 32 bits. Where the section gives a value and `deviceOf` another, the
+model has no meaning, and only there (`outsideOf`): with `.dtype = .u32` and `.min` or
+`.max`, the results are as if
 
-* without `.sat`, where `tmp` is negative (`.atype = .s32`) and `c` is not its low 32 bits:
-  the device compares the negative value above every `c` (`vshr.u32.s32.u32.clamp.min` of
-  -1, 0 and 5 gives 5, the section `0xffffffff`);
-* with `.sat`, where the clamped `tmp` is from `2^31` to `U32_MAX` and `c` is not it: the
-  device compares it, sign-extended from 32 bits, above every `c`
-  (`vshl.u32.u32.u32.sat.clamp.min` of `0x80000000`, 0 and `0xc0000000` gives `0xc0000000`,
-  the section `0x80000000`).
+* without `.sat`, a negative `tmp` (`.atype = .s32`) were above every `c`, where `c` is not
+  its low 32 bits (`vshr.u32.s32.u32.clamp.min` of -1, 0 and 5 gives 5, the section
+  `0xffffffff`);
+* with `.sat`, a clamped `tmp` from `2^31` to `U32_MAX - 1` were above every `c`, where `c`
+  is above it (`vshl.u32.u32.u32.sat.clamp.min` of `0x80000000`, 0 and `0xc0000000` gives
+  `0xc0000000`, the section `0x80000000`); at `U32_MAX` the two agree.
 
-With `.dtype = .s32`, with no secondary operation and with `.add`, the device gives the
-section's result wherever the section gives one.
+`.sat` with `.dtype = .u32` clamps as the section says, unlike D39 (A): in the probe, every
+case with an exact `tmp` above `U32_MAX` within 34 bits (111) and with a negative one (588)
+gives the section's result (`vshl.u32.u32.u32.sat.clamp` of 1 by 32 and of 3 by 31 give
+`0xffffffff`). With `.dtype = .s32`, with no secondary operation and with `.add`, the device
+gives the section's result wherever the section gives one.
 
 **What the probe ran.** `scripts/probes/vshl.py`, on an RTX 5090 with the module assembled by
 `ptxas -O0`, checks the device against the section as read in Python, not against the model:
@@ -122,7 +124,13 @@ of the section, the second without its selector; and the cases of `BOUNDARY`, on
 of each edge (41). 11,989 cases. The device gives what `deviceOf` says in each. In 2,013 the
 section gives no value, and the device is not compared with one. Of the other 9,976 the
 device gives the section's result in the 9,674 the model defines, and differs in the 302
-where the model stops (D41). With the optimizer on (`-O3`) the same.
+where the model stops (D43). With the optimizer on (`-O3`) the same.
+`scripts/probes/vshl-vectors.py` runs the cases at `-O0` and writes
+`Tests/Instructions/VshlVectors.lean`: for each distinct case in which the instruction is
+executed (the cases of `BOUNDARY` among them), the sources and the device's result where the
+model defines it (9,210 rows, checked against `valueOf`, `openOf` and `outsideOf`), the
+sources where the section gives no value (1,909 rows, checked against `openOf`), and those
+where the device differs (302 rows, checked against `outsideOf`).
 `Tests/Instructions/Vshl.lean` has examples chosen by hand, and checks `openOf` and
 `outsideOf` on the cases of `BOUNDARY`. Random programs are those of `lake exe instrfuzz`
 (`Harness/InstrFuzz.lean`, `genVshl`); where the model can stop, `a` and `b` are masked just
@@ -310,9 +318,9 @@ def valueOf (op : Op) (dt ta : DataType) (sat : Bool) (mode : Mode) (sec : Optio
     BitVec dt.width :=
   result dt (secondary sec (saturate sat dt (raw op ta mode x y)) (ext dt z))
 
-/-- **What the device computes** (`docs/deviations.md`, D41), as `scripts/probes/vshl.py`
-finds the device giving it on every one of its cases (inferred from the values, not read
-from code): `tmp` the shift in 64 bits, signed; with `.sat` its low 34 bits, signed,
+/-- **A rule for what the device gives** (`docs/deviations.md`, D43): it fits every case of
+`scripts/probes/vshl.py`, is inferred from the values, not read from code, and says nothing
+of how the device computes: `tmp` the shift in 64 bits, signed; with `.sat` its low 34 bits, signed,
 clamped to the range of `.dtype`, and the low 32 bits of that sign-extended; `c` extended by
 `.dtype`; `.add` the sum, and `.min` and `.max` a comparison of 64 bits, unsigned with
 `.u32` (a negative value is above every `c`: `Int.emod` by `2^64`) and signed with `.s32`;
@@ -333,10 +341,10 @@ def deviceOf (op : Op) (dt ta : DataType) (sat : Bool) (mode : Mode) (sec : Opti
     | some .max => if key t < key c then c else t
     | none      => t
 
-/-- **Where the model has no meaning** (`docs/deviations.md`, D41): exactly where the section
+/-- **Where the model has no meaning** (`docs/deviations.md`, D43): exactly where the section
 gives a value and the device another, `deviceOf` and `valueOf`. That is, with `.dtype =
 .u32` and `.min` or `.max`: without `.sat`, a negative `tmp` where `c` is not its low 32
-bits; with `.sat`, a clamped `tmp` from `2^31` to `U32_MAX` where `c` is not it. -/
+bits; with `.sat`, a clamped `tmp` from `2^31` to `U32_MAX - 1` where `c` is above it. -/
 def outsideOf (op : Op) (dt ta : DataType) (sat : Bool) (mode : Mode) (sec : Option SecOp)
     (x : BitVec ta.width) (y : BitVec DataType.u32.width) (z : BitVec dt.width) : Bool :=
   !openOf op ta sat mode sec x y &&
@@ -359,7 +367,7 @@ def outside (f : Form) (x : BitVec f.ta.width) (y : BitVec DataType.u32.width)
 /-- Why a program stops where `outside` holds. -/
 def outsideReason : String :=
   "vshl, vshr: a result the device does not give as the section says " ++
-    "(docs/deviations.md, D41)"
+    "(docs/deviations.md, D43)"
 
 /-- `c`, where there is a secondary operation; nothing is read otherwise. -/
 def readC (f : Form) : Prog Eff (BitVec f.dt.width) :=
@@ -370,7 +378,7 @@ def readC (f : Form) : Prog Eff (BitVec f.dt.width) :=
 /-- The program: `a`, `b` and `c` are read, and the destination is written with the
 result, where the section gives a value and the device gives it; elsewhere the model has no
 meaning for the instruction: where the section gives none (`opens`, `openReason`), and where
-the device differs (`outside`, D41). -/
+the device differs (`outside`, D43). -/
 def exec (f : Form) : Prog Eff Control := do
   let x ← Sem.read f.ta f.a
   let y ← Sem.read .u32 f.b
@@ -433,7 +441,7 @@ theorem behaves_exec_open {d : Decls} {id : ThreadId} {s : Exec} (f : Form)
   simp only [ho, ↓reduceIte]
   exact ⟨Interp.admitted_unsupported _ _, Interp.run_fail _ _⟩
 
-/-- **Where the device differs, the model has no meaning** (D41): if the sources read as
+/-- **Where the device differs, the model has no meaning** (D43): if the sources read as
 `x`, `y` and `z`, the section gives a value, and `outside` holds, the program stops as
 unsupported, with `outsideReason`, and changes nothing. -/
 theorem behaves_exec_outside {d : Decls} {id : ThreadId} {s : Exec} (f : Form)

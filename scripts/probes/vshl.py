@@ -50,9 +50,9 @@ compared with a value of the section there (`open_width` below):
   low 32 bits of `tmp` are used, which every reading that keeps them gives alike.
 
 **Where the device does not give the section's result**, the model stops too
-(`Vshl.outsideOf`, `docs/deviations.md`, D41). What the device computes was inferred from
-the values it gives (no code was read), and this probe has it (`device` below) and checks
-it against the device in every case:
+(`Vshl.outsideOf`, `docs/deviations.md`, D43). A rule that fits what the device gives was
+inferred from the values (no code was read; it says nothing of how the device computes),
+and this probe has it (`device` below) and checks it against the device in every case:
 
 * `a` extended to 64 bits by `.atype`, the shift amount as the section has it, the shift in
   64 bits (the low 64 bits of the number, signed): `tmp`;
@@ -66,7 +66,7 @@ it against the device in every case:
 
 Where the section gives a value, the two differ only with `.dtype = .u32` and `.min` or
 `.max`: without `.sat` where `tmp` is negative, and with `.sat` where the clamped `tmp` is
-from `2^31` to `U32_MAX` (D41, the mechanism of D39 (B)).
+from `2^31` to `U32_MAX - 1` and below `c` (D43, the behaviour of D39 (B), not of (A)).
 
 For every case the probe checks that the device gives what `device` says; where the section
 gives a value, that the model stops where the device differs from it and nowhere else, and
@@ -178,7 +178,7 @@ def sext(v, n):
 
 
 def device(kk):
-    """What the device computes (`Vshl.deviceOf`), as inferred from the values it gives."""
+    """A rule that fits what the device gives (`Vshl.deviceOf`), inferred from the values."""
     if kk["guard"] is False:
         return before(kk)
     a, b, c = ops(kk)

@@ -601,7 +601,7 @@ integer or bit-size type of 32 bits, and no component of the vector register or 
 which `ptxas` and the section do not take. One time in six `b` is `a`, and one time in six
 `c` is the destination. Where the model can stop at run time (`Vshl.openOf`: `.sat`, or
 `.min` and `.max`, with a `tmp` too wide; `Vshl.outsideOf`: `.min` and `.max` with
-`.dtype = .u32`; `docs/deviations.md`, D41), that is with `.sat` or with `.min` or `.max`,
+`.dtype = .u32`; `docs/deviations.md`, D43), that is with `.sat` or with `.min` or `.max`,
 `a` is masked just before the instruction, to `0..0x7fff` for `vshl` with `b` to `0..15`,
 and to `0..0x3fffffff` for `vshr`, so that `tmp` is a number from 0 to `2^30 - 1` whatever
 the registers held: a program that stops cannot be compared. Elsewhere the registers have

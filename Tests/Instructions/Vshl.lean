@@ -13,6 +13,9 @@ on these instructions in `scripts/probes/instructions.sh`, under the same name
 edges of the shift amount and of the types; where the model stops (`Vshl.openOf`,
 `Vshl.outsideOf`), on each case of `BOUNDARY` in `scripts/probes/vshl.py`; and a kernel,
 stepped.
+
+What the device gives for the forms is in `Tests/Instructions/VshlVectors.lean`, which
+`scripts/probes/vshl-vectors.py` writes.
 -/
 
 namespace PTX.Tests.Instructions.Vshl
@@ -270,7 +273,7 @@ example : (v .vshl s32 u32 false .clamp none 0x12345 7 0, v .vshr u32 u32 false 
 
 Where the section gives no value (`Vshl.openOf`: `.min` or `.max` without `.sat` and `tmp`
 outside 33 bits, `.sat` and `tmp` outside 34 bits), and where it gives one and the device
-another (`Vshl.outsideOf`: what the device computes, `Vshl.deviceOf`, differs from it; D41):
+another (`Vshl.outsideOf`: what the device computes, `Vshl.deviceOf`, differs from it; D43):
 the cases of `BOUNDARY` in `scripts/probes/vshl.py`, on each side of each edge. -/
 
 /-- Whether the section gives no value for these sources (`Vshl.openOf`). -/
