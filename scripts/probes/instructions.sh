@@ -14197,6 +14197,78 @@ probe vmax-guard-negated                       ok  '@!%p vmax.s32.u32.s32.sat.mi
 probe vadd-guard-component                     err '@%p vadd.u32.u32.u32 %w.y, %r, %r2;'
 
 
+## vmad (9.7.20.1.3); examples in Tests/Instructions/Vmad.lean
+
+# Types and modifiers
+probe vmad-u32-u32-u32                         ok  'vmad.u32.u32.u32 %r, %r, %r2, %r;'
+probe vmad-s32-u32-s32                         ok  'vmad.s32.u32.s32 %s, %r, %s, %s;'
+probe vmad-s32-s32-u32                         ok  'vmad.s32.s32.u32 %s, %s, %r, %r;'
+probe vmad-s32-s32-s32                         ok  'vmad.s32.s32.s32 %s, %s, %s, %s;'
+probe vmad-u32-s32-s32                         ok  'vmad.u32.s32.s32 %r, %s, %s, %r;'
+probe vmad-s32-u32-u32                         ok  'vmad.s32.u32.u32 %s, %r, %r2, %s;'
+probe vmad-po                                  ok  'vmad.u32.u32.u32.po %r, %r, %r2, %r;'
+probe vmad-sat                                 ok  'vmad.s32.s32.u32.sat %s, %s, %r, %r;'
+probe vmad-shr7                                ok  'vmad.u32.u32.u32.shr7 %r, %r, %r2, %r;'
+probe vmad-shr15                               ok  'vmad.s32.u32.s32.shr15 %s, %r, %s, %s;'
+probe vmad-sat-shr7                            ok  'vmad.u32.u32.s32.sat.shr7 %r, %r, %s, %r;'
+probe vmad-po-sat                              ok  'vmad.s32.s32.s32.po.sat %s, %s, %s, %s;'
+probe vmad-po-shr15                            ok  'vmad.u32.u32.u32.po.shr15 %r, %r, %r2, %r;'
+probe vmad-po-sat-shr15                        ok  'vmad.u32.s32.u32.po.sat.shr15 %r, %s, %r, %r;'
+probe vmad-section-example                     ok  'vmad.u32.u32.u32.shr15 %r, %r, %r2, %br;'
+probe vmad-shr7-before-sat                     ok  'vmad.u32.u32.u32.shr7.sat %r, %r, %r2, %r;'   # STRICTER
+probe vmad-sat-before-po                       ok  'vmad.u32.u32.u32.sat.po %r, %r, %r2, %r;'   # STRICTER
+probe vmad-shr15-before-po                     ok  'vmad.u32.u32.u32.shr15.po %r, %r, %r2, %r;'   # STRICTER
+probe vmad-po-before-types                     ok  'vmad.po.u32.u32.u32 %r, %r, %r2, %r;'   # STRICTER
+probe vmad-sat-before-types                    ok  'vmad.sat.u32.u32.u32 %r, %r, %r2, %r;'   # STRICTER
+probe vmad-shr7-between-types                  ok  'vmad.u32.shr7.u32.u32 %r, %r, %r2, %r;'   # STRICTER
+probe vmad-sat-twice                           ok  'vmad.u32.u32.u32.sat.sat %r, %r, %r2, %r;'   # STRICTER
+probe vmad-po-twice                            err 'vmad.u32.u32.u32.po.po %r, %r, %r2, %r;'
+probe vmad-shr7-shr15                          err 'vmad.u32.u32.u32.shr7.shr15 %r, %r, %r2, %r;'
+probe vmad-shr7-twice                          err 'vmad.u32.u32.u32.shr7.shr7 %r, %r, %r2, %r;'
+probe vmad-shr16                               err 'vmad.u32.u32.u32.shr16 %r, %r, %r2, %r;'
+probe vmad-add                                 err 'vmad.u32.u32.u32.add %r, %r, %r2, %r;'
+probe vmad-two-types                           err 'vmad.u32.u32 %r, %r, %r2, %r;'
+probe vmad-no-type                             err 'vmad %r, %r, %r2, %r;'
+probe vmad-four-types                          err 'vmad.u32.u32.u32.u32 %r, %r, %r2, %r;'
+probe vmad-b32                                 err 'vmad.b32.u32.u32 %r, %r, %r2, %r;'
+probe vmad-u64                                 err 'vmad.u64.u64.u64 %d, %d, %d, %d;'
+probe vmad-f32                                 err 'vmad.f32.f32.f32 %f, %f, %f, %f;'
+probe vmad-lo                                  err 'vmad.u32.u32.u32.lo %r, %r, %r2, %r;'
+probe vmad-selector-modifier                   err 'vmad.u32.u32.u32.b0 %r, %r, %r2, %r;'
+# Operands
+probe vmad-three-operands                      err 'vmad.u32.u32.u32 %r, %r, %r2;'
+probe vmad-five-operands                       err 'vmad.u32.u32.u32 %r, %r, %r2, %r, %r;'
+probe vmad-signed-registers                    ok  'vmad.u32.u32.u32 %s, %s, %s, %s;'
+probe vmad-bits-registers                      ok  'vmad.s32.s32.s32.sat %br, %br, %br, %br;'
+probe vmad-wide-destination                    err 'vmad.u32.u32.u32 %d, %r, %r2, %r;'
+probe vmad-wide-source                         err 'vmad.u32.u32.u32 %r, %d, %r2, %r;'
+probe vmad-wide-c                              err 'vmad.u32.u32.u32 %r, %r, %r2, %bd;'
+probe vmad-narrow-source                       err 'vmad.u32.u32.u32 %r, %h, %r2, %r;'
+probe vmad-float-source                        err 'vmad.u32.u32.u32 %r, %f, %r2, %r;'
+probe vmad-float-c                             err 'vmad.u32.u32.u32 %r, %r, %r2, %f;'
+probe vmad-predicate-source                    err 'vmad.u32.u32.u32 %r, %p, %r2, %r;'
+probe vmad-half-pair-register                  ok  'vmad.u32.u32.u32 %r, %r, %hx, %r;'   # STRICTER
+probe vmad-constant-a                          ok  'vmad.u32.u32.u32 %r, 1, %r2, %r;'   # STRICTER
+probe vmad-constant-b                          ok  'vmad.s32.s32.s32 %s, %s, -2, %s;'   # STRICTER
+probe vmad-constant-c                          ok  'vmad.u32.u32.u32 %r, %r, %r2, 3;'   # STRICTER
+probe vmad-constant-destination                err 'vmad.u32.u32.u32 1, %r, %r2, %r;'
+probe vmad-component-source                    err 'vmad.u32.u32.u32 %r, %v.y, %r2, %r;'
+probe vmad-component-c                         err 'vmad.u32.u32.u32 %r, %r, %r2, %vb.y;'
+probe vmad-component-destination               err 'vmad.u32.u32.u32 %v.x, %r, %r2, %r;'
+probe vmad-bucket                              err 'vmad.u32.u32.u32 _, %r, %r2, %r;'
+probe vmad-special-register                    err 'vmad.u32.u32.u32 %r, %r, %r2, %laneid;'
+probe vmad-not-predicate                       err 'vmad.u32.u32.u32 %r, !%p, %r2, %r;'
+probe vmad-variable                            err 'vmad.u32.u32.u32 %r, %r, %r2, g;'
+probe vmad-function                            ok  'vmad.u32.u32.u32 %r, %r, %r2, inc;'   # STRICTER
+probe vmad-kernel                              ok  'vmad.u32.u32.u32 %r, k, %r2, %r;'   # STRICTER
+probe vmad-variable-offset                     err 'vmad.u32.u32.u32 %r, %r, g+4, %r;'
+probe vmad-variable-offset-c                   ok  'vmad.u32.u32.u32 %r, %r, %r2, g+4;'   # STRICTER
+# Guards
+probe vmad-guard                               ok  '@%p vmad.u32.u32.u32 %r, %r, %r2, %r;'
+probe vmad-guard-negated                       ok  '@!%p vmad.s32.u32.s32.po.sat.shr7 %s, %r, %s, %s;'
+probe vmad-guard-component                     err '@%p vmad.u32.u32.u32 %w.y, %r, %r2, %r;'
+
+
 ## nanosleep (9.7.21.2); examples in Tests/Instructions/Nanosleep.lean
 # the examples of the section: `nanosleep.u32 r;`, `nanosleep.u32 42;`, `@p nanosleep.u32 r;`
 probe nanosleep-register                       ok  'nanosleep.u32 %r;'

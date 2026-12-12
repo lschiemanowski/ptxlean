@@ -2442,6 +2442,62 @@ sign extension changes nothing in the low 32 bits. `scripts/probes/vadd.py` comp
   D40 (`SetHalf.constantsAgree`). It is a condition on the form. The random programs give
   that form no such constant.
 
+### DXX. `vmad`: every source sign-extended
+
+Refused at run time for exactly the values for which the device gives another result than
+the section (`Vmad.outsideOf`: what the device computes, `Vmad.deviceOf`, differs from the
+section's result, `Vmad.valueOf`). Seen 2026-12-12 on the RTX 5090 with CUDA 13.2, the module
+assembled by `ptxas -O0` and again by `ptxas -O3`, with the same results; registers loaded
+from memory, so that the assembler does not know their values.
+
+- **Spec.** "extract byte/half-word/word and sign- or zero-extend based on source operand
+  type": `ta = partSelectSignExtend( a, atype, asel )`, the same for `b`; `c128 =
+  (signedFinal) sext32( c ) : zext ( c )`, where `signedFinal` is false with two `.u32`
+  sources and no negate (9.7.20.1.3).
+- **Observed.** The device sign-extends `a`, `b` and `c` from 32 bits whatever `.atype`,
+  `.btype` and `.dtype` are, and does the rest as the pseudocode says: the negates, `.po`,
+  with `.scale` the shift and the low 64 bits read by `signedFinal`, with `.sat` the clamp by
+  `signedFinal` (to `U32_MAX` and 0 when it is false: the upper clamp holds, unlike D39 (A)).
+  Without `.sat` and without `.scale` only the low 32 bits of the sum are written, which do
+  not depend on the extension, so those forms give the section's result for every source.
+  With `.sat` or `.scale` the result differs where a source of a `.u32` type, or `c` with two
+  `.u32` sources, has its top bit set and the extension changes the result.
+
+  | Instruction | `a` | `b` | `c` | device | section |
+  |---|---|---|---|---|---|
+  | `vmad.u32.u32.u32.shr15` | 1 | `0x7fffffff` | 0 | `0x0000ffff` | `0x0000ffff` |
+  | `vmad.u32.u32.u32.shr15` | 1 | `0x80000000` | 0 | `0xffff0000` | `0x00010000` |
+  | `vmad.u32.u32.u32.sat` | 0 | 0 | `0x7fffffff` | `0x7fffffff` | `0x7fffffff` |
+  | `vmad.u32.u32.u32.sat` | 0 | 0 | `0x80000000` | 0 | `0x80000000` |
+  | `vmad.u32.u32.u32.sat` | 1 | `0x80000000` | 0 | 0 | `0x80000000` |
+  | `vmad.u32.u32.u32.sat` | `0x7fffffff` | `0x7fffffff` | 0 | `0xffffffff` | `0xffffffff` |
+  | `vmad.u32.u32.u32.po.shr15` | `0xffffffff` | `0xffffffff` | `0xffffffff` | 0 | `0xfffe0000` |
+  | `vmad.s32.s32.u32.shr7` | 1 | `0x80000000` | 0 | `0xff000000` | `0x01000000` |
+  | `vmad.s32.u32.s32.sat` | `0xffffffff` | `0x80000000` | `0x80000000` | 0 | `0x80000000` |
+  | `vmad.u32.u32.u32` | `0xffffffff` | `0xffffffff` | `0xffffffff` | 0 | 0 |
+
+  `.dtype` changes nothing on the device (each `.dtype` runs with each pair of source types).
+  The cause is seen in the code `ptxas -O0` makes for `vmad.u32.u32.u32.shr15`, read by hand
+  from `cuobjdump -sass` (not saved): `IMAD.WIDE`, the signed multiplication of 32 by 32 bits
+  (not `IMAD.WIDE.U32`), and `SHF.R.S32.HI` by 31 to extend `c`. The forms with a negate,
+  which are outside the model (its syntax has no negated register), follow the same rule on
+  the device: every source sign-extended, then the negates as the pseudocode has them.
+- **Not checked.** Values other than those of the grid, its random cases and `BOUNDARY`: the
+  condition is sampled by them, not covered; the forms with a selector, which are outside the
+  model; the code of `-O3` (its results agree); `.po` with `-a, -b`, which `ptxas` takes and
+  the text does not ("Source operands may not be negated in .po mode"), was not run.
+- **Reproduce.** `scripts/probes/vmad.py`: every case against `device` and against the
+  section, and the cases of `BOUNDARY`, on each side of the top bit of a `.u32` source and of
+  `c`, at the clamps and at the edges of 64 bits, with what the device gave.
+- **Core.** The forms decode, and the check is at run time, as for D39: where
+  `Vmad.outsideOf` holds of the values read, the program stops as `unsupported`
+  (`Vmad.behaves_exec_outside`), and otherwise it gives the section's result
+  (`Vmad.behaves_exec`). `Tests/Instructions/VmadVectors.lean` checks `outsideOf` on each of
+  the 9,192 distinct cases of the probe where the device differs, and `valueOf` with
+  `outsideOf` false on the 22,346 others; `Tests/Instructions/Vmad.lean` on the cases of
+  `BOUNDARY`. The random programs mask `a`, `b` and `c` to `0..0x7fffffff` just before a form
+  with `.sat` or `.scale`, where the two extensions agree.
+
 ## 2. The assembler does not do what the spec says
 
 | | Spec | `ptxas` | Core | Reproduce |

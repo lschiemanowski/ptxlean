@@ -594,6 +594,35 @@ def genVadd (pool : Pool) : Gen (List Stmt) := do
   let ops := [dst.atom, a.atom, b.atom] ++ (if sec.isSome then [c.atom] else [])
   return pre ++ [ins op mods ops (← genGuard pool dst)]
 
+/-- `vmad` (9.7.20.1.3): `.dtype`, `.atype` and `.btype` each `.u32` or `.s32`, `.po` one
+time in three, `.sat` one time in two, and no `.scale`, `.shr7` or `.shr15`. No negated
+operand, which the model's syntax cannot write. The destination and the sources are
+registers of any integer or bit-size type of 32 bits, which go with both types (5.2.1), and
+no component of the vector register or constant, which `ptxas` and the section do not take.
+One time in six `b` is `a`, and one time in six `c` is the destination. Where the model can
+stop at run time (`Vmad.outsideOf`: with `.sat` or `.scale`, where the device, which
+sign-extends every source, differs from the section; `docs/deviations.md`), `a`, `b` and `c`
+are masked just before the instruction to `0..0x7fffffff`, so that each is the same number
+sign-extended and zero-extended, whatever the registers held: a program that stops cannot be
+compared. Elsewhere the registers have the values the program left in them. -/
+def genVmad (pool : Pool) : Gen (List Stmt) := do
+  let dt ← pick Instructions.Video.types
+  let ta ← pick Instructions.Video.types
+  let tb ← pick Instructions.Video.types
+  let po ← chance 1 3
+  let sat ← chance 1 2
+  let sc ← pick [none, some "shr7", some "shr15"]
+  let fits := pool.places.filter fun p => u32.accepts p.type && !isComponent p
+  let dst ← pick fits
+  let a ← pick fits
+  let b ← if ← chance 1 6 then pure a else pick fits
+  let c ← if ← chance 1 6 then pure dst else pick fits
+  let mask (x : Place) : Stmt := ins "and" ["b32"] [x.atom, x.atom, .imm (.int 0x7fffffff)]
+  let pre : List Stmt := if sat || sc.isSome then [mask a, mask b, mask c] else []
+  let mods := [typeName dt, typeName ta, typeName tb] ++ (if po then ["po"] else []) ++
+    (if sat then ["sat"] else []) ++ sc.toList
+  return pre ++ [ins "vmad" mods [dst.atom, a.atom, b.atom, c.atom] (← genGuard pool dst)]
+
 /-- `add.cc` (9.7.2.1): the four types. The destination and the sources are registers of
 any integer or bit-size type of the width of the type, components of the vector register
 among them (with the 32-bit types), and one time in three a source is a constant: an edge of
@@ -3485,6 +3514,7 @@ def simples : List (String × Nat × (Pool → Gen (List Stmt))) :=
     ("dp4a", 2, one genDp4a),
     ("dp2a", 2, one genDp2a),
     ("vadd", 2, genVadd),
+    ("vmad", 2, genVmad),
     ("addCc", 2, genAddCc),
     ("addc", 2, genAddc),
     ("subCc", 2, genSubCc),
